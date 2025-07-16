@@ -2,6 +2,7 @@
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
 
+#include "CompositeUtilities.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "UObject/Package.h"
 
@@ -10,15 +11,7 @@
 UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
-	CaptureSource = ESceneCaptureSource::SCS_FinalColorHDR;
-
-	bUseRayTracingIfEnabled = true;
-	bMainViewFamily = true;
-	bMainViewResolution = true;
-	bMainViewCamera = true;
-	// Inherit main view camera post-process settings to match main view DoF for example.
-	bInheritMainViewCameraPostProcessSettings = true;
+	UE::Composite::ConfigureSceneCapture(*this, ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives);
 
 	ShowFlags.SetAtmosphere(false);
 	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
@@ -30,22 +23,6 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 	ShowFlags.SetScreenSpaceReflections(false);
 	//Note: This can cause temporal ghosting artifacts on moving shadows, but remains preferable over the otherwise default shadow noise.
 	ShowFlags.SetTemporalAA(true);
-
-	PostProcessSettings.bOverride_ReflectionMethod = true;
-	PostProcessSettings.ReflectionMethod = EReflectionMethod::Lumen;
-
-	PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
-	PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
-
-	PostProcessSettings.bOverride_LumenFinalGatherScreenTraces = true;
-	PostProcessSettings.LumenFinalGatherScreenTraces = false;
-
-	PostProcessSettings.bOverride_LumenReflectionsScreenTraces = true;
-	PostProcessSettings.LumenReflectionsScreenTraces = false;
-
-	// While hit lighting is more expensive, it significantly minimizes artifacts & noise. Here we default with higher-quality settings.
-	PostProcessSettings.bOverride_LumenRayLightingMode = true;
-	PostProcessSettings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
 }
 
 UTextureRenderTarget2D* UCompositeShadowReflectionCatcherComponent::FindOrCreateRenderTarget(int32 InSizeX, int32 InSizeY)

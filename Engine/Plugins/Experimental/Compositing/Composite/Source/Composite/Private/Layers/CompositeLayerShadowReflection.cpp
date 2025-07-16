@@ -27,7 +27,7 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 		if (IsValid(CompositeActor))
 		{
-			CompositeActor->SetReflectionShadowCatcherCaptureEveryFrame(this, bIsEnabled);
+			CompositeActor->ActivateSceneCaptures(this, bIsEnabled);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
@@ -51,19 +51,25 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		return false;
 	}
 
-	const TShadowReflectionCatcherPair ShadowReflectionPair = CompositeActor->FindOrCreateReflectionShadowCatcherPair(this, Actors);
+	TStaticArray<UCompositeShadowReflectionCatcherComponent*, 2> ShadowReflectionPair;
+	ShadowReflectionPair[0] = CompositeActor->FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 0, FName("ShadowReflectionCatcher_CG"));
+	ShadowReflectionPair[1] = CompositeActor->FindOrCreateSceneCapture<UCompositeShadowReflectionCatcherComponent>(this, 1, FName("ShadowReflectionCatcher_NoCG"));
+
 	FMergePassProxy* Proxy = nullptr;
 	FMergePassProxy* DivisionProxy = nullptr;
 
 	bool bValidComponents = true;
 
-	for (const TObjectPtr<UCompositeShadowReflectionCatcherComponent>& Component : ShadowReflectionPair)
+	for (const UCompositeShadowReflectionCatcherComponent* Component : ShadowReflectionPair)
 	{
 		bValidComponents &= IsValid(Component);
 	}
 
 	if(bValidComponents)
 	{
+		// Update hidden actors
+		ShadowReflectionPair[1]->HiddenActors = Actors;
+
 		FPassInputDeclArray Inputs;
 		Inputs.SetNum(NumInputs);
 

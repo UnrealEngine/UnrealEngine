@@ -664,5 +664,7 @@ FORTNITE_MAIN_VERSION(AddedMissingSerializationForPropertiesInDynamicMisc, 216)
 // Change default value for deprecated bEnableWorldPartitionGenerationSources
 FORTNITE_MAIN_VERSION(PCGDeprecateWorldPartitionGenerationSources, 217)
 
+// Refactored the composite (plugin) actor scene capture management.
+FORTNITE_MAIN_VERSION(CompositeActorSceneCaptureRefactor, 218)
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -16,10 +16,18 @@ class ACameraActor;
 class UCompositeCoreSubsystem;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
-
-using TShadowReflectionCatcherPair = TStaticArray<TObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2>;
+class USceneCaptureComponent2D;
 
 DECLARE_DELEGATE_TwoParams(FOnCompositeActorEnabledStateChange, bool /* */, UCompositeCoreSubsystem* /* */);
+
+USTRUCT()
+struct FSceneCaptureComponentArray
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<USceneCaptureComponent2D>> Components;
+};
 
 /** Actor used to control properties of the composite pipeline. */
 UCLASS(MinimalAPI)
@@ -33,6 +41,10 @@ public:
 
 	/** Destructor. */
 	UE_API ~ACompositeActor();
+
+	//~ Begin UObject interface
+	UE_API virtual void PostLoad() override;
+	//~ End UObject interface
 
 	//~ Begin AActor Interface
 	UE_API virtual void PostRegisterAllComponents() override;
@@ -104,14 +116,15 @@ public:
 	int32 ViewUserFlags;
 
 public:
-	/** Convenience function used by layers to request a reflection & shadow catcher component pair. */
-	UE_API TShadowReflectionCatcherPair FindOrCreateReflectionShadowCatcherPair(const UCompositeLayerBase* InLayer, const TArray<TObjectPtr<AActor>>& InActorsToHide);
+	/** Convenience function used by layers to request a scene capture component. */
+	template<class RetType>
+	UE_API RetType* FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex = 0, FName InBaseName = NAME_None);
 
-	/** Convenience function used by layers to remove and destroy a reflection & shadow catcher component pair. */
-	UE_API void DestroyReflectionShadowCatcherPair(const UCompositeLayerBase* InLayer);
+	/** Convenience function used by layers to control the capture state of scene captures. */
+	UE_API void ActivateSceneCaptures(const UCompositeLayerBase* InLayer, bool bInCaptureEveryFrame);
 
-	/** Convenience function used by layers to control the capture state of their reflection & shadow catcher component pair. */
-	UE_API void SetReflectionShadowCatcherCaptureEveryFrame(const UCompositeLayerBase* InLayer, bool bState);
+	/** Convenience function used by layers to remove and scene capture components. */
+	UE_API void DestroySceneCaptures(const UCompositeLayerBase* InLayer);
 
 	/** Returns true if the composite is active. */
 	UE_API bool IsActive() const;
@@ -123,13 +136,9 @@ private:
 	/** Remove all actor state from the composite subsystem. */
 	void RemoveAllState();
 
-	/** Managed reflection & shadow catcher components. */
+	/** Layer-managed scene capture components. */
 	UPROPERTY()
-	TMap<TWeakObjectPtr<const UCompositeLayerBase>, TObjectPtr<UCompositeShadowReflectionCatcherComponent>> ReflectionShadowCatchers_CG;
-
-	/** Managed reflection & shadow catcher components. */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<const UCompositeLayerBase>, TObjectPtr<UCompositeShadowReflectionCatcherComponent>> ReflectionShadowCatchers_NoCG;
+	TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray> SceneCapturesPerLayer;
 
 #if WITH_EDITORONLY_DATA
 	/** Used to update components after we remove layers. */
