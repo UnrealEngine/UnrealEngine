@@ -392,6 +392,7 @@ FMetaSoundWidgetExampleNodeConfiguration::FMetaSoundWidgetExampleNodeConfigurati
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundWidgetExampleNodeConfiguration::GetOperatorData() const
 {
+	OperatorData->MyFloat = MyFloat;
 	return OperatorData;
 }
 #undef LOCTEXT_NAMESPACE // MetasoundExperimentalRuntime

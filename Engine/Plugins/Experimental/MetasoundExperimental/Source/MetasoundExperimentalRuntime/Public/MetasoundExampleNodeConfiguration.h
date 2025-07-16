@@ -64,5 +64,5 @@ struct FMetaSoundWidgetExampleNodeConfiguration : public FMetaSoundFrontendNodeC
 	TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 
 private: 
-	TSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData> OperatorData;
+	mutable TSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData> OperatorData;
 };

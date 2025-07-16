@@ -19,6 +19,7 @@ namespace Metasound::Editor
 		{
 			TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged);
 			ChildHandle->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
+			ChildHandle->SetOnChildPropertyValueChangedWithData(OnValueChangedDelegate);
 		}
 	}
 

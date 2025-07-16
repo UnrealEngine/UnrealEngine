@@ -86,15 +86,21 @@ void FExampleWidgetNodeConfigurationCustomization::OnChildPropertyChanged(const 
 	{
 		if (GraphNode.IsValid() && MyFloatPropertyHandle.IsValid() && MyFloatPropertyHandle->IsValidHandle())
 		{
-			FMetaSoundFrontendDocumentBuilder& DocBuilder = GraphNode->GetBuilderChecked().GetBuilder();
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = GraphNode->GetBuilderChecked().GetBuilder();
 			const FGuid& NodeID = GraphNode->GetNodeID();
 
 			// Update the operator data value from the configuration property handle value
 			// Node configuration operator data API is experimental
 			// so this code will be made cleaner in the future 
-			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Config = DocBuilder.FindNodeConfiguration(NodeID);
+			const TConstStructView<FMetaSoundFrontendNodeConfiguration>& Config = DocBuilder.FindNodeConfiguration(NodeID);
+			if (!Config.IsValid())
+			{
+				return;
+			}
 			TSharedPtr<const Metasound::IOperatorData> OperatorData = Config.Get().GetOperatorData();
+			// Safe downcast because this operator data type is associated with the node config type associated with this customization type
 			const TSharedPtr<const Metasound::Experimental::FWidgetExampleOperatorData> WidgetOperatorData = StaticCastSharedPtr<const Metasound::Experimental::FWidgetExampleOperatorData>(OperatorData);
+			// Const cast because operator data getter is currently only const
 			TSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData> MutableWidgetOperatorData = ConstCastSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData>(WidgetOperatorData);
 			MyFloatPropertyHandle->GetValue(MutableWidgetOperatorData->MyFloat);
 		}
