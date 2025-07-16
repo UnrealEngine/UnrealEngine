@@ -255,7 +255,7 @@ class UDataflowEditorUpdateWeightMapProperties : public UInteractiveToolProperty
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = UpdateNode, meta = (DisplayName = "Name"))
+	UPROPERTY()
 	FString Name;
 
 private:
