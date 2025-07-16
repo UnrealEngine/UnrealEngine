@@ -234,7 +234,7 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
 
-    UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute() const;
+    UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute(bool bIncludeSupers = false) const;
 };
 
 class CInstantiatedClass : public CInstantiatedType

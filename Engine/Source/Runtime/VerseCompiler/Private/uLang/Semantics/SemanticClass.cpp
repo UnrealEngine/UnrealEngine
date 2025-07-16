@@ -388,22 +388,35 @@ CExprClassDefinition* CClassDefinition::GetAstNode() const
     return static_cast<CExprClassDefinition*>(CDefinition::GetAstNode());
 }
 
-TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribute() const
+TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribute(bool bIncludeSupers) const
 {
     TArray<TSRef<CExpressionBase>> Result;
 
-    for (const TSRef<CExpressionBase>& Member : GetAstNode()->Members())
+    const CClassDefinition* Def = this;
+    for (;;)
     {
-        if (const auto& SourceFieldAst = uLang::AsNullable<CExprDataDefinition>(Member);
-            SourceFieldAst && SourceFieldAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
+        CExprClassDefinition* AstNode = Def->GetAstNode();
+        ULANG_ASSERT(AstNode);
+        for (const TSRef<CExpressionBase>& Member : AstNode->Members())
         {
-            Result.Add(Member);
+            if (const auto& SourceFieldAst = uLang::AsNullable<CExprDataDefinition>(Member);
+                SourceFieldAst && SourceFieldAst->_DataMember->HasPredictsAttribute())
+            {
+                Result.Add(Member);
+            }
+            else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
+                     SourceFuncAst && SourceFuncAst->HasUserAddedPredictsEffect(GetProgram()))
+            {
+                Result.Add(Member);
+            }
         }
-        else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
-                 SourceFuncAst && SourceFuncAst->HasUserAddedPredictsEffect(GetProgram()))
+
+        if (!(bIncludeSupers && Def->_Superclass))
         {
-            Result.Add(Member);
+            break;
         }
+
+        Def = Def->_Superclass->_Definition;
     }
 
     return Result;
