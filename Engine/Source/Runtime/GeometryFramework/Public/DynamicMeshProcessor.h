@@ -23,6 +23,10 @@ public:
 	/// @param bFailed Set to true to report that the processing has failed
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category = "MeshProcessor")
 	UE_API void ProcessDynamicMesh(UDynamicMesh* TargetMesh, bool& bFailed);
+
+	/** Whether the blueprint must be run on the game thread -- i.e. if it may use nodes that aren't thread safe. */
+	UPROPERTY(EditDefaultsOnly, Category = "MeshProcessor")
+	bool bRequiresGameThread = true;
 };
 
 #undef UE_API

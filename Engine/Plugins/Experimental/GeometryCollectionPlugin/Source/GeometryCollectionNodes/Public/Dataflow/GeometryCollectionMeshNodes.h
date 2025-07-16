@@ -114,10 +114,10 @@ private:
 
 	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	// Blueprint evaluation is not generally thread-safe
+	// Evaluate on game thread unless the blueprint opts in to async evaluation
 	virtual bool EvaluateOnGameThreadOnly() const override
 	{
-		return true;
+		return MeshProcessorInstance && MeshProcessorInstance->bRequiresGameThread;
 	}
 
 #if WITH_EDITOR
