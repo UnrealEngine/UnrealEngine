@@ -18,6 +18,8 @@ FInstallBundleManagerOnPatchCheckComplete IInstallBundleManager::PatchCheckCompl
 
 FInstallBundleManagerReportingDelegate IInstallBundleManager::ReportingDelegate;
 
+FInstallBundleManagerAllDownloadsCompleted IInstallBundleManager::AllDownloadsCompletedDelegate;
+
 TSharedPtr<IInstallBundleManager> IInstallBundleManager::GetPlatformInstallBundleManager()
 {
 	static IInstallBundleManagerModule* Module = nullptr;

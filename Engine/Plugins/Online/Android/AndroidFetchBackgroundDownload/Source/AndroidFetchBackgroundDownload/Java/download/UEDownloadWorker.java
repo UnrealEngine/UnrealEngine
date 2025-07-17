@@ -137,7 +137,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		
 		if (null == mFetchManager)
 		{
-			mFetchManager = new FetchManager();	
+			mFetchManager = FetchManager.GetSharedManager();	
 		}
 		
 		//Make sure we have a CancelIntent we can use to cancel this job (passed into notifications, etc)

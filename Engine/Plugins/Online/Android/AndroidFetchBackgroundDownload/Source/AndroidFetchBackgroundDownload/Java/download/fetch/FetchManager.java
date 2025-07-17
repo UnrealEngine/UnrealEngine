@@ -55,10 +55,15 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		Running,
 		Paused
 	};
-
-	public FetchManager()
+	
+	private FetchManager()
 	{
 		RequestedDownloads =  new HashMap<String,DownloadDescription>();
+	}
+	
+	public static synchronized FetchManager GetSharedManager()
+	{
+		return SharedManager;
 	}
 	
 	public synchronized void StopWork(String WorkID)
@@ -1317,6 +1322,11 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 	{
 		boolean bDidAllSucceed = ((bForceFailure == false) && (FailedDownloads.isEmpty()));
 		ProgressListener.OnAllDownloadsComplete(bDidAllSucceed);
+		
+		if (AllDownloadsCompletedListener != null)
+		{
+			AllDownloadsCompletedListener.OnAllDownloadsCompleted(bDidAllSucceed);
+		}
 	}
 	
 	private String GetRequestID(Download download)
@@ -1349,6 +1359,11 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			default:
 				return false;
 		}
+	}
+	
+	public synchronized void SetAllDownloadsCompletedListener(@NonNull FetchAllDownloadsCompletedListener Listener)
+	{
+		AllDownloadsCompletedListener = Listener;
 	}
 	
 	//Wrapper class for our FetchInstance logging that passes the values through UE's Logger Class
@@ -1390,9 +1405,13 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			UELogger.error(message, throwable);
 		}
 	}
+	
+	private static volatile FetchManager SharedManager = new FetchManager();
+	
 	private volatile Fetch FetchInstance = null;
 
 	private volatile FetchRequestProgressListener FetchListener = null;
+	private volatile FetchAllDownloadsCompletedListener AllDownloadsCompletedListener = null;
 
 	private volatile OkHttpClient okHttpClient = null;
 	private volatile boolean AllowHTTP2 = true;
@@ -1407,4 +1426,9 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 	
 	public Logger Log = new Logger("UE", "FetchManager");
 	public FUEFetchLogger FetchLog = new FUEFetchLogger();
+	
+	public interface FetchAllDownloadsCompletedListener
+	{
+		public void OnAllDownloadsCompleted(boolean bDidAllSucceed);
+	}
 }
