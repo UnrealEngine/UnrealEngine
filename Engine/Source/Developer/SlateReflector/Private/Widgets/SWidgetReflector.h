@@ -29,5 +29,6 @@ public:
 	SLATE_END_ARGS()
 
 	virtual void Construct( const FArguments& InArgs ) = 0;
+	virtual ~SWidgetReflector() = default;
 };
 
