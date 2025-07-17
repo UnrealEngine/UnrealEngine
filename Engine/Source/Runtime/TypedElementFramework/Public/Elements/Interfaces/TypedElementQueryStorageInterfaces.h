@@ -115,7 +115,6 @@ namespace UE::Editor::DataStorage
 		 * An optional MaxFrameCount can be specified, which will be decremented every frame until the potential relationship is discarded
 		 */
 		virtual void SetUnresolvedParent(
-			FHierarchyHandle InHierarchyHandle,
 			RowHandle Target,
 			FMapKey ParentId,
 			FName MappingDomain) = 0;
