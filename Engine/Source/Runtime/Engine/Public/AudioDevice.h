@@ -153,6 +153,7 @@ namespace ESortedActiveWaveGetType
 namespace AudioProfilerTrace
 {
 	FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass);
+	FString GetOwnerActorLabel(const FActiveSound& InActiveSound);
 }
 #endif // #if UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -1710,6 +1711,9 @@ private:
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	/** Notify Audio Insights that an active sound has started playing. */
 	void SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const;
+
+	/** Notify Audio Insights that an active sound is still alive and playing. */
+	void SendSoundIsAlivePingTraceMessage(const FActiveSound& InActiveSound) const;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 public:

@@ -39,8 +39,9 @@ namespace UE::Audio::Insights
 
 	private:
 		void GetOrCreateActiveSoundEntry(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry);
-		void GetActiveSoundEntryFromIDs(const uint32 PlayOrderID, const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry>& OutSoundEntry);
-		void RemoveActiveSoundEntry(const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry> OutEntry);
+		void CreateAndGetActiveSoundEntryIfNotFound(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry);
+		void GetActiveSoundEntryFromIDs(const uint32 PlayOrderID, TSharedPtr<FSoundDashboardEntry>& OutSoundEntry);
+		void RemoveActiveSoundEntry(TSharedPtr<FSoundDashboardEntry> OutEntry);
 
 		void UpdateAggregateActiveSoundData();
 		void CollectAggregateData(FSoundDashboardEntry& ActiveSoundEntry);
@@ -57,6 +58,7 @@ namespace UE::Audio::Insights
 		struct SoundEntryKeys
 		{
 			const ESoundDashboardEntryType EntryType;
+			const ::Audio::FDeviceId DeviceId;
 		};
 
 		struct SoundMessageIDs

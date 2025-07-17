@@ -248,6 +248,15 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStart)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, OwnerActorName)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, SoundIsAlivePing)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, OwnerActorName)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -2244,7 +2253,7 @@ void FAudioDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, co
 			continue;
 		}
 
-		SendSoundStartedTraceMessage(*ActiveSound);
+		SendSoundIsAlivePingTraceMessage(*ActiveSound);
 	}
 
 	for (auto& [ActiveSound, VirtualLoop] : VirtualLoops)
@@ -4323,25 +4332,60 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 
 void FAudioDevice::UpdateActiveSoundPlaybackTime(bool bIsGameTicking)
 {
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	auto ShouldSendIsAliveTraceMessage = [](const FActiveSound& ActiveSound, const float DeltaTime) -> bool
+	{
+		if (ActiveSound.IsPlayingAudio())
+		{
+			// Send a ping to Audio Insights every second to confirm the sound is still playing.
+			// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
+			return FMath::Floor(ActiveSound.PlaybackTimeUnscaled + DeltaTime) - FMath::Floor(ActiveSound.PlaybackTimeUnscaled) > 0.0f;
+		}
+
+		return false;
+	};
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	if (bIsGameTicking)
 	{
+		const float DeltaTime = GetDeviceDeltaTime();
+
 		for (FActiveSound* ActiveSound : ActiveSounds)
 		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			if (ShouldSendIsAliveTraceMessage(*ActiveSound, DeltaTime))
+			{
+				SendSoundIsAlivePingTraceMessage(*ActiveSound);
+			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			// Scale the playback time with the device delta time and the current "min pitch" of the sounds which would play on it.
-			const float DeltaTimePitchCorrected = GetDeviceDeltaTime() * ActiveSound->MinCurrentPitch;
+			const float DeltaTimePitchCorrected = DeltaTime * ActiveSound->MinCurrentPitch;
+
 			ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
+			ActiveSound->PlaybackTimeUnscaled += DeltaTime;
 			ActiveSound->PlaybackTimeNonVirtualized += DeltaTimePitchCorrected;
 		}
 	}
 	else if (GIsEditor)
 	{
+		const float DeltaTime = GetDeviceDeltaTime();
+
 		for (FActiveSound* ActiveSound : ActiveSounds)
 		{
 			if (ActiveSound->bIsPreviewSound)
 			{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				if (ShouldSendIsAliveTraceMessage(*ActiveSound, DeviceDeltaTime))
+				{
+					SendSoundIsAlivePingTraceMessage(*ActiveSound);
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				// Scale the playback time with the device delta time and the current "min pitch" of the sounds which would play on it.
-				const float DeltaTimePitchCorrected = GetDeviceDeltaTime() * ActiveSound->MinCurrentPitch;
+				const float DeltaTimePitchCorrected = DeltaTime * ActiveSound->MinCurrentPitch;
 				ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
+				ActiveSound->PlaybackTimeUnscaled += DeltaTime;
 				ActiveSound->PlaybackTimeNonVirtualized += DeltaTimePitchCorrected;
 			}
 		}
@@ -5066,33 +5110,42 @@ namespace AudioProfilerTrace
 
 		return SoundClassName;
 	}
+
+	FString GetOwnerActorLabel(const FActiveSound& InActiveSound)
+	{
+#if WITH_EDITOR
+		if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(InActiveSound.GetAudioComponentID()))
+		{
+			if (const AActor* OwnerActor = AudioComponent->GetOwner())
+			{
+				return OwnerActor->GetActorLabel(false);
+			}
+		}
+#endif // WITH_EDITOR
+
+		return FString();
+	}
+
+	TObjectPtr<UObject> GetSoundObjectPointer(const FActiveSound & InActiveSound)
+	{
+		return InActiveSound.GetSound() != nullptr ? FSoftObjectPath(InActiveSound.GetSound()->GetPathName()).ResolveObject() : nullptr;
+	}
 }
 
 void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const
 {
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-	TObjectPtr<USoundBase> SoundBasePtr = InActiveSound.GetSound();
 
-	if (bChannelEnabled && SoundBasePtr)
+	if (bChannelEnabled)
 	{
-		TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(InActiveSound.GetSound()->GetPathName()).ResolveObject();
+		const TObjectPtr<UObject> SoundObjectPtr = AudioProfilerTrace::GetSoundObjectPointer(InActiveSound);
 		if (SoundObjectPtr == nullptr)
 		{
 			return;
 		}
 
 		const FString SoundBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
-
-		FString OwnerActorName;
-#if WITH_EDITOR
-		if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(InActiveSound.GetAudioComponentID()))
-		{
-			if (const AActor* OwnerActor = AudioComponent->GetOwner())
-			{
-				OwnerActorName = OwnerActor->GetActorLabel(false);
-			}
-		}
-#endif // WITH_EDITOR
+		const FString OwnerActorLabel = AudioProfilerTrace::GetOwnerActorLabel(InActiveSound);
 
 		UE_TRACE_LOG(Audio, SoundStart, AudioMixerChannel)
 			<< SoundStart.DeviceId(InActiveSound.AudioDevice->DeviceID)
@@ -5100,7 +5153,32 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
 			<< SoundStart.Name(*SoundObjectPtr->GetPathName())
 			<< SoundStart.SoundClassName(*SoundBaseAssetName)
-			<< SoundStart.OwnerActorName(*OwnerActorName);
+			<< SoundStart.OwnerActorName(*OwnerActorLabel);
+	}
+}
+
+void FAudioDevice::SendSoundIsAlivePingTraceMessage(const FActiveSound& InActiveSound) const
+{
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
+	if (bChannelEnabled)
+	{
+		const TObjectPtr<UObject> SoundObjectPtr = AudioProfilerTrace::GetSoundObjectPointer(InActiveSound);
+		if (SoundObjectPtr == nullptr)
+		{
+			return;
+		}
+
+		const FString SoundBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
+		const FString OwnerActorLabel = AudioProfilerTrace::GetOwnerActorLabel(InActiveSound);
+
+		UE_TRACE_LOG(Audio, SoundIsAlivePing, AudioMixerChannel)
+			<< SoundIsAlivePing.DeviceId(InActiveSound.AudioDevice->DeviceID)
+			<< SoundIsAlivePing.Timestamp(FPlatformTime::Cycles64())
+			<< SoundIsAlivePing.PlayOrder(InActiveSound.PlayOrder)
+			<< SoundIsAlivePing.Name(*SoundObjectPtr->GetPathName())
+			<< SoundIsAlivePing.SoundClassName(*SoundBaseAssetName)
+			<< SoundIsAlivePing.OwnerActorName(*OwnerActorLabel);
 	}
 }
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED

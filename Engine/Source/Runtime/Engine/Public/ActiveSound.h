@@ -579,6 +579,9 @@ public:
 	/** Duration between now and when the sound has been started. */
 	float PlaybackTime;
 
+	/** Unscaled duration between now and when the sound has been started. This value is not scaled by the playback rate of the sound */
+	float PlaybackTimeUnscaled;
+
 	/** If virtualized, duration between last time virtualized and now. */
 	float PlaybackTimeNonVirtualized;
 

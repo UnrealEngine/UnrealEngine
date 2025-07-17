@@ -78,6 +78,8 @@ namespace UE::Audio::Insights
 		uint32 ActiveSoundPlayOrder;
 	};
 
+	using FSoundIsAlivePingMessage = FSoundStartMessage;
+	using FSoundWaveIsAlivePingMessage = FSoundWaveStartMessage;
 	using FSoundStopMessage = FSoundMessageBase;
 
 #define DEFINE_SOUND_PARAM_MESSAGE(ClassName, SuperClassName, ParamName, Type, Default)	\
@@ -110,6 +112,8 @@ namespace UE::Audio::Insights
 	public:
 		TAnalyzerMessageQueue<FSoundStartMessage> ActiveSoundStartMessages { 0.1 };
 		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSoundIsAlivePingMessage> ActiveSoundIsAlivePingMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages { 0.1 };
 		TAnalyzerMessageQueue<FSoundDistanceAttenuationMessage> DistanceAttenuationMessages { 0.1 };
@@ -128,6 +132,8 @@ namespace UE::Audio::Insights
 		FSoundSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: StartCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, SoundWaveStartCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, SoundIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, SoundWaveIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, PriorityCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, DistanceCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, DistanceAttenuationCachedMessages(InSession.GetLinearAllocator(), 16384)
@@ -144,6 +150,8 @@ namespace UE::Audio::Insights
 
 		TraceServices::TPagedArray<FSoundStartMessage> StartCachedMessages;
 		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
+		TraceServices::TPagedArray<FSoundIsAlivePingMessage> SoundIsAlivePingCachedMessages;
+		TraceServices::TPagedArray<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingCachedMessages;
 		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
 		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
 		TraceServices::TPagedArray<FSoundDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
