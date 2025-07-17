@@ -1783,27 +1783,6 @@ StartLocalService(const FZenLocalServiceRunContext& Context, FStringView Transie
 		int32 PriorityModifier = 0;
 		void* PipeWriteChild = nullptr;
 		void* PipeReadChild = nullptr;
-#if PLATFORM_MAC
-		int devnullfd = open("/dev/null", O_WRONLY);
-		void* NullPipe = [[NSFileHandle alloc] initWithFileDescriptor: devnullfd];
-		PipeWriteChild = NullPipe;
-		ON_SCOPE_EXIT
-		{
-			close([(NSFileHandle*)NullPipe fileDescriptor]);
-			[(NSFileHandle*)NullPipe release];
-			close(devnullfd);
-		};
-#elif PLATFORM_UNIX
-		int devnullfd = open("/dev/null", O_WRONLY);
-		void* NullPipe = new FPipeHandle(devnullfd, devnullfd);
-		PipeWriteChild = NullPipe;
-		ON_SCOPE_EXIT
-		{
-			FPipeHandle * PipeHandle = reinterpret_cast< FPipeHandle* >(NullPipe);
-			delete PipeHandle;
-			close(devnullfd);
-		};
-#endif
 		Proc = FPlatformProcess::CreateProc(
 			*Context.GetExecutable(),
 			*Parms,
