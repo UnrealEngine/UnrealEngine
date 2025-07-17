@@ -4,6 +4,7 @@
 
 #include "CustomizableObjectCompilationUtility.h"
 #include "CustomizableObjectInstanceUpdateUtility.h"
+#include "ShaderCompiler.h"
 #include "ValidationUtils.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -119,7 +120,14 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	// ------ Execution of the actual mutable operations ------ 
 	
 	// Make sure there is nothing else that the engine needs to do before starting our test
-	Wait(60);
+	Wait(60);	// todo: UE-304050 Remove this wait as it may no longer be required due to us calling for GShaderCompilingManager->FinishAllCompilation()
+	
+	// Block until async shader compiling is finished before we try to use the shaders for exporting
+	// The code is structured to only block once for all materials, so that shader compiling is able to utilize many cores
+	if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
 
 	// Cache the target compilation platform so we can override the compilation configs of the target COs
 	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
@@ -163,7 +171,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 			Instances.RemoveAt(0);
 			UE_LOG(LogMutable, Display, TEXT("\t( %u / %u ) Processing instance : \"%s\" ."),CurrentInstanceIndex++, TotalAmountOfInstances ,*Instance->GetName());
 
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+			CollectGarbage(RF_NoFlags, true);
 			
 			// Update each one of the instances and notify if the update failed in any manner
 			InstanceUpdatingUtility->UpdateInstance(*Instance);
@@ -173,7 +181,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		}
 
 		ResourcesIterator.RemoveCurrent();
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		CollectGarbage(RF_NoFlags, true);
 	}
 
 	UE_LOG(LogMutable,Display,TEXT("Mutable commandlet finished."));

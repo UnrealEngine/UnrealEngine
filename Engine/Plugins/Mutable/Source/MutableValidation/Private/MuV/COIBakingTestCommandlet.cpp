@@ -3,6 +3,7 @@
 #include "MuV/COIBakingTestCommandlet.h"
 #include "CustomizableObjectCompilationUtility.h"
 #include "ScopedLogSection.h"
+#include "ShaderCompiler.h"
 #include "ValidationUtils.h"
 #include "AssetRegistry/AssetData.h"
 #include "HAL/FileManager.h"
@@ -15,7 +16,6 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(COIBakingTestCommandlet)
 
@@ -80,8 +80,15 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	PrepareAssetRegistry();
 
 	// Make sure there is nothing else that the engine needs to do before starting our test
-	Wait(60);
+	Wait(60);	// todo: UE-304050 Remove this wait as it may no longer be required due to us calling for GShaderCompilingManager->FinishAllCompilation()
 
+	// Block until async shader compiling is finished before we try to use the shaders for exporting
+	// The code is structured to only block once for all materials, so that shader compiling is able to utilize many cores
+	if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	
 	LogGlobalSettings();
 	
 	// Compile it's CO (using current config)

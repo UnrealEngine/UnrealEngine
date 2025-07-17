@@ -2,23 +2,17 @@
 
 #include "MuV/CustomizableObjectValidationCommandlet.h"
 
-#include "CustomizableObjectCompilationUtility.h"
-#include "CustomizableObjectInstanceUpdateUtility.h"
+#include "ShaderCompiler.h"
 #include "ValidationUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Array.h"
 #include "Containers/SpscQueue.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
-#include "MuCO/CustomizableObjectPrivate.h"
-#include "MuCO/CustomizableObjectSystem.h"
-#include "MuCO/CustomizableObjectCompilerTypes.h"
-#include "MuR/Model.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "Serialization/MemoryWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectValidationCommandlet)
@@ -79,8 +73,15 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	PrepareAssetRegistry();
 
 	// Make sure there is nothing else that the engine needs to do before starting our test
-	Wait(60);
+	Wait(60);	// todo: UE-304050 Remove this wait as it may no longer be required due to us calling for GShaderCompilingManager->FinishAllCompilation()
 
+	// Block until async shader compiling is finished before we try to use the shaders for exporting
+	// The code is structured to only block once for all materials, so that shader compiling is able to utilize many cores
+	if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	
 	LogGlobalSettings();
 
 	// Body of the test ------------------------------------------------------------------------------------------------------------------------------

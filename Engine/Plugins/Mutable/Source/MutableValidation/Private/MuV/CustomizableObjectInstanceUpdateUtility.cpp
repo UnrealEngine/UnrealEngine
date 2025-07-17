@@ -8,8 +8,8 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "SceneTypes.h"
 #include "ScopedLogSection.h"
-#include "ValidationUtils.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 
 bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjectInstance& InInstance)
@@ -114,25 +114,22 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 			return;
 		}
 
+		// Request the streaming in of all the components affected by the update
 		for (const FName& ComponentName : InstanceComponents)
 		{
 			TStrongObjectPtr<USkeletalMeshComponent> SkeletalComponent = TStrongObjectPtr(NewObject<USkeletalMeshComponent>());
 			SkeletalComponent->SetSkeletalMesh(Instance->GetComponentMeshSkeletalMesh(ComponentName));
 
-			ComponentsBeingUpdated.Add(SkeletalComponent);
-		}
-
-		// Request the streaming in of all the components affected by the update
-		for (TStrongObjectPtr<USkeletalMeshComponent>& ComponentBeingUpdated : ComponentsBeingUpdated)
-		{
-			FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, ComponentBeingUpdated.Get());
+			FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, SkeletalComponent.Get());
 			TArray<FStreamingRenderAssetPrimitiveInfo> RenderAssetInfoArray;
-			ComponentBeingUpdated->GetStreamingRenderAssetInfo(LevelContext, RenderAssetInfoArray);
+			SkeletalComponent->GetStreamingRenderAssetInfo(LevelContext, RenderAssetInfoArray);
 
 			for (const FStreamingRenderAssetPrimitiveInfo& Info : RenderAssetInfoArray)
 			{
 				Info.RenderAsset->StreamIn(MAX_int32, true);
 			}
+			
+			ComponentsBeingUpdated.Add(SkeletalComponent);
 		}
 
 		UE_LOG(LogMutable, Display, TEXT("Instance %s requesting the streaming of all MIPs."), *InstanceName);

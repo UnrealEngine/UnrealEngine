@@ -272,7 +272,7 @@ bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, con
 		TStrongObjectPtr<UCustomizableObjectInstance> InstanceToUpdate;
 		while (InstancesToProcess.Dequeue(InstanceToUpdate))
 		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+			CollectGarbage(RF_NoFlags, true);
 			check(InstanceToUpdate);
 
 			if (!InstanceUpdatingUtility->UpdateInstance(*InstanceToUpdate))
