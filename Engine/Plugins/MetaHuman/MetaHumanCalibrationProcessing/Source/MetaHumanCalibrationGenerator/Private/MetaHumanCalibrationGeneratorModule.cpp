@@ -2,22 +2,34 @@
 
 #include "Modules/ModuleManager.h"
 #include "CaptureData.h"
-#include "MetaHumanCalibrationGenerator.h"
+#include "Widgets/SMetaHumanCalibrationGeneratorWindow.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenu.h"
 #include "ToolMenuDelegates.h"
+
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "WorkspaceMenuStructure.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationGeneratorModule"
 
 class FMetaHumanCalibrationGeneratorModule : public IModuleInterface
 {
+private:
+
+	static const FName TabName;
 public:
 
 	virtual void StartupModule() override
 	{
+		Style = MakeShared<FMetaHumanCalibrationGeneratorStyle>();
+
+		RegisterTabSpawner();
+
 		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
 		FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-		Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 		{
 			if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 			{
@@ -26,17 +38,17 @@ public:
 				const FSlateIcon Icon = FSlateIcon(TEXT("MetaHumanIdentityStyle"), TEXT("ClassIcon.FootageCaptureData"), TEXT("ClassIcon.FootageCaptureData"));
 				
 				FToolUIAction UIAction;
-				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& InContext)
+				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
 				{
 					const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 
-					// TODO: Perform calibration on multiselected takes
-					// Currently only does calibration for the first take
 					UFootageCaptureData* FootageCaptureData = Context->LoadFirstSelectedObject<UFootageCaptureData>();
 					if (FootageCaptureData)
 					{
-						TStrongObjectPtr<UMetaHumanCalibrationGenerator> StereoCalibrationGenerator(NewObject<UMetaHumanCalibrationGenerator>());
-						StereoCalibrationGenerator->Process(FootageCaptureData);
+						FGlobalTabmanager::Get()->TryInvokeTab(TabName);
+
+						// TODO: Think about a better way to do this
+						GenerateDepthWindow->SetCaptureData(FootageCaptureData);
 					}
 				});
 				InSection.AddMenuEntry("GenerateFootageCaptureDataCalibration", Label, ToolTip, Icon, UIAction);
@@ -46,8 +58,48 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FGlobalTabmanager::Get()->UnregisterTabSpawner(TabName);
+
+		Style = nullptr;
 	}
+
+private:
+
+	void RegisterTabSpawner()
+	{
+		auto SpawnMainTab = [this](const FSpawnTabArgs& Args) -> TSharedRef<SDockTab>
+			{
+				const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+					.Label(LOCTEXT("MainTabTitle", "Calibration Generator"))
+					.TabRole(ETabRole::MajorTab)
+					.OnTabClosed_Raw(this, &FMetaHumanCalibrationGeneratorModule::OnClose);
+
+				DockTab->SetContent(
+					SAssignNew(GenerateDepthWindow, SMetaHumanCalibrationGeneratorWindow, Args.GetOwnerWindow(), DockTab)
+					.Style(Style)
+				);
+
+				return DockTab;
+			};
+
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateLambda(MoveTemp(SpawnMainTab)))
+			.SetDisplayName(LOCTEXT("MainTabTitle", "Calibration Generator"))
+			.SetTooltipText(LOCTEXT("CalibrationGeneratorToolTip", "Generate calibration from the calibration footage"));
+	}
+
+	void OnClose(TSharedRef<SDockTab> InClosingTab)
+	{
+		if (GenerateDepthWindow)
+		{
+			GenerateDepthWindow->OnClose();
+		}
+	}
+
+	TSharedPtr<SMetaHumanCalibrationGeneratorWindow> GenerateDepthWindow;
+	TSharedPtr<FMetaHumanCalibrationGeneratorStyle> Style;
 };
+
+const FName FMetaHumanCalibrationGeneratorModule::TabName = TEXT("MetaHumanCalibration");
 
 IMPLEMENT_MODULE(FMetaHumanCalibrationGeneratorModule, MetaHumanCalibrationGenerator)
 

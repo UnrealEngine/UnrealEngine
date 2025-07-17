@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
 
 #include "MetaHumanStereoCalibrator.h"
+#include "MetaHumanCalibrationPatternDetector.h"
 
 #include "Widgets/MetaHumanCalibrationGeneratorOptions.h"
+#include "Widgets/MetaHumanCalibrationGeneratorConfig.h"
 
 #include "CaptureData.h"
 
@@ -22,14 +24,21 @@ public:
 	UMetaHumanCalibrationGenerator();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	bool Init(const UMetaHumanCalibrationGeneratorConfig* InConfig);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	bool ConfigureCameras(const UFootageCaptureData* InCaptureData);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
 	bool Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions);
 
-	bool Process(UFootageCaptureData* InCaptureData);
+	FMetaHumanCalibrationPatternDetector* GetPatternDetector();
 
 private:
-	using FDetectedFrames = TArray<TMap<FString, TArray<FVector2D>>>;
-	FDetectedFrames DetectPatterns(const UFootageCaptureData* InCaptureData,
-								   const UMetaHumanCalibrationGeneratorOptions* InOptions);
 
-	TUniquePtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
+	TStrongObjectPtr<const UMetaHumanCalibrationGeneratorConfig> Config;
+	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
+	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector;
+
+	bool bCamerasConfigured = false;
 };

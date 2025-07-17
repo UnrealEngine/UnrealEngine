@@ -44,6 +44,9 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"Projects",
 			"InputCore",
 			"OutputLog",
+			"Json",
+			"JsonUtilities",
+			"WorkspaceMenuStructure"
 		});
 
 		if (Target.bBuildEditor)

@@ -2,28 +2,16 @@
 
 #include "MetaHumanCalibrationGenerator.h"
 
-#include "Widgets/SMetaHumanCalibrationGeneratorWindow.h"
-
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
-
-#include "Modules/ModuleManager.h"
-
-#include "Misc/FileHelper.h"
-#include "Misc/ScopedSlowTask.h"
-
-#include "Async/ParallelFor.h"
-#include "Async/Monitor.h"
+#include "Async/Async.h"
 
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
 
-#include "Async/Async.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "OutputLogModule.h"
@@ -138,38 +126,6 @@ UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackageP
 	return Cast<UCameraCalibration>(AssetTools.CreateAsset(AssetName, InTargetPackagePath, UCameraCalibration::StaticClass(), nullptr));
 }
 
-TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
-{
-	IImageWrapperModule& ImageWrapperModule =
-		FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-
-	EImageFormat ImageFormat = ImageWrapperModule.GetImageFormatFromExtension(*InFullImagePath);
-	if (ImageFormat == EImageFormat::Invalid)
-	{
-		return TArray64<uint8>();
-	}
-
-	TArray<uint8> RawFileData;
-	if (!FFileHelper::LoadFileToArray(RawFileData, *InFullImagePath))
-	{
-		return TArray64<uint8>();
-	}
-
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-	ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num());
-
-	TArray64<uint8> ImageData;
-	static constexpr int32 BitDepth = 8;
-	ImageWrapper->GetRaw(ERGBFormat::Gray, BitDepth, ImageData);
-
-	if (ImageData.IsEmpty())
-	{
-		return TArray64<uint8>();
-	}
-
-	return ImageData;
-}
-
 void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 {
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
@@ -252,55 +208,75 @@ void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibra
 							});
 	}
 }
+template<typename Predicate>
+TPair<TArray<FString>, TArray<FString>> FilterFramePaths(UFootageCaptureData* InCaptureData, Predicate&& InPredicate)
+{
+	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
+	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
+
+	TArray<FString> FirstCameraImageNames;
+	TArray<FString> SecondCameraImageNames;
+	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames);
+	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames);
+
+	check(FirstCameraImageNames.Num() == SecondCameraImageNames.Num());
+	
+	TArray<FString> FirstCameraImagePaths;
+	TArray<FString> SecondCameraImagePaths;
+	for (int32 FrameIndex = 0; FrameIndex < FirstCameraImageNames.Num(); ++FrameIndex)
+	{
+		if (InPredicate(FrameIndex))
+		{
+			FString FirstCameraImagePath = FPaths::Combine(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames[FrameIndex]);
+			FString SecondCameraImagePath = FPaths::Combine(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames[FrameIndex]);
+
+			FirstCameraImagePaths.Add(MoveTemp(FirstCameraImagePath));
+			SecondCameraImagePaths.Add(MoveTemp(SecondCameraImagePath));
+		}
+	}
+
+	TPair<TArray<FString>, TArray<FString>> Output;
+	Output.Key = MoveTemp(FirstCameraImagePaths);
+	Output.Value = MoveTemp(SecondCameraImagePaths);
+
+	check(Output.Key.Num() == Output.Value.Num());
+
+	return Output;
+}
+
 }
 
 UMetaHumanCalibrationGenerator::UMetaHumanCalibrationGenerator()
-	: StereoCalibrator(MakeUnique<UE::Wrappers::FMetaHumanStereoCalibrator>())
+	: Config(nullptr)
+	, StereoCalibrator(MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>())
+	, PatternDetector(MakeUnique<FMetaHumanCalibrationPatternDetector>(StereoCalibrator))
 {
 }
 
-bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData)
+bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
-	TSharedRef<SMetaHumanCalibrationGeneratorWindow> GenerateDepthWindow =
-		SNew(SMetaHumanCalibrationGeneratorWindow)
-		.CaptureData(InCaptureData);
+	Config.Reset(InConfig);
 
-	TOptional<TStrongObjectPtr<UMetaHumanCalibrationGeneratorOptions>> OptionsOpt = GenerateDepthWindow->ShowModal();
+	TValueOrError<void, FString> ConfigValidity = Config->CheckConfigValidity();
 
-	if (!OptionsOpt.IsSet())
+	if (ConfigValidity.HasError())
 	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid config for stereo calibration process: %s"), *ConfigValidity.GetError());
 		return false;
 	}
 
-	TStrongObjectPtr<UMetaHumanCalibrationGeneratorOptions> Options = MoveTemp(OptionsOpt.GetValue());
-
-	AsyncTask(ENamedThreads::AnyThread,
-			  [CaptureData = TStrongObjectPtr<UFootageCaptureData>(InCaptureData),
-			  Options = MoveTemp(Options), 
-			  This = TStrongObjectPtr<UMetaHumanCalibrationGenerator>(this)]()
-		  {
-			  This->Process(CaptureData.Get(), Options.Get());
-		  });
-
-	return true;
+	return StereoCalibrator->Init(Config->BoardPatternWidth, Config->BoardPatternHeight, Config->BoardSquareSize);
 }
 
-bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions)
+bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData* InCaptureData)
 {
-	TValueOrError<void, FString> OptionsValidity = InOptions->CheckOptionsValidity();
-	if (OptionsValidity.HasError())
-	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid options for stereo calibration process: %s"), *OptionsValidity.GetError());
-		return false;
-	}
+	bCamerasConfigured = false;
 
 	if (InCaptureData->ImageSequences.Num() != 2)
 	{
 		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
 		return false;
 	}
-
-	StereoCalibrator->Init(InOptions->BoardPatternWidth, InOptions->BoardPatternHeight, InOptions->BoardSquareSize);
 
 	const UImgMediaSource* FirstCameraImageSource = InCaptureData->ImageSequences[0];
 	const UImgMediaSource* SecondCameraImageSource = InCaptureData->ImageSequences[1];
@@ -312,12 +288,6 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	int32 NumberOfImages = 0;
 	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, ImageDimensions, NumberOfImages);
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
-	StereoCalibrator->AddCamera(FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
-
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
-	StereoCalibrator->AddCamera(SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
-
 	FString FirstCameraImagePath;
 	TArray<FString> FirstCameraImageNames;
 	FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(FirstCameraImageSource, FirstCameraImagePath, FirstCameraImageNames);
@@ -328,20 +298,76 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	if (FirstCameraImageNames.Num() != SecondCameraImageNames.Num())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, 
-			   TEXT("Number of frames for stereo camera pair is different:\n%s: %d \n%s: %d)"), 
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error,
+			   TEXT("Number of frames for stereo camera pair is different:\n%s: %d \n%s: %d)"),
 			   *FirstCameraName, FirstCameraImageNames.Num(), *SecondCameraName, SecondCameraImageNames.Num());
 		return false;
 	}
+
+	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
+	StereoCalibrator->AddCamera(FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
+
+	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
+	StereoCalibrator->AddCamera(SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
+
+	bCamerasConfigured = true;
+	return bCamerasConfigured;
+}
+
+bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions)
+{
+	if (!Config)
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Calibration generator is not initialized"));
+		return false;
+	}
+
+	TValueOrError<void, FString> OptionsValidity = InOptions->CheckOptionsValidity();
+	if (OptionsValidity.HasError())
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid options for stereo calibration process: %s"), *OptionsValidity.GetError());
+		return false;
+	}
+
+	if (!bCamerasConfigured)
+	{
+		ConfigureCameras(InCaptureData);
+	}
+
+	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
+	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
 
 	using namespace UE::MetaHuman::Private;
 	TSharedPtr<FCalibrationNotificationManager> NotificationManager = MakeShared<FCalibrationNotificationManager>();
 	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationDetectionInProgress", "MetaHumanCalibrationGenerator: Waiting for checkerboard pattern detection..."));
 
-	FDetectedFrames DetectedValidFrames = DetectPatterns(InCaptureData, InOptions);
+	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFrames = PatternDetector->GetDetectedFrames();
+
+	if (DetectedFrames.IsEmpty())
+	{
+		TPair<TArray<FString>, TArray<FString>> SelectedFramePaths;
+		if (!InOptions->SelectedFrames.IsEmpty())
+		{
+			SelectedFramePaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
+			{
+				return InOptions->SelectedFrames.Contains(InFrameIndex);
+			});
+		}
+		else
+		{
+			SelectedFramePaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
+			{
+				return (InFrameIndex % InOptions->SampleRate) == 0;
+			});
+		}
+
+		PatternDetector->DetectPatterns({ FirstCameraName, SecondCameraName }, SelectedFramePaths, InOptions->SharpnessThreshold);
+
+		DetectedFrames = PatternDetector->GetDetectedFrames();
+	}
 
 	static constexpr int32 MinimumRequiredFrames = 3;
-	bool bDetectionSuccess = !DetectedValidFrames.IsEmpty() && (DetectedValidFrames.Num() >= MinimumRequiredFrames);
+	bool bDetectionSuccess = !DetectedFrames.IsEmpty() && (DetectedFrames.Num() >= MinimumRequiredFrames);
 	
 	NotificationManager->NotificationOnEnd(bDetectionSuccess);
 
@@ -354,7 +380,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationInProgress", "MetaHumanCalibrationGenerator: Waiting for calibration..."));
 	TArray<FCameraCalibration> CameraCalibrations;
 	double OutReprojectionError = 0.0f;
-	bool bResult = StereoCalibrator->Calibrate(DetectedValidFrames, CameraCalibrations, OutReprojectionError);
+	bool bResult = StereoCalibrator->Calibrate(DetectedFrames, CameraCalibrations, OutReprojectionError);
 
 	NotificationManager->NotificationOnEnd(bResult);
 
@@ -375,91 +401,9 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	return true;
 }
 
-UMetaHumanCalibrationGenerator::FDetectedFrames UMetaHumanCalibrationGenerator::DetectPatterns(const UFootageCaptureData* InCaptureData,
-																							   const UMetaHumanCalibrationGeneratorOptions* InOptions)
+FMetaHumanCalibrationPatternDetector* UMetaHumanCalibrationGenerator::GetPatternDetector()
 {
-	using namespace UE::CaptureManager;
-
-	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
-	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
-
-	TArray<FString> FirstCameraImageNames;
-	TArray<FString> SecondCameraImageNames;
-	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames);
-	FImageSequenceUtils::GetImageSequenceFilesFromPath(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames);
-
-	check(FirstCameraImageNames.Num() == SecondCameraImageNames.Num());
-
-	using FDetectedCameraFrames = TArray<TMap<FString, TArray<FVector2D>>>;
-	TMonitor<FDetectedCameraFrames> ValidFrames;
-
-	static constexpr int32 NumberOfThreads = 10;
-	const int32 NumberOfImagesPerThread = FirstCameraImageNames.Num() / NumberOfThreads;
-	const int32 TotalNumberOfImages = FirstCameraImageNames.Num();
-
-	ParallelFor(NumberOfThreads, [&](int32 InChunkIndex)
-	{
-		int32 StartFrameIndex = InChunkIndex * NumberOfImagesPerThread;
-
-		if (StartFrameIndex > TotalNumberOfImages)
-		{
-			return;
-		}
-
-		int32 NumberOfFrames = (StartFrameIndex + NumberOfImagesPerThread) < TotalNumberOfImages ?
-			NumberOfImagesPerThread : FMath::Min(TotalNumberOfImages - NumberOfImagesPerThread, 0);
-
-		const int32 Left = TotalNumberOfImages - (StartFrameIndex + NumberOfImagesPerThread);
-		if (Left < NumberOfImagesPerThread)
-		{
-			NumberOfFrames += Left;
-		}
-
-		for (int32 FrameIndex = StartFrameIndex; FrameIndex < StartFrameIndex + NumberOfFrames; ++FrameIndex)
-		{
-			if ((FrameIndex % InOptions->SampleRate) != 0)
-			{
-				continue;
-			}
-
-			FString FirstCameraImagePath = FPaths::ConvertRelativePathToFull(InCaptureData->ImageSequences[0]->GetFullPath(), FirstCameraImageNames[FrameIndex]);
-			TArray64<uint8> FirstCameraImage = UE::MetaHuman::Private::GetGrayscaleImage(FirstCameraImagePath);
-			if (FirstCameraImage.IsEmpty())
-			{
-				continue;
-			}
-
-			TArray<FVector2D> FirstCameraImageCornerPoints;
-			double FirstCameraImageChessboardSharpness = 0.0;
-
-			bool bFirstCameraDetectResult = StereoCalibrator->DetectPattern(FirstCameraName, FirstCameraImage.GetData(), FirstCameraImageCornerPoints, FirstCameraImageChessboardSharpness);
-
-			FString SecondCameraImagePath = FPaths::ConvertRelativePathToFull(InCaptureData->ImageSequences[1]->GetFullPath(), SecondCameraImageNames[FrameIndex]);
-			TArray64<uint8> SecondCameraImage = UE::MetaHuman::Private::GetGrayscaleImage(SecondCameraImagePath);
-			if (SecondCameraImage.IsEmpty())
-			{
-				continue;
-			}
-
-			TArray<FVector2D> SecondCameraImageCornerPoints;
-			double SecondCameraImageChessboardSharpness = 0.0;
-
-			bool bSecondCameraDetectResult = StereoCalibrator->DetectPattern(SecondCameraName, SecondCameraImage.GetData(), SecondCameraImageCornerPoints, SecondCameraImageChessboardSharpness);
-
-			if (bFirstCameraDetectResult && 
-				bSecondCameraDetectResult && 
-				FirstCameraImageChessboardSharpness < InOptions->SharpnessThreshold &&
-				SecondCameraImageChessboardSharpness < InOptions->SharpnessThreshold)
-			{
-				TMonitor<FDetectedCameraFrames>::FHelper Helper = ValidFrames.Lock();
-				int32 Index = Helper->Emplace();
-				(*Helper)[Index].Emplace(FirstCameraName, FirstCameraImageCornerPoints);
-				(*Helper)[Index].Emplace(SecondCameraName, SecondCameraImageCornerPoints);
-			}
-		}
-	});
-
-	return ValidFrames.Claim();
+	return PatternDetector.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

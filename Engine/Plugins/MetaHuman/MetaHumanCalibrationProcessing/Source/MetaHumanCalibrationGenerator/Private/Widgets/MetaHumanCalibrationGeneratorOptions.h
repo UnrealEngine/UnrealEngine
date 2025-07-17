@@ -31,26 +31,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	bool bAutoSaveAssets = true;
 
+	/** Frames selected for the calibration process */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!IsSelectedFramesEmpty", EditConditionHides))
+	TArray<int32> SelectedFrames;
+
 	/** Rate at which the camera calibration process will sample frames.
 	* 
 	* Example: 30 will use every 30th frame.
 	* 
 	* Note: Low sample rates will take longer for processing to complete.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "IsSelectedFramesEmpty", EditConditionHides))
 	int32 SampleRate = 30;
 
 	/** The width of the checkerboard used to record the calibration footage. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	int32 BoardPatternWidth = 15;
+	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
+	int32 BoardPatternWidth_DEPRECATED = 15;
 
 	/** The width of the checkerboard used to record the calibration footage. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	int32 BoardPatternHeight = 10;
+	UE_DEPRECATED(5.7, "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
+	int32 BoardPatternHeight_DEPRECATED = 10;
 
 	/** The square size of the checkerboard used to record the calibration footage. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta=(Units = "Centimeters"))
-	float BoardSquareSize = 0.75f;
+	UE_DEPRECATED(5.7, "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
+	float BoardSquareSize_DEPRECATED = 0.75f;
 
 	/** Value represents the allowed blurriness (in pixels) of the frame that will be used for calibration process.
 	* If the frame has estimated blurriness higher than this threshold, the frame will be discarded.
@@ -59,4 +66,9 @@ public:
 	float SharpnessThreshold = 5.0f;
 
 	TValueOrError<void, FString> CheckOptionsValidity() const;
+
+private:
+
+	UFUNCTION()
+	bool IsSelectedFramesEmpty() const;
 };
