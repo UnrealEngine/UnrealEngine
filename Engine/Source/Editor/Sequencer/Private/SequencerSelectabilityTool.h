@@ -17,7 +17,8 @@ public:
 		return TEXT("Sequencer Selectability");
 	}
 	virtual bool BoxSelect(FBox& InBox, const bool InSelect) override;
-	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool InSelect) override;
-	virtual void DrawHUD(FEditorViewportClient* const InEditorViewportClient, FViewport* const InViewport, const FSceneView* InView, FCanvas* const InCanvas) override;
+	virtual bool FrustumSelect(const FConvexVolume& InFrustum
+		, FEditorViewportClient* const InEditorViewportClient
+		, const bool InSelect) override;
 	//~ End FModeTool
 };

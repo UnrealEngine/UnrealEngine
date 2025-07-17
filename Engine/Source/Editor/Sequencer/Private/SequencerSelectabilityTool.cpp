@@ -25,7 +25,9 @@ bool FSequencerSelectabilityTool::BoxSelect(FBox& InBox, const bool InSelect)
 	return BoxSelectWorldActors(InBox, GCurrentLevelEditingViewportClient, InSelect);
 }
 
-bool FSequencerSelectabilityTool::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool InSelect)
+bool FSequencerSelectabilityTool::FrustumSelect(const FConvexVolume& InFrustum
+	, FEditorViewportClient* const InEditorViewportClient
+	, const bool InSelect)
 {
 	if (!bSelectionLimited
 		|| !InEditorViewportClient
@@ -43,19 +45,6 @@ bool FSequencerSelectabilityTool::FrustumSelect(const FConvexVolume& InFrustum, 
 	}
 
 	return FrustumSelectWorldActors(InFrustum, InEditorViewportClient, InSelect);
-}
-
-void FSequencerSelectabilityTool::DrawHUD(FEditorViewportClient* const InEditorViewportClient, FViewport* const InViewport, const FSceneView* const InView, FCanvas* InCanvas)
-{
-	if (!bSelectionLimited)
-	{
-		return;
-	}
-
-	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-	const FText HelpText = GetLimitedSelectionText(SequencerCommands.ToggleLimitViewportSelection
-		, LOCTEXT("SequencerSelectionLimitHelpText", "Sequencer Selection Limited"));
-	DrawEnabledTextNotice(InCanvas, HelpText);
 }
 
 #undef LOCTEXT_NAMESPACE
