@@ -21,6 +21,12 @@ float GetSlateHDRUILuminance()
 	return CVar ? CVar->GetFloat() : 300.0f;
 }
 
+int GetSlateHDRUICompositeEOTF()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF"));
+	return CVar ? CVar->GetInt() : 0;
+}
+
 ETextureCreateFlags GetSlateTransientRenderTargetFlags()
 {
 	return ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::FastVRAM
@@ -55,6 +61,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, UISampler)
 		SHADER_PARAMETER(float, UILevel)
 		SHADER_PARAMETER(float, UILuminance)
+		SHADER_PARAMETER(int32, UICompositeEOTF)
 		SHADER_PARAMETER(FVector2f, UITextureSize)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -113,6 +120,7 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->UITextureSize = InputViewport.Extent;
 	PassParameters->UILevel = GetSlateHDRUILevel();
 	PassParameters->UILuminance = GetSlateHDRUILuminance();
+	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
 
 	TShaderMapRef<FCompositeHDRForBlurPS> PixelShader(ShaderMap, PermutationVector);
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeHDR"), FeatureLevel, OutputViewport, InputViewport, PixelShader, PassParameters);

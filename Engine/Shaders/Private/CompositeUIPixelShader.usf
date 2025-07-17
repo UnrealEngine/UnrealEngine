@@ -32,21 +32,12 @@ SamplerState SceneSampler;
 
 float UILevel;
 float UILuminance;
+int UICompositeEOTF;
 
-// Invert the encoding applied by the ApplyGammaCorrection function.
+// Apply "EOTF" on SDR UI for HDR composition.
 float3 LinearizeColor(float3 EncodedColor)
 {
-	#if MAC
-		// Note, MacOSX native output is raw gamma 2.2 not sRGB!
-		return pow(EncodedColor, 2.2);
-	#else
-		#if USE_709
-			// Didn't profile yet if the branching version would be faster (different linear segment).
-			return Rec709ToLinear(EncodedColor);
-		#else
-			return sRGBToLinear(EncodedColor);
-		#endif
-	#endif
+	return (UICompositeEOTF == 0) ? pow(EncodedColor, 2.4) : sRGBToLinear(EncodedColor);
 }
 
 static const float ScRGBScaleFactor = 80.0f; // used to convert between ScRGB and nits

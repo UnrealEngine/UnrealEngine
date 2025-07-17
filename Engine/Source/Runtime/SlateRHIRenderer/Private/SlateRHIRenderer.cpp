@@ -84,6 +84,14 @@ static TAutoConsoleVariable<float> CVarHDRUILuminance(
 	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int> CVarHDRUICompositeEOTF(
+	TEXT("r.HDR.UI.CompositeEOTF"),
+	0,
+	TEXT("EOTF used when compositing the UI layer:\n")
+	TEXT("0: BT.1886 to match similar viewing conditions specified by Rec. 2100\n")
+	TEXT("1: sRGB\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarUICompositeMode(
 	TEXT("r.HDR.UI.CompositeMode"),
 	1,
@@ -582,6 +590,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, UIWriteMaskTexture)
 	SHADER_PARAMETER(float, UILevel)
 	SHADER_PARAMETER(float, UILuminance)
+	SHADER_PARAMETER(int32, UICompositeEOTF)
 	SHADER_PARAMETER(float, ColorVisionDeficiencyType)
 	SHADER_PARAMETER(float, ColorVisionDeficiencySeverity)
 	SHADER_PARAMETER(float, bCorrectDeficiency)
@@ -850,6 +859,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 			CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
 			CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
 			CommonParameters.UILuminance = CVarHDRUILuminance.GetValueOnRenderThread();
+			CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 			CommonParameters.ColorVisionDeficiencySeverity = (float)GSlateColorDeficiencySeverity;
 			CommonParameters.ColorVisionDeficiencyType = (float)GSlateColorDeficiencyType;
 			CommonParameters.bSimulateCorrectionWithDeficiency = GSlateShowColorDeficiencyCorrectionWithDeficiency ? 1.0f : 0.0f;
