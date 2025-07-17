@@ -440,12 +440,12 @@ bool FMediaPlayerUENode::Close()
 	// Must be done in game thread
 	check(IsInGameThread());
 
-	if (VideoPlayer && VideoPlayer->IsPlaying()) // IsPlaying prevents crash when closing down on editor exit
+	if (VideoPlayer)
 	{
 		VideoPlayer->Close();
 	}
 
-	if (AudioPlayer && AudioPlayer->IsPlaying()) // IsPlaying prevents crash when closing down on editor exit
+	if (AudioPlayer)
 	{
 		AudioPlayer->Close();
 	}

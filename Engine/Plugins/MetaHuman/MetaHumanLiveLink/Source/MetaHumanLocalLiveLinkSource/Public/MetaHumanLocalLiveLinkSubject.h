@@ -28,6 +28,7 @@ public:
 	void SendLatestUpdate();
 
 	void RemoveSubject();
+	void ReloadSubject();
 
 	enum class ETimeSource : uint8
 	{

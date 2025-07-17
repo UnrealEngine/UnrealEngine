@@ -111,6 +111,22 @@ void FMetaHumanLocalLiveLinkSubject::RemoveSubject()
 	});
 }
 
+void FMetaHumanLocalLiveLinkSubject::ReloadSubject()
+{
+	AsyncTask(ENamedThreads::GameThread, [this]() {
+		if (!bStopTask)
+		{
+			Stop();
+
+			FLiveLinkSubjectPreset Preset = LiveLinkClient->GetSubjectPreset({ SourceGuid, SubjectName }, nullptr);
+
+			LiveLinkClient->RemoveSubject_AnyThread({ SourceGuid, SubjectName });
+
+			LiveLinkClient->CreateSubject(Preset);
+		}
+	});
+}
+
 void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
 	if (bStopTask)
