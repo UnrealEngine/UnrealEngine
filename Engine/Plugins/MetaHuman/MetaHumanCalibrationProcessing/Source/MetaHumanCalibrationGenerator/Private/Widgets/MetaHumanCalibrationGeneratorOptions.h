@@ -45,17 +45,17 @@ public:
 	int32 SampleRate = 30;
 
 	/** The width of the checkerboard used to record the calibration footage. */
-	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	int32 BoardPatternWidth_DEPRECATED = 15;
 
 	/** The width of the checkerboard used to record the calibration footage. */
-	UE_DEPRECATED(5.7, "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UE_DEPRECATED(5.7, "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Pattern Height is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	int32 BoardPatternHeight_DEPRECATED = 10;
 
 	/** The square size of the checkerboard used to record the calibration footage. */
-	UE_DEPRECATED(5.7, "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.");
+	UE_DEPRECATED(5.7, "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	float BoardSquareSize_DEPRECATED = 0.75f;
 
