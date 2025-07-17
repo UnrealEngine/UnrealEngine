@@ -165,9 +165,9 @@ FInterpolationExtents FCachedInterpolation::ComputeExtents(FFrameTime From, FFra
 		FFrameTime Solutions[1];
 		const int32 NumSolutions = Derivative.SolveWithin(From, To, 0.0, Solutions);
 		check(NumSolutions <= 1);
-		for (int32 Index = 0; Index < NumSolutions; ++Index)
+		if (NumSolutions > 0)
 		{
-			Extents.AddPoint(Quadratic->Evaluate(Solutions[Index]), Solutions[Index]);
+			Extents.AddPoint(Quadratic->Evaluate(Solutions[0]), Solutions[0]);
 		}
 	}
 	else if (const FCubicInterpolation* Cubic = Data.TryGet<FCubicInterpolation>())

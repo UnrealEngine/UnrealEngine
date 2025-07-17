@@ -210,17 +210,17 @@ namespace PCGSubdivisionBase
 			}
 
 			int NumConcreteModules = Submodule.GetNumRepeat();
-			int NumRepeatModules = 0;
+			bool bHasRepeatModule = false;
 
 			if (NumConcreteModules == PCGGrammar::InfiniteRepetition)
 			{
 				NumConcreteModules = 0;
-				NumRepeatModules = 1;
+				bHasRepeatModule = true;
 			}
 			else if (NumConcreteModules == PCGGrammar::AtLeastOneRepetition)
 			{
 				NumConcreteModules = 1;
-				NumRepeatModules = 1;
+				bHasRepeatModule = true;
 			}
 
 			for (int C = 0; C < NumConcreteModules; ++C)
@@ -229,7 +229,7 @@ namespace PCGSubdivisionBase
 				ExpandedSubmodule.bSkipExpansion = false;
 			}
 
-			for (int R = 0; R < NumRepeatModules; ++R)
+			if (bHasRepeatModule)
 			{
 				TModuleInstance<T>& ExpandedSubmodule = ExpandedModules.Emplace_GetRef(&Submodule);
 				ExpandedSubmodule.bSkipExpansion = true;
