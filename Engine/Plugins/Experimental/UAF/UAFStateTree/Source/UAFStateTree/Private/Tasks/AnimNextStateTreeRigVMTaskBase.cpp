@@ -54,7 +54,8 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 				InstanceData->FunctionHandle = RigVMAsset->GetFunctionHandle(InternalEventName);
 			}
 
-			if (!ensure(InstanceData->FunctionHandle.IsValid() && ResultIndex != INDEX_NONE))
+			// See below, for now ignore index as we fire and forget on tasks
+			if (!ensure(InstanceData->FunctionHandle.IsValid() /*&& ResultIndex != INDEX_NONE*/))
 			{
 				return EStateTreeRunStatus::Failed;
 			}

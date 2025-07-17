@@ -36,7 +36,10 @@ void FRigVMEdGraphConnectionDrawingPolicy::ResetIncompatiblePinDrawState(const T
 		{
 			if(URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(Pin->GetOwningNode()))
 			{
-				RigNode->GetModel()->PrepareCycleChecking(nullptr, true);
+				if (URigVMGraph* ModelGraph = RigNode->GetModel())
+				{
+					ModelGraph->PrepareCycleChecking(nullptr, true);
+				}
 			}
 		}
 	}

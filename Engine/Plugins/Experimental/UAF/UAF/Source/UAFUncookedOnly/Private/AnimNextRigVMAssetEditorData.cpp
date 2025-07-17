@@ -810,9 +810,12 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNext
 			// Don't create internal variables for execution IO, visible only, or hidden pins. Those types do not need variable nodes in the graph.
 			if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
 			{
-				FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
-				InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
-				InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+				if (Argument.IsCPPTypeObjectValid())
+				{
+					FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
+					InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+					InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+				}
 			}
 		}
 	}
@@ -891,7 +894,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
 		{
 			// Execution context is captured as arg pins, skip those for internal variable gen
-			if (Argument.Direction == ERigVMPinDirection::IO)
+			if (Argument.Direction == ERigVMPinDirection::IO || !Argument.IsCPPTypeObjectValid())
 			{
 				continue;
 			}
