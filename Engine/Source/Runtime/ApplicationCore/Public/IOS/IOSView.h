@@ -80,7 +80,12 @@ APPLICATIONCORE_API
 	BOOL bSecureTextEntry;
 	
 	volatile int KeyboardShowCount;
-	NSUInteger SupportedInterfaceOrientations;
+
+#if !PLATFORM_TVOS
+	UIInterfaceOrientationMask SupportedInterfaceOrientations;
+	// the orientation for the current frame we are displaying, or 0 if none is available
+	UIInterfaceOrientationMask LastFrameInterfaceOrientationMask;
+#endif
 }
 
 #if WITH_ACCESSIBILITY
@@ -134,6 +139,13 @@ APPLICATIONCORE_API
 @interface IOSViewController : UIViewController
 #endif
 {
-
 }
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+-(void)notifyPresentAfterRotateOrientationMask : (UIInterfaceOrientationMask)NewOrientationMask withSizeX : (unsigned int)SizeX withSizeY : (unsigned int)SizeY;
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations_Internal;
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations;
+#endif
+
 @end

@@ -210,46 +210,52 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
     
 }
 
-void FIOSApplication::CacheDisplayMetrics()
-{
 #if !PLATFORM_TVOS
+void FIOSApplication::CacheDisplayMetrics(UIInterfaceOrientation Orientation)
+{
+	CachedOrientation = Orientation;
+	//todo: rotate insets to match given orientation
 	CachedInsets = [[[[UIApplication sharedApplication] delegate] window] safeAreaInsets];
-	CachedOrientation = [[[[[UIApplication sharedApplication] delegate] window] windowScene] interfaceOrientation];
-#endif
 }
+#endif
 
 TSharedRef< FGenericWindow > FIOSApplication::MakeWindow()
 {
 	return FIOSWindow::Make();
 }
 
-#if !PLATFORM_TVOS
-void FIOSApplication::OrientationChanged(UIInterfaceOrientation orientation)
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+
+void FIOSApplication::OrientationChanged(UIInterfaceOrientation NewOrientation)
 {
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FIOSApplication::OrientationChanged: %d\n"), NewOrientation);
+
 	// queue up the size as we see it now all the way to the RHI 
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
+	 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+		FIOSApplication* App = AppDelegate.IOSApplication;
+		
 		__block FPlatformRect WindowRect;
 		dispatch_sync(dispatch_get_main_queue(), ^{
+			App->CacheDisplayMetrics(NewOrientation);	// Requires UI Thread
 			WindowRect = FIOSWindow::GetScreenRect();	// Requires UI Thread
 		});
 
 		int32 WindowWidth = WindowRect.Right - WindowRect.Left;
 		int32 WindowHeight = WindowRect.Bottom - WindowRect.Top;
-		
-	 	FIOSApplication* App = [IOSAppDelegate GetDelegate].IOSApplication;
+
+		// reize viewport
 		App->GetMessageHandler()->OnSizeChanged(App->Windows[0], WindowWidth, WindowHeight, false);
 		App->GetMessageHandler()->OnResizingWindow(App->Windows[0]);
-		
-		dispatch_sync(dispatch_get_main_queue(), ^{
-			App->CacheDisplayMetrics();	// Requires UI Thread
-		});
-	 	
+		 	
 		FDisplayMetrics DisplayMetrics;
 		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 		App->BroadcastDisplayMetricsChanged(DisplayMetrics);
 		FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
-	 	return true;
+
+		FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Broadcast((int32)[IOSAppDelegate ConvertFromUIInterfaceOrientation:NewOrientation]);
+		return true;
 	 }];
 }
 #endif

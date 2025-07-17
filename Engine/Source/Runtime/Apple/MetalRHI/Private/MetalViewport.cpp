@@ -18,6 +18,7 @@
 #include "Mac/CocoaWindow.h"
 #include "Mac/CocoaThread.h"
 #else
+#include "IOS/IOSApplication.h"
 #include "IOS/IOSAppDelegate.h"
 #endif
 #include "RenderCommandFence.h"
@@ -82,7 +83,7 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 static FCriticalSection ViewportsMutex;
 static TSet<FMetalViewport*> Viewports;
 
-FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat Format)
+FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
 	: Device(InDevice)
 	, Drawable{nullptr}
 	, BackBuffer{nullptr, nullptr}
@@ -93,6 +94,10 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	, FrameAvailable{0}
 	, LastCompleteFrame{nullptr}
 	, bIsFullScreen{bInIsFullscreen}
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	, SizeX(InSizeX)
+	, SizeY(InSizeY)
+#endif
 #if PLATFORM_MAC
 	, View{nullptr}
 #endif
@@ -136,7 +141,19 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 		[[Window standardWindowButton:NSWindowCloseButton] setAction:@selector(performClose:)];
 	});
 #endif
-	Resize(InSizeX, InSizeY, bInIsFullscreen, Format);
+
+	Resize(InSizeX, InSizeY, bInIsFullscreen, InFormat);
+
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	// An orientation change from LandscapeLeft to LandscapeRight won't trigger a SetRes, so we need to react to an orientation change here
+	OrientationChangedHandle = FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.AddLambda([this](int32 ScreenOrientation)
+	{
+		if ([IOSAppDelegate GetMaskFromEDeviceScreenOrientation:((EDeviceScreenOrientation)ScreenOrientation)] != OrientationMask)
+		{
+			Resize(SizeX, SizeY, bIsFullScreen, Format);
+		}
+	});
+#endif
 	
 	{
 		FScopeLock Lock(&ViewportsMutex);
@@ -161,6 +178,10 @@ FMetalViewport::~FMetalViewport()
 		Viewports.Remove(this);
 	}
 	
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Remove(OrientationChangedHandle);
+#endif
+
 	BackBuffer[0].SafeRelease();	// when the rest of the engine releases it, its framebuffers will be released too (those the engine knows about)
 	BackBuffer[1].SafeRelease();
 	check(!IsValidRef(BackBuffer[0]));
@@ -188,14 +209,14 @@ uint32 FMetalViewport::GetViewportIndex(EMetalViewportAccessFlag Accessor) const
 	}
 }
 
-void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat Format)
+void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
 {
 	bIsFullScreen = bInIsFullscreen;
 	uint32 Index = GetViewportIndex(EMetalViewportAccessGame);
 	
-	bool bUseHDR = GRHISupportsHDROutput && Format == GRHIHDRDisplayOutputFormat;
+	bool bUseHDR = GRHISupportsHDROutput && InFormat == GRHIHDRDisplayOutputFormat;
 	
-    MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Format].PlatformFormat;
+    MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[InFormat].PlatformFormat;
 	
     ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
         [Viewport = this](FRHICommandListImmediate& RHICmdList)
@@ -203,7 +224,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
             GRHICommandList.GetImmediateCommandList().BlockUntilGPUIdle();
         });
     
-	if (IsValidRef(BackBuffer[Index]) && Format != BackBuffer[Index]->GetFormat())
+	if (IsValidRef(BackBuffer[Index]) && InFormat != BackBuffer[Index]->GetFormat())
 	{
 		// Really need to flush the RHI thread & GPU here...
 		AddRef();
@@ -245,6 +266,10 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	// (even though Apple's HDR displays are P3)
 	// and its compositor will do the conversion.
 	{
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+		__block UIInterfaceOrientationMask CachedOrientationMask;
+#endif
+
 		dispatch_sync(dispatch_get_main_queue(), ^{
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			FIOSView* IOSView = AppDelegate.IOSView;
@@ -257,7 +282,19 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 			}
 			
 			[IOSView UpdateRenderWidth:InSizeX andHeight:InSizeY];
-		});
+			
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+			CachedOrientationMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:(FIOSApplication::CachedOrientation)];
+#endif
+	});
+
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+		// Cache new size and orientation
+		SizeX = InSizeX;
+		SizeY = InSizeY;
+		Format = InFormat;
+		OrientationMask = CachedOrientationMask;
+#endif
 	}
 #endif
 
@@ -268,7 +305,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		TRefCountPtr<FMetalSurface> DoubleBuffer;
 
 		FRHITextureCreateDesc CreateDesc =
-			FRHITextureCreateDesc::Create2D(TEXT("BackBuffer"), InSizeX, InSizeY, Format)
+			FRHITextureCreateDesc::Create2D(TEXT("BackBuffer"), InSizeX, InSizeY, InFormat)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable);
 		
@@ -459,7 +496,29 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
 		CurrentLayer.displaySyncEnabled = bLockToVsync || (!(IsRunningGame() && bIsFullScreen));
 	}
 #endif
-	
+
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	extern bool GIOSDelayRotationUntilPresent;
+	if (GIOSDelayRotationUntilPresent)
+	{
+		// If this frame is at a new orientation, notify to allow rotation to the new orientation
+		if (OrientationMask != OldOrientationMask)
+		{
+			OldOrientationMask = OrientationMask;
+
+			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+			uint32 ViewportSizeX = SizeX;
+			uint32 ViewportSizeY = SizeY;
+			UIInterfaceOrientationMask ViewportOrientationMask = OrientationMask;
+
+			// dispatched sync so the main queue can take a snapshot of the view in the old orientation before we complete presenting, to crossfade
+			dispatch_sync(dispatch_get_main_queue(), ^{
+				[AppDelegate.IOSController notifyPresentAfterRotateOrientationMask:ViewportOrientationMask withSizeX:ViewportSizeX withSizeY:ViewportSizeY];
+			});
+		}
+	}
+#endif
+
 	LastCompleteFrame = GetBackBuffer(EMetalViewportAccessRHI);
 	FPlatformAtomics::InterlockedExchange(&FrameAvailable, 1);
 	

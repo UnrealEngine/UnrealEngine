@@ -98,6 +98,15 @@ FAutoConsoleVariableRef CVarNotificationActivationProtocolKey(
 		ECVF_Default
 );
 
+#if !PLATFORM_TVOS
+bool GIOSDelayRotationUntilPresent = 1;
+FAutoConsoleVariableRef CVarDelayRotationUntilPresent(
+		TEXT("ios.DelayRotationUntilPresent"),
+		GIOSDelayRotationUntilPresent,
+		TEXT("Whether to delay device rotation handling until we have a frame available at the new orientation (default=1).\n"),
+		ECVF_Default);
+#endif
+
 
 static void SignalHandler(int32 Signal, struct __siginfo* Info, void* Context)
 {
@@ -227,11 +236,11 @@ bool FIOSCoreDelegates::PassesPushNotificationFilters(NSDictionary* Payload)
 @synthesize AlertResponse;
 @synthesize bDeviceInPortraitMode;
 @synthesize bEngineInit;
+@synthesize bPlatformInit;
 @synthesize OSVersion;
 
 @synthesize Window;
 @synthesize IOSView;
-@synthesize SlateController;
 @synthesize timer;
 @synthesize IdleTimerEnableTimer;
 @synthesize IdleTimerEnablePeriod;
@@ -299,7 +308,6 @@ static IOSAppDelegate* CachedDelegate = nil;
 #endif
 	[Window release];
 	[IOSView release];
-	[SlateController release];
 	[timer release];
 #if WITH_ACCESSIBILITY
 	if (AccessibilityCacheTimer != nil)
@@ -363,6 +371,14 @@ static IOSAppDelegate* CachedDelegate = nil;
 #endif
 
 	self.bEngineInit = true;
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	// Ask iOS to re-evaluate allowed orientations if we change the ios.DelayRotationUntilPresent
+	CVarDelayRotationUntilPresent->OnChangedDelegate().AddLambda([](IConsoleVariable* Variable)
+	{
+		[IOSAppDelegate UpdateSupportedInterfaceOrientations];
+	});
+#endif
 
 	// put a render thread job to turn off the splash screen after the first render flip
 	if (GShowSplashScreen)
@@ -1011,18 +1027,6 @@ static IOSAppDelegate* CachedDelegate = nil;
     return self.ThermalState;
 }
 
-- (UIViewController*) IOSController
-{
-	// walk the responder chain until we get to a VC
-	UIResponder *Responder = IOSView;
-	while (Responder != nil && ![Responder isKindOfClass:[UIViewController class]])
-	{
-		Responder = [Responder nextResponder];
-	}
-	return (UIViewController*)Responder;
-}
-
-
 bool GIsSuspended = 0;
 - (void)ToggleSuspend:(bool)bSuspend
 {
@@ -1038,6 +1042,9 @@ bool GIsSuspended = 0;
 	{
         FIOSPlatformRHIFramePacer::Resume();
 		FAppEntry::Resume();
+
+		// Check rotation state after returning from background
+		[self didRotate:nil];
 	}
     
 	if (IOSView && IOSView->bIsInitialized)
@@ -1066,6 +1073,7 @@ bool GIsSuspended = 0;
 {
 	self.bDeviceInPortraitMode = false;
 	self.bEngineInit = false;
+	self.bPlatformInit = false;
 
 	return YES;
 }
@@ -1089,6 +1097,12 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	self.InterfaceOrientation = [self.Window.windowScene interfaceOrientation];
 	self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(self.InterfaceOrientation);
 	printf("========= This app is in %s mode\n", self.bDeviceInPortraitMode ? "PORTRAIT" : "LANDSCAPE");
+
+#if !PLATFORM_VISIONOS
+	// Register for device orientation changes
+	[[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didRotate:) name:UIDeviceOrientationDidChangeNotification object:nil];
+#endif
 #endif
 
 	// check OS version to make sure we have the API
@@ -1138,9 +1152,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 	Center.delegate = self;
-	// Register for device orientation changes
-	[[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didRotate:) name:UIDeviceOrientationDidChangeNotification object:nil];
 
 #if !UE_BUILD_SHIPPING
 	// make a history buffer
@@ -1436,40 +1447,118 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 
 - (void) didRotate:(NSNotification *)notification
 {   
-#if !PLATFORM_TVOS &&!PLATFORM_VISIONOS
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	// get the interface orientation
 	
 	if(GIsSuspended)
 	{
 		return;
 	}
+		
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate windowScene=%d device=%d bPlatformInit=%d\n"), (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation, bPlatformInit);
 	
-	NSLog(@"didRotate orientation = %d", (int)[self.Window.windowScene interfaceOrientation]);
-	
-    UIInterfaceOrientation Orientation = [self.Window.windowScene interfaceOrientation];
-	self.InterfaceOrientation = Orientation;
-	
-    if (self.bEngineInit)
+    if (self.bPlatformInit)
     {
-		FFunctionGraphTask::CreateAndDispatchWhenReady([Orientation]()
+		UIInterfaceOrientationMask PotentialMask;
+		UIInterfaceOrientation NewOrientation = self.InterfaceOrientation;
+		if (GIOSDelayRotationUntilPresent)
 		{
-			FIOSApplication* Application = [IOSAppDelegate GetDelegate].IOSApplication;
-			Application->OrientationChanged(Orientation);
-			FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Broadcast((int32)[IOSAppDelegate ConvertFromUIInterfaceOrientation:Orientation]);
+			UIInterfaceOrientationMask AllowedMask = [self.IOSController supportedInterfaceOrientations_Internal];
 
-			//we also want to fire off the safe frame event
-			FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+			// See if we support the current device orientation
+			UIInterfaceOrientation PotentialOrientation = [IOSAppDelegate GetUIInterfaceOrientationFromUIDeviceOrientation: [UIDevice currentDevice].orientation];	
+			PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
+			if (PotentialOrientation != UIInterfaceOrientationUnknown && (PotentialMask & AllowedMask) != 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using device orientation\n"));
+				NewOrientation = PotentialOrientation;
+			}
+			else
+			{
+				// If not, check if we support the current windowScene interfaceOrientation. It could have been programmatically set.
+				PotentialOrientation = [self.Window.windowScene interfaceOrientation];
+				PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
+				if ((PotentialMask & AllowedMask) != 0)
+				{
+					NewOrientation = PotentialOrientation;
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using windowScene interfaceOrientation\n"));
+				}
+				else
+				{			
+					// Force rotation to the first allowed orientation
+					if ((AllowedMask & UIInterfaceOrientationMaskLandscape) == UIInterfaceOrientationMaskLandscape)
+					{
+						FString PreferredLandscapeOrientation;
+						GConfig->GetString(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("PreferredLandscapeOrientation"), PreferredLandscapeOrientation, GEngineIni);
+						
+						// Preferred default is LandscapeRight as per 
+						if (PreferredLandscapeOrientation.Equals("LandscapeLeft"))
+						{
+							NewOrientation =  UIInterfaceOrientationLandscapeLeft;
+							PotentialMask = UIInterfaceOrientationMaskLandscapeLeft;
+						}
+						else
+						{
+							NewOrientation =  UIInterfaceOrientationLandscapeRight;
+							PotentialMask = UIInterfaceOrientationMaskLandscapeRight;
+						}
+					}
+					else if (AllowedMask & UIInterfaceOrientationMaskLandscapeRight)
+					{
+						NewOrientation =  UIInterfaceOrientationLandscapeRight;
+						PotentialMask = UIInterfaceOrientationMaskLandscapeRight;
+					}
+					else if (AllowedMask & UIInterfaceOrientationMaskLandscapeLeft)
+					{
+						NewOrientation =  UIInterfaceOrientationLandscapeLeft;
+						PotentialMask = UIInterfaceOrientationMaskLandscapeLeft;
+					}
+					else if (AllowedMask & UIInterfaceOrientationMaskPortrait)
+					{
+						NewOrientation = UIInterfaceOrientationPortrait;
+						PotentialMask = UIInterfaceOrientationMaskPortrait;
+					}
+					else if (AllowedMask & UIInterfaceOrientationMaskPortraitUpsideDown)
+					{
+						NewOrientation = UIInterfaceOrientationPortraitUpsideDown;
+						PotentialMask = UIInterfaceOrientationMaskPortraitUpsideDown;
+					}
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using first allowed orientation\n"));
+				}
+			}
+		}
+		else
+		{
+			NewOrientation = [self.Window.windowScene interfaceOrientation];
+		}
+
+		if (self.InterfaceOrientation != NewOrientation)
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: rotating to new orientation %d\n"), (int)NewOrientation);
+
+			self.InterfaceOrientation = NewOrientation;
+			FIOSApplication* Application = self.IOSApplication;
+			FIOSView* View = self.IOSView;
+			IOSViewController* Controller = self.IOSController;
+			
+			FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application, View, Controller, PotentialMask]()
+			{
+				Application->OrientationChanged(NewOrientation);
+			}, TStatId(), NULL, ENamedThreads::GameThread);
+		}
 	}
 	else
 	{
+		UIInterfaceOrientation NewOrientation = [self.Window.windowScene interfaceOrientation];
+		self.InterfaceOrientation = NewOrientation;
+
 		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
 			FIOSApplication* Application = [IOSAppDelegate GetDelegate].IOSApplication;
-			Application->OrientationChanged(Orientation);
-			FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Broadcast((int32)[IOSAppDelegate ConvertFromUIInterfaceOrientation:Orientation]);
+			Application->OrientationChanged(NewOrientation);
+			FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Broadcast((int32)[IOSAppDelegate ConvertFromUIInterfaceOrientation:NewOrientation]);
 
-			//we also want to fire off the safe frame event
+			// we also want to fire off the safe frame event
 			FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
 			return true;
 		}];
@@ -1846,6 +1935,66 @@ extern double GCStartTime;
 		case UIInterfaceOrientationLandscapeLeft : return EDeviceScreenOrientation::LandscapeLeft; break;
 		case UIInterfaceOrientationLandscapeRight : return EDeviceScreenOrientation::LandscapeRight; break;
 	}
+}
+
++(UIInterfaceOrientation) GetUIInterfaceOrientationFromUIDeviceOrientation:(UIDeviceOrientation)Orientation
+{
+	switch(Orientation)
+	{
+		default:
+		case UIDeviceOrientationUnknown : return UIInterfaceOrientationUnknown; break;
+		case UIDeviceOrientationPortrait : return UIInterfaceOrientationPortrait; break;
+		case UIDeviceOrientationPortraitUpsideDown : return UIInterfaceOrientationPortraitUpsideDown; break;
+		// Note UIDeviceOrientation and UIInterfaceOrientation have have lansdcape left and right switched
+		// https://developer.apple.com/documentation/uikit/uiinterfaceorientation
+		case UIDeviceOrientationLandscapeLeft : return UIInterfaceOrientationLandscapeRight; break;
+		case UIDeviceOrientationLandscapeRight : return UIInterfaceOrientationLandscapeLeft; break;
+	}
+}
+
++(UIInterfaceOrientationMask) GetMaskFromUIInterfaceOrientation:(UIInterfaceOrientation)Orientation
+{
+	switch(Orientation)
+	{
+		default:
+		case UIInterfaceOrientationUnknown : return UIInterfaceOrientationMaskAll; break;
+		case UIInterfaceOrientationPortrait : return UIInterfaceOrientationMaskPortrait; break;
+		case UIInterfaceOrientationPortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
+		case UIInterfaceOrientationLandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
+		case UIInterfaceOrientationLandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+	}
+}
+
++(UIInterfaceOrientationMask) GetMaskFromEDeviceScreenOrientation:(EDeviceScreenOrientation)Orientation
+{
+	switch(Orientation)
+	{
+		default:
+		case EDeviceScreenOrientation::Unknown : return UIInterfaceOrientationMaskAll; break;
+		case EDeviceScreenOrientation::Portrait : return UIInterfaceOrientationMaskPortrait; break;
+		case EDeviceScreenOrientation::PortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
+		case EDeviceScreenOrientation::LandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
+		case EDeviceScreenOrientation::LandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+	}
+}
+
++(void)UpdateSupportedInterfaceOrientations;
+{
+	dispatch_async(dispatch_get_main_queue(),
+	^{
+		if (@available(iOS 16.0, visionOS 1.0, *))
+		{
+			[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
+		}
+		else
+		{
+// Deprecated iOS16 - suppress warning if deployment target	>= iOS16
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+			[UIViewController attemptRotationToDeviceOrientation];
+#pragma clang diagnostic pop
+		}
+	});
 }
 
 void HandleReceivedNotification(UNNotification* notification)

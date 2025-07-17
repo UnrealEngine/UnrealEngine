@@ -111,8 +111,6 @@ namespace FAppEntry
 
 @class FIOSView;
 @class IOSViewController;
-@class SlateOpenGLESViewController;
-
 
 #ifndef SWIFT_IMPORT
 APPLICATIONCORE_API
@@ -140,20 +138,18 @@ APPLICATIONCORE_API
 @property (retain) NSArray* SwiftLayerViewports;
 #endif
 
+/** The view containing the game contents */
 @property (retain) FIOSView* IOSView;
 
 #ifndef SWIFT_IMPORT
 @property class FIOSApplication* IOSApplication;
 #endif
 
-/** The controller to handle rotation of the view */
-@property (readonly) UIViewController* IOSController;
+/** The controller for the main view */
+@property (retain) IOSViewController* IOSController;
 
 /** The view controlled by the auto-rotating controller */
 @property (retain) UIView* RootView;
-
-/** The controller to handle rotation of the view */
-@property (retain) SlateOpenGLESViewController* SlateController;
 
 /** The value of the alert response (atomically set since main thread and game thread use it */
 @property (assign) int AlertResponse;
@@ -163,6 +159,7 @@ APPLICATIONCORE_API
 
 @property bool bDeviceInPortraitMode;
 
+/** splash screen view controller */
 @property (retain) UIViewController* viewController;
 
 @property (retain) NSTimer* timer;
@@ -194,6 +191,9 @@ APPLICATIONCORE_API
 
 /** True if the engine has been initialized */
 @property (atomic) bool bEngineInit;
+/** True after the end of FAppEntry::PlatformInit */
+@property (atomic) bool bPlatformInit;
+
 
 /** Delays game initialization slightly in case we have a URL launch to handle */
 @property (retain) NSTimer* CommandLineParseTimer;
@@ -246,9 +246,18 @@ APPLICATIONCORE_API
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS && !defined(SWIFT_IMPORT)
   +(EDeviceScreenOrientation) ConvertFromUIInterfaceOrientation:(UIInterfaceOrientation)Orientation;
+  +(UIInterfaceOrientation) GetUIInterfaceOrientationFromUIDeviceOrientation:(UIDeviceOrientation)Orientation;
+  +(UIInterfaceOrientationMask) GetMaskFromUIInterfaceOrientation:(UIInterfaceOrientation)Orientation;
+  +(UIInterfaceOrientationMask) GetMaskFromEDeviceScreenOrientation:(EDeviceScreenOrientation)Orientation;
+#endif
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+  +(void)UpdateSupportedInterfaceOrientations;
 #endif
 
 -(bool)IsUpdateAvailable;
+
+-(void) didRotate:(NSNotification*)notification;
 
 @property (assign) bool bAudioSessionInitialized;
 

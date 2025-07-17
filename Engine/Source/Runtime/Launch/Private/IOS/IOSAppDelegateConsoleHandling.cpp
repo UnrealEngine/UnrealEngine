@@ -10,6 +10,8 @@ extern bool GShowSplashScreen;
 extern bool GDebugConsoleOpen;
 #endif
 
+@class IOSViewController;
+
 @implementation IOSAppDelegate (ConsoleHandling)
 
 #if !UE_BUILD_SHIPPING && !PLATFORM_TVOS
@@ -138,7 +140,7 @@ extern bool GDebugConsoleOpen;
  */
 - (void)ShowAlert:(NSMutableArray*)StringArray
 {
-	UIViewController *ViewController = [IOSAppDelegate GetDelegate].IOSController;
+	UIViewController *ViewController = (UIViewController*)[IOSAppDelegate GetDelegate].IOSController;
 	if (GShowSplashScreen)
 	{
 		if ([[IOSAppDelegate GetDelegate].Window viewWithTag : 200] != nil)

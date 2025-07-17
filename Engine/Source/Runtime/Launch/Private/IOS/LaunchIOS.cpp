@@ -317,9 +317,6 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 	[AppDelegate.Window setRootViewController:IOSController];
 
-	// windows owns it now
-//	[IOSController release];
-
 #if !PLATFORM_TVOS
 	// reset badge count on launch
 	// Deprecated iOS17 - suppress warning if deployment target	> iOS17
@@ -428,6 +425,7 @@ void FAppEntry::PlatformInit()
 	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 	FSystemResolution::RequestResolutionChange(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight, EWindowMode::Fullscreen);
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
+	AppDelegate.bPlatformInit = true;
 }
 
 extern TcpConsoleListener *ConsoleListener;

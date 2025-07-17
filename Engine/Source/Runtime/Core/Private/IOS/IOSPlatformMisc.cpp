@@ -499,30 +499,16 @@ void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewA
 	AllowedDeviceOrientation = NewAllowedDeviceOrientation;
 	
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	[IOSAppDelegate GetDelegate].IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);
-#endif
-	
-	// Notify the view controller about a change in supported interface orientations.
-	
-#if !PLATFORM_TVOS
-	dispatch_async(dispatch_get_main_queue(),
-		^{
-			if (@available(iOS 16.0, visionOS 1.0, *))
-			{
-				[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
-			}
-#if !PLATFORM_VISIONOS
-			else
-			{
-// Deprecated iOS16 - suppress warning if deployment target	>= iOS16
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-				[UIViewController attemptRotationToDeviceOrientation];
-#pragma clang diagnostic pop
-			}
-#endif
-		}
-	);
+	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+	AppDelegate.IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);
+
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] SetAllowedDeviceOrientation mask %d\n"), (int)GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation));
+
+	// Check rotation state
+	[AppDelegate didRotate:nil];
+
+	// Attempt to rotate to desired orientation
+	[IOSAppDelegate UpdateSupportedInterfaceOrientations];
 #endif
 }
 

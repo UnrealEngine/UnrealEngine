@@ -32,8 +32,9 @@ public:
 	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
 
 #if !PLATFORM_TVOS
-	static void OrientationChanged(UIInterfaceOrientation orientation);
-
+#if !PLATFORM_VISIONOS
+	static void OrientationChanged(UIInterfaceOrientation NewOrientation);
+#endif
 	static UIInterfaceOrientation CachedOrientation;
 #endif
 
@@ -73,5 +74,7 @@ private:
 	static FCriticalSection CriticalSection;
 	static bool bOrientationChanged;
 
-	void CacheDisplayMetrics();
+#if !PLATFORM_TVOS
+	void CacheDisplayMetrics(UIInterfaceOrientation Orientation);
+#endif
 };

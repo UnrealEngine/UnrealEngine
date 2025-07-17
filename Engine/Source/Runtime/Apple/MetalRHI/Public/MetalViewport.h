@@ -48,7 +48,7 @@ typedef void (^FMetalViewportPresentHandler)(uint32 CGDirectDisplayID, double Ou
 class FMetalViewport : public FRHIViewport
 {
 public:
-	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat Format);
+	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat InFormat);
 	~FMetalViewport();
 
 	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat Format);
@@ -104,6 +104,15 @@ private:
 	volatile int32 FrameAvailable;
 	TRefCountPtr<FMetalSurface> LastCompleteFrame;
 	bool bIsFullScreen;
+
+#if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS	
+	uint32 SizeX;
+	uint32 SizeY;
+	EPixelFormat Format;
+	UIInterfaceOrientationMask OrientationMask;
+	UIInterfaceOrientationMask OldOrientationMask;
+    FDelegateHandle OrientationChangedHandle;
+#endif
 
 #if PLATFORM_MAC
 	FMetalView* View;
