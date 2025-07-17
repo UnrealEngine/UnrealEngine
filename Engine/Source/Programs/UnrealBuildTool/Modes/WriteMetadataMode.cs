@@ -316,12 +316,9 @@ namespace UnrealBuildTool
 		{
 			foreach (KeyValuePair<string, string> ModulePair in SourceManifest.ModuleNameToFileName)
 			{
-				if (FileReference.Exists(new FileReference(ModulePair.Value)))
+				if (!TargetManifest.ModuleNameToFileName.ContainsKey(ModulePair.Key))
 				{
-					if (!TargetManifest.ModuleNameToFileName.ContainsKey(ModulePair.Key))
-					{
-						TargetManifest.ModuleNameToFileName.Add(ModulePair.Key, ModulePair.Value);
-					}
+					TargetManifest.ModuleNameToFileName.Add(ModulePair.Key, ModulePair.Value);
 				}
 			}
 		}
