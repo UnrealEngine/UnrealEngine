@@ -142,8 +142,8 @@ void FAnimNextAnimGraphModule::StartupModule()
 			ECVF_Default
 		));
 		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("UAF.Module"),
-			TEXT("Dumps statistics about modules to the log."),
+			TEXT("UAF.Systems"),
+			TEXT("Dumps statistics about systems to the log."),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListAnimationGraphs),
 			ECVF_Default
 		));

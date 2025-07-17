@@ -36,7 +36,7 @@ FText FEvaluationProgramTrack::GetDisplayNameInternal() const
 
 void FEvaluationProgramTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const
 {
-	Types.Add({AnimNextModulesName, LOCTEXT("AnimNextModule", "AnimNextModules")});
+	Types.Add({AnimNextModulesName, LOCTEXT("UAFSystems", "UAF Systems")});
 }
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FEvaluationProgramTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const

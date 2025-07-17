@@ -45,7 +45,7 @@ namespace UE::UAF::Editor
 }
 
 // Root asset represented by a component when instantiated
-UCLASS(MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, BlueprintType, DisplayName="UAF System")
 class UAnimNextModule : public UAnimNextSharedVariables
 {
 	GENERATED_BODY()

@@ -201,8 +201,8 @@ private:
 	friend class UAnimNextComponentWorldSubsystem;
 	friend class UE::UAF::Editor::FAssetWizard;
 
-	// The AnimNext module that this component will run
-	UPROPERTY(EditAnywhere, Category="Module")
+	// The UAF system that this component will run
+	UPROPERTY(EditAnywhere, Category="System", DisplayName="System")
 	TObjectPtr<UAnimNextModule> Module = nullptr;
 
 	UPROPERTY(Transient)
@@ -211,11 +211,11 @@ private:
 	// Handle to the registered module
 	UE::UAF::FModuleHandle ModuleHandle;
 
-	// How to initialize the module
-	UPROPERTY(EditAnywhere, Category="Module")
+	// How to initialize the system
+	UPROPERTY(EditAnywhere, Category="System")
 	EAnimNextModuleInitMethod InitMethod = EAnimNextModuleInitMethod::InitializeAndPauseInEditor;
 
-	/** When checked, the module's debug drawing instructions are drawn in the viewport */
+	/** When checked, the system's debug drawing instructions are drawn in the viewport */
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	uint8 bShowDebugDrawing : 1 = false;
 };

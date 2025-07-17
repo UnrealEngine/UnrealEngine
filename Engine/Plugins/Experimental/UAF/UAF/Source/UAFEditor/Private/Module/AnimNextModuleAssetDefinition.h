@@ -15,7 +15,7 @@ class UAssetDefinition_AnimNextModule : public UAssetDefinitionDefault
 
 public:
 	// UAssetDefinition interface
-	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFModule", "UAF Module"); }
+	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFSystem", "UAF System"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,96,48)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextModule::StaticClass(); }
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;

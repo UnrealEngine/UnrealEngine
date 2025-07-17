@@ -135,7 +135,7 @@ bool FAnimNextGraphItemDetails::ValidateName(const FWorkspaceOutlinerItemExport&
 		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
 		if(ExistingEntry && GraphData.GetEntry() != ExistingEntry)
 		{
-			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this module");
+			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this system");
 			return false;
 		}
 

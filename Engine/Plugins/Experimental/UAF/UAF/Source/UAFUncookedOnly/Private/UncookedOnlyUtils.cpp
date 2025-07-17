@@ -373,19 +373,19 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 		URigVMNode* CopyProxyVariablesNode = Controller->AddUnitNode(FRigUnit_CopyModuleProxyVariables::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(200, 0.0f), FString(), false);
 		if(CopyProxyVariablesNode == nullptr)
 		{
-			InSettings.ReportError(TEXT("Could not spawn Copy Module Proxy Variables node"));
+			InSettings.ReportError(TEXT("Could not spawn Copy System Proxy Variables node"));
 			return;
 		}
 		URigVMPin* CopyProxyVariablesExecPin = CopyProxyVariablesNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 		if(ExecPin == nullptr)
 		{
-			InSettings.ReportError(TEXT("Could not find execute pin on Copy Module Proxy Variables node"));
+			InSettings.ReportError(TEXT("Could not find execute pin on Copy System Proxy Variables node"));
 			return;
 		}
 		bool bLinkAdded = Controller->AddLink(ExecuteBindingsExecPin, CopyProxyVariablesExecPin, false);
 		if(!bLinkAdded)
 		{
-			InSettings.ReportError(TEXT("Could not link Copy Module Proxy Variables node"));
+			InSettings.ReportError(TEXT("Could not link Copy System Proxy Variables node"));
 			return;
 		}
 		ExecPin = CopyProxyVariablesExecPin;
