@@ -1553,7 +1553,7 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 			GetToolManager()->PostInvalidation();
 		}
 
-
+		AccumulatedTriangleROI.Append(AccumulatedTriangleROIArray);
 	};
 	
 	ProcessPerTickStamps(
