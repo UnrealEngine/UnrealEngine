@@ -12,10 +12,11 @@ public class AudioWidgets : ModuleRules
 		(
 			new string[]
 			{
-				"Core",
-				"UMG",
 				"AudioAnalyzer",
-				"AudioSynesthesia"
+				"AudioSynesthesia",
+				"AudioWidgetsCore",
+				"Core",
+				"UMG"
 			}
 		);
 

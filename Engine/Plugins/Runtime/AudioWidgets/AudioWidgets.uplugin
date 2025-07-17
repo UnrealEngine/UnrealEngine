@@ -14,7 +14,17 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": false,
 	"Installed": false,
+	"SupportedPrograms": [ "UnrealInsights" ],
 	"Modules": [
+		{
+			"Name": "AudioWidgetsCore",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "Default",
+			"ProgramAllowList":
+			[
+				"UnrealInsights"
+			]
+		},
 		{
 			"Name": "AudioWidgets",
 			"Type": "Runtime",
