@@ -105,13 +105,7 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 							continue;
 						}
 
-						// Hide node types related to control flow, unless it's enabled
-						if (Class->HasMetaData("MaterialControlFlow"))
-						{
-							continue;
-						}
-
-						if (!bMaterialTranslatorEnableNew && Class->HasMetaData("MaterialNewHLSLGenerator"))
+						if (!bMaterialTranslatorEnableNew && Class->HasMetaData("NewMaterialTranslator"))
 						{
 							continue;
 						}

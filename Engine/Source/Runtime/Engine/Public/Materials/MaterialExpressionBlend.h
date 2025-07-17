@@ -16,7 +16,7 @@ enum class EMaterialExpressionBlendMode : uint8
 	UseB,
 };
 
-UCLASS(MinimalAPI, CollapseCategories, HideCategories = Object)
+UCLASS(MinimalAPI, CollapseCategories, HideCategories = Object, meta=(NewMaterialTranslator))
 class UMaterialExpressionBlend : public UMaterialExpression
 {
 	GENERATED_BODY()

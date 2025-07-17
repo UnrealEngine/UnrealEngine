@@ -10,7 +10,7 @@
 #include "MaterialExpressionIfThenElse.generated.h"
 
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta=(NewMaterialTranslator))
 class UMaterialExpressionIfThenElse : public UMaterialExpression
 {
 	GENERATED_BODY()

@@ -267,7 +267,7 @@ class UMaterialExpression : public UObject
 	 * @param	Compiler - UMaterial compiler that knows how to handle this expression.
 	 * @return	Index to the new FMaterialCompiler::CodeChunk entry for this expression
 	 */	
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) { return INDEX_NONE; }
+	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex);
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) { return Compile(Compiler, OutputIndex); }
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;

@@ -28,7 +28,7 @@ struct FMaterialExpressionAggregateEntry
 	FExpressionInput Input;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta=(NewMaterialTranslator))
 class UMaterialExpressionAggregate : public UMaterialExpression
 {
 	GENERATED_BODY()

@@ -802,6 +802,16 @@ FString UMaterialExpression::GetAssetPathName() const
 }
 
 #if WITH_EDITOR
+
+int32 UMaterialExpression::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (GetClass()->HasMetaData("NewMaterialTranslator"))
+	{
+		Compiler->Errorf(TEXT("Unsupported expression '%s'."), *GetName());
+	}
+	return INDEX_NONE;
+}
+
 void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpression*>& SrcExpressions, const TArray<UMaterialExpressionComment*>& SrcExpressionComments, 
 	UMaterial* Material, UMaterialFunction* EditFunction, TArray<UMaterialExpression*>& OutNewExpressions, TArray<UMaterialExpression*>& OutNewComments)
 {

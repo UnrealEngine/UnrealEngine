@@ -106,7 +106,7 @@ void WriteOutMaterialExpressions(FDiagnosticTableWriterCSV& CsvFile)
 			{
 				const bool bClassDeprecated = Class->HasAnyClassFlags(CLASS_Deprecated);
 				const bool bControlFlow = Class->HasMetaData("MaterialControlFlow");
-				const bool bNewHLSLGenerator = Class->HasMetaData("MaterialNewHLSLGenerator");
+				const bool bNewHLSLGenerator = Class->HasMetaData("NewMaterialTranslator");
 
 				// If the expression is listed in the material node creation dropdown menu
 				// See class exclusions in:
