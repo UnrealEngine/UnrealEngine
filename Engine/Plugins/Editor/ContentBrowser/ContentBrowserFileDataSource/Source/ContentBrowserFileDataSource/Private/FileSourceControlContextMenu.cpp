@@ -697,12 +697,11 @@ void FFileSourceControlContextMenuState::NextAsyncState()
 	case EAsyncState::None:
 		if (TrySetAsyncState(EAsyncState::None, EAsyncState::TryCacheCanExecute))
 		{
-			Async(EAsyncExecution::ThreadPool, [this, This = AsShared()]()
+			Async(EAsyncExecution::TaskGraphMainThread, [this, This = AsShared()]()
 			{
 				TryCacheCanExecuteVars(SelectedFiles, &PathsWithUnknownState);
 
-				// Source control operations have to be started from the main thread
-				Async(EAsyncExecution::TaskGraphMainThread, [this, This = AsShared()]() { NextAsyncState(); });
+				NextAsyncState();
 			});
 		}
 		break;
@@ -752,7 +751,7 @@ void FFileSourceControlContextMenuState::TryCacheCanExecuteVars(const TArray<FSt
 	const bool bUsesCheckout = SourceControlProvider.UsesCheckout();
 	const bool bUsesFileRevisions = SourceControlProvider.UsesFileRevisions();
 
-	// Check the SCC state for each package in the selected paths
+	// Check the SCC state for each package in the selected paths - this needs to happen on the main thread
 	TArray<FSourceControlStateRef> SelectedStates;
 	if (SourceControlProvider.GetState(InSelectedPaths, SelectedStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
 	{
