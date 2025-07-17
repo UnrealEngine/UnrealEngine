@@ -56,7 +56,7 @@ void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray
 	OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*StateMachineGraph)));
 
 	// Recurse up to add the Event Handlers of the parent state node (if any)
-	GetStateBindingDescs(Cast<USceneStateMachineStateNode>(StateMachineGraph->GetOuter()), OutBindingDescs, CategoryName);
+	GetStateBindingDescs(StateMachineGraph->GetParentStateNode(), OutBindingDescs, CategoryName);
 }
 
 FSceneStateBindingDesc CreateBindingDesc(const USceneStateBlueprint& InBlueprint)

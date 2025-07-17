@@ -7,7 +7,10 @@
 #include "StructUtils/PropertyBag.h"
 #include "SceneStateMachineGraph.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 class USceneStateMachineEntryNode;
+class USceneStateMachineStateNode;
 
 UCLASS(MinimalAPI, HideCategories=(Graph))
 class USceneStateMachineGraph : public UEdGraph
@@ -19,37 +22,50 @@ public:
 
 	USceneStateMachineGraph();
 
-	SCENESTATEMACHINEGRAPH_API static FOnParametersChanged::RegistrationType& OnParametersChanged();
+	UE_API static FOnParametersChanged::RegistrationType& OnParametersChanged();
 
-	SCENESTATEMACHINEGRAPH_API void NotifyParametersChanged();
+	UE_API void NotifyParametersChanged();
 
-	SCENESTATEMACHINEGRAPH_API USceneStateMachineEntryNode* GetEntryNode() const;
+	UE_API USceneStateMachineEntryNode* GetEntryNode() const;
+
+	/** Returns the parent node if it's a state machine nested in a state node*/
+	UE_API USceneStateMachineStateNode* GetParentStateNode() const;
+
+	/** Returns whether the state machine is at the root level (i.e. directly under the blueprint and not nested under a state node) */
+	UE_API bool IsRootStateMachine() const;
 
 	//~ Begin UEdGraph
-	SCENESTATEMACHINEGRAPH_API virtual void AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode) override;
+	UE_API virtual void AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode) override;
 	//~ End UEdGraph
 
 	//~ Begin UObject
-	SCENESTATEMACHINEGRAPH_API virtual void PostInitProperties() override;
-	SCENESTATEMACHINEGRAPH_API virtual void PostLoad() override;
-	SCENESTATEMACHINEGRAPH_API virtual void PostDuplicate(bool bInDuplicateForPIE) override;
-	SCENESTATEMACHINEGRAPH_API virtual void PostEditImport() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bInDuplicateForPIE) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject
 
 	/** Called to set a new unique id for parameters (e.g. after duplicating) */
 	void GenerateNewParametersId();
 
+	/** Category of the State Machine */
+	UPROPERTY(EditAnywhere, Category="State Machine")
+	FText Category;
+
 	/** Identifier for the Parameters Struct Id */
-	UPROPERTY(VisibleAnywhere, Category="Scene State")
+	UPROPERTY(VisibleAnywhere, Category="State Machine")
 	FGuid ParametersId;
 
-	UPROPERTY(EditAnywhere, Category="Scene State")
+	UPROPERTY(EditAnywhere, Category="State Machine")
 	FInstancedPropertyBag Parameters;
 
 	/** The run-mode for the State Machine. Currently only applies to Top-Level State Machines */
-	UPROPERTY(EditAnywhere, Category="Scene State")
+	UPROPERTY(EditAnywhere, Category="State Machine")
 	ESceneStateMachineRunMode RunMode = ESceneStateMachineRunMode::Auto;
 
 private:
 	static FOnParametersChanged OnParametersChangedDelegate;
 };
+
+#undef UE_API

@@ -62,6 +62,9 @@ private:
 
 	void OnGraphActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, ESelectInfo::Type InSelectionType);
 
+	/** Called when dragging the graph action entry */
+	FReply OnGraphActionDragged(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, const FPointerEvent& InMouseEvent);
+
 	bool ShouldProcessGraph(UEdGraph* InGraph) const;
 
 	void CollectGraphActionsRecursive(UEdGraph* InGraph, FText InCategory, int32 InGraphType, FGraphActionListBuilderBase& OutActions);
@@ -81,6 +84,9 @@ private:
 	void ExecuteGraphAction(const TSharedPtr<FEdGraphSchemaAction>& InAction);
 
 	bool CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> InSelectedNodeWeak) const;
+
+	/** Called when a category target item has been renamed */
+	void OnCategoryTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TWeakPtr<FGraphActionNode> InTargetAction);
 
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime) override;

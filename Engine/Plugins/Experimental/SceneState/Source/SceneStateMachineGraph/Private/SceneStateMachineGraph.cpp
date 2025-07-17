@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateMachineGraph.h"
+#include "Engine/Blueprint.h"
 #include "Nodes/SceneStateMachineEntryNode.h"
+#include "Nodes/SceneStateMachineStateNode.h"
 #include "SceneStateBindingUtils.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 
 USceneStateMachineGraph::FOnParametersChanged USceneStateMachineGraph::OnParametersChangedDelegate;
 
@@ -44,6 +47,16 @@ USceneStateMachineEntryNode* USceneStateMachineGraph::GetEntryNode() const
 	}
 
 	return LastEntryNode;
+}
+
+USceneStateMachineStateNode* USceneStateMachineGraph::GetParentStateNode() const
+{
+	return Cast<USceneStateMachineStateNode>(GetOuter());
+}
+
+bool USceneStateMachineGraph::IsRootStateMachine() const
+{
+	return !!Cast<UBlueprint>(GetOuter());
 }
 
 void USceneStateMachineGraph::AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode)
@@ -95,6 +108,19 @@ void USceneStateMachineGraph::PostEditImport()
 {
 	Super::PostEditImport();
 	GenerateNewParametersId();
+}
+
+void USceneStateMachineGraph::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, Category))
+	{
+		if (UBlueprint* const Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(this))
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		}
+	}
 }
 
 void USceneStateMachineGraph::GenerateNewParametersId()

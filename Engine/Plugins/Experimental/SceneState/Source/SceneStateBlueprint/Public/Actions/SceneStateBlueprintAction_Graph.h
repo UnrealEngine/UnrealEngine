@@ -5,6 +5,8 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Textures/SlateIcon.h"
 
+#define UE_API SCENESTATEBLUEPRINT_API
+
 namespace UE::SceneState::Graph
 {
 
@@ -12,37 +14,31 @@ struct FBlueprintAction_Graph : public FEdGraphSchemaAction_K2Graph
 {
 	FBlueprintAction_Graph() = default;
 
-	explicit FBlueprintAction_Graph(EEdGraphSchemaAction_K2Graph::Type InType
-		, const FText& InNodeCategory
-		, const FText& InMenuDesc
-		, const FText& InToolTip
-		, const FSlateIcon& InIcon
-		, const int32 InGrouping
-		, const int32 InSectionID = 0)
-		: FEdGraphSchemaAction_K2Graph(InType, InNodeCategory, InMenuDesc, InToolTip, InGrouping, InSectionID)
-		, Icon(InIcon)
+	struct FArguments
 	{
-	}
+		UEdGraph* Graph = nullptr;
+		EEdGraphSchemaAction_K2Graph::Type GraphType = EEdGraphSchemaAction_K2Graph::Graph;
+		FText Category;
+		FSlateIcon Icon;
+		int32 Grouping = 0;
+		int32 SectionID = 0;
+	};
+	UE_API explicit FBlueprintAction_Graph(const FArguments& InArgs);
 
-	static FName StaticGetTypeId()
-	{
-		static FName Type = TEXT("FEdGraphSchemaAction");
-		return Type;
-	}
+	UE_API static FName StaticGetTypeId();
 
 	//~ Begin FEdGraphSchemaAction
-	virtual const FSlateBrush* GetPaletteIcon() const override
-	{
-		return Icon.GetIcon();
-	}
-
-	virtual FName GetTypeId() const override
-	{
-		return StaticGetTypeId();
-	}
+	UE_API virtual const FSlateBrush* GetPaletteIcon() const override;
+	UE_API virtual FName GetTypeId() const override;
+	UE_API virtual void MovePersistentItemToCategory(const FText& InNewCategory) override;
+	UE_API virtual int32 GetReorderIndexInContainer() const override;
+	UE_API virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
 	//~ End FEdGraphSchemaAction
 
-	const FSlateIcon Icon;
+private:
+	FSlateIcon Icon;
 };
 
 } // UE::SceneState::Editor
+
+#undef UE_API

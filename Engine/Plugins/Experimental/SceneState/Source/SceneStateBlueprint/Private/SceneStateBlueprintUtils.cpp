@@ -130,4 +130,41 @@ void CreateBlueprintVariables(USceneStateBlueprint* InBlueprint, TArrayView<UE::
 	}
 }
 
+int32 FindIndexOfGraphInParent(UEdGraph* InGraph)
+{
+	if (USceneStateBlueprint* Blueprint = Cast<USceneStateBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+	{
+		// Only consider top-level state machines as reorderable.
+		const int32 Index = Blueprint->StateMachineGraphs.IndexOfByKey(InGraph);
+		if (Index != INDEX_NONE)
+		{
+			return Index;
+		}
+	}
+	return FBlueprintEditorUtils::FindIndexOfGraphInParent(InGraph);
+}
+
+bool MoveGraph(UEdGraph* InGraph, int32 InTargetIndex)
+{
+	USceneStateBlueprint* Blueprint = Cast<USceneStateBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph));
+	if (!Blueprint)
+	{
+		return false;
+	}
+
+	// Deal with State Machine Graphs
+	const int32 CurrentIndex = Blueprint->StateMachineGraphs.IndexOfByKey(InGraph);
+	if (CurrentIndex != INDEX_NONE && CurrentIndex != InTargetIndex && Blueprint->StateMachineGraphs.IsValidIndex(InTargetIndex))
+	{
+		Blueprint->Modify();
+		Blueprint->StateMachineGraphs.Insert(InGraph, InTargetIndex);
+		Blueprint->StateMachineGraphs.RemoveAt(CurrentIndex < InTargetIndex ? CurrentIndex : CurrentIndex + 1);
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		return true;
+	}
+
+	// Deal with Other Graphs in Blueprint
+	return FBlueprintEditorUtils::MoveGraphBeforeOtherGraph(InGraph, InTargetIndex, /*bDontRecompile*/true);
+}
+
 } // namespace UE::SceneState::Graph

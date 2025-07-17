@@ -16,32 +16,47 @@ namespace UE::SceneState::Editor
 
 void FStateMachineGraphCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
-	TSharedRef<IPropertyHandle> StateMachineIdHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, ParametersId));
-	TSharedRef<IPropertyHandle> ParametersHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, Parameters));
-	TSharedRef<IPropertyHandle> RunModeHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, RunMode));
+	const TArray<TWeakObjectPtr<USceneStateMachineGraph>> Graphs = InDetailBuilder.GetObjectsOfTypeBeingCustomized<USceneStateMachineGraph>();
 
+	const TSharedRef<IPropertyHandle> CategoryHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, Category));
+	const TSharedRef<IPropertyHandle> StateMachineIdHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, ParametersId));
+	const TSharedRef<IPropertyHandle> ParametersHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, Parameters));
+	const TSharedRef<IPropertyHandle> RunModeHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateMachineGraph, RunMode));
+
+	CategoryHandle->MarkHiddenByCustomization();
 	StateMachineIdHandle->MarkHiddenByCustomization();
 	ParametersHandle->MarkHiddenByCustomization();
 	RunModeHandle->MarkHiddenByCustomization();
 
 	// Listen to Parameter Changes to broadcast change
-	{
-		TArray<TWeakObjectPtr<USceneStateMachineGraph>> Graphs = InDetailBuilder.GetObjectsOfTypeBeingCustomized<USceneStateMachineGraph>();
-		ParametersHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(this,
-			[Graphs = MoveTemp(Graphs)]()
+	ParametersHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(this,
+		[Graphs]()
+		{
+			for (TWeakObjectPtr<USceneStateMachineGraph> GraphWeak : Graphs)
 			{
-				for (TWeakObjectPtr<USceneStateMachineGraph> GraphWeak : Graphs)
+				if (USceneStateMachineGraph* Graph = GraphWeak.Get())
 				{
-					if (USceneStateMachineGraph* Graph = GraphWeak.Get())
-					{
-						Graph->NotifyParametersChanged();
-					}
+					Graph->NotifyParametersChanged();
 				}
-			}));
-	}
+			}
+		}));
 
 	// State Machine Category
 	IDetailCategoryBuilder& StateMachineCategory = InDetailBuilder.EditCategory(TEXT("State Machine"));
+
+	// Show category if there's at least one top-level graph
+	const bool bShowCategory = Graphs.ContainsByPredicate(
+		[](TWeakObjectPtr<USceneStateMachineGraph> InGraphWeak)
+		{
+			USceneStateMachineGraph* Graph = InGraphWeak.Get();
+			return Graph && Graph->IsRootStateMachine();
+		});
+
+	if (bShowCategory)
+	{
+		StateMachineCategory.AddProperty(CategoryHandle);
+	}
+
 	StateMachineCategory.AddProperty(RunModeHandle);
 
 	FGuid StateMachineId;

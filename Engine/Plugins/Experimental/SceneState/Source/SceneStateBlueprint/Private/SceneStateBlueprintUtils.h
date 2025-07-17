@@ -46,4 +46,10 @@ namespace UE::SceneState::Graph
 	 */
 	void CreateBlueprintVariables(USceneStateBlueprint* InBlueprint, TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InPropertyCreationDescs);
 
+	/** Finds the index of the specified graph in the parent (if it is not reorderable, then we will return INDEX_NONE) */
+	int32 FindIndexOfGraphInParent(UEdGraph* InGraph);
+
+	/** Reorders the specified graph to be at the given target index in the parent */
+	bool MoveGraph(UEdGraph* InGraph, int32 InTargetIndex);
+
 } // UE::SceneState::Graph

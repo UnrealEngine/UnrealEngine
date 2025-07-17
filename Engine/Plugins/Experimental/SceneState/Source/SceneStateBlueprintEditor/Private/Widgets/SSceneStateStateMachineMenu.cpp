@@ -15,7 +15,9 @@
 #include "SceneStateBlueprintEditorStyle.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineGraphSchema.h"
+#include "SceneStateMachineItemDragDropOp.h"
 #include "SceneStateTransitionGraphSchema.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -57,11 +59,13 @@ void SStateMachineMenu::Construct(const FArguments& InArgs, const TSharedRef<FSc
 		.OnCollectAllActions(this, &SStateMachineMenu::CollectGraphActions)
 		.OnCollectStaticSections(this, &SStateMachineMenu::CollectSections)
 		.OnActionSelected(this, &SStateMachineMenu::OnGraphActionSelected)
+		.OnActionDragged(this, &SStateMachineMenu::OnGraphActionDragged)
 		.OnActionDoubleClicked(this, &SStateMachineMenu::OnGraphActionDoubleClicked)
 		.OnContextMenuOpening(this, &SStateMachineMenu::OnContextMenuOpening)
 		.OnGetSectionTitle(this, &SStateMachineMenu::GetSectionTitle)
 		.OnGetSectionWidget(this, &SStateMachineMenu::CreateSectionWidget)
 		.OnCanRenameSelectedAction(this, &SStateMachineMenu::CanRequestRenameOnActionNode)
+		.OnCategoryTextCommitted(this, &SStateMachineMenu::OnCategoryTextCommitted)
 		.DefaultRowExpanderBaseIndentLevel(1)
 		.AlphaSortItems(false)
 		.UseSectionStyling(true);
@@ -247,6 +251,23 @@ void SStateMachineMenu::OnGraphActionSelected(const TArray<TSharedPtr<FEdGraphSc
 	BlueprintEditor->GetInspector()->ShowDetailsForSingleObject(DetailsObject, SKismetInspector::FShowDetailsOptions(DetailsText));
 }
 
+FReply SStateMachineMenu::OnGraphActionDragged(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, const FPointerEvent& InMouseEvent)
+{
+	if (InActions.IsEmpty() || !InActions[0].IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedPtr<FEdGraphSchemaAction>& Action = InActions[0];
+
+	if (Action->GetTypeId() == Graph::FBlueprintAction_Graph::StaticGetTypeId())
+	{
+		return FReply::Handled().BeginDragDrop(FStateMachineItemDragDropOp::New(Action));
+	}
+
+	return FReply::Unhandled();
+}
+
 bool SStateMachineMenu::ShouldProcessGraph(UEdGraph* InGraph) const
 {
 	if (!InGraph)
@@ -301,30 +322,25 @@ void SStateMachineMenu::CollectGraphActionsRecursive(UEdGraph* InGraph, FText In
 		return;
 	}
 
-	FGraphDisplayInfo DisplayInfo;
-	Schema->GetGraphDisplayInformation(*InGraph, DisplayInfo);
+	const Graph::FBlueprintAction_Graph::FArguments Arguments {
+			.Graph = InGraph,
+			.GraphType = static_cast<EEdGraphSchemaAction_K2Graph::Type>(InGraphType),
+			.Category = InCategory,
+			.Icon = FBlueprintEditorStyle::Get().GetGraphSchemaIcon(Schema->GetClass()),
+			.Grouping = 1,
+			.SectionID = NodeSectionID::GRAPH,
+		};
 
-	EEdGraphSchemaAction_K2Graph::Type GraphType = static_cast<EEdGraphSchemaAction_K2Graph::Type>(InGraphType);
-
-	TSharedPtr<Graph::FBlueprintAction_Graph> GraphAction = MakeShared<Graph::FBlueprintAction_Graph>(GraphType
-		, InCategory
-		, DisplayInfo.DisplayName
-		, DisplayInfo.Tooltip
-		, FBlueprintEditorStyle::Get().GetGraphSchemaIcon(Schema->GetClass())
-		, 1
-		, NodeSectionID::GRAPH);
-
-	GraphAction->FuncName = InGraph->GetFName();
-	GraphAction->EdGraph = InGraph;
+	TSharedRef<Graph::FBlueprintAction_Graph> GraphAction = MakeShared<Graph::FBlueprintAction_Graph>(Arguments);
 	OutActions.AddAction(GraphAction);
 
 	if (InCategory.IsEmpty())
 	{
-		InCategory = DisplayInfo.DisplayName;
+		InCategory = GraphAction->GetCategory();
 	}
 	else
 	{
-		InCategory = FText::Format(INVTEXT("{0}|{1}"), InCategory, DisplayInfo.DisplayName);
+		InCategory = FText::Format(INVTEXT("{0}|{1}"), InCategory, GraphAction->GetMenuDescription());
 	}
 
 	for (UEdGraph* SubGraph : InGraph->SubGraphs)
@@ -339,7 +355,10 @@ void SStateMachineMenu::CollectGraphActions(FGraphActionListBuilderBase& OutActi
 	{
 		for (UEdGraph* Graph : Blueprint->StateMachineGraphs)
 		{
-			CollectGraphActionsRecursive(Graph, FText::GetEmpty(), EEdGraphSchemaAction_K2Graph::Type::Graph, OutActions);
+			if (USceneStateMachineGraph* StateMachineGraph = Cast<USceneStateMachineGraph>(Graph))
+			{
+				CollectGraphActionsRecursive(StateMachineGraph, StateMachineGraph->Category, EEdGraphSchemaAction_K2Graph::Type::Graph, OutActions);
+			}
 		}
 	}
 }
@@ -423,6 +442,18 @@ bool SStateMachineMenu::CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> 
 		return false;
 	}
 
+	if (GraphActionNode->IsCategoryNode())
+	{
+		TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
+		GraphActionMenu->GetCategorySubActions(InSelectedNodeWeak, Actions);
+
+		return Actions.ContainsByPredicate(
+			[](const TSharedPtr<FEdGraphSchemaAction>& InAction)
+			{
+				return InAction.IsValid() && InAction->GetPersistentItemDefiningObject().IsPotentiallyEditable();
+			});
+	}
+
 	if (GraphActionNode->IsActionNode())
 	{
 		if (!FBlueprintEditorUtils::IsPaletteActionReadOnly(GraphActionNode->Action, BlueprintEditor))
@@ -432,6 +463,47 @@ bool SStateMachineMenu::CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> 
 	}
 
 	return false;
+}
+
+void SStateMachineMenu::OnCategoryTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TWeakPtr<FGraphActionNode> InTargetAction)
+{
+	const TSharedPtr<FGraphActionNode> TargetAction = InTargetAction.Pin();
+	if (!TargetAction.IsValid())
+	{
+		return;
+	}
+
+	UBlueprint* const Blueprint = GetBlueprint();
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	// Remove excess whitespace and prevent categories with just spaces
+	const FText CategoryName = FText::TrimPrecedingAndTrailing(InText);
+
+	TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
+	GraphActionMenu->GetCategorySubActions(InTargetAction, Actions);
+
+	if (Actions.IsEmpty())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RenameCategory", "Rename Category"));
+	Blueprint->Modify();
+
+	for (const TSharedPtr<FEdGraphSchemaAction>& Action : Actions)
+	{
+		if (Action)
+		{
+			Action->MovePersistentItemToCategory(CategoryName);
+		}
+	}
+
+	RefreshMenu();
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	GraphActionMenu->SelectItemByName(*CategoryName.ToString(), ESelectInfo::OnMouseClick, TargetAction->SectionID, /*bIsCategory*/true);
 }
 
 void SStateMachineMenu::Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime)
