@@ -523,7 +523,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		}
 	}
 
-	// Sync state data should carry over between frames
+	// Some sync state data should carry over between frames
 	for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
 	{
 		bool bShouldAddDefaultData = true;
@@ -541,6 +541,29 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		{
 			SimOutput.SyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
 		}
+	}
+
+	// Make sure any other sync state structs that aren't supposed to be persistent are removed
+	const TArray<TSharedPtr<FMoverDataStructBase>>& AllSyncStructs = SimOutput.SyncState.SyncStateCollection.GetDataArray();
+	for (int32 i = AllSyncStructs.Num()-1; i >= 0; --i)
+	{
+		bool bShouldRemoveStructType = true;
+
+		const UScriptStruct* ScriptStruct = AllSyncStructs[i]->GetScriptStruct();
+
+		for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
+		{
+			if (PersistentSyncEntry.RequiredType == ScriptStruct)
+			{
+				bShouldRemoveStructType = false;
+				break;
+			}
+		}
+
+		if (bShouldRemoveStructType)
+		{
+			SimOutput.SyncState.SyncStateCollection.RemoveDataByType(ScriptStruct);
+		}	
 	}
 
 	SimOutput.AuxState = SimInput.AuxState;
