@@ -216,6 +216,10 @@ FRigElementResolveResult FRigAndConnectionRule::Resolve(const FRigBaseElement* I
 	TSharedPtr<FStructOnScope> Storage;
 	for(const FRigConnectionRuleStash& ChildRule : ChildRules)
 	{
+		if (!ChildRule.IsValid())
+		{
+			continue;
+		}
 		if(const FRigConnectionRule* Rule = ChildRule.Get(Storage))
 		{
 			Result = Rule->Resolve(InTarget, InRuleInput);
@@ -241,6 +245,10 @@ FRigElementResolveResult FRigOrConnectionRule::Resolve(const FRigBaseElement* In
 	TSharedPtr<FStructOnScope> Storage;
 	for(const FRigConnectionRuleStash& ChildRule : ChildRules)
 	{
+		if (!ChildRule.IsValid())
+		{
+			continue;
+		}
 		if(const FRigConnectionRule* Rule = ChildRule.Get(Storage))
 		{
 			Result = Rule->Resolve(InTarget, InRuleInput);

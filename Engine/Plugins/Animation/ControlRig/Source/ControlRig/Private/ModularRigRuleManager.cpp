@@ -264,6 +264,10 @@ void UModularRigRuleManager::FilterByConnectorRules(FWorkData& InOutWorkData)
 	
 	for(const FRigConnectionRuleStash& Stash : Rules)
 	{
+		if (!Stash.IsValid())
+		{
+			continue;
+		}
 		TSharedPtr<FStructOnScope> Storage;
 		const FRigConnectionRule* Rule = Stash.Get(Storage);
 
