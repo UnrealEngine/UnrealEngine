@@ -40,44 +40,49 @@ UNiagaraDataChannelHandler_Global::UNiagaraDataChannelHandler_Global(FObjectInit
 
 void UNiagaraDataChannelHandler_Global::Init(const UNiagaraDataChannel* InChannel)
 {
-	check(InChannel);
 	Super::Init(InChannel);
-	Data = CreateData();
 }
 
 void UNiagaraDataChannelHandler_Global::Cleanup()
 {
 	Data.Reset();
-
 	Super::Cleanup();
 }
 
-void UNiagaraDataChannelHandler_Global::BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Global::BeginFrame(float DeltaTime)
 {
-	Super::BeginFrame(DeltaTime, OwningWorld);
-	Data->BeginFrame(this);
+	Super::BeginFrame(DeltaTime);
+	if(Data)
+	{
+		Data->BeginFrame(this);
+	}
 }
 
-void UNiagaraDataChannelHandler_Global::EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Global::EndFrame(float DeltaTime)
 {
-	Super::EndFrame(DeltaTime, OwningWorld);
-	Data->EndFrame(this);
+	Super::EndFrame(DeltaTime);
+	if (Data)
+	{
+		Data->EndFrame(this);
+	}
 }
 
-void UNiagaraDataChannelHandler_Global::Tick(float DeltaSeconds, ETickingGroup TickGroup, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Global::Tick(float DeltaSeconds, ETickingGroup TickGroup)
 {
 	SCOPE_CYCLE_COUNTER(STAT_DataChannelHandler_Global_Tick);
-	Super::Tick(DeltaSeconds, TickGroup, OwningWorld);
-
-	Data->ConsumePublishRequests(this, TickGroup);
+	Super::Tick(DeltaSeconds, TickGroup);
+	if (Data)
+	{
+		Data->ConsumePublishRequests(this, TickGroup);
+	}
 }
 
 FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler_Global::FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType)
-{
-	if(!Data)
+{	
+	//For more complicated channels we could check the location + bounds of the system instance etc to return some spatially localized data.
+	if(Data.IsValid() == false)
 	{
 		Data = CreateData();
 	}
 	return Data;
-	//For more complicated channels we could check the location + bounds of the system instance etc to return some spatially localized data.
 }

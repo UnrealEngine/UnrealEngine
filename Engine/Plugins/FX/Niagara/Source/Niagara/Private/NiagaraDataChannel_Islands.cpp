@@ -141,9 +141,9 @@ void UNiagaraDataChannelHandler_Islands::Cleanup()
 	Super::Cleanup();
 }
 
-void UNiagaraDataChannelHandler_Islands::BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Islands::BeginFrame(float DeltaTime)
 {
-	Super::BeginFrame(DeltaTime, OwningWorld);
+	Super::BeginFrame(DeltaTime);
 	for (auto It = ActiveIslands.CreateIterator(); It; ++It)
 	{
 		FNDCIsland& Island = IslandPool[*It];
@@ -151,9 +151,9 @@ void UNiagaraDataChannelHandler_Islands::BeginFrame(float DeltaTime, FNiagaraWor
 	}
 }
 
-void UNiagaraDataChannelHandler_Islands::EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Islands::EndFrame(float DeltaTime)
 {
-	Super::EndFrame(DeltaTime, OwningWorld);
+	Super::EndFrame(DeltaTime);
 	const UNiagaraDataChannel_Islands* IslandChannel = GetChannelTyped<const UNiagaraDataChannel_Islands>();
 	for (auto It = ActiveIslands.CreateIterator(); It; ++It)
 	{
@@ -175,9 +175,9 @@ void UNiagaraDataChannelHandler_Islands::EndFrame(float DeltaTime, FNiagaraWorld
 	}
 }
 
-void UNiagaraDataChannelHandler_Islands::Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWorldManager* OwningWorld)
+void UNiagaraDataChannelHandler_Islands::Tick(float DeltaTime, ETickingGroup TickGroup)
 {
-	Super::Tick(DeltaTime, TickGroup, OwningWorld);
+	Super::Tick(DeltaTime, TickGroup);
 
 	//static UEnum* TGEnum = StaticEnum<ETickingGroup>();
 	//UE_LOG(LogNiagara,Warning, TEXT("UNiagaraDataChannelHandler_Islands::Tick - %s"), *TGEnum->GetDisplayNameTextByValue((int32)TickGroup).ToString());

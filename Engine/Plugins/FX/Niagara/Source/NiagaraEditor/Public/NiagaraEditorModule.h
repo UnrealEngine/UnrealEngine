@@ -445,6 +445,10 @@ private:
 	
 	void OnAssetsPreDelete(const TArray<UObject*>& Objects);
 
+	void OnModulesChanged(FName Module, EModuleChangeReason Reason);
+
+	void RegisterDynamicCustomizations();
+
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
@@ -488,6 +492,8 @@ private:
 	FDelegateHandle OnAssetsPreDeleteHandle;
 
 	FDelegateHandle DefaultTrackHandle;
+
+	FDelegateHandle OnModulesChangedHandle;
 	
 	TObjectPtr<USequencerSettings> SequencerSettings;
 
@@ -572,4 +578,7 @@ private:
 	UPackage* TempPackage = nullptr;
 
 	TSharedPtr<UE::Niagara::TraversalCache::FTraversalCache> TraversalCache;
+
+	//Set of dynamic structs we have done registrations for 
+	TSet<FName> RegisteredDynamicStructs;
 };

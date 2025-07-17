@@ -15,15 +15,15 @@ class UK2Node_WriteDataChannel : public UK2Node_DataChannelBase
 public:
 	UK2Node_WriteDataChannel();
 
-	// //~ Begin UEdGraphNode Interface.
-	virtual void AllocateDefaultPins() override;
-	// //~ End UEdGraphNode Interface.
-
 	//~ Begin K2Node Interface
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& InActionRegistrar) const override;
 	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End K2Node Interface
 
-private:
+protected:
+
+	virtual void AddNDCDerivedPins()override;
+
 	UFunction* GetWriteFunctionForType(const FNiagaraTypeDefinition& TypeDef);
+
+	[[nodiscard]] virtual FName GetWriterFunctionName()const{ return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, WriteToNiagaraDataChannel); }
 };

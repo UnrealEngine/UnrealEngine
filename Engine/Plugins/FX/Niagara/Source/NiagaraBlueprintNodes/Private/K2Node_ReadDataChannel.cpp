@@ -24,19 +24,21 @@ UK2Node_ReadDataChannel::UK2Node_ReadDataChannel()
 	FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannelSingle), UNiagaraDataChannelLibrary::StaticClass());
 }
 
-void UK2Node_ReadDataChannel::AllocateDefaultPins()
+void UK2Node_ReadDataChannel::AddNDCDerivedPins()
 {
-	Super::AllocateDefaultPins();
+	Super::AddNDCDerivedPins();
 
-	if (HasValidDataChannel())
+	if (UNiagaraDataChannel* NDC = GetDataChannel())
 	{
-		for (const FNiagaraDataChannelVariable& InVar : GetDataChannel()->GetVariables())
+		for (const FNiagaraDataChannelVariable& InVar : NDC->GetVariables())
 		{
 			if (IgnoredVariables.Contains(InVar.Version))
 			{
 				continue;
 			}
 			UEdGraphPin* NewPin = CreatePin(EGPD_Output, FNiagaraBlueprintUtil::TypeDefinitionToBlueprintType(InVar.GetType()), InVar.GetName());
+
+			NDCDerivedGeneratedPins.Add(NewPin);
 
 #if WITH_EDITORONLY_DATA
 			NewPin->PersistentGuid = InVar.Version;
@@ -45,52 +47,30 @@ void UK2Node_ReadDataChannel::AllocateDefaultPins()
 	}
 }
 
-void UK2Node_ReadDataChannel::GetMenuActions(FBlueprintActionDatabaseRegistrar& InActionRegistrar) const
-{
-	const UClass* ActionKey = GetClass();
-	if (InActionRegistrar.IsOpenForRegistration(ActionKey))
-	{
-		UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
-		InActionRegistrar.AddBlueprintAction(ActionKey, NodeSpawner);
-	}
-}
-
 void UK2Node_ReadDataChannel::ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph)
 {
+	Super::ExpandNode(CompilerContext, SourceGraph);
+
 	const UEdGraphSchema_K2* Schema = CompilerContext.GetSchema();
 	UEdGraphPin* SuccessPin = FindPinChecked(FName("Success"), EGPD_Output);
 	UEdGraphPin* FailurePin = FindPinChecked(FName("Failure"), EGPD_Output);
-	if (!HasValidDataChannel())
-	{
-		// replace function with a noop if we don't have a data channel
-		UK2Node_ExecutionSequence* NoopNode = CompilerContext.SpawnIntermediateNode<UK2Node_ExecutionSequence>(this, SourceGraph);
-		NoopNode->AllocateDefaultPins();
-		
-		CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *NoopNode->GetExecPin());
-		CompilerContext.MovePinLinksToIntermediate(*FailurePin, *NoopNode->GetThenPinGivenIndex(0));
-		Schema->BreakPinLinks(*SuccessPin, false);
-		return;
-	}
-	if (DataChannelVersion != GetDataChannel()->GetVersion())
-	{
-		CompilerContext.MessageLog.Error(*LOCTEXT("StaleNode", "Node is out of sync with the data channel asset, please refresh node to fix up the pins - @@").ToString(), this);
-		return;
-	}
-	ExpandSplitPins(CompilerContext, SourceGraph);
 	
 	// create function call node to init the writer object 
 	UK2Node_CallFunction* CreateReaderNode = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
-	CreateReaderNode->SetFromFunction(UNiagaraDataChannelLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannel)));
+	CreateReaderNode->SetFromFunction(UNiagaraDataChannelLibrary::StaticClass()->FindFunctionByName(GetReaderFunctionName()));
 	CreateReaderNode->AllocateDefaultPins();
 
 	// transfer the input pins over
-	static TArray<TPair<FName, FName>> PinsToTransfer = { {"Channel", "Channel"}, {"SearchParams", "SearchParams"}, {"bReadPreviousFrame", "bReadPreviousFrame"}};
+	static TArray<TPair<FName, FName>> PinsToTransfer = { {"Channel", "Channel"}, {"SearchParams", "SearchParams"}, {"AccessContext", "AccessContext"}, {"bReadPreviousFrame", "bReadPreviousFrame"}};
 	
 	for (TPair<FName, FName> Pair : PinsToTransfer)
 	{
-		UEdGraphPin* OrgInputPin = FindPinChecked(Pair.Key, EGPD_Input);
-		UEdGraphPin* NewInputPin = CreateReaderNode->FindPinChecked(Pair.Value, EGPD_Input);
-		CompilerContext.MovePinLinksToIntermediate(*OrgInputPin, *NewInputPin);
+		UEdGraphPin* OrgInputPin = FindPin(Pair.Key, EGPD_Input);
+		UEdGraphPin* NewInputPin = CreateReaderNode->FindPin(Pair.Value, EGPD_Input);
+		if(OrgInputPin && NewInputPin)
+		{
+			CompilerContext.MovePinLinksToIntermediate(*OrgInputPin, *NewInputPin);
+		}
 	}
 	CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *CreateReaderNode->GetExecPin());
 	if (FindPin(FName("WorldContextObject"), EGPD_Input) && CreateReaderNode->FindPin(FName("WorldContextObject")))

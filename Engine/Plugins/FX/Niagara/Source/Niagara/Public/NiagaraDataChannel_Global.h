@@ -29,9 +29,9 @@ class UNiagaraDataChannelHandler_Global : public UNiagaraDataChannelHandler
 
 	NIAGARA_API virtual void Init(const UNiagaraDataChannel* InChannel) override;
 	NIAGARA_API virtual void Cleanup() override;
-	NIAGARA_API virtual void BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)override;
-	NIAGARA_API virtual void EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)override;
-	NIAGARA_API virtual void Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWorldManager* OwningWorld) override;
+	NIAGARA_API virtual void BeginFrame(float DeltaTime)override;
+	NIAGARA_API virtual void EndFrame(float DeltaTime)override;
+	NIAGARA_API virtual void Tick(float DeltaTime, ETickingGroup TickGroup) override;
 	NIAGARA_API virtual FNiagaraDataChannelDataPtr FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType) override;
 };
 

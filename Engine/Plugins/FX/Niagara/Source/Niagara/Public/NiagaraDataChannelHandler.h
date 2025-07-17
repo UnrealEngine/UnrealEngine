@@ -17,6 +17,7 @@ Some more complex handlers may want to divide up the scene in various different 
 
 class FNiagaraGpuComputeDispatchInterface;
 struct FNiagaraDataChannelData;
+class FNiagaraDataChannelManager;
 
 UCLASS(abstract, BlueprintType, MinimalAPI)
 class UNiagaraDataChannelHandler : public UObject
@@ -34,17 +35,22 @@ public:
 
 	NIAGARA_API virtual void Cleanup();
 
-	NIAGARA_API virtual void BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld);
+	NIAGARA_API virtual void BeginFrame(float DeltaTime);
 
-	NIAGARA_API virtual void EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld);
+	NIAGARA_API virtual void EndFrame(float DeltaTime);
 
-	NIAGARA_API virtual void Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWorldManager* OwningWorld);
+	NIAGARA_API virtual void Tick(float DeltaTime, ETickingGroup TickGroup);
 
 	/** 
-	Finds the correct internal data for this data channel and the given search parameters. For example in some cases this may require a search of several elements of data that correspond to different spacial regions.
+	Legacy FindData that supports old FNiagaraDataChannelSearchParameters path.
+	*/
+	NIAGARA_API virtual FNiagaraDataChannelDataPtr FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType);
+
+	/** 
+	Finds the correct internal data for this data channel and the given access context. For example in some cases this may require a search of several elements of data that correspond to different spacial regions.
 	This shared ptr provides access to Game level data, CPU simulation data and a render thread proxy that can be given to the RT and provides access to GPUSimulaiton data.
 	*/
-	virtual FNiagaraDataChannelDataPtr FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType)  PURE_VIRTUAL(UNiagaraDataChannelHandler::FindData, return nullptr;);
+	NIAGARA_API virtual FNiagaraDataChannelDataPtr FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType);
 
 	const UNiagaraDataChannel* GetDataChannel()const
 	{
@@ -61,8 +67,13 @@ public:
 
 	/** The provided delegate will be called whenever new entries are added to the relevant data channel. This means the delegate can be called multiple times per tick.
 	 * This is only relevant for data published to the game thread, so no gpu data or data that's only visible to niagara systems. */
-	UFUNCTION(BlueprintCallable, Category = "Data Channel")
+	UFUNCTION(BlueprintCallable, Category = "Data Channel", meta=(DisplayName="Subscribe To Data Channel Updates (Legacy)"))
 	NIAGARA_API void SubscribeToDataChannelUpdates(FOnNewNiagaraDataChannelPublish UpdateDelegate, FNiagaraDataChannelSearchParameters SearchParams, int32& UnsubscribeToken);
+	
+	/** The provided delegate will be called whenever new entries are added to the relevant data channel. This means the delegate can be called multiple times per tick.
+	 * This is only relevant for data published to the game thread, so no gpu data or data that's only visible to niagara systems. */
+	UFUNCTION(BlueprintCallable, Category = "Data Channel")
+	NIAGARA_API void SubscribeToDataChannelUpdates_WithContext(FOnNewNiagaraDataChannelPublish UpdateDelegate, FNDCAccessContextInst& AccessContext, int32& UnsubscribeToken);
 
 	UFUNCTION(BlueprintCallable, Category = "Data Channel")
 	NIAGARA_API void UnsubscribeFromDataChannelUpdates(const int32& UnsubscribeToken);
@@ -81,7 +92,15 @@ public:
 	template<typename TAction>
 	void ForEachNDCData(TAction Func);
 
+	/** Returns a pre allocated access context that you can use for accessing this data channel. Only safe to use from the game thread and it is not safe to hold onto this context after your access. */
+	[[nodiscard]] inline FNDCAccessContextInst& GetTransientAccessContext()const;
+
+	void SetOwningWorld(FNiagaraWorldManager* InOwner){ OwningWorld = InOwner; }
 protected:
+
+	FNiagaraWorldManager* OwningWorld = nullptr;
+
+	NIAGARA_API void VerifyAccessContext(FNDCAccessContextInst& AccessContext);
 
 	UPROPERTY()
 	TWeakObjectPtr<const UNiagaraDataChannel> DataChannel;
@@ -108,13 +127,25 @@ private:
 	{
 		FOnNewNiagaraDataChannelPublish OnPublishDelegate;
 		FNiagaraDataChannelSearchParameters SearchParams;
+		FNDCAccessContextInst AccessContext;
 		int32 SubscriptionToken = -1;
 	};
 	TArray<FChannelSubscription> ChannelSubscriptions;
 
 	// used to generate the unsubscribe tokens that are stored in ChannelSubscriptions
 	int32 SubscriberTokens = 0;
+
+	/** A transient access context instance that calling code can use for accessing this Data Channel. GT only*/
+	mutable FNDCAccessContextInst TransientAccessContext;
+	TNDCAccessContextType AccessContextType;
 };
+
+FNDCAccessContextInst& UNiagaraDataChannelHandler::GetTransientAccessContext()const
+{
+	check(IsInGameThread());
+	TransientAccessContext.Init(AccessContextType);//We need to init (or reset) ready for use.
+	return TransientAccessContext;
+}
 
 template<typename TAction>
 void UNiagaraDataChannelHandler::ForEachNDCData(TAction Func)
