@@ -359,7 +359,7 @@ namespace SlateIM
 			return;
 		}
 
-		check(CurrentRoot == nullptr);
+		checkf(CurrentRoot == nullptr, TEXT("There's an active SlateIM Root, are you missing a call to SlateIM::EndRoot()?"));
 
 		ActivatedWidgets.Reset();
 
