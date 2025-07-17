@@ -278,8 +278,14 @@ struct FMoverDataCollection
 		return *(static_cast<T*>(AddDataByType(T::StaticStruct())));
 	}
 
-	/** Adds data to the collection. If an existing data struct of the same type is already there, it will be removed first. */
+	/** Adds this data instance to the collection, taking ownership of it. If an existing data struct of the same type is already there, it will be removed first. */
 	UE_API void AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance);
+
+	/** Adds data to the collection by copying over an existing struct or cloning the provided struct if no matching struct exists. 
+	 *  This is different than AddOrOverwriteData because the instance isn't touched, avoiding memory allocation & array changing if a matching struct exists.
+	 */
+	UE_API void AddDataByCopy(const FMoverDataStructBase* DataInstanceToCopy);
+
 
 	const TArray< TSharedPtr<FMoverDataStructBase> >& GetDataArray() const
 	{

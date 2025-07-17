@@ -319,7 +319,7 @@ namespace UE::ChaosMover
 				{
 					if (SyncDataIt->Get())
 					{
-						WorkingSubstepStartData.SyncState.SyncStateCollection.AddOrOverwriteData(TSharedPtr<FMoverDataStructBase>(SyncDataIt->Get()->Clone()));
+						WorkingSubstepStartData.SyncState.SyncStateCollection.AddDataByCopy(SyncDataIt->Get());
 					}
 				}
 

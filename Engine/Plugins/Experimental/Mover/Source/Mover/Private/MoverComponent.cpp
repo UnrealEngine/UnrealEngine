@@ -532,7 +532,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		{
 			if (const FMoverDataStructBase* PriorFrameData = SimInput.SyncState.SyncStateCollection.FindDataByType(PersistentSyncEntry.RequiredType))
 			{
-				SimOutput.SyncState.SyncStateCollection.AddOrOverwriteData(TSharedPtr<FMoverDataStructBase>(PriorFrameData->Clone()));
+				SimOutput.SyncState.SyncStateCollection.AddDataByCopy(PriorFrameData);
 				bShouldAddDefaultData = false;
 			}
 		}

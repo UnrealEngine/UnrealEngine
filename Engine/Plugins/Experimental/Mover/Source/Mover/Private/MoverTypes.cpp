@@ -285,7 +285,7 @@ void FMoverDataCollection::Interpolate(const FMoverDataCollection& From, const F
 		else
 		{
 			// If only present in From, add the block directly to this collection
-			AddOrOverwriteData(FromElement);
+			AddDataByCopy(FromElement.Get());
 		}
 	}
 
@@ -294,7 +294,7 @@ void FMoverDataCollection::Interpolate(const FMoverDataCollection& From, const F
 	{
 		if (!InterpolatedTypes.Contains(ToElement->GetScriptStruct()))
 		{
-			AddOrOverwriteData(ToElement);
+			AddDataByCopy(ToElement.Get());
 		}
 	}
 }
@@ -310,7 +310,7 @@ void FMoverDataCollection::Merge(const FMoverDataCollection& From)
 		else
 		{
 			// If only present in the previous block, copy it into this block
-			AddOrOverwriteData(FromElement);
+			AddDataByCopy(FromElement.Get());
 		}
 	}
 }
@@ -386,7 +386,7 @@ FMoverDataStructBase* FMoverDataCollection::AddDataByType(const UScriptStruct* D
 	if (ensure(!FindDataByType(DataStructType)))
 	{
 		TSharedPtr<FMoverDataStructBase> NewDataInstance = CreateDataByType(DataStructType);
-		AddOrOverwriteData(NewDataInstance);
+		DataArray.Add(NewDataInstance);
 		return NewDataInstance.Get();
 	}
 	
@@ -398,6 +398,24 @@ void FMoverDataCollection::AddOrOverwriteData(const TSharedPtr<FMoverDataStructB
 {
 	RemoveDataByType(DataInstance->GetScriptStruct());
 	DataArray.Add(DataInstance);
+}
+
+
+void FMoverDataCollection::AddDataByCopy(const FMoverDataStructBase* DataInstanceToCopy)
+{
+	check(DataInstanceToCopy);
+
+	const UScriptStruct* DataScriptStruct = DataInstanceToCopy->GetScriptStruct();
+
+	if (FMoverDataStructBase* ExistingMatchingData = FindDataByType(DataScriptStruct))
+	{
+		DataScriptStruct->CopyScriptStruct(ExistingMatchingData, DataInstanceToCopy, 1);
+
+	}
+	else
+	{
+		DataArray.Add(TSharedPtr<FMoverDataStructBase>(DataInstanceToCopy->Clone()));
+	}
 }
 
 
@@ -581,9 +599,7 @@ DEFINE_FUNCTION(UMoverDataCollectionLibrary::execK2_AddDataToCollection)
 		if (ensure(SourceStructProp && SourceStructProp->Struct && SourceStructProp->Struct->IsChildOf(FMoverDataStructBase::StaticStruct()) && SourceDataAsRawPtr))
 		{
 			FMoverDataStructBase* SourceDataAsBasePtr = reinterpret_cast<FMoverDataStructBase*>(SourceDataAsRawPtr);
-			FMoverDataStructBase* ClonedData = SourceDataAsBasePtr->Clone();
-
-			TargetCollection.AddOrOverwriteData( TSharedPtr<FMoverDataStructBase>(ClonedData) );
+			TargetCollection.AddDataByCopy(SourceDataAsBasePtr);
 		}
 
 		P_NATIVE_END;
