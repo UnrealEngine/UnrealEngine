@@ -54,6 +54,7 @@
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "MovieScene.h"
+#include "UObject/Class.h"
 
 #include "Algo/RemoveIf.h"
 #include "Engine/Font.h"
@@ -319,6 +320,240 @@ namespace
 	}
 }
 
+FTakeRecorderModule::FTakeRecorderModule()
+	: SequencerSettings(nullptr)
+{
+}
+
+void FTakeRecorderModule::StartupModule()
+{
+	FTakeRecorderStyle::Get();
+	FTakeRecorderCommands::Register();
+
+	RegisterDetailCustomizations();
+	RegisterLevelEditorExtensions();
+	RegisterSettings();
+	RegisterSerializedRecorder();
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		if (UToolMenus::TryGet())
+		{
+			RegisterMenus();
+		}
+		else
+		{
+			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTakeRecorderModule::RegisterMenus);
+		}
+		UE::TakeRecorder::Private::InitStatCommands();
+	}
+
+	if (GEditor)
+	{
+		GEditor->OnEditorClose().AddRaw(this, &FTakeRecorderModule::OnEditorClose);
+	}
+#endif
+}
+
+void FTakeRecorderModule::ShutdownModule()
+{
+#if WITH_EDITOR
+	if (GEditor)
+	{
+		GEditor->OnEditorClose().RemoveAll(this);
+	}
+
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+#endif
+
+	FTakeRecorderCommands::Unregister();
+
+	UnregisterDetailCustomizations();
+	UnregisterLevelEditorExtensions();
+	UnregisterSettings();
+	UnregisterSerializedRecorder();
+}
+
+UTakePreset* FTakeRecorderModule::GetPendingTake() const
+{
+	return FindObject<UTakePreset>(nullptr, TEXT("/Temp/TakeRecorder/PendingTake.PendingTake"));
+}
+
+void FTakeRecorderModule::RegisterExternalObject(UObject* InExternalObject)
+{
+	ExternalObjects.Add(InExternalObject);
+	ExternalObjectAddRemoveEvent.Broadcast(InExternalObject, true);
+}
+
+void FTakeRecorderModule::UnregisterExternalObject(UObject* InExternalObject)
+{
+	ExternalObjectAddRemoveEvent.Broadcast(InExternalObject, false);
+	ExternalObjects.Remove(InExternalObject);
+}
+
+FDelegateHandle FTakeRecorderModule::RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension)
+{
+	return SourcesMenuExtenderEvent.Add(InExtension);
+}
+
+void FTakeRecorderModule::RegisterSourcesExtension(const FSourceExtensionData& InData)
+{
+	SourceExtensionData = InData;
+}
+
+void FTakeRecorderModule::UnregisterSourcesExtension()
+{
+	SourceExtensionData = FSourceExtensionData();
+}
+
+void FTakeRecorderModule::UnregisterSourcesMenuExtension(FDelegateHandle Handle)
+{
+	SourcesMenuExtenderEvent.Remove(Handle);
+}
+
+void FTakeRecorderModule::RegisterSettingsObject(UObject* InSettingsObject)
+{
+	GetMutableDefault<UTakeRecorderProjectSettings>()->AdditionalSettings.Add(InSettingsObject);
+}
+
+void FTakeRecorderModule::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (SequencerSettings)
+	{
+		Collector.AddReferencedObject(SequencerSettings);
+	}
+}
+
+void FTakeRecorderModule::RegisterDetailCustomizations()
+{
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.RegisterCustomClassLayout(
+			UTakeRecorderProjectSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateLambda(&MakeShared<FTakeRecorderProjectSettingsCustomization>)
+			);
+	}
+#endif
+}
+
+void FTakeRecorderModule::UnregisterDetailCustomizations()
+{
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->UnregisterCustomClassLayout(UTakeRecorderProjectSettings::StaticClass()->GetFName());
+	}
+}
+
+void FTakeRecorderModule::RegisterLevelEditorExtensions()
+{
+#if WITH_EDITOR
+
+	if (GIsEditor)
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+
+		LevelEditorLayoutExtensionHandle = LevelEditorModule.OnRegisterLayoutExtensions().AddStatic(RegisterLevelEditorLayout);
+
+		if (LevelEditorModule.GetLevelEditorTabManager())
+		{
+			RegisterTabImpl();
+		}
+		else
+		{
+			LevelEditorTabManagerChangedHandle = LevelEditorModule.OnTabManagerChanged().AddStatic(RegisterTabImpl);
+		}
+
+		if (!FModuleManager::Get().IsModuleLoaded("LevelEditor"))
+		{
+			ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddStatic(ModulesChangedCallback);
+		}
+	}
+
+#endif
+}
+
+void FTakeRecorderModule::UnregisterLevelEditorExtensions() const
+{
+#if WITH_EDITOR
+	if (FSlateApplication::IsInitialized())
+	{
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TakeRecorderTabName);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TakesBrowserTabName);
+	}
+#endif
+
+	if(FLevelEditorModule* LevelEditorModulePtr = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	{
+		LevelEditorModulePtr->OnTabManagerChanged().Remove(LevelEditorTabManagerChangedHandle);
+	}
+
+	FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+}
+
+void FTakeRecorderModule::RegisterSettings()
+{
+	RegisterSettingsObject(GetMutableDefault<UMovieSceneTakeSettings>());
+	RegisterSettingsObject(GetMutableDefault<UTakePresetSettings>());
+
+	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
+
+	SettingsModule.RegisterSettings("Project", "Plugins", "Take Recorder",
+		LOCTEXT("ProjectSettings_Label", "Take Recorder"),
+		LOCTEXT("ProjectSettings_Description", "Configure project-wide defaults for take recorder."),
+		GetMutableDefault<UTakeRecorderProjectSettings>()
+	);
+
+	SettingsModule.RegisterSettings("Editor", "ContentEditors", "Take Recorder",
+		LOCTEXT("UserSettings_Label", "Take Recorder"),
+		LOCTEXT("UserSettings_Description", "Configure user-specific settings for take recorder."),
+		GetMutableDefault<UTakeRecorderUserSettings>()
+	);
+
+	SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("TakeRecorderSequenceEditor"));
+
+	GetMutableDefault<UTakeRecorderUserSettings>()->LoadConfig();
+	const bool bSaveRecordedAssetsOverride = CVarTakeRecorderSaveRecordedAssetsOverride.GetValueOnGameThread() != 0;
+	if (bSaveRecordedAssetsOverride)
+	{
+		GetMutableDefault<UTakeRecorderUserSettings>()->Settings.bSaveRecordedAssets = bSaveRecordedAssetsOverride;
+	}
+
+	SettingsModule.RegisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor",
+		LOCTEXT("TakeRecorderSequenceEditorSettingsName", "Take Recorder Sequence Editor"),
+		LOCTEXT("TakeRecorderSequenceEditorSettingsDescription", "Configure the look and feel of the Take Recorder Sequence Editor."),
+		SequencerSettings);
+}
+
+void FTakeRecorderModule::UnregisterSettings()
+{
+	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+	if (SettingsModule)
+	{
+		SettingsModule->UnregisterSettings("Project", "Plugins", "Take Recorder");
+		SettingsModule->UnregisterSettings("Editor",  "ContentEditors", "Take Recorder");
+		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor");
+	}
+}
+
+void FTakeRecorderModule::PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources) const
+{
+	SourcesMenuExtenderEvent.Broadcast(InExtender, InSources);
+}
+
+void FTakeRecorderModule::RegisterSerializedRecorder()
+{
+	SerializedRecorder = MakeShared<FSerializedRecorder>();
+	IModularFeatures::Get().RegisterModularFeature(FSerializedRecorder::ModularFeatureName, SerializedRecorder.Get());
+}
+
+void FTakeRecorderModule::UnregisterSerializedRecorder() const
+{
+	IModularFeatures::Get().UnregisterModularFeature(FSerializedRecorder::ModularFeatureName, SerializedRecorder.Get());
+}
+
 void FTakeRecorderModule::RegisterMenus()
 {
 #if WITH_EDITOR
@@ -406,247 +641,11 @@ void FTakeRecorderModule::RegisterMenus()
 #endif // WITH_EDITOR
 }
 
-FTakeRecorderModule::FTakeRecorderModule()
-	: SequencerSettings(nullptr)
-{
-}
-
-UTakePreset* FTakeRecorderModule::GetPendingTake() const
-{
-	return FindObject<UTakePreset>(nullptr, TEXT("/Temp/TakeRecorder/PendingTake.PendingTake"));
-}
-
-void FTakeRecorderModule::StartupModule()
-{
-	FTakeRecorderStyle::Get();
-	FTakeRecorderCommands::Register();
-
-	RegisterDetailCustomizations();
-	RegisterLevelEditorExtensions();
-	RegisterSettings();
-	RegisterSerializedRecorder();
-
-#if WITH_EDITOR
-	if (GIsEditor)
-	{
-		if (UToolMenus::TryGet())
-		{
-			RegisterMenus();
-		}
-		else
-		{
-			FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTakeRecorderModule::RegisterMenus);
-		}
-		UE::TakeRecorder::Private::InitStatCommands();
-	}
-
-	if (GEditor)
-	{
-		GEditor->OnEditorClose().AddRaw(this, &FTakeRecorderModule::OnEditorClose);
-	}
-#endif
-}
-
 void FTakeRecorderModule::OnEditorClose()
 {
 	if (UTakeRecorder* ActiveRecorder = UTakeRecorder::GetActiveRecorder())
 	{
 		ActiveRecorder->Stop();
-	}
-}
-
-void FTakeRecorderModule::ShutdownModule()
-{
-#if WITH_EDITOR
-	if (GEditor)
-	{
-		GEditor->OnEditorClose().RemoveAll(this);
-	}
-
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-#endif
-
-	FTakeRecorderCommands::Unregister();
-
-	UnregisterDetailCustomizations();
-	UnregisterLevelEditorExtensions();
-	UnregisterSettings();
-	UnregisterSerializedRecorder();
-}
-
-void FTakeRecorderModule::RegisterExternalObject(UObject* InExternalObject)
-{
-	ExternalObjects.Add(InExternalObject);
-	ExternalObjectAddRemoveEvent.Broadcast(InExternalObject, true);
-}
-
-void FTakeRecorderModule::UnregisterExternalObject(UObject* InExternalObject)
-{
-	ExternalObjectAddRemoveEvent.Broadcast(InExternalObject, false);
-	ExternalObjects.Remove(InExternalObject);
-}
-
-void FTakeRecorderModule::RegisterDetailCustomizations()
-{
-#if WITH_EDITOR
-
-	if (GIsEditor)
-	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		ProjectSettingsName = UTakeRecorderProjectSettings::StaticClass()->GetFName();
-
-		PropertyEditorModule.RegisterCustomClassLayout(ProjectSettingsName, FOnGetDetailCustomizationInstance::CreateLambda(&MakeShared<FTakeRecorderProjectSettingsCustomization>));
-	}
-
-#endif
-}
-
-void FTakeRecorderModule::UnregisterDetailCustomizations()
-{
-	FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor");
-	if (PropertyEditorModule)
-	{
-		PropertyEditorModule->UnregisterCustomClassLayout(ProjectSettingsName);
-	}
-}
-
-FDelegateHandle FTakeRecorderModule::RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension)
-{
-	return SourcesMenuExtenderEvent.Add(InExtension);
-}
-
-void FTakeRecorderModule::RegisterSourcesExtension(const FSourceExtensionData& InData)
-{
-	SourceExtensionData = InData;
-}
-
-void FTakeRecorderModule::UnregisterSourcesExtension()
-{
-	SourceExtensionData = FSourceExtensionData();
-}
-
-void FTakeRecorderModule::UnregisterSourcesMenuExtension(FDelegateHandle Handle)
-{
-	SourcesMenuExtenderEvent.Remove(Handle);
-}
-
-void FTakeRecorderModule::RegisterSettingsObject(UObject* InSettingsObject)
-{
-	GetMutableDefault<UTakeRecorderProjectSettings>()->AdditionalSettings.Add(InSettingsObject);
-}
-
-void FTakeRecorderModule::RegisterLevelEditorExtensions()
-{
-#if WITH_EDITOR
-
-	if (GIsEditor)
-	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-
-		LevelEditorLayoutExtensionHandle = LevelEditorModule.OnRegisterLayoutExtensions().AddStatic(RegisterLevelEditorLayout);
-
-		if (LevelEditorModule.GetLevelEditorTabManager())
-		{
-			RegisterTabImpl();
-		}
-		else
-		{
-			LevelEditorTabManagerChangedHandle = LevelEditorModule.OnTabManagerChanged().AddStatic(RegisterTabImpl);
-		}
-
-		if (!FModuleManager::Get().IsModuleLoaded("LevelEditor"))
-		{
-			ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddStatic(ModulesChangedCallback);
-		}
-	}
-
-#endif
-}
-
-void FTakeRecorderModule::UnregisterLevelEditorExtensions()
-{
-#if WITH_EDITOR
-	if (FSlateApplication::IsInitialized())
-	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TakeRecorderTabName);
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TakesBrowserTabName);
-	}
-#endif
-
-	if(FLevelEditorModule* LevelEditorModulePtr = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
-	{
-		LevelEditorModulePtr->OnTabManagerChanged().Remove(LevelEditorTabManagerChangedHandle);
-	}
-
-	FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
-}
-
-void FTakeRecorderModule::RegisterSettings()
-{
-	RegisterSettingsObject(GetMutableDefault<UMovieSceneTakeSettings>());
-	RegisterSettingsObject(GetMutableDefault<UTakePresetSettings>());
-
-	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
-
-	SettingsModule.RegisterSettings("Project", "Plugins", "Take Recorder",
-		LOCTEXT("ProjectSettings_Label", "Take Recorder"),
-		LOCTEXT("ProjectSettings_Description", "Configure project-wide defaults for take recorder."),
-		GetMutableDefault<UTakeRecorderProjectSettings>()
-	);
-
-	SettingsModule.RegisterSettings("Editor", "ContentEditors", "Take Recorder",
-		LOCTEXT("UserSettings_Label", "Take Recorder"),
-		LOCTEXT("UserSettings_Description", "Configure user-specific settings for take recorder."),
-		GetMutableDefault<UTakeRecorderUserSettings>()
-	);
-
-	SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("TakeRecorderSequenceEditor"));
-
-	GetMutableDefault<UTakeRecorderUserSettings>()->LoadConfig();
-	const bool bSaveRecordedAssetsOverride = CVarTakeRecorderSaveRecordedAssetsOverride.GetValueOnGameThread() != 0;
-	if (bSaveRecordedAssetsOverride)
-	{
-		GetMutableDefault<UTakeRecorderUserSettings>()->Settings.bSaveRecordedAssets = bSaveRecordedAssetsOverride;
-	}
-
-	SettingsModule.RegisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor",
-		LOCTEXT("TakeRecorderSequenceEditorSettingsName", "Take Recorder Sequence Editor"),
-		LOCTEXT("TakeRecorderSequenceEditorSettingsDescription", "Configure the look and feel of the Take Recorder Sequence Editor."),
-		SequencerSettings);
-}
-
-void FTakeRecorderModule::UnregisterSettings()
-{
-	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-	if (SettingsModule)
-	{
-		SettingsModule->UnregisterSettings("Project", "Plugins", "Take Recorder");
-		SettingsModule->UnregisterSettings("Editor",  "ContentEditors", "Take Recorder");
-		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor");
-	}
-}
-
-void FTakeRecorderModule::PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources)
-{
-	SourcesMenuExtenderEvent.Broadcast(InExtender, InSources);
-}
-
-void FTakeRecorderModule::RegisterSerializedRecorder()
-{
-	SerializedRecorder = MakeShared<FSerializedRecorder>();
-	IModularFeatures::Get().RegisterModularFeature(FSerializedRecorder::ModularFeatureName, SerializedRecorder.Get());
-}
-
-void FTakeRecorderModule::UnregisterSerializedRecorder()
-{
-	IModularFeatures::Get().UnregisterModularFeature(FSerializedRecorder::ModularFeatureName, SerializedRecorder.Get());
-}
-
-void FTakeRecorderModule::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	if (SequencerSettings)
-	{
-		Collector.AddReferencedObject(SequencerSettings);
 	}
 }
 

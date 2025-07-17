@@ -7,6 +7,7 @@
 #include "UObject/GCObject.h"
 #include "ITakeRecorderModule.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/Input/SCheckBox.h"
 
 class FExtender;
@@ -19,72 +20,55 @@ class USequencerSettings;
 class FTakeRecorderModule : public ITakeRecorderModule, public FGCObject
 {
 public:
+	
 	FTakeRecorderModule();
 
-	void PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources);
-	virtual UTakePreset* GetPendingTake() const override;
+	void PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources) const;
 
-	//~ ITakeRecorderModule API
-	FOnGenerateWidgetExtensions& GetToolbarExtensionGenerators() override { return ToolbarExtensionGenerators; }
-	FOnGenerateWidgetExtensions& GetRecordButtonExtensionGenerators() override { return ButtonExtensionGenerators; }
-	FOnExternalObjectAddRemoveEvent& GetExternalObjectAddRemoveEventDelegate() override { return ExternalObjectAddRemoveEvent; }
-	FOnRecordErrorCheck&  GetRecordErrorCheckGenerator() override { return RecordErrorCheck; }
-	TArray<TWeakObjectPtr<>>& GetExternalObjects() override { return ExternalObjects; }
-	FLastRecordedLevelSequenceProvider& GetLastLevelSequenceProvider() override { return LastLevelSequenceProvider; }
-	FCanReviewLastRecordedLevelSequence& GetCanReviewLastRecordedLevelSequenceDelegate() override { return CanReviewLastRecordedSequence; };
-
-	void RegisterExternalObject(UObject* InExternalObject) override;
-	void UnregisterExternalObject(UObject* InExternalObject) override;
-
-	FOnForceSaveAsPreset& OnForceSaveAsPreset() override
-	{
-		return ForceSaveAsPresetEvent;
-	}
-
-	FSourceExtensionData& GetSourcesExtensionData()
-	{
-		return SourceExtensionData;
-	}
+	//~ Begin IModuleInterface Interface
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+	//~ End IModuleInterface Interface
 	
-private:
-
-	void StartupModule() override;
-	void ShutdownModule() override;
-
-	FDelegateHandle RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension) override;
+	//~ Begin ITakeRecorderModule Interface
+	virtual UTakePreset* GetPendingTake() const override;
+	virtual FOnGenerateWidgetExtensions& GetToolbarExtensionGenerators() override { return ToolbarExtensionGenerators; }
+	virtual FOnGenerateWidgetExtensions& GetRecordButtonExtensionGenerators() override { return ButtonExtensionGenerators; }
+	virtual FOnExternalObjectAddRemoveEvent& GetExternalObjectAddRemoveEventDelegate() override { return ExternalObjectAddRemoveEvent; }
+	virtual FOnRecordErrorCheck&  GetRecordErrorCheckGenerator() override { return RecordErrorCheck; }
+	virtual TArray<TWeakObjectPtr<>>& GetExternalObjects() override { return ExternalObjects; }
+	virtual FLastRecordedLevelSequenceProvider& GetLastLevelSequenceProvider() override { return LastLevelSequenceProvider; }
+	virtual FCanReviewLastRecordedLevelSequence& GetCanReviewLastRecordedLevelSequenceDelegate() override { return CanReviewLastRecordedSequence; };
+	virtual void RegisterExternalObject(UObject* InExternalObject) override;
+	virtual void UnregisterExternalObject(UObject* InExternalObject) override;
+	virtual FOnForceSaveAsPreset& OnForceSaveAsPreset() override { return ForceSaveAsPresetEvent; }
+	virtual FDelegateHandle RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension) override;
 	virtual void RegisterSourcesExtension(const FSourceExtensionData& InData) override;
 	virtual void UnregisterSourcesExtension() override;
-	void UnregisterSourcesMenuExtension(FDelegateHandle Handle) override;
-	void RegisterSettingsObject(UObject* InSettingsObject) override;
-
-	/** FGCObject interface */
-	void AddReferencedObjects(FReferenceCollector& Collector) override;
-	FString GetReferencerName() const override
-	{
-		return "FTakeRecorderModule";
-	}
-
+	virtual void UnregisterSourcesMenuExtension(FDelegateHandle Handle) override;
+	virtual void RegisterSettingsObject(UObject* InSettingsObject) override;
+	//~ Begin ITakeRecorderModule Interface
+	
+	FSourceExtensionData& GetSourcesExtensionData() { return SourceExtensionData; }
+	
 private:
+	
+	//~ Begin FGCObject Interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override { return "FTakeRecorderModule"; }
+	//~ End FGCObject Interface
 
 	void RegisterDetailCustomizations();
-
 	void UnregisterDetailCustomizations();
 
 	void RegisterLevelEditorExtensions();
-
-	void UnregisterLevelEditorExtensions();
-
-	void RegisterAssetTools();
-
-	void UnregisterAssetTools();
+	void UnregisterLevelEditorExtensions() const;
 
 	void RegisterSettings();
-
 	void UnregisterSettings();
 
 	void RegisterSerializedRecorder();
-
-	void UnregisterSerializedRecorder();
+	void UnregisterSerializedRecorder() const;
 
 	void RegisterMenus();
 
@@ -108,14 +92,12 @@ private:
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
 	FDelegateHandle ModulesChangedHandle;
 
-	/** Cached name of the project settings fo de-registration of details customizations on shutdown (after UObject destruction) */
-	FName ProjectSettingsName;
-
-	TSharedPtr<FTakePresetActions> TakePresetActions;
 	TSharedPtr<FSerializedRecorder> SerializedRecorder;
 
+	/** Extra class default objects that should appear in the Take Recorder panel. */
 	TArray<TWeakObjectPtr<>> ExternalObjects;
 
+	/** The settings object registers with the Settings module. */
 	TObjectPtr<USequencerSettings> SequencerSettings;
 
 	/**
