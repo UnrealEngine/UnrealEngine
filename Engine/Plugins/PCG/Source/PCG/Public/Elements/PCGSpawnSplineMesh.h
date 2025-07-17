@@ -12,6 +12,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
+#include "Components/SplineMeshComponent.h"
 #include "Engine/SplineMeshComponentDescriptor.h"
 
 #include "PCGSpawnSplineMesh.generated.h"
@@ -70,6 +71,10 @@ public:
 	/** Overrides for spline mesh params. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPCGObjectPropertyOverrideDescription> SplineMeshParamsOverride;
+
+	/** Overrides for the spline mesh component. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	TArray<FPCGObjectPropertyOverrideDescription> SplineMeshComponentOverride;
 };
 
 struct FPCGSpawnSplineMeshPerExecutionState
@@ -82,6 +87,7 @@ struct FPCGSpawnSplineMeshPerIterationState
 	FPCGSplineMeshComponentBuilderParameters SMCBuilderParams;
 	FPCGObjectOverrides<FSplineMeshComponentDescriptor> DescriptionOverrides = FPCGObjectOverrides(&SMCBuilderParams.Descriptor);
 	FPCGObjectOverrides<FPCGSplineMeshParams> ParamsOverrides = FPCGObjectOverrides(&SMCBuilderParams.SplineMeshParams);
+	FPCGObjectOverrides<USplineMeshComponent> ComponentOverrides{nullptr};
 	const UPCGPolyLineData* SplineData = nullptr;
 	const UPCGLandscapeSplineData* LandscapeSplineData = nullptr;
 	int32 ElementIndex = 0;

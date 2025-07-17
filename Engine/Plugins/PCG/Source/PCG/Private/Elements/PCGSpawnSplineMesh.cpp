@@ -150,6 +150,12 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 			// Also initialize the override for the params
 			OutState.ParamsOverrides.Initialize(Settings->SplineMeshParamsOverride, &OutState.SMCBuilderParams.SplineMeshParams, OutState.SplineData, Context);
 
+			// And initialize the override with the CDO component for now, it will be updated with the right component when it'll be spawned.
+			if (const TSubclassOf<USplineMeshComponent> SplineMeshComponentClass = Settings->SplineMeshDescriptor.ComponentClass; SplineMeshComponentClass)
+			{
+				OutState.ComponentOverrides.Initialize(Settings->SplineMeshComponentOverride, SplineMeshComponentClass->GetDefaultObject<USplineMeshComponent>(), OutState.SplineData, Context);
+			}
+
 			return EPCGTimeSliceInitResult::Success;
 		});
 
@@ -301,6 +307,13 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			ensure(IterState.SMCBuilderParams.SettingsCrc.IsValid());
 
 			USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, SourceComponent, IterState.SMCBuilderParams, Context);
+
+			// Apply the overrides on the spawned component
+			if (IterState.ComponentOverrides.IsValid())
+			{
+				IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
+				IterState.ComponentOverrides.Apply(IterState.ElementIndex);
+			}
 
 			// TODO: Write out the geometry to a dynamic mesh type.
 			//SplineMeshComponent->BodySetup->TriMeshGeometries
