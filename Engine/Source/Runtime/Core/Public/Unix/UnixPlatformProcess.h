@@ -168,7 +168,7 @@ struct FPipeHandle
 	{
 	}
 
-	~FPipeHandle();
+	CORE_API ~FPipeHandle();
 
 	/**
 	 * Reads until EOF.
