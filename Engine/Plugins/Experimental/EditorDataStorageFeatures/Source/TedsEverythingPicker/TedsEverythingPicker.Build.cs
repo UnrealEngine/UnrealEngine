@@ -30,6 +30,7 @@ public class TedsEverythingPicker : ModuleRules
 					"SlateCore",
 					"TedsQueryStack",
 					"TedsTableViewer",
+					"TedsTypeInfo",
 				});
 		}
 	}

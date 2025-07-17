@@ -9,6 +9,12 @@
 #include "Widgets/SCompoundWidget.h"
 
 #define UE_API TEDSEVERYTHINGPICKER_API
+
+namespace UE::Editor::DataStorage::QueryStack
+{
+	class FRowFilterNode;
+}
+
 namespace UE::Editor::DataStorage::Picker
 {
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle);
@@ -21,7 +27,22 @@ namespace UE::Editor::DataStorage::Picker
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
-			SLATE_ARGUMENT(bool, SearchingEnabled);
+			SLATE_ARGUMENT(bool, SearchingEnabled)
+		SLATE_END_ARGS()
+
+		UE_API void Construct(const FArguments& InArgs);
+	};
+
+	class STypeListContextView : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(STypeListContextView)
+			: _SearchingEnabled(false)
+			{}
+			SLATE_ARGUMENT(FQueryDescription, Query) // If set will perform the requested query. Ex: Select().Where().All<FClassTypeInfoTag>().Compile(). Results Intersect with BaseType
+			SLATE_ARGUMENT(UStruct*, BaseType) // If set, will collect a list of BaseType + SubTypes. Results intersect with Query
+			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
+			SLATE_ARGUMENT(bool, SearchingEnabled)
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);

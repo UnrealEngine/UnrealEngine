@@ -19,15 +19,15 @@ namespace UE::Editor::DataStorage
 	 * 
 	 *	SNew(STedsSearchBar)
      *		.OutSearchNode(&OutSearchNode) // TSharedPtr<QueryStack::IRowNode> OutSearchNode
-     *		.QueryResultsNode(ReferenceQueryResultsNode)
+     *		.InSearchableRowNode(ReferenceQueryResultsNode)
 	 */
 	class STedsSearchBox : public SCompoundWidget
 	{
 	public:
 		
 		SLATE_BEGIN_ARGS(STedsSearchBox) {}
-			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)
-			SLATE_ARGUMENT(TSharedPtr<QueryStack::FRowQueryResultsNode>, QueryResultsNode)
+			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, InSearchableRowNode) // The node whose rows we'll perform a search on
+			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)      // The search results node we receive back
 		SLATE_END_ARGS()
 
 	public:

@@ -35,7 +35,7 @@ namespace UE::Editor::DataStorage
 
 		if(InArgs._OutSearchNode)
 		{
-			SearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._QueryResultsNode,
+			SearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
 				[this](TQueryContext<SingleRowInfo>& Context, const FTypedElementLabelColumn& LabelColumn)
 				{
 					if(SearchText.IsEmpty())
