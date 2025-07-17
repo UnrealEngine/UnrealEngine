@@ -137,24 +137,24 @@ TEST_F(ImmediateIntTest, IntegerFollowingImmediate) {
 
 // Literal floats after !<integer> are handled correctly.
 // Insert OpNop to avoid reading the immediate value as the extra FP encoding
- // operand to OpTypeFloat.
+// operand to OpTypeFloat.
 TEST_F(ImmediateIntTest, FloatFollowingImmediate) {
   EXPECT_EQ(CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 0.123"),
-             CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 !2 0.123"));
-   EXPECT_EQ(CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 -0.5"),
-             CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 !2 -0.5"));
-   EXPECT_EQ(CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 0.123"),
-             CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 %2 0.123"));
-   EXPECT_EQ(CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant  %1 -0.5"),
-             CompiledInstructions(
-                 "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 %2 -0.5"));
+                "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 0.123"),
+            CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 !2 0.123"));
+  EXPECT_EQ(CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 -0.5"),
+            CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 !2 -0.5"));
+  EXPECT_EQ(CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant %1 0.123"),
+            CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 %2 0.123"));
+  EXPECT_EQ(CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop %2 = OpConstant  %1 -0.5"),
+            CompiledInstructions(
+                "%1 = OpTypeFloat 32\nOpNop !0x0004002b %1 %2 -0.5"));
 
   EXPECT_EQ(Concatenate({
                 MakeInstruction(spv::Op::OpTypeInt, {1, 64, 0}),

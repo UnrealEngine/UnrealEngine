@@ -1,4 +1,4 @@
-// Copyright (c) 2019 Google LLC
+// Copyright (c) 2024 Epic Games, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -28,18 +28,20 @@ namespace opt {
 class StructPackingPass final : public Pass {
  public:
   enum class PackingRules {
+    Undefined,
     Std140,
     Std140EnhancedLayout,
     Std430,
     Std430EnhancedLayout,
-	HlslCbuffer,
-	HlslCbufferPackOffset,
-	Scalar,
-	ScalarEnhancedLayout,
+    HlslCbuffer,
+    HlslCbufferPackOffset,
+    Scalar,
+    ScalarEnhancedLayout,
   };
 
-  StructPackingPass(const char* structToPack = nullptr,
-                    PackingRules rules = PackingRules::Std140);
+  static PackingRules ParsePackingRuleFromString(const std::string& s);
+
+  StructPackingPass(const char* structToPack, PackingRules rules);
   const char* name() const override { return "struct-packing"; }
   Status Process() override;
 
@@ -54,6 +56,12 @@ class StructPackingPass final : public Pass {
 
  private:
   void buildConstantsMap();
+  uint32_t findStructIdByName(const char* structName) const;
+  std::vector<const analysis::Type*> findStructMemberTypes(
+      const Instruction& structDef) const;
+  Status assignStructMemberOffsets(
+      uint32_t structIdToPack,
+      const std::vector<const analysis::Type*>& structMemberTypes);
 
   uint32_t getPackedAlignment(const analysis::Type& type) const;
   uint32_t getPackedSize(const analysis::Type& type) const;
@@ -62,8 +70,8 @@ class StructPackingPass final : public Pass {
   uint32_t getConstantInt(spv::Id id) const;
 
  private:
-  PackingRules packingRules_;
   std::string structToPack_;
+  PackingRules packingRules_ = PackingRules::Undefined;
   std::unordered_map<spv::Id, Instruction*> constantsMap_;
 };
 

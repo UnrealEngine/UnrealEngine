@@ -21,6 +21,8 @@ class RemoveUnusedInterfaceVariablesContext {
   RemoveUnusedInterfaceVariablesPass& parent_;
   Instruction& entry_;
   std::unordered_set<uint32_t> used_variables_;
+  std::vector<uint32_t> operands_to_add_;
+
   IRContext::ProcessFunction pfn_ =
       std::bind(&RemoveUnusedInterfaceVariablesContext::processFunction, this,
                 std::placeholders::_1);
@@ -38,8 +40,10 @@ class RemoveUnusedInterfaceVariablesContext {
               (parent_.get_module()->version() >=
                    SPV_SPIRV_VERSION_WORD(1, 4) ||
                storage_class == spv::StorageClass::Input ||
-               storage_class == spv::StorageClass::Output))
+               storage_class == spv::StorageClass::Output)) {
             used_variables_.insert(*id);
+            operands_to_add_.push_back(*id);
+          }
         });
     return false;
   }
@@ -57,19 +61,18 @@ class RemoveUnusedInterfaceVariablesContext {
 
   bool ShouldModify() {
     std::unordered_set<uint32_t> old_variables;
-
     for (int i = entry_.NumInOperands() - 1; i >= 3; --i) {
       auto variable = entry_.GetInOperand(i).words[0];
       // UE Change Begin: Fix to override the stripping of input variables and fragement outputs, this should be allowed in the spec, but we rely on this data for some platforms to match inputs/outputs
       auto* var = parent_.get_def_use_mgr()->GetDef(variable);
       
-	  bool is_fragment_model = parent_.context()->GetStage() == spv::ExecutionModel::Fragment;
-	  spv::StorageClass storage_class = spv::StorageClass(var->GetSingleWordInOperand(0));
+      bool is_fragment_model = parent_.context()->GetStage() == spv::ExecutionModel::Fragment;
+      spv::StorageClass storage_class = spv::StorageClass(var->GetSingleWordInOperand(0));
       if ((storage_class == spv::StorageClass::Input && parent_.context()->preserve_storage_input()) ||
           (storage_class == spv::StorageClass::Output && is_fragment_model))
       {
-		return false;
-	  }
+        return false;
+      }
       // UE Change End: Fix to override the stripping of input variables and fragement outputs, this should be allowed in the spec, but we rely on this data for some platforms to match inputs/outputs
       if (!used_variables_.count(variable)) return true;  // It is unused.
       if (old_variables.count(variable)) return true;     // It is duplicate.
@@ -83,7 +86,7 @@ class RemoveUnusedInterfaceVariablesContext {
   void Modify() {
     for (int i = entry_.NumInOperands() - 1; i >= 3; --i)
       entry_.RemoveInOperand(i);
-    for (auto id : used_variables_) {
+    for (auto id : operands_to_add_) {
       entry_.AddOperand(Operand(SPV_OPERAND_TYPE_ID, {id}));
     }
   }

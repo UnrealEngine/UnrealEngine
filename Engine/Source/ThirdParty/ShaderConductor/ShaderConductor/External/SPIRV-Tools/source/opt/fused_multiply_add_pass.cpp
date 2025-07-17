@@ -7,7 +7,6 @@
 #include <tuple>
 #include <utility>
 
-#include "source/enum_string_mapping.h"
 #include "source/extensions.h"
 #include "source/opt/ir_builder.h"
 #include "source/opt/ir_context.h"

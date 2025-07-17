@@ -1,4 +1,4 @@
-// Copyright (c) 2019 Google LLC
+// Copyright (c) 2024 Epic Games, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -91,8 +91,8 @@ static bool isPackingVec4Padded(StructPackingPass::PackingRules rules) {
   switch (rules) {
     case StructPackingPass::PackingRules::Std140:
     case StructPackingPass::PackingRules::Std140EnhancedLayout:
-	case StructPackingPass::PackingRules::HlslCbuffer:
-	case StructPackingPass::PackingRules::HlslCbufferPackOffset:
+    case StructPackingPass::PackingRules::HlslCbuffer:
+    case StructPackingPass::PackingRules::HlslCbufferPackOffset:
       return true;
     default:
       return false;
@@ -131,6 +131,8 @@ static uint32_t getPackedBaseSize(const analysis::Type& type) {
       return getPackedBaseSize(*type.AsVector()->element_type());
     case analysis::Type::kMatrix:
       return getPackedBaseSize(*type.AsMatrix()->element_type());
+    default:
+      break;  // we only expect bool, int, float, vec, and mat here
   }
   assert(0 && "Unrecognized type to get base size");
   return 0;
@@ -143,13 +145,14 @@ static uint32_t getScalarElementCount(const analysis::Type& type) {
     case analysis::Type::kMatrix:
       return getScalarElementCount(*type.AsMatrix()->element_type());
     case analysis::Type::kStruct:
+      assert(0 && "getScalarElementCount() does not recognized struct types");
       return 0;
     default:
       return 1;
   }
 }
 
-// Alignments the specified value to a multiple of alignmnet, whereas the
+// Aligns the specified value to a multiple of alignment, whereas the
 // alignment must be a power-of-two.
 static uint32_t alignPow2(uint32_t value, uint32_t alignment) {
   return (value + alignment - 1) & ~(alignment - 1);
@@ -192,14 +195,14 @@ uint32_t StructPackingPass::getPackedAlignment(
       // Scalar block layout always uses alignment for the most basic component
       if (isPackingScalar(packingRules_)) return baseAlignment;
 
-      if (auto* matrixType = type.AsMatrix()) {
+      if (const analysis::Matrix* matrixType = type.AsMatrix()) {
         // Rule 5/7
         if (isPackingVec4Padded(packingRules_) ||
             matrixType->element_count() == 3)
           return baseAlignment * 4;
         else
           return baseAlignment * matrixType->element_count();
-      } else if (auto* vectorType = type.AsVector()) {
+      } else if (const analysis::Vector* vectorType = type.AsVector()) {
         // Rule 1
         if (vectorType->element_count() == 1) return baseAlignment;
 
@@ -220,7 +223,8 @@ uint32_t StructPackingPass::getPackedAlignment(
   return 0;
 }
 
-static uint32_t getPadAlignment(const analysis::Type& type, uint32_t packedAlignment) {
+static uint32_t getPadAlignment(const analysis::Type& type,
+                                uint32_t packedAlignment) {
   // The next member following a struct member is aligned to the base alignment
   // of a previous struct member.
   return type.kind() == analysis::Type::kStruct ? packedAlignment : 1;
@@ -230,9 +234,10 @@ uint32_t StructPackingPass::getPackedSize(const analysis::Type& type) const {
   switch (type.kind()) {
     case analysis::Type::kArray: {
       if (const analysis::Array* arrayType = type.AsArray()) {
-        uint32_t size = getPackedArrayStride(*arrayType) * getArrayLength(*arrayType);
+        uint32_t size =
+            getPackedArrayStride(*arrayType) * getArrayLength(*arrayType);
 
-		// For arrays of vector and matrices in HLSL, the last element has a
+        // For arrays of vector and matrices in HLSL, the last element has a
         // size depending on its vector/matrix size to allow packing other
         // vectors in the last element.
         const analysis::Type* arraySubType = arrayType->element_type();
@@ -248,15 +253,16 @@ uint32_t StructPackingPass::getPackedSize(const analysis::Type& type) const {
     case analysis::Type::kStruct: {
       uint32_t size = 0;
       uint32_t padAlignment = 1;
-	  for (const analysis::Type* memberType : type.AsStruct()->element_types()) {
+      for (const analysis::Type* memberType :
+           type.AsStruct()->element_types()) {
         const uint32_t packedAlignment = getPackedAlignment(*memberType);
         const uint32_t alignment =
             std::max<uint32_t>(packedAlignment, padAlignment);
         padAlignment = getPadAlignment(*memberType, packedAlignment);
-		size = alignPow2(size, alignment);
+        size = alignPow2(size, alignment);
         size += getPackedSize(*memberType);
-	  }
-	  return size;
+      }
+      return size;
     }
     default: {
       const uint32_t baseAlignment = getPackedBaseSize(type);
@@ -264,8 +270,9 @@ uint32_t StructPackingPass::getPackedSize(const analysis::Type& type) const {
         return getScalarElementCount(type) * baseAlignment;
       } else {
         uint32_t size = 0;
-        if (auto* matrixType = type.AsMatrix()) {
-          auto* matrixSubType = matrixType->element_type()->AsVector();
+        if (const analysis::Matrix* matrixType = type.AsMatrix()) {
+          const analysis::Vector* matrixSubType =
+              matrixType->element_type()->AsVector();
           assert(matrixSubType != nullptr &&
                  "Matrix sub-type is expected to be a vector type");
           if (isPackingVec4Padded(packingRules_) ||
@@ -281,7 +288,7 @@ uint32_t StructPackingPass::getPackedSize(const analysis::Type& type) const {
             size -= (4 - matrixSubType->element_count()) *
                     getPackedBaseSize(*matrixSubType);
           }
-        } else if (auto* vectorType = type.AsVector()) {
+        } else if (const analysis::Vector* vectorType = type.AsVector()) {
           size = vectorType->element_count() * baseAlignment;
         } else {
           size = baseAlignment;
@@ -311,7 +318,7 @@ uint32_t StructPackingPass::getConstantInt(spv::Id id) const {
   auto it = constantsMap_.find(id);
   assert(it != constantsMap_.end() &&
          "Failed to map SPIR-V instruction ID to constant value");
-  const analysis::Type* constType =
+  [[maybe_unused]] const analysis::Type* constType =
       context()->get_type_mgr()->GetType(it->second->type_id());
   assert(constType != nullptr &&
          "Failed to map SPIR-V instruction result type to definition");
@@ -320,72 +327,99 @@ uint32_t StructPackingPass::getConstantInt(spv::Id id) const {
   return it->second->GetOperand(2).words[0];
 }
 
+StructPackingPass::PackingRules StructPackingPass::ParsePackingRuleFromString(
+    const std::string& s) {
+  if (s == "std140") return PackingRules::Std140;
+  if (s == "std140EnhancedLayout") return PackingRules::Std140EnhancedLayout;
+  if (s == "std430") return PackingRules::Std430;
+  if (s == "std430EnhancedLayout") return PackingRules::Std430EnhancedLayout;
+  if (s == "hlslCbuffer") return PackingRules::HlslCbuffer;
+  if (s == "hlslCbufferPackOffset") return PackingRules::HlslCbufferPackOffset;
+  if (s == "scalar") return PackingRules::Scalar;
+  if (s == "scalarEnhancedLayout") return PackingRules::ScalarEnhancedLayout;
+  return PackingRules::Undefined;
+}
+
 StructPackingPass::StructPackingPass(const char* structToPack,
                                      PackingRules rules)
     : structToPack_{structToPack != nullptr ? structToPack : ""},
       packingRules_{rules} {}
 
 Pass::Status StructPackingPass::Process() {
+  if (packingRules_ == PackingRules::Undefined) {
+    if (consumer()) {
+      consumer()(SPV_MSG_ERROR, "", {0, 0, 0},
+                 "Cannot pack struct with undefined rule");
+    }
+    return Status::Failure;
+  }
+
+  // Build Id-to-instruction map for easier access
   buildConstantsMap();
 
-  // Find all structs of interest
-  uint32_t structIdToPack = ~0u;
-  for (Instruction& instr : context()->module()->debugs2()) {
-    if (instr.opcode() == spv::Op::OpName &&
-        instr.GetOperand(1).AsString() == structToPack_) {
-      structIdToPack = instr.GetOperand(0).AsId();
-      break;
+  // Find structure of interest
+  const uint32_t structIdToPack = findStructIdByName(structToPack_.c_str());
+
+  const Instruction* structDef =
+      context()->get_def_use_mgr()->GetDef(structIdToPack);
+  if (structDef == nullptr || structDef->opcode() != spv::Op::OpTypeStruct) {
+    if (consumer()) {
+      const std::string message =
+          "Failed to find struct with name " + structToPack_;
+      consumer()(SPV_MSG_ERROR, "", {0, 0, 0}, message.c_str());
     }
+    return Status::Failure;
   }
-
-  struct StructMemberInfo {
-    spv::Id typeId = 0;
-    analysis::Type* type = nullptr;
-    uint32_t offset = 0; // Original offset
-    uint32_t packedOffset = 0; // Packed offset
-  };
-  std::vector<StructMemberInfo> structMembers;
-
-  if (structIdToPack == ~0u) {
-    return Status::SuccessWithoutChange;
-  }
-
-  bool modified = false;
 
   // Find all struct member types
-  for (auto
-           it =
-               std::reverse_iterator{context()->module()->types_values_end()},
-           itEnd =
-               std::reverse_iterator{context()->module()->types_values_begin()};
-       it != itEnd; ++it) {
-    if (it->opcode() == spv::Op::OpTypeStruct &&
-        it->result_id() == structIdToPack) {
-      // Found struct type to pack, now collect all types of its members
-      assert(it->NumOperands() > 0 &&
-             "Number of operands in OpTypeStruct instruction must not be zero");
-      const uint32_t numMembers = it->NumOperands() - 1;
-      structMembers.resize(numMembers);
-      for (uint32_t i = 0; i < numMembers; ++i) {
-        const spv::Id memberTypeId = it->GetOperand(1 + i).AsId();
-        if (analysis::Type* memberType =
-                context()->get_type_mgr()->GetType(memberTypeId)) {
-          structMembers[i].typeId = memberTypeId;
-          structMembers[i].type = memberType;
-        }
-      }
-      break;
+  std::vector<const analysis::Type*> structMemberTypes =
+      findStructMemberTypes(*structDef);
+
+  return assignStructMemberOffsets(structIdToPack, structMemberTypes);
+}
+
+uint32_t StructPackingPass::findStructIdByName(const char* structName) const {
+  for (Instruction& instr : context()->module()->debugs2()) {
+    if (instr.opcode() == spv::Op::OpName &&
+        instr.GetOperand(1).AsString() == structName) {
+      return instr.GetOperand(0).AsId();
     }
   }
+  return 0;
+}
 
+std::vector<const analysis::Type*> StructPackingPass::findStructMemberTypes(
+    const Instruction& structDef) const {
+  // Found struct type to pack, now collect all types of its members
+  assert(structDef.NumOperands() > 0 &&
+         "Number of operands in OpTypeStruct instruction must not be zero");
+  const uint32_t numMembers = structDef.NumOperands() - 1;
+  std::vector<const analysis::Type*> structMemberTypes;
+  structMemberTypes.resize(numMembers);
+  for (uint32_t i = 0; i < numMembers; ++i) {
+    const spv::Id memberTypeId = structDef.GetOperand(1 + i).AsId();
+    if (const analysis::Type* memberType =
+            context()->get_type_mgr()->GetType(memberTypeId)) {
+      structMemberTypes[i] = memberType;
+    }
+  }
+  return structMemberTypes;
+}
+
+Pass::Status StructPackingPass::assignStructMemberOffsets(
+    uint32_t structIdToPack,
+    const std::vector<const analysis::Type*>& structMemberTypes) {
   // Returns true if the specified instruction is a OpMemberDecorate for the
   // struct we're looking for with an offset decoration
-  auto isMemberOffsetDecoration = [structIdToPack](Instruction& instr) -> bool {
+  auto isMemberOffsetDecoration =
+      [structIdToPack](const Instruction& instr) -> bool {
     return instr.opcode() == spv::Op::OpMemberDecorate &&
            instr.GetOperand(0).AsId() == structIdToPack &&
            static_cast<spv::Decoration>(instr.GetOperand(2).words[0]) ==
                spv::Decoration::Offset;
   };
+
+  bool modified = false;
 
   // Find and re-assign all member offset decorations
   for (auto it = context()->module()->annotation_begin(),
@@ -405,7 +439,7 @@ Pass::Status StructPackingPass::Process() {
         }
 
         // Apply alignment rules to current offset
-        const auto& memberType = *structMembers[memberIndex].type;
+        const analysis::Type& memberType = *structMemberTypes[memberIndex];
         uint32_t packedAlignment = getPackedAlignment(memberType);
         uint32_t packedSize = getPackedSize(memberType);
 
@@ -435,6 +469,8 @@ Pass::Status StructPackingPass::Process() {
         prevMemberIndex = memberIndex;
         currentOffset += packedSize;
       } while (it != itEnd && isMemberOffsetDecoration(*it));
+
+      // We're done with all decorations for the struct of interest
       break;
     }
   }
