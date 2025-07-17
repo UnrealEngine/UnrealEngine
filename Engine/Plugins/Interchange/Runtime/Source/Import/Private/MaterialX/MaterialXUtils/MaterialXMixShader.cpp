@@ -41,17 +41,16 @@ UInterchangeBaseNode* FMaterialXMixShader::Translate(mx::NodePtr MixNode)
 		SetAttributeNewName(Input, TCHAR_TO_ANSI(UE::Expressions::Inputs::Mix));
 	}
 
-	UInterchangeShaderNode* MixShaderNode = CreateShaderNode(MixNode, MixNode->getName().c_str(), UE::Expressions::Names::SubstrateHorizontalMixing);
-
-	MixShaderNode = FMaterialXSurfaceShaderAbstract::Translate(MixShaderNode);
-
-	if(bIsSubstrateEnabled)
-	{
-		UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), MixShaderNode->GetUniqueID());
-	}
+	UInterchangeShaderNode* MixShaderNode = nullptr;
+	if (bIsSubstrateEnabled)
+    {
+		MixShaderNode = CreateShaderNode(MixNode, MixNode->getName().c_str(), UE::Expressions::Names::SubstrateHorizontalMixing);
+        MixShaderNode = FMaterialXSurfaceShaderAbstract::Translate(MixShaderNode);
+        UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), MixShaderNode->GetUniqueID());
+    }
 	else
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("<%s> : mix of surface shaders is only available with Substrate."), UTF8_TO_TCHAR(MixNode->getName().c_str()));
+		MTLX_LOG("MaterialXMixShader", "\"{0}\": {1} of {2} is only available with Substrate.", MixNode->getName().c_str(), MixNode->getCategory().c_str(), MixNode->getType().c_str());
 	}
 
 	return MixShaderNode;

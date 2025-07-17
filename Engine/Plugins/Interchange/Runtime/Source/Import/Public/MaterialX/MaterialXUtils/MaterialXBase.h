@@ -4,10 +4,39 @@
 
 #if WITH_EDITOR
 
+#include "Import/Private/InterchangeImportLog.h"
 #include "InterchangeMaterialDefinitions.h"
+#include "InterchangeTranslatorBase.h"
+#include "Logging/StructuredLog.h"
 #include "MaterialXCore/Document.h"
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
-#include "Nodes/InterchangeBaseNodeContainer.h"
+
+namespace UE::Interchange::MaterialX::Private
+{
+	static inline FText FormatFText(const FText& Text)
+	{
+		return Text;
+	}
+
+	template<typename... Args>
+	FText FormatFText(const FText& Text, Args&&... args)
+	{
+		TArray<FFormatArgumentValue> FormatArgs = { FFormatArgumentValue(FText::FromString(Forward<Args>(args)))... };
+		return FText::Format(Text, FormatArgs);
+	}
+}
+#define MTLX_LOG(Key, Format, ...) \
+	if (Translator) \
+	{ \
+		const FText LocText = NSLOCTEXT("MaterialX", Key, Format); \
+		UInterchangeResultWarning_Generic* Message = Translator->AddMessage<UInterchangeResultWarning_Generic>(); \
+		Message->Text = UE::Interchange::MaterialX::Private::FormatFText(LocText, ##__VA_ARGS__); \
+	} \
+	else \
+	{ \
+		UE_LOGFMT(LogInterchangeImport, Warning, Format, ##__VA_ARGS__); \
+	}
+													
 
 class FMaterialXBase : public TSharedFromThis<FMaterialXBase>
 {
@@ -16,6 +45,8 @@ protected:
 	FMaterialXBase(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 public:
+
+	enum class EMaterialXLog{Error, Warning};
 
 	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr Node) = 0;
 
@@ -33,6 +64,33 @@ public:
 	 * Make sure that the pointer don't cease to exist, no allocation is performed here, use the definition in MaterialXDefinitions
 	 */
 	void SetNodeDefinition(const char* NodeDefinition);
+
+	/** Set the translator, only used for logging messages*/
+	void SetTranslator(const UInterchangeTranslatorBase* InTranslator);
+
+	/** Log a message either in form of a message passed to the translator or as a console log */
+	template<EMaterialXLog Verbosity, typename... Args>
+    void LogMessage(const FText& Text, Args... Arguments)
+	{
+		//if(Translator)
+		{
+			//if constexpr (Verbosity == EMaterialXLog::Error)
+			//{
+				UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+				Message->Text = Text;
+			//}
+			//else
+			//{
+			//	UInterchangeResultWarning_Generic* Message = Translator->AddMessage<UInterchangeResultWarning_Generic>();
+			//	Message->Text = Text;
+			//}
+		}
+		//else
+		//{
+		//	//const TCHAR* Fmt = *(Text.ToString());
+		//	//UE_LOG(LogInterchangeImport, Warning, Fmt TEXT("%s"), Forward<Args>(Arguments)...);
+		//}
+	}
 
 protected:
 
@@ -121,11 +179,14 @@ protected:
 	 *
 	 * @return The linear color after color space conversion
 	 */
-	static FLinearColor GetLinearColor(MaterialX::InputPtr Input);
+	FLinearColor GetLinearColor(MaterialX::InputPtr Input) const;
 
 protected:
 
 	UInterchangeBaseNodeContainer& NodeContainer;
+
+	/** Used for logging */
+	const UInterchangeTranslatorBase* Translator;
 
 	/** It's up to the derive class to initialize it with the proper node definition*/
 	const char* NodeDefinition; 

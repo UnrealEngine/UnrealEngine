@@ -40,6 +40,10 @@ void FMaterialXBase::SetNodeDefinition(const char* NodeDef)
 	this->NodeDefinition = NodeDef;
 }
 
+void FMaterialXBase::SetTranslator(const UInterchangeTranslatorBase* InTranslator)
+{
+	Translator = InTranslator;
+}
 
 void FMaterialXBase::AddTexCoordToTiledImageNodes(MaterialX::ElementPtr Graph)
 {
@@ -226,7 +230,7 @@ MaterialX::InputPtr FMaterialXBase::GetInput(MaterialX::NodePtr Node, const char
 	return Input;
 }
 
-FLinearColor FMaterialXBase::GetLinearColor(MaterialX::InputPtr Input)
+FLinearColor FMaterialXBase::GetLinearColor(MaterialX::InputPtr Input) const
 {
 	//we assume that the default color space is linear
 	FLinearColor LinearColor = FLinearColor::Black;
@@ -258,7 +262,7 @@ FLinearColor FMaterialXBase::GetLinearColor(MaterialX::InputPtr Input)
 	}
 	else
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("<%hs>-<%hs>: Colorspace %s is not supported yet, falling back to linear"),
+		MTLX_LOG("MaterialXGetLinearColor", "<{0}>-<{1}>: Colorspace {2} is not supported yet, falling back to linear space",
 			   Input->getParent()->getName().c_str(),
 			   Input->getName().c_str(),
 			   *ColorSpace);

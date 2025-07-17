@@ -92,7 +92,7 @@ private:
 #endif // WITH_EDITOR
 };
 
-UCLASS(MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, config = Interchange, BlueprintType)
 class UInterchangeMaterialXPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
@@ -101,6 +101,10 @@ class UInterchangeMaterialXPipeline : public UInterchangePipelineBase
 
 public:
 	TObjectPtr<UMaterialXPipelineSettings> MaterialXSettings;
+
+	/** If true, handle Volume Distribution Functions as volumetric materials, i.e an internal Substrate Volumetric FOG-Cloud BSDF is created, otherwise a simple volume Slab BSDF is used. */
+	UPROPERTY(EditAnywhere, config, Category = "Volume")
+	bool bVolumetricMaterial = false;
 
 protected:
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;

@@ -20,6 +20,8 @@
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceMaterial.h"
 #include "MaterialX/MaterialXUtils/MaterialXDisplacementShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXMixShader.h"
+#include "MaterialX/MaterialXUtils/MaterialXVolumeShader.h"
+#include "MaterialX/MaterialXUtils/MaterialXVolumeMaterial.h"
 
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeImportLog.h"
@@ -215,7 +217,9 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::PointLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXPointLightShader::MakeInstance)},
 		{mx::Category::DirectionalLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXDirectionalLightShader::MakeInstance)},
 		{mx::Category::SpotLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSpotLightShader::MakeInstance)},
-		{mx::SURFACE_MATERIAL_NODE_STRING.c_str(), FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceMaterial::MakeInstance)}
+		{mx::SURFACE_MATERIAL_NODE_STRING.c_str(), FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceMaterial::MakeInstance)},
+		{mx::VOLUME_MATERIAL_NODE_STRING.c_str(), FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXVolumeMaterial::MakeInstance)},
+		{mx::Category::Volume, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXVolumeShader::MakeInstance)},
 	}
 	, MatchingMaterialFunctions {
 
@@ -227,6 +231,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Surface,							FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::Surface}},
 		{mx::Category::SurfaceUnlit,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::SurfaceUnlit}},
 		{mx::Category::Displacement,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::Displacement}},
+		{mx::Category::Volume,							FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::Volume}},
 
 		// BSDF Nodes
 		{mx::Category::BurleyDiffuseBSDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::BurleyDiffuse}},
@@ -269,6 +274,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Ramp,							FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxRamp)}},
 		{mx::Category::RampGradient,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxRampGradient)}},
 		{mx::Category::RandomColor,						FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxRandomColor)}},
+		{mx::Category::RandomFloat,						FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxRandomFloat)}},
 		{mx::Category::TiledCircles,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxTiledCircles)}},
 		{mx::Category::UnifiedNoise3D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxUnifiedNoise3D)}},
 		// Adjustment																						
@@ -365,10 +371,17 @@ FMaterialXManager::FMaterialXManager()
 		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
 		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateHorizontalMixing);
 
+		// Mix surfaceshaders
 		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
 		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
 		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
 		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader }, UE::Expressions::Names::SubstrateHorizontalMixing);
+
+		// Mix volumeshaders
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::VolumeShader}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::VolumeShader}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::VolumeShader}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
+		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::VolumeShader }, UE::Expressions::Names::SubstrateHorizontalMixing);
 
 		// Add
 		MatchingMaterialExpressions.Add({ mx::Category::Add, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateAdd);
@@ -564,6 +577,7 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 					TSharedPtr<FMaterialXBase> ShaderTranslator = FMaterialXManager::GetInstance().GetShaderTranslator(Node->getCategory().c_str(), BaseNodeContainer);
 					if (ShaderTranslator)
 					{
+						ShaderTranslator->SetTranslator(Translator);
 						ShaderTranslator->Translate(Node);
 					}
 				}

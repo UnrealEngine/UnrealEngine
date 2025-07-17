@@ -252,7 +252,7 @@ bool FMaterialXSurfaceShaderAbstract::ConnectNodeGraphOutputToInput(MaterialX::I
 
 		if(!Output)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't find a connected output to (%s)."), *GetInputName(InputToNodeGraph));
+			MTLX_LOG("MaterialNodeGraphOutput", "Couldn't find a connected output to ({0}).", *GetInputName(InputToNodeGraph));
 			return false;
 		}
 
@@ -426,7 +426,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 		{
 			if (!ConnectMatchingNodeOutputToInput({ UpstreamNode, ParentShaderNode, InputChannelName, OutputChannelName }))
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("<%s>: \"%s\" is not supported. [%s]"), UTF8_TO_TCHAR(UpstreamNode->getCategory().c_str()), UTF8_TO_TCHAR(UpstreamNode->getName().c_str()), *SurfaceMaterialName);
+				MTLX_LOG("MaterialXNodeCategoryOutput", "<{0}>: \"{1}\" is not supported. [{2}]", UpstreamNode->getCategory().c_str(), UpstreamNode->getName().c_str(), *SurfaceMaterialName);
 			}
 		}
 	}
@@ -1180,7 +1180,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectBlurInputToOutput(const FConnectNod
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("<%s>: input 'size' must have a value."), UTF8_TO_TCHAR(Connect.UpstreamNode->getName().c_str()));
+						MTLX_LOG("MaterialXBlur", "<{0}>: input 'size' must have a value.", Connect.UpstreamNode->getName().c_str());
 					}
 				}
 			}

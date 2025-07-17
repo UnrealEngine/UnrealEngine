@@ -31,6 +31,7 @@ protected:
 	static FString DefaultOutput;
 
 	friend class FMaterialXSurfaceMaterial;
+	friend class FMaterialXVolumeMaterial;
 
 	struct FConnectNode
 	{

@@ -50,6 +50,9 @@ enum class EInterchangeMaterialXShaders : uint8
 	/** Shader used for displacement. */
 	Displacement,
 
+	/** Construct a volume shader describing a participating medium. */
+	Volume,
+
 	MaxShaderCount UMETA(hidden)
 };
 
@@ -864,6 +867,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* FacingRatio = "facingratio";
 		static constexpr const char* GoochShade = "gooch_shade";
 		static constexpr const char* ViewDirection = "viewdirection";
+		// Volume shaders
+		static constexpr const char* Volume = "volume";
 	}
 
 	namespace NodeDefinition
@@ -879,6 +884,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* DisplacementFloat = "ND_displacement_float";
 		static constexpr const char* DisplacementVector3 = "ND_displacement_vector3";
 		static constexpr const char* MixSurfaceShader = "ND_mix_surfaceshader";
+		static constexpr const char* Volume = "ND_volume";
 	}
 
 	namespace Library

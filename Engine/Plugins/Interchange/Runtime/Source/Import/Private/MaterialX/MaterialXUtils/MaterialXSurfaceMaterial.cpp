@@ -31,15 +31,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 	const FString ShaderGraphNodeUID = UInterchangeShaderNode::MakeNodeUid(UTF8_TO_TCHAR(SurfaceMaterialNode->getName().c_str()), FStringView{});
 	UInterchangeShaderGraphNode* ShaderGraphNode = const_cast<UInterchangeShaderGraphNode*>(Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(ShaderGraphNodeUID)));
 
-	if(!ShaderGraphNode)
-	{
-		ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-		// We only add the ShaderGraph to the container if we found a supported surfaceshader
-		ShaderGraphNode->InitializeNode(ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
-		NodeContainer.ClearNodeParentUid(ShaderGraphNodeUID); //this seems unneccessary?
-		bIsShaderGraphInContainer = false;
-	}
-	else
+	if(ShaderGraphNode)
 	{
 		return ShaderGraphNode;
 	}
@@ -61,8 +53,18 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 			TSharedPtr<FMaterialXSurfaceShaderAbstract> ShaderTranslator = StaticCastSharedPtr<FMaterialXSurfaceShaderAbstract>(FMaterialXManager::GetInstance().GetShaderTranslator(ConnectedNode->getCategory().c_str(), NodeContainer));
 			if (ShaderTranslator.IsValid())
 			{
+				// We only add the ShaderGraph to the container if we found a supported surfaceshader
+				if (!ShaderGraphNode)
+				{
+					ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
+					ShaderGraphNode->InitializeNode(ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
+					NodeContainer.AddNode(ShaderGraphNode);
+					bIsShaderGraphInContainer = false;
+				}
+
 				ShaderTranslator->ShaderGraphNode = ShaderGraphNode;
 				ShaderTranslator->SurfaceMaterialName = SurfaceMaterialNode->getName().c_str();
+				ShaderTranslator->SetTranslator(Translator);
 				// we set the nodedef here, because a displacement shader can either be a float or vector3, we want to be sure to retrieve the correct one
 				ShaderTranslator->SetNodeDefinition(ConnectedNode->getNodeDef()->getName().c_str());
 				bHasSurfaceShader |= true;
@@ -104,14 +106,9 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SurfaceShaderNode, InputNormalName, DisplacementShaderNode->GetUniqueID(), PBRMR::Parameters::Normal.ToString());
 	}
 
-	// We only add the ShaderGraph to the container if we found a supported surfaceshader
-	if(bHasSurfaceShader && !bIsShaderGraphInContainer)
+	if(!bHasSurfaceShader)
 	{
-		NodeContainer.AddNode(ShaderGraphNode);
-	}
-	else
-	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("the surfaceshader of <%s> is not supported"), UTF8_TO_TCHAR(SurfaceMaterialNode->getName().c_str()));
+		MTLX_LOG("MaterialXSurfaceMaterial", "<{0}>: {1} \"{2}\" is not supported", SurfaceMaterialNode->getCategory().c_str(), SurfaceMaterialNode->getType().c_str(), SurfaceMaterialNode->getName().c_str());
 	}
 
 	return ShaderGraphNode;
