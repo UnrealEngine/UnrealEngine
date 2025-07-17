@@ -25,6 +25,13 @@ namespace ERigVMNodeDefaultValueOverrideState
 	};
 }
 
+UENUM()
+enum class ERigVMNodeColorType : uint8
+{
+	FromMetadata,	// The color was determined from node metadata
+	UserDefined,	// The color was supplied/edited by a user operation
+};
+
 /**
  * The Node represents a single statement within a Graph. 
  * Nodes can represent values such as Variables / Parameters,
@@ -467,6 +474,9 @@ protected:
 
 	UPROPERTY()
 	FLinearColor NodeColor;
+
+	UPROPERTY()
+	ERigVMNodeColorType NodeColorType;
 
 	UPROPERTY(transient)
 	FName PreviousName;

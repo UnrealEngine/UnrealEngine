@@ -1739,6 +1739,7 @@ URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScrip
 	if (!NodeColorMetadata.IsEmpty())
 	{
 		Node->NodeColor = GetColorFromMetadata(NodeColorMetadata);
+		Node->NodeColorType = ERigVMNodeColorType::FromMetadata;
 	}
 
 	FString ExportedDefaultValue;
@@ -3088,6 +3089,7 @@ URigVMCommentNode* URigVMController::AddCommentNode(const FString& InCommentText
 	Node->Position = InPosition;
 	Node->Size = InSize;
 	Node->NodeColor = InColor;
+	Node->NodeColorType = ERigVMNodeColorType::UserDefined;
 	Node->CommentText = InCommentText;
 
 	if(!AddGraphNode(Node, false))
@@ -7711,6 +7713,7 @@ bool URigVMController::SetNodeColor(URigVMNode* InNode, const FLinearColor& InCo
 	}
 
 	InNode->NodeColor = InColor;
+	InNode->NodeColorType = ERigVMNodeColorType::UserDefined;
 	Notify(ERigVMGraphNotifType::NodeColorChanged, InNode);
 
 	if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InNode))
@@ -18479,11 +18482,15 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 			return false;
 		}
 
-		FString NodeColorMetadata;
-		ScriptStruct->GetStringMetaDataHierarchical(URigVMNode::NodeColorName, &NodeColorMetadata);
-		if (!NodeColorMetadata.IsEmpty())
+		// Only update the node color from struct metadata if it is indicated that the color still comes from there
+		if(UnitNode->NodeColorType == ERigVMNodeColorType::FromMetadata)
 		{
-			UnitNode->NodeColor = GetColorFromMetadata(NodeColorMetadata);
+			FString NodeColorMetadata;
+			ScriptStruct->GetStringMetaDataHierarchical(URigVMNode::NodeColorName, &NodeColorMetadata);
+			if (!NodeColorMetadata.IsEmpty())
+			{
+				UnitNode->NodeColor = GetColorFromMetadata(NodeColorMetadata);
+			}
 		}
 
 		const TSharedPtr<FStructOnScope> DefaultValueContent = UnitNode->ConstructStructInstance(false);
