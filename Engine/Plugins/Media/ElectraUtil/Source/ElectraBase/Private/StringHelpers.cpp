@@ -15,7 +15,7 @@ namespace Electra
 			}
 			else if (InNumCharsToConvert < 0)
 			{
-				for(InNumCharsToConvert=0; InStringToConvert[InNumCharsToConvert] && InNumCharsToConvert < 16384; ++InNumCharsToConvert)
+				for(InNumCharsToConvert=0; InNumCharsToConvert < 16384 && InStringToConvert[InNumCharsToConvert]; ++InNumCharsToConvert)
 				{}
 			}
 			TArray<uint8> ConvBuf;

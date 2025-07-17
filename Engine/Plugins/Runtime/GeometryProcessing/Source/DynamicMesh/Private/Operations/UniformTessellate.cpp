@@ -838,11 +838,11 @@ namespace UniformTessellateLocals
 		*/
 		virtual int GetElementIDOnEdge(const int EdgeID, const int TriangleID, const int VertexOffset) const override
 		{	
+			checkSlow(EdgeID >= 0 && VertexOffset >= 0 && VertexOffset < TessellationNum);
 			const bool bIsSeam = SeamEdges[EdgeID];
 			const FIndex2i EdgeTri = InMesh->GetEdgeT(EdgeID);
 			const int SeamIdx = EdgeTri.A == TriangleID ? 0 : 1;
 
-			checkSlow(EdgeID >= 0 && VertexOffset >= 0 && VertexOffset < TessellationNum);
 			const int NormalOffset = bIsSeam ? 2*VertexOffset + SeamIdx : VertexOffset;
 			return InElementCount + EdgeToElementOffset[EdgeID] + NormalOffset; 
 		}

@@ -254,18 +254,18 @@ static int32 ParseMessage(FAnsiStringView Message, FMessageOffsets& Out)
 	int32 i = Protocol.Len();
 
 	// Trim left and tightly reject anything adventurous
-	for (int n = 32; Cursor[i] == ' ' && i < n; ++i);
+	for (int n = 32; i < n && Cursor[i] == ' '; ++i);
 	Out.StatusCode = uint8(i);
 
 	// At least one status line digit. (Note to self; expect exactly three)
-	for (int n = 32; uint32(Cursor[i] - 0x30) <= 9 && i < n; ++i);
+	for (int n = 32; i < n && uint32(Cursor[i] - 0x30) <= 9; ++i);
 	if (uint32(i - Out.StatusCode - 1) > 32)
 	{
 		return -1;
 	}
 
 	// Trim left
-	for (int n = 32; Cursor[i] == ' ' && i < n; ++i);
+	for (int n = 32; i < n && Cursor[i] == ' '; ++i);
 	Out.Message = uint8(i);
 
 	// Extra conservative length allowance
