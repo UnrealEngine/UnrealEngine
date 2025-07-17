@@ -439,7 +439,7 @@ namespace LumenScreenProbeGather
 	int32 GetTracingOctahedronResolution(const FViewInfo& View)
 	{
 		const float SqrtQuality = FMath::Sqrt(FMath::Max(View.FinalPostProcessSettings.LumenFinalGatherQuality, 0.0f));
-		const int32 TracingOctahedronResolution = FMath::Clamp(FMath::RoundToInt(SqrtQuality * GLumenScreenProbeTracingOctahedronResolution), 4, 16);
+		const int32 TracingOctahedronResolution = FMath::Clamp(FMath::RoundUpToPowerOfTwo(SqrtQuality * GLumenScreenProbeTracingOctahedronResolution), 4, 16);
 		ensureMsgf(IsProbeTracingResolutionSupportedForImportanceSampling(TracingOctahedronResolution), TEXT("Tracing resolution %u requested that is not supported by importance sampling"), TracingOctahedronResolution);
 		return GLumenScreenProbeGatherReferenceMode ? 32 : TracingOctahedronResolution;
 	}

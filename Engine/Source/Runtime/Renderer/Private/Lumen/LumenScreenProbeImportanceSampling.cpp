@@ -123,15 +123,15 @@ class FScreenProbeComputeLightingProbabilityDensityFunctionCS : public FGlobalSh
 
 	static uint32 GetThreadGroupSize(uint32 TracingResolution)
 	{
-		if (TracingResolution <= 4)
+		if (TracingResolution == 4)
 		{
 			return 4;
 		}
-		else if (TracingResolution <= 8)
+		else if (TracingResolution == 8)
 		{
 			return 8;
 		}
-		else if (TracingResolution <= 16)
+		else if (TracingResolution == 16)
 		{
 			return 16;
 		}
@@ -185,15 +185,15 @@ class FScreenProbeGenerateRaysCS : public FGlobalShader
 
 	static uint32 GetThreadGroupSize(uint32 TracingResolution)
 	{
-		if (TracingResolution <= 4)
+		if (TracingResolution == 4)
 		{
 			return 4;
 		}
-		else if (TracingResolution <= 8)
+		else if (TracingResolution == 8)
 		{
 			return 8;
 		}
-		else if (TracingResolution <= 16)
+		else if (TracingResolution == 16)
 		{
 			return 16;
 		}
