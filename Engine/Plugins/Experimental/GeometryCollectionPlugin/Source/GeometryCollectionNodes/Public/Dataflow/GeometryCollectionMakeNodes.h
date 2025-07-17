@@ -575,10 +575,15 @@ struct FMakeCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCollectionDataflowNode, "MakeCollection", "Generators|Collection", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 private:
 	UPROPERTY(meta = (DataflowOutput));
 	FManagedArrayCollection Collection;
+
+	/** if true, create a root transform */
+	UPROPERTY(EditAnyWhere, Category = "Options")
+	bool bAddRootTransform = false;
 
 public:
 	FMakeCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())

@@ -366,6 +366,17 @@ void FMakeCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 {
 	if (Out->IsA(&Collection))
 	{
+		if (bAddRootTransform)
+		{
+			FGeometryCollection NewCollection;
+			const int32 RootIndex = NewCollection.AddElements(1, FGeometryCollection::TransformGroup);
+			NewCollection.Parent[RootIndex] = INDEX_NONE;
+			NewCollection.BoneColor[RootIndex] = FLinearColor::White;
+			NewCollection.BoneName[RootIndex] = TEXT("Root");
+			SetValue(Context, static_cast<const FManagedArrayCollection&>(NewCollection), &Collection);
+			return;
+		}
+		// completely empty collection 
 		SetValue(Context, FManagedArrayCollection(), &Collection);
 	}
 }
