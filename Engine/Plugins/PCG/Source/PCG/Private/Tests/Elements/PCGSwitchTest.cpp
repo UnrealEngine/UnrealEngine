@@ -22,7 +22,7 @@ protected:
 		SelectSettings->StringOptions = InSettings->StringOptions;
 		SelectSettings->StringSelection = InSettings->StringSelection;
 		SelectSettings->EnumSelection = InSettings->EnumSelection;
-		SelectSettings->CachePinLabels();
+		SelectSettings->UpdateSettings();
 	}
 
 	bool ExecuteTest(const UPCGSwitchSettings* InSettings, FPCGDataCollection& OutputData)
@@ -151,9 +151,6 @@ bool FPCGSwitchTest_Enum::RunTest(const FString& Parameters)
 
 	const int32 NumEnums = EnumClass->NumEnums();
 
-	// Two for the hidden enum values
-	AddExpectedError("Selected value is not a valid option.", EAutomationExpectedMessageFlags::Contains, 2);
-
 	// Positive Validation (also accounting for hidden metadata)
 	for (uint8 i = 0; i < NumEnums - 1; ++i)
 	{
@@ -165,7 +162,7 @@ bool FPCGSwitchTest_Enum::RunTest(const FString& Parameters)
 
 		if (TestSettings->EnumSelection.Class->HasMetaData(TEXT("Hidden"), i) || TestSettings->EnumSelection.Class->HasMetaData(TEXT("Spacer"), i))
 		{
-			UTEST_TRUE("Hidden enum selection output is empty", OutputData.GetAllSpatialInputs().IsEmpty());
+			UTEST_TRUE("Hidden or spacer enum selection defaults output", ValidateOutput(OutputData, DefaultPathPinLabel));
 		}
 		else
 		{

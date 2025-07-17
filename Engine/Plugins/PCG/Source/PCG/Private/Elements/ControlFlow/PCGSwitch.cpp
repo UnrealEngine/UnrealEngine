@@ -19,8 +19,6 @@ void UPCGSwitchSettings::PostLoad()
 {
 	Super::PostLoad();
 
-	CachePinLabels();
-
 #if WITH_EDITOR
 	// @todo_pcg To be behind a version bump in 5.5. Cannot do that in an hotfix
 	// Make sure we rename the pin properties that were serialized with a localized text. Since we can't exactly match the text
@@ -44,8 +42,21 @@ void UPCGSwitchSettings::PostLoad()
 				}
 			}
 		}
+
+		if (EnumValueToPinLabelMapping.IsEmpty())
+		{
+			CacheEnumValueToPinLabelsMapping();
+		}
 	}
 #endif // WITH_EDITOR
+
+	CachePinLabels();
+}
+
+void UPCGSwitchSettings::UpdateSettings()
+{
+	CacheEnumValueToPinLabelsMapping();
+	CachePinLabels();
 }
 
 void UPCGSwitchSettings::OnOverrideSettingsDuplicatedInternal(bool bSkippedPostLoad)
@@ -54,6 +65,7 @@ void UPCGSwitchSettings::OnOverrideSettingsDuplicatedInternal(bool bSkippedPostL
 	if (bSkippedPostLoad)
 	{
 		CachePinLabels();
+		// We don't want to update settings here, because we don't want to erase the enum value to pin label mapping.
 	}
 }
 
@@ -63,11 +75,12 @@ void UPCGSwitchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Only need to change the pin labels if the options have changed
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, IntOptions) ||
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, SelectionMode) ||
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, IntOptions) ||
 		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, StringOptions) ||
 		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, EnumSelection))
 	{
-		CachePinLabels();
+		UpdateSettings();
 	}
 }
 
@@ -127,7 +140,10 @@ FString UPCGSwitchSettings::GetAdditionalTitleInformation() const
 				FString Subtitle = EnumSelection.Class->GetName();
 				if (!IsPropertyOverriddenByPin({GET_MEMBER_NAME_CHECKED(UPCGSwitchSettings, EnumSelection), GET_MEMBER_NAME_CHECKED(FEnumSelector, Value)}))
 				{
-					Subtitle += FString::Format(TEXT(": {0}"), { EnumSelection.GetCultureInvariantDisplayName() });
+					if (FName* EnumValueName = EnumValueToPinLabelMapping.Find(EnumSelection.Value))
+					{
+						Subtitle += FString::Format(TEXT(": {0}"), { EnumValueName->ToString() });
+					}
 				}
 
 				return Subtitle;
@@ -210,20 +226,14 @@ TArray<FPCGPinProperties> UPCGSwitchSettings::OutputPinProperties() const
 			break;
 
 		case EPCGControlFlowSelectionMode::Enum:
-			// -1 to bypass the MAX value
-			for (int32 Index = 0; EnumSelection.Class && Index < EnumSelection.Class->NumEnums() - 1; ++Index)
+			if (EnumValueToPinLabelMapping.IsEmpty())
 			{
-				bool bHidden = false;
-#if WITH_EDITOR
-				// HasMetaData is editor only, so there will be extra pins at runtime, but that should be okay
-				bHidden = EnumSelection.Class->HasMetaData(TEXT("Hidden"), Index) || EnumSelection.Class->HasMetaData(TEXT("Spacer"), Index);
-#endif // WITH_EDITOR
-
-				if (!bHidden)
-				{
-					const FString EnumDisplayName = EnumSelection.Class->GetDisplayNameTextByIndex(Index).BuildSourceString();
-					PinProperties.Emplace(FName(EnumDisplayName));
-				}
+				CacheEnumValueToPinLabelsMapping();
+			}
+			
+			for (const auto& [Value, PinName] : EnumValueToPinLabelMapping)
+			{
+				PinProperties.Emplace(PinName);
 			}
 			break;
 
@@ -289,12 +299,11 @@ int UPCGSwitchSettings::GetSelectedOutputPinIndex() const
 	}
 	else if (SelectionMode == EPCGControlFlowSelectionMode::Enum)
 	{
-		// A "hidden" value could be selected that wasn't cached, so do a name-wise comparison
-		const FName PinLabel(EnumSelection.GetCultureInvariantDisplayName());
+		const FName* PinLabel = EnumValueToPinLabelMapping.Find(EnumSelection.Value);
 
 		// Return index if found, otherwise fallback to the index after the options which will be "Default" pin.
-		const int FoundIndex = CachedPinLabels.IndexOfByKey(PinLabel);
-		return FoundIndex != INDEX_NONE ? FoundIndex : StringOptions.Num();
+		const int FoundIndex = PinLabel ? CachedPinLabels.IndexOfByKey(*PinLabel) : INDEX_NONE;
+		return FoundIndex != INDEX_NONE ? FoundIndex : EnumValueToPinLabelMapping.Num();
 	}
 
 	return INDEX_NONE;
@@ -306,42 +315,24 @@ bool UPCGSwitchSettings::GetSelectedPinLabel(FName& OutSelectedPinLabel) const
 	{
 		return false;
 	}
+	
+	if ((SelectionMode == EPCGControlFlowSelectionMode::Integer && IsValuePresent(IntegerSelection))
+		|| (SelectionMode == EPCGControlFlowSelectionMode::String && IsValuePresent(StringSelection))
+		|| (SelectionMode == EPCGControlFlowSelectionMode::Enum && IsValuePresent(EnumSelection.Value)))
+	{
+		const int32 Index = GetSelectedOutputPinIndex();
 
-	int32 Index = INDEX_NONE;
-	if (SelectionMode == EPCGControlFlowSelectionMode::Integer && IsValuePresent(IntegerSelection))
-	{
-		Index = IntOptions.IndexOfByKey(IntegerSelection);
-	}
-	else if (SelectionMode == EPCGControlFlowSelectionMode::String && IsValuePresent(StringSelection))
-	{
-		Index = StringOptions.IndexOfByKey(StringSelection);
-	}
-	else if (SelectionMode == EPCGControlFlowSelectionMode::Enum && IsValuePresent(EnumSelection.Value))
-	{
-		// A "hidden" value could be selected that wasn't cached, so do a name-wise comparison
-		const FName PinLabel(EnumSelection.GetCultureInvariantDisplayName());
-		for (int i = 0; i < CachedPinLabels.Num(); ++i)
+		if (!CachedPinLabels.IsValidIndex(Index))
 		{
-			if (CachedPinLabels[i] == PinLabel)
-			{
-				Index = i;
-				break;
-			}
+			return false;
 		}
+
+		OutSelectedPinLabel = CachedPinLabels[Index];
 	}
 	else
 	{
 		OutSelectedPinLabel = PCGControlFlowConstants::DefaultPathPinLabel;
-
-		return true;
 	}
-
-	if (Index < 0 || Index >= CachedPinLabels.Num())
-	{
-		return false;
-	}
-
-	OutSelectedPinLabel = CachedPinLabels[Index];
 
 	return true;
 }
@@ -353,6 +344,32 @@ void UPCGSwitchSettings::CachePinLabels()
 	{
 		return Property.Label;
 	});
+}
+
+void UPCGSwitchSettings::CacheEnumValueToPinLabelsMapping() const
+{
+	EnumValueToPinLabelMapping.Empty();
+
+	if (SelectionMode != EPCGControlFlowSelectionMode::Enum)
+	{
+		return;
+	}
+	
+	// -1 to bypass the MAX value
+	for (int32 Index = 0; EnumSelection.Class && Index < EnumSelection.Class->NumEnums() - 1; ++Index)
+	{
+		bool bHidden = false;
+#if WITH_EDITOR
+		// HasMetaData is editor only, so there will be extra pins at runtime, but that should be okay
+		bHidden = EnumSelection.Class->HasMetaData(TEXT("Hidden"), Index) || EnumSelection.Class->HasMetaData(TEXT("Spacer"), Index);
+#endif // WITH_EDITOR
+
+		if (!bHidden)
+		{
+			const FString EnumDisplayName = EnumSelection.Class->GetDisplayNameTextByIndex(Index).BuildSourceString();
+			EnumValueToPinLabelMapping.Emplace( EnumSelection.Class->GetValueByIndex(Index), FName(EnumDisplayName));
+		}
+	}
 }
 
 bool UPCGSwitchSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
@@ -375,7 +392,7 @@ bool UPCGSwitchSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
 	}
 
 	const int SelectedPinIndex = GetSelectedOutputPinIndex();
-	if (SelectedPinIndex == INDEX_NONE || !CachedPinLabels.IsValidIndex(SelectedPinIndex))
+	if (!CachedPinLabels.IsValidIndex(SelectedPinIndex))
 	{
 		ensure(false);
 		return true;

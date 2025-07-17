@@ -6,6 +6,8 @@
 
 #include "PCGSwitch.generated.h"
 
+class FPCGSwitchElement;
+
 /**
  * Routes data from the input pin, to a specific output pin based on a selection criteria (Int/String/Enum) 
  */
@@ -13,6 +15,8 @@ UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(Keywords = "if multi enum
 class UPCGSwitchSettings : public UPCGControlFlowSettings
 {
 	GENERATED_BODY()
+
+	friend FPCGSwitchElement;
 
 public:
 	//~Begin UObject interface
@@ -74,9 +78,18 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings, meta=(PCG_Overridable, EditConditionHides, EditCondition="SelectionMode == EPCGControlFlowSelectionMode::Enum"))
 	FEnumSelector EnumSelection;
 
+	/** Since we use the Display name as the output pins for enums, this can be different in non-editor build. We need to keep a mapping between the enum value and its associated pin name. */
+	UPROPERTY()
+	mutable TMap<int64, FName> EnumValueToPinLabelMapping;
+
 	/** Cached pin labels for use during the selection process. */
+	UPROPERTY(Transient)
 	TArray<FName> CachedPinLabels;
 
+	/** To be called after the settings are modified directly in native code. */
+	PCG_API void UpdateSettings(); 
+
+protected:
 	/** Returns true if the integer value exists in the user defined options. */
 	bool IsValuePresent(int32 Value) const;
 
@@ -93,6 +106,8 @@ public:
 	bool GetSelectedPinLabel(FName& OutSelectedPinLabel) const;
 
 	void CachePinLabels();
+	
+	void CacheEnumValueToPinLabelsMapping() const;
 };
 
 class FPCGSwitchElement : public IPCGElement

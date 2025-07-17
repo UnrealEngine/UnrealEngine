@@ -19,8 +19,6 @@ void UPCGMultiSelectSettings::PostLoad()
 {
 	Super::PostLoad();
 
-	CachePinLabels();
-
 #if WITH_EDITOR
 	// @todo_pcg To be behind a version bump in 5.5. Cannot do that in an hotfix
 	// Make sure we rename the pin properties that were serialized with a localized text. Since we can't exactly match the text
@@ -52,8 +50,21 @@ void UPCGMultiSelectSettings::PostLoad()
 				}
 			}
 		}
+
+		if (EnumValueToPinLabelMapping.IsEmpty())
+		{
+			CacheEnumValueToPinLabelsMapping();
+		}
 	}
 #endif // WITH_EDITOR
+
+	CachePinLabels();
+}
+
+void UPCGMultiSelectSettings::UpdateSettings()
+{
+	CacheEnumValueToPinLabelsMapping();
+	CachePinLabels();
 }
 
 void UPCGMultiSelectSettings::OnOverrideSettingsDuplicatedInternal(bool bSkippedPostLoad)
@@ -62,6 +73,7 @@ void UPCGMultiSelectSettings::OnOverrideSettingsDuplicatedInternal(bool bSkipped
 	if (bSkippedPostLoad)
 	{
 		CachePinLabels();
+		// We don't want to update settings here, because we don't want to erase the enum value to pin label mapping.
 	}
 }
 
@@ -71,11 +83,12 @@ void UPCGMultiSelectSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Only need to change the pin labels if the options have changed
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, IntOptions) ||
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, SelectionMode) ||
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, IntOptions) ||
 		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, StringOptions) ||
 		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, EnumSelection))
 	{
-		CachePinLabels();
+		UpdateSettings();
 	}
 }
 
@@ -135,7 +148,10 @@ FString UPCGMultiSelectSettings::GetAdditionalTitleInformation() const
 				FString Subtitle = EnumSelection.Class->GetName();
 				if (!IsPropertyOverriddenByPin({GET_MEMBER_NAME_CHECKED(UPCGMultiSelectSettings, EnumSelection), GET_MEMBER_NAME_CHECKED(FEnumSelector, Value)}))
 				{
-					Subtitle += FString::Format(TEXT(": {0}"), { EnumSelection.GetCultureInvariantDisplayName() });
+					if (FName* EnumValueName = EnumValueToPinLabelMapping.Find(EnumSelection.Value))
+					{
+						Subtitle += FString::Format(TEXT(": {0}"), { EnumValueName->ToString() });
+					}
 				}
 
 				return Subtitle;
@@ -183,19 +199,14 @@ TArray<FPCGPinProperties> UPCGMultiSelectSettings::InputPinProperties() const
 			}
 			break;
 		case EPCGControlFlowSelectionMode::Enum:
-			// -1 to bypass the MAX value
-			for (int32 Index = 0; EnumSelection.Class && Index < EnumSelection.Class->NumEnums() - 1; ++Index)
+			if (EnumValueToPinLabelMapping.IsEmpty())
 			{
-				bool bHidden = false;
-#if WITH_EDITOR
-				bHidden = EnumSelection.Class->HasMetaData(TEXT("Hidden"), Index) || EnumSelection.Class->HasMetaData(TEXT("Spacer"), Index);
-#endif // WITH_EDITOR
+				CacheEnumValueToPinLabelsMapping();
+			}
 
-				if (!bHidden)
-				{
-					const FString EnumDisplayName = EnumSelection.Class->GetDisplayNameTextByIndex(Index).BuildSourceString();
-					PinProperties.Emplace(FName(EnumDisplayName));
-				}
+			for (const auto& [Value, PinName] : EnumValueToPinLabelMapping)
+			{
+				PinProperties.Emplace(PinName);
 			}
 			break;
 		default:
@@ -263,30 +274,14 @@ bool UPCGMultiSelectSettings::GetSelectedPinLabel(FName& OutSelectedPinLabel) co
 	}
 	else if (SelectionMode == EPCGControlFlowSelectionMode::Enum && IsValuePresent(EnumSelection.Value))
 	{
-		// To account for hidden enums missing from the pin properties, find the pin by label instead of index
-		const FName PinLabel(EnumSelection.GetCultureInvariantDisplayName());
-		for (int i = 0; i < CachedPinLabels.Num(); ++i)
-		{
-			if (CachedPinLabels[i] == PinLabel)
-			{
-				Index = i;
-				break;
-			}
-		}
-	}
-	else
-	{
-		OutSelectedPinLabel = PCGControlFlowConstants::DefaultPathPinLabel;
+		const FName* PinLabel = EnumValueToPinLabelMapping.Find(EnumSelection.Value);
 
-		return true;
+		// Return index if found, otherwise fallback to the index after the options which will be "Default" pin.
+		Index = PinLabel ? CachedPinLabels.IndexOfByKey(*PinLabel) : INDEX_NONE;
 	}
 
-	if (Index < 0 || Index >= CachedPinLabels.Num())
-	{
-		return false;
-	}
-
-	OutSelectedPinLabel = CachedPinLabels[Index];
+	// If value is not found, use Default pin.
+	OutSelectedPinLabel = CachedPinLabels.IsValidIndex(Index) ? CachedPinLabels[Index] : PCGControlFlowConstants::DefaultPathPinLabel;
 
 	return true;
 }
@@ -298,6 +293,32 @@ void UPCGMultiSelectSettings::CachePinLabels()
 	{
 		return Property.Label;
 	});
+}
+
+void UPCGMultiSelectSettings::CacheEnumValueToPinLabelsMapping() const
+{
+	EnumValueToPinLabelMapping.Empty();
+
+	if (SelectionMode != EPCGControlFlowSelectionMode::Enum)
+	{
+		return;
+	}
+
+	// -1 to bypass the MAX value
+	for (int32 Index = 0; EnumSelection.Class && Index < EnumSelection.Class->NumEnums() - 1; ++Index)
+	{
+		bool bHidden = false;
+#if WITH_EDITOR
+		// HasMetaData is editor only, so there will be extra pins at runtime, but that should be okay
+		bHidden = EnumSelection.Class->HasMetaData(TEXT("Hidden"), Index) || EnumSelection.Class->HasMetaData(TEXT("Spacer"), Index);
+#endif // WITH_EDITOR
+
+		if (!bHidden)
+		{
+			const FString EnumDisplayName = EnumSelection.Class->GetDisplayNameTextByIndex(Index).BuildSourceString();
+			EnumValueToPinLabelMapping.Emplace( EnumSelection.Class->GetValueByIndex(Index), FName(EnumDisplayName));
+		}
+	}
 }
 
 bool FPCGMultiSelectElement::ExecuteInternal(FPCGContext* Context) const
