@@ -584,14 +584,13 @@ template<typename ChannelType, typename ChannelValue, typename KeyType>
 void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetValueRange(double InMinTime, double InMaxTime, double& MinValue, double& MaxValue) const
 {
 	ChannelType* Channel = this->GetChannelHandle().Get();
-
 	UMovieSceneSignedObject* SignedOwner = this->template GetOwningObjectOrOuter<UMovieSceneSignedObject>();
 	UMovieScene*             MovieScene  = SignedOwner ? SignedOwner->GetTypedOuter<UMovieScene>() : nullptr;
 
 	if (Channel && SignedOwner && MovieScene && !this->IsReadOnly())
 	{
-		TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
-		TArrayView<const ChannelValue> Values = Channel->GetData().GetValues();
+		const TConstArrayView<FFrameNumber> Times = Channel->GetData().GetTimes();
+		const TConstArrayView<ChannelValue> Values = Channel->GetData().GetValues();
 
 		if (Times.Num() == 0)
 		{
@@ -600,33 +599,46 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetValueRange
 		}
 		else
 		{
-			FFrameRate TickResolution = MovieScene->GetTickResolution();
-			double ToTime = TickResolution.AsInterval();
-			int32 LastKeyIndex = Values.Num() - 1;
+			const FFrameRate TickResolution = MovieScene->GetTickResolution();
+			const double ToTime = TickResolution.AsInterval();
+			const int32 LastKeyIndex = Values.Num() - 1;
 			MinValue = TNumericLimits<double>::Max();
 			MaxValue = TNumericLimits<double>::Lowest();
 
 			for (int32 i = 0; i < Values.Num(); i++)
 			{
-				double KeyTime = static_cast<double>(Times[i].Value) * ToTime;
+				const double KeyTime = static_cast<double>(Times[i].Value) * ToTime;
 				if (KeyTime < InMinTime)
 				{
 					continue;
 				}
-				else if (KeyTime > InMaxTime)
+				if (KeyTime > InMaxTime)
 				{
 					break;
 				}
+				
 				const ChannelValue& Key = Values[i];
+				MinValue = FMath::Min(MinValue, static_cast<double>(Key.Value));
+				MaxValue = FMath::Max(MaxValue, static_cast<double>(Key.Value));
 
-				MinValue = FMath::Min(MinValue, (double)Key.Value);
-				MaxValue = FMath::Max(MaxValue, (double)Key.Value);
-
-				if (Key.InterpMode == RCIM_Cubic && i != LastKeyIndex)
+				const bool bNeedsCubicEstimation = Key.InterpMode == RCIM_Cubic && i != LastKeyIndex;
+				const bool bIsWeighted = Key.Tangent.TangentWeightMode != RCTWM_WeightedNone;
+				if (bNeedsCubicEstimation && !bIsWeighted)
 				{
-					const ChannelValue& NextKey = Values[i + 1];
-					double NextTime = static_cast<double>(Times[i + 1].Value) * ToTime;
-					double TimeStep = (NextTime - KeyTime) * 0.2f;
+					// This method is faster than FeaturePointMethod's regression method because the extrema are computed by solving the derivatives.
+					// 17th of July, 2025: On ControlRigExample -> PossessableBindings_CopyPaste -> Possessable_FKCR_CopyPaste, open Curve Editor.
+					// In SCurveEditorViewNormalized::UpdateViewToTransformCurves usage of GetValueRange totalling 110.000 keys accross all curves,
+					// we saved 135ms. 
+					const UE::MovieScene::Interpolation::FInterpolationExtents Extents = Channel->ComputeExtents(Times[i].Value, Times[i + 1].Value);
+					MinValue = FMath::Min(MinValue, Extents.MinValue);
+					MaxValue = FMath::Max(MaxValue, Extents.MaxValue);
+				}
+				else if (bNeedsCubicEstimation && bIsWeighted)
+				{
+					// UE-305634: FCachedInterpolation::ComputeExtents is not yet implemented correctly for weighted tangents.
+					// So we need to fall back to the slow regression method. 
+					const double NextTime = static_cast<double>(Times[i + 1].Value) * ToTime;
+					const double TimeStep = (NextTime - KeyTime) * 0.2f;
 					FeaturePointMethod(KeyTime, NextTime, Key.Value, TimeStep, 0, 3, MaxValue, MinValue);
 				}
 			}

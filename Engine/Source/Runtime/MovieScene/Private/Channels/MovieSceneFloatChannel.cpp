@@ -4,6 +4,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneCurveChannelImpl.h"
 #include "Channels/MovieSceneInterpolation.h"
+#include "Channels/MovieScenePiecewiseCurveUtils.inl"
 #include "MovieSceneFrameMigration.h"
 #include "MovieSceneFwd.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -52,6 +53,77 @@ namespace UE::MovieScene
 	}
 } // namespace UE::MovieScene
 
+namespace UE::MovieScene::Interpolation
+{
+	struct FFloatChannelPiecewiseData
+	{
+		const FMovieSceneFloatChannel* Channel;
+
+		bool HasDefaultValue() const
+		{
+			return Channel->GetDefault().IsSet();
+		}
+		double GetDefaultValue() const
+		{
+			return Channel->GetDefault().Get(0.0);
+		}
+		double PreExtrapolate(const FFrameTime& InTime) const
+		{
+			float Result = 0.0;
+			TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::Evaluate(Channel, InTime, Result);
+			return Result;
+		}
+		double PostExtrapolate(const FFrameTime& InTime) const
+		{
+			float Result = 0.0;
+			TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::Evaluate(Channel, InTime, Result);
+			return Result;
+		}
+		int32 NumPieces() const
+		{
+			return FMath::Max(0, Channel->GetData().GetValues().Num() - 1);
+		}
+		int32 GetIndexOfPieceByTime(const FFrameTime& Time) const
+		{
+			TArrayView<const FFrameNumber> Times = Channel->GetData().GetTimes();
+			return FMath::Max(Algo::UpperBound(Times, Time)-1, 0);
+		}
+		Interpolation::FCachedInterpolation GetPieceByIndex(int32 Index) const
+		{
+			return TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::GetInterpolationForKey(Channel, Index);
+		}
+		Interpolation::FCachedInterpolation GetPieceByTime(const FFrameTime& Time) const
+		{
+			return TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::GetInterpolationForTime(Channel, Time);
+		}
+		FFrameNumber GetFiniteStart() const
+		{
+			return Channel->GetData().GetTimes()[0];
+		}
+		FFrameNumber GetFiniteEnd() const
+		{
+			return Channel->GetData().GetTimes().Last();
+		}
+		ERichCurveExtrapolation GetPreExtrapolation() const
+		{
+			return Channel->PreInfinityExtrap;
+		}
+		ERichCurveExtrapolation GetPostExtrapolation() const
+		{
+			return Channel->PostInfinityExtrap;
+		}
+		double GetStartingValue() const
+		{
+			return Channel->GetData().GetValues()[0].Value;
+		}
+		double GetEndingValue() const
+		{
+			return Channel->GetData().GetValues().Last().Value;
+		}
+	};
+
+} // namespace UE::MovieScene::Interpolation
+
 bool FMovieSceneFloatValue::Serialize(FArchive& Ar)
 {
 	return TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::SerializeChannelValue(*this, Ar);
@@ -79,6 +151,14 @@ FMovieSceneFloatChannel::FMovieSceneFloatChannel()
 }
 
 FMovieSceneFloatChannel::~FMovieSceneFloatChannel() = default;
+
+UE::MovieScene::Interpolation::FInterpolationExtents FMovieSceneFloatChannel::ComputeExtents(FFrameTime StartTime, FFrameTime EndTime) const
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Interpolation;
+
+	return ComputePiecewiseExtents(FFloatChannelPiecewiseData{ this }, StartTime, EndTime);
+}
 
 UE::MovieScene::FPiecewiseCurve FMovieSceneFloatChannel::AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap) const
 {

@@ -129,6 +129,15 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 
 	MOVIESCENE_API virtual ~FMovieSceneFloatChannel();
 
+	/**
+	 * Compute the value extents of this curve within the specified limits
+	 * 
+	 * @param StartTime     The start of the range within which to compute extents
+	 * @param EndTime       The end of the range within which to compute extents
+	 * @return The extents of this channel
+	 */
+	MOVIESCENE_API UE::MovieScene::Interpolation::FInterpolationExtents ComputeExtents(FFrameTime StartTime, FFrameTime EndTime) const;
+	
 	MOVIESCENE_API UE::MovieScene::FPiecewiseCurve AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap = true) const;
 
 	/**
