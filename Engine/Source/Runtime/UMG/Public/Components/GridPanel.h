@@ -14,8 +14,6 @@ class UGridSlot;
 
 /**
  * A table-like panel that retains the width of every column throughout the table.
- * 
- * * Many Children
  */
 UCLASS(MinimalAPI)
 class UGridPanel : public UPanelWidget
@@ -34,7 +32,6 @@ public:
 
 public:
 
-	/**  */
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API UGridSlot* AddChildToGrid(UWidget* Content, int32 InRow = 0, int32 InColumn = 0);
 
@@ -43,6 +40,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Widget")
 	UMG_API void SetRowFill(int32 RowIndex, float Coefficient);
+
+	UFUNCTION(BlueprintCallable, Category = "Widget")
+	UMG_API void ClearFill();
 
 public:
 

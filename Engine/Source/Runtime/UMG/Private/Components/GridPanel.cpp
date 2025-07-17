@@ -133,6 +133,17 @@ void UGridPanel::SetRowFill(int32 RowIndex, float Coefficient)
 	}
 }
 
+void UGridPanel::ClearFill()
+{
+	ColumnFill.Reset();
+	RowFill.Reset();
+
+	if (MyGridPanel.IsValid())
+	{
+		MyGridPanel->ClearFill();
+	}
+}
+
 #if WITH_EDITOR
 
 const FText UGridPanel::GetPaletteCategory()
