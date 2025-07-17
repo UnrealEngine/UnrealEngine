@@ -1436,7 +1436,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 
 		// No active states or global tasks anymore, reset frames.
 		Exec.ActiveFrames.Reset();
-
 		RemoveAllDelegateListeners();
 
 		// We are not considered as running yet so we only set the status without requiring a stop.
@@ -1787,7 +1786,6 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 
 					// No active states or global tasks anymore, reset frames.
 					Exec.ActiveFrames.Reset();
-
 					RemoveAllDelegateListeners();
 				}
 
@@ -2118,7 +2116,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(FSelectStateResult& Args)
 			{
 				CurrentFrameID = SelectedState.GetFrameID();
 
-				const FStateTreeExecutionFrame* Frame = FindExecutionFrame(CurrentFrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(Args.TemporaryFrames));
+				const FStateTreeExecutionFrame* Frame = FindExecutionFrame(CurrentFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(Args.TemporaryFrames));
 				if (ensure(Frame) && Frame->bIsGlobalFrame)
 				{
 					check(Frame->StateTree);
@@ -3930,7 +3928,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 
 	// Start Global tasks
 	// Even if we call Enter/ExitState() on global tasks, they do not enter any specific state.
-
 	for (int32 GlobalTaskIndex = 0; GlobalTaskIndex < CurrentStateTree->GlobalTasksNum; ++GlobalTaskIndex)
 	{
 		const int32 AssetTaskIndex = CurrentStateTree->GlobalTasksBegin + GlobalTaskIndex;
@@ -5816,10 +5813,11 @@ FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTrans
 	return Recorded;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // Deprecated
 bool FStateTreeExecutionContext::SelectState(const FStateTreeExecutionFrame& CurrentFrame,
 	const FStateTreeStateHandle NextState,
-	FSelectStateResult& OutSelectionResult,
+	FStateSelectionResult& OutSelectionResult,
 	const FStateTreeSharedEvent* TransitionEvent,
 	const EStateTreeSelectionFallback Fallback)
 {
@@ -5836,8 +5834,11 @@ bool FStateTreeExecutionContext::SelectState(const FStateTreeExecutionFrame& Cur
 	SelectStateArgs.TargetState = FStateHandleContext(CurrentFrame.StateTree, NextState);
 	SelectStateArgs.TransitionEvent = TransitionEvent != nullptr ? *TransitionEvent : FStateTreeSharedEvent();
 	SelectStateArgs.Fallback = Fallback;
-	return SelectState(SelectStateArgs, OutSelectionResult);
+
+	FSelectStateResult StateSelection;
+	return SelectState(SelectStateArgs, StateSelection);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, FSelectStateResult& OutSelectionResult)
 {
@@ -6129,17 +6130,19 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // Deprecated
 bool FStateTreeExecutionContext::SelectStateInternal(
 	const FStateTreeExecutionFrame* CurrentParentFrame,
 	FStateTreeExecutionFrame& CurrentFrame,
 	const FStateTreeExecutionFrame* CurrentFrameInActiveFrames,
 	TConstArrayView<FStateTreeStateHandle> PathToNextState,
-	FSelectStateResult& OutSelectionResult,
+	FStateSelectionResult& OutSelectionResult,
 	const FStateTreeSharedEvent* TransitionEvent)
 {
 	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeExecutionContext::SelectStateInternal(
 	const FSelectStateArguments& Args,

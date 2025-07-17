@@ -763,7 +763,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 protected:
-
 	/** Event used during state selection. Identified by the ID of the active state that consumed it. */
 	struct FSelectionEventWithID
 	{
@@ -1173,8 +1172,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Forces transition to a state. It will skip all conditions. */
 	UE_API bool ForceTransitionInternal(const TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> States, FSelectStateResult& OutSelectionResult);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the SelectState with the FSelectStateArguments argument.")
-	UE_API bool SelectState(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, FSelectStateResult& OutSelectionResult, const FStateTreeSharedEvent* TransitionEvent = nullptr, const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
+	UE_API bool SelectState(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, FStateSelectionResult& OutSelectionResult, const FStateTreeSharedEvent* TransitionEvent = nullptr, const EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The different type of selections. */
 	enum class ESelectStateBehavior : uint8
@@ -1212,14 +1213,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UE_API bool SelectState(const FSelectStateArguments& SelectStateArgs, FSelectStateResult& OutSelectionResult);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the SelectStateInternal with FSelectStateArguments argument.")
-	UE_API bool SelectStateInternal(
-		const FStateTreeExecutionFrame* CurrentParentFrame,
-		FStateTreeExecutionFrame& CurrentFrame,
-		const FStateTreeExecutionFrame* CurrentFrameInActiveFrames,
-		TConstArrayView<FStateTreeStateHandle> PathToNextState,
-		FSelectStateResult& OutSelectionResult,
-		const FStateTreeSharedEvent* TransitionEvent = nullptr);
+	UE_API bool SelectStateInternal(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, const FStateTreeExecutionFrame* CurrentFrameInActiveFrames, TConstArrayView<FStateTreeStateHandle> PathToNextState, FStateSelectionResult& OutSelectionResult, const FStateTreeSharedEvent* TransitionEvent = nullptr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FSelectStateInternalArguments
 	{
