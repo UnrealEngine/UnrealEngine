@@ -144,11 +144,11 @@ public:
 	float EyeConvergenceDistance;
 
 	/**Advance used only. Allows you to override the Horizontal Field of View (if not zero). Can cause crashes or incomplete panoramas.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings", meta = (UIMin = "1", ClampMin = "1", UIMax="179", ClampMax = "179"))
 	float HorzFieldOfView = 0.f;
 
 	/**Advance used only. Allows you to override the Vertical Field of View (if not zero). Can cause crashes or incomplete panoramas.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings", meta = (UIMin = "1", ClampMin = "1", UIMax = "179", ClampMax = "179"))
 	float VertFieldOfView = 0.f;
 
 	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Panoramic Settings")

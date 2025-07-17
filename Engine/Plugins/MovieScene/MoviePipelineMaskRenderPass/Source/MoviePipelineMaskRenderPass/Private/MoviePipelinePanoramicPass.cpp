@@ -248,6 +248,10 @@ FIntPoint UMoviePipelinePanoramicPass::GetPaneResolution(const FIntPoint& InSize
 	float VerticalFoV;
 	GetFieldOfView(HorizontalFoV, VerticalFoV, bStereo);
 
+	// Clamp them to a reasonable field of view to avoid spherical pole related singularities.
+	HorizontalFoV = FMath::Clamp(HorizontalFoV, 1, 179);
+	VerticalFoV = FMath::Clamp(VerticalFoV, 1, 179);
+
 	// Horizontal FoV is a proportion of the global horizontal resolution
 	// ToDo: We might have to check which is higher, if numVerticalPanes > numHorizontalPanes this math might be backwards.
 	float HorizontalRes = (HorizontalFoV / 360.0f) * InSize.X;
