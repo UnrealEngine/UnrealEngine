@@ -144,7 +144,7 @@ void FNetworkObjectList::Remove(AActor* const Actor)
 		return;
 	}
 
-	const FName PackageName = Actor->GetLevel()->GetPackage()->GetFName();
+	const FName PackageName = (UE::Net::Private::bTrackDormantObjectsByLevel ? Actor->GetLevel()->GetPackage()->GetFName() : FName());
 
 	FNetworkObjectInfo* NetworkObjectInfo = NetworkObjectInfoPtr->Get();
 
