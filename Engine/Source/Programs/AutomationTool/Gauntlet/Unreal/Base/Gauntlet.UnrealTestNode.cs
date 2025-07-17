@@ -1872,11 +1872,14 @@ namespace Gauntlet
 				EventList.Add(FatalEvent);
 			}
 
-			// Create events for any ensures
-			foreach (UnrealLog.CallstackMessage Ensure in InLog.Ensures)
+			if (!GetCachedConfiguration().IgnoreEnsures)
 			{
-				UnrealTestEvent EnsureEvent = new UnrealTestEvent(EventSeverity.Warning, Ensure.Message, Enumerable.Empty<string>(), Ensure);
-				EventList.Add(EnsureEvent);
+				// Create events for any ensures
+				foreach (UnrealLog.CallstackMessage Ensure in InLog.Ensures)
+				{
+					UnrealTestEvent EnsureEvent = new UnrealTestEvent(EventSeverity.Warning, Ensure.Message, Enumerable.Empty<string>(), Ensure);
+					EventList.Add(EnsureEvent);
+				}
 			}
 
 			HashSet<string> MonitoredCategorySet = new HashSet<string>();

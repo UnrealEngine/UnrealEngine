@@ -717,6 +717,12 @@ namespace Gauntlet
 		public bool FailOnEnsures { get; set; }
 
 		/// <summary>
+		/// Whether ensures should be ignored from report
+		/// </summary>
+		[AutoParam(false)]
+		public bool IgnoreEnsures { get; set; }
+
+		/// <summary>
 		/// Whether warnings are shown in the summary
 		/// </summary>
 		[AutoParam(false)]
