@@ -88,7 +88,8 @@ IMPLEMENT_GLOBAL_SHADER(FStampDeferredDebugProbePS, "/Engine/Private/DebugProbes
 static bool ViewRequiresAndSupportsIlluminanceMeter(const FViewInfo& View)
 {
 	if (View.Family->EngineShowFlags.VisualizeHDR		// This is the debug view contain the illuminance meter
-		&& IsIlluminanceMeterSupportedByView(View))		// For instance: forward shading does not work with illuminance meter (we need a material buffer to work with)
+		&& IsIlluminanceMeterSupportedByView(View)		// For instance: forward shading does not work with illuminance meter (we need a material buffer to work with)
+		&& !View.Family->EngineShowFlags.Wireframe)		// Disable when in wireframe mode
 	{
 		return true;
 	}
