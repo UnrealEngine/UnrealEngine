@@ -836,16 +836,11 @@ extern "C"
 		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();
 		CacheClientActiveScope ccas(cacheClient);
 
-		if (networkClient.IsConnected())
-			return networkClient.Connect(*networkClient.backend, host, u16(port));
-
-		u32 desired = networkClient.GetDesiredConnectionCount();
-		if (!desired)
-			return false;
+		bool wasConnected = networkClient.IsConnected();
 		if (!networkClient.Connect(*networkClient.backend, host, u16(port)))
 			return false;
-		while (--desired)
-			networkClient.Connect(*networkClient.backend, host, u16(port));
+		if (wasConnected)
+			return true;
 
 		((SessionServer&)cacheClient->GetSession()).RegisterNetworkTrafficProvider(u64(cacheClient), [nc = &networkClient](u64& outSent, u64& outReceive, u32& outConnectionCount)
 			{
@@ -932,6 +927,13 @@ extern "C"
 	void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason)
 	{
 		cacheClient->RequestServerShutdown(reason);
+	}
+
+	void CacheClient_Disconnect(uba::CacheClient* cacheClient)
+	{
+		using namespace uba;
+		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();
+		networkClient.Disconnect();
 	}
 
 	void CacheClient_Destroy(uba::CacheClient* cacheClient)

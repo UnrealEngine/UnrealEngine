@@ -17,7 +17,7 @@ namespace uba
 		if (!tablePtr)
 			return;
 		const ConfigTable& table = *tablePtr;
-		table.GetValueAsU32(desiredConnectionCount, TC("DesiredConnectionCount"));
+		(void)table;
 	}
 
 	struct NetworkClient::Connection
@@ -52,7 +52,6 @@ namespace uba
 			m_logger.Detail(TC("Adjusted msg size to %u to stay inside limits"), fixedSendSize);
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
-		m_desiredConnectionCount = info.desiredConnectionCount;
 
 		m_connectionsIt = m_connections.end();
 
