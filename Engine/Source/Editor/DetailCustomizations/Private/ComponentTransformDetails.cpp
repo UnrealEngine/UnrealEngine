@@ -1717,9 +1717,13 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 		}
 	}
 
-	if (bCommitted && bBeganTransaction)
+	if (bCommitted)
 	{
-		GEditor->EndTransaction();
+		if (bBeganTransaction)
+		{
+			GEditor->EndTransaction();
+		}
+		
 		CacheDetails();
 	}
 
