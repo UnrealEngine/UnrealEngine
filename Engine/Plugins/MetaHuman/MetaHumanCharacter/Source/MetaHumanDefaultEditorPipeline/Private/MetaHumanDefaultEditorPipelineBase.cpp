@@ -1164,10 +1164,10 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					{
 						auto OverrideBoolVariable = [PinnedSelection, &FittedOutfitVariableOverrides](const FName& VariableName)
 						{
-							const bool* VarPtr = PinnedSelection->InstanceParameters.GetValueBool(VariableName).TryGetValue();
-							if(VarPtr != nullptr)
+							TValueOrError<bool, EPropertyBagResult> Value = PinnedSelection->InstanceParameters.GetValueBool(VariableName);
+							if (Value.HasValue())
 							{
-								FittedOutfitVariableOverrides.OverrideVariableBool(VariableName, *VarPtr);
+								FittedOutfitVariableOverrides.OverrideVariableBool(VariableName, Value.GetValue());
 							}
 						};
 

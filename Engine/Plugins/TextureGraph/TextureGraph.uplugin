@@ -17,42 +17,27 @@
 		{
 			"Name": "TextureGraphEngine",
 			"Type": "Runtime",
-			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "PostConfigInit"
 		},
 		{
 			"Name": "TextureGraphInsight",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "TextureGraphInsightEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "TextureGraph",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "TextureGraphEditor",
 			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "PostEngineInit"
 		}
 	],
 	"Plugins": [
@@ -76,8 +61,5 @@
 			"Name": "ImageWidgets",
 			"Enabled": true
 		}
-	],
-	"SupportedTargetPlatforms": [
-		"Win64"
 	]
 }

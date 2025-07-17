@@ -249,8 +249,8 @@ AsyncTransformResultPtr	CombineTiledBlob_Transform::Exec(const TransformArgs& Ar
 	BlobPtr Target = Args.Target.lock();
 	check(Target);
 
-	DeviceBuffer_FX* DevBuffer = dynamic_cast<DeviceBuffer_FX*>(Target->GetBufferRef().get());
-	check(DevBuffer);
+	check(Target->GetBufferRef().GetDeviceType() == DeviceType::FX);
+	DeviceBuffer_FX* DevBuffer = static_cast<DeviceBuffer_FX*>(Target->GetBufferRef().get());
 
 	T_Tiles<DeviceBufferRef> Tiles(Source->Rows(), Source->Cols());
 	DrawTilesSettings* DrawSettingsToUse = nullptr;

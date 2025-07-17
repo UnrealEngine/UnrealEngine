@@ -617,9 +617,9 @@ void TextureGraphInsightSession::UpdateJobRecord(JobPtrW job, JobRecord& record,
 		for (uint32_t i = 0; i < sjob->NumArgs(); ++i)
 		{
 			auto arg = sjob->GetArg(i);
-			auto blobArg = std::dynamic_pointer_cast<JobArg_Blob>(arg);
-			if (blobArg)
+			if (arg->IsBlob())
 			{
+				auto blobArg = std::static_pointer_cast<JobArg_Blob>(arg);
 				auto inputBlob = blobArg->GetBlob();
 
 				if (inputBlob) 

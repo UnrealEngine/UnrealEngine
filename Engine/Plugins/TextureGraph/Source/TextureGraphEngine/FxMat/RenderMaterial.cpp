@@ -45,8 +45,8 @@ AsyncTransformResultPtr RenderMaterial::Exec(const TransformArgs& Args)
 	BlobPtr TargetBlob = Args.Target.lock();
 	check(TargetBlob);
 
-	DeviceBuffer_FX* TargetBuffer = dynamic_cast<DeviceBuffer_FX*>(TargetBlob->GetBufferRef().get());
-	check(TargetBuffer);
+	check(TargetBlob->GetBufferRef().GetDeviceType() == DeviceType::FX);
+	DeviceBuffer_FX* TargetBuffer = static_cast<DeviceBuffer_FX*>(TargetBlob->GetBufferRef().get());
 
 	Tex* TexObj = TargetBuffer->GetTexture().get();
 	check(TexObj);

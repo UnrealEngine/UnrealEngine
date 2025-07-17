@@ -69,8 +69,8 @@ AsyncTransformResultPtr RenderMaterial_FX_MinMax::Exec(const TransformArgs& Args
 
 			check(TargetBlob);
 
-			DeviceBuffer_FX* TargetBuffer = dynamic_cast<DeviceBuffer_FX*>(TargetBlob->GetBufferRef().get());
-			check(TargetBuffer);
+			check(TargetBlob->GetBufferRef().GetDeviceType() == DeviceType::FX);
+			DeviceBuffer_FX* TargetBuffer = static_cast<DeviceBuffer_FX*>(TargetBlob->GetBufferRef().get());
 
 			Target = TargetBuffer->GetTexture();
 			check(Target.get());

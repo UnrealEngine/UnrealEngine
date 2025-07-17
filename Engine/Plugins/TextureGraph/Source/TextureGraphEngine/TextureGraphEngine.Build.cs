@@ -31,7 +31,6 @@ public class TextureGraphEngine : ModuleRules
     public TextureGraphEngine(ReadOnlyTargetRules Target) : base(Target)
 	{
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        bUseRTTI = true;
         bEnableExceptions = true;
 		bDisableAutoRTFMInstrumentation = true;
 
@@ -54,40 +53,49 @@ public class TextureGraphEngine : ModuleRules
 			"MutableRuntime"
 		});
 
-        PublicDependencyModuleNames.AddRange(new string[]  
-		{ 
-			"Core", 
-			"CoreUObject", 
-			"Engine", 
+        PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
 			"InputCore",
 			"XmlParser" ,
-            "ProceduralMeshComponent",
+			"ProceduralMeshComponent",
 			"Renderer",
 			"RenderCore",
-            "RHI",
-            "HTTP",
-            "Json",
-            "JsonUtilities",
+			"RHI",
+			"HTTP",
+			"Json",
+			"JsonUtilities",
 			"ImageCore",
 			"ImageWrapper",
-            "Projects",
-            "ImageWriteQueue",
+			"Projects",
+			"ImageWriteQueue",
 			"LibJpegTurbo",
-            "Function2",
-            "Continuable",
-            "Sockets",
-            "Networking", 
-            "DeveloperSettings",
-			"RenderDocPlugin",
+			"Function2",
+			"Continuable",
+			"Sockets",
+			"Networking",
+			"DeveloperSettings",
 		});
 
+		if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			PublicDependencyModuleNames.Add("RenderDocPlugin");
+			PublicDefinitions.Add("TEXTUREGRAPH_RENDERDOC_ENABLED=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("TEXTUREGRAPH_RENDERDOC_ENABLED=0");
+		}
+		
 		if (Target.bBuildEditor == true)
 		{
 			//reference the module "MyModule"
 			PublicDependencyModuleNames.AddRange(new string[]
-            {
-                "UnrealEd",
-                "AssetTools"
+			{
+				"UnrealEd",
+				"AssetTools"
 			});
 		}
 

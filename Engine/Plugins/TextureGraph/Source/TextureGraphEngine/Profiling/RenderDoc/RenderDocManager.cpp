@@ -3,7 +3,6 @@
 
 #include "Misc/AutomationTest.h"
 #include "Job/Scheduler.h"
-#include <IRenderDocPlugin.h>
 
 #include "TextureGraphEngine.h"
 #include "RenderingThread.h"
@@ -14,7 +13,14 @@ DEFINE_LOG_CATEGORY(LogRenderDocTextureGraph);
  * Enable (or disable) concretely renderdoc capture in texture graph module without changing the api
  * DO NOT FORGET to run the project with the command line -AttachRenderDoc OR enable auto attach in the renderdoc plugin
  */
+#if !defined(TEXTUREGRAPH_RENDERDOC_ENABLED)
 #define TEXTUREGRAPH_RENDERDOC_ENABLED 1
+#endif
+
+
+#if TEXTUREGRAPH_RENDERDOC_ENABLED
+#include <IRenderDocPlugin.h>
+#endif
 
 namespace TextureGraphEditor
 {

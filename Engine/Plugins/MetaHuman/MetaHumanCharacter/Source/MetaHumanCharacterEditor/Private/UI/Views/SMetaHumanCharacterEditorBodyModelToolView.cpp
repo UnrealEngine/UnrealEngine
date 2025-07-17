@@ -2,7 +2,7 @@
 
 #include "SMetaHumanCharacterEditorBodyModelToolView.h"
 
-#include "Tools/MetahumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"

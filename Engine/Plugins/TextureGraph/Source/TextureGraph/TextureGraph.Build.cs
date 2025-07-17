@@ -7,7 +7,6 @@ public class TextureGraph : ModuleRules
 	public TextureGraph(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		bUseRTTI = true;
 		bEnableExceptions = true;
 		bDisableAutoRTFMInstrumentation = true;
 

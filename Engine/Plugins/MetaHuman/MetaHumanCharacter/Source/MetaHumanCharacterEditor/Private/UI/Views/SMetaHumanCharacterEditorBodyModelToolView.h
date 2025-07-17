@@ -5,6 +5,7 @@
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
+#include "ScopedTransaction.h"
 
 class UMetaHumanCharacterEditorToolWithSubTools;
 class SMetaHumanCharacterEditorFixedCompatibilityPanel;

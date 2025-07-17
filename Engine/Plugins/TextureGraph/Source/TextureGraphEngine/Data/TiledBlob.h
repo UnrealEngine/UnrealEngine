@@ -68,7 +68,6 @@ public:
 	UE_API virtual AsyncPrepareResult	PrepareForWrite(const ResourceBindInfo& BindInfo) override;
 	UE_API virtual FString				DisplayName() const override;
 	virtual bool						IsTiled() const override { return true; }
-	virtual bool						IsPromise() const { return false; }
 	UE_API virtual bool					CanCalculateHash() const override;
 	UE_API virtual void					SetTile(int32 X, int32 Y, BlobRef Tile);
 	UE_API virtual void					SetTiles(const BlobPtrTiles& InTiles);

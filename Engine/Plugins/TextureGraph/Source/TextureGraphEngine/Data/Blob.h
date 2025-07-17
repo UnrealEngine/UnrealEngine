@@ -9,6 +9,7 @@
 
 #define UE_API TEXTUREGRAPHENGINE_API
 
+class Blob;
 class Device;
 class RawBuffer;
 class BlobTransform;
@@ -111,6 +112,7 @@ public:
 	UE_API virtual FString				DisplayName() const;
 	virtual bool						IsFinalised() const { return bIsFinalised; }
 	virtual bool						IsTiled() const { return false; }
+	virtual bool						IsPromise() const { return false; }
 	virtual bool						CanCalculateHash() const { return IsFinalised(); }
 
 	UE_API virtual void					FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash);

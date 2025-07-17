@@ -268,11 +268,8 @@ void TiledBlob::CopyResolveLateBound(BlobPtr RHS_)
 {
 	check(RHS_ != nullptr);
 
-	TiledBlob* RHS = dynamic_cast<TiledBlob*>(RHS_.get());
-
-	/// If this isn't a 
-	if (RHS)
-		*this = *RHS;
+	if (RHS_->IsTiled())
+		*this = *static_cast<const TiledBlob*>(RHS_.get());
 	else
 	{
 		/// Single BlobObj type
@@ -1284,12 +1281,9 @@ void TiledBlob_Promise::CopyResolveLateBound(BlobPtr RHS_)
 {
 	check(RHS_ != nullptr);
 
-	TiledBlob_Promise* RHS = dynamic_cast<TiledBlob_Promise*>(RHS_.get());
-
-	/// If this isn't a 
-	if (RHS)
-		*this = *RHS;
-	else if (dynamic_cast<TiledBlob*>(RHS_.get()))
+	if (RHS_->IsTiled() && RHS_->IsPromise())
+		*this = *static_cast<TiledBlob_Promise*>(RHS_.get());
+	else if (RHS_->IsTiled())
 		TiledBlob::CopyResolveLateBound(RHS_);
 	else
 	{

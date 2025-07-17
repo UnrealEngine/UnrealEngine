@@ -22,6 +22,7 @@ class AActor;
 struct FMetaHumanCharacterPreviewAssets;
 struct FMetaHumanCharacterGeneratedAssets;
 class ITargetPlatform;
+class UControlRigBlueprint;
 class UMetaHumanCharacterEditorPipelineSpecification;
 class UMetaHumanCharacterInstance;
 

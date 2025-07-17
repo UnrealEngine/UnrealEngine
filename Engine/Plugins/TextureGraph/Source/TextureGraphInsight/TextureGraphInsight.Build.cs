@@ -6,7 +6,6 @@ public class TextureGraphInsight : ModuleRules
 	public TextureGraphInsight(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		bUseRTTI = true;
 		bEnableExceptions = true;
 		bDisableAutoRTFMInstrumentation = true;
 
