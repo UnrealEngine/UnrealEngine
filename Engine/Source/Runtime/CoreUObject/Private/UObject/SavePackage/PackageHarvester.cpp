@@ -613,6 +613,14 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 		*this << Template;
 	}
 
+	// Generate ObjectStatus workaround for `ClassGeneratedBy` property if set as a validation workaround for export archive that don't set `ArIgnoreClassGeneratedByRef`
+	if (UClass* ClassExport = Cast<UClass>(Export))
+	{
+#if WITH_EDITORONLY_DATA
+		SaveContext.GetCachedObjectStatus(ClassExport->ClassGeneratedBy);
+#endif
+	}
+
 	// Serialize the object or CDO
 	if (Export->HasAnyFlags(RF_ClassDefaultObject))
 	{
