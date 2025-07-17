@@ -72,8 +72,8 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 					.IsEnabled(this, &SNavigationToolLabelItem::IsItemEnabled)
 					.Text(this, &SNavigationToolLabelItem::GetItemText)
 					.Style(GetTextBlockStyle())
+					.Font(FAppStyle::GetFontStyle(TEXT("Sequencer.AnimationOutliner.RegularFont")))
 					.HighlightText(InRowWidget->GetHighlightText())
-					.ColorAndOpacity(this, &SNavigationToolLabelItem::GetForegroundColor)
 					.OnTextCommitted(this, &SNavigationToolLabelItem::OnLabelTextCommitted)
 					.OnVerifyTextChanged(this, &SNavigationToolLabelItem::OnVerifyItemLabelChanged)
 					.OnEnterEditingMode(this, &SNavigationToolLabelItem::OnEnterEditingMode)
@@ -84,29 +84,6 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 			]
 		]
 	];
-}
-
-FSlateColor SNavigationToolLabelItem::GetForegroundColor() const
-{
-	const TSharedPtr<INavigationToolView> View = WeakView.Pin();
-	if (!View.IsValid())
-	{
-		return SCompoundWidget::GetForegroundColor();
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = View->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return SCompoundWidget::GetForegroundColor();
-	}
-
-	const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin();
-	if (!Item.IsValid())
-	{
-		return SCompoundWidget::GetForegroundColor();
-	}
-
-	return Item->GetItemLabelColor();
 }
 
 bool SNavigationToolLabelItem::IsReadOnly() const

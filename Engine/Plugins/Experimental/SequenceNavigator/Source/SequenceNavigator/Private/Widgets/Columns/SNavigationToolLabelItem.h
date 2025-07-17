@@ -45,8 +45,6 @@ public:
 
 	virtual const FInlineEditableTextBlockStyle* GetTextBlockStyle() const;
 
-	virtual FSlateColor GetForegroundColor() const;
-
 protected:
 	FNavigationToolItemWeakPtr WeakItem;
 

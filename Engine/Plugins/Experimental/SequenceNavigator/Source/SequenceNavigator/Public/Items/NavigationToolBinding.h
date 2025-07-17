@@ -58,7 +58,6 @@ public:
 
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual FText GetClassName() const override;
-	UE_API virtual FSlateColor GetItemLabelColor() const override;
 	UE_API virtual FSlateIcon GetIcon() const override;
 	UE_API virtual FText GetIconTooltipText() const override;
 	UE_API virtual FSlateColor GetIconColor() const override;

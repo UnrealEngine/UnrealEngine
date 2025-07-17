@@ -77,11 +77,6 @@ FText FNavigationToolBinding::GetClassName() const
 	return FText::GetEmpty();
 }
 
-FSlateColor FNavigationToolBinding::GetItemLabelColor() const
-{
-	return IconColor;
-}
-
 FSlateIcon FNavigationToolBinding::GetIcon() const
 {
 	return Icon;
