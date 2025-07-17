@@ -11,14 +11,24 @@ export const ErrorBar: React.FC = observer(() => {
 
     const helpEmail = dashboard.helpEmail;
     const helpSlack = dashboard.helpSlack;
-    const anyHelp = !!helpEmail || !!helpSlack;
+    const anyHelp = !!helpSlack || !!helpEmail;
 
     const getConsoleErrorMessage = (): string => {
         if(!error) return "";
 
         let msg = `${error.title}: ${errorBarStore.message}`
         msg += error.url ? ` - Occurred while trying to access ${error.url}` : "";
-        msg += anyHelp ? ` - If the issue persists, please contact us for assistance at ${helpEmail} OR the ${helpSlack} Slack channel.` : "";
+
+        // Clear formatting for console output
+        if(anyHelp) {
+            msg += ` - If the issue persists, please contact us for assistance:\n\n`;
+
+            msg += helpEmail ? `Email: ${helpEmail}\n` : "";
+            msg += helpSlack ? `Slack: ${helpSlack}\n` : "";
+
+            msg += "\n";
+        }
+
         return msg;
     }
 

@@ -14,6 +14,7 @@ import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
 import { ArtifactQueryState, FindArtifactsModal } from './artifacts/ArtifactsSearch';
 import { getHordePlugins, MountType } from 'hordePlugins';
+import { SupportModal } from './SupportModal';
 
 const getStyles = () => {
 
@@ -414,6 +415,7 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
 
    const [showMenu, setShowMenu] = useState(false);
    const [showVersion, setShowVersion] = useState(false);
+   const [showSupport, setShowSupport] = useState(false);
    const [showPreviewChanges, setShowPreviewChanges] = useState(false);
    const navigate = useNavigate();
    const { projectStore } = useBackend();
@@ -694,6 +696,14 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
          onClick: () => { setShowVersion(true) }
       });
 
+      if(dashboard.helpEmail || dashboard.helpSlack){
+         hordeItems.push({
+            key: "support_contacts",
+            text: "Support",
+            onClick: () => { setShowSupport(true) }
+         })
+      }
+
       const style = { ...menuStyles } as Partial<IContextualMenuStyles>;
 
       const cbItem: ICommandBarItemProps = {
@@ -788,6 +798,7 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
 
          }} />}
          {showVersion && <VersionModal show={true} onClose={() => { setShowVersion(false) }} />}
+         {showSupport && <SupportModal show={true} onClose={() => {setShowSupport(false) }}/>}
          {showPreviewChanges && <PreviewChangesModal onClose={() => { setShowPreviewChanges(false) }} />}
          <Stack tokens={{ maxWidth: 1440, childrenGap: 0 }} disableShrink={true} styles={{ root: { backgroundColor: hordeTheme.horde.topNavBackground, margin: "auto", width: "100%" } }}>
             <Stack horizontal verticalAlign='center' styles={{ root: { height: "60px" } }} >
