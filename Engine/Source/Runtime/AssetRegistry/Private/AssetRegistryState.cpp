@@ -395,7 +395,7 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 				NewDependency->AddReferencer(NewNode);
 			}
 		});
-		NewNode->SetIsDependenciesInitialized(true);
+		NewNode->SetIsScriptDependenciesInitialized(OldNode->IsScriptDependenciesInitialized());
 	}
 
 	// Remove any orphaned depends nodes. This will leave cycles in but those might represent useful data
@@ -538,9 +538,10 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 			DependsNodesToAdd = &FilteredDependsNodeMap;
 			for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : DependsNodeMap)
 			{
+				bool bTargetNodeAlreadyExists = false;
 				FDependsNode* SourceNode = Pair.Value;
-				FDependsNode* TargetNode = CreateOrFindDependsNode(Pair.Key);
-				if (!TargetNode->IsDependenciesInitialized())
+				FDependsNode* TargetNode = CreateOrFindDependsNode(Pair.Key, &bTargetNodeAlreadyExists);
+				if (!bTargetNodeAlreadyExists)
 				{
 					FilteredDependsNodeMap.Add(Pair.Key, SourceNode);
 				}
@@ -579,7 +580,7 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 					TargetDependency->AddReferencer(TargetNode);
 				}
 			});
-			TargetNode->SetIsDependenciesInitialized(true);
+			TargetNode->SetIsScriptDependenciesInitialized(SourceNode->IsScriptDependenciesInitialized());
 		}
 
 		// Restore the sortedness that we turned off for performance when creating each DependsNode
@@ -1636,11 +1637,6 @@ bool FAssetRegistryState::GetDependencies(const FAssetIdentifier& AssetIdentifie
 
 	if (Node != nullptr)
 	{
-		if (!Node->IsDependenciesInitialized())
-		{
-			return false;
-		}
-
 		Node->GetDependencies(OutDependencies, Category, Flags);
 		return true;
 	}

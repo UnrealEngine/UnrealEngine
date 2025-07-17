@@ -178,8 +178,12 @@ public:
 	void SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory Category, bool bValue);
 	bool IsReferencersSorted() const;
 	void SetIsReferencersSorted(bool bValue);
-	bool IsDependenciesInitialized() const;
-	void SetIsDependenciesInitialized(bool bValue);
+	/** 
+	* Returns true if an IsScriptPath() FDependsNode has been initialized. FDependsNodes 
+	* that are not IsScriptPath() will always return false. 
+	*/
+	bool IsScriptDependenciesInitialized() const;
+	void SetIsScriptDependenciesInitialized(bool bValue);
 
 private:
 

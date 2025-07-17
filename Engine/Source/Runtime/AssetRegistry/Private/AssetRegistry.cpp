@@ -7291,33 +7291,35 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 					bool bDependsNodeAlreadyExisted = false;
 					FDependsNode* DependsNode = State.CreateOrFindDependsNode(DependencyPackageName, &bDependsNodeAlreadyExisted);
 					ModifiedDependNodes.Add(DependsNode);
+
 					if (!bDependsNodeAlreadyExisted)
 					{
-						// See if we need to read the script package Guid.
-						// Script nodes are never represented as source nodes so we can use the initialization 
-						// state to check if we need to set the package Guid or not
-						if (DependsNode->IsScriptPath() && !DependsNode->IsDependenciesInitialized())
-						{
-							DependsNode->SetIsDependenciesInitialized(true);
-							FNameBuilder DependencyPackageNameStr(DependencyPackageName);
-
-							// Get the guid off the script package, it is updated when 
-							// script is changed so we need to refresh it every run
-							UPackage* Package = FindPackage(nullptr, *DependencyPackageNameStr);
-
-							if (Package)
-							{
-								FAssetPackageData* ScriptPackageData = State.CreateOrGetAssetPackageData(DependencyPackageName);
-#if WITH_EDITORONLY_DATA
-								ScriptPackageData->SetPackageSavedHash(Package->GetSavedHash());
-#endif
-							}
-						}
-
 						// We created a new node so lookup its reservation
 						if (FPackageDependencyData* DependencyDependencyData = DependsResults.Find(DependencyPackageName))
 						{
 							DependsNode->Reserve(DependencyDependencyData->DependsNodeReservations);
+						}
+					}
+
+					// See if we need to read the script package Guid.
+					// Script nodes are never represented as source nodes so we can use the initialization 
+					// state to check if we need to set the package Guid or not
+					// This node may have been created outside of this loop so we should always check
+					if (DependsNode->IsScriptPath() && !DependsNode->IsScriptDependenciesInitialized())
+					{
+						DependsNode->SetIsScriptDependenciesInitialized(true);
+						FNameBuilder DependencyPackageNameStr(DependencyPackageName);
+
+						// Get the guid off the script package, it is updated when 
+						// script is changed so we need to refresh it every run
+						UPackage* Package = FindPackage(nullptr, *DependencyPackageNameStr);
+
+						if (Package)
+						{
+							FAssetPackageData* ScriptPackageData = State.CreateOrGetAssetPackageData(DependencyPackageName);
+#if WITH_EDITORONLY_DATA
+							ScriptPackageData->SetPackageSavedHash(Package->GetSavedHash());
+#endif
 						}
 					}
 
@@ -7434,9 +7436,6 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 				DependsNode->SetIsReferencersSorted(false);
 				DependsNode->AddReferencer(SourceNode);
 			}
-
-			// Will be true at the end of this function so set it now while iterating over the new source nodes
-			SourceNode->SetIsDependenciesInitialized(true);
 		}
 	}
 

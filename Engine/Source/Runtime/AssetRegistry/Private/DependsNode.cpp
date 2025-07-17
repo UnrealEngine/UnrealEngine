@@ -1140,7 +1140,7 @@ void FDependsNode::SerializeLoad(FArchive& Ar,
 	SerializeLoad_ManageDependencies<bLatestVersion>(Ar, GetNodeFromSerializeIndex, Scratch, Version);
 	SerializeLoad_Referencers<bLatestVersion>(Ar, GetNodeFromSerializeIndex, Scratch, Version);
 
-	SetIsDependenciesInitialized(true);
+	SetIsScriptDependenciesInitialized(IsScriptPath());
 }
 
 // We need Explicit instantiations of the template function because they are only called from other translation units.
@@ -1275,7 +1275,7 @@ void FDependsNode::LegacySerializeLoad_BeforeFlags(FArchive& Ar,
 		SerializeNodeArray(NumReferencers, Referencers, nullptr, 0, 0, true, true);
 	}
 
-	SetIsDependenciesInitialized(true);
+	SetIsScriptDependenciesInitialized(IsScriptPath());
 }
 
 template <uint32 FlagWidth>
@@ -1437,12 +1437,12 @@ void FDependsNode::SetIsReferencersSorted(bool bValue)
 	ReferencersIsSorted = bValue ? 1 : 0;
 }
 
-bool FDependsNode::IsDependenciesInitialized() const
+bool FDependsNode::IsScriptDependenciesInitialized() const
 {
 	return DependenciesInitialized;
 }
 
-void FDependsNode::SetIsDependenciesInitialized(bool bValue)
+void FDependsNode::SetIsScriptDependenciesInitialized(bool bValue)
 {
 	DependenciesInitialized = bValue ? 1 : 0;
 }
