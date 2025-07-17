@@ -61,6 +61,7 @@ ADAPTIVE_LICM
 RWTexture2D<float3> RWResolvedDiffuseLighting;
 RWTexture2D<float3> RWResolvedSpecularLighting;
 RWTexture2D<UNORM float> RWShadingConfidence;
+RWTexture2D<float3> RWOutputColor;
 
 int2 SampleViewMin;
 int2 SampleViewSize;
@@ -77,6 +78,8 @@ uint TileDataStride;
 Texture2D<uint> LightSamples;
 Texture2D<uint> HairTransmittanceMaskTexture;
 
+uint bSubPixelShading;
+uint ShadingSampleIndex;
 float MaxShadingWeight;
 uint MaxUniqueLightsForScalarization;
 uint UseShadingConfidence;
@@ -178,7 +181,7 @@ void ShadeLightSamplesCS(
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
-			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
+			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading, ShadingSampleIndex);
 
 			#if INPUT_TYPE == INPUT_TYPE_GBUFFER
 			Material.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
@@ -415,9 +418,21 @@ void ShadeLightSamplesCS(
 				AddTextBackground(DebugContext, FontBackground);
 			}
 
-			RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
-			RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
-			RWShadingConfidence[ScreenCoord] = UseShadingConfidence != 0 ? WeightRatioSum : 0.0f;
+			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+			if (ShadingSampleIndex == 0)
+			#endif
+			{
+				RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
+				RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
+				RWShadingConfidence[ScreenCoord] = UseShadingConfidence != 0 ? WeightRatioSum : 0.0f;
+			}
+
+			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+			if (Material.IsValid() && bSubPixelShading > 0)
+			{
+				RWOutputColor[Material.GlobalIndex2D] = RWOutputColor[Material.GlobalIndex2D] + DiffuseLighting * Material.Coverage;
+			}
+			#endif
 		}
 	}
 }

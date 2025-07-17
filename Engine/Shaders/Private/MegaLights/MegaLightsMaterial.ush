@@ -37,6 +37,9 @@ struct FMegaLightsMaterial
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
 	bool   bAllowSpatialFilter;
 	uint   LightingChannelMask; // Not loaded by default
+	float  Coverage;
+	uint   GlobalIndex1D;
+	uint2  GlobalIndex2D;
 
 	float3 DiffuseColor;
 	float3 SpecularColor;
@@ -83,7 +86,7 @@ struct FMegaLightsMaterial
 	#endif
 };
 
-FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false)
+FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false, uint SampleIt=0)
 #if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	const uint3 PixelCoord = uint3(ScreenCoord, 0);
@@ -93,14 +96,13 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 	Out.Depth = ConvertFromDeviceZ(HairDeviceZ);
-	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
+	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0 && SampleIt < NodeDesc.Count;
+
+	const uint TotalNodeCount = HairStrands.HairSampleCount[0];
+	const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
 
 	if (Out.bIsValid)
 	{
-		// For now, only take the first sample
-		//LOOP
-		//for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
-		uint SampleIt = 0;
 		{
 			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
 			FGBufferData GBuffer = HairSampleToGBufferData(Sample);
@@ -131,6 +133,9 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 			Out.MacroGroupId  = Sample.MacroGroupId;
 			Out.LightingChannelMask = Sample.LightChannelMask;
+			Out.Coverage = saturate(From8bitCoverage(Sample.Coverage8bit));
+			Out.GlobalIndex1D = NodeDesc.Offset + SampleIt;
+			Out.GlobalIndex2D = GetHairSampleCoord(Out.GlobalIndex1D, Resolution);
 		}
 	}
 	return Out;
@@ -163,7 +168,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.SpecularColor = SampledMaterial.SpecularAlbedo;
 		Out.ClosureIndex = SampledMaterial.ClosureIndex;
 		Out.PDF = SampledMaterial.PDF;
-
+		Out.Coverage = 1;
 		return Out;
 	}
 	else
@@ -178,7 +183,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.bAllowSpatialFilter = true;
 		Out.ClosureIndex = 0;
 		Out.PDF = 1.f;
-
+		Out.Coverage = 1;
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 
 		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
@@ -271,6 +276,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.SpecularColor = GBuffer.SpecularColor;
 	Out.GBuffer = GBuffer;
 	Out.bAllowSpatialFilter = true;
+	Out.Coverage = 1;
 
 	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 	{

@@ -559,6 +559,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugHairStrands(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsSubPixelShading(
+	TEXT("r.MegaLights.HairStrands.SubPixelShading"),
+	0,
+	TEXT("Shader all sub-pixel data for better quality (add extra cost)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 extern int32 GUseTranslucentLightingVolumes;
 
 namespace MegaLights
@@ -1323,12 +1330,15 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWResolvedDiffuseLighting)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWResolvedSpecularLighting)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWShadingConfidence)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWOutputColor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
 		SHADER_PARAMETER(uint32, MaxUniqueLightsForScalarization)
+		SHADER_PARAMETER(uint32, ShadingSampleIndex)
+		SHADER_PARAMETER(uint32, bSubPixelShading)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -1744,6 +1754,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(float, SpatialFilterKernelRadius)
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
+		SHADER_PARAMETER(uint32, bSubPixelShading)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FSpatialFilter : SHADER_PERMUTATION_BOOL("SPATIAL_FILTER");
@@ -2198,6 +2209,7 @@ static void InternalRenderMegaLights(
 		const bool bGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
 		const bool bVolumeGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 		const bool bTranslucencyVolumeGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
+		const bool bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
 
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
@@ -2833,6 +2845,7 @@ static void InternalRenderMegaLights(
 			FRDGTextureUAVRef ShadingConfidenceUAV = GraphBuilder.CreateUAV(ShadingConfidence, ERDGUnorderedAccessViewFlags::SkipBarrier);
 			FRDGBufferUAVRef VisibleLightHashUAV = GraphBuilder.CreateUAV(VisibleLightHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
 			FRDGBufferUAVRef VisibleLightMaskHashUAV = GraphBuilder.CreateUAV(VisibleLightMaskHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
+			FRDGTextureUAVRef OutputColorTargetUAV = GraphBuilder.CreateUAV(OutputColorTarget, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 			// Clear tiles which won't be processed by FShadeLightSamplesCS
 			{
@@ -2867,34 +2880,41 @@ static void InternalRenderMegaLights(
 					continue;
 				}
 
-				FShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeLightSamplesCS::FParameters>();
-				PassParameters->RWResolvedDiffuseLighting = ResolvedDiffuseLightingUAV;
-				PassParameters->RWResolvedSpecularLighting = ResolvedSpecularLightingUAV;
-				PassParameters->RWShadingConfidence = ShadingConfidenceUAV;
-				PassParameters->IndirectArgs = TileIndirectArgs;
-				PassParameters->MegaLightsParameters = MegaLightsParameters;
-				PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
-				PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
-				PassParameters->LightSamples = LightSamples;
-				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
-				PassParameters->MaxUniqueLightsForScalarization = MegaLights::GetMaxUniqueLightsForScalarization(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
-				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
+				const uint32 SampleCount = InputType == EMegaLightsInput::HairStrands && bSubPixelShading ? View.HairStrandsViewData.VisibilityData.MaxSampleCount : 1u;
+				for (uint32 SampleIt = 0; SampleIt < SampleCount; ++SampleIt)
+				{
+					FShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeLightSamplesCS::FParameters>();
+					PassParameters->RWResolvedDiffuseLighting = ResolvedDiffuseLightingUAV;
+					PassParameters->RWResolvedSpecularLighting = ResolvedSpecularLightingUAV;
+					PassParameters->RWShadingConfidence = ShadingConfidenceUAV;
+					PassParameters->RWOutputColor = OutputColorTargetUAV;
+					PassParameters->IndirectArgs = TileIndirectArgs;
+					PassParameters->MegaLightsParameters = MegaLightsParameters;
+					PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
+					PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
+					PassParameters->LightSamples = LightSamples;
+					PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
+					PassParameters->MaxUniqueLightsForScalarization = MegaLights::GetMaxUniqueLightsForScalarization(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+					PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
+					PassParameters->ShadingSampleIndex = SampleIt;
+					PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 
-				FShadeLightSamplesCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
-				PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
-				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
-				PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
-				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
-				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
+					FShadeLightSamplesCS::FPermutationDomain PermutationVector;
+					PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
+					PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
+					PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+					PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
+					PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
+					auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("ShadeLightSamples TileType:%s", MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
-					ComputeShader,
-					PassParameters,
-					TileIndirectArgs,
-					TileType * sizeof(FRHIDispatchIndirectParameters));
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("ShadeLightSamples TileType:%s Sample:%d", MegaLights::GetTileTypeString((MegaLights::ETileType)TileType), SampleIt),
+						ComputeShader,
+						PassParameters,
+						TileIndirectArgs,
+						TileType * sizeof(FRHIDispatchIndirectParameters));
+				}
 			}
 		}
 
@@ -3235,6 +3255,7 @@ static void InternalRenderMegaLights(
 			PassParameters->SpatialFilterKernelRadius = CVarMegaLightsSpatialKernelRadius.GetValueOnRenderThread();
 			PassParameters->SpatialFilterNumSamples = FMath::Clamp(CVarMegaLightsSpatialNumSamples.GetValueOnRenderThread(), 0, 1024);
 			PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
+			PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 
 			FDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDenoiserSpatialCS::FSpatialFilter>(bSpatial);

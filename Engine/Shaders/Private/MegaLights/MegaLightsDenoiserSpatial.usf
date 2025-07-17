@@ -27,6 +27,7 @@ float SpatialFilterKernelRadius;
 uint SpatialFilterNumSamples;
 float SpatialFilterMaxDisocclusionFrames;
 float TemporalMaxFramesAccumulated;
+uint bSubPixelShading;
 
 float3 TonemapLighting(float3 Lighting, float DisocclusionFactor)
 {
@@ -102,15 +103,21 @@ void DenoiserSpatialCS(
 				const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
 				const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(ScreenCoord, 0)));
 
-				LOOP
-				for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+				// If sub-pixel shading is:
+				// * Disabled, splat the first-sample's lighting onto all other samples
+				// * Enabled, lighting has already be written during the shading pass
+				if (bSubPixelShading == 0)
 				{
-					const uint LinearCoord = NodeDesc.Offset + SampleIt;
-					const uint2 OutCoord = GetHairSampleCoord(LinearCoord, Resolution);
+					LOOP
+					for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+					{
+						const uint LinearCoord = NodeDesc.Offset + SampleIt;
+						const uint2 OutCoord = GetHairSampleCoord(LinearCoord, Resolution);
 
-					const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LinearCoord]);
-					const float SampleCoverage = saturate(From8bitCoverage(Sample.Coverage8bit));
-					RWSceneColor[OutCoord] = RWSceneColor[OutCoord] + AccumulatedSceneColor * SampleCoverage;
+						const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LinearCoord]);
+						const float SampleCoverage = saturate(From8bitCoverage(Sample.Coverage8bit));
+						RWSceneColor[OutCoord] = RWSceneColor[OutCoord] + AccumulatedSceneColor * SampleCoverage;
+					}
 				}
 			}
 		}
