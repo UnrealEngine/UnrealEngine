@@ -7,7 +7,7 @@
 
 FRigUnit_ModifyBoneTransforms_Execute()
 {
-	TArray<FRigUnit_ModifyTransforms_PerItem> ItemsToModify;
+	TArray<FRigUnit_ModifyTransforms_PerItem, TInlineAllocator<4>> ItemsToModify;
 	for (int32 BoneIndex = 0; BoneIndex < BoneToModify.Num(); BoneIndex++)
 	{
 		FRigUnit_ModifyTransforms_PerItem ItemToModify;

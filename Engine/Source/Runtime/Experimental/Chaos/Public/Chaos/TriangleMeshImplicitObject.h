@@ -238,8 +238,7 @@ namespace Chaos
 			{
 				return;
 			}
-			TArray<int32> NodeIndexStack;
-			NodeIndexStack.Reserve(16);
+			TArray<int32, TInlineAllocator<16>> NodeIndexStack;
 			NodeIndexStack.Push(0);
 			while (NodeIndexStack.Num())
 			{

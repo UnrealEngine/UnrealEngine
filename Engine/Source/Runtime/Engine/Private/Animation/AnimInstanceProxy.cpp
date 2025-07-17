@@ -1555,8 +1555,9 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	TArray<float>& PerBoneWeightTotals = BlendProfileScratchData.PerBoneWeightTotals;
 	TArray<float>& PerBoneWeightTotalsAdditive = BlendProfileScratchData.PerBoneWeightTotalsAdditive;
 	TArray<float>& BoneBlendProfileScales = BlendProfileScratchData.BoneBlendProfileScales;
+	check(BlendProfileScratchData.IsEmpty());
+
 	const int32 NumBones = RequiredBones->GetCompactPoseNumBones();
-	PerBoneWeightTotals.Reset(NumBones);
 	PerBoneWeightTotals.AddUninitialized(NumBones);
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
@@ -1579,14 +1580,6 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	TArray<const FCompactPose*, TInlineAllocator<8>>& BlendingPoses = BlendProfileScratchData.BlendingPoses;
 	TArray<const FBlendedCurve*, TInlineAllocator<8>>& BlendingCurves = BlendProfileScratchData.BlendingCurves;
 	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>>& BlendingAttributes = BlendProfileScratchData.BlendingAttributes;
-	Poses.Reset();
-	AdditivePoses.Reset();
-	PoseIndices.Reset();
-	AdditivePoseIndices.Reset();
-	BlendingWeights.Reset();
-	BlendingPoses.Reset();
-	BlendingCurves.Reset();
-	BlendingAttributes.Reset();
 
 	// Gather all the poses we're interested in.
 	int32 CurrentPoseIndex = 0;
@@ -1637,8 +1630,8 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 			}
 
 			PerBoneWeights.AddDefaulted();
-			PerBoneWeights[CurrentPoseIndex].Reset(NumBones);
 			PerBoneWeights[CurrentPoseIndex].AddUninitialized(NumBones);
+
 			const float PoseWeight = EvalState.BlendInfo.GetBlendedValue();
 			if (BlendProfile)
 			{
@@ -1868,6 +1861,8 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 		OutBlendedAnimationPoseData.GetCurve().Accumulate(AdditiveAnimationPoseData.GetCurve(), AdditivePose.Weight);
 		UE::Anim::Attributes::AccumulateAttributes(AdditiveAnimationPoseData.GetAttributes(), OutBlendedAnimationPoseData.GetAttributes(), AdditivePose.Weight, AdditivePose.AdditiveType);
 	}
+
+	BlendProfileScratchData.Reset();
 }
 
 void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnimationPoseData& SourceAnimationPoseData, float InSourceWeight, FAnimationPoseData& OutBlendedAnimationPoseData, float InBlendWeight, float InTotalNodeWeight)
@@ -1909,12 +1904,7 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 	TArray<const FCompactPose*, TInlineAllocator<8>>& BlendingPoses = BlendProfileScratchData.BlendingPoses;
 	TArray<const FBlendedCurve*, TInlineAllocator<8>>& BlendingCurves = BlendProfileScratchData.BlendingCurves;
 	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>>& BlendingAttributes = BlendProfileScratchData.BlendingAttributes;
-	NonAdditivePoses.Reset();
-	AdditivePoses.Reset();
-	BlendingWeights.Reset();
-	BlendingPoses.Reset();
-	BlendingCurves.Reset();
-	BlendingAttributes.Reset();
+	check(BlendProfileScratchData.IsEmpty());
 
 	// first pass we go through collect weights and valid montages. 
 #if DEBUG_MONTAGEINSTANCE_WEIGHT
@@ -1930,6 +1920,8 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 			BlendedPose = SourcePose;
 			BlendedCurve = SourceCurve;
 			BlendedAttributes = SourceAttributes;
+
+			BlendProfileScratchData.Reset();
 			return;
 		}
 
@@ -2082,6 +2074,8 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 			FAnimationRuntime::AccumulateAdditivePose(OutBlendedAnimationPoseData, AdditiveAnimationPoseData, AdditivePose.Weight, AdditivePose.AdditiveType);
 		}
 	}
+
+	BlendProfileScratchData.Reset();
 }
 
 //to debug montage weight

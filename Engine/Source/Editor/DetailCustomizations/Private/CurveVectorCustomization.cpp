@@ -274,6 +274,13 @@ TArray<FRichCurveEditInfoConst> FCurveVectorCustomization::GetCurves() const
 	return Curves;
 }
 
+void FCurveVectorCustomization::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->VectorCurves[0], XCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->VectorCurves[1], YCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->VectorCurves[2], ZCurveName));
+}
+
 TArray<FRichCurveEditInfo> FCurveVectorCustomization::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

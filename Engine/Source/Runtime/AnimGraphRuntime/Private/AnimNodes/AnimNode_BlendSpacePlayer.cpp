@@ -199,7 +199,7 @@ const FBlendSampleData* FAnimNode_BlendSpacePlayerBase::GetHighestWeightedSample
 
 void FAnimNode_BlendSpacePlayerBase::Reinitialize(bool bResetTime)
 {
-	BlendSampleDataCache.Empty();
+	BlendSampleDataCache.Reset();
 	if(bResetTime)
 	{
 		float CurrentStartPosition = GetStartPosition();

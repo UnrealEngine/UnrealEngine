@@ -104,7 +104,7 @@ void Attributes::OverrideAttributes(const FStackAttributeContainer& SourceAttrib
 	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
 	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
 
-	const TArray<const FStackAttributeContainer*> Array = { &SourceAttributes };
+	const FStackAttributeContainer* Array[] = { &SourceAttributes };
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
 	{
 		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
@@ -123,7 +123,7 @@ void Attributes::AccumulateAttributes(const FStackAttributeContainer& SourceAttr
 	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
 	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
 
-	const TArray<const FStackAttributeContainer*> Array = { &SourceAttributes };
+	const FStackAttributeContainer* Array[] = { &SourceAttributes };
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
 	{
 		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
@@ -139,7 +139,7 @@ void Attributes::ConvertToAdditive(const FStackAttributeContainer& BaseAttribute
 	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
 	UniqueStructs.Append(BaseAttributes.GetUniqueTypes());
 
-	const TArray<const FStackAttributeContainer*> Array = { &BaseAttributes };
+	const FStackAttributeContainer* Array[] = { &BaseAttributes };
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
 	{
 		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
@@ -361,17 +361,17 @@ void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContaine
 	}
 	else
 	{
-		TArray<float> Weights;
-		for (const FBlendSampleData& SampleData : BlendSampleDataCache)
+		TArrayView<float> Weights((float*)FMemory_Alloca(BlendSampleDataCache.Num() * sizeof(float)), BlendSampleDataCache.Num());
+		for (int32 WeightIndex = 0; WeightIndex < BlendSampleDataCache.Num(); ++WeightIndex)
 		{
-			Weights.Add(SampleData.GetClampedWeight());
+			Weights[WeightIndex] = BlendSampleDataCache[WeightIndex].GetClampedWeight();
 		}
 
 		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
 		{
 			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
 
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, MakeArrayView(Weights), WeakScriptStruct.Get());
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights, WeakScriptStruct.Get());
 			Operator->Blend(AttributeBlendData, &OutAttributes);
 		}
 	}
@@ -401,24 +401,23 @@ void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContaine
 	}
 	else
 	{
-		TArray<float> Weights;
-		for (const int32& SampleIndex : BlendSampleDataCacheIndices)
+		TArrayView<float> Weights((float*)FMemory_Alloca(BlendSampleDataCacheIndices.Num() * sizeof(float)), BlendSampleDataCacheIndices.Num());
+		for (int32 WeightIndex = 0; WeightIndex < BlendSampleDataCacheIndices.Num(); ++WeightIndex)
 		{
-			const FBlendSampleData& SampleData = BlendSampleDataCache[SampleIndex];
-			Weights.Add(SampleData.GetClampedWeight());
+			Weights[WeightIndex] = BlendSampleDataCache[BlendSampleDataCacheIndices[WeightIndex]].GetClampedWeight();
 		}
 
 		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
 		{
 			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
 
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, MakeArrayView(Weights), WeakScriptStruct.Get());
+			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights, WeakScriptStruct.Get());
 			Operator->Blend(AttributeBlendData, &OutAttributes);
 		}
 	}
 }
 
-void Attributes::BlendAttributesPerBoneFilter(const FStackAttributeContainer& BaseAttributes, const TArrayView<const FStackAttributeContainer> BlendAttributes, const TArray<FPerBoneBlendWeight>& BoneBlendWeights, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributesPerBoneFilter(const FStackAttributeContainer& BaseAttributes, const TArrayView<const FStackAttributeContainer> BlendAttributes, const TConstArrayView<FPerBoneBlendWeight> BoneBlendWeights, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneFilter);
 
@@ -479,14 +478,16 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 		return true;
 	};
 
+	// @todo: initialize this array with a properly sized TInlineAllocator
+	TArray<int32> SortedBoneIndices;
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : CustomAttributes.GetUniqueTypes())
 	{
 		const int32 TypeIndex = CustomAttributes.FindTypeIndex(WeakScriptStruct.Get());
 		if (TypeIndex != INDEX_NONE)
 		{
 			MirrorSets.Reset();
-			const TArray<int32>& UniqueBoneIndices = CustomAttributes.GetUniqueTypedBoneIndices(TypeIndex);
-			TArray<int32> SortedBoneIndices(UniqueBoneIndices); 
+			const TConstArrayView<int32> UniqueBoneIndices = CustomAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+			SortedBoneIndices = UniqueBoneIndices; 
 			SortedBoneIndices.Sort();
 
 			if(CompactPoseMirrorBones.Num())
@@ -526,8 +527,8 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 			    }
 			}
 
-			TArray<TWrappedAttribute<FAnimStackAllocator>>& ValuesArray = FStackAttributeContainerAccessor::GetValues(CustomAttributes, TypeIndex);
-			const TArray<FAttributeId>& AttributeIdentifiers = CustomAttributes.GetKeys(TypeIndex);
+			TArrayView<TWrappedAttribute<FAnimStackAllocator>> ValuesArray = FStackAttributeContainerAccessor::GetValues(CustomAttributes, TypeIndex);
+			const TConstArrayView<FAttributeId> AttributeIdentifiers = CustomAttributes.GetKeys(TypeIndex);
 
 			// gather attributes that are on mirrored bones 
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)

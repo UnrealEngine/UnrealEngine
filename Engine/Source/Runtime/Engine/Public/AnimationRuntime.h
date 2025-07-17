@@ -367,31 +367,22 @@ public:
 	* having multiple bone names with multiple weights, and filtering through which one is correct one
 	* I assume all those things should be determined before coming here and this only cares about weights
 	**/
-	UE_DEPRECATED(4.26, "Please use the BlendPosesPerBoneFilterwith different signature.")
 	static ENGINE_API void BlendPosesPerBoneFilter(
 		FCompactPose& BasePose,
-		const TArray<FCompactPose>& BlendPoses,
+		const TConstArrayView<FCompactPose> BlendPoses,
 		FBlendedCurve& BaseCurve,
-		const TArray<FBlendedCurve>& BlendCurves,
-		FCompactPose& OutPose,
-		FBlendedCurve& OutCurve,
-		TArray<FPerBoneBlendWeight>& BoneBlendWeights,
-		EBlendPosesPerBoneFilterFlags blendFlags,
-		enum ECurveBlendOption::Type CurveBlendOption);
-
-	static ENGINE_API void BlendPosesPerBoneFilter(
-		FCompactPose& BasePose,
-		const TArray<FCompactPose>& BlendPoses,
-		FBlendedCurve& BaseCurve,
-		const TArray<FBlendedCurve>& BlendCurves,
-		UE::Anim::FStackAttributeContainer& CustomAttributes,
-		const TArray<UE::Anim::FStackAttributeContainer>& BlendAttributes,
+		const TConstArrayView<FBlendedCurve> BlendedCurves,
+		UE::Anim::FStackAttributeContainer& BaseAttributes,
+		const TArrayView<UE::Anim::FStackAttributeContainer> BlendAttributes,
 		FAnimationPoseData& OutAnimationPoseData,
-		TArray<FPerBoneBlendWeight>& BoneBlendWeights,
-		EBlendPosesPerBoneFilterFlags blendFlags,
+		const TArrayView<FPerBoneBlendWeight> BoneBlendWeights,
+		EBlendPosesPerBoneFilterFlags BlendFlags,
 		enum ECurveBlendOption::Type CurveBlendOption);
 
-	static ENGINE_API void UpdateDesiredBoneWeight(const TArray<FPerBoneBlendWeight>& SrcBoneBlendWeights, TArray<FPerBoneBlendWeight>& TargetBoneBlendWeights, const TArray<float>& BlendWeights);
+	static ENGINE_API void UpdateDesiredBoneWeight(
+		const TArrayView<FPerBoneBlendWeight> SrcBoneBlendWeights,
+		TArrayView<FPerBoneBlendWeight> TargetBoneBlendWeights,
+		const TArrayView<float> BlendWeights);
 
 	/**
 	 *	Create Mask Weight for skeleton joints, not per mesh or per required bones

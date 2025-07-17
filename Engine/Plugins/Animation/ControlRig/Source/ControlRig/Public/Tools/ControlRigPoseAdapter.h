@@ -37,7 +37,7 @@ public:
 		return LocalPose;
 	}
 
-	const TArray<FTransform> GetGlobalPose() const
+	const TArray<FTransform>& GetGlobalPose() const
 	{
 		return LocalPose;
 	}
@@ -47,7 +47,7 @@ public:
 		InPose.CopyBonesTo(LocalPose);
 	}
 
-	const TMap<FName, int32> GetHierarchyCurveLookup() const
+	const TMap<FName, int32>& GetHierarchyCurveLookup() const
 	{
 		return HierarchyCurveLookup;
 	}
@@ -64,7 +64,7 @@ public:
 		return PoseCurveToHierarchyCurve;
 	}
 
-	UE_API void SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*> InHierarchyCurves, const FBlendedCurve& InCurve);
+	UE_API void SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*>& InHierarchyCurves, const FBlendedCurve& InCurve);
 
 	UE_API void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy

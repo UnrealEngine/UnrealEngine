@@ -29,6 +29,7 @@ public:
 
 	/** implemenmt all the necessary virtual function from FCurveOwnerInterface */
 	DATAFLOWENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	DATAFLOWENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	DATAFLOWENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
 	DATAFLOWENGINE_API virtual void ModifyOwner() override;
 	DATAFLOWENGINE_API virtual TArray<const UObject*> GetOwners() const override;

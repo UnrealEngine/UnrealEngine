@@ -269,6 +269,14 @@ TArray<FRichCurveEditInfoConst> FCurveColorCustomization::GetCurves() const
 	return Curves;
 }
 
+void FCurveColorCustomization::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->ColorCurves[0], RedCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->ColorCurves[1], GreenCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->ColorCurves[2], BlueCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&RuntimeCurve->ColorCurves[3], AlphaCurveName));
+}
+
 TArray<FRichCurveEditInfo> FCurveColorCustomization::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

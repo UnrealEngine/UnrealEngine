@@ -16,6 +16,9 @@ namespace UE { namespace Anim { struct FStackAttributeContainer; } }
  */
 struct FBlendProfileScratchData : public TThreadSingleton<FBlendProfileScratchData>
 {
+	// @todo: TArray<TArray<>> allocations are not preserved during resets. We should either implement a new TArrayOfArrays container
+	// or change the deallocation policy perhaps via template specialization?
+
 	TArray<TArray<float>> PerBoneWeights;		// A set of bone weights, per montage instance. Index this like [PoseIndex][CompactPoseBoneIndex].
 	TArray<float> PerBoneWeightTotals;			// The bone weight totals for non-additive poses, used for normalizing weights.
 	TArray<float> PerBoneWeightTotalsAdditive;	// The bone weight totals for additive poses, used for normalizing weights.
@@ -31,4 +34,36 @@ struct FBlendProfileScratchData : public TThreadSingleton<FBlendProfileScratchDa
 	TArray<const FCompactPose*, TInlineAllocator<8>> BlendingPoses;		// The non additive poses to blend.
 	TArray<const FBlendedCurve*, TInlineAllocator<8>> BlendingCurves;	// The curves to blend.
 	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> BlendingAttributes;	// The attributes to blend.
+
+	void Reset()
+	{
+		PerBoneWeights.Reset();
+		PerBoneWeightTotals.Reset();
+		PerBoneWeightTotalsAdditive.Reset();
+		BoneBlendProfileScales.Reset();
+		Poses.Reset();
+		AdditivePoses.Reset();
+		PoseIndices.Reset();
+		AdditivePoseIndices.Reset();
+		BlendingWeights.Reset();
+		BlendingPoses.Reset();
+		BlendingCurves.Reset();
+		BlendingAttributes.Reset();
+	}
+
+	bool IsEmpty() const
+	{
+		return PerBoneWeights.IsEmpty() &&
+			PerBoneWeightTotals.IsEmpty() &&
+			PerBoneWeightTotalsAdditive.IsEmpty() &&
+			BoneBlendProfileScales.IsEmpty() &&
+			Poses.IsEmpty() &&
+			AdditivePoses.IsEmpty() &&
+			PoseIndices.IsEmpty() &&
+			AdditivePoseIndices.IsEmpty() &&
+			BlendingWeights.IsEmpty() &&
+			BlendingPoses.IsEmpty() &&
+			BlendingCurves.IsEmpty() &&
+			BlendingAttributes.IsEmpty();
+	}
 };

@@ -32,25 +32,20 @@ void FAnimNode_ResetRoot::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(EvaluateSkeletalControl_AnyThread)
 	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(ResetRoot, !IsInGameThread());
 
-	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
-	FCSPose<FCompactPose>& CSPose = Output.Pose;
+	check(OutBoneTransforms.IsEmpty());
 
-	// Get all Children of the Root in Component Space. We want to preserve these in Component Space, after the Root has been reset.
-	TArray<FTransform> ChildrenTransform;
-	ChildrenTransform.Reserve(RootChildren.Num());
-	for (int32 Index = 0; Index < RootChildren.Num(); Index++)
-	{
-		ChildrenTransform.Add(CSPose.GetComponentSpaceTransform(RootChildren[Index]));
-	}
+	FCSPose<FCompactPose>& CSPose = Output.Pose;
+	const FBoneContainer& BoneContainer = CSPose.GetPose().GetBoneContainer();
 
 	// Reset Root
 	const FCompactPoseBoneIndex RootBoneIndex = FCompactPoseBoneIndex(0);
-	FTransform RootTransform = BoneContainer.GetRefPoseTransform(RootBoneIndex);
+	const FTransform RootTransform = BoneContainer.GetRefPoseTransform(RootBoneIndex);
 	
+	OutBoneTransforms.Reserve(RootChildren.Num() + 1);
 	OutBoneTransforms.Add(FBoneTransform(RootBoneIndex, RootTransform));
 	for (int32 Index = 0; Index < RootChildren.Num(); Index++)
 	{
-		OutBoneTransforms.Add(FBoneTransform(RootChildren[Index], ChildrenTransform[Index]));
+		OutBoneTransforms.Add(FBoneTransform(RootChildren[Index], CSPose.GetComponentSpaceTransform(RootChildren[Index])));
 	}
 
 	OutBoneTransforms.Sort(FCompareBoneTransformIndex());

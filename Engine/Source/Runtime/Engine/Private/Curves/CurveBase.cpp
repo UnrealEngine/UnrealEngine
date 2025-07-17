@@ -20,7 +20,8 @@ UCurveBase::UCurveBase(const FObjectInitializer& ObjectInitializer)
 
 void UCurveBase::GetTimeRange(float& MinTime, float& MaxTime) const
 {
-	TArray<FRichCurveEditInfoConst> Curves = GetCurves();
+	TArray<FRichCurveEditInfoConst, TInlineAllocator<16>> Curves;
+	GetCurves(Curves);
 
 	if (Curves.Num() > 0)
 	{
@@ -48,7 +49,8 @@ void UCurveBase::GetTimeRange(double& MinTime, double& MaxTime) const
 
 void UCurveBase::GetValueRange(float& MinValue, float& MaxValue) const
 {
-	TArray<FRichCurveEditInfoConst> Curves = GetCurves();
+	TArray<FRichCurveEditInfoConst, TInlineAllocator<16>> Curves;
+	GetCurves(Curves);
 
 	if (Curves.Num() > 0)
 	{

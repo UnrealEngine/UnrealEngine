@@ -1017,6 +1017,14 @@ TArray<FRichCurveEditInfoConst> UCurveTable::GetCurves() const
 	return Curves;
 }
 
+void UCurveTable::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	for (auto Iter = RowMap.CreateConstIterator(); Iter; ++Iter)
+	{
+		Curves.Add(FRichCurveEditInfoConst(Iter.Value(), Iter.Key()));
+	}
+}
+
 TArray<FRichCurveEditInfo> UCurveTable::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

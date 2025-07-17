@@ -337,9 +337,9 @@ void FControlRigPoseAdapter::SetHierarchyCurvesLookup(const TArray<FRigBaseEleme
 	}
 }
 
-void FControlRigPoseAdapter::SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*> InHierarchyCurves, const FBlendedCurve& InCurve)
+void FControlRigPoseAdapter::SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*>& InHierarchyCurves, const FBlendedCurve& InCurve)
 {
-	PoseCurveToHierarchyCurve.SetNumUninitialized(InCurve.Num());
+	PoseCurveToHierarchyCurve.SetNumUninitialized(InCurve.Num(), EAllowShrinking::No);
 
 	int32 CurveIndex = 0;
 	InCurve.ForEachElement([this, &CurveIndex, &InHierarchyCurves](const UE::Anim::FCurveElement& InCurveElement)

@@ -97,6 +97,11 @@ TArray<FRichCurveEditInfoConst> FAnimTrailNodeDetails::FTrailRelaxCurveEditor::G
 	return Curves;
 }
 
+void FAnimTrailNodeDetails::FTrailRelaxCurveEditor::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	Curves.Add(&GraphNodeOwner->Node.TrailRelaxationSpeed.EditorCurveData);
+}
+
 TArray<FRichCurveEditInfo> FAnimTrailNodeDetails::FTrailRelaxCurveEditor::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

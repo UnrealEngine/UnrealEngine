@@ -1081,9 +1081,18 @@ public:
 	}
 
 	/** FCurveOwnerInterface */
+	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
 	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override
 	{
 		return ConstCurves;
+	}
+
+	virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> OutCurves) const override
+	{
+		for (const FRichCurveEditInfoConst& ConstCurve: ConstCurves)
+		{
+			OutCurves.Add(ConstCurve);
+		}
 	}
 
 	virtual TArray<FRichCurveEditInfo> GetCurves() override

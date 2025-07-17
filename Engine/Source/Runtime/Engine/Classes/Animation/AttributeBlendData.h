@@ -114,10 +114,10 @@ namespace UE
 			struct FAttributeSet
 			{
 				/** Pointers to attribute values */
-				TArray<const uint8*> DataPtrs;
+				TArray<const uint8*, FAnimStackAllocator> DataPtrs;
 
 				/** Weight indices used to map to weight data */
-				TArray<int32> WeightIndices;
+				TArray<int32, FAnimStackAllocator> WeightIndices;
 				
 				/** Identifier of the attribute */
 				const FAttributeId* Identifier;
@@ -141,8 +141,8 @@ namespace UE
 			};
 
 			/** Processed unique and sets of attributes */
-			TArray<FAttributeSet> AttributeSets;
-			TArray<FUniqueAttribute> UniqueAttributes;
+			TArray<FAttributeSet, FAnimStackAllocator> AttributeSets;
+			TArray<FUniqueAttribute, FAnimStackAllocator> UniqueAttributes;
 
 			/** Container level weight data */
 			float UniformWeight;
@@ -155,7 +155,7 @@ namespace UE
 
 			/** Bone level weight data */
 			TArrayView<const FPerBoneBlendWeight> PerBoneWeights;
-			TArray<int32> HighestBoneWeightedIndices;
+			TArray<int32, FAnimStackAllocator> HighestBoneWeightedIndices;
 			inline const TArrayView<const float>& GetBoneWeights() const { return Weights; }
 			bool bPerBoneFilter = false;
 			
@@ -396,7 +396,7 @@ namespace UE
 			{
 				friend struct FAttributeBlendData;
 			protected:
-				TSingleIterator(const FAttributeBlendData& InData, const TArray<FUniqueAttribute>& InAttributes) : Data(InData), AttributesView(InAttributes), CurrentIndex(-1) {}
+				TSingleIterator(const FAttributeBlendData& InData, TArrayView<const FUniqueAttribute> InAttributes) : Data(InData), AttributesView(InAttributes), CurrentIndex(-1) {}
 			public:
 				/** Cycle through to next unique attribute, returns false if the end was reached */
 				bool Next()
@@ -468,7 +468,7 @@ namespace UE
 			{
 				friend struct FAttributeBlendData;
 			protected:
-				TSingleRawIterator(const FAttributeBlendData& InData, const TArray<FUniqueAttribute>& InAttributes) : Data(InData), AttributesView(InAttributes), CurrentIndex(-1) {}
+				TSingleRawIterator(const FAttributeBlendData& InData, TArrayView<const FUniqueAttribute> InAttributes) : Data(InData), AttributesView(InAttributes), CurrentIndex(-1) {}
 			public:
 				/** Cycle through to next unique attribute, returns false if the end was reached */
 				bool Next()

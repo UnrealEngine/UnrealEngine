@@ -59,10 +59,25 @@ public:
 
 	//~ FCurveOwnerInterface interface
 
+	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
 	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override
 	{
 		TArray<FRichCurveEditInfoConst> Curves;
 		return Curves;
+	}
+
+	virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override
+	{
+		// @todo: remove this entire implementation, since the default behavior should be to not return anything,
+		// once the GetCurves 5.6 deprecation gets removed
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const TArray<FRichCurveEditInfoConst> TempCurves = GetCurves();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		for (const FRichCurveEditInfoConst& TempCurve : TempCurves)
+		{
+			Curves.Add(TempCurve);
+		}
 	}
 
 	virtual TArray<FRichCurveEditInfo> GetCurves() override

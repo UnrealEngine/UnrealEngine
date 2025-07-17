@@ -611,7 +611,7 @@ void FAnimNode_StateMachine::Update_AnyThread(const FAnimationUpdateContext& Con
 			// if we find an inactive one, remove all older transitions and break out
 			if (!ActiveTransitionArray[Index].bActive)
 			{
-				ActiveTransitionArray.RemoveAt(0, Index+1);
+				ActiveTransitionArray.RemoveAt(0, Index+1, EAllowShrinking::No);
 				break;
 			}
 		}
@@ -1027,7 +1027,7 @@ void FAnimNode_StateMachine::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			delete CachedPose;
 		}
-		StateCachedPoses.Empty();
+		StateCachedPoses.Reset();
 	}
 	else if (!IsAConduitState(CurrentState))
 	{

@@ -899,11 +899,7 @@ bool UControlRig::Execute(const FName& InEventName)
 
 	// The EventQueueToRun should only be modified in URigVMHost::Evaluate_AnyThread
 	// We create a temporary queue for the execution of only this event
-	TArray<FName> LocalEventQueueToRun = EventQueueToRun;
-	if(LocalEventQueueToRun.IsEmpty())
-	{
-		LocalEventQueueToRun = EventQueue;
-	}
+	TConstArrayView<FName> LocalEventQueueToRun = EventQueueToRun.IsEmpty() ? EventQueue : EventQueueToRun;
 
 	const bool bIsEventInQueue = LocalEventQueueToRun.Contains(InEventName);
 	const bool bIsEventFirstInQueue = !LocalEventQueueToRun.IsEmpty() && LocalEventQueueToRun[0] == InEventName; 
@@ -1694,11 +1690,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 
 	// The EventQueueToRun should only be modified in URigVMHost::Evaluate_AnyThread
 	// We create a temporary queue for the execution of only this event
-	TArray<FName> LocalEventQueueToRun = EventQueueToRun;
-	if(LocalEventQueueToRun.IsEmpty())
-	{
-		LocalEventQueueToRun = EventQueue;
-	}
+	TConstArrayView<FName> LocalEventQueueToRun = EventQueueToRun.IsEmpty() ? EventQueue : EventQueueToRun;
 
 	// make sure to initialize here as well - just in case this gets
 	// called without a call to ::Execute. This is already tackled by

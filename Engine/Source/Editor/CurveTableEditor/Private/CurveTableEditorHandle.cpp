@@ -49,6 +49,14 @@ TArray<FRichCurveEditInfoConst> FCurveTableEditorHandle::GetCurves() const
 	return Curves;
 }
 
+void FCurveTableEditorHandle::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	if (const FRealCurve* Curve = GetCurve())
+	{
+		Curves.Add(FRichCurveEditInfoConst(Curve, RowName));
+	}
+}
+
 TArray<FRichCurveEditInfo> FCurveTableEditorHandle::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

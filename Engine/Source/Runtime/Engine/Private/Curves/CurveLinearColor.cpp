@@ -192,6 +192,14 @@ TArray<FRichCurveEditInfoConst> UCurveLinearColor::GetCurves() const
 	return Curves;
 }
 
+void UCurveLinearColor::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const 
+{
+	Curves.Add(FRichCurveEditInfoConst(&FloatCurves[0], RedCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&FloatCurves[1], GreenCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&FloatCurves[2], BlueCurveName));
+	Curves.Add(FRichCurveEditInfoConst(&FloatCurves[3], AlphaCurveName));
+}
+
 TArray<FRichCurveEditInfo> UCurveLinearColor::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

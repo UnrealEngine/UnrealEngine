@@ -44,7 +44,9 @@ class UCurveFloat : public UCurveBase
 	ENGINE_API float GetFloatValue(float InTime) const;
 
 	// Begin FCurveOwnerInterface
+	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
 	ENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	ENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	ENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
 	ENGINE_API virtual bool IsValidCurve( FRichCurveEditInfo CurveInfo ) override;
 

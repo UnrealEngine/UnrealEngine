@@ -54,6 +54,11 @@ TArray<FRichCurveEditInfoConst> UCurveFloat::GetCurves() const
 	return Curves;
 }
 
+void UCurveFloat::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	Curves.Add(FRichCurveEditInfoConst(&FloatCurve));
+}
+
 TArray<FRichCurveEditInfo> UCurveFloat::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

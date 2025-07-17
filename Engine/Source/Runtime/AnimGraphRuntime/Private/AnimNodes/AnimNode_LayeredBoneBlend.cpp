@@ -221,13 +221,13 @@ void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
 		// evaluate children
 		BasePose.Evaluate(BasePoseContext);
 
-		TArray<FCompactPose> TargetBlendPoses;
+		TArray<FCompactPose, TMemStackAllocator<>> TargetBlendPoses;
 		TargetBlendPoses.SetNum(NumPoses);
 
-		TArray<FBlendedCurve> TargetBlendCurves;
+		TArray<FBlendedCurve, TMemStackAllocator<>> TargetBlendCurves;
 		TargetBlendCurves.SetNum(NumPoses);
 
-		TArray<UE::Anim::FStackAttributeContainer> TargetBlendAttributes;
+		TArray<UE::Anim::FStackAttributeContainer, TMemStackAllocator<>> TargetBlendAttributes;
 		TargetBlendAttributes.SetNum(NumPoses);
 
 		for (int32 ChildIndex = 0; ChildIndex < NumPoses; ++ChildIndex)

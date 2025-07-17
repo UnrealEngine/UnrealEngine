@@ -595,7 +595,7 @@ void FAnimationRuntime::BlendTwoPosesTogetherPerBone(const FAnimationPoseData& S
 }
 
 template <int32 TRANSFORM_BLEND_MODE>
-void BlendPosePerBone(const TArray<FBoneIndexType>& RequiredBoneIndices, const TArray<int32>& PerBoneIndices, const FBlendSampleData& BlendSampleDataCache, FTransformArrayA2& ResultAtoms, const FTransformArrayA2& SourceAtoms)
+void BlendPosePerBone(const TArrayView<int32> RequiredBoneIndices, const TArrayView<int32> PerBoneIndices, const FBlendSampleData& BlendSampleDataCache, FTransformArrayA2& ResultAtoms, const FTransformArrayA2& SourceAtoms)
 {
 	const float BlendWeight = BlendSampleDataCache.GetClampedWeight();
 	for (int32 i = 0; i < RequiredBoneIndices.Num(); ++i)
@@ -614,7 +614,7 @@ void BlendPosePerBone(const TArray<FBoneIndexType>& RequiredBoneIndices, const T
 }
 
 template <int32 TRANSFORM_BLEND_MODE>
-void BlendPosePerBone(const TArray<int32>& PerBoneIndices, const FBlendSampleData& BlendSampleDataCache, FCompactPose& ResultPose, const FCompactPose& SourcePose)
+void BlendPosePerBone(const TArrayView<int32> PerBoneIndices, const FBlendSampleData& BlendSampleDataCache, FCompactPose& ResultPose, const FCompactPose& SourcePose)
 {
 	const float BlendWeight = BlendSampleDataCache.GetClampedWeight();
 	for (FCompactPoseBoneIndex BoneIndex : SourcePose.ForEachBoneIndex())
@@ -654,9 +654,11 @@ void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose>
 	FBlendedCurve& OutCurve = OutAnimationPoseData.GetCurve();
 	UE::Anim::FStackAttributeContainer& OutAttributes = OutAnimationPoseData.GetAttributes();
 
+	FMemMark Mark(FMemStack::Get());
+	TArray<int32, TMemStackAllocator<>> PerBoneIndices;
+	PerBoneIndices.SetNumUninitialized(OutPose.GetNumBones());
+
 	const FBoneContainer& RequiredBones = OutPose.GetBoneContainer();
-	TArray<int32> PerBoneIndices;
-	PerBoneIndices.AddUninitialized(OutPose.GetNumBones());
 	TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = InterpolationIndexProvider->GetPerBoneInterpolationData(RequiredBones.GetSkeletonAsset());
 	for(FCompactPoseBoneIndex BoneIndex : OutPose.ForEachBoneIndex())
 	{
@@ -674,8 +676,8 @@ void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose>
 
 	if (SourceCurves.Num() > 0)
 	{
-		TArray<float, TInlineAllocator<16>> SourceWeights;
-		SourceWeights.AddUninitialized(BlendSampleDataCache.Num());
+		TArray<float, TMemStackAllocator<>> SourceWeights;
+		SourceWeights.SetNumUninitialized(BlendSampleDataCache.Num());
 		for (int32 CacheIndex = 0; CacheIndex < BlendSampleDataCache.Num(); ++CacheIndex)
 		{
 			SourceWeights[CacheIndex] = BlendSampleDataCache[CacheIndex].TotalWeight;
@@ -713,9 +715,12 @@ void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose>
 	FBlendedCurve& OutCurve = OutAnimationPoseData.GetCurve();
 	UE::Anim::FStackAttributeContainer& OutAttributes = OutAnimationPoseData.GetAttributes();
 
+	FMemMark Mark(FMemStack::Get());
+	TArray<int32, TMemStackAllocator<>> PerBoneIndices;
+	PerBoneIndices.SetNumUninitialized(OutPose.GetNumBones());
+
 	const FBoneContainer& RequiredBones = OutPose.GetBoneContainer();
-	TArray<int32> PerBoneIndices;
-	PerBoneIndices.AddUninitialized(OutPose.GetNumBones());
+
 	TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = InterpolationIndexProvider->GetPerBoneInterpolationData(OutPose.GetBoneContainer().GetSkeletonAsset());
 	for(FCompactPoseBoneIndex BoneIndex : OutPose.ForEachBoneIndex())
 	{
@@ -1758,7 +1763,7 @@ void FAnimationRuntime::EnsureParentsPresent(TArray<FBoneIndexType>& BoneIndices
 void FAnimationRuntime::ExcludeBonesWithNoParents(const TArray<int32>& BoneIndices, const FReferenceSkeleton& RefSkeleton, TArray<int32>& FilteredRequiredBones)
 {
 	// Filter list, we only want bones that have their parents present in this array.
-	FilteredRequiredBones.Empty(BoneIndices.Num());
+	FilteredRequiredBones.Reset(BoneIndices.Num());
 
 	for (int32 Index=0; Index<BoneIndices.Num(); Index++)
 	{
@@ -1784,7 +1789,7 @@ void FAnimationRuntime::ExcludeBonesWithNoParents(const TArray<int32>& BoneIndic
 	}
 }
 
-void FAnimationRuntime::UpdateDesiredBoneWeight(const TArray<FPerBoneBlendWeight>& SrcBoneBlendWeights, TArray<FPerBoneBlendWeight>& TargetBoneBlendWeights, const TArray<float>& BlendWeights)
+void FAnimationRuntime::UpdateDesiredBoneWeight(const TArrayView<FPerBoneBlendWeight> SrcBoneBlendWeights, TArrayView<FPerBoneBlendWeight> TargetBoneBlendWeights, const TArrayView<float> BlendWeights)
 {
 	// in the future, cache this outside
 	ensure (TargetBoneBlendWeights.Num() == SrcBoneBlendWeights.Num());
@@ -1833,27 +1838,16 @@ extern "C" const uint8* GetTransformFromArray(const uint8 *BlendPoseBase, const 
 	return reinterpret_cast<const uint8*>(BlendPose);
 }
 
-void FAnimationRuntime::BlendPosesPerBoneFilter(
-	struct FCompactPose& BasePose, 
-	const TArray<struct FCompactPose>& BlendPoses, 
-	struct FBlendedCurve& BaseCurve, 
-	const TArray<struct FBlendedCurve>& BlendedCurves, 
-	struct FCompactPose& OutPose, 
-	struct FBlendedCurve& OutCurve, 
-	TArray<FPerBoneBlendWeight>& BoneBlendWeights, 
-	EBlendPosesPerBoneFilterFlags BlendFlags,
-	ECurveBlendOption::Type CurveBlendOption)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = {OutPose, OutCurve, TempAttributes };
-	
-	BlendPosesPerBoneFilter(BasePose, BlendPoses, BaseCurve, BlendedCurves, TempAttributes, {}, AnimationPoseData, BoneBlendWeights, BlendFlags, CurveBlendOption);
-}
-
-void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TArray<FCompactPose>& BlendPoses, FBlendedCurve& BaseCurve, const TArray<FBlendedCurve>& BlendedCurves,
-	UE::Anim::FStackAttributeContainer& BaseAttributes,
-	const TArray<UE::Anim::FStackAttributeContainer>& BlendAttributes,
-	FAnimationPoseData& OutAnimationPoseData, TArray<FPerBoneBlendWeight>& BoneBlendWeights, EBlendPosesPerBoneFilterFlags BlendFlags, enum ECurveBlendOption::Type CurveBlendOption)
+void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose,
+		const TConstArrayView<FCompactPose> BlendPoses,
+		FBlendedCurve& BaseCurve,
+		const TConstArrayView<FBlendedCurve> BlendedCurves,
+		UE::Anim::FStackAttributeContainer& BaseAttributes,
+		const TArrayView<UE::Anim::FStackAttributeContainer> BlendAttributes,
+		FAnimationPoseData& OutAnimationPoseData,
+		const TArrayView<FPerBoneBlendWeight> BoneBlendWeights,
+		EBlendPosesPerBoneFilterFlags BlendFlags,
+		enum ECurveBlendOption::Type CurveBlendOption)
 {
 	SCOPE_CYCLE_COUNTER(STAT_BlendPosesPerBoneFilter);
 
@@ -2682,7 +2676,7 @@ const FTransform& FAnimationRuntime::GetComponentSpaceTransformWithCache(const F
 
 void FAnimationRuntime::FillUpComponentSpaceTransforms(const FReferenceSkeleton& RefSkeleton, const TArrayView<const FTransform> &BoneSpaceTransforms, TArray<FTransform> &ComponentSpaceTransforms)
 {
-	ComponentSpaceTransforms.Empty(BoneSpaceTransforms.Num());
+	ComponentSpaceTransforms.Reset(BoneSpaceTransforms.Num());
 	ComponentSpaceTransforms.AddUninitialized(BoneSpaceTransforms.Num());
 
 	// initialize to identity since some of them don't have tracks

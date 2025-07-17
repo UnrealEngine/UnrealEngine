@@ -596,7 +596,8 @@ void FCSPose<PoseType>::CalculateComponentSpaceTransform(BoneIndexType BoneIndex
 	checkSlow(Pose.IsValid());
 	check(ComponentSpaceFlags[BoneIndex] == 0);
 
-	TArray<BoneIndexType> BoneIndexStack;
+	FMemMark Mark(FMemStack::Get());
+	TArray<BoneIndexType, TMemStackAllocator<>> BoneIndexStack;
 	BoneIndexStack.Reserve(ComponentSpaceFlags.Num());
 	BoneIndexStack.Add(BoneIndex);	//Add a dummy index to avoid last element checks in the loop
 
@@ -769,7 +770,8 @@ void FCSPose<PoseType>::LocalBlendCSBoneTransforms(TConstArrayView<FBoneTransfor
 		BoneMask.Reset();
 		BoneMask.AddZeroed(Pose.GetNumBones());
 
-		TArray<struct FBoneTransform> LocalBoneTransforms;
+		FMemMark Mark(FMemStack::Get());
+		TArray<FBoneTransform, TMemStackAllocator<>> LocalBoneTransforms;
 		LocalBoneTransforms.SetNumUninitialized(BoneTransforms.Num());
 
 		// First, save the current local-space poses for the modified bones

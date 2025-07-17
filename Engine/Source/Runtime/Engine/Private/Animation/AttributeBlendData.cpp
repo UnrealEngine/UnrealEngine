@@ -230,8 +230,8 @@ namespace UE { namespace Anim {
 		const int32 TypeIndex = AttributeContainers.FindTypeIndex(AttributeScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<TWrappedAttribute<FAnimStackAllocator>>& ValuesArray = AttributeContainers.GetValues(TypeIndex);
-			const TArray<FAttributeId>& AttributeIdentifiers = AttributeContainers.GetKeys(TypeIndex);
+			const TConstArrayView<TWrappedAttribute<FAnimStackAllocator>> ValuesArray = AttributeContainers.GetValues(TypeIndex);
+			const TConstArrayView<FAttributeId> AttributeIdentifiers = AttributeContainers.GetKeys(TypeIndex);
 			
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
 			{

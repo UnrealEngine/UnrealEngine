@@ -800,7 +800,8 @@ void FBlendSampleData::NormalizeDataWeight(TArray<FBlendSampleData>& SampleDataL
 	check(SampleDataList.Num() > 0);
 	const int32 NumBones = SampleDataList[0].PerBoneBlendData.Num();
 
-	TArray<float> PerBoneTotalSums;
+	FMemMark Mark(FMemStack::Get());
+	TArray<float, TMemStackAllocator<>> PerBoneTotalSums;
 	PerBoneTotalSums.AddZeroed(NumBones);
 
 	for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)

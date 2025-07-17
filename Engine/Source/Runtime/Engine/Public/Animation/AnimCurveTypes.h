@@ -1179,6 +1179,17 @@ struct FRawCurveTracks
 		TransformCurves.Empty();
 #endif
 	}
+	/** 
+	 * Clear all keys preserving allocations
+	 */
+	void Reset()
+	{
+		FloatCurves.Reset();
+#if WITH_EDITORONLY_DATA
+		VectorCurves.Reset();
+		TransformCurves.Reset();
+#endif
+	}
 
 private:
 	/** 

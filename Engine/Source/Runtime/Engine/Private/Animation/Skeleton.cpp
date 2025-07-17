@@ -2220,7 +2220,7 @@ UBlendProfile* USkeleton::GetBlendProfile(const FName& InProfileName)
 {
 	TObjectPtr<UBlendProfile>* FoundProfile = BlendProfiles.FindByPredicate([InProfileName](const UBlendProfile* Profile)
 	{
-		return Profile->GetName() == InProfileName.ToString();
+		return Profile->GetFName() == InProfileName;
 	});
 
 	if(FoundProfile)

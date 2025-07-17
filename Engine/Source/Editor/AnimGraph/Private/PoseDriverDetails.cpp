@@ -884,6 +884,14 @@ TArray<FRichCurveEditInfoConst> SPDD_TargetRow::GetCurves() const
 	return Curves;
 }
 
+void SPDD_TargetRow::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	if (FPoseDriverTarget* Target = GetTarget())
+	{
+		Curves.Add(&(Target->CustomCurve));
+	}
+}
+
 TArray<FRichCurveEditInfo> SPDD_TargetRow::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;

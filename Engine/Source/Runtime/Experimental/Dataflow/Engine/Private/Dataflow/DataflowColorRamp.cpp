@@ -9,6 +9,16 @@ TArray<FRichCurveEditInfoConst> FDataflowColorCurveOwner::GetCurves() const
 	return ConstCurves;
 }
 
+void FDataflowColorCurveOwner::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> OutCurves) const
+{
+	check(OutCurves.Num() == 0);
+	OutCurves.Reserve(ConstCurves.Num());
+	for (const FRichCurveEditInfoConst& ConstCurve : ConstCurves)
+	{
+		OutCurves.Add(ConstCurve);
+	}
+}
+
 TArray<FRichCurveEditInfo> FDataflowColorCurveOwner::GetCurves()
 {
 	return Curves;

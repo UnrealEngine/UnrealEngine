@@ -59,6 +59,11 @@ TArray<FRichCurveEditInfoConst> SRigVMGraphPinCurveFloat::GetCurves() const
 	return Curves;
 }
 
+void SRigVMGraphPinCurveFloat::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
+{
+	Curves.Add(Curve.GetRichCurveConst());
+}
+
 TArray<FRichCurveEditInfo> SRigVMGraphPinCurveFloat::GetCurves()
 {
 	TArray<FRichCurveEditInfo> Curves;
