@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
@@ -15,7 +16,9 @@ class UActorParentDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~UActorParentDataStorageFactory() override = default;
 
-	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	/**
@@ -28,4 +31,13 @@ private:
 	 * with the actor anymore.
 	 */
 	void RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+
+	/**
+	 * Function called when an actor is detached from its parent in the world
+	 */
+	void OnLevelActorDetached(AActor* Actor, const AActor* OldParent) const;
+
+private:
+	UE::Editor::DataStorage::FHierarchyHandle EditorActorHierarchyHandle;
+	UE::Editor::DataStorage::ICoreProvider* DataStorage;
 };
