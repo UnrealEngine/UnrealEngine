@@ -816,6 +816,11 @@ public:
 		return bHasScale;
 	}
 
+	inline bool UseSkeletonBatching() const
+	{
+		return bUseSkeletonBatching;
+	}
+
 	ENGINE_API const FGuid& GetTransformProviderId() const;
 
 	// TODO: TEMP - Move to shared location with GPU
@@ -881,6 +886,7 @@ protected:
 	uint8 bHasScale : 1 = false;
 	uint8 bDynamicRayTracingGeometry : 1 = true;
 	uint8 bHasRayTracingRepresentation : 1 = true;
+	uint8 bUseSkeletonBatching : 1 = false;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FLinearColor> DebugDrawColor;
@@ -892,6 +898,7 @@ struct ENGINE_API FSkinnedSceneProxyDelegates
 {
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
 	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
+	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*, FGuid&, bool&)> OnGetTransformProviderId{};
 };
 
 } // namespace Nanite

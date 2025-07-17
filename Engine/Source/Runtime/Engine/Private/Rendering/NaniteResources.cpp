@@ -2529,6 +2529,15 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		WritePtr += FloatCount;
 	}
 
+	FGuid ExtensibleTransformProviderId;
+	bool bExtensibleUseBatching = false;
+	FSkinnedSceneProxyDelegates::OnGetTransformProviderId.Broadcast(this, ExtensibleTransformProviderId, bExtensibleUseBatching);
+	if (ExtensibleTransformProviderId.IsValid())
+	{
+		TransformProviderId = ExtensibleTransformProviderId;
+		bUseSkeletonBatching = bExtensibleUseBatching;
+	}
+
 	const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
 	const FSkeletalMeshLODRenderData& MeshResources = RenderData->LODRenderData[FirstLODIndex];
 	const FSkeletalMeshLODInfo& MeshInfo = *(SkinnedAsset->GetLODInfo(FirstLODIndex));

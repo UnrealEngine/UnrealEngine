@@ -17,11 +17,35 @@
 struct FSkeletonBatch
 {
 #if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = TEXT("InvalidSkeleton");
+	FName SkeletonName = TEXT("Invalid");
 #endif
 	FGuid SkeletonGuid;
 	uint32 MaxBoneTransforms = 0u;
 	uint32 UniqueAnimationCount = 0u;
+};
+
+struct FSkeletonBatchKey
+{
+#if ENABLE_SKELETON_DEBUG_NAME
+	FName SkeletonName = TEXT("Invalid");
+#endif
+	FGuid SkeletonGuid;
+	FGuid TransformProviderId;
+
+	bool operator == (const FSkeletonBatchKey& InOther) const
+	{
+		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId;
+	}
+
+	bool operator != (const FSkeletonBatchKey& InOther) const
+	{
+		return !(*this == InOther);
+	}
+
+	friend inline SIZE_T GetTypeHash(const FSkeletonBatchKey& InKey)
+	{
+		return HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId));
+	}
 };
 
 class FSkinningTransformProvider : public ISceneExtension
@@ -74,7 +98,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate);
+	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches);
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
 
 	void Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context);
@@ -95,11 +119,40 @@ public:
 		return Ids;
 	}
 
+	inline TArray<FProviderId> GetPrimitiveProviderIds() const
+	{
+		TArray<FProviderId> Ids;
+		Ids.Reserve(Providers.Num());
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (!Provider.bUsesSkeletonBatches)
+			{
+				Ids.Add(Provider.Id);
+			}
+		}
+		return Ids;
+	}
+
+	inline TArray<FProviderId> GetSkeletonProviderIds() const
+	{
+		TArray<FProviderId> Ids;
+		Ids.Reserve(Providers.Num());
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (Provider.bUsesSkeletonBatches)
+			{
+				Ids.Add(Provider.Id);
+			}
+		}
+		return Ids;
+	}
+
 private:
 	struct FTransformProvider
 	{
 		FProviderId Id;
 		FOnProvideTransforms Delegate;
+		uint8 bUsesSkeletonBatches : 1 = false;
 	};
 
 	TArray<FTransformProvider> Providers;

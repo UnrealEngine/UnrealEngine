@@ -132,13 +132,15 @@ void FAnimBankTransformProvider::InitExtension(FScene& InScene)
 		// Register GPU animation bank transform provider
 		TransformProvider->RegisterProvider(
 			AnimBankGPUProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideGPUBankTransforms)
+			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideGPUBankTransforms),
+			false /* Use skeleton batching */
 		);
 
 		// Register CPU animation bank transform provider
 		TransformProvider->RegisterProvider(
 			AnimBankCPUProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideCPUBankTransforms)
+			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideCPUBankTransforms),
+			false /* Use skeleton batching */
 		);
 	}
 }

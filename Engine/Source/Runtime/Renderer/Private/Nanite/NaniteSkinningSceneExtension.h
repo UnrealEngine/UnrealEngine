@@ -118,6 +118,7 @@ private:
 		uint8  MaxInfluenceCount				= 0;
 		uint8  UniqueAnimationCount				= 1;
 		uint8  bHasScale : 1					= false;
+		uint8  bIsBatched : 1					= false;
 
 		FNaniteSkinningHeader Pack() const
 		{
@@ -181,11 +182,14 @@ private:
 
 	// Wait for tasks that modify HeaderData - after this the size and main fields do not change.
 	void WaitForHeaderDataUpdateTasks() const;
+
 private:
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator HierarchyAllocator;
 	FSpanAllocator TransformAllocator;
 	TSparseArray<FHeaderData> HeaderData;
+	TSet<int32> HeaderDataIndices;
+	TMap<FSkeletonBatchKey, FHeaderData> BatchHeaderData;
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
