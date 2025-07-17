@@ -415,7 +415,6 @@ struct FTestTask_PrintValue_TransitionNoTick : public FTestTask_PrintValue
 	}
 };
 
-
 USTRUCT()
 struct FTestTask_StopTreeInstanceData
 {
@@ -832,6 +831,41 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 	{
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
+	}
+};
+
+USTRUCT()
+struct FTestTask_PrintValue_StructRef_NoBindingUpdateInstanceData : public FTestTask_PrintValueInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FStateTreeTest_PropertyStruct PropertyStruct;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (BaseStruct = "/Script/StateTreeTestSuite.StateTreeTest_PropertyStruct"))
+	FStateTreeStructRef StructRef;
+};
+
+USTRUCT()
+struct FTestTask_PrintValue_StructRef_NoBindingUpdate : public FTestTask_PrintValue
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PrintValue_StructRef_NoBindingUpdateInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	FTestTask_PrintValue_StructRef_NoBindingUpdate()
+	{
+		bShouldCopyBoundPropertiesOnTick = false;
+	}
+	FTestTask_PrintValue_StructRef_NoBindingUpdate(const FName InName)
+		: FTestTask_PrintValue(InName)
+	{
+		bShouldCopyBoundPropertiesOnTick = false;
 	}
 };
 
