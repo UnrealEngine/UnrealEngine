@@ -66,7 +66,7 @@ public:
  	  * @param InCacheStorageIndex - the index of the cache
  	  * @param OutCacheStorageSize - How large the cache storage is
 	  */
-	virtual void GetCacheStorageInfo(int32 InCacheStorageIndex, uint64& OutCacheStorageSize) = 0;
+	virtual void GetCacheStorageInfo(int32 InCacheStorageIndex, uint64& OutCacheStorageDataSize, uint64& OutCacheStorageJournalSize) = 0;
 	
 	/**
 	  * Gets the platform mount path for a cached storage based on its generic Name
@@ -90,6 +90,11 @@ public:
  	  * @param InMountName - the generic mount name
 	  */
 	virtual void UnmountCacheStorage(const FString& InMountName) = 0;
+
+	virtual uint64 GetPersistentDownloadDirEarlyStartupSize() = 0;
+
+	virtual uint64 GetCacheStorageJournalSize(uint64 CacheDataSize, uint32 CacheIndex) = 0;
+
 };
 
 }

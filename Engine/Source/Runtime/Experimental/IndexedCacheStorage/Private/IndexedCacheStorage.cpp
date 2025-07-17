@@ -34,7 +34,7 @@ public:
 	{
 	}
 	
-	virtual void GetCacheStorageInfo(int32 InCacheStorageIndex, uint64& OutCacheStorageSize) override
+	virtual void GetCacheStorageInfo(int32 InCacheStorageIndex, uint64& OutCacheStorageDataSize, uint64& OutCacheStorageJournalSize) override
 	{
 	}
 	
@@ -49,6 +49,16 @@ public:
 
 	virtual void UnmountCacheStorage(const FString& InMountName) override
 	{
+	}
+
+	virtual uint64 GetPersistentDownloadDirEarlyStartupSize() override
+	{
+		return 0;
+	}
+
+	virtual uint64 GetCacheStorageJournalSize(uint64 CacheDataSize, uint32 CacheIndex) override
+	{
+		return 0;
 	}
 
 };

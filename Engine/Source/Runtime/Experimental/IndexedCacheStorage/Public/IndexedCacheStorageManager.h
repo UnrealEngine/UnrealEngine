@@ -36,8 +36,14 @@ public:
 
 	// Returns the cache index registered to that storage name. Registration happens in the config section:
 	// [IndexedCacheStorage]
-	// (Name="StorageName",Index=StorageIndex,Mount="StorageMount")
+	// +Storage=(Name="StorageName",Index=StorageIndex,Mount="StorageMount",EarlyStartup=IniName:[IniSection]:IniKey)
+	// The EarlyStartup attribute is optional. It will try to fetch the value from the specified init path
+	// The value in the ini file can be written as 512, 512KB, 512MB or 512GB
+	// Requires that ones of the entries in the Storage array is called EarlyStartupCache
 	UE_API int32 GetStorageIndex(const FString& CacheStorageName);
+
+	// Returns 0 if no early startup size configured
+	UE_API uint64 GetCacheEarlyStartupSize(int32 CacheIndex);
 
 	// returns all registered storage names. The assoaciated cache storages might not have been created
 	UE_API void EnumerateCacheStorages(TArray<FString>& OutCacheStorageNames);
@@ -67,6 +73,7 @@ private:
 	friend class FIndexedCacheStorageModule;
 
 	void Initialize();
+	void EnsureEarlyStartupCache(const TArray<bool>& CacheStorageAlreadyExists);
 	FCacheStorageMetaData* GetCacheStorageMetaData(int32 CacheIndex);
 
 	TUniquePtr<struct FIndexedCacheStorageMetaData> IndexedCacheStorageMetaData;
