@@ -358,10 +358,15 @@ public:
 #endif
 		check(BytesToRead >= 0);
 		check(Destination);
-		
-		while (BytesToRead > 0)
+		bool bAtEndOfFile = CurrentOffset >= Length;
+		if (bAtEndOfFile)
 		{
+			// Fail if we tried reading when already at the end of the file.
+			return false;
+		}
 
+		do
+		{
 			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToRead);
 			
 			ThisSize = __pread(File->Handle, Destination, ThisSize, CurrentOffset);
@@ -383,14 +388,16 @@ public:
 			else if (ThisSize == 0)
 			{
 				// 0 is EOF
+				bAtEndOfFile = true;
 				break;
 			}
 			CurrentOffset += ThisSize;
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
-		}
+			bAtEndOfFile = CurrentOffset >= Length;
+		} while (BytesToRead > 0 && !bAtEndOfFile);
 
-		return BytesToRead == 0;
+		return BytesToRead == 0 || bAtEndOfFile;
 	}
 
 	virtual bool ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) override

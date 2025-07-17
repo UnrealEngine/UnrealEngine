@@ -143,21 +143,24 @@ public:
 		FileHandle = -1;
 	}
 
-	bool InternalRead(uint8* Destination, int64 BytesToRead)
+	int64 InternalRead(uint8* Destination, int64 BytesToRead)
 	{
+		int64 TotalBytesRead = 0;
 		while (BytesToRead)
 		{
 			check(BytesToRead >= 0);
 			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToRead);
 			check(Destination);
-			if (read(FileHandle, Destination, ThisSize) != ThisSize)
+			int64 BytesRead = read(FileHandle, Destination, ThisSize);
+			TotalBytesRead += BytesRead;
+			if (BytesRead != ThisSize)
 			{
-				return false;
+				return TotalBytesRead;
 			}
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
 		}
-		return true;
+		return TotalBytesRead;
 	}
 
 public:
@@ -169,20 +172,33 @@ public:
  #if MANAGE_FILE_HANDLES_IOS
        if( IsManaged() )
         {
+		   if (FileOffset == FileSize)
+		   {
+			   return false;
+		   }
+
             ActivateSlot();
 			lseek(FileHandle, FileOffset, SEEK_SET);
 			// read into the buffer, and make sure it worked
-			if (InternalRead(Destination, BytesToRead))
+			int64 BytesRead = InternalRead(Destination, BytesToRead);
+			FileOffset += BytesRead;
+			if (BytesRead != BytesToRead)
 			{
-				FileOffset += BytesToRead;
-				return true;
+				return FileOffset == FileSize;
 			}
-			return false;
+			return true;
         }
         else
 #endif
         {
-		    return InternalRead(Destination, BytesToRead);
+			int64 Pos = Tell();
+			int64 BytesRead = InternalRead(Destination, BytesToRead);
+			if (BytesRead != BytesToRead)
+			{
+				// If we requested more than was in the file return true if we read all the remaining content
+				return BytesRead > 0 && (Pos + BytesRead) == Size();
+			}
+			return true;
         }
 	}
 

@@ -164,7 +164,7 @@ public:
 		{
 			// Handle virtual file handles (only in read mode, write mode doesn't use the file handle registry)
 			FFileHandleRegistryReadTracker TrackRead(GFileRegistry, *this, true);
-			if (!TrackRead.IsValid())
+			if (!TrackRead.IsValid() || FileOffset >= FileSize)
 			{
 				return false;
 			}
@@ -176,11 +176,18 @@ public:
 			}
 			int64 BytesRead = ReadInternal(Destination, BytesToRead);
 			FileOffset += BytesRead;
-			return BytesRead == BytesToRead;
+			return BytesRead == BytesToRead || FileOffset == FileSize;
 		}
 		else
 		{
-			return ReadInternal(Destination, BytesToRead) == BytesToRead;
+			int64 Pos = Tell();
+			int64 BytesRead = ReadInternal(Destination, BytesToRead);
+			if (BytesRead != BytesToRead)
+			{
+				// If we requested more than was in the file return true if we read all the remaining content
+				return BytesRead > 0 && (Pos + BytesRead) == Size();
+			}
+			return true;
 		}
 	}
 	
