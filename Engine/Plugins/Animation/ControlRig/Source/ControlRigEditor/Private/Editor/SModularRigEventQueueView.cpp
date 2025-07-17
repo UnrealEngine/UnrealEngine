@@ -277,7 +277,6 @@ void SModularRigEventQueueView::Construct( const FArguments& InArgs, TSharedRef<
 				.OnGenerateRow(this, &SModularRigEventQueueView::MakeTableRowWidget)
 				.OnGetChildren(this, &SModularRigEventQueueView::HandleGetChildrenForTree)
 				.OnSelectionChanged(this, &SModularRigEventQueueView::OnSelectionChanged)
-				.OnContextMenuOpening(this, &SModularRigEventQueueView::CreateContextMenu)
 			]
 		]
 	];
@@ -412,27 +411,6 @@ void SModularRigEventQueueView::RefreshTreeView(const UModularRig* InModularRig)
 	{
 		TreeView->RequestTreeRefresh();
 	}
-}
-
-TSharedPtr< SWidget > SModularRigEventQueueView::CreateContextMenu()
-{
-	TArray<TSharedPtr<FModularRigEventEntry>> SelectedItems = TreeView->GetSelectedItems();
-	if(SelectedItems.Num() == 0)
-	{
-		return nullptr;
-	}
-
-	const FModularRigEventQueueCommands& Actions = FModularRigEventQueueCommands::Get();
-
-	const bool CloseAfterSelection = true;
-	FMenuBuilder MenuBuilder(CloseAfterSelection, CommandList);
-	{
-		MenuBuilder.BeginSection("ModularRigEventQueueToolsAction", LOCTEXT("ToolsAction", "Tools"));
-		MenuBuilder.AddMenuEntry(Actions.FocusOnSelection);
-		MenuBuilder.EndSection();
-	}
-
-	return MenuBuilder.MakeWidget();
 }
 
 void SModularRigEventQueueView::HandleFocusOnSelectedModule()

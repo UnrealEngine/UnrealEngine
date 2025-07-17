@@ -65,8 +65,6 @@ public:
 	/** Set Selection Changed */
 	UE_API void OnSelectionChanged(TSharedPtr<FModularRigEventEntry> Selection, ESelectInfo::Type SelectInfo);
 
-	UE_API TSharedPtr< SWidget > CreateContextMenu();
-
 protected:
 
 	/** Rebuild the tree view */
