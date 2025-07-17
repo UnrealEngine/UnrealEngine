@@ -108,7 +108,7 @@ struct FMaterialExpressionOperatorInput
 	}
 };
  
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta=(NewMaterialTranslator))
 class UMaterialExpressionOperator : public UMaterialExpression
 {
 	GENERATED_BODY()
