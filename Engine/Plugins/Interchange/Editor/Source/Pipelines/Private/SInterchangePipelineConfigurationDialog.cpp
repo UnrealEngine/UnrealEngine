@@ -1118,7 +1118,7 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 			PipelinesListView->SetSelection(PipelineListViewItems[0], ESelectInfo::Direct);
 		}
 
-		if (GInterchangeShowConflictWarningsOnCardsView)
+		if (bShowCards && GInterchangeShowConflictWarningsOnCardsView)
 		{
 			RefreshCardsViewList();
 		}
