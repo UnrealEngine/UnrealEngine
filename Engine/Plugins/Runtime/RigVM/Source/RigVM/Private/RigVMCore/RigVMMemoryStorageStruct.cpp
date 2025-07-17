@@ -5,6 +5,7 @@
 #include "RigVMModule.h"
 #include "Misc/Guid.h"
 #include "Hash/Blake3.h"
+#include "UObject/Object.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMMemoryStorageStruct)
 
@@ -64,6 +65,67 @@ bool FRigVMMemoryStorageStruct::Serialize(FArchive& Ar)
 void FRigVMMemoryStorageStruct::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Super::AddStructReferencedObjects(Collector);
+}
+
+void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const
+{
+	const TArray<const FProperty*>& Properties = GetProperties();
+	for (const FProperty* Property : Properties)
+	{
+		const FProperty* PropertyToVisit = Property;
+		while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PropertyToVisit))
+		{
+			PropertyToVisit = ArrayProperty->Inner;
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToVisit))
+		{
+			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
+			{
+				OutDependencies.AddUnique(UserDefinedStruct);
+			}
+		}
+		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
+		{
+			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
+			{
+				OutDependencies.AddUnique(UserDefinedEnum);
+			}
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
+		{
+			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
+			{
+				OutDependencies.AddUnique(UserDefinedEnum);
+			}
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyToVisit))
+		{
+			// if we are a root property - just get the value
+			if (PropertyToVisit == Property)
+			{
+				const UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Value.GetMemory());
+				if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+				{
+					OutDependencies.AddUnique(Dependency);
+				}
+			}
+			else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property)) // if we are within an array property
+			{
+				if (const FObjectProperty* InnerObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner))
+				{
+					FScriptArrayHelper_InContainer ArrayHelper(ArrayProperty, Value.GetMemory());
+					for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
+					{
+						UObject* Dependency = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(ElementIndex));
+						if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+						{
+							OutDependencies.AddUnique(Dependency);
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 void FRigVMMemoryStorageStruct::AddProperties(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPathDescriptions)

@@ -1149,49 +1149,12 @@ void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContex
 TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory)
 {
 	TArray<const UObject*> Dependencies;
-	auto ProcessMemory = [&Dependencies](const FRigVMMemoryStorageStruct* Memory)
-	{
-		if (Memory == nullptr)
-		{
-			return;
-		}
-
-		const TArray<const FProperty*>& Properties = Memory->GetProperties();
-
-		for (const FProperty* Property : Properties)
-		{
-			const FProperty* PropertyToVisit = Property;
-			while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PropertyToVisit))
-			{
-				PropertyToVisit = ArrayProperty->Inner;
-			}
-			if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToVisit))
-			{
-				if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
-				{
-					Dependencies.AddUnique(UserDefinedStruct);
-				}
-			}
-			else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
-			{
-				if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
-				{
-					Dependencies.AddUnique(UserDefinedEnum);
-				}
-			}
-			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
-			{
-				if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
-				{
-					Dependencies.AddUnique(UserDefinedEnum);
-				}
-			}
-		}
-	};
-
 	for (const FRigVMMemoryStorageStruct* MemoryStorage : InMemory)
 	{
-		ProcessMemory(MemoryStorage);
+		if (MemoryStorage)
+		{
+			MemoryStorage->GetUserDefinedDependencies(Dependencies);
+		}
 	}
 
 	const TArray<const FRigVMFunction*>& Functions = VM->GetFunctions();

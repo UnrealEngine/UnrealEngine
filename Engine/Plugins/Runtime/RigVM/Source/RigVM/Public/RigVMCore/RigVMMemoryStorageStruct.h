@@ -22,6 +22,7 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
+	UE_API void GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FRigVMMemoryStorageStruct& P)
 	{
