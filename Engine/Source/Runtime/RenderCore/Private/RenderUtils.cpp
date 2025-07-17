@@ -463,11 +463,25 @@ RENDERCORE_API bool PlatformGPUSceneUsesUniformBufferView(const FStaticShaderPla
 	return IsMobilePlatform(Platform) && FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(Platform);
 }
 
+RENDERCORE_API bool MobileAllowFramebufferFetch(const FStaticShaderPlatform Platform)
+{
+	if (Platform == SP_OPENGL_ES3_1_ANDROID)
+	{
+		const static IConsoleVariable* CVarAllowFramebufferFetchOpenGL = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowFramebufferFetchOpenGL"));
+		return CVarAllowFramebufferFetchOpenGL->GetBool();
+	}
+	else
+	{
+		static FShaderPlatformCachedIniValue<bool> MobileAllowFramebufferFetchIniValue(TEXT("r.Mobile.AllowFramebufferFetch"));
+		return MobileAllowFramebufferFetchIniValue.Get(Platform);
+	}
+}
+
 RENDERCORE_API bool MobileRequiresSceneDepthAux(const FStaticShaderPlatform Platform)
 {
 	const bool bMobileHDR = IsMobileHDR();
 
-	if (!MobileUsesFullDepthPrepass(Platform))
+	if (MobileAllowFramebufferFetch(Platform) && !MobileUsesFullDepthPrepass(Platform))
 	{
 		// SceneDepthAux is used on tiled GPUs (iOS, Android) with forward shading and on iOS only with deferred
 		if (IsMetalMobilePlatform(Platform))
@@ -481,16 +495,6 @@ RENDERCORE_API bool MobileRequiresSceneDepthAux(const FStaticShaderPlatform Plat
 	}
 
 	return false;
-}
-
-RENDERCORE_API bool MobileAllowFramebufferFetch(const FStaticShaderPlatform Platform)
-{
-	if (Platform == SP_OPENGL_ES3_1_ANDROID)
-	{
-		const static IConsoleVariable* CVarAllowFramebufferFetchOpenGL = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowFramebufferFetchOpenGL"));
-		return CVarAllowFramebufferFetchOpenGL->GetBool();
-	}
-	return true;
 }
 
 RENDERCORE_API bool SupportsTextureCubeArray(ERHIFeatureLevel::Type FeatureLevel)

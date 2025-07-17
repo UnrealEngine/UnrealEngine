@@ -3704,6 +3704,13 @@ static TAutoConsoleVariable<int32> CVarMobileAllowFramebufferFetchOpenGL(
 		"1: Allow use of framebuffer fetch and PLS extensions (default)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarMobileAllowFramebufferFetch(
+	TEXT("r.Mobile.AllowFramebufferFetch"),
+	1,
+	TEXT("0: Multi-pass rendering without using sub-passes in Vulkan or programmable blending on iOS. For OpenGL use r.Mobile.AllowFramebufferFetchOpenGL\n"
+		 "1: Allow use of sub-passes and programmable blending (default)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarMobileEnableStaticAndCSMShadowReceivers(
 	TEXT("r.Mobile.EnableStaticAndCSMShadowReceivers"),
 	1,

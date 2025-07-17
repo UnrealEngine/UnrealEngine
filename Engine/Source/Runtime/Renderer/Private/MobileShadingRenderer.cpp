@@ -2380,6 +2380,13 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereoPass() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 			SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
 
+			const EMeshPass::Type MeshDecalsPass = EMeshPass::MeshDecal_SceneColorAndGBuffer;
+			if (Scene->Decals.Num() == 0 && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshDecalsPass]))
+			{
+				// Skip decal render-pass if there is nothing to draw
+				continue;
+			}
+
 			View.BeginRenderView();
 
 			auto PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
@@ -2389,7 +2396,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 			if (Scene->GPUScene.IsEnabled())
 			{
-				BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
+				BuildMeshRenderingCommands(GraphBuilder, MeshDecalsPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 			}
 
 			GraphBuilder.AddPass(
@@ -2560,6 +2567,11 @@ int32 FMobileSceneRenderer::ComputeNumOcclusionQueriesToBatch() const
 // Whether we need a separate render-passes for translucency, decals etc
 bool FMobileSceneRenderer::RequiresMultiPass(int32 NumMSAASamples, EShaderPlatform ShaderPlatform)
 {
+	if (!MobileAllowFramebufferFetch(ShaderPlatform))
+	{
+		return true;
+	}
+	
 	// Vulkan uses subpasses
 	if (IsVulkanPlatform(ShaderPlatform))
 	{
