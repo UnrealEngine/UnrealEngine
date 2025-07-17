@@ -94,12 +94,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return GetTrackTypesInternal(Types);
 	};
 
-	/** @return Whether the track created can also represent non-UObject based children */
-	bool IsChildElementSupported() const
-	{
-		return IsChildElementSupportedInternal();
-	}
-
 	/** @return Whether the track created will be used by its parent track to replace its representation and timeline values */
 	bool IsCreatingPrimaryChildTrack() const
 	{
@@ -152,11 +146,6 @@ private:
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(uint64 InObjectId) const final
 	{
 		return TSharedPtr<FRewindDebuggerTrack>();
-	}
-
-	virtual bool IsChildElementSupportedInternal() const
-	{
-		return false;
 	}
 
 	virtual bool IsCreatingPrimaryChildTrackInternal() const

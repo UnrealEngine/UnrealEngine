@@ -53,7 +53,6 @@ private:
 	virtual FSlateIcon GetIconInternal() override;
 	virtual FName GetNameInternal() const override;
 	virtual uint64 GetObjectIdInternal() const override;
-	virtual uint64 GetChildElementIdInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
 	//~ End RewindDebugger::FRewindDebuggerTrack interface
 

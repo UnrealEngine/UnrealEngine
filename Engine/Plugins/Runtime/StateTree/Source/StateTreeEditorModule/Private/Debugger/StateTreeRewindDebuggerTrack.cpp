@@ -113,11 +113,6 @@ uint64 FRewindDebuggerTrack::GetObjectIdInternal() const
 	return ObjectId.GetMainId();
 }
 
-uint64 FRewindDebuggerTrack::GetChildElementIdInternal() const
-{
-	return ObjectId.GetChildElementId();
-}
-
 FInstanceEventCollection* FRewindDebuggerTrack::GetOrCreateEventCollection(const FStateTreeInstanceDebugId InstanceId)
 {
 	ensureMsgf(EventCollection.IsValid(), TEXT("Event collection is expected to be initialized"));

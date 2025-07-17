@@ -18,9 +18,8 @@ struct FObjectId
 
 	FObjectId() = default;
 
-	explicit FObjectId(const uint64 MainId, const uint64 ChildElementId = InvalidId)
+	explicit FObjectId(const uint64 MainId)
 		: ObjectId(MainId)
-		, ChildElementId(ChildElementId)
 	{
 	}
 
@@ -31,24 +30,6 @@ struct FObjectId
 	uint64 GetMainId() const
 	{
 		return ObjectId;
-	}
-
-	/**
-	 * Optional identifier to allow multiple non-UObject based child elements of a given UObject to be represented in the traces.
-	 * @return Identifier of the child element if specified, InvalidId otherwise.
-	 * @see GetObjectId
-	 */
-	uint64 GetChildElementId() const
-	{
-		return ChildElementId;
-	}
-
-	/**
-	 * @return Whether the current gameplay object identifier is used to represent a child element.
-	 */
-	bool IsChildElement() const
-	{
-		return ChildElementId != InvalidId;
 	}
 
 	/**
@@ -63,7 +44,7 @@ struct FObjectId
 
 	bool operator<(const FObjectId& Other) const
 	{
-		return ObjectId < Other.ObjectId && ChildElementId < Other.ChildElementId;
+		return ObjectId < Other.ObjectId;
 	}
 
 	friend FString LexToString(const FObjectId& ObjectIdentifier)
@@ -73,22 +54,16 @@ struct FObjectId
 			return TEXT("Invalid");
 		}
 
-		if (ObjectIdentifier.ChildElementId == InvalidId)
-		{
-			return FString::Printf(TEXT("[%llX]"), ObjectIdentifier.ObjectId);
-		}
-
-		return FString::Printf(TEXT("[%llX : %llX]"), ObjectIdentifier.ObjectId, ObjectIdentifier.ChildElementId);
+		return FString::Printf(TEXT("[%llX]"), ObjectIdentifier.ObjectId);
 	}
 
 	friend uint32 GetTypeHash(const FObjectId Identifier)
 	{
-		return HashCombine(GetTypeHash(Identifier.ObjectId), GetTypeHash(Identifier.ChildElementId));
+		return GetTypeHash(Identifier.ObjectId);
 	}
 
 private:
 	uint64 ObjectId = InvalidId;
-	uint64 ChildElementId = InvalidId;
 };
 
 }

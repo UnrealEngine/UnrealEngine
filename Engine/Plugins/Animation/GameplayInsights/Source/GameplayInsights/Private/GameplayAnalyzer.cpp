@@ -36,10 +36,6 @@ void FGameplayAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_PropertiesEnd, "Object", "PropertiesEnd");
 	Builder.RouteEvent(RouteId_PropertyValue2, "Object", "PropertyValue2");
 	Builder.RouteEvent(RouteId_PropertyValue3, "Object", "PropertyValue3");
-	Builder.RouteEvent(RouteId_ChildElement, "Object", "ChildElement");
-	Builder.RouteEvent(RouteId_ChildElementLifetimeBegin, "Object", "ChildElementLifetimeBegin");
-	Builder.RouteEvent(RouteId_ChildElementLifetimeEnd, "Object", "ChildElementLifetimeEnd");
-	Builder.RouteEvent(RouteId_ChildElementEvent, "Object", "ChildElementEvent");
 }
 
 bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -231,45 +227,6 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 
 		FStringView Value; EventData.GetString("Value", Value);
 		GameplayProvider.AppendPropertyValue(ObjectId, Context.EventTime.AsSeconds(Cycle), Cycle, ParentId, TypeId, NameId, ParentNameId, Value);
-		break;
-	}
-	case RouteId_ChildElement:
-	{
-		uint64 Id = EventData.GetValue<uint64>("Id");
-		uint64 ChildElementId = EventData.GetValue<uint64>("ChildElementId");
-		uint64 StructTypeId = EventData.GetValue<uint64>("StructTypeId", 0);
-		uint64 OuterId = EventData.GetValue<uint64>("OuterId");
-		uint64 OuterChildElementId = EventData.GetValue<uint64>("OuterChildElementId");
-		FString ElementName;
-		EventData.GetString("Name", ElementName);
-		GameplayProvider.AppendObject(RewindDebugger::FObjectId(Id, ChildElementId), RewindDebugger::FObjectId(OuterId, OuterChildElementId), StructTypeId, *ElementName, /*PathName*/{});
-		break;
-	}
-	case RouteId_ChildElementLifetimeBegin:
-	{
-		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-		double RecordingTime = EventData.GetValue<double>("RecordingTime");
-		uint64 Id = EventData.GetValue<uint64>("Id");
-		uint64 ChildElementId = EventData.GetValue<uint64>("ChildElementId");
-		GameplayProvider.AppendObjectLifetimeBegin(RewindDebugger::FObjectId(Id, ChildElementId), Context.EventTime.AsSeconds(Cycle), RecordingTime);
-		break;
-	}
-	case RouteId_ChildElementLifetimeEnd:
-	{
-		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-		double RecordingTime = EventData.GetValue<double>("RecordingTime");
-		uint64 Id = EventData.GetValue<uint64>("Id");
-		uint64 ChildElementId = EventData.GetValue<uint64>("ChildElementId");
-		GameplayProvider.AppendObjectLifetimeEnd(RewindDebugger::FObjectId(Id, ChildElementId), Context.EventTime.AsSeconds(Cycle), RecordingTime);
-		break;
-	}
-	case RouteId_ChildElementEvent:
-	{
-		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-		uint64 Id = EventData.GetValue<uint64>("Id");
-		uint64 ChildElementId = EventData.GetValue<uint64>("ChildElementId");
-		FString Event = TraceServices::FTraceAnalyzerUtils::LegacyAttachmentString<TCHAR>("Event", Context);
-		GameplayProvider.AppendObjectEvent(RewindDebugger::FObjectId(Id, ChildElementId), Context.EventTime.AsSeconds(Cycle), *Event);
 		break;
 	}
 	}

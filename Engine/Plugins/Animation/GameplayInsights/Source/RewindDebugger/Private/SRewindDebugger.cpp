@@ -405,14 +405,12 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 																		FText ReadableName = (*Tracks)[0]->GetDisplayName();
 #if OBJECT_TRACE_ENABLED
 																		const RewindDebugger::FObjectId ObjectId = (*Tracks)[0]->GetAssociatedObjectId();
-																		if (!ObjectId.IsChildElement())
+
+																		if (UObject* Object = FObjectTrace::GetObjectFromId(ObjectId.GetMainId()))
 																		{
-																			if (UObject* Object = FObjectTrace::GetObjectFromId(ObjectId.GetMainId()))
+																			if (const AActor* Actor = Cast<AActor>(Object))
 																			{
-																				if (const AActor* Actor = Cast<AActor>(Object))
-																				{
-																					ReadableName = FText::FromString(Actor->GetActorLabel());
-																				}
+																				ReadableName = FText::FromString(Actor->GetActorLabel());
 																			}
 																		}
 #endif // OBJECT_TRACE_ENABLED

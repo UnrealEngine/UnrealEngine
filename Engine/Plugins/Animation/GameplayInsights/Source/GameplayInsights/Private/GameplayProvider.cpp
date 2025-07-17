@@ -545,13 +545,9 @@ void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId&
 		// do not remove from ActiveObjectRecordingLifetimes - lifetimes can be queried by Object Id in GetObjectRecordingLifetime
 	}
 
-	// For now, we don't have a need to notify EndPlay on child element so let's avoid it
-	if (!InObjectId.IsChildElement())
+	if (const int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
 	{
-		if (const int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
-		{
-			OnObjectEndPlayDelegate.Broadcast(InObjectId.GetMainId(), InProfileTime, ObjectInfos[*ObjectInfoIndex]);
-		}
+		OnObjectEndPlayDelegate.Broadcast(InObjectId.GetMainId(), InProfileTime, ObjectInfos[*ObjectInfoIndex]);
 	}
 }
 
@@ -585,8 +581,7 @@ void FGameplayProvider::AppendObjectEvent(const RewindDebugger::FObjectId& InObj
 	Message.Name = Session.StoreString(InEventName);
 
 	// For now, we don't have a need to notify EndPlay on child element so let's avoid it
-	if (Message.Name == EndPlayEvent
-		&& !InObjectId.IsChildElement())
+	if (Message.Name == EndPlayEvent)
 	{
 		if (const int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
 		{

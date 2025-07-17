@@ -26,13 +26,6 @@ static bool GetTypeHierarchyNames(const RewindDebugger::FObjectId InObjectId, co
 	const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InObjectId);
 	uint64 ClassId = ObjectInfo.ClassId;
 	
-	if (InObjectId.IsChildElement() && ClassId == FObjectId::InvalidId)
-	{
-		// for child elements with no traced ClassId (actually a StructId in this case... pending rename), use the main object ClassId (backwards compatibility with previous behavior)
-		const FObjectInfo& BaseObjectInfo = GameplayProvider->GetObjectInfo(InObjectId.GetMainId());
-		ClassId = BaseObjectInfo.ClassId;
-	}
-	
 	while (ClassId != FObjectId::InvalidId)
 	{
 		const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(ClassId);
@@ -56,12 +49,8 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 
 	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(InObjectId, *Session, TypeNames))
 	{
-		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames, IsChildElementTrack = InObjectId.IsChildElement()](const IRewindDebuggerTrackCreator* Creator)
+		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames](const IRewindDebuggerTrackCreator* Creator)
 			{
-				if (IsChildElementTrack && !Creator->IsChildElementSupported())
-				{
-					return;
-				}
 
 				if (TypeNames.FindByPredicate([TargetTypeName = Creator->GetTargetTypeName()](const TCHAR* TypeName) { return TargetTypeName == TypeName; }))
 				{
@@ -280,11 +269,6 @@ FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 uint64 FRewindDebuggerObjectTrack::GetObjectIdInternal() const
 {
 	return ObjectId.GetMainId();
-}
-
-uint64 FRewindDebuggerObjectTrack::GetChildElementIdInternal() const
-{
-	return ObjectId.GetChildElementId();
 }
 
 bool FRewindDebuggerObjectTrack::HasDebugDataInternal() const

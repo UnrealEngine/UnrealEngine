@@ -311,8 +311,7 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 		{
 			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
 				{
-					// Skip children
-					if (!InObjectInfo.GetId().IsChildElement() && SelectedObjectName.Get() == InObjectInfo.Name)
+					if (SelectedObjectName.Get() == InObjectInfo.Name)
 					{
 						OutTargetObjectIds.Add(InObjectInfo.GetId());
 					}

@@ -95,36 +95,6 @@ UE_TRACE_EVENT_BEGIN(Object, View)
 	UE_TRACE_EVENT_FIELD(float, AspectRatio)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, ChildElement)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
-	UE_TRACE_EVENT_FIELD(uint64, OuterId)
-	UE_TRACE_EVENT_FIELD(uint64, OuterChildElementId)
-	UE_TRACE_EVENT_FIELD(uint64, StructTypeId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Object, ChildElementLifetimeBegin)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Object, ChildElementLifetimeEnd)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Object, ChildElementEvent)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Event)
-UE_TRACE_EVENT_END()
-
 namespace UE::ObjectTrace
 {
 bool IsTracingDisabledForObject(const UObject* InObject)
@@ -157,13 +127,12 @@ struct FObjectId
 	static constexpr uint64 InvalidId = 0;
 
 	uint64 ObjectId = InvalidId;
-	uint64 ChildElementId = InvalidId;
 
 	bool operator==(const FObjectId& Other) const = default;
 
 	friend uint32 GetTypeHash(const FObjectId Identifier)
 	{
-		return HashCombine(GetTypeHash(Identifier.ObjectId), GetTypeHash(Identifier.ChildElementId));
+		return GetTypeHash(Identifier.ObjectId);
 	}
 };
 
@@ -606,81 +575,6 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 
 	// Trace object AFTER world info so we don't risk world info not being present in the trace
 	TRACE_OBJECT(InWorld);
-}
-
-void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InChildElementId, const UObject* InOuterObject, const uint64 InOuterChildElementId, const UStruct* InStructType, const FString& InName)
-{
-	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
-	{
-		return;
-	}
-	
-	const uint64 ObjectId = GetObjectId(InObject);
-	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId, InChildElementId}))
-	{
-		return;
-	}
-
-	OutputObject(InOuterObject);
-	// intentionally not tracing the outer child element from here because we don't know what its parent should be
-	//   - game systems must ensure they trace the whole child element hierarchy
-	// 	OutputChildElement(InOuterObject, InOuterChildElementId);
-
-	FString Name = InName;
-	if (Name.IsEmpty())
-	{
-		check(InObject);
-		Name = InObject->GetName();
-		Name += FString::Printf(TEXT(" : [0x%llX]"), InChildElementId);
-	}
-	
-	TRACE_TYPE(InStructType);
-
-	UE_TRACE_LOG(Object, ChildElement, ObjectChannel)
-		<< ChildElement.Id(ObjectId)
-		<< ChildElement.ChildElementId(InChildElementId)
-		<< ChildElement.OuterId(GetObjectId(InOuterObject))
-		<< ChildElement.OuterChildElementId(InOuterChildElementId)
-		<< ChildElement.StructTypeId(GetObjectId(InStructType))
-		<< ChildElement.Name(*Name, Name.Len());
-
-	UE_TRACE_LOG(Object, ChildElementLifetimeBegin, ObjectChannel)
-		<< ChildElementLifetimeBegin.Cycle(FPlatformTime::Cycles64())
-		<< ChildElementLifetimeBegin.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
-		<< ChildElementLifetimeBegin.Id(ObjectId)
-		<< ChildElementLifetimeBegin.ChildElementId(InChildElementId);
-}
-
-void FObjectTrace::OutputChildElementLifetimeEnd(const UObject* InObject, const uint64 InChildElementId)
-{
-	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
-	{
-		return;
-	}
-
-	TRACE_OBJECT(InObject);
-
-	UE_TRACE_LOG(Object, ChildElementLifetimeEnd, ObjectChannel)
-		<< ChildElementLifetimeEnd.Cycle(FPlatformTime::Cycles64())
-		<< ChildElementLifetimeEnd.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
-		<< ChildElementLifetimeEnd.Id(GetObjectId(InObject))
-		<< ChildElementLifetimeEnd.ChildElementId(InChildElementId);
-}
-
-void FObjectTrace::OutputChildElementEvent(const UObject* InObject, const uint64 InChildElementId, const TCHAR* InEvent)
-{
-	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
-	{
-		return;
-	}
-
-	TRACE_OBJECT(InObject);
-
-	UE_TRACE_LOG(Object, ChildElementEvent, ObjectChannel)
-		<< ChildElementEvent.Cycle(FPlatformTime::Cycles64())
-		<< ChildElementEvent.Id(GetObjectId(InObject))
-		<< ChildElementEvent.ChildElementId(InChildElementId)
-		<< ChildElementEvent.Event(InEvent);
 }
 
 #endif

@@ -143,7 +143,7 @@ public:
 	/** insights object id for an object associated with this track */
 	FObjectId GetAssociatedObjectId() const
 	{
-		return FObjectId(GetObjectIdInternal(), GetChildElementIdInternal());
+		return FObjectId(GetObjectIdInternal());
 	}
 
 	/** iterates over all sub-tracks of this track and call Iterator function */
@@ -241,11 +241,6 @@ private:
 	virtual uint64 GetObjectIdInternal() const
 	{
 		return {};
-	}
-
-	virtual uint64 GetChildElementIdInternal() const
-	{
-		return INDEX_NONE;
 	}
 
 	virtual bool HasDebugDataInternal() const
