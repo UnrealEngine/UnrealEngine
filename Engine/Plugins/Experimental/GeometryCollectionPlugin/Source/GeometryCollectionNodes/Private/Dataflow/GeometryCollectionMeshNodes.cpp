@@ -943,6 +943,10 @@ void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Data
 #if WITH_EDITOR
 void FMeshProcessorDataflowNodeBase::OnDoubleClicked() const
 {
+	if (!MeshProcessor)
+	{
+		return;
+	}
 	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 	{
 		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
