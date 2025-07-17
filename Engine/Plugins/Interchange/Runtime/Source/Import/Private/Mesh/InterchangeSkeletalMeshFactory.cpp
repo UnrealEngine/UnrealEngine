@@ -63,29 +63,6 @@
 
 #endif //WITH_EDITORONLY_DATA
 
-FScopedSkeletalMeshReimportUtility::FScopedSkeletalMeshReimportUtility(USkeletalMesh* InSkeletalMesh)
-{
-#if WITH_EDITOR
-	// Scope PostEditChange before locking the skeletal mesh's properties
-	ScopedPostEditChange = MakeUnique<FScopedSkeletalMeshPostEditChange>(InSkeletalMesh);
-	// Lock the skeletal mesh's properties to prevent any async access
-	LockPropertiesEvent = InSkeletalMesh->LockPropertiesUntil();
-#endif
-}
-
-FScopedSkeletalMeshReimportUtility::~FScopedSkeletalMeshReimportUtility()
-{
-#if WITH_EDITOR
-	// Unlock the skeletal mesh's properties first
-	if (ensure(LockPropertiesEvent))
-	{
-		LockPropertiesEvent->Trigger();
-	}
-	// Now apply PostEditChange to update skeletal mesh's resources
-	ScopedPostEditChange.Reset();
-#endif
-}
-
 #if WITH_EDITOR
 namespace UE
 {
@@ -1039,7 +1016,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 	//Lock the skeletalmesh properties if the skeletal mesh already exist (re-import)
 	if (ExistingAsset)
 	{
-		ScopedReimportUtility = MakeUnique<FScopedSkeletalMeshReimportUtility>(SkeletalMesh);
+		ScopedReimportUtility = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(SkeletalMesh);
 	}
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;

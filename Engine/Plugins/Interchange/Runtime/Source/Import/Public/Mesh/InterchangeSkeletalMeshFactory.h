@@ -22,29 +22,6 @@ class UInterchangeSkeletalMeshFactoryNode;
 class USkeletalMesh;
 class USkeleton;
 
-// Utility class used on reimport only to: 
-// - Call PostEditchange at the end of the reimport which will reallocate the render resource
-// - Lock the skeletal mesh's properties while it is updated
-class FScopedSkeletalMeshReimportUtility
-{
-public:
-	/*
-	 * This constructor increment the skeletal mesh PostEditChangeStackCounter. If the stack counter is zero before the increment
-	 * the skeletal mesh component will be unregister from the world. The component will also release there rendering resources.
-	 * Parameters:
-	 * @param InbCallPostEditChange - if we are the first scope PostEditChange will be called.
-	 * @param InbReregisterComponents - if we are the first scope we will re register component from world and also component render data.
-	 */
-	FScopedSkeletalMeshReimportUtility(USkeletalMesh* InSkeletalMesh);
-	~FScopedSkeletalMeshReimportUtility();
-
-private:
-#if WITH_EDITOR
-	TUniquePtr<FScopedSkeletalMeshPostEditChange> ScopedPostEditChange;
-#endif
-	FEvent* LockPropertiesEvent = nullptr;
-};
-
 namespace UE::Interchange
 {
 	//Get the mesh node context for each MeshUids
@@ -131,7 +108,7 @@ public:
 	};
 
 private:
-	TUniquePtr<FScopedSkeletalMeshReimportUtility> ScopedReimportUtility;
+	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> ScopedReimportUtility;
 
 	TMap<int32, FLodPayloads> PayloadsPerLodIndex;
 
