@@ -6,10 +6,12 @@
 
 #include "VulkanCommandBuffer.h"
 #include "VulkanContext.h"
+#include "VulkanFramebuffer.h"
 #include "VulkanRenderpass.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanMemory.h"
 #include "VulkanRayTracing.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10

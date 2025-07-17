@@ -7,313 +7,16 @@
 #include "ClearReplacementShaders.h"
 #include "VulkanRayTracing.h"
 
-
-uint32 FVulkanTextureViewDesc::GetHash() const
-{
-	uint32 Hash = 0;
-	Hash = FCrc::TypeCrc32(ViewType, Hash);
-	Hash = FCrc::TypeCrc32(AspectFlags, Hash);
-	Hash = FCrc::TypeCrc32(UEFormat, Hash);
-	Hash = FCrc::TypeCrc32(Format, Hash);
-	Hash = FCrc::TypeCrc32(FirstMip, Hash);
-	Hash = FCrc::TypeCrc32(NumMips, Hash);
-	Hash = FCrc::TypeCrc32(ArraySliceIndex, Hash);
-	Hash = FCrc::TypeCrc32(NumArraySlices, Hash);
-	Hash = FCrc::TypeCrc32(bUseIdentitySwizzle, Hash);
-	Hash = FCrc::TypeCrc32(ImageUsageFlags, Hash);
-	Hash = FCrc::TypeCrc32(SamplerYcbcrConversion, Hash);
-	return Hash;
-}
-
-
-
-FVulkanView::FVulkanView(FVulkanDevice& InDevice, VkDescriptorType InDescriptorType)
-	: Device(InDevice)
-	, DescriptorType(InDescriptorType)
-{
-	BindlessHandle = Device.GetBindlessDescriptorManager()->ReserveDescriptor(InDescriptorType);
-}
-
-FVulkanView::~FVulkanView()
-{
-	Invalidate();
-
-	if (BindlessHandle.IsValid())
-	{
-		Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
-		BindlessHandle = FRHIDescriptorHandle();
-	}
-}
-
-void FVulkanView::Invalidate()
-{
-	// Carry forward its initialized state
-	const bool bIsInitialized = IsInitialized();
-
-	switch (GetViewType())
-	{
-	default: checkNoEntry(); [[fallthrough]];
-	case EType::Null:
-		break;
-
-	case EType::TypedBuffer:
-		DEC_DWORD_STAT(STAT_VulkanNumBufferViews);
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::BufferView, Storage.Get<FTypedBufferView>().View);
-		break;
-
-	case EType::Texture:
-		DEC_DWORD_STAT(STAT_VulkanNumImageViews);
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::ImageView, Storage.Get<FTextureView>().View);
-		break;
-
-	case EType::StructuredBuffer:
-		// Nothing to do
-		break;
-
-	case EType::AccelerationStructure:
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, Storage.Get<FAccelerationStructureView>().Handle);
-		break;
-	}
-
-	Storage.Emplace<FInvalidatedState>();
-	Storage.Get<FInvalidatedState>().bInitialized = bIsInitialized;
-}
-
-FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanBuffer* Buffer, EPixelFormat UEFormat, uint32 InOffset, uint32 InSize)
-{
-	// We will need a deferred update if the descriptor was already in use
-	const bool bImmediateUpdate = !IsInitialized();
-
-	check(GetViewType() == EType::Null);
-	Storage.Emplace<FTypedBufferView>();
-	FTypedBufferView& TBV = Storage.Get<FTypedBufferView>();
-
-	const uint32 TotalOffset = Buffer->GetOffset() + InOffset;
-
-	check(UEFormat != PF_Unknown);
-	VkFormat Format = GVulkanBufferFormat[UEFormat];
-	check(Format != VK_FORMAT_UNDEFINED);
-
-	VkBufferViewCreateInfo ViewInfo;
-	ZeroVulkanStruct(ViewInfo, VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO);
-	ViewInfo.buffer = Buffer->GetHandle();
-	ViewInfo.offset = TotalOffset;
-	ViewInfo.format = Format;
-
-	const uint32 TypeSize =  VulkanRHI::GetNumBitsPerPixel(Format) / 8u;
-	// View size has to be a multiple of element size
-	// Commented out because there are multiple places in the high level rendering code which re-purpose buffers for a new format while there are still
-	// views with the old format lying around, and then lock them with a size computed based on the new stride, triggering this assert when the old views
-	// are re-created. These places need to be fixed before re-enabling this check (UE-211785).
-	//check(IsAligned(InSize, TypeSize));
-
-	//#todo-rco: Revisit this if buffer views become VK_BUFFER_USAGE_STORAGE_BUFFER_BIT instead of VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
-	const VkPhysicalDeviceLimits& Limits = Device.GetLimits();
-	const uint64 MaxSize = (uint64)Limits.maxTexelBufferElements * TypeSize;
-	ViewInfo.range = FMath::Min<uint64>(InSize, MaxSize);
-	// TODO: add a check() for exceeding MaxSize, to catch code which blindly makes views without checking the platform limits.
-
-	check(Buffer->GetBufferUsageFlags() & (VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT));
-	check(IsAligned(InOffset, Limits.minTexelBufferOffsetAlignment));
-
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateBufferView(Device.GetInstanceHandle(), &ViewInfo, VULKAN_CPU_ALLOCATOR, &TBV.View));
-
-	TBV.bVolatile = Buffer->IsVolatile();
-	if (!TBV.bVolatile && UseVulkanDescriptorCache())
-	{
-		TBV.ViewId = ++GVulkanBufferViewHandleIdCounter;
-	}
-
-	INC_DWORD_STAT(STAT_VulkanNumBufferViews);
-	// :todo-jn: the buffer view is actually not needed in bindless anymore
-
-	Device.GetBindlessDescriptorManager()->UpdateTexelBuffer(BindlessHandle, DescriptorType, ViewInfo, bImmediateUpdate);
-
-	return this;
-}
-
-FVulkanView* FVulkanView::InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
-{
-	// We will need a deferred update if the descriptor was already in use
-	const bool bImmediateUpdate = !IsInitialized();
-
-	check(GetViewType() == EType::Null);
-	Storage.Emplace<FTextureView>();
-	FTextureView& TV = Storage.Get<FTextureView>();
-
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-
-	VkImageViewCreateInfo ViewInfo;
-	ZeroVulkanStruct(ViewInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
-	ViewInfo.image = InImage;
-	ViewInfo.viewType = ViewDesc.ViewType;
-	ViewInfo.format = ViewDesc.Format;
-
-#if VULKAN_SUPPORTS_ASTC_DECODE_MODE
-	VkImageViewASTCDecodeModeEXT DecodeMode;
-	if (Device.GetOptionalExtensions().HasEXTASTCDecodeMode && IsAstcLdrFormat(ViewDesc.Format) && !IsAstcSrgbFormat(ViewDesc.Format))
-	{
-		ZeroVulkanStruct(DecodeMode, VK_STRUCTURE_TYPE_IMAGE_VIEW_ASTC_DECODE_MODE_EXT);
-		DecodeMode.decodeMode = VK_FORMAT_R8G8B8A8_UNORM;
-		DecodeMode.pNext = ViewInfo.pNext;
-		ViewInfo.pNext = &DecodeMode;
-	}
-#endif
-
-	VkSamplerYcbcrConversionInfo SamplerYcbcrConversionInfo;
-	if (ViewDesc.SamplerYcbcrConversion)
-	{
-		ZeroVulkanStruct(SamplerYcbcrConversionInfo, VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO);
-		SamplerYcbcrConversionInfo.conversion = ViewDesc.SamplerYcbcrConversion;
-		SamplerYcbcrConversionInfo.pNext = ViewInfo.pNext;
-		ViewInfo.pNext = &SamplerYcbcrConversionInfo;
-	}
-
-	if (ViewDesc.bUseIdentitySwizzle)
-	{
-		ViewInfo.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
-	}
-	else
-	{
-		ViewInfo.components = Device.GetFormatComponentMapping(ViewDesc.UEFormat);
-	}
-
-	ViewInfo.subresourceRange.aspectMask = ViewDesc.AspectFlags;
-	ViewInfo.subresourceRange.baseMipLevel = ViewDesc.FirstMip;
-	ensure(ViewDesc.NumMips != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.levelCount = ViewDesc.NumMips;
-
-	ensure(ViewDesc.ArraySliceIndex != 0xFFFFFFFF);
-	ensure(ViewDesc.NumArraySlices != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.baseArrayLayer = ViewDesc.ArraySliceIndex;
-	ViewInfo.subresourceRange.layerCount = ViewDesc.NumArraySlices;
-
-	//HACK.  DX11 on PC currently uses a D24S8 depthbuffer and so needs an X24_G8 SRV to visualize stencil.
-	//So take that as our cue to visualize stencil.  In the future, the platform independent code will have a real format
-	//instead of PF_DepthStencil, so the cross-platform code could figure out the proper format to pass in for this.
-	if (ViewDesc.UEFormat == PF_X24_G8)
-	{
-		ensure((ViewInfo.format == (VkFormat)GPixelFormats[PF_DepthStencil].PlatformFormat) && (ViewInfo.format != VK_FORMAT_UNDEFINED));
-		ViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-	}
-
-	// Inform the driver the view will only be used with a subset of usage flags (to help performance and/or compatibility)
-	VkImageViewUsageCreateInfo ImageViewUsageCreateInfo;
-	if (ViewDesc.ImageUsageFlags != 0)
-	{
-		ZeroVulkanStruct(ImageViewUsageCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO);
-		ImageViewUsageCreateInfo.usage = ViewDesc.ImageUsageFlags;
-
-		ImageViewUsageCreateInfo.pNext = (void*)ViewInfo.pNext;
-		ViewInfo.pNext = &ImageViewUsageCreateInfo;
-	}
-
-	INC_DWORD_STAT(STAT_VulkanNumImageViews);
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateImageView(Device.GetInstanceHandle(), &ViewInfo, VULKAN_CPU_ALLOCATOR, &TV.View));
-
-	TV.Image = InImage;
-
-	if (UseVulkanDescriptorCache())
-	{
-		TV.ViewId = ++GVulkanImageViewHandleIdCounter;
-	}
-
-	const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-	Device.GetBindlessDescriptorManager()->UpdateImage(BindlessHandle, DescriptorType, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
-
-	return this;
-}
-
-FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize)
-{
-	// We will need a deferred update if the descriptor was already in use
-	const bool bImmediateUpdate = !IsInitialized();
-
-	check(GetViewType() == EType::Null);
-	Storage.Emplace<FStructuredBufferView>();
-	FStructuredBufferView& SBV = Storage.Get<FStructuredBufferView>();
-
-	const uint32 TotalOffset = Buffer->GetOffset() + InOffset;
-
-	SBV.Buffer = Buffer->GetHandle();
-	SBV.HandleId = Buffer->GetCurrentAllocation().HandleId;
-	SBV.Offset = TotalOffset;
-
-	// :todo-jn: Volatile buffers use temporary allocations that can be smaller than the buffer creation size.  Check if the savings are still worth it.
-	if (Buffer->IsVolatile())
-	{
-		InSize = FMath::Min<uint64>(InSize, Buffer->GetCurrentSize());
-	}
-
-	SBV.Size = InSize;
-
-	Device.GetBindlessDescriptorManager()->UpdateBuffer(BindlessHandle, DescriptorType, Buffer->GetHandle(), TotalOffset, InSize, bImmediateUpdate);
-
-	return this;
-}
-
-FVulkanView* FVulkanView::InitAsAccelerationStructureView(FVulkanBuffer* Buffer, uint32 Offset, uint32 Size)
-{
-	check(GetViewType() == EType::Null);
-	Storage.Emplace<FAccelerationStructureView>();
-	FAccelerationStructureView& ASV = Storage.Get<FAccelerationStructureView>();
-
-	VkAccelerationStructureCreateInfoKHR CreateInfo;
-	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR);
-	CreateInfo.buffer = Buffer->GetHandle();
-	CreateInfo.offset = Buffer->GetOffset() + Offset;
-	CreateInfo.size = Size;
-	CreateInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-
-	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAccelerationStructureKHR(Device.GetInstanceHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &ASV.Handle));
-
-	Device.GetBindlessDescriptorManager()->UpdateAccelerationStructure(BindlessHandle, ASV.Handle);
-
-	return this;
-}
-
-
-
-
-void FVulkanViewableResource::UpdateLinkedViews()
-{
-	for (FVulkanLinkedView* View = LinkedViews; View; View = View->Next())
-	{
-		View->UpdateView();
-	}
-}
-
-
-static VkImageViewType GetVkImageViewTypeForDimensionSRV(FRHIViewDesc::EDimension DescDimension, VkImageViewType TextureViewType)
-{
-	switch (DescDimension)
-	{
-	case FRHIViewDesc::EDimension::Texture2D:			return VK_IMAGE_VIEW_TYPE_2D;
-	case FRHIViewDesc::EDimension::Texture2DArray:		return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::Texture3D:			return VK_IMAGE_VIEW_TYPE_3D;
-	case FRHIViewDesc::EDimension::TextureCube:			return VK_IMAGE_VIEW_TYPE_CUBE;
-	case FRHIViewDesc::EDimension::TextureCubeArray:	return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-	case FRHIViewDesc::EDimension::Unknown:				return TextureViewType;
-	default: break;
-	}
-
-	checkf(false, TEXT("Unknown texture dimension value!"));
-	return VK_IMAGE_VIEW_TYPE_MAX_ENUM;
-}
-
 static VkImageViewType GetVkImageViewTypeForDimensionUAV(FRHIViewDesc::EDimension DescDimension, VkImageViewType TextureViewType)
 {
 	switch (DescDimension)
 	{
-	case FRHIViewDesc::EDimension::Texture2D:			return VK_IMAGE_VIEW_TYPE_2D;
-	case FRHIViewDesc::EDimension::Texture2DArray:		return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::Texture3D:			return VK_IMAGE_VIEW_TYPE_3D;
-	case FRHIViewDesc::EDimension::TextureCube:			return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::TextureCubeArray:	return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::Unknown:				return TextureViewType;
+	case FRHIViewDesc::EDimension::Texture2D:        return VK_IMAGE_VIEW_TYPE_2D;
+	case FRHIViewDesc::EDimension::Texture2DArray:   return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	case FRHIViewDesc::EDimension::Texture3D:        return VK_IMAGE_VIEW_TYPE_3D;
+	case FRHIViewDesc::EDimension::TextureCube:      return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	case FRHIViewDesc::EDimension::TextureCubeArray: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	case FRHIViewDesc::EDimension::Unknown:          return TextureViewType;
 	default: break;
 	}
 
@@ -321,163 +24,10 @@ static VkImageViewType GetVkImageViewTypeForDimensionUAV(FRHIViewDesc::EDimensio
 	return VK_IMAGE_VIEW_TYPE_MAX_ENUM;
 
 }
-static VkDescriptorType GetDescriptorTypeForViewDesc(FRHIViewDesc const& ViewDesc)
-{
-	if (ViewDesc.IsBuffer())
-	{
-		if (ViewDesc.IsSRV())
-		{
-			switch (ViewDesc.Buffer.SRV.BufferType)
-			{
-			case FRHIViewDesc::EBufferType::Raw:
-			case FRHIViewDesc::EBufferType::Structured:
-				return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-
-			case FRHIViewDesc::EBufferType::Typed:
-				return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
-
-			case FRHIViewDesc::EBufferType::AccelerationStructure:
-				return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-
-			default:
-				checkNoEntry();
-				return VK_DESCRIPTOR_TYPE_MAX_ENUM;
-			}
-		}
-		else
-		{
-			switch (ViewDesc.Buffer.UAV.BufferType)
-			{
-			case FRHIViewDesc::EBufferType::Raw:
-			case FRHIViewDesc::EBufferType::Structured:
-				return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-
-			case FRHIViewDesc::EBufferType::Typed:
-				return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
-
-			case FRHIViewDesc::EBufferType::AccelerationStructure:
-				return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-
-			default:
-				checkNoEntry();
-				return VK_DESCRIPTOR_TYPE_MAX_ENUM;
-			}
-		}
-	}
-	else
-	{
-		if (ViewDesc.IsSRV())
-		{
-			// Sampled images aren't supported in R64, shadercompiler patches them to storage image
-			if (ViewDesc.Texture.SRV.Format == PF_R64_UINT)
-			{
-				return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-			}
-
-			return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-		}
-		else
-		{
-			return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		}
-	}
-}
-
-
-FVulkanShaderResourceView::FVulkanShaderResourceView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
-	: FRHIShaderResourceView(InResource, InViewDesc)
-	, FVulkanLinkedView(InDevice, GetDescriptorTypeForViewDesc(InViewDesc))
-{
-	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
-	{
-		LinkHead(GetBaseResource()->LinkedViews);
-		UpdateView();
-	});
-
-	RHICmdList.RHIThreadFence(true);
-}
-
-FVulkanViewableResource* FVulkanShaderResourceView::GetBaseResource() const
-{
-	return IsBuffer()
-		? static_cast<FVulkanViewableResource*>(ResourceCast(GetBuffer()))
-		: static_cast<FVulkanViewableResource*>(ResourceCast(GetTexture()));
-}
-
-void FVulkanShaderResourceView::UpdateView()
-{
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	SCOPE_CYCLE_COUNTER(STAT_VulkanSRVUpdateTime);
-#endif
-
-	Invalidate();
-
-	if (IsBuffer())
-	{
-		FVulkanBuffer* Buffer = ResourceCast(GetBuffer());
-		auto const Info = ViewDesc.Buffer.SRV.GetViewInfo(Buffer);
-
-		if (!Info.bNullView)
-		{
-			switch (Info.BufferType)
-			{
-			case FRHIViewDesc::EBufferType::Raw:
-			case FRHIViewDesc::EBufferType::Structured:
-				InitAsStructuredBufferView(Buffer, Info.OffsetInBytes, Info.SizeInBytes);
-				break;
-
-			case FRHIViewDesc::EBufferType::Typed:
-				check(VKHasAllFlags(Buffer->GetBufferUsageFlags(), VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT));
-				InitAsTypedBufferView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);
-				break;
-
-			case FRHIViewDesc::EBufferType::AccelerationStructure:
-				InitAsAccelerationStructureView(Buffer, Info.OffsetInBytes, Info.SizeInBytes);
-				break;
-
-			default:
-				checkNoEntry();
-				break;
-			}
-		}
-	}
-	else
-	{
-		FVulkanTexture* Texture = ResourceCast(GetTexture());
-		auto const Info = ViewDesc.Texture.SRV.GetViewInfo(Texture);
-
-		uint32 ArrayFirst = Info.ArrayRange.First;
-		uint32 ArrayNum = Info.ArrayRange.Num;
-		if (Info.Dimension == FRHIViewDesc::EDimension::TextureCube || Info.Dimension == FRHIViewDesc::EDimension::TextureCubeArray)
-		{
-			ArrayFirst *= 6;
-			ArrayNum *= 6;
-			checkf((ArrayFirst + ArrayNum) <= Texture->GetNumberOfArrayLevels(), TEXT("View extends beyond original cube texture level count!"));
-		}
-
-		// Remove storage bit from usage flags for SRVs
-		const VkImageUsageFlags ImageUsageFlags = Texture->ImageUsageFlags & ~VK_IMAGE_USAGE_STORAGE_BIT;
-
-		FVulkanTextureViewDesc VulkanViewDesc;
-		VulkanViewDesc.ViewType = GetVkImageViewTypeForDimensionSRV(Info.Dimension, Texture->GetViewType());
-		VulkanViewDesc.AspectFlags = Texture->GetPartialAspectMask();
-		VulkanViewDesc.UEFormat = Info.Format;
-		VulkanViewDesc.Format = UEToVkTextureFormat(Info.Format, Info.bSRGB);
-		VulkanViewDesc.FirstMip = Info.MipRange.First;
-		VulkanViewDesc.NumMips = Info.MipRange.Num;
-		VulkanViewDesc.ArraySliceIndex = ArrayFirst;
-		VulkanViewDesc.NumArraySlices = ArrayNum;
-		VulkanViewDesc.bUseIdentitySwizzle = false;
-		VulkanViewDesc.ImageUsageFlags = ImageUsageFlags;
-		InitAsTextureView(Texture->Image, VulkanViewDesc);
-	}
-}
-
-
 
 FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
 	: FRHIUnorderedAccessView(InResource, InViewDesc)
-	, FVulkanLinkedView(InDevice, GetDescriptorTypeForViewDesc(InViewDesc))
+	, FVulkanLinkedView(InDevice, GetVkDescriptorTypeForViewDesc(InViewDesc))
 {
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 	{
@@ -490,9 +40,12 @@ FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHIC
 
 FVulkanViewableResource* FVulkanUnorderedAccessView::GetBaseResource() const
 {
-	return IsBuffer()
-		? static_cast<FVulkanViewableResource*>(ResourceCast(GetBuffer()))
-		: static_cast<FVulkanViewableResource*>(ResourceCast(GetTexture()));
+	if (IsBuffer())
+	{
+		return ResourceCast(GetBuffer());
+	}
+
+	return ResourceCast(GetTexture());
 }
 
 void FVulkanUnorderedAccessView::UpdateView()
@@ -564,10 +117,12 @@ void FVulkanUnorderedAccessView::UpdateView()
 
 void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulkanCommandListContext>& RHICmdList, const void* ClearValue, bool bFloat)
 {
-	auto GetValueType = [&](EPixelFormat Format)
+	auto GetValueType = [bFloat](EPixelFormat Format)
 	{
 		if (bFloat)
+		{
 			return EClearReplacementValueType::Float;
+		}
 
 		switch (Format)
 		{
@@ -682,11 +237,6 @@ void FVulkanCommandListContext::RHIClearUAVUint(FRHIUnorderedAccessView* Unorder
 {
 	TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(this);
 	ResourceCast(UnorderedAccessViewRHI)->Clear(RHICmdList, &Values, false);
-}
-
-FShaderResourceViewRHIRef  FVulkanDynamicRHI::RHICreateShaderResourceView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)
-{
-	return new FVulkanShaderResourceView(RHICmdList, *Device, Resource, ViewDesc);
 }
 
 FUnorderedAccessViewRHIRef FVulkanDynamicRHI::RHICreateUnorderedAccessView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)

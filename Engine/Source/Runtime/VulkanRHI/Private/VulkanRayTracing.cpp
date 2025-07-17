@@ -4,6 +4,7 @@
 
 #include "VulkanContext.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanBindlessDescriptorManager.h"
 #include "BuiltInRayTracingShaders.h"
 #include "Experimental/Containers/SherwoodHashTable.h"
 #include "Async/ParallelFor.h"

@@ -2,7 +2,9 @@
 
 #include "VulkanContext.h"
 #include "VulkanCommandBuffer.h"
+#include "VulkanFramebuffer.h"
 #include "VulkanMemory.h"
+#include "VulkanRenderpass.h"
 #include "VulkanResources.h"
 #include "VulkanRHIPrivate.h"
 #include "VulkanDevice.h"
@@ -245,6 +247,14 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+}
+
+void FVulkanCommandListContext::NotifyDeletedRenderTarget(VkImage Image)
+{
+	if (CurrentFramebuffer && CurrentFramebuffer->ContainsRenderTarget(Image))
+	{
+		CurrentFramebuffer = nullptr;
+	}
 }
 
 

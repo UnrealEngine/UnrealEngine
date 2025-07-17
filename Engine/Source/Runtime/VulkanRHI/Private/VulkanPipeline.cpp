@@ -18,6 +18,8 @@
 #include "VulkanLLM.h"
 #include "Misc/ScopeRWLock.h"
 #include "VulkanChunkedPipelineCache.h"
+#include "VulkanRenderTargetLayout.h"
+#include "VulkanRenderpass.h"
 
 #define LRU_DEBUG 0
 #if !UE_BUILD_SHIPPING

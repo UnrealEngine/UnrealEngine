@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	VulkanPipelineState.h: Vulkan pipeline state definitions.
-=============================================================================*/
-
 #pragma once
 
 #include "Async/AsyncWork.h"
@@ -28,12 +24,7 @@ class FVulkanDSetsKey : public TDataKey<FVulkanDSetsKey, true> {};
 
 struct FUniformBufferGatherInfo
 {
-	FUniformBufferGatherInfo()
-	{
-		FMemory::Memzero(CodeHeaders);
-	}
-
-	const FVulkanShaderHeader* CodeHeaders[ShaderStage::MaxNumStages];
+	const FVulkanShaderHeader* CodeHeaders[ShaderStage::MaxNumStages]{};
 };
 
 
@@ -844,151 +835,6 @@ protected:
 };
 
 
-
-// Manager for resource descriptors used in bindless rendering.
-class FVulkanBindlessDescriptorManager
-{
-public:
-	FVulkanBindlessDescriptorManager(FVulkanDevice& InDevice);
-	~FVulkanBindlessDescriptorManager();
-
-	typedef TStaticArray<TArray<VkDescriptorAddressInfoEXT>, ShaderStage::MaxNumStages> FUniformBufferDescriptorArrays;
-
-	void Init();
-	void Deinit();
-
-	static bool VerifySupport(FVulkanDevice& InDevice);
-	inline bool IsSupported()
-	{
-		return bIsSupported;
-	}
-
-	inline VkPipelineLayout GetPipelineLayout() const
-	{
-		return BindlessPipelineLayout;
-	}
-
-	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
-
-	FRHIDescriptorHandle ReserveDescriptor(VkDescriptorType DescriptorType);
-
-	void UpdateSampler(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
-	void UpdateImage(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
-	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkBuffer VulkanBuffer, VkDeviceSize BufferOffset, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
-	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
-	void UpdateTexelBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, const VkBufferViewCreateInfo& ViewInfo, bool bImmediateUpdate = true);
-	void UpdateAccelerationStructure(FRHIDescriptorHandle DescriptorHandle, VkAccelerationStructureKHR AccelerationStructure, bool bImmediateUpdate = true);
-
-	void RegisterUniformBuffers(FVulkanCommandListContext& Context, VkPipelineBindPoint BindPoint, const FUniformBufferDescriptorArrays& StageUBs);
-
-	void Unregister(FRHIDescriptorHandle DescriptorHandle);
-
-	void UpdateUBAllocator();
-
-private:
-	FVulkanDevice& Device;
-	const bool bIsSupported;
-
-	VkDescriptorSetLayout EmptyDescriptorSetLayout = VK_NULL_HANDLE;
-
-	struct BindlessSetState
-	{
-		TArray<VkDescriptorType> DescriptorTypes;
-		uint32 MaxDescriptorCount = 0;
-		std::atomic<uint32> PeakDescriptorCount = 1;  // always keep a null descriptor in slot 0
-		VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
-
-		FCriticalSection FreeListCS;
-		uint32 FreeListHead = MAX_uint32;
-
-		uint32 DescriptorSize = 0;
-		VkBuffer BufferHandle = VK_NULL_HANDLE;
-		VkDeviceMemory MemoryHandle = VK_NULL_HANDLE;
-		uint8* MappedPointer = nullptr;
-
-		TArray<uint8> DebugDescriptors;
-	};
-	BindlessSetState BindlessSetStates[VulkanBindless::NumBindlessSets];
-
-	VkDescriptorSetLayout SingleUseUBDescriptorSetLayout = VK_NULL_HANDLE;
-	VulkanRHI::FTempBlockAllocator* SingleUseUBAllocator = nullptr;
-
-	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::NumBindlessSets];
-	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
-
-	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
-
-	uint32 GetFreeResourceIndex(BindlessSetState& Desc);
-	void UpdateStatsForHandle(VkDescriptorType DescriptorType);
-	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);
-};
-
-
-
-// Layout for a Pipeline, also includes DescriptorSets layout
-class FVulkanLayout : public VulkanRHI::FDeviceChild
-{
-public:
-	FVulkanLayout(FVulkanDevice* InDevice, bool InGfxLayout, bool InUsesBindless);
-	virtual ~FVulkanLayout();
-
-	bool IsGfxLayout() const
-	{
-		return bIsGfxLayout;
-	}
-
-	inline const FVulkanDescriptorSetsLayout& GetDescriptorSetsLayout() const
-	{
-		return DescriptorSetLayout;
-	}
-
-	inline VkPipelineLayout GetPipelineLayout() const
-	{
-		return bUsesBindless ? Device->GetBindlessDescriptorManager()->GetPipelineLayout() : PipelineLayout;
-	}
-
-	inline bool HasDescriptors() const
-	{
-		return DescriptorSetLayout.GetLayouts().Num() > 0;
-	}
-
-	inline uint32 GetDescriptorSetLayoutHash() const
-	{
-		return DescriptorSetLayout.GetHash();
-	}
-
-protected:
-	const bool bIsGfxLayout;
-	const bool bUsesBindless;
-	FVulkanDescriptorSetsLayout	DescriptorSetLayout;
-	VkPipelineLayout			PipelineLayout;
-
-	template <bool bIsCompute>
-	inline void FinalizeBindings(const FUniformBufferGatherInfo& UBGatherInfo)
-	{
-		// Setting descriptor is only allowed prior to compiling the layout
-		check(DescriptorSetLayout.GetHandles().Num() == 0);
-
-		DescriptorSetLayout.FinalizeBindings<bIsCompute>(UBGatherInfo);
-	}
-
-	inline void ProcessBindingsForStage(VkShaderStageFlagBits StageFlags, ShaderStage::EStage DescSet, const FVulkanShaderHeader& CodeHeader, FUniformBufferGatherInfo& OutUBGatherInfo) const
-	{
-		// Setting descriptor is only allowed prior to compiling the layout
-		check(DescriptorSetLayout.GetHandles().Num() == 0);
-
-		DescriptorSetLayout.ProcessBindingsForStage(StageFlags, DescSet, CodeHeader, OutUBGatherInfo);
-	}
-
-	void Compile(FVulkanDescriptorSetLayoutMap& DSetLayoutMap);
-
-	friend class FVulkanComputePipeline;
-	friend class FVulkanGfxPipeline;
-	friend class FVulkanPipelineStateCacheManager;
-	friend class FVulkanRayTracingPipelineState;
-};
-
-
 class FVulkanGenericDescriptorPool : FNoncopyable
 {
 public:
@@ -1078,7 +924,3 @@ private:
 	TUniquePtr<FCachedPool> FreePool;
 	float PoolAllocRatio;
 };
-
-
-
-

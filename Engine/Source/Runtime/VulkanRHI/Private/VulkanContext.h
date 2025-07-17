@@ -371,13 +371,7 @@ public:
 		return PendingComputeState;
 	}
 
-	inline void NotifyDeletedRenderTarget(VkImage Image)
-	{
-		if (CurrentFramebuffer && CurrentFramebuffer->ContainsRenderTarget(Image))
-		{
-			CurrentFramebuffer = nullptr;
-		}
-	}
+	void NotifyDeletedRenderTarget(VkImage Image);
 
 	inline FVulkanRenderPass* GetCurrentRenderPass()
 	{

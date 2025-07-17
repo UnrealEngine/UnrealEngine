@@ -423,6 +423,8 @@ struct FVulkanTextureViewDesc
 	uint32 GetHash() const;
 };
 
+VkDescriptorType GetVkDescriptorTypeForViewDesc(const FRHIViewDesc& ViewDesc);
+
 class FVulkanView
 {
 public:

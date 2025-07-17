@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "VulkanRHIPrivate.h"
+#include "VulkanRenderTargetLayout.h"
 #include "VulkanResources.h"
 #include "VulkanPendingState.h"
 
@@ -436,6 +437,38 @@ struct FVulkanDepthStencilResolveSubpassDesc
 	{
 		pDepthStencilResolveAttachment = AttachmentReference;
 	}
+};
+
+class FVulkanRenderPass
+{
+public:
+	inline const FVulkanRenderTargetLayout& GetLayout() const
+	{
+		return Layout;
+	}
+
+	inline VkRenderPass GetHandle() const
+	{
+		return RenderPass;
+	}
+
+	inline uint32 GetNumUsedClearValues() const
+	{
+		return NumUsedClearValues;
+	}
+
+private:
+	friend class FVulkanRenderPassManager;
+	friend class FVulkanPipelineStateCacheManager;
+
+	FVulkanRenderPass(FVulkanDevice& Device, const FVulkanRenderTargetLayout& RTLayout);
+	~FVulkanRenderPass();
+
+private:
+	FVulkanRenderTargetLayout	Layout;
+	VkRenderPass				RenderPass;
+	uint32						NumUsedClearValues;
+	FVulkanDevice& Device;
 };
 
 extern int32 GVulkanInputAttachmentShaderRead;

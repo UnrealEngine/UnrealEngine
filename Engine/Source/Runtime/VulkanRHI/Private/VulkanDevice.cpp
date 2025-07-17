@@ -20,6 +20,7 @@
 #include "VulkanRayTracing.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanChunkedPipelineCache.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),

@@ -10,6 +10,7 @@
 #include "ShaderParameterStruct.h"
 #include "RHIUniformBufferDataShared.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 static int32 GVulkanAllowUniformUpload = 1;
 static FAutoConsoleVariableRef CVarVulkanAllowUniformUpload(

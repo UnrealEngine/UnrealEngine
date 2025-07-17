@@ -10,6 +10,7 @@
 #include "VulkanMemory.h"
 #include "VulkanCommandBuffer.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanLayout.h"
 #include "VulkanPipeline.h"
 #include "VulkanRHIPrivate.h"
 #include "Containers/ArrayView.h"

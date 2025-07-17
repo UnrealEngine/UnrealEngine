@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "VulkanState.h"
+#include "VulkanBindlessDescriptorManager.h"
 #include "VulkanPendingState.h"
 #include "VulkanDescriptorSets.h"
 #include "RHIUtilities.h"

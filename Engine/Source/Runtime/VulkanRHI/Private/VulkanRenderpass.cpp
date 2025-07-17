@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	VulkanState.cpp: Vulkan state implementation.
-=============================================================================*/
-
-#include "VulkanRHIPrivate.h"
+#include "VulkanRenderpass.h"
+#include "VulkanFramebuffer.h"
 #include "VulkanRenderpass.h"
 #include "VulkanContext.h"
 

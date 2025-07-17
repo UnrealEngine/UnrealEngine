@@ -13,6 +13,8 @@
 #include "GlobalRenderResources.h"
 #include "RHIShaderParametersShared.h"
 #include "RHIUtilities.h"
+#include "VulkanFramebuffer.h"
+#include "VulkanRenderpass.h"
 #include "VulkanResourceCollection.h"
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"

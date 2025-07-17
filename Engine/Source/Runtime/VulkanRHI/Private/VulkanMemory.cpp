@@ -11,6 +11,7 @@
 #include "VulkanContext.h"
 #include "VulkanLLM.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanBindlessDescriptorManager.h"
 #include "Containers/SortedMap.h"
 
 #if PLATFORM_WINDOWS
