@@ -82,6 +82,16 @@ public:
 		return PathString;
 	}
 
+	[[nodiscard]] FText AsText() const &
+	{
+		return FText::AsCultureInvariant(AsStringView());
+	}
+
+	[[nodiscard]] FText AsText() &&
+	{
+		return FText::AsCultureInvariant(MoveTemp(PathString));
+	}
+
 	[[nodiscard]] FString GetVerseDomain() const
 	{
 		return FString(FPathViews::GetMountPointNameFromPath(PathString));

@@ -1255,7 +1255,7 @@ FText SPropertyEditorAsset::OnGetToolTip() const
 
 			if (VersePath.IsValid())
 			{
-				ToolTipText = FText::AsCultureInvariant(MoveTemp(VersePath).ToString());
+				ToolTipText = MoveTemp(VersePath).AsText();
 			}
 			else
 			{
@@ -1274,7 +1274,7 @@ FText SPropertyEditorAsset::OnGetToolTip() const
 
 			if (VersePath.IsValid())
 			{
-				ToolTipText = FText::AsCultureInvariant(MoveTemp(VersePath).ToString());
+				ToolTipText = MoveTemp(VersePath).AsText();
 			}
 			else
 			{
@@ -1307,7 +1307,7 @@ FText SPropertyEditorAsset::OnGetToolTip() const
 
 		if (VersePath.IsValid())
 		{
-			ToolTipText = FText::AsCultureInvariant(MoveTemp(VersePath).ToString());
+			ToolTipText = MoveTemp(VersePath).AsText();
 		}
 		else
 		{
