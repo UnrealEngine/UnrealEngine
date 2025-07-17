@@ -25,14 +25,6 @@
 			]
 		},
 		{
-			"Name": "SubtitlesAndClosedCaptionsTest",
-			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
-		},
-		{
 			"Name": "SubtitlesAndClosedCaptionsEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
