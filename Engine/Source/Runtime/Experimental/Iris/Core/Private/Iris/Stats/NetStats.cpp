@@ -228,7 +228,9 @@ FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 	{
 		FNetStatsContext* NewContext = CreateChildNetStatsContext();
 		check(NewContext);
+		ChildStatsContextCS.Lock();
 		NewContext->Acquire();
+		ChildStatsContextCS.Unlock();
 		return NewContext;
 	}
 
@@ -237,9 +239,12 @@ FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 
 void FNetTypeStats::ReleaseChildNetStatsContext(FNetStatsContext* StatsContext)
 {
-	FScopeLock Lock(&ChildStatsContextCS);
-	check(!StatsContext->CanAcquire());
-	StatsContext->Release();
+	if(ensureMsgf(StatsContext, TEXT("ReleaseChildNetStatsContext was passed a null StatsContext. Possibility of net stats data being lost.")))
+	{
+		FScopeLock Lock(&ChildStatsContextCS);
+		check(!StatsContext->CanAcquire());
+		StatsContext->Release();
+	}
 }
 
 void FNetTypeStats::CleanupChildNetStatsContexts()
