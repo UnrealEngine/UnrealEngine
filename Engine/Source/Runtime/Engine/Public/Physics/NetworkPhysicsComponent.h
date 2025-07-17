@@ -1662,7 +1662,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<bool> bCompareStateToTriggerRewind;
 	TOptional<bool> bCompareStateToTriggerRewindIncludeSimProxies;
 	TOptional<bool> bCompareInputToTriggerRewind;
-	TOptional<FNetworkPhysicsSettingsComponentAsync*> SettingsComponent;
+	TOptional<TWeakPtr<const FNetworkPhysicsSettingsData>> SettingsComponent;
 
 	TUniquePtr<Chaos::FBaseRewindHistory> InputData;
 	TUniquePtr<Chaos::FBaseRewindHistory> StateData;
@@ -1801,7 +1801,7 @@ private:
 	Chaos::FPBDRigidsEvolution* GetEvolution();
 
 	/** Get the settings for this NetworkPhysicsComponent */
-	const FNetworkPhysicsSettingsNetworkPhysicsComponent& GetComponentSettings();
+	const FNetworkPhysicsSettingsNetworkPhysicsComponent& GetComponentSettings() const;
 
 	/** Trigger a resimulation on frame */
 	void TriggerResimulation(int32 ResimFrame);
@@ -1832,7 +1832,7 @@ private:
 	int32 NewImportantInputFrame = INT_MAX;
 
 	// Component settings
-	FNetworkPhysicsSettingsComponentAsync* SettingsComponent;
+	TWeakPtr<const FNetworkPhysicsSettingsData> SettingsComponent;
 	static const FNetworkPhysicsSettingsNetworkPhysicsComponent SettingsNetworkPhysicsComponent_Default;
 
 	// Actor component that will be used to fill the histories

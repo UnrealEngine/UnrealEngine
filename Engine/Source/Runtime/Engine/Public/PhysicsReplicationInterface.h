@@ -4,10 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Chaos/PhysicsObject.h"
+#include "Physics/NetworkPhysicsSettingsComponent.h" // Temporary until RegisterSettings with FNetworkPhysicsSettingsAsync param is deprecated
 
 class UPrimitiveComponent;
 struct FRigidBodyState;
-struct FNetworkPhysicsSettingsAsync;
+struct FNetworkPhysicsSettingsData;
 
 class IPhysicsReplication // Game Thread API
 {
@@ -26,5 +27,8 @@ class IPhysicsReplicationAsync // Physics Thread API
 public:
 	virtual ~IPhysicsReplicationAsync() { }
 
-	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings) = 0;
+	UE_DEPRECATED(5.7, "Deprecated, use the RegisterSettings that passes through a TWeakPtr<FNetworkPhysicsSettingsData> parameter instead ")
+	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings) { }
+
+	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings) = 0;
 };

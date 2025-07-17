@@ -501,12 +501,13 @@ void UNetworkPhysicsComponent::InitializeComponent()
 		UNetworkPhysicsSettingsComponent* SettingsComponent = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>();
 		if (SettingsComponent)
 		{
-			SetNumberOfInputsToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantInputs() + 1);
-			SetNumberOfRemoteInputsToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantRemoteInputs() + 1);
-			SetNumberOfStatesToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantStates() + 1);
-			bEnableUnreliableFlow = SettingsComponent->NetworkPhysicsComponentSettings.GetEnableUnreliableFlow();
-			bEnableReliableFlow = SettingsComponent->NetworkPhysicsComponentSettings.GetEnableReliableFlow();
-			bValidateDataOnGameThread = SettingsComponent->NetworkPhysicsComponentSettings.GetValidateDataOnGameThread();
+			const FNetworkPhysicsSettingsData& SettingsData = SettingsComponent->GetSettings();
+			SetNumberOfInputsToNetwork(SettingsData.NetworkPhysicsComponentSettings.GetRedundantInputs() + 1);
+			SetNumberOfRemoteInputsToNetwork(SettingsData.NetworkPhysicsComponentSettings.GetRedundantRemoteInputs() + 1);
+			SetNumberOfStatesToNetwork(SettingsData.NetworkPhysicsComponentSettings.GetRedundantStates() + 1);
+			bEnableUnreliableFlow = SettingsData.NetworkPhysicsComponentSettings.GetEnableUnreliableFlow();
+			bEnableReliableFlow = SettingsData.NetworkPhysicsComponentSettings.GetEnableReliableFlow();
+			bValidateDataOnGameThread = SettingsData.NetworkPhysicsComponentSettings.GetValidateDataOnGameThread();
 
 			if (ReplicatedInputs.History)
 			{
@@ -1585,9 +1586,9 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 					AsyncInput->ActorName = AActor::GetDebugName(Owner);
 			
 					UNetworkPhysicsSettingsComponent* SettingsComponent = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>();
-					if (SettingsComponent && SettingsComponent->GetNetworkPhysicsSettings_Internal())
+					if (SettingsComponent && SettingsComponent->GetNetworkPhysicsSettings_Internal() && SettingsComponent->GetSettings_Internal().IsValid())
 					{
-						AsyncInput->SettingsComponent = SettingsComponent->GetNetworkPhysicsSettings_Internal();
+						AsyncInput->SettingsComponent = SettingsComponent->GetSettings_Internal();
 					}
 				}
 				
@@ -1746,9 +1747,9 @@ void FAsyncNetworkPhysicsComponent::OnPhysicsObjectUnregistered_Internal(Chaos::
 	}
 }
 
-const FNetworkPhysicsSettingsNetworkPhysicsComponent& FAsyncNetworkPhysicsComponent::GetComponentSettings()
+const FNetworkPhysicsSettingsNetworkPhysicsComponent& FAsyncNetworkPhysicsComponent::GetComponentSettings() const
 {
-	return SettingsComponent ? SettingsComponent->Settings.NetworkPhysicsComponentSettings : SettingsNetworkPhysicsComponent_Default;
+	return SettingsComponent.IsValid() ? SettingsComponent.Pin()->NetworkPhysicsComponentSettings : SettingsNetworkPhysicsComponent_Default;
 };
 
 void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
@@ -1759,9 +1760,9 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 
 		/** Onetime setup marshaled data */
 		{
-			if (AsyncInput->SettingsComponent.IsSet())
+			if (AsyncInput->SettingsComponent.IsSet() && (*AsyncInput->SettingsComponent).IsValid())
 			{
-				SettingsComponent = *AsyncInput->SettingsComponent;
+				SettingsComponent = (*AsyncInput->SettingsComponent).Pin();
 			}
 			if (AsyncInput->bIsLocallyControlled.IsSet())
 			{
