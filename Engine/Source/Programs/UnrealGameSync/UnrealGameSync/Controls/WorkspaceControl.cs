@@ -7342,7 +7342,11 @@ namespace UnrealGameSync
 			{
 				while (!reader.EndOfStream)
 				{
-					lines.Add(reader.ReadLine());
+					string? line = reader.ReadLine();
+					if (!String.IsNullOrWhiteSpace(line))
+					{
+						lines.Add(line);
+					}
 				}
 			}
 
@@ -7393,7 +7397,11 @@ namespace UnrealGameSync
 			{
 				while (!reader.EndOfStream)
 				{
-					lines.Add(reader.ReadLine());
+					string? line = reader.ReadLine();
+					if (!String.IsNullOrWhiteSpace(line))
+					{
+						lines.Add(line);
+					}
 				}
 			}
 
