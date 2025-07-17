@@ -290,6 +290,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		if (WebViewWrapper != nil)
 		{
 			[WebViewWrapper close];
+			[WebViewWrapper release];
 			WebViewWrapper = nil;
 		}
 		WebBrowserWindowPtr.Reset();
