@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "AudioMeterStyle.h"
+#include "AudioMeterTypes.h"
 #include "AudioWidgetsStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
-#include "AudioMeterStyle.h"
-#include "AudioMeterTypes.h"
 
 #define UE_API AUDIOWIDGETS_API
 
@@ -35,7 +35,7 @@ public:
 };
 
 /**
- * A Slate slider control is a linear scale and draggable handle.
+ * A widget that displays audio channel's levels.
  */
 class SAudioMeter
 	: public SAudioMeterBase
@@ -57,7 +57,7 @@ public:
 	/** Whether the slidable area should be indented to fit the handle. */
 	SLATE_ATTRIBUTE(bool, IndentHandle)
 
-		/** The slider's orientation. */
+		/** The audio meter's orientation. */
 		SLATE_ARGUMENT(EOrientation, Orientation)
 
 		/** The color to draw the background in. */
@@ -89,8 +89,6 @@ public:
 
 		SLATE_END_ARGS()
 
-		UE_API SAudioMeter();
-
 	/**
 	 * Construct the widget.
 	 *
@@ -117,30 +115,15 @@ public:
 	// SWidget overrides
 
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	UE_API virtual bool ComputeVolatility() const override;
 
 protected:
 	
 	// Returns the scale height based off font size and hash height
 	UE_API float GetScaleHeight() const;
-	
-	// Holds the style passed to the widget upon construction.
-	const FAudioMeterStyle* Style;
 
-	// Holds the slider's orientation.
-	EOrientation Orientation;
-
-	// Various colors
-	TAttribute<FSlateColor> BackgroundColor;
-	TAttribute<FSlateColor> MeterBackgroundColor;
-	TAttribute<FSlateColor> MeterValueColor;
-	TAttribute<FSlateColor> MeterPeakColor;
-	TAttribute<FSlateColor> MeterClippingColor;
-	TAttribute<FSlateColor> MeterScaleColor;
-	TAttribute<FSlateColor> MeterScaleLabelColor;
-
-	TAttribute<TArray<FMeterChannelInfo>> MeterChannelInfoAttribute;
+	TSharedPtr<class SAudioMeterWidget> AudioMeterWidget;
 };
 
 #undef UE_API

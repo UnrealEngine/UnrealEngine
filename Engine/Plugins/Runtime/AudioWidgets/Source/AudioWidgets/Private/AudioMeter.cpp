@@ -161,8 +161,6 @@ const FText UAudioMeter::GetPaletteCategory()
 }
 #endif
 
-const FName FAudioMeterDefaultColorStyle::TypeName(TEXT("FAudioMeterDefaultColorStyle"));
-
 const FAudioMeterDefaultColorStyle& FAudioMeterDefaultColorStyle::GetDefault()
 {
 	static FAudioMeterDefaultColorStyle Style;
