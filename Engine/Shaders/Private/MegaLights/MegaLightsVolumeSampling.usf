@@ -5,7 +5,6 @@
 
 #include "../Common.ush"
 #include "../BlueNoise.ush"
-#include "../HeightFogCommon.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
 #include "MegaLightsRayTracing.ush"
@@ -19,6 +18,8 @@ uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint DebugLightId;
 float VolumeGuideByHistoryHiddenRatio;
+
+uint IsUnifiedVolume;
 
 uint3 VolumeVisibleLightHashTileSize;
 uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
@@ -48,7 +49,7 @@ void SampleLight(
     inout FShaderPrintContext DebugContext)
 {
 	float3 L;
-	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, L) * View.PreExposure;
+	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
 	float SampleWeight = log2(Luminance(LightScattering) + 1.0f);
 
 	bool bWasVisibleInLastFrame = true;
@@ -205,9 +206,9 @@ void VolumeGenerateLightSamplesCS(
 				float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
 				NDCPosition.xy /= NDCPosition.w;
 
-				float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(NDCPosition.w));
+				float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeMegaLightsNormalizedZSliceFromDepth(NDCPosition.w));
 				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
-				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize + 0.5f);
+				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 			}
 #endif // GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
 
@@ -382,10 +383,11 @@ void VolumeGenerateLightSamplesCS(
 					LightSample.bGuidedAsVisible = false;
 #else
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-					const bool bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
+
+					const bool bCastShadow = (IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData) != 0) || UnpackCastVolumetricShadow(ForwardLightData);
 
 					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
-					LightSample.bGuidedAsVisible = bCastVolumetricShadow ? false : true;
+					LightSample.bGuidedAsVisible = bCastShadow ? false : true;
 #endif
 					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
 				}

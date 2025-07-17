@@ -323,6 +323,33 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolume(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeUnified(
+	TEXT("r.MegaLights.Volume.Unified"),
+	1,
+	TEXT("Whether to reuse sampling / tracing for volumetric fog and translucency volume."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarMegaLightsVolumeDepthDistributionScale(
+	TEXT("r.MegaLights.Volume.DepthDistributionScale"),
+	32.0f,
+	TEXT("Scales the slice depth distribution."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGridPixelSize(
+	TEXT("r.MegaLights.Volume.GridPixelSize"),
+	8,
+	TEXT("XY Size of a cell in the voxel grid, in pixels."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGridSizeZ(
+	TEXT("r.MegaLights.Volume.GridSizeZ"),
+	128,
+	TEXT("How many Volumetric Fog cells to use in z."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDownsampleFactor(
 	TEXT("r.MegaLights.Volume.DownsampleFactor"),
 	2,
@@ -531,6 +558,8 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugHairStrands(
 	TEXT("2 - Visualize sampling"),
 	ECVF_RenderThreadSafe
 );
+
+extern int32 GUseTranslucentLightingVolumes;
 
 namespace MegaLights
 {
@@ -1438,12 +1467,13 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 	}
 
 	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
+	class FResampleVolume : SHADER_PERMUTATION_BOOL("RESAMPLE_VOLUME");
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("VOLUME_DOWNSAMPLE_FACTOR", 1, 2);
 	class FNumSamplesPerVoxel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_VOXEL_1D", 2, 4);
 	class FLightSoftFading : SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
 	class FUseLightFunctionAtlas : SHADER_PERMUTATION_BOOL("USE_LIGHT_FUNCTION_ATLAS");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTranslucencyLightingVolume, FDownsampleFactor, FNumSamplesPerVoxel1d, FLightSoftFading, FUseLightFunctionAtlas, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FTranslucencyLightingVolume, FResampleVolume, FDownsampleFactor, FNumSamplesPerVoxel1d, FLightSoftFading, FUseLightFunctionAtlas, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1893,6 +1923,134 @@ DECLARE_GPU_STAT(MegaLights);
 
 extern int32 GetTranslucencyLightingVolumeDim();
 
+BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeData,) 
+	SHADER_PARAMETER(FIntVector,ViewGridSizeInt)
+	SHADER_PARAMETER(FVector3f, ViewGridSize)
+	SHADER_PARAMETER(FIntVector,ResourceGridSizeInt)
+	SHADER_PARAMETER(FVector3f, ResourceGridSize)
+	SHADER_PARAMETER(FVector3f, GridZParams)
+	SHADER_PARAMETER(FVector2f, SVPosToVolumeUV)
+	SHADER_PARAMETER(FIntPoint, FogGridToPixelXY)
+	SHADER_PARAMETER(float, MaxDistance)
+END_SHADER_PARAMETER_STRUCT()
+
+static int32 GetVolumeGridPixelSize()
+{
+	return FMath::Max(1, CVarMegaLightsVolumeGridPixelSize.GetValueOnRenderThread());
+}
+
+static int32 GetVolumeGridSizeZ()
+{
+	return FMath::Max(1, CVarMegaLightsVolumeGridSizeZ.GetValueOnRenderThread());
+}
+
+static FVector GetVolumeGridZParams(float VolumeStartDistance, float NearPlane, float FarPlane, int32 GridSizeZ)
+{
+	// Don't spend lots of resolution right in front of the near plane
+	NearPlane = FMath::Max(NearPlane, VolumeStartDistance);
+
+	return CalculateGridZParams(NearPlane, FarPlane, CVarMegaLightsVolumeDepthDistributionScale.GetValueOnRenderThread(), GridSizeZ);
+}
+
+static FIntVector GetVolumeGridSize(const FIntPoint& TargetResolution, int32& OutGridPixelSize)
+{
+	int32 GridPixelSize = GetVolumeGridPixelSize();
+	FIntPoint GridSizeXY = FIntPoint::DivideAndRoundUp(TargetResolution, GridPixelSize);
+	if (GridSizeXY.X > GMaxVolumeTextureDimensions || GridSizeXY.Y > GMaxVolumeTextureDimensions) //clamp to max volume texture dimensions. only happens for extreme resolutions (~8x2k)
+	{
+		float PixelSizeX = (float)TargetResolution.X / GMaxVolumeTextureDimensions;
+		float PixelSizeY = (float)TargetResolution.Y / GMaxVolumeTextureDimensions;
+		GridPixelSize = FMath::Max(FMath::CeilToInt(PixelSizeX), FMath::CeilToInt(PixelSizeY));
+		GridSizeXY = FIntPoint::DivideAndRoundUp(TargetResolution, GridPixelSize);
+	}
+	OutGridPixelSize = GridPixelSize;
+	return FIntVector(GridSizeXY.X, GridSizeXY.Y, GetVolumeGridSizeZ());
+}
+
+FIntVector GetVolumeResourceGridSize(const FViewInfo& View, int32& OutGridPixelSize)
+{
+	return GetVolumeGridSize(View.GetSceneTexturesConfig().Extent, OutGridPixelSize);
+}
+
+FIntVector GetVolumeViewGridSize(const FViewInfo& View, int32& OutGridPixelSize)
+{
+	return GetVolumeGridSize(View.ViewRect.Size(), OutGridPixelSize);
+}
+
+FVector2f GetVolumeUVMaxForSampling(const FVector2f& ViewRectSize, FIntVector ResourceGridSize, int32 ResourceGridPixelSize)
+{
+	float ViewRectSizeXSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.X), ResourceGridPixelSize) * ResourceGridPixelSize - (ResourceGridPixelSize / 2 + 1);
+	float ViewRectSizeYSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.Y), ResourceGridPixelSize) * ResourceGridPixelSize - (ResourceGridPixelSize / 2 + 1);
+	return FVector2f(ViewRectSizeXSafe, ViewRectSizeYSafe) / (FVector2f(ResourceGridSize.X, ResourceGridSize.Y) * ResourceGridPixelSize);
+}
+
+FVector2f GetVolumePrevUVMaxForTemporalBlend(const FVector2f& ViewRectSize, FIntVector VolumeResourceGridSize, int32 VolumeResourceGridPixelSize)
+{
+	float ViewRectSizeXSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.X), VolumeResourceGridPixelSize) * VolumeResourceGridPixelSize;
+	float ViewRectSizeYSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.Y), VolumeResourceGridPixelSize) * VolumeResourceGridPixelSize;
+	return FVector2f(ViewRectSizeXSafe, ViewRectSizeYSafe) / (FVector2f(VolumeResourceGridSize.X, VolumeResourceGridSize.Y) * VolumeResourceGridPixelSize);
+}
+
+FVector2f GetVolumeFroxelToScreenSVPosRatio(const FViewInfo& View)
+{
+	const FIntPoint ViewRectSize = View.ViewRect.Size();
+
+	// Calculate how much the Fog froxel volume "overhangs" the actual view frustum to the right and bottom.
+	// This needs to be applied on SVPos because froxel pixel size (see r.VolumetricFog.GridPixelSize) does not align perfectly with view rect.
+	int32 VolumeGridPixelSize;
+	const FIntVector VolumeGridSize = GetVolumeViewGridSize(View, VolumeGridPixelSize);
+	const FVector2f FogPhysicalSize = FVector2f(VolumeGridSize.X, VolumeGridSize.Y) * VolumeGridPixelSize;
+	const FVector2f ClipRatio = FogPhysicalSize / FVector2f(ViewRectSize);
+	return ClipRatio;
+}
+
+void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetricFog, bool bShouldRenderTranslucencyVolume, FMegaLightsVolumeData& Parameters)
+{
+	const FScene* Scene = (FScene*)View.Family->Scene;
+
+	float MaxDistance = 0.0f;
+
+	{
+		if (bShouldRenderTranslucencyVolume)
+		{
+			// Max distance to TLV corner
+
+			FBox TLVOuterBoundingBox(View.TranslucencyLightingVolumeMin[TVC_Outer], View.TranslucencyLightingVolumeMin[TVC_Outer] + View.TranslucencyLightingVolumeSize[TVC_Outer]);
+
+			FVector Vertices[8];
+			TLVOuterBoundingBox.GetVertices(Vertices);
+
+			for (const FVector& V : Vertices)
+			{
+				MaxDistance = FMath::Max(MaxDistance, (float)FVector::Dist(V, View.ViewMatrices.GetViewOrigin()));
+			}
+		}
+
+		if (bShouldRenderVolumetricFog && Scene->ExponentialFogs.Num() > 0)
+		{
+			const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+
+			MaxDistance = FMath::Max(MaxDistance, FogInfo.VolumetricFogDistance);
+		}
+	}
+
+	int32 VolumeGridPixelSize;
+	const FIntVector VolumeViewGridSize = GetVolumeViewGridSize(View, VolumeGridPixelSize);
+	const FIntVector VolumeResourceGridSize = GetVolumeResourceGridSize(View, VolumeGridPixelSize);
+
+	Parameters.ViewGridSizeInt = VolumeViewGridSize;
+	Parameters.ViewGridSize = FVector3f(VolumeViewGridSize);
+	Parameters.ResourceGridSizeInt = VolumeResourceGridSize;
+	Parameters.ResourceGridSize = FVector3f(VolumeResourceGridSize);
+
+	FVector ZParams = GetVolumeGridZParams(0, View.NearClippingDistance, MaxDistance, VolumeResourceGridSize.Z);
+	Parameters.GridZParams = (FVector3f)ZParams;
+
+	Parameters.SVPosToVolumeUV = FVector2f::UnitVector / (FVector2f(VolumeResourceGridSize.X, VolumeResourceGridSize.Y) * VolumeGridPixelSize);
+	Parameters.FogGridToPixelXY = FIntPoint(VolumeGridPixelSize, VolumeGridPixelSize);
+	Parameters.MaxDistance = MaxDistance;
+}
+
 /**
  * Single pass batched light rendering using ray tracing (distance field or triangle) for stochastic light (BRDF and visibility) sampling.
  */
@@ -1934,6 +2092,9 @@ static void InternalRenderMegaLights(
 		{
 			MegaLightsVolume->Texture = nullptr;
 		}
+		const bool bUnifiedVolume = CVarMegaLightsVolumeUnified.GetValueOnRenderThread() != 0;
+
+		const bool bVolumeEnabled = bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume);
 
 		const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 		const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
@@ -1975,17 +2136,32 @@ static void InternalRenderMegaLights(
 		const FIntPoint VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::VisibleLightHashTileSize);
 		const uint32 VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
 
+		FMegaLightsVolumeData VolumeParameters;
+		SetupMegaLightsVolumeData(View, bShouldRenderVolumetricFog, bShouldRenderTranslucencyVolume, VolumeParameters);
+
 		FVolumetricFogGlobalData VolumetricFogParamaters;
 		if (bShouldRenderVolumetricFog)
 		{
 			SetupVolumetricFogGlobalData(View, VolumetricFogParamaters);
 		}
 
+		if (!bUnifiedVolume)
+		{
+			VolumeParameters.ViewGridSizeInt = VolumetricFogParamaters.ViewGridSizeInt;
+			VolumeParameters.ViewGridSize = VolumetricFogParamaters.ViewGridSize;
+			VolumeParameters.ResourceGridSizeInt = VolumetricFogParamaters.ResourceGridSizeInt;
+			VolumeParameters.ResourceGridSize = VolumetricFogParamaters.ResourceGridSize;
+			VolumeParameters.GridZParams = VolumetricFogParamaters.GridZParams;
+			VolumeParameters.SVPosToVolumeUV = VolumetricFogParamaters.SVPosToVolumeUV;
+			VolumeParameters.FogGridToPixelXY = VolumetricFogParamaters.FogGridToPixelXY;
+			VolumeParameters.MaxDistance = VolumetricFogParamaters.MaxDistance;
+		}
+
 		const uint32 VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor();
-		const FIntVector VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
-		const FIntVector VolumeBufferSize = VolumetricFogParamaters.ResourceGridSizeInt;
-		const FIntVector VolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ResourceGridSizeInt, VolumeDownsampleFactor);
-		const FIntVector VolumeDownsampledViewSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ViewGridSizeInt, VolumeDownsampleFactor);
+		const FIntVector VolumeViewSize = VolumeParameters.ViewGridSizeInt;
+		const FIntVector VolumeBufferSize = VolumeParameters.ResourceGridSizeInt;
+		const FIntVector VolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(VolumeParameters.ResourceGridSizeInt, VolumeDownsampleFactor);
+		const FIntVector VolumeDownsampledViewSize = FIntVector::DivideAndRoundUp(VolumeParameters.ViewGridSizeInt, VolumeDownsampleFactor);
 		const FIntVector VolumeSampleViewSize = VolumeDownsampledViewSize * NumSamplesPerVoxel3d;
 		const FIntVector VolumeSampleBufferSize = VolumeDownsampledBufferSize * NumSamplesPerVoxel3d;
 
@@ -2001,10 +2177,11 @@ static void InternalRenderMegaLights(
 			FMath::DivideAndRoundUp(VolumeViewSize.Z, VolumeVisibleLightHashTileSize.Z));
 		const uint32 VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
 
-		const uint32 TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor();
+		const uint32 TranslucencyVolumeDownsampleFactor = bUnifiedVolume ? VolumeDownsampleFactor : MegaLightsTranslucencyVolume::GetDownsampleFactor();
 		const FIntVector TranslucencyVolumeBufferSize = FIntVector(GetTranslucencyLightingVolumeDim());
-		const FIntVector TranslucencyVolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
-		const FIntVector TranslucencyVolumeSampleBufferSize = TranslucencyVolumeDownsampledBufferSize * NumSamplesPerTranslucencyVoxel3d;
+		const FIntVector TranslucencyVolumeDownsampledBufferSize = bUnifiedVolume ? VolumeDownsampledBufferSize : FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
+		const FIntVector TranslucencyVolumeDownsampledViewSize = bUnifiedVolume ? VolumeDownsampledViewSize : TranslucencyVolumeDownsampledBufferSize;
+		const FIntVector TranslucencyVolumeSampleBufferSize = bUnifiedVolume ? VolumeSampleBufferSize : TranslucencyVolumeDownsampledBufferSize * NumSamplesPerTranslucencyVoxel3d;
 
 		const FIntVector TranslucencyVolumeVisibleLightHashTileSize = FIntVector(2, 2, 2);
 
@@ -2134,6 +2311,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			MegaLightsParameters.UnjitteredClipToTranslatedWorld = FMatrix44f(View.ViewMatrices.ComputeInvProjectionNoAAMatrix() * View.ViewMatrices.GetTranslatedViewMatrix().GetTransposed()); // LWC_TODO: Precision loss?
+			MegaLightsParameters.UnjitteredTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewMatrix() * View.ViewMatrices.ComputeProjectionNoAAMatrix());
 			MegaLightsParameters.UnjitteredPrevTranslatedWorldToClip = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * View.PrevViewInfo.ViewMatrices.GetViewMatrix() * View.PrevViewInfo.ViewMatrices.ComputeProjectionNoAAMatrix());
 
 			MegaLightsParameters.DownsampledViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor);
@@ -2214,8 +2392,9 @@ static void InternalRenderMegaLights(
 			MegaLightsVolumeParameters.DownsampledVolumeViewSize = VolumeDownsampledViewSize;
 			MegaLightsVolumeParameters.VolumeViewSize = VolumeViewSize;
 			MegaLightsVolumeParameters.VolumeSampleViewSize = VolumeSampleViewSize;
-			MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
-			MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
+			MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);
+			MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumeParameters.GridZParams;
+			MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumeParameters.FogGridToPixelXY.X;
 			MegaLightsVolumeParameters.VolumePhaseG = Scene->ExponentialFogs.Num() > 0 ? Scene->ExponentialFogs[0].VolumetricFogScatteringDistribution : 0.0f;
 			MegaLightsVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 			MegaLightsVolumeParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
@@ -2225,6 +2404,10 @@ static void InternalRenderMegaLights(
 			MegaLightsVolumeParameters.LightSoftFading = GetVolumetricFogLightSoftFading();
 			MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = 0;
 			MegaLightsVolumeParameters.TranslucencyVolumeInvResolution = 0.0f;
+			MegaLightsVolumeParameters.IsUnifiedVolume = bUnifiedVolume ? 1 : 0;
+			MegaLightsVolumeParameters.ResampleVolumeViewSize = VolumeViewSize;
+			MegaLightsVolumeParameters.ResampleVolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);;
+			MegaLightsVolumeParameters.ResampleVolumeZParams = VolumeParameters.GridZParams;
 		}
 
 		FMegaLightsVolumeParameters MegaLightsTranslucencyVolumeParameters;
@@ -2237,20 +2420,25 @@ static void InternalRenderMegaLights(
 			MegaLightsTranslucencyVolumeParameters.NumSamplesPerVoxelDivideShift.X = FMath::FloorLog2(NumSamplesPerTranslucencyVoxel3d.X);
 			MegaLightsTranslucencyVolumeParameters.NumSamplesPerVoxelDivideShift.Y = FMath::FloorLog2(NumSamplesPerTranslucencyVoxel3d.Y);
 			MegaLightsTranslucencyVolumeParameters.NumSamplesPerVoxelDivideShift.Z = FMath::FloorLog2(NumSamplesPerTranslucencyVoxel3d.Z);
-			MegaLightsTranslucencyVolumeParameters.DownsampledVolumeViewSize = TranslucencyVolumeDownsampledBufferSize;
+			MegaLightsTranslucencyVolumeParameters.DownsampledVolumeViewSize = TranslucencyVolumeDownsampledViewSize;
 			MegaLightsTranslucencyVolumeParameters.VolumeViewSize = TranslucencyVolumeBufferSize;
 			MegaLightsTranslucencyVolumeParameters.VolumeSampleViewSize = TranslucencyVolumeSampleBufferSize;
-			MegaLightsTranslucencyVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
-			MegaLightsTranslucencyVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
+			MegaLightsTranslucencyVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);
+			MegaLightsTranslucencyVolumeParameters.MegaLightsVolumeZParams = FVector3f::ZeroVector;
+			MegaLightsTranslucencyVolumeParameters.MegaLightsVolumePixelSize = 0;
 			MegaLightsTranslucencyVolumeParameters.VolumePhaseG = 0.0f;
 			MegaLightsTranslucencyVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = 1.0f;
 			MegaLightsTranslucencyVolumeParameters.VolumeFrameJitterOffset = FVector3f::ZeroVector;
 			MegaLightsTranslucencyVolumeParameters.UseHZBOcclusionTest = false;
 			MegaLightsTranslucencyVolumeParameters.VolumeDebugMode = MegaLightsTranslucencyVolume::GetDebugMode();
 			MegaLightsTranslucencyVolumeParameters.VolumeDebugSliceIndex = 0;
-			MegaLightsTranslucencyVolumeParameters.LightSoftFading = GetVolumetricFogLightSoftFading();
+			MegaLightsTranslucencyVolumeParameters.LightSoftFading = 0;
 			MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex = 0;
 			MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeInvResolution = 1.0f / GetTranslucencyLightingVolumeDim();
+			MegaLightsTranslucencyVolumeParameters.IsUnifiedVolume = bUnifiedVolume ? 1 : 0;
+			MegaLightsTranslucencyVolumeParameters.ResampleVolumeViewSize = VolumeViewSize;
+			MegaLightsTranslucencyVolumeParameters.ResampleVolumeInvBufferSize = FVector3f(1.0f / VolumeBufferSize.X, 1.0f / VolumeBufferSize.Y, 1.0f / VolumeBufferSize.Z);;
+			MegaLightsTranslucencyVolumeParameters.ResampleVolumeZParams = VolumeParameters.GridZParams;
 		}
 
 		const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
@@ -2469,7 +2657,7 @@ static void InternalRenderMegaLights(
 
 		FRDGTextureRef VolumeLightSamples = nullptr;
 
-		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
+		if (MegaLights::UseVolume() && bVolumeEnabled)
 		{
 			VolumeLightSamples = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
@@ -2511,7 +2699,7 @@ static void InternalRenderMegaLights(
 
 		TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> TranslucencyVolumeLightSamples;
 
-		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume)
+		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && !bUnifiedVolume)
 		{
 			TranslucencyVolumeLightSamples.AddDefaulted(TVC_MAX);
 
@@ -2622,14 +2810,14 @@ static void InternalRenderMegaLights(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0);
 
 		FRDGBufferRef VolumeVisibleLightHash = nullptr;
-		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog && bVolumeGuideByHistory)
+		if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory)
 		{
 			VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.VisibleLightHash"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0);
 		}
 
 		FRDGBufferRef TranslucencyVolumeVisibleLightHash[TVC_MAX] = {};
-		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory)
+		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
 		{
 			for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 			{
@@ -2735,7 +2923,7 @@ static void InternalRenderMegaLights(
 				GroupCount);
 		}
 
-		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog && bVolumeGuideByHistory)
+		if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory)
 		{
 			FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
 			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeVisibleLightHash);
@@ -2760,7 +2948,7 @@ static void InternalRenderMegaLights(
 				GroupCount);
 		}
 
-		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory)
+		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
 		{
 			for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 			{
@@ -2768,6 +2956,7 @@ static void InternalRenderMegaLights(
 				PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
 				PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
+				PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
 				PassParameters->LightSamples = TranslucencyVolumeLightSamples[CascadeIndex];
 				PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
 				PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
@@ -2791,7 +2980,7 @@ static void InternalRenderMegaLights(
 		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
 		{
 			FRDGTextureRef VolumeResolvedLighting = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create3D(VolumeBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				FRDGTextureDesc::Create3D(VolumetricFogParamaters.ResourceGridSizeInt, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 				TEXT("MegaLights.Volume.ResolvedLighting"));
 
 			FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
@@ -2800,8 +2989,15 @@ static void InternalRenderMegaLights(
 			PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 			PassParameters->VolumeLightSamples = VolumeLightSamples;
 
+			// patch relevant parameters to match volumetric fog
+			PassParameters->MegaLightsVolumeParameters.VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
+			PassParameters->MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumetricFogParamaters.ResourceGridSizeInt.X, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Y, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Z);
+			PassParameters->MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
+			PassParameters->MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
+
 			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(false);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(VolumeDownsampleFactor);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(GetVolumetricFogLightSoftFading() > 0.0f);
@@ -2809,7 +3005,7 @@ static void InternalRenderMegaLights(
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
 			auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
 
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeViewSize, FVolumeShadeLightSamplesCS::GetGroupSize());
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumetricFogParamaters.ViewGridSizeInt, FVolumeShadeLightSamplesCS::GetGroupSize());
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2842,10 +3038,13 @@ static void InternalRenderMegaLights(
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
 				PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
 				PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
-				PassParameters->VolumeLightSamples = TranslucencyVolumeLightSamples[CascadeIndex];
+				PassParameters->VolumeLightSamples = bUnifiedVolume
+					? VolumeLightSamples
+					: TranslucencyVolumeLightSamples[CascadeIndex];
 
 				FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(true);
+				PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
 				PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(TranslucencyVolumeDownsampleFactor);
 				PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
 				PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(false);
@@ -2899,7 +3098,7 @@ static void InternalRenderMegaLights(
 			VisibleLightMaskHash = FilteredVisibleLightMaskHash;
 		}
 
-		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
+		if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
 		{
 			FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.FilteredVisibleLightHash"));
 
@@ -2925,7 +3124,7 @@ static void InternalRenderMegaLights(
 			VolumeVisibleLightHash = VolumeFilteredVisibleLightHash;
 		}
 
-		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && CVarMegaLightsTranslucencyVolumeGuideByHistoryFilter.GetValueOnRenderThread())
+		if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && CVarMegaLightsTranslucencyVolumeGuideByHistoryFilter.GetValueOnRenderThread() && !bUnifiedVolume)
 		{
 			for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 			{
@@ -3205,7 +3404,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				NaniteShadingMasks,
 				&View.GetOwnMegaLightsVolume(),
 				ShouldRenderVolumetricFog(),
-				MegaLights::UseTranslucencyVolume(),
+				GUseTranslucentLightingVolumes && MegaLights::UseTranslucencyVolume(),
 				BlueNoiseUniformBuffer, 
 				EMegaLightsInput::GBuffer,
 				SceneTextures.Color.Target);

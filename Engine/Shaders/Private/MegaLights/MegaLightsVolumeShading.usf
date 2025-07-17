@@ -87,6 +87,8 @@ void VolumeShadeLightSamplesCS(
 	{
 		FShaderPrintContext DebugContext = InitVolumeDebugContext(VolumeCoord, /*bDownsampled*/ false, float2(0.5, 0.05));
 
+		const uint3 OutputVolumeCoord = VolumeCoord;
+
 		float SceneDepth = 0.0f;
 		const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
 		const float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
@@ -118,6 +120,16 @@ void VolumeShadeLightSamplesCS(
 		// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
 		float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
 		DistanceBiasSqr *= DistanceBiasSqr;
+#endif
+
+#if RESAMPLE_VOLUME
+		{
+			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
+			NDCPosition.xy /= NDCPosition.w;
+
+			float3 ResampleUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(ResampleVolumeZParams, ResampleVolumeInvBufferSize.z, NDCPosition.w));
+			VolumeCoord = floor(saturate(ResampleUV) * ResampleVolumeViewSize);
+		}
 #endif
 
 #if VOLUME_DOWNSAMPLE_FACTOR == 2
@@ -157,7 +169,7 @@ void VolumeShadeLightSamplesCS(
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
 		const float FroxelFootprintMargin = 0.5f; // trilinear interpolation
-		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
+		if (IsFroxelVisible(OutputVolumeCoord, FroxelFootprintMargin))
 #endif
 		{
 #if VOLUME_DOWNSAMPLE_FACTOR == 2
@@ -218,6 +230,13 @@ void VolumeShadeLightSamplesCS(
 					const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
+#if TRANSLUCENCY_LIGHTING_VOLUME
+					if (UnpackAffectsTranslucentLighting(ForwardLightData) == 0)
+					{
+						SampleWeight = 0.0f;
+					}
+#endif // TRANSLUCENCY_LIGHTING_VOLUME
+
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
@@ -229,7 +248,8 @@ void VolumeShadeLightSamplesCS(
 					{
 						float3 L;
 						const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
-						float3 Lighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, L) * SampleWeight;
+						const bool bUnifiedVolumeSampling = false;
+						float3 Lighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L) * SampleWeight;
 						LightScattering += Lighting;
 
 						{
@@ -263,10 +283,10 @@ void VolumeShadeLightSamplesCS(
 		}
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
-		RWTranslucencyVolumeResolvedLightingAmbient[VolumeCoord] = LightAmbient;
-		RWTranslucencyVolumeResolvedLightingDirectional[VolumeCoord] = LightDirectional;
+		RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = LightAmbient;
+		RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord] = LightDirectional;
 #else
-		RWVolumeResolvedLighting[VolumeCoord] = LightScattering * View.PreExposure;
+		RWVolumeResolvedLighting[OutputVolumeCoord] = LightScattering * View.PreExposure;
 #endif
 	}
 }

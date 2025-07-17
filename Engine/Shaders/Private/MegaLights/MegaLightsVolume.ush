@@ -48,8 +48,32 @@ uint2 VolumeCoordToNoiseCoord(uint3 VolumeCoord)
 }
 
 uint3 VolumeViewSize;
+float3 VolumeInvBufferSize;
+float3 MegaLightsVolumeZParams;
+
+float ComputeMegaLightsDepthFromZSlice(float ZSlice)
+{
+	return ComputeDepthFromZSlice(MegaLightsVolumeZParams, ZSlice);
+}
+
+float ComputeMegaLightsZSliceFromDepth(float SliceDepth)
+{
+	return ComputeZSliceFromDepth(MegaLightsVolumeZParams, SliceDepth);
+}
+
+float ComputeMegaLightsNormalizedZSliceFromDepth(float SceneDepth)
+{
+	return ComputeNormalizedZSliceFromDepth(MegaLightsVolumeZParams, VolumeInvBufferSize.z, SceneDepth);
+}
 
 float LightSoftFading;
+
+#if RESAMPLE_VOLUME
+float4x4 UnjitteredTranslatedWorldToClip;
+uint3 ResampleVolumeViewSize;
+float3 ResampleVolumeInvBufferSize;
+float3 ResampleVolumeZParams;
+#endif
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
 
@@ -66,25 +90,14 @@ float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffse
 
 float4x4 UnjitteredClipToTranslatedWorld;
 float4x4 UnjitteredPrevTranslatedWorldToClip;
-float3 MegaLightsVolumeZParams;
 uint MegaLightsVolumePixelSize;
-
-float ComputeDepthFromZSlice(float ZSlice)
-{
-	return ComputeDepthFromZSlice(MegaLightsVolumeZParams, ZSlice);
-}
-
-float ComputeZSliceFromDepth(float SliceDepth)
-{
-	return ComputeZSliceFromDepth(MegaLightsVolumeZParams, SliceDepth);
-}
 
 float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffset, out float SceneDepth)
 {
 	float2 VolumeUV = (GridCoordinate.xy + CellOffset.xy) / float2(VolumeViewSize.xy);
 	float2 VolumeNDC = (VolumeUV * 2 - 1) * float2(1, -1);
 
-	SceneDepth = ComputeDepthFromZSlice(max(GridCoordinate.z + CellOffset.z, 0));
+	SceneDepth = ComputeMegaLightsDepthFromZSlice(max(GridCoordinate.z + CellOffset.z, 0));
 
 	float TileDeviceZ = ConvertToDeviceZ(SceneDepth);
 	float4 CenterPosition = mul(float4(VolumeNDC, TileDeviceZ, 1), UnjitteredClipToTranslatedWorld);
@@ -102,6 +115,7 @@ float3 GetMegaLightsVolumeLighting(
 	float LightVolumetricSoftFadeDistance,
 	FDeferredLightData LightData,
 	float VolumetricScatteringIntensity,
+	bool bUnifiedVolumeSampling,
 	out float3 OutL)
 {
 	float3 Lighting = 0.0f;
@@ -159,12 +173,27 @@ float3 GetMegaLightsVolumeLighting(
 		LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
 #endif
 
-		float CombinedAttenuation = Attenuation * LightMask;
+		const float CombinedAttenuation = Attenuation * LightMask;
+
+		const float TranslucentyLightingScale = 1.0f / PI;
+		const float FogLightingScale = HenyeyGreensteinPhase(VolumePhaseG, dot(L, -CameraVector)) * VolumetricScatteringIntensity;
+
+		float LightingScale;
+
+		if (bUnifiedVolumeSampling)
+		{
+			LightingScale = max(FogLightingScale, TranslucentyLightingScale);
+		}
+		else
+		{
 #if TRANSLUCENCY_LIGHTING_VOLUME
-		Lighting += LightData.Color * LightFunctionColor * CombinedAttenuation / PI;
+			LightingScale = TranslucentyLightingScale;
 #else
-		Lighting += LightData.Color * LightFunctionColor * (HenyeyGreensteinPhase(VolumePhaseG, dot(L, -CameraVector)) * CombinedAttenuation * VolumetricScatteringIntensity);
+			LightingScale = FogLightingScale;
 #endif
+		}
+
+		Lighting += LightData.Color * LightFunctionColor * CombinedAttenuation * LightingScale;
 	}
 
 	return Lighting;
@@ -204,8 +233,8 @@ bool IsFroxelVisible(uint3 GridCoordinate, float FootprintMargin)
 {
 	if (UseHZBOcclusionTest != 0)
 	{
-		float MinTileZ = ComputeDepthFromZSlice(max(0, GridCoordinate.z + 0 - FootprintMargin));
-		float MaxTileZ = ComputeDepthFromZSlice(min(VolumeViewSize.z, GridCoordinate.z + 1 + FootprintMargin));
+		float MinTileZ = ComputeMegaLightsDepthFromZSlice(max(0, GridCoordinate.z + 0 - FootprintMargin));
+		float MaxTileZ = ComputeMegaLightsDepthFromZSlice(min(VolumeViewSize.z, GridCoordinate.z + 1 + FootprintMargin));
 
 		FScreenRect Rect = ComputeFroxelCullRect(GridCoordinate, MinTileZ, MaxTileZ, FootprintMargin);
 

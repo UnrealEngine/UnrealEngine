@@ -2387,6 +2387,11 @@ float ComputeZSliceFromDepth(float3 GridZParams, float SceneDepth)
 	return log2(SceneDepth * GridZParams.x + GridZParams.y) * GridZParams.z;
 }
 
+float ComputeNormalizedZSliceFromDepth(float3 GridZParams, float InvGridSizeZ, float SceneDepth)
+{
+	return ComputeZSliceFromDepth(GridZParams, SceneDepth) * InvGridSizeZ;
+}
+
 float ComputeDepthFromZSlice(float3 GridZParams, float ZSlice)
 {
 	float SliceDepth = (exp2(ZSlice / GridZParams.z) - GridZParams.y) / GridZParams.x;
