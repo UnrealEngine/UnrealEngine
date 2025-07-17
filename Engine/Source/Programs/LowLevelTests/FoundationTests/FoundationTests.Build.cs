@@ -66,6 +66,11 @@ public class FoundationTests : TestModuleRules
 				});
 		}
 
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateIncludePathModuleNames.AddRange(new string[]{ "SlateCore" });
+		}
+
 		if (Target.bBuildWithEditorOnlyData &&
 			(Target.Platform == UnrealTargetPlatform.Mac ||
 			 Target.Platform == UnrealTargetPlatform.Win64 ||
