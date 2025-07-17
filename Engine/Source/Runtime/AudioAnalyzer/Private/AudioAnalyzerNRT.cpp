@@ -81,6 +81,10 @@ bool UAudioAnalyzerNRTSettings::ShouldEventTriggerAnalysis(struct FPropertyChang
 /*****************************************************/
 /***********      UAudioAnalyzerNRT    ***************/
 /*****************************************************/
+void UAudioAnalyzerNRT::SetSound(USoundWave* InSound)
+{
+	Sound = InSound;
+}
 
 void UAudioAnalyzerNRT::PreEditChange(FProperty* PropertyAboutToChange)
 {
@@ -124,6 +128,8 @@ bool UAudioAnalyzerNRT::ShouldEventTriggerAnalysis(struct FPropertyChangedEvent 
 void UAudioAnalyzerNRT::AnalyzeAudio()
 {
 	AUDIO_ANALYSIS_LLM_SCOPE
+	
+	check(IsInGameThread());
 
 	// Create a new result id for this result.
 	FResultId ThisResultId = ++CurrentResultId;
@@ -209,6 +215,9 @@ UAudioAnalyzerNRTSettings* UAudioAnalyzerNRT::GetSettingsFromProperty(FProperty*
 
 void UAudioAnalyzerNRT::SetResult(FResultSharedPtr NewResult)
 {
+	check(IsInGameThread());
+
+	
 	FScopeLock ResultLock(&ResultCriticalSection);
 	Result = NewResult;
 	if (Result.IsValid())
@@ -220,10 +229,16 @@ void UAudioAnalyzerNRT::SetResult(FResultSharedPtr NewResult)
 		DurationInSeconds = 0.f;
 	}
 	Modify();
+#if WITH_EDITORONLY_DATA
+	OnAnalysisComplete.Broadcast();
+#endif
+	
+
 }
 
 void UAudioAnalyzerNRT::SetResultIfLatest(FResultSharedPtr NewResult, FResultId InResultId)
 {
+	
 	FScopeLock ResultLock(&ResultCriticalSection);
 	const FResultId ResultId = CurrentResultId.Load();
 
@@ -239,6 +254,9 @@ void UAudioAnalyzerNRT::SetResultIfLatest(FResultSharedPtr NewResult, FResultId 
 			DurationInSeconds = 0.f;
 		}
 		Modify();
+#if WITH_EDITORONLY_DATA
+		OnAnalysisComplete.Broadcast();
+#endif
 	}
 }
 
