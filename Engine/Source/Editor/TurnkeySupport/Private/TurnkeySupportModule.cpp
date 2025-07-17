@@ -1446,7 +1446,7 @@ static void MakeTurnkeyPlatformMenu(UToolMenu* ToolMenu, FName IniPlatformName, 
 			}
 		}
 
-
+		if (TargetPlatform != nullptr)
 		{
 			// gather all possible architectures
 			TArray<FString> Architectures;
