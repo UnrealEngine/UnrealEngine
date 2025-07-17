@@ -433,6 +433,13 @@ struct FInstancedPropertyBag
 	 */
 	UE_API void CopyMatchingValuesByID(const FInstancedPropertyBag& NewDescs);
 
+	/**
+	 * Copies matching property values from another bag of potentially mismatching layout.
+	 * The properties are matched between the bags based on the property name.
+	 * @param Other Reference to the bag to copy the values from
+	 */
+	UE_API void CopyMatchingValuesByName(const FInstancedPropertyBag& Other);
+
 	/** Returns number of the Properties in this Property Bag */
 	UE_API int32 GetNumPropertiesInBag() const;
 
