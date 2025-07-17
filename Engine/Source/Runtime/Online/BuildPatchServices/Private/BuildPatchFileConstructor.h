@@ -273,6 +273,8 @@ namespace BuildPatchServices
 
 		bool bAllowMultipleFilesInFlight = true;
 
+		bool bShouldLogNextDependencyWait = true;
+
 		// The size we expect for chunks. This should be used for estimation purposes, not anything requiring hard limits.
 		uint32 ExpectedChunkSize = 0;
 

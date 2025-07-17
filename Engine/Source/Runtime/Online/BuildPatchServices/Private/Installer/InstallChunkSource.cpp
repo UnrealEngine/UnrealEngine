@@ -41,6 +41,11 @@ namespace BuildPatchServices
 			// With multiple files in flight in the constructor we can be deleting a file at the same time as we are
 			// reading chunks for other files, which means we can hit OpenedFileHandles from multiple threads.
 			UE::TUniqueLock _(FileHandleLock);
+			TUniquePtr<FOpenedFile>* File = OpenedFileHandles.Find(FilePath);
+			if (File && (*File)->UsageCount != 0)
+			{
+				UE_LOG(LogInstallChunkSource, Error, TEXT("Tried to delete a file we're reading from! %s"), *FilePath);
+			}
 			OpenedFileHandles.Remove(FilePath);
 		}
 		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const override;
@@ -91,8 +96,17 @@ namespace BuildPatchServices
 		TSet<FGuid> AvailableInBuilds;
 		TArray<TPair<FString, FBuildPatchAppManifestRef>> InstallationSources;
 
+		// This is here to try and track down an unexplained crash where it looks like maybe we're hitting the
+		// same file during delete as we are during read (which shouldn't happen).
+		struct FOpenedFile
+		{
+			FOpenedFile(TUniquePtr<FArchive>&& InFileHandle) : FileHandle(MoveTemp(InFileHandle)) {}
+
+			TUniquePtr<FArchive> FileHandle;
+			std::atomic_int32_t UsageCount;
+		};
 		UE::FMutex FileHandleLock; // Protects OpenedFileHandles
-		TMap<FString, TUniquePtr<FArchive>> OpenedFileHandles;
+		TMap<FString, TUniquePtr<FOpenedFile>> OpenedFileHandles;
 
 		// The index (ChunkReferenceTracker->GetCurrentUsageIndex) at which our files will get deleted due to destructive install to make room for
 		// the new file. 
@@ -187,7 +201,8 @@ namespace BuildPatchServices
 			return [](bool) {return;};
 		}
 
-		// Must be run sequentially! No threaded protection provided.
+		// Must be run sequentially! No threaded protection provided. The expectation is that all process functions
+		// returned here must be run sequentially, and that the underlying file must not be deleted.
 		return [this, FoundInstallManifest, FoundInstallDirectory = *FoundInstallDirectory, DataId, DestinationBuffer, UserPtr, CompleteFn](bool bIsAborted)
 		{
 			ISpeedRecorder::FRecord ActivityRecord;
@@ -247,11 +262,11 @@ namespace BuildPatchServices
 				// We use the internal FArchive pointer so that we don't have to hold the file handle
 				// lock over the read - the uniqueptr might move around, but the managed pointer will not.
 				// We do know that our specific file won't get deleted until we are done.
-				FArchive* FileArchive = nullptr;
+				FOpenedFile* OpenedFile = nullptr;
 				{
 					FileHandleLock.Lock();
-					TUniquePtr<FArchive>* FileArchivePtr = OpenedFileHandles.Find(FullFilename);
-					if (FileArchivePtr == nullptr)
+					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(FullFilename);
+					if (OpenedFilePtr == nullptr)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);
 
@@ -262,27 +277,43 @@ namespace BuildPatchServices
 
 						if (NewReader.IsValid())
 						{
-							OpenedFileHandles.Add(FullFilename, MoveTemp(NewReader));
-							FileArchivePtr = OpenedFileHandles.Find(FullFilename);
+							TUniquePtr<FOpenedFile> NewOpenedFile = MakeUnique<FOpenedFile>(MoveTemp(NewReader));
+
+							OpenedFileHandles.Add(FullFilename, MoveTemp(NewOpenedFile));
+							OpenedFilePtr = OpenedFileHandles.Find(FullFilename);
 						}
 					}
-					if (FileArchivePtr)
+					if (OpenedFilePtr)
 					{
-						FileArchive = FileArchivePtr->Get();
+						OpenedFile = OpenedFilePtr->Get();
 					}
 					FileHandleLock.Unlock();
 				}
 
-				if (FileArchive == nullptr)
+				if (OpenedFile == nullptr)
 				{
 					Result = IInstallChunkSourceStat::ELoadResult::OpenFileFail;
 					break;
 				}
 
+				// Should only ever be one thread hitting files.
+				if (OpenedFile->UsageCount.fetch_add(1, std::memory_order_acq_rel) != 0)
+				{
+					UE_LOG(LogInstallChunkSource, Warning, TEXT("Invalid usage count in install source! %s"), *FileChunkPart.FileManifest->Filename);
+				}
+
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(Install_Serialize);
-					FileArchive->Seek(FileChunkPart.FileOffset);
-					FileArchive->Serialize((uint8*)DestinationBuffer.GetData() + FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
+					OpenedFile->FileHandle->Seek(FileChunkPart.FileOffset);
+
+					// We're hunting down some weird crashes where we can't tell if it's because our dest pointer is invalid or not,
+					// so do a silly check here to try and catch it if so.
+					{
+						uint8* BasePtr = (uint8*)DestinationBuffer.GetData() + FileChunkPart.ChunkPart->Offset;
+						BasePtr[0] = 0;
+						BasePtr[FileChunkPart.ChunkPart->Size-1] = 0;
+					}
+					OpenedFile->FileHandle->Serialize((uint8*)DestinationBuffer.GetData() + FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
 
 					ActivityRecord.Size += FileChunkPart.ChunkPart->Size;
 
@@ -297,6 +328,12 @@ namespace BuildPatchServices
 						break;
 					}
 					ChunkBlocks.Add(FileChunkPart.ChunkPart->Offset, FileChunkPart.ChunkPart->Size);
+				}
+
+				// Should only ever be one thread hitting files.
+				if (OpenedFile->UsageCount.fetch_add(-1, std::memory_order_acq_rel) != 1)
+				{
+					UE_LOG(LogInstallChunkSource, Warning, TEXT("Invalid usage count in install source post read! %s"), *FileChunkPart.FileManifest->Filename);
 				}
 
 				// The expectation is that we get the full chunk only once we've assembled all of the parts

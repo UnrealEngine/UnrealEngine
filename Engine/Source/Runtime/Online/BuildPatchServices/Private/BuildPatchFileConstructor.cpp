@@ -1490,7 +1490,8 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 		{
 			bHasInstallSource = true;
 
-			// We need to set up a dependency chain so that files can know when they can start.			
+			// We need to set up a dependency chain so that files can know when they can start. We can't start constructing a file
+			// that needs parts from a file that isn't done as the patch authoring tool expects the file to be done.
 			TMap<FStringView, int32> FileToIndexMap;
 			FileToIndexMap.Reserve(Configuration.ConstructList.Num());
 			for (int32 FileConstructIndex = 0; FileConstructIndex < Configuration.ConstructList.Num(); FileConstructIndex++)
@@ -1501,7 +1502,7 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 
 			for (int32 FileConstructIndex = 0; FileConstructIndex < Configuration.ConstructList.Num(); FileConstructIndex++)
 			{
-				FFileToConstruct& FileToConstruct = ConstructionList[FileConstructIndex];				
+				FFileToConstruct& FileToConstruct = ConstructionList[FileConstructIndex];
 				if (!FileToConstruct.FileManifest)
 				{
 					continue;
@@ -1536,7 +1537,14 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 						);
 					}
 				}
-			}			
+
+				if (FileToConstruct.LatestDependentInstallSource >= 0)
+				{
+					UE_LOG(LogBuildPatchServices, Display, TEXT("File: %s can't start until %s finishes"), 
+						*Configuration.ConstructList[FileConstructIndex],
+						*Configuration.ConstructList[FileToConstruct.LatestDependentInstallSource]);
+				}
+			}
 		}
 	}
 
@@ -2931,6 +2939,9 @@ void FBuildPatchFileConstructor::OpenFileToConstruct(FFileConstructionState& Cur
 
 void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState& CurrentFile)
 {
+	UE_LOG(LogBuildPatchServices, Display, TEXT("Completing: %s"), *CurrentFile.BuildFilename);
+	bShouldLogNextDependencyWait = true;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(Constructor_CompleteFile);
 	if (!CurrentFile.bSkippedConstruction)
 	{
@@ -3660,6 +3671,19 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 									// are safe.
 									if (ActiveFileCount && ActiveFiles[0]->ConstructionIndex <= ConstructionList[IndexToConstruct].LatestDependentInstallSource)
 									{
+										if (bShouldLogNextDependencyWait)
+										{
+											bShouldLogNextDependencyWait = false;
+
+											UE_LOG(LogBuildPatchServices, Display, TEXT("Delaying %s, active head is %s, waiting for %s %d/%d"), 
+												*Configuration.ConstructList[IndexToConstruct],
+												*Configuration.ConstructList[ActiveFiles[0]->ConstructionIndex],
+												*Configuration.ConstructList[ConstructionList[IndexToConstruct].LatestDependentInstallSource],
+												ActiveFiles[0]->ConstructionIndex,
+												ConstructionList[IndexToConstruct].LatestDependentInstallSource
+											);
+										}
+
 										bDelayForDependencies = true;
 									}
 								}
@@ -3685,7 +3709,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 
 									TRACE_BOOKMARK(TEXT("Starting File: %s [%u]"), *AnotherFile->BuildFilename, AnotherFile->FileManifest->ChunkParts.Num());
 
-									UE_LOG(LogBuildPatchServices, Verbose, TEXT("Starting File: %s [%s bytes, %d chunks], New ActiveFileCount = %d"), 
+									UE_LOG(LogBuildPatchServices, Display, TEXT("Starting File: %s [%s bytes, %d chunks], New ActiveFileCount = %d"), 
 										   *AnotherFile->BuildFilename, 
 										   *FormatNumber(AnotherFile->FileManifest->FileSize),
 										   AnotherFile->FileManifest->ChunkParts.Num(),
@@ -3711,10 +3735,6 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 										ActiveFiles.Push(MoveTemp(AnotherFile));
 									}
 								} // end if not delaying for dependencies
-								else
-								{
-									UE_LOG(LogBuildPatchServices, Verbose, TEXT("Delaying %s due to incomplete dependencies"), *Configuration.ConstructList[IndexToConstruct]);
-								}
 
 								// If we are delaying for dependencies we fall through here with FileToStart = nullptr
 								// and nothing happens until we check again when the construct thread is woken up again.
