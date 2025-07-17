@@ -5966,13 +5966,13 @@ void FAssetRegistryImpl::Serialize(FArchive& Ar, Impl::FEventContext& EventConte
 }
 
 /** Append the assets from the incoming state into our own */
-void UAssetRegistryImpl::AppendState(const FAssetRegistryState& InState)
+void UAssetRegistryImpl::AppendState(const FAssetRegistryState& InState, UE::AssetRegistry::EAppendMode AppendMode)
 {
 	UE::AssetRegistry::Impl::FEventContext EventContext;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.AppendState(EventContext, InState, FAssetRegistryState::EInitializationMode::Append, /*bEmitAssetEvents*/true);
+		GuardedData.AppendState(EventContext, InState, AppendMode, /*bEmitAssetEvents*/true);
 	}
 	Broadcast(EventContext);
 }
@@ -5997,6 +5997,7 @@ void FAssetRegistryImpl::AppendState(Impl::FEventContext& EventContext, const FA
 		AppendResultPtr);
 
 	CachePathsFromState(EventContext, InState);
+	CachedPathTree.Shrink();
 
 	if (AppendResultPtr)
 	{
@@ -6018,9 +6019,22 @@ void FAssetRegistryImpl::CachePathsFromState(Impl::FEventContext& EventContext, 
 	// Refreshes ClassGeneratorNames if out of date due to module load
 	CollectCodeGeneratorClasses();
 
+#if WITH_EDITOR
+	const FAssetRegistrySerializationOptions& Options = DevelopmentSerializationOptions;
+#else
+	const FAssetRegistrySerializationOptions& Options = SerializationOptions;
+#endif
+
 	// Add paths to cache
-	InState.EnumerateAllAssets([this, &EventContext](const FAssetData& AssetData)
+	InState.EnumerateAllAssets([this, &Options, &EventContext](const FAssetData& AssetData)
 	{
+		if (Options.bFilterAssetDataWithNoTags && AssetData.TagsAndValues.Num() == 0 &&
+			!FPackageName::IsLocalizedPackage(WriteToString<256>(AssetData.PackageName)))
+		{
+			// based on current serialization settings this should be skipped.
+			return;
+		}
+
 		AddAssetPath(EventContext, AssetData.PackagePath);
 
 		// Populate the class map if adding blueprint

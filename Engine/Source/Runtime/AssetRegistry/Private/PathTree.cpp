@@ -245,3 +245,9 @@ bool FPathTree::EnumerateSubPaths(FName BasePath, TFunctionRef<bool(FName)> Call
 
 	return true;
 }
+
+void FPathTree::Shrink()
+{
+	ParentPathToChildPaths.Shrink();
+	ChildPathToParentPath.Shrink();
+}

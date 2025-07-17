@@ -127,6 +127,17 @@ struct FSetManageReferencesContext
 	TPimplPtr<FSetManageReferencesScratch> Scratch;
 };
 
+/**
+ * Enum controlling how FAssetRegistryStates are merged during Append functions, e.g. when adding plugin's serialized AssetRegistry into global AssetRegistry.
+ */
+enum class EAppendMode
+{
+	Rebuild,
+	OnlyUpdateExisting,
+	Append,
+	OnlyUpdateNew,
+};
+
 } // namespace UE::AssetRegistry
 
 USTRUCT(BlueprintType)
@@ -1016,7 +1027,7 @@ public:
 	virtual void Serialize(FStructuredArchive::FRecord Record) = 0;
 
 	/** Append the assets from the incoming state into our own */
-	virtual void AppendState(const FAssetRegistryState& InState) = 0;
+	virtual void AppendState(const FAssetRegistryState& InState, UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) = 0;
 
 	/** Returns memory size of entire registry, optionally logging sizes */
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const = 0;

@@ -451,6 +451,13 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 			continue;
 		}
 
+		if (Options.bFilterAssetDataWithNoTags && AssetData.TagsAndValues.Num() == 0 &&
+			!FPackageName::IsLocalizedPackage(WriteToString<256>(AssetData.PackageName)))
+		{
+			// based on current serialization settings this should be skipped.
+			continue;
+		}
+
 		// Filter asset registry tags now
 		FAssetDataTagMap LocalTagsAndValues;
 		FAssetRegistryState::FilterTags(AssetData.TagsAndValues, LocalTagsAndValues,

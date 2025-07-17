@@ -181,16 +181,7 @@ public:
 	FAssetRegistryState& operator=(const FAssetRegistryState&) = delete;
 	ASSETREGISTRY_API FAssetRegistryState& operator=(FAssetRegistryState&& O);
 
-	/**
-	 * Enum controlling how we initialize this state
-	 */
-	enum class EInitializationMode
-	{
-		Rebuild,
-		OnlyUpdateExisting,
-		Append,
-		OnlyUpdateNew,
-	};
+	using EInitializationMode = UE::AssetRegistry::EAppendMode;
 
 	/**
 	 * Does the given path contain assets?

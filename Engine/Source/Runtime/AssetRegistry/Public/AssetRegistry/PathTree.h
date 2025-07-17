@@ -39,6 +39,9 @@ public:
 	/** Recursively enumerates all child paths from the specified base path relative to this node */
 	ASSETREGISTRY_API bool EnumerateSubPaths(FName BasePath, TFunctionRef<bool(FName)> Callback, bool bRecurse = true) const;
 
+	/** Shrinks the internal structures reducing the memory they use. */
+	ASSETREGISTRY_API void Shrink();
+
 	int32 NumPaths() const
 	{
 		return ParentPathToChildPaths.Num();
