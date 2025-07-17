@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "MaterialX/InterchangeMaterialXTranslator.h"
-#include "InterchangeManager.h"
 #include "InterchangeTranslatorHelper.h"
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 #include "Nodes/InterchangeSourceNode.h"
+#include "UDIMUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMaterialXTranslator)
 
@@ -61,21 +61,26 @@ bool UInterchangeMaterialXTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const
 {
+	return GetTexturePayloadData(PayloadKey, AlternateTexturePath, Results, AnalyticsHelper);
+}
+
+TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath, UInterchangeResultsContainer* InResults, TSharedPtr<UE::Interchange::FAnalyticsHelper> InAnalyticsHelper)
+{
 	FString Filename = PayloadKey;
 	TextureCompressionSettings CompressionSettings = TextureCompressionSettings::TC_Default;
 
 #if WITH_EDITOR
-	if(int32 IndexTextureCompression; PayloadKey.FindChar(FMaterialXManager::TexturePayloadSeparator, IndexTextureCompression))
+	if (int32 IndexTextureCompression; PayloadKey.FindChar(FMaterialXManager::TexturePayloadSeparator, IndexTextureCompression))
 	{
 		Filename = PayloadKey.Mid(0, IndexTextureCompression);
 		CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
 	}
 #endif
 
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results, AnalyticsHelper);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, InResults, InAnalyticsHelper);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
-	if(!ensure(TextureTranslator))
+	if (!ensure(TextureTranslator))
 	{
 		return TOptional<UE::Interchange::FImportImage>();
 	}
@@ -84,10 +89,78 @@ TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTex
 
 	TOptional<UE::Interchange::FImportImage> TexturePayloadData = TextureTranslator->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
 
-	if(TexturePayloadData.IsSet())
+	if (TexturePayloadData.IsSet())
 	{
 		TexturePayloadData.GetValue().CompressionSettings = CompressionSettings;
 	}
 
 	return TexturePayloadData;
+}
+
+TOptional<UE::Interchange::FImportBlockedImage> UInterchangeMaterialXTranslator::GetBlockedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const
+{
+	return GetBlockedTexturePayloadData(PayloadKey, AlternateTexturePath, Results, AnalyticsHelper);
+}
+
+TOptional<UE::Interchange::FImportBlockedImage> UInterchangeMaterialXTranslator::GetBlockedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath, UInterchangeResultsContainer* InResults, TSharedPtr<UE::Interchange::FAnalyticsHelper> InAnalyticsHelper)
+{
+	using namespace UE::Interchange;
+	using namespace UE::TextureUtilitiesCommon;
+
+	FString Filename = PayloadKey;
+	TextureCompressionSettings CompressionSettings = TextureCompressionSettings::TC_Default;
+
+#if WITH_EDITOR
+	if (int32 IndexTextureCompression; PayloadKey.FindChar(FMaterialXManager::TexturePayloadSeparator, IndexTextureCompression))
+	{
+		Filename = PayloadKey.Mid(0, IndexTextureCompression);
+		CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
+	}
+#endif
+
+	FImportBlockedImage BlockedImage;
+	BlockedImage.CompressionSettings = CompressionSettings;
+
+	TMap<int32, FString> UDIMBlocks = GetUDIMBlocksFromSourceFile(Filename, DefaultUdimRegexPattern);
+
+	TArray<FImportImage> Images;
+	Images.Reserve(UDIMBlocks.Num());
+
+	for (const TPair<int32, FString>& Pair : UDIMBlocks)
+	{
+		const int32 IndexUDIM = Pair.Get<0>();
+		const FString& FilenameUDIM = Pair.Get<1>();
+
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilenameUDIM, InResults, InAnalyticsHelper);
+		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
+
+		// should we stop if one of the UDIM image is broken?
+		if (!ensure(TextureTranslator))
+		{
+			continue;
+		}
+
+		AlternateTexturePath = FilenameUDIM;
+		TOptional<UE::Interchange::FImportImage> TexturePayloadData = TextureTranslator->GetTexturePayloadData(FilenameUDIM, AlternateTexturePath);
+
+		if (TexturePayloadData.IsSet())
+		{
+			const FImportImage& Image = Images.Emplace_GetRef(MoveTemp(*TexturePayloadData));
+			BlockedImage.Format = Image.Format;
+
+			int32 BlockX = INDEX_NONE, BlockY = INDEX_NONE;
+			ExtractUDIMCoordinates(IndexUDIM, BlockX, BlockY);
+
+			if (BlockX == INDEX_NONE || BlockY == INDEX_NONE)
+			{
+				continue;
+			}
+
+			BlockedImage.InitBlockFromImage(BlockX, BlockY, Image);
+		}
+	}
+
+	BlockedImage.MigrateDataFromImagesToRawData(Images);
+
+	return BlockedImage;
 }

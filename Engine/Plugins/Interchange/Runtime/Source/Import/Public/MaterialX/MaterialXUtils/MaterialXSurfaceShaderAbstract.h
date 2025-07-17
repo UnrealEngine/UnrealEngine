@@ -403,6 +403,7 @@ protected:
 				else
 				{
 					Filepath = InputFile->hasValue() ? InputFile->getValueString().c_str() : InputFile->getInterfaceInput()->getValueString().c_str();
+					Filepath.ReplaceInline(TEXT(".<UDIM>."), TEXT(".1001."));
 					const FString FilePrefix = GetFilePrefix(InputFile);
 					Filepath = FPaths::Combine(FilePrefix, Filepath);
 				}
