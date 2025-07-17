@@ -24,14 +24,14 @@ public:
 
 	using ToolkitHostType = SChaosVDMainTab;
 
-	static FChaosVDModule& Get();
+	CHAOSVD_API static FChaosVDModule& Get();
 
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
 	/** Returns the Trace manager instance used by CVD */
-	TSharedPtr<FChaosVDTraceManager>& GetTraceManager() { return ChaosVDTraceManager; }
+	CHAOSVD_API TSharedPtr<FChaosVDTraceManager>& GetTraceManager() { return ChaosVDTraceManager; }
 
 	/** Spawns a new instance of CVD */
 	void SpawnCVDTab();

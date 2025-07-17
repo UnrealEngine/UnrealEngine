@@ -39,7 +39,7 @@ class FChaosVDTraceProvider : public TraceServices::IProvider, public TraceServi
 {
 public:
 	
-	static FName ProviderName;
+	CHAOSVD_API static FName ProviderName;
 
 	CHAOSVD_API FChaosVDTraceProvider(TraceServices::IAnalysisSession& InSession);
 
@@ -124,9 +124,10 @@ private:
 	/** Gathers any solver id from solver data that is not fully processed yet but that will be valid for the provided game frame data later on */
 	void GetAvailablePendingSolverIDsAtGameFrame(const TSharedRef<FChaosVDGameFrameData>& InProcessedGameFrameData, TArray<int32, TInlineAllocator<16>>& OutSolverIDs);
 
-	FString GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet);
-
 public:
+
+	CHAOSVD_API FString GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet) const;
+
 	CHAOSVD_API int32 RemapSolverID(int32 SolverID);
 
 	virtual void BeginEdit() const override{};
@@ -162,6 +163,11 @@ public:
 	int64 GetDataProcessedSoFarNum() const
 	{
 		return DataProcessedSoFarCounter;
+	}
+
+	const TSet<FString>& GetTypesFailedToSerialize() const
+	{
+		return TypesFailedToSerialize;
 	}
 
 private:

@@ -109,7 +109,7 @@ void FChaosVDTraceProvider::GetAvailablePendingSolverIDsAtGameFrame(const TShare
 	}
 }
 
-FString FChaosVDTraceProvider::GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet)
+FString FChaosVDTraceProvider::GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet) const
 {
 	FString FormattedString = TEXT("");
 	for (const FString& ListEntry : StringsSet)
