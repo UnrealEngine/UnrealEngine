@@ -56,7 +56,7 @@ public class BuildStorageTool : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
-			RuntimeDependencies.Add("$(EngineDir)/Content/SlateFileDialogs/Icons/...*.png", StagedFileType.UFS);
+			RuntimeDependencies.Add("$(EngineDir)/Content/SlateFileDialogs/...*.png", StagedFileType.UFS);
 		}
 	}
 }
