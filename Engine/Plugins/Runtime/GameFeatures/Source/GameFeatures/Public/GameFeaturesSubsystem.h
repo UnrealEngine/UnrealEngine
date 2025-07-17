@@ -5,7 +5,6 @@
 #include "Containers/Union.h"
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
-#include "IO/IoStoreOnDemand.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
 #include "GameFeaturesSubsystem.generated.h"
@@ -693,7 +692,8 @@ public:
 	/** 
 	 * Pre-install any required game feature data, which can be useful for larger payloads. 
 	 * This does not instantiate any GFP although it is safe to do so before this finishes. 
-	*/
+	 * This doesn't not resolve any dependencies, PluginURLs should contain all dependencies.
+	 */
 	UE_API TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
 		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
 	friend struct FGameFeaturePluginPredownloadContext;
