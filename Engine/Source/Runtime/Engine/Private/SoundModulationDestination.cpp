@@ -296,6 +296,11 @@ namespace Audio
 		UpdateModulatorsInternal(MoveTemp(ProxySettings));
 	}
 
+	void FModulationDestination::ClearModulators()
+	{
+		DestinationData->ResetHandles();
+	}
+
 	void FModulationDestination::FModulationDestinationData::SetHandles(TSet<FModulatorHandle>&& NewHandles)
 	{
 		FScopeLock Lock(&HandleCritSection);

@@ -198,6 +198,8 @@ namespace Audio
 			ENGINE_API void UpdateModulators(const TSet<TObjectPtr<USoundModulatorBase>>& InModulators);
 			ENGINE_API void UpdateModulators(const TSet<USoundModulatorBase*>& InModulators);
 			ENGINE_API void UpdateModulators(const TSet<const USoundModulatorBase*>& InModulators);
+		
+			ENGINE_API void ClearModulators();
 
 	private:
 			ENGINE_API void UpdateModulatorsInternal(TArray<TUniquePtr<Audio::IModulatorSettings>>&& ProxySettings);

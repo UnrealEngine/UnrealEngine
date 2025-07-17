@@ -1245,6 +1245,10 @@ namespace Audio
 			{
 				bIsCurrentlyDisabled = true;
 
+				VolumeMod.ClearModulators();
+				WetLevelMod.ClearModulators();
+				DryLevelMod.ClearModulators();
+				
 				UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
 					TEXT("Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %s"), 
 					MixerSourceVoices.Num(),
@@ -1261,6 +1265,14 @@ namespace Audio
 
 		if (bIsCurrentlyDisabled)
 		{
+			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
+			{
+				const TSet<TObjectPtr<USoundModulatorBase>>& VolumeModulator = SoundSubmix->OutputVolumeModulation.Modulators;
+				const TSet<TObjectPtr<USoundModulatorBase>>& WetLevelModulator = SoundSubmix->WetLevelModulation.Modulators;
+				const TSet<TObjectPtr<USoundModulatorBase>>& DryLevelModulator = SoundSubmix->DryLevelModulation.Modulators;
+				UpdateModulationSettings(VolumeModulator, WetLevelModulator, DryLevelModulator);
+			}
+			
 			bIsCurrentlyDisabled = false;
 			UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, TEXT("Submix Re-Enabled: %s"), *SubmixName);
 		}
