@@ -3074,3 +3074,84 @@ bool UE::Geometry::GetTriangleSelectionFrame(
 
 	return true;
 }
+
+void UE::Geometry::TaperPerTriangleValues(const UE::Geometry::FDynamicMesh3& Mesh,
+	const TSet<int32>& TriangleROI,
+	TFunction<int32(int32)> ValueForTriangleFunc,
+	TArray<int>& OutTriangleValues)
+{
+	using namespace UE::Geometry;
+
+	OutTriangleValues.SetNum(Mesh.MaxTriangleID());
+	for (const int32 TriangleIndex : Mesh.TriangleIndicesItr())
+	{
+		if (Mesh.IsTriangle(TriangleIndex))
+		{
+			OutTriangleValues[TriangleIndex] = ValueForTriangleFunc(TriangleIndex);
+		}
+	}
+
+	// If a triangle is on the boundary of a mesh or on the boundary of the selection region, set its level to zero
+	for (int32 TriangleID = 0; TriangleID < Mesh.MaxTriangleID(); ++TriangleID)
+	{
+		if (Mesh.IsTriangle(TriangleID))
+		{
+			bool bTriangleShouldHaveLevel = true;
+
+			const FIndex3i Tri = Mesh.GetTriangle(TriangleID);
+			for (int32 TriVertIndex = 0; TriVertIndex < 3; ++TriVertIndex)
+			{
+				const int32 VertexID = Tri[TriVertIndex];
+				if (Mesh.IsBoundaryVertex(VertexID))
+				{
+					bTriangleShouldHaveLevel = false;
+					break;
+				}
+
+				for (const int32 IncidentEdgeID : Mesh.VtxEdgesItr(VertexID))
+				{
+					const FIndex2i EdgeTriangles = Mesh.GetEdgeT(IncidentEdgeID);
+					if (!TriangleROI.Contains(EdgeTriangles[0]) || !TriangleROI.Contains(EdgeTriangles[1]))
+					{
+						bTriangleShouldHaveLevel = false;
+						break;
+					}
+				}
+			}
+
+			if (!bTriangleShouldHaveLevel)
+			{
+				OutTriangleValues[TriangleID] = 0;
+			}
+		}
+	}
+
+	// TODO: This could be slow in the worst case. Maybe swap out for a BFS
+	bool bChanged = true;
+	while (bChanged)
+	{
+		bChanged = false;
+
+		for (int32 TriID : Mesh.TriangleIndicesItr())
+		{
+			int32 LowestNeighborLevel = ValueForTriangleFunc(TriID);
+			const FIndex3i Tri = Mesh.GetTriangle(TriID);
+			for (int32 TriVertIndex = 0; TriVertIndex < 3; ++TriVertIndex)
+			{
+				for (const int32 NeighborTri : Mesh.VtxTrianglesItr(Tri[TriVertIndex]))
+				{
+					if (Mesh.IsTriangle(NeighborTri) && TriangleROI.Contains(NeighborTri))
+					{
+						LowestNeighborLevel = FMath::Min(LowestNeighborLevel, OutTriangleValues[NeighborTri]);
+					}
+				}
+			}
+
+			if (OutTriangleValues[TriID] > LowestNeighborLevel + 1 && LowestNeighborLevel + 1 <= ValueForTriangleFunc(TriID))
+			{
+				OutTriangleValues[TriID] = LowestNeighborLevel + 1;
+				bChanged = true;
+			}
+		}
+	}
+}
