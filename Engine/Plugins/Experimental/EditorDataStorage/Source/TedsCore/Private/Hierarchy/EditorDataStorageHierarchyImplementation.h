@@ -27,6 +27,7 @@ namespace UE::Editor::DataStorage
 		const FTedsHierarchyAccessInterface* GetAccessInterface(FHierarchyHandle) const;
 	private:
 		void RegisterObservers(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
+		void RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 		
 		struct FRegisteredHierarchy
 		{
@@ -34,6 +35,7 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* ChildTag;
 			const UScriptStruct* ParentTag;
 			const UScriptStruct* HierarchyData;
+			const UScriptStruct* UnresolvedParentColumn;
 			TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface;
 		};
 
@@ -51,6 +53,7 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* ChildTag;
 			const UScriptStruct* ParentTag;
 			const UScriptStruct* HierarchyData;
+			const UScriptStruct* UnresolvedParentColumn;
 		};
 		
 		explicit FTedsHierarchyAccessInterface(const FConstructParams& Params);
@@ -58,8 +61,10 @@ namespace UE::Editor::DataStorage
 		const UScriptStruct* GetChildTagType() const;
 		const UScriptStruct* GetParentTagType() const;
 		const UScriptStruct* GetHierarchyDataColumnType() const;
-		
+		const UScriptStruct* GetUnresolvedParentColumnType() const;
+
 		void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const;
+		void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const;
 		
 		bool HasChildren(const ICoreProvider& Context, RowHandle Row) const;
@@ -71,19 +76,24 @@ namespace UE::Editor::DataStorage
 		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const;
 		
 		void SetParentRow(IQueryContext& Context, RowHandle Target, RowHandle Parent) const;
+		void SetUnresolvedParent(IQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const IQueryContext& Context, RowHandle Target) const;
 		void SetParentRow(ISubqueryContext& Context, RowHandle Target, RowHandle Parent) const;
+		void SetUnresolvedParent(ISubqueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const ISubqueryContext& Context, RowHandle Target) const;
 		void SetParentRow(IDirectQueryContext& Context, RowHandle Target, RowHandle Parent) const;
+		void SetUnresolvedParent(IDirectQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const IDirectQueryContext& Context, RowHandle Target) const;
 
 	private:
 
 		void SetParent(ICommonQueryContext& Context, RowHandle Target, RowHandle Parent) const;
+		void SetUnresolvedParent(ICommonQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParent(const ICommonQueryContext& Context, RowHandle Target) const;
 		
 		const UScriptStruct* ChildTag;
 		const UScriptStruct* ParentTag;
 		const UScriptStruct* HierarchyDataColumnType;
+		const UScriptStruct* UnresolvedParentColumnType;
 	};
 }

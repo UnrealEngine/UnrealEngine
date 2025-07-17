@@ -1111,6 +1111,15 @@ void UEditorDataStorage::SetParentRow(UE::Editor::DataStorage::FHierarchyHandle 
 	}
 }
 
+void UEditorDataStorage::SetUnresolvedParent(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,
+	UE::Editor::DataStorage::FMapKey ParentId, FName MappingDomain)
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		AccessInterface->SetUnresolvedParent(this, Target, ParentId, MappingDomain);
+	}
+}
+
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetParentRow(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
 	UE::Editor::DataStorage::RowHandle Target) const
 {

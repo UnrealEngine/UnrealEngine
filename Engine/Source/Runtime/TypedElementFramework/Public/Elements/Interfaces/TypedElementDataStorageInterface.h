@@ -396,6 +396,17 @@ public:
 		RowHandle Target,
 		RowHandle Parent) = 0;
 
+	/**
+	 * Establishes a parent relationship between the Target row and a Parent that is not registered in TEDS yet.
+	 * Every frame, TEDS will attempt to resolve the missing relation by looking up the parent using TEDS Mapping.
+	 * An optional MaxFrameCount can be specified, which will be decremented every frame until the potential relationship is discarded
+	 */
+	virtual void SetUnresolvedParent(
+		FHierarchyHandle InHierarchyHandle,
+		RowHandle Target,
+		FMapKey ParentId,
+		FName MappingDomain) = 0;
+
 	// Gets the parent of a target, if there is one
 	virtual RowHandle GetParentRow(FHierarchyHandle InHierarchyHandle, RowHandle Target) const = 0;
 	

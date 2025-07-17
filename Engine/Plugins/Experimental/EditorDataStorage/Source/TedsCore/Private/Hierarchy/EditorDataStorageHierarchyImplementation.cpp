@@ -79,6 +79,16 @@ namespace UE::Editor::DataStorage
 			};
 			return InProvider->GenerateDynamicColumn(Desc);
 		}();
+
+		const UScriptStruct* UnresolvedParentColumn = [InProvider, &RegistrationParams]()
+		{
+			FDynamicColumnDescription Desc
+			{
+				.TemplateType = FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(),
+				.Identifier = RegistrationParams.Name
+			};
+			return InProvider->GenerateDynamicColumn(Desc);
+		}();
 		
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface = [&]()
 		{
@@ -86,7 +96,8 @@ namespace UE::Editor::DataStorage
 			{
 				.ChildTag = ChildTag,
 				.ParentTag = ParentTag,
-				.HierarchyData = HierarchyData
+				.HierarchyData = HierarchyData,
+				.UnresolvedParentColumn = UnresolvedParentColumn
 			};
 			return MakeUnique<FTedsHierarchyAccessInterface>(Params);
 		}();
@@ -97,6 +108,7 @@ namespace UE::Editor::DataStorage
 			.ChildTag = ChildTag,
 			.ParentTag = ParentTag,
 			.HierarchyData = HierarchyData,
+			.UnresolvedParentColumn = UnresolvedParentColumn,
 			.AccessInterface = MoveTemp(AccessInterface)
 		};
 
@@ -107,6 +119,7 @@ namespace UE::Editor::DataStorage
 		
 		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		RegisterObservers(*DataStorage, HierarchyHandle);
+		RegisterProcessors(*DataStorage, HierarchyHandle);
 		
 		return HierarchyHandle;
 	}
@@ -144,7 +157,7 @@ namespace UE::Editor::DataStorage
 		using namespace UE::Editor::DataStorage::Queries;
 
 		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
-		check(Hierarchy != nullptr);
+		checkf(Hierarchy, TEXT("Couldn't find hierarchy that was just registered, observers for the hierarchy could not be registered successfully"));
 
 		QueryHandle Subquery = DataStorage.RegisterQuery(
 				Select()
@@ -249,6 +262,42 @@ namespace UE::Editor::DataStorage
 		.Compile());
 	}
 
+	void FTedsHierarchyRegistrar::RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+		checkf(Hierarchy, TEXT("Couldn't find hierarchy that was just registered, processors for the hierarchy could not be registered successfully"));
+		
+		CoreProvider.RegisterQuery(
+		Select(
+			TEXT("Resolve hierarchy rows"),
+			FProcessor(EQueryTickPhase::PrePhysics, CoreProvider.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			[this, Handle](IQueryContext& Context, RowHandle Row)
+			{
+				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+				
+				FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParentColumn;
+				{
+					const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
+					check(RowIndexInChunk != INDEX_NONE);
+					void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(Hierarchy->UnresolvedParentColumn);
+					uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->UnresolvedParentColumn->GetStructureSize());
+					UnresolvedParentColumn = reinterpret_cast<FEditorDataHierarchyUnresolvedParent_Template*>(HierarchyDataComponentObjectAddress);
+				}
+				
+				RowHandle ParentRow = Context.LookupMappedRow(UnresolvedParentColumn->MappingDomain, UnresolvedParentColumn->ParentId);
+				if (Context.IsRowAvailable(ParentRow))
+				{
+					Context.SetParentRow(Row, ParentRow);
+					Context.RemoveColumns(Row, {Hierarchy->UnresolvedParentColumn});
+				}
+			})
+		.AccessesHierarchy(Hierarchy->Name)
+		.ReadWrite(Hierarchy->UnresolvedParentColumn)
+		.Compile());
+	}
+
 	const FTedsHierarchyRegistrar::FRegisteredHierarchy* FTedsHierarchyRegistrar::FindRegisteredHierarchy(const FHierarchyHandle& Handle)
 	{
 		int32 Index = GetHandleIndex(Handle);
@@ -263,6 +312,7 @@ namespace UE::Editor::DataStorage
 		: ChildTag(Params.ChildTag)
 		, ParentTag(Params.ParentTag)
 		, HierarchyDataColumnType(Params.HierarchyData)
+		, UnresolvedParentColumnType(Params.UnresolvedParentColumn)
 	{
 		check(HierarchyDataColumnType->IsChildOf(FEditorDataHierarchyData_Template::StaticStruct()));
 	}
@@ -281,7 +331,12 @@ namespace UE::Editor::DataStorage
 	{
 		return HierarchyDataColumnType;
 	}
-	
+
+	const UScriptStruct* FTedsHierarchyAccessInterface::GetUnresolvedParentColumnType() const
+	{
+		return UnresolvedParentColumnType;
+	}
+
 	bool FTedsHierarchyAccessInterface::HasChildren(const ICoreProvider& Context, RowHandle Row) const
 	{
 		const FEditorDataHierarchyData_Template* Hierarchy = static_cast<const FEditorDataHierarchyData_Template*>(Context.GetColumnData(Row, HierarchyDataColumnType));
@@ -317,6 +372,7 @@ namespace UE::Editor::DataStorage
 	void FTedsHierarchyAccessInterface::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
 	{
 		CoreProvider->RemoveColumn(Target, ChildTag);
+		CoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);
 
 		auto AddHierarchyDataColumn = [this](ICoreProvider* CoreProvider, RowHandle Row, RowHandle ParentRow)
 		{
@@ -389,6 +445,27 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void FTedsHierarchyAccessInterface::SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		const UScriptStruct* UnresolvedParentColumn = GetUnresolvedParentColumnType();
+		
+		CoreProvider->AddColumnData(
+				Target,
+				UnresolvedParentColumn,
+				[ParentId, MappingDomain](void* Dest, const UScriptStruct& ColumnType)
+				{
+					ColumnType.InitializeStruct(Dest);
+					FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParentColumn = static_cast<FEditorDataHierarchyUnresolvedParent_Template*>(Dest);
+					UnresolvedParentColumn->ParentId = ParentId;
+					UnresolvedParentColumn->MappingDomain = MappingDomain;
+				},
+				[](const UScriptStruct& ColumnType, void* Destination, void* Source)
+				{
+					ColumnType.CopyScriptStruct(Destination, Source);
+				}
+			);
+	}
+
 	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const
 	{
 		const UScriptStruct* HierarchyDataColumn = GetHierarchyDataColumnType();
@@ -430,6 +507,21 @@ namespace UE::Editor::DataStorage
 		}
 	};
 
+	// Deferred command to set the unresolved parent of a target row
+	struct FSetUnresolvedParentCommand
+	{
+		RowHandle Target;
+		FMapKey ParentId;
+		FName MappingDomain;
+		const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
+		ICoreProvider* CoreProvider = nullptr;
+
+		void operator()() const
+		{
+			HierarchyAccessInterface->SetUnresolvedParent(CoreProvider, Target, ParentId, MappingDomain);
+		}
+	};
+
 	
 	void FTedsHierarchyAccessInterface::SetParent(ICommonQueryContext& Context, RowHandle Target, RowHandle Parent) const
 	{
@@ -439,6 +531,18 @@ namespace UE::Editor::DataStorage
 		Command.HierarchyAccessInterface = this;
 		Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		Context.PushCommand(MoveTemp(Command));
+	}
+	
+
+	void FTedsHierarchyAccessInterface::SetUnresolvedParent(ICommonQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		FSetUnresolvedParentCommand Command;
+		Command.ParentId = ParentId;
+		Command.Target = Target;
+		Command.MappingDomain = MappingDomain;
+		Command.HierarchyAccessInterface = this;
+		Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		Context.PushCommand(MoveTemp(Command));	
 	}
 
 	RowHandle FTedsHierarchyAccessInterface::GetParent(const ICommonQueryContext& Context, RowHandle Target) const
@@ -471,6 +575,11 @@ namespace UE::Editor::DataStorage
 		SetParent(static_cast<ICommonQueryContext&>(Context), Target, Parent);
 	}
 
+	void FTedsHierarchyAccessInterface::SetUnresolvedParent(IQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		SetUnresolvedParent(static_cast<ICommonQueryContext&>(Context), Target, ParentId, MappingDomain);
+	}
+
 	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const IQueryContext& Context, RowHandle Target) const
 	{
 		return GetParent(static_cast<const ICommonQueryContext&>(Context), Target);
@@ -481,6 +590,11 @@ namespace UE::Editor::DataStorage
 		SetParent(static_cast<ICommonQueryContext&>(Context), Target, Parent);
 	}
 
+	void FTedsHierarchyAccessInterface::SetUnresolvedParent(ISubqueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		SetUnresolvedParent(static_cast<ICommonQueryContext&>(Context), Target, ParentId, MappingDomain);
+	}
+
 	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const ISubqueryContext& Context, RowHandle Target) const
 	{
 		return GetParent(static_cast<const ICommonQueryContext&>(Context), Target);
@@ -489,6 +603,11 @@ namespace UE::Editor::DataStorage
 	void FTedsHierarchyAccessInterface::SetParentRow(IDirectQueryContext& Context, RowHandle Target, RowHandle Parent) const
 	{
 		SetParent(static_cast<ICommonQueryContext&>(Context), Target, Parent);
+	}
+
+	void FTedsHierarchyAccessInterface::SetUnresolvedParent(IDirectQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		SetUnresolvedParent(static_cast<ICommonQueryContext&>(Context), Target, ParentId, MappingDomain);
 	}
 
 	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const IDirectQueryContext& Context, RowHandle Target) const
