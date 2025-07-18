@@ -291,7 +291,7 @@ TSharedRef<SWidget> SSceneOutlinerTreeRow::GenerateWidgetForColumn( const FName&
 		NewItemWidget = Column->ConstructRowWidget(ItemPtr.ToSharedRef(), *this);
 	}
 
-	if( ColumnName == FSceneOutlinerBuiltInColumnTypes::Label() )
+	if( ColumnName == Outliner->GetPrimaryColumnName() )
 	{
 		// The first column gets the tree expansion arrow for this row
 		return SNew(SBox)

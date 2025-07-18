@@ -807,6 +807,8 @@ public:
 	/** Duplicates current folder and all descendants */
 	UE_API void DuplicateFoldersHierarchy();
 
+	FName GetPrimaryColumnName() const;
+
 private:
 	/** Cache selected folders during edit delete */
 	TArray<FFolderTreeItem*> CacheFoldersDelete;
@@ -1002,6 +1004,9 @@ private:
 	SceneOutliner::FTreeItemPtrEvent OnDoubleClickOnTreeEvent;
 
 	SceneOutliner::FOnItemSelectionChanged OnItemSelectionChanged;
+	
+	/** The primary column for this outliner, used to determine initial sorting and where the hierarchy arrows appear */
+	FName PrimaryColumnName;
 private:
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override {};

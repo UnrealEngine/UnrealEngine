@@ -86,8 +86,9 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 	bSelectionDirty = true;
 	SortOutlinerTimer = 0.0f;
 	bPendingFocusNextFrame = InInitOptions.bFocusSearchBoxWhenOpened;
+	PrimaryColumnName = InInitOptions.PrimaryColumnName;
 	
-	SortByColumn = FSceneOutlinerBuiltInColumnTypes::Label();
+	SortByColumn = PrimaryColumnName;
 	SortMode = EColumnSortMode::Ascending;
 
 	UOutlinerConfig::Initialize();
@@ -1790,6 +1791,11 @@ void SSceneOutliner::DuplicateFoldersHierarchy()
 		// Duplicate selected
 		Mode->OnDuplicateSelected();
 	}
+}
+
+FName SSceneOutliner::GetPrimaryColumnName() const
+{
+	return PrimaryColumnName;
 }
 
 void SSceneOutliner::DeleteFoldersBegin()

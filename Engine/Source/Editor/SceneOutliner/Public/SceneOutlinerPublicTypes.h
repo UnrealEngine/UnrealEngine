@@ -203,6 +203,9 @@ struct FSceneOutlinerInitializationOptions : FSharedSceneOutlinerData
 	/** Init options related to the filter bar */
 	FSceneOutlinerFilterBarOptions FilterBarOptions;
 
+	/** The primary column for this outliner, used to determine initial sorting and where the hierarchy arrows appear */
+	FName PrimaryColumnName;
+
 public:
 
 	/** Constructor */
@@ -215,6 +218,7 @@ public:
 		, Filters( new FSceneOutlinerFilters )
 		, ModeFactory()
 		, OutlinerIdentifier(NAME_None)
+		, PrimaryColumnName(FSceneOutlinerBuiltInColumnTypes::Label())
 	{}
 };
 
