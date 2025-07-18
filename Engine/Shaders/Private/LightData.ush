@@ -274,9 +274,9 @@ float4 UnpackShadowMapChannelMask(uint In)
 	return float4((In & 0x1), (In & 0x2) >> 1, (In & 0x4) >> 2, (In & 0x8) >> 3);
 }
 
-uint UnpackLightingChannelMask(uint In)
+uint UnpackLightingChannelMask(uint InLightSceneInfoExtraDataPacked)
 {
-	return (In >> 8) & LIGHTING_CHANNEL_MASK;
+	return (InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK) & LIGHTING_CHANNEL_MASK;
 }
 
 uint UnpackLightingChannelMask(FForwardLightData In)
@@ -292,12 +292,12 @@ uint UnpackLightingChannelMask(FLocalLightData In)
 
 uint UnpackLightType(uint InLightSceneInfoExtraDataPacked)
 {
-	return (InLightSceneInfoExtraDataPacked >> 16) & 0x3;
+	return (InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_TYPE) & 0x3;
 }
 
 bool UnpackCastShadow(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 18) & 0x1) != 0;
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW) & 0x1) != 0;
 }
 
 bool UnpackCastShadow(FForwardLightData In)
@@ -313,7 +313,7 @@ bool UnpackCastShadow(FLocalLightData In)
 
 bool UnpackCastVolumetricShadow(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 31) & 0x1) != 0;
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_VOLUMETRIC_SHADOWS) & 0x1) != 0;
 }
 
 bool UnpackCastVolumetricShadow(FForwardLightData In)
@@ -329,7 +329,7 @@ bool UnpackCastVolumetricShadow(FLocalLightData In)
 
 bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 19) & 0x1) != 0;
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_HAS_LIGHT_FUNCTION) & 0x1) != 0;
 }
 
 bool UnpackHasLightFunction(FForwardLightData In)
@@ -345,7 +345,7 @@ bool UnpackHasLightFunction(FLocalLightData In)
 
 uint UnpackLightFunctionAtlasIndex(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 20) & 0xFF);
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_FUNCTION_ATLAS_LIGHT_INDEX) & 0xFF);
 }
 
 uint UnpackLightFunctionAtlasIndex(FForwardLightData In)
@@ -359,25 +359,25 @@ uint UnpackLightFunctionAtlasIndex(FLocalLightData In)
 	return UnpackLightFunctionAtlasIndex(In.Internal);
 }
 
-uint UnpackAffectsTranslucentLighting(uint InLightSceneInfoExtraDataPacked)
+bool UnpackAffectsTranslucentLighting(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 28) & 0x1);
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING) & 0x1) != 0;
 }
 
-uint UnpackAffectsTranslucentLighting(FForwardLightData In)
+bool UnpackAffectsTranslucentLighting(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackAffectsTranslucentLighting(LightSceneInfoExtraDataPacked);
 }
 
-uint UnpackAffectsTranslucentLighting(FLocalLightData In)
+bool UnpackAffectsTranslucentLighting(FLocalLightData In)
 {
 	return UnpackAffectsTranslucentLighting(In.Internal);
 }
 
 uint UnpackIsHandledByMegaLights(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 29) & 0x1);
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT) & 0x1);
 }
 
 uint UnpackIsHandledByMegaLights(FForwardLightData In)
@@ -393,7 +393,7 @@ uint UnpackIsHandledByMegaLights(FLocalLightData In)
 
 uint UnpackIsClusteredDeferredSupported(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InLightSceneInfoExtraDataPacked >> 30) & 0x1);
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED) & 0x1);
 }
 
 uint UnpackIsClusteredDeferredSupported(FForwardLightData In)

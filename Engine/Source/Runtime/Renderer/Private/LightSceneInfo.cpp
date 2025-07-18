@@ -384,7 +384,6 @@ bool FLightSceneInfo::ShouldRecordShadowSubjectsForMobile() const
 uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight, bool bClusteredDeferredSupported) const
 {
 	uint32 Result = 0;
-	uint32 BitOffset = 0;
 
 	{
 		int32 ShadowMapChannel = Proxy->GetShadowMapChannel();
@@ -406,36 +405,33 @@ uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunc
 			(CurrentDynamicShadowMapChannel == 2 ? 64 : 0) |
 			(CurrentDynamicShadowMapChannel == 3 ? 128 : 0);
 
-		Result |= ShadowMapChannelMask << BitOffset;					BitOffset += 8;
+		Result |= ShadowMapChannelMask << LIGHT_EXTRA_DATA_BIT_OFFSET_SHADOW_MAP_CHANNEL_MASK;
 	}
 
-	Result |= Proxy->GetLightingChannelMask() << BitOffset;				BitOffset += 8;					// This could be 3 bits
+	Result |= Proxy->GetLightingChannelMask() << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK;
 
 	// pack light type in this uint32 as well
-	Result |= ((uint32)Proxy->GetLightType()) << BitOffset;				BitOffset += LightType_NumBits;
+	Result |= ((uint32)Proxy->GetLightType()) << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_TYPE;
 
 	const uint32 CastShadows = Proxy->CastsDynamicShadow() ? 1 : 0;
-	Result |= CastShadows << BitOffset;									BitOffset += 1;
+	Result |= CastShadows << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
 
 	uint32 HasLightFunction = bLightFunction ? 1 : 0;
-	Result |= HasLightFunction << BitOffset;							BitOffset += 1;
+	Result |= HasLightFunction << LIGHT_EXTRA_DATA_BIT_OFFSET_HAS_LIGHT_FUNCTION;
 
-	Result |= Proxy->LightFunctionAtlasLightIndex << (BitOffset);		BitOffset += 8;
+	Result |= Proxy->LightFunctionAtlasLightIndex << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_FUNCTION_ATLAS_LIGHT_INDEX;
 
 	uint32 AffectsTranslucentLighting = Proxy->AffectsTranslucentLighting() ? 1 : 0;
-	Result |= AffectsTranslucentLighting << (BitOffset);				BitOffset += 1;
+	Result |= AffectsTranslucentLighting << LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING;
 
 	uint32 MegaLight = bMegaLight ? 1 : 0;
-	Result |= MegaLight << BitOffset;									BitOffset += 1;
+	Result |= MegaLight << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
 
 	uint32 ClusteredDeferredSupported = bClusteredDeferredSupported ? 1 : 0;
-	Result |= ClusteredDeferredSupported << BitOffset;					BitOffset += 1;
+	Result |= ClusteredDeferredSupported << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
 
 	const uint32 CastVolumetricShadows = Proxy->CastsVolumetricShadow() ? 1 : 0;
-	Result |= CastVolumetricShadows << BitOffset;
-	BitOffset += 1;
-
-	// 32 bits used
+	Result |= CastVolumetricShadows << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_VOLUMETRIC_SHADOWS;
 
 	return Result;
 }

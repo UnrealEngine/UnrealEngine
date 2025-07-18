@@ -103,7 +103,7 @@ void SampleLight(
 	checkSlow(UnpackIsHandledByMegaLights(LocalLightData));
 	
 #if TRANSLUCENCY_LIGHTING_VOLUME
-	if (UnpackAffectsTranslucentLighting(LocalLightData) == 0)
+	if (!UnpackAffectsTranslucentLighting(LocalLightData))
 	{
 		return;
 	}
@@ -138,7 +138,7 @@ void SampleDirectionalLight(
 	checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
 	
 #if TRANSLUCENCY_LIGHTING_VOLUME
-	if (UnpackAffectsTranslucentLighting(ForwardLightData) == 0)
+	if (!UnpackAffectsTranslucentLighting(ForwardLightData))
 	{
 		return;
 	}

@@ -455,8 +455,8 @@ static void PackLightData(
 
 	// No shadowmap channels for simple lights
 	uint32 LightSceneInfoExtraDataPacked = 0;
-	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << 8;
-	LightSceneInfoExtraDataPacked |= 1 << 30; // bClusteredDeferredSupported
+	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK;
+	LightSceneInfoExtraDataPacked |= 1 << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED; // bClusteredDeferredSupported
 
 	// Pack both values into a single float to keep float4 alignment
 	const float SimpleLightSourceLength = 0;
