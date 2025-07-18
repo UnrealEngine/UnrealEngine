@@ -34,7 +34,11 @@ struct FOnDemandImmediateAnalyticHandler;
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
+#if IAS_WITH_STATISTICS
 extern void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler);
+#else
+inline void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler) {}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackendStats
