@@ -59,21 +59,6 @@ namespace UE
 	public:
 		FString GetTypeName() const;
 		bool IsArrayValued() const;
-
-		/** Returns UE types (FQuat, TArray<FFloat16>, etc.), performing USD to Unreal conversions when needed */
-		template <typename T>
-		T Get() const;
-
-		/**
-		 * Receives UE types (FQuat, TArray<FFloat16>, etc.), performing Unreal to USD conversions when needed.
-		 *
-		 * pxr::VtValue provides assignment operators/constructors as the main "setters", but we provide this explicit setter instead,
-		 * given that an assignment operator for the UE::FVtValue wrapper class may provide ambiguous/unclear behavior in edge cases
-		 * (e.g. assigning another pxr::VtValue or assigning an UE::FVtValue)
-		 */
-		template <typename T>
-		void Set(const T& Value);
-
 		bool IsEmpty() const;
 
 	private:
