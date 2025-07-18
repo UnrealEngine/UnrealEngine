@@ -47,6 +47,11 @@ void FSequencerCustomizationManager::UnregisterInstancedSequencerCustomization(c
     ensureMsgf(false, TEXT("No customization found for sequence class: %s"), *SequenceClass->GetName());
 }
 
+static TAutoConsoleVariable<bool> CVarExactClassCustomizationsOnly(
+	TEXT("Sequencer.ExactClassCustomizationsOnly"),
+	false,
+	TEXT("Enable/disable sequencer customizations with exact class matches only"));
+
 void FSequencerCustomizationManager::GetSequencerCustomizations(UMovieSceneSequence* FocusedSequence, TArray<TUniquePtr<ISequencerCustomization>>& OutCustomizations)
 {
 	if (UNLIKELY(!FocusedSequence))
@@ -54,18 +59,44 @@ void FSequencerCustomizationManager::GetSequencerCustomizations(UMovieSceneSeque
 		return;
 	}
 
-    const UClass* SequenceClass = FocusedSequence->GetClass();
+    UClass* SequenceClass = FocusedSequence->GetClass();
 
-    const FCustomizationRegistryEntry* FoundEntry = CustomizationRegistryEntries.FindByPredicate(
-            [=](const FCustomizationRegistryEntry& Entry)
-            {
-                return Entry.SequenceClass == SequenceClass;
-            });
-    if (FoundEntry != nullptr)
-    {
-        TUniquePtr<ISequencerCustomization> Instance(FoundEntry->Factory.Execute());
-        OutCustomizations.Add(MoveTemp(Instance));
-    }
+	const FCustomizationRegistryEntry* FoundEntry = nullptr;
+
+	if (CVarExactClassCustomizationsOnly->GetBool())
+	{
+		FoundEntry = CustomizationRegistryEntries.FindByPredicate(
+			[=](const FCustomizationRegistryEntry& Entry)
+			{
+				return Entry.SequenceClass == SequenceClass;
+			});
+	}
+	else
+	{
+		UClass* CurrentClass = SequenceClass;
+		while (CurrentClass != UObject::StaticClass())
+		{
+			FoundEntry = CustomizationRegistryEntries.FindByPredicate(
+				[=](const FCustomizationRegistryEntry& Entry)
+				{
+					return Entry.SequenceClass == CurrentClass;
+				});
+			if (FoundEntry == nullptr)
+			{
+				CurrentClass = CurrentClass->GetSuperClass();
+			}
+			else
+			{
+				break;
+			}
+		}
+	}
+
+	if (FoundEntry != nullptr)
+	{
+		TUniquePtr<ISequencerCustomization> Instance(FoundEntry->Factory.Execute());
+		OutCustomizations.Add(MoveTemp(Instance));
+	}
 }
 
 bool FSequencerCustomizationManager::NeedsCustomizationChange(const UMovieSceneSequence* OldFocusedSequence, const UMovieSceneSequence* NewFocusedSequence) const
