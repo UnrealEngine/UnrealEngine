@@ -3,7 +3,7 @@
 #include "Trace/ChaosVDTraceModule.h"
 
 #include "ChaosVDModule.h"
-#include "ChaosVDTraceManager.h"
+#include "Trace/ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceAnalyzer.h"
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
