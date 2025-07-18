@@ -21,6 +21,9 @@ namespace uba
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0; // Iocp is turned off by default
 
+		u32 recvBufferSize = 4*1024*1024;
+		u32 sendBufferSize = 2*1024*1024;
+
 		void Apply(const Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
 
@@ -82,6 +85,9 @@ namespace uba
 		bool m_useOverlappedSend;
 		u16 m_iocpWorkerCount;
 		#endif
+
+		u32 m_recvBufferSize;
+		u32 m_sendBufferSize;
 
 		List<Thread> m_iocpThreads;
 		void* m_iocpHandle = nullptr;
