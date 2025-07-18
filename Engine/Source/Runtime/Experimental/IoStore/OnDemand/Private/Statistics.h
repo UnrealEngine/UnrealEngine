@@ -25,12 +25,16 @@ namespace UE::IoStore
 class IAnalyticsRecording;
 enum class EHttpRequestType : uint8;
 struct FAvailableEndPoints;
+struct FOnDemandImmediateAnalyticHandler;
 
 #if IAS_WITH_STATISTICS
 #	define IAS_STATISTICS_IMPL(...) ;
 #else
 #	define IAS_STATISTICS_IMPL(...) { return __VA_ARGS__; }
 #endif
+
+////////////////////////////////////////////////////////////////////////////////
+extern void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler);
 
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackendStats
@@ -135,6 +139,7 @@ public:
 		uint64 BytesToPurge,
 		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
 	static void OnDefrag(EIoErrorCode ErrorCode, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
+	static void OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		uint64 MaxCacheSize,
 		uint64 CacheSize,

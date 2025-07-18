@@ -44,6 +44,7 @@
 #include "OnDemandPackageStoreBackend.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
+#include "Statistics.h"
 
 #if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
 #include "String/LexFromString.h"
@@ -2098,6 +2099,11 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoStore::StartAnalyticsRecording() cons
 	}
 
 	return TUniquePtr<IAnalyticsRecording>();
+}
+
+void FOnDemandIoStore::OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler)
+{
+	OnDemandSetImmediateAnalyticHandler(MoveTemp(EventHandler));
 }
 
 } // namespace UE::IoStore

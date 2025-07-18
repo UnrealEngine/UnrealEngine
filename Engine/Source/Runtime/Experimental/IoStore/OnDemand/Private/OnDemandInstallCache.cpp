@@ -335,6 +335,7 @@ FIoStatus FCas::DeleteBlock(FCasBlockId BlockId, TArray<FCasAddr>& OutAddrs)
 
 	BlockIds.Remove(BlockId);
 	ReadHandles.Remove(BlockId);
+	LastAccess.Remove(BlockId);
 	for (auto It = Lookup.CreateIterator(); It; ++It)
 	{
 		if (It->Value.BlockId == BlockId)
@@ -2624,6 +2625,8 @@ FIoStatus FOnDemandInstallCache::Purge(FCasBlockInfoMap& BlockInfo, const uint64
 			return Status;
 		}
 
+		FOnDemandInstallCacheStats::OnBlockDeleted(Info.LastAccess, false /*FromDefrag*/);
+
 		// This should be the only thread writing to CurrentBlock
 		FCasBlockId MaybeCurrentBlock = BlockId;
 		CurrentBlock.compare_exchange_strong(MaybeCurrentBlock, FCasBlockId::Invalid);
@@ -2920,7 +2923,13 @@ FIoStatus FOnDemandInstallCache::Defrag(
 		// Flushing should overwrite the lookup info for the cas addr to point at the new block.
 		// Can now remove the old block
 		TArray<FCasAddr> DeletedChunkAddresses;
-		Cas.DeleteBlock(DefragBlock.BlockId, DeletedChunkAddresses);
+		if (FIoStatus Status = Cas.DeleteBlock(DefragBlock.BlockId, DeletedChunkAddresses); !Status.IsOk())
+		{
+			FOnDemandInstallCacheStats::OnDefrag(Status.GetErrorCode(), 0);
+			return Status;
+		}
+
+		FOnDemandInstallCacheStats::OnBlockDeleted(DefragBlock.LastAccess, true /*FromDefrag*/);
 
 		for (const FCasAddr& Addr : DeletedChunkAddresses)
 		{

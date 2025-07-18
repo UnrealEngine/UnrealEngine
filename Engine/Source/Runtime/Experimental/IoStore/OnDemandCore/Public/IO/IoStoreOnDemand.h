@@ -495,6 +495,17 @@ public:
 	virtual void StopRecording() = 0;
 };
 
+struct FOnDemandImmediateAnalytic
+{
+	FString EventName;
+	TArray<FAnalyticsEventAttribute> AnalyticsArray;
+};
+
+struct FOnDemandImmediateAnalyticHandler
+{
+	TUniqueFunction<void(FOnDemandImmediateAnalytic)> EventHandler;
+};
+
 /** Streaming options (IAS). */
 enum class EOnDemandStreamingOptions
 {
@@ -579,6 +590,11 @@ public:
 	 * This can return a nullptr if the analytics system is not enabled.
 	 */
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;
+	/**
+	 * Report immediate analytics events that are not recorded over a timespan.
+	 * Useful for analytics that are better reported as single events.
+	 */
+	virtual void OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) = 0;
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */

@@ -51,6 +51,12 @@ static FAutoConsoleVariableRef CVar_ReportIadAnalyticsEnabled(
 	GIadReportAnalyticsEnabled,
 	TEXT("Enables reporting analytics for individual asset downloads."));
 
+float GIaxImmediateAnalyticsChance = 1.0f;
+static FAutoConsoleVariableRef CVar_ImmediateAnalyticsChance(
+	TEXT("iax.ImmediateAnalyticsChance"),
+	GIaxImmediateAnalyticsChance,
+	TEXT("Chance of sending and immediate analytics event."));
+
 #if UE_ENABLE_ONSCREEN_STATISTICS
 
 bool GIasDisplayOnScreenStatistics = false;
@@ -62,6 +68,24 @@ static FAutoConsoleVariableRef CVar_DisplayOnScreenStatistics(
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 
 extern int32 GIasHttpRateLimitKiBPerSecond;
+
+////////////////////////////////////////////////////////////////////////////////
+static FOnDemandImmediateAnalyticHandler OnDemandImmediateAnalyticEventHandler;
+void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler)
+{
+	OnDemandImmediateAnalyticEventHandler = MoveTemp(EventHandler);
+}
+
+static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
+{
+	if (GIaxImmediateAnalyticsChance > 0.0f && FMath::FRand() <= GIaxImmediateAnalyticsChance)
+	{
+		if (OnDemandImmediateAnalyticEventHandler.EventHandler)
+		{
+			OnDemandImmediateAnalyticEventHandler.EventHandler(MoveTemp(Event));
+		}
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static int32 BytesToApproxMB(uint64 Bytes) { return int32(Bytes >> 20); }
@@ -1414,6 +1438,37 @@ void FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode ErrorCode, uint64 Fragmen
 	}
 	InstallCacheAnalytics.DefragCount++;
 	InstallCacheAnalytics.FragmentedBytes += FragmentedBytes;
+
+	SendImmediateAnalytic(FOnDemandImmediateAnalytic
+	{
+		TEXT("IadCacheDefrag"),
+		MakeAnalyticsEventAttributeArray(
+			TEXT("Success"), ErrorCode == EIoErrorCode::Ok,
+			TEXT("ErrorCode"), GetIoErrorText(ErrorCode),
+			TEXT("FragmentedBytes"), FragmentedBytes
+		)
+	});
+}
+
+void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag)
+{
+	if (!OnDemandImmediateAnalyticEventHandler.EventHandler)
+	{
+		return;
+	}
+
+	const FDateTime Now = FDateTime::UtcNow();
+	const FDateTime BlockAccess(LastAccessTicks);
+	const FTimespan BlockAge = ensure(Now >= BlockAccess) ? (Now - BlockAccess) : FTimespan::MaxValue();
+
+	SendImmediateAnalytic(FOnDemandImmediateAnalytic
+	{
+		TEXT("IadCacheBlockDeleted"),
+		MakeAnalyticsEventAttributeArray(
+			TEXT("BlockAgeMinutes"), BlockAge.GetTotalMinutes(),
+			TEXT("FromDefrag"), bFromDefrag
+		)
+	});
 }
 
 void FOnDemandInstallCacheStats::OnCacheUsage(
