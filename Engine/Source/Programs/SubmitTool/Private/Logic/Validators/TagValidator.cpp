@@ -12,15 +12,9 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 	bResult = true;
 	bHasFinished = false;
 
-	const TArray<FString> ForbiddenDescriptions
+	for (const FString& StringToFind : SubmitToolParameters.GeneralParameters.ForbiddenDescriptions)
 	{
-		SubmitToolParameters.GeneralParameters.NewChangelistMessage.Left(SubmitToolParameters.GeneralParameters.NewChangelistMessage.Find(TEXT("{"))),
-		TEXT("<saved by perforce>")	
-	};
-
-	for (const FString& StringToFind : ForbiddenDescriptions)
-	{
-		if(InCLDescription.StartsWith(StringToFind, ESearchCase::IgnoreCase))
+		if(InCLDescription.TrimStartAndEnd().StartsWith(StringToFind, ESearchCase::IgnoreCase))
 		{
 			LogFailure(FString::Printf(TEXT("[%s] Please replace the generated description text \"%s\" providing a useful description..."), *GetValidatorName(), *StringToFind));
 			bResult = false;

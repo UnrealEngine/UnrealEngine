@@ -21,7 +21,6 @@ struct FAnalyticsEventAttribute;
 
 namespace SubmitToolParseConstants
 {
-	const FString ContentValidator = TEXT("ContentValidator");
 	const FString TagValidator = TEXT("TagValidator");
 	const FString UBTValidator = TEXT("UBTValidator");
 	const FString EditorValidator = TEXT("EditorValidator");

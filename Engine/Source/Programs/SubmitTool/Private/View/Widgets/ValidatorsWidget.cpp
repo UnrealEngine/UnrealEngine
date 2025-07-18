@@ -449,6 +449,13 @@ public:
 					.VAlign(EVerticalAlignment::VAlign_Center)
 					.OnClicked_Lambda([this]() 
 					{
+						if (Node.Pin()->Definition->bIsDisabled)
+						{
+							ModelInterface->ToggleValidator(Node.Pin()->GetValidatorNameId());
+							ParentWidget->ReevaluateValidatorSection();
+							return FReply::Handled();
+						}
+
 						bool bConfirmed = ParentWidget->bDontShowDisablePopup;
 
 						if (!bConfirmed)

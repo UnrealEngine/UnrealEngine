@@ -150,7 +150,13 @@ struct FValidatorDefinition
 	///	Skip this validator when the addendum is already present in the CL description
 	/// 
 	UPROPERTY()
-	bool bSkipWhenAddendumInDescription;
+	bool bSkipWhenAddendumInDescription = false;
+
+	///
+	///	Skip this validator when Submit tool is invoked from editor (has the -from-editor cmdline flag)
+	///
+	UPROPERTY()
+	bool bSkipWhenCalledFromEditor = false;
 
 	///
 	///	Skip is forbidden when this text if found in the CL description

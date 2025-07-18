@@ -14,14 +14,15 @@ namespace FSubmitToolCmdLine
 	const FString P4ChangeList = TEXT("cl");
 	const FString RootDir = TEXT("root-dir");
 	const FString ParameterFile = TEXT("param-file");
+	const FString EditorFlag = TEXT("from-editor");
 
 	const TArray<TSharedPtr<FCmdLineParameter>> SubmitToolCmdLineArgs =
 	{
 		MakeShared<FCmdLineParameter>(P4Server, true, TEXT("Perforce Server information, expected with format '<address>:<port>'")),
 		MakeShared<FCmdLineParameter>(P4Client, true, TEXT("Perforce workspace name.")),
 		MakeShared<FCmdLineParameter>(P4User, true, TEXT("Perforce user name.")),
-		MakeShared<FCmdLineParameter>(P4ChangeList, true, TEXT("Perforce changelist number to submit."), [](const FString& InValue) { return InValue.IsNumeric() || InValue.Equals(TEXT("default")); }),
-		MakeShared<FCmdLineParameter>(RootDir, false, TEXT("Root directory for the branch this change is part of"), nullptr,
+		MakeShared<FCmdLineParameter>(P4ChangeList, true, TEXT("Perforce changelist number to submit."), false, [](const FString& InValue) { return InValue.IsNumeric() || InValue.Equals(TEXT("default")); }),
+		MakeShared<FCmdLineParameter>(RootDir, false, TEXT("Root directory for the branch this change is part of"), false, nullptr,
 		[](FString& OutValue)
 		{
 			TArray<TCHAR> CharactersToRemove{ '\\', '\"' , '\''};
@@ -58,6 +59,7 @@ namespace FSubmitToolCmdLine
 			FPaths::NormalizeDirectoryName(OutValue);
 		}),
 		MakeShared<FCmdLineParameter>(ParameterFile, false, TEXT("Submit tool parameters XML override.")),
+		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Submit tool parameters XML override."), true),
 	};
 }
 

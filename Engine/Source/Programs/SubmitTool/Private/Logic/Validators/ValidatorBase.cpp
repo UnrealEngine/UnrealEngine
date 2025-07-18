@@ -7,6 +7,7 @@
 #include "Misc/Timespan.h"
 #include "Misc/StringOutputDevice.h"
 #include "AnalyticsEventAttribute.h"
+#include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
 #include "Logic/TagService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
@@ -309,6 +310,14 @@ bool FValidatorBase::EvaluateTagSkip()
 				return false;
 			}
 		}
+	}
+
+	if (Definition->bSkipWhenCalledFromEditor && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
+	{
+		UE_LOG(LogValidators, Log, TEXT("[%s] Submit tool has been called from the editor %s doesn't need to run."), *ValidatorName, *ValidatorName);
+		Start = FDateTime::UtcNow();
+		State = EValidationStates::Skipped;
+		return true;
 	}
 
 	if(Definition->bSkipWhenAddendumInDescription && !Definition->ChangelistDescriptionAddendum.IsEmpty())

@@ -31,6 +31,13 @@ struct FGeneralParameters
 	FString NewChangelistMessage = TEXT("Submit Tool generated changelist from default with {FileCount} files");
 
 	UPROPERTY()
+	TArray<FString> ForbiddenDescriptions = 
+	{
+		TEXT("Submit Tool generated changelist from default with"),
+		TEXT("<saved by perforce>")
+	};
+
+	UPROPERTY()
 	FString CacheFile = TEXT("$(localappdata)/SubmitTool/SubmitToolCache.cache");
 
 	UPROPERTY()

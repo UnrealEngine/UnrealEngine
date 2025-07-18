@@ -563,8 +563,6 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		{
 			const TArray<FString>& FilesInCL = ChangelistService->GetFilesDepotPaths();
 
-			FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"), *GetRootStreamName());
-
 			for (const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
 				TArray<size_t, TInlineAllocator<8>> Indexes;
@@ -573,7 +571,8 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				{
 					for (size_t i = 0; i < FileGroup.FileGroups.Num(); ++i)
 					{
-						if (File.Contains(FConfiguration::Substitute(FileGroup.FileGroups[i]), ESearchCase::IgnoreCase))
+						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *GetCurrentStream());
+						if (File.Contains(ReplacedPath, ESearchCase::IgnoreCase))
 						{
 							if (!Indexes.Contains(i))
 							{
@@ -952,7 +951,9 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 			}
 		}
 	
-		FTelemetryService::Get()->SubmitSucceeded(MakeAnalyticsEventAttributeArray());
+		FTelemetryService::Get()->SubmitSucceeded(MakeAnalyticsEventAttributeArray(
+			TEXT("Stream"), SourceControlService->GetCurrentStreamName()
+		));
 
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);

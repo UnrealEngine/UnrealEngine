@@ -8,17 +8,20 @@ class FCmdLineParameter
 {
 public:
 	FCmdLineParameter() = delete;
-	FCmdLineParameter(FString InKey, bool InIsRequired, FString InDescription, TFunction<bool(const FString& InValue)> InValidator = nullptr, TFunction<void(FString& InValue)> InParseInPlace = nullptr) :
+	FCmdLineParameter(FString InKey, bool InIsRequired, FString InDescription, bool InIsFlag = false, TFunction<bool(const FString& InValue)> InValidator = nullptr, TFunction<void(FString& InValue)> InParseInPlace = nullptr) :
 		Key(InKey),
 		bIsRequired(InIsRequired),
+		bIsFlag(InIsFlag),
 		Description(InDescription),
 		Validator(InValidator),
 		Parser(InParseInPlace)
 	{}
 
-	FString ParameterKey() const { return this->Key; }
-	FString ParameterDescription() const { return this->Description; }
-	bool IsRequired() const { return this->bIsRequired; }
+	FString Key;
+	bool bIsRequired;
+	bool bIsFlag;
+	FString Description;
+
 	bool IsValid(const FString& value) const
 	{
 		if(Validator != nullptr)
@@ -39,9 +42,6 @@ public:
 
 
 private:
-	FString Key;
-	bool bIsRequired;
-	FString Description;
 	TFunction<bool(const FString& InParam)> Validator;
 	TFunction<void(FString& InParam)> Parser;
 };
