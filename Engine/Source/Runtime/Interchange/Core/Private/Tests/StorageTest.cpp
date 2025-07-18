@@ -34,6 +34,19 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeStorageTest, "System.Runtime.Intercha
 		AddError(FString(TEXT("`AttributeStorage` must handle adding ATTRIBUTE_TYPE attribute")));														\
 	}
 
+
+namespace UE::InterchangeStorageTest::Private
+{
+	namespace ETestEnum
+	{
+		enum Type : int
+		{
+			Perspective,
+			Orthographic
+		};
+	};
+}
+
 bool FAttributeStorageTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Interchange;
@@ -317,6 +330,25 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		ADD_ATTRIBUTE_STORAGE(EAttributeStorageEnumTest, EAttributeStorageEnumTest::EnumValue23);
 		ADD_ATTRIBUTE_STORAGE(EAttributeStorageEnumTest, EAttributeStorageEnumTest::EnumValue35);
 		ADD_ATTRIBUTE_STORAGE(EAttributeStorageEnumTest, EAttributeStorageEnumTest::EnumValue255);
+	}
+
+	//Store a TEnumAsByte class
+	{
+		enum EBlueprintEnum : int
+		{
+			Opaque,
+			Masked,
+			Translucent,
+			Additive
+		};
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<EBlueprintEnum>, EBlueprintEnum::Opaque);
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<EBlueprintEnum>, EBlueprintEnum::Masked);
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<EBlueprintEnum>, EBlueprintEnum::Translucent);
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<EBlueprintEnum>, EBlueprintEnum::Additive);
+
+		using namespace UE::InterchangeStorageTest::Private;
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<ETestEnum::Type>, ETestEnum::Perspective);
+		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<ETestEnum::Type>, ETestEnum::Orthographic);
 	}
 
 	//Get the Hash we will use it later to do some test

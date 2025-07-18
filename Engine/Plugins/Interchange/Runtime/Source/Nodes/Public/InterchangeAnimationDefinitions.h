@@ -349,23 +349,3 @@ enum class EInterchangePropertyTracks : int32
 	Visibility UE_DEPRECATED(5.6, "Renamed to 'ActorHiddenInGame'") = ActorHiddenInGame UMETA(hidden)
 };
 
-namespace UE
-{
-	namespace Interchange
-	{
-		template<> struct TAttributeTypeTraits<EInterchangePropertyTracks>
-		{
-			static constexpr EAttributeTypes GetType()
-			{
-				return EAttributeTypes::Int32;
-			}
-			static FString ToString(const uint16& Value)
-			{
-				int32 ValueConv = Value;
-				FStringFormatOrderedArguments OrderedArguments;
-				OrderedArguments.Add(FStringFormatArg(ValueConv));
-				return FString::Format(TEXT("{0}"), OrderedArguments);
-			}
-		};
-	}
-}

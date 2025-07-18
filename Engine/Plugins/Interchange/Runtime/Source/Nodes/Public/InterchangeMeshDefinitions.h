@@ -53,21 +53,6 @@ namespace UE
 {
 	namespace Interchange
 	{
-		template<> struct TAttributeTypeTraits<EInterchangeMeshCollision>
-		{
-			static constexpr EAttributeTypes GetType()
-			{
-				return EAttributeTypes::UInt8;
-			}
-			static FString ToString(const uint16& Value)
-			{
-				int32 ValueConv = Value;
-				FStringFormatOrderedArguments OrderedArguments;
-				OrderedArguments.Add(FStringFormatArg(ValueConv));
-				return FString::Format(TEXT("{0}"), OrderedArguments);
-			}
-		};
-
 		namespace MeshPayload
 		{
 			namespace Attributes

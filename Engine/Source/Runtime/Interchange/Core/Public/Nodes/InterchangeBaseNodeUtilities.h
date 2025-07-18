@@ -20,8 +20,6 @@ namespace Interchange
 template<typename ItemType>
 class TArrayAttributeHelper
 {
-	static_assert(TAttributeTypeTraits<ItemType>::GetType() != EAttributeTypes::None, "The value type must be supported by the attribute storage");
-
 public:
 	~TArrayAttributeHelper()
 	{
@@ -294,9 +292,6 @@ private:
 template<typename KeyType, typename ValueType>
 class TMapAttributeHelper
 {
-	static_assert(TAttributeTypeTraits<KeyType>::GetType() != EAttributeTypes::None, "The key type must be supported by the attribute storage");
-	static_assert(TAttributeTypeTraits<ValueType>::GetType() != EAttributeTypes::None, "The value type must be supported by the attribute storage");
-
 	template<typename T>
 	using TAttributeHandle = FAttributeStorage::TAttributeHandle<T>;
 
