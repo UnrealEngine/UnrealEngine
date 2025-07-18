@@ -5571,7 +5571,10 @@ private:
                         DeferredAnalyzeAttributes(Deferred_Attributes, _Context._Scope, Enumerator._Attributes,
                             [this, &Enumerator](TArray<SAttribute>& Attributes) {
                                 DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enumerator, EAttributeSource::Definition);
-                                Enumerator._Attributes += Attributes;
+
+                                // We replace the attributes here instead of appending because we leave attributes on enumerators in place while we 
+                                // process them. Other code depends on these unprocessed attributes being visible via HasAttributeClassHack et al.
+                                Enumerator._Attributes = Attributes;
                             });
                     }
                     Enumerator.SetAstNode(EnumLiteralAst.Get());
