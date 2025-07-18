@@ -766,6 +766,42 @@ void FSlateIMTestWidget::DrawTables()
 		
 			SlateIM::EndTable();
 		}
+
+		// Dynamically added/removed child row
+		{
+			SlateIM::CheckBox(TEXT("Show Child?"), bShouldAddChildRow);
+
+			SlateIM::Fill();
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::BeginTable();
+			SlateIM::AddTableColumn(TEXT("Column"));
+
+			if (SlateIM::NextTableCell())
+			{
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::Text(TEXT("First Row"));
+			}
+		
+			if (SlateIM::NextTableCell())
+			{
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::Text(TEXT("Second Row"));
+			}
+
+			if (bShouldAddChildRow)
+			{
+				if (SlateIM::BeginTableRowChildren())
+				{
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::HAlign(HAlign_Fill);
+						SlateIM::Text(TEXT("Child Row"));
+					}
+				}
+				SlateIM::EndTableRowChildren();
+			}
+			SlateIM::EndTable();
+		}
 	}
 	SlateIM::EndScrollBox();
 }

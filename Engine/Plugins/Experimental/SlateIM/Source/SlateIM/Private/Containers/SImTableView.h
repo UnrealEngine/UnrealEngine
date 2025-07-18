@@ -95,7 +95,8 @@ public:
 	// A table is a tree if any of its rows has children
 	bool IsTree() const;
 
-	void MarkDirty() { bIsDirty = true; }
+	void RequestRefresh();
+	void RequestRebuild();
 
 	TSharedRef<ITableRow> GenerateRow(TSharedRef<FSlateIMTableRow> InTableRow, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -110,9 +111,15 @@ private:
 
 	TArray<TSharedRef<FSlateIMTableRow>> TableRows;
 	TSharedPtr<SImTableHeader> Header;
-	int32 ColumnCount = 0;
-	bool bIsDirty = false;
 	const FTableRowStyle* RowStyle = nullptr;
+	int32 ColumnCount = 0;
 
 	mutable int32 CachedNumLiveWidgets = 0;
+
+	enum
+	{
+		Clean,
+		NeedsRefresh,
+		NeedsRebuild
+	} DirtyState = NeedsRebuild;
 };

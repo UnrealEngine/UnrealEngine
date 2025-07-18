@@ -18,7 +18,17 @@ namespace SlateIM::Private
 
 void FSlateIMTableRow::RemoveUnusedChildren(int32 LastUsedChildIndex)
 {
-	Children.SetNum(FMath::Min(Children.Num(), LastUsedChildIndex + 1));
+	const int32 NumChildren = FMath::Min(Children.Num(), LastUsedChildIndex + 1);
+	if (Children.Num() != NumChildren)
+	{
+		Children.SetNum(NumChildren);
+
+		// Modifying the child count requires a rebuild to handle the case where we need to create/destroy the expander arrow and child widgets
+		if (OwningTable)
+		{
+			OwningTable->RequestRebuild();
+		}
+	}
 }
 
 void FSlateIMTableRow::UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData)
@@ -38,9 +48,10 @@ void FSlateIMTableRow::UpdateChild(FSlateIMChild Child, int32 Index, const FSlat
 		Children.Add(Child);
 	}
 
+	// Modifying the child count requires a rebuild to handle the case where we need to create/destroy the expander arrow and child widgets
 	if (OwningTable)
 	{
-		OwningTable->MarkDirty();
+		OwningTable->RequestRebuild();
 	}
 }
 
@@ -251,7 +262,7 @@ void SImTableView::RemoveUnusedChildren(int32 LastUsedChildIndex)
 {
 	if (TableRows.Num() > (LastUsedChildIndex + 1))
 	{
-		bIsDirty = true;
+		RequestRefresh();
 		TableRows.SetNum(LastUsedChildIndex + 1);
 	}
 }
@@ -270,19 +281,19 @@ void SImTableView::UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMS
 	{
 		if (TableRows[Index] != Row)
 		{
-			bIsDirty = true;
+			RequestRefresh();
 			TableRows[Index] = Row.ToSharedRef();
 		}
 	}
 	else
 	{
-		bIsDirty = true;
+		RequestRefresh();
 		TableRows.Add(Row.ToSharedRef());
 	}
 
 	if (Row->GetColumnCount() != ColumnCount)
 	{
-		bIsDirty = true;
+		RequestRefresh();
 		Row->UpdateColumnCount(ColumnCount);
 	}
 }
@@ -325,10 +336,15 @@ void SImTableView::BeginTableUpdates()
 
 void SImTableView::EndTableUpdates()
 {
-	if (bIsDirty)
+	if (DirtyState == NeedsRefresh)
 	{
-		bIsDirty = false;
+		DirtyState = Clean;
 		RequestListRefresh();
+	}
+	else if (DirtyState == NeedsRebuild)
+	{
+		DirtyState = Clean;
+		RebuildList();
 	}
 }
 
@@ -371,6 +387,16 @@ bool SImTableView::IsTree() const
 	}
 
 	return false;
+}
+
+void SImTableView::RequestRefresh()
+{
+	DirtyState = NeedsRefresh;
+}
+
+void SImTableView::RequestRebuild()
+{
+	DirtyState = NeedsRebuild;
 }
 
 TSharedRef<ITableRow> SImTableView::GenerateRow(TSharedRef<FSlateIMTableRow> InTableRow, const TSharedRef<STableViewBase>& OwnerTable)
@@ -422,5 +448,5 @@ void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& 
 	}
 		
 	Header->AddColumn(Args);
-	bIsDirty = true;
+	RequestRefresh();
 }
