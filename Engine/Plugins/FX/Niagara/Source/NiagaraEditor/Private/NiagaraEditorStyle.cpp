@@ -534,6 +534,7 @@ void FNiagaraEditorStyle::InitStackIcons()
 	//GPU/CPU icons
 	Set("NiagaraEditor.Stack.GPUIcon", new IMAGE_BRUSH("Icons/Simulate_GPU_x40", Icon16x16));
 	Set("NiagaraEditor.Stack.CPUIcon", new IMAGE_BRUSH("Icons/Simulate_CPU_x40", Icon16x16));
+	Set("NiagaraEditor.Stack.LWEIcon", new IMAGE_BRUSH("Icons/Simulate_LW_x40", Icon16x16));
 }
 
 void FNiagaraEditorStyle::InitStackWidgets()

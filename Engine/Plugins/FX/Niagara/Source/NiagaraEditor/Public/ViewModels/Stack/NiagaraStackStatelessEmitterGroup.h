@@ -22,6 +22,9 @@ public:
 	virtual EIconMode GetSupportedIconMode() const override { return EIconMode::Brush; }
 	virtual const FSlateBrush* GetIconBrush() const override;
 
+	virtual bool SupportsSecondaryIcon() const override;
+	virtual const FSlateBrush* GetSecondaryIconBrush() const override;
+
 	virtual bool GetCanExpandInOverview() const override { return false; }
 	virtual bool GetShouldShowInStack() const override { return false; }
 

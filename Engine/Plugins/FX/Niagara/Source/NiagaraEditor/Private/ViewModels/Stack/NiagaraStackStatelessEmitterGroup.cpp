@@ -2,15 +2,17 @@
 
 #include "ViewModels/Stack/NiagaraStackStatelessEmitterGroup.h"
 
-#include "IDetailTreeNode.h"
-#include "PropertyHandle.h"
 #include "Stateless/NiagaraStatelessEmitterDetails.h"
 #include "Stateless/NiagaraEmitterStatePropertyCustomization.h"
 #include "Stateless/NiagaraDistributionPropertyCustomization.h"
 #include "Stateless/NiagaraDistributionIntPropertyCustomization.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
-#include "Styling/AppStyle.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
+#include "NiagaraEditorStyle.h"
+
+#include "IDetailTreeNode.h"
+#include "PropertyHandle.h"
+#include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterGroup)
 
@@ -40,6 +42,16 @@ void UNiagaraStackStatelessEmitterGroup::Initialize(FRequiredEntryData InRequire
 const FSlateBrush* UNiagaraStackStatelessEmitterGroup::GetIconBrush() const
 {
 	return FAppStyle::Get().GetBrush("Icons.Details");
+}
+
+bool UNiagaraStackStatelessEmitterGroup::SupportsSecondaryIcon() const
+{
+	return true;
+}
+
+const FSlateBrush* UNiagaraStackStatelessEmitterGroup::GetSecondaryIconBrush() const
+{
+	return FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.LWEIcon");
 }
 
 void UNiagaraStackStatelessEmitterGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)

@@ -14,9 +14,9 @@
 
 void SNiagaraSimTargetToggle::Construct(const FArguments& InArgs, TSharedPtr<FNiagaraEmitterHandleViewModel> InEmitterHandleViewModel)
 {
-	EmitterHandleViewModel = InEmitterHandleViewModel;
+	WeakEmitterHandleViewModel = InEmitterHandleViewModel;
 
-	if(EmitterHandleViewModel.IsValid() == false)
+	if (GetEmitterHandle() == nullptr)
 	{
 		return;
 	}
@@ -36,11 +36,13 @@ void SNiagaraSimTargetToggle::Construct(const FArguments& InArgs, TSharedPtr<FNi
 
 void SNiagaraSimTargetToggle::ToggleSimTarget() const
 {
-	if(EmitterHandleViewModel.IsValid() == false)
+	FNiagaraEmitterHandle* EmitterHandle = GetEmitterHandle();
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = WeakEmitterHandleViewModel.Pin();
+	if ( !EmitterHandle || EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless || !EmitterHandleViewModel.IsValid() )
 	{
 		return;
 	}
-	
+
 	FProperty* MatchingProperty = nullptr;
 	for(TFieldIterator<FProperty> It(FVersionedNiagaraEmitterData::StaticStruct()); It; ++It)
 	{
@@ -52,13 +54,13 @@ void SNiagaraSimTargetToggle::ToggleSimTarget() const
 	ensure(MatchingProperty != nullptr);
 
 	FScopedTransaction Transaction(LOCTEXT("ToggleSimTargetTransaction", "Simulation Target Changed"));
-	EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().Emitter->PreEditChange(MatchingProperty);
+	EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter().Emitter->PreEditChange(MatchingProperty);
 	
-	ENiagaraSimTarget CurrentSimTarget = EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget;
-	EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget = CurrentSimTarget == ENiagaraSimTarget::CPUSim ?  ENiagaraSimTarget::GPUComputeSim : ENiagaraSimTarget::CPUSim;
+	ENiagaraSimTarget CurrentSimTarget = EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget;
+	EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget = CurrentSimTarget == ENiagaraSimTarget::CPUSim ?  ENiagaraSimTarget::GPUComputeSim : ENiagaraSimTarget::CPUSim;
 
 	FPropertyChangedEvent PropertyChangedEvent(MatchingProperty);
-	UNiagaraSystem::RequestCompileForEmitter(EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter());
+	UNiagaraSystem::RequestCompileForEmitter(EmitterHandleViewModel->GetEmitterViewModel()->GetEmitter());
 }
 
 FReply SNiagaraSimTargetToggle::ToggleSimTargetInUI() const
@@ -69,26 +71,44 @@ FReply SNiagaraSimTargetToggle::ToggleSimTargetInUI() const
 
 const FSlateBrush* SNiagaraSimTargetToggle::GetSimTargetImage() const
 {
-	if(EmitterHandleViewModel.IsValid() == false)
+	if (FNiagaraEmitterHandle* EmitterHandle = GetEmitterHandle())
 	{
-		return FAppStyle::GetNoBrush();
+		if (EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			return FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.LWEIcon");
+		}
+		else
+		{
+			return EmitterHandle->GetInstance().GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim
+				? FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.CPUIcon")
+				: FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.GPUIcon");
+		}
 	}
-	
-	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim
-		? FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.CPUIcon")
-		: FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Stack.GPUIcon");
+	return FAppStyle::GetNoBrush();
 }
 
 FText SNiagaraSimTargetToggle::GetSimTargetToggleTooltip() const
 {
-	if(EmitterHandleViewModel.IsValid() == false)
+	if (FNiagaraEmitterHandle* EmitterHandle = GetEmitterHandle())
 	{
-		return FText::GetEmpty();
+		if (EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			return LOCTEXT("ToggleSimTargetTooltip_LWE", "Lightweight emitter.");
+		}
+		else if (FVersionedNiagaraEmitterData* VersionedEmitterData = EmitterHandle->GetEmitterData())
+		{
+			return VersionedEmitterData->SimTarget == ENiagaraSimTarget::CPUSim
+				? LOCTEXT("ToggleSimTargetTooltip_CPU", "CPU emitter. Clicking will turn this emitter into a GPU emitter and recompile.")
+				: LOCTEXT("ToggleSimTargetTooltip_GPU", "GPU emitter. Clicking will turn this emitter into a CPU emitter and recompile.");		
+		}
 	}
+	return FText::GetEmpty();
+}
 
-	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim
-		? LOCTEXT("ToggleSimTargetTooltip_CPU", "CPU emitter. Clicking will turn this emitter into a GPU emitter and recompile.")
-		: LOCTEXT("ToggleSimTargetTooltip_GPU", "GPU emitter. Clicking will turn this emitter into a CPU emitter and recompile.");		
+FNiagaraEmitterHandle* SNiagaraSimTargetToggle::GetEmitterHandle() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = WeakEmitterHandleViewModel.Pin();
+	return EmitterHandleViewModel ? EmitterHandleViewModel->GetEmitterHandle() : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

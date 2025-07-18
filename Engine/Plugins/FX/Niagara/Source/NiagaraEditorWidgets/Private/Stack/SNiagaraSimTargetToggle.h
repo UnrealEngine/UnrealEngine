@@ -21,6 +21,8 @@ private:
 	const FSlateBrush* GetSimTargetImage() const;
 	FText GetSimTargetToggleTooltip() const;
 
+	FNiagaraEmitterHandle* GetEmitterHandle() const;
+
 private:
-	TWeakPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel;
+	TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel;
 };
