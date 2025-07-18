@@ -145,7 +145,7 @@ void UTG_Node::NotifyGraphOfNodeChange(bool bIsTweaking)
 
 void UTG_Node::OnExpressionChangedWithoutVar(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UE_LOG(LogTemp, Log, TEXT("UTG_Node::PropertyChangedEvent ChangeType: %d"), PropertyChangedEvent.ChangeType);
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_Node::PropertyChangedEvent ChangeType: %d"), PropertyChangedEvent.ChangeType);
 
 	if (PropertyChangedEvent.Property)
 	{

@@ -83,7 +83,7 @@ void Scheduler::Update(float dt)
 
 			if (delta > timeoutLimit)
 			{
-				UE_LOG(LogBatch, Warning, TEXT("Current Batch: %llu been running for %f ms [Max threshold: %f, Jobs: %u/%u]!"), 
+				UE_LOG(LogBatch, Verbose, TEXT("Current Batch: %llu been running for %f ms [Max threshold: %f, Jobs: %u/%u]!"), 
 					CurrentBatch->GetBatchId(), (float)delta, (float)CurrentBatchWarningLimit, CurrentBatch->GetNumJobsRunning(), 
 					(uint32)CurrentBatch->NumJobs());
 				CurrentBatch->DebugDumpUnfinishedJobs();

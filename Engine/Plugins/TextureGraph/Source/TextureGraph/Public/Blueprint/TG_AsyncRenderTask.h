@@ -41,7 +41,7 @@ protected:
 	TArray<BlobPtr> OutputBlobs;
 	UTextureGraphBase* OriginalTextureGraphPtr;
 	UTextureGraphBase* TextureGraphPtr;
-	bool bShouldDestroyOnRenderComplete = false;
+	bool bShouldDestroyOnRenderComplete = true;
 	bool bRenderComplete = false;
 };
 

@@ -325,14 +325,14 @@ void JobBatch::DebugDumpUnfinishedJobs()
 	if (NumJobsRunning <= 0)
 		return;
 
-	UE_LOG(LogBatch, Warning, TEXT("=== Offending Jobs Batch: %llu ==="), BatchId);
+	UE_LOG(LogBatch, Verbose, TEXT("=== Offending Jobs Batch: %llu ==="), BatchId);
 
 	for (size_t ji = 0; ji < JobsFinished.size(); ji++)
 	{
 		if (!JobsFinished[ji])
 		{
 			JobPtr JobObj = AllJobs[ji];
-			UE_LOG(LogBatch, Warning, TEXT("    - Job [IsDone: %s, IsCulled: %s, HasStarted: %s] : %s"), 
+			UE_LOG(LogBatch, Verbose, TEXT("    - Job [IsDone: %s, IsCulled: %s, HasStarted: %s] : %s"), 
 				(JobObj->IsDone() ? TEXT("Yes") : TEXT(" No")),
 				(JobObj->IsCulled() ? TEXT("Yes") : TEXT(" No")),
 				(JobObj->GetStats().BeginNativeTime > 0 ? TEXT("Yes") : TEXT(" No")), 

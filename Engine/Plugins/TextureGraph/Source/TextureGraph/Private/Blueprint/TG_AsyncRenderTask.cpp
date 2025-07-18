@@ -23,7 +23,7 @@ UTG_AsyncRenderTaskBase::UTG_AsyncRenderTaskBase(const FObjectInitializer& Objec
 
 JobBatchPtr UTG_AsyncRenderTaskBase::PrepareActivate(JobBatchPtr Batch, bool bIsAsync)
 {
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase::PrepareActivate"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase::PrepareActivate"));
 
 	if (TextureGraphPtr == nullptr)
 	{
@@ -56,7 +56,7 @@ JobBatchPtr UTG_AsyncRenderTaskBase::PrepareActivate(JobBatchPtr Batch, bool bIs
 
 const TArray<UTextureRenderTarget2D*>& UTG_AsyncRenderTaskBase::ActivateBlocking(JobBatchPtr Batch)
 {
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase::ActivateBlocking"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase::ActivateBlocking"));
 
 	Batch = PrepareActivate(Batch, false);
 
@@ -127,7 +127,7 @@ void UTG_AsyncRenderTaskBase::GatherAllRenderTargets()
 
 	bRenderComplete = true;
 
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase:: OnDone : bShouldDestroyOnRenderComplete %i"), bShouldDestroyOnRenderComplete ? 1 : 0);
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase:: OnDone : bShouldDestroyOnRenderComplete %i"), bShouldDestroyOnRenderComplete ? 1 : 0);
 	if (bShouldDestroyOnRenderComplete)
 	{
 		SetReadyToDestroy();
@@ -161,20 +161,21 @@ void UTG_AsyncRenderTaskBase::OnWorldCleanup(UWorld* World, bool bSessionEnded, 
 		SetReadyToDestroy();
 	}
 
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase:: OnWorldCleanup"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase:: OnWorldCleanup"));
 }
 
 void UTG_AsyncRenderTaskBase::SetReadyToDestroy()
 {
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase:: SetReadyToDestroy"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase:: SetReadyToDestroy"));
 	TextureGraphPtr->FlushInvalidations();
+	FlushRenderingCommands();
 	ClearFlags(RF_Standalone);
 	UTG_AsyncTask::SetReadyToDestroy();
 }
 
 void UTG_AsyncRenderTaskBase::FinishDestroy()
 {
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTaskBase:: FinishDestroy"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTaskBase:: FinishDestroy"));
 	if (TextureGraphPtr != nullptr)
 	{
 		TextureGraphPtr->GetSettings()->FreeTargets();
@@ -214,7 +215,7 @@ void UTG_AsyncRenderTask::Activate()
 {
 	// Start the async task on a new thread
 	Super::Activate();
-	UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTask::Activate"));
+	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_AsyncRenderTask::Activate"));
 
 	JobBatchPtr Batch = PrepareActivate(nullptr, true);
 
