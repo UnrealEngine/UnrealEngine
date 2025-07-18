@@ -129,7 +129,6 @@ struct FGfxPipelineDesc
 
 	uint32 VertexInputKey;
 	uint16 RasterizationSamples;
-	uint16 ControlPoints;
 	uint32 Topology;
 	struct FBlendAttachment
 	{
