@@ -9,6 +9,7 @@
 
 class UMovieSceneSection;
 class UMovieSceneSequence;
+class UMovieSceneSubSection;
 class UMovieSceneTrack;
 struct FGuid;
 struct FMovieSceneBinding;
@@ -96,6 +97,9 @@ struct ISequenceVisitor
 	virtual void VisitSection(UMovieSceneTrack*, UMovieSceneSection*, const FGuid&, const FSubSequenceSpace& LocalSpace) {}
 
 	virtual void VisitSubSequence(UMovieSceneSequence*, const FGuid&, const FSubSequenceSpace& LocalSpace) {}
+
+	virtual void VisitStartSubSequence(UMovieSceneSubSection*, const FGuid&, const FSubSequenceSpace& LocalSpace) {}
+	virtual void VisitEndSubSequence(UMovieSceneSubSection*, const FGuid&, const FSubSequenceSpace& LocalSpace) {}
 };
 
 struct FSequenceVisitParams
