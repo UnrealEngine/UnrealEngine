@@ -73,7 +73,7 @@ public class MetaHumanCoreTechLib : ModuleRules
 		PrivateDefinitions.Add("TITAN_NAMESPACE=coretechlib::epic::nls");
 		PrivateDefinitions.Add("TITAN_API_NAMESPACE=coretechlib::titan::api");
 
-		if (Target.Architecture == UnrealArch.X64)
+		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PrivateDefinitions.Add("CARBON_ENABLE_SSE=1");
 			PrivateDefinitions.Add("CARBON_ENABLE_AVX=0"); // CARBON_ENABLE_AVX does not work with Windows clang build
