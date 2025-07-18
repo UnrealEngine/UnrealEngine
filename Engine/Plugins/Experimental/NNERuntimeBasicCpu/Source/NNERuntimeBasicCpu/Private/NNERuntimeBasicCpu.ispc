@@ -756,3 +756,67 @@ export void NNERuntimeBasicCPUOperatorConv1d(
 		}
 	}
 }
+
+export void NNERuntimeBasicCPUOperatorConv2d(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const float Weights[],
+	uniform const float Biases[],
+	uniform const int BatchNum,
+	uniform const int InChannelsNum,
+	uniform const int OutChannelsNum,
+	uniform const int InputHeight,
+	uniform const int InputWidth,
+	uniform const int KernelSize,
+	uniform const int Stride,
+	uniform const int Padding,
+	uniform const int PaddingMode,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	uniform int OutputHeight = (InputHeight + 2 * Padding - KernelSize) / Stride + 1;
+	uniform int OutputWidth = (InputWidth + 2 * Padding - KernelSize) / Stride + 1;
+
+	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
+	{
+		uniform const float* InputBatchItr = Input + BatchIdx * InputStride;
+		uniform float* OutputBatchItr = Output + BatchIdx * OutputStride;
+
+		for (uniform int OutChannelsIdx = 0; OutChannelsIdx < OutChannelsNum; OutChannelsIdx++)
+		{
+			uniform const float* WeightsItr = Weights + OutChannelsIdx * InChannelsNum * KernelSize * KernelSize;
+			uniform float Bias = Biases[OutChannelsIdx];
+
+			for (uniform int OutputHeightIdx = 0; OutputHeightIdx < OutputHeight; OutputHeightIdx++)
+			{
+				for (uniform int OutputWidthIdx = 0; OutputWidthIdx < OutputWidth; OutputWidthIdx++)
+				{
+					float Sum = Bias;
+
+					for (uniform int InChannelsIdx = 0; InChannelsIdx < InChannelsNum; InChannelsIdx++)
+					{
+						uniform const float* WeightsInChannelsItr = WeightsItr + InChannelsIdx * KernelSize * KernelSize;
+						uniform const float* InChannelsItr = InputBatchItr + InChannelsIdx * InputHeight * InputWidth;
+
+						for (uniform int KernelHeight = 0; KernelHeight < KernelSize; KernelHeight++)
+						{
+							for (uniform int KernelWidth = 0; KernelWidth < KernelSize; KernelWidth++)
+							{
+								uniform int HeightIdx = OutputHeightIdx * Stride + KernelHeight - Padding;
+								uniform int WidthIdx = OutputWidthIdx * Stride + KernelWidth - Padding;
+								
+								float Val = 0.0f;
+								if (HeightIdx >= 0 && HeightIdx < InputHeight && WidthIdx >= 0 && WidthIdx < InputWidth)
+								{
+									Val = InChannelsItr[HeightIdx * InputWidth + WidthIdx];
+								}
+								Sum += Val * WeightsInChannelsItr[KernelHeight * KernelSize + KernelWidth];
+							}
+						}
+					}
+					OutputBatchItr[OutChannelsIdx * OutputHeight * OutputWidth + OutputHeightIdx * OutputWidth + OutputWidthIdx] = Sum;
+				}
+			}
+		}
+	}
+}

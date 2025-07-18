@@ -429,6 +429,18 @@ namespace UE::Learning::Agents::Observation::Private
 				ObjectParameters.Element);
 		}
 
+		case Learning::Observation::EType::Conv2d:
+		{
+			const Learning::Observation::FSchemaConv2dParameters SchemaParameters = Schema.GetConv2d(SchemaElement);
+			const Learning::Observation::FObjectConv2dParameters ObjectParameters = Object.GetConv2d(ObjectElement);
+
+			return ValidateObservationObjectMatchesSchema(
+				Schema,
+				SchemaParameters.Element,
+				Object,
+				ObjectParameters.Element);
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -1227,7 +1239,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyBool
 	return SpecifyContinuousObservation(Schema, 1, 1.0f, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag /*= TEXT("Conv1dObservation")*/)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag)
 {
 	if (!Schema)
 	{
@@ -1279,6 +1291,70 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv
 		KernelSize,
 		Padding,
 		UE::Learning::Agents::Observation::Private::GetPaddingMode(PaddingMode),
+		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(ActivationFunction)
+	},
+	Tag) };
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputHeight, const int32 InputWidth, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Stride, const int32 Padding, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag)
+{
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Object."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (InputHeight < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputHeight '%i' - must be greater than zero."), InputHeight);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (InputWidth < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputWidth '%i' - must be greater than zero."), InputWidth);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (InChannels < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), InChannels);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (OutChannels < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), OutChannels);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (KernelSize < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), KernelSize);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (Stride < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Stride '%i' - must be greater than zero."), Stride);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (Padding < 0)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Padding);
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	return { Schema->ObservationSchema.CreateConv2d(
+	{
+		Element.SchemaElement,
+		InputHeight,
+		InputWidth,
+		InChannels,
+		OutChannels,
+		KernelSize,
+		Stride,
+		Padding,
+		UE::Learning::Agents::Observation::Private::GetPaddingMode(ELearningAgentsPaddingMode::Zeros),
 		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(ActivationFunction)
 	},
 	Tag) };
@@ -2197,7 +2273,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeBoolObs
 	return MakeContinuousObservationFromArrayView(Object, { EncodedBool }, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag /*= TEXT("Conv1dObservation")*/)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
 {
 	if (!Object)
 	{
@@ -2212,6 +2288,23 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv1dO
 	}
 
 	return { Object->ObservationObject.CreateConv1d({ Element.ObjectElement }, Tag) };
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv2dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeConv2dObservation: Object is nullptr."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeConv2dObservation: Invalid Observation Object."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	return { Object->ObservationObject.CreateConv2d({ Element.ObjectElement }, Tag) };
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeFloatObservation(
@@ -4585,3 +4678,38 @@ bool ULearningAgentsObservations::GetConv1dObservation(FLearningAgentsObservatio
 	return true;
 }
 
+bool ULearningAgentsObservations::GetConv2dObservation(FLearningAgentsObservationObjectElement& OutElement, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Object is nullptr."));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Invalid Observation Object."));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetConv2dObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Conv2d)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Conv2d));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	OutElement = { Object->ObservationObject.GetConv2d(Element.ObjectElement).Element };
+
+	return true;
+}

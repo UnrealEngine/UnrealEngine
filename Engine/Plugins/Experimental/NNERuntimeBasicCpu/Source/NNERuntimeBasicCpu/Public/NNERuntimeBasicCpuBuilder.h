@@ -569,6 +569,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param PaddingMode			"Zeros" or "Circular"
 		 * @param Weights				Convolutional layer weights
 		 * @param Biases				Convolutional layer biases
+		 * @param SubLayer				The sublayer to evaluate on the input
 		 */
 		UE_API FModelBuilderElement MakeConv1d(
 			const uint32 InputLength,
@@ -577,7 +578,34 @@ namespace UE::NNE::RuntimeBasic
 			const uint32 KernelSize,
 			const uint32 Padding, 
 			const EPaddingMode PaddingMode,
-			const EActivationFunction ActivationFunction, 
+			const TConstArrayView<float> Weights,
+			const TConstArrayView<float> Biases,
+			const FModelBuilderElement& SubLayer);
+
+		/**
+		* Make a new 2D Convolution Layer.
+		*
+		* @param InputHeight			Height of the 2d flat buffer input
+		* @param InputWidth				Width of the 2d flat buffer input
+		* @param InChannels				Number of channels in the input
+		* @param OutChannels			Number of channels produced by the convolution
+		* @param KernelSize				Size of the convolving kernel
+		* @param Stride					The stride of the cross correlation 
+		* @param Padding				The amount of padding added to both sides of the input
+		* @param PaddingMode			"Zeros" or "Circular"
+		* @param Weights				Convolutional layer weights
+		* @param Biases					Convolutional layer biases
+		* @param SubLayer				The sublayer to evaluate on the input
+		*/
+		UE_API FModelBuilderElement MakeConv2d(
+			const uint32 InputHeight,
+			const uint32 InputWidth,
+			const uint32 InChannels,
+			const uint32 OutChannels,
+			const uint32 KernelSize,
+			const uint32 Stride,
+			const uint32 Padding,
+			const EPaddingMode PaddingMode,
 			const TConstArrayView<float> Weights,
 			const TConstArrayView<float> Biases,
 			const FModelBuilderElement& SubLayer);

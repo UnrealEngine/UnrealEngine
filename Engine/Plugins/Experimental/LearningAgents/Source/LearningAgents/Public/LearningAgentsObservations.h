@@ -533,19 +533,39 @@ public:
 	static UE_API FLearningAgentsObservationSchemaElement SpecifyBoolObservation(ULearningAgentsObservationSchema* Schema, const FName Tag = TEXT("BoolObservation"));
 
 	/**
-	 * Specifies a new 1d convolution observation of another observation.
+	 * Specifies a new 1d convolution observation of another observation (Flat buffer input, Channel x Length).
 	 *
 	 * @param Schema The Observation Schema
 	 * @param Element The sub-observation to be convolved.
-	 * @param InputLength Length of the convolution input.
-	 * @param InChannels Number of channels in the input.
-	 * @param OutChannels Number of channels produced by the convolution.
-	 * @param KernelSize Size of the convolving kernel.
+	 * @param InputLength The length of the convolution input.
+	 * @param InChannels The Number of channels in the input.
+	 * @param OutChannels The Number of channels produced by the convolution.
+	 * @param KernelSize The size of the convolving kernel.
+	 * @param Padding The Amount of padding applied to the input.
+	 * @param PaddingMode 'Zeros' or 'Circular'
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 9))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag = TEXT("Conv1dObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode = ELearningAgentsPaddingMode::Circular, const ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU, const FName Tag = TEXT("Conv1dObservation"));
+
+	/**
+	 * Specifies a new 2d convolution observation of another observation (Flat buffer input, Channels x Input Height x Input Width), Zeros Padding.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param Element The sub-observation to be convolved.
+	 * @param InputHeight The height of the convolution input.
+	 * @param InputWidth The width of the convolution input.
+	 * @param InChannels The Number of channels in the input.
+	 * @param OutChannels The Number of channels produced by the convolution.
+	 * @param KernelSize The size of the convolving kernel (3 -> (3x3), 5 -> (5x5) etc).
+	 * @param Stride The stride of the convolution.
+	 * @param Padding The amount of padding applied to the input.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	 UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 10))
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputHeight, const int32 InputWidth, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Stride = 1, const int32 Padding = 0, const ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU, const FName Tag = TEXT("Conv2dObservation"));
 
 	/**
 	 * Specifies a new float observation. A simple observation which can be used as a catch-all for situations where a
@@ -1280,6 +1300,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
 	static UE_API FLearningAgentsObservationObjectElement MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv1dObservation"));
 
+	/**
+	 * Make a new 2d convolution observation.
+	 *
+	 * @param Object The Observation Object
+	 * @param Element The Observation Element to be encoded.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	static UE_API FLearningAgentsObservationObjectElement MakeConv2dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv2dObservation"));
 
 	/**
 	 * Make a new float observation.
@@ -1863,6 +1892,9 @@ public:
 
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
 	static UE_API bool GetConv1dObservation(FLearningAgentsObservationObjectElement& OutElement, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv1dObservation"));
+	
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static UE_API bool GetConv2dObservation(FLearningAgentsObservationObjectElement& OutElement, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv2dObservation"));
 };
 
 

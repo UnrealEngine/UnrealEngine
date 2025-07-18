@@ -281,6 +281,22 @@ namespace UE::Learning::Trainer
 			break;
 		}
 
+		case Observation::EType::Conv2d:
+		{
+			const Observation::FSchemaConv2dParameters Parameters = ObservationSchema.GetConv2d(ObservationSchemaElement);
+			Object->SetStringField(TEXT("Type"), TEXT("Conv2d"));
+			Object->SetNumberField(TEXT("InputHeight"), Parameters.InputHeight);
+			Object->SetNumberField(TEXT("InputWidth"), Parameters.InputWidth);
+			Object->SetNumberField(TEXT("InChannels"), Parameters.InChannels);
+			Object->SetNumberField(TEXT("OutChannels"), Parameters.OutChannels);
+			Object->SetNumberField(TEXT("KernelSize"), Parameters.KernelSize);
+			Object->SetNumberField(TEXT("Stride"), Parameters.Stride);
+			Object->SetNumberField(TEXT("Padding"), Parameters.Padding);
+			Object->SetNumberField(TEXT("PaddingMode"), (uint32)Parameters.Padding);
+			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
+			break;
+		}
+
 		default:
 			checkNoEntry();
 		}

@@ -61,6 +61,9 @@ namespace UE::Learning::Observation
 
 		// 1d convolution of another observation 
 		Conv1d = 12,
+
+		// 2d convolution of another observation 
+		Conv2d = 13,
 	};
 
 	/**
@@ -207,19 +210,52 @@ namespace UE::Learning::Observation
 		FSchemaElement Element;
 
 		// Length of the 1d convolution input.
-		int32 InputLength;
+		int32 InputLength = 0;
 
 		// Number of input channels.
-		int32 InChannels;
+		int32 InChannels = 0;
 
 		// Number of output channels after convolution.
-		int32 OutChannels;
+		int32 OutChannels = 0;
 
 		// Size of the convolving kernel.
-		int32 KernelSize;
+		int32 KernelSize = 3;
 
 		// The amount of padding to add to both sides of the input.
-		int32 Padding;
+		int32 Padding = 1;
+
+		// Zeros or Circular.
+		EPaddingMode PaddingMode = EPaddingMode::Zeros;
+
+		// The activation function to use for the convolution layer.
+		EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
+	};
+
+	struct FSchemaConv2dParameters
+	{
+		// The sub-element.
+		FSchemaElement Element;
+
+		// Height of the 2d convolution input.
+		int32 InputHeight = 0;
+		
+		// Width of the 2d convolution input.
+		int32 InputWidth = 0;
+
+		// Number of input channels.
+		int32 InChannels = 0;
+
+		// Number of output channels after convolution.
+		int32 OutChannels = 0;
+
+		// Size of the convolving kernel.
+		int32 KernelSize = 3;
+
+		// Size of the convolution stride.
+		int32 Stride = 1;
+
+		// The amount of padding to add to both sides of the input.
+		int32 Padding = 1;
 
 		// Zeros or Circular.
 		EPaddingMode PaddingMode = EPaddingMode::Zeros;
@@ -250,6 +286,7 @@ namespace UE::Learning::Observation
 		UE_API FSchemaElement CreateSet(const FSchemaSetParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateConv1d(const FSchemaConv1dParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateConv2d(const FSchemaConv2dParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		UE_API FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
@@ -263,6 +300,7 @@ namespace UE::Learning::Observation
 		UE_API FSchemaSetParameters GetSet(const FSchemaElement Element) const;
 		UE_API FSchemaEncodingParameters GetEncoding(const FSchemaElement Element) const;
 		UE_API FSchemaConv1dParameters GetConv1d(const FSchemaElement Element) const;
+		UE_API FSchemaConv2dParameters GetConv2d(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FSchemaElement Element) const;
@@ -378,6 +416,20 @@ namespace UE::Learning::Observation
 			EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
 		};
 
+		struct FConv2dData
+		{
+			int32 ElementIndex = INDEX_NONE;
+			int32 InputHeight = INDEX_NONE;
+			int32 InputWidth = INDEX_NONE;
+			int32 InChannels = INDEX_NONE;
+			int32 OutChannels = INDEX_NONE;
+			int32 KernelSize = INDEX_NONE;
+			int32 Stride = INDEX_NONE;
+			int32 Padding = INDEX_NONE;
+			EPaddingMode PaddingMode = EPaddingMode::Zeros;
+			EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
+		};
+
 		uint32 Generation = 0;
 
 		/** These have entries for each Schema Element */
@@ -400,6 +452,7 @@ namespace UE::Learning::Observation
 		TArray<FSetData> SetData;
 		TArray<FEncodingData> EncodingData;
 		TArray<FConv1dData> Conv1dData;
+		TArray<FConv2dData> Conv2dData;
 
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
@@ -495,6 +548,12 @@ namespace UE::Learning::Observation
 		FObjectElement Element;
 	};
 
+	struct FObjectConv2dParameters
+	{
+		// Encoded sub-element.
+		FObjectElement Element;
+	};
+
 	/**
 	 * Observation Object
 	 *
@@ -517,6 +576,7 @@ namespace UE::Learning::Observation
 		UE_API FObjectElement CreateSet(const FObjectSetParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateConv1d(const FObjectConv1dParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateConv2d(const FObjectConv2dParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -530,6 +590,7 @@ namespace UE::Learning::Observation
 		UE_API FObjectSetParameters GetSet(const FObjectElement Element) const;
 		UE_API FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
 		UE_API FObjectConv1dParameters GetConv1d(const FObjectElement Element) const;
+		UE_API FObjectConv2dParameters GetConv2d(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FObjectElement Element) const;
