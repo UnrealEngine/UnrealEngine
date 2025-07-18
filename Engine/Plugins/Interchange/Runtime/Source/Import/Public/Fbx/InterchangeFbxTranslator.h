@@ -43,6 +43,10 @@ public:
 	/** Whether to keep the name space from FBX name. */
 	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
 	bool bKeepFbxNamespace = false;
+
+	/** Whether to use the uFBX parser. */
+	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
+	bool bUseUfbxParser = false;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -144,5 +148,12 @@ private:
 	mutable UE::Interchange::FInterchangeFbxParser FbxParser;
 #endif //WITH_EDITOR
 	FString ResultFolder;
+	mutable uint64 StartTime = 0;
+	mutable FString FileName;
+	// #interchange_debug
+	mutable uint64 MeshPayloadTime = 0;
+	mutable uint64 MeshMeshCount = 0;
+	mutable uint64 MeshTriangleCount = 0;
+	mutable uint64 MeshVertexCount = 0;
 };
 

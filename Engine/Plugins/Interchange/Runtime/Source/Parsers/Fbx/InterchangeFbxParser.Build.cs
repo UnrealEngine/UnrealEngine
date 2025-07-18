@@ -40,9 +40,10 @@ namespace UnrealBuildTool.Rules
 					"InterchangeCommonParser",
 					"InterchangeMessages",
 					"InterchangeNodes",
+					"MeshConversion",
 					"MeshDescription",
 					"SkeletalMeshDescription",
-					"StaticMeshDescription"
+					"StaticMeshDescription", 
 				}
 			);
 
@@ -63,9 +64,11 @@ namespace UnrealBuildTool.Rules
 				
 			}
 
-			AddEngineThirdPartyPrivateStaticDependencies(Target,
-				"FBX"
-			);
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "FBX");
+
+			string UfbxDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "ThirdParty", "uFBX", "0.18.2"));
+			PublicSystemIncludePaths.Add(UfbxDir);
+			PublicDebugVisualizerPaths.Add(Path.Combine(UfbxDir, "misc", "ufbx.natvis"));
 		}
 	}
 }

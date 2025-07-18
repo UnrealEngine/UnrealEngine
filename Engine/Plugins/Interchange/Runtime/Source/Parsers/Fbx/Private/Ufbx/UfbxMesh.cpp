@@ -1,0 +1,627 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UfbxMesh.h"
+
+#include "UfbxConvert.h"
+#include "UfbxParser.h"
+
+#include "InterchangeShaderGraphNode.h"
+#include "InterchangeMeshNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
+
+#include "MeshDescriptionBuilder.h"
+#include "SkeletalMeshAttributes.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshOperations.h"
+#include "VectorUtil.h"
+#include "Fbx/InterchangeFbxMessages.h"
+
+#define LOCTEXT_NAMESPACE "InterchangeFbxParser"
+
+namespace UE::Interchange::Private
+{
+	namespace MeshUtils
+	{
+		ufbx_material* GetMeshMaterial(ufbx_mesh& Mesh, int MaterialIndex)
+		{
+			// ufbx_mesh has material_parts even when it has no materials
+			TConstArrayView<ufbx_material*> FbxMaterials(Mesh.materials.data, Mesh.materials.count);
+			return FbxMaterials.IsValidIndex(MaterialIndex) ? FbxMaterials[MaterialIndex] : nullptr;
+		}
+	}
+
+	class FFaceCollector
+	{
+	public:
+		FFaceCollector(FMeshDescriptionBuilder& InBuilder, ufbx_mesh& InMesh, const int32 UvCount)
+			: Builder(InBuilder)
+			, Mesh(InMesh)
+		{
+			VertexMapping.Reserve(Mesh.num_vertices);
+			TriIndicesBuffer.SetNumUninitialized(Mesh.max_face_triangles * 3);
+
+			UVIndexMap.SetNum(UvCount);
+			for (int32 UvLayerIndex = 0; UvLayerIndex < UvCount; ++UvLayerIndex)
+			{
+				ufbx_uv_set& UvSet = Mesh.uv_sets[UvLayerIndex];
+				TArray<FUVID>& UvIndexMap = UVIndexMap[UvLayerIndex];
+
+				Builder.ReserveNewUVs(UvSet.vertex_uv.values.count, UvLayerIndex);
+				UvIndexMap.Reserve(UvSet.vertex_uv.values.count);
+
+				for (const ufbx_vec2& Uv : UvSet.vertex_uv.values)
+				{
+					FUVID UvId = Builder.AppendUV(Convert::ConvertUV(Uv), UvLayerIndex);
+					UvIndexMap.Add(UvId);
+				}
+			}
+		}
+
+		int32 TriangulateFace(const ufbx_face& Face)
+		{
+			return ufbx_triangulate_face(TriIndicesBuffer.GetData(), TriIndicesBuffer.Num(), &Mesh, Face);
+		}
+
+		FVector ConvertVertexNormal(uint32_t TriangulatedIndex) const
+		{
+			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_normal, TriangulatedIndex));
+		}
+
+		FVector ConvertVertexTangent(uint32_t TriangulatedIndex) const
+		{
+			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_tangent, TriangulatedIndex));
+		}
+
+		FVector ConvertVertexBiTangent(uint32_t TriangulatedIndex) const
+		{
+			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_bitangent, TriangulatedIndex));
+		}
+
+		void AddFace(FPolygonGroupID GroupID, const ufbx_face& Face)
+		{
+			int32 FaceTriCount = TriangulateFace(Face);
+
+			const uint32* TriangulatedIndices = TriIndicesBuffer.GetData();
+			for (int32 TriangleIndex = 0; TriangleIndex < FaceTriCount; ++TriangleIndex, TriangulatedIndices+=3)
+			{
+				FVertexInstanceID Triangle[3];
+
+				uint32 SrcVertexIndices[3];
+				for (int32 Vertex = 0; Vertex < 3; ++Vertex)
+				{
+					uint32_t TriangulatedIndex = TriangulatedIndices[Vertex];
+					SrcVertexIndices[Vertex] = Mesh.vertex_position.indices[TriangulatedIndex];
+				}
+
+				// Check degenerated
+				if (SrcVertexIndices[0] == SrcVertexIndices[1] || SrcVertexIndices[1] == SrcVertexIndices[2] || SrcVertexIndices[2] == SrcVertexIndices[0])
+				{
+					NumDegenerateTriangles ++;
+					continue;
+				}
+				
+				for (int32 Vertex = 0; Vertex < 3; ++Vertex)
+				{
+					FVertexInstanceID VertexInstanceID = Builder.AppendInstance(VertexMapping[SrcVertexIndices[Vertex]]);
+					Triangle[Vertex] = VertexInstanceID;
+
+					if (Mesh.vertex_normal.exists)
+					{
+						const uint32_t TriangulatedIndex = TriangulatedIndices[Vertex];
+
+						FVector Normal = ConvertVertexNormal(TriangulatedIndex);
+
+						if (Mesh.vertex_tangent.exists && Mesh.vertex_bitangent.exists)
+						{
+							FVector Tangent = ConvertVertexTangent(TriangulatedIndex);
+							FVector BiTangent = ConvertVertexBiTangent(TriangulatedIndex);
+
+							Builder.SetInstanceTangentSpace(VertexInstanceID, Normal, Tangent,
+							                                        UE::Geometry::VectorUtil::BitangentSign(Normal, Tangent, BiTangent)
+							);
+						}
+						else
+						{
+							Builder.SetInstanceNormal(VertexInstanceID, Normal);
+						}
+
+					}
+				}
+
+				const FTriangleID TriangleId = Builder.AppendTriangle(Triangle[0], Triangle[1], Triangle[2], GroupID);
+
+				const int32 UVCount = UVIndexMap.Num();
+				for (int32 UvLayerIndex = 0; UvLayerIndex < UVCount; ++UvLayerIndex)
+				{
+					const ufbx_uv_set& UvSet = Mesh.uv_sets[UvLayerIndex];
+					const TArray<FUVID>& UvIndexMap = UVIndexMap[UvLayerIndex];
+
+					Builder.AppendUVTriangle(TriangleId, 
+					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[0]]],
+					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[1]]],
+					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[2]]],
+					                                 UvLayerIndex);
+				}
+			}
+		};
+
+		// Map ufbx vertices index to FMeshDescription's FVertexID
+		TArray<FVertexID> VertexMapping;
+
+		FMeshDescriptionBuilder& Builder;
+		const ufbx_mesh& Mesh;
+
+		// Temp buffer to keep triangulated face indices 
+		TArray<uint32_t> TriIndicesBuffer;
+
+		// Each array corresponds to processed ufbx_uv_set from Mesh.uv_sets
+		// Maps position(index) of the uv in ufbx_uv_set to created UV in MeshDescription
+		TArray<TArray<FUVID>> UVIndexMap;
+
+		uint32 NumDegenerateTriangles = 0;
+	};
+	
+	void FUfbxMesh::AddAllMeshes(UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
+		{
+			Convert::FMeshNameAndUid MeshNameAndUid(Parser, *Mesh);
+
+			if (!ensure(!Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID))))
+			{
+				continue;
+			}
+
+			UInterchangeMeshNode* MeshNode = CreateMeshNode(NodeContainer, MeshNameAndUid.Name, MeshNameAndUid.UniqueID);
+
+			if (Mesh->skin_deformers.count > 0)
+			{
+				TArray<FString> JointNodeUniqueIDs;
+				for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+				{
+					JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num()+Deformer->clusters.count);
+					for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+					{
+						if (Cluster->bone_node)
+						{
+							FString Uid = Parser.GetNodeUid(*Cluster->bone_node);
+							if (!JointNodeUniqueIDs.Contains(Uid))
+							{
+								JointNodeUniqueIDs.Add(Uid);
+								MeshNode->SetSkeletonDependencyUid(Uid);
+							}
+						}
+					}	
+				}
+
+				if (!JointNodeUniqueIDs.IsEmpty())
+				{
+					MeshNode->SetSkinnedMesh(true);
+				}
+			}
+
+			FBox MeshBoundingBox;
+			for (int VertexIndex = 0; VertexIndex < Mesh->num_vertices; ++VertexIndex)
+			{
+				FVector Pos = Convert::ConvertVec3(Mesh->vertex_position.values.data[VertexIndex]);
+				MeshBoundingBox += Pos;
+			}
+
+			bool bMeshHasVertexNormal = Mesh->vertex_normal.exists;
+			bool bMeshHasVertexBinormal = Mesh->vertex_bitangent.exists && Mesh->vertex_tangent.exists;
+			bool bMeshHasVertexTangent = bMeshHasVertexBinormal;
+			bool bMeshHasSmoothGroup = true;
+			bool bMeshHasVertexColor = false; // todo: 
+			int32 MeshUVCount = Mesh->uv_sets.count;
+			
+			// Why are these needed?
+			MeshNode->SetCustomVertexCount(Mesh->num_vertices);
+			MeshNode->SetCustomPolygonCount(Mesh->num_triangles);
+			MeshNode->SetCustomBoundingBox(MeshBoundingBox);
+			MeshNode->SetCustomHasVertexNormal(bMeshHasVertexNormal);
+			MeshNode->SetCustomHasVertexBinormal(bMeshHasVertexBinormal);
+			MeshNode->SetCustomHasVertexTangent(bMeshHasVertexTangent);
+			MeshNode->SetCustomHasSmoothGroup(bMeshHasSmoothGroup);
+			MeshNode->SetCustomHasVertexColor(bMeshHasVertexColor);
+			MeshNode->SetCustomUVCount(MeshUVCount);
+
+			// As long as there are materials then ufbx_mesh::material_parts indexing corresponds to ufbx_mesh::materials
+			for (ufbx_material* Material: Mesh->materials)
+			{
+				const FString MaterialName = Parser.GetMaterialName(*Material).ToString();
+				const FString MaterialUid = UInterchangeShaderGraphNode::MakeNodeUid(*MaterialName);
+				MeshNode->SetSlotMaterialDependencyUid(MaterialName, MaterialUid);
+			}
+
+			for (ufbx_node* Instance : Mesh->instances)
+			{
+				if (UInterchangeSceneNode** Found = Parser.ElementIdToSceneNode.Find(Instance->element_id))
+				{
+					(*Found)->SetCustomAssetInstanceUid(MeshNameAndUid.UniqueID);
+				}
+			}
+
+			FString PayLoadKey = MeshNameAndUid.UniqueID;
+
+			if (ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
+			{
+				Parser.PayloadContexts.Add(PayLoadKey, FPayloadContext(MeshNode->IsSkinnedMesh() ? FPayloadContext::SkinnedMesh : FPayloadContext::Element, Mesh->element_id));
+			}
+
+			MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinnedMesh() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
+
+			// WIP: morphs
+			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
+			{
+				for (ufbx_blend_channel* Channel : Deformer->channels)
+				{
+					FString ChannelName = Convert::ToUnrealString(Channel->name);
+					ufbx_blend_shape* Shape = Channel->target_shape;
+					// todo: FBX SDK has multiple targets per channel via FbxBlendShapeChannel::GetTargetShapeCount(see comment on FbxBlendShapeChannel)
+					// check how uFBX handles this
+					
+					FString ShapeName = Parser.GetElementName(Shape->element);
+
+					// todo: 
+					// FString ShapeName;
+					// if (CurrentChannelMorphTargetCount > 1)
+					// {
+					// 	ShapeName = Parser.GetFbxHelper()->GetFbxObjectName(Shape);
+					// }
+					// else
+					// {
+					// 	if (bMightBeBadMAXFile)
+					// 	{
+					// 		ShapeName = Parser.GetFbxHelper()->GetFbxObjectName(Shape);
+					// 	}
+					// 	else
+					// 	{
+					// 		// Maya concatenates the number of the shape to the end of its name, so instead use the name of the channel
+					// 		ShapeName = ChannelName;
+					// 	}
+					// }
+
+					if (ShapeName.IsEmpty())
+					{
+						// todo:
+						ensure(false);
+						// ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
+					}
+
+					Convert::FMeshNameAndUid MorphTargetNameId(Parser, *Shape);
+					const UInterchangeMeshNode* ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
+					if (ExistingMorphTargetNode)
+					{
+						int32 UniqueId = 1;
+						FString NameClash = "_ncl_";
+						FString UniqueIDBase = MorphTargetNameId.UniqueID;
+						while (ExistingMorphTargetNode)
+						{
+							MorphTargetNameId.UniqueID = UniqueIDBase + NameClash + FString::FromInt(UniqueId++);
+							ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
+						}
+					}
+					if (!ExistingMorphTargetNode)
+					{
+						UInterchangeMeshNode* MorphTargetNode = CreateMeshNode(NodeContainer, MorphTargetNameId.Name, MorphTargetNameId.UniqueID);
+						const bool bIsMorphTarget = true;
+						MorphTargetNode->SetMorphTarget(bIsMorphTarget);
+						MorphTargetNode->SetMorphTargetName(ShapeName);
+
+						//Create a Mesh node dependency, so the mesh node can retrieve is associate morph target
+						MeshNode->SetMorphTargetDependencyUid(MorphTargetNameId.UniqueID);
+						FString MorphTargetPayLoadKey = MorphTargetNameId.UniqueID;
+						if (ensure(!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey)))
+						{
+							Parser.PayloadContexts.Add(MorphTargetPayLoadKey, FMorph{Mesh->typed_id, Shape->typed_id});
+						}
+						MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
+					}
+					// todo: Channel->keyframes
+				}
+			}
+		}
+	}
+
+	UInterchangeMeshNode* FUfbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel,
+	                                                const FString& NodeUniqueID)
+	{
+		UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer, NAME_None);
+		if (!ensure(MeshNode))
+		{
+			UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
+			Message->InterchangeKey = NodeUniqueID;
+			Message->Text = LOCTEXT("NodeAllocationError", "Mesh node allocation failed when importing FBX.");
+			return nullptr;
+		}
+		NodeContainer.SetupNode(MeshNode, FString(NodeUniqueID), NodeDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+		MeshNode->AddBooleanAttribute(TEXT("RenameLikeLegacyFbx"), true);
+		return MeshNode;
+	}
+
+	bool FUfbxMesh::FetchBlendShape(FUfbxParser& Parser, FMeshDescription& MeshDescription, const ufbx_mesh& Mesh, const ufbx_blend_shape& BlendShape, const FTransform& MeshGlobalTransform)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FUfbxMesh::FetchBlendShape);
+
+		// todo: normals
+
+		FStaticMeshAttributes Attributes(MeshDescription);
+		Attributes.Register();
+
+		MeshDescription.SuspendVertexIndexing();
+
+		int32 VertexCount = Mesh.num_vertices;
+
+		TArrayView<ufbx_vec3> Vertices(Mesh.vertices.data, Mesh.vertices.count);
+		ufbx_add_blend_shape_vertex_offsets(&BlendShape, Vertices.GetData(), VertexCount, 1.0f);
+
+		TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+		int32 VertexOffset = MeshDescription.Vertices().Num();
+
+		// The below code expects Num() to be equivalent to GetArraySize(), i.e. that all added elements are appended, not inserted into existing gaps
+		check(VertexOffset == MeshDescription.Vertices().GetArraySize());
+
+		MeshDescription.ReserveNewVertices(VertexCount);
+		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			int32 RealVertexIndex = VertexOffset + VertexIndex;
+			const FVector VertexPosition = Convert::ConvertVec3(Vertices[VertexIndex]);
+			FVertexID AddedVertexId = MeshDescription.CreateVertex();
+			if (AddedVertexId.GetValue() != RealVertexIndex)
+			{
+				UInterchangeResultMeshError_Generic* Message = Parser.AddMessage<UInterchangeResultMeshError_Generic>();
+				Message->Text = LOCTEXT("CantCreateVertex", "Cannot create valid vertex for the mesh '{MeshName}'.");
+				return false;
+			}
+			VertexPositions[AddedVertexId] = FVector3f(VertexPosition);
+		}
+		MeshDescription.ResumeVertexIndexing();
+
+		FStaticMeshOperations::ApplyTransform(MeshDescription, MeshGlobalTransform, true);
+
+		return true;
+	}
+
+	namespace UfbxMeshInernal
+	{
+		
+	bool FetchMesh(FUfbxParser& Parser, FMeshDescription& MeshDescription, ufbx_element* Element, const FTransform& MeshGlobalTransform, TFunctionRef<void (FFaceCollector& FaceCollector)> HandleMesh=[](FFaceCollector&){})
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FUfbxMesh::FetchMesh);
+
+		ufbx_mesh& Mesh = *ufbx_as_mesh(Element);
+
+		int32 VertexCount = Mesh.num_vertices;
+
+		int32 UvCount = Mesh.uv_sets.count;
+
+		if (UvCount > MAX_MESH_TEXTURE_COORDS_MD)
+		{
+			UInterchangeResultMeshWarning_TooManyUVs* Message = Parser.AddMessage<UInterchangeResultMeshWarning_TooManyUVs>();
+			Message->ExcessUVs = UvCount - MAX_MESH_TEXTURE_COORDS_MD;
+
+			UvCount = MAX_MESH_TEXTURE_COORDS_MD;
+		}
+
+		// FSkeletalMeshAttributes MeshAttributes(MeshDescription); for skeletal
+		FStaticMeshAttributes Attributes(MeshDescription);
+		// todo: why bKeepExistingAttribute>
+		constexpr bool bKeepExistingAttribute = true;
+		Attributes.Register(bKeepExistingAttribute);
+
+		FMeshDescriptionBuilder Builder;
+		Builder.SetMeshDescription(&MeshDescription);
+		Builder.SuspendMeshDescriptionIndexing();
+
+		Builder.EnablePolyGroups();
+
+		// todo: had to set at least one UV otherwise FStaticMeshOperations::ComputeMikktTangents
+		//  same was also done on FBX SDK parser 
+		Builder.SetNumUVLayers(FMath::Max(1, UvCount));
+
+		Builder.ReserveNewVertices(VertexCount);
+
+		FFaceCollector FaceCollector(Builder, Mesh, UvCount);
+
+		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			ufbx_vec3 Position = Mesh.vertex_position.values[VertexIndex];
+			// todo: FbxPosition = TotalMatrix.MultT(FbxPosition);
+			// also find out what is that Matrix about
+			const FVector VertexPosition = Convert::ConvertVec3(Position);
+			const FVertexID VertexID = Builder.AppendVertex(VertexPosition);
+			FaceCollector.VertexMapping.Add(VertexID);
+		}
+
+		// make single mesh, without considering distinct materials  assigned to faces
+		constexpr bool bMakeMeshGroupsPerMaterial = true;
+
+		if (bMakeMeshGroupsPerMaterial)
+		{
+
+			for (int MaterialIndex = 0; MaterialIndex < Mesh.material_parts.count; ++MaterialIndex)
+			{
+				ufbx_material* Material = MeshUtils::GetMeshMaterial(Mesh, MaterialIndex);
+				FPolygonGroupID GroupID = Builder.AppendPolygonGroup(Material ? Parser.GetMaterialName(*Material) : NAME_None);
+				ufbx_mesh_part& MeshPart = Mesh.material_parts[MaterialIndex];
+
+				const int32 FaceCount = MeshPart.num_faces;
+				for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+				{
+					FaceCollector.AddFace(GroupID, Mesh.faces[MeshPart.face_indices.data[FaceIndex]]);
+				}
+			}
+		}
+		else
+		{
+			FPolygonGroupID GroupID = Builder.AppendPolygonGroup();
+			const int32 FaceCount = Mesh.num_faces;
+			for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+			{
+				FaceCollector.AddFace(GroupID, Mesh.faces[FaceIndex]);
+			}
+		}
+
+		if (FaceCollector.NumDegenerateTriangles)
+		{
+			Parser.AddMessage<UInterchangeResultMeshWarning_Generic>()->Text = FText::Format(LOCTEXT("PrimitiveFoundDegenerateTriangles", "Mesh '{0}' has {1} degenerate triangles"), FText::FromString(Parser.GetMeshName(Mesh.element)), FaceCollector.NumDegenerateTriangles);;
+		}
+
+		HandleMesh(FaceCollector);
+
+		Builder.ResumeMeshDescriptionIndexing();
+
+		FStaticMeshOperations::ApplyTransform(MeshDescription, MeshGlobalTransform, true);
+		return true;
+	}
+	}
+
+	bool FUfbxMesh::FetchMesh(FUfbxParser& Parser, FMeshDescription& MeshDescription, ufbx_element* Element, const FTransform& MeshGlobalTransform)
+	{
+		return UfbxMeshInernal::FetchMesh(Parser, MeshDescription, Element, MeshGlobalTransform);
+	}
+
+	bool FUfbxMesh::FetchSkinnedMesh(FUfbxParser& Parser, FMeshDescription& MeshDescription, ufbx_element* Element, const FTransform& MeshGlobalTransform, TArray<FString>& OutJointUniqueNames)
+	{
+
+		auto HandleMesh = [&Parser, &MeshDescription, &OutJointUniqueNames, Element](FFaceCollector& FaceCollector)
+		{
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_ImportSkin);
+		FSkeletalMeshAttributes SkeletalMeshAttributes(MeshDescription);
+		SkeletalMeshAttributes.Register(true);
+
+		//Import vertex Attribute from all mesh layer vertex color
+		// GetVertexAttributeFromMeshVertexColor(*MeshDescription, Mesh);
+
+		using namespace UE::AnimationCore;
+		TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;
+						
+		//Add the influence data in the skeletalmesh description
+		FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
+
+		ufbx_mesh& Mesh = *ufbx_as_mesh(Element);
+
+		ufbx_skin_deformer& Skin = *Mesh.skin_deformers[0];
+
+		const int32 ClusterCount = Skin.clusters.count;
+		TArray<ufbx_node*> SortedJoints;
+		SortedJoints.Reserve(ClusterCount);
+		OutJointUniqueNames.Reserve(ClusterCount);
+
+		
+		for (int32 VertexIndex = 0; VertexIndex < Skin.vertices.count; ++VertexIndex)
+		{
+			const ufbx_skin_vertex& SkinVertex  = Skin.vertices[VertexIndex];
+			FVertexID VertexID = FaceCollector.VertexMapping[VertexIndex];
+
+			// todo: reuse array
+			TArray<FBoneWeight> BoneWeights;
+
+			for (uint32 WeightIndex = 0; WeightIndex < SkinVertex.num_weights; ++WeightIndex)
+			{
+				ufbx_skin_weight SkinWeight = Skin.weights[SkinVertex.weight_begin+WeightIndex];
+
+				ufbx_node* BoneNode = Skin.clusters[SkinWeight.cluster_index]->bone_node;
+				double Weight = SkinWeight.weight;
+
+				int32 BoneIndex = -1;
+				if (!SortedJoints.Find(BoneNode, BoneIndex))
+				{
+					BoneIndex = SortedJoints.Add(BoneNode);
+					FString JointNodeUniqueID = Parser.GetElementName(BoneNode->element, true);
+					OutJointUniqueNames.Add(JointNodeUniqueID);
+				}
+
+				BoneWeights.Add(FBoneWeight(BoneIndex, (float)Weight));
+			}
+			
+			VertexSkinWeights.Set(VertexID, BoneWeights);
+		}
+
+		// create influences for each cluster
+		// for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+		// {
+		// 	ufbx_skin_cluster& Cluster = *Skin.clusters[ClusterIndex];
+		// 	// todo: ?
+		// 	// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
+		// 	// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
+		// 	// Unreal importer should skip these clusters.
+		//
+		// 	ufbx_node* BoneNode = Cluster.bone_node;
+		//
+		// 	// find the bone index
+		// 	int32 BoneIndex = -1;
+		// 	if (!SortedJoints.Find(BoneNode, BoneIndex))
+		// 	{
+		// 		BoneIndex = SortedJoints.Add(BoneNode);
+		// 		FString JointNodeUniqueID = Parser.GetElementName(BoneNode->element, true);
+		// 		OutJointUniqueNames.Add(JointNodeUniqueID);
+		// 	}
+		//
+		// 	
+		//
+		// 	//	get the vertex indices
+		// 	int32 ControlPointIndicesCount = Cluster->GetControlPointIndicesCount();
+		// 	int32* ControlPointIndices = Cluster->GetControlPointIndices();
+		// 	double* Weights = Cluster->GetControlPointWeights();
+		//
+		// 	//	for each vertex index in the cluster
+		// 	for (int32 ControlPointIndex = 0; ControlPointIndex < ControlPointIndicesCount; ++ControlPointIndex)
+		// 	{
+		// 		FVertexID VertexID(ControlPointIndices[ControlPointIndex] + VertexOffset);
+		// 		if (!ensure(MeshDescription->IsVertexValid(VertexID)))
+		// 		{
+		// 			//Invalid Influence
+		// 			continue;
+		// 		}
+		// 		float Weight = static_cast<float>(Weights[ControlPointIndex]);
+		//
+		// 		TArray<FBoneWeight> *BoneWeights = RawBoneWeights.Find(VertexID);
+		// 		if (BoneWeights)
+		// 		{
+		// 			// Do we already have a weight for this bone? Keep the greater weight.
+		// 			bool bShouldAdd = true;
+		// 			for (int32 WeightIndex = 0; WeightIndex < BoneWeights->Num(); WeightIndex++)
+		// 			{
+		// 				FBoneWeight &BoneWeight = (*BoneWeights)[WeightIndex];
+		// 				if (BoneWeight.GetBoneIndex() == BoneIndex)
+		// 				{
+		// 					if (BoneWeight.GetWeight() < Weight)
+		// 					{
+		// 						BoneWeight.SetWeight(Weight);
+		// 					}
+		// 					bShouldAdd = false;
+		// 					break;
+		// 				}
+		// 			}
+		// 			if (bShouldAdd)
+		// 			{
+		// 				BoneWeights->Add(FBoneWeight(BoneIndex, Weight));
+		// 			}
+		// 		}
+		// 		else
+		// 		{
+		// 			RawBoneWeights.Add(VertexID).Add(FBoneWeight(BoneIndex, Weight));
+		// 		}
+		// 	}
+		// }
+		// Add all the raw bone weights. This will cause the weights to be sorted and re-normalized after culling to max influences.
+		// for (const TTuple<FVertexID, TArray<FBoneWeight>> &Item: RawBoneWeights)
+		// {
+		// 	VertexSkinWeights.Set(Item.Key, Item.Value);
+		// }
+
+		};
+
+		if (!UfbxMeshInernal::FetchMesh(Parser, MeshDescription, Element, MeshGlobalTransform, HandleMesh))
+		{
+			return false;
+		}
+
+
+		return true;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

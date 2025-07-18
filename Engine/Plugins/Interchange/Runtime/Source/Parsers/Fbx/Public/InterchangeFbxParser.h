@@ -19,7 +19,9 @@ namespace UE
 		struct FAnimationPayloadQuery;
 		namespace Private
 		{
+			class IFbxParser;
 			class FFbxParser;
+			class FUfbxParser;
 		}
 
 		class FInterchangeFbxParser
@@ -27,10 +29,14 @@ namespace UE
 		public:
 			INTERCHANGEFBXPARSER_API FInterchangeFbxParser();
 			INTERCHANGEFBXPARSER_API ~FInterchangeFbxParser();
-			
+
 			INTERCHANGEFBXPARSER_API void ReleaseResources();
 
-			INTERCHANGEFBXPARSER_API void Reset();
+			INTERCHANGEFBXPARSER_API const TCHAR* GetName();
+			
+			INTERCHANGEFBXPARSER_API bool IsThreadSafe();
+
+			INTERCHANGEFBXPARSER_API void Reset(bool bInUseUfbxParser = false);
 
 			INTERCHANGEFBXPARSER_API void SetResultContainer(UInterchangeResultsContainer* Result);
 
@@ -72,9 +78,17 @@ namespace UE
 			 * @param - MeshGlobalTransform is the transform we want to apply to the mesh vertex
 			 * @param - OutMeshPayloadData structure receiving the data
 			 */
-			INTERCHANGEFBXPARSER_API void FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData);
+			INTERCHANGEFBXPARSER_API bool FetchMeshPayload(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData);
+
+			/**
+			 * Retrieve image file contents for embedded textures
+			 * @param PayloadKey 
+			 * @param OutTexturePayloadData 
+			 * @return 
+			 */
+			INTERCHANGEFBXPARSER_API bool FetchTexturePayload(const FString& PayloadKey, TOptional<TArray64<uint8>>& OutTexturePayloadData);
 #endif
-			
+
 			/**
 			 * Extract bake transform animation payload data from the fbx
 			 */
@@ -110,13 +124,17 @@ namespace UE
 		private:
 			INTERCHANGEFBXPARSER_API UInterchangeResultsContainer* GetResultContainer() const;
 
+			Private::IFbxParser* GetFbxParserPtr() const;
+			Private::IFbxParser& GetFbxParser();
+
 			TObjectPtr<UInterchangeResultsContainer> InternalResultsContainer = nullptr;
 			TStrongObjectPtr<UInterchangeResultsContainer> ResultsContainer = nullptr;
 			FString SourceFilename;
 			FString ResultFilepath;
 			mutable FCriticalSection ResultPayloadsCriticalSection;
 			TMap<FString, FString> ResultPayloads;
-			TUniquePtr<UE::Interchange::Private::FFbxParser> FbxParserPrivate;
+			bool bUseUfbxParser = false;
+			TUniquePtr<UE::Interchange::Private::IFbxParser> FbxParserPrivate;
 			TAtomic<int64> UniqueIdCounter = 0;
 		};
 	} // ns Interchange

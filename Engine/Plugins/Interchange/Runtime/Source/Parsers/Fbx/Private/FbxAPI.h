@@ -15,6 +15,7 @@ namespace UE
 {
 	namespace Interchange
 	{
+		struct FImportImage;
 		struct FAnimationPayloadQuery;
 		struct FAnimationPayloadData;
 		namespace Private
@@ -35,23 +36,63 @@ namespace UE
 	{
 		namespace Private
 		{
-			class FFbxParser
+			class IFbxParser
+			{
+			public:
+				virtual ~IFbxParser() = default;
+
+				virtual const TCHAR* GetName() = 0;
+
+				virtual bool IsThreadSafe() { return false; }
+
+				virtual void SetResultContainer(UInterchangeResultsContainer* Result) = 0;
+				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) = 0;
+
+				/* Load an fbx file into the fbx sdk, return false if the file could not be load. */
+				virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) = 0;
+
+				/* Extract the fbx data from the sdk into our node container */
+				virtual void FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer)  = 0;
+
+				/* Extract the fbx data from the sdk into our node container */
+				virtual bool FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath)  = 0;
+
+				/* Extract the fbx mesh data from the sdk into our node container */
+				virtual bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath)  = 0;
+#if WITH_ENGINE
+				virtual bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData)  = 0;
+				virtual bool FetchTexturePayload(const FString& PayloadKey, TOptional<TArray64<uint8>>& OutTexturePayloadData) { return false; }
+#endif
+
+				/* Extract the fbx data from the sdk into our node container
+				* @Param PayloadQueries - Will be grouped based on their TimeDescription Hashes (so that we acquire the same timings in one iteration, avoiding cache rebuilds)
+				*/
+				virtual bool FetchAnimationBakeTransformPayload(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries, const FString& ResultFolder, FCriticalSection* ResultPayloadsCriticalSection, TAtomic<int64>& UniqueIdCounter, TMap<FString, FString>& ResultPayloads/*PayloadUniqueID to FilePath*/)  = 0;
+				virtual void Reset() = 0;
+			};
+
+			class FFbxParser: public IFbxParser
 			{
 			public:
 				explicit FFbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer)
 					: ResultsContainer(InResultsContainer)
 				{}
 
+				virtual const TCHAR* GetName() override
+				{
+					return TEXT("FBXSDK");
+				}
+
 				~FFbxParser();
 
-				void Reset();
+				virtual void Reset() override;
 
-				void SetResultContainer(UInterchangeResultsContainer* Result)
+				virtual void SetResultContainer(UInterchangeResultsContainer* Result) override
 				{
 					ResultsContainer = Result;
 				}
 
-				void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace)
+				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) override
 				{
 					bConvertScene = InbConvertScene;
 					bForceFrontXAxis = InbForceFrontXAxis;
@@ -63,24 +104,24 @@ namespace UE
 				const TSharedPtr<FFbxHelper> GetFbxHelper();
 
 				/* Load an fbx file into the fbx sdk, return false if the file could not be load. */
-				bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer);
+				virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
 
 				/* Extract the fbx data from the sdk into our node container */
-				void FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer);
+				virtual void FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer) override;
 
 				/* Extract the fbx data from the sdk into our node container */
-				bool FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath);
+				virtual bool FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath) override;
 
 				/* Extract the fbx mesh data from the sdk into our node container */
-				bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath);
+				virtual bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
 #if WITH_ENGINE
-				bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData);
+				virtual bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, FMeshPayloadData& OutMeshPayloadData) override;
 #endif
 
 				/* Extract the fbx data from the sdk into our node container
 				* @Param PayloadQueries - Will be grouped based on their TimeDescription Hashes (so that we acquire the same timings in one iteration, avoiding cache rebuilds)
 				*/
-				bool FetchAnimationBakeTransformPayload(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries, const FString& ResultFolder, FCriticalSection* ResultPayloadsCriticalSection, TAtomic<int64>& UniqueIdCounter, TMap<FString, FString>& ResultPayloads/*PayloadUniqueID to FilePath*/);
+				virtual bool FetchAnimationBakeTransformPayload(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries, const FString& ResultFolder, FCriticalSection* ResultPayloadsCriticalSection, TAtomic<int64>& UniqueIdCounter, TMap<FString, FString>& ResultPayloads/*PayloadUniqueID to FilePath*/) override;
 				
 				/**
 				 * This function is used to add the given message object directly into the results for this operation.
