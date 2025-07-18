@@ -1385,13 +1385,13 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 
 	VkPipelineDynamicStateCreateInfo DynamicState;
 	ZeroVulkanStruct(DynamicState, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-	VkDynamicState DynamicStatesEnabled[VK_DYNAMIC_STATE_RANGE_SIZE];
-	DynamicState.pDynamicStates = DynamicStatesEnabled;
-	FMemory::Memzero(DynamicStatesEnabled);
-	DynamicStatesEnabled[DynamicState.dynamicStateCount++] = VK_DYNAMIC_STATE_VIEWPORT;
-	DynamicStatesEnabled[DynamicState.dynamicStateCount++] = VK_DYNAMIC_STATE_SCISSOR;
-	DynamicStatesEnabled[DynamicState.dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
-	DynamicStatesEnabled[DynamicState.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS;
+	TArray<VkDynamicState, TInlineAllocator<4>> DynamicStatesEnabled;
+	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_VIEWPORT);
+	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_SCISSOR);
+	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
+	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_DEPTH_BOUNDS);
+	DynamicState.pDynamicStates = DynamicStatesEnabled.GetData();
+	DynamicState.dynamicStateCount = DynamicStatesEnabled.Num();
 
 	PipelineInfo.pDynamicState = &DynamicState;
 

@@ -1973,7 +1973,7 @@ public:
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		bRequirementsPassed = (ExtendedDynamicStateFeatures.extendedDynamicState == VK_TRUE);
-		ExtensionFlags.HasEXTExtendedDynamicStates = bRequirementsPassed;
+		ExtensionFlags.HasEXTExtendedDynamicState1 = bRequirementsPassed;
 	}
 
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
@@ -2006,15 +2006,8 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		if (ExtensionFlags.HasEXTExtendedDynamicStates)
-		{
-			bRequirementsPassed = (ExtendedDynamicState2Features.extendedDynamicState2 == VK_TRUE);
-			ExtensionFlags.HasEXTExtendedDynamicStates = bRequirementsPassed;
-		}
-		else
-		{
-			bRequirementsPassed = false;
-		}
+		bRequirementsPassed = (ExtendedDynamicState2Features.extendedDynamicState2 == VK_TRUE);
+		ExtensionFlags.HasEXTExtendedDynamicState2 = bRequirementsPassed;
 	}
 
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
@@ -2047,20 +2040,13 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		if (ExtensionFlags.HasEXTExtendedDynamicStates)
-		{
-			bRequirementsPassed = 
-				(ExtendedDynamicState3Features.extendedDynamicState3PolygonMode == VK_TRUE) &&
-				(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEnable == VK_TRUE) &&
-				(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEquation == VK_TRUE) &&
-				(ExtendedDynamicState3Features.extendedDynamicState3ColorWriteMask == VK_TRUE) &&
-				(ExtendedDynamicState3Features.extendedDynamicState3RasterizationSamples == VK_TRUE);
-			ExtensionFlags.HasEXTExtendedDynamicStates = bRequirementsPassed;
-		}
-		else
-		{
-			bRequirementsPassed = false;
-		}
+		bRequirementsPassed = 
+			(ExtendedDynamicState3Features.extendedDynamicState3PolygonMode == VK_TRUE) &&
+			(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEnable == VK_TRUE) &&
+			(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEquation == VK_TRUE) &&
+			(ExtendedDynamicState3Features.extendedDynamicState3ColorWriteMask == VK_TRUE) &&
+			(ExtendedDynamicState3Features.extendedDynamicState3RasterizationSamples == VK_TRUE);
+		ExtensionFlags.HasEXTExtendedDynamicState3 = bRequirementsPassed;
 	}
 
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
@@ -2211,9 +2197,9 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingLocalReadExtension);	// must be kept AFTER DynamicRendering!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingUnusedAttachmentsExtension);	// must be kept AFTER DynamicRendering!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingUnusedAttachmentsExtension);	// must be kept AFTER DynamicRendering!
-	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicStateExtension);	// extended dynamic state extension must be kept in order (1,2,3)
-	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState2Extension); // extended dynamic state extension must be kept in order (1,2,3)
-	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension); // extended dynamic state extension must be kept in order (1,2,3)
+	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicStateExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState2Extension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);
 
 	// Needed for Raytracing

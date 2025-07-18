@@ -100,7 +100,9 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRDynamicRendering : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
 			uint64 HasEXTPipelineCreationCacheControl : 1;
-			uint64 HasEXTExtendedDynamicStates : 1;  // (includes all three extensions)
+			uint64 HasEXTExtendedDynamicState1 : 1;
+			uint64 HasEXTExtendedDynamicState2 : 1;
+			uint64 HasEXTExtendedDynamicState3 : 1;
 
 			// Promoted to 1.4
 			uint64 HasEXTLoadStoreOpNone : 1;

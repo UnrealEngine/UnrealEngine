@@ -199,7 +199,7 @@ public:
 		bScissorEnable = true;
 	}
 
-	inline void SetScissor(bool bInEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY)
+	void SetScissor(bool bInEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY)
 	{
 		if (bInEnable)
 		{
@@ -214,7 +214,7 @@ public:
 		bScissorEnable = bInEnable;
 	}
 
-	inline void SetScissorRect(uint32 MinX, uint32 MinY, uint32 Width, uint32 Height)
+	void SetScissorRect(uint32 MinX, uint32 MinY, uint32 Width, uint32 Height)
 	{
 		Scissors.SetNumZeroed(1);
 
@@ -224,59 +224,59 @@ public:
 		Scissors[0].extent.height = Height;
 	}
 
-	inline void SetStreamSource(uint32 StreamIndex, VkBuffer VertexBuffer, uint32 Offset)
+	void SetStreamSource(uint32 StreamIndex, VkBuffer VertexBuffer, uint32 Offset)
 	{
 		PendingStreams[StreamIndex].Stream = VertexBuffer;
 		PendingStreams[StreamIndex].BufferOffset = Offset;
 		bDirtyVertexStreams = true;
 	}
 
-	inline void Bind(VkCommandBuffer CmdBuffer)
+	void Bind(VkCommandBuffer CmdBuffer)
 	{
 		CurrentPipeline->Bind(CmdBuffer);
 	}
 
-	inline void SetTextureForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
+	void SetTextureForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
 	{
 		CurrentState->SetTexture(Stage, ParameterIndex, Texture, Layout);
 	}
 
-	inline void SetTextureForUBResource(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
+	void SetTextureForUBResource(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
 	{
 		CurrentState->SetTexture(DescriptorSet, BindingIndex, Texture, Layout);
 	}
 
 	template<bool bDynamic>
-	inline void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer)
+	void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer)
 	{
 		CurrentState->SetUniformBuffer<bDynamic>(DescriptorSet, BindingIndex, UniformBuffer);
 	}
 
 	void SetUAVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV);
 
-	inline void SetUAVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanUnorderedAccessView* UAV)
+	void SetUAVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanUnorderedAccessView* UAV)
 	{
 		SetUAVForUBResource(Stage, ParameterIndex, UAV);
 	}
 
 	void SetSRVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV);
 
-	inline void SetSRVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanShaderResourceView* SRV)
+	void SetSRVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanShaderResourceView* SRV)
 	{
 		SetSRVForUBResource(Stage, ParameterIndex, SRV);
 	}
 
-	inline void SetSamplerStateForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanSamplerState* Sampler)
+	void SetSamplerStateForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanSamplerState* Sampler)
 	{
 		CurrentState->SetSamplerState(Stage, ParameterIndex, Sampler);
 	}
 
-	inline void SetSamplerStateForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanSamplerState* Sampler)
+	void SetSamplerStateForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanSamplerState* Sampler)
 	{
 		CurrentState->SetSamplerState(DescriptorSet, BindingIndex, Sampler);
 	}
 
-	inline void SetPackedGlobalShaderParameter(ShaderStage::EStage Stage, uint32 BufferIndex, uint32 Offset, uint32 NumBytes, const void* NewValue)
+	void SetPackedGlobalShaderParameter(ShaderStage::EStage Stage, uint32 BufferIndex, uint32 Offset, uint32 NumBytes, const void* NewValue)
 	{
 		CurrentState->SetPackedGlobalShaderParameter(Stage, BufferIndex, Offset, NumBytes, NewValue);
 	}
@@ -285,12 +285,9 @@ public:
 
 	bool SetGfxPipeline(FVulkanGraphicsPipelineState* InGfxPipeline, bool bForceReset);
 
-	inline void UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
-	{
-		InternalUpdateDynamicStates(CommandBuffer);
-	}
+	void UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer);
 
-	inline void SetStencilRef(uint32 InStencilRef)
+	void SetStencilRef(uint32 InStencilRef)
 	{
 		if (InStencilRef != StencilRef)
 		{
@@ -301,10 +298,6 @@ public:
 	void NotifyDeletedPipeline(FVulkanGraphicsPipelineState* Pipeline)
 	{
 		PipelineStates.Remove(Pipeline);
-	}
-
-	inline void MarkNeedsDynamicStates()
-	{
 	}
 
 protected:
@@ -336,7 +329,6 @@ protected:
 	FVertexStream PendingStreams[MaxVertexElementCount];
 	bool bDirtyVertexStreams;
 
-	void InternalUpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer);
 	void UpdateInputAttachments(FVulkanFramebuffer* Framebuffer);
 
 	FVulkanDevice& Device;

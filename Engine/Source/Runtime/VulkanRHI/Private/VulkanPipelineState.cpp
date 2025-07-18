@@ -584,7 +584,6 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 #endif
 		PendingGfxState->Bind(CommandBuffer.GetHandle());
 		CommandBuffer.bHasPipeline = true;
-		PendingGfxState->MarkNeedsDynamicStates();
 	}
 
 	PendingGfxState->SetStencilRef(StencilRef);
