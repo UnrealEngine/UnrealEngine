@@ -5,6 +5,7 @@
 #include "AnimNextController.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "EditorUtils.h"
+#include "UAFAnimGraphUncookedOnlyStyle.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "Styling/AppStyle.h"
@@ -17,7 +18,7 @@ UUAFGraphNodeTemplate::UUAFGraphNodeTemplate()
 	TooltipText = GetClass()->GetDisplayNameText();
 	Category = LOCTEXT("DefaultCategory", "UAF");
 	MenuDescription = GetClass()->GetDisplayNameText();
-	Icon = *FAppStyle::GetBrush(TEXT("GraphEditor.Animation_16x"));
+	Icon = *FUAFAnimGraphUncookedOnlyStyle::Get().GetBrush(TEXT("NodeTemplate.DefaultIcon"));
 }
 
 bool UUAFGraphNodeTemplate::ConfigureNewNode_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node) const
