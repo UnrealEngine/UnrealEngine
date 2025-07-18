@@ -16,7 +16,7 @@ public class PLCrashReporter : ModuleRules
 		string PLCrashReporterPath = Path.Combine(Target.UEThirdPartySourceDirectory,"PLCrashReporter");
 		string PLSourcePath = Path.Combine(PLCrashReporterPath,PLGitRepoRoot,"Source");
 		string LibConfig = "Release";
-		string DefaultLibFolder = "lib-Xcode-12.4";
+		string DefaultLibFolder = "lib-Xcode-15.4";
 		string PLLibPath = Path.Combine(PLCrashReporterPath, "lib", DefaultLibFolder);
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)
