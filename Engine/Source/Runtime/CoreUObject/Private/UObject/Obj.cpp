@@ -94,6 +94,12 @@ namespace
 		GPrematureConfigLoadErrorLevel,
 		TEXT("Determines the level of warning issued if LoadConfig is called on an object that is not yet sufficiently initialized. 0=Display, 1=Warning, 2=Ensure, 3=Check"));
 
+	static int32 GUseNewPropertySaving = 0;
+	static FAutoConsoleVariableRef CVarUseNewPropertySaving(
+		TEXT("ini.UseNewPropertySaving"),
+		GUseNewPropertySaving,
+		TEXT("Determines if UObject property saving should use the Config APIs that can set a property (including arrays) directly in a static layer."));
+
 	// Enable additional (slow) checks in CheckDefaultSubobjects.
 	static constexpr bool bDoCheckSubobjects = false;
 }
@@ -3459,8 +3465,18 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 	}
 }
 
-void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, FConfigCacheIni* Config/*=GConfig*/,
-	bool bAllowCopyToDefaultObject/*=true*/)
+void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, FConfigCacheIni* Config/*=GConfig*/, bool bAllowCopyToDefaultObject/*=true*/)
+{
+	FSaveConfigContext Context;
+	Context.RequiredPropertyFlags = (EPropertyFlags)RequiredPropertyFlags;
+	Context.Filename = InFilename;
+	Context.ConfigSystem = Config;
+	Context.bAllowCopyToDefaultObject = bAllowCopyToDefaultObject;
+
+	SaveConfig(Context);
+}
+
+void UObject::SaveConfig(const FSaveConfigContext& Context)
 {
 	if (!GetClass()->HasAnyClassFlags(CLASS_Config))
 	{
@@ -3468,7 +3484,9 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 	}
 
 	// if a filename was specified, save all properties to that file no matter which class they come from
-	const FString Filename = InFilename ? InFilename : GetConfigFilename(this);
+	const FString Filename = Context.Filename.Len() > 0 ? Context.Filename : GetConfigFilename(this);
+	
+	FConfigCacheIni* Config = Context.ConfigSystem;
 
 	// If there is no existing branch for the filename and file operations are enabled, then add a new temporary branch and remove it after the flush.
 	const bool bIsTemporaryBranch = Config->FindBranch(*Filename, Filename) == nullptr && !Config->AreFileOperationsDisabled();
@@ -3477,11 +3495,11 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 		Config->AddNewBranch(Filename);
 	}
 
-	// Determine whether the file we are writing is a default file config.
-	const bool bIsADefaultIniWrite = Filename == GetDefaultConfigFilename() || Filename == GetGlobalUserConfigFilename();
+	// Determine whether the file we are writing to is a layer in the hierarchy, as opposed to the final Saved file
+	const bool bIsLayerWrite = Filename == GetDefaultConfigFilename() || Filename == GetGlobalUserConfigFilename() || Context.bSaveToLayer;
 
 	const bool bPerObject = UsesPerObjectConfig(this);
-	FString Section;
+	FString Section = Context.OverrideConfigSectionName;
 
 	if (bPerObject == true)
 	{
@@ -3498,24 +3516,33 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 		}
 
 		//RobM: we need to update this to use GetClass()->GetPathName() after we fix all places that format section names
-		Section = PathNameString + TEXT(" ") + GetClass()->GetName();
+		if (Context.OverrideConfigSectionName.IsEmpty())
+		{
+			Section = PathNameString + TEXT(" ") + GetClass()->GetName();
 
-		OverridePerObjectConfigSection(Section);
+			OverridePerObjectConfigSection(Section);
+		}
 	}
 
 	UObject* CDO = GetClass()->GetDefaultObject();
 
 	// only copy the values to the CDO if this is GConfig and we're not saving the CDO
-	const bool bCopyValues = (bAllowCopyToDefaultObject && this != CDO && Config == GConfig);
+	const bool bCopyValues = (Context.bAllowCopyToDefaultObject && this != CDO && Context.ConfigSystem == GConfig);
 
 	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
+		// we just check names, in case this property is a duplicated but same property as this object's class
+		if (Context.SinglePropertyName != NAME_None && Property->GetFName() != Context.SinglePropertyName)
+		{
+			continue;
+		}
+
 		if (!Property->HasAnyPropertyFlags(CPF_Config))
 		{
 			continue;
 		}
 
-		if ((Property->PropertyFlags & RequiredPropertyFlags) == RequiredPropertyFlags)
+		if ((Property->PropertyFlags & Context.RequiredPropertyFlags) == Context.RequiredPropertyFlags)
 		{
 			UClass* BaseClass = GetClass();
 
@@ -3537,7 +3564,7 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 			}
 #endif // #if WITH_EDITOR
 
-			if (!bPerObject)
+			if (!bPerObject && Context.OverrideConfigSectionName.IsEmpty())
 			{
 				Section = BaseClass->GetPathName();
 				// allow the class to override the expected section name
@@ -3546,7 +3573,7 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 
 			// globalconfig properties should always use the owning class's config file
 			// specifying a value for InFilename will override this behavior (as it does with normal properties)
-			const FString& PropFileName = ((Property->PropertyFlags & CPF_GlobalConfig) && InFilename == nullptr) ? Property->GetOwnerClass()->GetConfigName() : Filename;
+			const FString& PropFileName = ((Property->PropertyFlags & CPF_GlobalConfig) && Context.Filename.Len() == 0) ? Property->GetOwnerClass()->GetConfigName() : Filename;
 
 			// Properties that are the same as the parent class' defaults should not be saved to ini
 			// Before modifying any key in the section, first check to see if it is different from the parent.
@@ -3568,48 +3595,85 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 			FSetProperty* SetProperty = CastField<FSetProperty>(Property);
 			if (Array || SetProperty)
 			{
-				const FConfigSection* Sec = Config->GetSection(*Section, 1, PropFileName);
-				// Default ini's require the array syntax to be applied to the property name
-				FString CompleteKey = FString::Printf(TEXT("%s%s"), bIsADefaultIniWrite ? TEXT("+") : TEXT(""), *Key);
-				if (Sec)
+				// write a property to a specific layer (with new path, for now the old way of writing to defaults is still below)
+				if (Context.bSaveToLayer)
 				{
-					// Delete the old value for the property in the ConfigCache before (conditionally) adding in the new value
-					Config->ResetKeyInSection(*Section, *CompleteKey, PropFileName);
-				}
-
-				if (!bPropDeprecated && (!bShouldCheckIfIdenticalBeforeAdding || !Property->Identical_InContainer(this, SuperClassDefaultObject)))
-				{
+					TArray<FString> ExportedValues;
 					if (Array)
 					{
 						FScriptArrayHelper_InContainer ArrayHelper(Array, this);
-						for (int32 i=0; i<ArrayHelper.Num(); i++)
+						ExportedValues.AddDefaulted(ArrayHelper.Num());
+						for (int32 i = 0; i < ArrayHelper.Num(); i++)
 						{
-							FString	Buffer;
-							Array->Inner->ExportTextItem_Direct(Buffer, ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), this, PortFlags);
-							Config->AddToSection(*Section, *CompleteKey, *Buffer, PropFileName);
+							Array->Inner->ExportTextItem_Direct(ExportedValues[i], ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), this, PortFlags);
 						}
-						if (ArrayHelper.Num() == 0 && bIsADefaultIniWrite)
-						{
-							const FString EmptyKey = FString::Printf(TEXT("!%s"), *Key);
-							Config->AddToSection(*Section, *EmptyKey, TEXT("__ClearArray__"), PropFileName);
-						}
+						Config->SetArrayInSectionOfStaticLayer(*Section, *Key, ExportedValues, false, Property->GetOwnerClass()->GetConfigName(), Filename, true);
 						bProcessedProperty = true;
 					}
 					else if (SetProperty)
 					{
 						FScriptSetHelper_InContainer SetHelper(SetProperty, this);
-
 						// If we have one or fewer elements, fall back to the old export method so we match what we do
 						// on import
 						if (SetHelper.Num() > 1)
 						{
-							for (FScriptSetHelper::FIterator It = SetHelper.CreateIterator(); It; ++It)
+							ExportedValues.AddDefaulted(SetHelper.Num());
+							int Index = 0;
+							for (FScriptSetHelper::FIterator It = SetHelper.CreateIterator(); It; ++It, Index++)
+							{
+								SetProperty->ElementProp->ExportTextItem_Direct(ExportedValues[Index], SetHelper.GetElementPtr(It), SetHelper.GetElementPtr(It), this, PortFlags);
+							}
+							Config->SetArrayInSectionOfStaticLayer(*Section, *Key, ExportedValues, false, Property->GetOwnerClass()->GetConfigName(), Filename, true);
+							bProcessedProperty = true;
+						}
+					}
+				}
+				else
+				{
+
+					const FConfigSection* Sec = Config->GetSection(*Section, 1, PropFileName);
+					// Layer ini's require the array syntax to be applied to the property name
+					FString CompleteKey = FString::Printf(TEXT("%s%s"), bIsLayerWrite ? TEXT("+") : TEXT(""), *Key);
+					if (Sec)
+					{
+						// Delete the old value for the property in the ConfigCache before (conditionally) adding in the new value
+						Config->ResetKeyInSection(*Section, *CompleteKey, PropFileName);
+					}
+
+					if (!bPropDeprecated && (!bShouldCheckIfIdenticalBeforeAdding || !Property->Identical_InContainer(this, SuperClassDefaultObject)))
+					{
+						if (Array)
+						{
+							FScriptArrayHelper_InContainer ArrayHelper(Array, this);
+							for (int32 i = 0; i < ArrayHelper.Num(); i++)
 							{
 								FString	Buffer;
-								SetProperty->ElementProp->ExportTextItem_Direct(Buffer, SetHelper.GetElementPtr(It), SetHelper.GetElementPtr(It), this, PortFlags);
+								Array->Inner->ExportTextItem_Direct(Buffer, ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), this, PortFlags);
 								Config->AddToSection(*Section, *CompleteKey, *Buffer, PropFileName);
 							}
+							if (ArrayHelper.Num() == 0 && bIsLayerWrite)
+							{
+								const FString EmptyKey = FString::Printf(TEXT("!%s"), *Key);
+								Config->AddToSection(*Section, *EmptyKey, TEXT("__ClearArray__"), PropFileName);
+							}
 							bProcessedProperty = true;
+						}
+						else if (SetProperty)
+						{
+							FScriptSetHelper_InContainer SetHelper(SetProperty, this);
+
+							// If we have one or fewer elements, fall back to the old export method so we match what we do
+							// on import
+							if (SetHelper.Num() > 1)
+							{
+								for (FScriptSetHelper::FIterator It = SetHelper.CreateIterator(); It; ++It)
+								{
+									FString	Buffer;
+									SetProperty->ElementProp->ExportTextItem_Direct(Buffer, SetHelper.GetElementPtr(It), SetHelper.GetElementPtr(It), this, PortFlags);
+									Config->AddToSection(*Section, *CompleteKey, *Buffer, PropFileName);
+								}
+								bProcessedProperty = true;
+							}
 						}
 					}
 				}
@@ -3630,12 +3694,26 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 					{
 						FString	Value;
 						Property->ExportText_InContainer(Index, Value, this, this, this, PortFlags);
-						Config->SetString(*Section, *Key, *Value, PropFileName);
+						if (Context.bSaveToLayer)
+						{
+							Config->SetInSectionOfStaticLayer(*Section, *Key, *Value, Property->GetOwnerClass()->GetConfigName(), Filename, true);
+						}
+						else
+						{
+							Config->SetString(*Section, *Key, *Value, PropFileName);
+						}
 					}
 					else
 					{
-						// If we are not writing it to config above, we should make sure that this property isn't stagnant in the cache.
-						Config->ResetKeyInSection(*Section, *Key, PropFileName);
+						if (Context.bSaveToLayer)
+						{
+							Config->ResetKeyInSectionOfStaticLayer(*Section, *Key, Property->GetOwnerClass()->GetConfigName(), Filename, true);
+						}
+						else
+						{
+							// If we are not writing it to config above, we should make sure that this property isn't stagnant in the cache.
+							Config->ResetKeyInSection(*Section, *Key, PropFileName);
+						}
 					}
 				}
 			}
@@ -3651,7 +3729,7 @@ void UObject::SaveConfig(uint64 RequiredPropertyFlags, const TCHAR* InFilename, 
 	}
 
 	// Only write out the config file if this is GConfig or if we are saving a temporary branch.
-	if (Config == GConfig || bIsTemporaryBranch)
+	if (Context.ConfigSystem == GConfig || bIsTemporaryBranch)
 	{
 		Config->Flush(bIsTemporaryBranch/*bRemoveFromCache*/, *Filename);
 	}
@@ -3782,6 +3860,18 @@ void UObject::UpdateProjectUserConfigFile()
 
 void UObject::UpdateSinglePropertyInConfigFile(const FProperty* InProperty, const FString& InConfigIniName)
 {
+	if (GUseNewPropertySaving > 0)
+	{
+		// run SaveConfig, which has some logic to for diffing against parent class, and now has logic to also
+		// directly update a single config property, including arrays, via FConfigCacheIni functions
+		FSaveConfigContext Context;
+		Context.Filename = InConfigIniName;
+		Context.bSaveToLayer = true;
+		Context.SinglePropertyName = InProperty->GetFName();
+		SaveConfig(Context);
+		return;
+	}
+
 	// Arrays and ini files are a mine field, for now we don't support this.
 	if (!InProperty->IsA(FArrayProperty::StaticClass()))
 	{

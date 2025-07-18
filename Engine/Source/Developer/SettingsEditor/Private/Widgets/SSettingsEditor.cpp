@@ -204,18 +204,25 @@ void SSettingsEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 					RecordPreferenceChangedAnalytics(Section, PropertyChangedEvent);
 				}
 
-				// Determine if the Property is an Array or Array Element
-				bool bIsArrayOrArrayElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FArrayProperty::StaticClass()) 
-					|| PropertyThatChanged->GetActiveMemberNode()->GetValue()->ArrayDim > 1
-					|| PropertyChangedEvent.Property->GetOwner<FArrayProperty>();
+				static IConsoleVariable* NewPropertySaving = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewPropertySaving"));
+				bool bUseFullSectionSave = false;
+				if (NewPropertySaving->GetInt() == 0)
+				{
+					// Determine if the Property is an Array or Array Element
+					bool bIsArrayOrArrayElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FArrayProperty::StaticClass()) 
+						|| PropertyThatChanged->GetActiveMemberNode()->GetValue()->ArrayDim > 1
+						|| PropertyChangedEvent.Property->GetOwner<FArrayProperty>();
+	
+					bool bIsSetOrSetElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FSetProperty::StaticClass())
+						|| PropertyChangedEvent.Property->GetOwner<FSetProperty>();
+	
+					bool bIsMapOrMapElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FMapProperty::StaticClass())
+						|| PropertyChangedEvent.Property->GetOwner<FMapProperty>();
 
-				bool bIsSetOrSetElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FSetProperty::StaticClass())
-					|| PropertyChangedEvent.Property->GetOwner<FSetProperty>();
+					bUseFullSectionSave = bIsArrayOrArrayElement || bIsSetOrSetElement || bIsMapOrMapElement;
+				}
 
-				bool bIsMapOrMapElement = PropertyThatChanged->GetActiveMemberNode()->GetValue()->IsA(FMapProperty::StaticClass())
-					|| PropertyChangedEvent.Property->GetOwner<FMapProperty>();
-
-				if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig) && !bIsArrayOrArrayElement && !bIsSetOrSetElement && !bIsMapOrMapElement)
+				if (ObjectBeingEdited->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig) && !bUseFullSectionSave)
 				{
 					if (!Section.IsValid() || Section->NotifySectionOnPropertyModified())
 					{

@@ -1291,7 +1291,20 @@ public:
 	 * @warning Must be safe to call on class-default object
 	 */
 	COREUOBJECT_API void SaveConfig(uint64 RequiredPropertyFlags = CPF_Config, const TCHAR* Filename = nullptr,
-		FConfigCacheIni* Config=GConfig, bool bAllowCopyToDefaultObject=true);
+		FConfigCacheIni* Config=GConfig, bool bAllowCopyToDefaultObject = true);
+
+	struct FSaveConfigContext
+	{
+		EPropertyFlags RequiredPropertyFlags = CPF_Config;
+		FString Filename;
+		FConfigCacheIni* ConfigSystem = GConfig;
+		bool bAllowCopyToDefaultObject = true;
+
+		bool bSaveToLayer = false;
+		FName SinglePropertyName;
+		FString OverrideConfigSectionName;
+	};
+	COREUOBJECT_API void SaveConfig(const FSaveConfigContext& Context);
 
 	/**
 	 * Saves just the section(s) for this class into the default ini file for the class (with just the changes from base)

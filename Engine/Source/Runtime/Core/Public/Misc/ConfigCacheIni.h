@@ -919,6 +919,12 @@ public:
 	
 
 	/**
+	 * Sets the given key/value pair to the Section in the given File. This will replace any existing values (as if ResetKeyInSection had been called)
+	 * @return true if the section was modified
+	 */
+	CORE_API bool SetInSection(const TCHAR* SectionName, FName Key, const FString& Value);
+		
+	/**
 	 * Adds the given key/value pair to the Section. This will always add this pair to the section, even if the pair already exists.
 	 * This is equivalent to the . operator in .ini files
 	 * @return true if the section was modified
@@ -1167,6 +1173,23 @@ public:
 	 */
 	CORE_API void SafeUnload();
 	CORE_API void SafeReload();
+
+	/** Recalculate the usable values from all static and dynamic layers. Useful if you update a layer and need to see results in 
+	 * the InMemoryFile (ie what GConfig->GetXXX returns) 
+	 */
+	CORE_API void ReapplyLayers();
+
+	/** 
+	 * Apply all static layers up, but not including, the given layer name substring (so passing "DefaultEngine" will give all values before the DefaultEngine layer)
+	 * This only works if static layers are being tracked (generally in the editor and not client builds - see EBranchReplayMethod::FullReplay)
+	 * @return true if the layer was found, or false if the layer name was not found (which means all static layers will be combined and returned)
+	 */
+	CORE_API bool MergeStaticLayersUpTo(const FString& LayerNameSubstring, FConfigFile& OutFile) const;
+
+	/**
+	 * Find the static layer that first matches the substring (or full) name of the layer filename
+	 */
+	CORE_API const FConfigCommandStream* GetStaticLayer(const FString& LayerSubstring) const;
 
 	/**
 	 * Removes the section completely from all layers of this branch 
@@ -1676,12 +1699,21 @@ public:
 		const FString&	Filename
 	);
 	
+
+	/**
+	 * Sets the given key/value pair to the Section in the given File. This will replace any existing values (as if ResetKeyInSection had been called)
+	 * @return true if the section was modified
+	 */
+	CORE_API bool SetInSection(const TCHAR* Section, FName Key, const FString& Value, const FString& Filename);
+	CORE_API bool SetInSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& Value, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
+
 	/**
 	 * Adds the given key/value pair to the Section in the given File. This will always add this pair to the section, even if the pair already exists.
 	 * This is equivalent to the . operator in .ini files
 	 * @return true if the section was modified
 	 */
 	CORE_API bool AddToSection(const TCHAR* Section, FName Key, const FString& Value, const FString& Filename);
+	CORE_API bool AddToSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& Value, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
 
 	/**
 	 * Adds the given key/value pair to the Section in the given File, if the pair didn't already exist
@@ -1689,6 +1721,7 @@ public:
 	 * @return true if the section was modified
 	 */
 	CORE_API bool AddUniqueToSection(const TCHAR* Section, FName Key, const FString& Value, const FString& Filename);
+	CORE_API bool AddUniqueToSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& Value, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
 
 	/**
 	 * Removes every entry in the Section in the given File that has Key, no matter what the Value is
@@ -1696,6 +1729,7 @@ public:
 	 * @return true if the section was modified
 	 */
 	CORE_API bool RemoveKeyFromSection(const TCHAR* Section, FName Key, const FString& Filename);
+	CORE_API bool RemoveKeyFromSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
 
 	/**
 	 * Removes every  entry in the Section in the given File that has the Key/Value pair
@@ -1703,6 +1737,7 @@ public:
 	 * @return true if the section was modified
 	 */
 	CORE_API bool RemoveFromSection(const TCHAR* Section, FName Key, const FString& Value, const FString& Filename);
+	CORE_API bool RemoveFromSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& Value, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
 
 	/**
 	 * Similar to RemvoeKeyFromSection, but if this File's changes are being tracked, then we remove all changes to the
@@ -1712,6 +1747,9 @@ public:
 	 * @return true if the section was modified
 	 */
 	CORE_API bool ResetKeyInSection(const TCHAR* Section, FName Key, const FString& Filename);
+	CORE_API bool ResetKeyInSectionOfStaticLayer(const TCHAR* Section, FName Key, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
+
+	CORE_API bool SetArrayInSectionOfStaticLayer(const TCHAR* Section, FName Key, const TArray<FString>& Values, bool bClearArray, const FString& BranchName, const FString& LayerSubstring, bool bWriteFile);
 
 	/**
 	 * Clears out the memory of a branch, but can reload it on demand if needed
