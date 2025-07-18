@@ -46,6 +46,11 @@
 		{
 			"Name": "ChaosClothAsset",
 			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
+			"Enabled": true,
+			"Optional": false
 		}
 	],
 	"Modules": [
