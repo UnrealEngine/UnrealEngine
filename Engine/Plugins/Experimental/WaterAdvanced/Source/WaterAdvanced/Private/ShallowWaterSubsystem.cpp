@@ -1085,8 +1085,9 @@ void UShallowWaterSubsystem::EnableCollisionForContext(const FShallowWaterCollis
 				UAssetManager::GetStreamableManager().RequestAsyncLoad(TmpPhysicsAsset.ToSoftObjectPath(),
 					FStreamableDelegate::CreateWeakLambda(this, [this, TmpPhysicsAsset, ProxyComp, Context, Component]()
 						{								
-							if (TmpPhysicsAsset.IsValid())
-							{								
+							USkeletalMeshComponent* Component = Context.WeakComponent.Get();
+							if (Component && Component->GetOwner() && TmpPhysicsAsset.IsValid())
+							{
 								UPhysicsAsset* PhysicsAssetOverride = TmpPhysicsAsset.Get();
 
 								ProxyComp->SetPhysicsAsset(PhysicsAssetOverride);
