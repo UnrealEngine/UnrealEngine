@@ -231,6 +231,11 @@ const FVersionedNiagaraEmitter FNiagaraEmitterHandle::GetInstance() const
 	return VersionedInstance;
 }
 
+void FNiagaraEmitterHandle::SetInstance(const FVersionedNiagaraEmitter& VersionedData)
+{
+	VersionedInstance = VersionedData;
+}
+
 void FNiagaraEmitterHandle::SetInstanceVersion(const FGuid& InVersion)
 {
 	VersionedInstance.Version = InVersion;

@@ -1099,12 +1099,10 @@ void UNiagaraSystem::Serialize(FArchive& Ar)
 		for (int32 i=0; i < EmitterHandles.Num(); ++i)
 		{
 			FNiagaraEmitterHandle& Handle = EmitterHandles[i];
-			TempVersionedEmitterStore[i].Emitter = Handle.GetInstance().Emitter;
-			TempVersionedEmitterStore[i].Version = Handle.GetInstance().Version;
+			TempVersionedEmitterStore[i] = Handle.GetInstance();
 			if ( Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless )
 			{
-				Handle.GetInstance().Emitter = nullptr;
-				Handle.GetInstance().Version = FGuid();
+				Handle.SetInstance(FVersionedNiagaraEmitter());
 			}
 		}
 	}
@@ -1115,8 +1113,7 @@ void UNiagaraSystem::Serialize(FArchive& Ar)
 	{
 		for (int32 i=0; i < EmitterHandles.Num(); ++i)
 		{
-			EmitterHandles[i].GetInstance().Emitter = TempVersionedEmitterStore[i].Emitter;
-			EmitterHandles[i].GetInstance().Version = TempVersionedEmitterStore[i].Version;
+			EmitterHandles[i].SetInstance(TempVersionedEmitterStore[i]);
 		}
 		TempVersionedEmitterStore.Empty();
 	}
