@@ -1221,7 +1221,7 @@ void FAvaBroadcastOutputChannel::UpdateViewportTarget()
 			}
 
 			FAvaBroadcastCapture* AvaMediaCapture = MediaCaptures.Find(MediaOutput);
-			UMediaCapture* const MediaCapture = AvaMediaCapture ? AvaMediaCapture->MediaCapture : nullptr;
+			UMediaCapture* const MediaCapture = AvaMediaCapture ? AvaMediaCapture->MediaCapture.Get() : nullptr;
 			
 			// Double Check and Skip Updating SceneViewport / RenderTarget if not Capturing
 			// Remark: if the capture is an external/removable device, it can stop the capture.

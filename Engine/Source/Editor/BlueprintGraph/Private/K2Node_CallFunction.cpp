@@ -1394,7 +1394,7 @@ UFunction* UK2Node_CallFunction::GetTargetFunctionFromSkeletonClass() const
 	UFunction* TargetFunction = nullptr;
 	UClass* ParentClass = FunctionReference.GetMemberParentClass( GetBlueprintClassFromNode() );
 	UBlueprint* OwningBP = ParentClass ? Cast<UBlueprint>( ParentClass->ClassGeneratedBy ) : nullptr;
-	if( UClass* SkeletonClass = OwningBP ? OwningBP->SkeletonGeneratedClass : nullptr )
+	if( UClass* SkeletonClass = OwningBP ? *OwningBP->SkeletonGeneratedClass : nullptr )
 	{
 		TargetFunction = SkeletonClass->FindFunctionByName( FunctionReference.GetMemberName() );
 	}
@@ -2234,7 +2234,7 @@ void UK2Node_CallFunction::ValidateNodeDuringCompilation(class FCompilerResultsL
 		MessageLog.Warning(*FText::Format(LOCTEXT("EnumToExecExpansionFailedFmt", "Unable to find enum parameter with name '{0}' to expand for @@"), FText::FromString(EnumParamName)).ToString(), this);
 	}
 
-	const UClass* BlueprintClass = Blueprint ? Blueprint->ParentClass : nullptr;
+	const UClass* BlueprintClass = Blueprint ? *Blueprint->ParentClass : nullptr;
 	const bool bIsEditorOnlyBlueprintBaseClass = !BlueprintClass || IsEditorOnlyObject(BlueprintClass);
 	static bool bAllowUnsafeBlueprintCalls = FParse::Param(FCommandLine::Get(), TEXT("AllowUnsafeBlueprintCalls"));
 

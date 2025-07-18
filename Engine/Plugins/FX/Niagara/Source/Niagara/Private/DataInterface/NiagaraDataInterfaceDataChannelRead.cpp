@@ -1819,7 +1819,7 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnConditional(FVectorVMExternalFun
 	FNiagaraDataChannelData* DataChannelData = InstData->DataChannelData.Get();
 
 	const bool bReadPrevFrame = bReadCurrentFrame == false || GNDCReadForcePrevFrame;
-	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame) : nullptr;
+	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame).GetReference() : nullptr;
 	const FNiagaraTickInfo& TickInfo = SystemInstance->GetSystemSimulation()->GetTickInfo();
 	bool bProcessCurrentTick = bOnlySpawnOnceOnSubticks ? TickInfo.TickNumber == TickInfo.TickCount - 1 : true;
 	
@@ -1949,7 +1949,7 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnDirect(FVectorVMExternalFunction
 	FNiagaraDataChannelData* DataChannelData = InstData->DataChannelData.Get();
 
 	const bool bReadPrevFrame = bReadCurrentFrame == false || GNDCReadForcePrevFrame;
-	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame) : nullptr;
+	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame).GetReference() : nullptr;
 	const FNiagaraTickInfo& TickInfo = SystemInstance->GetSystemSimulation()->GetTickInfo();
 	bool bProcessCurrentTick = bOnlySpawnOnceOnSubticks ? TickInfo.TickNumber == TickInfo.TickCount - 1 : true;
 	
@@ -2026,7 +2026,7 @@ void UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount(FVectorVMExternalFunc
 	FNiagaraDataChannelData* DataChannelData = InstData->DataChannelData.Get();
 
 	const bool bReadPrevFrame = bReadCurrentFrame == false || GNDCReadForcePrevFrame;
-	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame) : nullptr;
+	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame).GetReference() : nullptr;
 
 	const bool bApplyScale = INiagaraModule::DataChannelsEnabled() && Data && Data->GetNumInstances() > 0 && EmitterInst && EmitterInst->IsActive() && InEnabled.GetAndAdvance();
 	if (bApplyScale)

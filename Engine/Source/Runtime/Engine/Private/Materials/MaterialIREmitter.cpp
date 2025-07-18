@@ -2303,8 +2303,8 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 	{
 		// Extract the arguments individual components
 		FValue* AComponent = Emitter.Subscript(A, i);
-		FValue* BComponent = B ? Emitter.Subscript(B, i) : nullptr;
-		FValue* CComponent = C ? Emitter.Subscript(C, i) : nullptr;
+		FValue* BComponent = B ? Emitter.Subscript(B, i).Value : nullptr;
+		FValue* CComponent = C ? Emitter.Subscript(C, i).Value : nullptr;
 
 		// Try folding the operation, it may return null
 		FValue* ResultComponent = TryFoldOperatorScalar(Emitter, Op, AComponent, BComponent, CComponent, ResultType);
@@ -2369,8 +2369,8 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 				FOperator Proto = MakePrototype<FOperator>(ComponentType);
 				Proto.Op = Op;
 				Proto.AArg = Emitter.Subscript(A, i);
-				Proto.BArg = B ? Emitter.Subscript(B, i) : nullptr;
-				Proto.CArg = C ? Emitter.Subscript(C, i) : nullptr;
+				Proto.BArg = B ? Emitter.Subscript(B, i).Value : nullptr;
+				Proto.CArg = C ? Emitter.Subscript(C, i).Value : nullptr;
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
 		}
@@ -3359,7 +3359,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	FValue* F = Op->AArg;
 	FValue* G = Op->BArg;
 	FValue* H = Op->CArg;
-	FValue* dF = F && !F->Type.IsBoolean() ? E.AnalyticalPartialDerivative(F, Axis) : nullptr; // Note: select's first argument is a boolean, avoid making the derivative then
+	FValue* dF = F && !F->Type.IsBoolean() ? E.AnalyticalPartialDerivative(F, Axis).Value : nullptr; // Note: select's first argument is a boolean, avoid making the derivative then
 	FValue* dG = E.AnalyticalPartialDerivative(G, Axis);
 	FValue* dH = E.AnalyticalPartialDerivative(H, Axis);
 

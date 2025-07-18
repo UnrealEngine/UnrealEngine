@@ -435,7 +435,7 @@ TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneOb
 		TSequencerKeyEditor<FMovieSceneObjectPathChannel, UObject*> KeyEditor(Params.ObjectBindingID, Channel, Params.OwningSection, Params.Sequencer, Params.PropertyBindings, ExternalValue->OnGetExternalValue);
 		KeyEditor.SetOwningObject(Cast<UMovieSceneSignedObject>(Params.OwningObject));
 
-		UClass* PropertyClass = ObjectPathTrack ? ObjectPathTrack->PropertyClass : nullptr;
+		UClass* PropertyClass = ObjectPathTrack ? ObjectPathTrack->PropertyClass.Get() : nullptr;
 		const bool bClassPicker = ObjectPathTrack ? ObjectPathTrack->bClassProperty : false;
 		if (bClassPicker)
 		{

@@ -225,8 +225,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatibleAssets(const FMetaHumanCharacterAssetsSection& Section)
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
-	if (!IsValid(Collection))
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
+	if (!Collection || !IsValid(Collection))
 	{
 		return;
 	}
@@ -358,7 +358,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 	}
 
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection)
 	{
 		return Items;
@@ -485,9 +485,9 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& Section) const
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	const UObject* AssetObject = Item.IsValid() ? Item->AssetData.GetAsset() : nullptr;
-	if (!IsValid(Collection) || !IsValid(AssetObject))
+	if (!Collection || !IsValid(Collection) || !IsValid(AssetObject))
 	{
 		return false;
 	}
@@ -523,7 +523,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked(TSharedPtr<FMetaHu
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemActive(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !Item.IsValid())
 	{
 		return false;
@@ -677,7 +677,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedFolders(const TA
 {
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !MetaHumanEditorSettings || Items.IsEmpty())
 	{
 		return;
@@ -740,8 +740,8 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
-	if (!IsValid(Collection))
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
+	if (!Collection || !IsValid(Collection))
 	{
 		return Items;
 	}
@@ -889,7 +889,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsFolderDeleted(con
 {
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !MetaHumanEditorSettings)
 	{
 		return;
@@ -933,7 +933,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobePathsFolder(TSh
 {
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !MetaHumanEditorSettings)
 	{
 		return false;
@@ -999,7 +999,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 		return false;
 	}
 
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 
 	if (!Collection)
 	{
@@ -1304,7 +1304,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 
 	if (!Collection)
 	{
@@ -1343,7 +1343,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !Item.IsValid())
 	{
 		return;
@@ -1385,7 +1385,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHum
 void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
 	if (!Collection || !Item.IsValid() || Item->PaletteItemKey.IsNull() )
 	{
 		return;

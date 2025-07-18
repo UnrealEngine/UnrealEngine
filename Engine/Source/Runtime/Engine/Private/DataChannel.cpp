@@ -2890,7 +2890,7 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 void UActorChannel::NotifyActorChannelOpen(AActor* InActor, FInBunch& InBunch)
 {
 	UNetDriver* const NetDriver = (Connection && Connection->Driver) ? Connection->Driver : nullptr;
-	UWorld* const World = (NetDriver && NetDriver->World) ? NetDriver->World : nullptr;
+	UWorld* const World = (NetDriver && NetDriver->World) ? NetDriver->World.Get() : nullptr;
 
 	FWorldContext* const Context = GEngine->GetWorldContextFromWorld(World);
 	if (Context != nullptr)

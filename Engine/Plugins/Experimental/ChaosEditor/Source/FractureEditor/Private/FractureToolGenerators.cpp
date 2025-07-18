@@ -699,7 +699,7 @@ FString UFractureToolGenerateAsset::GetDefaultAssetPath(const TArray<AActor*>& A
 			const UStaticMesh* FoundMeshAsset = nullptr;
 			for (UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
 			{
-				FoundMeshAsset = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh() : nullptr;
+				FoundMeshAsset = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh().Get() : nullptr;
 				if (FoundMeshAsset)
 				{
 					break;

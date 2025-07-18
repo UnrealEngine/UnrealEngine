@@ -491,7 +491,7 @@ void UGameplayStatics::RemovePlayer(APlayerController* PlayerController, bool bD
 		{
 			if (ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer())
 			{
-				APawn* PlayerPawn = (bDestroyPawn ? PlayerController->GetPawn() : nullptr);
+				APawn* PlayerPawn = (bDestroyPawn ? PlayerController->GetPawn().Get() : nullptr);
 				if (World->GetGameInstance()->RemoveLocalPlayer(LocalPlayer) && PlayerPawn)
 				{
 					PlayerPawn->Destroy();

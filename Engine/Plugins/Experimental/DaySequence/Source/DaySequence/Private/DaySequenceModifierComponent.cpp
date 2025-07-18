@@ -480,8 +480,6 @@ void UDaySequenceModifierComponent::RemoveSubSequenceTrack()
 
 bool UDaySequenceModifierComponent::CanBeEnabled() const
 {
-	AActor* Actor = TargetActor ? TargetActor : GetOwner();
-
 	if (!bIsComponentEnabled)
 	{
 		return false;
@@ -489,6 +487,7 @@ bool UDaySequenceModifierComponent::CanBeEnabled() const
 	
 	if (Mode == EDaySequenceModifierMode::Volume)
 	{
+		AActor* Actor = TargetActor ? TargetActor.Get() : GetOwner();
 		ENetMode NetMode = Actor->GetNetMode();
 		return NetMode != NM_DedicatedServer;
 	}

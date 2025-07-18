@@ -165,7 +165,7 @@ void FDisplayClusterMediaInputBase::ImportMediaData_RenderThread(FRHICommandList
 	// Render media texture
 	MediaTexture->JustInTimeRender();
 
-	FRHITexture* SrcTexture = MediaTexture->GetResource() ? MediaTexture->GetResource()->GetTextureRHI() : nullptr;
+	FRHITexture* SrcTexture = MediaTexture->GetResource() ? MediaTexture->GetResource()->GetTextureRHI().GetReference() : nullptr;
 	FRHITexture* const DstTexture = TextureInfo.Texture;
 
 	if (!SrcTexture || !DstTexture)

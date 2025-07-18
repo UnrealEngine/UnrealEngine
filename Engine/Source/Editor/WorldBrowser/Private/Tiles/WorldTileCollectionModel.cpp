@@ -818,7 +818,7 @@ void FWorldTileCollectionModel::OnLevelsCollectionChanged()
 	// populate tree structure of the root folder
 	StaticTileList.Empty();
 	UWorld* ThisWorld = CurrentWorld.Get();
-	UWorldComposition* WorldComposition = ThisWorld ? ThisWorld->WorldComposition : nullptr;
+	UWorldComposition* WorldComposition = ThisWorld ? ThisWorld->WorldComposition.Get() : nullptr;
 	if (WorldComposition)
 	{
 		// Force rescanning world composition tiles

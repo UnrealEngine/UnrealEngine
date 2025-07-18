@@ -449,7 +449,7 @@ void UStaticMeshComponent::Serialize(FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 				// If we are choosing to strip from cook because of platform support then serialize nullptr.
 				const bool bCookMeshPaintTexture = MeshPaintVirtualTexture::IsSupported(Ar.CookingTarget());
-				UObject* SavedMeshPaintTexture = bCookMeshPaintTexture ? MeshPaintTexture : nullptr;
+				UObject* SavedMeshPaintTexture = bCookMeshPaintTexture ? MeshPaintTexture.Get() : nullptr;
 #else
 				// Use MeshPaintTextureCooked.
 				UObject* SavedMeshPaintTexture = MeshPaintTextureCooked;

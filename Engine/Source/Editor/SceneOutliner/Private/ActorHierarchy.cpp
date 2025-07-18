@@ -512,7 +512,7 @@ void FActorHierarchy::CreateUnloadedItems(UWorld* World, TArray<FSceneOutlinerTr
 			WorldPartitionSubsystem->ForEachWorldPartition([this, LevelInstanceSubsystem, &OutItems, &AddChildContainer](UWorldPartition* WorldPartition)
 			{
 				UWorld* OuterWorld = WorldPartition->GetTypedOuter<UWorld>();
-				ULevel* OuterLevel = OuterWorld ? OuterWorld->PersistentLevel : nullptr;
+				ULevel* OuterLevel = OuterWorld ? OuterWorld->PersistentLevel.Get() : nullptr;
 
 				// Skip unloaded actors if they are part of a non editing level instance and the outliner hides the content of level instances
 				if (!bShowingLevelInstances)

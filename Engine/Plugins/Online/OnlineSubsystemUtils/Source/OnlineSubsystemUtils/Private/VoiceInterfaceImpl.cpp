@@ -564,7 +564,7 @@ void FOnlineVoiceImpl::UpdateMuteListForLocalTalker(int32 TalkerIndex)
 	// This is imperfect and means we cannot support voice chat properly for
 	// multiple UWorlds (but thats ok for the time being).
 	ULocalPlayer* LP = GEngine->FindFirstLocalPlayerFromControllerId(TalkerIndex);
-	APlayerController* PC = LP ? LP->PlayerController : nullptr;
+	APlayerController* PC = LP ? LP->PlayerController.Get() : nullptr;
 	if (PC)
 	{
 		// For each registered remote talker

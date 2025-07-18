@@ -46,7 +46,7 @@ void FScopedLog::InternalConstruct(const TArray<FString>& InLogCategories, UClie
 	bRemoteLogging = bInRemoteLogging;
 
 
-	UMinimalClient* MinClient = (UnitTest != nullptr ? UnitTest->MinClient : nullptr);
+	UMinimalClient* MinClient = (UnitTest != nullptr ? UnitTest->MinClient.Get() : nullptr);
 	UNetConnection* UnitConn = (MinClient != nullptr ? MinClient->GetConn() : nullptr);
 
 	// If you want to do remote logging, you MUST specify the client unit test doing the logging
@@ -109,7 +109,7 @@ void FScopedLog::InternalConstruct(const TArray<FString>& InLogCategories, UClie
 
 FScopedLog::~FScopedLog()
 {
-	UMinimalClient* MinClient = (UnitTest != nullptr ? UnitTest->MinClient : nullptr);
+	UMinimalClient* MinClient = (UnitTest != nullptr ? UnitTest->MinClient.Get() : nullptr);
 	UNetConnection* UnitConn = (MinClient != nullptr ? MinClient->GetConn() : nullptr);
 
 	// Flush all built-up packets

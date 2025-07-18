@@ -660,7 +660,7 @@ bool FAvaPlaybackManager::HandleStatCommand(const TArray<FString>& InArgs)
 	check(!InArgs.IsEmpty());
 
 	// We want to replicate the normal viewport client logic, only fallback to Motion Design if nothing else is available.
-	FCommonViewportClient* ViewportClient = GStatProcessingViewportClient ? GStatProcessingViewportClient : GEngine->GameViewport;
+	FCommonViewportClient* ViewportClient = GStatProcessingViewportClient ? GStatProcessingViewportClient : GEngine->GameViewport.Get();
 	// Use a delegate to fetch the editor viewport from the corresponding editor module (if present).
 	IAvaMediaModule::Get().GetEditorViewportClientDelegate().ExecuteIfBound(&ViewportClient);
 

@@ -469,7 +469,7 @@ FText GetWidgetDisplayName(const UWidgetBlueprint* WidgetBlueprint, FName Widget
 		return FText::FromName(WidgetName);
 	}
 
-	UWidgetTree* WidgetTree = WidgetBlueprint ? WidgetBlueprint->WidgetTree : nullptr;
+	UWidgetTree* WidgetTree = WidgetBlueprint ? WidgetBlueprint->WidgetTree.Get() : nullptr;
 	UWidget* FoundWidget = WidgetTree ? WidgetTree->FindWidget(WidgetName) : nullptr;
 	if (bIncludeMetaData)
 	{

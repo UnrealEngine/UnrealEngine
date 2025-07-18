@@ -545,7 +545,7 @@ void UDataLayerInstance::OnRemovedFromWorldDataLayers()
 	while (Children.Num())
 	{
 		// If can't reparent, move to root
-		UDataLayerInstance* ChildNewParent = Children[0]->CanBeChildOf(Parent) ? Parent : nullptr;
+		UDataLayerInstance* ChildNewParent = Children[0]->CanBeChildOf(Parent) ? Parent.Get() : nullptr;
 		verify(Children[0]->SetParent(ChildNewParent));
 	};
 

@@ -321,7 +321,7 @@ void UNiagaraDataInterfaceSpriteRendererInfo::VMGetSourceMode(FVectorVMExternalF
 {
 	FNDIOutputParam<uint32> OutSourceMode(Context);
 
-	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer : GetDefault<UNiagaraSpriteRendererProperties>();
+	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer.Get() : GetDefault<UNiagaraSpriteRendererProperties>();
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
 		OutSourceMode.SetAndAdvance(uint32(Properties->SourceMode));
@@ -332,7 +332,7 @@ void UNiagaraDataInterfaceSpriteRendererInfo::VMGetAlignment(FVectorVMExternalFu
 {
 	FNDIOutputParam<uint32> OutAlignment(Context);
 
-	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer : GetDefault<UNiagaraSpriteRendererProperties>();
+	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer.Get() : GetDefault<UNiagaraSpriteRendererProperties>();
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
 		OutAlignment.SetAndAdvance(uint32(Properties->Alignment));
@@ -343,7 +343,7 @@ void UNiagaraDataInterfaceSpriteRendererInfo::VMGetFacingMode(FVectorVMExternalF
 {
 	FNDIOutputParam<uint32> OutFacingMode(Context);
 
-	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer : GetDefault<UNiagaraSpriteRendererProperties>();
+	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer.Get() : GetDefault<UNiagaraSpriteRendererProperties>();
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
 		OutFacingMode.SetAndAdvance(uint32(Properties->FacingMode));
@@ -355,7 +355,7 @@ void UNiagaraDataInterfaceSpriteRendererInfo::VMGetSubUVDetails(FVectorVMExterna
 	FNDIOutputParam<bool> OutBlendEnabled(Context);
 	FNDIOutputParam<FVector2f> OutSubImageSize(Context);
 
-	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer : GetDefault<UNiagaraSpriteRendererProperties>();
+	const UNiagaraSpriteRendererProperties* Properties = SpriteRenderer ? SpriteRenderer.Get() : GetDefault<UNiagaraSpriteRendererProperties>();
 	const FVector2f SubImageSize(Properties->SubImageSize);
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{

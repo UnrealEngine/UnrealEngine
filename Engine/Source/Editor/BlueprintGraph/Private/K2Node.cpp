@@ -2150,7 +2150,7 @@ UClass* UK2Node::GetBlueprintClassFromNode() const
 {
 	UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(this);
 	UClass* BPClass = BP
-		? (BP->SkeletonGeneratedClass ? BP->SkeletonGeneratedClass : BP->GeneratedClass)
+		? (BP->SkeletonGeneratedClass ? *BP->SkeletonGeneratedClass : *BP->GeneratedClass)
 		: nullptr;
 	return BPClass;
 }

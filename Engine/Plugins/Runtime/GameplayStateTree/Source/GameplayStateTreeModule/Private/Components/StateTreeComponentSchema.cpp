@@ -135,7 +135,7 @@ void UStateTreeComponentSchema::SetContextData(FContextDataSetter& ContextDataSe
 		}
 		if (ContextActor == nullptr)
 		{
-			if (AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn() : ContextDataSetter.GetComponent()->GetOwner())
+			if (AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn().Get() : ContextDataSetter.GetComponent()->GetOwner())
 			{
 				if (OwnerActor && OwnerActor->IsA(Schema->GetContextActorClass()))
 				{
@@ -233,7 +233,7 @@ bool UStateTreeComponentSchema::CollectExternalData(const FStateTreeExecutionCon
 			}
 			else if (ItemDesc.Struct->IsChildOf(AActor::StaticClass()))
 			{
-				AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn() : Owner;
+				AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn().Get() : Owner;
 				UE_CVLOG(OwnerActor == nullptr, Context.GetOwner(), LogStateTree, Error, TEXT("StateTree %s: Could not find required actor %s"), *GetNameSafe(Context.GetStateTree()), *GetNameSafe(ItemDesc.Struct));
 				OutDataViews[Index] = FStateTreeDataView(OwnerActor);
 				IssuesFoundCounter += OwnerActor != nullptr ? 0 : 1;

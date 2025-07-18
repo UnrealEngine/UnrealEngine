@@ -1528,7 +1528,7 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 		[&InWorld](const UUnitTest* InElement)
 		{
 			const UClientUnitTest* CurUnitTest = Cast<UClientUnitTest>(InElement);
-			UMinimalClient* CurMinClient = (CurUnitTest != nullptr ? CurUnitTest->MinClient : nullptr);
+			UMinimalClient* CurMinClient = (CurUnitTest != nullptr ? CurUnitTest->MinClient.Get() : nullptr);
 
 			return InWorld != nullptr && CurMinClient != nullptr && CurMinClient->GetUnitWorld() == InWorld;
 		};
@@ -1971,7 +1971,7 @@ void UUnitTestManager::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosit
 					for (UUnitTest* CurUnitTest : ActiveUnitTests)
 					{
 						UClientUnitTest* CurClientUnitTest = Cast<UClientUnitTest>(CurUnitTest);
-						UMinimalClient* CurMinClient = (CurClientUnitTest != nullptr ? CurClientUnitTest->MinClient : nullptr);
+						UMinimalClient* CurMinClient = (CurClientUnitTest != nullptr ? CurClientUnitTest->MinClient.Get() : nullptr);
 
 						if (CurMinClient != nullptr && CurMinClient->GetUnitWorld() == GActiveLogWorld)
 						{

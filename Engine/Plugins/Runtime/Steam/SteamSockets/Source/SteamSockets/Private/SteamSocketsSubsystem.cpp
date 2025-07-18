@@ -847,22 +847,24 @@ void FSteamSocketsSubsystem::SteamSocketEventHandler(struct SteamNetConnectionSt
 		Message->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid)
 	{
 		// Push this to the netdriver.
-		FSteamSocketInformation* SocketInfo = GetSocketInfo(Message->m_info.m_hListenSocket);
-		USteamSocketsNetDriver* NetDriver = SocketInfo->NetDriver.Get();
-		if (SocketInfo && NetDriver)
+		if (FSteamSocketInformation* SocketInfo = GetSocketInfo(Message->m_info.m_hListenSocket))
 		{
-			NetDriver->OnConnectionCreated(Message->m_info.m_hListenSocket, Message->m_hConn);
+			if (USteamSocketsNetDriver* NetDriver = SocketInfo->NetDriver.Get())
+			{
+				NetDriver->OnConnectionCreated(Message->m_info.m_hListenSocket, Message->m_hConn);
+			}
 		}
 	}
 	else if ((Message->m_eOldState == k_ESteamNetworkingConnectionState_Connecting || Message->m_eOldState == k_ESteamNetworkingConnectionState_FindingRoute) &&
 		Message->m_info.m_eState == k_ESteamNetworkingConnectionState_Connected)
 	{
 		// Connection has been established
-		FSteamSocketInformation* SocketInfo = GetSocketInfo(Message->m_hConn);
-		USteamSocketsNetDriver* NetDriver = SocketInfo->NetDriver.Get();
-		if (SocketInfo && NetDriver)
+		if (FSteamSocketInformation* SocketInfo = GetSocketInfo(Message->m_hConn))
 		{
-			NetDriver->OnConnectionUpdated(Message->m_hConn, (int32)Message->m_info.m_eState);
+			if (USteamSocketsNetDriver* NetDriver = SocketInfo->NetDriver.Get())
+			{
+				NetDriver->OnConnectionUpdated(Message->m_hConn, (int32)Message->m_info.m_eState);
+			}
 		}
 	}
 	else if ((Message->m_eOldState == k_ESteamNetworkingConnectionState_FindingRoute || Message->m_eOldState == k_ESteamNetworkingConnectionState_Connecting 

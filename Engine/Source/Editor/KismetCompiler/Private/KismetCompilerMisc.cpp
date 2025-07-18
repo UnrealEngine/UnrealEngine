@@ -199,8 +199,8 @@ static bool DoesTypeNotMatchProperty(UEdGraphPin* SourcePin, const FEdGraphPinTy
 			FObjectPropertyBase* ObjProperty = CastField<FObjectPropertyBase>(TestProperty);
 			if (ObjProperty != nullptr && ObjProperty->PropertyClass)
 			{
-				const UClass* OutputClass = (Direction == EGPD_Output) ? ObjectType : ObjProperty->PropertyClass;
-				const UClass* InputClass  = (Direction == EGPD_Output) ? ObjProperty->PropertyClass : ObjectType;
+				const UClass* OutputClass = (Direction == EGPD_Output) ? ObjectType : ObjProperty->PropertyClass.Get();
+				const UClass* InputClass  = (Direction == EGPD_Output) ? ObjProperty->PropertyClass.Get() : ObjectType;
 
 				// Fixup stale types to avoid unwanted mismatches during the reinstancing process
 				if (OutputClass->HasAnyClassFlags(CLASS_NewerVersionExists))
@@ -2747,10 +2747,12 @@ void FKismetFunctionContext::FinalSortLinearExecList()
 		}
 
 		// Start next chain if the current is done
-		while (NodesToStartNextChain.Num() && !NextNode)
+		for (auto Iter = NodesToStartNextChain.CreateIterator(); !NextNode && Iter; ++Iter)
 		{
-			auto Iter = NodesToStartNextChain.CreateIterator();
-			NextNode = UnsortedExecutionSet.Remove(*Iter) ? *Iter : NULL;
+			if (UnsortedExecutionSet.Remove(*Iter))
+			{
+				NextNode = *Iter;
+			}
 			Iter.RemoveCurrent();
 		}
 

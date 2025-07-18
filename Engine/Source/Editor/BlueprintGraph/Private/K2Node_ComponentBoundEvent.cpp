@@ -293,7 +293,7 @@ void UK2Node_ComponentBoundEvent::Serialize(FArchive& Ar)
 		{
 			// Search for a component property on the owning class, this should work in most cases
 			UBlueprint* ParentBlueprint = GetBlueprint();
-			UClass* ParentClass = ParentBlueprint ? ParentBlueprint->GeneratedClass : NULL;
+			UClass* ParentClass = ParentBlueprint ? *ParentBlueprint->GeneratedClass : NULL;
 			if (!ParentClass && ParentBlueprint)
 			{
 				// Try the skeleton class

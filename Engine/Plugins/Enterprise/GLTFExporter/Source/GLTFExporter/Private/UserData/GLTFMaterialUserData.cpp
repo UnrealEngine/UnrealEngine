@@ -104,7 +104,7 @@ const FGLTFOverrideMaterialBakeSettings* UGLTFMaterialExportOptions::GetBakeSett
 		}
 
 		const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
-		Material = MaterialInstance != nullptr ? MaterialInstance->Parent : nullptr;
+		Material = MaterialInstance != nullptr ? MaterialInstance->Parent.Get() : nullptr;
 	}
 
 	return nullptr;

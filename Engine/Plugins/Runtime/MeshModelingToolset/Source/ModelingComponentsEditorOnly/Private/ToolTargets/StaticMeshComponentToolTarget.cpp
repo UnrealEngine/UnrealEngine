@@ -299,7 +299,7 @@ IInterface_CollisionDataProvider* UStaticMeshComponentReadOnlyToolTarget::GetCom
 const UStaticMesh* UStaticMeshComponentToolTargetFactory::SourceToStaticMesh(const UObject* SourceObject)
 {
 	const UStaticMeshComponent* Component = GetValid(Cast<UStaticMeshComponent>(SourceObject));
-	const UStaticMesh* StaticMesh = (Component && !Component->IsUnreachable() && Component->IsValidLowLevel()) ? Component->GetStaticMesh() : nullptr;
+	const UStaticMesh* StaticMesh = (Component && !Component->IsUnreachable() && Component->IsValidLowLevel()) ? Component->GetStaticMesh().Get() : nullptr;
 	return StaticMesh;
 }
 

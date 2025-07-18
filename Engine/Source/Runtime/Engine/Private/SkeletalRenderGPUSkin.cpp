@@ -2544,7 +2544,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 			CachedSection.PreviousPositionBuffer = PreviousPositionBuffer ? PreviousPositionBuffer->SRV : PositionBuffer->SRV;
 
 			FRWBuffer* TangentBuffer = FGPUSkinCache::GetTangentBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
-			CachedSection.TangentBuffer = TangentBuffer ? TangentBuffer->SRV : nullptr;
+			CachedSection.TangentBuffer = TangentBuffer ? TangentBuffer->SRV.GetReference() : nullptr;
 		}
 		else
 		{

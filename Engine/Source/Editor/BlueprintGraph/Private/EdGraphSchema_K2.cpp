@@ -5367,7 +5367,7 @@ void UEdGraphSchema_K2::ValidateExistingConnections(UEdGraphPin* Pin)
 
 	const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(Pin->GetOwningNodeUnchecked());
 	const UClass* CallingContext = Blueprint
-		? ((Blueprint->GeneratedClass != nullptr) ? Blueprint->GeneratedClass : Blueprint->ParentClass)
+		? ((Blueprint->GeneratedClass != nullptr) ? *Blueprint->GeneratedClass : *Blueprint->ParentClass)
 		: nullptr;
 
 	// Break any newly invalid links

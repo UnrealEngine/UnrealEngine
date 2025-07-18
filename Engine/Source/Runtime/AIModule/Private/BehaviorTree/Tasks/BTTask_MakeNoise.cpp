@@ -16,7 +16,7 @@ UBTTask_MakeNoise::UBTTask_MakeNoise(const FObjectInitializer& ObjectInitializer
 EBTNodeResult::Type UBTTask_MakeNoise::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
 	const AController* MyController = Cast<AController>(OwnerComp.GetOwner());
-	APawn* MyPawn = MyController ? MyController->GetPawn() : NULL;
+	APawn* MyPawn = MyController ? MyController->GetPawn().Get() : NULL;
 
 	if (MyPawn)
 	{

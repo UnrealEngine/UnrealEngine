@@ -69,7 +69,7 @@ FPreAnimatedCameraCutState FPreAnimatedCameraCutTraits::CachePreAnimatedValue(
 		const APlayerController* PC = GetPlaybackController(PlaybackContext);
 
 		// Save previous view target.
-		APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager : nullptr;
+		APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager.Get() : nullptr;
 		AActor* ViewTarget = CameraManager ? CameraManager->GetViewTarget() : nullptr;
 
 		// Save previous aspect ratio axis constraint.
@@ -106,7 +106,7 @@ void FPreAnimatedCameraCutTraits::RestorePreAnimatedValue(
 		}
 	}
 
-	APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager : nullptr;
+	APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager.Get() : nullptr;
 
 	// Restore previous view target.
 	// If the previous view target is not valid anymore, we still set it on the camera manger. This will by
@@ -254,7 +254,7 @@ void FCameraCutGameHandler::SetCameraCut(
 
 	CA_SUPPRESS(6011);
 	const APlayerController* PC = GetPlaybackController(PlaybackContext);
-	APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager : nullptr;
+	APlayerCameraManager* CameraManager = (PC != nullptr) ? PC->PlayerCameraManager.Get() : nullptr;
 
 	// If the player controller is missing, there is no camera manager for us to manage the view target
 	// so, again, we bail out.

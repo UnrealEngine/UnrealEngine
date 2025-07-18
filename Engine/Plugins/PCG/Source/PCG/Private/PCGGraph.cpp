@@ -1975,7 +1975,7 @@ void UPCGGraph::FixInvalidEdges()
 			for (int32 i = Pin->Edges.Num() - 1; i >= 0; --i)
 			{
 				UPCGPin* OtherPin = Pin->Edges[i] ? (bPinsAreInputs ? Pin->Edges[i]->InputPin : Pin->Edges[i]->OutputPin) : nullptr;
-				UPCGNode* ConnectedNode = OtherPin ? OtherPin->Node : nullptr;
+				UPCGNode* ConnectedNode = OtherPin ? OtherPin->Node.Get() : nullptr;
 
 				// Remove trivially invalid edges.
 				if (!ensure(OtherPin && OtherPin->Node))
@@ -2142,7 +2142,7 @@ uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, 
 			{
 				for (const UPCGEdge* Edge : Pin->Edges)
 				{
-					const UPCGPin* OtherPin = Edge ? Edge->InputPin : nullptr;
+					const UPCGPin* OtherPin = Edge ? Edge->InputPin.Get() : nullptr;
 					if (OtherPin && OtherPin->Node.Get())
 					{
 						const uint32 InputGridSize = CalculateNodeGridSizeRecursive_Unsafe(OtherPin->Node, InDefaultGridSize);
@@ -2187,7 +2187,7 @@ PCGHiGenGrid::FSizeArray UPCGGraph::CalculateNodeGridSizesRecursiveNoLock(const 
 		{
 			for (const UPCGEdge* Edge : Pin->Edges)
 			{
-				const UPCGPin* OtherPin = Edge ? Edge->InputPin : nullptr;
+				const UPCGPin* OtherPin = Edge ? Edge->InputPin.Get() : nullptr;
 				if (OtherPin && OtherPin->Node.Get())
 				{
 					PCGHiGenGrid::FSizeArray InputGridSizes = CalculateNodeGridSizesRecursiveNoLock(OtherPin->Node.Get(), InDefaultGridSize);

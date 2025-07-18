@@ -346,7 +346,7 @@ APlayerController* FReplayHelper::CreateSpectatorController(UNetConnection* Conn
 	}
 
 	AGameModeBase* DefaultGameMode = DefaultGameModeClass.GetDefaultObject();
-	UClass* ReplaySpectatorClass = DefaultGameMode != nullptr ? DefaultGameMode->ReplaySpectatorPlayerControllerClass : nullptr;
+	UClass* ReplaySpectatorClass = DefaultGameMode != nullptr ? *DefaultGameMode->ReplaySpectatorPlayerControllerClass : nullptr;
 
 	if (ReplaySpectatorClass == nullptr)
 	{

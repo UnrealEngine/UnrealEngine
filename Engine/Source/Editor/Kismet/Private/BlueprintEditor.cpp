@@ -2670,7 +2670,7 @@ void FBlueprintEditor::PostRegenerateMenusAndToolbars()
 
 FText FBlueprintEditor::GetParentClassNameText() const
 {
-	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? GetBlueprintObj()->ParentClass : nullptr;
+	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? *GetBlueprintObj()->ParentClass : nullptr;
 	return (ParentClass != nullptr) ? ParentClass->GetDisplayNameText() : LOCTEXT("BlueprintEditor_NoParentClass", "None");
 }
 
@@ -7555,7 +7555,7 @@ void FBlueprintEditor::PasteNodesHere(class UEdGraph* DestinationGraph, const FV
 
 		{
 			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(DestinationGraph);
-			UClass* CurrentClass = Blueprint ? Blueprint->GeneratedClass : nullptr;
+			UClass* CurrentClass = Blueprint ? *Blueprint->GeneratedClass : nullptr;
 			if (CurrentClass)
 			{
 				FUpdatePastedNodes ReplaceNodes(CurrentClass, PastedNodes, DestinationGraph);

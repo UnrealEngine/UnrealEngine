@@ -280,7 +280,7 @@ void FDataLayerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItem
 						// Skip WorldPartition if it's not the one of the current level (the editing level instance)
 						// or if we hide the content of level instances
 						UWorld* OuterWorld = WorldPartition->GetTypedOuter<UWorld>();
-						ULevel* OuterLevel = OuterWorld ? OuterWorld->PersistentLevel : nullptr;
+						ULevel* OuterLevel = OuterWorld ? OuterWorld->PersistentLevel.Get() : nullptr;
 						if ((CurrentLevel && (CurrentLevel != OuterLevel)) ||
 							(!bShowLevelInstanceContent && OuterLevel && LevelInstanceSubsystem && LevelInstanceSubsystem->GetOwningLevelInstance(OuterLevel)))
 						{

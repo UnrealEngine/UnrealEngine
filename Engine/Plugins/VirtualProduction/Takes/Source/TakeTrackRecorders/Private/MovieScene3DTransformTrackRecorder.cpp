@@ -307,7 +307,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	if (MovieScene.IsValid() && ObjectGuid.IsValid())
 	{
 		UMovieSceneSequence* ThisSequence = MovieScene->GetTypedOuter<UMovieSceneSequence>();
-		UObject* WorldContext = ObjectToRecord.Get() ? ObjectToRecord.Get() : GWorld;
+		UObject* WorldContext = ObjectToRecord.Get() ? ObjectToRecord.Get() : GWorld.GetReference();
 		if (WorldContext)
 		{ 
 			TSharedRef<UE::MovieScene::FSharedPlaybackState> TransientPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(WorldContext, ThisSequence);

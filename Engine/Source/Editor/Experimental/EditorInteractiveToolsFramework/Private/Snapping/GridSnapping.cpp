@@ -13,7 +13,7 @@ namespace UE::Editor::Gizmos
 	{
 		TargetName = "Grid";
 
-		UInteractiveToolManager* ToolManager = InToolsContext ? InToolsContext->ToolManager : nullptr;
+		UInteractiveToolManager* ToolManager = InToolsContext ? InToolsContext->ToolManager.Get() : nullptr;
 		QueriesAPI = ToolManager ? ToolManager->GetContextQueriesAPI() : nullptr;
 	}
 

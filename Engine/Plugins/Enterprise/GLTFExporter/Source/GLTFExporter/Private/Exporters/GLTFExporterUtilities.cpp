@@ -40,7 +40,7 @@ const UStaticMesh* FGLTFExporterUtilities::GetPreviewMesh(const UMaterialInterfa
 		}
 
 		const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
-		Material = MaterialInstance != nullptr ? MaterialInstance->Parent : nullptr;
+		Material = MaterialInstance != nullptr ? MaterialInstance->Parent.Get() : nullptr;
 	} while (Material != nullptr);
 #endif
 

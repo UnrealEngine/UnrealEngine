@@ -110,7 +110,7 @@ bool FMaterialOverrideNanite::Serialize(FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 			// Use this->OverrideMaterialEditor.
 			// If we are choosing not to cook because of no nanite platform support then serialize nullptr.
-			UObject* SavedOverrideMaterial = bCookOverrideMaterial ? OverrideMaterialEditor : nullptr;
+			UObject* SavedOverrideMaterial = bCookOverrideMaterial ? OverrideMaterialEditor.Get() : nullptr;
 #else
 			UObject* SavedOverrideMaterial = OverrideMaterial;
 #endif

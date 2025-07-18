@@ -354,7 +354,7 @@ FString FSubobjectData::GetDisplayString(bool bShowNativeComponentNames /* = tru
 	const UActorComponent* ComponentTemplate = GetComponentTemplate();
 	
 	UBlueprint* Blueprint = GetBlueprint();
-	UClass* VariableOwner = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+	UClass* VariableOwner = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 	FProperty* VariableProperty = FindFProperty<FProperty>(VariableOwner, VariableName);
 
 	bool const bHasValidVarName = (VariableName != NAME_None);
@@ -460,7 +460,7 @@ FText FSubobjectData::GetDisplayNameContextModifiers(bool bShowNativeComponentNa
 	{
 		FName VariableName = GetVariableName();
 		UBlueprint* Blueprint = GetBlueprint();
-		UClass* VariableOwner = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+		UClass* VariableOwner = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 		FProperty* VariableProperty = FindFProperty<FProperty>(VariableOwner, VariableName);
 
 		bool const bHasValidVarName = (VariableName != NAME_None);

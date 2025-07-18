@@ -424,7 +424,7 @@ const URuntimePartition* UWorldPartitionRuntimeHashSet::ResolveRuntimePartitionF
 			        return RuntimePartitionHLODSetup.HLODLayers.Contains(HLODLayer);
 		        });
 
-				RuntimePartition = FoundRuntimePartitionHLODSetup ? FoundRuntimePartitionHLODSetup->PartitionLayer : nullptr;
+				RuntimePartition = FoundRuntimePartitionHLODSetup ? FoundRuntimePartitionHLODSetup->PartitionLayer.Get() : nullptr;
     		}
 	    }
 	}

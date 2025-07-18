@@ -3073,7 +3073,7 @@ const UNiagaraClipboardFunctionInput* UNiagaraStackFunctionInput::ToClipboardFun
 	case EValueMode::ObjectAsset:
 	{
 		UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get();
-		UObject* ObjectAsset = InputNode ? InputNode->GetObjectAsset() : nullptr;
+		UObject* ObjectAsset = InputNode ? InputNode->GetObjectAsset().Get() : nullptr;
 		ClipboardInput = UNiagaraClipboardFunctionInput::CreateObjectAssetValue(InOuter, InputName, InputType, bEditConditionValue, ObjectAsset);
 		break;
 	}

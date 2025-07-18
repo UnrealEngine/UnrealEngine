@@ -1510,7 +1510,7 @@ EVisibility FStateTreeEditorNodeDetails::IsNodeDescriptionVisible() const
 	if (ScriptStruct != nullptr && ScriptStruct->IsChildOf(FStateTreeTaskBase::StaticStruct()))
 	{
 		const UStateTreeEditorData* EditorDataPtr = EditorData.Get();
-		const UStateTreeSchema* Schema = EditorDataPtr ? EditorDataPtr->Schema : nullptr;
+		const UStateTreeSchema* Schema = EditorDataPtr ? EditorDataPtr->Schema.Get() : nullptr;
 		if (Schema && Schema->AllowMultipleTasks() == false)
 		{
 			// Single task states use the state name as task name.

@@ -314,12 +314,14 @@ FVector UTargetingSelectionTask_AOE::GetSourceOffset_Implementation(const FTarge
 	// If we want to apply a relative offset, we offset the different base vectors of the local space of the source actor with the values provided
 	if(bUseRelativeOffset)
 	{
-		const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(TargetingHandle);
-		if (const AActor* SourceActor = SourceContext ? SourceContext->SourceActor : nullptr)
+		if (const FTargetingSourceContext* SourceContext = FTargetingSourceContext::Find(TargetingHandle))
 		{
-			return	SourceActor->GetActorForwardVector() * DefaultSourceOffset.X +
-					SourceActor->GetActorRightVector() * DefaultSourceOffset.Y +
-					SourceActor->GetActorUpVector() * DefaultSourceOffset.Z;
+			if (const AActor* SourceActor = SourceContext->SourceActor)
+			{
+				return	SourceActor->GetActorForwardVector() * DefaultSourceOffset.X +
+						SourceActor->GetActorRightVector() * DefaultSourceOffset.Y +
+						SourceActor->GetActorUpVector() * DefaultSourceOffset.Z;
+			}
 		}
 	}
 

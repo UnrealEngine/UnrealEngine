@@ -126,7 +126,7 @@ UFunction* UK2Node_BaseMCDelegate::GetDelegateSignature(bool bForceNotFromSkelCl
 		// favor the skeleton class, because the generated class may not 
 		// have the delegate yet (hasn't been compiled with it), or it could 
 		// be out of date
-		UClass* SkeletonClass = DelegateBlueprint ? DelegateBlueprint->SkeletonGeneratedClass : nullptr;
+		UClass* SkeletonClass = DelegateBlueprint ? *DelegateBlueprint->SkeletonGeneratedClass : nullptr;
 		OwnerClass = SkeletonClass ? SkeletonClass : OwnerClass;
 	}
 

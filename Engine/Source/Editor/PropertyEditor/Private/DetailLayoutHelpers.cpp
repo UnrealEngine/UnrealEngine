@@ -71,8 +71,8 @@ namespace DetailLayoutHelpers
 				bool bIsCustomizedStruct = false;
 				bool bIsChildOfCustomizedStruct = false;
 
-				const UStruct* Struct = StructProperty ? StructProperty->Struct : NULL;
-				const UStruct* ParentStruct = ParentStructProp ? ParentStructProp->Struct : NULL;
+				const UStruct* Struct = StructProperty ? StructProperty->Struct.Get() : NULL;
+				const UStruct* ParentStruct = ParentStructProp ? ParentStructProp->Struct.Get() : NULL;
 				if (Struct || ParentStruct)
 				{
 					FPropertyEditorModule& ParentPlugin = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");

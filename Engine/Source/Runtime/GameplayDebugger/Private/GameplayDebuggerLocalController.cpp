@@ -497,7 +497,7 @@ void UGameplayDebuggerLocalController::DrawCategoryHeader(int32 CategoryId, TSha
 
 void UGameplayDebuggerLocalController::OnSelectLocalPlayer()
 {
-	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner() : nullptr;
+	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner().Get() : nullptr;
 	// Normal game. Spectator pawns aren't considered a valid local player to debug
 	if (OwnerPC && OwnerPC->Player)
 	{
@@ -828,7 +828,7 @@ void UGameplayDebuggerLocalController::OnStartSelecting(ESelectionMode Selection
 
 void UGameplayDebuggerLocalController::OnSelectActorTick()
 {
-	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner() : nullptr;
+	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner().Get() : nullptr;
 	if (OwnerPC)
 	{
 		FVector ViewLocation = FVector::ZeroVector;

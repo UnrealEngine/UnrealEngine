@@ -292,7 +292,7 @@ void FMVVMPanelWidgetExtensionCustomizationExtender::RefreshDesignerPreviewEntri
 	if (UPanelWidget* PanelWidget = Widget.Get())
 	{
 		UMVVMBlueprintViewExtension_PanelWidget* PanelWidgetExtension = GetPanelWidgetExtension();
-		UPanelSlot* SlotTemplate = PanelWidgetExtension ? PanelWidgetExtension->SlotObj : nullptr;
+		UPanelSlot* SlotTemplate = PanelWidgetExtension ? PanelWidgetExtension->SlotObj.Get() : nullptr;
 		const int32 NumDesignerPreviewEntries = PanelWidgetExtension ? PanelWidgetExtension->NumDesignerPreviewEntries : 0;
 		UMVVMBlueprintViewExtension_PanelWidget::RefreshDesignerPreviewEntries(PanelWidget, EntryClass, SlotTemplate, NumDesignerPreviewEntries, bFullRebuild);
 	}

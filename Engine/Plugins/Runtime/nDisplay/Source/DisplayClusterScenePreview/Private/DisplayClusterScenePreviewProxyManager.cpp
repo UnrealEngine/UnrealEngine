@@ -48,7 +48,7 @@ void FDisplayClusterScenePreviewProxyManager::CreatePreviewWorld()
 
 void FDisplayClusterScenePreviewProxyManager::DestroyPreviewWorld()
 {
-	UWorld* LocalPreviewWorld = IsValid(PreviewWorld) ? PreviewWorld : nullptr;
+	UWorld* LocalPreviewWorld = IsValid(PreviewWorld) ? PreviewWorld.Get() : nullptr;
 	PreviewWorld = nullptr;
 
 	if (IsValid(LocalPreviewWorld) && IsValid(GEngine))

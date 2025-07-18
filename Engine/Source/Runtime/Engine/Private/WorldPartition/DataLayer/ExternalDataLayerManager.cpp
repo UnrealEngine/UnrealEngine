@@ -259,7 +259,7 @@ bool UExternalDataLayerManager::IsExternalDataLayerInjected(const UExternalDataL
 	if (GetTypedOuter<UWorld>()->IsGameWorld())
 	{
 		const TObjectPtr<URuntimeHashExternalStreamingObjectBase>* ExternalStreamingObjectPtr = ExternalStreamingObjects.Find(InExternalDataLayerAsset);
-		URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? *ExternalStreamingObjectPtr : nullptr;
+		URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? ExternalStreamingObjectPtr->Get() : nullptr;
 		if (ExternalStreamingObject)
 		{
 			UWorld* InjectedWorld = GetTypedOuter<UWorld>();
@@ -324,7 +324,7 @@ bool UExternalDataLayerManager::InjectIntoGameWorld(const UExternalDataLayerAsse
 	check(GetTypedOuter<UWorld>()->IsGameWorld());
 
 	TObjectPtr<URuntimeHashExternalStreamingObjectBase>* ExternalStreamingObjectPtr = ExternalStreamingObjects.Find(InExternalDataLayerAsset);
-	URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? *ExternalStreamingObjectPtr : nullptr;
+	URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? ExternalStreamingObjectPtr->Get() : nullptr;
 	if (!ExternalStreamingObject)
 	{
 		UE_LOG(LogWorldPartition, Log, TEXT("[EDL: %s] No external streaming object found. No content will be injected."), *InExternalDataLayerAsset->GetName());
@@ -391,7 +391,7 @@ bool UExternalDataLayerManager::RemoveFromGameWorld(const UExternalDataLayerAsse
 
 	bool bSuccess = true;
 	TObjectPtr<URuntimeHashExternalStreamingObjectBase>* ExternalStreamingObjectPtr = ExternalStreamingObjects.Find(InExternalDataLayerAsset);
-	URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? *ExternalStreamingObjectPtr : nullptr;
+	URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? ExternalStreamingObjectPtr->Get() : nullptr;
 	if (!ExternalStreamingObject)
 	{
 #if WITH_EDITOR

@@ -1229,7 +1229,7 @@ FBlueprintThumbnailScene::FBlueprintThumbnailScene()
 void FBlueprintThumbnailScene::SetBlueprint(UBlueprint* Blueprint)
 {
 	CurrentBlueprint = Blueprint;
-	UClass* BPClass = (Blueprint ? Blueprint->GeneratedClass : nullptr);
+	UClass* BPClass = (Blueprint ? *Blueprint->GeneratedClass : nullptr);
 	SpawnPreviewActor(BPClass);
 }
 
@@ -1237,7 +1237,7 @@ void FBlueprintThumbnailScene::BlueprintChanged(UBlueprint* Blueprint)
 {
 	if (CurrentBlueprint == Blueprint)
 	{
-		UClass* BPClass = (Blueprint ? Blueprint->GeneratedClass : nullptr);
+		UClass* BPClass = (Blueprint ? *Blueprint->GeneratedClass : nullptr);
 		SpawnPreviewActor(BPClass);
 	}
 }

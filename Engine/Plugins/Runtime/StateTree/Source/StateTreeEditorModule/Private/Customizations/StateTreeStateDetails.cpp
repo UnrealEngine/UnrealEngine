@@ -65,7 +65,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		}
 	}
 
-	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
+	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
 	const FString SchemaPath = Schema ? Schema->GetClass()->GetPathName() : FString();
 	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData = EditorData;
 

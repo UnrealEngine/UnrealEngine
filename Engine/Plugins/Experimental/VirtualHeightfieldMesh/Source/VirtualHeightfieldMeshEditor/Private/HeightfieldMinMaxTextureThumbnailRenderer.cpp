@@ -14,18 +14,24 @@ UHeightfieldMinMaxTextureThumbnailRenderer::UHeightfieldMinMaxTextureThumbnailRe
 
 bool UHeightfieldMinMaxTextureThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
-	UHeightfieldMinMaxTexture* MinMaxTextureBuilder = Cast<UHeightfieldMinMaxTexture>(Object);
-	UTexture2D* Texture = MinMaxTextureBuilder != nullptr ? MinMaxTextureBuilder->Texture : nullptr;
-	return Texture != nullptr ? UTextureThumbnailRenderer::CanVisualizeAsset(Texture) : false;
+	if (UHeightfieldMinMaxTexture* MinMaxTextureBuilder = Cast<UHeightfieldMinMaxTexture>(Object))
+	{
+		if (UTexture2D* Texture = MinMaxTextureBuilder->Texture.Get())
+		{
+			return UTextureThumbnailRenderer::CanVisualizeAsset(Texture);
+		}
+	}
+	return false;
 }
 
 void UHeightfieldMinMaxTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
-	UHeightfieldMinMaxTexture* MinMaxTextureBuilder = Cast<UHeightfieldMinMaxTexture>(Object);
-	UTexture2D* Texture = MinMaxTextureBuilder != nullptr ? MinMaxTextureBuilder->Texture : nullptr;
-	if (Texture != nullptr)
+	if (UHeightfieldMinMaxTexture* MinMaxTextureBuilder = Cast<UHeightfieldMinMaxTexture>(Object))
 	{
-		UTextureThumbnailRenderer::Draw(Texture, X, Y, Width, Height, RenderTarget, Canvas, bAdditionalViewFamily);
+		if (UTexture2D* Texture = MinMaxTextureBuilder->Texture)
+		{
+			UTextureThumbnailRenderer::Draw(Texture, X, Y, Width, Height, RenderTarget, Canvas, bAdditionalViewFamily);
+		}
 	}
 }
 

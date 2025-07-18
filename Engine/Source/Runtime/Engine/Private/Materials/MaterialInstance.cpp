@@ -5366,7 +5366,7 @@ void UMaterialInstance::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FC
 		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
 			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
 
-		UMaterialInterface* EffectiveParent = Parent ? Parent : UMaterial::GetDefaultMaterial(MD_Surface);
+		UMaterialInterface* EffectiveParent = Parent ? Parent.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
 		if (EffectiveParent && EffectiveParent->GetPackage() != GetPackage())
 		{
 			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(

@@ -150,7 +150,7 @@ bool FAvaTransitionStateSerializer::ImportText(const FString& InText
 	TArray<TObjectPtr<UStateTreeState>>* Children;
 
 	UStateTreeState* const ParentState = InState
-		? InState->Parent
+		? InState->Parent.Get()
 		: nullptr;
 
 	if (ParentState)

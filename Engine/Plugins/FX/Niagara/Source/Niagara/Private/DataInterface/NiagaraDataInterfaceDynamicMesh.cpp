@@ -1495,7 +1495,7 @@ bool UNiagaraDataInterfaceDynamicMesh::SimCacheReadFrame(const FNiagaraSimCacheD
 		{
 			const FNDIDynamicMeshSimCacheSection& CacheMeshSection = CacheFrame->Sections[iSection];
 			FNDIInstanceSection& MeshSection = InstanceData_GT->Sections[iSection];
-			UMaterialInterface* SectionMaterial = CacheMeshSection.Material ? CacheMeshSection.Material : UMaterial::GetDefaultMaterial(MD_Surface);
+			UMaterialInterface* SectionMaterial = CacheMeshSection.Material ? CacheMeshSection.Material.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
 
 			MeshSection.TriangleOffset		= CacheMeshSection.TriangleOffset;
 			MeshSection.MaxTriangles		= CacheMeshSection.MaxTriangles;

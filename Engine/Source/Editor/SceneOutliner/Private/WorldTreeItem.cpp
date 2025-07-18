@@ -244,7 +244,7 @@ void FWorldTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outlin
 	Section.AddMenuEntry("OpenWorldSettings", LOCTEXT("OpenWorldSettings", "World Settings"), FText(), WorldSettingsIcon, FExecuteAction::CreateSP(this, &FWorldTreeItem::OpenWorldSettings));
 
 	// Cleanup Folders menu entry
-	ULevel* Level = WorldPtr ? WorldPtr->PersistentLevel : nullptr;
+	ULevel* Level = WorldPtr ? WorldPtr->PersistentLevel.Get() : nullptr;
 	FSceneOutlinerMenuHelper::AddMenuEntryCleanupFolders(Section, Level);
 }
 

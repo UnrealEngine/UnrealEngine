@@ -1429,7 +1429,7 @@ void FBehaviorTreeDebugger::OnInstanceSelectedInDropdown(UBehaviorTreeComponent*
 		ClearDebuggerState();
 
 		AController* OldController = TreeInstance.IsValid() ? Cast<AController>(TreeInstance->GetOwner()) : NULL;
-		APawn* OldPawn = OldController != NULL ? OldController->GetPawn() : NULL;
+		APawn* OldPawn = OldController != NULL ? OldController->GetPawn().Get() : NULL;
 		USelection* SelectedActors = GEditor ? GEditor->GetSelectedActors() : NULL;
 		if (SelectedActors)
 		{
@@ -1441,7 +1441,7 @@ void FBehaviorTreeDebugger::OnInstanceSelectedInDropdown(UBehaviorTreeComponent*
 		if (SelectedActors && SelectedInstance && SelectedInstance->GetOwner())
 		{
 			AController* TestController = Cast<AController>(SelectedInstance->GetOwner());
-			APawn* Pawn = TestController != NULL ? TestController->GetPawn() : NULL;
+			APawn* Pawn = TestController != NULL ? TestController->GetPawn().Get() : NULL;
 			if (Pawn)
 			{
 				SelectedActors->Select(Pawn);

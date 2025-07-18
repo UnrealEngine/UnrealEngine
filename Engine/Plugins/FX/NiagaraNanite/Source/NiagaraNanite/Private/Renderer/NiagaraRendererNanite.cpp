@@ -473,7 +473,7 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 		// Resolve the mesh
 		{
 			UStaticMesh* ResolvedMesh = RendererProperties->Meshes[iMesh].GetResolvedMesh(Emitter);
-			UStaticMesh* ExistingMesh = MeshComponent ? MeshComponent->GetStaticMesh() : nullptr;
+			UStaticMesh* ExistingMesh = MeshComponent ? MeshComponent->GetStaticMesh().Get() : nullptr;
 			if (ExistingMesh != ResolvedMesh)
 			{
 				// We can release this component

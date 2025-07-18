@@ -468,7 +468,7 @@ const UPCGBasePointData* UPCGLandscapeData::CreateBasePointData(FPCGContext* Con
 	}
 
 	// @todo_pcg: for now this method does not write out all the selected attributes (see UseMetaData())
-	UPCGMetadata* OutMetadata = DataProps.bGetLayerWeights ? Data->Metadata : nullptr;
+	UPCGMetadata* OutMetadata = DataProps.bGetLayerWeights ? Data->Metadata.Get() : nullptr;
 	if (OutMetadata)
 	{
 		PropertiesToAllocate |= EPCGPointNativeProperties::MetadataEntry;

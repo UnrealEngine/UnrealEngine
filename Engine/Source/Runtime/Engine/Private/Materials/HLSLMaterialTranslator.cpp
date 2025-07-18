@@ -5529,7 +5529,7 @@ bool FHLSLMaterialTranslator::GetParameterOverrideValueForCurrentFunction(EMater
 	bool bResult = false;
 	for (const FMaterialFunctionCompileState* FunctionState : FunctionStack)
 	{
-		const UMaterialFunctionInterface* CurrentFunction = (FunctionState && FunctionState->FunctionCall) ? FunctionState->FunctionCall->MaterialFunction : nullptr;
+		const UMaterialFunctionInterface* CurrentFunction = (FunctionState && FunctionState->FunctionCall) ? FunctionState->FunctionCall->MaterialFunction.Get() : nullptr;
 		if (CurrentFunction)
 		{
 			if (CurrentFunction->GetParameterOverrideValue(ParameterType, ParameterName, OutResult))

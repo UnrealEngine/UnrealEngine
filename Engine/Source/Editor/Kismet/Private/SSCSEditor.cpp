@@ -1087,7 +1087,7 @@ FString FSCSEditorTreeNodeComponentBase::GetDisplayString() const
 	UActorComponent* ComponentTemplate = GetComponentTemplate();
 
 	UBlueprint* Blueprint = GetBlueprint();
-	UClass* VariableOwner = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+	UClass* VariableOwner = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 	FProperty* VariableProperty = FindFProperty<FProperty>(VariableOwner, VariableName);
 
 	bool const bHasValidVarName = (VariableName != NAME_None);
@@ -2484,7 +2484,7 @@ FReply SSCS_RowWidget::HandleOnDragDetected( const FGeometry& MyGeometry, const 
 			// Do not use the Blueprint from FirstNode, it may still be referencing the parent.
 			UBlueprint* Blueprint = GetBlueprint();
 			const FName VariableName = FirstNode->GetVariableName();
-			UStruct* VariableScope = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+			UStruct* VariableScope = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 
 			TSharedRef<FSCSRowDragDropOp> Operation = FSCSRowDragDropOp::New(VariableName, VariableScope, FNodeCreationAnalytic());
 			Operation->SetCtrlDrag(true); // Always put a getter

@@ -1298,7 +1298,7 @@ FReply SSubobject_RowWidget::HandleOnDragDetected(const FGeometry& MyGeometry, c
 			// Do not use the Blueprint from FirstNode, it may still be referencing the parent.
 			UBlueprint* Blueprint = SubobjectEditorPtr->GetBlueprint();
 			const FName VariableName = Data->GetVariableName();
-			UStruct* VariableScope = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+			UStruct* VariableScope = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 
 			TSharedRef<FSubobjectRowDragDropOp> Operation = FSubobjectRowDragDropOp::New(VariableName, VariableScope, FNodeCreationAnalytic());
 			Operation->SetCtrlDrag(true); // Always put a getter
@@ -1843,7 +1843,7 @@ void SSubobject_RowWidget::OnEditNativeCppClicked()
 	// If the property came from a blueprint then we can get it from generated class
 	if(UBlueprint* Blueprint = Data->GetBlueprint())
 	{
-		ParentClass = Blueprint ? Blueprint->SkeletonGeneratedClass : nullptr;
+		ParentClass = Blueprint ? *Blueprint->SkeletonGeneratedClass : nullptr;
 	}
 	// Otherwise we have get the class from the outer and look for a property on it
 	else if(const FSubobjectData* ParentData = Data->GetRootSubobject().GetData())

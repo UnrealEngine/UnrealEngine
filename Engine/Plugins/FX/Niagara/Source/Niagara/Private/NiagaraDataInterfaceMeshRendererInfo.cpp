@@ -312,7 +312,7 @@ void UNiagaraDataInterfaceMeshRendererInfo::PushToRenderThreadImpl()
 {
 	FNDIMeshRendererInfoProxy* TypedProxy = GetProxyAs<FNDIMeshRendererInfoProxy>();
 
-	const UNiagaraMeshRendererProperties* Properties = MeshRenderer ? MeshRenderer : GetDefault<UNiagaraMeshRendererProperties>();
+	const UNiagaraMeshRendererProperties* Properties = MeshRenderer ? MeshRenderer.Get() : GetDefault<UNiagaraMeshRendererProperties>();
 
 	const bool bSubImageBlend_RT	= Properties->bSubImageBlend;
 	const FVector2f SubImageSize_RT	= FVector2f(Properties->SubImageSize);
@@ -410,7 +410,7 @@ void UNiagaraDataInterfaceMeshRendererInfo::VMGetSubUVDetails(FVectorVMExternalF
 	FNDIOutputParam<bool> OutBlendEnabled(Context);
 	FNDIOutputParam<FVector2f> OutSubImageSize(Context);
 
-	const UNiagaraMeshRendererProperties* Properties = MeshRenderer ? MeshRenderer : GetDefault<UNiagaraMeshRendererProperties>();
+	const UNiagaraMeshRendererProperties* Properties = MeshRenderer ? MeshRenderer.Get() : GetDefault<UNiagaraMeshRendererProperties>();
 	const FVector2f SubImageSize(Properties->SubImageSize);
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{

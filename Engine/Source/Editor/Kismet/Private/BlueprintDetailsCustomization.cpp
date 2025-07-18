@@ -2075,7 +2075,7 @@ ECheckBoxState FBlueprintVarActionDetails::OnFieldNotifyCheckboxState() const
 			}
 		}
 		
-		const UClass* VarSourceClass = BlueprintObj ? BlueprintObj->GeneratedClass : nullptr;
+		const UClass* VarSourceClass = BlueprintObj ? *BlueprintObj->GeneratedClass : nullptr;
 		if (VarSourceClass == nullptr && CachedVariableProperty.IsValid())
 		{
 			VarSourceClass = CachedVariableProperty->GetOwner<UClass>();
@@ -2533,7 +2533,7 @@ EVisibility FBlueprintVarActionDetails::RangeVisibility() const
 		// If this is a struct property than we must check the name of the struct it points to, so we can check
 		// if it supports the editing of the UIMin/UIMax metadata
 		const FStructProperty* StructProp = CastField<FStructProperty>(VariableProperty);
-		const UStruct* InnerStruct = StructProp ? StructProp->Struct : nullptr;
+		const UStruct* InnerStruct = StructProp ? StructProp->Struct.Get() : nullptr;
 		const bool bIsSupportedStruct = InnerStruct ? RangeVisibilityUtils::StructsSupportingRangeVisibility.Contains(InnerStruct->GetFName()) : false;
 
 		if (IsABlueprintVariable(VariableProperty) && (bIsInteger || bIsNonEnumByte || bIsReal || bIsSupportedStruct))
@@ -6983,7 +6983,7 @@ UBlueprint* FBlueprintGlobalOptionsDetails::GetBlueprintObj() const
 FText FBlueprintGlobalOptionsDetails::GetParentClassName() const
 {
 	const UBlueprint* Blueprint = GetBlueprintObj();
-	const UClass* ParentClass = Blueprint ? Blueprint->ParentClass : NULL;
+	const UClass* ParentClass = Blueprint ? *Blueprint->ParentClass : NULL;
 	return ParentClass ? ParentClass->GetDisplayNameText() : FText::FromName(NAME_None);
 }
 

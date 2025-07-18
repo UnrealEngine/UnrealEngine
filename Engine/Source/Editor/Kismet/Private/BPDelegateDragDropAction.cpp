@@ -39,7 +39,7 @@ void FKismetDelegateDragDropAction::MakeEvent(FNodeConstructionParams Params)
 {
 	check(Params.Graph && Params.Property);
 	const FMulticastDelegateProperty* MulticastDelegateProperty = CastField<const FMulticastDelegateProperty>(Params.Property);
-	const UFunction* SignatureFunction = MulticastDelegateProperty ? MulticastDelegateProperty->SignatureFunction : NULL;
+	const UFunction* SignatureFunction = MulticastDelegateProperty ? MulticastDelegateProperty->SignatureFunction.Get() : NULL;
 	if(SignatureFunction)
 	{
 		const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "K2_AddNode", "Add Node") );
@@ -63,7 +63,7 @@ void FKismetDelegateDragDropAction::AssignEvent(FNodeConstructionParams Params)
 {
 	check(Params.Graph && Params.Property);
 	const FMulticastDelegateProperty* MulticastDelegateProperty = CastField<const FMulticastDelegateProperty>(Params.Property);
-	const UFunction* SignatureFunction = MulticastDelegateProperty ? MulticastDelegateProperty->SignatureFunction : NULL;
+	const UFunction* SignatureFunction = MulticastDelegateProperty ? MulticastDelegateProperty->SignatureFunction.Get() : NULL;
 	if (SignatureFunction)
 	{
 		UK2Node_AddDelegate* TemplateNode = NewObject<UK2Node_AddDelegate>();

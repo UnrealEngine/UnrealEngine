@@ -5181,7 +5181,7 @@ void UInstancedStaticMeshComponent::OnPostLoadPerInstanceData()
 	if (AActor* Owner = GetOwner())
 	{
 		ULevel* OwnerLevel = Owner->GetLevel();
-		UWorld* OwnerWorld = OwnerLevel ? OwnerLevel->OwningWorld : nullptr;
+		UWorld* OwnerWorld = OwnerLevel ? OwnerLevel->OwningWorld.Get() : nullptr;
 		ULevel* ActiveLightingScenario = OwnerWorld ? OwnerWorld->GetActiveLightingScenario() : nullptr;
 
 		if (ActiveLightingScenario && ActiveLightingScenario != OwnerLevel)

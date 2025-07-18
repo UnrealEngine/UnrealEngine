@@ -310,7 +310,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			if (TSet<FName>* NeverCookPackages = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform))
 			{
 				FGenerationHelper* GenerationHelper =
-					PackageData.IsGenerated() ? PackageData.GetParentGenerationHelper() : nullptr;
+					PackageData.IsGenerated() ? PackageData.GetParentGenerationHelper().GetReference() : nullptr;
 
 				if (NeverCookPackages->Find(Package->GetFName()) ||
 					(GenerationHelper && NeverCookPackages->Find(GenerationHelper->GetOwner().GetPackageName())))

@@ -64,7 +64,7 @@ FLocalLightRenderState::FLocalLightRenderState(ULightComponent* LightComponent)
 	bStationary = LightComponent->Mobility == EComponentMobility::Stationary;
 	bCastShadow = LightComponent->CastShadows && LightComponent->CastStaticShadows;
 	ShadowMapChannel = LightComponent->PreviewShadowMapChannel;
-	IESTexture = LightComponent->IESTexture ? LightComponent->IESTexture : nullptr;
+	IESTexture = LightComponent->IESTexture ? LightComponent->IESTexture.Get() : nullptr;
 }
 
 void FLocalLightRenderState::RenderThreadInit()

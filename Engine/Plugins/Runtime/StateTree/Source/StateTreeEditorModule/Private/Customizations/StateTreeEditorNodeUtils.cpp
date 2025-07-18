@@ -992,7 +992,7 @@ bool ImportTextAsNode(const UScriptStruct* BaseScriptStruct, const UStateTreeEdi
 		return false;
 	}
 
-	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
+	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
 	if (Schema)
 	{
 		bool bNodeIsAllowed = false;

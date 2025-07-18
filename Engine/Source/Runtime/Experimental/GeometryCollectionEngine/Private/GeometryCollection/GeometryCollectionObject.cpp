@@ -468,7 +468,7 @@ void UGeometryCollection::CacheMaterialDensity()
 	UPhysicalMaterial* PhysicsMaterialForDensity = PhysicsMaterial;
 	if (!PhysicsMaterialForDensity)
 	{
-		PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial : nullptr;
+		PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial.Get() : nullptr;
 	}
 	if (PhysicsMaterialForDensity)
 	{
@@ -498,7 +498,7 @@ float UGeometryCollection::GetMassOrDensityInternal(bool& bOutIsDensity, bool bC
 			UPhysicalMaterial* PhysicsMaterialForDensity = PhysicsMaterial;
 			if (!PhysicsMaterialForDensity)
 			{
-				PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial : nullptr;
+				PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial.Get() : nullptr;
 			}
 			if (ensureMsgf(PhysicsMaterialForDensity, TEXT("bDensityFromPhysicsMaterial is true but no physics material has been set (and engine default cannot be found )")))
 			{

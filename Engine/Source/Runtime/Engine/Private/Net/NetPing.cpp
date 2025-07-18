@@ -309,7 +309,7 @@ FNetPing::~FNetPing()
 
 TPimplPtr<FNetPing> FNetPing::CreateNetPing(UNetConnection* InOwner)
 {
-	if (const UNetDriver* Driver = InOwner != nullptr ? InOwner->Driver : nullptr)
+	if (const UNetDriver* Driver = InOwner != nullptr ? InOwner->Driver.Get() : nullptr)
 	{
 		const int32 EnabledVal = CVarNetPingEnabled.GetValueOnAnyThread();
 		const bool bEnabledForClient = EnabledVal == 1 || EnabledVal == 2;

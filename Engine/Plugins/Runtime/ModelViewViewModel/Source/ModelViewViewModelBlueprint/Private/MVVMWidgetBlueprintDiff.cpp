@@ -60,7 +60,7 @@ namespace UE::MVVM::Private
 		}
 		case EMVVMBlueprintFieldPathSource::Widget:
 		{
-			UWidgetTree* WidgetTree = WidgetBlueprint ? WidgetBlueprint->WidgetTree : nullptr;
+			UWidgetTree* WidgetTree = WidgetBlueprint ? WidgetBlueprint->WidgetTree.Get() : nullptr;
 			UWidget* FoundWidget = WidgetTree ? WidgetTree->FindWidget(Path.GetWidgetName()) : nullptr;
 			return FoundWidget ? FoundWidget->GetLabelText() : FText::FromName(Path.GetWidgetName());
 		}

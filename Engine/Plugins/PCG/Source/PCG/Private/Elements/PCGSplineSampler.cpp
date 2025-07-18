@@ -679,7 +679,7 @@ namespace PCGSplineSamplerHelpers
 			ProjectionTargetData = InProjectionTarget;
 			ProjectionParams = InProjectionParams;
 
-			UPCGMetadata* Metadata = OutPointData ? OutPointData->Metadata : nullptr;
+			UPCGMetadata* Metadata = OutPointData ? OutPointData->Metadata.Get() : nullptr;
 
 			// Initialize metadata accessors if needed
 			if (Metadata)

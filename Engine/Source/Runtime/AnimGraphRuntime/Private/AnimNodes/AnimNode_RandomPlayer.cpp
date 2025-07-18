@@ -333,7 +333,7 @@ UAnimationAsset* FAnimNode_RandomPlayer::GetAnimAsset() const
 	if (ValidEntries.Num() > 0)
 	{
 		const FRandomAnimPlayData& CurrentPlayData = GetPlayData(ERandomDataIndexType::Current);
-		AnimationAsset = (CurrentPlayData.Entry != nullptr) ? CurrentPlayData.Entry->Sequence : nullptr;
+		AnimationAsset = (CurrentPlayData.Entry != nullptr) ? CurrentPlayData.Entry->Sequence.Get() : nullptr;
 	}
 
 	return AnimationAsset;

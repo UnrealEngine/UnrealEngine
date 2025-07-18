@@ -251,7 +251,7 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 
 	const ULevel* Level = TransitionScene->GetLevel();
 
-	const UWorld* World = Level ? Level->OwningWorld : nullptr;
+	const UWorld* World = Level ? Level->OwningWorld.Get() : nullptr;
 
 	if (!IsValid(World))
 	{

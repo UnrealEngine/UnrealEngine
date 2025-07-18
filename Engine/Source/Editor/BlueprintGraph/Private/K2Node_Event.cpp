@@ -253,7 +253,7 @@ void UK2Node_Event::FixupEventReference(bool bForce /*= false*/)
 		if (!EventReference.IsSelfContext())
 		{
 			UBlueprint* Blueprint = GetBlueprint();
-			UClass* BlueprintType = (Blueprint != nullptr) ? Blueprint->SkeletonGeneratedClass : nullptr;
+			UClass* BlueprintType = (Blueprint != nullptr) ? *Blueprint->SkeletonGeneratedClass : nullptr;
 
 			UClass* ParentType = EventReference.GetMemberParentClass();
 

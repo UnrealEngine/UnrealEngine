@@ -337,7 +337,7 @@ bool ALightWeightInstanceManager::FindActorForHandle(const FActorInstanceHandle&
 	}
 
 	const TObjectPtr<AActor>* FoundActor = Actors.Find(Handle.GetInstanceIndex());
-	AActor* ResolvedActor = FoundActor ? *FoundActor : nullptr;
+	AActor* ResolvedActor = FoundActor ? FoundActor->Get() : nullptr;
 	Handle.SetCachedActor(ResolvedActor);
 	return ResolvedActor != nullptr;
 }

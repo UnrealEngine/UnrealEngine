@@ -82,7 +82,7 @@ UChaosCache* UChaosCacheCollection::FindOrAddCache(const FName& CacheName)
 			return false;
 		});
 
-		ResultCache = ExistingCache ? *ExistingCache : nullptr;
+		ResultCache = ExistingCache ? ExistingCache->Get() : nullptr;
 	}
 
 	if(!ResultCache)

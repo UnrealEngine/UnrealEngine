@@ -68,7 +68,7 @@ void UInterchangeDatasmithLevelPipeline::ExecutePostImportPipeline(const UInterc
 	// If applicable, update material overrides for newly created mesh actor
 	AStaticMeshActor* MeshActor = Cast<AStaticMeshActor>(CreatedAsset);
 	UStaticMeshComponent* MeshComponent = MeshActor ? MeshActor->GetStaticMeshComponent() : nullptr;
-	UStaticMesh* StaticMesh = MeshComponent ? MeshComponent->GetStaticMesh() : nullptr;
+	UStaticMesh* StaticMesh = MeshComponent ? MeshComponent->GetStaticMesh().Get() : nullptr;
 	if (MeshActor && MeshComponent && StaticMesh)
 	{
 		const UInterchangeMeshActorFactoryNode* FactoryNode = Cast<UInterchangeMeshActorFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeKey));

@@ -121,7 +121,7 @@ public:
 	/** Method to get a widget from this factory, can sometimes call CreateWidget */
 	WidgetType* Acquire()
 	{
-		WidgetType* Result = InactiveWidgets.Num() > 0 ? InactiveWidgets.Pop() : nullptr;
+		WidgetType* Result = InactiveWidgets.Num() > 0 ? InactiveWidgets.Pop().Get() : nullptr;
 
 		check(WidgetClass);
 		if (!Result && OuterGetter)

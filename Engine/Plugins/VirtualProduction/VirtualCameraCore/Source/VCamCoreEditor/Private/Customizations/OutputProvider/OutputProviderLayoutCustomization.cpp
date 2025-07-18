@@ -244,7 +244,7 @@ namespace UE::VCamCoreEditor
 	{
 		const UVPFullScreenUserWidget* FullScreenUserWidget = CustomizedOutputProvider->GetUMGWidget();
 		UUserWidget* RootWidget = FullScreenUserWidget ? FullScreenUserWidget->GetWidget() : nullptr;
-		UWidgetTree* WidgetTree = RootWidget ? RootWidget->WidgetTree : nullptr;
+		UWidgetTree* WidgetTree = RootWidget ? RootWidget->WidgetTree.Get() : nullptr;
 		if (!WidgetTree || !RootWidget) // !RootWidget pointless but maks static analyzer happy
 		{
 			return;

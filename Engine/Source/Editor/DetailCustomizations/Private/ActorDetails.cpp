@@ -563,7 +563,7 @@ void FActorDetails::AddEventsCategory(IDetailLayoutBuilder& DetailBuilder)
 
 FReply FActorDetails::HandleAddOrViewEventForVariable(UBlueprint* BP, FMulticastDelegateProperty* Property)
 {
-	const UFunction* SignatureFunction = Property ? Property->SignatureFunction : nullptr;
+	const UFunction* SignatureFunction = Property ? Property->SignatureFunction.Get() : nullptr;
 	UEdGraph* EventGraph = BP ? FBlueprintEditorUtils::FindEventGraph(BP) : nullptr;
 
 	if (EventGraph && SignatureFunction && Property)

@@ -381,7 +381,7 @@ struct FD3D11ResourceBinder
 	{
 		FD3D11ShaderResourceView* D3D11ShaderResourceView = FD3D11DynamicRHI::ResourceCast(InShaderResourceView);
 		FD3D11ViewableResource* D3D11ViewableResource = D3D11ShaderResourceView ? D3D11ShaderResourceView->GetBaseResource() : nullptr;
-		ID3D11ShaderResourceView* D3D11SRV = D3D11ShaderResourceView ? D3D11ShaderResourceView->View : nullptr;
+		ID3D11ShaderResourceView* D3D11SRV = D3D11ShaderResourceView ? D3D11ShaderResourceView->View.GetReference() : nullptr;
 
 		RHI.SetShaderResourceView<ShaderFrequency>(
 			D3D11ViewableResource,
@@ -638,7 +638,7 @@ void FD3D11DynamicRHI::InternalSetUAVCS(uint32 BindIndex, FD3D11UnorderedAccessV
 		ConditionalClearShaderResource(UnorderedAccessViewRHI->GetBaseResource(), true);
 	}
 
-	ID3D11UnorderedAccessView* D3D11UAV = UnorderedAccessViewRHI ? UnorderedAccessViewRHI->View : nullptr;
+	ID3D11UnorderedAccessView* D3D11UAV = UnorderedAccessViewRHI ? UnorderedAccessViewRHI->View.GetReference() : nullptr;
 
 	uint32 InitialCount = -1;
 	Direct3DDeviceIMContext->CSSetUnorderedAccessViews(BindIndex, 1, &D3D11UAV, &InitialCount);

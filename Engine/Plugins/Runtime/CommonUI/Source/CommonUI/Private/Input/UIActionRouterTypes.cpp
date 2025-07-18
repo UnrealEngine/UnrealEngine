@@ -1096,7 +1096,7 @@ TOptional<FUIInputConfig> FActivatableTreeNode::FindDesiredInputConfig() const
 
 TOptional<FUIInputConfig> FActivatableTreeNode::FindDesiredActionDomainInputConfig() const
 {
-	UCommonInputActionDomain* ActionDomain = ensure(RepresentedWidget.IsValid()) ? RepresentedWidget->GetCalculatedActionDomain() : nullptr;
+	UCommonInputActionDomain* ActionDomain = ensure(RepresentedWidget.IsValid()) ? RepresentedWidget->GetCalculatedActionDomain().Get() : nullptr;
 	const bool bHasActionDomainConfig = ActionDomain && ActionDomain->bUseActionDomainDesiredInputConfig;
 	return  bHasActionDomainConfig ? FUIInputConfig(ActionDomain->InputMode, ActionDomain->MouseCaptureMode) : TOptional<FUIInputConfig>();
 }

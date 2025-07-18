@@ -630,7 +630,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 	}
 
 	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
-	const UDataflowBaseContent* const EditorContent = ConstructionScenePtr ? ConstructionScenePtr->GetEditorContent() : nullptr;
+	const UDataflowBaseContent* const EditorContent = ConstructionScenePtr ? ConstructionScenePtr->GetEditorContent().Get() : nullptr;
 	if (EditorContent && EditorContent->IsConstructionDirty())
 	{
 		ConstructionScenePtr->UpdateConstructionScene();

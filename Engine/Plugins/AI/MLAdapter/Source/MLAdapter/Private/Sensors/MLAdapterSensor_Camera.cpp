@@ -141,7 +141,7 @@ void UMLAdapterSensor_Camera::OnAvatarSet(AActor* Avatar)
 	}
 
 	AController* AsController = Cast<AController>(Avatar);
-	Avatar = AsController && AsController->GetPawn() ? AsController->GetPawn() : Avatar;
+	Avatar = AsController && AsController->GetPawn() ? AsController->GetPawn().Get() : Avatar;
 
 	TArray<UCameraComponent*> CameraComponents;
 	Avatar->GetComponents(CameraComponents, /*bIncludeFromChildActors=*/false);

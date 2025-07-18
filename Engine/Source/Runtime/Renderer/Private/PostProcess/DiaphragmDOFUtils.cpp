@@ -179,7 +179,7 @@ void DiaphragmDOF::FPhysicalCocModel::Compile(const FViewInfo& View)
 			// so clamp the in focus radius to always be positive
 			InFocusRadius = FMath::Max(InfinityBackgroundCocRadius * (1 - FocusDistance / View.InFocusDistance), 0.0f);
 			bEnableDynamicOffset = View.bEnableDynamicCocOffset;
-			DynamicRadiusOffsetLUT = View.bEnableDynamicCocOffset ? View.DynamicCocOffsetLUT : nullptr;
+			DynamicRadiusOffsetLUT = View.bEnableDynamicCocOffset ? View.DynamicCocOffsetLUT.GetReference() : nullptr;
 		}
 		else
 		{

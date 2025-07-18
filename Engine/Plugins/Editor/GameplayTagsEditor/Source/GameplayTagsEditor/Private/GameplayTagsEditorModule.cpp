@@ -923,7 +923,7 @@ public:
 		Redirect.OldTagName = OldTagName;
 		Redirect.NewTagName = NewTagName;
 
-		UGameplayTagsList* ListToUpdate = (OldTagSource && OldTagSource->SourceTagList) ? OldTagSource->SourceTagList : GetMutableDefault<UGameplayTagsSettings>();
+		UGameplayTagsList* ListToUpdate = (OldTagSource && OldTagSource->SourceTagList) ? OldTagSource->SourceTagList.Get() : GetMutableDefault<UGameplayTagsSettings>();
 		check(ListToUpdate);
 
 		ListToUpdate->GameplayTagRedirects.AddUnique(Redirect);

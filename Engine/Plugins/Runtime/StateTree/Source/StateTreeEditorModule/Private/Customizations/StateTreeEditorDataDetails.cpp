@@ -41,7 +41,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			break;
 		}
 	}
-	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
+	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
 
 	// Common category
 	IDetailCategoryBuilder& CommonCategory = DetailBuilder.EditCategory(TEXT("Common"), LOCTEXT("EditorDataDetailsCommon", "Common"));

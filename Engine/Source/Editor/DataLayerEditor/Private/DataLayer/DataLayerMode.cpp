@@ -1432,13 +1432,19 @@ void FDataLayerMode::RegisterContextMenu()
 					{
 						TSet<AWorldDataLayers*> OuterWorldDataLayers;
 						Algo::TransformIf(Mode->SelectedDataLayersSet, OuterWorldDataLayers, [](const TWeakObjectPtr<const UDataLayerInstance>& DataLayerInstance) { return DataLayerInstance.IsValid() && DataLayerInstance->GetDirectOuterWorldDataLayers(); }, [](const TWeakObjectPtr<const UDataLayerInstance>& DataLayerInstance) { return DataLayerInstance->GetDirectOuterWorldDataLayers(); });
-						BestCandidate = (OuterWorldDataLayers.Num() == 1) ? *OuterWorldDataLayers.CreateConstIterator() : nullptr;
+						if (OuterWorldDataLayers.Num() == 1)
+						{
+							BestCandidate = *OuterWorldDataLayers.CreateConstIterator();
+						}
 					}
 					if (!BestCandidate)
 					{
 						TSet<AWorldDataLayers*> OuterWorldDataLayers;
 						Algo::TransformIf(Mode->SelectedDataLayerActors, OuterWorldDataLayers, [](const FSelectedDataLayerActor& DataLayerActor) { return DataLayerActor.Key.IsValid() && DataLayerActor.Key->GetDirectOuterWorldDataLayers(); }, [](const FSelectedDataLayerActor& DataLayerActor) { return DataLayerActor.Key->GetDirectOuterWorldDataLayers(); });
-						BestCandidate = (OuterWorldDataLayers.Num() == 1) ? *OuterWorldDataLayers.CreateConstIterator() : nullptr;
+						if (OuterWorldDataLayers.Num() == 1)
+						{
+							BestCandidate = *OuterWorldDataLayers.CreateConstIterator();
+						}
 					}
 					if (!BestCandidate)
 					{

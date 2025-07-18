@@ -1048,7 +1048,7 @@ namespace Audio
 			return;
 		}
 
-		USoundWave* SoundWave = WaveInstance ? WaveInstance->WaveData : nullptr;
+		USoundWave* SoundWave = WaveInstance ? WaveInstance->WaveData.Get() : nullptr;
 
 		// If MarkAsGarbage() was called, SoundWave can be null
 		if (!SoundWave)

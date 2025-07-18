@@ -3117,7 +3117,7 @@ void UHierarchicalInstancedStaticMeshComponent::OnPostLoadPerInstanceData()
 				{
 					if (ULevel* OwnerLevel = Owner->GetLevel())
 					{
-						UWorld* OwnerWorld = OwnerLevel ? OwnerLevel->OwningWorld : nullptr;
+						UWorld* OwnerWorld = OwnerLevel ? OwnerLevel->OwningWorld.Get() : nullptr;
 						if (OwnerWorld && OwnerWorld->GetActiveLightingScenario() != nullptr && OwnerWorld->GetActiveLightingScenario() != OwnerLevel)
 						{
 							bForceTreeBuild = true;

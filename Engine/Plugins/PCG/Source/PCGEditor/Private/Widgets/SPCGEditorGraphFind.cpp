@@ -659,17 +659,21 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 
 		for (UEdGraphNode* Node : EditorGraph->Nodes)
 		{
-			UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(Node);
-			const UPCGBaseSubgraphNode* SubgraphNode = PCGEditorNode ? Cast<UPCGBaseSubgraphNode>(PCGEditorNode->GetPCGNode()) : nullptr;
-			if(UPCGGraph* Subgraph = SubgraphNode ? SubgraphNode->GetSubgraph() : nullptr)
+			if (UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(Node))
 			{
-				// Check if this subgraph is already present in the hierarchy
-				if (!Parent.HasVisitedGraph(Subgraph))
+				if (const UPCGBaseSubgraphNode* SubgraphNode = Cast<UPCGBaseSubgraphNode>(PCGEditorNode->GetPCGNode()))
 				{
-					AllGraphs.Add(Subgraph);
-					if (PCGEditorGraphFind::GraphTree* Child = Parent.FindOrCreateChild(Node, Subgraph))
+					if (UPCGGraph* Subgraph = SubgraphNode->GetSubgraph())
 					{
-						RecursiveCall(FPCGEditor::GetPCGEditorGraph(Subgraph), *Child, RecursiveCall);
+						// Check if this subgraph is already present in the hierarchy
+						if (!Parent.HasVisitedGraph(Subgraph))
+						{
+							AllGraphs.Add(Subgraph);
+							if (PCGEditorGraphFind::GraphTree* Child = Parent.FindOrCreateChild(Node, Subgraph))
+							{
+								RecursiveCall(FPCGEditor::GetPCGEditorGraph(Subgraph), *Child, RecursiveCall);
+							}
+						}
 					}
 				}
 			}

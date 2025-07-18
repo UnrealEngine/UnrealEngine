@@ -87,7 +87,7 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 
 	// Reinitialize if the compiled data manager has changed.
 	const UMovieSceneCompiledDataManager* PreviousCompiledDataManager = SharedPlaybackState ? 
-		SharedPlaybackState->GetCompiledDataManager() : nullptr;
+		SharedPlaybackState->GetCompiledDataManager().Get() : nullptr;
 	if (!InCompiledDataManager)
 	{
 #if WITH_EDITOR

@@ -4534,7 +4534,7 @@ void FBlueprintEditorUtils::ValidateEditorOnlyNodes(const UK2Node* Node, FCompil
 		const bool bIsEditorOnlyPackage = NodeCDOPackage->HasAllPackagesFlags(PKG_EditorOnly);
 		const bool bIsUncookedOrDev = NodeCDOPackage->HasAnyPackageFlags(PKG_UncookedOnly | PKG_Developer);		
 
-		const UClass* BlueprintClass = BP ? BP->ParentClass : nullptr;
+		const UClass* BlueprintClass = BP ? *BP->ParentClass : nullptr;
 		const bool bIsEditorOnlyBlueprintBaseClass = BlueprintClass ? IsEditorOnlyObject(BlueprintClass) : false;
 
 		// Check whether the blueprint itself, or its class is marked as editor-only
@@ -5489,7 +5489,7 @@ UFunction* FFunctionFromNodeHelper::FunctionFromNode(const UK2Node* Node)
 {
 	UFunction* Function = nullptr;
 	UBlueprint* Blueprint = Node ? Node->GetBlueprint() : nullptr;
-	const UClass* SearchScope = Blueprint ? Blueprint->SkeletonGeneratedClass : nullptr;
+	const UClass* SearchScope = Blueprint ? *Blueprint->SkeletonGeneratedClass : nullptr;
 	if (SearchScope)
 	{
 		if (const UK2Node_FunctionResult* ResultNode = Cast<UK2Node_FunctionResult>(Node))
@@ -10167,7 +10167,7 @@ bool FBlueprintEditorUtils::ImplementsGetWorld(const UBlueprint* BP)
 
 bool FBlueprintEditorUtils::ShouldShowWorldContextPin(const UBlueprint* BP)
 {
-	const UClass* ParentClass = BP ? BP->ParentClass : nullptr;
+	const UClass* ParentClass = BP ? *BP->ParentClass : nullptr;
 
 	if (ParentClass && ParentClass->HasMetaDataHierarchical(FBlueprintMetadata::MD_ShowWorldContextPin) != nullptr)
 	{

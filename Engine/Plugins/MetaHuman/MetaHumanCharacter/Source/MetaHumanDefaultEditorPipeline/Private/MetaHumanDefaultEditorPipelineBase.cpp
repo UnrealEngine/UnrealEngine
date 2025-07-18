@@ -1838,7 +1838,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			}
 		}
 
-		UObject* TextureGraphOuter = BakingSettings->bGenerateTextureGraphInstanceAssets ? GeneratedAssetOuter : GetTransientPackage();
+		UObject* TextureGraphOuter = BakingSettings->bGenerateTextureGraphInstanceAssets ? NotNullGet(GeneratedAssetOuter) : GetTransientPackage();
 		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, TextureGraphOuter);
 
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked

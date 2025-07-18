@@ -6671,7 +6671,7 @@ APhysicsVolume* UWorld::InternalGetDefaultPhysicsVolume() const
 	{
 		// Try WorldSettings first
 		AWorldSettings* WorldSettings = GetWorldSettings(/*bCheckStreamingPesistent=*/ false, /*bChecked=*/ false);
-		UClass* DefaultPhysicsVolumeClass = (WorldSettings ? WorldSettings->DefaultPhysicsVolumeClass : nullptr);
+		UClass* DefaultPhysicsVolumeClass = (WorldSettings ? *WorldSettings->DefaultPhysicsVolumeClass : nullptr);
 
 		// Fallback on DefaultPhysicsVolume static
 		if (DefaultPhysicsVolumeClass == nullptr)

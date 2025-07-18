@@ -290,7 +290,7 @@ void SDMXPixelMappingDMXLibraryView::ForceRefresh()
 		FixtureGroupNameTextBlock->SetText(FixtureGroupNameText);
 
 		// Update the fixture patch list
-		UDMXLibrary* DMXLibrary = EditedFixtureGroup ? EditedFixtureGroup->DMXLibrary : nullptr;
+		UDMXLibrary* DMXLibrary = EditedFixtureGroup ? EditedFixtureGroup->DMXLibrary.Get() : nullptr;
 		const EVisibility FixturePatchListVisibility = DMXLibrary ? EVisibility::Visible : EVisibility::Collapsed;
 		FixturePatchList->SetDMXLibrary(DMXLibrary);
 

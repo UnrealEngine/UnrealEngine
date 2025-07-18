@@ -699,7 +699,7 @@ void StatelessConnectHandlerComponent::BeginHandshakePacket(FBitWriter& Handshak
 
 void StatelessConnectHandlerComponent::SendToServer(EHandshakeVersion HandshakeVersion, EHandshakePacketType PacketType, FBitWriter& Packet)
 {
-	if (UNetConnection* ServerConn = (Driver != nullptr ? Driver->ServerConnection : nullptr))
+	if (UNetConnection* ServerConn = (Driver != nullptr ? Driver->ServerConnection.Get() : nullptr))
 	{
 		CapHandshakePacket(Packet, HandshakeVersion);
 

@@ -223,11 +223,13 @@ bool UGenerateStaticMeshLODAssetToolBuilder::CanBuildTool(const FToolBuilderStat
 		SceneState.TargetManager->EnumerateSelectedAndTargetableComponents(SceneState, GetTargetRequirements(),
 			[&bValidTarget](UActorComponent* Component)
 			{
-				const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
-				UStaticMesh* StaticMesh = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh() : nullptr;
-				if (IsValid(StaticMesh))
+				if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
 				{
-					bValidTarget = ObjectTools::IsObjectBrowsable(StaticMesh);
+					UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh();
+					if (IsValid(StaticMesh))
+					{
+						bValidTarget = ObjectTools::IsObjectBrowsable(StaticMesh);
+					}
 				}
 			});
 		return bValidTarget;

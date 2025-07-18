@@ -56,7 +56,7 @@ void UObjectLibrary::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 					if (!BlueprintClass)
 					{
 						UBlueprintCore* Blueprint = Cast<UBlueprintCore>(Objects[i]);
-						BlueprintClass = Blueprint ? Blueprint->GeneratedClass : nullptr;
+						BlueprintClass = Blueprint ? *Blueprint->GeneratedClass : nullptr;
 						// replace BP with BPGC
 						Objects[i] = BlueprintClass;
 					}
