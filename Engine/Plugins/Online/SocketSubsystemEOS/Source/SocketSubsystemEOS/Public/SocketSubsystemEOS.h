@@ -91,6 +91,13 @@ public:
 	 */
 	FSocketSubsystemEOS* GetSocketSubsystemForWorld(UWorld* InWorld);
 
+	/**
+	 * Returns the utils for this SocketSubsystemEOS
+	 *
+	 * @return The ISocketSubsystemEOSUtilsPtr for this SocketSubsystemEOS
+	 */
+	ISocketSubsystemEOSUtilsPtr GetSocketSubsystemEOSUtils() { return Utils; }
+
 private:
 	/** Removes the FSocketSubsystemEOS instance from SocketSubsystemEOSInstances and all related entries from SocketSubsystemEOSPerWorldMap */
 	void RemoveFromStaticContainers();

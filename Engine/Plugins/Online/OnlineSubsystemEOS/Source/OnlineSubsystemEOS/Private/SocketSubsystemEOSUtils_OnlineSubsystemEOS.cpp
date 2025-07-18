@@ -2,6 +2,7 @@
 
 #include "SocketSubsystemEOSUtils_OnlineSubsystemEOS.h"
 
+#include "OnlineSubsystemTypes.h"
 #include "OnlineSubsystemEOS.h"
 #include "UserManagerEOS.h"
 #include "OnlineSessionEOS.h"
@@ -19,9 +20,17 @@ EOS_ProductUserId FSocketSubsystemEOSUtils_OnlineSubsystemEOS::GetLocalUserId()
 {
 	EOS_ProductUserId Result = nullptr;
 
+	check(SubsystemEOS.UserManager);
 	Result = SubsystemEOS.UserManager->GetLocalProductUserId(SubsystemEOS.UserManager->GetDefaultLocalUser());
 
 	return Result;
+}
+
+bool FSocketSubsystemEOSUtils_OnlineSubsystemEOS::IsLoggedIn()
+{
+	check(SubsystemEOS.UserManager);
+	ELoginStatus::Type LoginStatus = SubsystemEOS.UserManager->GetLoginStatus(SubsystemEOS.UserManager->GetDefaultLocalUser());
+	return LoginStatus == ELoginStatus::LoggedIn; 
 }
 
 FString FSocketSubsystemEOSUtils_OnlineSubsystemEOS::GetSessionId()

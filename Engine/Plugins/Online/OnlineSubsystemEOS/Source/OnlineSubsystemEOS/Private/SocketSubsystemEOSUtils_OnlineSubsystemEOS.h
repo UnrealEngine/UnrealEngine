@@ -15,6 +15,7 @@ public:
 	virtual EOS_ProductUserId GetLocalUserId() override;
 	virtual FString GetSessionId() override;
 	virtual FName GetSubsystemInstanceName() override;
+	virtual bool IsLoggedIn() override;;
 
 private:
 	FOnlineSubsystemEOS& SubsystemEOS;

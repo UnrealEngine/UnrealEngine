@@ -23,5 +23,7 @@ public:
 	virtual FString GetSessionId() = 0;
 
 	virtual FName GetSubsystemInstanceName() = 0;
+
+	virtual bool IsLoggedIn() = 0;
 };
 typedef TSharedPtr<ISocketSubsystemEOSUtils, ESPMode::ThreadSafe> ISocketSubsystemEOSUtilsPtr;

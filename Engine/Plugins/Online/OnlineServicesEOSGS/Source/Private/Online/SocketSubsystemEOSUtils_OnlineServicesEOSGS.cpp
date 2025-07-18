@@ -46,6 +46,14 @@ EOS_ProductUserId FSocketSubsystemEOSUtils_OnlineServicesEOS::GetLocalUserId()
 	return Result;
 }
 
+bool FSocketSubsystemEOSUtils_OnlineServicesEOS::IsLoggedIn()
+{
+	IAuthPtr Auth = ServicesEOSGS.GetAuthInterface();
+	check(Auth);
+
+	return Auth->IsLoggedIn(FPlatformMisc::GetPlatformUserForUserIndex(0));
+}
+
 FString FSocketSubsystemEOSUtils_OnlineServicesEOS::GetSessionId()
 {
 	FString Result;

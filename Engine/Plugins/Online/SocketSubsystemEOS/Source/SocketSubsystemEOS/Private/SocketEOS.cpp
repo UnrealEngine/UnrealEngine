@@ -413,6 +413,13 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	check(IsInGameThread() && "p2p does not support multithreading");
 	BytesRead = 0;
 
+	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
+	{
+		UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Local user is logged out"));
+
+		return false;
+	}
+	
 	if (BufferSize < 0)
 	{
 		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("Unable to receive data, receiving buffer was invalid. BufferSize=[%d]"), BufferSize);
