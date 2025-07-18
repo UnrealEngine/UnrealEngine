@@ -384,7 +384,7 @@ void VolumeGenerateLightSamplesCS(
 #else
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 
-					const bool bCastShadow = (IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData) != 0) || UnpackCastVolumetricShadow(ForwardLightData);
+					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && ((IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData) != 0) || UnpackCastVolumetricShadow(ForwardLightData));
 
 					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
 					LightSample.bGuidedAsVisible = bCastShadow ? false : true;
