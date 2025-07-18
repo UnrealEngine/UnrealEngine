@@ -2,6 +2,7 @@
 
 #include "InsightsCore/Common/MessageDialogUtils.h"
 
+#include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -14,6 +15,10 @@ namespace UE::Insights
 
 EDialogResponse FMessageDialogUtils::ShowChoiceDialog(const FText& Title, const FText& Content)
 {
+	if (!FDialogCommands::IsRegistered())
+	{
+		FDialogCommands::Register();
+	}
 	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
 		.Title(Title)
 		.Content()

@@ -13,7 +13,7 @@ FDialogCommands::FDialogCommands()
 	(
 		TEXT("Dialogs"), // Context name for fast lookup
 		NSLOCTEXT("Contexts", "DialogCommands", "Dialog Commands"), // Localized context name for displaying
-		TEXT("MainFrame"),
+		NAME_None,
 		FAppStyle::GetAppStyleSetName() // Icon Style Set
 	)
 {
