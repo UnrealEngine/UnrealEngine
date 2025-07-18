@@ -52,6 +52,7 @@ namespace uba
 			m_logger.Detail(TC("Adjusted msg size to %u to stay inside limits"), fixedSendSize);
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
+		m_useMessagePriority = info.useMessagePriority;
 
 		m_connectionsIt = m_connections.end();
 
@@ -616,18 +617,48 @@ namespace uba
 		}
 
 		// Skip connections that has disconnected
-		Connection* connectionPtr = &*m_connectionsIt;
-		Connection* connectionPtrStart = connectionPtr;
-		while (true)
+		Connection* connectionPtr = nullptr;
+		
+		if (m_useMessagePriority)
 		{
-			++m_connectionsIt;
-			if (m_connectionsIt == m_connections.end())
-				m_connectionsIt = m_connections.begin();
-			if (connectionPtr->connected)
-				break;
+			Connection* firstConnectionPtr = &m_connections.front();
+			if (message.m_priority == HasPriority && firstConnectionPtr->connected)
+			{
+				connectionPtr = firstConnectionPtr;
+			}
+			else
+			{
+				connectionPtr = &*m_connectionsIt;
+				u32 loopCount = u32(m_connections.size()) - 1;
+				while (loopCount--)
+				{
+					++m_connectionsIt;
+					if (m_connectionsIt == m_connections.end())
+					{
+						m_connectionsIt = m_connections.begin();
+						++m_connectionsIt;
+					}
+					if (connectionPtr->connected)
+						break;
+					connectionPtr = &*m_connectionsIt;
+				}
+			}
+		}
+		else
+		{
 			connectionPtr = &*m_connectionsIt;
-			if (connectionPtr == connectionPtrStart)
-				break;
+			Connection* connectionPtrStart = connectionPtr;
+			while (true)
+			{
+				++m_connectionsIt;
+				if (m_connectionsIt == m_connections.end())
+					m_connectionsIt = m_connections.begin();
+				if (connectionPtr->connected)
+					break;
+				connectionPtr = &*m_connectionsIt;
+				if (connectionPtr == connectionPtrStart)
+					break;
+			}
 		}
 
 		connectionItLock.Leave();
@@ -783,9 +814,9 @@ namespace uba
 		return m_prefix.c_str();
 	}
 
-	NetworkMessage::NetworkMessage(NetworkClient& client, u8 serviceId, u8 messageType, BinaryWriter& sendWriter)
+	NetworkMessage::NetworkMessage(NetworkClient& client, u8 serviceId, u8 messageType, BinaryWriter& sendWriter, MessagePriority priority)
 	{
-		Init(client, serviceId, messageType, sendWriter);
+		Init(client, serviceId, messageType, sendWriter, priority);
 	}
 
 	NetworkMessage::~NetworkMessage()
@@ -793,10 +824,11 @@ namespace uba
 		UBA_ASSERT(!m_id);
 	}
 
-	void NetworkMessage::Init(NetworkClient& client, u8 serviceId, u8 messageType, BinaryWriter& sendWriter)
+	void NetworkMessage::Init(NetworkClient& client, u8 serviceId, u8 messageType, BinaryWriter& sendWriter, MessagePriority priority)
 	{
 		m_client = &client;
 		m_sendWriter = &sendWriter;
+		m_priority = priority;
 
 		// Header (SendHeaderSize):
 		// 1 byte    - 2 bits for serviceid, 6 bits for messagetype

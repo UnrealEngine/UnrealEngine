@@ -26,6 +26,7 @@ namespace uba
 		u32 sendSize = SendDefaultSize;
 		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		u32 workerCount = ~0u; // ~0u means logical processor count will be used
+		bool useMessagePriority = false;
 		const u8* cryptoKey128 = nullptr;
 		void Apply(Config& config, const tchar* tableName = TC("NetworkClient"));
 	};
@@ -102,6 +103,8 @@ namespace uba
 		Event m_isConnected;
 		Event m_isOrWasConnected;
 		Atomic<u32> m_connectionCount;
+		bool m_useMessagePriority;
+
 		Futex m_onConnectedFunctionsLock;
 		Vector<OnConnectedFunction> m_onConnectedFunctions;
 		ReaderWriterLock m_onDisconnectedFunctionsLock;
