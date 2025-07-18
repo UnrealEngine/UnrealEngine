@@ -1161,75 +1161,6 @@ void UDebugSkelMeshComponent::ResetMeshSectionVisibility()
 	}
 }
 
-void UDebugSkelMeshComponent::RebuildClothingSectionsFixedVerts(bool bInvalidateDerivedDataCache)
-{
-	// TODO: There is no need to rebuild all section/LODs at once.
-	//       It should only do the section associated to the current cloth asset being
-	//        painted instead, and only when the MaxDistance mask changes.
-	FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GetSkeletalMeshAsset());
-
-	GetSkeletalMeshAsset()->PreEditChange(nullptr);
-
-	TIndirectArray<FSkeletalMeshLODModel>& LODModels = GetSkeletalMeshAsset()->GetImportedModel()->LODModels;
-
-	for (int32 LODIndex = 0; LODIndex < LODModels.Num(); ++LODIndex)
-	{
-		for (int32 SectionIndex = 0; SectionIndex < LODModels[LODIndex].Sections.Num(); ++SectionIndex)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			RebuildClothingSectionFixedVerts(LODIndex, SectionIndex);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-
-	if (bInvalidateDerivedDataCache)
-	{
-		GetSkeletalMeshAsset()->InvalidateDeriveDataCacheGUID();  // Dirty the DDC key unless previewing
-	}
-
-	ReregisterComponent();
-}
-
-void UDebugSkelMeshComponent::RebuildClothingSectionFixedVerts(int32 LODIndex, int32 SectionIndex)
-{
-	FSkeletalMeshModel* const SkeletalMeshModel = GetSkeletalMeshAsset()->GetImportedModel();
-	if (!ensure(SkeletalMeshModel && LODIndex < SkeletalMeshModel->LODModels.Num()))
-	{
-		return;
-	}
-
-	TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMeshModel->LODModels;
-	if (!ensure(SectionIndex < LODModels[LODIndex].Sections.Num()))
-	{
-		return;
-	}
-
-	FSkelMeshSection& UpdatedSection = LODModels[LODIndex].Sections[SectionIndex];
-	if (!UpdatedSection.HasClothingData() || !UpdatedSection.ClothingData.IsValid())
-	{
-		return;
-	}
-
-	const UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(GetSkeletalMeshAsset()->GetClothingAsset(UpdatedSection.ClothingData.AssetGuid));
-	check(ClothingAsset);  // Must have a valid clothing asset at this point, or something has gone terribly wrong
-
-	const FClothLODDataCommon& ClothLODData = ClothingAsset->LodData[UpdatedSection.ClothingData.AssetLodIndex];
-	const FPointWeightMap* const MaxDistances = ClothLODData.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
-
-	// Iterate through all LOD sections that might contain mapping to the updated clothing asset (can only be higher or same LOD)
-	for (int32 BiasedLODIndex = LODIndex; BiasedLODIndex < LODModels.Num(); ++BiasedLODIndex)
-	{
-		const int32 LODBias = BiasedLODIndex - LODIndex;
-
-		FSkelMeshSection& BiasedSection = LODModels[BiasedLODIndex].Sections[SectionIndex];
-		if (LODBias < BiasedSection.ClothMappingDataLODs.Num() && BiasedSection.ClothMappingDataLODs[LODBias].Num())
-		{
-			// Update vertex contributions for this LOD bias
-			ClothingMeshUtils::ComputeVertexContributions(BiasedSection.ClothMappingDataLODs[LODBias], MaxDistances, ClothLODData.bSmoothTransition, ClothLODData.bUseMultipleInfluences);
-		}
-	}
-}
-
 void UDebugSkelMeshComponent::CheckClothTeleport()
 {
 	// do nothing to avoid clothing reset while modifying properties
@@ -1305,38 +1236,39 @@ void UDebugSkelMeshComponent::TickComponent(float DeltaTime, enum ELevelTick Tic
 
 void UDebugSkelMeshComponent::RefreshSelectedClothingSkinnedPositions()
 {
-	if(GetSkeletalMeshAsset() && SelectedClothingGuidForPainting.IsValid())
+	if (GetSkeletalMeshAsset() && SelectedClothingGuidForPainting.IsValid())
 	{
-		auto* Asset = GetSkeletalMeshAsset()->GetMeshClothingAssets().FindByPredicate([&](UClothingAssetBase* Item)
-		{
-			return Item && SelectedClothingGuidForPainting == Item->GetAssetGuid();
-		});
-
-		if(Asset)
-		{
-			UClothingAssetCommon* ConcreteAsset = Cast<UClothingAssetCommon>(*Asset);
-
-			if(ConcreteAsset->LodData.IsValidIndex(SelectedClothingLodForPainting))
+		const TObjectPtr<UClothingAssetBase>* const Asset = GetSkeletalMeshAsset()->GetMeshClothingAssets().FindByPredicate(
+			[this](const TObjectPtr<UClothingAssetBase>& Item) -> bool
 			{
-				SkinnedSelectedClothingPositions.Reset();
-				SkinnedSelectedClothingNormals.Reset();
+				return Item && Item->GetAssetGuid() == SelectedClothingGuidForPainting;
+			});
 
+		if (const UClothingAssetCommon* const ConcreteAsset = Cast<const UClothingAssetCommon>(Asset ? *Asset : nullptr))
+		{
+			if (ConcreteAsset->LodData.IsValidIndex(SelectedClothingLodForPainting))
+			{
 				TArray<FMatrix44f> RefToLocals;
-				// Pass LOD0 to collect all bones
-				GetCurrentRefToLocalMatrices(RefToLocals, 0);
+				GetCurrentRefToLocalMatrices(RefToLocals, 0);  // Pass LOD0 to collect all bones
 
 				const FClothLODDataCommon& LodData = ConcreteAsset->LodData[SelectedClothingLodForPainting];
 
-				ClothingMeshUtils::SkinPhysicsMesh(ConcreteAsset->UsedBoneIndices, LodData.PhysicalMeshData, FTransform::Identity, RefToLocals.GetData(), RefToLocals.Num(), SkinnedSelectedClothingPositions, SkinnedSelectedClothingNormals);
+				ClothingMeshUtils::SkinPhysicsMesh(
+					ConcreteAsset->UsedBoneIndices,
+					LodData.PhysicalMeshData,
+					FTransform::Identity,
+					RefToLocals.GetData(),
+					RefToLocals.Num(),
+					SkinnedSelectedClothingPositions,
+					SkinnedSelectedClothingNormals);
+
 				RebuildCachedClothBounds();
+				return;
 			}
 		}
 	}
-	else
-	{
-		SkinnedSelectedClothingNormals.Reset();
-		SkinnedSelectedClothingPositions.Reset();
-	}
+	SkinnedSelectedClothingNormals.Reset();
+	SkinnedSelectedClothingPositions.Reset();
 }
 
 void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& OutMaterials, bool bGetDebugMaterials /*= false*/) const

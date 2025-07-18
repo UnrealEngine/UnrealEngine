@@ -284,10 +284,6 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	UPROPERTY(transient)
 	FLinearColor WireframeMeshOverlayColor;
 
-	UE_DEPRECATED(5.0, "This variable is no longer used. Use ProcessRootMotionMode instead.")
-	UPROPERTY()
-	uint32 bPreviewRootMotion_DEPRECATED : 1;
-
 	/** Requested Process root motion mode, ProcessRootMotionMode gets set based on requested mode and what is supported. */
 	UPROPERTY(transient)
 	EProcessRootMotionMode RequestedProcessRootMotionMode;
@@ -495,14 +491,6 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	/** Sets the flag used to determine whether or not the current active cloth sim mesh should be rendered */
 	UNREALED_API void SetShowClothProperty(bool bState);
 
-	/** Get whether we should be previewing root motion */
-	UE_DEPRECATED(5.0, "Please use IsProcessingRootMotion or GetProcessRootMotionMode")
-	bool GetPreviewRootMotion() const { return IsProcessingRootMotion(); }
-
-	/** Set whether we should be previewing root motion. Note: disabling root motion preview resets transform. */
-	UE_DEPRECATED(5.0, "Please use SetProcessRootMotionMode")
-	void SetPreviewRootMotion(bool bInPreviewRootMotion) { SetProcessRootMotionMode(bInPreviewRootMotion ? EProcessRootMotionMode::Loop : EProcessRootMotionMode::Ignore); }
-
 	/** Whether we are processing root motion or not */
 	UNREALED_API bool IsProcessingRootMotion() const;
 
@@ -530,8 +518,6 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	void SetShowNotificationVisualizations(const bool bShow) { bShowNotificationVisualizations = bShow; }
 	bool IsNotificationVisualizationsEnabled() const { return bShowNotificationVisualizations; }
 
-	UE_DEPRECATED(5.5, "Use VisualizeRootMotionMode functions instead.")
-	void SetShowRootMotionVisualizations(const bool bShow) { VisualizeRootMotionMode = bShow ? EVisualizeRootMotionMode::Trajectory : EVisualizeRootMotionMode::None; }
 	bool IsRootMotionVisualizationsEnabled() const { return VisualizeRootMotionMode != EVisualizeRootMotionMode::None; }
 
 	/** Sets flags whether we AssetUserData visualizations should be drawn in the viewport. */
@@ -629,21 +615,10 @@ public:
 	// ToggleMeshSectionForCloth will make these get out of sync
 	UNREALED_API void ResetMeshSectionVisibility();
 
-	// Rebuilds the fixed parameter on the mesh to mesh data, to be used if the editor has
-	// changed a vert to be fixed or unfixed otherwise the simulation will not work
-	// bInvalidateDerivedDataCache can only be false during previewing as otherwise the changes won't be correctly saved
-	UE_DEPRECATED(5.0, "This function is redundant, since it is always called after ApplyParameterMasks and therefore will be removed.")
-	UNREALED_API void RebuildClothingSectionsFixedVerts(bool bInvalidateDerivedDataCache = true);
-
 	TArray<FVector3f> SkinnedSelectedClothingPositions;
 	TArray<FVector3f> SkinnedSelectedClothingNormals;
 
 private:
-	// Rebuilds the fixed vertex attribute on any cloth deformer mappings,
-	// including LOD bias mappings, that reference the specified LOD section.
-	UE_DEPRECATED(5.0, "This function is redundant, since it is always called after ApplyParameterMasks and therefore will be removed.")
-	UNREALED_API void RebuildClothingSectionFixedVerts(int32 LODIndex, int32 SectionIndex);
-
 	// Helper function to generate space bases for current frame
 	UNREALED_API void GenSpaceBases(TArray<FTransform>& OutSpaceBases);
 
