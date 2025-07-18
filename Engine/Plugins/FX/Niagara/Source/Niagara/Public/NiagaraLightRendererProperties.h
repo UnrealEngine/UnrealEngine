@@ -36,6 +36,7 @@ public:
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const override;
 	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return (InSimTarget == ENiagaraSimTarget::CPUSim); };
 #if WITH_EDITORONLY_DATA
+	virtual TArray<FNiagaraVariable> GetBoundAttributes() const override;
 	virtual const TArray<FNiagaraVariable>& GetOptionalAttributes() override;
 	virtual void GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const override;
 	virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FText>& OutErrors, TArray<FText>& OutWarnings, TArray<FText>& OutInfo) const override;
@@ -67,6 +68,19 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Light Rendering")
 	uint32 bAffectsTranslucency : 1;
+
+	/**
+	 * Whether lights from this renderer should be handled by MegaLights.
+	 * Use with caution - if enabled, create only a few particle lights at most and keep them as small as possible. Look out for increased noise and sampling cost.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Light Rendering")
+	uint32 bAllowMegaLights : 1;
+
+	/**
+	 * Whether lights from this renderer can cast shadows when handled by MegaLights.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Light Rendering", meta = (EditCondition = "bAllowMegaLights", EditConditionHides))
+	uint32 bMegaLightsCastShadows : 1;
 
 	/** When checked, will treat the alpha value of the particle's color as a multiplier of the light's brightness. */
 	UPROPERTY(EditAnywhere, Category = "Light Rendering")
@@ -151,6 +165,7 @@ public:
 	FNiagaraDataSetAccessor<float> ScatteringDataSetAccessor;
 	FNiagaraDataSetAccessor<FNiagaraBool> EnabledDataSetAccessor;
 	FNiagaraDataSetAccessor<int32> RendererVisibilityTagAccessor;
+	FNiagaraDataSetAccessor<int32> LightIdAccessor;
 	FNiagaraDataSetAccessor<float> SpecularScaleAccessor;
 	FNiagaraDataSetAccessor<float> DiffuseScaleAccessor;
 

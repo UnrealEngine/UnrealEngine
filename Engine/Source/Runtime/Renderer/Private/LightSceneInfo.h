@@ -142,6 +142,7 @@ struct FSortedLightSceneInfo
  */
 struct FSortedLightSetSceneInfo
 {
+	// One past last simple light excluding those handled by Mega Lights
 	int32 SimpleLightsEnd;
 	int32 ClusteredSupportedEnd;
 
@@ -150,6 +151,8 @@ struct FSortedLightSetSceneInfo
 
 	// First light handled by Mega Lights
 	int32 MegaLightsLightStart;
+	// One past last simple light handled by Mega Lights
+	int32 MegaLightsSimpleLightsEnd;
 
 	bool bHasRectLights = false;
 	bool bHasLightFunctions = false;

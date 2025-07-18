@@ -444,7 +444,9 @@ static void PackLightData(
 	FForwardLightData& Out,
 	const FViewInfo& View,
 	const FSimpleLightEntry& SimpleLight,
-	const FSimpleLightPerViewEntry& SimpleLightPerViewData)
+	const FSimpleLightPerViewEntry& SimpleLightPerViewData,
+	int32 PrevLocalLightIndex,
+	bool bHandledByMegaLights)
 {
 	// Put simple lights in all lighting channels
 	FLightingChannels SimpleLightLightingChannels;
@@ -456,7 +458,11 @@ static void PackLightData(
 	// No shadowmap channels for simple lights
 	uint32 LightSceneInfoExtraDataPacked = 0;
 	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK;
-	LightSceneInfoExtraDataPacked |= 1 << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED; // bClusteredDeferredSupported
+	LightSceneInfoExtraDataPacked |= uint32(LightType_Point) << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_TYPE;
+	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights && SimpleLight.bMegaLightsCastShadows ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
+	LightSceneInfoExtraDataPacked |= (SimpleLight.bAffectTranslucency ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING;
+	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
+	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
 
 	// Pack both values into a single float to keep float4 alignment
 	const float SimpleLightSourceLength = 0;
@@ -472,18 +478,21 @@ static void PackLightData(
 	const uint32 RectPackedY = 0;
 	const uint32 RectPackedZ = FFloat16(-2.f).Encoded;
 
-	// Pack specular scale and IES profile index
-	const float SpecularScale = SimpleLight.SpecularScale;
-	const float DiffuseScale  = SimpleLight.DiffuseScale;
+	// Pack specular scale and IES profile index.
+	// Simple light specular and diffuse scales can be greater than one. If that happens, we encode reciprocals instead
+	const float SpecularScale = SimpleLight.SpecularScale > 1.0f ? 1.0f / SimpleLight.SpecularScale : SimpleLight.SpecularScale;
+	const float DiffuseScale  = SimpleLight.DiffuseScale > 1.0f ? 1.0f / SimpleLight.DiffuseScale : SimpleLight.DiffuseScale;
 	const float IESAtlasIndex = INDEX_NONE;
 
 	// Offset IESAtlasIndex here in order to preserve INDEX_NONE = -1 after encoding
-	const uint32 SpecularScale_DiffuseScale_IESData = PackRGB10(SpecularScale, DiffuseScale, (IESAtlasIndex + 1) * (1.f / 1023.f));
+	const uint32 SpecularScale_DiffuseScale_IESData = PackRGB10(SpecularScale, DiffuseScale, (IESAtlasIndex + 1) * (1.f / 1023.f))
+		| (SimpleLight.SpecularScale > 1.0f ? 1u << 30u : 0u)
+		| (SimpleLight.DiffuseScale > 1.0f ? 1u << 31u : 0u);
 
 	const FVector3f LightColor = (FVector3f)SimpleLight.Color * FLightRenderParameters::GetLightExposureScale(View.GetLastEyeAdaptationExposure(), SimpleLight.InverseExposureBlend);
 	const FVector2f LightColorPacked = PackLightColor(LightColor);
 
-	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = PackVirtualShadowMapIdAndPrevLocalLightIndex(INDEX_NONE, INDEX_NONE);
+	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = PackVirtualShadowMapIdAndPrevLocalLightIndex(INDEX_NONE, PrevLocalLightIndex);
 
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, 1.0f / FMath::Max(SimpleLight.Radius, KINDA_SMALL_NUMBER));
 	Out.LightColorAndIdAndFalloffExponent					= FVector4f(LightColorPacked.X, LightColorPacked.Y, INDEX_NONE, SimpleLight.Exponent);
@@ -894,10 +903,66 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
 			MegaLightsSupportedStart = MAX_int32;
 			DirectionalMegaLightsSupportedStart = MAX_int32;
+
+			TMap<FSimpleLightId, int32> NewSimpleLightIdToForwardLightIndex;
+			if (View.ViewState)
+			{
+				NewSimpleLightIdToForwardLightIndex.Reserve(View.ViewState->SimpleLightIdToForwardLightIndex.Num());
+			}
+
 			// Next add all the other lights, track the end index for clustered supporting lights
 			for (int32 SortedIndex = SimpleLightsEnd; SortedIndex < SortedLights.Num(); ++SortedIndex)
 			{
 				const FSortedLightSceneInfo& SortedLightInfo = SortedLights[SortedIndex];
+
+				// This is a simple light handled by MegaLights
+				if (!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
+				{
+					check(SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo && SortedLightInfo.SimpleLightIndex >= 0);
+
+					if (SortedIndex == SortedLightSet.MegaLightsLightStart)
+					{
+						const int32 NumMegaSimpleLights = SortedLightSet.MegaLightsSimpleLightsEnd - SortedLightSet.MegaLightsLightStart;
+						ForwardLightData.Reserve(ForwardLightData.Num() + NumMegaSimpleLights);
+						ViewSpacePosAndRadiusData.Reserve(ViewSpacePosAndRadiusData.Num() + NumMegaSimpleLights);
+						ViewSpaceDirAndPreprocAngleData.Reserve(ViewSpaceDirAndPreprocAngleData.Num() + NumMegaSimpleLights);
+						ViewSpaceRectPlanesData.Reserve(ViewSpaceRectPlanesData.Num() + NumMegaSimpleLights);
+						IndirectionIndices.Reserve(IndirectionIndices.Num() + NumMegaSimpleLights);
+					}
+
+					if (MegaLightsSupportedStart == MAX_int32)
+					{
+						MegaLightsSupportedStart = ViewSpacePosAndRadiusData.Num();
+					}
+
+					const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
+
+					// New entries are appended to the end so won't break ELightBufferMode::VisibleLightsStableIndices
+					const int32 IndexInBuffer = ForwardLightData.AddUninitialized(1);
+					FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
+
+					const FSimpleLightEntry& SimpleLight = SortedLightSet.SimpleLights.InstanceData[SimpleLightIndex];
+					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SortedLightSet.SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
+
+					int32 PrevForwardLightIndex = INDEX_NONE;
+					if (View.ViewState && SimpleLight.LightId.IsValid())
+					{
+						PrevForwardLightIndex = View.ViewState->SimpleLightIdToForwardLightIndex.FindRef(SimpleLight.LightId, INDEX_NONE);
+						NewSimpleLightIdToForwardLightIndex.Add(SimpleLight.LightId, IndexInBuffer);
+					}
+
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, PrevForwardLightIndex, true /*bHandledByMegaLights*/);
+
+					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
+					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
+					ViewSpaceDirAndPreprocAngleData.AddZeroed();
+					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
+
+					IndirectionIndices.Add(IndexInBuffer);
+
+					continue;
+				}
+
 				const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 				const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
@@ -1156,6 +1221,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				}
 			}
 
+			if (View.ViewState)
+			{
+				View.ViewState->SimpleLightIdToForwardLightIndex = MoveTemp(NewSimpleLightIdToForwardLightIndex);
+			}
+
 			// 3. add simple lights into ForwardLightData and fill uninitialized ViewSpacePosAndRadiusData/IndirectionIndices
 			if (SimpleLightsEnd > 0)
 			{
@@ -1175,7 +1245,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 					const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData); 
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/);
 					
 					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
@@ -1449,6 +1519,14 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 				for (int32 SortedIndex = SortedLightSet.SimpleLightsEnd; SortedIndex < SortedLightSet.SortedLights.Num(); ++SortedIndex)
 				{
 					const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedIndex];
+
+					// We can have simple lights past SimpleLightsEnd if they are handled by MegaLights
+					if (!SortedLightInfo.LightSceneInfo)
+					{
+						check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
+						continue;
+					}
+
 					const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 					const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 

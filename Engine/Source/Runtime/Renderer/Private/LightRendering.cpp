@@ -196,6 +196,15 @@ static TAutoConsoleVariable<int32> CVarHairStrandsSimpleLightEnable(
 	TEXT("Allows simple lights to lit hair strands geometry.\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMegaLightsSimpleLightMode(
+	TEXT("r.MegaLights.SimpleLightMode"),
+	1,
+	TEXT("How MegaLights should handle simple lights:\n")
+	TEXT("0 - Disabled. Simple lights are not handled by MegaLights.\n")
+	TEXT("1 - Simple lights marked as allowing MegaLights are handled. (default)\n")
+	TEXT("2 - All simple lights are handled."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 #if ENABLE_DEBUG_DISCARD_PROP
 static float GDebugLightDiscardProp = 0.0f;
 static FAutoConsoleVariableRef CVarDebugLightDiscardProp(
@@ -1371,6 +1380,10 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		}
 #endif // ENABLE_DEBUG_DISCARD_PROP
 
+		const int32 MegaLightsSimpleLightMode = CVarMegaLightsSimpleLightMode.GetValueOnRenderThread();
+		const bool bLightAllowsMegaLights = MegaLightsSimpleLightMode != 0 && (MegaLightsSimpleLightMode == 2 || SimpleLights.InstanceData[SimpleLightIndex].bAllowMegaLights);
+		const bool bHandledByMegaLights = MegaLights::GetMegaLightsMode(ViewFamily, LightType_Point, bLightAllowsMegaLights, EMegaLightsShadowMethod::Default) != EMegaLightsMode::Disabled;
+
 		FSortedLightSceneInfo* SortedLightInfo = new(SortedLights) FSortedLightSceneInfo(SimpleLightIndex);
 		SortedLightInfo->SortKey.Fields.LightType = LightType_Point;
 		SortedLightInfo->SortKey.Fields.bShadowed = 0;
@@ -1380,9 +1393,9 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		// These are simple lights.
 		SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 0;
 
-		// Simple lights are ok to use with tiled and clustered deferred lighting
-		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = 0;
-		SortedLightInfo->SortKey.Fields.bHandledByMegaLights = 0;
+		// Simple lights are ok to use with tiled and clustered deferred lighting unless they are handled by MegaLights
+		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = bHandledByMegaLights;
+		SortedLightInfo->SortKey.Fields.bHandledByMegaLights = bHandledByMegaLights;
 	}
 
 	// Sort non-shadowed, non-light function lights first to avoid render target switches.
@@ -1400,6 +1413,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	OutSortedLights.ClusteredSupportedEnd = SortedLights.Num();
 	OutSortedLights.UnbatchedLightStart = SortedLights.Num();
 	OutSortedLights.MegaLightsLightStart = SortedLights.Num();
+	OutSortedLights.MegaLightsSimpleLightsEnd = SortedLights.Num();
 
 	// Iterate over all lights to be rendered and build ranges for tiled deferred and unshadowed lights
 	for (int32 LightIndex = 0; LightIndex < SortedLights.Num(); LightIndex++)
@@ -1419,7 +1433,13 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 			OutSortedLights.MegaLightsLightStart = LightIndex;
 		}
 
-		if (SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
+		if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.MegaLightsSimpleLightsEnd == SortedLights.Num())
+		{
+			// Mark one past the last index of simple lights handled by MegaLights
+			OutSortedLights.MegaLightsSimpleLightsEnd = LightIndex;
+		}
+
+		if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bHandledByMegaLights) && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
 		{
 			// Mark the first index to not be simple
 			OutSortedLights.SimpleLightsEnd = LightIndex;
@@ -1443,6 +1463,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	// Make sure no obvious things went wrong!
 	check(OutSortedLights.ClusteredSupportedEnd >= OutSortedLights.SimpleLightsEnd);
 	check(OutSortedLights.UnbatchedLightStart >= OutSortedLights.ClusteredSupportedEnd);
+	check(OutSortedLights.MegaLightsSimpleLightsEnd >= OutSortedLights.MegaLightsLightStart);
 
 	if (OutSortedLights.UnbatchedLightStart > OutSortedLights.MegaLightsLightStart)
 	{
@@ -1526,7 +1547,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			if (bRenderSimpleLightsStandardDeferred)
 			{
-				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet.SimpleLights);
+				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet);
 			}
 
 			// Draw non-shadowed non-light function lights without changing render targets between them
@@ -3209,7 +3230,7 @@ static void InternalRenderSimpleLightsForHair(
 	const uint32 ViewIndex,
 	const uint32 NumViews,
 	const FMinimalSceneTextures& SceneTextures,
-	const FSimpleLightArray& SimpleLights)
+	const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	FSimpleLightsForHairParameters* PassParameters = GraphBuilder.AllocParameters<FSimpleLightsForHairParameters>();
 	*PassParameters = GetRenderLightSimpleForHairParameters(
@@ -3217,7 +3238,7 @@ static void InternalRenderSimpleLightsForHair(
 		Scene,
 		View,
 		SceneTextures,
-		SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
+		SortedLightSet.SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
 		FVector(0, 0, 0));		  // update dynamically with the pass light loop for efficiency purpose
 
 	FDeferredLightPS::FPermutationDomain PermutationVector;
@@ -3240,7 +3261,7 @@ static void InternalRenderSimpleLightsForHair(
 		RDG_EVENT_NAME("Light::DeferredSimpleLights(Hair)"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, &SimpleLights, ViewIndex, NumViews, PassParameters, PixelShader, VertexShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, &SortedLightSet, ViewIndex, NumViews, PassParameters, PixelShader, VertexShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -3255,11 +3276,14 @@ static void InternalRenderSimpleLightsForHair(
 		const FIntPoint SampleLightingViewportResolution = View.HairStrandsViewData.VisibilityData.SampleLightingViewportResolution;
 		RHICmdList.SetViewport(0, 0, 0.0f, SampleLightingViewportResolution.X, SampleLightingViewportResolution.Y, 1.0f);
 
-		for (int32 LightIndex = 0; LightIndex < SimpleLights.InstanceData.Num(); LightIndex++)
+		for (int32 SortedLightIndex = 0; SortedLightIndex < SortedLightSet.SimpleLightsEnd; SortedLightIndex++)
 		{
-			const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[LightIndex];
+			const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedLightIndex];
 
-			const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(LightIndex, ViewIndex, NumViews);
+			const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
+			const FSimpleLightEntry& SimpleLight = SortedLightSet.SimpleLights.InstanceData[SimpleLightIndex];
+
+			const FSimpleLightPerViewEntry& SimpleLightPerViewData = SortedLightSet.SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, NumViews);
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 						
@@ -3291,7 +3315,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 	const uint32 ViewIndex,
 	const uint32 NumViews,
 	const FMinimalSceneTextures& SceneTextures,
-	const FSimpleLightArray& SimpleLights,
+	const FSortedLightSetSceneInfo& SortedLightSet,
 	ESubstrateTileType TileType)
 {
 	FSimpleLightsStandardDeferredParameters* PassParameters = GraphBuilder.AllocParameters<FSimpleLightsStandardDeferredParameters>();
@@ -3300,7 +3324,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 		Scene,
 		View,
 		SceneTextures,
-		SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
+		SortedLightSet.SimpleLights.InstanceData[0], // Use a dummy light to create the PassParameter buffer. The light data will be
 		FVector(0, 0, 0));		  // update dynamically with the pass light loop for efficiency purpose
 
 	const bool bNeedComplexTransmittanceSupport = View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform());
@@ -3328,7 +3352,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 		RDG_EVENT_NAME("Light::DeferredSimpleLights(Substrate:%s,Tile:%s)", Substrate::IsSubstrateEnabled() ? TEXT("True") : TEXT("False"), Substrate::IsSubstrateEnabled() ? ToString(TileType) : TEXT("None")),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, &SimpleLights, ViewIndex, NumViews, PassParameters, PixelShader, VertexShader, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, &SortedLightSet, ViewIndex, NumViews, PassParameters, PixelShader, VertexShader, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -3339,11 +3363,14 @@ static void InternalRenderSimpleLightsStandardDeferred(
 
 		const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(DeferredLightGlobalPSOCollectorName);
 
-		for (int32 LightIndex = 0; LightIndex < SimpleLights.InstanceData.Num(); LightIndex++)
+		for (int32 SortedLightIndex = 0; SortedLightIndex < SortedLightSet.SimpleLightsEnd; SortedLightIndex++)
 		{
-			const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[LightIndex];
+			const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedLightIndex];
 
-			const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(LightIndex, ViewIndex, NumViews);
+			const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
+			const FSimpleLightEntry& SimpleLight = SortedLightSet.SimpleLights.InstanceData[SimpleLightIndex];
+
+			const FSimpleLightPerViewEntry& SimpleLightPerViewData = SortedLightSet.SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, NumViews);
 			const FSphere LightBounds(SimpleLightPerViewData.Position, SimpleLight.Radius);
 
 
@@ -3388,15 +3415,17 @@ static void InternalRenderSimpleLightsStandardDeferred(
 void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	const FSimpleLightArray& SimpleLights)
+	const FSortedLightSetSceneInfo& SortedLightSet)
 {
-	if (SimpleLights.InstanceData.Num() == 0)
+	const int32 NumSimpleLights = SortedLightSet.SimpleLightsEnd;
+
+	if (NumSimpleLights == 0)
 	{
 		return;
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_DirectLightRenderingTime);
-	INC_DWORD_STAT_BY(STAT_NumLightsUsingStandardDeferred, SimpleLights.InstanceData.Num());
+	INC_DWORD_STAT_BY(STAT_NumLightsUsingStandardDeferred, NumSimpleLights);
 
 	// GBufffer lighting
 	for (int32 ViewIndex = 0, NumViews = Views.Num(); ViewIndex < NumViews; ViewIndex++)
@@ -3407,15 +3436,15 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 		{
 			if (Substrate::GetSubstrateUsesComplexSpecialPath(View))
 			{
-				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights, ESubstrateTileType::EComplexSpecial);
+				InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::EComplexSpecial);
 			}
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights, ESubstrateTileType::EComplex);
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights, ESubstrateTileType::ESingle);
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights, ESubstrateTileType::ESimple);
+			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::EComplex);
+			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESingle);
+			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ESimple);
 		}
 		else
 		{
-			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights, ESubstrateTileType::ECount);
+			InternalRenderSimpleLightsStandardDeferred(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet, ESubstrateTileType::ECount);
 		}
 	}
 
@@ -3425,7 +3454,7 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 		for (int32 ViewIndex = 0, NumViews = Views.Num(); ViewIndex < NumViews; ViewIndex++)
 		{
 			const FViewInfo& View = Views[ViewIndex];
-			InternalRenderSimpleLightsForHair(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SimpleLights);
+			InternalRenderSimpleLightsForHair(GraphBuilder, Scene, View, ViewIndex, NumViews, SceneTextures, SortedLightSet);
 		}
 	}
 }

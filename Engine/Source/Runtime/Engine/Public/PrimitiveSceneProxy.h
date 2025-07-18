@@ -95,6 +95,41 @@ struct FDesiredLODLevel
 	EType Type = EType::First;
 };
 
+union FSimpleLightId
+{
+	struct 
+	{
+		int32 LocalId;
+		int32 SourcePrimitiveId;
+	};
+	uint64 Packed;
+
+	FSimpleLightId()
+		: LocalId(INDEX_NONE)
+		, SourcePrimitiveId(INDEX_NONE)
+	{}
+
+	FSimpleLightId(int32 InLocalId, int32 InSourcePrimitiveId)
+		: LocalId(InLocalId)
+		, SourcePrimitiveId(InSourcePrimitiveId)
+	{}
+
+	bool operator==(FSimpleLightId Other) const
+	{
+		return Other.Packed == Packed;
+	}
+
+	bool IsValid() const
+	{
+		return LocalId != INDEX_NONE && SourcePrimitiveId != INDEX_NONE;
+	}
+};
+
+inline uint32 GetTypeHash(FSimpleLightId In)
+{
+	return GetTypeHash(In.Packed);
+}
+
 /** Data for a simple dynamic light. */
 class FSimpleLightEntry
 {
@@ -107,6 +142,9 @@ public:
 	float SpecularScale = 1.0f;
 	float DiffuseScale = 1.0f;
 	bool bAffectTranslucency;
+	bool bAllowMegaLights = false;
+	bool bMegaLightsCastShadows = false;
+	FSimpleLightId LightId;
 };
 
 /** Data for a simple dynamic light which could change per-view. */

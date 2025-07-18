@@ -469,7 +469,9 @@ float2 GetLightSpotAngles(FLocalLightData In)
 
 float UnpackLightSpecularScale(FForwardLightData In)
 {
-	return UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w));
+	float SpecularScale = UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w));
+	bool bRcpEncoded = (asuint(In.LightTangentAndIESDataAndSpecularScale.w) & 0x40000000) != 0;
+	return bRcpEncoded ? rcp(SpecularScale) : SpecularScale;
 }
 
 float UnpackLightSpecularScale(FLocalLightData In)
@@ -479,7 +481,9 @@ float UnpackLightSpecularScale(FLocalLightData In)
 
 float UnpackLightDiffuseScale(FForwardLightData In)
 {
-	return UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w)>>10);
+	float DiffuseScale = UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w)>>10);
+	bool bRcpEncoded = (asuint(In.LightTangentAndIESDataAndSpecularScale.w) & 0x80000000) != 0;
+	return bRcpEncoded ? rcp(DiffuseScale) : DiffuseScale;
 }
 
 float UnpackLightDiffuseScale(FLocalLightData In)
@@ -490,7 +494,7 @@ float UnpackLightDiffuseScale(FLocalLightData In)
 float UnpackLigthIESAtlasIndex(FForwardLightData In)
 {
 	// Offset IESAtlasIndex here in order to preserve INDEX_NONE = -1 after encoding
-	return int(asuint(In.LightTangentAndIESDataAndSpecularScale.w) >> 20) - 1;
+	return int(BitFieldExtractU32(asuint(In.LightTangentAndIESDataAndSpecularScale.w), 10, 20)) - 1;
 }
 
 float UnpackLigthIESAtlasIndex(FLocalLightData In)

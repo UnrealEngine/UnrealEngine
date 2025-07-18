@@ -29,9 +29,17 @@ namespace NiagaraLightRendererPropertiesPrivate
 
 TArray<TWeakObjectPtr<UNiagaraLightRendererProperties>> UNiagaraLightRendererProperties::LightRendererPropertiesToDeferredInit;
 
+namespace NiagaraLightRendererPropertiesPrivate
+{
+	static const FName NAME_UniqueID("UniqueID");
+	static FNiagaraVariableBase GetUniqueIDVariable() { return FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), NAME_UniqueID); }
+}
+
 UNiagaraLightRendererProperties::UNiagaraLightRendererProperties()
 	: bUseInverseSquaredFalloff(1)
 	, bAffectsTranslucency(0)
+	, bAllowMegaLights(0)
+	, bMegaLightsCastShadows(0)
 	, bAlphaScalesBrightness(0)
 	, RadiusScale(1.0f)
 	, DefaultExponent(1.0f)
@@ -207,6 +215,15 @@ void UNiagaraLightRendererProperties::CacheFromCompiledData(const FNiagaraDataSe
 {
 	UpdateSourceModeDerivates(SourceMode);
 
+	if (bAllowMegaLights)
+	{
+		LightIdAccessor.Init(CompiledData, NiagaraLightRendererPropertiesPrivate::NAME_UniqueID);
+	}
+	else
+	{
+		LightIdAccessor.Init(nullptr, NAME_None);
+	}
+
 	InitParticleDataSetAccessor(PositionDataSetAccessor, CompiledData, PositionBinding);
 	InitParticleDataSetAccessor(ColorDataSetAccessor, CompiledData, ColorBinding);
 	InitParticleDataSetAccessor(RadiusDataSetAccessor, CompiledData, RadiusBinding);
@@ -255,6 +272,18 @@ bool UNiagaraLightRendererProperties::PopulateRequiredBindings(FNiagaraParameter
 }
 
 #if WITH_EDITORONLY_DATA
+TArray<FNiagaraVariable> UNiagaraLightRendererProperties::GetBoundAttributes() const
+{
+	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
+
+	if (bAllowMegaLights)
+	{
+		BoundAttributes.AddUnique(NiagaraLightRendererPropertiesPrivate::GetUniqueIDVariable());
+	}
+
+	return BoundAttributes;
+}
+
 const TArray<FNiagaraVariable>& UNiagaraLightRendererProperties::GetOptionalAttributes()
 {
 	static TArray<FNiagaraVariable> Attrs;

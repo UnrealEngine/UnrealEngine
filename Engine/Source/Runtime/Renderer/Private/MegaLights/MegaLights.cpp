@@ -2297,6 +2297,9 @@ static void InternalRenderMegaLights(
 
 		FMegaLightsParameters MegaLightsParameters;
 		{
+			// Defaults to -2 to avoid selecting simple lights whose LightIds are -1
+			const int32 InvalidDebugLightId = INDEX_NONE - 1;
+
 			MegaLightsParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 			MegaLightsParameters.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
@@ -2332,7 +2335,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.DebugCursorPosition.X = CVarMegaLightsDebugCursorX.GetValueOnRenderThread();
 			MegaLightsParameters.DebugCursorPosition.Y = CVarMegaLightsDebugCursorY.GetValueOnRenderThread();
 			MegaLightsParameters.DebugMode = MegaLights::GetDebugMode(InputType);
-			MegaLightsParameters.DebugLightId = INDEX_NONE;
+			MegaLightsParameters.DebugLightId = InvalidDebugLightId;
 			MegaLightsParameters.DebugVisualizeLight = CVarMegaLightsDebugVisualizeLight.GetValueOnRenderThread();
 			MegaLightsParameters.UseIESProfiles = CVarMegaLightsIESProfiles.GetValueOnRenderThread() != 0;
 			MegaLightsParameters.UseLightFunctionAtlas = bUseLightFunctionAtlas;
@@ -2373,6 +2376,11 @@ static void InternalRenderMegaLights(
 							MegaLightsParameters.DebugLightId = LightSceneInfo->Id;
 							break;
 						}
+					}
+
+					if (MegaLightsParameters.DebugLightId < 0)
+					{
+						MegaLightsParameters.DebugLightId = InvalidDebugLightId;
 					}
 				}
 			}

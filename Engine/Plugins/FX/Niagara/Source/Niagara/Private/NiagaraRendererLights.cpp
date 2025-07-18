@@ -14,6 +14,7 @@
 #include "NiagaraRendererLights.h"
 #include "NiagaraCullProxyComponent.h"
 #include "PrimitiveViewRelevance.h"
+#include "PrimitiveSceneInfo.h"
 #include "SceneInterface.h"
 
 #include "Async/Async.h"
@@ -171,6 +172,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	const float DefaultDiffuseScale = ParameterStore.GetParameterValueOrDefault(Properties->DiffuseScaleBinding.GetParamMapBindableVariable(), Properties->DiffuseScale);
 
 	const float InverseExposureBlend = Properties->bOverrideInverseExposureBlend ? Properties->InverseExposureBlend : GetDefault<UNiagaraSettings>()->DefaultLightInverseExposureBlend;
+	const int32 SourcePrimitiveId = Proxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
 
 	// Particles Source mode?
 	if (Properties->SourceMode == ENiagaraRendererSourceDataMode::Particles)
@@ -186,6 +188,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 		const auto VisTagReader = Properties->RendererVisibilityTagAccessor.GetReader(Data);
 		const auto SpecularScaleReader = Properties->SpecularScaleAccessor.GetReader(Data);
 		const auto DiffuseScaleReader = Properties->DiffuseScaleAccessor.GetReader(Data);
+		const auto LightIdReader = Properties->LightIdAccessor.GetReader(Data);
 
 		for (uint32 ParticleIndex = 0; ParticleIndex < DataToRender->GetNumInstances(); ParticleIndex++)
 		{
@@ -205,9 +208,12 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 				LightData.LightEntry.Exponent = Properties->bUseInverseSquaredFalloff ? 0 : ExponentReader.GetSafe(ParticleIndex, DefaultExponent);
 				LightData.LightEntry.InverseExposureBlend = InverseExposureBlend;
 				LightData.LightEntry.bAffectTranslucency = Properties->bAffectsTranslucency;
+				LightData.LightEntry.bAllowMegaLights = Properties->bAllowMegaLights;
+				LightData.LightEntry.bMegaLightsCastShadows = Properties->bMegaLightsCastShadows;
 				LightData.LightEntry.VolumetricScatteringIntensity = ScatteringReader.GetSafe(ParticleIndex, DefaultScattering);
 				LightData.LightEntry.SpecularScale = SpecularScaleReader.GetSafe(ParticleIndex, DefaultSpecularScale);
 				LightData.LightEntry.DiffuseScale = DiffuseScaleReader.GetSafe(ParticleIndex, DefaultDiffuseScale);
+				LightData.LightEntry.LightId = FSimpleLightId(LightIdReader.GetSafe(ParticleIndex, INDEX_NONE), SourcePrimitiveId);
 				LightData.PerViewEntry.Position = SimToWorld.TransformPosition(FVector(SimPos));
 			}
 		}
@@ -231,9 +237,12 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 			LightData.LightEntry.Exponent = Properties->bUseInverseSquaredFalloff ? 0 : LightExponent;
 			LightData.LightEntry.InverseExposureBlend = InverseExposureBlend;
 			LightData.LightEntry.bAffectTranslucency = Properties->bAffectsTranslucency;
+			LightData.LightEntry.bAllowMegaLights = Properties->bAllowMegaLights;
+			LightData.LightEntry.bMegaLightsCastShadows = Properties->bMegaLightsCastShadows;
 			LightData.LightEntry.VolumetricScatteringIntensity = LightScattering;
 			LightData.LightEntry.SpecularScale = Properties->SpecularScale;
 			LightData.LightEntry.DiffuseScale = Properties->DiffuseScale;
+			LightData.LightEntry.LightId = FSimpleLightId(Properties->bAllowMegaLights ? 0 : INDEX_NONE, SourcePrimitiveId);
 
 			LightData.PerViewEntry.Position = SimToWorld.TransformPosition(FVector(SimPos));
 		}

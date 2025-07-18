@@ -990,7 +990,7 @@ private:
 	void RenderSimpleLightsStandardDeferred(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		const FSimpleLightArray& SimpleLights);
+		const FSortedLightSetSceneInfo& SortedLightSet);
 
 	FRDGTextureRef CopyStencilToLightingChannelTexture(
 		FRDGBuilder& GraphBuilder, 
