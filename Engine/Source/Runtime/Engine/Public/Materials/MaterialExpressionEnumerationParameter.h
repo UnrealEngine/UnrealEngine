@@ -10,7 +10,7 @@
 
 struct FPropertyChangedEvent;
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (Private))
 class UMaterialExpressionEnumerationParameter : public UMaterialExpressionParameter
 {
 	GENERATED_BODY()
