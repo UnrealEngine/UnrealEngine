@@ -3932,11 +3932,11 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	UE::Tasks::FTaskEvent GPUSceneUpdateTaskPrerequisites{ UE_SOURCE_LOCATION };
 	SceneUpdateParameters.GPUSceneUpdateTaskPrerequisites = GPUSceneUpdateTaskPrerequisites;
 
-	UE::Tasks::FTask PrepareViewStateTask;
+	UE::Tasks::FTask PrepareSceneTexturesConfigTask;
 
 	if (SceneUpdateInputs)
 	{
-		PrepareViewStateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [SceneUpdateInputs]
+		PrepareSceneTexturesConfigTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [SceneUpdateInputs]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PrepareViewRects);
 			FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
@@ -3959,8 +3959,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 					CustomRenderPass.ViewFamily.SceneTexturesConfig.NumSamples = 1;
 					CustomRenderPass.ViewFamily.SceneTexturesConfig.EditorPrimitiveNumSamples = 1;
 				}
-	
-				Renderer->PrepareViewStateForVisibility(SceneTexturesConfig);
 			}
 
 		}, UE::Tasks::ETaskPriority::Normal, bIsMobilePlatform ? UE::Tasks::EExtendedTaskPriority::Inline : UE::Tasks::EExtendedTaskPriority::None);
@@ -3968,7 +3966,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 
 	SceneUpdateParameters.Callbacks.PostStaticMeshUpdate = [&] (const UE::Tasks::FTask& StaticMeshUpdateTask)
 	{
-		PrepareViewStateTask.Wait();
+		PrepareSceneTexturesConfigTask.Wait();
 
 #if RHI_RAYTRACING
 		if (SceneUpdateInputs)
@@ -3995,6 +3993,15 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				{
 					ViewExtension->PreRenderView_RenderThread(GraphBuilder, *View);
 				}
+			}
+		}
+
+		if (SceneUpdateInputs)
+		{
+			for (FSceneRenderer* Renderer : SceneUpdateInputs->Renderers)
+			{
+				const FSceneTexturesConfig& SceneTexturesConfig = Renderer->GetActiveSceneTexturesConfig();
+				Renderer->PrepareViewStateForVisibility(SceneTexturesConfig);
 			}
 		}
 
