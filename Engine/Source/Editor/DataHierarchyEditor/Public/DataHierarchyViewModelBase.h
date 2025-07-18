@@ -149,7 +149,7 @@ class UHierarchyElement : public UObject
 	GENERATED_BODY()
 
 public:
-	UHierarchyElement() { Identity.Guids.Add(FGuid::NewGuid()); }
+	UE_API UHierarchyElement();
 	virtual ~UHierarchyElement() override {}
 
 	TArray<TObjectPtr<UHierarchyElement>>& GetChildrenMutable() { return Children; }

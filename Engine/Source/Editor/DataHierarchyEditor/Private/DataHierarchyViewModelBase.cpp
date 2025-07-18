@@ -28,6 +28,15 @@ FName UDataHierarchyViewModelBase::AllSectionHierarchyObjectName = "AllSection_H
 FName UDataHierarchyViewModelBase::AllSectionSourceObjectName = "AllSection_Source";
 FText UDataHierarchyViewModelBase::AllSectionDisplayName = LOCTEXT("AllSectionDisplayName", "All");
 
+UHierarchyElement::UHierarchyElement()
+{
+	const uint64 DeterministicSeed = 0x377206996352438CLL;
+
+	TStringBuilder<256> PathName;
+	GetPathName(nullptr, PathName);
+	Identity.Guids.Add(FGuid::NewDeterministicGuid(PathName.ToView(), DeterministicSeed));
+}
+
 const TArray<UHierarchyElement*>& UHierarchyElement::GetChildren() const
 {
 	return Children;
