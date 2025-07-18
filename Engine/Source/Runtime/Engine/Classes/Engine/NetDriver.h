@@ -1048,6 +1048,20 @@ public:
 	/** Creates a channel of each type that is set as bIniitalServer for the given connection. */
 	ENGINE_API void CreateInitialServerChannels(UNetConnection* ClientConnection);
 	
+	/** 
+	 * Utility function that adds an object and, if an actor or component, their sub-objects to the driver's NetGUID cache.
+	 * 
+	 * Only currently supports generic replication.
+	 */
+	ENGINE_API void AddObjectToNetworkIdCache(UObject* Object);
+
+	/** 
+	 * Utility function that removes an object and, if an actor or component, their sub-objects from the driver's NetGUID cache.
+	 *
+	 * Only currently supports generic replication.
+	 */
+	ENGINE_API void RemoveObjectFromNetworkIdCache(UObject* Object);
+
 protected:
 	/** 
 	 * Register each metric used by the networking system. 

@@ -1326,6 +1326,15 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		UE_LOG(LogActor, Verbose, TEXT("%hs: Send %s (LocalSrvId: %s. DstSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationSendType));
 		ensureMsgf(MigrationContext.RemoteServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString());
 
+		// Remove the actor and it's sub-objects from the network id cache since these objects are now considered remote. It's assumed that the
+		// network id cache will borrow any objects that are not in the cache but are considered remote.
+		//
+		// Loan is an exception because the server is still retaining ownership of this object and can still be dereferenced.
+		if (MigrationSendType != EObjectMigrationSendType::Loan)
+		{
+			GetWorld()->GetNetDriver()->RemoveObjectFromNetworkIdCache(this);
+		}
+
 		// If we're loaning, we're keeping ownership; in all other cases we either don't own, or won't own the object after it's migrated
 		const bool bKeepOwnership = (MigrationSendType == EObjectMigrationSendType::Loan);
 		if (bKeepOwnership)
@@ -1373,18 +1382,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			// Unregister the actor's tick function
 			RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
 		}
-
-		if (MigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
-		{
-			if (GetWorld()->GetNetDriver()->GuidCache->RemoveNetGUID(this))
-			{
-				UE_LOG(LogActor, Verbose, TEXT("Deregistering loaned object %s from the NetGUID cache."), *this->GetName());
-			}
-			else
-			{
-				UE_LOG(LogActor, Verbose, TEXT("Loaned object %s isn't registered in the NetGUID cache."), *GetName());
-			}
-		}
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
@@ -1404,6 +1401,10 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		{
 			constexpr bool bOnlyAddIfUnique = true;
 			GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
+
+			// Add the actor and it's sub-objects to the network id cache since these objects are no longer considered remote and can be derferenced
+			// through the network id cache (e.g. by RPC argument and object deserialization).
+			GetWorld()->GetNetDriver()->AddObjectToNetworkIdCache(this);
 		}
 
 		// If we're being passed ownership, register us with the global systems
@@ -1434,16 +1435,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 					ensureMsgf(IsPendingKillPending(), TEXT("%hs: We thought %s was destroyed while on loan, but our received state does not match a destroyed Actor"), __func__, *GetName());
 					UE_LOG(LogActor, Warning, TEXT("%hs: Destroying %s back on owning server (it was destroyed while loaned-out)"), __func__, *GetName());
 
-					// Remove the object from the NetGUID cache (if it's there) before destroying the actor below.
-					if (GetWorld()->GetNetDriver()->GuidCache->RemoveNetGUID(this))
-					{
-						UE_LOG(LogActor, Warning, TEXT("Removed destroyed object %s from the NetGUID cache."), *GetName());
-					}
-					else
-					{
-						UE_LOG(LogActor, Warning, TEXT("Destroyed object %s is not in the NetGUID cache."), *GetName());
-					}
-
 					// Destroy it again on the owning server, as it needs to be deregistered from our systems
 					bActorIsBeingDestroyed = false;
 					ClearGarbage();
@@ -1457,7 +1448,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 				bTickFunctionsRegistered = LoanedState.bTickFunctionsRegistered;
 				RegisterAllActorTickFunctions(!bTickFunctionsRegistered, bRegisterComponents);
 			}
-
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::Borrowed)
 		{
@@ -1472,35 +1462,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			{
 				constexpr bool bOnlyAddIfUnique = true;
 				GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
-			}
-		}
-
-		if (MigrationRecvType == EObjectMigrationRecvType::Borrowed)
-		{
-			TSharedPtr<FNetGUIDCache>& GuidCache = GetWorld()->GetNetDriver()->GuidCache;
-			const bool bIsStatic = !GuidCache->IsDynamicObject(this);
-			FRemoteObjectId RemoteObjectId = FRemoteObjectId(this);
-			FNetworkGUID NetGUID = FNetGUIDCache::GetNetworkGUIDFromRemoteObjectId(RemoteObjectId, bIsStatic);
-
-			UE_LOG(LogActor, Verbose, TEXT("Registering borrowed object %s (NetGUID=%s RemoteObjectId=%s) in the NetGUID cache."),
-				   *this->GetName(),
-				   *NetGUID.ToString(),
-				   *RemoteObjectId.ToString());
-
-			if (!GuidCache->GetNetGUID(this).IsValid())
-			{
-				if (!bActorIsBeingDestroyed)
-				{
-					GuidCache->RegisterNetGUID_Server(NetGUID, this);
-				}
-				else
-				{
-					UE_LOG(LogActor, Verbose, TEXT("Borrowed object %s cannot be added to the NetGUID cache because it's being destroyed."), *GetName());
-				}
-			}
-			else
-			{
-				UE_LOG(LogActor, Verbose, TEXT("Borrowed object %s is already registered in the NetGUID cache."), *GetName());
 			}
 		}
 

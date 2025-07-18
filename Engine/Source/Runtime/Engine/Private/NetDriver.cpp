@@ -7922,6 +7922,104 @@ void UNetDriver::CreateInitialServerChannels(UNetConnection* ClientConnection)
 	}
 }
 
+void UNetDriver::AddObjectToNetworkIdCache(UObject* Object)
+{
+	if (!Object)
+	{
+		return;
+	}
+
+	if (!GuidCache)
+	{
+		return;
+	}
+
+	FNetworkGUID NetGUID = GuidCache->GetOrAssignNetGUID(Object);
+	UE_LOG(LogNet, Verbose, TEXT("Adding object %s (NetGUID=%s) to the NetGUID cache."), *Object->GetName(), *NetGUID.ToString());
+
+	auto AddSubObjectsToNetGUIDCache = [this](const UE::Net::FSubObjectRegistry* SubObjects)
+	{
+		for (const UE::Net::FSubObjectRegistry::FEntry& SubObjectInfo : SubObjects->GetRegistryList())
+		{
+			UObject* SubObject = SubObjectInfo.GetSubObject();
+			if (SubObject)
+			{
+				FNetworkGUID SubObjectNetGUID = GuidCache->GetOrAssignNetGUID(SubObject);
+				UE_LOG(LogNet, Verbose, TEXT("Adding sub-object %s (NetGUID=%s) to the NetGUID cache."), *SubObject->GetName(), *SubObjectNetGUID.ToString());
+			}
+		}
+	};
+
+	if (AActor* Actor = Cast<AActor>(Object))
+	{
+		const UE::Net::FSubObjectRegistry& ActorSubObjects = UE::Net::FSubObjectRegistryGetter::GetSubObjects(Actor);
+		AddSubObjectsToNetGUIDCache(&ActorSubObjects);
+	}
+	else if (UActorComponent* ActorComponent = Cast<UActorComponent>(Object))
+	{
+		const UE::Net::FSubObjectRegistry* ActorComponentSubObjects = UE::Net::FSubObjectRegistryGetter::GetSubObjectsOfActorComponent(ActorComponent->GetOwner(), ActorComponent);
+		if (ActorComponentSubObjects)
+		{
+			AddSubObjectsToNetGUIDCache(ActorComponentSubObjects);
+		}
+	}
+}
+
+void UNetDriver::RemoveObjectFromNetworkIdCache(UObject* Object)
+{
+	if (!Object)
+	{
+		return;
+	}
+
+	if (!GuidCache)
+	{
+		return;
+	}
+
+	if (GuidCache->RemoveNetGUID(Object))
+	{
+		UE_LOG(LogNet, Verbose, TEXT("Removed object %s from the NetGUID cache."), *Object->GetName());
+	}
+	else
+	{
+		UE_LOG(LogNet, Verbose, TEXT("Cannot find object %s in the NetGUID cache."), *Object->GetName());
+	}
+
+	auto RemoveSubObjectsFromNetGUIDCache = [this](const UE::Net::FSubObjectRegistry* SubObjects)
+	{
+		for (const UE::Net::FSubObjectRegistry::FEntry& SubObjectInfo : SubObjects->GetRegistryList())
+		{
+			UObject* SubObject = SubObjectInfo.GetSubObject();
+			if (SubObject)
+			{
+				if (GuidCache->RemoveNetGUID(SubObject))
+				{
+					UE_LOG(LogNet, Verbose, TEXT("Removed sub-object %s from the NetGUID cache."), *SubObject->GetName());
+				}
+				else
+				{
+					UE_LOG(LogNet, Verbose, TEXT("Cannot find sub-object %s in the NetGUID cache."), *SubObject->GetName());
+				}
+			}
+		}
+	};
+
+	if (AActor* Actor = Cast<AActor>(Object))
+	{
+		const UE::Net::FSubObjectRegistry& ActorSubObjects = UE::Net::FSubObjectRegistryGetter::GetSubObjects(Actor);
+		RemoveSubObjectsFromNetGUIDCache(&ActorSubObjects);
+	}
+	else if (UActorComponent* ActorComponent = Cast<UActorComponent>(Object))
+	{
+		const UE::Net::FSubObjectRegistry* ActorComponentSubObjects = UE::Net::FSubObjectRegistryGetter::GetSubObjectsOfActorComponent(ActorComponent->GetOwner(), ActorComponent);
+		if (ActorComponentSubObjects)
+		{
+			RemoveSubObjectsFromNetGUIDCache(ActorComponentSubObjects);
+		}
+	}
+}
+
 bool UNetDriver::ShouldReplicateFunction(AActor* Actor, UFunction* Function) const
 {
 	return (Actor && Actor->GetNetDriverName() == NetDriverName);

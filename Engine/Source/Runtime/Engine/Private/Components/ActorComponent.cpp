@@ -726,6 +726,15 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 		const EObjectMigrationSendType SendType = MigrationContext.GetObjectMigrationSendType(this);
 		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(SendType), *GetName());
 
+		// Remove the actor and it's sub-objects from the network id cache since these objects are now considered remote. It's assumed that the
+		// network id cache will borrow any objects that are not in the cache but are considered remote.
+		//
+		// Loan is an exception because the server is still retaining ownership of this object and can still be dereferenced.
+		if (SendType != EObjectMigrationSendType::Loan)
+		{
+			GetWorld()->GetNetDriver()->RemoveObjectFromNetworkIdCache(this);
+		}
+
 		// If we're loaning, we're keeping ownership; in all other cases we either don't own, or won't own the object after it's migrated
 		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan);
 		if (bKeepOwnership)
@@ -749,6 +758,10 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 	{
 		const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
 		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(RecvType), *GetName());
+
+		// Add the actor and it's sub-objects to the network id cache since these objects are no longer considered remote and can be derferenced
+		// through the network id cache (e.g. by RPC argument and object deserialization).
+		GetWorld()->GetNetDriver()->AddObjectToNetworkIdCache(this);
 
 		// We are expecting this flow from AActor, but now we must do this per-component in such a way
 		// that we are not mutating our previously deserialized data.
