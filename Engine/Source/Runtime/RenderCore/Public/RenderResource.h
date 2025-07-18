@@ -55,6 +55,9 @@ public:
 	/** Reinitializes render resources at a new feature level. */
 	static RENDERCORE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel);
 
+	/** Set the scoped (thread local) resource name, used for error reporting */
+	static RENDERCORE_API FName SetScopeName(FName Name);
+
 	////////////////////////////////////////////////////////////////////////////////////
 
 	/** Default constructor. */
@@ -595,4 +598,21 @@ private:
 		// Cleanup the resource.
 		((ResourceType*)this)->ReleaseResource();
 	}
+};
+
+/** Helper for scoped render resource names */
+struct FRenderResourceNameScope
+{
+	FRenderResourceNameScope(FName Name)
+	{
+		PreviousName = FRenderResource::SetScopeName(Name);
+	}
+
+	~FRenderResourceNameScope()
+	{
+		FRenderResource::SetScopeName(PreviousName);
+	}
+
+private:
+	FName PreviousName;
 };

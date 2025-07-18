@@ -475,6 +475,8 @@ FSkeletalMeshRenderData::FSkeletalMeshRenderData()
 
 FSkeletalMeshRenderData::~FSkeletalMeshRenderData()
 {
+	FRenderResourceNameScope FatalScope(OwnerName);
+	
 	FSkeletalMeshLODRenderData** LODRenderDataArray = LODRenderData.GetData();
 	for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
 	{

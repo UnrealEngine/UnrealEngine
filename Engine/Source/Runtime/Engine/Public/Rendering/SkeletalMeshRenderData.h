@@ -43,6 +43,9 @@ public:
 	/** Whether ray tracing acceleration structures should be created for this mesh. Derived from owner USkinnedAsset. */
 	bool bSupportRayTracing;
 
+	/** Optional, name of the owning skeletal mesh */
+	FName OwnerName = NAME_None;
+
 #if RHI_RAYTRACING
 	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
 #endif

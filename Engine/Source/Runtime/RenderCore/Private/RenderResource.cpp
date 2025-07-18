@@ -18,6 +18,7 @@
 /** Whether to enable mip-level fading or not: +1.0f if enabled, -1.0f if disabled. */
 float GEnableMipLevelFading = 1.0f;
 
+static thread_local FName GRenderResourceScopeName = NAME_None;
 
 class FRenderResourceList
 {
@@ -162,6 +163,13 @@ void FRenderResource::ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel)
 	});
 }
 
+FName FRenderResource::SetScopeName(FName Name)
+{
+	FName Old = GRenderResourceScopeName;
+	GRenderResourceScopeName = Name;
+	return Old;
+}
+
 FRHICommandListBase& FRenderResource::GetImmediateCommandList()
 {
 	return FRHICommandListImmediate::Get();
@@ -246,7 +254,7 @@ FRenderResource::~FRenderResource()
 	if (IsInitialized() && !GIsCriticalError)
 	{
 		// Deleting an initialized FRenderResource will result in a crash later since it is still linked
-		UE_LOG(LogRendererCore, Fatal, TEXT("A FRenderResource was deleted without being released first! [Resource=%s, Owner=%s]"), *GetResourceName().ToString(), *GetOwnerName().ToString());
+		UE_LOG(LogRendererCore, Fatal, TEXT("A FRenderResource was deleted without being released first! [Resource=%s, Owner=%s, Scope=%s]"), *GetResourceName().ToString(), *GetOwnerName().ToString(), *GRenderResourceScopeName.ToString());
 	}
 }
 

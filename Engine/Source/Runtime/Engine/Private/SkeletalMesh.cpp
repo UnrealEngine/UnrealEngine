@@ -478,6 +478,12 @@ void USkeletalMesh::SetSkeletalMeshRenderData(TUniquePtr<FSkeletalMeshRenderData
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SkeletalMeshRenderData);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SkeletalMeshRenderData = MoveTemp(InSkeletalMeshRenderData);
+	
+	if (FSkeletalMeshRenderData* RenderData = SkeletalMeshRenderData.Get())
+	{
+		RenderData->OwnerName = GetFName();
+	}
+	
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
