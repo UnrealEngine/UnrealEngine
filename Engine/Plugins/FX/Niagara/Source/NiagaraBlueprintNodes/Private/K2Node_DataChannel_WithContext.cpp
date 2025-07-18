@@ -375,12 +375,12 @@ void UK2Node_DataChannelAccessContext_Make::ExpandNode(class FKismetCompilerCont
 
 FText UK2Node_DataChannelAccessContext_Make::GetNodeTitleForContext(UScriptStruct* Struct) const
 {
-	return FText::Format(LOCTEXT("NDCAccessContextInstanceOperation_TitleFmt", "Make ({0}) Instance"), Struct->GetDisplayNameText());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_Make_TitleFmt", "Make ({0}) Instance"), Struct->GetDisplayNameText());
 }
 
 FText UK2Node_DataChannelAccessContext_Make::GetTooltipTextForContext(UScriptStruct* Struct)const
 {
-	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContextMake_TooltipFmt", "Creates a new Access Context Instance with an internal type of {0}. "), Struct->GetDisplayNameText());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_Make_TooltipFmt", "Creates a new Access Context Instance with an internal type of {0}. "), Struct->GetDisplayNameText());
 }
 
 ///
@@ -434,12 +434,12 @@ void UK2Node_DataChannelAccessContext_GetMembers::ExpandNode(class FKismetCompil
 
 FText UK2Node_DataChannelAccessContext_GetMembers::GetNodeTitleForContext(UScriptStruct* Struct)const
 {
-	return FText::Format(LOCTEXT("NDCAccessContextInstanceOperation_TitleFmt", "Get Members in ({0}) Instance"), Struct->GetDisplayNameText());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_GetMembers_TitleFmt", "Get Members in ({0}) Instance"), Struct->GetDisplayNameText());
 }
 
 FText UK2Node_DataChannelAccessContext_GetMembers::GetTooltipTextForContext(UScriptStruct* Struct)const
 {
-	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContextGet_TooltipFmt", "Gets the internal members of an Access Contecxt Instance with an internal type of {0}. "), Struct->GetDisplayNameText());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_GetMembers_TooltipFmt", "Gets the internal members of an Access Contecxt Instance with an internal type of {0}. "), Struct->GetDisplayNameText());
 }
 
 ///
@@ -494,12 +494,12 @@ void UK2Node_DataChannelAccessContext_SetMembers::ExpandNode(class FKismetCompil
 
 FText UK2Node_DataChannelAccessContext_SetMembers::GetNodeTitleForContext(UScriptStruct* Struct)const
 {
-	return FText::Format(LOCTEXT("NDCAccessContextInstanceOperation_TitleFmt", "Set Members in ({0}) Instance"), Struct? Struct->GetDisplayNameText() : FText::GetEmpty());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_SetMembers_TitleFmt", "Set Members in ({0}) Instance"), Struct? Struct->GetDisplayNameText() : FText::GetEmpty());
 }
 
 FText UK2Node_DataChannelAccessContext_SetMembers::GetTooltipTextForContext(UScriptStruct* Struct)const
 {
-	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContextSet_TooltipFmt", "Sets the internal members of an Access Contecxt Instance with an internal type of {0}. "), Struct ? Struct->GetDisplayNameText() : FText::GetEmpty());
+	return FText::Format(LOCTEXT("UK2Node_DataChannelAccessContext_SetMembers_TooltipFmt", "Sets the internal members of an Access Contecxt Instance with an internal type of {0}. "), Struct ? Struct->GetDisplayNameText() : FText::GetEmpty());
 }
 
 #undef LOCTEXT_NAMESPACE
