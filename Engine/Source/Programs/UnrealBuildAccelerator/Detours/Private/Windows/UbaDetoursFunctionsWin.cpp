@@ -1039,6 +1039,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	
 	g_systemRoot.count = True_GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
 	g_systemRoot.MakeLower();
+	UBA_ASSERT(g_systemRoot.count);
 
 	wchar_t systemTemp[256];
 	True_GetEnvironmentVariableW(L"TEMP", systemTemp, 256);

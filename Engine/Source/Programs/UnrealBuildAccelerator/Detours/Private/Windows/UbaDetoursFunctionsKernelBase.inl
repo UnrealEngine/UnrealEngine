@@ -645,6 +645,15 @@ void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
 }
 
+HANDLE Detoured_CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)
+{
+	DETOURED_CALL(CreateToolhelp32Snapshot);
+	DEBUG_LOG_DETOURED(L"CreateToolhelp32Snapshot", L"(Disabled) %u %u -> INVALID_HANDLE_VALUE", dwFlags, th32ProcessID);
+	SetLastError(ERROR_ACCESS_DENIED);
+	return INVALID_HANDLE_VALUE;
+	//return True_CreateToolhelp32Snapshot(dwFlags, th32ProcessID);
+}
+
 BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
 {
 	DWORD temp = 0;
@@ -1077,8 +1086,9 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 	FixPath(fixedName, lpFileName);
 	DevirtualizePath(fixedName);
 
-	if (!g_rules->CanExist(fixedName.data))
+	if (!g_rules->CanExist(fixedName))
 	{
+		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(CanNotExist) (%ls) -> NotFound", lpFileName);
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		return FALSE;
 	}

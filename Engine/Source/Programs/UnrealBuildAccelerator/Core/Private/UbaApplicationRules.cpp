@@ -131,6 +131,11 @@ namespace uba
 		{
 			return true; // .pch
 		}
+
+		virtual bool CanExist(StringView file) const override
+		{
+			return !file.EndsWith(TCV("vctip.exe")); // This is hacky but we don't want to start vctip.exe
+		}
 	};
 
 	class ApplicationRulesVcLink : public ApplicationRulesVC
@@ -157,9 +162,9 @@ namespace uba
 			return fileName.Contains(TCV(".sup.")); // .sup.lib/exp are throw-away files that we don't want created
 		}
 
-		virtual bool CanExist(const tchar* file) const override
+		virtual bool CanExist(StringView file) const override
 		{
-			return Contains(file, TC("vctip.exe")) == false; // This is hacky but we don't want to start vctip.exe
+			return !file.EndsWith(TCV("vctip.exe")); // This is hacky but we don't want to start vctip.exe
 		}
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override

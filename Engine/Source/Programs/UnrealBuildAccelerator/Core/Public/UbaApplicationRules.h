@@ -82,7 +82,7 @@ namespace uba
 		}
 
 		// If returns false this means that all GetFileAttribute etc will return file-not-found on this file
-		virtual bool CanExist(const tchar* file) const
+		virtual bool CanExist(StringView file) const
 		{
 			return true;
 		}
