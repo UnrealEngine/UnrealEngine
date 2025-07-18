@@ -812,6 +812,7 @@ extern "C"
 		ncci.receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		ncci.cryptoKey128 = crypto128;
 		ncci.workerCount = 0;
+		ncci.useMessagePriority = true;
 		ncci.Apply(GetConfig(), TC("CacheNetworkClient"));
 		bool ctorSuccess = false;
 		auto networkClient = new NetworkClientWithBackend(ctorSuccess, ncci, server.backend, TC("UbaCache"));

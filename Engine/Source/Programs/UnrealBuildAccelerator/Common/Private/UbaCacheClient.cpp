@@ -537,7 +537,7 @@ namespace uba
 			TimerScope ts(cacheStats.fetchEntries);
 			// Fetch entries.. server will provide as many as fits. TODO: Should it be possible to ask for more entries?
 			StackBinaryWriter<32> writer;
-			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchEntries, writer);
+			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchEntries, writer, HasPriority);
 			writer.Write7BitEncoded(MakeId(bucket.id));
 			writer.WriteCasKey(cmdKey);
 			if (!msg.Send(reader))
@@ -819,6 +819,8 @@ namespace uba
 								fetchSuccess = false;
 								return;
 							}
+
+							KernelStatsScope _(kernelStats);
 
 							UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
 							TimerScope fts(cacheStats.fetchOutput);
@@ -1332,7 +1334,7 @@ namespace uba
 		{
 			Entry& e = entries.emplace_back(data, i, messageFetchSize);
 			StackBinaryWriter<32> writer;
-			e.message.Init(m_client, CacheServiceId, messageType, writer);
+			e.message.Init(m_client, CacheServiceId, messageType, writer, HasPriority);
 			writer.Write7BitEncoded(MakeId(bucketId));
 			writer.WriteU32(tableSize + i*messageFetchSize);
 			if (!e.message.SendAsync(e.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &e.done))
@@ -1403,7 +1405,7 @@ namespace uba
 	bool CacheClient::ReportUsedEntry(Vector<ProcessLogLine>& outLogLines, bool ownedLogLines, Bucket& bucket, const CasKey& cmdKey, u32 entryId)
 	{
 		StackBinaryWriter<128> writer;
-		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_ReportUsedEntry, writer);
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_ReportUsedEntry, writer, HasPriority);
 		writer.Write7BitEncoded(MakeId(bucket.id));
 		writer.WriteCasKey(cmdKey);
 		writer.Write7BitEncoded(entryId);
