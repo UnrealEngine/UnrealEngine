@@ -1663,6 +1663,19 @@ TEST_CASE("UECore.FOutputDeviceRedirector")
 
 TEST_CASE("UECore.AsyncLoading")
 {
+	SECTION("DoesPackageExist")
+	{
+		bool Exists = false;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString Name(FString::Printf(TEXT("/Game/AutoRTFMTestPackage%d"), __LINE__));
+			Exists = FPackageName::DoesPackageExist(Name);
+		});
+
+		REQUIRE(!Exists);
+	}
+
 	SECTION("LoadPackageAsync")
 	{
 		int32 RequestId = -1;
