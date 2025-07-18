@@ -477,9 +477,14 @@ namespace uba
 
 	bool ProcessImpl::WaitForRead(PipeReader& outReader, PipeReader& errReader)
 	{
+		// This number could be bigger but
+		// 1. It would delay ctrl-c
+		// 2. If processes crashes and does not send exit message
+		constexpr u32 readEventTimeout = 1000;
+
 		while (true)
 		{
-			if (m_readEvent.IsSet(1000))
+			if (m_readEvent.IsSet(readEventTimeout))
 				break;
 
 			#if !PLATFORM_WINDOWS
