@@ -24,6 +24,7 @@
 #include "Templates/Casts.h"
 #include "Types/SlateEnums.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/FieldPath.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
@@ -80,13 +81,14 @@ private:
 	EVisibility GetRemovePropertyFromConfigVisibility() const;
 
 	// Check if the config file has an entry for this property
-	bool DoesConfigFileHaveEntryForProperty();
+	bool DoesConfigFileHaveEntryForProperty() const;
 	// Cached value of the above, as we use this for widget visibility callbacks.
 	bool bCachedConfigHasPropertyValue;
 
 	// The object which holds the property we are editing
 	UPropertyConfigFileDisplayRow* PropertyOwnerDisplayObject;
 
+	FConfigCacheIni* ConfigSystem;
 };
 
 
@@ -208,8 +210,11 @@ bool SConfigPropertyCell::HandleDisplayedValueWidgetEnabled() const
 
 FReply SConfigPropertyCell::HandleAddPropertyToConfigClicked()
 {
-	PropertyOwnerDisplayObject->TryUpdateDefaultConfigFile(PropertyOwnerDisplayObject->ConfigFileName);
 	bCachedConfigHasPropertyValue = true;
+
+	// force a "OnValueChanged" in the customization here by triggering a PropertyChanged event
+	FPropertyChangedEvent GeneratedOutputChangedEvent(PropertyOwnerDisplayObject->ExternalProperty.Get(), EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(PropertyOwnerDisplayObject->TempConfigObject.Get(), GeneratedOutputChangedEvent);
 
 	return FReply::Handled();
 }
@@ -223,16 +228,16 @@ EVisibility SConfigPropertyCell::GetAddPropertyToConfigButtonVisibility() const
 
 FReply SConfigPropertyCell::HandleRemovePropertyFromConfigClicked()
 {
-	// This needs work...
+	// remove the property from the layer
 	UClass* OwnerClass = PropertyOwnerDisplayObject->ExternalProperty->GetOwnerClass();
 	FString SectionName = OwnerClass->GetPathName();
 	FString PropertyName = PropertyOwnerDisplayObject->ExternalProperty->GetName();
+	GConfig->ResetKeyInSectionOfStaticLayer(*SectionName, *PropertyName, OwnerClass->GetConfigName(), PropertyOwnerDisplayObject->NormalizedConfigFileName, true);
 
-	// This...
-	GConfig->RemoveKey(*SectionName, *PropertyName, PropertyOwnerDisplayObject->ConfigFileName);
+	// Update the CDO, as this change might have had an impact on it's value.
+	OwnerClass->GetDefaultObject()->ReloadConfig();
 
-	// ... really oughta affect this...
-	PropertyOwnerDisplayObject->TryUpdateDefaultConfigFile(PropertyOwnerDisplayObject->ConfigFileName);
+	bCachedConfigHasPropertyValue = false;
 
 	return FReply::Handled();
 }
@@ -240,19 +245,27 @@ FReply SConfigPropertyCell::HandleRemovePropertyFromConfigClicked()
 
 EVisibility SConfigPropertyCell::GetRemovePropertyFromConfigVisibility() const
 {
-	/* Technical limitations of UObjects and Config make this difficult. Hopefully we can add it at some point. */
-	return EVisibility::Collapsed;
+	return DoesConfigFileHaveEntryForProperty() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 
-bool SConfigPropertyCell::DoesConfigFileHaveEntryForProperty()
+bool SConfigPropertyCell::DoesConfigFileHaveEntryForProperty() const
 {
 	UClass* OwnerClass = PropertyOwnerDisplayObject->ExternalProperty->GetOwnerClass();
 	FString SectionName = OwnerClass->GetPathName();
-	FString PropertyName = PropertyOwnerDisplayObject->ExternalProperty->GetName();
-	
-	FString TempValue;
-	return GConfig->GetString(*SectionName, *PropertyName, TempValue, PropertyOwnerDisplayObject->ConfigFileName);
+	FName PropertyName = PropertyOwnerDisplayObject->ExternalProperty->GetFName();
+
+	if (const FConfigBranch* Branch = GConfig->FindBranch(*OwnerClass->GetConfigName(), OwnerClass->GetConfigName()))
+	{
+		if (const FConfigCommandStream* Layer = Branch->GetStaticLayer(PropertyOwnerDisplayObject->NormalizedConfigFileName))
+		{
+			if (const FConfigCommandStreamSection* Sec = Layer->Find(SectionName))
+			{
+				return Sec->Contains(PropertyName);
+			}
+		}
+	}
+	return false;
 }
 
 

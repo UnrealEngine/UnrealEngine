@@ -15,6 +15,8 @@ class ISourceControlProvider;
 
 void UPropertyConfigFileDisplayRow::InitWithConfigAndProperty(const FString& InConfigFileName, FProperty* InEditProperty)
 {
+	// cache both relative (../../../Proj/Config/Foo.ini) and absolute paths (D:\UE\Proj\Config\Foo.ini) 
+	NormalizedConfigFileName = InConfigFileName;
 	ConfigFileName = FPaths::ConvertRelativePathToFull(InConfigFileName);
 	ExternalProperty = InEditProperty;
 
@@ -44,7 +46,8 @@ void UPropertyConfigFileDisplayRow::InitWithConfigAndProperty(const FString& InC
 			}
 			else
 			{
-				bIsFileWritable = false;
+				// if the file is not in source control, it is "writeable" ie createable
+				bIsFileWritable = true;
 			}
 		}
 	}

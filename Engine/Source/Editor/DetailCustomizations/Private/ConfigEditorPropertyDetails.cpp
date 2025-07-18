@@ -100,38 +100,15 @@ void FConfigPropertyHelperDetails::OnPropertyValueChanged(UObject* Object, FProp
 		{
 			const FString& ConfigIniName = *FileName;
 
-			// We should set this up to work with the UObject Config system, its difficult as the outer object isnt of the same type
-			// create a sandbox FConfigCache
-			FConfigCacheIni Config(EConfigCacheType::Temporary);
-
-			// add an empty file to the config so it doesn't read in the original file (see FConfigCacheIni.Find())
-			FConfigFile& NewFile = Config.Add(ConfigIniName, FConfigFile());
+			// @todo everywhere in this code - check platform and swap Config system!
 
 			// save the object properties to this file
-			OriginalProperty->GetOwnerClass()->GetDefaultObject()->SaveConfig(CPF_Config, *ConfigIniName, &Config);
-
-			// Take the saved section for this object and have the config system process and write out the one property we care about.
-			TArray<FString> Keys;
-			NewFile.GetKeys(Keys);
-
-			const FString SectionName = Keys[0];
-			const FString PropertyName = ConfigEditorCopyOfEditProperty->GetName();
-			FString	Value;
-			ConfigEditorCopyOfEditProperty->ExportText_InContainer(0, Value, Object, Object, Object, 0);
-			NewFile.SetString(*SectionName, *PropertyName, *Value);
-			GConfig->SetString(*SectionName, *PropertyName, *Value, ConfigIniName);
-
-			NewFile.UpdateSinglePropertyInSection(*ConfigIniName, *PropertyName, *SectionName);
-
-			// reload the file, so that it refresh the cache internally.
-			if (GConfig->FindConfigFile(ConfigIniName))
-			{
-				FConfigContext::ForceReloadIntoGConfig().Load(*OriginalProperty->GetOwnerClass()->ClassConfigName.ToString());
-			}
-			else
-			{
-				FConfigCacheIni::ClearOtherPlatformConfigs();
-			}
+			UObject::FSaveConfigContext Context;
+			Context.Filename = ConfigIniName;
+			Context.bSaveToLayer = true;
+			Context.SinglePropertyName = OriginalProperty->GetFName();
+			Context.OverrideConfigSectionName = OriginalProperty->GetOwnerClass()->GetPathName();
+			Object->SaveConfig(Context);
 
 			// Update the CDO, as this change might have had an impact on it's value.
 			OriginalProperty->GetOwnerClass()->GetDefaultObject()->ReloadConfig();
@@ -140,9 +117,9 @@ void FConfigPropertyHelperDetails::OnPropertyValueChanged(UObject* Object, FProp
 }
 
 
-void FConfigPropertyHelperDetails::AddEditablePropertyForConfig(IDetailLayoutBuilder& DetailBuilder, const UPropertyConfigFileDisplayRow* ConfigFilePropertyRowObj)
+void FConfigPropertyHelperDetails::AddEditablePropertyForConfig(IDetailLayoutBuilder& DetailBuilder, UPropertyConfigFileDisplayRow* ConfigFilePropertyRowObj)
 {
-	AssociatedConfigFileAndObjectPairings.Add(ConfigFilePropertyRowObj->ConfigFileName, (UObject*)ConfigFilePropertyRowObj);
+	AssociatedConfigFileAndObjectPairings.Add(ConfigFilePropertyRowObj->NormalizedConfigFileName, (UObject*)ConfigFilePropertyRowObj);
 
 	// Add the properties to a property table so we can edit these.
 	IDetailCategoryBuilder& TempCategory = DetailBuilder.EditCategory("TempCategory");
@@ -150,16 +127,31 @@ void FConfigPropertyHelperDetails::AddEditablePropertyForConfig(IDetailLayoutBui
 	UObject* ConfigEntryObject = StaticDuplicateObject(ConfigEditorPropertyViewCDO, GetTransientPackage(), *(ConfigFilePropertyRowObj->ConfigFileName + TEXT("_cdoDupe_") + ConfigEditorPropertyViewCDO->GetName()));
 	ConfigEntryObject->AddToRoot();
 
+	ConfigFilePropertyRowObj->TempConfigObject = ConfigEntryObject;
+
+
 	FString ExistingConfigEntryValue;
 	FString SectionName = OriginalProperty->GetOwnerClass()->GetPathName();
-	FString PropertyName = ConfigEditorCopyOfEditProperty->GetName();
-	if (GConfig->GetString(*SectionName, *PropertyName, ExistingConfigEntryValue, ConfigFilePropertyRowObj->ConfigFileName))
+	FString ConfigName = OriginalProperty->GetOwnerClass()->GetConfigName();
+	FName PropertyName = ConfigEditorCopyOfEditProperty->GetFName();
+
+
+	if (const FConfigBranch* Branch = GConfig->FindBranch(*ConfigName, ConfigName))
 	{
-		ConfigEditorCopyOfEditProperty->ImportText_InContainer(*ExistingConfigEntryValue, ConfigEntryObject, nullptr, 0);
+		if (const FConfigCommandStream* Layer = Branch->GetStaticLayer(ConfigFilePropertyRowObj->NormalizedConfigFileName))
+		{
+			if (const FConfigCommandStreamSection* Sec = Layer->Find(SectionName))
+			{
+				if (const FConfigValue* Value = Sec->Find(PropertyName))
+				{
+					ConfigEditorCopyOfEditProperty->ImportText_InContainer(*Value->GetValueForWriting(), ConfigEntryObject, nullptr, 0);
+				}
+			}
+		}
 	}
 
 	// Cache a reference for future usage.
-	ConfigFileAndPropertySourcePairings.Add(ConfigFilePropertyRowObj->ConfigFileName, (UObject*)ConfigEntryObject);
+	ConfigFileAndPropertySourcePairings.Add(ConfigFilePropertyRowObj->NormalizedConfigFileName, (UObject*)ConfigEntryObject);
 
 	// We need to add a property row for each config file entry. 
 	// This allows us to have an editable widget for each config file.

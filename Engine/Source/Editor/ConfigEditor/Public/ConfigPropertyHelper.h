@@ -38,6 +38,9 @@ public:
 	UPROPERTY(Transient, Category = Helper, VisibleAnywhere)
 	FString ConfigFileName;
 
+	FString NormalizedConfigFileName;
+	TObjectPtr<UObject> TempConfigObject;
+
 	UPROPERTY(Transient, Category = Helper, EditAnywhere, meta=(EditCondition="bIsFileWritable"))
 	TFieldPath<FProperty> ExternalProperty;
 

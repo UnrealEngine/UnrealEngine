@@ -73,7 +73,7 @@ private:
 	//////////////////////////////////////////////////////////////////////////
 	/// Misc operations...
 private:
-	void AddEditablePropertyForConfig(IDetailLayoutBuilder& DetailBuilder, const class UPropertyConfigFileDisplayRow* ConfigFileProperty);
+	void AddEditablePropertyForConfig(IDetailLayoutBuilder& DetailBuilder, class UPropertyConfigFileDisplayRow* ConfigFileProperty);
 
 
 	//////////////////////////////////////////////////////////////////////////
