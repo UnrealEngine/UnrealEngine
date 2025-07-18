@@ -548,6 +548,12 @@ RENDERCORE_API bool DoesRuntimeSupportOnePassPointLightShadows(EShaderPlatform P
  */
 RENDERCORE_API bool AllowTranslucencyPerObjectShadows(const FStaticShaderPlatform Platform);
 
+/**
+* Read-only switch to check if compiling explicit 128BitRT BasePass Pixel Shaders is allowed
+* They are infrequently necessary, and can save 50k shaders / 15 MiB / platform on large projects
+* Check bRequiresExplicit128bitRT in a platform's DataDrivenPlatformInfo.ini to see if that platform requires explicit 128Bit shaders
+*/
+RENDERCORE_API bool Allow128BitBasePassPSCompilation(const FStaticShaderPlatform Platform);
 
 /**Note, this should only be used when a platform requires special shader compilation for 32 bit pixel format render targets.
 Does not replace pixel format associations across the board**/

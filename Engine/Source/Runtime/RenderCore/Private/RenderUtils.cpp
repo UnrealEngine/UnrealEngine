@@ -1670,6 +1670,12 @@ RENDERCORE_API bool AllowTranslucencyPerObjectShadows(const FStaticShaderPlatfor
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) && GAllowTranslucencyShadowsInProject != 0;
 }
 
+RENDERCORE_API bool Allow128BitBasePassPSCompilation(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.128BitBPPSCompilation.Allow"));
+	return PerPlatformCVar.Get(Platform);
+}
+
 RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault()
 {
 	return GRayTracingProxiesProjectEnabled;

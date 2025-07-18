@@ -117,6 +117,13 @@ static TAutoConsoleVariable<int32> CVarPSOPrecacheAlphaColorChannel(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<bool> CVarAllow128BitBPPSCompilation(
+	TEXT("r.128BitBPPSCompilation.Allow"),
+	true,
+	TEXT("Whether or not to allow 128 Bit BasePass Pixel Shader compilation on platforms which require them.\n"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+);
+
 // Scene color alpha is used during scene captures and planar reflections.  1 indicates background should be shown, 0 indicates foreground is fully present.
 static const float kSceneColorClearAlpha = 1.0f;
 
@@ -178,7 +185,8 @@ F128BitRTBasePassPS::F128BitRTBasePassPS(const ShaderMetaType::CompiledShaderIni
 
 bool F128BitRTBasePassPS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	return FDataDrivenShaderPlatformInfo::GetRequiresExplicit128bitRT(Parameters.Platform);
+	return FDataDrivenShaderPlatformInfo::GetRequiresExplicit128bitRT(Parameters.Platform) && 
+		   Allow128BitBasePassPSCompilation(Parameters.Platform);
 }
 
 void F128BitRTBasePassPS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
