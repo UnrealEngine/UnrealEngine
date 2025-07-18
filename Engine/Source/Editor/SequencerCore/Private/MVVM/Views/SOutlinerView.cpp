@@ -1037,9 +1037,13 @@ bool ShouldExpand(const TArrayView<const TWeakViewModelPtr<IOutlinerExtension>>&
 		{
 			for (const TViewModelPtr<IOutlinerExtension>& Child : SelectedItem.AsModel()->GetChildrenOfType<IOutlinerExtension>())
 			{
-				if (!Child->IsExpanded())
+				FViewModelListIterator ChildChildren = Child.AsModel()->GetChildren(EViewModelListType::Outliner);
+				if (ChildChildren)
 				{
-					return true;
+					if (!Child->IsExpanded())
+					{
+						return true;
+					}
 				}
 			}
 		}
