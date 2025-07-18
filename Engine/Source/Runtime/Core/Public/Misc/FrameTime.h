@@ -324,3 +324,10 @@ inline FString LexToString(const FFrameTime InTime)
 {
 	return FString::Printf(TEXT("Frame: %d Subframe: %f"), InTime.GetFrame().Value, InTime.GetSubFrame());
 }
+
+/** Convert a FFrameTime into a string */
+inline FString LexToShortString(const FFrameTime InTime)
+{
+	return FString::Printf(TEXT("%d.%f"), InTime.GetFrame().Value, InTime.GetSubFrame());
+}
+

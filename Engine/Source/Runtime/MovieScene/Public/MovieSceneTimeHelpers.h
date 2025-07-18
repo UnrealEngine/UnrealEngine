@@ -410,3 +410,24 @@ inline FString LexToString(const TRange<FFrameNumber>& InRange)
 		*FString::Printf(TEXT("%i)"), SourceUpper.GetValue().Value)
 	);
 }
+
+inline FString LexToString(const TRange<FFrameTime>& InRange)
+{
+	TRangeBound<FFrameTime> SourceLower = InRange.GetLowerBound();
+	TRangeBound<FFrameTime> SourceUpper = InRange.GetUpperBound();
+
+	return *FString::Printf(TEXT("%s,%s"),
+		SourceLower.IsOpen() ?
+		TEXT("[-inf") :
+		SourceLower.IsInclusive() ?
+		*FString::Printf(TEXT("[%s"), *LexToShortString(SourceLower.GetValue())) :
+		*FString::Printf(TEXT("(%s"), *LexToShortString(SourceLower.GetValue())),
+
+		SourceUpper.IsOpen() ?
+		TEXT("+inf]") :
+		SourceUpper.IsInclusive() ?
+		*FString::Printf(TEXT("%s]"), *LexToShortString(SourceUpper.GetValue())) :
+		*FString::Printf(TEXT("%s)"), *LexToShortString(SourceUpper.GetValue()))
+	);
+}
+
