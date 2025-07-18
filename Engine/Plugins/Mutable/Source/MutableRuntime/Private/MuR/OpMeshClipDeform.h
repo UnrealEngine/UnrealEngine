@@ -172,9 +172,6 @@ namespace mu
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateVertexQueryData);
 
-			ShapeNormals.SetNum(ShapeVertexCount);
-			ShapeWeights.SetNum(ShapeVertexCount);
-
 			UntypedMeshBufferIteratorConst ItPositionBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
 			UntypedMeshBufferIteratorConst ItNormalBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 			UntypedMeshBufferIteratorConst ItUvsBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::TexCoords);
@@ -222,6 +219,7 @@ namespace mu
 			}
 	
 			// Don't try to use the buffer directly for weights since we only need a component.
+			ShapeWeights.SetNum(ShapeVertexCount);
 			UntypedMeshBufferIteratorConst ItUvs = ItUvsBegin;
 			for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
 			{
@@ -236,8 +234,6 @@ namespace mu
 		TArray<UE::Geometry::FIndex3i> ShapeTriangles;
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateTriangleQueryData);
-
-			ShapeTriangles.SetNum(ShapeTriangleCount);
 
 			const UntypedMeshBufferIteratorConst ItIndicesBegin(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 
@@ -254,6 +250,7 @@ namespace mu
 			}
 			else
 			{
+				ShapeTriangles.SetNum(ShapeTriangleCount);
 				UntypedMeshBufferIteratorConst ItIndices = ItIndicesBegin;
 				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
 				{
@@ -271,11 +268,7 @@ namespace mu
 				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(ShapeTriangles.GetData(), ShapeTriangles.Num());
 			}
 		}
-
-		ShapeMeshDescriptor.Positions = TArrayView<const FVector3f>(ShapePositions.GetData(), ShapePositions.Num());
-		ShapeMeshDescriptor.Normals = TArrayView<const FVector3f>(ShapeNormals.GetData(), ShapeNormals.Num());
-		ShapeMeshDescriptor.Weights = TArrayView<const float>(ShapeWeights.GetData(), ShapeWeights.Num());
-
+		
 		// Update the result mesh positions
 		int32 MeshVertexCount = BaseMesh->GetVertexCount();
 
