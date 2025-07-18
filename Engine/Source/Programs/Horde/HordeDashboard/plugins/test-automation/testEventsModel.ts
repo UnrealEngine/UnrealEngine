@@ -30,7 +30,8 @@ export enum EventLevel {
 
 /// Known property types
 export enum LogPropertyType {
-    ImageCompare = "Image Compare"
+    ImageCompare = "Image Compare",
+    Artifacts = "Artifacts"
 }
 
 /// Image Compare detailed properties
@@ -57,4 +58,9 @@ export type ImageCompare = {
 
     //** The path to the json report associated with the image from the artifacts */
     difference_report?: string;
+}
+
+/// Artifacts detailed properties
+export type Artifacts = {
+    [Key in string]: string | undefined;
 }

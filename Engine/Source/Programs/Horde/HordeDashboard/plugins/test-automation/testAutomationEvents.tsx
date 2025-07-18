@@ -1,5 +1,5 @@
 import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
-import { EventEntry, EventLevel, ImageCompare, LogPropertyType } from "./testEventsModel";
+import { Artifacts, EventEntry, EventLevel, ImageCompare, LogPropertyType } from "./testEventsModel";
 import { TestPhaseOutcome } from "./api";
 import { memo, useCallback, useEffect, useState } from "react";
 import { ArtifactFactory, DeviceRef, TestPhaseStatus } from "./testData";
@@ -7,7 +7,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { DashboardPreference } from "horde/backend/Api";
 import { isBright } from "horde/base/utilities/colors";
-import { styles } from "./testAutomationCommon";
+import { PhaseArtifactsModal, styles } from "./testAutomationCommon";
 
 let eventStyles: any = undefined;
 export const getEventStyling = () => {
@@ -101,7 +101,7 @@ const Event: React.FC<{ entry: EventEntry, phase: TestPhaseStatus }> = memo(({en
 const EventTypeChooser = (property: string | number | Record<string, string | number | undefined>, phase: TestPhaseStatus): JSX.Element | undefined => {
     switch (property["$type"]) {
         case LogPropertyType.ImageCompare:
-            return <ImageComparer imageCompare={property as ImageCompare} phase={phase} />
+            return <ImageComparer key={`ic-${property["$text"]}`} imageCompare={property as ImageCompare} phase={phase} />
     }
 
     return;
@@ -142,15 +142,20 @@ const DeviceItem = (device: DeviceRef): JSX.Element => {
             </HoverCard>
 }
 
-export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?: () => void}> = ({phase, onEventsLoaded}) => {
+export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void}> = ({phase, onEventsLoaded}) => {
     const [events, setEvents] = useState<EventEntry[] | undefined>(undefined);
     const [filterError, setFilterError] = useState<boolean>(true);
     const [filterWarning, setFilterWarning] = useState<boolean>(true);
     const [filterInfo, setFilterInfo] = useState<boolean>(false);
+    const [artifacts, setArtifacts] = useState<string[] | undefined>(undefined);
+    const [artifactModal, setArtifactModal] = useState<boolean>(false);
 
     useEffect(() => {
         // reset events and filtering
-        if (events !== undefined) setEvents(undefined);
+        if (events !== undefined) {
+            setEvents(undefined);
+            setArtifacts(undefined);
+        }
         if (!filterInfo && phase.outcome !== TestPhaseOutcome.Failed) {
             setFilterInfo(true);
         }
@@ -161,7 +166,44 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
     }, [phase]);
 
     useEffect(() => {
-        if (events) onEventsLoaded?.();
+        if (events) onEventsLoaded?.(events);
+    }, [events]);
+
+    const collectPhaseArtifacts = useCallback((): string[] | undefined => {
+        if (!events) return;
+        // collect artifact references
+        const artifacts: string[] = [];
+        // phase log
+        const logPath = phase.devices.length && phase.devices[0].logPath;
+        if (logPath) artifacts.push(logPath);
+        // parse event properties
+        events.forEach(entry => {
+            if (!!entry.properties) {
+                Object.values(entry.properties).forEach(property => {
+                    if (!property) return;
+                    switch (property["$type"]) {
+                        case LogPropertyType.ImageCompare:
+                            const imageCompare = property as ImageCompare;
+                            if (imageCompare.approved) artifacts.push(imageCompare.approved);
+                            if (imageCompare.approved_metadata) artifacts.push(imageCompare.approved_metadata);
+                            if (imageCompare.unapproved) artifacts.push(imageCompare.unapproved);
+                            if (imageCompare.unapproved_metadata) artifacts.push(imageCompare.unapproved_metadata);
+                            if (imageCompare.difference) artifacts.push(imageCompare.difference);
+                            if (imageCompare.difference_report) artifacts.push(imageCompare.difference_report);
+                            break;
+
+                        case LogPropertyType.Artifacts:
+                            const artifactsProp = property as Artifacts
+                            Object.entries(artifactsProp).forEach(([key, value]) => {
+                                if (!value || key.startsWith('$')) return;
+                                artifacts.push(value);
+                            });
+                            break;
+                    }
+                });
+            }
+        });
+        return artifacts;
     }, [events]);
 
     const isEntryNeedDisplay = useCallback((event: EventEntry): boolean => {
@@ -186,6 +228,9 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                         <Spinner size={SpinnerSize.medium} />
                     </Stack>
                 }
+                {!! events && artifactModal && artifacts &&
+                    <PhaseArtifactsModal phase={phase} artifactPaths={artifacts} onClose={() => setArtifactModal(false)}/>
+                }
                 {!!events &&
                     <Stack style={{overflow: 'hidden'}} tokens={{childrenGap: 3}} grow>
                         <Stack style={{borderWidth: '0px 0px 1px 0px', borderColor: borderColor, borderStyle: 'solid', paddingBottom: 2}} horizontal tokens={{childrenGap: 8}} disableShrink>
@@ -204,9 +249,15 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                                 <Checkbox styles={styles.defaultCheckbox} label="Info" checked={filterInfo} onChange={(_: any, checked?: boolean) => setFilterInfo(!!checked)} disabled={!events.length}/>
                             </Stack>
                             <Stack horizontalAlign="end">
-                                <DefaultButton disabled={true} style={{ fontSize: 11, padding: 0, height: 18, color: 'white' }} title="Unavailable"
+                                <DefaultButton disabled={artifacts && artifacts.length === 0} style={{ fontSize: 11, padding: 0, height: 18, color: 'white', backgroundColor: artifacts && artifacts.length === 0 ? undefined : styles.defaultButton.backgroundColor }}
                                     onClick={(ev) => {
                                         ev.stopPropagation();
+                                        let collectedArtifacts = artifacts;
+                                        if (!collectedArtifacts) {
+                                            collectedArtifacts = collectPhaseArtifacts();
+                                            setArtifacts(collectedArtifacts);
+                                        }
+                                        if (collectedArtifacts && collectedArtifacts.length > 0) setArtifactModal(true);
                                     }}>Artifacts</DefaultButton>
                             </Stack>
                         </Stack>

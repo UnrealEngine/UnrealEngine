@@ -15,6 +15,7 @@ import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
 import { getEventStyling, PhaseEventsPane } from "./testAutomationEvents";
 import { comparisonContext, PhaseComparisonPane } from "./testAutomationPhaseCompare";
+import { EventEntry } from "./testEventsModel";
 
 const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
@@ -48,7 +49,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
             </Stack>
 });
 
-const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: () => void, handler: TestDataHandler }> = memo(({ phase, onEventsLoaded, handler }) => {
+const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void, handler: TestDataHandler }> = memo(({ phase, onEventsLoaded, handler }) => {
     const [sessionId, setSessionId] = useState<string | undefined>();
     const [comparison, setComparison] = useState<boolean>(comparisonContext.isEnable);
 
