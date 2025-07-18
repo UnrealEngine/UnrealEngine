@@ -41,6 +41,6 @@ void FVulkanLayout::Compile(FVulkanDescriptorSetLayoutMap& DSetLayoutMap)
 		PipelineLayoutCreateInfo.setLayoutCount = LayoutHandles.Num();
 		PipelineLayoutCreateInfo.pSetLayouts = LayoutHandles.GetData();
 		//PipelineLayoutCreateInfo.pushConstantRangeCount = 0;
-		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(Device->GetInstanceHandle(), &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLayout));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(Device->GetHandle(), &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLayout));
 	}
 }

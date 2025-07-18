@@ -261,7 +261,7 @@ VkDeviceAddress FVulkanUniformBuffer::GetDeviceAddress() const
 	VkBufferDeviceAddressInfo BufferInfo;
 	ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
 	BufferInfo.buffer = GetBufferHandle();
-	VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetInstanceHandle(), &BufferInfo);
+	VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetHandle(), &BufferInfo);
 	BufferAddress += GetOffset();
 	return BufferAddress;
 }

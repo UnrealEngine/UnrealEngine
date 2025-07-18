@@ -41,9 +41,8 @@ void FVulkanCommandBuffer::AllocMemory()
 	CreateCmdBufInfo.commandBufferCount = 1;
 	CreateCmdBufInfo.commandPool = CommandBufferPool.GetHandle();
 
-	VERIFYVULKANRESULT(VulkanRHI::vkAllocateCommandBuffers(Device.GetInstanceHandle(), &CreateCmdBufInfo, &CommandBufferHandle));
+	VERIFYVULKANRESULT(VulkanRHI::vkAllocateCommandBuffers(Device.GetHandle(), &CreateCmdBufInfo, &CommandBufferHandle));
 
-	bNeedsDynamicStateSet = 1;
 	bHasPipeline = 0;
 	bHasViewport = 0;
 	bHasScissor = 0;
@@ -66,7 +65,7 @@ void FVulkanCommandBuffer::FreeMemory()
 	// Assumes we are inside a lock for the pool
 	check(State != EState::NotAllocated);
 	check(CommandBufferHandle != VK_NULL_HANDLE);
-	VulkanRHI::vkFreeCommandBuffers(Device.GetInstanceHandle(), CommandBufferPool.GetHandle(), 1, &CommandBufferHandle);
+	VulkanRHI::vkFreeCommandBuffers(Device.GetHandle(), CommandBufferPool.GetHandle(), 1, &CommandBufferHandle);
 	CommandBufferHandle = VK_NULL_HANDLE;
 
 	DEC_DWORD_STAT(STAT_VulkanNumCmdBuffers);
@@ -200,8 +199,6 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 		BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
 	}
 
-	bNeedsDynamicStateSet = true;
-
 #if RHI_NEW_GPU_PROFILER
 	if (OptionalQueryPool)
 	{
@@ -286,7 +283,7 @@ FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVul
 	ZeroVulkanStruct(CmdPoolInfo, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
 	CmdPoolInfo.queueFamilyIndex = InQueue.GetFamilyIndex();
 	CmdPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; // :todo: Investigate use of VK_COMMAND_POOL_CREATE_TRANSIENT_BIT?
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateCommandPool(Device.GetInstanceHandle(), &CmdPoolInfo, VULKAN_CPU_ALLOCATOR, &Handle));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateCommandPool(Device.GetHandle(), &CmdPoolInfo, VULKAN_CPU_ALLOCATOR, &Handle));
 }
 
 FVulkanCommandBufferPool::~FVulkanCommandBufferPool()
@@ -303,7 +300,7 @@ FVulkanCommandBufferPool::~FVulkanCommandBufferPool()
 		delete CmdBuffer;
 	}
 
-	VulkanRHI::vkDestroyCommandPool(Device.GetInstanceHandle(), Handle, VULKAN_CPU_ALLOCATOR);
+	VulkanRHI::vkDestroyCommandPool(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 	Handle = VK_NULL_HANDLE;
 }
 
@@ -314,7 +311,7 @@ void FVulkanCommandBufferPool::FreeUnusedCmdBuffers(FVulkanQueue* InQueue, bool 
 	
 	if (bTrimMemory)
 	{
-		VulkanRHI::vkTrimCommandPool(Device.GetInstanceHandle(), Handle, 0);
+		VulkanRHI::vkTrimCommandPool(Device.GetHandle(), Handle, 0);
 		return;
 	}
 

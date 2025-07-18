@@ -15,11 +15,11 @@
 #define VULKAN_PSO_CACHE_DEBUG 0
 #define VULKAN_USE_SHADERKEYS 1
 class FVulkanDevice;
-class FVulkanRHIGraphicsPipelineState;
+class FVulkanGraphicsPipelineState;
 
 
-using FVulkanRHIGraphicsPipelineStateLRU = TDoubleLinkedList<FVulkanRHIGraphicsPipelineState*>;
-using FVulkanRHIGraphicsPipelineStateLRUNode = FVulkanRHIGraphicsPipelineStateLRU::TDoubleLinkedListNode;
+using FVulkanGraphicsPipelineStateLRU = TDoubleLinkedList<FVulkanGraphicsPipelineState*>;
+using FVulkanGraphicsPipelineStateLRUNode = FVulkanGraphicsPipelineStateLRU::TDoubleLinkedListNode;
 
 
 class FVulkanPSOKey : public TDataKey<FVulkanPSOKey, true> {};
@@ -55,7 +55,7 @@ inline uint64 GetShaderKeyForGfxStage(const FBoundShaderStateInput& BSI, ShaderS
 
 
 void GetVulkanGfxShaders(const FBoundShaderStateInput& BSI, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
-void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanRHIGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
+void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
 
 
 
@@ -520,9 +520,9 @@ private:
 	FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
 	FVulkanComputePipeline* RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI);
 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
-	bool CreateGfxPipelineFromEntry(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
-	VkResult CreateVKPipeline(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+	VkResult CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless);
 	FVulkanComputePipeline* CreateComputePipelineFromShader(FVulkanComputeShader* Shader);
@@ -531,14 +531,14 @@ private:
 	void TickLRU();
 	bool LRUEvictImmediately();
 	void LRUTrim(uint32 nSpaceNeeded);
-	void LRUAdd(FVulkanRHIGraphicsPipelineState* PSO);
-	void LRUTouch(FVulkanRHIGraphicsPipelineState* PSO);
+	void LRUAdd(FVulkanGraphicsPipelineState* PSO);
+	void LRUTouch(FVulkanGraphicsPipelineState* PSO);
 	bool LRUEvictOne(bool bOnlyOld = false);
 	void LRURemoveAll();
 	void LRUDump();
 	void LRUDebugEvictAll(); //evict all that are safe to evict without stalling..
-	void LRURemove(FVulkanRHIGraphicsPipelineState* PSO);
-	void LRUCheckNotInside(FVulkanRHIGraphicsPipelineState* PSO);
+	void LRURemove(FVulkanGraphicsPipelineState* PSO);
+	void LRUCheckNotInside(FVulkanGraphicsPipelineState* PSO);
 
 
 	FVulkanDevice* Device;
@@ -593,11 +593,11 @@ private:
 
 
 	FCriticalSection GraphicsPSOLockedCS;
-	TMap<FVulkanPSOKey, FVulkanRHIGraphicsPipelineState*> GraphicsPSOLockedMap;
+	TMap<FVulkanPSOKey, FVulkanGraphicsPipelineState*> GraphicsPSOLockedMap;
 
 		
 	FCriticalSection LRUCS;
-	FVulkanRHIGraphicsPipelineStateLRU LRU;
+	FVulkanGraphicsPipelineStateLRU LRU;
 	uint32 LRUUsedPipelineSize = 0;
 	uint32 LRUUsedPipelineCount = 0;
 	uint32 LRUUsedPipelineMax = 0;
@@ -605,7 +605,7 @@ private:
 	bool bUseLRU = true;
 	friend class FVulkanDynamicRHI;
 	friend class FVulkanCommandListContext;
-	friend class FVulkanRHIGraphicsPipelineState;
+	friend class FVulkanGraphicsPipelineState;
 
 	struct FVulkanLRUCacheFile
 	{
@@ -665,7 +665,7 @@ public:
 		{
 			if (ImmediateDestroy)
 			{
-				VulkanRHI::vkDestroyPipeline(Device->GetInstanceHandle(), Pipeline, VULKAN_CPU_ALLOCATOR);
+				VulkanRHI::vkDestroyPipeline(Device->GetHandle(), Pipeline, VULKAN_CPU_ALLOCATOR);
 			}
 			else
 			{
@@ -684,7 +684,7 @@ protected:
 	FVulkanLayout* Layout; /*owned by FVulkanPipelineStateCacheManager, do not delete yourself !*/
 
 	friend class FVulkanPipelineStateCacheManager;
-	friend class FVulkanRHIGraphicsPipelineState;
+	friend class FVulkanGraphicsPipelineState;
 	friend class FVulkanComputePipelineDescriptorState;
 };
 
@@ -718,11 +718,11 @@ protected:
 	const bool bUsesBindless;
 };
 
-class FVulkanRHIGraphicsPipelineState : public FRHIGraphicsPipelineState
+class FVulkanGraphicsPipelineState : public FRHIGraphicsPipelineState
 {
 public:
-	FVulkanRHIGraphicsPipelineState(FVulkanDevice* Device, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
-	~FVulkanRHIGraphicsPipelineState();
+	FVulkanGraphicsPipelineState(FVulkanDevice* Device, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
+	~FVulkanGraphicsPipelineState();
 
 	inline const FVulkanVertexInputStateInfo& GetVertexInputState() const
 	{
@@ -801,7 +801,7 @@ public:
 	const FVulkanRenderPass* RenderPass;
 
 
-	FVulkanRHIGraphicsPipelineStateLRUNode* LRUNode = nullptr;
+	FVulkanGraphicsPipelineStateLRUNode* LRUNode = nullptr;
 	uint32 LRUFrame = UINT32_MAX;
 	uint32 PipelineCacheSize = UINT32_MAX;
 	uint64	PrecacheKey;// hash of elements relevant to the PSO cache
@@ -832,5 +832,5 @@ struct TVulkanResourceTraits<class FRHIComputePipelineState>
 template<>
 struct TVulkanResourceTraits<FRHIGraphicsPipelineState>
 {
-	typedef FVulkanRHIGraphicsPipelineState TConcreteType;
+	typedef FVulkanGraphicsPipelineState TConcreteType;
 };

@@ -65,7 +65,7 @@ FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulka
 	, Device(InDevice)
 	, bUseTimelineSemaphores(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore&& GAllowTimelineSemaphores)
 {
-	VulkanRHI::vkGetDeviceQueue(Device.GetInstanceHandle(), FamilyIndex, QueueIndex, &Queue);
+	VulkanRHI::vkGetDeviceQueue(Device.GetHandle(), FamilyIndex, QueueIndex, &Queue);
 
 	FillSupportedStageBits();
 
@@ -366,7 +366,7 @@ void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFe
 
 	if (GWaitForIdleOnSubmit != 0)
 	{
-		VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device.GetInstanceHandle()));
+		VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device.GetHandle()));
 
 		if (Fence)
 		{
@@ -601,7 +601,7 @@ FVulkanDiagnosticBuffer::FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulka
 	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
 	CreateInfo.size = SizeInBytes;
 	CreateInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device.GetInstanceHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &Buffer));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device.GetHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &Buffer));
 
 	const VulkanRHI::EVulkanAllocationFlags MemoryFlags =
 		VulkanRHI::EVulkanAllocationFlags::Dedicated |
@@ -627,7 +627,7 @@ FVulkanDiagnosticBuffer::~FVulkanDiagnosticBuffer()
 {
 	if (Buffer != VK_NULL_HANDLE)
 	{
-		VulkanRHI::vkDestroyBuffer(Device.GetInstanceHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyBuffer(Device.GetHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
 		Buffer = VK_NULL_HANDLE;
 	}
 

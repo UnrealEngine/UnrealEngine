@@ -237,7 +237,7 @@ FVulkanComputePipeline::~FVulkanComputePipeline()
 	DEC_DWORD_STAT(STAT_VulkanNumComputePSOs);
 }
 
-FVulkanRHIGraphicsPipelineState::~FVulkanRHIGraphicsPipelineState()
+FVulkanGraphicsPipelineState::~FVulkanGraphicsPipelineState()
 {
 #if !UE_BUILD_SHIPPING
 	SGraphicsRHICount--;
@@ -255,7 +255,7 @@ FVulkanRHIGraphicsPipelineState::~FVulkanRHIGraphicsPipelineState()
 	}
 }
 
-void FVulkanRHIGraphicsPipelineState::GetOrCreateShaderModules(TRefCountPtr<FVulkanShaderModule> (&ShaderModulesOUT)[ShaderStage::NumGraphicsStages], FVulkanShader*const* Shaders)
+void FVulkanGraphicsPipelineState::GetOrCreateShaderModules(TRefCountPtr<FVulkanShaderModule> (&ShaderModulesOUT)[ShaderStage::NumGraphicsStages], FVulkanShader*const* Shaders)
 {
 	for (int32 Index = 0; Index < ShaderStage::NumGraphicsStages; ++Index)
 	{
@@ -268,13 +268,13 @@ void FVulkanRHIGraphicsPipelineState::GetOrCreateShaderModules(TRefCountPtr<FVul
 	}
 }
 
-FVulkanShader::FSpirvCode FVulkanRHIGraphicsPipelineState::GetPatchedSpirvCode(FVulkanShader* Shader)
+FVulkanShader::FSpirvCode FVulkanGraphicsPipelineState::GetPatchedSpirvCode(FVulkanShader* Shader)
 {
 	check(Shader);
 	return Shader->GetPatchedSpirvCode(Desc, Layout);
 }
 
-void FVulkanRHIGraphicsPipelineState::PurgeShaderModules(FVulkanShader*const* Shaders)
+void FVulkanGraphicsPipelineState::PurgeShaderModules(FVulkanShader*const* Shaders)
 {
 	for (int32 Index = 0; Index < ShaderStage::NumGraphicsStages; ++Index)
 	{
@@ -316,13 +316,13 @@ FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager()
 	}
 	for (auto& Pair : DSetLayoutMap)
 	{
-		VulkanRHI::vkDestroyDescriptorSetLayout(Device->GetInstanceHandle(), Pair.Value.Handle, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyDescriptorSetLayout(Device->GetHandle(), Pair.Value.Handle, VULKAN_CPU_ALLOCATOR);
 	}
 
 	{
 		//TODO: Save PSOCache here?!
 		FScopedPipelineCache PipelineCacheExclusive = GlobalPSOCache.Get(EPipelineCacheAccess::Exclusive);
-		VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
 	}
 
 	{
@@ -330,7 +330,7 @@ FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager()
 		if (PipelineCacheExclusive.Get() != VK_NULL_HANDLE)
 		{
 			//If CurrentOpenedPSOCache is still valid then it has never received OnShaderPipelineCachePrecompilationComplete callback, so we are not going to save it's content to disk as it's most likely is incomplete at this point
-			VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
+			VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
 		}
 	}
 }
@@ -358,16 +358,16 @@ bool FVulkanPipelineStateCacheManager::Load(const TArray<FString>& CacheFilename
 
 				if (PipelineCacheExclusive.Get() == VK_NULL_HANDLE)
 				{
-					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
 				}
 				else
 				{
 					//TODO: assert on reopening the same cache twice?!
 					// if we have one already, create a temp one and merge it
 					VkPipelineCache TempPipelineCache;
-					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &TempPipelineCache));
-					VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), 1, &TempPipelineCache));
-					VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), TempPipelineCache, VULKAN_CPU_ALLOCATOR);
+					VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &TempPipelineCache));
+					VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), PipelineCacheExclusive.Get(), 1, &TempPipelineCache));
+					VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), TempPipelineCache, VULKAN_CPU_ALLOCATOR);
 				}
 
 				double EndTime = FPlatformTime::Seconds();
@@ -427,7 +427,7 @@ bool FVulkanPipelineStateCacheManager::Load(const TArray<FString>& CacheFilename
 	{
 		VkPipelineCacheCreateInfo PipelineCacheInfo;
 		ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
 	}
 
 	return bResult;
@@ -469,7 +469,7 @@ void FVulkanPipelineStateCacheManager::InitAndLoad(const TArray<FString>& CacheF
 	{
 		VkPipelineCacheCreateInfo PipelineCacheInfo;
 		ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
 	}
 }
 
@@ -521,7 +521,7 @@ void FVulkanPipelineStateCacheManager::OnShaderPipelineCacheOpened(FString const
 
 		VkPipelineCacheCreateInfo PipelineCacheInfo;
 		ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
 	}
 
 	if (PlatformFile.FileExists(*CompiledPSOCacheFolderName))
@@ -595,8 +595,8 @@ void FVulkanPipelineStateCacheManager::OnShaderPipelineCachePrecompilationComple
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCacheMerge);
 		FScopedPipelineCache GlobalPipelineCacheExclusive = GlobalPSOCache.Get(EPipelineCacheAccess::Exclusive);
 		FScopedPipelineCache CurrentPipelineCacheExclusive = CurrentPrecompilingPSOCache.Get(EPipelineCacheAccess::Exclusive);
-		VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetInstanceHandle(), GlobalPipelineCacheExclusive.Get(), 1, &CurrentPipelineCacheExclusive.Get()));
-		VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), CurrentPipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
+		VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), GlobalPipelineCacheExclusive.Get(), 1, &CurrentPipelineCacheExclusive.Get()));
+		VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), CurrentPipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
 
 		CurrentPipelineCacheExclusive.Get() = VK_NULL_HANDLE;
 	}
@@ -614,13 +614,13 @@ void FVulkanPipelineStateCacheManager::SavePSOCache(const FString& CacheFilename
 
 	// First save Device Cache
 	size_t Size = 0;
-	VERIFYVULKANRESULT(VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), &Size, nullptr));
+	VERIFYVULKANRESULT(VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), PipelineCacheExclusive.Get(), &Size, nullptr));
 	// 16 is HeaderSize + HeaderVersion
 	if (Size >= 16 + VK_UUID_SIZE)
 	{
 		TArray<uint8> DeviceCache;
 		DeviceCache.AddUninitialized(Size);
-		VkResult Result = VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), &Size, DeviceCache.GetData());
+		VkResult Result = VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), PipelineCacheExclusive.Get(), &Size, DeviceCache.GetData());
 		if (Result == VK_SUCCESS)
 		{
 			FString BinaryCacheFilename = FVulkanPlatform::CreatePSOBinaryCacheFilename(Device, CacheFilename);
@@ -639,10 +639,10 @@ void FVulkanPipelineStateCacheManager::SavePSOCache(const FString& CacheFilename
 			UE_LOG(LogVulkanRHI, Warning, TEXT("Failed to get Vulkan pipeline cache data. Error %d, %d bytes"), Result, Size);
 
 			//TODO: Resave it when we shutdown the manager?!
-			VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
+			VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), PipelineCacheExclusive.Get(), VULKAN_CPU_ALLOCATOR);
 			VkPipelineCacheCreateInfo PipelineCacheInfo;
 			ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
+			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheExclusive.Get()));
 		}
 		else
 		{
@@ -1200,7 +1200,7 @@ static FString GfxShaderHashesToString(FVulkanShader* Shaders[ShaderStage::NumGr
 	return ShaderHashes;
 }
 
-bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
 	VkPipeline* Pipeline = &PSO->VulkanPipeline;
 	const FGfxPipelineDesc* GfxEntry = &PSO->Desc;
@@ -1445,7 +1445,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGrap
 
 #if PLATFORM_ANDROID
 
-static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, VkPipelineCache DestPipelineCache, FRWLock& PipelineLock)
+static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, VkPipelineCache DestPipelineCache, FRWLock& PipelineLock)
 {
 	VkResult Result = VK_ERROR_INITIALIZATION_FAILED;
 	FVulkanShader::FSpirvCode VS = PSO->GetPatchedSpirvCode(Shaders[ShaderStage::Vertex]);
@@ -1464,9 +1464,9 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_ExternalInitialCache);
 		FRWScopeLock Lock(PipelineLock, SLT_Write);
 		size_t InitialCacheSize = 0;
-		VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), DestPipelineCache, &InitialCacheSize, nullptr);
+		VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), DestPipelineCache, &InitialCacheSize, nullptr);
 		InitialCacheData.SetNumUninitialized(InitialCacheSize);
-		VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), DestPipelineCache, &InitialCacheSize, InitialCacheData.GetData());
+		VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), DestPipelineCache, &InitialCacheSize, InitialCacheData.GetData());
 	}
 	FString FailLog;
 	LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, InitialCacheData, PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
@@ -1477,9 +1477,9 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_ExternalMergeResult);
 			FRWScopeLock Lock(PipelineLock, SLT_Write);
 			Result = VK_SUCCESS;
-			VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetInstanceHandle(), DestPipelineCache, 1, &LocalPipelineCache));
+			VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), DestPipelineCache, 1, &LocalPipelineCache));
 		}
-		VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
 	}
 	else
 	{
@@ -1489,7 +1489,7 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 }
 #endif
 
-VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
 	bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
 	if(FVulkanChunkedPipelineCacheManager::IsEnabled())
@@ -1499,10 +1499,10 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 		// Use chunk caching and bypass FVulkanPipelineStateCacheManager's PSO caching
 		// Placeholder PSO size - TODO: remove pipeline cache size stuff.	
 		PSO->PipelineCacheSize = 20 * 1024; // This is only required bUseLRU == true.
-		return FVulkanChunkedPipelineCacheManager::Get().CreatePSO(PSO, bIsPrecompileJob, FVulkanChunkedPipelineCacheManager::FPSOCreateCallbackFunc<FVulkanRHIGraphicsPipelineState>(
-				[&](FVulkanChunkedPipelineCacheManager::FPSOCreateFuncParams<FVulkanRHIGraphicsPipelineState>& Params)
+		return FVulkanChunkedPipelineCacheManager::Get().CreatePSO(PSO, bIsPrecompileJob, FVulkanChunkedPipelineCacheManager::FPSOCreateCallbackFunc<FVulkanGraphicsPipelineState>(
+				[&](FVulkanChunkedPipelineCacheManager::FPSOCreateFuncParams<FVulkanGraphicsPipelineState>& Params)
 			{
-				FVulkanRHIGraphicsPipelineState* PSO = Params.PSO;
+				FVulkanGraphicsPipelineState* PSO = Params.PSO;
 				VkPipelineCache& PipelineCache = Params.DestPipelineCache;
 				FVulkanChunkedPipelineCacheManager::EPSOOperation PSOOperation = Params.PSOOperation;
 				
@@ -1519,7 +1519,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 						FRWScopeLock Lock(Params.DestPipelineCacheLock, SLT_ReadOnly);
 						VkGraphicsPipelineCreateInfo TestPipelineInfo = PipelineInfo;
 						TestPipelineInfo.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT;
-						Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetInstanceHandle(), PipelineCache, 1, &TestPipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
+						Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &TestPipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
 					}
 					else
 					{
@@ -1542,7 +1542,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_vkCreate);
 					FRWScopeLock Lock(Params.DestPipelineCacheLock, SLT_ReadOnly);
-					Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetInstanceHandle(), PipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
+					Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
 				}
 				return Result;
 			}));
@@ -1605,7 +1605,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 			{
 				Result = VK_ERROR_INITIALIZATION_FAILED;
 				bWantPSOSize = true;
-				VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
+				VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
 				LocalPipelineCache = VK_NULL_HANDLE;
 			}
 
@@ -1633,14 +1633,14 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 			// measuring deltas from the global PipelineCache is not thread safe.
 			VkPipelineCacheCreateInfo PipelineCacheInfo;
 			ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetInstanceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &LocalPipelineCache));
-			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetInstanceHandle(), LocalPipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
+			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &LocalPipelineCache));
+			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), LocalPipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
 			if (bValidateServicePSO)
 			{
 				size_t Diff = 0;
 				if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 				{
-					VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), LocalPipelineCache, &Diff, nullptr);
+					VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), LocalPipelineCache, &Diff, nullptr);
 				}
 				UE_CLOG(Diff != PSOSize, LogVulkanRHI, Warning, TEXT("PSO service size mismatches engine size! [PSOService = %d, Game Process = %d]"), PSOSize, Diff);
 			}
@@ -1649,7 +1649,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 		{
 			SCOPE_CYCLE_COUNTER(STAT_VulkanPSOVulkanCreationTime);
 			FScopedPipelineCache PipelineCacheShared = Cache.Get(EPipelineCacheAccess::Shared);
-			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetInstanceHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
+			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
 		}
 	}
 
@@ -1666,7 +1666,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 
 				if (LocalPipelineCache != VK_NULL_HANDLE)
 				{
-					VulkanRHI::vkGetPipelineCacheData(Device->GetInstanceHandle(), LocalPipelineCache, &Diff, nullptr);
+					VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), LocalPipelineCache, &Diff, nullptr);
 				}
 
 				if (!Diff)
@@ -1690,9 +1690,9 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
 		if (PipelineCacheExclusive.Get() != VK_NULL_HANDLE)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCacheMerge);
-			VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetInstanceHandle(), PipelineCacheExclusive.Get(), 1, &LocalPipelineCache));
+			VERIFYVULKANRESULT(VulkanRHI::vkMergePipelineCaches(Device->GetHandle(), PipelineCacheExclusive.Get(), 1, &LocalPipelineCache));
 		}
-		VulkanRHI::vkDestroyPipelineCache(Device->GetInstanceHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyPipelineCache(Device->GetHandle(), LocalPipelineCache, VULKAN_CPU_ALLOCATOR);
 	}
 
 	VERIFYVULKANRESULT(Result);
@@ -1710,7 +1710,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateRayTracingPipeline(const VkRayT
 		if (PipelineCacheShared.Get() != VK_NULL_HANDLE)
 		{
 			return VulkanDynamicAPI::vkCreateRayTracingPipelinesKHR(
-				Device->GetInstanceHandle(),
+				Device->GetHandle(),
 				VK_NULL_HANDLE, // Deferred Operation
 				PipelineCacheShared.Get(), // Pipeline Cache 
 				1,
@@ -1722,7 +1722,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateRayTracingPipeline(const VkRayT
 
 	FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
 	return VulkanDynamicAPI::vkCreateRayTracingPipelinesKHR(
-		Device->GetInstanceHandle(),
+		Device->GetHandle(),
 		VK_NULL_HANDLE, // Deferred Operation
 		PipelineCacheShared.Get(), // Pipeline Cache 
 		1,
@@ -1733,14 +1733,14 @@ VkResult FVulkanPipelineStateCacheManager::CreateRayTracingPipeline(const VkRayT
 
 void FVulkanPipelineStateCacheManager::DestroyCache()
 {
-	VkDevice DeviceHandle = Device->GetInstanceHandle();
+	VkDevice DeviceHandle = Device->GetHandle();
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_DestroyCache_PSOLock);
 	FScopeLock Lock1(&GraphicsPSOLockedCS);
 	int idx = 0;
 	for (auto& Pair : GraphicsPSOLockedMap)
 	{
-		FVulkanRHIGraphicsPipelineState* Pipeline = Pair.Value;
+		FVulkanGraphicsPipelineState* Pipeline = Pair.Value;
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Leaked PSO %05d: RefCount=%d Handle=0x%p\n"), idx++, Pipeline->GetRefCount(), Pipeline);
 	}
 	LRU2SizeList.Reset();
@@ -2011,7 +2011,7 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 
 
 
-FVulkanRHIGraphicsPipelineState::FVulkanRHIGraphicsPipelineState(FVulkanDevice* InDevice, const FGraphicsPipelineStateInitializer& PSOInitializer_, const FGfxPipelineDesc& InDesc, FVulkanPSOKey* VulkanKey)
+FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevice, const FGraphicsPipelineStateInitializer& PSOInitializer_, const FGfxPipelineDesc& InDesc, FVulkanPSOKey* VulkanKey)
 	: bIsRegistered(false)
 	, PrimitiveType(PSOInitializer_.PrimitiveType)
 	, VulkanPipeline(0)
@@ -2070,14 +2070,14 @@ FVulkanRHIGraphicsPipelineState::FVulkanRHIGraphicsPipelineState(FVulkanDevice* 
 
 void FVulkanPipelineStateCacheManager::NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO)
 {
-	FVulkanRHIGraphicsPipelineState* VkPSO = (FVulkanRHIGraphicsPipelineState*)PSO;
+	FVulkanGraphicsPipelineState* VkPSO = (FVulkanGraphicsPipelineState*)PSO;
 	Device->NotifyDeletedGfxPipeline(VkPSO);
 	FVulkanPSOKey& Key = VkPSO->VulkanKey;
 	DEC_DWORD_STAT_BY(STAT_VulkanPSOKeyMemory, Key.GetDataRef().Num());
 	if(VkPSO->bIsRegistered)
 	{
 		FScopeLock Lock(&GraphicsPSOLockedCS);
-		FVulkanRHIGraphicsPipelineState** Contained = GraphicsPSOLockedMap.Find(Key);
+		FVulkanGraphicsPipelineState** Contained = GraphicsPSOLockedMap.Find(Key);
 		check(Contained && *Contained == PSO);
 		VkPSO->bIsRegistered = false;
 		if(bUseLRU)
@@ -2095,7 +2095,7 @@ void FVulkanPipelineStateCacheManager::NotifyDeletedGraphicsPSO(FRHIGraphicsPipe
 	else
 	{
 		FScopeLock Lock(&GraphicsPSOLockedCS);
-		FVulkanRHIGraphicsPipelineState** Contained = GraphicsPSOLockedMap.Find(Key);
+		FVulkanGraphicsPipelineState** Contained = GraphicsPSOLockedMap.Find(Key);
 		if (Contained && *Contained == VkPSO)
 		{
 			check(0);
@@ -2134,12 +2134,12 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 	}
 
 
-	FVulkanRHIGraphicsPipelineState* NewPSO = 0;
+	FVulkanGraphicsPipelineState* NewPSO = 0;
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
 		FScopeLock Lock(&GraphicsPSOLockedCS);
 		{
-			FVulkanRHIGraphicsPipelineState** PSO = GraphicsPSOLockedMap.Find(Key);
+			FVulkanGraphicsPipelineState** PSO = GraphicsPSOLockedMap.Find(Key);
 			if(PSO)
 			{
 				check(*PSO);
@@ -2157,7 +2157,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 	{
 		// Workers can be creating PSOs while FRHIResource::FlushPendingDeletes is running on the RHI thread
 		// so let it get enqueued for a delete with Release() instead.  Only used for failed or duplicate PSOs...
-		auto DeleteNewPSO = [](FVulkanRHIGraphicsPipelineState* PSOPtr)
+		auto DeleteNewPSO = [](FVulkanGraphicsPipelineState* PSOPtr)
 		{
 			PSOPtr->AddRef();
 			const uint32 RefCount = PSOPtr->Release();
@@ -2165,7 +2165,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 		};
 
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCreationTime);
-		NewPSO = new FVulkanRHIGraphicsPipelineState(Device, Initializer, Desc, &Key);
+		NewPSO = new FVulkanGraphicsPipelineState(Device, Initializer, Desc, &Key);
 		{
 			FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, true, NewPSO->UsesBindless());
 			NewPSO->Layout = Layout;
@@ -2227,7 +2227,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 				}
 			}
 			FScopeLock Lock(&GraphicsPSOLockedCS); 
-			FVulkanRHIGraphicsPipelineState** MapPSO = GraphicsPSOLockedMap.Find(Key);
+			FVulkanGraphicsPipelineState** MapPSO = GraphicsPSOLockedMap.Find(Key);
 			if(MapPSO)//another thread could end up creating it.
 			{
 				DeleteNewPSO(NewPSO);
@@ -2378,7 +2378,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanComputePSOCreate);
 		FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
-		Result = VulkanRHI::vkCreateComputePipelines(Device->GetInstanceHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &Pipeline->Pipeline);
+		Result = VulkanRHI::vkCreateComputePipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &Pipeline->Pipeline);
 	}
 
 	if (Result != VK_SUCCESS)
@@ -2505,7 +2505,7 @@ void GetVulkanGfxShaders(const FBoundShaderStateInput& BSI, FVulkanShader* OutSh
 	}
 }
 
-void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanRHIGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages])
+void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages])
 {
 	FMemory::Memzero(OutShaders, ShaderStage::NumGraphicsStages * sizeof(*OutShaders));
 	Device->GetShaderFactory().LookupGfxShaders(GfxPipelineState.ShaderKeys, OutShaders);
@@ -2527,13 +2527,13 @@ void FVulkanPipelineStateCacheManager::TickLRU()
 	const int MaxEvictsPerTick = 5;
 	for(int i = 0 ; i<MaxEvictsPerTick; i++)
 	{
-		FVulkanRHIGraphicsPipelineStateLRUNode* Node = LRU.GetTail();
+		FVulkanGraphicsPipelineStateLRUNode* Node = LRU.GetTail();
 		if (!Node)
 		{
 			return;
 		}
 
-		TRefCountPtr<FVulkanRHIGraphicsPipelineState> PSO = Node->GetValue();
+		TRefCountPtr<FVulkanGraphicsPipelineState> PSO = Node->GetValue();
 		bool bTimeToDie = PSO->LRUFrame + GVulkanPSOLRUEvictAfterUnusedFrames < GFrameNumberRenderThread;
 		if (bTimeToDie)
 		{
@@ -2553,12 +2553,12 @@ void FVulkanPipelineStateCacheManager::LRUDump()
 #if !UE_BUILD_SHIPPING
 	uint32 tid = FPlatformTLS::GetCurrentThreadId();
 	LRUPRINT(TEXT("//***** LRU DUMP *****\\\\\n"));
-	FVulkanRHIGraphicsPipelineStateLRUNode* Node= LRU.GetHead();
+	FVulkanGraphicsPipelineStateLRUNode* Node= LRU.GetHead();
 	uint32_t Size = 0;
 	uint32_t Index = 0;
 	while(Node)
 	{
-		FVulkanRHIGraphicsPipelineState* PSO = Node->GetValue();
+		FVulkanGraphicsPipelineState* PSO = Node->GetValue();
 		Size += PSO->PipelineCacheSize;
 		LRUPRINT(TEXT("\t%08x PSO %p :: %d  :: %06d \\ %06d\n"), tid, PSO, PSO->LRUFrame, PSO->PipelineCacheSize, Size);
 		Node = Node->GetNextNode();
@@ -2602,7 +2602,7 @@ void FVulkanPipelineStateCacheManager::LRUDebugEvictAll()
 	LRUPRINT_DEBUG(TEXT("Evicted %d\n"), Count);
 }
 
-void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanRHIGraphicsPipelineState* PSO)
+void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanGraphicsPipelineState* PSO)
 {
 	if(!bUseLRU)
 	{
@@ -2629,7 +2629,7 @@ void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanRHIGraphicsPipelineState* P
 
 }
 
-void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanRHIGraphicsPipelineState* PSO)
+void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PSO)
 {
 	if(!bUseLRU)
 	{
@@ -2685,13 +2685,13 @@ void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanRHIGraphicsPipelineState*
 	}
 }
 
-void FVulkanRHIGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
+void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 {
 	if (VulkanPipeline != VK_NULL_HANDLE)
 	{
 		if (bImmediate)
 		{
-			VulkanRHI::vkDestroyPipeline(Device->GetInstanceHandle(), VulkanPipeline, VULKAN_CPU_ALLOCATOR);
+			VulkanRHI::vkDestroyPipeline(Device->GetHandle(), VulkanPipeline, VULKAN_CPU_ALLOCATOR);
 		}
 		else
 		{
@@ -2703,17 +2703,17 @@ void FVulkanRHIGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 	Device->PipelineStateCache->LRUCheckNotInside(this);
 }
 
-void FVulkanPipelineStateCacheManager::LRUCheckNotInside(FVulkanRHIGraphicsPipelineState* PSO)
+void FVulkanPipelineStateCacheManager::LRUCheckNotInside(FVulkanGraphicsPipelineState* PSO)
 {
 	FScopeLock Lock(&LRUCS);
 
 
-	FVulkanRHIGraphicsPipelineStateLRUNode* Node = LRU.GetHead();
+	FVulkanGraphicsPipelineStateLRUNode* Node = LRU.GetHead();
 	uint32_t Size = 0;
 	uint32_t Index = 0;
 	while (Node)
 	{
-		FVulkanRHIGraphicsPipelineState* foo = Node->GetValue();
+		FVulkanGraphicsPipelineState* foo = Node->GetValue();
 		if (foo == PSO)
 		{
 			check(0 == foo->LRUNode);
@@ -2725,7 +2725,7 @@ void FVulkanPipelineStateCacheManager::LRUCheckNotInside(FVulkanRHIGraphicsPipel
 	check(0 == PSO->LRUNode);
 }
 
-void FVulkanPipelineStateCacheManager::LRURemove(FVulkanRHIGraphicsPipelineState* PSO)
+void FVulkanPipelineStateCacheManager::LRURemove(FVulkanGraphicsPipelineState* PSO)
 {
 	check(bUseLRU);
 	if (PSO->LRUNode != 0)
@@ -2761,9 +2761,9 @@ bool FVulkanPipelineStateCacheManager::LRUEvictOne(bool bOnlyOld)
 {
 	check(bUseLRU);
 	uint32 tid = FPlatformTLS::GetCurrentThreadId();
-	FVulkanRHIGraphicsPipelineStateLRUNode* Node = LRU.GetTail();
+	FVulkanGraphicsPipelineStateLRUNode* Node = LRU.GetTail();
 	check(Node != 0);
-	TRefCountPtr<FVulkanRHIGraphicsPipelineState> PSO = Node->GetValue();
+	TRefCountPtr<FVulkanGraphicsPipelineState> PSO = Node->GetValue();
 
 	bool bImmediate = PSO->LRUFrame + 3 < GFrameNumberRenderThread;
 	if(bOnlyOld && !bImmediate)

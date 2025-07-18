@@ -80,7 +80,7 @@ namespace UE
 
 		static VkDevice GetVulkanDeviceHandle()
 		{
-			return GetVulkanDevice()->GetInstanceHandle();
+			return GetVulkanDevice()->GetHandle();
 		}
 
 		int32 GMaxPSOsPerChunk				= 20;
@@ -184,8 +184,8 @@ namespace UE
 		}
 
 		using FPipelineCacheChunkKey = uint32;
-		using FVulkanRHIGraphicsPipelineStateLRU = TDoubleLinkedList<FPipelineCacheChunkKey>;
-		using FVulkanPipelineCacheChunkLRUNode = FVulkanRHIGraphicsPipelineStateLRU::TDoubleLinkedListNode;	
+		using FVulkanGraphicsPipelineStateLRU = TDoubleLinkedList<FPipelineCacheChunkKey>;
+		using FVulkanPipelineCacheChunkLRUNode = FVulkanGraphicsPipelineStateLRU::TDoubleLinkedListNode;
 
 		std::atomic<int32> TotalResidentCacheSize = 0;
 	}
@@ -751,7 +751,7 @@ public:
 			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(UE::Vulkan::GetVulkanDeviceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheObj));
 		}
 
-		uint64 GetPrecacheKey(const FVulkanRHIGraphicsPipelineState* GraphicsPipelineState)
+		uint64 GetPrecacheKey(const FVulkanGraphicsPipelineState* GraphicsPipelineState)
 		{
 			return GraphicsPipelineState->PrecacheKey;
 		}
@@ -897,9 +897,9 @@ class FVulkanChunkedPipelineCacheManagerImpl
 
 	FCriticalSection LRUCS;
 	using FVulkanPipelineCacheChunkLRUNode = UE::Vulkan::FVulkanPipelineCacheChunkLRUNode;
-	using FVulkanRHIGraphicsPipelineStateLRU = UE::Vulkan::FVulkanRHIGraphicsPipelineStateLRU;
+	using FVulkanGraphicsPipelineStateLRU = UE::Vulkan::FVulkanGraphicsPipelineStateLRU;
 
-	UE::Vulkan::FVulkanRHIGraphicsPipelineStateLRU CacheChunkLRU;
+	UE::Vulkan::FVulkanGraphicsPipelineStateLRU CacheChunkLRU;
 
 
 
@@ -1065,7 +1065,7 @@ private:
 		return bSuccess;
 	}
 
-	static uint64 GetPrecacheHash(const FVulkanRHIGraphicsPipelineState* GFXState) { return GFXState->PrecacheKey; }
+	static uint64 GetPrecacheHash(const FVulkanGraphicsPipelineState* GFXState) { return GFXState->PrecacheKey; }
 
 	template<class TPipelineState, class TInitializer>
 	FVulkanPipelineCacheChunk* GetChunk(FVulkanChunkedPipelineCacheManager::FPSOCreateCallbackFunc<TPipelineState>& PSOCreateFunc, const TInitializer& Initializer, FVulkanPipelineCacheChunk::EPSOCacheFindResult& FindResult, FCacheChunkKey& ChunkKeyOUT, FRWScopeLock& Lock, const bool bTryAdd = false)
@@ -1249,5 +1249,5 @@ void FVulkanChunkedPipelineCacheManager::Tick()
 	VulkanPipelineCacheManagerImpl->Tick();
 }
 
-template VkResult FVulkanChunkedPipelineCacheManager::CreatePSO(FVulkanRHIGraphicsPipelineState* GraphicsPipelineState, bool bIsPrecompileJob, FPSOCreateCallbackFunc<FVulkanRHIGraphicsPipelineState> PSOCreateFunc);
+template VkResult FVulkanChunkedPipelineCacheManager::CreatePSO(FVulkanGraphicsPipelineState* GraphicsPipelineState, bool bIsPrecompileJob, FPSOCreateCallbackFunc<FVulkanGraphicsPipelineState> PSOCreateFunc);
 

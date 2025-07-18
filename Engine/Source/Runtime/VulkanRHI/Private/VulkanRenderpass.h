@@ -356,7 +356,7 @@ struct FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo>
 	VkRenderPass Create(FVulkanDevice& Device)
 	{
 		VkRenderPass Handle = VK_NULL_HANDLE;
-		VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkCreateRenderPass(Device.GetInstanceHandle(), this, VULKAN_CPU_ALLOCATOR, &Handle));
+		VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkCreateRenderPass(Device.GetHandle(), this, VULKAN_CPU_ALLOCATOR, &Handle));
 		return Handle;
 	}
 };
@@ -397,7 +397,7 @@ struct FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo2>
 	VkRenderPass Create(FVulkanDevice& Device)
 	{
 		VkRenderPass Handle = VK_NULL_HANDLE;
-		VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkCreateRenderPass2KHR(Device.GetInstanceHandle(), this, VULKAN_CPU_ALLOCATOR, &Handle));
+		VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkCreateRenderPass2KHR(Device.GetHandle(), this, VULKAN_CPU_ALLOCATOR, &Handle));
 		return Handle;
 	}
 };

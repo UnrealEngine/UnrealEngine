@@ -207,7 +207,7 @@ void FVulkanDynamicRHI::KickInterruptThread()
 		ZeroVulkanStruct(SignalInfo, VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO);
 		SignalInfo.semaphore = CPUTimelineSemaphore->GetHandle();
 		SignalInfo.value = (uint64_t)CPUTimelineSemaphoreValue++;
-		VERIFYVULKANRESULT(VulkanRHI::vkSignalSemaphoreKHR(Device->GetInstanceHandle(), &SignalInfo));
+		VERIFYVULKANRESULT(VulkanRHI::vkSignalSemaphoreKHR(Device->GetHandle(), &SignalInfo));
 
 		InterruptThread->Kick();
 	}
@@ -452,7 +452,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				WaitInfo.semaphoreCount = NumWaits;
 				WaitInfo.pSemaphores = Semaphores;
 				WaitInfo.pValues = Values;
-				VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkWaitSemaphoresKHR(Device->GetInstanceHandle(), &WaitInfo, (uint64_t)Timeout));
+				VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkWaitSemaphoresKHR(Device->GetHandle(), &WaitInfo, (uint64_t)Timeout));
 			}
 
 			// Some work completed and we made progress, or we stopped waiting because of CPUTimelineSemaphore
@@ -661,7 +661,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 			{
 				const VkQueryResultFlags QueryFlags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT;
 				Result = VulkanRHI::vkGetQueryPoolResults(
-					Device->GetInstanceHandle(),
+					Device->GetHandle(),
 					QueryPool->GetHandle(),
 					0,
 					QueryPool->CurrentQueryCount,

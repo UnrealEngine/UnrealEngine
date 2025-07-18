@@ -238,7 +238,7 @@ protected:
 class FVulkanGraphicsPipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanRHIGraphicsPipelineState* InGfxPipeline);
+	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanGraphicsPipelineState* InGfxPipeline);
 	virtual ~FVulkanGraphicsPipelineDescriptorState()
 	{
 		GfxPipeline->Release();
@@ -284,7 +284,7 @@ protected:
 	TStaticArray<uint32, ShaderStage::NumGraphicsStages> PackedUniformBuffersMask;
 	TStaticArray<uint32, ShaderStage::NumGraphicsStages> PackedUniformBuffersDirty;
 
-	FVulkanRHIGraphicsPipelineState* GfxPipeline;
+	FVulkanGraphicsPipelineState* GfxPipeline;
 
 	template<bool bUseDynamicGlobalUBs>
 	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);

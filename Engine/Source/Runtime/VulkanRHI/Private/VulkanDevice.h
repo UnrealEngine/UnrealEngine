@@ -406,7 +406,7 @@ public:
 
 	const VkComponentMapping& GetFormatComponentMapping(EPixelFormat UEFormat) const;
 
-	VkDevice GetInstanceHandle() const
+	VkDevice GetHandle() const
 	{
 		return Device;
 	}
@@ -517,7 +517,7 @@ public:
 		return PipelineStateCache;
 	}
 
-	void NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineState* Pipeline);
+	void NotifyDeletedGfxPipeline(class FVulkanGraphicsPipelineState* Pipeline);
 	void NotifyDeletedComputePipeline(class FVulkanComputePipeline* Pipeline);
 
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
@@ -683,5 +683,5 @@ private:
 
 	class FVulkanPipelineStateCacheManager* PipelineStateCache;
 	friend class FVulkanDynamicRHI;
-	friend class FVulkanRHIGraphicsPipelineState;
+	friend class FVulkanGraphicsPipelineState;
 };

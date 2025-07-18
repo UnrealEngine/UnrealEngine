@@ -108,7 +108,6 @@ public:
 	TArray<VkRect2D, TInlineAllocator<2>> CurrentScissors;
 	uint32 CurrentStencilRef = 0;
 	EState State = EState::NotAllocated;
-	uint8 bNeedsDynamicStateSet			: 1 = 1;
 	uint8 bHasPipeline					: 1 = 0;
 	uint8 bHasViewport					: 1 = 0;
 	uint8 bHasScissor					: 1 = 0;

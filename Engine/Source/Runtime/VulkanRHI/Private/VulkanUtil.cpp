@@ -48,7 +48,7 @@ void SetVulkanResourceName(FVulkanDevice* Device, FVulkanTexture* Texture, const
 	if (PFN_vkSetDebugUtilsObjectNameEXT SetDebugName = Device->GetSetDebugName())
 	{
 		FAnsiString AnsiName(Name);
-		VulkanRHI::SetDebugName(SetDebugName, Device->GetInstanceHandle(), Texture->Image, GetData(AnsiName));
+		VulkanRHI::SetDebugName(SetDebugName, Device->GetHandle(), Texture->Image, GetData(AnsiName));
 	}
 #endif
 }
@@ -470,7 +470,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 				checkNoEntry();
 			case RRT_GraphicsPipelineState:
 			{
-				auto* Pipeline = static_cast<FVulkanRHIGraphicsPipelineState*>(Resource);
+				auto* Pipeline = static_cast<FVulkanGraphicsPipelineState*>(Resource);
 					
 				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
 				{
@@ -630,8 +630,8 @@ FVulkanGPUFence::FVulkanGPUFence(FVulkanDevice& InDevice, FName InName)
 	{
 		VkEventCreateInfo EventCreateInfo;
 		ZeroVulkanStruct(EventCreateInfo, VK_STRUCTURE_TYPE_EVENT_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(InDevice.GetInstanceHandle(), &EventCreateInfo, VULKAN_CPU_ALLOCATOR, &Event));
-		VERIFYVULKANRESULT(VulkanRHI::vkResetEvent(InDevice.GetInstanceHandle(), Event));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(InDevice.GetHandle(), &EventCreateInfo, VULKAN_CPU_ALLOCATOR, &Event));
+		VERIFYVULKANRESULT(VulkanRHI::vkResetEvent(InDevice.GetHandle(), Event));
 	}
 }
 
@@ -650,7 +650,7 @@ void FVulkanGPUFence::Clear()
 
 	if (Event)
 	{
-		VERIFYVULKANRESULT(VulkanRHI::vkResetEvent(Device.GetInstanceHandle(), Event));
+		VERIFYVULKANRESULT(VulkanRHI::vkResetEvent(Device.GetHandle(), Event));
 		SubmittedSyncPoint = nullptr;
 	}
 }
@@ -664,7 +664,7 @@ bool FVulkanGPUFence::Poll() const
 
 	if (Event && SubmittedSyncPoint.IsValid() && SubmittedSyncPoint->IsComplete())
 	{
-		return (VulkanRHI::vkGetEventStatus(Device.GetInstanceHandle(), Event) == VK_EVENT_SET);
+		return (VulkanRHI::vkGetEventStatus(Device.GetHandle(), Event) == VK_EVENT_SET);
 	}
 
 	return false;
@@ -721,7 +721,7 @@ namespace VulkanRHI
 {
 	VkBuffer CreateBuffer(FVulkanDevice* InDevice, VkDeviceSize Size, VkBufferUsageFlags BufferUsageFlags, VkMemoryRequirements& OutMemoryRequirements)
 	{
-		VkDevice Device = InDevice->GetInstanceHandle();
+		VkDevice Device = InDevice->GetHandle();
 		VkBuffer Buffer = VK_NULL_HANDLE;
 
 		VkBufferCreateInfo BufferCreateInfo;
@@ -879,7 +879,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 
 	if (Device->GetOptionalExtensions().HasEXTDeviceFault)
 	{
-		const VkDevice DeviceHandle = Device->GetInstanceHandle();
+		const VkDevice DeviceHandle = Device->GetHandle();
 			VkResult Result;
 
 			VkDeviceFaultCountsEXT FaultCounts;

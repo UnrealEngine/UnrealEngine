@@ -283,7 +283,7 @@ public:
 
 	void PrepareForDraw(FVulkanCommandListContext& Context);
 
-	bool SetGfxPipeline(FVulkanRHIGraphicsPipelineState* InGfxPipeline, bool bForceReset);
+	bool SetGfxPipeline(FVulkanGraphicsPipelineState* InGfxPipeline, bool bForceReset);
 
 	inline void UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 	{
@@ -298,7 +298,7 @@ public:
 		}
 	}
 
-	void NotifyDeletedPipeline(FVulkanRHIGraphicsPipelineState* Pipeline)
+	void NotifyDeletedPipeline(FVulkanGraphicsPipelineState* Pipeline)
 	{
 		PipelineStates.Remove(Pipeline);
 	}
@@ -317,10 +317,10 @@ protected:
 
 	bool bNeedToClear;
 
-	FVulkanRHIGraphicsPipelineState* CurrentPipeline;
+	FVulkanGraphicsPipelineState* CurrentPipeline;
 	FVulkanGraphicsPipelineDescriptorState* CurrentState;
 
-	TMap<FVulkanRHIGraphicsPipelineState*, FVulkanGraphicsPipelineDescriptorState*> PipelineStates;
+	TMap<FVulkanGraphicsPipelineState*, FVulkanGraphicsPipelineDescriptorState*> PipelineStates;
 
 	struct FVertexStream
 	{

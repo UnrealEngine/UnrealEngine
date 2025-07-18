@@ -540,7 +540,7 @@ void FVulkanDynamicRHI::Shutdown()
 			for (auto& Pair : Device->SamplerMap)
 			{
 				FVulkanSamplerState* SamplerState = (FVulkanSamplerState*)Pair.Value.GetReference();
-				VulkanRHI::vkDestroySampler(Device->GetInstanceHandle(), SamplerState->Sampler, VULKAN_CPU_ALLOCATOR);
+				VulkanRHI::vkDestroySampler(Device->GetHandle(), SamplerState->Sampler, VULKAN_CPU_ALLOCATOR);
 			}
 			Device->SamplerMap.Empty();
 		}
@@ -1411,7 +1411,7 @@ VkDevice FVulkanDynamicRHI::RHIGetVkDevice() const
 {
 	if (Device)
 	{
-		return Device->GetInstanceHandle();
+		return Device->GetHandle();
 	}
 	return VK_NULL_HANDLE;
 }
@@ -1489,7 +1489,7 @@ bool FVulkanDynamicRHI::RHIDoesAdapterMatchDevice(const void* InAdapterId) const
 
 void* FVulkanDynamicRHI::RHIGetVkDeviceProcAddr(const char* InName) const
 {
-	return (void*)VulkanRHI::vkGetDeviceProcAddr(Device->GetInstanceHandle(), InName);
+	return (void*)VulkanRHI::vkGetDeviceProcAddr(Device->GetHandle(), InName);
 }
 
 void* FVulkanDynamicRHI::RHIGetVkInstanceProcAddr(const char* InName) const
@@ -1660,7 +1660,7 @@ void FVulkanDynamicRHI::RHIVerifyResult(VkResult Result, const ANSICHAR* VkFunti
 
 void* FVulkanDynamicRHI::RHIGetNativeDevice()
 {
-	return (void*)Device->GetInstanceHandle();
+	return (void*)Device->GetHandle();
 }
 
 void* FVulkanDynamicRHI::RHIGetNativePhysicalDevice()
@@ -1807,7 +1807,7 @@ void FVulkanDynamicRHI::SaveValidationCache()
 	VkValidationCacheEXT ValidationCache = GVulkanRHI->Device->GetValidationCache();
 	if (ValidationCache != VK_NULL_HANDLE)
 	{
-		VkDevice Device = GVulkanRHI->Device->GetInstanceHandle();
+		VkDevice Device = GVulkanRHI->Device->GetHandle();
 		PFN_vkGetValidationCacheDataEXT vkGetValidationCacheData = (PFN_vkGetValidationCacheDataEXT)(void*)VulkanRHI::vkGetDeviceProcAddr(Device, "vkGetValidationCacheDataEXT");
 		check(vkGetValidationCacheData);
 		size_t CacheSize = 0;

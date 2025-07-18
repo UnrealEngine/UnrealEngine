@@ -68,7 +68,7 @@ static VkDeviceAddress GetBufferDeviceAddress(FVulkanDevice* Device, VkBuffer Bu
 		VkBufferDeviceAddressInfoKHR DeviceAddressInfo;
 		ZeroVulkanStruct(DeviceAddressInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
 		DeviceAddressInfo.buffer = Buffer;
-		return VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetInstanceHandle(), &DeviceAddressInfo);
+		return VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetHandle(), &DeviceAddressInfo);
 	}
 	return 0;
 }

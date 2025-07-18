@@ -62,7 +62,7 @@ FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVul
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanVkCreateDescriptorPool);
 #endif
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorPool(Device->GetInstanceHandle(), &PoolInfo, VULKAN_CPU_ALLOCATOR, &DescriptorPool));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorPool(Device->GetHandle(), &PoolInfo, VULKAN_CPU_ALLOCATOR, &DescriptorPool));
 
 	INC_DWORD_STAT_BY(STAT_VulkanNumDescSetsTotal, MaxDescriptorSets);
 }
@@ -74,7 +74,7 @@ FVulkanDescriptorPool::~FVulkanDescriptorPool()
 
 	if (DescriptorPool != VK_NULL_HANDLE)
 	{
-		VulkanRHI::vkDestroyDescriptorPool(Device->GetInstanceHandle(), DescriptorPool, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyDescriptorPool(Device->GetHandle(), DescriptorPool, VULKAN_CPU_ALLOCATOR);
 		DescriptorPool = VK_NULL_HANDLE;
 	}
 }
@@ -113,7 +113,7 @@ void FVulkanDescriptorPool::Reset()
 {
 	if (DescriptorPool != VK_NULL_HANDLE)
 	{
-		VERIFYVULKANRESULT(VulkanRHI::vkResetDescriptorPool(Device->GetInstanceHandle(), DescriptorPool, 0));
+		VERIFYVULKANRESULT(VulkanRHI::vkResetDescriptorPool(Device->GetHandle(), DescriptorPool, 0));
 	}
 
 	NumAllocatedDescriptorSets = 0;
@@ -124,7 +124,7 @@ bool FVulkanDescriptorPool::AllocateDescriptorSets(const VkDescriptorSetAllocate
 	VkDescriptorSetAllocateInfo DescriptorSetAllocateInfo = InDescriptorSetAllocateInfo;
 	DescriptorSetAllocateInfo.descriptorPool = DescriptorPool;
 
-	return VK_SUCCESS == VulkanRHI::vkAllocateDescriptorSets(Device->GetInstanceHandle(), &DescriptorSetAllocateInfo, OutSets);
+	return VK_SUCCESS == VulkanRHI::vkAllocateDescriptorSets(Device->GetHandle(), &DescriptorSetAllocateInfo, OutSets);
 }
 
 FVulkanTypedDescriptorPoolSet::~FVulkanTypedDescriptorPoolSet()
@@ -373,7 +373,7 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 FVulkanPendingGfxState::~FVulkanPendingGfxState()
 {
-	TMap<FVulkanRHIGraphicsPipelineState*, FVulkanGraphicsPipelineDescriptorState*> Temp;
+	TMap<FVulkanGraphicsPipelineState*, FVulkanGraphicsPipelineDescriptorState*> Temp;
 	Swap(Temp, PipelineStates);
 	for (auto& Pair : Temp)
 	{
@@ -530,8 +530,6 @@ void FVulkanPendingGfxState::InternalUpdateDynamicStates(FVulkanCommandBuffer& C
 		CommandBuffer.CurrentStencilRef = StencilRef;
 		CommandBuffer.bHasStencilRef = true;
 	}
-
-	CommandBuffer.bNeedsDynamicStateSet = false;
 }
 
 void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuffer)
@@ -643,7 +641,7 @@ FVulkanGenericDescriptorPool::FVulkanGenericDescriptorPool(FVulkanDevice* InDevi
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanVkCreateDescriptorPool);
 #endif
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorPool(Device->GetInstanceHandle(), &PoolInfo, VULKAN_CPU_ALLOCATOR, &DescriptorPool));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorPool(Device->GetHandle(), &PoolInfo, VULKAN_CPU_ALLOCATOR, &DescriptorPool));
 
 	INC_DWORD_STAT_BY(STAT_VulkanNumDescSetsTotal, MaxDescriptorSets);
 	INC_DWORD_STAT(STAT_VulkanNumDescPools);
@@ -656,14 +654,14 @@ FVulkanGenericDescriptorPool::~FVulkanGenericDescriptorPool()
 		DEC_DWORD_STAT_BY(STAT_VulkanNumDescSetsTotal, MaxDescriptorSets);
 		DEC_DWORD_STAT(STAT_VulkanNumDescPools);
 
-		VulkanRHI::vkDestroyDescriptorPool(Device->GetInstanceHandle(), DescriptorPool, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkDestroyDescriptorPool(Device->GetHandle(), DescriptorPool, VULKAN_CPU_ALLOCATOR);
 	}
 }
 
 void FVulkanGenericDescriptorPool::Reset()
 {
 	check(DescriptorPool != VK_NULL_HANDLE);
-	VERIFYVULKANRESULT(VulkanRHI::vkResetDescriptorPool(Device->GetInstanceHandle(), DescriptorPool, 0));
+	VERIFYVULKANRESULT(VulkanRHI::vkResetDescriptorPool(Device->GetHandle(), DescriptorPool, 0));
 }
 
 bool FVulkanGenericDescriptorPool::AllocateDescriptorSet(VkDescriptorSetLayout Layout, VkDescriptorSet& OutSet)
@@ -676,7 +674,7 @@ bool FVulkanGenericDescriptorPool::AllocateDescriptorSet(VkDescriptorSetLayout L
 	DescriptorSetAllocateInfo.descriptorSetCount = 1;
 	DescriptorSetAllocateInfo.pSetLayouts = &Layout;
 
-	return (VK_SUCCESS == VulkanRHI::vkAllocateDescriptorSets(Device->GetInstanceHandle(), &DescriptorSetAllocateInfo, &OutSet));
+	return (VK_SUCCESS == VulkanRHI::vkAllocateDescriptorSets(Device->GetHandle(), &DescriptorSetAllocateInfo, &OutSet));
 }
 
 FVulkanDescriptorSetCache::FVulkanDescriptorSetCache(FVulkanDevice* InDevice)
@@ -835,7 +833,7 @@ bool FVulkanDescriptorSetCache::FCachedPool::CreateDescriptorSets(
 		INC_DWORD_STAT(STAT_VulkanNumDescSets);
 		SCOPE_CYCLE_COUNTER(STAT_VulkanVkUpdateDS);
 #endif
-		VulkanRHI::vkUpdateDescriptorSets(Pool.GetDevice()->GetInstanceHandle(),
+		VulkanRHI::vkUpdateDescriptorSets(Pool.GetDevice()->GetHandle(),
 			DSWriter.GetNumWrites(), DSWriter.GetWriteDescriptors(), 0, nullptr);
 	}
 
@@ -881,7 +879,7 @@ void FVulkanDescriptorSetCache::FCachedPool::CalcPoolSizesRatio(float PoolSizesR
 	}
 }
 
-bool FVulkanPendingGfxState::SetGfxPipeline(FVulkanRHIGraphicsPipelineState* InGfxPipeline, bool bForceReset)
+bool FVulkanPendingGfxState::SetGfxPipeline(FVulkanGraphicsPipelineState* InGfxPipeline, bool bForceReset)
 {
 	bool bChanged = bForceReset;
 
