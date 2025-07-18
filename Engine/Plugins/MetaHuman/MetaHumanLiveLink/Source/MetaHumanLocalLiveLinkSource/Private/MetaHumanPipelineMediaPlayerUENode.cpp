@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "IMediaModule.h"
 #include "IMediaPlayerFactory.h"
+#include "FileMediaSource.h"
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -370,17 +371,20 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				return false;
 			}
 			
-			// Only WmfMedia backend is supported - other backends deliver the texture sample in GPU memory not the main memory we need
-			IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory("WmfMedia");
+			if (Bundle->MediaSource && Bundle->MediaSource.IsA(UFileMediaSource::StaticClass()))
+			{
+				// Only WmfMedia backend is supported - other backends deliver the texture sample in GPU memory not the main memory we need
+				IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory("WmfMedia");
 
-			if (MediaFactory)
-			{
-				VideoPlayer->GetPlayerFacade()->DesiredPlayerName = MediaFactory->GetPlayerName();
-			}
-			else
-			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("WmfMedia not found"));
-				return false;
+				if (MediaFactory)
+				{
+					VideoPlayer->GetPlayerFacade()->DesiredPlayerName = MediaFactory->GetPlayerName();
+				}
+				else
+				{
+					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("WmfMedia not found"));
+					return false;
+				}
 			}
 		}
 		else
