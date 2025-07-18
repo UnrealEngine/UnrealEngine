@@ -293,13 +293,9 @@ public:
 	bool bIsCookedForEditor{ false };
 
 private:
-	/** True if this package is only referenced by editor-only properties 
-	*   Note: This flag is manipulated on different threads, do not mix with other bitfields above as they might get corrupted.
-	*/
-	std::atomic<bool> bLoadedByEditorPropertiesOnly{ false };
-
 	/** This flag is manipulated on different threads, do not mix with other bitfields above as they might get corrupted. */
 	std::atomic<bool> bHasBeenEndLoaded{ false };
+
 public:
 	/** This flag becomes true for loaded packages after serialization and postload and before returning from LoadPackage or calling load completion delegate.
 	  *  For newly created packages in editor, it becomes true once the package is saved. 
