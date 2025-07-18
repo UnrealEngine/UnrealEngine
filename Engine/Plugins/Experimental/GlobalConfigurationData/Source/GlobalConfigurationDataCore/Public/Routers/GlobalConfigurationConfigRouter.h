@@ -9,7 +9,7 @@
 class FGlobalConfigurationConfigRouter : public IGlobalConfigurationRouter
 {
 public:
-	FGlobalConfigurationConfigRouter();
+	FGlobalConfigurationConfigRouter(FString&& InConfigSection, FString&& InRouterName, int32 InPriority);
 	~FGlobalConfigurationConfigRouter();
 
 	virtual TSharedPtr<FJsonValue> TryGetDataFromRouter(const FString& EntryName) const override;
@@ -18,5 +18,6 @@ public:
 private:
 	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 
+	FString ConfigSection;
 	TMap<FString, TSharedRef<FJsonValue>> StoredData;
 };

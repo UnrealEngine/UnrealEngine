@@ -6,13 +6,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 
-namespace GlobalConfigurationConfigRouter_Private
-{
-	const TCHAR* Section = TEXT("GlobalConfigurationData");
-}
-
-FGlobalConfigurationConfigRouter::FGlobalConfigurationConfigRouter()
-: IGlobalConfigurationRouter(TEXT("Config"), INT32_MIN)
+FGlobalConfigurationConfigRouter::FGlobalConfigurationConfigRouter(FString&& InConfigSection, FString&& InRouterName, int32 InPriority)
+: IGlobalConfigurationRouter(MoveTemp(InRouterName), InPriority)
+, ConfigSection(MoveTemp(InConfigSection))
 {
 	OnConfigSectionsChanged({}, {});
 	FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FGlobalConfigurationConfigRouter::OnConfigSectionsChanged);
@@ -39,7 +35,7 @@ void FGlobalConfigurationConfigRouter::GetAllDataFromRouter(TMap<FString, TShare
 
 void FGlobalConfigurationConfigRouter::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
 {
-	if (SectionNames.IsEmpty() || (IniFilename == GEngineIni && SectionNames.Contains(GlobalConfigurationConfigRouter_Private::Section)))
+	if (SectionNames.IsEmpty() || (IniFilename == GEngineIni && SectionNames.Contains(ConfigSection)))
 	{
 		StoredData.Empty();
 
@@ -51,6 +47,6 @@ void FGlobalConfigurationConfigRouter::OnConfigSectionsChanged(const FString& In
 				}
 			});
 
-		GConfig->ForEachEntry(Visitor, GlobalConfigurationConfigRouter_Private::Section, GEngineIni);
+		GConfig->ForEachEntry(Visitor, *ConfigSection, GEngineIni);
 	}
 }
