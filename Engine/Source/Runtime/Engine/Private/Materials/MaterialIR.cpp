@@ -466,7 +466,6 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::ObjectPosition_CameraRelative: return TEXT("ObjectPosition_CameraRelative");
 		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
-		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -482,7 +481,6 @@ FType GetExternalInputType(EExternalInput Id)
 	{
 		case EExternalInput::ViewMaterialTextureMipBias:
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply:
-		case EExternalInput::GlobalDistanceField:						// Type is arbitrary, value not actually used, only as a flag for value analyzer
 			 return FType::MakeFloatScalar();
 
 		case EExternalInput::ActorPosition_Absolute:
