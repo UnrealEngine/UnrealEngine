@@ -214,6 +214,10 @@ void UMeshVertexSculptTool::Setup()
 	// initialize render decomposition
 	TFuture<void> InitializeRenderDecomp = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, &MaterialSet, this]()
 	{
+		if (SculptMesh->TriangleCount() == 0)
+		{
+			return;
+		}
 		TUniquePtr<FMeshRenderDecomposition> Decomp = MakeUnique<FMeshRenderDecomposition>();
 		FMeshRenderDecomposition::BuildChunkedDecomposition(SculptMesh, &MaterialSet, *Decomp);
 		Decomp->BuildAssociations(SculptMesh);
