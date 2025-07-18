@@ -492,6 +492,14 @@ class UNiagaraDataChannelLibrary : public UBlueprintFunctionLibrary
 	static UE_API UNiagaraDataChannelReader* CreateDataChannelReader_WithContext(const UObject* WorldContextObject, const UNiagaraDataChannel* Channel, FNDCAccessContextInst& AccessContext, bool bReadPreviousFrame);
 
 
+	/** Returns the access context for use when accessing a Niagara Data channel. */
+	UFUNCTION(BlueprintCallable, Category = "Niagara Data Channel")
+	static UE_API FNDCAccessContextInst& GetUsableAccessContextFromNDC(const UNiagaraDataChannelAsset* DataChannel);
+
+	/** Returns the access context for use when accessing a Niagara Data channel. */
+	UFUNCTION(BlueprintCallable, Category = "Niagara Data Channel")
+	static UE_API FNDCAccessContextInst& GetUsableAccessContextFromNDCRef(const FNiagaraDataChannelReference& NDCRef);
+
 	/** Creates a new NDCAccessContext with a specified internal struct type. Struct must be a child of FNDCAccessContextBase. */
 	UFUNCTION(BlueprintInternalUseOnly, BlueprintCallable, CustomThunk, Category = "Niagara Data Channel", meta = (HidePin = "ContextStruct"))
 	static UE_API FNDCAccessContextInst MakeNDCAccessContextInstance(UScriptStruct* ContextStruct);

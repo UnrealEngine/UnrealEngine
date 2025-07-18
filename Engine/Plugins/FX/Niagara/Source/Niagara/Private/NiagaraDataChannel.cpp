@@ -1824,7 +1824,7 @@ UNiagaraDataChannelWriter* UNiagaraDataChannelLibrary::CreateDataChannelWriter_W
 {
 	check(IsInGameThread());
 	UWorld* World = (WorldContextObject != nullptr) ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
-	if (Channel && World && Count > 0)
+	if (Channel && World && Count > 0 && AccessContext.IsValid())
 	{
 		if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
 		{
@@ -1847,7 +1847,7 @@ UNiagaraDataChannelReader* UNiagaraDataChannelLibrary::CreateDataChannelReader_W
 {
 	check(IsInGameThread());
 	UWorld* World = (WorldContextObject != nullptr) ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
-	if (Channel && World)
+	if (Channel && World && AccessContext.IsValid())
 	{
 		if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
 		{
@@ -1866,6 +1866,20 @@ UNiagaraDataChannelReader* UNiagaraDataChannelLibrary::CreateDataChannelReader_W
 	return nullptr;
 }
 
+FNDCAccessContextInst& UNiagaraDataChannelLibrary::GetUsableAccessContextFromNDC(const UNiagaraDataChannelAsset* DataChannel)
+{
+	if(DataChannel && DataChannel->Get())
+	{
+		return DataChannel->Get()->GetTransientAccessContext();
+	}
+	static FNDCAccessContextInst Dummy;
+	return Dummy;
+}
+
+FNDCAccessContextInst& UNiagaraDataChannelLibrary::GetUsableAccessContextFromNDCRef(const FNiagaraDataChannelReference& NDCRef)
+{
+	return NDCRef.GetUsableAccessContext();
+}
 
 //////////////////////////////////////////////////////////////////////////
 // Functions for modifying dynamic objects.
@@ -1918,10 +1932,29 @@ void UNiagaraDataChannelAsset::PostEditChangeProperty(FPropertyChangedEvent& Pro
 
 //////////////////////////////////////////////////////////////////////////
 
-FNDCAccessContextInst& FNiagaraDataChannelReference::GetAccessContext()const
+const FNDCAccessContextInst& FNiagaraDataChannelReference::GetAccessContext()const
 {
 	InitAccessContext();
 	return AccessContext;
+}
+
+FNDCAccessContextInst& FNiagaraDataChannelReference::GetUsableAccessContext()const
+{
+	if (DataChannel)
+	{
+		if (UNiagaraDataChannel* NDC = DataChannel->Get())
+		{
+			InitAccessContext();
+			FNDCAccessContextInst& TransientContext = NDC->GetTransientAccessContext();
+			if(bCustomAccessContext && AccessContext.IsValid())
+			{
+				TransientContext = AccessContext;
+			}
+			return TransientContext;
+		}
+	}
+	static FNDCAccessContextInst Dummy;
+	return Dummy;
 }
 
 void FNiagaraDataChannelReference::InitAccessContext(bool bTransferExisting/* =true */)const
@@ -1933,7 +1966,7 @@ void FNiagaraDataChannelReference::InitAccessContext(bool bTransferExisting/* =t
 		if (UNiagaraDataChannel* NDC = DataChannel->Get())
 		{
 			const UScriptStruct* ExpectedType = NDC->GetAccessContextType().Get();
-			if(ExpectedType != FNDCAccessContextLegacy::StaticStruct())//Special case legacy type indicating we should not create a context in most places.
+			if(bCustomAccessContext && ExpectedType != FNDCAccessContextLegacy::StaticStruct())//Special case legacy type indicating we should not create a context in most places.
 			{
 				if (AccessContext.IsValid() && bTransferExisting)
 				{

@@ -32,6 +32,9 @@ UNiagaraDataChannelHandler_MapBase::UNiagaraDataChannelHandler_MapBase(FObjectIn
 void UNiagaraDataChannelHandler_MapBase::Init(const UNiagaraDataChannel* InChannel)
 {
 	Super::Init(InChannel);
+
+	const UNiagaraDataChannel_MapBase* NDCTyped = CastChecked<UNiagaraDataChannel_MapBase>(InChannel);
+	DefaultSystemToSpawn = NDCTyped->GetDefaultSystemToSpawn();
 }
 
 void UNiagaraDataChannelHandler_MapBase::Cleanup()
@@ -54,6 +57,8 @@ void UNiagaraDataChannelHandler_MapBase::Cleanup()
 	FreeEntries.Empty();
 	EntryPool.Empty();
 	SpawnedComponentsToActiveEntry.Empty();
+
+	DefaultSystemToSpawn = nullptr;
 }
 
 void UNiagaraDataChannelHandler_MapBase::BeginFrame(float DeltaTime)
@@ -141,6 +146,16 @@ FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler_MapBase::FindData(FNDCAcce
 	return Entry.Get().GetData();
 }
 
+UObject* UNiagaraDataChannelHandler_MapBase::GetSystemToSpawn(FNDCAccessContextInst& AccessContext)const
+{
+	const FNDCAccessContext_MapBase& TypedContext = AccessContext.GetChecked<FNDCAccessContext_MapBase>();
+	if(TypedContext.bOverrideSystemToSpawn)
+	{
+		return TypedContext.SystemToSpawn;
+	}
+	return DefaultSystemToSpawn;
+}
+
 void UNiagaraDataChannelHandler_MapBase::GenerateKey(FNDCAccessContextInst& AccessContext, FNDCMapKeyWriter& KeyWriter)const
 {
 	const FNDCAccessContext_MapBase& TypedContext = AccessContext.GetChecked<FNDCAccessContext_MapBase>();
@@ -155,6 +170,10 @@ void UNiagaraDataChannelHandler_MapBase::GenerateKey(FNDCAccessContextInst& Acce
 FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessContextInst& AccessContext)
 {
 	FNDCAccessContext_MapBase& TypedContext = AccessContext.GetChecked<FNDCAccessContext_MapBase>();
+
+	//Clear out any transient output data from our context.
+	//TODO; Should possibly use virtual or iterate over properties to clear out all transient output properties here.
+	TypedContext.SpawnedSystems.Reset();
 
 	if (TypedContext.bIsAutoLinkingSystem)
 	{
@@ -181,10 +200,6 @@ FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessConte
 			}
 		}
 	}
-
-	//Clear out any transient output data from our context.
-	//TODO; Should possibly use virtual or iterate over properties to clear out all transient output properties here.
-	TypedContext.SpawnedSystems.Reset();
 
 	//Generate the key for this Access Context. Each child class will implement this as needed.
 	FNDCMapKey Key;

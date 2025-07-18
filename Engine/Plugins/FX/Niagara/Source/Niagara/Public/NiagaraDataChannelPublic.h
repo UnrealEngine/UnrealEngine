@@ -193,6 +193,7 @@ struct FNDCAccessContext : public FNDCAccessContextBase
 		: FNDCAccessContextBase(Owner)
 		, Location(LocationOverride)
 		, bOverrideLocation(true)
+		, bOverrideSystemToSpawn(false)
 	{
 	}
 
@@ -200,6 +201,7 @@ struct FNDCAccessContext : public FNDCAccessContextBase
 		: FNDCAccessContextBase(nullptr)
 		, Location(InLocation)
 		, bOverrideLocation(true)
+		, bOverrideSystemToSpawn(false)
 	{
 	}
 
@@ -213,7 +215,11 @@ struct FNDCAccessContext : public FNDCAccessContextBase
 	UPROPERTY(BlueprintReadWrite, Transient, Category = "Input", meta=(NDCAccessContextInput))
 	uint32 bOverrideLocation : 1 = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, AllowedClasses = "/Script/Niagara.NiagaraSystem,/Script/Niagara.NiagaraSystemCollection"))
+	/** If true, we'll override the system to spawn for this NDC write. If false, we'll use the system defined in the NDC asset, if there is one. */
+	UPROPERTY(BlueprintReadWrite, Category = "Input", meta = (InlineEditCondition, NDCAccessContextInput))
+	uint32 bOverrideSystemToSpawn : 1 = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (EditCondition="bOverrideSystemToSpawn", NDCAccessContextInput, AllowedClasses = "/Script/Niagara.NiagaraSystem,/Script/Niagara.NiagaraSystemCollection"))
 	TObjectPtr<UObject> SystemToSpawn;
 
 	/** The Niagara System spawned in response to this access, if any. Allows callers to set parameters etc on this system. It is not safe to store and use this component reference later. It can be reclaimed by the system at any time. */
@@ -587,7 +593,10 @@ struct FNiagaraDataChannelReference
 	GENERATED_BODY()
 
 	[[nodiscard]] inline UNiagaraDataChannelAsset* GetDataChannel()const { return DataChannel; }
-	[[nodiscard]] NIAGARA_API FNDCAccessContextInst& GetAccessContext()const;
+	/** Returns the internal access context instance. Can be invalid. */
+	[[nodiscard]] NIAGARA_API const FNDCAccessContextInst& GetAccessContext()const;
+	/** Returns a usable access context for accessing the referenced NDC. If the internal context is valid it will include it's input data. */
+	[[nodiscard]] NIAGARA_API FNDCAccessContextInst& GetUsableAccessContext()const;
 	NIAGARA_API void SetDataChannel(UNiagaraDataChannelAsset* InDataChannel);	
 	NIAGARA_API void OnValueChanged();
 
@@ -596,6 +605,10 @@ struct FNiagaraDataChannelReference
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DataChannel, meta = (ShowOnlyInnerProperties, ShowNDCAccessContextInput))
 	mutable FNDCAccessContextInst AccessContext;
+
+	/** If true this reference will provide a custom access context. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = DataChannel)
+	bool bCustomAccessContext = false;
 
 private:
 

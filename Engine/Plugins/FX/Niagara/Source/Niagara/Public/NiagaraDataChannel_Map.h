@@ -198,7 +198,6 @@ struct FNDCMapKeyWriter
 	FNDCMapKey& DestKey;
 };
 
-
 USTRUCT(BlueprintType, meta=(Hidden))
 struct FNDCAccessContext_MapBase : public FNDCAccessContext
 {
@@ -212,6 +211,16 @@ UCLASS(MinimalAPI, abstract)
 class UNiagaraDataChannel_MapBase : public UNiagaraDataChannel
 {
 	GENERATED_BODY()
+
+public:
+
+	[[nodiscard]] UObject* GetDefaultSystemToSpawn()const { return DefaultSystemToSpawn; }
+
+protected:
+
+	/** Niagara System (or System Collection) that we should spawn to listen for and handle NDC data. Can be overriden per via the SystemToSpawn property in the Access Context. */
+	UPROPERTY(EditAnywhere, Category = "Data Channel", meta = (AllowedClasses = "/Script/Niagara.NiagaraSystem,/Script/Niagara.NiagaraSystemCollection"))
+	TObjectPtr<UObject> DefaultSystemToSpawn;
 };
 
 /** Base Handler class for Data Channels that route and store subsets of internal data based in a map based on an arbitrary key they can generate in GenerateKey(). */
@@ -229,6 +238,8 @@ class UNiagaraDataChannelHandler_MapBase : public UNiagaraDataChannelHandler
 	[[nodiscard]] virtual FNiagaraDataChannelDataPtr FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)override;
 
 	[[nodiscard]] UWorld* GetWorld()const { return OwningWorld->GetWorld(); }
+
+	[[nodiscard]] UObject* GetSystemToSpawn(FNDCAccessContextInst& AccessContext)const;
 protected:
 
 	/** Returns the map entry data type for this handler. Each child class should implement this and return their own subtype of FNDCMapEntryBase that contains their needed per entry data. */
@@ -254,4 +265,7 @@ protected:
 
 	/** Mapping from spawned handler systems back to their owning entry. Allows faster access when handler systems are accessing the NDC. */
 	TMap<UNiagaraComponent*, int32> SpawnedComponentsToActiveEntry;
+
+	UPROPERTY()
+	TObjectPtr<UObject> DefaultSystemToSpawn;
 };

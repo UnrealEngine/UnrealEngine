@@ -39,6 +39,8 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 
 	Super::Init(AccessContext, InOwner, Key);
 
+	UObject* SysToSpawn = TypedOwner->GetSystemToSpawn(AccessContext);
+
 	bool bIsAttached = TypedContext.bAttachedToOwningComponent;
 	if (bIsAttached)
 	{
@@ -52,11 +54,11 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 		check(Data.IsValid());
 		Data->SetLwcTile(FLargeWorldRenderScalar::GetTileFor(Location));
 
-		if (TypedContext.SystemToSpawn)
+		if (SysToSpawn)
 		{
 			FBoxSphereBounds Bounds = Comp->CalcBounds(Comp->GetComponentToWorld());
 			FVector Extents = Bounds.BoxExtent + TypedContext.SystemBoundsPadding;
-			if (UNiagaraComponent* NewComp = SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), TypedContext.SystemToSpawn, Comp, Location, Extents, true))
+			if (UNiagaraComponent* NewComp = SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), SysToSpawn, Comp, Location, Extents, true))
 			{
 				//Add the attached state tag so we can be sure of how to handle FindData calls from it in future without having to re-gen attachment settings.
 				NewComp->ComponentTags.Add(UNiagaraDataChannelHandler_GameplayBurst::AttachedComponentTag);
@@ -70,8 +72,7 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 		check(Data.IsValid());
 		Data->SetLwcTile(FLargeWorldRenderScalar::GetTileFor(Location));
 
-		//TODO: Should this be a System collection. Or possibly a raw UObjet that could be either?
-		if (TypedContext.SystemToSpawn)
+		if (SysToSpawn)
 		{
 			int32 CellSize = TypedContext.bOverrideCellSize ? TypedContext.CellSizeOverride : TypedOwner->DefaultCellSize;
 			FVector CellExtents = FVector(CellSize * 0.5);
@@ -79,7 +80,7 @@ void FNDCMapEntry_GameplayBurst::Init(FNDCAccessContextInst& AccessContext, UNia
 			FVector CellCentre = FVector(CellCoord * CellSize) + CellExtents;
 			CellExtents += FVector(TypedContext.SystemBoundsPadding);
 			
-			SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), TypedContext.SystemToSpawn, nullptr, CellCentre, CellExtents, true);
+			SpawnSystem(AccessContext.GetChecked<FNDCAccessContext_MapBase>(), SysToSpawn, nullptr, CellCentre, CellExtents, true);
 		}
 	}
 }
