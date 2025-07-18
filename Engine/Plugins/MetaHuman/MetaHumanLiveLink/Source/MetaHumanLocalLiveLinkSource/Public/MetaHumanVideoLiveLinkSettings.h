@@ -25,4 +25,7 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Subject")
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
+
+	UPROPERTY(config, EditAnywhere, Category = "Subject")
+	int32 MonitorImageHeight = 200;
 };

@@ -51,6 +51,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Image", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 
+	/* Size of the widget showing the video being processed. */
+	UPROPERTY()
+	FVector2D MonitorImageSize = FVector2D::ZeroVector;
+
 	/* Allows for the input video to be rotated by 90, 180, or 270 degrees prior to processing. This can be used to account for different camera mountings. */
 	UPROPERTY(EditAnywhere, Category = "Controls", DisplayName = "Image Rotation", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	EMetaHumanVideoRotation Rotation = EMetaHumanVideoRotation::Zero;

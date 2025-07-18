@@ -22,7 +22,11 @@ public:
 
 	virtual ~SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget();
 
-	void Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget);
+	void Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, bool bInAllowResize);
+
+	//~Begin SWidget interface
+	virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+	//~End SWidget interface
 
 	//~Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
@@ -34,8 +38,6 @@ private:
 	UMetaHumanVideoBaseLiveLinkSubjectSettings* Settings = nullptr;
 
 	void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
-
-	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget;
 
 	// 2D Image review window
 	TSharedPtr<SMetaHumanImageViewer> ImageViewer;

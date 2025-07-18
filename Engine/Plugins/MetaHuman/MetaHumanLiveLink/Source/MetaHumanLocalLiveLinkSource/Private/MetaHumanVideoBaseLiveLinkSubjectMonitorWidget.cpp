@@ -7,6 +7,8 @@
 #include "Nodes/HyprsenseRealtimeNode.h"
 
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 
@@ -31,10 +33,9 @@ SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::~SMetaHumanVideoBaseLiveLinkSub
 	}
 }
 
-void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget)
+void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, bool bInAllowResize)
 {
 	Settings = InSettings;
-	LocalLiveLinkSubjectMonitorWidget = InLocalLiveLinkSubjectMonitorWidget;
 
 	ImageViewer = SNew(SMetaHumanImageViewer);
 	ImageViewer->SetImage(&ImageViewerBrush);
@@ -47,6 +48,71 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 
 	ClearTexture();
 
+	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox);
+
+	Box->AddSlot()
+		.FillWidth(1.0f)
+		[
+			ImageViewer.ToSharedRef()
+		];
+
+	if (bInAllowResize)
+	{
+		Box->AddSlot()
+			.AutoWidth()
+			.Padding(5, 0, 0, 0)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("IncreaseHeight", "+"))
+					.ToolTipText(LOCTEXT("IncreaseHeightTooltip", "Increase height of video monitor widget"))
+					.OnClicked_Lambda([this]()
+					{
+						Settings->MonitorImageSize.Y += 50;
+
+						return FReply::Handled();
+					})
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 5, 0, 0)
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("DecreaseHeight", "-"))
+					.ToolTipText(LOCTEXT("DecreaseHeightTooltip", "Decrease height of video monitor widget"))
+					.OnClicked_Lambda([this]()
+					{
+						if (Settings->MonitorImageSize.Y >= 100)
+						{
+							Settings->MonitorImageSize.Y -= 50;
+						}
+
+						return FReply::Handled();
+					})
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1)
+				[
+					SNew(SSpacer)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("ResetView", "R"))
+					.ToolTipText(LOCTEXT("ResetViewTooltip", "Reset video monitor view"))
+					.OnClicked_Lambda([this]()
+					{
+						ImageViewer->ResetView();
+						return FReply::Handled();
+					})
+				]
+			];
+		}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -54,12 +120,17 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 		.Padding(0, 10, 0, 10)
 		.FillHeight(1.0f)
 		[
-			ImageViewer.ToSharedRef()
+			Box.ToSharedRef()
 		]
 	];
 
 	Settings->UpdateDelegate.AddSP(this, &SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate);
 	Settings->Subject->SendLatestUpdate();
+}
+
+FVector2D SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::ComputeDesiredSize(float InLayoutScaleMultiplier) const
+{
+	return Settings->MonitorImageSize;
 }
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::AddReferencedObjects(FReferenceCollector& InCollector)

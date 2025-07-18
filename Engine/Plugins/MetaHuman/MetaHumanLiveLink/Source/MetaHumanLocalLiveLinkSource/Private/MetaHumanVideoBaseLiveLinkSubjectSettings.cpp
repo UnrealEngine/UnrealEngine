@@ -14,6 +14,13 @@ UMetaHumanVideoBaseLiveLinkSubjectSettings::UMetaHumanVideoBaseLiveLinkSubjectSe
 	bHeadOrientation = DefaultSettings->bHeadOrientation;
 	bHeadTranslation = DefaultSettings->bHeadTranslation;
 	MonitorImage = DefaultSettings->MonitorImage;
+
+	// Width of the image monitor widget is somewhat arbitrary since it is always
+	// placed in a layout which fills the horizontal space available to it.
+	// That "fill to width" layout takes precedence over the desired width of the
+	// widget we are setting here. If the image monitor widget were to be placed 
+	// in a horizontally scrolling layout this would no longer work.
+	MonitorImageSize = FVector2D(1, DefaultSettings->MonitorImageHeight); 
 }
 
 #if WITH_EDITOR

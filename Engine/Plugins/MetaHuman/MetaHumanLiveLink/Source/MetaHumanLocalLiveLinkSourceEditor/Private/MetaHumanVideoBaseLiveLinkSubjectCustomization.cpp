@@ -42,9 +42,9 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.MaxHeight(200)
+			.AutoHeight()
 			[
-				SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings, LocalLiveLinkSubjectMonitorWidget)
+				SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings, true /* bAllowResize */)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
