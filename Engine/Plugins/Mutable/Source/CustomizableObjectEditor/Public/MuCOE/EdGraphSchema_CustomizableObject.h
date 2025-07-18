@@ -52,6 +52,7 @@ public:
 
 	// Node categories
 	static UE_API const FText NC_Experimental;
+	static UE_API const FText NC_Material;
 
 	// EdGraphSchema interface
 	UE_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
