@@ -215,14 +215,7 @@ void UNiagaraLightRendererProperties::CacheFromCompiledData(const FNiagaraDataSe
 {
 	UpdateSourceModeDerivates(SourceMode);
 
-	if (bAllowMegaLights)
-	{
-		LightIdAccessor.Init(CompiledData, NiagaraLightRendererPropertiesPrivate::NAME_UniqueID);
-	}
-	else
-	{
-		LightIdAccessor.Init(nullptr, NAME_None);
-	}
+	LightIdAccessor.Init(CompiledData, NiagaraLightRendererPropertiesPrivate::NAME_UniqueID);
 
 	InitParticleDataSetAccessor(PositionDataSetAccessor, CompiledData, PositionBinding);
 	InitParticleDataSetAccessor(ColorDataSetAccessor, CompiledData, ColorBinding);
@@ -276,10 +269,8 @@ TArray<FNiagaraVariable> UNiagaraLightRendererProperties::GetBoundAttributes() c
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
 
-	if (bAllowMegaLights)
-	{
-		BoundAttributes.AddUnique(NiagaraLightRendererPropertiesPrivate::GetUniqueIDVariable());
-	}
+	// UniqueID is needed by MegaLights to track light visibility
+	BoundAttributes.AddUnique(NiagaraLightRendererPropertiesPrivate::GetUniqueIDVariable());
 
 	return BoundAttributes;
 }

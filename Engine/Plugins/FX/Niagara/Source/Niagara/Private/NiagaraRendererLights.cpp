@@ -242,7 +242,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 			LightData.LightEntry.VolumetricScatteringIntensity = LightScattering;
 			LightData.LightEntry.SpecularScale = Properties->SpecularScale;
 			LightData.LightEntry.DiffuseScale = Properties->DiffuseScale;
-			LightData.LightEntry.LightId = FSimpleLightId(Properties->bAllowMegaLights ? 0 : INDEX_NONE, SourcePrimitiveId);
+			LightData.LightEntry.LightId = FSimpleLightId(0, SourcePrimitiveId);
 
 			LightData.PerViewEntry.Position = SimToWorld.TransformPosition(FVector(SimPos));
 		}
