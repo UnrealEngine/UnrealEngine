@@ -429,40 +429,39 @@ public:
 		FMetalBufferPtr Buffer;
 		uint32 Offset;
 		uint32 Size;
-
+		
 		FBufferView(FMetalBufferPtr Buffer, uint32 Offset, uint32 Size)
-			: Buffer(Buffer)
-			, Offset(Offset)
-			, Size(Size)
+		: Buffer(Buffer)
+		, Offset(Offset)
+		, Size(Size)
 		{}
 	};
-    
-    struct FTextureBufferBacked
-    {
-        MTLTexturePtr Texture;
-        FMetalBufferPtr Buffer;
-        uint32 Offset;
-        uint32 Size;
-        EPixelFormat Format;
-        bool bIsBuffer;
 
-        FTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer)
-            :
-              Texture(Texture)
-            , Buffer(Buffer)
-            , Offset(Offset)
-            , Size(Size)
-            , Format(Format)
-            , bIsBuffer(bIsBuffer)
-        {}
-    };
+	struct FTextureBufferBacked
+	{
+		MTLTexturePtr Texture;
+		FMetalBufferPtr Buffer;
+		uint32 Offset;
+		uint32 Size;
+		EPixelFormat Format;
+		bool bIsBuffer;
+		
+		FTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer)
+		: Texture(Texture)
+		, Buffer(Buffer)
+		, Offset(Offset)
+		, Size(Size)
+		, Format(Format)
+		, bIsBuffer(bIsBuffer)
+		{}
+	};
 
 	typedef TVariant<FEmptyVariantState
-		, MTLTexturePtr
-		, FBufferView
-        , FTextureBufferBacked
+	, MTLTexturePtr
+	, FBufferView
+	, FTextureBufferBacked
 #if METAL_RHI_RAYTRACING
-		, MTL::AccelerationStructure
+	, MTL::AccelerationStructure
 #endif
 	> TStorage;
 
@@ -471,16 +470,16 @@ public:
 		Null                  = TStorage::IndexOfType<FEmptyVariantState>(),
 		TextureView           = TStorage::IndexOfType<MTLTexturePtr>(),
 		BufferView            = TStorage::IndexOfType<FBufferView>(),
-        TextureBufferBacked   = TStorage::IndexOfType<FTextureBufferBacked>(),
+		TextureBufferBacked   = TStorage::IndexOfType<FTextureBufferBacked>(),
 #if METAL_RHI_RAYTRACING
 		AccelerationStructure = TStorage::IndexOfType<MTL::AccelerationStructure>()
 #endif
 	};
-	
+
 protected:
 	FMetalResourceViewBase(FMetalDevice& InDevice) : Device(InDevice)
 	{}
-	
+
 public:
 	virtual ~FMetalResourceViewBase();
 
@@ -489,26 +488,26 @@ public:
 		return static_cast<EMetalType>(Storage.GetIndex());
 	}
 
-    MTLTexturePtr const GetTextureView() const
+	const MTLTexturePtr& GetTextureView() const
 	{
 		check(GetMetalType() == EMetalType::TextureView);
 		return Storage.Get<MTLTexturePtr>();
 	}
 
-	FBufferView const& GetBufferView() const
+	const FBufferView& GetBufferView() const
 	{
 		check(GetMetalType() == EMetalType::BufferView);
 		return Storage.Get<FBufferView>();
 	}
-    
-    FTextureBufferBacked const& GetTextureBufferBacked() const
-    {
-        check(GetMetalType() == EMetalType::TextureBufferBacked);
-        return Storage.Get<FTextureBufferBacked>();
-    }
+
+	const FTextureBufferBacked& GetTextureBufferBacked() const
+	{
+		check(GetMetalType() == EMetalType::TextureBufferBacked);
+		return Storage.Get<FTextureBufferBacked>();
+	}
 
 #if METAL_RHI_RAYTRACING
-	MTL::AccelerationStructure const& GetAccelerationStructure() const
+	const MTL::AccelerationStructure& GetAccelerationStructure() const
 	{
 		check(GetMetalType() == EMetalType::AccelerationStructure);
 		return Storage.Get<MTL::AccelerationStructure>();
@@ -523,13 +522,13 @@ public:
 protected:
 	void InitAsTextureView(MTLTexturePtr);
 	void InitAsBufferView(FMetalBufferPtr Buffer, uint32 Offset, uint32 Size);
-    void InitAsTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer);
-
+	void InitAsTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer);
+	
 	void Invalidate();
-
+	
 	FMetalDevice& Device;
 	bool bOwnsResource = true;
-
+	
 private:
 	TStorage Storage;
 };

@@ -8,100 +8,122 @@
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 #include "MetalResources.h"
 #include "MetalShaderResources.h"
-#include "Containers/DynamicRHIResourceArray.h"
+#include "RHIDescriptorAllocator.h"
 
 class FMetalCommandEncoder;
 class FMetalDevice;
 
 struct IRDescriptorTableEntry;
 
-enum EDescriptorUpdateType
+enum class EMetalDescriptorUpdateType
 {
-	EDescriptorUpdateType_Immediate,
-	EDescriptorUpdateType_GPU
+	Immediate,
+	GPU,
+};
+
+struct FMetalPendingDescriptorUpdates
+{
+	TArray<uint32> Indices;
+	TArray<IRDescriptorTableEntry> Descriptors;
+
+	int32 Num() const
+	{
+		return Indices.Num();
+	}
+
+	void Add(FRHIDescriptorHandle InHandle, const IRDescriptorTableEntry& InDescriptor)
+	{
+		if (ensure(InHandle.IsValid()))
+		{
+			Indices.Emplace(InHandle.GetIndex());
+			Descriptors.Emplace(InDescriptor);
+		}
+	}
+
+	void Empty()
+	{
+		Indices.Empty();
+		Descriptors.Empty();
+	}
 };
 
 struct FMetalDescriptorHeap
 {
 	FMetalDescriptorHeap(FMetalDevice& MetalDevice, ERHIDescriptorTypeMask InTypeMask);
 	~FMetalDescriptorHeap();
-	
-    void                    Init(FRHICommandListBase& RHICmdList, int32 HeapSize);
 
-    FRHIDescriptorHandle    ReserveDescriptor(ERHIDescriptorType DescriptorType);
-    void                    FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
-    uint32                  GetFreeResourceIndex();
+	void Init(FRHICommandListBase& RHICmdList, int32 HeapSize);
 
-    void                    UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, struct IRDescriptorTableEntry DescriptorData);
-    void                    BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex);
-    
-	void                   	BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler);
-	void                    BindBufferImmediate(FRHIDescriptorHandle DescriptorHandle, FMetalBufferPtr Resource);
-	void                    BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource,
-	                                     FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType = EDescriptorUpdateType_GPU);
-	void                    BindTexture(FRHICommandListBase* RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, const EDescriptorUpdateType UpdateType);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, IRDescriptorTableEntry DescriptorData);
+	void                 FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 
-	constexpr ERHIDescriptorTypeMask GetTypeMask() const
+	void UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData);
+	void BindToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex);
+
+	ERHIDescriptorTypeMask GetTypeMask() const
 	{
 		return TypeMask;
 	}
 
-	constexpr bool HandlesAllocation(ERHIDescriptorType InType) const
+	bool HandlesAllocation(ERHIDescriptorType InType) const
 	{
 		return EnumHasAnyFlags(GetTypeMask(), RHIDescriptorTypeMaskFromType(InType));
 	}
-	
-    //
-	FMetalDevice& 					Device;
-	
-    FCriticalSection                FreeListCS;
-    TQueue<uint32>                  FreeList;
 
-    std::atomic<uint32>             PeakDescriptorCount;
-    IRDescriptorTableEntry*         Descriptors = nullptr;
-    uint32_t                        ResourceHeapLength;
-    FBufferRHIRef			        ResourceHeap;
-    
-    const ERHIDescriptorTypeMask    TypeMask;
+	FMetalRHIBuffer* GetHeap() const
+	{
+		return ResourceHeap.GetReference();
+	}
+
+private:
+	IRDescriptorTableEntry* GetDescriptorMemory()
+	{
+		checkSlow(ResourceHeap != nullptr);
+		return reinterpret_cast<IRDescriptorTableEntry*>(ResourceHeap->GetCurrentBuffer()->Contents());
+	}
+
+	FMetalDevice& Device;
+
+	FRHIHeapDescriptorAllocator* Manager = nullptr;
+	TRefCountPtr<FMetalRHIBuffer> ResourceHeap;
+
+	const ERHIDescriptorTypeMask TypeMask;
 };
 
 class FMetalBindlessDescriptorManager
 {
 public:
-                            FMetalBindlessDescriptorManager(FMetalDevice& MetalDevice);
-                            ~FMetalBindlessDescriptorManager();
+	FMetalBindlessDescriptorManager(FMetalDevice& MetalDevice);
+	~FMetalBindlessDescriptorManager();
 
-    void                    Init();
+    void Init();
 
-    FRHIDescriptorHandle    ReserveDescriptor(ERHIDescriptorType DescriptorType);
-    void                    FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, MTL::Texture* Texture);
+	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, FMetalBuffer* Buffer);
+	FRHIDescriptorHandle AllocateDescriptor(MTL::SamplerState* SamplerState);
 
-    void                    BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler);
-    void                    BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource,
-										 FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType = EDescriptorUpdateType_GPU);
-    void                    BindTexture(FRHICommandListBase* RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType);
+	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 
-    void                    BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency);
+	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType);
+	void UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType);
+	
+	void FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates);
+    void BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency);
 
-	bool					IsSupported() {return bIsSupported;}
-    
-	void 					UpdateDescriptorsWithGPU(FMetalRHICommandContext* Context,
-													 TResourceArray<IRDescriptorTableEntry>&& ComputeDescriptorEntries,
-													 TResourceArray<uint32_t>&& ComputeDescriptorIndices);
-    
+	bool IsSupported() const
+	{
+		return bIsSupported;
+	}
+
 private:
-	void                    UpdateDescriptorsWithCompute(FMetalRHICommandContext* Context, TResourceArray<IRDescriptorTableEntry>&& ComputeDescriptorEntries,
-														 TResourceArray<uint32_t>&& ComputeDescriptorIndices);
+	FMetalDevice& Device;
 	
-	void                    UpdateDescriptorsWithCopy(FMetalRHICommandContext* Context, TResourceArray<IRDescriptorTableEntry>&& ComputeDescriptorEntries,
-														 TResourceArray<uint32_t>&& ComputeDescriptorIndices);
+    FMetalDescriptorHeap StandardResources;
+    FMetalDescriptorHeap SamplerResources;
 	
-	
-	
-	bool 					bIsSupported = false;
-	FMetalDevice& 			Device;
-    FMetalDescriptorHeap    StandardResources;
-    FMetalDescriptorHeap    SamplerResources;
+	bool bIsSupported = false;
 };
 
 #endif

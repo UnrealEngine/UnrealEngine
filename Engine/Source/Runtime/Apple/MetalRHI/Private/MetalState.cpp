@@ -309,8 +309,7 @@ FMetalSamplerState::FMetalSamplerState(FMetalDevice& MetalDevice, const FSampler
 
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::Sampler);
-		BindlessDescriptorManager->BindSampler(BindlessHandle, State);
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(State);
 	}
 #endif
 }

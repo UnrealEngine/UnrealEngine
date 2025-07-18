@@ -85,12 +85,12 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 	  FMetalResourceViewBase(InDevice)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-    check(BindlessDescriptorManager);
-
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+	
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 	
 	SurfaceOverride = nullptr;
@@ -109,11 +109,11 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 FMetalShaderResourceView::~FMetalShaderResourceView()
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	check(BindlessDescriptorManager);
-
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
 		BindlessDescriptorManager->FreeDescriptor(BindlessHandle);
 	}
 #endif
@@ -366,13 +366,12 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 	}
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-    check(BindlessDescriptorManager);
-
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
-		BindlessDescriptorManager->BindResource(BindlessHandle, this, Context, 
-												bConstructing ? EDescriptorUpdateType_Immediate : EDescriptorUpdateType_GPU);
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
+		BindlessDescriptorManager->UpdateDescriptor(Context, BindlessHandle, this, bConstructing ? EMetalDescriptorUpdateType::Immediate : EMetalDescriptorUpdateType::GPU);
 	}
 #endif
 }
@@ -383,12 +382,12 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 	, FMetalResourceViewBase(InDevice)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	check(BindlessDescriptorManager);
-
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureUAV);
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureUAV);
 	}
 #endif
 
@@ -406,11 +405,11 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 FMetalUnorderedAccessView::~FMetalUnorderedAccessView()
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	check(BindlessDescriptorManager);
-
 	if(IsMetalBindlessEnabled())
 	{
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
 		BindlessDescriptorManager->FreeDescriptor(BindlessHandle);
 	}
 #endif
@@ -611,13 +610,12 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
         }
 	}
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	check(BindlessDescriptorManager);
-
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessDescriptorManager->BindResource(BindlessHandle, this, Context, 
-												bConstructing ? EDescriptorUpdateType_Immediate : EDescriptorUpdateType_GPU);
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+		
+		BindlessDescriptorManager->UpdateDescriptor(Context, BindlessHandle, this, bConstructing ? EMetalDescriptorUpdateType::Immediate : EMetalDescriptorUpdateType::GPU);
 	}
 #endif
 }

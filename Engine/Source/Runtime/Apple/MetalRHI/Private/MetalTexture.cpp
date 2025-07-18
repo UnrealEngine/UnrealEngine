@@ -751,12 +751,12 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 #endif
 }
@@ -776,12 +776,12 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), TotalTextureSize, bOnlyStreamableTexturesInTexturePool, true);
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
+	if (IsMetalBindlessEnabled())
 	{
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV);
 	}
 #endif
 }
@@ -822,8 +822,8 @@ void FMetalSurface::Initialize(FRHICommandListBase& RHICmdList)
 	{
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
-
-		BindlessDescriptorManager->BindTexture(&RHICmdList, BindlessHandle, Texture.get(), EDescriptorUpdateType_Immediate);
+		
+		BindlessDescriptorManager->UpdateDescriptor(RHICmdList, BindlessHandle, Texture.get(), EMetalDescriptorUpdateType::Immediate);
 	}
 #endif
 }
@@ -1298,15 +1298,14 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 	{
 		check(Viewport);
 		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI));
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if(IsMetalBindlessEnabled())
 		{
 			FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 			check(BindlessDescriptorManager);
 			
-			BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorType::TextureSRV);
-
-			BindlessDescriptorManager->BindTexture(nullptr, BindlessHandle, Texture.get(), EDescriptorUpdateType_Immediate);
+			BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV, Texture.get());
 		}
 #endif
 	}
@@ -1316,13 +1315,10 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 void FMetalSurface::ReleaseDrawableTexture()
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
+	if (BindlessHandle.IsValid())
 	{
-		if(BindlessHandle.IsValid())
-		{
-			FMetalDynamicRHI::Get().DeferredDelete(BindlessHandle);
-			BindlessHandle = {};
-		}
+		FMetalDynamicRHI::Get().DeferredDelete(BindlessHandle);
+		BindlessHandle = {};
 	}
 #endif
 

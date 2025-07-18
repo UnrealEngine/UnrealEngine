@@ -12,8 +12,8 @@
 #include "MetalCommandList.h"
 #include "MetalCommandEncoder.h"
 #include "MetalRHIRenderQuery.h"
+#include "MetalBindlessDescriptors.h"
 #include "RHICore.h"
-#include "Containers/DynamicRHIResourceArray.h"
 
 class FMetalEventNode;
 
@@ -212,10 +212,9 @@ public:
 	void Finalize(TArray<FMetalPayload*>& OutPayloads);
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	void EnqueueDescriptorUpdate(IRDescriptorTableEntry Entry, uint32_t Index)
+	void EnqueueDescriptorUpdate(FRHIDescriptorHandle InHandle, const IRDescriptorTableEntry& InDescriptor)
 	{
-		ComputeDescriptorEntries.Add(Entry);
-		ComputeDescriptorIndices.Add(Index);
+		PendingDescriptorUpdates.Add(InHandle, InDescriptor);
 	}
 #endif
 	
@@ -385,8 +384,7 @@ protected:
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	TResourceArray<IRDescriptorTableEntry>    ComputeDescriptorEntries;
-	TResourceArray<uint32_t>                  ComputeDescriptorIndices;
+	FMetalPendingDescriptorUpdates PendingDescriptorUpdates;
 #endif
 	
 private:

@@ -70,7 +70,7 @@ FMetalRHICommandContext::~FMetalRHICommandContext()
 void FMetalRHICommandContext::ResetContext()
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	check(!ComputeDescriptorIndices.Num());
+	check(!PendingDescriptorUpdates.Num());
 #endif
 	
 	// Reset cached state in the encoder
@@ -227,12 +227,12 @@ void FMetalRHICommandContext::PushDescriptorUpdates()
 	MTL_SCOPED_AUTORELEASE_POOL;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
+	if (PendingDescriptorUpdates.Num())
 	{
 		check(!bWithinRenderPass);
-		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this, MoveTemp(ComputeDescriptorEntries), MoveTemp(ComputeDescriptorIndices));
-		ComputeDescriptorEntries.Empty();
-		ComputeDescriptorIndices.Empty();
+
+		Device.GetBindlessDescriptorManager()->FlushPendingDescriptorUpdates(*this, PendingDescriptorUpdates);
+		PendingDescriptorUpdates.Empty();
 	}
 #endif
 }
