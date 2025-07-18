@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/MemoryCounters.h"
 #include "MuR/System.h"
 
 #include "MuR/Settings.h"
@@ -26,21 +27,9 @@
 	#define MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK 0	
 #endif
 
-namespace mu::MemoryCounters
-{
-	struct FInternalMemoryCounter
-	{
-		static MUTABLERUNTIME_API std::atomic<SSIZE_T>& Get();
-	};
-}
 
 namespace mu
 {
-	inline uint32 GetResourceIDRoot(FResourceID Id)
-	{
-		return uint32(Id >> 32);
-	}
-
 	class FExtensionDataStreamer;
 
 	// Call the tick of the LLM system (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
@@ -452,12 +441,6 @@ namespace mu
 	class FProgramCache
 	{
 	public:
-
-		using AllocType = FDefaultMemoryTrackingAllocator<MemoryCounters::FInternalMemoryCounter>;
-
-		template<class Type, class Alloc = AllocType >
-		using TMemoryTrackedArray = TArray<Type, Alloc>;
-		
 		TMemoryTrackedArray<ExecutionIndex, TInlineAllocator<4, AllocType>> m_usedRangeIndices;
 
 		/** Runtime data for each program op. */
@@ -1216,51 +1199,18 @@ namespace mu
 			TMemoryTrackedArray<uint16> PendingOpsPerRom;
         };
 
-		//! Management of generated resources
-		//! @{
+		FLiveInstance CurrentLiveInstance;
 
-		//! This is used to uniquely identify a generated resource like meshes or images.
-		struct FGeneratedResourceData
-		{
-			/** Model for this resource. */
-			TWeakPtr<const FModel> Model;
-
-			//! The id assigned to the generated resource.
-			FResourceID Id;
-
-			//! The last request operation for this resource
-			uint32 LastRequestId;
-
-			//! An opaque blob with the values of the relevant parameters
-			TMemoryTrackedArray<uint8> ParameterValuesBlob;
-		};
-
-		//! The last id generated for a resource
-		uint32 LastResourceKeyId = 0;
-
-		//! The last id generated for a resource request. This is used to check the
-		//! relevancy of the resources when flushing the cache
-		uint32 LastResourceResquestId = 0;
-
-		//! Cached ids for returned assets
-		//! This is non-persistent runtime data
-		TMemoryTrackedArray<FGeneratedResourceData> GeneratedResources;
-
-		/** */
-		FResourceID GetResourceKey(const TSharedPtr<const FModel>&, const FParameters*, uint32 ParamListIndex, OP::ADDRESS RootAt);
-
-		//! @}
-
+		FMeshId GetMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
+    	
+		FImageId GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
+    	
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
 
 		/** Maximum excess memory reached suring the current operation. */
 		int64 BudgetExcessBytes = 0;
-
-		/** Maximum number of resource keys that will be stored for resource reusal. */
-		int32 MaxGeneratedResourceCacheSize = 1024;
-
-
+    	
 		/** This value is used to track the order of loading of roms. */
         uint64 RomTick = 0;
 
@@ -1273,6 +1223,10 @@ namespace mu
 		/** Temporary reference to the memory of the current instance being updated. Only valid during a mutable "atomic" operation, like a BeginUpdate or a GetImage. */
 		TSharedPtr<FProgramCache> CurrentInstanceCache;
 
+    	TSharedPtr<FMeshIdRegistry> CurrentMeshIdRegistry;
+    	
+		TSharedPtr<FImageIdRegistry> CurrentImageIdRegistry;
+    	
 		/** Resources that have been used in the past, but haven't been deallocated because they still fitted the memory budget and they could be reused. */
 		TMemoryTrackedArray<TSharedPtr<FImage>> PooledImages;
 
@@ -1975,7 +1929,10 @@ namespace mu
         //-----------------------------------------------------------------------------------------
 
 		/** This method can be used to internally prepare for code execution. */
-		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&);
+		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&,
+			const TSharedPtr<FMeshIdRegistry>&,
+			const TSharedPtr<FImageIdRegistry>&);
+    	
 		MUTABLERUNTIME_API void EndBuild();
 
 		MUTABLERUNTIME_API bool BuildBool(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;

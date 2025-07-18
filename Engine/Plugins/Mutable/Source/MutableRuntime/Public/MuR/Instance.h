@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/ResourceId.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ExtensionData.h"
 #include "MuR/Ptr.h"
@@ -14,14 +15,6 @@
 
 namespace mu
 {
-
-	/** Helper functions to make and read FResourceIDs */
-	inline FResourceID MakeResourceID(uint32 RootAddress, uint32 ParameterBlobIndex)
-	{
-		return (uint64(RootAddress) << 32) | uint64(ParameterBlobIndex);
-	}
-
-	
 	struct FInstanceSurface
 	{
 		FName Name;
@@ -33,7 +26,7 @@ namespace mu
 
 		struct FInstanceImage
 		{
-			FResourceID Id;
+			FImageId Id;
 			FName Name;
 		};
 
@@ -67,7 +60,7 @@ namespace mu
 
 	struct FInstanceLOD
 	{
-		FResourceID MeshId;
+		FMeshId MeshId;
 		FName MeshName;
 
 		// The order must match the meshes surfaces
@@ -171,7 +164,7 @@ namespace mu
         //! Get the mesh resource id from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-  		UE_API FResourceID GetMeshId( int32 ComponentIndex, int32 LODIndex ) const;
+  		UE_API FMeshId GetMeshId( int32 ComponentIndex, int32 LODIndex ) const;
 
 		//! Get the number of images in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
@@ -184,7 +177,7 @@ namespace mu
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
- 		UE_API FResourceID GetImageId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
+ 		UE_API FImageId GetImageId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
 
 		//! Get the name of an image in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
@@ -272,13 +265,13 @@ namespace mu
 		
 		int32 AddLOD(int32 ComponentIndex);
 
-		void SetMesh(int32 ComponentIndex, int32 LODIndex, FResourceID, FName Name);
+		void SetMesh(int32 ComponentIndex, int32 LODIndex, FMeshId, FName Name);
 
 		int32 AddSurface(int32 ComponentIndex, int32 LODIndex);
 
 		void SetSurfaceName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name);
 
-		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FResourceID, FName Name);
+		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FImageId, FName Name);
 
 		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f&, FName Name);
 

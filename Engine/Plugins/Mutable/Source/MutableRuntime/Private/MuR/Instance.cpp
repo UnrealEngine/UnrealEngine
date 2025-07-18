@@ -212,7 +212,7 @@ namespace mu
 	}
 	
     
-	FResourceID FInstance::GetMeshId(int32 ComponentIndex, int32 LODIndex ) const
+	FMeshId FInstance::GetMeshId(int32 ComponentIndex, int32 LODIndex) const
     {
         check(Components.IsValidIndex(ComponentIndex));
         check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -221,7 +221,7 @@ namespace mu
     }
 
 	
-	FResourceID FInstance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
+	FImageId FInstance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
 		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -405,8 +405,9 @@ namespace mu
         surface.Name = Name;
     }
 
+
 	
-	void FInstance::SetMesh(int32 ComponentIndex, int32 LODIndex, FResourceID meshId, FName Name)
+	void FInstance::SetMesh(int32 ComponentIndex, int32 LODIndex, FMeshId meshId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -422,9 +423,9 @@ namespace mu
 		LOD.MeshId = meshId;
 		LOD.MeshName = Name;
 	}
-	
-	
-    int32 FInstance::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FResourceID imageId, FName Name)
+
+
+    int32 FInstance::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FImageId imageId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())

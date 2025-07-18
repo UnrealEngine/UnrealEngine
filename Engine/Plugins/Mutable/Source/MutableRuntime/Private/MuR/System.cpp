@@ -119,7 +119,6 @@ namespace mu
         Settings = InSettings;
 	
 		WorkingMemoryManager.BudgetBytes = Settings.WorkingMemoryBytes;
-		WorkingMemoryManager.GeneratedResources.Reserve(WorkingMemoryManager.MaxGeneratedResourceCacheSize);
 
 		UpdateStats();
 	}
@@ -156,22 +155,6 @@ namespace mu
 		m_pD->WorkingMemoryManager.EnsureBudgetBelow(0);
 
 		m_pD->UpdateStats();
-	}
-
-
-    //---------------------------------------------------------------------------------------------
-    void FSystem::SetGeneratedCacheSize( uint32 InCount )
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SetGeneratedCacheSize);
-
-		m_pD->WorkingMemoryManager.MaxGeneratedResourceCacheSize = InCount;
-		m_pD->WorkingMemoryManager.GeneratedResources.Reserve(m_pD->WorkingMemoryManager.MaxGeneratedResourceCacheSize);
-		if (m_pD->WorkingMemoryManager.GeneratedResources.Num()>int32(InCount))
-		{
-			// Discard some random resource keys.
-			m_pD->WorkingMemoryManager.GeneratedResources.SetNum(InCount);
-		}
 	}
 
 	
@@ -244,6 +227,8 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     TSharedPtr<const FInstance> FSystem::BeginUpdate( FInstance::FID InInstanceID,
                                      const TSharedPtr<const FParameters>& InParams,
+                                     const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
+									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
                                      int32 InStateIndex,
                                      uint32 InLodMask )
     {
@@ -265,6 +250,9 @@ namespace mu
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+
+    	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
 
 		FProgram& Program = LiveInstance->Model->GetPrivate()->Program;
 
@@ -329,11 +317,22 @@ namespace mu
 	}
 
 
-	TSharedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, FResourceID ImageId, int32 MipsToSkip, int32 InImageLOD)
+    TSharedRef<FImage> BlackImage()
+    {
+    	return MakeShared<mu::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+    }
+	
+
+	TSharedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
 
+    	if (!ImageId)
+    	{
+			return BlackImage();
+    	}
+    	
 		TSharedPtr<const FImage> pResult;
 
 		// Find the live instance
@@ -341,13 +340,13 @@ namespace mu
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
-		OP::ADDRESS RootAddress = GetResourceIDRoot(ImageId);
+		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		pResult = m_pD->BuildImage(LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip, InImageLOD);
 
 		// We always need to return something valid.
 		if (!pResult)
 		{
-			pResult = MakeShared<mu::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+			pResult = BlackImage();
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
@@ -355,11 +354,16 @@ namespace mu
 		return pResult;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(FInstance::FID instanceID, FResourceID ImageId, int32 MipsToSkip, int32 InImageLOD)
+	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
 
+    	if (!ImageId)
+    	{
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
+    	}
+    	
 		TSharedPtr<const FImage> pResult;
 
 		// Find the live instance
@@ -367,7 +371,7 @@ namespace mu
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
-		OP::ADDRESS RootAddress = GetResourceIDRoot(ImageId);
+		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
@@ -377,8 +381,7 @@ namespace mu
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(
-					MakeShared<mu::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black));
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
 		}
 		
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
@@ -423,11 +426,16 @@ namespace mu
 		TEXT("If different than 0, clear the image desc cache at every image."),
 		ECVF_Scalability);
 
-	FExtendedImageDesc FSystem::GetImageDescInline(FInstance::FID instanceID, FResourceID ImageId)
+	FExtendedImageDesc FSystem::GetImageDescInline(FInstance::FID instanceID, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
+		if (!ImageId)
+		{
+			return {};
+		}
+		
 		FExtendedImageDesc Result;
 
 		// Find the live instance
@@ -435,7 +443,7 @@ namespace mu
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
-		OP::ADDRESS RootAddress = GetResourceIDRoot(ImageId);
+		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
 		const mu::FModel* Model = LiveInstance->Model.Get();
 		const mu::FProgram& Program = Model->GetPrivate()->Program;
@@ -472,17 +480,22 @@ namespace mu
 	}
 
 
-	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(FInstance::FID instanceID, FResourceID ImageId)
+	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(FInstance::FID instanceID, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
+		if (!ImageId)
+		{
+			return UE::Tasks::MakeCompletedTask<FExtendedImageDesc>();
+		}
+		
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
-		OP::ADDRESS RootAddress = GetResourceIDRoot(ImageId);
+		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
 		const mu::FModel* Model = LiveInstance->Model.Get();
 		const mu::FProgram& Program = Model->GetPrivate()->Program;
@@ -528,11 +541,16 @@ namespace mu
 
 	}	
 
-    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, FResourceID MeshId, EMeshContentFlags MeshContentFilter)
+    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FImageId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
 
+		if (!MeshId)
+		{
+			return MakeShared<FMesh>();
+		}
+		
 		TSharedPtr<const FMesh> Result;
 
 		// Find the live instance
@@ -540,7 +558,7 @@ namespace mu
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
-		OP::ADDRESS RootAddress = GetResourceIDRoot(MeshId);
+		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 		Result = m_pD->BuildMesh(
 				LiveInstance->Model, 
 				LiveInstance->OldParameters.Get(), 
@@ -557,10 +575,15 @@ namespace mu
 		return Result;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, FResourceID MeshId, EMeshContentFlags MeshContentFilter)
+	UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
+		
+		if (!MeshId)
+		{
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
+		}
 
 		TSharedPtr<const FMesh> ResultMesh;
 
@@ -570,7 +593,7 @@ namespace mu
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
-		OP::ADDRESS RootAddress = GetResourceIDRoot(MeshId);
+		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 			
 		mu::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
@@ -841,13 +864,18 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void FSystem::Private::BeginBuild(const TSharedPtr<const FModel>& InModel)
+	void FSystem::Private::BeginBuild(const TSharedPtr<const FModel>& InModel,
+		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
+		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry)
 	{
 		// We don't have a FLiveInstance, let's create the memory
 		// \TODO: There is no clear moment to remove this... EndBuild?
 		WorkingMemoryManager.CurrentInstanceCache = MakeShared<FProgramCache>();
 		WorkingMemoryManager.CurrentInstanceCache->Init(InModel->GetPrivate()->Program.OpAddress.Num());
 
+    	WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
+    	WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
+    	
 		// Ensure the model cache has been created
 		WorkingMemoryManager.FindOrAddModelCache(InModel);
 
@@ -1714,15 +1742,13 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FResourceID FWorkingMemoryManager::GetResourceKey(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	void GetResourceKey(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
-
-		constexpr uint32 ErrorId = 0xffff;
-
+    	
 		if (!Model)
 		{
-			return ErrorId;
+			return;
 		}
 
 		const FProgram& Program = Model->GetPrivate()->Program;
@@ -1736,7 +1762,7 @@ namespace mu
 		check(RelevantParams);
 		if (!RelevantParams)
 		{
-			return ErrorId;
+			return;
 		}
 
 		// Generate the relevant parameters blob
@@ -1965,61 +1991,32 @@ namespace mu
 				check(false);
 			}
 		}
-
-		// Increase the request id
-		++LastResourceResquestId;
-
-		FGeneratedResourceData NewKey;
+    	
 		int32 BlobBytes = Blob.GetNumBytes();
-		NewKey.ParameterValuesBlob.SetNum(BlobBytes);
-		FMemory::Memcpy(NewKey.ParameterValuesBlob.GetData(), Blob.GetData(), BlobBytes);
-
-		// See if we already have this id
-		int32 OldestCachePosition = 0;
-		uint32 OldestRequestId = 0;
-		for (int32 CacheIndex = 0; CacheIndex < GeneratedResources.Num(); ++CacheIndex)
-		{
-			FGeneratedResourceData& Data = GeneratedResources[CacheIndex];
-			bool bSameModel = Data.Model == Model;
-			bool bSameRoot = GetResourceIDRoot(Data.Id) == RootAt;
-			if (bSameModel
-				&&
-				bSameRoot
-				)
-			{
-				bool bSameBlob = Data.ParameterValuesBlob == NewKey.ParameterValuesBlob;
-				if (bSameBlob)
-				{
-					Data.LastRequestId = LastResourceResquestId;
-					return Data.Id;
-				}
-			}
-			
-			if (!Data.Model.Pin().Get() 
-				||
-				OldestRequestId > Data.LastRequestId)
-			{
-				OldestCachePosition = CacheIndex;
-				OldestRequestId = Data.Model.Pin() ? Data.LastRequestId : 0;
-			}
-		}
-
-		// Generate a new id
-		uint32 NewBlobId = ++LastResourceKeyId;
-		NewKey.Id = MakeResourceID( RootAt, NewBlobId);
-		NewKey.LastRequestId = LastResourceResquestId;
-		NewKey.Model = Model;
-
-		if (GeneratedResources.Num() >= MaxGeneratedResourceCacheSize)
-		{
-			GeneratedResources[OldestCachePosition] = MoveTemp(NewKey);
-		}
-		else
-		{
-			GeneratedResources.Add(MoveTemp(NewKey));
-		}
-
-		return NewKey.Id;
+		ParameterValuesBlob.SetNum(BlobBytes);
+		FMemory::Memcpy(ParameterValuesBlob.GetData(), Blob.GetData(), BlobBytes);
 	}
+
+
+	FMeshId FWorkingMemoryManager::GetMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+    {
+    	FGeneratedMeshKey NewKey;
+    	NewKey.Address = RootAt;
+
+		GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+
+    	return CurrentMeshIdRegistry->Add(NewKey, {});
+    }
+	
+    	
+	FImageId FWorkingMemoryManager::GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+    {
+    	FGeneratedImageKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+
+    	return CurrentImageIdRegistry->Add(NewKey, { });
+    }
 
 }

@@ -59,6 +59,8 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel,
+		const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
+		const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
 		const TArray<TSoftObjectPtr<const UTexture>>& ReferencedTextures,
 		const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& ReferencedMeshes);
 
@@ -75,7 +77,9 @@ public:
 private:
 
 	/** The Mutable Model that we are showing. */
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> MutableModel;
+	TSharedPtr<mu::FModel> MutableModel;
+	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	
 	/** Array of external referenced textures in MutableModel, indexed by id. */
 	TArray<TSoftObjectPtr<const UTexture>> ReferencedTextures;
@@ -185,9 +189,6 @@ private:
 
 	/** Array with all the elements that have been manually expanded by the user */
 	TMap< mu::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
-
-	/** Prepare the widget for the given model. */
-	void SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>&, const TArray<TSoftObjectPtr<const UTexture>>& ReferencedTextures, const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& ReferencedMeshes);
 
 	/** Before any UI operation generate all the elements that may be navigable over the tree. No children of duplicated 
 	 * addresses will be generated.

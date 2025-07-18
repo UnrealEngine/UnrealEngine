@@ -293,11 +293,21 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 	TreeView->ClearSelection();
 }
 
-void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel, 
+
+void SMutableCodeViewer::Construct(const FArguments& InArgs,
+	const TSharedPtr<mu::FModel>& InMutableModel,
+	const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
+	const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
 	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
 	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes )
 {
+	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
+	// and then getting too tall on the y axis crashing the UI drawer.
+	constexpr float MinParametersCollWidth = 200;
+
 	MutableModel = InMutableModel;
+	MeshIdRegistry = InMeshIdRegistry;
+	ImageIdRegistry = InImageIdRegistry;
 	ReferencedTextures = InReferencedTextures;
 	ReferencedMeshes = InReferencedMeshes;
 	PreviewParameters = mu::FModel::NewParameters(MutableModel);
@@ -341,18 +351,6 @@ void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::T
 		check(FoundModelOperationTypeElements.Num())
 		CurrentlySelectedOperationTypeElement = NoneOperationEntry;
 	}
-}
-
-
-void SMutableCodeViewer::Construct(const FArguments& InArgs, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel,
-	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
-	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes )
-{
-	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
-	// and then getting too tall on the y axis crashing the UI drawer.
-	constexpr float MinParametersCollWidth = 200;
-
-	SetCurrentModel(InMutableModel, InReferencedTextures, InReferencedMeshes);
 	
 	FToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None, TSharedPtr<FExtender>(), true);
 	ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
@@ -2975,7 +2973,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	ExternalResourceProvider->ReferencedMeshes = ReferencedMeshes;
 	System->SetExternalResourceProvider(ExternalResourceProvider);
 
-	System->GetPrivate()->BeginBuild(MutableModel);
+	System->GetPrivate()->BeginBuild(MutableModel, MeshIdRegistry, ImageIdRegistry);
 
 	switch (OperationDataType)
 	{

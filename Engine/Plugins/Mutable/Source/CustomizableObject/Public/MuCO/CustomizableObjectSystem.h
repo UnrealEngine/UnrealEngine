@@ -9,7 +9,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuR/Parameters.h"
-#include "MuR/Image.h"
 #include "MuR/Types.h"
 
 #include "CustomizableObjectSystem.generated.h"
@@ -102,30 +101,6 @@ struct FPendingReleaseMaterialsInfo
 
 	UPROPERTY()
 	int32 TicksUntilRelease = 0;
-};
-
-
-
-/** Key to identify an image inside a generated mutable runtime instance. */
-struct FMutableImageReference
-{
-	/** Original image ID. Once generated it will be unique. However, future updates of the image may return a different ID for the
-	* same image, if many other resources have been built in the middle. For this reason the rest of the data in the struct is what
-	* must be used to request the additional mips.	*/
-	uint32 ImageID = 0;
-
-	uint32 SurfaceId = 0;
-
-	uint8 LOD = 0;
-	
-	/** Object component index. */
-	uint8 Component = 0;
-
-	uint8 Image = 0;
-
-	uint8 BaseMip = 0;
-
-	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
 
@@ -254,12 +229,6 @@ public:
 	// Return the average build/update time of an instance in ms.
 	UFUNCTION(BlueprintCallable, Category = Status)
 	UE_API int32 GetAverageBuildTime() const;
-
-	// If set to true, Mutable will release Mutable-generated textures immediately when they are no longer used without waiting for GC
-	// IMPORTANT!!! Do NOT keep references to any Mutable generated textures or skeletal meshes if this is enabled,
-	// they are owned by Mutable and will be destroyed without notice
-	UFUNCTION(BlueprintCallable, Category = Status)
-	UE_API void SetReleaseMutableTexturesImmediately(bool bReleaseTextures);
 
 	UE_API bool IsMutableAnimInfoDebuggingEnabled() const;
 

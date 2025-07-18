@@ -19,6 +19,7 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Image.h"
 #include "MuR/Material.h"
+#include "MuR/ResourceId.h"
 #include "UObject/GCObject.h"
 #include "WorldCollision.h"
 #include "Engine/StreamableManager.h"
@@ -29,7 +30,6 @@
 #include "Animation/MorphTarget.h"
 #include "MuCO/MutableStreamableManager.h"
 #include "UObject/StrongObjectPtr.h"
-
 #include "Tasks/Task.h"
 
 #include "CustomizableObjectSystemPrivate.generated.h"
@@ -47,6 +47,26 @@ struct FTexturePlatformData;
 
 
 extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
+
+
+/** Key to identify an image inside a generated mutable runtime instance. */
+struct FMutableImageReference
+{
+	mu::FImageId ImageID;
+
+	uint32 SurfaceId = 0;
+
+	uint8 LOD = 0;
+	
+	/** Object component index. */
+	uint8 Component = 0;
+
+	uint8 Image = 0;
+
+	uint8 BaseMip = 0;
+
+	TArray<int32> ConstantImagesNeededToGenerate;
+};
 
 
 /** Serialized Morph data. */
@@ -107,40 +127,6 @@ void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<c
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
-
-
-#if WITH_EDITOR
-
-/**
- * Class used to hold some MutableSystem settings to be used during the update of a given instance.
- * It will store the settings used by the system during the setup of this object and so later can be reverted back.
- */
-class FMutableSystemSettingsOverrides
-{
-public:
-	UE_API FMutableSystemSettingsOverrides(bool bUseProgressiveMipStreaming, bool bOnlyGenerateRequestedLODs, mu::FImageOperator::FImagePixelFormatFunc InImagePixelFormatFunc);
-	
-	/** Apply the settings set in this object to the mutable system. */
-	UE_API void ApplySettingsOverrides() const;
-
-	/** Restore the mutable system settings to a state prior to the setup of this object */
-	UE_API void RestoreSettings() const;
-
-
-private:
-	
-	// Requested values
-	bool bIsProgressiveMipStreamingEnabled = false;
-	bool bIsOnlyGenerateRequestedLODsEnabled = false;
-	mu::FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
-	
-	// previous values. Cached at the time of creating this object
-	bool bOldIsProgressiveMipStreamingEnabled = false;
-	bool bOldIsOnlyGenerateRequestedLODsEnabled = false;
-	mu::FImageOperator::FImagePixelFormatFunc OldImagePixelFormatFunc;
-};
-
-#endif
 
 
 /** Strongly typed index for the index of a component in a UCustomizableObjectInstance. */
@@ -325,50 +311,10 @@ public:
 };
 
 
-struct FMutableImageCacheKey
-{
-	mu::FResourceID Resource = 0;
-	int32 SkippedMips = 0;
-
-	FMutableImageCacheKey() {};
-
-	FMutableImageCacheKey(mu::FResourceID InResource, int32 InSkippedMips)
-		: Resource(InResource), SkippedMips(InSkippedMips) {}
-
-	inline bool operator==(const FMutableImageCacheKey& Other) const
-	{
-		return Resource == Other.Resource && SkippedMips == Other.SkippedMips;
-	}
-};
-
-
-inline uint32 GetTypeHash(const FMutableImageCacheKey& Key)
-{
-	return HashCombine(GetTypeHash(Key.Resource), GetTypeHash(Key.SkippedMips));
-}
-
-
-// Cache of weak references to generated resources for one single model
-struct FMutableResourceCache
-{
-	TWeakObjectPtr<const UCustomizableObject> Object;
-	TMap<mu::FResourceID, TWeakObjectPtr<USkeletalMesh> > Meshes;
-	TMap<FMutableImageCacheKey, TWeakObjectPtr<UTexture2D> > Images;
-
-	void Clear()
-	{
-		Meshes.Reset();
-		Images.Reset();
-	}
-};
-
-
 USTRUCT()
 struct FGeneratedTexture
 {
 	GENERATED_USTRUCT_BODY();
-
-	FMutableImageCacheKey Key;
 
 	UPROPERTY(Category = NoCategory, VisibleAnywhere)
 	FString Name;
@@ -426,7 +372,7 @@ struct FInstanceUpdateData
 	struct FImage
 	{
 		FName Name;
-		mu::FResourceID ImageID;
+		mu::FImageId ImageID;
 		
 		// LOD of the ImageId. If the texture is shared between LOD, first LOD where this image can be found. 
 		int32 BaseLOD;
@@ -480,7 +426,7 @@ struct FInstanceUpdateData
 
 	struct FLOD
 	{		
-		mu::FResourceID MeshID = TNumericLimits<mu::FResourceID>::Max();
+		mu::FMeshId MeshID;
 		TSharedPtr<const mu::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
@@ -580,7 +526,7 @@ class FUpdateContextPrivate
 public:
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor);
 
-	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
+	CUSTOMIZABLEOBJECT_API FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
 	
 	bool IsContextValid() const;
 	
@@ -652,7 +598,19 @@ public:
 	bool bLowPriorityTasksBlocked = false;
 
 	/** The Context has been successfully created. */
-	bool bValid = false; 
+	bool bValid = false;
+
+	/** Do not optimize the update. */
+	bool bForce = false;
+
+	/** Update due to a bake. */
+	bool bBake = false;
+
+	/** User config. */
+	bool bProgressiveMipStreamingEnabled = false;
+	
+	/** User config. */
+	bool bIsOnlyGenerateRequestedLODsEnabled = false;
 
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
@@ -661,6 +619,8 @@ public:
 	TSharedPtr<const mu::FInstance> MutableInstance;
 
 	TSharedPtr<mu::FModel> Model;
+	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO
@@ -686,7 +646,7 @@ public:
 	
 	TMap<FName, uint8> FirstResidentLOD;
 
-	TMap<mu::FResourceID, FTexturePlatformData*> ImageToPlatformDataMap;
+	TMap<mu::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
 
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 
@@ -695,13 +655,13 @@ public:
 private:
 
 	/** Mutable Meshes required for each component. Outermost index is the object component index, inner index is the LOD. */
-	TArray<TArray<mu::FResourceID>> MeshDescriptors;
+	TArray<TArray<mu::FMeshId>> MeshDescriptors;
 
 public:
 
 	void InitMeshDescriptors(int32 Size);
-	const TArray<TArray<mu::FResourceID>>& GetMeshDescriptors() const;
-	TArray<mu::FResourceID>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
+	const TArray<TArray<mu::FMeshId>>& GetMeshDescriptors() const;
+	TArray<mu::FMeshId>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
 
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
 	  * The index of the array is the instance component's index.
@@ -738,16 +698,14 @@ public:
 	/** Hard references to objects. Avoids GC to collect them. */
 	TArray<TStrongObjectPtr<const UObject>> Objects;
 
-#if WITH_EDITORONLY_DATA
-	TSharedPtr<class FMutableSystemSettingsOverrides> UpdateSettingsOverride = nullptr;
-#endif
+	TArray<mu::FImageId> CachedTextures;
 };
 
 
 /** Runtime data used during a mutable instance update */
 struct FMutableReleasePlatformOperationData
 {
-	TMap<mu::FResourceID, FTexturePlatformData*> ImageToPlatformDataMap;
+	TMap<mu::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
 };
 
 
@@ -851,7 +809,6 @@ public:
 
 	/** Store the last streaming memory size in bytes, to change it when it is safe. */
 	uint64 LastWorkingMemoryBytes = 0;
-	uint32 LastGeneratedResourceCacheSize = 0;
 
 	// This object is responsible for streaming data to the MutableSystem.
 	TSharedPtr<class FUnrealMutableModelBulkReader> Streamer;
@@ -860,15 +817,7 @@ public:
 	// This object is called from the mutable thread, and it should only access data already safely submitted from
 	// the game thread and stored in FUnrealMutableImageProvider::GlobalExternalImages.
 	TSharedPtr<class FUnrealMutableResourceProvider> ResourceProvider;
-
-	// Cache of weak references to generated resources to see if they can be reused.
-	TArray<FMutableResourceCache> ModelResourcesCache;
-
-	// List of textures currently cached and valid for the current object that we are operating on.
-	// This array gets generated when the object cached resources are protected in SetResourceCacheProtected
-	// from the game thread, and it is read from the Mutable thread only while updating the instance.
-	TArray<mu::FResourceID> ProtectedObjectCachedImages;
-
+	
 	// The pending instance updates, discards or releases
 	FMutablePendingInstanceWork MutablePendingInstanceWork;
 	
@@ -897,26 +846,11 @@ public:
 
 	UCustomizableObjectSystem* GetPublic() const;
 	
-	// Remove references to cached objects that have been deleted in the unreal
-	// side, and cannot be cached anyway.
-	// This should only happen in the game thread
-	void CleanupCache();
-
-	// This should only happen in the game thread
-	FMutableResourceCache& GetObjectCache(const UCustomizableObject* Object);
-
-	void AddTextureReference(const FMutableImageCacheKey& TextureId);
-
-	// Returns true if the texture's references become zero
-	bool RemoveTextureReference(const FMutableImageCacheKey& TextureId);
-
-	bool TextureHasReferences(const FMutableImageCacheKey& TextureId) const;
-
 	EUpdateRequired IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLOD, bool bIgnoreCloseDist) const;
 
 	EQueuePriorityType GetUpdatePriority(const UCustomizableObjectInstance& Instance, bool bForceHighPriority) const;
 
-	void EnqueueUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
+	CUSTOMIZABLEOBJECT_API void EnqueueUpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context);
 		
 	// Init an async and safe release of the UE and Mutable resources used by the instance without actually destroying the instance, for example if it's very far away
 	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
@@ -924,7 +858,7 @@ public:
 	// Init the async release of a Mutable Core Instance ID and all the temp resources associated with it
 	void InitInstanceIDRelease(mu::FInstance::FID IDToRelease);
 
-	void GetMipStreamingConfig(const UCustomizableObjectInstance& Instance, bool& bOutNeverStream, int32& OutMipsToSkip) const;
+	void GetMipStreamingConfig(const UCustomizableObjectInstance& Instance, bool bTextureStreamingEnabled, bool& bOutNeverStream, int32& OutMipsToSkip) const;
 	
 	bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
 	void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);
@@ -933,12 +867,9 @@ public:
 	int32 GetNumSkeletalMeshes() const;
 
 	bool bReplaceDiscardedWithReferenceMesh = false;
-	bool bReleaseTexturesImmediately = false;
-
+	
 	bool bSupport16BitBoneIndex = false;
-
-	TMap<FMutableImageCacheKey, uint32> TextureReferenceCount; // Keeps a count of texture usage to decide if they have to be blocked from GC during an update
-
+	
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableObjectInstance> CurrentInstanceBeingUpdated = nullptr;
 
@@ -973,12 +904,7 @@ public:
 	 * to do things like check-if-up-to-date or compile.
 	 */
 	void AddPendingLoad(UCustomizableObject*);
-
 #endif
-
-	// Unprotect the resources in the instances of this object of being garbage collector
-	// while an instance is being built or updated, so that they can be reused.
-	void ClearResourceCacheProtected();
 	
 	/** Mutable TaskGraph system (Mutable Thread). */
 	FMutableTaskGraph MutableTaskGraph;
@@ -1006,11 +932,6 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableInstanceLODManagementBase> CurrentInstanceLODManagement = nullptr;
-
-	// Array where textures are added temporarily while the mutable thread may want to
-	// reused them for some instance under construction.
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTexture2D>> ProtectedCachedTextures;
 	
 	TSharedRef<FMutableStreamableManager> StreamableManager = MakeShared<FMutableStreamableManager>();
 

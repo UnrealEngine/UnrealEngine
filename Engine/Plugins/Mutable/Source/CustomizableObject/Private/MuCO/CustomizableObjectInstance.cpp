@@ -213,7 +213,7 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 
 	// Init Component Data
 	FCustomizableInstanceComponentData TemplateComponentData;
-	TemplateComponentData.LastMeshIdPerLOD.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+	TemplateComponentData.LastMeshIdPerLOD.Init({}, MAX_MESH_LOD_COUNT);
 	ComponentsData.Init(TemplateComponentData, ComponentsData.Num());
 
 	GeneratedMaterials.Empty();
@@ -231,7 +231,7 @@ void UCustomizableInstancePrivate::InitCustomizableObjectData(const UCustomizabl
 	
 	// Init Component Data
 	FCustomizableInstanceComponentData TemplateComponentData;
-	TemplateComponentData.LastMeshIdPerLOD.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+	TemplateComponentData.LastMeshIdPerLOD.Init({}, MAX_MESH_LOD_COUNT);
 	ComponentsData.Init(TemplateComponentData, InCustomizableObject->GetComponentCount());
 
 	ExtensionInstanceData.Empty();
@@ -438,8 +438,6 @@ void UCustomizableObjectInstance::BeginDestroy()
 		// Unbind Object delegates
 		PrivateData->BindObjectDelegates(GetCustomizableObject(), nullptr);
 #endif
-
-		PrivateData.Get()->ReleaseMutableResources(true, *this);
 	}
 	
 	Super::BeginDestroy();
@@ -459,34 +457,6 @@ void UCustomizableObjectInstance::DestroyLiveUpdateInstance()
 			PrivateData->LiveUpdateModeInstanceID = 0;
 		}
 	}
-}
-
-
-void UCustomizableInstancePrivate::ReleaseMutableResources(bool bCalledFromBeginDestroy, const UCustomizableObjectInstance& Instance)
-{
-	GeneratedMaterials.Empty();
-
-	if (UCustomizableObjectSystem::IsCreated()) // Need to check this because the object might be destroyed after the CustomizableObjectSystem at shutdown
-	{
-		UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-		// Get the cache of resources of all live instances of this object
-		FMutableResourceCache& Cache = CustomizableObjectSystem->GetObjectCache(Instance.GetCustomizableObject());
-
-		for (FGeneratedTexture& Texture : GeneratedTextures)
-		{
-			if (CustomizableObjectSystem->RemoveTextureReference(Texture.Key))
-			{
-				// Do not release textures when called from BeginDestroy, it would produce a texture artifact in the
-				// instance's remaining sk meshes and GC is being performed anyway so it will free the textures if needed
-				if (!bCalledFromBeginDestroy && CustomizableObjectSystem->bReleaseTexturesImmediately)
-				{
-					ReleaseMutableTexture(Texture.Key, Cast<UTexture2D>(Texture.Texture), Cache);
-				}
-			}
-		}
-	}
-
-	GeneratedTextures.Empty();
 }
 
 
@@ -612,24 +582,6 @@ int32 UCustomizableObjectInstance::GetFloatValueRange(const FString& ParamName) 
 int32 UCustomizableObjectInstance::GetTextureValueRange(const FString& ParamName) const
 {
 	return Descriptor.GetTextureValueRange(ParamName);
-}
-
-
-// Only safe to call if the Mutable texture ref count system returns 0 and absolutely sure nobody holds a reference to the texture
-void UCustomizableInstancePrivate::ReleaseMutableTexture(const FMutableImageCacheKey& MutableTextureKey, UTexture2D* Texture, FMutableResourceCache& Cache)
-{
-	if (ensure(Texture) && Texture->IsValidLowLevel())
-	{
-		Texture->ConditionalBeginDestroy();
-
-		for (FTexture2DMipMap& Mip : Texture->GetPlatformData()->Mips)
-		{
-			Mip.BulkData.RemoveBulkData();
-		}
-	}
-
-	// Must remove texture from cache since it has been released
-	Cache.Images.Remove(MutableTextureKey);
 }
 
 
@@ -2014,7 +1966,7 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 		bool bMeshChanged = true;
 
 		// Compare Mesh IDs 
-		const TArray<mu::FResourceID>* MeshIDs = OperationData->GetMeshDescriptors(ObjectComponentIndex);
+		const TArray<mu::FMeshId>* MeshIDs = OperationData->GetMeshDescriptors(ObjectComponentIndex);
 		if (ensure(MeshIDs))
 		{
 			if (const FCustomizableInstanceComponentData* ComponentData = GetComponentData(ObjectComponentIndex)) // Could be nullptr if the component has not been generated.
@@ -2228,7 +2180,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			continue;
 		}
 		
-		TArray<mu::FResourceID>* MeshDescriptors = OperationData->GetMeshDescriptors(ObjectComponentIndex);
+		TArray<mu::FMeshId>* MeshDescriptors = OperationData->GetMeshDescriptors(ObjectComponentIndex);
 		check(MeshDescriptors);
 		check(MeshDescriptors->Num() == MAX_MESH_LOD_COUNT);
 		ComponentData->LastMeshIdPerLOD = *MeshDescriptors;
@@ -2304,7 +2256,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		
 		FString SkeletalMeshName = FString::Printf (TEXT("SK_%s_%s_%lu"), *Public->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
 		SkeletalMeshName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
-		if (OperationData->bStreamMeshLODs)
+		if (!OperationData->bBake)
 		{
 			SkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
 		}
@@ -2421,10 +2373,10 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (OperationData->bUseMeshCache)
 		{
-			const TArray<mu::FResourceID>* MeshId = OperationData->GetMeshDescriptors(ObjectComponentIndex);
+			const TArray<mu::FMeshId>* MeshId = OperationData->GetMeshDescriptors(ObjectComponentIndex);
 			if (MeshId)
 			{
-				CustomizableObject->GetPrivate()->MeshCache.Add(*MeshId, SkeletalMesh);
+				CustomizableObject->GetPrivate()->MeshCache.Add(*MeshId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
 			}
 		}
 
@@ -2830,22 +2782,6 @@ int32 UCustomizableInstancePrivate::FindProjectorParameterNameIndex(const FStrin
 }
 
 
-#if WITH_EDITOR
-void UCustomizableInstancePrivate::UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride)
-{
-	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-
-	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*GetPublic());
-	Context->bIgnoreCloseDist = bIgnoreCloseDist;
-	Context->bForceHighPriority = bForceHighPriority;
-	Context->UpdateNativeCallback = Callback;
-	Context->UpdateSettingsOverride = MutableSystemSettingsOverride;
-	
-	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
-}
-
-#endif
-
 void UCustomizableObjectInstance::SetRandomValues()
 {
 	Descriptor.SetRandomValues();
@@ -3120,8 +3056,6 @@ void UCustomizableInstancePrivate::DiscardResources()
 		}
 		
 		SkeletalMeshes.Empty();
-
-		ReleaseMutableResources(false, *Instance);
 	}
 	
 	InvalidateGeneratedData();
@@ -5744,6 +5678,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		Public->GetPathName(),
 		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem,
 		OperationData->Model,
+		CustomizableObject->GetPrivate()->MeshIdRegistry,
+	    CustomizableObject->GetPrivate()->ImageIdRegistry,
 		CustomizableObject->GetPrivate()->GetModelStreamableBulkData(),
 		OperationData->Parameters,
 	    OperationData->GetCapturedDescriptor().GetState());
@@ -6043,7 +5979,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_ImageLoop);
 
 					// Get the cache of resources of all live instances of this object
-					FMutableResourceCache& Cache = UCustomizableObjectSystem::GetInstance()->GetPrivate()->GetObjectCache(CustomizableObject);
+					FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
 
 					FString CurrentState = Public->GetCurrentState();
 					bool bNeverStream = OperationData->bNeverStream;
@@ -6064,16 +6000,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 						FString TextureReuseCacheRef = bReuseTextures ? FString::Printf(TEXT("%d-%d-%d-%d"), Image.BaseLOD, ObjectComponentIndex.GetValue(), Surface.SurfaceId, ImageIndex) : FString();
 
 						// If the mutable image is null, it must be in the cache
-						FMutableImageCacheKey ImageCacheKey = { Image.ImageID, OperationData->MipsToSkip };
 						if (!MutableImage)
 						{
-							TWeakObjectPtr<UTexture2D>* CachedPointerPtr = Cache.Images.Find(ImageCacheKey);
-							if (CachedPointerPtr)
-							{
-								ensure(!CachedPointerPtr->IsStale());
-								MutableTexture = CachedPointerPtr->Get();
-							}
-
+							MutableTexture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip));
 							check(MutableTexture);
 						}
 
@@ -6124,7 +6053,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								TSharedPtr<FTexturePlatformData, ESPMode::ThreadSafe> ReusedTexturePlatformData;
 
 								// Ensure the name of the texture is unique (prevents black textures in editor previews)
-								FString MutableTextureName = FString::Printf(TEXT("T_%s_%llu"), *Props.TextureParameterName, Image.ImageID);
+								FString MutableTextureName = FString::Printf(TEXT("T_%s_%u"), *Props.TextureParameterName, GetTypeHash(*Image.ImageID.GetKey()));
 								MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 								MutableTextureName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName, EUniqueObjectNameOptions::GloballyUnique).ToString();
 									
@@ -6184,9 +6113,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 									}
 									else
 									{
-										UE_LOG(LogMutable, Error, TEXT("Required image [%s] with ID [%lld] was not generated in the mutable thread, and it is not cached. LOD [%d]. Object Component [%d]"),
+										UE_LOG(LogMutable, Error, TEXT("Required image [%s] with ID [%s] was not generated in the mutable thread, and it is not cached. LOD [%d]. Object Component [%d]"),
 											*Props.TextureParameterName,
-											Image.ImageID,
+											*Image.ImageID.ToString(),
 											LODIndex, ObjectComponentIndex.GetValue());
 										continue;
 									}
@@ -6213,15 +6142,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										if (ReusedTexture)
 										{
 											// Must remove texture from cache since it will be reused with a different ImageID
-											for (TPair<FMutableImageCacheKey, TWeakObjectPtr<UTexture2D>>& CachedTexture : Cache.Images)
-											{
-												if (CachedTexture.Value == MutableTexture)
-												{
-													Cache.Images.Remove(CachedTexture.Key);
-													break;
-												}
-											}
-
+											TextureCache.Remove(*MutableTexture);
+											
 											check(ReusedTexturePlatformData.IsValid());
 
 											if (ReusedTexturePlatformData.IsValid())
@@ -6261,7 +6183,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										}
 									}
 
-									Cache.Images.Add(ImageCacheKey, MutableTexture);						
+									TextureCache.Add(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip), MutableTexture);						
 								}
 								else
 								{
@@ -6270,7 +6192,6 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 							}
 
 							FGeneratedTexture TextureData;
-							TextureData.Key = ImageCacheKey;
 							TextureData.Name = Props.TextureParameterName;
 							TextureData.Texture = MutableTexture ? MutableTexture : PassThroughTexture;
 							
@@ -6574,26 +6495,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_Exchange);
-
-		UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-		TexturesToRelease.Empty();
-
-		for (const FGeneratedTexture& Texture : NewGeneratedTextures)
-		{
-			CustomizableObjectSystem->AddTextureReference(Texture.Key);
-		}
-
-		for (const FGeneratedTexture& Texture : GeneratedTextures)
-		{
-			if (CustomizableObjectSystem->RemoveTextureReference(Texture.Key))
-			{
-				if (CustomizableObjectSystem->bReleaseTexturesImmediately)
-				{
-					TexturesToRelease.Add(Texture); // Texture count is zero, so prepare to release it
-				}
-			}
-		}
-
+		
 		Exchange(GeneratedTextures, NewGeneratedTextures);
 
 		// All pass-through textures and meshes have been set, no need to keep referencing them from the instance

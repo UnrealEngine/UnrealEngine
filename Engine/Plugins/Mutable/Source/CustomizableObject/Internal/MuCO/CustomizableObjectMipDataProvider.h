@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CustomizableObjectSystemPrivate.h"
 #include "MuCO/FMutableTaskGraph.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/TextureMipDataProviderFactory.h"
@@ -32,8 +33,15 @@ class FMutableUpdateContext
 public:
 	FMutableUpdateContext() = default;
 	
-	FMutableUpdateContext(const FString& InCustomizableObjectPathName, const FString& InInstancePathName, TSharedPtr<mu::FSystem> InSystem,
-		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel, TSharedPtr<FModelStreamableBulkData> InModelStreamable, TSharedPtr<const mu::FParameters> InParameters, int32 InState);
+	FMutableUpdateContext(const FString& InCustomizableObjectPathName,
+		const FString& InInstancePathName,
+		const TSharedPtr<mu::FSystem>& InSystem,
+		const TSharedPtr<mu::FModel>& InModel,
+		const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
+		const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
+		const TSharedPtr<FModelStreamableBulkData>& InModelStreamable,
+		const TSharedPtr<const mu::FParameters>& InParameters,
+		int32 InState);
 	
 	const FString& GetCustomizableObjectPathName() const;
 
@@ -62,9 +70,15 @@ private:
 	FName CustomizableObjectName;
 
 	TSharedPtr<mu::FSystem> System;
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+	TSharedPtr<mu::FModel> Model;
 
+public:
+	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+
+private:
+	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+	
 	TSharedPtr<const mu::FParameters> Parameters;
 	int32 State = -1;
 
@@ -169,7 +183,7 @@ class UMutableTextureMipDataProviderFactory : public UTextureMipDataProviderFact
 public:
 	virtual FTextureMipDataProvider* AllocateMipDataProvider(UTexture* Asset) override
 	{
-		check(ImageRef.ImageID > 0);
+		check(ImageRef.ImageID);
 		FMutableTextureMipDataProvider* Result = new FMutableTextureMipDataProvider(Asset, CustomizableObjectInstance, ImageRef);
 		Result->UpdateContext = UpdateContext;		
 		return Result;

@@ -48,6 +48,8 @@ FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 
 	OperationData->Model = InMesh->Model;
 	OperationData->Parameters = InMesh->Parameters;
+	OperationData->MeshIdRegistry = InMesh->MeshIdRegistry;
+	OperationData->ImageIdRegistry = InMesh->ImageIdRegistry;
 	OperationData->State = InMesh->State;
 
 	OperationData->ModelStreamableBulkData = ModelStreamableBulkData;
@@ -196,7 +198,7 @@ namespace impl
 			return;
 		}
 
-		const mu::FResourceID MeshID = OperationData->MeshIDs[LODIndex];
+		const mu::FMeshId& MeshID = OperationData->MeshIDs[LODIndex];
 
 		constexpr mu::EMeshContentFlags MeshContentFilter = mu::EMeshContentFlags::AllFlags;
 		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask = OperationData->System->GetMesh(InstanceID, MeshID, MeshContentFilter);
@@ -243,7 +245,13 @@ namespace impl
 		const uint32 LODMask = 0xFFFFFFFF;
 
 		// Main instance generation step
-		TSharedPtr<const mu::FInstance> Instance = System->BeginUpdate(InstanceID, OperationData->Parameters, OperationData->State, LODMask);
+		TSharedPtr<const mu::FInstance> Instance = System->BeginUpdate(InstanceID,
+			OperationData->Parameters,
+			OperationData->MeshIdRegistry,
+			OperationData->ImageIdRegistry,
+			OperationData->State,
+			LODMask);
+		
 		check(Instance);
 
 		Task_Mutable_UpdateMesh_Loop(OperationData, Task, InstanceID, OperationData->PendingFirstLODIdx + OperationData->AssetLODBias);

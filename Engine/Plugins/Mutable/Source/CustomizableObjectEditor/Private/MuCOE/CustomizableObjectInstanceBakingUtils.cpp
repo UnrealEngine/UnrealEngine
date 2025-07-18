@@ -286,16 +286,19 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 
 	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
 	
-	// Desired System settings for the update part of a baking operation
-	TSharedPtr<FMutableSystemSettingsOverrides> SystemSettingsOverride =
-		MakeShared<FMutableSystemSettingsOverrides>(
-			false,
-			false,
-			UnrealPixelFormatFunc);
-	
 	// Schedule the update
-	check (InInstance.GetPrivate());
-	InInstance.GetPrivate()->UpdateSkeletalMeshAsyncResult(InInstanceUpdateDelegate,true,true, SystemSettingsOverride);
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(InInstance);
+	Context->bForce = true;
+	Context->bBake = true;
+	Context->bIgnoreCloseDist = true;
+	Context->bForceHighPriority = true;
+	Context->UpdateNativeCallback = InInstanceUpdateDelegate;
+	Context->bProgressiveMipStreamingEnabled = false;
+	Context->bIsOnlyGenerateRequestedLODsEnabled = false;
+	Context->PixelFormatOverride = UnrealPixelFormatFunc;
+
+	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
+	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
 	
 	// Tell the baking system that an instance for baking will be processed
 	bIsBakeOperationAlreadyScheduled = true;

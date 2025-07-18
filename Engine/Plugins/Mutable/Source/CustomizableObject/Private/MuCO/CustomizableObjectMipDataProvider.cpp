@@ -40,15 +40,19 @@ static FAutoConsoleVariableRef CVarEnablePrefetchHighQualityMips(
 FMutableUpdateContext::FMutableUpdateContext(
 	const FString& InCustomizableObjectPathName,
 	const FString& InInstancePathName,
-	TSharedPtr<mu::FSystem> InSystem,
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel,
-	TSharedPtr<FModelStreamableBulkData> InModelStreamable,
-	TSharedPtr<const mu::FParameters> InParameters,
+	const TSharedPtr<mu::FSystem>& InSystem,
+	const TSharedPtr<mu::FModel>& InModel,
+	const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
+	const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
+	const TSharedPtr<FModelStreamableBulkData>& InModelStreamable,
+	const TSharedPtr<const mu::FParameters>& InParameters,
 	int32 InState) :
 	CustomizableObjectPathName(InCustomizableObjectPathName),
 	InstancePathName(InInstancePathName),
 	System(InSystem),
 	Model(InModel),
+	MeshIdRegistry(InMeshIdRegistry),
+	ImageIdRegistry(InImageIdRegistry),
 	ModelStreamableBulkData(InModelStreamable),
 	Parameters(InParameters),
 	State(InState)
@@ -108,7 +112,7 @@ FMutableTextureMipDataProvider::FMutableTextureMipDataProvider(const UTexture* T
 	: FTextureMipDataProvider(Texture, ETickState::Init, ETickThread::Async),
 	CustomizableObjectInstance(InCustomizableObjectInstance), ImageRef(InImageRef)
 {
-	check(ImageRef.ImageID > 0);
+	check(ImageRef.ImageID);
 }
 
 
@@ -207,7 +211,13 @@ namespace Impl
 			// LOD mask, set to all ones to build all LODs
 			uint32 LODMask = 0xFFFFFFFF;
 
-			Instance = System->BeginUpdate(InstanceID, OperationData->UpdateContext->GetParameters(), OperationData->UpdateContext->GetState(), LODMask);
+			Instance = System->BeginUpdate(InstanceID,
+				OperationData->UpdateContext->GetParameters(),
+				OperationData->UpdateContext->MeshIdRegistry,
+				OperationData->UpdateContext->ImageIdRegistry,
+				OperationData->UpdateContext->GetState(),
+				LODMask);
+			
 			check(Instance);
 		}
 
@@ -218,7 +228,7 @@ namespace Impl
 
 		// This ID may be different than the ID obtained the first time the image was generated, because the mutable
 		// runtime cannot remember all the resources it has built, and only remembers a fixed amount.
-		mu::FResourceID MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
+		mu::FImageId MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
 
 		UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask = 
 				System->GetImage(InstanceID, MipImageID, ImageRef.BaseMip + OperationData->MipsToSkip, ImageRef.LOD);
@@ -348,7 +358,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 	const TIndirectArray<FTexture2DMipMap>& OwnerMips = Texture->GetPlatformMips();
 
 	const int32 NumMips = OwnerMips.Num();
-	check(ImageRef.ImageID > 0);
+	check(ImageRef.ImageID);
 
 	// Maximum value to skip, will be minimized by the first mip level requested
 	int32 MipsToSkip = 256;

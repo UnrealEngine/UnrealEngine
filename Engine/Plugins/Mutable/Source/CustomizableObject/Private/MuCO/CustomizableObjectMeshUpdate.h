@@ -26,6 +26,8 @@ struct FMutableMeshOperationData
 {
 	TSharedPtr<mu::FSystem> System;
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
+	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<const mu::FParameters> Parameters;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
@@ -33,7 +35,7 @@ struct FMutableMeshOperationData
 	int32 State = -1;
 
 	// IDs of the meshes to generate per LOD.
-	TArray<mu::FResourceID> MeshIDs;
+	TArray<mu::FMeshId> MeshIDs;
 
 	// Meshes generated per LOD
 	TArray<TSharedPtr<const mu::FMesh>> Meshes;

@@ -1023,7 +1023,7 @@ namespace mu
 
                 if ( Args.value )
                 {
-					FResourceID MeshId = System->WorkingMemoryManager.GetResourceKey(InModel,InParams,Args.relevantParametersListIndex, Args.value);
+					FMeshId MeshId = System->WorkingMemoryManager.GetMeshId(InModel, InParams, Args.relevantParametersListIndex, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -1064,7 +1064,7 @@ namespace mu
 
                 if ( Args.value )
                 {
-					FResourceID ImageId = System->WorkingMemoryManager.GetResourceKey(InModel, InParams, Args.relevantParametersListIndex, Args.value);
+					FImageId ImageId = System->WorkingMemoryManager.GetImageId(InModel, InParams, Args.relevantParametersListIndex, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];

@@ -306,12 +306,12 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& 
 					LODArray->Add(NewLOD);
 
 					NewLOD->LODIndex = FText::AsNumber(LODIndex);
-					mu::FResourceID MeshId = MutableInstance->GetMeshId(ComponentIndex, LODIndex);
-					NewLOD->MeshId = FText::AsNumber(MeshId);
+					mu::FMeshId MeshId = MutableInstance->GetMeshId(ComponentIndex, LODIndex);
+					NewLOD->MeshId = FText::FromString(MeshId.ToString());
 
 					// Generate the mesh to get some data
 					{
-						mu::OP::ADDRESS MeshRootAddress = mu::GetResourceIDRoot(MeshId);
+						mu::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						TSharedPtr<const mu::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(
 								Model, 
 								Parameters.Get(), 
@@ -321,7 +321,7 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& 
 						if (MutableMesh && MutableMesh->IsReference())
 						{
 							NewLOD->MeshId = FText::Format(
-								LOCTEXT("MeshReference", "Id [{0}]  Ref [{1}] "), MeshId, MutableMesh->GetReferencedMesh());
+								LOCTEXT("MeshReference", "Id [{0}]  Ref [{1}] "), FText::FromString(MeshId.ToString()), MutableMesh->GetReferencedMesh());
 						}
 					}
 

@@ -9,6 +9,7 @@
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
+#include "MuR/ResourceId.h"
 #include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
@@ -21,6 +22,8 @@
 #endif
 
 #include "CustomizableObjectPrivate.generated.h"
+
+class UCustomizableObjectSkeletalMesh;
 
 namespace mu 
 { 
@@ -254,12 +257,43 @@ struct FMutableModelParameterProperties
 class FMeshCache
 {
 public:
-	USkeletalMesh* Get(const TArray<mu::FResourceID>& Key);
+	UCustomizableObjectSkeletalMesh* Get(const TArray<mu::FMeshId>& Key);
 
-	void Add(const TArray<mu::FResourceID>& Key, USkeletalMesh* Value);
+	void Add(const TArray<mu::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
 
 private:
-	TMap<TArray<mu::FResourceID>, TWeakObjectPtr<USkeletalMesh>> GeneratedMeshes;
+	using FMeshCacheRegistry = TRegistry<TArray<mu::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
+	
+	TSharedPtr<FMeshCacheRegistry> GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
+
+public:
+	typedef FMeshCacheRegistry::FHandle FId;
+};
+
+
+
+class FTextureCache
+{
+public:
+	struct FId
+	{
+		mu::FImageId Resource;
+
+		int32 SkippedMips = 0;
+
+		bool operator==(const FId&) const = default;
+
+		friend uint32 GetTypeHash(const FId& Key);
+	};
+
+	UTexture2D* Get(const FId& Key);
+	
+	void Add(const FId& Key, UTexture2D* Value);
+
+	void Remove(const UTexture2D& Value);
+
+private:
+	TMap<FId, TWeakObjectPtr<UTexture2D>> GeneratedTextures;
 };
 
 
@@ -1842,12 +1876,19 @@ public:
 
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 	
-	/** Cache of generated SkeletalMeshes */
+	/** Cache of generated Skeletal Meshes. Passthrough Skeletal Meshes are not contemplated. */
 	FMeshCache MeshCache;
 
+	/** Cache of generated Textures. Passthrough Textures are not contemplated. */
+	FTextureCache TextureCache;
+	
 	/** Cache of merged Skeletons */
 	FSkeletonCache SkeletonCache;
 
+	TSharedRef<mu::FMeshIdRegistry> MeshIdRegistry = MakeShared<mu::FMeshIdRegistry>();
+	
+	TSharedRef<mu::FImageIdRegistry> ImageIdRegistry = MakeShared<mu::FImageIdRegistry>();
+	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread
 	bool bLocked = false;
 

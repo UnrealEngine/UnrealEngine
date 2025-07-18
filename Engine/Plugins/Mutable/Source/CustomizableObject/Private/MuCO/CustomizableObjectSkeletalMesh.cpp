@@ -27,11 +27,13 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 
 	// Init properties
 	Model = CustomizableObject.GetPrivate()->GetModel();
+	MeshIdRegistry = CustomizableObject.GetPrivate()->MeshIdRegistry;
+	ImageIdRegistry = CustomizableObject.GetPrivate()->ImageIdRegistry;
 
 	Parameters = InOperationData->Parameters;
 	State = InOperationData->GetCapturedDescriptor().GetState();
 
-	MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+	MeshIDs.Init({}, MAX_MESH_LOD_COUNT);
 	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
 
 	const int32 FirstLOD = InOperationData->bStreamMeshLODs ?

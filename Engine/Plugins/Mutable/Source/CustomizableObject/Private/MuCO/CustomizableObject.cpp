@@ -51,6 +51,7 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObject)
 
@@ -1059,6 +1060,9 @@ FString UCustomizableObject::GetStateParameterName(const FString& StateName, int
 #if WITH_EDITORONLY_DATA
 void UCustomizableObjectPrivate::PostCompile()
 {
+	MeshIdRegistry = MakeShared<mu::FMeshIdRegistry>();
+	ImageIdRegistry = MakeShared<mu::FImageIdRegistry>();
+	
 	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
 		if (It->GetCustomizableObject() == this->GetPublic())
@@ -1973,30 +1977,21 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-USkeletalMesh* FMeshCache::Get(const TArray<mu::FResourceID>& Key)
+UCustomizableObjectSkeletalMesh* FMeshCache::Get(const TArray<mu::FMeshId>& Key)
 {
-	const TWeakObjectPtr<USkeletalMesh>* Result = GeneratedMeshes.Find(Key);
+	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* Result = GeneratedMeshes->Find(Key);
 	return Result ? Result->Get() : nullptr;
 }
 
 
-void FMeshCache::Add(const TArray<mu::FResourceID>& Key, USkeletalMesh* Value)
+void FMeshCache::Add(const TArray<mu::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value)
 {
 	if (!Value)
 	{
 		return;
 	}
 	
-	GeneratedMeshes.Add(Key, Value);
-
-	// Remove invalid SkeletalMeshes from the cache.
-	for (auto MeshIterator = GeneratedMeshes.CreateIterator(); MeshIterator; ++MeshIterator)
-	{
-		if (MeshIterator.Value().IsStale())
-		{
-			MeshIterator.RemoveCurrent();
-		}
-	}	
+	Value->MeshCacheId = GeneratedMeshes->Add(Key, TWeakObjectPtr(Value));
 }
 
 
@@ -2022,6 +2017,46 @@ void FSkeletonCache::Add(const TArray<uint16>& Key, USkeleton* Value)
 		if (SkeletonIterator.Value().IsStale())
 		{
 			SkeletonIterator.RemoveCurrent();
+		}
+	}
+}
+
+
+UTexture2D* FTextureCache::Get(const FId& Key)
+{
+	const TWeakObjectPtr<UTexture2D>* Result = GeneratedTextures.Find(Key);
+	return Result ? Result->Get() : nullptr;
+}
+
+
+void FTextureCache::Add(const FId& Key, UTexture2D* Value)
+{
+	if (!Value)
+	{
+		return;
+	}
+
+	GeneratedTextures.Add(Key, Value);
+
+	// Remove invalid SkeletalMeshes from the cache.
+	for (auto SkeletonIterator = GeneratedTextures.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
+	{
+		if (SkeletonIterator.Value().IsStale())
+		{
+			SkeletonIterator.RemoveCurrent();
+		}
+	}
+}
+
+
+void FTextureCache::Remove(const UTexture2D& Value)
+{
+	for (auto It = GeneratedTextures.CreateIterator(); It; ++It)
+	{
+		if (It->Value.Get() == &Value)
+		{
+			It.RemoveCurrent();
+			break;
 		}
 	}
 }
@@ -3418,6 +3453,13 @@ FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InPa
 	ParamUIMetadata = InParamUIMetadata;
 	Type = InType;
 }
+
+
+uint32 GetTypeHash(const FTextureCache::FId& Key)
+{
+	return HashCombine(GetTypeHash(Key.Resource), Key.SkippedMips);
+}
+
 
 #if WITH_EDITORONLY_DATA
 FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info)
