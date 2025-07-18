@@ -221,7 +221,7 @@ private:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Character")
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
 	
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
 	TObjectPtr<UMetaHumanCharacterInstance> DefaultInstance;
 
 	UPROPERTY()

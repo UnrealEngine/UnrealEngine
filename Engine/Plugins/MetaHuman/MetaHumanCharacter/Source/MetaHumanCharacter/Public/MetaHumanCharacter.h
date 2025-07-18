@@ -468,7 +468,7 @@ private:
 	 * The Character's built-in palette that is used for the build. Determines which build pipeline to use
 	 * and contains all of the prepared assets that will be built for the platform.
 	 */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (build)")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (build)", meta=(AllowPrivateAccess))
 	TObjectPtr<UMetaHumanCollection> InternalCollection;
 
 	UPROPERTY()

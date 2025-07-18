@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/SoftObjectPtr.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "MetaHumanPaletteItemKey.generated.h"
 
@@ -86,6 +87,33 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Pipeline", meta=(Untracked))
 	TSoftObjectPtr<UObject> PrincipalAssetOrExternalWardrobeItem;
 
-	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pipeline", meta = (AllowPrivateAccess))
 	bool bReferencesExternalWardrobeItem = false;
+};
+
+/**
+ * @brief Exposes blueprint functions to operate on FMetaHumanPaletteItemKey.
+ * 
+ * The idea is that functions should be tagged with ScriptMethod so users can call it directly
+ * on the struct without referencing the library
+ */
+UCLASS()
+class UMetaHumanPaletteKeyBlueprintLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+
+	/**
+	 * @brief Returns true if the other key is identical to this one except for Variation
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Pipeline", meta = (ScriptMethod))
+	static bool ReferencesSameAsset(const FMetaHumanPaletteItemKey& InKey, const FMetaHumanPaletteItemKey& InOther);
+
+	/**
+	 * @brief Produces a string suitable for using as part of an asset name
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Pipeline", meta = (ScriptMethod))
+	static FString ToAssetNameString(const FMetaHumanPaletteItemKey& InKey);
+
 };

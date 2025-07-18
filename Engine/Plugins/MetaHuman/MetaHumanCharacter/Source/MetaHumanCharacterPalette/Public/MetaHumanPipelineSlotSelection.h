@@ -54,9 +54,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	FMetaHumanPaletteItemPath ParentItemPath;
 
-	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pipeline")
 	FName SlotName;
 
-	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pipeline")
 	FMetaHumanPaletteItemKey SelectedItem;
 };

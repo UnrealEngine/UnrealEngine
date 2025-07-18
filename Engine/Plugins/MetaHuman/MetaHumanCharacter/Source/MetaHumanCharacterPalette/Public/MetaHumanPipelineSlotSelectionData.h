@@ -16,7 +16,7 @@ class UMetaHumanItemPipeline;
  * selection, which may be passed around via public APIs. This struct contains data that is used to
  * process the selection.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelectionData
 {
 	GENERATED_BODY()
@@ -29,7 +29,7 @@ public:
 	{
 	}
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slot")
 	FMetaHumanPipelineSlotSelection Selection;
 
 	// This overrides the pipeline on the palette for this item (not implemented yet)

@@ -110,18 +110,24 @@ bool UMetaHumanCharacterPalette::TryAddItemFromPrincipalAsset(FName SlotName, co
 	return true;
 }
 
-bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
+	if (!IsValid(WardrobeItem))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryAddItemFromWardrobeItem called with invalid wardrobe item for slot '{SlotName}'", SlotName.ToString());
+		return false;
+	}
+
 	if (!WardrobeItem->IsExternal())
 	{
-		// Palettes can't directly reference Wardrobe Items that belong to other assets
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Trying to add wardrobe item '{WardrobeItem}' that is not external for slot '{SlotName}'. Palettes can't directly reference Wardrobe Items that belong to other palettes", WardrobeItem->GetName(),  SlotName.ToString());
 		return false;
 	}
 
 	if (!GetPaletteEditorPipeline()
 		|| !GetPaletteEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
 	{
-		// The slot doesn't support this asset type
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Slot '{SlotName}' doesn't support asset type of Wardrobe Item '{WardrobeItem}'", SlotName.ToString(), WardrobeItem->GetName());
 		return false;
 	}
 

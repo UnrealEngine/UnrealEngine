@@ -125,7 +125,8 @@ public:
 	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
 	 * another palette. 
 	 */
-	[[nodiscard]] bool TryAddItemFromWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
+	UFUNCTION(BlueprintCallable, Category = "Wardrobe")
+	[[nodiscard]] bool TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
 
 	/** 
 	 * Adds an item to this palette, if there's no existing item with the same key.
