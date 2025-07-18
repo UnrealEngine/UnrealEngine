@@ -777,16 +777,6 @@ namespace MegaLights
 		};
 		return 0;
 	}
-	
-	bool SupportsGuideByHistory(EMegaLightsInput InputType)
-	{
-		switch (InputType)
-		{
-			case EMegaLightsInput::GBuffer: return true;
-			case EMegaLightsInput::HairStrands: return false;
-			default: checkf(false, TEXT("MegaLight::SupportsGuideByHistory not implemented")); return false;
-		};
-	}
 
 	bool SupportsSpatialFilter(EMegaLightsInput InputType)
 	{
@@ -795,16 +785,6 @@ namespace MegaLights
 			case EMegaLightsInput::GBuffer: return true;
 			case EMegaLightsInput::HairStrands: return false; // Disable for now due to lack of proper reconstruction filter
 			default: checkf(false, TEXT("MegaLight::SupportsSpatialFilter not implemented")); return false;
-		};
-	}
-
-	bool SupportsTemporalFilter(EMegaLightsInput InputType)
-	{
-		switch (InputType)
-		{
-			case EMegaLightsInput::GBuffer: return true;
-			case EMegaLightsInput::HairStrands: return false; // Disable for now due to lack of proper temporal reprojection
-			default: checkf(false, TEXT("MegaLight::SupportsTemporalFilter not implemented")); return false;
 		};
 	}
 
@@ -1152,10 +1132,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FGuideByHistory>() && !MegaLights::SupportsGuideByHistory(InputType))
-		{
-			return false;
-		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1709,11 +1685,6 @@ class FDenoiserTemporalCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
-		if (PermutationVector.Get<FValidHistory>() && !MegaLights::SupportsTemporalFilter(InputType))
-		{
-			return false;
-		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -2105,7 +2076,7 @@ static void InternalRenderMegaLights(
 		}
 		const bool bUnifiedVolume = CVarMegaLightsVolumeUnified.GetValueOnRenderThread() != 0;
 
-		const bool bVolumeEnabled = bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume);
+		const bool bVolumeEnabled = InputType == EMegaLightsInput::GBuffer && (bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume));
 
 		const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 		const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
@@ -2140,7 +2111,7 @@ static void InternalRenderMegaLights(
 			TEXT("MegaLights.LightSampleRays"));
 
 		const bool bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && CVarMegaLightsSpatial.GetValueOnRenderThread() != 0;
-		const bool bTemporal = MegaLights::SupportsTemporalFilter(InputType) && CVarMegaLightsTemporal.GetValueOnRenderThread() != 0;
+		const bool bTemporal = CVarMegaLightsTemporal.GetValueOnRenderThread() != 0;
 
 		const FIntPoint VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
 		const FIntPoint VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::VisibleLightHashTileSize);
@@ -2206,9 +2177,9 @@ static void InternalRenderMegaLights(
 			TranslucencyVolumeVisibleLightHashSizeInTiles.Z *
 			MegaLights::VisibleLightHashSize;
 
-		const bool bGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
-		const bool bVolumeGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
-		const bool bTranslucencyVolumeGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
+		const bool bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
+		const bool bVolumeGuideByHistory = CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
+		const bool bTranslucencyVolumeGuideByHistory = CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 		const bool bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
 
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
@@ -2234,7 +2205,7 @@ static void InternalRenderMegaLights(
 
 		if (View.ViewState)
 		{
-			const FMegaLightsViewState& MegaLightsViewState = View.ViewState->MegaLights;
+			const FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
 			const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
 
 			if (!View.bCameraCut 
@@ -2253,12 +2224,12 @@ static void InternalRenderMegaLights(
 
 				if (StochasticLightingViewState.SceneDepthHistory)
 				{
-					SceneDepthHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneDepthHistory);
+					SceneDepthHistory = GraphBuilder.RegisterExternalTexture(InputType == EMegaLightsInput::HairStrands ? MegaLightsViewState.SceneDepthHistory : StochasticLightingViewState.SceneDepthHistory);
 				}
 
 				if (StochasticLightingViewState.SceneNormalHistory)
 				{
-					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneNormalHistory);
+					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(InputType == EMegaLightsInput::HairStrands ? MegaLightsViewState.SceneNormalHistory : StochasticLightingViewState.SceneNormalHistory);
 				}
 
 				if (bTemporal &&
@@ -2468,6 +2439,9 @@ static void InternalRenderMegaLights(
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0);
 		}
 
+		FRDGTextureRef SceneDepth = nullptr;
+		FRDGTextureRef SceneWorldNormal = nullptr;
+
 		// Run tile classification to generate tiles for the subsequent passes
 		{
 			// Opaque was already tile classified
@@ -2485,6 +2459,10 @@ static void InternalRenderMegaLights(
 				FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 				FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
 
+				// Create SceneDepth/SceneWorldNormal for populating history data
+				SceneDepth = GraphBuilder.CreateTexture(DownsampledSceneDepth->Desc, TEXT("MegaLights.SceneDepth(HairStrands)"));
+				SceneWorldNormal = GraphBuilder.CreateTexture(DownsampledSceneWorldNormal->Desc, TEXT("MegaLights.SceneNormal(HairStrands)"));
+
 				StochasticLighting::TileClassificationMark(
 					GraphBuilder,
 					View,
@@ -2492,8 +2470,8 @@ static void InternalRenderMegaLights(
 					FrontLayerTranslucencyGBuffer,
 					StochasticLighting::EMaterialSource::HairStrands,
 					EReflectionsMethod::Disabled,
-					/*DepthHistory*/ nullptr,
-					/*NormalHistory*/ nullptr,
+					GraphBuilder.CreateUAV(SceneDepth),
+					GraphBuilder.CreateUAV(SceneWorldNormal),
 					/*DownsampledSceneDepth*/ nullptr,
 					/*DownsampledWorldNormal*/ nullptr,
 					/*LumenTileBitmask*/ nullptr,
@@ -3299,7 +3277,7 @@ static void InternalRenderMegaLights(
 
 		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
-			FMegaLightsViewState& MegaLightsViewState = View.ViewState->MegaLights;
+			FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
 
 			MegaLightsViewState.HistoryScreenPositionScaleBias = View.GetScreenPositionScaleBias(View.GetSceneTexturesConfig().Extent, View.ViewRect);
 
@@ -3375,6 +3353,29 @@ static void InternalRenderMegaLights(
 				MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory = nullptr;
 				MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory = nullptr;
 			}
+
+			// Scene Depth/Normal history
+			if (InputType == EMegaLightsInput::HairStrands)
+			{
+				if (SceneDepth)
+				{
+					GraphBuilder.QueueTextureExtraction(SceneDepth, &MegaLightsViewState.SceneDepthHistory);
+				}
+				else
+				{
+					MegaLightsViewState.SceneDepthHistory = nullptr;
+				}
+
+				if (SceneWorldNormal)
+				{
+					GraphBuilder.QueueTextureExtraction(SceneWorldNormal, &MegaLightsViewState.SceneNormalHistory);
+				}
+				else
+				{
+					MegaLightsViewState.SceneNormalHistory = nullptr;
+				}
+			}
+
 		}
 	}
 }

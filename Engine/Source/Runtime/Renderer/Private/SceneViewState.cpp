@@ -326,7 +326,7 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		PageTableUploadBuffer.GetNumBytes();
 }
 
-uint64 FMegaLightsViewState::GetGPUSizeBytes(bool bLogSizes) const
+uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(DiffuseLightingHistory, bLogSizes)

@@ -212,8 +212,12 @@ void DenoiserTemporalCS(
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
+		#if INPUT_TYPE == INPUT_TYPE_GBUFFER
 		const float DeviceZ = SceneDepthTexture[ScreenCoord].x;
 		Material.SetDepth(ConvertFromDeviceZ(DeviceZ));
+		#else
+		const float DeviceZ = ConvertToDeviceZ(Material.Depth);
+		#endif
 
 		uint3 PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
 		float3 DiffuseLighting = UnpackDiffuse(PackedLighting);
