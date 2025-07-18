@@ -1327,6 +1327,10 @@ namespace uba
 						//m_logger.Info(TC("Validating %s (%s ago)"), name.c_str(), timeStr.data);
 						CasKey casKey = CasKeyFromString(name.c_str());
 
+						// TODO: Add support for normalized files
+						if (IsNormalized(casKey))
+							return;
+
 						auto reportError = MakeGuard([&]()
 							{
 								SCOPED_FUTEX(lock, l);
