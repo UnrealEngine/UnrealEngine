@@ -15,7 +15,9 @@ public class EditorInteractiveToolsFramework : ModuleRules
 			new string[]
 			{
 				"Core",
-				"TypedElementFramework",
+				"InteractiveToolsFramework",
+				"TypedElementFramework", 
+				"UnrealEd",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);			
@@ -31,11 +33,8 @@ public class EditorInteractiveToolsFramework : ModuleRules
                 "SlateCore",
                 "InputCore",
 				"EditorFramework",
-				"UnrealEd",
                 "ContentBrowser",
-                "LevelEditor",
                 "ApplicationCore",
-                "InteractiveToolsFramework",
 				"MeshDescription",
 				"StaticMeshDescription",
                 "EditorSubsystem",

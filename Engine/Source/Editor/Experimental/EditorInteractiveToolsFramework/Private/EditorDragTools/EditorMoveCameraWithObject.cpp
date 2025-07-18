@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorMoveCameraWithObject.h"
 
@@ -7,12 +7,10 @@
 #include "EditorGizmos/EditorTransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "ILevelEditor.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
 #include "LevelEditorViewport.h"
-#include "SLevelViewport.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 FEditorMoveCameraWithObject::FEditorMoveCameraWithObject(UInteractiveToolManager* InToolManager)
@@ -144,20 +142,8 @@ void FEditorMoveCameraWithObject::OnGizmoMovementEnd(UTransformProxy* InTransfor
 
 void FEditorMoveCameraWithObject::OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform)
 {
-	if (bGizmoIsDragged && bModifierKeyIsPressed)
+	if (bGizmoIsDragged && bModifierKeyIsPressed && GCurrentLevelEditingViewportClient)
 	{
-		if (GCurrentLevelEditingViewportClient)
-		{
-			const FVector DragDelta = InTransform.GetLocation();
-
-			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
-			{
-				if (TSharedPtr<SLevelViewport> ViewportInterface = LevelEditor->GetActiveViewportInterface())
-				{
-					FLevelEditorViewportClient& LevelViewportClient = ViewportInterface->GetLevelViewportClient();
-					LevelViewportClient.MoveViewportCamera(DragDelta, FRotator::ZeroRotator);
-				}
-			}
-		}
+		GCurrentLevelEditingViewportClient->MoveViewportCamera(InTransform.GetLocation(), FRotator::ZeroRotator);
 	}
 }

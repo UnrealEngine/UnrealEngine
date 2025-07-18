@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorFrustumSelect.h"
 
@@ -15,7 +15,6 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "EngineUtils.h"
 #include "GameFramework/Volume.h"
-#include "LevelEditorSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Model.h"
 #include "SceneView.h"
@@ -232,7 +231,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 
 	if (!bEditorModeHandledSelection && !bComponentVisHandledSelection)
 	{
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		UTypedElementSelectionSet* SelectionSet = ModeTools->GetEditorSelectionSet();
 		SelectionSet->Modify();
 
 		FWorldSelectionElementArgs SeletionArgs{ SelectionSet,

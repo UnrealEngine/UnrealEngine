@@ -15,7 +15,6 @@
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
 #include "GameFramework/Volume.h"
-#include "LevelEditorSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "Model.h"
 #include "SceneView.h"
@@ -160,7 +159,7 @@ void FEditorBoxSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
 	{
 		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		UTypedElementSelectionSet* SelectionSet = ModeTools->GetEditorSelectionSet();
 
 		UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 		const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
@@ -299,8 +298,7 @@ void FEditorBoxSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 			{
 				const bool bMustEncompassEntireElement = IsWindowSelection();
 
-				UTypedElementSelectionSet* SelectionSet =
-					GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+				UTypedElementSelectionSet* SelectionSet = ModeTools->GetEditorSelectionSet();
 				FTypedElementSelectionOptions ElementSelectionOption;
 				if (!bControlDown && !bShiftDown)
 				{

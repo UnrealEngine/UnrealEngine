@@ -13,7 +13,7 @@
 #include "EditorGizmos/EditorTransformGizmoDataBinder.h"
 #include "EditorViewportClient.h"
 #include "EditorModes.h"
-#include "LevelEditor.h"
+#include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "Tools/DefaultEdMode.h"
 
@@ -403,16 +403,22 @@ bool UEditorTransformGizmoContextObject::SwapDefaultMode(const FEditorModeID InC
 
 	auto IsLevelEditorModeManager = [this]()
 	{
-		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		const TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
-		return FirstLevelEditor.IsValid() ? ModeTools == &FirstLevelEditor->GetEditorModeManager() : false;
+		if (FEditorViewportClient* FocusedViewportClient = ModeTools->GetFocusedViewportClient())
+		{
+			if (FocusedViewportClient->IsLevelEditorClient())
+			{
+				return FocusedViewportClient ? ModeTools == FocusedViewportClient->GetModeTools(): false;
+			}
+		}
+
+		return false;
 	};
-	
+
 	if (IsLevelEditorModeManager())
 	{
 		return false;
 	}
-	
+
 	// replace default mode
 	ModeTools->RemoveDefaultMode(InCurrentDefaultMode);
 	ModeTools->AddDefaultMode(InNewDefaultMode);
