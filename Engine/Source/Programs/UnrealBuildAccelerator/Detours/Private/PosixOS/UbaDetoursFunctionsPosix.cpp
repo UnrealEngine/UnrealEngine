@@ -153,6 +153,7 @@ using namespace uba;
 	DETOURED_FUNCTION(fstatat64) \
 	DETOURED_FUNCTION(fpathconf) \
 	DETOURED_FUNCTION(pathconf) \
+	DETOURED_FUNCTION(syscall) \
 
 #else
 #define DETOURED_FUNCTION_LINUX
@@ -602,9 +603,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 
 	if (fo->closeId)
 	{
-		struct stat attr;
-		TRUE_WRAPPER(fstat)(fd, &attr); // is this safe? not sure about fflush and user space FILE* streams
-		fi.size = attr.st_size;
+		fi.size = lseek(fd, 0, SEEK_END) // is this safe? not sure about fflush and user space FILE* streams
 		fi.created = true; // TODO: Should be set earlier
 		closeGuard.Execute();
 		//for (auto& kv : g_fileHandles)
@@ -2496,6 +2495,33 @@ UBA_EXPORT pid_t UBA_WRAPPER(vfork)(void)
 	}
 	return pid;
 }
+
+#if PLATFORM_LINUX
+UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
+{
+	va_list args;
+	va_start(args, number);
+
+	UBA_INIT_DETOUR(syscall, number, va_arg(args, void *), va_arg(args, void *), va_arg(args, void *), va_arg(args, void *), va_arg(args, void *));
+	DEBUG_LOG_TRUE("syscall", "%ld", number);
+
+	long ret = TRUE_WRAPPER(syscall)(number, va_arg(args, void *), va_arg(args, void *), va_arg(args, void *), va_arg(args, void *), va_arg(args, void *));
+	va_end(args);
+
+	if (number == SYS_clone)
+	{
+		if (ret == 0)
+		{
+		#if PLATFORM_LINUX
+			prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // We want the process to die if the parent die
+		#endif
+			t_inVfork = 1;
+		}
+	}
+
+	return ret;
+}
+#endif
 
 // TODO: Allow multiple popen.. hacky!
 FILE* g_activePopen; 

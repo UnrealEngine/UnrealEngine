@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <stdio.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -199,24 +200,69 @@ int main(int argc, char* argv[])
 			if (readlink("/proc/self/exe", execPath, sizeof(execPath)) == -1)
 				return LogError("readlink failed while getting executable path");
 
-			pid_t childPid = 0;
-			const char* args[] { execPath, "-child", nullptr };
-			if (posix_spawn(&childPid, execPath, nullptr, nullptr, (char**)args, environ) != 0)
-				return LogError("posix_spawn failed");
-			int status = 0;
-			do
+			auto Waitpid = [](pid_t childPid)
+				{
+					int status = 0;
+					do
+					{
+						if (waitpid(childPid, &status, WUNTRACED | WCONTINUED) == -1)
+							return LogError("waitpid on child process failed (pid %i)", childPid);
+						if (WIFSIGNALED(status))
+							return LogError("Child process killed by signal %d", WTERMSIG(status));
+						if (WIFSTOPPED(status))
+							return LogError("Child process stopped by signal %d", WSTOPSIG(status));
+						if (WIFCONTINUED(status))
+							return LogError("Child process continued");
+					} while (!WIFEXITED(status));
+					if (WEXITSTATUS(status) != 0)
+						return LogError("Child process failed");
+					return 0;
+				};
+
 			{
-				if (waitpid(childPid, &status, WUNTRACED | WCONTINUED) == -1)
-					return LogError("waitpid on child process failed (pid %i)", childPid);
-				if (WIFSIGNALED(status))
-					return LogError("Child process killed by signal %d", WTERMSIG(status));
-				if (WIFSTOPPED(status))
-					return LogError("Child process stopped by signal %d", WSTOPSIG(status));
-				if (WIFCONTINUED(status))
-					return LogError("Child process continued");
-			} while (!WIFEXITED(status));
-			if (WEXITSTATUS(status) != 0)
-				return LogError("Child process failed");
+				const char* args[] { execPath, "-child", nullptr };
+				pid_t childPid = 0;
+				if (posix_spawn(&childPid, execPath, nullptr, nullptr, (char**)args, environ) != 0)
+					return LogError("posix_spawn failed");
+				if (Waitpid(childPid) == -1)
+					return -1;
+			}
+			#if PLATFORM_LINUX
+			{
+				pid_t childPid = 0;
+				childPid = fork();
+				if (childPid == -1)
+					return LogError("SYS_clone failed");
+				if (childPid == 0)
+				{
+					const char* args[] = { execPath, "-child", nullptr };
+					execve((char*)args[0], (char**)args, environ);  // NOTE: `environ` is implicitly declared	
+					_exit(1);
+				}
+				else
+				{
+					if (Waitpid(childPid) == -1)
+						return -1;
+				}
+			}
+			{
+				pid_t childPid = 0;
+				childPid = syscall(SYS_clone, SIGCHLD, NULL);
+				if (childPid == -1)
+					return LogError("SYS_clone failed");
+				if (childPid == 0)
+				{
+					const char* args[] = { execPath, "-child", nullptr };
+					execve((char*)args[0], (char**)args, environ);  // NOTE: `environ` is implicitly declared	
+					_exit(1);
+				}
+				else
+				{
+					if (Waitpid(childPid) == -1)
+						return -1;
+				}
+			}
+			#endif
 		}
 
 		return 0;
