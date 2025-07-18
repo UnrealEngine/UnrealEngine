@@ -2614,4 +2614,3 @@ void FOutputLogFilter::ClearSelectedLogCategories()
 }
 #undef LOCTEXT_NAMESPACE
 
-#pragma optimize("", on)
