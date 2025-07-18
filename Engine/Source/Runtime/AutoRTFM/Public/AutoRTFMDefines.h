@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// IWYU pragma: private; include "AutoRTFM.h".
 #pragma once
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
@@ -38,13 +39,26 @@
 #define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_disable_memory_validation]]
 
 // Annotation that can be applied to classes, methods or functions to prevent
-// AutoRTFM closed function(s) from being generated. Applying the annotation to
-// a class is equivalent to applying the annotation to each method of the class.
+// AutoRTFM closed function(s) from being generated.
+// Applying the annotation to a class is equivalent to applying the annotation
+// to each method of the class.
 // When annotating a function, the attribute must be placed on a the function
 // declaration (usually in the header) and not a function implementation.
 // Annotated functions cannot be called from another closed function and
 // attempting to do so will result in a runtime failure.
 #define AUTORTFM_DISABLE [[clang::autortfm(disable)]]
+
+// Applies the AUTORTFM_DISABLE annotation if the condition argument evaluates to true.
+// Warning: This is an experimental API and may be removed in the future.
+#define AUTORTFM_DISABLE_IF(...) [[clang::autortfm(disable, __VA_ARGS__)]]
+
+// Begins a range where all classes and functions will be automatically
+// annotated with AUTORTFM_DISABLE. Must be ended with AUTORTFM_DISABLE_END
+// before the end of the file.
+#define AUTORTFM_DISABLE_BEGIN _Pragma("clang attribute AutoRTFM_Disable.push (AUTORTFM_DISABLE, apply_to = any(function, record))")
+
+// Ends a range started with AUTORTFM_DISABLE_BEGIN
+#define AUTORTFM_DISABLE_END _Pragma("clang attribute AutoRTFM_Disable.pop")
 
 // Annotation that can be applied to classes, methods or functions to re-enable
 // AutoRTFM instrumentation which would otherwise be disabled by AUTORTFM_DISABLE.
@@ -52,14 +66,63 @@
 // AUTORTFM_DISABLE.
 #define AUTORTFM_ENABLE [[clang::autortfm(enable)]]
 
+// Annotation that can be applied to classes, methods or functions to infer
+// whether AutoRTFM instrumentation should be enabled for each individual
+// function based on the AutoRTFM-enabled state of each callee made by the
+// function. If the function calls any AutoRTFM-disabled function, then the
+// function will also be AutoRTFM-disabled, otherwise the function is 
+// AutoRTFM-enabled.
+// Applying the annotation to a class is equivalent to applying the annotation
+// to each method of the class.
+// When annotating a function, the attribute must be placed on a the function
+// declaration (usually in the header) and not a function implementation.
+#define AUTORTFM_INFER [[clang::autortfm(infer)]]
+
+// Annotation that can be applied to classes, methods or functions to prevent
+// AutoRTFM closed function(s) from being generated. Unlike AUTORTFM_DISABLE
+// annotated functions can be called from closed functions, which will call
+// the uninstrumented function.
+// Applying the annotation to a class is equivalent to applying the annotation
+// to each method of the class.
+// When annotating a function, the attribute must be placed on a the function
+// declaration (usually in the header) and not a function implementation.
+#define AUTORTFM_OPEN [[clang::autortfm(open)]]
+
+// Similar to AUTORTFM_OPEN, but disables memory validation on the call.
+#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(open_no_validation)]]
+
+// Evaluates to a constant true if:
+// * EXPR_OR_TYPE is an address of a AutoRTFM-disabled function or method
+// * EXPR_OR_TYPE is a type of a AutoRTFM-disabled class or struct
+// Warning: This is an experimental API and may be removed in the future.
+#define AUTORTFM_IS_DISABLED(EXPR_OR_TYPE) __autortfm_is_disabled(EXPR_OR_TYPE)
+
+// Evaluates to a constant true if CALL_EXPR is a call a function, method,
+// constructor (new T(...)) or destructor, and the call target is
+// AutoRTFM-disabled.
+// Warning: This is an experimental API and may be removed in the future.
+#define AUTORTFM_CALL_IS_DISABLED(CALL_EXPR) __autortfm_is_disabled(__autortfm_declcall(CALL_EXPR))
+
 // Force the call statement to be inlined.
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
-#else
+
+#else // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
+
 #define UE_AUTORTFM_NOAUTORTFM
 #define UE_AUTORTFM_ALWAYS_OPEN
 #define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 #define AUTORTFM_DISABLE
+#define AUTORTFM_DISABLE_IF(CONDITION)
+#define AUTORTFM_DISABLE_BEGIN
+#define AUTORTFM_DISABLE_END
+#define AUTORTFM_ENABLE
+#define AUTORTFM_INFER
+#define AUTORTFM_OPEN
+#define AUTORTFM_OPEN_NO_VALIDATION
+#define AUTORTFM_IS_DISABLED(EXPR_OR_TYPE) false
+#define AUTORTFM_CALL_IS_DISABLED(EXPR_OR_TYPE) false
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
+
 #endif
 
 #ifdef __cplusplus

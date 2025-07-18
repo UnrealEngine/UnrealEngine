@@ -5,8 +5,7 @@
 // HEADER_UNIT_SKIP - unused warnings
 
 #include "AutoRTFMConstants.h"
-
-#include "AutoRTFMDefines.h"
+#include "AutoRTFMDefines.h" // IWYU pragma: export
 
 #ifdef __cplusplus
 #include "AutoRTFMTask.h"
@@ -787,7 +786,7 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 		{
 			struct FCallHelper
 			{
-				UE_AUTORTFM_NOAUTORTFM static void Call(void* Arg)
+				AUTORTFM_DISABLE static void Call(void* Arg)
 				{
 					const FunctorType& Fn = *reinterpret_cast<FunctorType*>(Arg);
 					UE_AUTORTFM_CALLSITE_FORCEINLINE Fn();
@@ -811,7 +810,7 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 		{
 			struct FCallHelper
 			{
-				UE_AUTORTFM_NOAUTORTFM static void Call(void* Arg)
+				AUTORTFM_DISABLE static void Call(void* Arg)
 				{
 					FCallHelper& Self = *reinterpret_cast<FCallHelper*>(Arg);
 					UE_AUTORTFM_CALLSITE_FORCEINLINE
@@ -1107,6 +1106,22 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message 
 		AutoRTFM::Unreachable(Message);
 	}
 }
+
+// Evaluates to true if a call to the function with type FuncType with arguments
+// of the given types resolves to a function overload that is AutoRTFM-disabled.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename FuncType, typename ... ArgTypes>
+static constexpr bool CallIsDisabled = AUTORTFM_CALL_IS_DISABLED(std::declval<FuncType>()(std::declval<ArgTypes>()...));
+
+// Evaluates to true if the destructor of type Type is AutoRTFM-disabled.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename Type>
+static constexpr bool DestructorIsDisabled = AUTORTFM_CALL_IS_DISABLED(std::declval<Type>().~Type());
+
+// Evaluates to true if the constructor of Type with the given arguments is AutoRTFM-disabled.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename Type, typename ... ArgTypes>
+static constexpr bool ConstructorIsDisabled = AUTORTFM_CALL_IS_DISABLED(::new Type(std::declval<ArgTypes>()...));
 
 // A collection of power-user functions that are reserved for use by the AutoRTFM runtime only.
 namespace ForTheRuntime
