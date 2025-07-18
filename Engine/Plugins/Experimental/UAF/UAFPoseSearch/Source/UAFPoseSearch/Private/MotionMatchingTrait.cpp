@@ -7,24 +7,25 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "Component/AnimNextComponent.h"
 #include "EvaluationVM/EvaluationVM.h"
-#include "Graph/AnimNextGraphInstance.h"
-#include "Traits/SequencePlayerTraitData.h"
-#include "Traits/BlendSpacePlayerTraitData.h"
-#include "Traits/SynchronizeUsingGroupsTraitData.h"
-#include "IPoseHistory.h"
 #include "Factory/AnimGraphFactory.h"
+#include "Graph/AnimNextGraphInstance.h"
+#include "IPoseHistory.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "PoseSearch/MultiAnimAsset.h"
+#include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchInteractionUtils.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
+#include "Traits/SequencePlayerTraitData.h"
+#include "Traits/SynchronizeUsingGroupsTraitData.h"
 #include "VisualLogger/VisualLogger.h"
-#include "TraitCore/NodeInstance.h"
 
 #if ENABLE_ANIM_DEBUG
 namespace UE::Private
@@ -270,28 +271,67 @@ namespace UE::UAF
 				PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
-				FChooserEvaluationContext EvaluationContext(const_cast<UObject*>(AnimContext));
+				const float SearchThrottleTime = SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER;
+
+				FPoseSearchEvent EventToSearch = SharedData->GetEventToSearch(Binding);
+				FSearchContext SearchContext(0.f, &MotionMatchingState.PoseIndicesHistory, SharedData->GetPoseJumpThresholdTime(Binding), EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
+
+				FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
 				const FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-                EvaluationContext.AddStructViewParam(	FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
-                
-				UPoseSearchLibrary::UpdateMotionMatchingState(
-					&EvaluationContext,
-					PoseHistory,
-					DatabasesToSearch,
-					DeltaTime,
-					SharedData->GetPoseJumpThresholdTime(Binding),
-					SharedData->GetPoseReselectHistory(Binding),
-					SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER,
-					PoseSearchPlayRate,
-					MotionMatchingState,
-					SharedData->GetNextUpdateInterruptMode(Binding),
-					SharedData->GetbShouldUseCachedChannelData(Binding)
-					// @todo: add debug drawing suport
-	//#if ENABLE_ANIM_DEBUG
-	//				, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
-	//				, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread() 
-	//#endif // ENABLE_ANIM_DEBUG
-				);
+                ChooserEvaluationContext.AddStructViewParam(FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
+				SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
+
+				// If we can't advance or enough time has elapsed since the last pose jump then search
+				const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
+				const bool bSearch = !bCanAdvance || (MotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
+				FSearchResult SearchResult;
+				if (bSearch)
+				{
+					MotionMatchingState.ElapsedPoseSearchTime = 0.f;
+			
+					TArrayView<const UObject*> AssetsToSearch((const UObject**)FMemory_Alloca(DatabasesToSearch.Num() * sizeof(UObject*)), (int32)DatabasesToSearch.Num());
+					for (int32 DatabaseToSearchIndex = 0; DatabaseToSearchIndex < DatabasesToSearch.Num(); ++DatabaseToSearchIndex)
+					{
+						AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
+					}
+
+					FPoseSearchContinuingProperties ContinuingProperties;
+					ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, SharedData->GetNextUpdateInterruptMode(Binding));
+					SearchResult = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties);
+				}
+				else
+				{
+					MotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
+
+					// if we didn't perform a search we carry on with the continuing pose search result
+					SearchResult = SearchContext.GetContinuingPoseSearchResult();
+					SearchResult.bIsContinuingPoseSearch = true;
+
+			#if UE_POSE_SEARCH_TRACE_ENABLED
+					// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
+					for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
+					{
+						SearchContext.Track(DatabaseToSearch.Get());
+					}
+
+					SearchContext.Track(SearchResult.Database.Get());
+			#endif // UE_POSE_SEARCH_TRACE_ENABLED
+				}
+
+				const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+				MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
+				MotionMatchingState.PoseIndicesHistory.Update(SearchResult, DeltaTime, SharedData->GetPoseReselectHistory(Binding));
+
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				MotionMatchingState.CurrentSearchResult = SearchResult;
+				MotionMatchingState.WantedPlayRate = WantedPlayRate;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+				const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
+
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				MotionMatchingState.bJumpedToPose = bJumpToPose;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 

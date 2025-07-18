@@ -755,9 +755,11 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 	check(Context.AnimInstanceProxy);
 	FChooserEvaluationContext AnimContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UpdateMotionMatchingState(&AnimContext, PoseHistory, Databases, Context.GetDeltaTime(),
 		PoseJumpThresholdTime, PoseReselectHistory, bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER, PlayRate, InOutMotionMatchingState,
 		InterruptMode, bShouldUseCachedChannelData, bDebugDrawQuery, bDebugDrawCurResult);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::UpdateMotionMatchingState(
@@ -777,6 +779,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	const FPoseSearchEvent& EventToSearch)
 {
 	FChooserEvaluationContext Context(const_cast<UObject*>(AnimContext));
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UpdateMotionMatchingState(&Context,
 		PoseHistory,
 		Databases,
@@ -789,6 +792,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		InterruptMode,
 		bShouldUseCachedChannelData,
 		bDebugDrawQuery, bDebugDrawCurResult);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::UpdateMotionMatchingState(

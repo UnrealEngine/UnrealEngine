@@ -320,7 +320,7 @@ struct FHistoricalPoseIndex
 
 struct FPoseIndicesHistory
 {
-	void Update(const FSearchResult& SearchResult, float DeltaTime, float MaxTime);
+	UE_INTERNAL UE_API void Update(const FSearchResult& SearchResult, float DeltaTime, float MaxTime);
 	void Reset() { IndexToTime.Reset(); }
 	bool operator==(const FPoseIndicesHistory& Other) const;
 		

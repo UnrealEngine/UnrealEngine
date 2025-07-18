@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -56,6 +56,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	// defaulted to false to preserve behavior backward compatibility
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	bool bShouldUseCachedChannelData = false;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	FPoseSearchEvent EventToSearch;
 
 	// If set to true, blend space inputs are continuously set based on input pins.
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -132,6 +135,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(SearchThrottleTime) \
 		GeneratorMacro(PlayRate) \
 		GeneratorMacro(bShouldUseCachedChannelData) \
+		GeneratorMacro(EventToSearch) \
 		GeneratorMacro(bUpdateBlendSpaceInputs) \
 		GeneratorMacro(bTrySkipBlendsForBlendSpaces) \
 		GeneratorMacro(MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces) \

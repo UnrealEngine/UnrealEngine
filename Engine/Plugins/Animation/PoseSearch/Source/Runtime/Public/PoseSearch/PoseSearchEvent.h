@@ -6,6 +6,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PoseSearchEvent.generated.h"
 
+#define UE_API POSESEARCH_API
+
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search|Experimental")
 struct FPoseSearchEvent
 {
@@ -13,7 +15,7 @@ struct FPoseSearchEvent
 
 	bool IsValid() const;
 	void Reset();
-	FPoseSearchEvent GetPlayRateOverriddenEvent(const FFloatInterval& PlayRateRangeBase) const;
+	UE_INTERNAL UE_API FPoseSearchEvent GetPlayRateOverriddenEvent(const FFloatInterval& PlayRateRangeBase) const;
 
 	// Tag identifying this event
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
@@ -49,3 +51,5 @@ class UPoseSearchEventLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta = (BlueprintThreadSafe), Category="Animation|Pose Search|Experimental")
 	static void UpdatePoseSearchEvent(const FPoseSearchEvent& InNewEvent, bool bIsNewEventValid, float DeltaSeconds, UPARAM(ref) FPoseSearchEvent& InOutCurrentEvent);
 };
+
+#undef UE_API
