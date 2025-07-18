@@ -6171,10 +6171,10 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 
 				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 
-				const FLightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneInfoCompact, ViewFamily);
+				const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneInfoCompact, ViewFamily);
 
 				// Register visible lights for allowing hair strands to cast shadow (non-directional light)
-				if (bHairStrands && OcclusionType == FLightOcclusionType::Raytraced && LightSceneInfo->Proxy->GetLightType() != LightType_Directional)
+				if (bHairStrands && OcclusionType == ELightOcclusionType::Raytraced && LightSceneInfo->Proxy->GetLightType() != LightType_Directional)
 				{
 					if (LightSceneInfoCompact.bCastStaticShadow || LightSceneInfoCompact.bCastDynamicShadow)
 					{
@@ -6191,8 +6191,8 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 					}
 				}
 
-				if (OcclusionType != FLightOcclusionType::Shadowmap &&
-					OcclusionType != FLightOcclusionType::MegaLightsVSM)
+				if (OcclusionType != ELightOcclusionType::Shadowmap &&
+					OcclusionType != ELightOcclusionType::MegaLightsVSM)
 				{
 					continue;
 				}

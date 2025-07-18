@@ -2688,8 +2688,8 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 			}
 
 			const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
-			const FLightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
-			const bool bSupportShadowMaps = bDrawShadows && OcclusionType == FLightOcclusionType::Shadowmap;
+			const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
+			const bool bSupportShadowMaps = bDrawShadows && OcclusionType == ELightOcclusionType::Shadowmap;
 
 			// Collect all the light injection data
 			CollectLightForTranslucencyLightingVolumeInjection(&LightSceneInfo, bSupportShadowMaps, Collector);

@@ -489,13 +489,13 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	}
 
 	// TODO: This is remarkably slow and shouldn't really need to be evaluated multiple times
-	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, SceneRenderer.ViewFamily);
+	ELightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, SceneRenderer.ViewFamily);
 	// Depending on which type of projection we're going to use, mark that we need to associated path for later
-	if (OcclusionType == FLightOcclusionType::Shadowmap)
+	if (OcclusionType == ELightOcclusionType::Shadowmap)
 	{
 		bNeedVSMOnePassProjection = true;
 	}
-	else if (OcclusionType == FLightOcclusionType::MegaLightsVSM)
+	else if (OcclusionType == ELightOcclusionType::MegaLightsVSM)
 	{
 		bNeedMegaLightsProjection = true;
 	}
@@ -598,11 +598,11 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 		}
 	}
 
-	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo.Proxy, SceneRenderer.ViewFamily);
+	ELightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo.Proxy, SceneRenderer.ViewFamily);
 	// Mark that we need MegaLights projection pass if this light uses it
 	// We don't need to explicitly mark VSM projection here since directional lights don't go through one pass projection,
 	// and thus will naturally go down the path that will render into the screen shadow mask.
-	if (OcclusionType == FLightOcclusionType::MegaLightsVSM)
+	if (OcclusionType == ELightOcclusionType::MegaLightsVSM)
 	{
 		bNeedMegaLightsProjection = true;
 	}

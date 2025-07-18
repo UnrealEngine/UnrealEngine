@@ -729,7 +729,7 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	return GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData.Position);
 }
 
-FLightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const FSceneViewFamily& ViewFamily)
+ELightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const FSceneViewFamily& ViewFamily)
 {
 	bool bUseRaytracing = false;
 #if RHI_RAYTRACING
@@ -739,13 +739,13 @@ FLightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const F
 
 	if (MegaLightsMode != EMegaLightsMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? FLightOcclusionType::MegaLightsVSM : FLightOcclusionType::MegaLights;
+		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
-	return bUseRaytracing ? FLightOcclusionType::Raytraced : FLightOcclusionType::Shadowmap;
+	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
 }
 
-FLightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInfo, const FSceneViewFamily& ViewFamily)
+ELightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInfo, const FSceneViewFamily& ViewFamily)
 {
 	bool bUseRaytracing = false;
 #if RHI_RAYTRACING
@@ -755,10 +755,10 @@ FLightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInf
 
 	if (MegaLightsMode != EMegaLightsMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? FLightOcclusionType::MegaLightsVSM : FLightOcclusionType::MegaLights;
+		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
-	return bUseRaytracing ? FLightOcclusionType::Raytraced : FLightOcclusionType::Shadowmap;
+	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
 }
 
 float GetLightFadeFactor(const FSceneView& View, const FLightSceneProxy* Proxy)
@@ -1635,14 +1635,14 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				const FLightSceneInfo& LightSceneInfo = *SortedLightInfo.LightSceneInfo;
 				const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 				const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo.Id];
-				const FLightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
+				const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
 
 				const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
 				const bool bDrawLightFunction = SortedLightInfo.SortKey.Fields.bLightFunction && (!bUseLightFunctionAtlas || !SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 				const bool bDrawPreviewIndicator = ViewFamily.EngineShowFlags.PreviewShadowsIndicator && !LightSceneInfo.IsPrecomputedLightingValid() && LightSceneProxy.HasStaticShadowing();
 				const bool bDrawHairShadow = bDrawShadows && bUseHairLighting;
 				const bool bUseHairDeepShadow = bDrawShadows && bUseHairLighting && LightSceneProxy.CastsHairStrandsDeepShadow();
-				const bool bRunHairLighting = bUseHairLighting && (bIsHairPass || OcclusionType == FLightOcclusionType::Raytraced);
+				const bool bRunHairLighting = bUseHairLighting && (bIsHairPass || OcclusionType == ELightOcclusionType::Raytraced);
 				const bool bDrawFirstPersonSelfShadow = bDrawShadows && !bIsHairPass && ShouldRenderFirstPersonSelfShadowForLight(*this, ViewFamily, Views, LightSceneInfo);
 
 				bool bUsedShadowMaskTexture = false;
@@ -1652,7 +1652,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 				// Raytraced shadow light for hair are handled/interleaved with regular light, as the raytraced shadow masks 
 				// for gbuffer & hair are computed by the same single pass.
-				if (bIsHairPass && OcclusionType == FLightOcclusionType::Raytraced)
+				if (bIsHairPass && OcclusionType == ELightOcclusionType::Raytraced)
 				{
 					continue;
 				}
@@ -1670,7 +1670,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					bElideScreenShadowMask = 
 						CVarOnePassProjectionSkipScreenShadowMask.GetValueOnRenderThread() != 0 &&
 						ShadowSceneRenderer.UsePackedShadowMaskBits() &&
-						OcclusionType == FLightOcclusionType::Shadowmap &&
+						OcclusionType == ELightOcclusionType::Shadowmap &&
 						!(bDirectLighting && bDrawLightFunction) &&
 						!bDrawPreviewIndicator &&
 						SortedLightInfo.SortKey.Fields.LightType != LightType_Directional &&
@@ -1715,7 +1715,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 						const bool bDenoiserCompatible = !LightRequiresDenoiser(LightSceneInfo) || IScreenSpaceDenoiser::EShadowRequirements::PenumbraAndClosestOccluder == DenoiserToUse->GetShadowRequirements(View, LightSceneInfo, RayTracingConfig);
 
-						const bool bWantsBatchedShadow = OcclusionType == FLightOcclusionType::Raytraced && 
+						const bool bWantsBatchedShadow = OcclusionType == ELightOcclusionType::Raytraced &&
 							bDoShadowBatching &&
 							bDenoiserCompatible &&
 							SortedLightInfo.SortKey.Fields.bShadowed;
@@ -1785,8 +1785,8 @@ void FDeferredShadingSceneRenderer::RenderLights(
 									continue;
 								}
 
-								const FLightOcclusionType BatchOcclusionType = GetLightOcclusionType(*BatchLightSceneInfo.Proxy, ViewFamily);
-								if (BatchOcclusionType != FLightOcclusionType::Raytraced)
+								const ELightOcclusionType BatchOcclusionType = GetLightOcclusionType(*BatchLightSceneInfo.Proxy, ViewFamily);
+								if (BatchOcclusionType != ELightOcclusionType::Raytraced)
 								{
 									continue;
 								}
@@ -1943,7 +1943,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					}
 					else 
 #endif // RHI_RAYTRACING
-					if (OcclusionType == FLightOcclusionType::Raytraced)
+					if (OcclusionType == ELightOcclusionType::Raytraced)
 					{
 						FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 

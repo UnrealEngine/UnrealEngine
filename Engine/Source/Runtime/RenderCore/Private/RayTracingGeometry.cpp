@@ -32,20 +32,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeom
 
 bool FRayTracingGeometry::HasValidInitializer() const
 {
-	if (Initializer.OfflineData != nullptr)
-	{
-		return true;
-	}
-
 	bool bAllSegmentsAreValid = Initializer.Segments.Num() > 0;
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
 		if (!Segment.VertexBuffer)
 		{
 			bAllSegmentsAreValid = false;
+			check(Initializer.OfflineData == nullptr);
 			break;
 		}
 	}
+
 	return bAllSegmentsAreValid;
 }
 

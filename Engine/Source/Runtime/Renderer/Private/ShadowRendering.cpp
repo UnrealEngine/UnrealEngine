@@ -2015,8 +2015,8 @@ bool FSceneRenderer::CheckForProjectedShadows( const FLightSceneInfo* LightScene
 
 	// If light has ray-traced occlusion enabled, then it will project some shadows. No need 
 	// for doing a lookup through shadow maps data
-	const FLightOcclusionType LightOcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily);
-	if (LightOcclusionType == FLightOcclusionType::Raytraced)
+	const ELightOcclusionType LightOcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily);
+	if (LightOcclusionType == ELightOcclusionType::Raytraced)
 		return true;
 
 	// Find the projected shadows cast by this light.
