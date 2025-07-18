@@ -8,6 +8,9 @@
 #include "Math/Vector.h"
 #include <cinttypes>
 
+struct FRemoteServerId;
+struct FRemoteObjectId;
+
 namespace UE::Net
 {
 	class FNetHandle;
@@ -144,6 +147,10 @@ FTestMessage& operator<<(FTestMessage& Message, const FNetHandle& NetHandle);
 FTestMessage& operator<<(FTestMessage& Message, const FNetRefHandle& NetRefHandle);
 
 FTestMessage& operator<<(FTestMessage& Message, const FNetToken& NetToken);
+
+FTestMessage& operator<<(FTestMessage& Message, const FRemoteServerId& RemoteServerId);
+
+FTestMessage& operator<<(FTestMessage& Message, const FRemoteObjectId& RemoteObjectId);
 
 #if defined(_WIN32) && !defined(_WIN64)
 inline FTestMessage& operator<<(FTestMessage& Message, SIZE_T Value)

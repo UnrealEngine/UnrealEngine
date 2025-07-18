@@ -15,6 +15,8 @@ class FArchive;
 namespace UE::Net
 {
 	struct FRemoteObjectReferenceNetSerializer;
+	struct FRemoteServerIdNetSerializer;
+	struct FRemoteObjectIdNetSerializer;
 }
 namespace UE::RemoteObject::Private
 {
@@ -48,6 +50,8 @@ struct FRemoteServerId
 	friend struct FRemoteObjectId;
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
+	friend struct UE::Net::FRemoteServerIdNetSerializer;
+	friend struct UE::Net::FRemoteObjectIdNetSerializer;
 
 	FRemoteServerId() = default;
 	FRemoteServerId(const FRemoteServerId&) = default;
@@ -319,6 +323,7 @@ public:
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
 	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
+	friend struct UE::Net::FRemoteObjectIdNetSerializer;
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
 	friend class FNetGUIDCache;	

@@ -7,6 +7,8 @@
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/DateTimeNetSerializer.h"
 #include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
+#include "Iris/Serialization/RemoteServerIdNetSerializer.h"
+#include "Iris/Serialization/RemoteObjectIdNetSerializer.h"
 #include "UObject/TextProperty.h"
 
 namespace UE::Net::Private
@@ -33,6 +35,8 @@ UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FDoubleProperty, FDoubleNetSerializer
 static const FName PropertyNetSerializerRegistry_NAME_SoftObjectPath("SoftObjectPath");
 static const FName PropertyNetSerializerRegistry_NAME_SoftClassPath("SoftClassPath");
 static const FName PropertyNetSerializerRegistry_NAME_RemoteObjectReference("RemoteObjectReference");
+static const FName PropertyNetSerializerRegistry_NAME_RemoteServerId("RemoteServerId");
+static const FName PropertyNetSerializerRegistry_NAME_RemoteObjectId("RemoteObjectId");
 
 // Info struct for raw object pointers, can be used in RPC parameters
 struct FObjectPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
@@ -83,6 +87,8 @@ UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FFieldPathProperty, FFieldPathNetSeri
 UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftObjectPath, FSoftObjectPathNetSerializer);
 UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftClassPath, FSoftClassPathNetSerializer);
 UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectReference, FRemoteObjectReferenceNetSerializer);
+UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteServerId, FRemoteServerIdNetSerializer);
+UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectId, FRemoteObjectIdNetSerializer);
 
 // Strings
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FStrProperty, FStringNetSerializer);
@@ -239,6 +245,8 @@ void RegisterDefaultPropertyNetSerializerInfos()
 	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftObjectPath);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftClassPath);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectReference);
+	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteServerId);
+	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectId);
 
 	// String types
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FNameProperty);
