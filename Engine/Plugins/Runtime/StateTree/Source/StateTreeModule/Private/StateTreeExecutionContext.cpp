@@ -1764,7 +1764,6 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 	{
 		ON_SCOPE_EXIT{ InstanceData.ResetTemporaryInstances(); };
 
-		// Trigger conditional transitions or state succeed/failed transitions. First tick transition is handled here too.
 		if (TriggerTransitions())
 		{
 			check(RequestedTransition.IsValid());
@@ -5625,6 +5624,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return false;
 			}
 		}
+	}
+
+	// Request can be no-op, used for blocking other transitions.
+	if (RequestedTransition.IsValid() && !RequestedTransition->Transition.TargetState.IsValid())
+	{
+		RequestedTransition.Reset();
 	}
 
 	return RequestedTransition.IsValid();
