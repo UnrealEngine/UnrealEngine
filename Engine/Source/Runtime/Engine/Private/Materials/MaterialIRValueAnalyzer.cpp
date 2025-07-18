@@ -51,6 +51,17 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 	{
 		Analyzer.CompilationOutput->SetIsSceneTextureUsed(PPI_SceneDepth);
 	}
+
+	if (ExternalInput->Id == MIR::EExternalInput::GlobalDistanceField)
+	{
+		if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Analyzer.Module->GetShaderPlatform()))
+		{
+			FString ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(Analyzer.Module->GetShaderPlatform()).ToString();
+			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Node not supported in shader platform %s. The node requires DistanceField support."), *ShaderPlatformName));
+		}
+
+		Analyzer.CompilationOutput->bUsesGlobalDistanceField = true;
+	}
 }
 
 static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
@@ -92,6 +103,20 @@ static void AnalyzeInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHL
 		{
 			FName AssetPathName = Analyzer.Material->GetOutermost()->GetFName();
 			Analyzer.Module->AddError(nullptr, MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(*InlineHLSL->ExternalCodeDeclaration, AssetPathName));
+		}
+
+		// Cast from material feature level enum to RHI feature level enum
+		ERHIFeatureLevel::Type MinimumFeatureLevel = (ERHIFeatureLevel::Type)InlineHLSL->ExternalCodeDeclaration->MinimumFeatureLevel;
+
+		if (Analyzer.Module->GetFeatureLevel() < (ERHIFeatureLevel::Type)InlineHLSL->ExternalCodeDeclaration->MinimumFeatureLevel)
+		{
+			FString FeatureLevelName;
+			FString MinimumFeatureLevelName;
+			GetFeatureLevelName(Analyzer.Module->GetFeatureLevel(), FeatureLevelName);
+			GetFeatureLevelName(MinimumFeatureLevel, MinimumFeatureLevelName);
+
+			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Node %s requires feature level %s.  Current feature level is %s."),
+				*InlineHLSL->ExternalCodeDeclaration->Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName));
 		}
 	}
 }

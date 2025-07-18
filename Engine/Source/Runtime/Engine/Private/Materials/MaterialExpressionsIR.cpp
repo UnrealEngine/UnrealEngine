@@ -256,6 +256,8 @@
 
 using FValueRef = MIR::FValueRef;
 
+static FName NAME_CameraVector("CameraVector");
+
 /* Constants */
 
 void UMaterialExpression::Build(MIR::FEmitter& Em)
@@ -2277,7 +2279,7 @@ void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
 	}
 }
 
-void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
+static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset)
 {
 	// Make sure EWorldPositionIncludedOffsets and corresponding elements of EExternalInput stay in sync, so this enum addition is valid
 	static_assert(WPT_MAX == 4 && WPT_Default == 0);
@@ -2292,6 +2294,33 @@ void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
 	{
 		WorldPosition = Em.CastToFloatKind(WorldPosition);
 	}
+
+	return WorldPosition;
+}
+
+// Adapted from FHLSLMaterialTranslator::GetWorldPositionOrDefault.  WorldPosition input is optional, a default is provided if not set.
+static FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, FValueRef WorldPosition, EPositionOrigin PositionOrigin)
+{
+	if (PositionOrigin != EPositionOrigin::Absolute && PositionOrigin != EPositionOrigin::CameraRelative)
+	{
+		Em.Error(TEXT("Invalid EPositionOrigin enum value."));
+		return Em.Poison();
+	}
+	if (WorldPosition)
+	{
+		// Sanitize the explicitly provided input to the correct vector type if needed.
+		return Em.Cast(WorldPosition, PositionOrigin == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
+	}
+	else
+	{
+		// Return default world position.
+		return EmitWorldPosition(Em, PositionOrigin == EPositionOrigin::CameraRelative ? EWorldPositionIncludedOffsets::WPT_CameraRelative : EWorldPositionIncludedOffsets::WPT_Default);
+	}
+}
+
+void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
+{
+	FValueRef WorldPosition = EmitWorldPosition(Em, WorldPositionShaderOffset);
 
 	Em.Output(0, WorldPosition);
 	Em.Output(1, Em.Swizzle(WorldPosition, MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)));
@@ -2808,6 +2837,311 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 	}
 
 	Em.Output(0, Result);
+}
+
+void UMaterialExpressionAtmosphericFogColor::Build(MIR::FEmitter& Em)
+{
+	// This node is deprecated in favor of UMaterialExpressionSkyAtmosphereAerialPerspective, and falls through to the newer expression
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue }));
+}
+
+void UMaterialExpressionBlackBody::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("MaterialExpressionBlackBody($0)"), { Em.Input(&Temp) }));
+}
+
+void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
+{
+	// Scales Opacity by a Linear fade based on SceneDepth, from 0 at PixelDepth to 1 at FadeDistance
+	// Result = Opacity * saturate((SceneDepth - PixelDepth) / max(FadeDistance, DELTA))
+	FValueRef OpacityValue = Em.InputDefaultFloat(&InOpacity, OpacityDefault);
+	FValueRef FadeDistanceValue = Em.Max(Em.InputDefaultFloat(&FadeDistance, FadeDistanceDefault), Em.ConstantFloat(UE_DELTA));
+
+	static FName NAME_PixelDepth("PixelDepth");
+	FValueRef PixelDepth = EmitInlineHLSL(Em, NAME_PixelDepth, {});
+	// On mobile scene depth is limited to 65500 
+	// to avoid false fading on objects that are close or exceed this limit we clamp pixel depth to (65500 - FadeDistance)
+	if (Em.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+	{
+		PixelDepth = Em.Min(PixelDepth, Em.Subtract(Em.ConstantFloat(65500.f), FadeDistanceValue));
+	}
+
+	// We need a dependency on EScreenTexture::SceneDepth, so the value analyzer can see it, even though it's technically not used in the code.
+	FValueRef SceneDepth = Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("CalcSceneDepth(ScreenAlignedPosition(GetScreenPosition(Parameters)))"), { Em.ScreenTexture(MIR::EScreenTexture::SceneDepth) });
+
+	Em.Output(0, Em.Multiply(OpacityValue, Em.Saturate(Em.Divide(Em.Subtract(SceneDepth, PixelDepth), FadeDistanceValue))));
+}
+
+void UMaterialExpressionDeriveNormalZ::Build(MIR::FEmitter& Em)
+{
+	// z = sqrt(saturate(1 - ( x * x + y * y)));
+	FValueRef InputVector = Em.Cast(Em.Input(&InXY), MIR::FType::MakeFloatVector(2));
+	FValueRef DotResult = Em.Dot(InputVector, InputVector);
+	FValueRef InnerResult = Em.Subtract(Em.ConstantFloat(1.0f), DotResult);
+	FValueRef SaturatedInnerResult = Em.Saturate(InnerResult);
+	FValueRef DerivedZ = Em.Sqrt(SaturatedInnerResult);
+	
+	Em.Output(0, Em.Vector3(Em.Subscript(InputVector, 0), Em.Subscript(InputVector, 1), DerivedZ));
+}
+
+void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
+{
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+
+	FValueRef NormalValue = Em.TryInput(&Normal);
+	if (!NormalValue)
+	{
+		static FName NAME_VertexNormal("VertexNormal");
+		NormalValue = EmitInlineHLSL(Em, NAME_VertexNormal, {});
+	}
+
+	FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
+
+	int32 NumStepsClamped = FMath::Clamp(NumSteps, 1, 4);
+	float StepScaleClamped = FMath::Max(StepScaleDefault, 1.0f);
+
+	FValueRef NumStepsConst = Em.ConstantInt(NumStepsClamped);
+	FValueRef NumStepsMinus1Const = Em.ConstantInt(NumStepsClamped - 1);
+	FValueRef StepScaleConst = Em.ConstantFloat(StepScaleClamped);
+
+	FValueRef StepDistance;
+	FValueRef DistanceBias;
+	FValueRef MaxDistance;
+
+	if (NumSteps == 1)
+	{
+		StepDistance = Em.ConstantFloat(0);
+		DistanceBias = BaseDistanceValue;
+		MaxDistance = BaseDistanceValue;
+	}
+	else
+	{
+		FValueRef RadiusValue = Em.InputDefaultFloat(&Radius, RadiusDefault);
+
+		StepDistance = Em.Divide(Em.Subtract(RadiusValue, BaseDistanceValue), Em.Subtract(Em.Pow(StepScaleConst, NumStepsMinus1Const), Em.ConstantFloat(1.0f)));
+		DistanceBias = Em.Subtract(BaseDistanceValue, StepDistance);
+		MaxDistance = RadiusValue;
+	}
+
+	// Last input tells value analyzer that this expression uses the global distance field
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("CalculateDistanceFieldApproxAO($0, $1, $2, $3, $4, $5, $6)"),
+		{
+			PositionValue,
+			Em.Cast(NormalValue, MIR::FType::MakeFloatVector(3)),
+			NumStepsConst,
+			Em.Cast(StepDistance, MIR::FType::MakeFloatScalar()),
+			StepScaleConst,
+			Em.Cast(DistanceBias, MIR::FType::MakeFloatScalar()),
+			Em.Cast(MaxDistance, MIR::FType::MakeFloatScalar()),
+			Em.ExternalInput(MIR::EExternalInput::GlobalDistanceField)
+		}));
+}
+
+void UMaterialExpressionDistanceFieldGradient::Build(MIR::FEmitter& Em)
+{
+	// Last input tells value analyzer that this expression uses the global distance field
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("GetDistanceFieldGradientGlobal($0)"), { PositionValue, Em.ExternalInput(MIR::EExternalInput::GlobalDistanceField) }));
+}
+
+void UMaterialExpressionDistanceToNearestSurface::Build(MIR::FEmitter& Em)
+{
+	// Last input tells value analyzer that this expression uses the global distance field
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&Position), WorldPositionOriginType);
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("GetDistanceToNearestSurfaceGlobal($0)"), { PositionValue, Em.ExternalInput(MIR::EExternalInput::GlobalDistanceField) }));
+}
+
+void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
+{
+	// pow(1 - max(0,Normal dot Camera),Exponent) * (1 - BaseReflectFraction) + BaseReflectFraction
+	//
+	FValueRef NormalArg = Em.TryInput(&Normal);
+	if (NormalArg)
+	{
+		NormalArg = Em.Cast(NormalArg, MIR::FType::MakeFloatVector(3));
+	}
+	else
+	{
+		NormalArg = Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("Parameters.WorldNormal"), {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
+	}
+
+	FValueRef DotArg = Em.Dot(NormalArg, EmitInlineHLSL(Em, NAME_CameraVector, {}));
+	FValueRef MaxArg = Em.Max(Em.ConstantFloat(0.f), DotArg);
+	FValueRef MinusArg = Em.Subtract(Em.ConstantFloat(1.f), MaxArg);
+	FValueRef ExponentArg = Em.InputDefaultFloat(&ExponentIn, Exponent);
+	// Compiler->Power got changed to call PositiveClampedPow instead of ClampedPow
+	// Manually implement ClampedPow to maintain backwards compatibility in the case where the input normal is not normalized (length > 1)
+	FValueRef AbsBaseArg = Em.Max(Em.Abs(MinusArg), Em.ConstantFloat(UE_KINDA_SMALL_NUMBER));
+	FValueRef PowArg = Em.Pow(AbsBaseArg, ExponentArg);
+	FValueRef BaseReflectFractionArg = Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction);
+	FValueRef ScaleArg = Em.Multiply(PowArg, Em.Subtract(Em.ConstantFloat(1.f), BaseReflectFractionArg));
+	
+	Em.Output(0, Em.Add(ScaleArg, BaseReflectFractionArg));
+}
+
+void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
+{
+	FValueRef NormalValue = Em.TryInput(&CustomWorldNormal);
+
+	if (NormalValue)
+	{
+		NormalValue = Em.Cast(NormalValue, MIR::FType::MakeFloatVector(3));
+
+		// Ported from HLSL utility function ReflectionAboutCustomWorldNormal
+		if (bNormalizeCustomWorldNormal)
+		{
+			NormalValue = Em.Multiply(NormalValue, Em.Rsqrt(Em.Dot(NormalValue, NormalValue)));
+		}
+
+		// Normal * dot(Normal, CameraVector) * 2.0 - CameraVector;
+		FValueRef CameraVector = EmitInlineHLSL(Em, NAME_CameraVector, {});
+		Em.Output(0, Em.Subtract(Em.Multiply(NormalValue, Em.Multiply(Em.Dot(NormalValue, CameraVector), Em.ConstantFloat(2.0f))), CameraVector));
+	}
+	else
+	{
+		static FName NAME_ReflectionVector("ReflectionVector");
+		Em.Output(0, EmitInlineHLSL(Em, NAME_ReflectionVector, {}));
+	}
+}
+
+void UMaterialExpressionRotateAboutAxis::Build(MIR::FEmitter& Em)
+{
+	FValueRef Angle = Em.Multiply(Em.Subscript(Em.Input(&RotationAngle), 0), Em.ConstantFloat(2.0f * (float)UE_PI / Period));
+	FValueRef Axis = Em.Cast(Em.Input(&NormalizedRotationAxis), MIR::FType::MakeFloatVector(3));
+	FValueRef PosOnAxis = Em.Input(&PivotPoint);
+	FValueRef Pos = Em.Input(&Position);
+
+	// Math adapted from RotateAboutAxis, but simplified and optimized slightly.  Note that the function returns an offset to
+	// the rotated position, not an absolute position, and so the offset will be non-LWC.  This initial subtraction is LWC aware,
+	// but we can then use float operations for the remainder (the LWC RotateAboutAxis HLSL function does the same).
+	FValueRef PosOffset = Em.Cast(Em.Subtract(Pos, PosOnAxis), MIR::FType::MakeFloatVector(3));
+
+	// Construct orthogonal axes in the plane of rotation.  The UAxis is computed by subtracting the projection of
+	// PosOffset along the Axis vector.
+	FValueRef UAxis = Em.Subtract(PosOffset, Em.Multiply(Axis, Em.Dot(Axis, PosOffset)));
+	FValueRef VAxis = Em.Cross(Axis, UAxis);
+
+	// Rotate the orthogonal axes
+	FValueRef CosAngle = Em.Cos(Angle);
+	FValueRef SinAngle = Em.Sin(Angle);
+	FValueRef R = Em.Add(Em.Multiply(UAxis, CosAngle), Em.Multiply(VAxis, SinAngle));
+
+	// Return the offset from the original position to the rotated position.  The original position in this context
+	// is the pre-rotation axis vector.
+	Em.Output(0, Em.Subtract(R, UAxis));
+}
+
+void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
+{
+	FValueRef TimeValue = Em.TryInput(&Time);
+	if (!TimeValue)
+	{
+		TimeValue = Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("View.<PREV>GameTime"), {}, MIR::EValueFlags::SubstituteTags);
+	}
+	TimeValue = Em.Multiply(TimeValue, Em.ConstantFloat(Speed));
+
+	FValueRef BaseCoordinate = Em.TryInput(&Coordinate);
+	if (!BaseCoordinate)
+	{
+		BaseCoordinate = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(ConstCoordinate));
+	}
+	BaseCoordinate = Em.Subtract(BaseCoordinate, Em.ConstantFloat2({ CenterX, CenterY }));
+
+	FValueRef CosValue = Em.Cos(TimeValue);
+	FValueRef SinValue = Em.Sin(TimeValue);
+
+	FValueRef Arg1 = Em.Add(Em.Subtract(Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterX));		// cos*U - sin*V + CenterX
+	FValueRef Arg2 = Em.Add(Em.Add     (Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterY));		// sin*U + cos*V + CenterY
+
+	TOptional<MIR::FPrimitive> BaseType = BaseCoordinate->Type.AsPrimitive();
+	if (BaseType && BaseType->NumColumns >= 3)
+	{
+		Em.Output(0, Em.Vector3(Arg1, Arg2, Em.Subscript(BaseCoordinate, 2)));
+	}
+	else
+	{
+		Em.Output(0, Em.Vector2(Arg1, Arg2));
+	}
+}
+
+void UMaterialExpressionSkyAtmosphereAerialPerspective::Build(MIR::FEmitter& Em)
+{
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue }));
+}
+
+void UMaterialExpressionSkyAtmosphereLightDirection::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
+}
+
+void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em)
+{
+	FValueRef CosHalfDiskRadius = Em.TryInput(&DiskAngularDiameterOverride);
+	if (CosHalfDiskRadius)
+	{
+		// Convert from apex angle (angular diameter) to cosine of the disk radius.
+		CosHalfDiskRadius = Em.Cos(Em.Multiply(Em.ConstantFloat(0.5f * float(UE_PI) / 180.0f), CosHalfDiskRadius));
+	}
+	else
+	{
+		CosHalfDiskRadius = Em.ConstantFloat(-1.0f);
+	}
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex), CosHalfDiskRadius }));
+}
+
+void UMaterialExpressionSkyAtmosphereLightIlluminance::Build(MIR::FEmitter& Em)
+{
+	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue, Em.ConstantInt(LightIndex) }));
+}
+
+void UMaterialExpressionSkyAtmosphereLightIlluminanceOnGround::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
+}
+
+void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
+{
+	FValueRef WorldDirectionValue = Em.TryInput(&WorldDirection);
+	if (!WorldDirectionValue)
+	{
+		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), EmitInlineHLSL(Em, NAME_CameraVector, {}));
+	}
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { WorldDirectionValue }));
+}
+
+void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
+{
+	if (Material->bIsSky)
+	{
+		UE_LOG(LogMaterial, Warning, TEXT("Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game."));
+	}
+
+	FValueRef DirectionValue = Em.InputDefaultFloat3(&Direction, FVector3f(0.0f, 0.0f, 1.0f));
+	FValueRef RoughnessValue = Em.InputDefaultFloat(&Roughness, 0.0f);
+
+	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DirectionValue, RoughnessValue }));
+}
+
+void UMaterialExpressionSphereMask::Build(MIR::FEmitter& Em)
+{
+	FValueRef Arg1 = Em.Input(&A);
+	FValueRef Arg2 = Em.Input(&B);
+	UE_MIR_CHECKPOINT(Em);
+
+	// 1.0f / max(0.00001f, Radius)
+	FValueRef ArgInvRadius = Em.Divide(Em.ConstantFloat(1.0f), Em.Max(Em.ConstantFloat(0.00001f), Em.InputDefaultFloat(&Radius, AttenuationRadius)));
+
+	// 1.0f / max(0.00001fp4, 1.0f - Hardness)
+	FValueRef ArgInvHardness = Em.Divide(Em.ConstantFloat(1.0f), Em.Max(Em.ConstantFloat(0.00001f), Em.Subtract(Em.ConstantFloat(1.0f), Em.InputDefaultFloat(&Hardness, HardnessPercent * 0.01f))));
+
+	FValueRef Distance = Em.Length(Em.Subtract(Arg1, Arg2));
+	FValueRef NormalizeDistance = Em.Multiply(Distance, ArgInvRadius);
+	FValueRef NegNormalizedDistance = Em.Subtract(Em.ConstantFloat(1.0f), NormalizeDistance);
+	FValueRef MaskUnclamped = Em.Multiply(NegNormalizedDistance, ArgInvHardness);
+	Em.Output(0, Em.Saturate(MaskUnclamped));
 }
 
 #endif // WITH_EDITOR
