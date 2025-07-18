@@ -216,6 +216,24 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaEnabled")]
 		public string? HordeEnabled { get; set; } = null;
+
+		/// <summary>
+		/// Agents enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentsEnabled")]
+		public bool bAgentsEnabled { get; set; } = true;
+
+		/// <summary>
+		/// Enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheEnabled")]
+		public bool bCacheEnabled { get; set; } = false;
+
+		/// <summary>
+		/// Number of desired connections when connecting to cache
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheDesiredConnectionCount")]
+		public int CacheDesiredConnectionCount { get; set; } = 1;
 	}
 
 	#region Extension methods

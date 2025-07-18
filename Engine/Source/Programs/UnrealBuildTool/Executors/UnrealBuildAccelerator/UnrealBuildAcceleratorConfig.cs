@@ -233,6 +233,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true")]
 		[CommandLine("-UBADisableStoreObjFilesCompressed", Value = "false")]
+		[CommandLine("-nocompress", Value = "false")]
 		public bool bStoreObjFilesCompressed { get; set; }
 
 		/// <summary>
@@ -311,6 +312,12 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ReportCacheMissReason")]
 		[CommandLine("-UBAReportCacheMissReason")]
 		public bool bReportCacheMissReason { get; set; }
+
+		/// <summary>
+		/// Control if link actions should be downloaded from cache or not
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheLinkActions")]
+		public bool bCacheLinkActions { get; set; } = true;
 
 		/// <summary>
 		/// Compression level. Options are None, SuperFast, VeryFast, Fast, Normal, Optimal1 to Optimal5

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace EpicGames.UBA.Impl
 {
@@ -25,6 +26,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern byte CacheClient_Connect(nint cacheClient, string host, int port);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void CacheClient_Disconnect(nint cacheClient);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern byte CacheClient_WriteToCache2(nint cacheClient, uint bucket, nint info, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
@@ -69,6 +73,10 @@ namespace EpicGames.UBA.Impl
 
 			if (_handle != IntPtr.Zero)
 			{
+				if (_connectingTasks != null)
+				{
+					Task.WaitAll(_connectingTasks.ToArray());
+				}
 				CacheClient_Destroy(_handle);
 				_handle = IntPtr.Zero;
 			}
@@ -81,7 +89,7 @@ namespace EpicGames.UBA.Impl
 			_handle = CacheClient_Create(_sessionServer.GetHandle(), (byte)(reportMissReason?1:0), crypto, hint);
 		}
 
-		public bool Connect(string host, int port)
+		public bool Connect(string host, int port, int desiredConnectionCount)
 		{
 			if (CacheClient_Connect(_handle, host, port) == 0)
 			{
@@ -93,7 +101,29 @@ namespace EpicGames.UBA.Impl
 				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
 			}
 
+			if (desiredConnectionCount > 1)
+			{
+				_connectingTasks = new();
+				for (int i = 1; i < desiredConnectionCount; ++i)
+				{
+					_connectingTasks.Add(Task.Run(() =>
+					{
+						CacheClient_Connect(_handle, host, port);
+					}));
+				}
+			}
+
 			return true;
+		}
+
+		public void Disconnect()
+		{
+			if (_connectingTasks != null)
+			{
+				Task.WaitAll(_connectingTasks.ToArray());
+			}
+
+			CacheClient_Disconnect(_handle);
 		}
 
 		public bool RegisterPathHash(string path, string hash)
@@ -139,5 +169,7 @@ namespace EpicGames.UBA.Impl
 		}
 
 		public nint GetHandle() => _handle;
+
+		private List<Task>? _connectingTasks = null;
 	}
 }

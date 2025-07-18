@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UBA;
@@ -22,6 +23,8 @@ namespace UnrealBuildTool
 		DirectoryReference? GetUBARootDir();
 
 		Task InitAsync(UBAExecutor executor);
+
+		UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken);
 
 		void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus);
 

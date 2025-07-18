@@ -385,14 +385,30 @@ namespace UnrealBuildTool
 
 							OnSessionCreated?.Invoke(session);
 
-							if (_cacheableActionsLeft != 0 && _cacheConfigs.Any())
+							List<UnrealBuildAcceleratorCacheConfig> cacheConfigs = new();
+							if (_cacheableActionsLeft != 0)
+							{
+								if (!UBAConfig.bDisableRemote) // Need to match the InitAsync
+								{
+									foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
+									{
+										UnrealBuildAcceleratorCacheConfig? cacheConfig = coordinator.RequestCacheServer(new CancellationToken());
+										if (cacheConfig != null)
+											cacheConfigs.Add(cacheConfig);
+									}
+								}
+								if (_cacheConfigs.Any())
+									cacheConfigs.AddRange(_cacheConfigs);
+							}
+
+							if (cacheConfigs.Count > 0)
 							{
 								session.UpdateStatus(1, 1, "Cache", LogEntryType.Info, null);
 								session.UpdateStatus(1, 6, "Connecting...", LogEntryType.Info);
 
-								foreach (UnrealBuildAcceleratorCacheConfig cacheConfig in _cacheConfigs)
+								foreach (UnrealBuildAcceleratorCacheConfig cacheConfig in cacheConfigs)
 								{
-									ICacheClient cacheClient = ICacheClient.CreateCacheClient(session, UBAConfig.bReportCacheMissReason, "", _cacheableActionsLeft != 0 ? GetCacheClientHint() : "");
+									ICacheClient cacheClient = ICacheClient.CreateCacheClient(session, UBAConfig.bReportCacheMissReason, cacheConfig.Crypto, GetCacheClientHint());
 									string[] nameAndPort = cacheConfig.CacheServer.Split(':');
 									int port = 1347;
 									if (nameAndPort.Length > 1)
@@ -401,7 +417,7 @@ namespace UnrealBuildTool
 									}
 
 									System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
-									bool cacheSuccess = cacheClient.Connect(nameAndPort[0], port);
+									bool cacheSuccess = cacheClient.Connect(nameAndPort[0], port, cacheConfig.DesiredConnectionCount);
 									long totalMs = stopwatch.ElapsedMilliseconds;
 									string successText = cacheSuccess ? "Connected to" : "Failed to connect to";
 									logger.LogInformation("UbaCache - {SuccessText} {Name}:{Port} ({Seconds}.{Milliseconds}s)", successText, nameAndPort[0], port, totalMs / 1000, totalMs % 1000);
@@ -600,6 +616,8 @@ namespace UnrealBuildTool
 				if (_bIsCancelled)
 					return;
 				_bIsCancelled = true;
+				foreach (ICacheClient client in cache)
+					client.Disconnect();
 				scheduler.Cancel();
 				server?.StopServer(); // Make sure all remove processes are returned. We can't have any callbacks after this
 				session?.CancelAll(); // Cancel all processes native side
@@ -993,6 +1011,11 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
+			if (!UBAConfig.bCacheLinkActions && action.ActionType == ActionType.Link)
+			{
+				return 0;
+			}
+
 			uint bucket = 0;
 			if (action.CacheBucket != 0)
 			{
@@ -1079,6 +1102,11 @@ namespace UnrealBuildTool
 
 			// If there are no outputs there is nothing to cache
 			if (!action.ProducedItems.Any())
+			{
+				return true;
+			}
+
+			if (!UBAConfig.bCacheLinkActions && action.ActionType == ActionType.Link)
 			{
 				return true;
 			}

@@ -18,12 +18,18 @@ namespace EpicGames.UBA
 	public interface ICacheClient : IBaseInterface
 	{
 		/// <summary>
-		/// Connect to cache client
+		/// Connect to cache server
 		/// </summary>
 		/// <param name="host">Cache server address</param>
 		/// <param name="port">Cache server port</param>
+		/// <param name="desiredConnectionCount">Number of tcp connections we want</param>
 		/// <returns>True if successful</returns>
-		public abstract bool Connect(string host, int port);
+		public abstract bool Connect(string host, int port, int desiredConnectionCount = 1);
+
+		/// <summary>
+		/// Disconnect from cache server
+		/// </summary>
+		public abstract void Disconnect();
 
 		/// <summary>
 		/// Register path with string that will be hashed. All files under this path will be ignored and instead refer to this path hash

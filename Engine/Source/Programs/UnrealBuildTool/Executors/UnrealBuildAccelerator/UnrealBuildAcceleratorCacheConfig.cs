@@ -42,6 +42,20 @@ namespace UnrealBuildTool
 		/// If the cache can be written to
 		/// </summary>
 		public bool CanWrite => WriteCache.Equals("True", StringComparison.OrdinalIgnoreCase) || (Unreal.IsBuildMachine() && WriteCache.Equals("BuildMachineOnly", StringComparison.OrdinalIgnoreCase));
+
+		/// <summary>
+		/// Crypto used to connect to cache server.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheCrypto")]
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.CacheProvider", "Crypto")]
+		public string Crypto { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Desired connection count. When there is latency it might be a good idea to have multiple tcp connections
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheDesiredConnectionCount")]
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.CacheProvider", "DesiredConnectionCount")]
+		public int DesiredConnectionCount { get; set; } = 1;
 	}
 
 	#region Extension methods

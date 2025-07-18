@@ -178,6 +178,23 @@ namespace UnrealBuildTool
 			_logger.LogInformation("Created tool bundle with locator {UbaAgentLocator}", _ubaAgentLocator.ToString());
 		}
 
+		public UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken, int desiredConnectionCount)
+		{
+			// REALLY UGLY. Remove this loop. We know InitAsync has been called before this one so right now it is a hack to just loop.
+			while (_client == null)
+			{
+				Thread.Sleep(10);
+			}
+
+			var clusterId = new ClusterId(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
+			UbaConfig ubaConfig = _client.AllocateUbaCacheServerAsync(clusterId, cancellationToken).Result;
+			if (String.IsNullOrEmpty(ubaConfig.CacheEndpoint))
+			{
+				return null;
+			}
+			return new UnrealBuildAcceleratorCacheConfig() { CacheServer = ubaConfig.CacheEndpoint, bRequireVfs = true, WriteCache = ubaConfig.WriteAccess.ToString(), Crypto = ubaConfig.CacheSessionKey, DesiredConnectionCount = desiredConnectionCount };
+		}
+
 		async Task<BlobLocator> CreateToolAsync(DirectoryReference baseDir, IEnumerable<FileReference> files, CancellationToken cancellationToken)
 		{
 			// TODO: should drive this off API version reported by server
@@ -801,8 +818,33 @@ namespace UnrealBuildTool
 			executor.AgentCoordinatorInitialized(this, _hordeSessionTask.IsCompletedSuccessfully && _hordeSessionTask.Result.Item1 != null);
 		}
 
+		public UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken)
+		{
+			if (!_hordeConfig.bCacheEnabled)
+			{
+				return null;
+			}
+
+			UBAHordeSession? hordeSession = null;
+			string reason = "Unknown";
+			if (_hordeSessionTask != null)
+			{
+				(hordeSession, reason) = _hordeSessionTask.Result;
+			}
+			if (hordeSession == null)
+			{
+				return null;
+			}
+
+			return hordeSession.RequestCacheServer(cancellationToken, _hordeConfig.CacheDesiredConnectionCount);
+		}
+
 		public void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus)
 		{
+			if (!_hordeConfig.bAgentsEnabled)
+			{
+				return;
+			}
 			_updateStatus = updateStatus;
 
 			int timerPeriod = 5000;
