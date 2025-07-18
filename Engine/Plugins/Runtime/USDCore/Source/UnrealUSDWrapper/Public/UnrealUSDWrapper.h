@@ -212,7 +212,6 @@ enum class EUsdListPosition : uint8
  * these types from USD.
  */
 USTRUCT(BlueprintType)
-
 struct FMatrix2D
 {
 	GENERATED_BODY()
@@ -222,6 +221,8 @@ struct FMatrix2D
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	FVector2D Row1 = FVector2D(0.0, 1.0);
+
+	bool operator==(const FMatrix2D& Other) const = default;
 };
 
 /**
@@ -229,7 +230,6 @@ struct FMatrix2D
  * these types from USD.
  */
 USTRUCT(BlueprintType)
-
 struct FMatrix3D
 {
 	GENERATED_BODY()
@@ -242,6 +242,65 @@ struct FMatrix3D
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	FVector Row2 = FVector(0.0, 0.0, 1.0);
+
+	bool operator==(const FMatrix3D& Other) const = default;
+};
+
+struct UNREALUSDWRAPPER_API FSdfTimeCode
+{
+	double Time;
+
+	FSdfTimeCode(double Time = 0.0);
+	bool operator==(const FSdfTimeCode& Other) const = default;
+	operator double() const;
+};
+
+struct UNREALUSDWRAPPER_API FSdfAssetPath
+{
+	FString AssetPath;
+	FString ResolvedPath;
+
+	FSdfAssetPath(const FString& AssetPath = {}, const FString& ResolvedPath = {});
+	bool operator==(const FSdfAssetPath& Other) const = default;
+	operator FString() const;
+};
+
+struct UNREALUSDWRAPPER_API FQuat4h
+{
+	FFloat16 X;
+	FFloat16 Y;
+	FFloat16 Z;
+	FFloat16 W;
+
+	FQuat4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
+	FQuat4h(const FQuat4f& Quat);
+	bool operator==(const FQuat4h& Other) const = default;
+	operator FQuat4f() const;
+};
+
+struct UNREALUSDWRAPPER_API FVector3h
+{
+	FFloat16 X;
+	FFloat16 Y;
+	FFloat16 Z;
+
+	FVector3h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f);
+	FVector3h(const FVector3f& Vec);
+	bool operator==(const FVector3h& Other) const = default;
+	operator FVector3f() const;
+};
+
+struct UNREALUSDWRAPPER_API FVector4h
+{
+	FFloat16 X;
+	FFloat16 Y;
+	FFloat16 Z;
+	FFloat16 W;
+
+	FVector4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
+	FVector4h(const FVector4f& Vec);
+	bool operator==(const FVector4h& Other) const = default;
+	operator FVector4f() const;
 };
 
 class IUnrealUSDWrapperModule : public IModuleInterface

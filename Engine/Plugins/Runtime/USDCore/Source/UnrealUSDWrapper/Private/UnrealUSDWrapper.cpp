@@ -526,8 +526,89 @@ namespace UsdWrapperUtils
 	}
 }
 
-#if USE_USD_SDK
+FSdfTimeCode::FSdfTimeCode(double InTime)
+	: Time(InTime)
+{
+}
 
+FSdfTimeCode::operator double() const
+{
+	return Time;
+}
+
+FSdfAssetPath::FSdfAssetPath(const FString& InAssetPath, const FString& InResolvedPath)
+	: AssetPath(InAssetPath)
+	, ResolvedPath(InResolvedPath)
+{
+}
+
+FSdfAssetPath::operator FString() const
+{
+	return AssetPath;
+}
+
+FQuat4h::FQuat4h(float InX, float InY, float InZ, float InW)
+	: X(InX)
+	, Y(InY)
+	, Z(InZ)
+	, W(InW)
+{
+}
+
+FQuat4h::FQuat4h(const FQuat4f& InQuat)
+	: X(InQuat.X)
+	, Y(InQuat.Y)
+	, Z(InQuat.Z)
+	, W(InQuat.W)
+{
+}
+
+FQuat4h::operator FQuat4f() const
+{
+	return FQuat4f{X, Y, Z, W};
+}
+
+FVector3h::FVector3h(float InX, float InY, float InZ)
+	: X(InX)
+	, Y(InY)
+	, Z(InZ)
+{
+}
+
+FVector3h::FVector3h(const FVector3f& InVector)
+	: X(InVector.X)
+	, Y(InVector.Y)
+	, Z(InVector.Z)
+{
+}
+
+FVector3h::operator FVector3f() const
+{
+	return FVector3f{X, Y, Z};
+}
+
+FVector4h::FVector4h(float InX, float InY, float InZ, float InW)
+	: X(InX)
+	, Y(InY)
+	, Z(InZ)
+	, W(InW)
+{
+}
+
+FVector4h::FVector4h(const FVector4f& InVector)
+	: X(InVector.X)
+	, Y(InVector.Y)
+	, Z(InVector.Z)
+	, W(InVector.W)
+{
+}
+
+FVector4h::operator FVector4f() const
+{
+	return FVector4f{X, Y, Z, W};
+}
+
+#if USE_USD_SDK
 double UnrealUSDWrapper::GetDefaultTimeCode()
 {
 	return UsdTimeCode::Default().GetValue();
