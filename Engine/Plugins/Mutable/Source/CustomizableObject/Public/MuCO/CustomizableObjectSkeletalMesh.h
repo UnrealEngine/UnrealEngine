@@ -8,7 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "CoreMinimal.h"
 #include "MuCO/CustomizableObjectPrivate.h"
-#include "MuR/ResourceId.h"
+#include "MuR/ResourceID.h"
 
 #include "CustomizableObjectSkeletalMesh.generated.h"
 

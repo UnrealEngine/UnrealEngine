@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ResourceId.h"
+#include "MuR/ResourceID.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ExtensionData.h"
 #include "MuR/Ptr.h"

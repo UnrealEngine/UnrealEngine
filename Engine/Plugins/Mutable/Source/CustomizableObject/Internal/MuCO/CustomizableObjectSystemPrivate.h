@@ -19,7 +19,7 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Image.h"
 #include "MuR/Material.h"
-#include "MuR/ResourceId.h"
+#include "MuR/ResourceID.h"
 #include "UObject/GCObject.h"
 #include "WorldCollision.h"
 #include "Engine/StreamableManager.h"
