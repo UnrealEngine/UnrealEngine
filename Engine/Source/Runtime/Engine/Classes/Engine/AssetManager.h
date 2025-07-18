@@ -887,7 +887,10 @@ public:
 	virtual int32 GetContentEncryptionGroupChunkID(FName InGroupName) const { return INDEX_NONE; }
 
 	/** Returns the list of chunks assigned to the list of primary assets, which is usually a manager list. This is called by GetPackageChunkIds */
-	ENGINE_API virtual bool GetPrimaryAssetSetChunkIds(const TSet<FPrimaryAssetId>& PrimaryAssetSet, const ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const;
+	ENGINE_API virtual bool GetPrimaryAssetSetChunkIds(const TSet<FPrimaryAssetId>& PrimaryAssetSet, const ITargetPlatform* TargetPlatform,
+		TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const;
+	ENGINE_API virtual bool GetPrimaryAssetSetChunkIds(TConstArrayView<FPrimaryAssetId> PrimaryAssets, const ITargetPlatform* TargetPlatform,
+		TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const;
 
 	/** Resets all asset manager data, called in the editor to reinitialize the config */
 	ENGINE_API virtual void ReinitializeFromConfig();

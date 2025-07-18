@@ -5086,11 +5086,18 @@ void UAssetManager::UpdateCachedChunkMapAfterCook(const TSet<FName>& AllCookedPa
 	CachedChunkMap = BuildChunkMap(AllCookedPackages, StartupPackages, AllCookedPackages);
 }
 
-bool UAssetManager::GetPrimaryAssetSetChunkIds(const TSet<FPrimaryAssetId>& PrimaryAssetSet, const class ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const
+bool UAssetManager::GetPrimaryAssetSetChunkIds(const TSet<FPrimaryAssetId>& PrimaryAssetSet, const class ITargetPlatform* TargetPlatform,
+	TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const
+{
+	return GetPrimaryAssetSetChunkIds(PrimaryAssetSet.Array(), TargetPlatform, ExistingChunkList, OutChunkList);
+}
+
+bool UAssetManager::GetPrimaryAssetSetChunkIds(TConstArrayView<FPrimaryAssetId> PrimaryAssets, const class ITargetPlatform* TargetPlatform,
+	TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const
 {
 	bool bFoundAny = false;
 	int32 HighestChunk = 0;
-	for (const FPrimaryAssetId& PrimaryAssetId : PrimaryAssetSet)
+	for (const FPrimaryAssetId& PrimaryAssetId : PrimaryAssets)
 	{
 		FPrimaryAssetRules Rules = GetPrimaryAssetRules(PrimaryAssetId);
 
