@@ -545,11 +545,11 @@ void FMovieGraphAssetToolkit::ExtendToolkitMenu() const
 				"View",
 				LOCTEXT("ViewMenu", "View"),
 				LOCTEXT("ViewMenu_ToolTip", "Open the View menu"),
-				FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 				{
 					FToolMenuSection& ZoomSection = InMenu->AddSection("ViewZoom", LOCTEXT("ViewMenuZoomHeading", "Zoom"));
-					ZoomSection.AddMenuEntryWithCommandList(FMoviePipelineCommands::Get().ZoomToWindow, ToolkitCommands);
-					ZoomSection.AddMenuEntryWithCommandList(FMoviePipelineCommands::Get().ZoomToSelection, ToolkitCommands);
+					ZoomSection.AddMenuEntry(FMoviePipelineCommands::Get().ZoomToWindow);
+					ZoomSection.AddMenuEntry(FMoviePipelineCommands::Get().ZoomToSelection);
 				})
 			).InsertPosition = FToolMenuInsert("Asset", EToolMenuInsertType::After);
 		}
