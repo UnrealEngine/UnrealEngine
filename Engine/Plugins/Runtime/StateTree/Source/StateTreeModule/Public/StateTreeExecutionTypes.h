@@ -1006,11 +1006,11 @@ struct FStateTreeExecutionFrame
 	UE::StateTree::FActiveFrameID FrameID;
 
 	/**
-	 * The task node index that was "entered".
+	 * The evaluator or task node index that was "entered".
 	 * Used during the Enter and Exit phase. A node can fail EnterState.
 	 * Nodes after ActiveNodeIndex do not receive ExitState, because they didn't receive EnterState.
 	 */
-	FStateTreeIndex16 ActiveTaskNodeIndex = FStateTreeIndex16::Invalid;
+	FStateTreeIndex16 ActiveNodeIndex = FStateTreeIndex16::Invalid;
 
 	/** First index of the external data for this frame. */
 	UPROPERTY()
@@ -1205,15 +1205,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "CurrentExecutionContext is not needed anymore. Use FrameID and StateID.")
 	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
 
-	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveNodeIndex instead.")
 	UPROPERTY()
 	FStateTreeIndex16 EnterStateFailedFrameIndex = FStateTreeIndex16::Invalid;
 
-	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveNodeIndex instead.")
 	UPROPERTY()
 	FStateTreeIndex16 EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid;
 
-	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveNodeIndex instead.")
 	UPROPERTY()
 	FStateTreeIndex16 LastExitedNodeIndex = FStateTreeIndex16::Invalid;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

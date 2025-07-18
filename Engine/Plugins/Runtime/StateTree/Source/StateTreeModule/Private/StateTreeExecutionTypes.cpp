@@ -365,7 +365,7 @@ void FStateTreeDelegateActiveListeners::BroadcastDelegate(const FStateTreeDelega
 			if (const FStateTreeExecutionFrame* ExectionFrame = Exec.FindActiveFrame(ActiveListener.FrameID))
 			{
 				// Is the node active and is the state active.
-				if (ActiveListener.OwningNodeIndex.Get() <= ExectionFrame->ActiveTaskNodeIndex.Get())
+				if (ActiveListener.OwningNodeIndex.Get() <= ExectionFrame->ActiveNodeIndex.Get())
 				{
 					if (!ActiveListener.StateID.IsValid())
 					{
