@@ -566,6 +566,20 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsSubPixelShading(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsScreenTraceForTransmission(
+	TEXT("r.MegaLights.HairStrands.Transmittance.ScreenTrace"),
+	1,
+	TEXT("Use screen trace for adding fine occlusion to hair transmission."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsScreenTraceLengthForTransmission(
+	TEXT("r.MegaLights.HairStrands.Transmittance.ScreenTraceLength"),
+	10.f,
+	TEXT("Screen trace length for hair transmission."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 extern int32 GUseTranslucentLightingVolumes;
 
 namespace MegaLights
@@ -1829,6 +1843,8 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
+		SHADER_PARAMETER(uint32, bUseScreenTrace)
+		SHADER_PARAMETER(float, ScreenTraceLength)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTransmittanceMaskTexture)
@@ -2768,6 +2784,11 @@ static void InternalRenderMegaLights(
 			PassParameters->LightSamples = LightSamples;
 			PassParameters->LightSampleRays = LightSampleRays;
 			PassParameters->RWTransmittanceMaskTexture = GraphBuilder.CreateUAV(HairTransmittanceMaskTexture);
+
+			// Screen trace
+			PassParameters->MegaLightsParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB, View.HairStrandsViewData.VisibilityData.HairOnlyDepthFurthestHZBTexture, View.HairStrandsViewData.VisibilityData.HairOnlyDepthClosestHZBTexture);
+			PassParameters->bUseScreenTrace = CVarMegaLightsScreenTraceForTransmission.GetValueOnRenderThread() > 0? 1u : 0u;
+			PassParameters->ScreenTraceLength = FMath::Max(CVarMegaLightsScreenTraceLengthForTransmission.GetValueOnRenderThread(), 0.f);
 
 			FMegaLightHairTransmittanceCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMegaLightHairTransmittanceCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);

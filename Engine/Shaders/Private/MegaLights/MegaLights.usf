@@ -157,11 +157,13 @@ void InitTileIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #include "../HairStrands/HairStrandsVisibilityCommon.ush"
 #include "../HairStrands/HairStrandsVoxelPageCommon.ush"
 #include "../HairStrands/HairStrandsVoxelPageTraversal.ush"
+#include "../HairStrands/HairStrandsScreenTracing.ush"
 
 #if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
 #error INPUT_TYPE is required to be set to INPUT_TYPE_HAIRSTRANDS
 #endif
 
+uint bUseScreenTrace;
 uint2 NumSamplesPerPixel;
 int2 SampleViewMin;
 int2 SampleViewSize;
@@ -243,7 +245,7 @@ void HairTransmittanceCS(
 			TraversalSettings.Random = GetHairVoxelJitter(PixelCoord.xy, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
 			TraversalSettings.TanConeAngle = 0 /*TanLightAngle*/;
 
-			const FHairTraversalResult Result = ComputeHairCountVirtualVoxel(
+			FHairTraversalResult Result = ComputeHairCountVirtualVoxel(
 				SampleTranslatedWorldPosition,
 				TranslatedLightPosition,
 				CommonDesc,
@@ -251,6 +253,11 @@ void HairTransmittanceCS(
 				VirtualVoxel.PageIndexBuffer,
 				VirtualVoxel.PageTexture,
 				TraversalSettings);
+
+			if (bUseScreenTrace)
+			{
+				Result.HairCount += ComputeScreenTraceHairCount(PixelCoord, PixelRadius, Material.Depth, TranslatedWorldPosition, LightDirection, SampleIt, SampleCount, VirtualVoxel.JitterMode > 0);
+			}
 
 			FHairTransmittanceMask Out;
 			Out.HairCount = Result.HairCount;

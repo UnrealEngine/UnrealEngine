@@ -257,8 +257,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER(uint32, bHairUseViewHairCount)
 
 		SHADER_PARAMETER(uint32, bScreenTrace)
-		SHADER_PARAMETER(float, SlopeCompareToleranceScale)
-		SHADER_PARAMETER(float, MaxScreenTraceFraction)
+		SHADER_PARAMETER(float, ScreenTraceLength)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 
 		SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
@@ -405,10 +404,8 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	if (bScreenTrace)
 	{
 		// Default values, need more more testing/tweaking
-		const float MaxScreenTraceFraction = 128 * 2.0f / (float)View.ViewRect.Width();
+		ParametersPS->ScreenTraceLength = 128;
 		ParametersPS->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
-		ParametersPS->MaxScreenTraceFraction = MaxScreenTraceFraction;
-		ParametersPS->SlopeCompareToleranceScale = 0.5f;
 	}
 	else
 	{
