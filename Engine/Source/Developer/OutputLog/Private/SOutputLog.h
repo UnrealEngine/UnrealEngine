@@ -438,6 +438,7 @@ protected:
 	bool bIsUserScrolled;
 
 	FSimpleDelegate OnClearLogDelegate; 
+    FSimpleDelegate OnCloseConsole;
 
 private:
 
