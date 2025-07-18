@@ -155,6 +155,7 @@ void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify)
 	SetVisible(bInVisible, bInModify, /*bInBroadcastDataChange = */true);
 }
 
+// deprecate/remove with IntermediateRender
 void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify, bool bInBroadcastDataChange)
 {
 	const bool bHasValueChanged = (bInVisible != bVisible);

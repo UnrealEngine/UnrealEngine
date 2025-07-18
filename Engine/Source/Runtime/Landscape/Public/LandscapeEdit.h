@@ -428,6 +428,19 @@ struct FHeightmapAccessor
 		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data, 0);
 	}
 
+	// Render the heightmap with overrides on edit layer visibility.  Does not modify persistent landscape data like FLandscapeEditDataInterface does.
+	// This function exists mainly as a template customization point to handle uint16 for heights and uint8 for weights.
+	// EvalRect is half-open.
+	static bool GetSelectiveLayerData(ALandscape* Landscape, FIntRect EvalRect, TBitArray<> ActiveEditLayers, TArrayView<uint16> OutData)
+	{
+		FLandscapeEditLayerRenderHeightParams RenderParams;
+		RenderParams.Bounds = EvalRect;
+		RenderParams.ActiveEditLayers = ActiveEditLayers;
+		RenderParams.CpuResult = OutData;
+
+		return Landscape->SelectiveRenderEditLayersHeightmaps(RenderParams);
+	}
+
 	void SetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* Data, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None)
 	{
 		TSet<ULandscapeComponent*> Components;
@@ -600,6 +613,12 @@ struct FAlphamapAccessor
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, uint8* Data)
 	{
 		LandscapeEdit.GetWeightDataFast(LayerInfo, X1, Y1, X2, Y2, Data, 0);
+	}
+
+	static bool GetSelectiveLayerData(ALandscape* Landscape, FIntRect EvalRect, TBitArray<> ActiveEditLayers, TArrayView<uint8> OutData)
+	{
+		unimplemented();
+		return false;
 	}
 
 	void SetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint8* Data, ELandscapeLayerPaintingRestriction PaintingRestriction)

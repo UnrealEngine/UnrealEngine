@@ -696,6 +696,7 @@ public:
 		CA_SUPPRESS(6326);
 		if (ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap)
 		{
+			// Note:  this is an inclusive bounds that may extend outside the available landscape coords on any side.
 			X1 -= 1;
 			Y1 -= 1;
 			X2 += 1;
