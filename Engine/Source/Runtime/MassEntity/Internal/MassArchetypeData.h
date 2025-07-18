@@ -19,7 +19,7 @@ struct FMassFragmentRequirements;
 
 namespace UE::Mass
 {
-	int32 SanitizeChunkMemorySize(const int32 InChunkMemorySize, const bool bLogMismatch = true);
+	uint32 SanitizeChunkMemorySize(const uint32 InChunkMemorySize, const bool bLogMismatch = true);
 }
 
 // This is one chunk within an archetype
@@ -191,7 +191,7 @@ private:
 	UE::Mass::FArchetypeGroups Groups;
 
 	int32 NumEntitiesPerChunk;
-	SIZE_T TotalBytesPerEntity = 0;
+	uint32 TotalBytesPerEntity = 0;
 	int32 EntityListOffsetWithinChunk;
 
 	/**
@@ -206,6 +206,9 @@ private:
 	 */
 	uint32 EntityOrderVersion = 0;
 
+	/** Defaults to UMassEntitySettings.ChunkMemorySize. In near future will support being set via constructor. */
+	const uint32 ChunkMemorySize = 0;
+
 #if WITH_MASSENTITY_DEBUG
 	/** Arrays of names the archetype is referred as. */
 	TArray<FName> DebugNames;
@@ -217,9 +220,6 @@ private:
 	 */
 	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
-
-	// Defaults to UMassEntitySettings.ChunkMemorySize. In near future will support being set via constructor.
-	const SIZE_T ChunkMemorySize = 0;
 	
 	friend FMassEntityQuery;
 	friend FMassArchetypeEntityCollection;
