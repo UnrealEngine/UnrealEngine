@@ -5,6 +5,8 @@
 #include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "Grid/PCGGridDescriptor.h"
+#include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
+
 #include "UObject/WeakObjectPtr.h"
 
 #include "PCGRuntimeGenScheduler.generated.h"
@@ -22,6 +24,11 @@ class UWorld;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
 namespace PCGRuntimeGenSchedulerHelpers { struct FStatsOverlay; }
+
+namespace PCGRuntimeGenSchedulerHelpers
+{
+	extern PCG_API TAutoConsoleVariable<float> CVarRuntimeGenerationRadiusMultiplier;
+}
 
 /** Used to inform what virtual textures to prime and on what grids they need to be present. */
 USTRUCT(BlueprintType)
@@ -240,6 +247,9 @@ private:
 	// Local to TickQueueComponentsForGeneration, cached here for efficiency.
 	using FStreamingCompleteQueryKey = TPair<FVector, float>;
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
+
+	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
+	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
 
 	friend struct PCGRuntimeGenSchedulerHelpers::FStatsOverlay;
 };

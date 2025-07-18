@@ -22,6 +22,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 #include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyBase.h"
 #include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyDistanceAndDirection.h"
@@ -85,11 +86,6 @@ namespace PCGComponent
 		TEXT("pcg.Advanced.DisableStealingForFlattenInPostProcessGraph"),
 		false,
 		TEXT("At the end of execution, generated output data is flattened in place if it can be stolen, but it can be disabled if it has unwanted side effects."));
-
-	static TAutoConsoleVariable<float> CVarRuntimeGenerationRadiusMultiplier(
-		TEXT("pcg.RuntimeGeneration.GlobalRadiusMultiplier"),
-		1.0f,
-		TEXT("Global multiplier for generation radius of all runtime gen components."));
 
 	static TAutoConsoleVariable<bool> CVarConvertToPointDataInPostProcessGraph(
 		TEXT("pcg.Advanced.ConvertToPointDataInPostProcessGraph"),
@@ -1341,7 +1337,7 @@ void UPCGComponent::SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBas
 
 double UPCGComponent::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
-	const double Multiplier = FMath::Max(PCGComponent::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
+	const double Multiplier = FMath::Max(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
 
 	if (bOverrideGenerationRadii)
 	{
@@ -1359,7 +1355,7 @@ double UPCGComponent::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 
 double UPCGComponent::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
-	const double Multiplier = FMath::Max(PCGComponent::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
+	const double Multiplier = FMath::Max(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
 
 	if (bOverrideGenerationRadii)
 	{

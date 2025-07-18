@@ -33,6 +33,9 @@ public:
 	/** True if the generation source would cull the given bounds. Only applies to bounds within the cleanup generation radius. */
 	virtual bool ShouldCull(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const { return false; }
 
+	/** Should return true if this policy select cells for generation based on generation source direction (for e.g. frustum culling), and false otherwise. */
+	virtual bool CullsBasedOnDirection() const { return true; }
+
 	/** A SchedulingPolicy is equivalent to another SchedulingPolicy if they are the same (same ptr), or if they have the same type and parameter values. */
 	virtual bool IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const PURE_VIRTUAL(UPCGSchedulingPolicyBase::IsEquivalent, return false;);
 

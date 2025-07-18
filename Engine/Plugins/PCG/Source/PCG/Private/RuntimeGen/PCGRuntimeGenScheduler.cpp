@@ -5,7 +5,6 @@
 
 #include "PCGActorAndComponentMapping.h"
 #include "PCGCommon.h"
-#include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
@@ -35,9 +34,9 @@
 #include "EditorViewportClient.h"
 #endif
 
-// Onscreen debug messages not supported in UE in shipping & test builds.
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRuntimeGenScheduler)
+
+// Onscreen debug messages not supported in UE in shipping & test builds.
 #define PCG_RGS_ONSCREENDEBUGMESSAGES (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
 namespace PCGRuntimeGenSchedulerConstants
@@ -53,10 +52,20 @@ namespace PCGRuntimeGenSchedulerHelpers
 		true,
 		TEXT("Enable the RuntimeGeneration system."));
 
+	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableChangeDetection(
+		TEXT("pcg.RuntimeGeneration.EnableChangeDetection"),
+		false,
+		TEXT("Skips execution of scheduling loop if generation sources and other world state have not changed."));
+
 	static TAutoConsoleVariable<int32> CVarNumGeneratingComponentsAtSameTime(
 		TEXT("pcg.RuntimeGeneration.NumGeneratingComponents"),
 		16,
 		TEXT("Defines the maximum number of runtime components that can generate at the same time."));
+
+	TAutoConsoleVariable<float> CVarRuntimeGenerationRadiusMultiplier(
+		TEXT("pcg.RuntimeGeneration.GlobalRadiusMultiplier"),
+		1.0f,
+		TEXT("Global multiplier for generation radius of all runtime gen components."));
 
 	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableDebugging(
 		TEXT("pcg.RuntimeGeneration.EnableDebugging"),
@@ -146,12 +155,14 @@ namespace PCGRuntimeGenSchedulerHelpers
 						TEXT("    Tick time: %.3fms\n")
 						TEXT("        Generate Calls: %d\n")
 						TEXT("        Cleanup Calls: %d\n")
+						TEXT("        Grid Cell Scans: %d\n")
 						TEXT("    Num Generating Components: %d / %d\n")
 						TEXT("    PA Pool: %d / %d available\n")
 						TEXT("    VT Preloads: %d\n"),
 						ElapsedMs,
 						GenerateCallCounter,
 						CleanupCallCounter,
+						GridCellScanCounter,
 						NumGeneratingComponents, FMath::Max(1, CVarNumGeneratingComponentsAtSameTime.GetValueOnGameThread()),
 						InRuntimeGenScheduler.PartitionActorPool.Num(), InRuntimeGenScheduler.PartitionActorPoolSize,
 						VTPreloadCounter)
@@ -161,6 +172,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 		int GenerateCallCounter = 0;
 		int CleanupCallCounter = 0;
+		int GridCellScanCounter = 0;
 		int NumGeneratingComponents = 0;
 		int VTPreloadCounter = 0;
 
@@ -441,6 +453,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		return bIsLoaded;
 	};
 
+	const bool bDoChangeDetection = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableChangeDetection.GetValueOnGameThread();
 #if UE_ENABLE_DEBUG_DRAWING
 	const bool bDebugDrawGenerationSources = PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnGameThread();
 #endif
@@ -457,7 +470,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 		const UPCGSchedulingPolicyBase* Policy = OriginalComponent->GetRuntimeGenSchedulingPolicy();
 
-		// TODO: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
+		// todo_pcg: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
+		// todo_pcg: All this stuff can be hoisted - whether valid, has graph, active, managed by runtime gen..
 		if (OriginalComponent->IsManagedByRuntimeGenSystem())
 		{
 			ensure(Policy);
@@ -508,6 +522,23 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 			for (const IPCGGenSourceBase* GenSource : *Inputs.GenSources)
 			{
+				const PCGRuntimeGenChangeDetection::FDetectionInputs ChangeDetectionInputs =
+				{
+					OriginalComponent,
+					GenSource,
+					PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnGameThread(),
+					Policy->CullsBasedOnDirection()
+				};
+
+				if (bDoChangeDetection && !ChangeDetector.IsCellScanRequired(ChangeDetectionInputs))
+				{
+					continue;
+				}
+
+#if PCG_RGS_ONSCREENDEBUGMESSAGES
+				++PCGRuntimeGenSchedulerHelpers::Stats.GridCellScanCounter;
+#endif
+
 				const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
 				if (!GenSourcePositionOptional.IsSet())
 				{
@@ -548,9 +579,14 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 				const double DistanceSquared = OriginalComponentBounds.ComputeSquaredDistanceToPoint(ModifiedGenSourcePosition);
 
+				// If GenSource is not within range of the component then skip it.
 				if (DistanceSquared > MaxGenerationRadius * MaxGenerationRadius)
 				{
-					// GenSource is not within range of the component, skip!
+					if (bDoChangeDetection)
+					{
+						ChangeDetector.OnCellsScanned(ChangeDetectionInputs);
+					}
+
 					continue;
 				}
 
@@ -567,6 +603,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 						AddComponentToGenerate(Key, GenSource, Policy, OriginalComponentBounds, bIs2DGrid);
 					}
 				}
+
+				bool bAnyCellGenerationBlockedByStreaming = false;
 
 				// TODO: once one of the larger grid sizes is out of range, we can forego checking any smaller grid sizes. they can't possibly be closer!
 				// This assumes we enforce generation radii to increase monotonically.
@@ -658,10 +696,22 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 									{
 										AddComponentToGenerate(Key, GenSource, Policy, IntersectedBounds, Key.GetGridDescriptor().Is2DGrid());
 									}
+									else
+									{
+										bAnyCellGenerationBlockedByStreaming = true;
+									}
 								}
 							}
 						}
 					}
+				}
+
+				// Require repeated scanning if we are waiting for level to stream.
+				// todo_pcg: We can definitely do better than this. We should probably have a separate list of keys for components that are awaiting streaming so
+				// that we can keep track of these specifically rather than requiring a full rescan.
+				if (bDoChangeDetection && !bAnyCellGenerationBlockedByStreaming)
+				{
+					ChangeDetector.OnCellsScanned(ChangeDetectionInputs);
 				}
 			}
 		}
@@ -677,6 +727,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 			continue;
 		}
 
+		// todo_pcg: Worth adding change detection here? Decide on quantization - perhaps a proportion of minimum volume extent or such?
+		
 		// The generation key for a non-partitioned component should always have unbounded grid size and 0,0,0 cell coord.
 		if (Inputs.GeneratedComponents.Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
 		{
@@ -1616,6 +1668,9 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 	{
 		return;
 	}
+
+	// Trigger a rescan of generation cells for this component.
+	ChangeDetector.FlushCachedState(OriginalComponent);
 
 	const bool bLoggingEnabled = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread();
 
