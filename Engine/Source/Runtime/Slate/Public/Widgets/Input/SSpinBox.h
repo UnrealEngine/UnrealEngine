@@ -167,6 +167,8 @@ public:
 		SLATE_EVENT(FOnValueChanged, OnEndSliderMovement)
 		/** Called to allow customization of what text is displayed when not typing. An empty value falls back to the default behavior. */
 		SLATE_EVENT(FOnGetDisplayValue, OnGetDisplayValue)
+		/** Called to allow customization of what text is edited when entering text mode. An empty value falls back to the default behavior. */
+		SLATE_EVENT(FOnGetDisplayValue, OnEditEditableText)
 		/** Whether to clear keyboard focus when pressing enter to commit changes */
 		SLATE_ATTRIBUTE(bool, ClearKeyboardFocusOnCommit)
 		/** Whether to select all text when pressing enter to commit changes */
@@ -451,6 +453,7 @@ private:
 	FOnDynamicSliderMinMaxValueChanged OnDynamicSliderMaxValueChanged;
 	FOnDynamicSliderMinMaxValueChanged OnDynamicSliderMinValueChanged;
 	FOnGetDisplayValue OnGetDisplayValue;
+	FOnGetDisplayValue OnEditEditableText;
 
 	/** Prevents the spinbox from being smaller than desired in certain cases (e.g. when it is empty) */
 	TAttribute<float> MinDesiredWidth;

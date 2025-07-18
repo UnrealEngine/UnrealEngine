@@ -103,6 +103,7 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 	OnDynamicSliderMinValueChanged = InArgs._OnDynamicSliderMinValueChanged;
 	
 	OnGetDisplayValue = InArgs._OnGetDisplayValue;
+	OnEditEditableText = InArgs._OnEditEditableText;
 
 	bEnableWheel = InArgs._EnableWheel;
 	bBroadcastValueChangesPerKey = InArgs._BroadcastValueChangesPerKey;
@@ -867,6 +868,17 @@ void SSpinBox<NumericType>::EnterTextMode()
 {
 	TextBlock->SetVisibility(EVisibility::Collapsed);
 	EditableText->SetVisibility(EVisibility::Visible);
+
+	if (OnEditEditableText.IsBound())
+	{
+		if (const TOptional<FText> OptionalOverrideEditableText = OnEditEditableText.Execute(ValueAttribute.Get()))
+		{
+			const FText OverrideEditableText = OptionalOverrideEditableText.GetValue();
+			
+			EditableText->SetText(OverrideEditableText);
+			EditableText->SetEditableText(OverrideEditableText);
+		}
+	}
 }
 
 template <typename NumericType>
