@@ -804,6 +804,7 @@ void SModulesView::Tick(const FGeometry& AllottedGeometry, const double InCurren
 		if (Modules.Num() != ModuleCount)
 		{
 			UpdateSorting();
+			ListView->RequestListRefresh();
 		}
 	}
 }

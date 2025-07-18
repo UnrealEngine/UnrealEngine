@@ -8,7 +8,11 @@
 #include "Insights/ITimingViewSession.h" // for ETimeChangedFlags
 #include "Insights/Widgets/SMajorTabWindow.h"
 
-namespace UE::Insights { class SLogView; }
+namespace UE::Insights
+{
+	class SLogView;
+	class SModulesView;
+}
 
 namespace UE::Insights::TimingProfiler
 {
@@ -82,6 +86,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_LogView(const FSpawnTabArgs& Args);
 	void OnLogViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_ModulesView(const FSpawnTabArgs& Args);
+	void OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	void OnTimeSelectionChanged(Timing::ETimeChangedFlags InFlags, double InStartTime, double InEndTime);
 
 private:
@@ -105,6 +112,9 @@ private:
 
 	/** The Log view widget */
 	TSharedPtr<SLogView> LogView;
+
+	/** The Modules view widget. */
+	TSharedPtr<SModulesView> ModulesView;
 
 	/** Color-TimerId Mapping for easy pairing */
 	TMap<uint32, FLinearColor> TimerColors;

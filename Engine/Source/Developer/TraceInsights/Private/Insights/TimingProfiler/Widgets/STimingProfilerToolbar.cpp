@@ -87,6 +87,12 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView.ToolBar"));
 				}
+				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ModulesViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleModulesViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
+				}
 			}
 			ToolbarBuilder.EndSection();
 

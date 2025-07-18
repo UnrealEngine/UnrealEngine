@@ -51,6 +51,9 @@ public:
 
 	/** Toggles visibility for the Log View. Global and custom command. */
 	TSharedPtr<FUICommandInfo> ToggleLogViewVisibility;
+
+	/** Toggles visibility for the Modules view. Global and custom command. */
+	TSharedPtr<FUICommandInfo> ToggleModulesViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -135,6 +138,7 @@ protected:\
 	DECLARE_TOGGLE_COMMAND(ToggleCalleesTreeViewVisibility)
 	DECLARE_TOGGLE_COMMAND(ToggleStatsCountersViewVisibility)
 	DECLARE_TOGGLE_COMMAND(ToggleLogViewVisibility)
+	DECLARE_TOGGLE_COMMAND(ToggleModulesViewVisibility)
 #undef DECLARE_TOGGLE_COMMAND
 
 	//////////////////////////////////////////////////

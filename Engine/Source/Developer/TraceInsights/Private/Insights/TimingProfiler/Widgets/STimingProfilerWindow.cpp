@@ -19,6 +19,7 @@
 #include "Insights/TimingProfiler/Widgets/STimingProfilerToolbar.h"
 #include "Insights/ViewModels/TimingGraphTrack.h"
 #include "Insights/Widgets/SLogView.h"
+#include "Insights/Widgets/SModulesView.h"
 #include "Insights/Widgets/STimingView.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -31,6 +32,7 @@ const FName FTimingProfilerTabs::CallersID(TEXT("Callers"));
 const FName FTimingProfilerTabs::CalleesID(TEXT("Callees"));
 const FName FTimingProfilerTabs::StatsCountersID(TEXT("StasCounters"));
 const FName FTimingProfilerTabs::LogViewID(TEXT("LogView"));
+const FName FTimingProfilerTabs::ModulesViewID(TEXT("Modules"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -54,6 +56,7 @@ STimingProfilerWindow::~STimingProfilerWindow()
 {
 	CloseAllOpenTabs();
 
+	check(ModulesView == nullptr);
 	check(LogView == nullptr);
 	check(StatsView == nullptr);
 	check(CalleesTreeView == nullptr);
@@ -107,6 +110,11 @@ void STimingProfilerWindow::Reset()
 	if (LogView)
 	{
 		LogView->Reset();
+	}
+
+	if (ModulesView)
+	{
+		ModulesView->Reset();
 	}
 
 	TimerColors.Reset();
@@ -341,6 +349,37 @@ void STimingProfilerWindow::OnLogViewTabClosed(TSharedRef<SDockTab> TabBeingClos
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_ModulesView(const FSpawnTabArgs& Args)
+{
+	FTimingProfilerManager::Get()->SetModulesViewVisible(true);
+
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(ModulesView, SModulesView)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnModulesViewClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	FTimingProfilerManager::Get()->SetModulesViewVisible(false);
+	ModulesView = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
@@ -426,6 +465,14 @@ void STimingProfilerWindow::RegisterTabSpawners()
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView"))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ModulesViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::ModulesViewID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_ModulesView))
+			.SetDisplayName(LOCTEXT("ModulesViewTabTitle", "Modules"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -463,6 +510,7 @@ TSharedRef<FTabManager::FLayout> STimingProfilerWindow::CreateDefaultTabLayout()
 					->SetSizeCoefficient(0.2f)
 					->SetHideTabWell(true)
 					->AddTab(FTimingProfilerTabs::LogViewID, ETabState::OpenedTab)
+					->AddTab(FTimingProfilerTabs::ModulesViewID, ETabState::OpenedTab)
 				)
 			)
 			->Split

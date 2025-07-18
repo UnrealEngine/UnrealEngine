@@ -133,6 +133,11 @@ public:
 	void SetLogViewVisible(const bool bIsVisible) { bIsLogViewVisible = bIsVisible; }
 	void ShowHideLogView(const bool bIsVisible);
 
+	/** @return true, if the Modules view is visible */
+	const bool IsModulesViewVisible() const { return bIsModulesViewVisible; }
+	void SetModulesViewVisible(const bool bIsVisible) { bIsModulesViewVisible = bIsVisible; }
+	void ShowHideModulesView(const bool bIsVisible);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void OnSessionChanged();
@@ -236,6 +241,9 @@ private:
 
 	/** If the Log View is visible or hidden. */
 	bool bIsLogViewVisible;
+
+	/** If the Modules View is visible or hidden. */
+	bool bIsModulesViewVisible;
 
 	//////////////////////////////////////////////////
 

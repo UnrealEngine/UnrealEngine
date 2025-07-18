@@ -58,6 +58,7 @@ struct FTimingProfilerTabs
 	static UE_API const FName CalleesID;
 	static UE_API const FName StatsCountersID;
 	static UE_API const FName LogViewID;
+	static UE_API const FName ModulesViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
