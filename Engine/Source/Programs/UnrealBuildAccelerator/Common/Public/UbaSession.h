@@ -195,7 +195,7 @@ namespace uba
 		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
-		void AddEnvironmentVariableNoLock(const tchar* key, const tchar* value);
+		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
 		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths);
@@ -333,6 +333,7 @@ namespace uba
 		Event m_traceThreadEvent;
 		Thread m_traceThread;
 		StringBuffer<256> m_traceOutputFile;
+		u32 m_traceIntervalMs;
 		TString m_extraInfo;
 		u64 m_maxPageSize = ~u64(0);
 		u64 m_previousTotalCpuTime = 0;

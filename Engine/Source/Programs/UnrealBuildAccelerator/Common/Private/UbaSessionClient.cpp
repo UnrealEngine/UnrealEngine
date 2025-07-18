@@ -1434,17 +1434,21 @@ namespace uba
 		}
 
 		#if PLATFORM_WINDOWS
-		AddEnvironmentVariableNoLock(TC("TEMP"), m_tempPath.data);
-		AddEnvironmentVariableNoLock(TC("TMP"), m_tempPath.data);
+		AddEnvironmentVariableNoLock(TCV("TEMP"), m_tempPath);
+		AddEnvironmentVariableNoLock(TCV("TMP"), m_tempPath);
 		#else
-		AddEnvironmentVariableNoLock(TC("TMPDIR"), m_tempPath.data);
+		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 		#endif
 
 		StringBuffer<> v;
 		for (auto& var : m_localEnvironmentVariables)
-			if (GetEnvironmentVariableW(var, v.data, v.capacity))
-				AddEnvironmentVariableNoLock(var, v.data);
-
+		{
+			if (u32 res = GetEnvironmentVariableW(var, v.data, v.capacity))
+			{
+				v.count = res;
+				AddEnvironmentVariableNoLock(ToView(var), v);
+			}
+		}
 		m_environmentVariables.push_back(0);
 	}
 
