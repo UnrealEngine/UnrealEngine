@@ -2,13 +2,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "JsonObjectConverter.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanTypesEditor.h"
+
 #include "FileUtilities/ZipArchiveReader.h"
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "HAL/PlatformFileManager.h"
-
+#include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -19,7 +19,6 @@ using namespace UE::MetaHuman;
 
 namespace UE::MetaHuman::Test
 {
-
 void CheckSourceMetaHuman(FSourceMetaHuman Source, const FString CharacterName, const FMetaHumanVersion Version, bool bIsUefn, EMetaHumanQualityLevel QualityLevel, const FString SourceAssetsPath)
 {
 	if (Source.GetName() != CharacterName)
@@ -110,10 +109,7 @@ void GenerateAndLoadSourceMetaHumanFromArchive(FString Root, bool bIsUefn, EMeta
 
 	// Check
 	CheckSourceMetaHuman(ArchiveSource, CharacterName, Version, bIsUefn, QualityLevel, SourceAssetsPath);
-
-
 }
-
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLoadSourceMetaHumanFromFiles, "MetaHumanSDK.MetaHumanTypesEditor.FSourceMetaHuman.FromFiles",

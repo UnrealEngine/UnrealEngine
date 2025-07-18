@@ -123,6 +123,12 @@ public:
 	UE_API void SetVerbose(const bool Value);
 
 	/**
+	 * Supress logging of messages from the report
+	 */
+	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
+	UE_API void SetSilent(const bool Value);
+
+	/**
 	 * The Subject of the Report
 	 */
 	UPROPERTY()
@@ -147,8 +153,9 @@ public:
 	TArray<FMetaHumanAssetReportItem> Errors;
 
 private:
-	bool bWarningsAsErrors;
-	bool bVerbose;
+	bool bWarningsAsErrors = false;
+	bool bVerbose = false;
+	bool bSilent = false;
 };
 
 #undef UE_API

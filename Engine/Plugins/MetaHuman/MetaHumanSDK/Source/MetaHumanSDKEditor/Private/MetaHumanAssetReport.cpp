@@ -27,7 +27,10 @@ void UMetaHumanAssetReport::AddVerbose(const FMetaHumanAssetReportItem& Message)
 void UMetaHumanAssetReport::AddInfo(const FMetaHumanAssetReportItem& Message)
 {
 	Infos.Add(Message);
-	UE_LOGFMT(LogMetaHumanSDK, Display, "{Message}", Message.Message.ToString());
+	if (!bSilent)
+	{
+		UE_LOGFMT(LogMetaHumanSDK, Display, "{Message}", Message.Message.ToString());
+	}
 }
 
 void UMetaHumanAssetReport::AddWarning(const FMetaHumanAssetReportItem& Message)
@@ -39,14 +42,20 @@ void UMetaHumanAssetReport::AddWarning(const FMetaHumanAssetReportItem& Message)
 	else
 	{
 		Warnings.Add(Message);
-		UE_LOGFMT(LogMetaHumanSDK, Warning, "{Message}", Message.Message.ToString());
+		if (!bSilent)
+		{
+			UE_LOGFMT(LogMetaHumanSDK, Warning, "{Message}", Message.Message.ToString());
+		}
 	}
 }
 
 void UMetaHumanAssetReport::AddError(const FMetaHumanAssetReportItem& Message)
 {
 	Errors.Add(Message);
-	UE_LOGFMT(LogMetaHumanSDK, Error, "{Message}", Message.Message.ToString());
+	if (!bSilent)
+	{
+		UE_LOGFMT(LogMetaHumanSDK, Error, "{Message}", Message.Message.ToString());
+	}
 }
 
 FString FormatAsHTML(const FMetaHumanAssetReportItem& Item)
@@ -232,9 +241,15 @@ void UMetaHumanAssetReport::SetWarningsAsErrors(const bool Value)
 {
 	bWarningsAsErrors = Value;
 }
+
 void UMetaHumanAssetReport::SetVerbose(const bool Value)
 {
 	bVerbose = Value;
+}
+
+void UMetaHumanAssetReport::SetSilent(const bool Value)
+{
+	bSilent = Value;
 }
 
 #undef LOCTEXT_NAMESPACE

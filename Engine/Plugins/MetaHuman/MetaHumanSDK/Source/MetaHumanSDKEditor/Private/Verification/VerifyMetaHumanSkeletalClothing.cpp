@@ -6,6 +6,7 @@
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
+#include "Algo/AllOf.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/SkeletalMesh.h"
@@ -100,6 +101,12 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 		UObject* Asset = AssetData.GetSoftObjectPath().TryLoad();
 		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
 		{
+			if (AssetData.AssetName.ToString().EndsWith("CombinedSkelMesh"))
+			{
+				// This is a source mesh used by outfit assets for resizing. Skip it.
+				continue;
+			}
+
 			Args.Add(TEXT("SkelMeshName"), FText::FromName(SkelMesh->GetFName()));
 
 			// 2000 Missing face culling map - Defined in the wardrobe item and by naming convention  "T_assetname_bmask"
@@ -125,13 +132,13 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			}
 
 			// 2003 Contains appropriate vertex count
-			if (SkelMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
+			if (SkelMesh->GetLODNum() && SkelMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshVertexCountHigh", "{SkelMeshName} has more than 100000 vertices"), Args), SkelMesh});
 			}
 
 			// 2005 Has Materials
-			if (!SkelMesh->GetMaterials().Num())
+			if (Algo::AllOf(SkelMesh->GetMaterials(), [](const FSkeletalMaterial& Material) { return Material.MaterialInterface == nullptr; }))
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials assigned"), Args), SkelMesh});
 			}
@@ -151,13 +158,13 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			}
 
 			// 2003 Contains appropriate vertex count
-			if (StaticMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
+			if (StaticMesh->GetNumLODs() && StaticMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshVertexCountHigh", "{StaticMeshName} has more than 100000 vertices"), Args), StaticMesh});
 			}
 
 			// 2005 Has Materials
-			if (!StaticMesh->GetStaticMaterials().Num())
+			if (Algo::AllOf(StaticMesh->GetStaticMaterials(), [](const FStaticMaterial& Material) { return Material.MaterialInterface == nullptr; }))
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials assigned"), Args), StaticMesh});
 			}
