@@ -1779,6 +1779,8 @@ void SOutputLog::SetClearOnPIE(ECheckBoxState InValue)
 
 void SOutputLog::BuildInitialLogCategoryFilter(const FArguments& InArgs)
 {
+	Filter.AllowLogCategoryCallback = InArgs._AllowInitialLogCategory;
+
 	for (const auto& Message : InArgs._Messages)
 	{
 		const bool bIsDeselectedByDefault = InArgs._AllowInitialLogCategory.IsBound() && !InArgs._AllowInitialLogCategory.Execute(Message->Category);
@@ -2515,7 +2517,12 @@ void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, TOption
 			break;
 		}
 	}
-	Categories.Insert({ LogCategory, InitiallySelected.Get(bSelectNewCategories) }, InsertIndex+1);
+
+	const bool bEnabled = InitiallySelected.IsSet()
+		? InitiallySelected.GetValue()
+		: (bSelectNewCategories && (!AllowLogCategoryCallback.IsBound() || AllowLogCategoryCallback.Execute(LogCategory)));
+
+	Categories.Insert({ LogCategory, bEnabled }, InsertIndex + 1);
 }
 
 bool FOutputLogFilter::IsLogCategoryAvailable(const FName& LogCategory) const

@@ -253,6 +253,9 @@ struct FOutputLogFilter
 	/** Whether newly added categories should begin as selected. */
 	bool bSelectNewCategories = true;
 
+	/** If set, checks if a category is allowed to log or not */
+	FAllowLogCategoryCallback AllowLogCategoryCallback;
+
 	/** Enable all filters by default */
 	FOutputLogFilter() : TextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString)
 	{
