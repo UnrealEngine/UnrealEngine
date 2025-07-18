@@ -88,7 +88,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 		Request.Fallback = Fallback;
 
 		Storage->AddTransitionRequest(Owner.Get(), Request);
-		ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage);
+		ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::TransitionRequest);
 
 		return true;
 	}
@@ -116,7 +116,7 @@ const
 		Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
 		if (UE::StateTree::ExecutionContext::MarkDelegateAsBroadcasted(Dispatcher, *ActivePath.Frame, *Storage))
 		{
-			ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage);
+			ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::Delegate);
 		}
 
 		return true;
@@ -228,7 +228,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 			if (bCompleted)
 			{
 				Exec.bHasPendingCompletedState = true;
-				ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage);
+				ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::CompletedState);
 			}
 		}
 	}
@@ -247,7 +247,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UpdateScheduledTickRequ
 		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
 		if (Exec.UpdateScheduledTickRequest(Handle, ScheduledTick))
 		{
-			ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage);
+			ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::ScheduledTickRequest);
 		}
 
 		return true;
@@ -303,14 +303,14 @@ FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetInstan
 
 template <bool bWithWriteAccess>
 template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
-void TStateTreeStrongExecutionContext<bWithWriteAccess>::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage)
+void TStateTreeStrongExecutionContext<bWithWriteAccess>::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason)
 {
 	static_assert(bWithWriteAccess);
 
 	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
 	if (RootStateTree->IsScheduledTickAllowed() && ExecutionExtension.IsValid())
 	{
-		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(*Owner, *RootStateTree, Storage));
+		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(*Owner, *RootStateTree, Storage), FStateTreeExecutionExtension::FNextTickArguments(Reason));
 	}
 }
 
@@ -325,7 +325,7 @@ template bool STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::BindDe
 template bool STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
 template bool STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::FinishTask(EStateTreeFinishTaskType FinishType) const;
 template bool STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
-template void STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
+template void STATETREEMODULE_API TStateTreeStrongExecutionContext<true>::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason);
 
 FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context)
 	: Owner(Context.GetOwner())

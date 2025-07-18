@@ -261,7 +261,7 @@ public:
 protected:
 
 	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */
-	UE_API void ScheduleNextTick();
+	UE_API void ScheduleNextTick(UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None);
 
 protected:
 	/** The context is processing the tree. We do not need to inform the owner that something changed. */

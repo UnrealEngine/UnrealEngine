@@ -27,7 +27,7 @@ struct FStateTreeComponentExecutionExtension : public FStateTreeExecutionExtensi
 	GENERATED_BODY()
 
 public:
-	virtual void ScheduleNextTick(const FContextParameters& Context) override;
+	virtual void ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args) override;
 
 	UPROPERTY()
 	TObjectPtr<UStateTreeComponent> Component;

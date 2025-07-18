@@ -4,12 +4,17 @@
 
 #include "StateTreeExecutionExtension.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 class UObject;
 class UStateTree;
 struct FStateTreeInstanceStorage;
 struct FStateTreeTransitionDelayedState;
 struct FStateTreeReferenceOverrides;
-
+namespace UE::StateTree
+{
+	enum class ETickReason : uint8;
+}
 
 /** Used by the execution context or a weak execution context to extend their functionalities. */
 USTRUCT()
@@ -44,8 +49,21 @@ public:
 		return Context.Owner.GetName();
 	}
 
+	struct FNextTickArguments
+	{
+		UE_API FNextTickArguments();
+		UE_API explicit FNextTickArguments(UE::StateTree::ETickReason Reason);
+
+		UE::StateTree::ETickReason Reason;
+	};
+
 	/** Callback when the execution context request the tree to wakeup from a schedule tick sleep. */
-	virtual void ScheduleNextTick(const FContextParameters& Context)
+	virtual void ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args)
+	{
+	}
+
+	UE_DEPRECATED(5.7, "Use ScheduleNextTick with the FNextTickArguments parameter.")
+	virtual void ScheduleNextTick(const FContextParameters& Context) final
 	{
 	}
 
@@ -54,3 +72,5 @@ public:
 	{
 	}
 };
+
+#undef UE_API

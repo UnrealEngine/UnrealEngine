@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "StateTree"
 
-void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FContextParameters& Context)
+void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args)
 {
 	const FStateTreeMinimalExecutionContext ExecutionContext(&Context.Owner, &Context.StateTree, Context.InstanceData);
 	const FStateTreeScheduledTick ScheduledTick = ExecutionContext.GetNextScheduledTick();

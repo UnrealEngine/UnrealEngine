@@ -35,7 +35,7 @@ struct FStateTreeRunParallelStateTreeExecutionExtension : public FStateTreeExecu
 	GENERATED_BODY()
 
 public:
-	virtual void ScheduleNextTick(const FContextParameters& Context) override;
+	virtual void ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args) override;
 
 	FStateTreeWeakExecutionContext WeakExecutionContext;
 	UE::StateTree::FScheduledTickHandle ScheduledTickHandle;

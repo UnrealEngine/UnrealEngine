@@ -168,7 +168,7 @@ void FStateTreeExecutionState::CacheScheduledTickRequest()
 				const float CachedTickRate = Request.ScheduledTick.GetTickRate();
 				CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), CachedTickRate) : CachedTickRate;
 			}
-			return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRate.GetValue());
+			return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRate.GetValue(), UE::StateTree::ETickReason::ScheduledTickRequest);
 		};
 
 	CachedScheduledTickRequest = GetBestRequest(ScheduledTickRequests);
@@ -213,27 +213,27 @@ UE::StateTree::FFinishedTask::FFinishedTask(FActiveFrameID InFrameID, FActiveSta
 //----------------------------------------------------------------------//
 FStateTreeScheduledTick FStateTreeScheduledTick::MakeSleep()
 {
-	return FStateTreeScheduledTick(UE_FLOAT_NON_FRACTIONAL);
+	return FStateTreeScheduledTick(UE_FLOAT_NON_FRACTIONAL, UE::StateTree::ETickReason::None);
 }
 
-FStateTreeScheduledTick FStateTreeScheduledTick::MakeEveryFrames()
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeEveryFrames(UE::StateTree::ETickReason Reason)
 {
-	return FStateTreeScheduledTick(0.0f);
+	return FStateTreeScheduledTick(0.0f, Reason);
 }
 
-FStateTreeScheduledTick FStateTreeScheduledTick::MakeNextFrame()
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeNextFrame(UE::StateTree::ETickReason Reason)
 {
-	return FStateTreeScheduledTick(UE_KINDA_SMALL_NUMBER);
+	return FStateTreeScheduledTick(UE_KINDA_SMALL_NUMBER, Reason);
 }
 
-FStateTreeScheduledTick FStateTreeScheduledTick::MakeCustomTickRate(float DeltaTime)
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeCustomTickRate(float DeltaTime, UE::StateTree::ETickReason Reason)
 {
 	ensureMsgf(DeltaTime >= 0.0f, TEXT("Use a value greater than zero."));
 	if (DeltaTime > 0.0f)
 	{
-		return FStateTreeScheduledTick(DeltaTime);
+		return FStateTreeScheduledTick(DeltaTime, Reason);
 	}
-	return MakeEveryFrames();
+	return MakeEveryFrames(Reason);
 }
 
 bool FStateTreeScheduledTick::ShouldSleep() const

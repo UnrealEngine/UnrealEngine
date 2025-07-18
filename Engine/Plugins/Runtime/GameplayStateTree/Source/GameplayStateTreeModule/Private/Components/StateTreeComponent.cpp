@@ -27,7 +27,7 @@ namespace UE::GameplayStateTree::Private
 //////////////////////////////////////////////////////////////////////////
 // UStateTreeComponent
 
-void FStateTreeComponentExecutionExtension::ScheduleNextTick(const FContextParameters& Context)
+void FStateTreeComponentExecutionExtension::ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args)
 {
 	if (ensure(Component))
 	{

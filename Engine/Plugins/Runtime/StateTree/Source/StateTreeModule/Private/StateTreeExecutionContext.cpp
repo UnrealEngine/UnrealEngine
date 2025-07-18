@@ -366,7 +366,7 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
 		if (!CurrentFrame.StateTree->IsScheduledTickAllowed())
 		{
-			return FStateTreeScheduledTick::MakeEveryFrames();
+			return FStateTreeScheduledTick::MakeEveryFrames(UE::StateTree::ETickReason::Forced);
 		}
 	}
 
@@ -374,11 +374,30 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 	const bool bHasEvents = EventQueue.HasEvents();
 	const bool bHasBroadcastedDelegates = Storage.HasBroadcastedDelegates();
 
+	struct FCustomTickRate
+	{
+		FCustomTickRate(float InDeltaTime, UE::StateTree::ETickReason InReason)
+			: DeltaTime(InDeltaTime)
+			, Reason(InReason)
+		{}
+
+		bool operator<(const FCustomTickRate& Other) const
+		{
+			return DeltaTime < Other.DeltaTime;
+		}
+
+		float DeltaTime = 0.0f;
+		UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None;
+	};
+
+
+	TOptional<FCustomTickRate> CustomTickRate;
+
 	// We wish to return in order: EveryFrames, then NextFrame, then CustomTickRate, then Sleep.
 	// Do we have a state that requires a tick or is waiting for an event.
-	TOptional<float> CustomTickRate;
 	{
 		bool bHasTaskWithEveryFramesTick = false;
+		UE::StateTree::ETickReason TaskTickingReason = UE::StateTree::ETickReason::None;
 		for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
 		{
 			const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
@@ -396,19 +415,25 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 				const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
 				const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
 				checkf(State.bEnabled, TEXT("Only enabled states are in ActiveStates."));
-
 				if (State.bHasCustomTickRate)
 				{
-					CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), State.CustomTickRate) : State.CustomTickRate;
+					if (!CustomTickRate.IsSet() || CustomTickRate.GetValue().DeltaTime > State.CustomTickRate)
+					{
+						CustomTickRate = {State.CustomTickRate, UE::StateTree::ETickReason::StateCustomTickRate};
+					}
 				}
 				else if (!CustomTickRate.IsSet())
 				{
-					if (State.DoesRequestTickTasks(bHasEvents)
-						|| State.ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates)
-						)
+					if (State.DoesRequestTickTasks(bHasEvents))
+					{
+						bHasTaskWithEveryFramesTick = true;
+						TaskTickingReason = UE::StateTree::ETickReason::TaskTicking;
+					}
+					else if (State.ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates))
 					{
 						// todo: ShouldTickTransitions has onevent or ontick. both can be already triggered and we are waiting for the delay
 						bHasTaskWithEveryFramesTick = true;
+						TaskTickingReason = UE::StateTree::ETickReason::TransitionTicking;
 					}
 				}
 			}
@@ -416,15 +441,18 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 
 		if (!CustomTickRate.IsSet() && bHasTaskWithEveryFramesTick)
 		{
-			return FStateTreeScheduledTick::MakeEveryFrames();
+			return FStateTreeScheduledTick::MakeEveryFrames(TaskTickingReason);
 		}
 
 		// If one state has a custom tick rate, then it overrides the tick rate for all states.
 		//Only return the CustomTickRate if it's > than NextFrame, the custom tick rate will be processed at the end.
-		if (CustomTickRate.IsSet() && CustomTickRate.GetValue() <= 0.0f)
+		if (const FCustomTickRate* CustomTickRateValue = CustomTickRate.GetPtrOrNull())
 		{
-			// A state might override the custom tick rate with > 0, then another state overrides it again with 0 to tick back every frame.
-			return FStateTreeScheduledTick::MakeEveryFrames();
+			if (CustomTickRateValue->DeltaTime <= 0.0f)
+			{
+				// A state might override the custom tick rate with > 0, then another state overrides it again with 0 to tick back every frame.
+				return FStateTreeScheduledTick::MakeEveryFrames(CustomTickRateValue->Reason);
+			}
 		}
 	}
 
@@ -437,26 +465,27 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 		{
 			return ScheduledTickRequest;
 		}
-		const float CachedTickRate = ScheduledTickRequest.GetTickRate();
+		const FCustomTickRate CachedTickRate(ScheduledTickRequest.GetTickRate(), ScheduledTickRequest.GetReason());
+
 		CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), CachedTickRate) : CachedTickRate;
 	}
 
 	// Transitions
 	if (Storage.GetTransitionRequests().Num() > 0)
 	{
-		return FStateTreeScheduledTick::MakeNextFrame();
+		return FStateTreeScheduledTick::MakeNextFrame(UE::StateTree::ETickReason::TransitionRequest);
 	}
 
 	// Events are cleared every tick.
 	if (bHasEvents && Storage.IsOwningEventQueue())
 	{
-		return FStateTreeScheduledTick::MakeNextFrame();
+		return FStateTreeScheduledTick::MakeNextFrame(UE::StateTree::ETickReason::Event);
 	}
 
 	// Completed task. For EnterState or for user that only called TickTasks and not TickTransitions.
 	if (Exec.bHasPendingCompletedState)
 	{
-		return FStateTreeScheduledTick::MakeNextFrame();
+		return FStateTreeScheduledTick::MakeNextFrame(UE::StateTree::ETickReason::CompletedState);
 	}
 
 	// Min of all delayed transitions.
@@ -464,14 +493,15 @@ FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick
 	{
 		for (const FStateTreeTransitionDelayedState& Transition : Exec.DelayedTransitions)
 		{
-			CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), Transition.TimeLeft) : Transition.TimeLeft;
+			const FCustomTickRate TransitionTickRate(Transition.TimeLeft, UE::StateTree::ETickReason::DelayedTransition);
+			CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), TransitionTickRate) : TransitionTickRate;
 		}
 	}
 
 	// Custom tick rate for tasks and transitions.
-	if (CustomTickRate.IsSet())
+	if (const FCustomTickRate* CustomTickRateValue = CustomTickRate.GetPtrOrNull())
 	{
-		return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRate.GetValue());
+		return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRateValue->DeltaTime, CustomTickRateValue->Reason);
 	}
 
 	return FStateTreeScheduledTick::MakeSleep();
@@ -783,7 +813,7 @@ UE::StateTree::FScheduledTickHandle FStateTreeMinimalExecutionContext::AddSchedu
 	}
 
 	UE::StateTree::FScheduledTickHandle Result = Storage.GetMutableExecutionState().AddScheduledTickRequest(ScheduledTick);
-	ScheduleNextTick();
+	ScheduleNextTick(UE::StateTree::ETickReason::ScheduledTickRequest);
 	return Result;
 }
 
@@ -798,7 +828,7 @@ void FStateTreeMinimalExecutionContext::UpdateScheduledTickRequest(UE::StateTree
 
 	if (Storage.GetMutableExecutionState().UpdateScheduledTickRequest(Handle, ScheduledTick))
 	{
-		ScheduleNextTick();
+		ScheduleNextTick(UE::StateTree::ETickReason::ScheduledTickRequest);
 	}
 }
 
@@ -813,7 +843,7 @@ void FStateTreeMinimalExecutionContext::RemoveScheduledTickRequest(UE::StateTree
 
 	if (Storage.GetMutableExecutionState().RemoveScheduledTickRequest(Handle))
 	{
-		ScheduleNextTick();
+		ScheduleNextTick(UE::StateTree::ETickReason::ScheduledTickRequest);
 	}
 }
 
@@ -834,17 +864,17 @@ void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const 
 	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
 	if (LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin))
 	{
-		ScheduleNextTick();
+		ScheduleNextTick(UE::StateTree::ETickReason::Event);
 		UE_STATETREE_DEBUG_SEND_EVENT(this, &RootStateTree, Tag, Payload, Origin);
 	}
 }
 
-void FStateTreeMinimalExecutionContext::ScheduleNextTick()
+void FStateTreeMinimalExecutionContext::ScheduleNextTick(UE::StateTree::ETickReason Reason)
 {
 	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
 	if (bAllowedToScheduleNextTick && RootStateTree.IsScheduledTickAllowed() && ExecutionExtension.IsValid())
 	{
-		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage));
+		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), FStateTreeExecutionExtension::FNextTickArguments(Reason));
 	}
 }
 
@@ -1833,7 +1863,7 @@ void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispa
 	GetExecState().DelegateActiveListeners.BroadcastDelegate(Dispatcher, GetExecState());
 	if (UE::StateTree::ExecutionContext::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, GetMutableInstanceData()->GetMutableStorage()))
 	{
-		ScheduleNextTick();
+		ScheduleNextTick(UE::StateTree::ETickReason::Delegate);
 	}
 }
 
@@ -1955,7 +1985,7 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 		RequestWithSource.SourceStateID = ActiveStateIndex != INDEX_NONE ? RootFrame->ActiveStates.StateIDs[ActiveStateIndex] : RootFrame->ActiveStates.StateIDs[0];
 
 		InstanceData.AddTransitionRequest(&Owner, RequestWithSource);
-		ScheduleNextTick();
+		ScheduleNextTick(UE::StateTree::ETickReason::TransitionRequest);
 	}
 	else
 	{

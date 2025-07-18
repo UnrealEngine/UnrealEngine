@@ -745,41 +745,67 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::StateTree
 {
-/** Describes a finished task waiting to be processed by an execution context. */
-struct
-UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
-FFinishedTask
-{
-	enum class EReasonType : uint8
+	/** Describes a finished task waiting to be processed by an execution context. */
+	struct
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
+	FFinishedTask
 	{
-		/** A global task finished. The FrameID and TaskIndex are valid. */
-		GlobalTask,
-		/** A task inside a state finished. The FrameID, StateID and TaskIndex are valid. */
-		StateTask,
-		/** An internal transition finish the state. The FrameID and StateID are valid. */
-		InternalTransition,
+		enum class EReasonType : uint8
+		{
+			/** A global task finished. The FrameID and TaskIndex are valid. */
+			GlobalTask,
+			/** A task inside a state finished. The FrameID, StateID and TaskIndex are valid. */
+			StateTask,
+			/** An internal transition finish the state. The FrameID and StateID are valid. */
+			InternalTransition,
+		};
+		FFinishedTask() = default;
+		STATETREEMODULE_API FFinishedTask(FActiveFrameID FrameID, FActiveStateID StateID, FStateTreeIndex16 TaskIndex, EStateTreeRunStatus RunStatus, EReasonType Reason, bool bTickProcessed);
+		/** Frame ID that identifies 1the active frame. */
+		FActiveFrameID FrameID;
+		/** State ID that contains the finished task. */
+		FActiveStateID StateID;
+		/** Task that is finished and needs to be processed. */
+		FStateTreeIndex16 TaskIndex = FStateTreeIndex16::Invalid;
+		/** The result of the finished task. */
+		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Failed;
+		/** The reason of the finished task. */
+		EReasonType Reason = EReasonType::GlobalTask;
+		/**
+		 * Set to true if the task is completed before or during the TickTasks.
+		 * Used to identify tasks that were completed and had the chance to be processed by the algo.
+		 * If not processed, they won't trigger the transition in this frame.
+		 */
+		bool bTickProcessed = false;
 	};
-	FFinishedTask() = default;
-	STATETREEMODULE_API FFinishedTask(FActiveFrameID FrameID, FActiveStateID StateID, FStateTreeIndex16 TaskIndex, EStateTreeRunStatus RunStatus, EReasonType Reason, bool bTickProcessed);
-	/** Frame ID that identifies 1the active frame. */
-	FActiveFrameID FrameID;
-	/** State ID that contains the finished task. */
-	FActiveStateID StateID;
-	/** Task that is finished and needs to be processed. */
-	FStateTreeIndex16 TaskIndex = FStateTreeIndex16::Invalid;
-	/** The result of the finished task. */
-	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Failed;
-	/** The reason of the finished task. */
-	EReasonType Reason = EReasonType::GlobalTask;
-	/**
-	 * Set to true if the task is completed before or during the TickTasks.
-	 * Used to identify tasks that were completed and had the chance to be processed by the algo.
-	 * If not processed, they won't trigger the transition in this frame.
-	 */
-	bool bTickProcessed = false;
-};
-} //namespace UE::StateTree
 
+	/** Describes the reason behind StateTree ticking. */
+	UENUM()
+	enum class ETickReason : uint8
+	{
+		None,
+		/** A scheduled tick request is active. */
+		ScheduledTickRequest,
+		/** The tick is forced. The schema doesn't support scheduling. */
+		Forced,
+		/** An active state requested a custom tick rate. */
+		StateCustomTickRate,
+		/** A task in an active state request ticking. */
+		TaskTicking,
+		/** A transition in an active state request ticking. */
+		TransitionTicking,
+		/** A transition request occurs via RequestTransition. */
+		TransitionRequest,
+		/** An event need to be cleared. */
+		Event,
+		/** A state completed async and transition didn't tick yet. */
+		CompletedState,
+		/** A active delayed transitions is pending. */
+		DelayedTransition,
+		/** A broadcast delegate occurs via BroadcastDelegate, and a transition is listening to the delegate. */
+		Delegate,
+	};
+}
 
 /*
  * Information on how a state tree should tick next.
@@ -798,11 +824,11 @@ public:
 	/** Make a scheduled tick that returns Sleep. */
 	static UE_API FStateTreeScheduledTick MakeSleep();
 	/** Make a scheduled tick that returns EveryFrame. */
-	static UE_API FStateTreeScheduledTick MakeEveryFrames();
+	static UE_API FStateTreeScheduledTick MakeEveryFrames(UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None);
 	/** Make a scheduled tick that returns NextFrame. */
-	static UE_API FStateTreeScheduledTick MakeNextFrame();
+	static UE_API FStateTreeScheduledTick MakeNextFrame(UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None);
 	/** Make a scheduled tick that returns a tick rate. The value needs to be greater than zero. */
-	static UE_API FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
+	static UE_API FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime, UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None);
 
 public:
 	/** @return true if it doesn't need to tick until an event/delegate/transition/... occurs. */
@@ -816,13 +842,21 @@ public:
 	/** @return the delay in seconds between ticks. */
 	UE_API float GetTickRate() const;
 
+	/** @return the reason why tick is required. */
+	UE::StateTree::ETickReason GetReason() const
+	{
+		return Reason;
+	}
+
 private:
-	FStateTreeScheduledTick(float DeltaTime)
+	FStateTreeScheduledTick(float DeltaTime, UE::StateTree::ETickReason Reason)
 		: NextDeltaTime(DeltaTime)
+		, Reason(Reason)
 	{}
 
 	UPROPERTY()
 	float NextDeltaTime = 0.0f;
+	UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None;
 };
 
 
