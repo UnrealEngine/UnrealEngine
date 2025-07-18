@@ -109,23 +109,25 @@ struct VAccessChain : VHeapValue
 	TWriteBarrier<VAccessor> Accessor;
 	TWriteBarrier<VValue> Self;
 
-	enum class EInvokeType
-	{
-		Getter,
-		Setter
-	};
-
 	static VAccessChain& New(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
 	{
 		FLayout Layout = CalcLayout(InAccessor->NumAccessors);
 		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, InAccessor, InSelf);
 	}
 
-	static VAccessChain& New(FAllocationContext Context, VAccessChain& Other)
+	static VAccessChain& New(FAllocationContext Context, VAccessChain& Other, VValue Value)
 	{
 		FLayout Layout = CalcLayout(Other.Accessor->NumAccessors);
-		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, Other);
+		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, Other, Value);
 	}
+
+	TArrayView<TWriteBarrier<VValue>> GetChain()
+	{
+		return TArrayView<TWriteBarrier<VValue>>(GetChainBegin(), ChainNum);
+	}
+
+private:
+	TWriteBarrier<VCell> Trailing[];
 
 	void Add(FAllocationContext Context, VValue Value)
 	{
@@ -133,13 +135,6 @@ struct VAccessChain : VHeapValue
 		(GetChainBegin() + ChainNum)->Set(Context, Value);
 		++ChainNum;
 	}
-	TArray<TWriteBarrier<VValue>> GetChain()
-	{
-		return TArray<TWriteBarrier<VValue>>(GetChainBegin(), ChainNum);
-	}
-
-private:
-	TWriteBarrier<VCell> Trailing[];
 
 	TWriteBarrier<VValue>* GetChainBegin() { return BitCast<TWriteBarrier<VValue>*>(BitCast<std::byte*>(this) + GetLayout().ChainOffset); }
 	TWriteBarrier<VValue>* GetChainEnd() { return GetChainBegin() + MaxArgs(); }
@@ -185,14 +180,15 @@ private:
 		Add(Context, *AccessorEnum.Get());
 	}
 
-	VAccessChain(FAllocationContext Context, VAccessChain& Other)
+	VAccessChain(FAllocationContext Context, VAccessChain& Other, VValue Value)
 		: VAccessChain(Context, Other.Accessor.Get(), Other.Self.Get())
 	{
 		ChainNum = Other.ChainNum;
 		for (uint32 Index = 0; Index < ChainNum; ++Index)
 		{
-			*(GetChainBegin() + Index) = *(Other.GetChainBegin() + Index);
+			(GetChainBegin() + Index)->Set(Context, (Other.GetChainBegin() + Index)->Get());
 		}
+		Add(Context, Value);
 	}
 };
 

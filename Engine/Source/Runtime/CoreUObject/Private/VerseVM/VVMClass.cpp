@@ -8,7 +8,6 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectInstancingGraph.h"
-#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
@@ -288,7 +287,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 {
 	V_DIE_IF(IsStruct());
 
-	UClass* Class = GetOrCreateUEType<UClass>(Context);
+	UClass* Class = GetUETypeChecked<UClass>();
 
 	UObject* Outer = FInstantiationScope::Context.Outer;
 	// TODO: Should this use FContentScope's GetInstantiationOuter before falling back to the transient package?
@@ -482,7 +481,9 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 		return *ExistingEmergentType->Get();
 	}
 
-	UScriptStruct* Struct = GetOrCreateUEType<UScriptStruct>(Context);
+	// Lying about having an FRunningContext here is okay, because GetOrCreateNativeType only re-enters
+	// the interpreter for non-native class types (to construct their CDO) but this is a struct type.
+	UStruct* Struct = GetOrCreateNativeType(FRunningContextPromise{});
 	V_DIE_UNLESS(Struct->GetMinAlignment() <= VObject::DataAlignment);
 
 	VShape* Shape = nullptr;
@@ -524,11 +525,17 @@ VShape* VClass::CreateShapeForUStruct(
 				return;
 			}
 
-			if (Entry.Value.Get().IsCellOfType<VAccessor>())
+			// UObjects store data fields as properties in the object, and methods in the function map.
+			if (Entry.IsMethod())
+			{
+				CreateFunction(Entry);
+				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+			}
+			else if (Entry.Value.Get().IsCellOfType<VAccessor>())
 			{
 				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
-			else if (!Entry.IsMethod()) // UObjects store data fields as properties in the object, and methods in the function map.
+			else
 			{
 				if (const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr)
 				{
@@ -562,11 +569,6 @@ VShape* VClass::CreateShapeForUStruct(
 						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::VerseProperty(FieldProperty));
 					}
 				}
-			}
-			else
-			{
-				CreateFunction(Entry);
-				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 		});
 
@@ -693,7 +695,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& In
 	InitOrValidate.SetValue(Type->QualifiedName, QualifiedName.ToString(), TEXT("QualifiedName")); // TODO - Enable move temp???
 }
 
-void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type)
+void VClass::Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type)
 {
 	// -----------------------------------------------------------------------------------------------------
 	// Keep the following code in sync with FSolClassGenerator::Prepare for structs, classes, and interfaces
@@ -756,7 +758,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	int32 FirstInterfaceIndex;
 	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 	{
-		SuperUClass = Inherited[0]->GetOrCreateUEType<UClass>(Context);
+		SuperUClass = CastChecked<UClass>(Inherited[0]->GetOrCreateNativeType(Context));
 		FirstInterfaceIndex = 1;
 	}
 	else
@@ -773,7 +775,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	{
 		VClass* SuperInterface = Inherited[Index].Get();
 		V_DIE_UNLESS(SuperInterface->GetKind() == VClass::EKind::Interface);
-		UClass* InheritedUClass = SuperInterface->GetOrCreateUEType<UClass>(Context);
+		UClass* InheritedUClass = CastChecked<UClass>(SuperInterface->GetOrCreateNativeType(Context));
 		InitOrValidate.AddInterface(InheritedUClass, Verse::EAddInterfaceType::Direct);
 	}
 
@@ -790,7 +792,7 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	InitOrValidate.ValidateInterfaces();
 }
 
-UStruct* VClass::GetOrCreateNativeType(FRunningContext Context)
+UStruct* VClass::GetOrCreateNativeType(FRunningContext Context, bool bRequireConcreteEffectToken)
 {
 	if (NativeType)
 	{
@@ -834,17 +836,14 @@ UStruct* VClass::GetOrCreateNativeType(FRunningContext Context)
 		else
 		{
 			VerseClass->SetShape(Context, Shape);
-
-			VValue DefaultObject = ConstructNativeDefaultObject(Context);
-			V_DIE_UNLESS(VerseClass->ConstructedDefaultObject.CanDefQuickly());
-			VerseClass->ConstructedDefaultObject.Set(Context, DefaultObject);
+			ConstructNativeDefaultObject(Context, bRequireConcreteEffectToken);
 		}
 	}
 
 	return Struct;
 }
 
-VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
+VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
@@ -1033,7 +1032,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	return Shape;
 }
 
-VValue VClass::ConstructNativeDefaultObject(FRunningContext Context)
+void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
 {
 	V_DIE_IF(IsStruct());
 
@@ -1053,32 +1052,10 @@ VValue VClass::ConstructNativeDefaultObject(FRunningContext Context)
 		}
 	}
 
-	// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
-	// Serialized instances of Verse classes use these subobjects as their archetypes.
-	{
-		FInstantiationScope InitCtx({.Outer = CDO, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
-		VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *CDO);
-		FOpResult InitResult = GetConstructor().InvokeWithSelf(Context, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
-		V_DIE_UNLESS(InitResult.IsReturn());
-
-#if WITH_EDITORONLY_DATA
-		VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-		for (auto It = Shape->CreateFieldsIterator(); It; ++It)
-		{
-			if (It->Value.IsProperty() && Wrapper.IsFieldCreated(Shape->GetFieldIndex(It->Key)))
-			{
-				VerseClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
-			}
-		}
-		VerseClass->TrackDefaultInitializedProperties(CDO);
-#endif
-
-		FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
-
-		UVerseClass::RenameDefaultSubobjects(CDO);
-
-		return InitResult.Value;
-	}
+	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *CDO);
+	VFunction::Args Arguments{/*CreateFieldToken = */ VValue::EffectDoneMarker(), /*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()};
+	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);
+	V_DIE_UNLESS(Result.IsReturn());
 }
 
 bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)

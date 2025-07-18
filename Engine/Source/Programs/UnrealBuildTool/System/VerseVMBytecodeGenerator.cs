@@ -626,8 +626,8 @@ namespace UnrealBuildTool
 				}
 				if (Inst._CreatesNewReturnEffectToken)
 				{
-					S.Append("    VValue ReturnEffectToken = VValue::Placeholder(VPlaceholder::New(Context, 0));\n");
-					S.Append("    EffectToken.Set(Context, ReturnEffectToken);\n");
+					S.Append("    BumpEffectEpoch();\n");
+					S.Append("    VValue ReturnEffectToken = EffectToken.Get(Context);\n");
 				}
 				foreach (Argument Arg in Inst.Args.Where(A => A.Arity == Arity.Variadic))
 				{
@@ -822,10 +822,6 @@ namespace UnrealBuildTool
 				.Arg("Which", Role.Use)
 				.Jump("JumpOffsets", Arity.Variadic);
 
-			Inst("JumpIfArchetype")
-				.Arg("Object", Role.Use)
-				.Jump("JumpOffset");
-
 			// These labels are needed for lenient execution.
 			// On success, EndFailureContext falls through.
 			// On failure, it jumps to OnFailure.
@@ -1006,6 +1002,20 @@ namespace UnrealBuildTool
 			Inst("BindNativeClass")
 				.Arg("Class", Role.Use)
 				.Const("bImported", "bool")
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+			Inst("ConstructNativeDefaultObject")
+				.Arg("Class", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+			Inst("BeginDefaultConstructor")
+				.Arg("Object", Role.Use)
+				.Jump("OnDefaultSubObject");
+			Inst("EndDefaultConstructor")
+				.Arg("Object", Role.Use)
+				.Arg("ConstructedObject", Role.Use)
 				.Suspends();
 			Inst("RequireConcreteDefaultField")
 				.Arg("Dest", Role.UnifyDef)
@@ -1013,13 +1023,12 @@ namespace UnrealBuildTool
 				.Arg("FieldInitialized", Role.Use)
 				.Arg("FieldValue", Role.Use)
 				.Suspends();
-			Inst("ConstructNativeDefaultObject")
-				.Arg("Class", Role.Use)
-				.Suspends();
 
 			Inst("NewObject")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Archetype", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 
 			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction", "LoadFieldICAccessor"];
@@ -1041,6 +1050,14 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Suspends();
 
+			// Creates a field on an object, or fails if it already exists.
+			// Threads through an effect-like token to ensure archetype and subclass CreateFields run before superclass CreateFields.
+			Inst("CreateField")
+				.Arg("TokenDest", Role.UnifyDef)
+				.Arg("Token", Role.Use)
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Suspends();
 			Inst("UnifyField")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
@@ -1062,14 +1079,6 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
-				.Suspends();
-
-			// This creates a field on an object if it does not exist, but does nothing if it has already been initialized prior.
-			// It returns the result of whether the field was successfully added, or skipped.
-			Inst("CreateField")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("Object", Role.Use)
-				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Suspends();
 
 			Inst("UnwrapNativeConstructorWrapper")

@@ -76,7 +76,7 @@ void VTupleType::AddUStruct(FAllocationContext Context, UPackage* Package, UVers
 	AssociatedUStructs.Add({Context, Package}, {Context, Struct});
 }
 
-UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
+UVerseStruct* VTupleType::CreateUStruct(FRunningContext Context, VPackage* Scope, bool bIsInstanced)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);

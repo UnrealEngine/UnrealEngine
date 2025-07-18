@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Misc/ScopeExit.h"
 #include "VVMContextImpl.h"
 #include "VVMHeap.h"
 #include "VVMSubspace.h"
@@ -456,24 +457,26 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTransaction(Transaction);
 	}
 
-	const FNativeFrame* NativeFrame() const
+	FNativeFrame* NativeFrame() const
 	{
 		return GetImpl()->NativeFrame();
 	}
 
 	// Run the functor in the same transaction with the given native context stashed in this context
-	// TFunctor is ()->void
+	// TFunctor is ()->T
 	template <typename TFunctor>
-	void PushNativeFrame(
+	auto PushNativeFrame(
 		VFailureContext* FailureContext,
-		const VNativeFunction* Callee,
-		const FOp* PC,
-		VFrame* Frame,
 		VTask* Task,
 		FOp* AwaitPC,
+		VValue& EffectToken,
+		const VNativeFunction* Callee,
+		const FOp* CallerPC,
+		VFrame* CallerFrame,
 		const TFunctor& F)
 	{
-		GetImpl()->PushNativeFrame(FailureContext, Callee, PC, Frame, Task, AwaitPC, F);
+		return GetImpl()->PushNativeFrame(
+			FailureContext, Task, AwaitPC, EffectToken, Callee, CallerPC, CallerFrame, F);
 	}
 
 	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
@@ -836,26 +839,32 @@ inline FRunningContext FIOContext::AcquireAccessForManualStackScanning()
 }
 
 template <typename TFunctor>
-void FContextImpl::PushNativeFrame(
+auto FContextImpl::PushNativeFrame(
 	VFailureContext* FailureContext,
-	const VNativeFunction* Callee,
-	const FOp* PC,
-	VFrame* Frame,
 	VTask* Task,
 	FOp* AwaitPC,
+	VValue& EffectToken,
+	const VNativeFunction* Callee,
+	const FOp* CallerPC,
+	VFrame* CallerFrame,
 	const TFunctor& F)
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
 	FNativeFrame NativeContext{
 		.FailureContext = FailureContext,
 		.Task = Task,
-		.Callee = Callee,
-		.CallerPC = PC,
-		.CallerFrame = Frame,
 		.AwaitPC = AwaitPC,
+		.EffectToken = EffectToken,
+		.Callee = Callee,
+		.CallerPC = CallerPC,
+		.CallerFrame = CallerFrame,
 		.PreviousNativeFrame = _NativeFrame};
 	TGuardValue<FNativeFrame*> NativeFrameGuard(_NativeFrame, &NativeContext);
-	F();
+	ON_SCOPE_EXIT
+	{
+		EffectToken = NativeContext.EffectToken;
+	};
+	return F();
 }
 
 } // namespace Verse

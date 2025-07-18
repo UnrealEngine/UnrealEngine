@@ -43,7 +43,15 @@ bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 			// some C++ that Verse called into higher up the stack. So, this frame represents that top level C++
 			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 			VFailureContext* FailureContext = &VFailureContext::New(*this, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
-			FNativeFrame NewNativeFrame{.FailureContext = FailureContext, .Task = Task, .CallerPC = nullptr, .CallerFrame = nullptr, .PreviousNativeFrame = nullptr};
+			FNativeFrame NewNativeFrame{
+				.FailureContext = FailureContext,
+				.Task = Task,
+				.AwaitPC = nullptr,
+				.EffectToken = VValue::EffectDoneMarker(),
+				.Callee = nullptr,
+				.CallerPC = nullptr,
+				.CallerFrame = nullptr,
+				.PreviousNativeFrame = nullptr};
 			TGuardValue<FNativeFrame*> NativeFrameGuard(Impl->_NativeFrame, &NewNativeFrame);
 
 			NewNativeFrame.Start(*this);

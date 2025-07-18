@@ -33,10 +33,10 @@ inline bool IsBranch(EOpcode Opcode)
 	{
 		case EOpcode::Jump:
 		case EOpcode::JumpIfInitialized:
-		case EOpcode::JumpIfArchetype:
 		case EOpcode::Switch:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
+		case EOpcode::BeginDefaultConstructor:
 			return true;
 		default:
 			return false;
@@ -76,7 +76,7 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::Yield:
 			return false;
 		case EOpcode::JumpIfInitialized:
-		case EOpcode::JumpIfArchetype:
+		case EOpcode::BeginDefaultConstructor:
 			return true;
 		default:
 			break;

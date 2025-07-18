@@ -7,12 +7,13 @@
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMNativeConstructorWrapper.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMVerseClass.h"
 
-inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName)
+inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VNativeConstructorWrapper* Wrapper)
 {
 	using namespace Verse;
 
@@ -43,6 +44,7 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 		{
 			VValue FieldValue = Field->Value.Get();
 			V_DIE_IF(FieldValue.IsCellOfType<VProcedure>());
+			// TODO: Bind to Wrapper?
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
 				// NOTE: (yiliang.siew) Update the function-without-`Self` to point to the current object instance.
@@ -50,13 +52,20 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
 				V_RETURN(Function->Bind(Context, Object));
 			}
-			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
+			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
 				V_RETURN(NativeFunction->Bind(Context, Object));
 			}
-			if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
+			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
-				V_RETURN(VAccessChain::New(Context, Accessor, Object));
+				if (Wrapper)
+				{
+					V_RETURN(VAccessChain::New(Context, Accessor, *Wrapper));
+				}
+				else
+				{
+					V_RETURN(VAccessChain::New(Context, Accessor, Object));
+				}
 			}
 			V_RETURN(FieldValue);
 		}

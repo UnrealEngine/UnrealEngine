@@ -106,7 +106,7 @@ public:
 
 	UClass* AsUEClassNullableUnsafeDoNotUse() const
 	{
-		UClass* Result = nullptr;
+		UStruct* Result = nullptr;
 		AutoRTFM::Open([&] {
 			FRunningContext Context = FRunningContextPromise{};
 			Context.EnterVM([&] {
@@ -114,12 +114,12 @@ public:
 				{
 					if (VClass* Class = Type->DynamicCast<VClass>())
 					{
-						Result = Class->GetOrCreateUEType<UClass>(Context);
+						Result = Class->GetOrCreateNativeType(Context);
 					}
 				}
 			});
 		});
-		return Result;
+		return Cast<UClass>(Result);
 	}
 
 	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }

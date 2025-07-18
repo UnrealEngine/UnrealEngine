@@ -2,6 +2,7 @@
 
 #include "UObject/VerseValueProperty.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -233,6 +234,7 @@ void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
 
 void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 Count) const
 {
+	const bool bWasClosed = AutoRTFM::IsClosed();
 	AutoRTFM::Open([&] {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < Count; Index++)
@@ -243,6 +245,27 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			// We only support this path during UE-style object construction from an archetype UObject.
 			// In that case, the destination is always a root and the source is either VValue() or concrete.
 			V_DIE_UNLESS(DestSlot.CanDefQuickly());
+
+			if (UNLIKELY(SrcSlot.IsRoot()))
+			{
+#if WITH_EDITORONLY_DATA
+				// IDOs do not run the Verse CDO constructor, so they see placeholders rather than VValue().
+				UClass* OwnerClass = GetOwnerClass();
+				if (OwnerClass && UE::StructIsInstanceDataObjectStruct(OwnerClass))
+				{
+					if (bWasClosed)
+					{
+						DestSlot.ResetTransactionally(Context, 0);
+					}
+					else
+					{
+						DestSlot.Reset(0);
+					}
+					continue;
+				}
+#endif
+				VERSE_UNREACHABLE();
+			}
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
 			if (Verse::VVar* SrcVar = SrcValue.DynamicCast<Verse::VVar>())
@@ -256,7 +279,7 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 				SrcValue = DestVar;
 			}
 
-			if (AutoRTFM::IsTransactional())
+			if (bWasClosed)
 			{
 				DestSlot.SetTransactionally(Context, SrcValue);
 			}
@@ -270,6 +293,7 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 
 void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
+	const bool bWasClosed = AutoRTFM::IsClosed();
 	AutoRTFM::Open([&] {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < ArrayDim; Index++)
@@ -452,7 +476,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 				{
 					Var->AddRef(Context);
 				}
-				if (AutoRTFM::IsTransactional())
+				if (bWasClosed)
 				{
 					Var->Set(Context, Verse::VValue::Melt(Context, Value));
 				}
@@ -469,7 +493,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 				{
 					Value.AsCell().AddRef(Context);
 				}
-				if (AutoRTFM::IsTransactional())
+				if (bWasClosed)
 				{
 					Slot.SetTransactionally(Context, Value);
 				}

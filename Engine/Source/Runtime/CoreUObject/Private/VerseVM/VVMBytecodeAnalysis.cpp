@@ -40,9 +40,6 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 			case EOpcode::JumpIfInitialized:
 				static_cast<FOpJumpIfInitialized&>(CurrentOp).ForEachJump(AddOffset);
 				break;
-			case EOpcode::JumpIfArchetype:
-				static_cast<FOpJumpIfArchetype&>(CurrentOp).ForEachJump(AddOffset);
-				break;
 			case EOpcode::Switch:
 				static_cast<FOpSwitch&>(CurrentOp).ForEachJump([&](TOperandRange<FLabelOffset> LabelOffsets, const TCHAR* Name) {
 					for (uint32 I = 0; I < LabelOffsets.Num; ++I)
@@ -65,6 +62,9 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 				break;
 			case EOpcode::Yield:
 				static_cast<FOpYield&>(CurrentOp).ForEachJump(AddOffset);
+				break;
+			case EOpcode::BeginDefaultConstructor:
+				static_cast<FOpBeginDefaultConstructor&>(CurrentOp).ForEachJump(AddOffset);
 				break;
 			default:
 				bHandled = false;
@@ -147,10 +147,6 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 				AppendSuccessor(FindBlock(static_cast<FOpJumpIfInitialized*>(LastOp)->JumpOffset.GetLabeledPC()));
 				AppendSuccessor(*CFG->Blocks[I + 1]); // Fall through to the next one.
 				break;
-			case EOpcode::JumpIfArchetype:
-				AppendSuccessor(FindBlock(static_cast<FOpJumpIfArchetype*>(LastOp)->JumpOffset.GetLabeledPC()));
-				AppendSuccessor(*CFG->Blocks[I + 1]); // Fall through to the next one.
-				break;
 			case EOpcode::Switch:
 			{
 				TOperandRange<FLabelOffset> LabelOffsets = static_cast<FOpSwitch*>(LastOp)->JumpOffsets;
@@ -161,6 +157,10 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 				break;
 			}
 			case EOpcode::EndTask:
+				break;
+			case EOpcode::BeginDefaultConstructor:
+				AppendSuccessor(FindBlock(static_cast<FOpBeginDefaultConstructor*>(LastOp)->OnDefaultSubObject.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]); // Fall through to the next one.
 				break;
 			default:
 				if (MightFallThrough(LastOp->Opcode))

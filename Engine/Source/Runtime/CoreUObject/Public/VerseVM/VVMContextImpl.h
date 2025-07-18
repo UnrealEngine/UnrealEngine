@@ -16,11 +16,11 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Function.h"
 #include "Templates/TypeCompatibleBytes.h"
+#include "VerseVM/VVMLocalAllocator.h"
 #include "VerseVM/VVMLog.h"
-
-#include "VVMLocalAllocator.h"
-#include "VVMMarkStack.h"
-#include "VVMSubspace.h"
+#include "VerseVM/VVMMarkStack.h"
+#include "VerseVM/VVMSubspace.h"
+#include "VerseVM/VVMValue.h"
 #include "pas_thread_local_cache_node_ue.h"
 #include "verse_heap_config_ue.h"
 #include "verse_heap_ue.h"
@@ -48,7 +48,6 @@ struct VFrame;
 struct VNativeFunction;
 struct VPackage;
 struct VTask;
-struct VValue;
 struct VWeakCellMap;
 
 template <typename T>
@@ -91,15 +90,19 @@ struct FNativeFrame
 {
 	VFailureContext* FailureContext;
 	VTask* Task;
+	FOp* AwaitPC;
+
+	VValue EffectToken;
+
 	const VNativeFunction* Callee;
 	const FOp* CallerPC;
 	VFrame* CallerFrame;
-	FOp* AwaitPC;
 	FNativeFrame* PreviousNativeFrame;
 
 	COREUOBJECT_API ~FNativeFrame();
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
+	COREUOBJECT_API bool IsCurrent(FRunningContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
@@ -429,7 +432,7 @@ struct FContextImpl
 		_CurrentTransaction = Transaction;
 	}
 
-	const FNativeFrame* NativeFrame() const
+	FNativeFrame* NativeFrame() const
 	{
 		return _NativeFrame;
 	}
@@ -437,13 +440,14 @@ struct FContextImpl
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void PushNativeFrame(
-		VFailureContext*,
-		const VNativeFunction* Callee,
-		const FOp*,
-		VFrame*,
-		VTask*,
+	auto PushNativeFrame(
+		VFailureContext* FailureContext,
+		VTask* Task,
 		FOp* AwaitPC,
+		VValue& EffectToken,
+		const VNativeFunction* Callee,
+		const FOp* CallerPC,
+		VFrame* CallerFrame,
 		const TFunctor&);
 
 	COREUOBJECT_API void StartComputationWatchdog();

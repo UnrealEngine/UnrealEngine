@@ -181,14 +181,7 @@ struct VClass : VNamedType
 
 	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-	COREUOBJECT_API UStruct* GetOrCreateNativeType(FRunningContext Context);
-
-	template <class StructType>
-	StructType* GetOrCreateUEType(FAllocationContext Context)
-	{
-		FRunningContext RunningContext = FRunningContextPromise{};
-		return CastChecked<StructType>(GetOrCreateNativeType(RunningContext));
-	}
+	COREUOBJECT_API UStruct* GetOrCreateNativeType(FRunningContext Context, bool bRequireConcreteEffectToken = true);
 
 	/**
 	   Creates a new class.
@@ -254,11 +247,11 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
+	VShape* BindNativeClass(FRunningContext Context, bool bImported);
 
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
-	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
+	void Prepare(FRunningContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
 
 	VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
@@ -267,7 +260,7 @@ private:
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
-	VValue ConstructNativeDefaultObject(FRunningContext Context);
+	void ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
 
 	EKind Kind;
 	EFlags Flags;

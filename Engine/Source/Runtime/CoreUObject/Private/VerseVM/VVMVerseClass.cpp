@@ -701,7 +701,8 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 				}
 			}
 			WrappedObject.SetEmergentType(Context, Verse::VEmergentType::New(Context, WrappedObject.GetEmergentType(), &CreatedFields));
-			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {/*SkipSupers = */ {}, /*SkipBlocks = */ {}});
+			Verse::VFunction::Args Arguments{/*CreateFieldToken = */ Verse::VValue::EffectDoneMarker(), /*SkipSupers = */ {}, /*SkipBlocks = */ {}};
+			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), MoveTemp(Arguments));
 		});
 	});
 	ensure(OpResult.IsReturn());

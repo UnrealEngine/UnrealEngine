@@ -26,7 +26,7 @@ struct VTupleType : VType
 	VUniqueString& GetMangledName() const { return *MangledName.Get(); }
 	TArrayView<TWriteBarrier<VValue>> GetElements() { return {Elements, NumElements}; }
 
-	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
+	UVerseStruct* GetOrCreateUStruct(FRunningContext Context, VPackage* Scope, bool bIsInstanced);
 	COREUOBJECT_API void AddUStruct(FAllocationContext, UPackage* Package, UVerseStruct* Struct);
 
 	COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
@@ -47,7 +47,7 @@ private:
 		}
 	}
 
-	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced);
+	COREUOBJECT_API UVerseStruct* CreateUStruct(FRunningContext Context, VPackage* Scope, bool bIsInstanced);
 
 	TWriteBarrier<VUniqueString> MangledName;
 
@@ -64,7 +64,7 @@ private:
 	TWriteBarrier<VValue> Elements[];
 };
 
-inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope, bool bIsInstanced)
+inline UVerseStruct* VTupleType::GetOrCreateUStruct(FRunningContext Context, VPackage* Scope, bool bIsInstanced)
 {
 	UPackage* Package = Scope->GetOrCreateUPackage(Context);
 	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Package}))

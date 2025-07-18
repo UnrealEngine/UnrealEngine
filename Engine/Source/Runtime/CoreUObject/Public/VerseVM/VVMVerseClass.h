@@ -25,8 +25,9 @@ class UClassCookedMetaData;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 namespace Verse
 {
+struct VNativeConstructorWrapper;
 struct VPackage;
-}
+} // namespace Verse
 #endif
 
 USTRUCT()
@@ -269,7 +270,7 @@ public:
 
 	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
-	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
+	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VNativeConstructorWrapper* Wrapper = nullptr);
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
 

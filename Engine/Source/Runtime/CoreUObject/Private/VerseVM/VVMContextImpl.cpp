@@ -809,6 +809,11 @@ void FNativeFrame::Start(FRunningContext Context) const
 	FailureContext->Transaction.Start(Context);
 }
 
+bool FNativeFrame::IsCurrent(FRunningContext Context) const
+{
+	return &FailureContext->Transaction == Context.CurrentTransaction();
+}
+
 void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 {
 	if (!FailureContext->Transaction.bHasAborted)

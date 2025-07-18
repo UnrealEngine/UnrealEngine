@@ -61,10 +61,10 @@ public:
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
-	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
+	virtual FProperty* CreateProperty(FRunningContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
 
 	// Validate property information during code generation
-	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
+	virtual bool ValidateProperty(FRunningContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
 
 	// Bind a native structure
 	virtual void TryBindVniType(VPackage* Scope, UStruct* Struct) = 0;
