@@ -14,12 +14,69 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
 #include "IDetailChildrenBuilder.h"
+#include "PropertyEditorClipboard.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "AnimDetailsValueCustomization"
 
 namespace UE::ControlRigEditor
 {
+	namespace Private
+	{
+		FAnimDetailsChildWidgetVisiblityHandler::FAnimDetailsChildWidgetVisiblityHandler(const TSharedRef<IPropertyHandle>& InStructPropertyHandle, const TArray<TWeakPtr<SWidget>>& InWeakWidgets)
+			: WeakStructPropertyHandle(InStructPropertyHandle)
+			, WeakWidgets(InWeakWidgets)
+		{
+			if (WeakWidgets.IsEmpty())
+			{
+				return;
+			}
+
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[this](float DeltaTime)
+				{
+					check(!WeakWidgets.IsEmpty());
+
+					const TSharedPtr<SWidget> FirstWidget = WeakWidgets[0].Pin();
+					if (!FirstWidget.IsValid())
+					{
+						return false;
+					}
+
+					if (!WeakStructPropertyHandle.IsValid())
+					{
+						return false;
+					}
+
+					const EVisibility Visibility = WeakStructPropertyHandle.Pin()->IsExpanded() ?
+						EVisibility::Visible :
+						EVisibility::Collapsed;
+
+					if (FirstWidget->GetVisibility() != Visibility)
+					{
+						for (const TWeakPtr<SWidget>& WeaWidget : WeakWidgets)
+						{
+							if (WeaWidget.IsValid())
+							{
+								WeaWidget.Pin()->SetVisibility(Visibility);
+							}
+						}
+					}
+
+					return true;
+				}
+			));
+		}
+
+		FAnimDetailsChildWidgetVisiblityHandler::~FAnimDetailsChildWidgetVisiblityHandler()
+		{
+			if (TickerHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			}
+		}
+	}
+
 	TSharedRef<IPropertyTypeCustomization> FAnimDetailsValueCustomization::MakeInstance()
 	{
 		return MakeShared<FAnimDetailsValueCustomization>();
@@ -40,8 +97,9 @@ namespace UE::ControlRigEditor
 		DetailBuilder = &CategoryBuilder.GetParentLayout();
 
 		StructPropertyHandle = InStructPropertyHandle;
-
+		
 		// Show custom children if expanded, allowing to select individual controls in the property name row
+		TArray<TWeakPtr<SWidget>> ChildContentWidgets;
 		for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
 		{
 			TSharedRef<IPropertyHandle> ChildHandle = SortedChildHandles[ChildIndex];
@@ -56,6 +114,13 @@ namespace UE::ControlRigEditor
 
 			const TSharedRef<SWidget> ValueWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
 			
+			// Handle visibilty for child content widgets. This is required so that  
+			// FAnimDetailsNavigableWidgetRegistry can find the right widget to navigate to.
+			if (const bool bCanBeExpanded = SortedChildHandles.Num() > 1)
+			{
+				ChildContentWidgets.Add(ValueWidget);
+			}
+
 			InStructBuilder.AddProperty(ChildHandle)
 				.CustomWidget()
 				.NameContent()
@@ -85,20 +150,52 @@ namespace UE::ControlRigEditor
 				[
 					ChildHandle->CreateDefaultPropertyButtonWidgets()
 				]
+				.CopyAction(
+					FUIAction(
+						FExecuteAction::CreateLambda([WeakChildHandle = ChildHandle->AsWeak()]
+							{
+								const TSharedPtr<IPropertyHandle> PropertyHandle = WeakChildHandle.IsValid() ? WeakChildHandle.Pin() : nullptr;
+
+								FString Value;
+								if (PropertyHandle.IsValid() &&
+									PropertyHandle->IsValidHandle() &&
+									PropertyHandle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+								{
+									FPropertyEditorClipboard::ClipboardCopy(*Value);
+								}
+							}),
+						FCanExecuteAction::CreateLambda([]()
+							{
+								return true;
+							})
+					)
+				)
 				.PasteAction(
 					FUIAction(
-						FExecuteAction::CreateLambda([]() 
-							{ 
-								checkNoEntry(); 
+						FExecuteAction::CreateLambda([WeakChildHandle = ChildHandle->AsWeak()]
+							{								
+								const TSharedPtr<IPropertyHandle> PropertyHandle = WeakChildHandle.IsValid() ? WeakChildHandle.Pin() : nullptr;
+
+								FString Value;
+								if (PropertyHandle.IsValid() &&
+									PropertyHandle->IsValidHandle())
+								{
+									FString ClipboardContent;
+									FPropertyEditorClipboard::ClipboardPaste(ClipboardContent);
+
+									PropertyHandle->SetValueFromFormattedString(ClipboardContent);
+								}
 							}),
-						FCanExecuteAction::CreateLambda([]() 
-							{ 
-								checkNoEntry(); 
-								return false; 
+						FCanExecuteAction::CreateLambda([]()
+							{
+								const bool bShiftDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+								return !bShiftDown;
 							})
 					)
 				);
 		}
+
+		Private::FAnimDetailsChildWidgetVisiblityHandler(InStructPropertyHandle, ChildContentWidgets);
 	}
 
 	void FAnimDetailsValueCustomization::MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& InRow)
@@ -150,8 +247,6 @@ namespace UE::ControlRigEditor
 			{
 				continue;
 			}
-
-			Property->SetPropertyFlags(CPF_TextExportTransient); // Hack to turn off shift copy/paste
 
 			const TSharedRef<SWidget> ChildWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
 

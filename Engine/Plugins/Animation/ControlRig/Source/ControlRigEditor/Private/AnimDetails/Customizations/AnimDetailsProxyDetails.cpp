@@ -101,8 +101,6 @@ namespace UE::ControlRigEditor
 				continue;
 			}
 
-			Property->SetPropertyFlags(CPF_TextExportTransient); // Hack to turn off shift copy/paste
-
 			uint32 NumChildren;
 			PropertyHandle->GetNumChildren(NumChildren);
 

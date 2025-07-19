@@ -94,7 +94,7 @@ namespace UE::ControlRigEditor
 		if (WeakProxyManager.IsValid() && WeakPropertyHandle.IsValid())
 		{
 			const bool bEnabled = CheckBoxState == ECheckBoxState::Checked;
-			UE::ControlRigEditor::FAnimDetailsMultiEditUtil::Get().MultiEditSet<bool>(*WeakProxyManager.Get(), bEnabled, WeakPropertyHandle.Pin().ToSharedRef());
+			UE::ControlRigEditor::FAnimDetailsMultiEditUtil::Get().MultiEditSet(*WeakProxyManager.Get(), bEnabled, WeakPropertyHandle.Pin().ToSharedRef());
 		}
 	}
 }

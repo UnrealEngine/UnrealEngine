@@ -62,6 +62,9 @@ namespace UE::ControlRigEditor
 		/** Constructs this widget. Edits the provided property handle */
 		void Construct(const FArguments& InArgs, const TSharedRef<IPropertyHandle>& InPropertyHandle);
 
+		/** Sets the currently displayed text */
+		void SetDisplayText(const FText& Text);
+
 		/** Builds a text label */
 		static TSharedRef<SWidget> BuildLabel(TAttribute<FText> LabelText, const FSlateColor& ForegroundColor, const FSlateColor& BackgroundColor)
 		{
@@ -132,6 +135,9 @@ namespace UE::ControlRigEditor
 
 		/** The displayed property */
 		TWeakPtr<IPropertyHandle> WeakPropertyHandle;
+
+		/** The current display text */
+		FText DisplayText;
 
 		/** Timer handle for the refresh methods */
 		FTimerHandle RefreshTimerHandle;

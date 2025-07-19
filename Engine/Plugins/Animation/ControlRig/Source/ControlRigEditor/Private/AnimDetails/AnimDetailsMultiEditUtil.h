@@ -31,24 +31,26 @@ namespace UE::ControlRigEditor
 		void Leave(const TWeakPtr<IPropertyHandle>& WeakPropertyHandle);
 
 		/** 
-		 * Sets a value to all selected properties that joined this multi edit util. 
+		 * Sets a value to all selected properties that joined this multi edit util. Supports math operations.
 		 * 
 		 * @param ProxyManager			The proxy manager that owns the proxies and their properties
-		 * @param Value					The value to set for the properties
+		 * @param StringValue			The value to set for the properties
 		 * @param InstigatorProperty	The property that instigated this change
 		¨*/
-		template <typename ValueType>
+		template <typename ValueType> 
 		void MultiEditSet(const UAnimDetailsProxyManager& ProxyManager, const ValueType Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
 
 		/**
-		 * Applies a math operation to all selected properties that joined this multi edit util.
+		 * Sets a value to all selected properties that joined this multi edit util. Supports math operations.
 		 *
 		 * @param ProxyManager			The proxy manager that owns the proxies and their properties
-		 * @param MathOperation			The math operation to perform.
+		 * @param Expression			The mathematical expression to apply for the properties
 		 * @param InstigatorProperty	The property that instigated this change
+		 * 
+		 * @return						True if a math operation was successfully applied.
 		¨*/
 		template <typename ValueType>
-		void MultiEditMath(const UAnimDetailsProxyManager& ProxyManager, const FAnimDetailsMathOperation<ValueType>& MathOperation, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+		bool MultiEditMath(const UAnimDetailsProxyManager& ProxyManager, FString Expression, const TSharedRef<IPropertyHandle>& InstigatorProperty);
 
 		/** 
 		 * Applies a delta to all selected properties that joined this multi edit util. 

@@ -2,7 +2,6 @@
 
 #include "SAnimDetailsValueNumeric.h"
 
-#include "AnimDetails/AnimDetailsMathOperation.h"
 #include "AnimDetails/AnimDetailsMultiEditUtil.h"
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSettings.h"
@@ -119,46 +118,27 @@ namespace UE::ControlRigEditor
 		: public TDefaultNumericTypeInterface<NumericType>
 	{
 	public:
-		/** Constructs this type interface with a multi-edit context */
-		TAnimDetailsNumericTypeInterface(const TWeakObjectPtr<UAnimDetailsProxyManager>& InProxyManager, const TWeakPtr<IPropertyHandle>& InPropertyHandle)
-			: WeakPropertyHandle(InPropertyHandle)
-			, WeakProxyManager(InProxyManager)
+		/** Constructs this type interface */
+		TAnimDetailsNumericTypeInterface(const TSharedRef<SAnimDetailsValueNumeric<NumericType>>& InValueWidget)
+			: WeakValueWidget(InValueWidget)
 		{}
 
 		//~ Begin TDefaultNumericTypeInterface interface
 		virtual TOptional<NumericType> FromString(const FString& InString, const NumericType& InExistingValue) override
 		{
-			using namespace UE::ControlRigEditor;
-
-			const TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
-			if (WeakProxyManager.IsValid() && PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
+			if (!WeakValueWidget.IsValid())
 			{
-				NumericType Value;
-				if (const TOptional<FAnimDetailsMathOperation<NumericType>> OptionalMathOperation = FAnimDetailsMathParser::FromString<NumericType>(InString))
-				{
-					FAnimDetailsMultiEditUtil::Get().MultiEditMath(*WeakProxyManager.Get(), OptionalMathOperation.GetValue(), PropertyHandle.ToSharedRef());
-				}
-				else if (LexTryParseString(Value, *InString))
-				{
-					FAnimDetailsMultiEditUtil::Get().MultiEditSet(*WeakProxyManager.Get(), Value, PropertyHandle.ToSharedRef());
-				}
-				NumericType NewValue;
-				if (PropertyHandle->GetValue(NewValue) == FPropertyAccess::Success)
-				{
-					return NewValue;
-				}
+				return TOptional<NumericType>();
 			}
-
-			return TOptional<NumericType>();
+			WeakValueWidget.Pin()->SetDisplayText(FText::FromString(InString));
+			
+			return TDefaultNumericTypeInterface<NumericType>::FromString(InString, InExistingValue);
 		}
 		//~ End TDefaultNumericTypeInterface interface
 
 	private:
 		/** The weak property to operate on */
-		const TWeakPtr<IPropertyHandle> WeakPropertyHandle;
-
-		/** The weak proxy manager that owns the property */
-		const TWeakObjectPtr<UAnimDetailsProxyManager> WeakProxyManager;
+		const TWeakPtr<SAnimDetailsValueNumeric<NumericType>> WeakValueWidget;
 	};
 
 
@@ -188,7 +168,7 @@ namespace UE::ControlRigEditor
 		LabelLocation = InArgs._LabelLocation;
 		LabelPadding = InArgs._LabelPadding;
 
-		TypeInterface = MakeShared<TAnimDetailsNumericTypeInterface<NumericType>>(ProxyManager, InPropertyHandle);
+		TypeInterface = MakeShared<TAnimDetailsNumericTypeInterface<NumericType>>(SharedThis(this));
 
 		ForceRefresh();
 
@@ -266,6 +246,7 @@ namespace UE::ControlRigEditor
 			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 			.Value(this, &SAnimDetailsValueNumeric<NumericType>::GetValue)
 			.OnGetDisplayValue(this, &SAnimDetailsValueNumeric<NumericType>::OnGetDisplayValue)
+			.OnEditEditableText(this, &SAnimDetailsValueNumeric<NumericType>::OnGetDisplayValue)
 			.OnValueChanged(this, &SAnimDetailsValueNumeric<NumericType>::OnValueChanged)
 			.OnValueCommitted(this, &SAnimDetailsValueNumeric<NumericType>::OnValueCommitted)
 			.OnBeginSliderMovement(this, &SAnimDetailsValueNumeric<NumericType>::OnBeginSliderMovement)
@@ -283,6 +264,7 @@ namespace UE::ControlRigEditor
 			.SliderExponent(PropertyMetaData.SliderExponent)
 			.Delta(PropertyMetaData.Delta)
 			.LinearDeltaSensitivity(1)
+			.ClearKeyboardFocusOnCommit(true)
 			.TypeInterface(TypeInterface);
 
 		NavigableWidgetRegistrar.Register(*ProxyManager, SpinBox.ToSharedRef());
@@ -340,6 +322,12 @@ namespace UE::ControlRigEditor
 		[
 			ContentBox
 		];
+	}
+
+	template <typename NumericType>
+	void SAnimDetailsValueNumeric<NumericType>::SetDisplayText(const FText& Text)
+	{
+		DisplayText = Text;
 	}
 
 	template <typename NumericType>
@@ -438,11 +426,22 @@ namespace UE::ControlRigEditor
 	template <typename NumericType>
 	void SAnimDetailsValueNumeric<NumericType>::OnValueCommitted(NumericType Value, ETextCommit::Type CommitType)
 	{
-		// Note setters and math are handled in the numeric type interface
 		if (bIsUsingSlider)
 		{
 			constexpr bool bInteractive = false;
 			MultiEditChangePropertyValue(Value, bInteractive);
+		}
+		else if (WeakPropertyHandle.IsValid())
+		{
+			const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
+
+			// When pressing enter, two commit calls will occur, one with ETextCommit::OnEnter 
+			// and one with ETextCommit::OnCleared. Only handle the later that is raised in any case.
+			if (CommitType != ETextCommit::OnEnter &&
+				!FAnimDetailsMultiEditUtil::Get().MultiEditMath<NumericType>(*WeakProxyManager.Get(), DisplayText.ToString(), PropertyHandle))
+			{
+				FAnimDetailsMultiEditUtil::Get().MultiEditSet(*WeakProxyManager.Get(), Value, PropertyHandle);
+			}
 		}
 	}
 

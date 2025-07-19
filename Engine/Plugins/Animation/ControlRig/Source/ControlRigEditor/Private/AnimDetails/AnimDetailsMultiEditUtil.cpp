@@ -9,8 +9,8 @@
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
-#include "AnimDetailsMathOperation.h"
 #include "Editor.h"
+#include "Math/BasicMathExpressionEvaluator.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 
@@ -50,63 +50,6 @@ namespace UE::ControlRigEditor
 					EPropertyChangeType::ValueSet;
 
 				 PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-			}
-		}
-
-		/** Applies a math operation to the property */
-		template <typename ValueType>
-		static void ApplyMathOperation(const TSharedRef<IPropertyHandle>& PropertyHandle, FAnimDetailsMathOperation<ValueType> MathOperation)
-		{
-			TArray<FString> PerObjectValues;
-			if (PropertyHandle->GetPerObjectValues(PerObjectValues) == FPropertyAccess::Success)
-			{
-				for (int32 ValueIndex = 0; ValueIndex < PerObjectValues.Num(); ++ValueIndex)
-				{
-					ValueType LHSValue;
-					TTypeFromString<ValueType>::FromString(LHSValue, *PerObjectValues[ValueIndex]);
-
-					switch (MathOperation.MathOperator)
-					{
-					case EAnimDetailsMathOperator::Add:
-						LHSValue += MathOperation.RHSValue;
-						break;
-
-					case EAnimDetailsMathOperator::Substract:
-						LHSValue -= MathOperation.RHSValue;
-						break;
-
-					case EAnimDetailsMathOperator::Multiply:
-						LHSValue *= MathOperation.RHSValue;
-						break;
-
-					case EAnimDetailsMathOperator::Divide:
-
-						// Avoid divisions by zero
-						if constexpr (std::is_floating_point_v<ValueType>)
-						{
-							if (FMath::IsNearlyEqual(MathOperation.RHSValue, 0.f))
-							{
-								return;
-							}
-						}
-						else if (MathOperation.RHSValue == 0)
-						{
-							return;
-						}
-
-						LHSValue /= MathOperation.RHSValue;
-						break;
-
-					default:
-						checkf(0, TEXT("Unhandled enum value"));
-					}
-
-					PerObjectValues[ValueIndex] = TTypeToString<ValueType>::ToSanitizedString(LHSValue);
-				}
-
-				PropertyHandle->NotifyPreChange();
-				PropertyHandle->SetPerObjectValues(PerObjectValues);
-				PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 			}
 		}
 	}
@@ -204,58 +147,81 @@ namespace UE::ControlRigEditor
 		for (const TSharedRef<IPropertyHandle>& PropertyHandle : GetPropertiesBeingEdited<ValueType>(ProxyManager, InstigatorProperty))
 		{
 			PropertyHandle->NotifyPreChange();
+
 			PropertyHandle->SetValue(Value);
+
 			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		}
 	}
 
-	template void FAnimDetailsMultiEditUtil::MultiEditSet(const UAnimDetailsProxyManager& ProxyManager, const double Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
-	template void FAnimDetailsMultiEditUtil::MultiEditSet(const UAnimDetailsProxyManager& ProxyManager, const int64 Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
-	template void FAnimDetailsMultiEditUtil::MultiEditSet(const UAnimDetailsProxyManager& ProxyManager, const bool Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+	template void FAnimDetailsMultiEditUtil::MultiEditSet<double>(const UAnimDetailsProxyManager& ProxyManager, const double Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+	template void FAnimDetailsMultiEditUtil::MultiEditSet<int64>(const UAnimDetailsProxyManager& ProxyManager, const int64 Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+	template void FAnimDetailsMultiEditUtil::MultiEditSet<bool>(const UAnimDetailsProxyManager& ProxyManager, const bool Value, const TSharedRef<IPropertyHandle>& InstigatorProperty);
 
 	template <typename ValueType>
-	void FAnimDetailsMultiEditUtil::MultiEditMath(
-		const UAnimDetailsProxyManager& ProxyManager, 
-		const FAnimDetailsMathOperation<ValueType>& MathOperation, 
+	bool FAnimDetailsMultiEditUtil::MultiEditMath(
+		const UAnimDetailsProxyManager& ProxyManager,
+		FString Expression,
 		const TSharedRef<IPropertyHandle>& InstigatorProperty)
 	{
-		if (!ensureMsgf(MathOperation.MathOperator != EAnimDetailsMathOperator::None, TEXT("Unexpected trying to perform a math operation but no operator is defined")))
+		// Plain numeric values are considered valid mathematical expressions by FBasicMathExpressionEvaluator.
+		// Don't handle these here. Instead these should be set with MultiEditSet.
+		if (Expression.IsNumeric())
 		{
-			return;
+			return false;
 		}
 
-		const FScopedTransaction ScopedTransaction(LOCTEXT("MultiEditMathTransaction", "Set Property Value"));
+		TMap<TSharedRef<IPropertyHandle>, TArray<double>> PropertyToPerObjectValuesMap;
+
+		const FBasicMathExpressionEvaluator Parser;
 
 		for (const TSharedRef<IPropertyHandle>& PropertyHandle : GetPropertiesBeingEdited<ValueType>(ProxyManager, InstigatorProperty))
 		{
-			const FFieldClass* PropertyClass = PropertyHandle->GetPropertyClass();
+			TArray<double>& PerObjectValues = PropertyToPerObjectValuesMap.Add(PropertyHandle);
+			TArray<FString> PerObjectValueStrings;
+			if (PropertyHandle->GetPerObjectValues(PerObjectValueStrings) == FPropertyAccess::Success)
+			{
+				for (int32 ValueIndex = 0; ValueIndex < PerObjectValueStrings.Num(); ++ValueIndex)
+				{
+					ValueType OldValue;
+					TTypeFromString<ValueType>::FromString(OldValue, *PerObjectValueStrings[ValueIndex]);
 
-			if constexpr (std::is_floating_point_v<ValueType>)
-			{
-				if (PropertyClass == FDoubleProperty::StaticClass())
-				{
-					PropertyUtils::ApplyMathOperation<double>(PropertyHandle, MathOperation);
+					const TValueOrError<double, FExpressionError> ValueOrError = Parser.Evaluate(*Expression, OldValue);
+					if (const double* ValuePtr = ValueOrError.TryGetValue())
+					{
+						PerObjectValues.Add(*ValuePtr);
+					}
+					else
+					{
+						// Does not evaulate to a math expression
+						return false;
+					}
 				}
-			}
-			else if constexpr (std::is_integral_v<ValueType>)
-			{
-				if (PropertyClass == FInt64Property::StaticClass())
-				{
-					PropertyUtils::ApplyMathOperation<int64>(PropertyHandle, MathOperation);
-				}
-			}
-			else
-			{
-				[] <bool SupportedType = false>()
-				{
-					static_assert(SupportedType, "Unsupported type in FAnimDetailsMultiEditUtil.");
-				}();
 			}
 		}
-	}
 
-	template void FAnimDetailsMultiEditUtil::MultiEditMath(const UAnimDetailsProxyManager& ProxyManager, const FAnimDetailsMathOperation<double>& MathOperation, const TSharedRef<IPropertyHandle>& InstigatorProperty);
-	template void FAnimDetailsMultiEditUtil::MultiEditMath(const UAnimDetailsProxyManager& ProxyManager, const FAnimDetailsMathOperation<int64>& MathOperation, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+		// Apply a math operation if the string could be parsed as such
+		for (const TTuple<TSharedRef<IPropertyHandle>, TArray<double>>& PropertyToPerObjectValuesPair : PropertyToPerObjectValuesMap)
+		{
+			TArray<FString> PerObjectValueStrings;
+			Algo::Transform(PropertyToPerObjectValuesPair.Value, PerObjectValueStrings,
+				[](const double& Value)
+				{
+					return TTypeToString<ValueType>::ToSanitizedString(Value);
+				});
+
+			PropertyToPerObjectValuesPair.Key->NotifyPreChange();
+
+			PropertyToPerObjectValuesPair.Key->SetPerObjectValues(PerObjectValueStrings);
+
+			PropertyToPerObjectValuesPair.Key->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+
+		return true;
+	}
+	
+	template bool FAnimDetailsMultiEditUtil::MultiEditMath<double>(const UAnimDetailsProxyManager& ProxyManager, FString StringValue, const TSharedRef<IPropertyHandle>& InstigatorProperty);
+	template bool FAnimDetailsMultiEditUtil::MultiEditMath<int64>(const UAnimDetailsProxyManager& ProxyManager, FString StringValue, const TSharedRef<IPropertyHandle>& InstigatorProperty);
 
 	template <typename ValueType>
 	void FAnimDetailsMultiEditUtil::MultiEditChange(

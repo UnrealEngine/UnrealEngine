@@ -38,32 +38,19 @@ namespace UE::ControlRigEditor
 
 	bool FAnimDetailsNavigableWidgetRegistry::IsWidgetVisible(const TSharedRef<SWidget>& Widget) const
 	{
-		if (Widget->GetVisibility() == EVisibility::Collapsed ||
-			Widget->GetVisibility() == EVisibility::Hidden)
-		{
-			return false;
-		}
-
-		// In some cases details views just minimize their children, but don't flag them hidden or collapsed
-		if (Widget->GetCachedGeometry().GetAbsoluteSize().IsNearlyZero())
-		{
-			return false;
-		}
-
-		// In some cases details views just remove their widgets from the window, but don't flag them hidden or collapsed
-		const TSharedPtr<SWidget> ActiveTopLevelWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
-		TSharedPtr<SWidget> VisibilityTestWidget = Widget->GetParentWidget();
+		TSharedPtr<SWidget> VisibilityTestWidget = Widget;
 		while (VisibilityTestWidget.IsValid())
 		{
-			if (VisibilityTestWidget == ActiveTopLevelWindow)
+			if (VisibilityTestWidget->GetVisibility() == EVisibility::Collapsed ||
+				VisibilityTestWidget->GetVisibility() == EVisibility::Hidden)
 			{
-				return true;
+				return false;
 			}
 
 			VisibilityTestWidget = VisibilityTestWidget->GetParentWidget();
 		}
 
-		return false;
+		return true;
 	}
 
 	void FAnimDetailsNavigableWidgetRegistry::Register(const TSharedRef<SWidget>& InWidget)
