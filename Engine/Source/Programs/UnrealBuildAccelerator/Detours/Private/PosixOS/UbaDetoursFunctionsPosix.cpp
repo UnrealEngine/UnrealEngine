@@ -603,7 +603,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 
 	if (fo->closeId)
 	{
-		fi.size = lseek(fd, 0, SEEK_END) // is this safe? not sure about fflush and user space FILE* streams
+		fi.size = lseek(fd, 0, SEEK_END); // is this safe? not sure about fflush and user space FILE* streams
 		fi.created = true; // TODO: Should be set earlier
 		closeGuard.Execute();
 		//for (auto& kv : g_fileHandles)
