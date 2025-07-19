@@ -90,6 +90,14 @@ namespace CurveViewConstants
 	constexpr float HoverProximityThresholdPx = 5.f;
 }
 
+#if WITH_EDITOR
+#include "Editor/EditorEngine.h"
+#include "EngineUtils.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
+#endif // WITH_EDITOR
+
+
 #define LOCTEXT_NAMESPACE "SInteractiveCurveEditorView"
 
 TUniquePtr<ICurveEditorKeyDragOperation> CreateKeyDrag(ECurvePointType KeyType)
@@ -1750,6 +1758,20 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 	}
 
 	return FReply::Unhandled();
+}
+
+void SInteractiveCurveEditorView::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
+#if WITH_EDITOR
+	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	{
+		if (!HasMouseCapture())
+		{
+			DragOperation.Reset();
+		}
+	});
+#endif
 }
 
 FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
