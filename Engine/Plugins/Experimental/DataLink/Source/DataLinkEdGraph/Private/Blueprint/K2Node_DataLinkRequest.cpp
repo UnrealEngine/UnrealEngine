@@ -21,26 +21,6 @@ const FLazyName UK2Node_DataLinkRequest::PN_DataLinkSinkProvider = TEXT("DataLin
 const FLazyName UK2Node_DataLinkRequest::PN_Success = TEXT("Success");
 const FLazyName UK2Node_DataLinkRequest::PN_Failure = TEXT("Failure");
 
-UEdGraphPin* UK2Node_DataLinkRequest::GetDataLinkInstancePin() const
-{
-	return FindPinChecked(UK2Node_DataLinkRequest::PN_DataLinkInstance, EGPD_Input);
-}
-
-UEdGraphPin* UK2Node_DataLinkRequest::GetExecutionContextPin() const
-{
-	return FindPinChecked(UK2Node_DataLinkRequest::PN_ExecutionContext, EGPD_Input);
-}
-
-UEdGraphPin* UK2Node_DataLinkRequest::GetDataLinkSinkProviderPin() const
-{
-	return FindPinChecked(UK2Node_DataLinkRequest::PN_DataLinkSinkProvider, EGPD_Input);
-}
-
-UEdGraphPin* UK2Node_DataLinkRequest::GetOutputPin() const
-{
-	return FindPinChecked(UDataLinkEdNode::PN_Output, EGPD_Output);
-}
-
 void UK2Node_DataLinkRequest::AllocateDefaultPins()
 {
 	Super::AllocateDefaultPins();
@@ -53,7 +33,7 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 	ThenPin->PinToolTip = TEXT("For execution that needs to happen immediately without waiting for a response.");
 
 	// Success Pin
-	UEdGraphPin* const SuccessPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UK2Node_DataLinkRequest::PN_Success);
+	UEdGraphPin* const SuccessPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, PN_Success);
 	SuccessPin->PinFriendlyName = LOCTEXT("SuccessPinLabel", "Output Data");
 	SuccessPin->PinToolTip = TEXT("Called when the execution received and processed data successfully");
 
@@ -61,15 +41,15 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, FInstancedStruct::StaticStruct(), UDataLinkEdNode::PN_Output);
 
 	// Failure pin
-	UEdGraphPin* const FailurePin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UK2Node_DataLinkRequest::PN_Failure);
+	UEdGraphPin* const FailurePin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, PN_Failure);
 	FailurePin->PinFriendlyName = LOCTEXT("FailurePinLabel", "Data Link Failed");
 	FailurePin->PinToolTip = TEXT("Called when the execution failed and no data will be received");
 
 	// Create Data Link Instance Pin
-	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, FDataLinkInstance::StaticStruct(), UK2Node_DataLinkRequest::PN_DataLinkInstance);
+	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, FDataLinkInstance::StaticStruct(), PN_DataLinkInstance);
 
 	// Create Execution Context Pin
-	if (UEdGraphPin* ExecutionContextPin = CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Object, UObject::StaticClass(), UK2Node_DataLinkRequest::PN_ExecutionContext))
+	if (UEdGraphPin* ExecutionContextPin = CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Object, UObject::StaticClass(), PN_ExecutionContext))
 	{
 		// Prevent user from editing default value (i.e. hiding the object dropdown as option).
 		ExecutionContextPin->bDefaultValueIsIgnored = true;
@@ -77,7 +57,7 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 	}
 
 	// Create Data Link Sink Provider Pin
-	if (UEdGraphPin* SinkProviderPin = CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Interface, UDataLinkSinkProvider::StaticClass(), UK2Node_DataLinkRequest::PN_DataLinkSinkProvider))
+	if (UEdGraphPin* SinkProviderPin = CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Interface, UDataLinkSinkProvider::StaticClass(), PN_DataLinkSinkProvider))
 	{
 		// Prevent user from editing default value (i.e. hiding the object dropdown as option).
 		SinkProviderPin->bDefaultValueIsIgnored = true;
@@ -107,6 +87,23 @@ FText UK2Node_DataLinkRequest::GetNodeTitle(ENodeTitleType::Type InTitleType) co
 	return LOCTEXT("NodeTitle", "Execute Data Link");
 }
 
+bool UK2Node_DataLinkRequest::IsDeprecated() const
+{
+	return true;
+}
+
+FEdGraphNodeDeprecationResponse UK2Node_DataLinkRequest::GetDeprecationResponse(EEdGraphNodeDeprecationType InDeprecationType) const
+{
+	if (InDeprecationType == EEdGraphNodeDeprecationType::NodeTypeIsDeprecated)
+	{
+		FEdGraphNodeDeprecationResponse Response;
+		Response.MessageType = EEdGraphNodeDeprecationMessageType::Warning;
+		Response.MessageText = LOCTEXT("NodeDeprecated_Warning", "@@ is deprecated. Prefer creating a Data Link Executor Object and using that instead.");
+		return Response;
+	}
+	return Super::GetDeprecationResponse(InDeprecationType);
+}
+
 void UK2Node_DataLinkRequest::ExpandNode(FKismetCompilerContext& InCompilerContext, UEdGraph* InSourceGraph)
 {
 	UK2Node_AsyncDataLinkRequest* AsyncRequestNode = InCompilerContext.SpawnIntermediateNode<UK2Node_AsyncDataLinkRequest>(this, InSourceGraph);
@@ -114,10 +111,10 @@ void UK2Node_DataLinkRequest::ExpandNode(FKismetCompilerContext& InCompilerConte
 
 	InCompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *AsyncRequestNode->GetExecPin());
 	InCompilerContext.MovePinLinksToIntermediate(*GetThenPin(), *AsyncRequestNode->GetThenPin());
-	InCompilerContext.MovePinLinksToIntermediate(*GetDataLinkInstancePin(), *AsyncRequestNode->GetDataLinkInstancePin());
-	InCompilerContext.MovePinLinksToIntermediate(*GetExecutionContextPin(), *AsyncRequestNode->GetExecutionContextPin());
-	InCompilerContext.MovePinLinksToIntermediate(*GetDataLinkSinkProviderPin(), *AsyncRequestNode->GetDataLinkSinkProviderPin());
-	InCompilerContext.MovePinLinksToIntermediate(*GetOutputPin(), *AsyncRequestNode->GetOutputDataPin());
+	InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(PN_DataLinkInstance, EGPD_Input), *AsyncRequestNode->GetDataLinkInstancePin());
+	InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(PN_ExecutionContext, EGPD_Input), *AsyncRequestNode->GetExecutionContextPin());
+	InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(PN_DataLinkSinkProvider, EGPD_Input), *AsyncRequestNode->GetDataLinkSinkProviderPin());
+	InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(UDataLinkEdNode::PN_Output, EGPD_Output), *AsyncRequestNode->GetOutputDataPin());
 
 	UEnum* const ResultEnum = StaticEnum<EDataLinkExecutionResult>();
 
@@ -140,8 +137,8 @@ void UK2Node_DataLinkRequest::ExpandNode(FKismetCompilerContext& InCompilerConte
 		UEdGraphPin* SuccessOutputPin = SwitchNode->FindPinChecked(ResultEnum->GetNameStringByValue(static_cast<uint64>(EDataLinkExecutionResult::Succeeded)), EGPD_Output);
 		UEdGraphPin* FailureOutputPin = SwitchNode->FindPinChecked(ResultEnum->GetNameStringByValue(static_cast<uint64>(EDataLinkExecutionResult::Failed)), EGPD_Output);
 
-		InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(UK2Node_DataLinkRequest::PN_Success), *SuccessOutputPin);
-		InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(UK2Node_DataLinkRequest::PN_Failure), *FailureOutputPin);
+		InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(PN_Success), *SuccessOutputPin);
+		InCompilerContext.MovePinLinksToIntermediate(*FindPinChecked(PN_Failure), *FailureOutputPin);
 	}
 
 	BreakAllNodeLinks();

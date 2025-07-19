@@ -5,9 +5,11 @@
 
 UK2Node_AsyncDataLinkRequest::UK2Node_AsyncDataLinkRequest()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ProxyFactoryFunctionName = GET_FUNCTION_NAME_CHECKED(UDataLinkRequestProxy, CreateRequestProxy);
 	ProxyFactoryClass = UDataLinkRequestProxy::StaticClass();
 	ProxyClass = UDataLinkRequestProxy::StaticClass();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UEdGraphPin* UK2Node_AsyncDataLinkRequest::GetDataLinkInstancePin() const

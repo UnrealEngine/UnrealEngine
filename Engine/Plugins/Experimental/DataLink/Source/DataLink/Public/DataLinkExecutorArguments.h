@@ -21,6 +21,8 @@ public:
 
 #if WITH_DATALINK_CONTEXT
 	/** Added context information of the execution */
+	DATALINK_API FDataLinkExecutorArguments&& SetContextName(const FString& InContextName);
+	/** Added context information of the execution */
 	DATALINK_API FDataLinkExecutorArguments&& SetContextName(FString&& InContextName);
 #endif
 

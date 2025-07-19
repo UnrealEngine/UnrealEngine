@@ -7,6 +7,7 @@
 #include "DataLinkExecutorArguments.h"
 #include "DataLinkUtils.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UDataLinkRequestProxy* UDataLinkRequestProxy::CreateRequestProxy(FDataLinkInstance InDataLinkInstance, UObject* InExecutionContext, TScriptInterface<IDataLinkSinkProvider> InDataLinkSinkProvider)
 {
 	UDataLinkRequestProxy* RequestProxy = NewObject<UDataLinkRequestProxy>();
@@ -14,6 +15,7 @@ UDataLinkRequestProxy* UDataLinkRequestProxy::CreateRequestProxy(FDataLinkInstan
 	RequestProxy->ProcessRequest(MoveTemp(InDataLinkInstance), InExecutionContext, InDataLinkSinkProvider);
 	return RequestProxy;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UDataLinkRequestProxy::ProcessRequest(FDataLinkInstance&& InDataLinkInstance, UObject* InExecutionContext, TScriptInterface<IDataLinkSinkProvider> InDataLinkSinkProvider)
 {
@@ -23,7 +25,9 @@ void UDataLinkRequestProxy::ProcessRequest(FDataLinkInstance&& InDataLinkInstanc
 #endif
 		.SetContextObject(InExecutionContext)
 		.SetSink(UE::DataLink::TryGetSink(InDataLinkSinkProvider))
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.SetOnOutputData(FOnDataLinkOutputData::CreateUObject(this, &UDataLinkRequestProxy::OnOutputDataReceived)));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Delay execution by 1 frame. This is so that even for executions that finish immediately,
 	// the Async Call blueprint script still has chance to get the returned Proxy and listen to execution finished event

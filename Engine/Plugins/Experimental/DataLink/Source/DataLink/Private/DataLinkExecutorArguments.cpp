@@ -14,6 +14,12 @@ FDataLinkExecutorArguments::FDataLinkExecutorArguments(FDataLinkInstance&& InIns
 }
 
 #if WITH_DATALINK_CONTEXT
+FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetContextName(const FString& InContextName)
+{
+	ContextName = InContextName;
+	return MoveTemp(*this);
+}
+
 FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetContextName(FString&& InContextName)
 {
 	ContextName = MoveTemp(InContextName);
