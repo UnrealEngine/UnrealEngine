@@ -6,7 +6,7 @@
 #include "SceneStatePropertyReference.h"
 #include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskInstance.h"
-#include "SceneStateDataLinkRequestTask.generated.h"
+#include "SceneStateRunDataLinkTask.generated.h"
 
 class FDataLinkExecutor;
 class UDataLinkGraph;
@@ -47,8 +47,9 @@ struct FSceneStateDataLinkRequestTaskInstance : public FSceneStateTaskInstance
 	TSharedPtr<FDataLinkExecutor> Executor;
 };
 
-USTRUCT(DisplayName="Data Link Request", Category="Data Link", meta=(ToolTip="Requests data via a Data Link Graph"))
-struct FSceneStateDataLinkRequestTask : public FSceneStateTask
+/** Runs a Data Link Graph and writes the result to the Output Target */
+USTRUCT(DisplayName="Run Data Link", Category="Data Link")
+struct FSceneStateRunDataLinkTask : public FSceneStateTask
 {
 	GENERATED_BODY()
 

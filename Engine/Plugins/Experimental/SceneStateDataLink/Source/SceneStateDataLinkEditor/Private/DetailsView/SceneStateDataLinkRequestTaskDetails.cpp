@@ -7,7 +7,7 @@
 #include "PropertyHandle.h"
 #include "SceneStateBlueprintEditorUtils.h"
 #include "SceneStateBlueprintEditorUtils.h"
-#include "SceneStateDataLinkRequestTask.h"
+#include "SceneStateRunDataLinkTask.h"
 
 namespace UE::SceneStateDataLink
 {

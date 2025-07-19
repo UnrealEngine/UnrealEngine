@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneStateDataLinkRequestTask.h"
+#include "SceneStateRunDataLinkTask.h"
 #include "DataLinkExecutor.h"
 #include "DataLinkExecutorArguments.h"
 #include "DataLinkGraph.h"
@@ -20,19 +20,19 @@ FDataLinkInstance FSceneStateDataLinkRequestTaskInstance::CreateDataLinkInstance
 }
 
 #if WITH_EDITOR
-const UScriptStruct* FSceneStateDataLinkRequestTask::OnGetTaskInstanceType() const
+const UScriptStruct* FSceneStateRunDataLinkTask::OnGetTaskInstanceType() const
 {
 	return FInstanceDataType::StaticStruct();
 }
 
-void FSceneStateDataLinkRequestTask::OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const
+void FSceneStateRunDataLinkTask::OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const
 {
 	FInstanceDataType& TaskInstance = InTaskInstance.Get<FInstanceDataType>();
 	UE::DataLink::SetInputData(TaskInstance.DataLinkGraph, TaskInstance.InputData);
 }
 #endif
 
-void FSceneStateDataLinkRequestTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
+void FSceneStateRunDataLinkTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
 	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 
@@ -43,13 +43,13 @@ void FSceneStateDataLinkRequestTask::OnStart(const FSceneStateExecutionContext& 
 		.SetContextName(InContext.GetExecutionContextName())
 #endif
 		.SetContextObject(InContext.GetContextObject())
-		.SetOnOutputData(FOnDataLinkOutputData::CreateStatic(&FSceneStateDataLinkRequestTask::OnOutputData, TaskExecutionContext))
-		.SetOnFinished(FOnDataLinkExecutionFinished::CreateStatic(&FSceneStateDataLinkRequestTask::OnFinished, TaskExecutionContext)));
+		.SetOnOutputData(FOnDataLinkOutputData::CreateStatic(&FSceneStateRunDataLinkTask::OnOutputData, TaskExecutionContext))
+		.SetOnFinished(FOnDataLinkExecutionFinished::CreateStatic(&FSceneStateRunDataLinkTask::OnFinished, TaskExecutionContext)));
 
 	Instance.Executor->Run();
 }
 
-void FSceneStateDataLinkRequestTask::OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const
+void FSceneStateRunDataLinkTask::OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const
 {
 	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 	if (Instance.Executor.IsValid())
@@ -59,7 +59,7 @@ void FSceneStateDataLinkRequestTask::OnStop(const FSceneStateExecutionContext& I
 	}
 }
 
-void FSceneStateDataLinkRequestTask::OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext)
+void FSceneStateRunDataLinkTask::OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext)
 {
 	if (!InOutputDataView.IsValid())
 	{
@@ -118,7 +118,7 @@ void FSceneStateDataLinkRequestTask::OnOutputData(const FDataLinkExecutor& InExe
 	StructProperty->Struct->CopyScriptStruct(Result.ValuePtr, InOutputDataView.GetMemory());
 }
 
-void FSceneStateDataLinkRequestTask::OnFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult, UE::SceneState::FTaskExecutionContext InTaskContext)
+void FSceneStateRunDataLinkTask::OnFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult, UE::SceneState::FTaskExecutionContext InTaskContext)
 {
 	InTaskContext.FinishTask();
 }

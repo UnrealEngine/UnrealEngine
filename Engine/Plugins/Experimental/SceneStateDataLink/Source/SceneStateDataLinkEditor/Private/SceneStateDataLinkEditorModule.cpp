@@ -4,7 +4,7 @@
 #include "DetailsView/SceneStateDataLinkRequestTaskDetails.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "SceneStateDataLinkRequestTask.h"
+#include "SceneStateRunDataLinkTask.h"
 
 IMPLEMENT_MODULE(UE::SceneStateDataLink::FEditorModule, SceneStateDataLinkEditor)
 
