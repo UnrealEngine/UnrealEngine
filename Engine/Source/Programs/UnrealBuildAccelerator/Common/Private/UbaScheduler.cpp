@@ -133,6 +133,7 @@ namespace uba
 	void Scheduler::Stop()
 	{
 		m_loop = false;
+		m_cancelled = true;
 		m_updateThreadLoop.Set();
 		m_thread.Wait();
 		m_cacheDownloadThreads.clear();
@@ -143,6 +144,7 @@ namespace uba
 
 	void Scheduler::Cancel()
 	{
+		m_cancelled = true;
 		m_enableProcessReuse = false;
 		SkipAllQueued();
 		m_session.CancelAllProcesses();
@@ -358,10 +360,22 @@ namespace uba
 	void Scheduler::HandleCacheMissed(u32 processIndex)
 	{
 		SCOPED_FUTEX(m_processEntriesLock, lock);
-		UBA_ASSERT(m_processEntries[processIndex].status == ProcessStatus_DownloadingFromCache);
-		m_processEntries[processIndex].status = ProcessStatus_QueuedForRun;
-		m_processEntriesStart = Min(m_processEntriesStart, processIndex);
+		auto& entry = m_processEntries[processIndex];
+		UBA_ASSERT(entry.status == ProcessStatus_DownloadingFromCache);
+
 		--m_activeCacheQueries;
+
+		if (m_cancelled)
+		{
+			entry.status = ProcessStatus_Skipped;
+			auto pi = entry.info;
+			lock.Leave();
+			SkipProcess(*pi);
+			return;
+		}
+
+		entry.status = ProcessStatus_QueuedForRun;
+		m_processEntriesStart = Min(m_processEntriesStart, processIndex);
 		lock.Leave();
 
 		UpdateQueueCounter(1);

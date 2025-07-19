@@ -1041,6 +1041,11 @@ namespace uba
 		return true;
 	}
 
+	void CacheClient::Disable()
+	{
+		m_connected = false;
+	}
+
 	bool CacheClient::SendPathTable(Bucket& bucket, u32 requiredPathTableSize)
 	{
 		SCOPED_FUTEX(bucket.sendPathTableNetworkLock, lock);
@@ -1329,6 +1334,8 @@ namespace uba
 			Event done;
 		};
 
+		bool success = true;
+
 		List<Entry> entries;
 		for (u32 i=0; i!=messageCount; ++i)
 		{
@@ -1337,8 +1344,11 @@ namespace uba
 			e.message.Init(m_client, CacheServiceId, messageType, writer, HasPriority);
 			writer.Write7BitEncoded(MakeId(bucketId));
 			writer.WriteU32(tableSize + i*messageFetchSize);
-			if (!e.message.SendAsync(e.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &e.done))
-				return false;
+			if (e.message.SendAsync(e.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &e.done))
+				continue;
+			entries.pop_back();
+			success = false;
+			break;
 		}
 
 		u32 timeOutTimeMs = 5*60*1000;
@@ -1346,12 +1356,16 @@ namespace uba
 		u64 written = 0;
 		for (Entry& e : entries)
 		{
-			if (!e.done.IsSet(timeOutTimeMs))
-				return false;
+			if (!e.done.IsSet(timeOutTimeMs)) // This should not be possible
+				m_logger.Error(TC("FetchCompactTable timed out after 5 minutes getting async message response. This timeout will cause a crash."));
 			if (!e.message.ProcessAsyncResults(e.reader))
-				return false;
+				success = false;
 			written += e.reader.GetLeft();
 		}
+
+		if (!success)
+			return false;
+
 		table.EndCommit(data, written);
 		return true;
 	}

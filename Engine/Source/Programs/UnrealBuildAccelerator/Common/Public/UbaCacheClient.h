@@ -70,6 +70,8 @@ namespace uba
 		inline StorageImpl& GetStorage() { return m_storage; }
 		inline Session& GetSession() { return m_session; }
 
+		void Disable();
+
 	private:
 		struct Bucket;
 		u64 MakeId(u32 bucketId);

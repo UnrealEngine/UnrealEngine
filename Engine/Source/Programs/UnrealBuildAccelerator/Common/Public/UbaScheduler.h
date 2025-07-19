@@ -144,6 +144,7 @@ namespace uba
 		bool m_forceNative;
 		bool m_useThreadToExitRemoteProcess;
 		bool m_allowDisableRemoteExecution = false;
+		bool m_cancelled = false;
 		ConfigTable* m_processConfigs = nullptr;
 
 		float m_activeLocalProcessWeight = 0.0f;

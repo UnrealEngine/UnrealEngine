@@ -359,8 +359,20 @@ namespace uba
 	{
 		auto& msg = *(NetworkMessage*)bodyContext;
 		if (recvError)
-			msg.m_error = 2;
+		{
+			// It could be that message already had done called and went out of scope when we get this since there can be tcp buffer with multiple messages in it
+			auto& connection = *(Connection*)context;
+			auto& client = connection.owner;
+			bool found = false;
+			SCOPED_WRITE_LOCK(client.m_activeMessagesLock, lock);
+			for (auto m : client.m_activeMessages)
+				found = m == &msg;
+			lock.Leave();
+			if (!found)
+				return client.m_isDisconnecting ? false : client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist"));
 
+			msg.m_error = 2;
+		}
 		#if UBA_TRACK_NETWORK_TIMES
 		if (msg.m_connection)
 			msg.m_connection->lastBodyRecvTime = GetTime();

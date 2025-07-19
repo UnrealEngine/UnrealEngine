@@ -182,8 +182,10 @@ namespace uba
 		Entry* entries = (Entry*)entriesMem;
 
 		if (sizeof(Entry)*sendCount > sizeof(entriesMem))
+		{
 			entries = (Entry*)malloc(sizeof(Entry)*sendCount);
-		auto entriesGuard = MakeGuard([&]() { if (entries != (Entry*)entriesMem) free(entries); });
+			UBA_ASSERT(u64(entries) % alignof(Entry) == 0);
+		}
 
 		bool success = true;
 		u32 error = 0;
@@ -236,6 +238,9 @@ namespace uba
 
 		for (u32 i=0; i!=inFlightCount; ++i)
 			entries[i].~Entry();
+
+		if (entries != (Entry*)entriesMem)
+			free(entries);
 
 		readIndex += u32(sendCount);
 

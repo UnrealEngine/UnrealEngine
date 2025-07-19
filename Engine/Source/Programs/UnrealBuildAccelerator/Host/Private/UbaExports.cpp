@@ -205,6 +205,7 @@ extern "C"
 		{
 			NetworkBackendTcpCreateInfo info(writer);
 			info.Apply(GetConfig());
+			//info.statusUpdateSeconds = 2;
 			networkBackend = new NetworkBackendTcp(info);
 		}
 
@@ -934,6 +935,7 @@ extern "C"
 	{
 		using namespace uba;
 		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();
+		cacheClient->Disable();
 		networkClient.Disconnect();
 	}
 
