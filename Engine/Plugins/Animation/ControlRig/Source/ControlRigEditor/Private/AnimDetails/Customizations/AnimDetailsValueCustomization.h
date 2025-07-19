@@ -66,7 +66,7 @@ namespace UE::ControlRigEditor
 		FLinearColor GetColorFromProperty(const FName& PropertyName) const;
 
 		/** Handles visibility for child widgets in this customization */
-		Private::FAnimDetailsChildWidgetVisiblityHandler ChildContentVisibilityHandler;
+		TUniquePtr<Private::FAnimDetailsChildWidgetVisiblityHandler> ChildContentVisibilityHandler;
 
 		/** Pointer to the detail builder, or nullptr if not initialized */
 		IDetailLayoutBuilder* DetailBuilder = nullptr;

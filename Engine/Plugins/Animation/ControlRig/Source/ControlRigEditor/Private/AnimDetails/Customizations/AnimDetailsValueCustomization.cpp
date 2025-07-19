@@ -195,7 +195,7 @@ namespace UE::ControlRigEditor
 				);
 		}
 
-		Private::FAnimDetailsChildWidgetVisiblityHandler(InStructPropertyHandle, ChildContentWidgets);
+		ChildContentVisibilityHandler = MakeUnique<Private::FAnimDetailsChildWidgetVisiblityHandler>(InStructPropertyHandle, ChildContentWidgets);
 	}
 
 	void FAnimDetailsValueCustomization::MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& InRow)
