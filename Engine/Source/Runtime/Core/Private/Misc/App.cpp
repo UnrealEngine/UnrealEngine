@@ -473,7 +473,7 @@ FString FApp::GetZenStoreProjectId(FStringView SubProject)
 #if PLATFORM_DESKTOP
 	if (FPaths::IsProjectFilePathSet())
 	{
-		return GetZenStoreProjectIdForProject(FPaths::GetProjectFilePath());
+		return GetZenStoreProjectIdForProject(FPaths::GetProjectFilePath(), SubProject);
 	}
 	UE_LOG(LogInit, Fatal, TEXT("GetZenStoreProjectId() called before having a valid project file path"));
 #else
