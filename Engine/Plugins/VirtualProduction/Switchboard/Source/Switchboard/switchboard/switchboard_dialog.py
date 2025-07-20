@@ -428,7 +428,7 @@ class SwitchboardDialog(QtCore.QObject):
         self.osc_server.dispatcher_map(osc.DATA, self.osc_data)
 
         # Connect UI to methods
-        self.window.multiuser_session_lineEdit.textChanged.connect(self.on_multiuser_session_lineEdit_textChanged)
+        self.window.multiuser_session_lineEdit.editingFinished.connect(self.on_multiuser_session_lineEdit_editingFinished)
         self.window.slate_line_edit.editingFinished.connect(
             lambda: self._set_slate(self.window.slate_line_edit.text()))
         self.window.take_spin_box.valueChanged.connect(self._set_take)
@@ -520,7 +520,7 @@ class SwitchboardDialog(QtCore.QObject):
 
         self.set_config_hooks()
 
-        self.set_multiuser_session_name(f'{SETTINGS.MUSERVER_SESSION_NAME}')
+        self.set_multiuser_session_name(f'{CONFIG.MUSERVER_SESSION_NAME.get_value()}')
 
         # Run the transport queue
         #self.transport_queue_resume()
@@ -914,6 +914,7 @@ class SwitchboardDialog(QtCore.QObject):
         CONFIG.INSIGHTS_TRACE_ARGS.signal_setting_changed.connect(lambda: self.refresh_trace_settings())
         CONFIG.INSIGHTS_STAT_EVENTS.signal_setting_changed.connect(lambda: self.refresh_trace_settings())
         CONFIG.MUSERVER_AUTO_JOIN.signal_setting_changed.connect(lambda: self.refresh_muserver_autojoin())
+        CONFIG.MUSERVER_SESSION_NAME.signal_setting_changed.connect(lambda: self.refresh_muserver_session_name())
         CONFIG.PROJECT_NAME.signal_setting_changed.connect(lambda: self.refresh_window_title())
 
     def refresh_trace_settings(self):
@@ -922,6 +923,9 @@ class SwitchboardDialog(QtCore.QObject):
 
     def refresh_muserver_autojoin(self):
         self.window.use_device_autojoin_setting_checkbox.setChecked(CONFIG.MUSERVER_AUTO_JOIN.get_value())
+
+    def refresh_muserver_session_name(self):
+        self.set_multiuser_session_name(CONFIG.MUSERVER_SESSION_NAME.get_value())
 
     def on_tracing_settings_changed(self):
         settings = self.window.additional_settings
@@ -1097,6 +1101,7 @@ class SwitchboardDialog(QtCore.QObject):
         self.refresh_levels(CONFIG.get_levels())
         self.update_current_config_text()
         self.refresh_muserver_autojoin()
+        self.refresh_muserver_session_name()
         self.refresh_trace_settings()
         self.refresh_window_title()
 
@@ -1172,6 +1177,7 @@ class SwitchboardDialog(QtCore.QObject):
         self.refresh_levels(CONFIG.get_levels())
         self.update_current_config_text()
         self.refresh_muserver_autojoin()
+        self.refresh_muserver_session_name()
         self.refresh_trace_settings()
         self.refresh_window_title()
 
@@ -1547,14 +1553,23 @@ class SwitchboardDialog(QtCore.QObject):
     def multiuser_session_name(self):
         return self._multiuser_session_name
 
-    def on_multiuser_session_lineEdit_textChanged(self, text):
+    def on_multiuser_session_lineEdit_editingFinished(self):
+        text = self.window.multiuser_session_lineEdit.text()
         self.set_multiuser_session_name(text)
 
     def on_multiuser_session_inc(self):
         '''
-        Increment the session name by 1.
+        Increment the session name by 1, or generate default if empty.
         '''
         current_name = self.multiuser_session_name()
+        
+        # If the session name is empty or just whitespace, generate a default one
+        if not current_name or current_name.strip() == '':
+            new_session_name = CONFIG.default_mu_session_name()
+            self.set_multiuser_session_name(new_session_name)
+            return
+        
+        # Otherwise, use the existing increment logic
         match = re.search(r'\d+$', current_name)
         basename = current_name
         num_as_int = 1
@@ -1581,9 +1596,8 @@ class SwitchboardDialog(QtCore.QObject):
         if self.window.multiuser_session_lineEdit.text() != value:
             self.window.multiuser_session_lineEdit.setText(value)
 
-        if value != SETTINGS.MUSERVER_SESSION_NAME:
-            SETTINGS.MUSERVER_SESSION_NAME = value
-            SETTINGS.save()
+        if value != CONFIG.MUSERVER_SESSION_NAME.get_value():
+            CONFIG.MUSERVER_SESSION_NAME.update_value(value)
 
     @property
     def shoot(self):

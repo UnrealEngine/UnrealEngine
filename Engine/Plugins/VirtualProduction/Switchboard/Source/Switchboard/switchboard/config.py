@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import collections
+import datetime
 import fnmatch
 import io
 import json
@@ -2781,6 +2782,12 @@ class Config(object):
         ''' Returns default server name based on current settings '''
         return f'{self.PROJECT_NAME.get_value()}_MU_Server'
 
+    def default_mu_session_name(self):
+        ''' Returns default session name based on current settings '''
+        project_name = self.PROJECT_NAME.get_value()
+        date_str = datetime.datetime.now().strftime('%y%m%d')
+        return f'MU_{project_name}_{date_str}_1'
+
     def init_muserver(self, data={}):
         self.mu_settings = {
             "muserver_server_name": StringSetting(
@@ -2858,6 +2865,12 @@ class Config(object):
                 "muserver_auto_join",
                 "Unreal Multi-user Server Auto-join",
                 data.get('muserver_auto_join', True)
+            ),
+            "muserver_session_name": StringSetting(
+                "muserver_session_name",
+                "Session Name",
+                data.get('muserver_session_name', self.default_mu_session_name()),
+                tool_tip="The name of the multi-user session"
             )
         }
 
@@ -2875,6 +2888,7 @@ class Config(object):
         self.MUSERVER_AUTO_JOIN = self.mu_settings["muserver_auto_join"]
         self.MUSERVER_WORKING_DIR = self.mu_settings["muserver_working_dir"]
         self.MUSERVER_ARCHIVE_DIR = self.mu_settings["muserver_archive_dir"]
+        self.MUSERVER_SESSION_NAME = self.mu_settings["muserver_session_name"]
 
     def save_unreal_insights(self, data):
         data['tracing_enabled'] = self.INSIGHTS_TRACE_ENABLE.get_value()
@@ -2896,6 +2910,7 @@ class Config(object):
         data["muserver_auto_join"] = self.MUSERVER_AUTO_JOIN.get_value()
         data["muserver_archive_dir"] = self.MUSERVER_ARCHIVE_DIR.get_value()
         data["muserver_working_dir"] = self.MUSERVER_WORKING_DIR.get_value()
+        data["muserver_session_name"] = self.MUSERVER_SESSION_NAME.get_value()
 
     def load_plugin_settings(self, device_type, settings):
         ''' Updates plugin settings values with those read from the config file.
@@ -3543,8 +3558,6 @@ class UserSettings(object):
             )
 
         # UI Settings
-        self.MUSERVER_SESSION_NAME = data.get(
-            'muserver_session_name', 'MU_Session').replace(' ','_')
         self.CURRENT_SEQUENCE = data.get('current_sequence', 'Default')
         self.CURRENT_SLATE = data.get('current_slate', 'Scene')
         self.CURRENT_TAKE = data.get('current_take', 1)
@@ -3564,7 +3577,6 @@ class UserSettings(object):
             'config': '',
             'address': self.ADDRESS.get_value(),
             'transport_path': self.TRANSPORT_PATH.get_value(),
-            'muserver_session_name': self.MUSERVER_SESSION_NAME,
             'current_sequence': self.CURRENT_SEQUENCE,
             'current_slate': self.CURRENT_SLATE,
             'current_take': self.CURRENT_TAKE,

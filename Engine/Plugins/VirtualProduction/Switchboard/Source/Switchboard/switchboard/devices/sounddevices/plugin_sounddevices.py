@@ -152,7 +152,7 @@ class DeviceSoundDevices(Device):
         # Put all drives into file transfer mode
         for i in range(1,5):
             self._send_command(f'setsetting/RecordToDrive{i}=Ethernet%20File%20Transfer')
-        '''
+        r'''
         f'net use * \\\\{self.address} /user:{self.user_name} {self.password}'
         robocopy.exe "W:\wwwroot\MyProject" "\\192.168.0.1\Share\wwwroot\MyProject" *.* /E /XO /XD "App_Data/Search" "*.svn" /XF "sitefinity.log" "Thumbs.db" /NDL /NC /NP
         net use * /delete /yes
