@@ -88,7 +88,7 @@ FVulkanView::FVulkanView(FVulkanDevice& InDevice, VkDescriptorType InDescriptorT
 	: Device(InDevice)
 	, DescriptorType(InDescriptorType)
 {
-	BindlessHandle = Device.GetBindlessDescriptorManager()->ReserveDescriptor(InDescriptorType);
+	BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(InDescriptorType);
 }
 
 FVulkanView::~FVulkanView()

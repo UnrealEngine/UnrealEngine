@@ -246,8 +246,7 @@ FRHIDescriptorHandle FVulkanUniformBuffer::GetBindlessHandle()
 			Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
 		}
 
-		BindlessHandle = Device->GetBindlessDescriptorManager()->ReserveDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-		Device->GetBindlessDescriptorManager()->UpdateBuffer(BindlessHandle, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize(), true);
+		BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize());
 
 		CachedDeviceAddress = CurrentAddress;
 	}

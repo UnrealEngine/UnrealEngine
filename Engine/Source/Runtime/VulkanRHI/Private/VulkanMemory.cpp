@@ -4886,7 +4886,7 @@ namespace VulkanRHI
 			{
 				check(Device->SupportsBindless());
 				const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
-				Device->GetBindlessDescriptorManager()->Unregister(DescriptorHandle);
+				Device->GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
 				break;
 			}
 

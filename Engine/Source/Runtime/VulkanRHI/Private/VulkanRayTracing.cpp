@@ -556,10 +556,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			const VkDescriptorType DescriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(DescriptorType);
-			BindlessDescriptorManager->UpdateBuffer(BindlessHandle, DescriptorType, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset);
-			return BindlessHandle;
+			return BindlessDescriptorManager->AllocateDescriptor(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Buffer, ExtraOffset);
 		}
 		return FRHIDescriptorHandle();
 	};
@@ -598,13 +595,13 @@ void FVulkanRayTracingGeometry::ReleaseBindlessHandles()
 
 	for (FRHIDescriptorHandle BindlesHandle : HitGroupSystemVertexViews)
 	{
-		BindlessDescriptorManager->Unregister(BindlesHandle);
+		BindlessDescriptorManager->FreeDescriptor(BindlesHandle);
 	}
 	HitGroupSystemVertexViews.Reset(Initializer.Segments.Num());
 
 	if (HitGroupSystemIndexView.IsValid())
 	{
-		BindlessDescriptorManager->Unregister(HitGroupSystemIndexView);
+		BindlessDescriptorManager->FreeDescriptor(HitGroupSystemIndexView);
 		HitGroupSystemIndexView = FRHIDescriptorHandle();
 	}
 }

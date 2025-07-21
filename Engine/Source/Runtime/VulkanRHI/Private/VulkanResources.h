@@ -509,15 +509,8 @@ public:
 	FVulkanView* InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
-	FVulkanView* InitAsStructuredBufferView(
-		FVulkanBuffer* Buffer
-		, uint32 InOffset
-		, uint32 InSize);
-
-	FVulkanView* InitAsAccelerationStructureView(
-		FVulkanBuffer* Buffer
-		, uint32 Offset
-		, uint32 Size);
+	FVulkanView* InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize);
+	FVulkanView* InitAsAccelerationStructureView(FVulkanBuffer* Buffer, uint32 Offset, uint32 Size);
 
 	// No moving or copying
 	FVulkanView(FVulkanView     &&) = delete;
