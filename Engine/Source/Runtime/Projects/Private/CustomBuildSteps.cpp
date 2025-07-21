@@ -3,6 +3,8 @@
 #include "CustomBuildSteps.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
+#include "JsonUtils/JsonConversion.h"
+#include "RapidJsonPluginLoading.h"
 
 #define LOCTEXT_NAMESPACE "ModuleDescriptor"
 
@@ -11,29 +13,46 @@ bool FCustomBuildSteps::IsEmpty() const
 	return HostPlatformToCommands.Num() == 0;
 }
 
-void FCustomBuildSteps::Read(const FJsonObject& Object, const FString& FieldName)
+FCustomBuildSteps UE::Projects::Private::ReadCustomBuildSteps(UE::Json::FConstObject Object, const TCHAR* FieldName)
 {
-	TSharedPtr<FJsonValue> StepsValue = Object.TryGetField(FieldName);
-	if(StepsValue.IsValid() && StepsValue->Type == EJson::Object)
+	FCustomBuildSteps Result{};
+
+	TOptional<Json::FConstObject> StepsObject = UE::Json::GetObjectField(Object, FieldName);
+	if (StepsObject.IsSet())
 	{
-		const TSharedPtr<FJsonObject>& StepsObject = StepsValue->AsObject();
-		for(const TPair<FString, TSharedPtr<FJsonValue>>& HostPlatformAndSteps : StepsObject->Values)
+		for (const Json::FMember& Member : *StepsObject)
 		{
-			TArray<FString>& Commands = HostPlatformToCommands.FindOrAdd(HostPlatformAndSteps.Key);
-			if(HostPlatformAndSteps.Value.IsValid() && HostPlatformAndSteps.Value->Type == EJson::Array)
+			TArray<FString>& Commands = Result.HostPlatformToCommands.FindOrAdd(Member.name.GetString());
+			if (Member.value.IsArray())
 			{
-				const TArray<TSharedPtr<FJsonValue>>& CommandsArray = HostPlatformAndSteps.Value->AsArray();
-				for(const TSharedPtr<FJsonValue>& CommandValue: CommandsArray)
+				Json::FConstArray CommandsArray = Member.value.GetArray();
+				Commands.Reserve(CommandsArray.Size());
+				for (const Json::FValue& CommandValue : CommandsArray)
 				{
-					if(CommandValue->Type == EJson::String)
+					if (CommandValue.IsString())
 					{
-						Commands.Add(CommandValue->AsString());
+						Commands.Emplace(CommandValue.GetString());
 					}
 				}
 			}
 		}
 	}
+
+	return Result;
 }
+
+void FCustomBuildSteps::Read(const FJsonObject& Object, const FString& FieldName)
+{
+	UE::Projects::Private::ReadFromDefaultJsonHelper(
+		Object,
+		[&FieldName, this](UE::Json::FConstObject RootObject)
+		{
+			*this = UE::Projects::Private::ReadCustomBuildSteps(RootObject, *FieldName);
+			return true;
+		}
+	);
+}
+
 
 void FCustomBuildSteps::Write(TJsonWriter<>& Writer, const FString& FieldName) const
 {

@@ -12,6 +12,7 @@
 #include "PluginReferenceDescriptor.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/NameTypes.h"
+#include "JsonUtils/RapidJsonUtils.h"
 
 class FJsonObject;
 class FText;
@@ -201,4 +202,7 @@ private:
 	/** Set of project module names */
 	mutable TSet<FName> ModuleNamesCache;
 #endif //if WITH_EDITOR
+
+	friend struct FProjectsLoadingPluginDescriptorTestsHelper;
+	bool Read(const UE::Json::FConstObject Object, const FString& PathToProject, FText& OutFailReason);
 };

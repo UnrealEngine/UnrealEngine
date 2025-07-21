@@ -7,7 +7,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "JsonUtils/JsonObjectArrayUpdater.h"
 #include "Modules/ModuleManager.h"
-#include "JsonExtensions.h"
+#include "RapidJsonPluginLoading.h"
+#include "JsonUtils/JsonConversion.h"
 
 #define LOCTEXT_NAMESPACE "ModuleDescriptor"
 
@@ -157,158 +158,118 @@ FModuleDescriptor::FModuleDescriptor(const FName InName, EHostType::Type InType,
 {
 }
 
-bool FModuleDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
+
+TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FModuleDescriptor& Out)
 {
 	// Read the module name
-	TSharedPtr<FJsonValue> NameValue = Object.TryGetField(TEXT("Name"));
-	if(!NameValue.IsValid() || NameValue->Type != EJson::String)
+	FString NameValue;
+	if (!TryGetStringField(Object, TEXT("Name"), NameValue))
 	{
-		if (OutFailReason)
-		{
-			*OutFailReason = LOCTEXT("ModuleWithoutAName", "Found a 'Module' entry with a missing 'Name' field");
-		}
-		return false;
+		return LOCTEXT("ModuleWithoutAName", "Found a 'Module' entry with a missing 'Name' field");
 	}
-	Name = FName(*NameValue->AsString());
+	Out.Name = FName(*NameValue);
 
 	// Read the module type
-	TSharedPtr<FJsonValue> TypeValue = Object.TryGetField(TEXT("Type"));
-	if(!TypeValue.IsValid() || TypeValue->Type != EJson::String)
+	FString TypeValue;
+	if (!TryGetStringField(Object, TEXT("Type"), TypeValue))
 	{
-		if (OutFailReason)
-		{
-			*OutFailReason = FText::Format( LOCTEXT( "ModuleWithoutAType", "Found Module entry '{0}' with a missing 'Type' field" ), FText::FromName(Name) );
-		}
-		return false;
+		return FText::Format( LOCTEXT( "ModuleWithoutAType", "Found Module entry '{0}' with a missing 'Type' field" ), FText::FromName(Out.Name));
 	}
-	Type = EHostType::FromString(*TypeValue->AsString());
-	if(Type == EHostType::Max)
+
+	Out.Type = EHostType::FromString(*TypeValue);
+	if (Out.Type == EHostType::Max)
 	{
-		if (OutFailReason)
-		{
-			*OutFailReason = FText::Format( LOCTEXT( "ModuleWithInvalidType", "Module entry '{0}' specified an unrecognized module Type '{1}'" ), FText::FromName(Name), FText::FromString(TypeValue->AsString()) );
-		}
-		return false;
+		return FText::Format( LOCTEXT( "ModuleWithInvalidType", "Module entry '{0}' specified an unrecognized module Type '{1}'" ), FText::FromName(Out.Name), FText::FromString(TypeValue) );
 	}
 
 	// Read the loading phase
-	TSharedPtr<FJsonValue> LoadingPhaseValue = Object.TryGetField(TEXT("LoadingPhase"));
-	if(LoadingPhaseValue.IsValid() && LoadingPhaseValue->Type == EJson::String)
+	FString LoadingPhaseValue;
+	if (TryGetStringField(Object, TEXT("LoadingPhase"), LoadingPhaseValue))
 	{
-		LoadingPhase = ELoadingPhase::FromString(*LoadingPhaseValue->AsString());
-		if(LoadingPhase == ELoadingPhase::Max)
+		Out.LoadingPhase = ELoadingPhase::FromString(*LoadingPhaseValue);
+		if(Out.LoadingPhase == ELoadingPhase::Max)
 		{
-			if (OutFailReason)
-			{
-				*OutFailReason = FText::Format( LOCTEXT( "ModuleWithInvalidLoadingPhase", "Module entry '{0}' specified an unrecognized module LoadingPhase '{1}'" ), FText::FromName(Name), FText::FromString(LoadingPhaseValue->AsString()) );
-			}
-			return false;
+			return FText::Format( LOCTEXT( "ModuleWithInvalidLoadingPhase", "Module entry '{0}' specified an unrecognized module LoadingPhase '{1}'" ), FText::FromName(Out.Name), FText::FromString(LoadingPhaseValue) );
 		}
 	}
 
 	// Read the allow/deny lists for platforms
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ PlatformAllowList);
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ PlatformDenyList);
-	Object.TryGetBoolField(TEXT("HasExplicitPlatforms"), bHasExplicitPlatforms);
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ Out.PlatformAllowList);
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ Out.PlatformDenyList);
+	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Out.bHasExplicitPlatforms);
 
 	// Read the allow/deny lists for targets
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ TargetAllowList);
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ TargetDenyList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ Out.TargetAllowList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ Out.TargetDenyList);
 
 	// Read the allow/deny lists for target configurations
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ TargetConfigurationAllowList);
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ TargetConfigurationDenyList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ Out.TargetConfigurationAllowList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ Out.TargetConfigurationDenyList);
 
 	// Read the allow/deny lists for programs
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("ProgramAllowList"), TEXT("WhitelistPrograms"), /*out*/ ProgramAllowList);
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("ProgramDenyList"), TEXT("BlacklistPrograms"), /*out*/ ProgramDenyList);
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("ProgramAllowList"), TEXT("WhitelistPrograms"), /*out*/ Out.ProgramAllowList);
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("ProgramDenyList"), TEXT("BlacklistPrograms"), /*out*/ Out.ProgramDenyList);
 
 	// Read the additional dependencies
-	Object.TryGetStringArrayField(TEXT("AdditionalDependencies"), AdditionalDependencies);
+	TryGetStringArrayField(Object, TEXT("AdditionalDependencies"), Out.AdditionalDependencies);
 	
 	// Read the allow/deny list for game targets
-	Object.TryGetStringArrayField(TEXT("GameTargetAllowList"), GameTargetAllowList);
-	Object.TryGetStringArrayField(TEXT("GameTargetDenyList"), GameTargetDenyList);
+	TryGetStringArrayField(Object, TEXT("GameTargetAllowList"), Out.GameTargetAllowList);
+	TryGetStringArrayField(Object, TEXT("GameTargetDenyList"), Out.GameTargetDenyList);
 	
 	// Read the platform architecture allow/deny lists
-	auto ReadPlatformArchitectureList = [this, Object, OutFailReason]( const TCHAR* FieldName, TMap<FString,TArray<FString>>& OutPlatformArchitectureList )
+	auto ReadPlatformArchitectureList = [&Out, Object]( const TCHAR* FieldName, TMap<FString,TArray<FString>>& OutPlatformArchitectureList ) -> TOptional<FText>
 	{
 		TArray<FString> PlatformArchitecturePairs;
-		Object.TryGetStringArrayField(FieldName, PlatformArchitecturePairs);
+		TryGetStringArrayField(Object, FieldName, PlatformArchitecturePairs);
 		for (const FString& PlatformArchitecturePair : PlatformArchitecturePairs)
 		{
 			FString Platform, Architecture;
 			if (!PlatformArchitecturePair.Split(TEXT(":"), &Platform, &Architecture))
 			{
-				if (OutFailReason)
-				{
-					*OutFailReason = FText::Format( LOCTEXT( "ModuleWithInvalidPlatformArchitecture", "Module entry '{0}' specified an unrecognized Platform:Architecture pair '{1}'" ), FText::FromName(Name), FText::FromString(PlatformArchitecturePair) );
-				}
-				return false;
+				return FText::Format( LOCTEXT( "ModuleWithInvalidPlatformArchitecture", "Module entry '{0}' specified an unrecognized Platform:Architecture pair '{1}'" ), FText::FromName(Out.Name), FText::FromString(PlatformArchitecturePair) );
 			}
 
 			OutPlatformArchitectureList.FindOrAdd(Platform).AddUnique(Architecture);
 		}
-		return true;
 
+		return {};
 	};
-	if (!ReadPlatformArchitectureList(TEXT("PlatformArchitectureAllowList"), PlatformArchitectureAllowList))
+
+	TOptional<FText> ErrorResult = ReadPlatformArchitectureList(TEXT("PlatformArchitectureAllowList"), Out.PlatformArchitectureAllowList);
+	if (ErrorResult)
 	{
-		return false;
-	}
-	if (!ReadPlatformArchitectureList(TEXT("PlatformArchitectureDenyList"), PlatformArchitectureDenyList))
-	{
-		return false;
+		return ErrorResult;
 	}
 
-	return true;
+	ErrorResult = ReadPlatformArchitectureList(TEXT("PlatformArchitectureDenyList"), Out.PlatformArchitectureDenyList);
+
+	if (ErrorResult)
+	{
+		return ErrorResult;
+	}
+
+	return {};
+}
+	
+bool FModuleDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
+{
+	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, OutFailReason);
 }
 
 bool FModuleDescriptor::Read(const FJsonObject& Object, FText& OutFailReason)
 {
-	return Read(Object, &OutFailReason);
+	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, &OutFailReason);
 }
 
 bool FModuleDescriptor::ReadArray(const FJsonObject& Object, const TCHAR* Name, TArray<FModuleDescriptor>& OutModules, FText* OutFailReason /*= nullptr*/)
 {
-	bool bResult = true;
-
-	TSharedPtr<FJsonValue> ModulesArrayValue = Object.TryGetField(Name);
-	if(ModulesArrayValue.IsValid() && ModulesArrayValue->Type == EJson::Array)
-	{
-		const TArray< TSharedPtr< FJsonValue > >& ModulesArray = ModulesArrayValue->AsArray();
-		for(int Idx = 0; Idx < ModulesArray.Num(); Idx++)
-		{
-			const TSharedPtr<FJsonValue>& ModuleValue = ModulesArray[Idx];
-			if(ModuleValue.IsValid() && ModuleValue->Type == EJson::Object)
-			{
-				FModuleDescriptor Descriptor;
-				if(Descriptor.Read(*ModuleValue->AsObject().Get(), OutFailReason))
-				{
-					OutModules.Add(Descriptor);
-				}
-				else
-				{
-					bResult = false;
-				}
-			}
-			else
-			{
-				if (OutFailReason)
-				{
-					*OutFailReason = LOCTEXT( "ModuleWithInvalidModulesArray", "The 'Modules' array has invalid contents and was not able to be loaded." );
-				}
-				bResult = false;
-			}
-		}
-	}
-	
-	return bResult;
+	return UE::Projects::Private::ReadArrayFromDefaultJson(Object, Name, OutModules, OutFailReason);
 }
 
 bool FModuleDescriptor::ReadArray(const FJsonObject& Object, const TCHAR* Name, TArray<FModuleDescriptor>& OutModules, FText& OutFailReason)
 {
-	return ReadArray(Object, Name, OutModules, &OutFailReason);
+	return UE::Projects::Private::ReadArrayFromDefaultJson(Object, Name, OutModules, &OutFailReason);
 }
 
 void FModuleDescriptor::Write(TJsonWriter<>& Writer) const

@@ -6,7 +6,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "JsonUtils/JsonObjectArrayUpdater.h"
 #include "ProjectDescriptor.h"
-#include "JsonExtensions.h"
+#include "RapidJsonPluginLoading.h"
+#include "JsonUtils/JsonConversion.h"
 
 #define LOCTEXT_NAMESPACE "PluginDescriptor"
 
@@ -118,121 +119,88 @@ bool FPluginReferenceDescriptor::IsSupportedTargetPlatform(const FString& Platfo
 	}
 }
 
+TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPluginReferenceDescriptor& Result)
+{
+	using namespace UE::Json;
+
+#if WITH_EDITOR
+	Result.CachedJson = ConvertRapidJsonToSharedJsonObject(Object);
+	Result.AdditionalFieldsToWrite.Reset();
+#endif // WITH_EDITOR
+
+	// Get the name
+	if (!TryGetStringField(Object, TEXT("Name"), Result.Name))
+	{
+		return LOCTEXT("PluginReferenceWithoutName", "Plugin references must have a 'Name' field");
+	}
+
+	// Get the enabled field
+	if (!TryGetBoolField(Object, TEXT("Enabled"), Result.bEnabled))
+	{
+		return LOCTEXT("PluginReferenceWithoutEnabled", "Plugin references must have an 'Enabled' field");
+	}
+
+	// Read the optional field
+	TryGetBoolField(Object, TEXT("Optional"), Result.bOptional);
+
+	TryGetBoolField(Object, TEXT("Activate"), Result.bActivate);
+
+	// Read the metadata for users that don't have the plugin installed
+	TryGetStringField(Object, TEXT("Description"), Result.Description);
+	TryGetStringField(Object, TEXT("MarketplaceURL"), Result.MarketplaceURL);
+
+	// Get the platform lists
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ Result.PlatformAllowList);
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ Result.PlatformDenyList);
+
+	// Get the target configuration lists
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ Result.TargetConfigurationAllowList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ Result.TargetConfigurationDenyList);
+
+	// Get the target lists
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ Result.TargetAllowList);
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ Result.TargetDenyList);
+
+	// Get the supported platform list
+	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), Result.SupportedTargetPlatforms);
+	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Result.bHasExplicitPlatforms);
+
+	int32 ReadVersion;
+	if (TryGetNumberField(Object, TEXT("Version"), ReadVersion))
+	{
+		Result.RequestedVersion = ReadVersion;
+		if (!Result.bEnabled)
+		{
+			return LOCTEXT("PluginReferenceDisabledWithVersion", "Plugin references cannot be used to disable explicit versions. Remove the 'Version' field when 'Enabled' is false.");
+			}
+		}
+
+	return {};
+}
+
 bool FPluginReferenceDescriptor::Read(const TSharedRef<FJsonObject>& Object, FText* OutFailReason /*= nullptr*/)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Read(*Object, OutFailReason, Object);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return UE::Projects::Private::ReadFromDefaultJson(*Object, *this, OutFailReason);
 }
 
 bool FPluginReferenceDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/, TSharedPtr<FJsonObject> ObjectPtr /*= nullptr*/)
 {
-#if WITH_EDITOR
-	CachedJson = ObjectPtr;
-	AdditionalFieldsToWrite.Reset();
-#endif // WITH_EDITOR
-
-	bool bSuccess = true;
-
-	// Get the name
-	if (!Object.TryGetStringField(TEXT("Name"), Name))
-	{
-		if (OutFailReason)
-		{
-			*OutFailReason = LOCTEXT("PluginReferenceWithoutName", "Plugin references must have a 'Name' field");
-		}
-		bSuccess = false;
-	}
-
-	// Get the enabled field
-	if (!Object.TryGetBoolField(TEXT("Enabled"), bEnabled))
-	{
-		if (OutFailReason)
-		{
-			*OutFailReason = LOCTEXT("PluginReferenceWithoutEnabled", "Plugin references must have an 'Enabled' field");
-		}
-		bSuccess = false;
-	}
-
-	// Read the optional field
-	Object.TryGetBoolField(TEXT("Optional"), bOptional);
-
-	Object.TryGetBoolField(TEXT("Activate"), bActivate);
-
-	// Read the metadata for users that don't have the plugin installed
-	Object.TryGetStringField(TEXT("Description"), Description);
-	Object.TryGetStringField(TEXT("MarketplaceURL"), MarketplaceURL);
-
-	// Get the platform lists
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ PlatformAllowList);
-	JsonExtensions::TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ PlatformDenyList);
-
-	// Get the target configuration lists
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ TargetConfigurationAllowList);
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ TargetConfigurationDenyList);
-
-	// Get the target lists
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ TargetAllowList);
-	JsonExtensions::TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ TargetDenyList);
-
-	// Get the supported platform list
-	Object.TryGetStringArrayField(TEXT("SupportedTargetPlatforms"), SupportedTargetPlatforms);
-	Object.TryGetBoolField(TEXT("HasExplicitPlatforms"), bHasExplicitPlatforms);
-
-	int32 ReadVersion;
-	if (Object.TryGetNumberField(TEXT("Version"), ReadVersion))
-	{
-		RequestedVersion = ReadVersion;
-		if (!bEnabled)
-		{
-			if (bSuccess && OutFailReason)
-			{
-				*OutFailReason = LOCTEXT("PluginReferenceDisabledWithVersion", "Plugin references cannot be used to disable explicit versions. Remove the 'Version' field when 'Enabled' is false.");
-			}
-			bSuccess = false;
-		}
-	}
-
-	return bSuccess;
+	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, OutFailReason);
 }
 
 bool FPluginReferenceDescriptor::Read(const FJsonObject& Object, FText& OutFailReason, TSharedPtr<FJsonObject> ObjectPtr /*= nullptr*/)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Read(Object, &OutFailReason, ObjectPtr);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, &OutFailReason);
 }
 
 bool FPluginReferenceDescriptor::ReadArray(const FJsonObject& Object, const TCHAR* Name, TArray<FPluginReferenceDescriptor>& OutPlugins, FText* OutFailReason /*= nullptr*/)
 {
-	const TArray< TSharedPtr<FJsonValue> >* Array;
-
-	if (Object.TryGetArrayField(Name, Array))
-	{
-		for (const TSharedPtr<FJsonValue> &Item : *Array)
-		{
-			const TSharedPtr<FJsonObject>* ItemObject = nullptr;
-
-			if (Item.IsValid() && Item->TryGetObject(ItemObject) && ItemObject && ItemObject->IsValid())
-			{
-				FPluginReferenceDescriptor PluginRef;
-
-				if (!PluginRef.Read(ItemObject->ToSharedRef(), OutFailReason))
-				{
-					return false;
-				}
-
-				OutPlugins.Add(PluginRef);
-			}
-		}
-	}
-
-	return true;
+	return UE::Projects::Private::ReadArrayFromDefaultJson(Object, Name, OutPlugins, OutFailReason);
 }
 
 bool FPluginReferenceDescriptor::ReadArray(const FJsonObject& Object, const TCHAR* Name, TArray<FPluginReferenceDescriptor>& OutPlugins, FText& OutFailReason)
 {
-	return ReadArray(Object, Name, OutPlugins, &OutFailReason);
+	return UE::Projects::Private::ReadArrayFromDefaultJson(Object, Name, OutPlugins, &OutFailReason);
 }
 
 void FPluginReferenceDescriptor::Write(TJsonWriter<>& Writer) const

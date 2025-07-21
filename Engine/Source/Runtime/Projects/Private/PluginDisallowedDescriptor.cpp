@@ -7,6 +7,8 @@
 #include "JsonUtils/JsonObjectArrayUpdater.h"
 #include "ProjectDescriptor.h"
 #include "JsonExtensions.h"
+#include "JsonUtils/JsonConversion.h"
+#include "RapidJsonPluginLoading.h"
 
 #define LOCTEXT_NAMESPACE "PluginDisallowedDescriptor"
 
@@ -28,25 +30,24 @@ namespace PluginDisallowedDescriptor
 	}
 }
 
-bool FPluginDisallowedDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
+TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPluginDisallowedDescriptor& Result)
 {
-	bool bSuccess = true;
-
 	// Get the name
-	if (!Object.TryGetStringField(TEXT("Name"), Name))
+	if (!TryGetStringField(Object, TEXT("Name"), Result.Name))
 	{
-		if (OutFailReason)
-		{
-			*OutFailReason = LOCTEXT("FPluginDisallowedWithoutName", "Disallowed plugin must have a 'Name' field");
+		return LOCTEXT("FPluginDisallowedWithoutName", "Disallowed plugin must have a 'Name' field");
 		}
-		bSuccess = false;
-	}
 
 #if WITH_EDITOR
-	Object.TryGetStringField(TEXT("Comment"), Comment);
+	TryGetStringField(Object, TEXT("Comment"), Result.Comment);
 #endif //if WITH_EDITOR
 
-	return bSuccess;
+	return {};
+}
+
+bool FPluginDisallowedDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
+{
+	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, OutFailReason);
 }
 
 void FPluginDisallowedDescriptor::Write(TJsonWriter<>& Writer) const
@@ -69,29 +70,7 @@ void FPluginDisallowedDescriptor::UpdateJson(FJsonObject& JsonObject) const
 
 bool FPluginDisallowedDescriptor::ReadArray(const FJsonObject& Object, const TCHAR* Name, TArray<FPluginDisallowedDescriptor>& OutPlugins, FText* OutFailReason /*= nullptr*/)
 {
-	const TArray< TSharedPtr<FJsonValue> >* Array;
-
-	if (Object.TryGetArrayField(Name, Array))
-	{
-		for (const TSharedPtr<FJsonValue>& Item : *Array)
-		{
-			const TSharedPtr<FJsonObject>* ItemObject = nullptr;
-
-			if (Item.IsValid() && Item->TryGetObject(ItemObject) && ItemObject && ItemObject->IsValid())
-			{
-				FPluginDisallowedDescriptor DisallowedRef;
-
-				if (!DisallowedRef.Read(*ItemObject->Get(), OutFailReason))
-				{
-					return false;
-				}
-
-				OutPlugins.Add(MoveTemp(DisallowedRef));
-			}
-		}
-	}
-
-	return true;
+	return UE::Projects::Private::ReadArrayFromDefaultJson(Object, Name, OutPlugins, OutFailReason);
 }
 
 void FPluginDisallowedDescriptor::WriteArray(TJsonWriter<>& Writer, const TCHAR* ArrayName, const TArray<FPluginDisallowedDescriptor>& Plugins)
