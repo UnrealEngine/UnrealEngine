@@ -6913,8 +6913,12 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
-	if (NextLinkedStateAsset == nullptr
-		|| NextLinkedStateAsset->States.Num() == 0
+	if (NextLinkedStateAsset == nullptr)
+	{
+		return false;
+	}
+
+	if (NextLinkedStateAsset->States.Num() == 0
 		|| !NextLinkedStateAsset->IsReadyToRun())
 	{
 		STATETREE_LOG(Error, TEXT("%hs: The linked State Tree is invalid. '%s' using StateTree '%s'."),
