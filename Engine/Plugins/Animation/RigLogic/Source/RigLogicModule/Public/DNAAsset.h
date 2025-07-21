@@ -105,6 +105,12 @@ public:
 	UE_API TSharedPtr<FSharedRigRuntimeContext> GetRigRuntimeContext();
 	UE_API TSharedPtr<FDNAIndexMapping> GetDNAIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
 
+	/** 
+	 * Convert the UDNAAsset to a shared ref to IDNAReader
+	 */ 
+	UE_API TSharedRef<IDNAReader> GetDnaReaderFromAsset();
+
+
 private:
 	friend struct FAnimNode_RigLogic;
 	friend struct FRigUnit_RigLogic;

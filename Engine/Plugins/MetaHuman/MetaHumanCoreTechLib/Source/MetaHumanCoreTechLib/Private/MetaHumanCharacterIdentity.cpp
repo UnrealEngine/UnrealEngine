@@ -1036,7 +1036,7 @@ int32 FMetaHumanCharacterIdentity::FState::GetNumHighFrequencyVariants() const
 	return static_cast<int32>(Impl->MHCAPI->NumHFVariants());
 }
 
-void FMetaHumanCharacterIdentity::FState::SetHighFrequenctVariant(int32 InHighFrequencyVariant)
+void FMetaHumanCharacterIdentity::FState::SetHighFrequencyVariant(int32 InHighFrequencyVariant)
 {
 	check(Impl->MHCState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
@@ -1062,7 +1062,7 @@ void FMetaHumanCharacterIdentity::FState::SetFaceScale(float InFaceScale)
 	Impl->CachedEvaluatedState.Reset();
 }
 
-int32 FMetaHumanCharacterIdentity::FState::GetHighFrequenctVariant() const
+int32 FMetaHumanCharacterIdentity::FState::GetHighFrequencyVariant() const
 {
 	check(Impl->MHCState);
 	return Impl->MHCState->GetHFVariant();

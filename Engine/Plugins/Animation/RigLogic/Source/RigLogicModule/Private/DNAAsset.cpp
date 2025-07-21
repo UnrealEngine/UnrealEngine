@@ -95,6 +95,25 @@ UDNAAsset::UDNAAsset() : RigRuntimeContext{nullptr}
 
 UDNAAsset::~UDNAAsset() = default;
 
+TSharedRef<IDNAReader> UDNAAsset::GetDnaReaderFromAsset()
+{
+	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+
+#if WITH_EDITORONLY_DATA
+	DnaWriter->setFrom(GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
+#endif
+	DnaWriter->setFrom(GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
+
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());
+	BinaryDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(BinaryDnaReader.release());
+}
+
+
 TSharedPtr<IDNAReader> UDNAAsset::GetBehaviorReader()
 {
 	UE::TReadScopeLock DNAScopeLock{DNAUpdateLock};

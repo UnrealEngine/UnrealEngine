@@ -128,7 +128,7 @@ void FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(const FMetaHu
 	InFaceState.GetCoefficients(OutAutoRigParameters.Coefficients);
 	InFaceState.GetModelIdentifier(OutAutoRigParameters.ModelIdentifier);
 	InFaceState.GetGlobalScale(OutAutoRigParameters.Scale);
-	OutAutoRigParameters.HighFrequency = InFaceState.GetHighFrequenctVariant();
+	OutAutoRigParameters.HighFrequency = InFaceState.GetHighFrequencyVariant();
 	const float HighFrequencyScale = InFaceState.GetSettings().GlobalHighFrequencyScale();
 	if (HighFrequencyScale <= 0)
 	{

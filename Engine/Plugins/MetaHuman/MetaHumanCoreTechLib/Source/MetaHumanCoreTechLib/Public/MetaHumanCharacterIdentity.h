@@ -222,7 +222,7 @@ public:
 	UE_API void GetGizmoRotationBounds(int32 InGizmoIndex, FVector3f& OutMinRotation, FVector3f& OutMaxRotation, bool bInExpandToCurrent) const;
 
 	/** Scale the gizmo */
-	UE_API void SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInExpandToCurrent);
+	UE_API void SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds);
 
 	/** Get the gizmo scale */
 	UE_API void GetGizmoScale(int32 InGizmoIndex, float& OutScale) const;
@@ -262,10 +262,10 @@ public:
 	UE_API int32 GetNumHighFrequencyVariants() const;
 
 	/** Set the high frequency variant to be used by this state. Set <0 for no variant. */
-	UE_API void SetHighFrequenctVariant(int32 InHighFrequencyVariant);
+	UE_API void SetHighFrequencyVariant(int32 InHighFrequencyVariant);
 
 	/** Returns the high frequency variant used by this state. */
-	UE_API int32 GetHighFrequenctVariant() const;
+	UE_API int32 GetHighFrequencyVariant() const;
 
 
 	/** 

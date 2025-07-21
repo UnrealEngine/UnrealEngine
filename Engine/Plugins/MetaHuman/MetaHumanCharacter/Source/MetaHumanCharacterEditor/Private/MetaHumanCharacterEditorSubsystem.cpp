@@ -778,7 +778,7 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 	}
 
 	// Set the texture index for the face state
-	OutFaceState->SetHighFrequenctVariant(InCharacter->SkinSettings.Skin.FaceTextureIndex);
+	OutFaceState->SetHighFrequencyVariant(InCharacter->SkinSettings.Skin.FaceTextureIndex);
 	OutFaceState->SetFaceScale(InCharacter->FaceEvaluationSettings.HeadScale);
 
 	// Apply body state
@@ -2023,24 +2023,6 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
-// TODO move this to UDNAAsset
-TSharedRef<IDNAReader> GetDnaReaderFromAsset(UDNAAsset* InDna)
-{
-	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
-	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
-
-	DnaWriter->setFrom(InDna->GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
-#if WITH_EDITORONLY_DATA
-	DnaWriter->setFrom(InDna->GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
-#endif
-	DnaWriter->write();
-
-	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());
-	BinaryDnaReader->read();
-
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(BinaryDnaReader.release());
-}
-
 void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -2066,7 +2048,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
 	// Revert the map to match archetype DNA.
-	TSharedPtr<IDNAReader> ArchetypeDNAReader = GetDnaReaderFromAsset(FaceArchetypeDNA);
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDnaReaderFromAsset();
 	CharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
 	ApplyFaceDNA(InCharacter, ArchetypeDNAReader, ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
 
@@ -2106,7 +2088,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 	// set the body mesh DNA back to the archetype
 	UDNAAsset* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
 	check(BodyArchetypeDNA);
-	ApplyBodyDNA(InCharacter, GetDnaReaderFromAsset(BodyArchetypeDNA));
+	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDnaReaderFromAsset());
 
 
 	CharacterData->BodyMesh->PostEditChange();
@@ -2543,7 +2525,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateHFVariantFromSkinProperties(TShar
 	const int32 HighFrequencyIndex = FMath::Clamp(InSkinProperties.FaceTextureIndex, 0, FaceTextureSynthesizer.GetMaxHighFrequencyIndex() - 1);
 
 	// Set the HF variant to the actor face state
-	InOutFaceState->SetHighFrequenctVariant(UE::MetaHuman::MapTextureHFToStateHFIndex(*InOutFaceState, HighFrequencyIndex));
+	InOutFaceState->SetHighFrequencyVariant(UE::MetaHuman::MapTextureHFToStateHFIndex(*InOutFaceState, HighFrequencyIndex));
 }
 
 TSharedRef<const FDNAToSkelMeshMap> UMetaHumanCharacterEditorSubsystem::GetFaceDnaToSkelMeshMap(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -4779,7 +4761,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	Settings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
 	Settings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
 	CharacterData->FaceState->SetSettings(Settings);
-	CharacterData->FaceState->SetHighFrequenctVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
+	CharacterData->FaceState->SetHighFrequencyVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
 	CharacterData->FaceState->SetFaceScale(InPresetCharacter->FaceEvaluationSettings.HeadScale);
 	CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
 

@@ -27,26 +27,27 @@ namespace UE::MetaHuman
 	 		return FString{};
 		}
 	 
-		const FString TextureSynthesisModelDir = Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models");
-		const FString DefaultModelName(TEXT("TS-1.2-B_UE_res-128_nchr-003"));
+		const FString TextureSynthesisModelDir = Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis");
+		const FString ModelName(TEXT("TS-1.3-D_UE_res-1024_nchr-153"));
 
-		return TextureSynthesisModelDir / DefaultModelName;
+		return TextureSynthesisModelDir / ModelName;
 	}
 }
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerTest, "MetaHuman.Creator.FaceTextureSynthesizerTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerTest, "MetaHuman.Creator.MetaHumanFaceTextureSynthesizerTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMetaHumanFaceTextureSynthesizerTest::RunTest(const FString& InParams)
 {
 	// Test model texture size
-	const int32 ExpectedModelResolution = 128;
+	const int32 ExpectedModelResolution = 1024;
 
 	FMetaHumanFaceTextureSynthesizer FaceTextureSynthesizer;
 
 	// Initialize the synthesizer
 	UTEST_TRUE("Face Texture Synthesizer initialization", FaceTextureSynthesizer.Init(UE::MetaHuman::GetTestModelPath()));
 	UTEST_VALID("Face Texture Synthesizer is valid", FaceTextureSynthesizer);
+	UTEST_TRUE("Face Texure Synthesizer IsValid", FaceTextureSynthesizer.IsValid());
 
 	// Test for the test model resolution
 	UTEST_EQUAL("Face Texture Synthesizer size X", FaceTextureSynthesizer.GetTextureSizeX(), ExpectedModelResolution);
@@ -89,13 +90,59 @@ bool FMetaHumanFaceTextureSynthesizerTest::RunTest(const FString& InParams)
 	UTEST_TRUE("Save synthesized cavity image", FImageUtils::SaveImageByExtension(*(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanTextureSynthesisTests_OutCavity.png"))), OutCavity));
 #endif
 
+	// Smoke tests for various simple functions
+	const int32 MaxHFIndex = FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
+	UTEST_EQUAL("Max high frequency index", MaxHFIndex, 153);
+
+	const TArray<FMetaHumanFaceTextureSynthesizer::EMapType> AlbedoMapTypes = FaceTextureSynthesizer.GetSupportedAlbedoMapTypes();
+	UTEST_EQUAL("Number of supported albedo map types", AlbedoMapTypes.Num(), 1);
+	UTEST_EQUAL("Albedo map type", AlbedoMapTypes[0], FMetaHumanFaceTextureSynthesizer::EMapType::Base);
+
+	const TArray<FMetaHumanFaceTextureSynthesizer::EMapType> NormalMapTypes = FaceTextureSynthesizer.GetSupportedNormalMapTypes();
+	UTEST_EQUAL("Number of supported normal map types", NormalMapTypes.Num(), 1);
+	UTEST_EQUAL("Normal map type", NormalMapTypes[0], FMetaHumanFaceTextureSynthesizer::EMapType::Base);
+
+	// Smoke tests for various skin tone functions (no values checked in these tests)
+	const FVector2f SkinUV = { 0.3f, 0.7f};
+
+	const FLinearColor LinearColorSkinTone = FaceTextureSynthesizer.GetSkinTone(SkinUV);
+	FVector3f Bias, Gain;
+	Bias[0] = FMath::Pow(LinearColorSkinTone.R, 2.2) * 256;
+	Bias[1] = FMath::Pow(LinearColorSkinTone.G, 2.2) * 256;
+	Bias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
+	Gain = FaceTextureSynthesizer.GetBodyAlbedoGain(SkinUV);
+
+	const FVector2f ProjectedSkinTone = FaceTextureSynthesizer.ProjectSkinTone(LinearColorSkinTone, /*HFIndex*/ 5);
+
+	// Smoke test GetFaceTextureAttributeMap
+	const FMetaHumanFaceTextureAttributeMap& FaceTextureAttributeMap = FaceTextureSynthesizer.GetFaceTextureAttributeMap();
+	const int32 ExpectedNumAttributes = 3;
+	UTEST_EQUAL("Check expected number of attributes", FaceTextureAttributeMap.NumAttributes(), ExpectedNumAttributes);
+	UTEST_EQUAL("Check expected attribute name 0", FaceTextureAttributeMap.GetAttributeName(0), FString("Face Wrinkles"));
+	UTEST_EQUAL("Check expected attribute name 1", FaceTextureAttributeMap.GetAttributeName(1), FString("Face Stubble"));
+	UTEST_EQUAL("Check expected attribute name 2", FaceTextureAttributeMap.GetAttributeName(2), FString("Face Marks"));
+	const TArray<FString>& AttributeValueNames = FaceTextureAttributeMap.GetAttributeValueNames(0);
+	UTEST_EQUAL("Check AttributeValueNames", AttributeValueNames.Num(), 3);
+	UTEST_EQUAL("Check AttributeValueNames 0", AttributeValueNames[0], FString("Low"));
+	UTEST_EQUAL("Check AttributeValueNames 1", AttributeValueNames[1], FString("Medium"));
+	UTEST_EQUAL("Check AttributeValueNames 2", AttributeValueNames[2], FString("High"));
+	const TArray<int32>& AttributeValues = FaceTextureAttributeMap.GetAttributeValues(2);
+	UTEST_EQUAL("Check AttributeValues", AttributeValues.Num(), 153);
+	const TArray<int32>& AllIndices = FaceTextureAttributeMap.GetAllIndices();
+	UTEST_EQUAL("Check AllIndices", AllIndices.Num(), 153);
+	TArray<int32> FilteredIndices = FaceTextureAttributeMap.Filter(/*AttributeIndex*/ 1, /*AttributeValue*/ 1, AllIndices);
+	UTEST_EQUAL("Check Filter", FilteredIndices.Num(), 23);
+
+
 	// Smoke test for titan memory clean up
 	FaceTextureSynthesizer.Clear();
+
+	// TODO Cannot easily test SynthesizeAlbedoWithHF as it is used by the service API and we cannot do authentication yet in a unit test
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerPerfTest, "MetaHuman.Creator.FaceTextureSynthesizerPerfTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerPerfTest, "MetaHuman.Creator.MetaHumanFaceTextureSynthesizerPerfTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMetaHumanFaceTextureSynthesizerPerfTest::RunTest(const FString& InParams)
 {
