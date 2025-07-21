@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/Raycasts.h"
 
-#include "Chaos/Aabb.h"
+#include "Chaos/AABB.h"
 #include "Chaos/CoreSphere.h"
 #include "Chaos/CoreCapsule.h"
 #include "Chaos/CorePlane.h"
