@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "CoreMinimal.h"
 #include "Misc/NotNull.h"
 #include "UObject/Class.h"
@@ -90,6 +91,15 @@ struct FVerseClassVarAccessors
 
 	UPROPERTY()
 	TMap<int, FVerseClassVarAccessor> Setters;
+};
+
+USTRUCT()
+struct FVersePredictsVar
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TFieldPath<FProperty> Property;
 };
 
 struct FVerseFunctionDescriptor
@@ -244,6 +254,12 @@ public:
 
 	UPROPERTY()
 	TArray<FName> PredictsFunctionNames;
+
+	UPROPERTY()
+	TMap<FAnsiString, FVersePredictsVar> PredictsVars;
+
+	UPROPERTY()
+	bool bNeedsPredictsInit{false};
 
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
@@ -472,6 +488,8 @@ private:
 	COREUOBJECT_API void AddPersistentVars(UObject*);
 
 	COREUOBJECT_API void AddSessionVars(UObject*);
+
+	void AddPredictsData(UObject*);
 
 	/** True if this class needs to run subobject instancing on loaded instances of classes (by default the engine does not run subobject instancing on instances that are being loaded) */
 	bool bNeedsSubobjectInstancingForLoadedInstances = false;

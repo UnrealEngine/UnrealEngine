@@ -503,8 +503,6 @@ public:
 
     TSPtr<CAstProject> _AstProject;
 
-    TSet<CClassDefinition*> _PredictsClasses;
-
 private:
     TSPtr<CAstProject> _IrProject;
 public:
