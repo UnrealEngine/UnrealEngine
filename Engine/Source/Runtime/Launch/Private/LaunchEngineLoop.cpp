@@ -248,6 +248,10 @@
 	#include "Tests/RHIUnitTests.h"
 #endif
 
+#if PLATFORM_MAC
+	#include "Apple/AppleAsyncTask.h"
+#endif
+
 class FSlateRenderer;
 class SViewport;
 class IPlatformFile;
@@ -6030,6 +6034,11 @@ void FEngineLoop::Tick()
 		LastSleepTime = 0;
 		FEmbeddedCommunication::AllowSleep(TEXT("FirstTicks"));
 	}
+#endif
+	
+#if PLATFORM_MAC
+	// drain the apple async task queue from the game thread
+	[FAppleAsyncTask ProcessAsyncTasks];
 #endif
 }
 

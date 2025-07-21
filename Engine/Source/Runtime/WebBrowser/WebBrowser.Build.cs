@@ -29,18 +29,30 @@ public class WebBrowser : ModuleRules
         );
 
         if (Target.Platform == UnrealTargetPlatform.Android ||
-		    Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
+		    Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || 
+		    Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			// We need these on mobile for external texture support
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Engine",
-					"Launch",
 					"JsonUtilities",
-					"WebBrowserTexture"
+					"WebBrowserTexture",
+					"Json"
 				}
 			);
+
+			if(Target.Platform != UnrealTargetPlatform.Mac) 
+			{
+				PrivateDependencyModuleNames.Add("Launch");
+			} 
+			else 
+			{
+				PrivateDependencyModuleNames.Add("RenderCore");
+
+				PublicFrameworks.Add("WebKit");
+			}
 
 			// We need this one on Android for URL decoding
 			PrivateDependencyModuleNames.Add("HTTP");

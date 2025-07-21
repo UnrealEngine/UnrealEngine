@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_ANDROID  || PLATFORM_IOS
+#if PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC
 
 #include "MobileJSScripting.h"
 #include "Backends/JsonStructDeserializerBackend.h"

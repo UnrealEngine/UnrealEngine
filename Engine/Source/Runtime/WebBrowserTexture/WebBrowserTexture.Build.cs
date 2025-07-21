@@ -11,6 +11,7 @@ public class WebBrowserTexture : ModuleRules
         // cook the asset so we must include it in editor builds
         if (Target.Platform == UnrealTargetPlatform.Android ||
             Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
+            Target.Platform == UnrealTargetPlatform.Mac ||
             Target.bBuildEditor == true)
 		{			
 			// Needed for external texture support

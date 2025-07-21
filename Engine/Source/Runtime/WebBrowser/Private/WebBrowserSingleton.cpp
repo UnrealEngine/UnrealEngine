@@ -51,9 +51,9 @@ THIRD_PARTY_INCLUDES_END
 #if PLATFORM_ANDROID && USE_ANDROID_JNI
 #	include "Android/AndroidWebBrowserWindow.h"
 #	include <Android/AndroidCookieManager.h>
-#elif PLATFORM_IOS
-#	include <IOS/IOSPlatformWebBrowser.h>
-#	include <IOS/IOSCookieManager.h>
+#elif PLATFORM_IOS || PLATFORM_MAC
+#	include <Apple/ApplePlatformWebBrowser.h>
+#	include <Apple/AppleCookieManager.h>
 #elif PLATFORM_SPECIFIC_WEB_BROWSER
 #	include COMPILED_PLATFORM_HEADER(PlatformWebBrowser.h)
 #endif
@@ -237,7 +237,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 	: WebBrowserWindowFactory(MakeShareable(new FWebBrowserWindowFactory()))
 #else
 	: WebBrowserWindowFactory(MakeShareable(new FNoWebBrowserWindowFactory()))
-#if PLATFORM_IOS || (PLATFORM_ANDROID && USE_ANDROID_JNI)
+#if PLATFORM_IOS || PLATFORM_MAC || (PLATFORM_ANDROID && USE_ANDROID_JNI)
 	, UserAgentApplication(WebBrowserInitSettings.ProductVersion)
 #endif
 #endif
@@ -383,8 +383,8 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 
 		DefaultCookieManager = FCefWebBrowserCookieManagerFactory::Create(CefCookieManager::GetGlobalManager(nullptr));
 	}
-#elif PLATFORM_IOS && !BUILD_EMBEDDED_APP
-	DefaultCookieManager = MakeShareable(new FIOSCookieManager());
+#elif (PLATFORM_MAC || PLATFORM_IOS) && !BUILD_EMBEDDED_APP
+	DefaultCookieManager = MakeShareable(new FAppleCookieManager());
 #elif PLATFORM_ANDROID
 	DefaultCookieManager = MakeShareable(new FAndroidCookieManager());
 #endif
@@ -665,7 +665,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowInterfaces.Add(NewBrowserWindow);
 	}
 	return NewBrowserWindow;
-#elif PLATFORM_IOS
+#elif PLATFORM_IOS || PLATFORM_MAC
 	// Create new window
 	TSharedPtr<FWebBrowserWindow> NewBrowserWindow = MakeShareable(new FWebBrowserWindow(
 		WindowSettings.InitialURL, 

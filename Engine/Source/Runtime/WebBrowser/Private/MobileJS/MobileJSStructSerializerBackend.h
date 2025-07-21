@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_ANDROID || PLATFORM_IOS
+#if PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC
 
 #include "MobileJSScripting.h"
 #include "Backends/JsonStructSerializerBackend.h"
@@ -42,4 +42,4 @@ private:
 	FMemoryWriter Writer;
 };
 
-#endif // PLATFORM_ANDROID || PLATFORM_IOS
+#endif // PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC

@@ -2,7 +2,7 @@
 
 #include "MobileJSStructDeserializerBackend.h"
 
-#if	PLATFORM_ANDROID || PLATFORM_IOS
+#if	PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC
 
 #include "MobileJSScripting.h"
 #include "UObject/UnrealType.h"
@@ -105,4 +105,4 @@ FMobileJSStructDeserializerBackend::FMobileJSStructDeserializerBackend(FMobileJS
 	JsonData.Append((uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
 }
 
-#endif // PLATFORM_ANDROID || PLATFORM_IOS
+#endif // PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC

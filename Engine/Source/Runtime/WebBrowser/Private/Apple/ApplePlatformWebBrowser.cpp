@@ -1,21 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "IOSPlatformWebBrowser.h"
+#include "ApplePlatformWebBrowser.h"
+
+#if !WITH_CEF3 && (PLATFORM_IOS || PLATFORM_MAC)
 
 #if PLATFORM_IOS
 #include "IOS/IOSView.h"
 #include "IOS/IOSAppDelegate.h"
+#else
+#include "Mac/CocoaWindow.h"
+#include "Mac/MacWindow.h"
+#include "Mac/MacApplication.h"
+#endif
+
 #include "Widgets/SLeafWidget.h"
-#include "MobileJS/MobileJSScripting.h"
 #include "PlatformHttp.h"
 #include "HAL/PlatformProcess.h"
 
-#import <UIKit/UIKit.h>
 #import <MetalKit/MetalKit.h>
 #include "ExternalTexture.h"
 #include "WebBrowserModule.h"
 #include "WebViewCloseButton.h"
 #include "IWebBrowserSingleton.h"
+
+#include "Apple/AppleAsyncTask.h"
+#include "AppleCookieManager.h"
+
+DEFINE_LOG_CATEGORY(LogAppleWebBrowser);
 
 #if !UE_BUILD_SHIPPING
 TAutoConsoleVariable<bool> CVarWebViewEnableInspectable(
@@ -26,9 +37,9 @@ TAutoConsoleVariable<bool> CVarWebViewEnableInspectable(
 );
 #endif
 
-class SIOSWebBrowserWidget : public SLeafWidget
+class SAppleWebBrowserWidget : public SLeafWidget
 {
-	SLATE_BEGIN_ARGS(SIOSWebBrowserWidget)
+	SLATE_BEGIN_ARGS(SAppleWebBrowserWidget)
 		: _InitialURL("about:blank")
 		, _UseTransparency(false)
 	{ }
@@ -40,7 +51,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 
 	SLATE_END_ARGS()
 
-	SIOSWebBrowserWidget()
+	SAppleWebBrowserWidget()
 		: WebViewWrapper(nil)
 	{}
 
@@ -55,19 +66,19 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		check(bSupportsMetal);
 
 		WebBrowserWindowPtr = Args._WebBrowserWindow;
-		IsIOS3DBrowser = false;
+		Is3DBrowser = false;
 
 		bool bEnableFloatingCloseButton = false;
 		GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
 
-		TSharedPtr<SIOSWebBrowserWidget> SharedThis(this);
-		WebViewWrapper = [IOSWebViewWrapper alloc];
+		TSharedPtr<SAppleWebBrowserWidget> SharedThis(this);
+		WebViewWrapper = [AppleWebViewWrapper alloc];
 		[WebViewWrapper create : SharedThis userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency supportsMetal : bSupportsMetal supportsMetalMRT : bSupportsMetalMRT enableFloatingCloseButton : bEnableFloatingCloseButton];
 
 #if !PLATFORM_TVOS
-		OnSafeFrameChangedEventHandle = FCoreDelegates::OnSafeFrameChangedEvent.AddLambda( [this, WeakThis = TWeakPtr<SIOSWebBrowserWidget>(SharedThis)]()
+		OnSafeFrameChangedEventHandle = FCoreDelegates::OnSafeFrameChangedEvent.AddLambda( [this, WeakThis = TWeakPtr<SAppleWebBrowserWidget>(SharedThis)]()
 										{
-											if (TSharedPtr<SIOSWebBrowserWidget> StrongThis = WeakThis.Pin())
+											if (TSharedPtr<SAppleWebBrowserWidget> StrongThis = WeakThis.Pin())
 											{
 												if (WebViewWrapper != nil)
 												{
@@ -117,7 +128,52 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		LoadURL(Args._InitialURL);
 	}
 
+	void UpdateFrameWithViewport(FIntPoint WindowSize, FIntPoint WindowPos) {
+		CGRect NewFrame;
+#if PLATFORM_MAC
+		TSharedPtr<FGenericWindow> EnclosedWindow = WebBrowserWindowPtr.Pin()->GetParentWindow().Get()->GetNativeWindow();
+		{
+			NSWindow* ParentWindow = (NSWindow*)EnclosedWindow->GetOSWindowHandle();
+			
+			const FVector2D CocoaPosition = FMacApplication::ConvertSlatePositionToCocoa(WindowPos.X, WindowPos.Y);
+			
+			NSRect ParentFrame = [ParentWindow frame];
+			NSRect Rect = NSMakeRect(CocoaPosition.X - ParentFrame.origin.x, (CocoaPosition.Y - ParentFrame.origin.y) - WindowSize.Y, 
+									 FMath::Max(WindowSize.X, 1), FMath::Max(WindowSize.Y, 1));
+			Rect = [ParentWindow frameRectForContentRect : Rect];
+			
+			// CGRect and NSRect have the same memory layout
+			NewFrame = NSRectToCGRect(Rect);
+		}
+#else
+		{
+			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
+			CGFloat ContentScaleFactor = View.contentScaleFactor;
+				
+			FVector2D PosVector2D = WindowPos * ContentScaleFactor;
+			
+			WindowPos /= ContentScaleFactor;
+			WindowSize /= ContentScaleFactor;
+			
+			NewFrame.size.width = WindowSize.X;
+			NewFrame.size.height = WindowSize.Y;
+			
+			NewFrame.origin.x = WindowPos.X;
+			NewFrame.origin.y = WindowPos.Y;
+		}
+#endif
 
+		if(NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height) {
+			WindowFrame = NewFrame;
+		}
+		
+#if PLATFORM_IOS
+		[WebViewWrapper updateframe : WindowFrame window : nil];
+#else			
+		[WebViewWrapper updateframe : WindowFrame window : EnclosedWindow.Get()];
+#endif
+	}
+	
 	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
 		if (WebViewWrapper != nil)
@@ -128,26 +184,21 @@ class SIOSWebBrowserWidget : public SLeafWidget
 				if (WebBrowserWindowPtr.Pin()->GetParentWindow().IsValid())
 				{
 					bool ShouldSet3DBrowser = WebBrowserWindowPtr.Pin()->GetParentWindow().Get()->IsVirtualWindow();
-					if (IsIOS3DBrowser != ShouldSet3DBrowser)
+					if (Is3DBrowser != ShouldSet3DBrowser)
 					{
-						IsIOS3DBrowser = ShouldSet3DBrowser;
-						[WebViewWrapper set3D : IsIOS3DBrowser];
+						Is3DBrowser = ShouldSet3DBrowser;
+						[WebViewWrapper set3D : Is3DBrowser];
 					}
 				}
 			}
-
-			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
-			CGFloat contentScaleFactor = View.contentScaleFactor;
-			FVector2D Position = AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation() / contentScaleFactor;
-			FVector2D Size = TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize()) / contentScaleFactor;
-			CGRect NewFrame;
-			NewFrame.origin.x = FMath::RoundToInt(Position.X);
-			NewFrame.origin.y = FMath::RoundToInt(Position.Y);
-			NewFrame.size.width = FMath::RoundToInt(Size.X);
-			NewFrame.size.height = FMath::RoundToInt(Size.Y);
-
-			[WebViewWrapper updateframe : NewFrame];
-
+			
+			FVector2D Position = AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation();
+			FVector2D Size = TransformVector(AllottedGeometry.GetAccumulatedRenderTransform(), AllottedGeometry.GetLocalSize());
+			FSlateRect SlateRect = AllottedGeometry.GetRenderBoundingRect();
+			
+			UpdateFrameWithViewport(FIntPoint(static_cast<int32_t>(Size.X), static_cast<int32_t>(Size.Y)), 
+									FIntPoint(static_cast<int32_t>(Position.X), static_cast<int32_t>(Position.Y)));
+			
 #if !PLATFORM_TVOS
 #if !UE_BUILD_SHIPPING
 			if (WebViewWrapper.WebView != nil)
@@ -155,10 +206,10 @@ class SIOSWebBrowserWidget : public SLeafWidget
 				WebViewWrapper.WebView.inspectable = CVarWebViewEnableInspectable.GetValueOnAnyThread()? YES : NO;
 			}
 #endif
-			if (IsIOS3DBrowser)
+			if (Is3DBrowser)
 			{
 				if (WebBrowserTexture)
-				{
+				{					
 					TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe> WebBrowserTextureSample;
 					WebBrowserTextureSamplesQueue->Peek(WebBrowserTextureSample);
 
@@ -169,7 +220,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 				{
 					struct FWriteWebBrowserParams
 					{
-						IOSWebViewWrapper* NativeWebBrowserPtr;
+						AppleWebViewWrapper* NativeWebBrowserPtr;
 						FGuid PlayerGuid;
 						FIntPoint Size;
 					};
@@ -181,7 +232,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 					ENQUEUE_RENDER_COMMAND(WriteWebBrowser)(
 						[Params](FRHICommandListImmediate& RHICmdList)
 						{
-							IOSWebViewWrapper* NativeWebBrowser = Params.NativeWebBrowserPtr;
+							AppleWebViewWrapper* NativeWebBrowser = Params.NativeWebBrowserPtr;
 
 							if (NativeWebBrowser == nil)
 							{
@@ -192,16 +243,15 @@ class SIOSWebBrowserWidget : public SLeafWidget
 							if (VideoTexture == nullptr)
 							{
 								const FRHITextureCreateDesc Desc =
-									FRHITextureCreateDesc::Create2D(TEXT("SIOSWebBrowserWidget_VideoTexture"), Params.Size, PF_R8G8B8A8)
+									FRHITextureCreateDesc::Create2D(TEXT("SAppleWebBrowserWidget_VideoTexture"), Params.Size, PF_R8G8B8A8)
 									.SetFlags(ETextureCreateFlags::External);
 
 								VideoTexture = RHICreateTexture(Desc);
 								[NativeWebBrowser SetVideoTexture : VideoTexture];
-								//UE_LOG(LogIOS, Log, TEXT("NativeWebBrowser SetVideoTexture:VideoTexture!"));
 
 								if (VideoTexture == nullptr)
 								{
-									UE_LOG(LogIOS, Warning, TEXT("RHICreateTexture failed!"));
+									UE_LOG(LogAppleWebBrowser, Warning, TEXT("RHICreateTexture failed!"));
 									return;
 								}
 
@@ -212,7 +262,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 							if ([NativeWebBrowser UpdateVideoFrame : VideoTexture->GetNativeResource()])
 							{
 								// if region changed, need to reregister UV scale/offset
-								//UE_LOG(LogIOS, Log, TEXT("UpdateVideoFrame RT: %s"), *Params.PlayerGuid.ToString());
+								//UE_LOG(LogAppleWebBrowser, Log, TEXT("UpdateVideoFrame RT: %s"), *Params.PlayerGuid.ToString());
 							}
 
 							if (![NativeWebBrowser IsVideoTextureValid])
@@ -220,7 +270,6 @@ class SIOSWebBrowserWidget : public SLeafWidget
 								FSamplerStateInitializerRHI SamplerStateInitializer(SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp);
 								FSamplerStateRHIRef SamplerStateRHI = RHICreateSamplerState(SamplerStateInitializer);
 								FExternalTextureRegistry::Get().RegisterExternalTexture(Params.PlayerGuid, VideoTexture, SamplerStateRHI);
-								//UE_LOG(LogIOS, Log, TEXT("Fetch RT: Register Guid: %s"), *Params.PlayerGuid.ToString());
 
 								[NativeWebBrowser SetVideoTextureValid : true];
 							}
@@ -237,7 +286,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 #if !PLATFORM_TVOS
 		bool bIsVisible = !WebBrowserWindowPtr.IsValid() || WebBrowserWindowPtr.Pin()->IsVisible();
 		
-		if (bIsVisible && IsIOS3DBrowser && WebBrowserBrush.IsValid())
+		if (bIsVisible && Is3DBrowser && WebBrowserBrush.IsValid())
 		{
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), WebBrowserBrush.Get(), ESlateDrawEffect::None);
 		}
@@ -294,24 +343,21 @@ class SIOSWebBrowserWidget : public SLeafWidget
 			WebViewWrapper = nil;
 		}
 		WebBrowserWindowPtr.Reset();
-
+		
 #if !PLATFORM_TVOS
 		delete TextureSamplePool;
 		TextureSamplePool = nullptr;
 		
 		WebBrowserTextureSamplesQueue->RequestFlush();
-
 		if (WebBrowserBrush.IsValid())
 		{
 			WebBrowserBrush->SetResourceObject(nullptr);	
 		}
-
 		if (WebBrowserMaterial != nullptr)
 		{
 			WebBrowserMaterial->RemoveFromRoot();
 			WebBrowserMaterial = nullptr;
 		}
-
 		if (WebBrowserTexture != nullptr)
 		{
 			WebBrowserTexture->RemoveFromRoot();
@@ -367,7 +413,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 	{
 		if (WebViewWrapper != nil)
 		{
-			UE_LOG(LogIOS, Warning, TEXT("SetWebBrowserVisibility %d!"), InIsVisible);
+			UE_LOG(LogAppleWebBrowser, Warning, TEXT("SetWebBrowserVisibility %d!"), InIsVisible);
 
 			[WebViewWrapper setVisibility : InIsVisible];
 		}
@@ -498,6 +544,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		{
 			TWeakPtr<FWebBrowserWindow> AsyncWebBrowserWindowPtr = WebBrowserWindowPtr;
 			
+#if !PLATFORM_MAC
 			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				if (TSharedPtr<FWebBrowserWindow> BrowserWindow = AsyncWebBrowserWindowPtr.Pin())
@@ -506,21 +553,22 @@ class SIOSWebBrowserWidget : public SLeafWidget
 				}
 				return true;
 			}];
+#endif
 		}
 	}
 	
-	~SIOSWebBrowserWidget()
+	~SAppleWebBrowserWidget()
 	{
 		Close();
 	}
 
 protected:
-	mutable __strong IOSWebViewWrapper* WebViewWrapper;
+	mutable __strong AppleWebViewWrapper* WebViewWrapper;
 private:
 	TWeakPtr<FWebBrowserWindow> WebBrowserWindowPtr;
 
 	/** Enable 3D appearance */
-	bool IsIOS3DBrowser;
+	bool Is3DBrowser;
 
 #if !PLATFORM_TVOS
 	/** The external texture to render the webbrowser output. */
@@ -541,22 +589,26 @@ private:
 	// Handle to detect changes in valid area to move the floating close button */
 	FDelegateHandle OnSafeFrameChangedEventHandle;
 #endif
+	
+	CGRect WindowFrame;
 };
 
 
 
 
-@implementation IOSWebViewWrapper
+@implementation AppleWebViewWrapper
 
 #if !PLATFORM_TVOS
 @synthesize WebView;
+#if PLATFORM_IOS
 @synthesize CloseButton;
+#endif
 @synthesize WebViewContainer;
 #endif
 @synthesize NextURL;
 @synthesize NextContent;
 
--(void)create:(TSharedPtr<SIOSWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
+-(void)create:(TSharedPtr<SAppleWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
 supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 {
 	WebBrowserWidget = InWebBrowserWidget;
@@ -564,7 +616,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	NextContent = nil;
 	VideoTexture = nil;
 	bNeedsAddToView = true;
-	IsIOS3DBrowser = false;
+	Is3DBrowser = false;
 	bVideoTextureValid = false;
 	bSupportsMetal = InSupportsMetal;
 	bSupportsMetalMRT = InSupportsMetalMRT;
@@ -572,16 +624,26 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 #if !PLATFORM_TVOS
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
+		#if PLATFORM_IOS
 		WebViewContainer = [[UIView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)];
 		[self.WebViewContainer setOpaque : NO];
 		[self.WebViewContainer setBackgroundColor : [UIColor clearColor]];
+		#else
+		WebViewContainer = [[NSView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)];
+		#endif
 
-		WKWebViewConfiguration *theConfiguration = [[WKWebViewConfiguration alloc] init];
+		WKWebViewConfiguration* theConfiguration = [[WKWebViewConfiguration alloc] init];
+		
+		theConfiguration.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier: FAppleCookieManager::CookieManagerIdentifier];
+		
+		[theConfiguration.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
+		[theConfiguration.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
+		
 		NSString* MessageHandlerName = [NSString stringWithFString : FMobileJSScripting::JSMessageHandler];
 		theConfiguration.applicationNameForUserAgent = UserAgentApplication;
 		[theConfiguration.userContentController addScriptMessageHandler:self name: MessageHandlerName];
 
-		WebView = [[WKWebView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)  configuration : theConfiguration];
+		WebView = [[WKWebView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)configuration : theConfiguration];
 #if !UE_BUILD_SHIPPING
 		WebView.inspectable = CVarWebViewEnableInspectable.GetValueOnAnyThread()? YES : NO;
 #endif
@@ -589,8 +651,9 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		WebView.navigationDelegate = self;
 		WebView.UIDelegate = self;
 
+#if PLATFORM_IOS
 		WebView.scrollView.bounces = NO;
-
+		
 		if (InUseTransparency)
 		{
 			[self.WebView setOpaque : NO];
@@ -600,20 +663,21 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		{
 			[self.WebView setOpaque : YES];
 		}
-
+		
 		if (bEnableFloatingCloseButton)
 		{
 			CloseButton = MakeCloseButton();
 			[self.WebView addSubview : CloseButton];
 
-			TWeakPtr<SIOSWebBrowserWidget> WeakWebBrowserWidget = InWebBrowserWidget;
+			TWeakPtr<SAppleWebBrowserWidget> WeakWebBrowserWidget = InWebBrowserWidget;
 			CloseButton.TapHandler = [^{
-				if (TSharedPtr<SIOSWebBrowserWidget> StrongWebBrowserWidget = WeakWebBrowserWidget.Pin())
+				if (TSharedPtr<SAppleWebBrowserWidget> StrongWebBrowserWidget = WeakWebBrowserWidget.Pin())
 				{
 					StrongWebBrowserWidget->FloatingCloseButtonPressed();
 				}
 			} copy];
 		}
+#endif
 
 		[theConfiguration release];
 		[self setDefaultVisibility];
@@ -623,7 +687,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 
 -(void)didRotate;
 {
-#if !PLATFORM_TVOS
+#if !PLATFORM_TVOS && !PLATFORM_MAC
 	dispatch_async(dispatch_get_main_queue(), ^ {
 		if (CloseButton)
 		{
@@ -642,14 +706,16 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		[self.WebViewContainer removeFromSuperview];
 		[self.WebView removeFromSuperview];
 		
+		#if PLATFORM_IOS
 		if (CloseButton)
 		{
 			[CloseButton release];
 		}
+		CloseButton = nil;
+		#endif
 		[WebView release];
 		[WebViewContainer release];
 
-		CloseButton = nil;
 		WebView = nil;
 		WebViewContainer = nil;
 	});
@@ -658,7 +724,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 
 -(void)showFloatingCloseButton:(BOOL)bShow setDraggable:(BOOL)bDraggable;
 {
-#if !PLATFORM_TVOS
+#if !PLATFORM_TVOS && !PLATFORM_MAC
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
 		if (CloseButton)
@@ -667,7 +733,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		}
 		else
 		{
-			UE_LOG(LogIOS, Warning, TEXT("[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true"));
+			UE_LOG(LogAppleWebBrowser, Warning, TEXT("[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true"));
 		}
 	});
 #endif
@@ -683,11 +749,13 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		WebView = nil;
 	};
 
+#if !PLATFORM_MAC
 	if (CloseButton)
 	{
 		[CloseButton release];
 		CloseButton = nil;
 	};
+#endif
 
 	[WebViewContainer release];
 	WebViewContainer = nil;
@@ -700,7 +768,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	[super dealloc];
 }
 
--(void)updateframe:(CGRect)InFrame;
+-(void)updateframe:(CGRect)InFrame window:(FGenericWindow*)EnclosedWindow;
 {
 	self.DesiredFrame = InFrame;
 
@@ -714,11 +782,23 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 			if (bNeedsAddToView)
 			{
 				bNeedsAddToView = false;
+				
+				#if PLATFORM_IOS 
+				[self.WebViewContainer setOpaque : NO];
+				[self.WebViewContainer setBackgroundColor : [UIColor clearColor]];
 				[[IOSAppDelegate GetDelegate].IOSView addSubview : WebViewContainer];
+				
 				if (CloseButton != nil)
 				{
 					[CloseButton setupLayout];
 				}
+				#else
+				// Are we adding our WebViewContainer to the proper Window here?
+				FCocoaWindow *CocoaWindow = ((FMacWindow*)EnclosedWindow)->GetWindowHandle();
+				NSView *CocoaWindowView = CocoaWindow.openGLView;
+				
+				[CocoaWindowView addSubview : WebViewContainer];
+				#endif
 			}
 			else
 			{
@@ -756,7 +836,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	if ([message.body isKindOfClass : [NSString class]])
 	{
 		NSString *Message = message.body;
-		if (Message != nil)
+		if (WebBrowserWidget != nil && Message != nil)
 		{
 			//NSLog(@"Received message %@", Message);
 			WebBrowserWidget->ProcessScriptMessage(Message);
@@ -771,8 +851,17 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 #if !PLATFORM_TVOS
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
-	//	NSLog(@"executejavascript %@", InJavaScript);
-		[self.WebView evaluateJavaScript : InJavaScript completionHandler : nil];
+		const char* InJavaScriptCString = [InJavaScript UTF8String];
+		FString InJavaScriptFString = FString(InJavaScriptCString);
+		
+		//NSLog(@"executejavascript %@", InJavaScript);
+		
+		[self.WebView evaluateJavaScript : InJavaScript completionHandler : ^(id Object, NSError* Error) {
+			if(Error != nil) {
+				UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(%s) errored with NSError %d!"), 
+					   *InJavaScriptFString, Error.code);
+			}
+		}];
 	});
 #endif
 }
@@ -794,14 +883,14 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	});
 }
 
--(void)set3D:(bool)InIsIOS3DBrowser;
+-(void)set3D:(bool)InIs3DBrowser;
 {
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
-		if (IsIOS3DBrowser != InIsIOS3DBrowser)
+		if (Is3DBrowser != InIs3DBrowser)
 		{
 			//default is 2D
-			IsIOS3DBrowser = InIsIOS3DBrowser;
+			Is3DBrowser = InIs3DBrowser;
 			[self setDefaultVisibility];
 		}
 	});
@@ -812,7 +901,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 #if !PLATFORM_TVOS
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
-		if (IsIOS3DBrowser)
+		if (Is3DBrowser)
 		{
 			[self.WebViewContainer setHidden : YES];
 		}
@@ -938,22 +1027,36 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 {
 #if !PLATFORM_TVOS
 	@autoreleasepool {
+		
+		CGColorSpaceRef ColorSpace = CGColorSpaceCreateDeviceRGB();
+		NSUInteger Width = [texture width];
+		NSUInteger Height = [texture height];
+		CGContextRef WebViewContext = CGBitmapContextCreate(NULL, Width, Height, 8, 4 * Width, ColorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+		
+#if PLATFORM_MAC
+		WebView.wantsLayer = YES;
+		if(WebView.layer == nil) {
+			return;
+		}
+		[WebView.layer renderInContext: WebViewContext];
+#else
 		UIGraphicsBeginImageContextWithOptions(WebView.frame.size, NO, 1.0f);
-		[WebView drawViewHierarchyInRect : WebView.bounds afterScreenUpdates : NO];
-		UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+	    [WebView drawViewHierarchyInRect : WebView.bounds afterScreenUpdates : NO];
+		UIImage *Image = UIGraphicsGetImageFromCurrentImageContext();
 		UIGraphicsEndImageContext();
-		NSUInteger width = [texture width];
-		NSUInteger height = [texture height];
-		CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-		CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 4 * width, colorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image.CGImage);
-		[texture replaceRegion : MTLRegionMake2D(0, 0, width, height)
+		CGImage *WebViewCGImage = Image.CGImage;
+		CGContextDrawImage(WebViewContext, CGRectMake(0, 0, Width, Height), WebViewCGImage);
+#endif
+		[texture replaceRegion : MTLRegionMake2D(0, 0, Width, Height)
 			mipmapLevel : 0
-			withBytes : CGBitmapContextGetData(context)
-			bytesPerRow : 4 * width];
-		CGColorSpaceRelease(colorSpace);
-		CGContextRelease(context);
-		image = nil;
+			withBytes : CGBitmapContextGetData(WebViewContext)
+			bytesPerRow : 4 * Width];
+		CGColorSpaceRelease(ColorSpace);
+		CGContextRelease(WebViewContext);
+		
+#if !PLATFORM_MAC
+		Image = nil;
+#endif
 	}
 #endif
 }
@@ -1048,7 +1151,7 @@ FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContent
 	, bUseTransparency(InUseTransparency)
 	, DocumentState(EWebBrowserDocumentState::NoDocument)
 	, ErrorCode(0)
-	, IOSWindowSize(FIntPoint(500, 500))
+	, WindowSize(FIntPoint(500, 500))
 	, bIsDisabled(false)
 	, bIsVisible(true)
 	, bTickedLastFrame(true)
@@ -1075,8 +1178,8 @@ void FWebBrowserWindow::LoadString(FString Contents, FString DummyURL)
 
 TSharedRef<SWidget> FWebBrowserWindow::CreateWidget()
 {
-	TSharedRef<SIOSWebBrowserWidget> BrowserWidgetRef =
-		SNew(SIOSWebBrowserWidget)
+	TSharedRef<SAppleWebBrowserWidget> BrowserWidgetRef =
+		SNew(SAppleWebBrowserWidget)
 		.UseTransparency(bUseTransparency)
 		.InitialURL(CurrentUrl)
 		.UserAgentApplication(UserAgentApplication)
@@ -1085,18 +1188,22 @@ TSharedRef<SWidget> FWebBrowserWindow::CreateWidget()
 	BrowserWidget = BrowserWidgetRef;
 
 	Scripting->SetWindow(SharedThis(this));
-
+	
 	return BrowserWidgetRef;
 }
 
-void FWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint WindowPos)
+void FWebBrowserWindow::SetViewportSize(FIntPoint ViewportSize, FIntPoint ViewportPos)
 {
-	IOSWindowSize = WindowSize;
+	WindowSize = ViewportSize;
+	if(BrowserWidget != nullptr) 
+	{
+		BrowserWidget->UpdateFrameWithViewport(WindowSize, ViewportPos);
+	}
 }
 
 FIntPoint FWebBrowserWindow::GetViewportSize() const
 {
-	return IOSWindowSize;
+	return WindowSize;
 }
 
 FSlateShaderResource* FWebBrowserWindow::GetTexture(bool bIsPopup /*= false*/)

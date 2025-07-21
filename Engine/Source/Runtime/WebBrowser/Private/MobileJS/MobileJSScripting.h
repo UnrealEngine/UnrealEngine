@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_ANDROID  || PLATFORM_IOS
+#if PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC
 
 #include "WebJSFunction.h"
 #include "WebJSScripting.h"
@@ -69,4 +69,4 @@ private:
 	bool bInjectJSOnPageStarted;
 };
 
-#endif // PLATFORM_ANDROID  || PLATFORM_IOS
+#endif // PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC

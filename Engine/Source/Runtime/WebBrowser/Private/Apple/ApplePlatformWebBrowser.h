@@ -4,23 +4,32 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_IOS
+#if !WITH_CEF3 && (PLATFORM_IOS || PLATFORM_MAC)
 
 #include "IWebBrowserWindow.h"
-#include "MobileJS/MobileJSScripting.h"
 #include "Widgets/SWindow.h"
-#import <UIKit/UIKit.h>
-#if !PLATFORM_TVOS
-#import "WebKit/WebKit.h"
-#endif
 
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "WebBrowserTexture.h"
 #include "Misc/ConfigCacheIni.h"
 
+#include "MobileJS/MobileJSScripting.h"
 
-class SIOSWebBrowserWidget;
+#if PLATFORM_IOS
+#import <UIKit/UIKit.h>
+#else
+#import <AppKit/AppKit.h>
+#endif
+
+#if !PLATFORM_TVOS
+#import "WebKit/WebKit.h"
+#endif
+
+
+DECLARE_LOG_CATEGORY_EXTERN(LogAppleWebBrowser, Log, All);
+
+class SAppleWebBrowserWidget;
 class SWebBrowserView;
 
 /**
@@ -29,39 +38,43 @@ class SWebBrowserView;
 #if !PLATFORM_TVOS
 @class WebViewCloseButton;
 
-@interface IOSWebViewWrapper : NSObject <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler>
+@interface AppleWebViewWrapper : NSObject <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 #else
-@interface IOSWebViewWrapper : NSObject
+@interface AppleWebViewWrapper : NSObject
 #endif
 {
-	TSharedPtr<SIOSWebBrowserWidget> WebBrowserWidget;
+	TSharedPtr<SAppleWebBrowserWidget> WebBrowserWidget;
 	FTextureRHIRef VideoTexture;
 	bool bNeedsAddToView;
-	bool IsIOS3DBrowser;
+	bool Is3DBrowser;
 	bool bVideoTextureValid;
 	bool bSupportsMetal;
 	bool bSupportsMetalMRT;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
+#if PLATFORM_MAC
+@property(strong) NSView* WebViewContainer;
+#else
 @property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
+#endif
 #endif
 @property(copy) NSURL* NextURL;
 @property(copy) NSString* NextContent;
 @property CGRect DesiredFrame;
 
--(void)create:(TSharedPtr<SIOSWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
+-(void)create:(TSharedPtr<SAppleWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
 supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)didRotate;
 -(void)close;
 -(void)showFloatingCloseButton:(BOOL)bShow setDraggable:(BOOL)bDraggable;
 -(void)dealloc;
--(void)updateframe:(CGRect)InFrame;
+-(void)updateframe:(CGRect)InFrame window:(FGenericWindow*)EnclosedWindow;
 -(void)loadstring:(NSString*)InString dummyurl:(NSURL*)InURL;
 -(void)loadurl:(NSURL*)InURL;
 -(void)executejavascript:(NSString*)InJavaScript;
--(void)set3D:(bool)InIsIOS3DBrowser;
+-(void)set3D:(bool)InIs3DBrowser;
 -(void)setDefaultVisibility;
 -(void)setVisibility:(bool)InIsVisible;
 -(void)stopLoading;
@@ -119,7 +132,7 @@ public:
 
 	virtual void LoadURL(FString NewURL) override;
 	virtual void LoadString(FString Contents, FString DummyURL) override;
-	virtual void SetViewportSize(FIntPoint WindowSize, FIntPoint WindowPos) override;
+	virtual void SetViewportSize(FIntPoint ViewportWindowSize, FIntPoint WindowPos) override;
 	virtual FIntPoint GetViewportSize() const override;
 	virtual FSlateShaderResource* GetTexture(bool bIsPopup = false) override;
 	virtual bool IsValid() const override;
@@ -327,7 +340,7 @@ public:
 
 private:
 
-	TSharedPtr<SIOSWebBrowserWidget> BrowserWidget;
+	TSharedPtr<SAppleWebBrowserWidget> BrowserWidget;
 
 	/** Current title of this window. */
 	FString Title;
@@ -424,7 +437,7 @@ private:
 
 	TSharedPtr<SWindow> ParentWindow;
 
-	FIntPoint IOSWindowSize;
+	FIntPoint WindowSize;
 
 	/** Tracks whether the widget is currently disabled or not*/
 	bool bIsDisabled;

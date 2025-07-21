@@ -2,7 +2,7 @@
 
 #include "MobileJSStructSerializerBackend.h"
 
-#if PLATFORM_ANDROID || PLATFORM_IOS
+#if PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC
 
 #include "MobileJSScripting.h"
 #include "UObject/UnrealType.h"
@@ -58,4 +58,4 @@ FMobileJSStructSerializerBackend::FMobileJSStructSerializerBackend(TSharedRef<cl
 {
 }
 
-#endif // PLATFORM_ANDROID || PLATFORM_IOS
+#endif // PLATFORM_ANDROID || PLATFORM_IOS || PLATFORM_MAC

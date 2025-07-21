@@ -2,7 +2,7 @@
 
 #include "MobileJSScripting.h"
 
-#if PLATFORM_ANDROID  || PLATFORM_IOS
+#if PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC
 
 #include "IWebBrowserWindow.h"
 #include "MobileJSStructSerializerBackend.h"
@@ -664,4 +664,4 @@ void FMobileJSScripting::SetWindow(const TSharedRef<class IWebBrowserWindow>& In
 	WindowPtr = InWindow;
 }
 
-#endif // PLATFORM_ANDROID  || PLATFORM_IOS
+#endif // PLATFORM_ANDROID  || PLATFORM_IOS  || PLATFORM_MAC
