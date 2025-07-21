@@ -156,6 +156,9 @@ public:
 	ASSETREGISTRY_API int32 Num() const;
 	ASSETREGISTRY_API SIZE_T GetAllocatedSize() const;
 	ASSETREGISTRY_API TArray<FAssetData*> Array() const;
+	ASSETREGISTRY_API int32 GetMaxIndex() const;
+	ASSETREGISTRY_API bool IsValidId(FSetElementId SetId) const;
+	ASSETREGISTRY_API FAssetData* Get(FSetElementId SetId) const;
 
 	ASSETREGISTRY_API bool Contains(const FCachedAssetKey& Key) const;
 	ASSETREGISTRY_API FAssetData* const* Find(const FCachedAssetKey& Key) const;
@@ -325,7 +328,7 @@ public:
 
 	ASSETREGISTRY_API void Empty(int32 ReservedSize=0);
 	ASSETREGISTRY_API void Add(FName PackageName, FAssetDataPtrIndex AssetIndex);
-	ASSETREGISTRY_API void Remove(FName PackageName, FAssetDataPtrIndex AssetIndex);
+	ASSETREGISTRY_API int32 Remove(FName PackageName, FAssetDataPtrIndex AssetIndex);
 	ASSETREGISTRY_API void Shrink();
 
 	ASSETREGISTRY_API int32 Num() const;
