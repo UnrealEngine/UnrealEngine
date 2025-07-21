@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/SourceProject/SourceProjectWriter.h"
+#include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
@@ -160,8 +161,24 @@ bool ToJSON(const SProjectDesc& Value, JSONDocument* JSON)
     return ToJSON(Value._Packages, "packages", JSON, JSON->GetAllocator());
 }
 
-bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUTF8String& DestinationDir, SPackageDesc* OutPackageDesc) const
+bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUTF8String& DestinationDir, const EWriteFlags WriteFlags, SPackageDesc* OutPackageDesc) const
 {
+    auto WritePackageDesc = [&Package, &OutPackageDesc](const CUTF8StringView& NewPackageDir) {
+        // Create package descriptor if requested
+        if (OutPackageDesc)
+        {
+            OutPackageDesc->_DirPath = NewPackageDir;
+            OutPackageDesc->_Name = Package.GetName();
+            OutPackageDesc->_Settings = Package.GetSettings();
+
+            if (OutPackageDesc->_Settings._VerseScope ==
+                uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
+            {
+                OutPackageDesc->_Settings._Role = EPackageRole::Source;
+            }
+        }
+    };
+
     // Reject packages with no name
     if (Package.GetName().IsEmpty())
     {
@@ -174,10 +191,17 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     }
 
     // Make flattened package name
-    CUTF8String FlatPackageName = Package.GetName().Replace('/', '-');
+    const CUTF8String FlatPackageName = Package.GetName().Replace('/', '-');
 
     // Build directory for new package
-    CUTF8String NewPackageDir = FilePathUtils::CombinePaths(DestinationDir, FlatPackageName);
+    const CUTF8String NewPackageDir = FilePathUtils::CombinePaths(DestinationDir, FlatPackageName);
+    
+    if (WriteFlags == EWriteFlags::UserSources &&
+        Package.GetSettings()._VerseScope != Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
+    {
+        WritePackageDesc(NewPackageDir);
+        return true; // Continue iteration without writing out the snippets/digests for this package.
+    }
 
     // Remove the package directory if it already exists
     if (_FileSystem->DoesDirectoryExist(NewPackageDir.AsCString()))
@@ -205,7 +229,7 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     }
 
     // Then loop over all modules
-    auto WriteModule = [this](const CSourceModule& Module, const CUTF8String& ParentModuleDir, auto& WriteModule)
+    auto WriteModule = [this, &WriteFlags](const CSourceModule& Module, const CUTF8String& ParentModuleDir, auto& WriteModule)
         {
             // Build directory for new module
             CUTF8String NewModuleDir = FilePathUtils::CombinePaths(ParentModuleDir, Module.GetName());
@@ -256,33 +280,25 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     }
 
     // Write digest if present and no source exists
-    bool bIsDigestPackage = Package._Digest.IsSet() && Package.GetNumSnippets() == 0;
-    if (bIsDigestPackage)
+    if (WriteFlags == EWriteFlags::All)
     {
-        // split on 'flat-package-name', and then append RHS of that to NewPackageDir
-        if (!WriteDigestSnippet(Package._Digest->_Snippet, NewPackageDir, FlatPackageName))
+        const bool bIsDigestPackage = Package._Digest.IsSet() && Package.GetNumSnippets() == 0;
+        if (bIsDigestPackage)
         {
-            return false;
+            // split on 'flat-package-name', and then append RHS of that to NewPackageDir
+            if (!WriteDigestSnippet(Package._Digest->_Snippet, NewPackageDir, FlatPackageName))
+            {
+                return false;
+            }
         }
     }
 
-    // Create package descriptor if requested
-    if (OutPackageDesc)
-    {
-        OutPackageDesc->_DirPath = NewPackageDir;
-        OutPackageDesc->_Name = Package.GetName();
-        OutPackageDesc->_Settings = Package.GetSettings();
-
-        if (OutPackageDesc->_Settings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
-        {
-            OutPackageDesc->_Settings._Role = EPackageRole::Source;
-        }
-    }
+    WritePackageDesc(NewPackageDir);
 
     return true;
 }
 
-bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUTF8String& DestinationDir, CUTF8String* ResultProjectFilePath /*= nullptr*/) const
+bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUTF8String& DestinationDir, CUTF8String* ResultProjectFilePath /*= nullptr*/, const EWriteFlags WriteFlags) const
 {
     // Remove the destination directory if it already exists
     if (_FileSystem->DoesDirectoryExist(DestinationDir.AsCString()))
@@ -316,7 +332,7 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
     {
         // Write each package
         SPackageDesc PackageDesc;
-        if (!WritePackage(*Package._Package, DestinationDir, &PackageDesc))
+        if (!WritePackage(*Package._Package, DestinationDir, WriteFlags, &PackageDesc))
         {
             return false;
         }

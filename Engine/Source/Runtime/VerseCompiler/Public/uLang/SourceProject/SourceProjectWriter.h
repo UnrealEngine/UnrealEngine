@@ -59,6 +59,12 @@ struct SWorkspaceDesc
 class CSourceProjectWriter
 {
 public:
+    enum class EWriteFlags
+    {
+        All,
+        UserSources
+    };
+
     CSourceProjectWriter(const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)
         : _FileSystem(FileSystem)
         , _Diagnostics(Diagnostics)
@@ -66,9 +72,12 @@ public:
 
     /**
      * Write the entire given source project to disk
-     * Iff ResultProjectFilePath is given, a vproject file will be generated and the path to it returned
+     * If ResultProjectFilePath is given, a vproject file will be generated and the path to it returned
      **/
-    VERSECOMPILER_API bool WriteProject(const CSourceProject& Project, const CUTF8String& DestinationDir, CUTF8String* ResultProjectFilePath = nullptr) const;
+    VERSECOMPILER_API bool WriteProject(const CSourceProject& Project,
+                                        const CUTF8String& DestinationDir,
+                                        CUTF8String* ResultProjectFilePath = nullptr,
+                                        const EWriteFlags WriteFlags = EWriteFlags::All) const;
 
     /**
      * Write only a vproject file to the given file path
@@ -93,9 +102,9 @@ public:
 private:
 
     /**
-     * Write a given source package to disk
+     * Write a given source package to disk.
      **/
-    bool WritePackage(const CSourcePackage& Package, const CUTF8String& DestinationDir, SPackageDesc* OutPackageDesc = nullptr) const;
+    bool WritePackage(const CSourcePackage& Package, const CUTF8String& DestinationDir, const EWriteFlags WriteFlags, SPackageDesc* OutPackageDesc = nullptr) const;
 
     /**
      * Write a single snippet to the given directory
