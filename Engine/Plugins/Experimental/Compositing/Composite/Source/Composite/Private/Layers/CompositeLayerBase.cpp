@@ -3,6 +3,7 @@
 #include "Layers/CompositeLayerBase.h"
 
 #include "CompositeActor.h"
+#include "CompositeRenderTargetPool.h"
 
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -55,6 +56,18 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 	}
 }
 #endif //WITH_EDITOR
+
+const FIntPoint UCompositeLayerBase::GetRenderResolution() const
+{
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	
+	if (IsValid(CompositeActor))
+	{
+		return CompositeActor->RenderResolution;
+	}
+
+	return FCompositeRenderTargetPool::DefaultSize;
+}
 
 ECompositeCoreMergeOp UCompositeLayerBase::GetOperation(const FTraversalContext& InContext) const
 {

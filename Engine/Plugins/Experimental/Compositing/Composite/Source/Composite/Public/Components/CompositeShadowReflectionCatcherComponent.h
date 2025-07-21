@@ -16,12 +16,13 @@ class UCompositeShadowReflectionCatcherComponent : public USceneCaptureComponent
 
 public:
 
+	//~ Begin UObject Interface
+	UE_API virtual void BeginDestroy() override;
+	//~ End UObject Interface
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
-
-	/** Find or create the active scene capture render target. */
-	UE_API UTextureRenderTarget2D* FindOrCreateRenderTarget(int32 InSizeX, int32 InSizeY);
 };
 
 #undef UE_API

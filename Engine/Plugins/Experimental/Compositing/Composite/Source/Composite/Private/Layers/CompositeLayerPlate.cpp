@@ -7,6 +7,7 @@
 #include "CompositeAssetUserData.h"
 #include "CompositeCoreSubsystem.h"
 #include "CompositeCoreSettings.h"
+#include "CompositeRenderTargetPool.h"
 #include "Engine/Texture2D.h"
 #include "MediaTexture.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -157,7 +158,7 @@ void UCompositeLayerPlate::PostLoad()
 	{
 		if (IsValid(Texture) && GetValidPreprocessingPassNum() > 0)
 		{
-			TextureProcessed = CreateTransientRenderTarget();
+			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, TextureProcessed, GetRenderResolution());
 		}
 
 		UpdateCompositeMeshes();
@@ -167,6 +168,8 @@ void UCompositeLayerPlate::PostLoad()
 void UCompositeLayerPlate::BeginDestroy()
 {
 	Super::BeginDestroy();
+
+	FCompositeRenderTargetPool::Get().ReleaseTarget(TextureProcessed);
 
 #if WITH_EDITOR
 	// If we are not the class default object...
@@ -299,7 +302,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		{
 			if (IsValid(Texture) && !IsValid(TextureProcessed))
 			{
-				TextureProcessed = CreateTransientRenderTarget();
+				FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, TextureProcessed, GetRenderResolution());
 			}
 		}
 
@@ -591,41 +594,6 @@ void UCompositeLayerPlate::OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveConte
 	UpdateCompositeMeshes(bRegisterOnly);
 }
 #endif
-
-TObjectPtr<UTextureRenderTarget2D> UCompositeLayerPlate::CreateTransientRenderTarget()
-{
-	FIntPoint Resolution = FIntPoint(1920, 1080);
-		
-	if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
-	{
-		Resolution = CompositeActor->RenderResolution;
-	}
-
-#if 0 // Note: We may wish to expose options to retain the original texture resolution
-	if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture))
-	{
-		Resolution = FIntPoint(MediaTexture->GetWidth(), MediaTexture->GetHeight());
-	}
-	else if (const UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
-	{
-		Resolution = FIntPoint(Texture2D->GetSizeX(), Texture2D->GetSizeY());
-	}
-#endif
-
-	const FName UniqueName = MakeUniqueObjectName(this, UTextureRenderTarget2D::StaticClass(), FName("CompositeProcessedPlate"));
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget = NewObject<UTextureRenderTarget2D>(this, UniqueName, RF_Transient);
-	RenderTarget->SizeX = Resolution.X;
-	RenderTarget->SizeY = Resolution.Y;
-	RenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
-	RenderTarget->bForceLinearGamma = true;
-	RenderTarget->bSupportsUAV = true;
-	RenderTarget->AddressX = TA_Clamp;
-	RenderTarget->AddressY = TA_Clamp;
-
-	RenderTarget->UpdateResource();
-
-	return RenderTarget;
-}
 
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {

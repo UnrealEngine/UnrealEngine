@@ -127,9 +127,6 @@ private:
 	/** Get number of valid pre-processing passes. */
 	int32 GetValidPreprocessingPassNum() const;
 
-	/** Convenience function to create a transient render target at the actor render resolution. */
-	TObjectPtr<UTextureRenderTarget2D> CreateTransientRenderTarget();
-
 private:
 #if WITH_EDITOR
 	/** Pre-edit list of registered composite meshes. */

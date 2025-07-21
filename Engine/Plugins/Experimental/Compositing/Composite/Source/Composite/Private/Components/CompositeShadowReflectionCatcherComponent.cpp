@@ -2,6 +2,7 @@
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
 
+#include "CompositeRenderTargetPool.h"
 #include "CompositeUtilities.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "UObject/Package.h"
@@ -25,25 +26,11 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 	ShowFlags.SetTemporalAA(true);
 }
 
-UTextureRenderTarget2D* UCompositeShadowReflectionCatcherComponent::FindOrCreateRenderTarget(int32 InSizeX, int32 InSizeY)
+void UCompositeShadowReflectionCatcherComponent::BeginDestroy()
 {
-	// TODO: Temporary solution, evaluate alternatives.
-	if (!IsValid(TextureTarget))
-	{
-		const FName RTName = MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass(), TEXT("ShadowReflectionCatcherRT"));
-		TextureTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), RTName, RF_Transient);
-		TextureTarget->SizeX = InSizeX;
-		TextureTarget->SizeY = InSizeY;
-		TextureTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
-		TextureTarget->bForceLinearGamma = true;
-		//TextureTarget->bSupportsUAV = true;
+	Super::BeginDestroy();
 
-		TextureTarget->UpdateResource();
-	}
-
-	TextureTarget->ResizeTarget(InSizeX, InSizeY);
-
-	return TextureTarget;
+	FCompositeRenderTargetPool::Get().ReleaseTarget(TextureTarget);
 }
 
 #if WITH_EDITOR

@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "CompositeRenderTargetPool.h"
 #include "CompositeUtilities.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "UObject/Package.h"
@@ -18,6 +19,16 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
 
+void UCompositeLayerSceneCapture::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent())
+	{
+		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
+	}
+}
+	
 #if WITH_EDITOR
 void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -68,20 +79,7 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 		return false;
 	}
 
-	if (!IsValid(CaptureComponent->TextureTarget))
-	{
-		const FIntPoint& RenderResolution = CompositeActor->RenderResolution;
-
-		const FName RTName = MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass(), TEXT("CompositeCaptureRT"));
-		CaptureComponent->TextureTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), RTName, RF_Transient);
-		CaptureComponent->TextureTarget->SizeX = RenderResolution.X;
-		CaptureComponent->TextureTarget->SizeY = RenderResolution.Y;
-		CaptureComponent->TextureTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA16f;
-		CaptureComponent->TextureTarget->bForceLinearGamma = true;
-		//CaptureComponent->TextureTarget->bSupportsUAV = true;
-
-		CaptureComponent->TextureTarget->UpdateResource();
-	}
+	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, GetRenderResolution());
 
 	FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
 	ExternalTexture.Texture = CaptureComponent->TextureTarget;

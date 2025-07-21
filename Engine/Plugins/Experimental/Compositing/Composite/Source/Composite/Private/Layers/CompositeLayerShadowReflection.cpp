@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "CompositeRenderTargetPool.h"
 
 UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -75,10 +76,10 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			const TObjectPtr<UCompositeShadowReflectionCatcherComponent>& Component = ShadowReflectionPair[Index];
-			const FIntPoint& RenderResolution = CompositeActor->RenderResolution;
+			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, GetRenderResolution());
 
 			FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-			ExternalTexture.Texture = Component->FindOrCreateRenderTarget(RenderResolution.X, RenderResolution.Y);
+			ExternalTexture.Texture = Component->TextureTarget;
 			ExternalTexture.Metadata.bInvertedAlpha = true;
 			ExternalTexture.Metadata.bDistorted = false;
 			ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
