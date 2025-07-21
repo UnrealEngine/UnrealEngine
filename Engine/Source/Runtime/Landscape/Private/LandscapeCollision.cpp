@@ -1262,7 +1262,7 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 								// If it's a hole, use the final index
 								MaterialIndex = TNumericLimits<uint8>::Max();
 							}
-							else if (Params.bProcessRenderIndices && !InRenderMaterialIds.IsEmpty())
+							else if (Params.bProcessRenderIndices && (!Params.PhysicalMaterialRenderObjects.IsEmpty()) && (!InRenderMaterialIds.IsEmpty()))
 							{
 								uint8 RenderIdx = InRenderMaterialIds[SrcSampleIndex];
 								UPhysicalMaterial* DominantMaterial = RenderIdx > 0 ? ToRawPtr(Params.PhysicalMaterialRenderObjects[RenderIdx - 1]) : DefMaterial;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SpatialReadinessSubsystem.h"
+#include "SpatialReadinessSimCallback.h"
 #include "Debug/DebugDrawService.h"
 #include "ShowFlags.h"
 #include "Engine/World.h"
@@ -28,7 +29,7 @@ USpatialReadiness::USpatialReadiness(FVTableHelper& Helper)
 	: Super(Helper)
 	, SpatialReadiness(this, &This::AddUnreadyVolume, &This::RemoveUnreadyVolume) { }
 
-bool USpatialReadiness::ShouldCreateSubsystem(UObject* Outer) const
+bool USpatialReadiness::StaticShouldCreateSubsystem(UObject* Outer)
 {
 	// TODO: Where should the setting for this exist? Is it enough
 	//       to just not load the physics readiness module if we don't
@@ -46,6 +47,11 @@ bool USpatialReadiness::ShouldCreateSubsystem(UObject* Outer) const
 		}
 	}
 	return false;
+}
+
+bool USpatialReadiness::ShouldCreateSubsystem(UObject* Outer) const
+{
+	return USpatialReadiness::StaticShouldCreateSubsystem(Outer);
 }
 
 void USpatialReadiness::OnWorldBeginPlay(UWorld& InWorld)
@@ -176,8 +182,28 @@ bool USpatialReadiness::QueryReadiness(const FBox& Bounds, TArray<FString>& OutD
 	return false;
 }
 
+uint32 USpatialReadiness::GetNumUnreadyVolumes() const
+{
+	if (ensureMsgf(SimCallback, TEXT("Tried to query number of unready volumes when no sim callback exists")))
+	{
+		return SimCallback->GetNumUnreadyVolumes_GT();
+	}
+	return 0;
+}
+
+void USpatialReadiness::OnUnreadyVolumeChangedDelegate_Remove(const FDelegateHandle& Handle)
+{
+	OnUnreadyVolumeChanged_Delegate.Remove(Handle);
+}
+
 int32 USpatialReadiness::AddUnreadyVolume(const FBox& Bounds, const FString& Description)
 {
+	// Trigger external callback for this event
+	if (OnUnreadyVolumeChanged_Delegate.IsBound())
+	{
+		OnUnreadyVolumeChanged_Delegate.Broadcast(Bounds, Description, EUnreadyVolumeAction::Added);
+	}
+
 	// Add the physics unready volume
 	if (ensureMsgf(SimCallback, TEXT("Tried to add unready volume when no sim callback exists")))
 	{
@@ -193,6 +219,23 @@ void USpatialReadiness::RemoveUnreadyVolume(int32 UnreadyVolumeIndex)
 	if (CVarSpatialReadiness_Debug_NeverReady.GetValueOnAnyThread())
 	{
 		return;
+	}
+
+	// Trigger external callback for this event
+	if (OnUnreadyVolumeChanged_Delegate.IsBound())
+	{
+		if (SimCallback)
+		{
+			if (const FUnreadyVolumeData_GT* Data = SimCallback->GetVolumeData_GT(UnreadyVolumeIndex))
+			{
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+				const FString Description = Data->Description;
+#else
+				static const FString Description = FString("None");
+#endif
+				OnUnreadyVolumeChanged_Delegate.Broadcast(Data->Bounds, Description, EUnreadyVolumeAction::Removed);
+			}
+		}
 	}
 
 	// Remove the physics unready volume

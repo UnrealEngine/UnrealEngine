@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
-
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
+#include "SpatialReadinessSignatures.generated.h"
+
+// Declare external delegate types
+UENUM()
+enum class EUnreadyVolumeAction : uint8 { Added, Removed };
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUnreadyVolumeChanged_Delegate, const FBox&, const FString&, EUnreadyVolumeAction);
 
 // Declare internal delegate types
 DECLARE_DELEGATE_RetVal_TwoParams(int32, FAddUnreadyVolume_Delegate, const FBox&, const FString&);

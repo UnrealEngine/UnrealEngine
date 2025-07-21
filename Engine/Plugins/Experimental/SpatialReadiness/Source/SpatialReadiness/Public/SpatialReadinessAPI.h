@@ -18,7 +18,7 @@ public:
 		FAddUnreadyVolume_Function AddUnreadyVolume,
 		FRemoveUnreadyVolume_Function RemoveUnreadyVolume);
 
-	// This constructor binds member functions to the internall add and remove delegates.
+	// This constructor binds member functions to the internal add and remove delegates.
 	//
 	// Please be sure that this API object will not outlive the object to whose members
 	// its delegates are bound after this construction!
