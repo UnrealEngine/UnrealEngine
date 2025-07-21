@@ -10,18 +10,7 @@ namespace SpinBoxPrivate
 			bUseSpinBoxMouseMoveOptimization,
 			TEXT("")
 		);
-		
-	TAutoConsoleVariable<bool> CVarSlateSpinboxUseWrongChangedCommitOrder(
-	TEXT("Slate.SpinBox.UseIncorrectChangeThenCommitEventOrder"),
-	false,
-	TEXT("If true, restores the < UE 5.7 behavior for SSpinBox widgets where, when dragging the mouse to change the value the"
-		" Spinbox fired the OnValueChanged event and then OnValueCommitted as the last event of the operation, but when entering a value"
-		" numerically via the Keyboard, it would fire OnValueCommitted and then OnValueChanged, which made it difficult to write code that"
-		" used both events due to their inconsistent calling order. This was made consistent in 5.7 (Changed then Committed in both cases)"
-		" but this cvar is provided temporarily for backwards compatibility to restore the previous behavior if it creates issues."),
-	ECVF_Default);
 }
-
 
 float SpinBoxComputeExponentSliderFraction(float FractionFilled, float StartFractionFilled, float SliderExponent)
 {
@@ -1037,24 +1026,12 @@ void SSpinBox<NumericType>::CommitValue(NumericType NewValue, double NewSpinValu
 		ApplySliderMinValueChanged(float(ValueAttribute.Get() - GetMinSliderValue()), true);
 	}
 
-	// OnValueChanged used to be called after OnValueCommitted when entering a value via the keyboard.
-	// This was backwards from the order they got called when dragging the mouse (which was 
-	// Changed and then Committed) so this fixes the inconsistency, but the cvar was provided to debug
-	// as there are hundreds of usages of this widget across the codebase.
-	if (!SpinBoxPrivate::CVarSlateSpinboxUseWrongChangedCommitOrder.GetValueOnAnyThread())
-	{
-		OnValueChanged.ExecuteIfBound(NewValue);
-	}
-
 	if (CommitMethod == CommittedViaTypeIn || CommitMethod == CommittedViaArrowKey)
 	{
 		OnValueCommitted.ExecuteIfBound(NewValue, OriginalCommitInfo);
 	}
 
-	if (SpinBoxPrivate::CVarSlateSpinboxUseWrongChangedCommitOrder.GetValueOnAnyThread())
-	{
-		OnValueChanged.ExecuteIfBound(NewValue);
-	}
+	OnValueChanged.ExecuteIfBound(NewValue);
 
 	if (!ValueAttribute.IsBound())
 	{
