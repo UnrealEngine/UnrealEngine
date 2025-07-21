@@ -605,6 +605,7 @@ private:
 	bool					bFoveationExtensionSupported;
 	bool					bRuntimeFoveationSupported;
 	bool					bLocalFloorSpaceSupported;
+	bool					bUserPresenceSupported;
 
 	XrColor4f				LayerColorScale;
 	XrColor4f				LayerColorBias;

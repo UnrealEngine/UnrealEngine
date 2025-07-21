@@ -589,6 +589,7 @@ bool FOpenXRHMDModule::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensi
 	}
 	
 	OutExtensions.Add(XR_EXT_LOCAL_FLOOR_EXTENSION_NAME);
+	OutExtensions.Add(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
 	return true;
 }
 

@@ -2080,17 +2080,33 @@ bool FOpenXRHMD::AcquireSystemIdAndProperties()
 		return false;
 	}
 
-	// Retrieve system properties and check for hand tracking support
+	// Retrieve system properties and check for feature support
+	SystemProperties = XrSystemProperties{ XR_TYPE_SYSTEM_PROPERTIES };
+	void* Tail = &SystemProperties;
 	XrSystemHandTrackingPropertiesEXT HandTrackingSystemProperties = { XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT };
-	SystemProperties = XrSystemProperties{ XR_TYPE_SYSTEM_PROPERTIES, &HandTrackingSystemProperties };
+	if (IsExtensionEnabled(XR_EXT_HAND_TRACKING_EXTENSION_NAME))
+	{
+		OpenXR::AppendChainStruct(Tail, &HandTrackingSystemProperties);
+	}
+	XrSystemUserPresencePropertiesEXT UserPresenceSystemProperties = { XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT };
+	if (IsExtensionEnabled(XR_EXT_USER_PRESENCE_EXTENSION_NAME))
+	{
+		OpenXR::AppendChainStruct(Tail, &UserPresenceSystemProperties);
+	}
+
 	XrResult GetSystemPropsResult = xrGetSystemProperties(Instance, System, &SystemProperties);
 	XR_ENSURE(GetSystemPropsResult);
 	bxrGetSystemPropertiesSuccessful = (GetSystemPropsResult == XR_SUCCESS);
 
-	bSupportsHandTracking = HandTrackingSystemProperties.supportsHandTracking == XR_TRUE;
 	// Some runtimes aren't compliant with their number of layers supported.
 	// We support a fallback by emulating non-facelocked layers
 	bLayerSupportOpenXRCompliant = SystemProperties.graphicsProperties.maxLayerCount >= XR_MIN_COMPOSITION_LAYERS_SUPPORTED;
+	bSupportsHandTracking = HandTrackingSystemProperties.supportsHandTracking == XR_TRUE;
+	bUserPresenceSupported = UserPresenceSystemProperties.supportsUserPresence == XR_TRUE;
+
+	// We have built a linked list to function-scope structs and attached it to this member variable, those pointers will be bad after this function exits.
+	// Currently we never want to use them again, so we can just null out the next pointer.
+	SystemProperties.next = nullptr;
 
 	return true;
 }
@@ -3667,7 +3683,6 @@ bool FOpenXRHMD::OnStartGameFrame(FWorldContext& WorldContext)
 				{
 					GEngine->SetMaxFPS(0);
 				}
-				FCoreDelegates::VRHeadsetPutOnHead.Broadcast();
 				bIsReady = true;
 				StartSession();
 			}
@@ -3686,7 +3701,6 @@ bool FOpenXRHMD::OnStartGameFrame(FWorldContext& WorldContext)
 					const int32 PausedIdleFPS = CVarOpenXRPausedIdleFPS.GetValueOnAnyThread();
 					GEngine->SetMaxFPS(PausedIdleFPS);
 				}
-				FCoreDelegates::VRHeadsetRemovedFromHead.Broadcast();
 				bIsReady = false;
 				StopSession();
 			}
@@ -3740,6 +3754,7 @@ bool FOpenXRHMD::OnStartGameFrame(FWorldContext& WorldContext)
 		{
 			const XrEventDataReferenceSpaceChangePending& SpaceChange =
 				reinterpret_cast<XrEventDataReferenceSpaceChangePending&>(event);
+			check(SpaceChange.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING);
 
 			if (SpaceChange.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE)
 			{
@@ -3758,6 +3773,22 @@ bool FOpenXRHMD::OnStartGameFrame(FWorldContext& WorldContext)
 		{
 			bHiddenAreaMaskSupported = ensure(IsExtensionEnabled(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME));  // Ensure fail indicates a non-conformant openxr implementation.
 			bNeedReBuildOcclusionMesh = true;
+			break;
+		}
+		case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT:
+		{
+			const XrEventDataUserPresenceChangedEXT& PresenceChanged = 
+				reinterpret_cast<XrEventDataUserPresenceChangedEXT&>(event);
+			check(PresenceChanged.type == XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT);
+
+			if (PresenceChanged.isUserPresent)
+			{
+				FCoreDelegates::VRHeadsetPutOnHead.Broadcast();
+			}
+			else
+			{
+				FCoreDelegates::VRHeadsetRemovedFromHead.Broadcast();
+			}
 			break;
 		}
 		}

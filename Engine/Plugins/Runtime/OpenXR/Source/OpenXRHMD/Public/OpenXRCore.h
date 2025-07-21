@@ -327,7 +327,7 @@ namespace OpenXR
 			}
 			else
 			{
-				Ptr = (XrBaseOutStructure*)Ptr->next;
+				Ptr = Ptr->next;
 			}
 		}
 		return nullptr;
@@ -345,9 +345,20 @@ namespace OpenXR
 			}
 			else
 			{
-				Ptr = (XrBaseInStructure*)Ptr->next;
+				Ptr = Ptr->next;
 			}
 		}
 		return nullptr;
+	}
+
+	inline void AppendChainStruct(void*& Tail, void* NewTail)
+	{
+		XrBaseOutStructure*& TailXR = reinterpret_cast<XrBaseOutStructure*&>(Tail);
+		XrBaseOutStructure*& NewTailXR = reinterpret_cast<XrBaseOutStructure*&>(NewTail);
+		
+		check(TailXR->next == nullptr);
+		check(NewTailXR->next == nullptr);
+		TailXR->next = NewTailXR;
+		Tail = NewTailXR;
 	}
 }
