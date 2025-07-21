@@ -2,7 +2,8 @@
 #pragma once
 
 #include "Chaos/Core.h"
-#include "ChaosArchive.h"
+#include "Serialization/Archive.h"
+#include "Chaos/Raycasts.h"
 
 namespace Chaos
 { 
@@ -100,12 +101,12 @@ namespace Chaos
 			return TAABBSpecializeSamplingHelper<T, d>::ComputeSamplePoints(*this);
 		}
 
-		CHAOS_API TAABB<T, d> TransformedAABB(const FTransform&) const;
-		CHAOS_API TAABB<T, d> TransformedAABB(const Chaos::TRigidTransform<FReal, 3>&) const;
-		CHAOS_API TAABB<T, d> TransformedAABB(const FMatrix&) const;
-		CHAOS_API TAABB<T, d> TransformedAABB(const Chaos::PMatrix<FReal, 4, 4>&) const;
+		CHAOSCORE_API TAABB<T, d> TransformedAABB(const FTransform&) const;
+		CHAOSCORE_API TAABB<T, d> TransformedAABB(const Chaos::TRigidTransform<FReal, 3>&) const;
+		CHAOSCORE_API TAABB<T, d> TransformedAABB(const FMatrix&) const;
+		CHAOSCORE_API TAABB<T, d> TransformedAABB(const Chaos::PMatrix<FReal, 4, 4>&) const;
 
-		CHAOS_API TAABB<T, d> InverseTransformedAABB(const Chaos::FRigidTransform3&) const;
+		CHAOSCORE_API TAABB<T, d> InverseTransformedAABB(const Chaos::FRigidTransform3&) const;
 
 		template <typename TReal>
 		FORCEINLINE bool Intersects(const TAABB<TReal, d>& Other) const
@@ -211,63 +212,11 @@ namespace Chaos
 			}
 		}
 
-		bool CHAOS_API Raycast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, TVector<FReal, d>& OutPosition, TVector<FReal, d>& OutNormal, int32& OutFaceIndex) const;
+		CHAOSCORE_API bool Raycast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, TVector<FReal, d>& OutPosition, TVector<FReal, d>& OutNormal, int32& OutFaceIndex) const;
 
 		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutEntryTime, FReal& OutExitTime) const
 		{
-			const TVector<FReal, d> StartToMin = TVector<FReal, d>(MMin) - StartPoint;
-			const TVector<FReal, d> StartToMax = TVector<FReal, d>(MMax) - StartPoint;
-
-			//For each axis record the start and end time when ray is in the box. If the intervals overlap the ray is inside the box
-			FReal LatestStartTime = 0;
-			FReal EarliestEndTime = TNumericLimits<FReal>::Max();
-
-			for (int Axis = 0; Axis < d; ++Axis)
-			{
-				FReal Time1, Time2;
-				if (bParallel[Axis])
-				{
-					if (StartToMin[Axis] > 0 || StartToMax[Axis] < 0)
-					{
-						return false;	//parallel and outside
-					}
-					else
-					{
-						Time1 = 0;
-						Time2 = TNumericLimits<FReal>::Max();
-					}
-				}
-				else
-				{
-					Time1 = StartToMin[Axis] * InvDir[Axis];
-					Time2 = StartToMax[Axis] * InvDir[Axis];
-				}
-
-				if (Time1 > Time2)
-				{
-					//going from max to min direction
-					Swap(Time1, Time2);
-				}
-
-				LatestStartTime = FMath::Max(LatestStartTime, Time1);
-				EarliestEndTime = FMath::Min(EarliestEndTime, Time2);
-
-				if (LatestStartTime > EarliestEndTime)
-				{
-					return false;	//Outside of slab before entering another
-				}
-			}
-
-			//infinite ray intersects with inflated box
-			if (LatestStartTime > Length || EarliestEndTime < 0)
-			{
-				//outside of line segment given
-				return false;
-			}
-
-			OutEntryTime = LatestStartTime;
-			OutExitTime = EarliestEndTime;
-			return true;
+			return Raycasts::RayAabb(StartPoint, Dir, InvDir, bParallel, Length, InvLength, MMin, MMax, OutEntryTime, OutExitTime);
 		}
 
 		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutTime, TVector<FReal, d>& OutPosition) const
@@ -283,9 +232,9 @@ namespace Chaos
 			return false;
 		}
 
-		CHAOS_API TVector<T, d> FindClosestPoint(const TVector<T, d>& StartPoint, const T Thickness = (T)0) const;
+		CHAOSCORE_API TVector<T, d> FindClosestPoint(const TVector<T, d>& StartPoint, const T Thickness = (T)0) const;
 
-		CHAOS_API Pair<TVector<FReal, d>, bool> FindClosestIntersectionImp(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& EndPoint, const FReal Thickness) const;
+		CHAOSCORE_API Pair<TVector<FReal, d>, bool> FindClosestIntersectionImp(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& EndPoint, const FReal Thickness) const;
 
 		FORCEINLINE TVector<T, d> FindGeometryOpposingNormal(const TVector<T, d>& DenormDir, int32 FaceIndex, const TVector<T, d>& OriginalNormal) const 
 		{
@@ -698,12 +647,6 @@ namespace Chaos
 			MMax.Z = -TNumericLimits<T>::Max();
 		}
 
-		FORCEINLINE void Serialize(FChaosArchive& Ar)
-		{
-			// LWC : this method exists in order to properly call the << operator using FChaosArchive on Chaos::TVector 
-			Ar << MMin << MMax;
-		}
-
 		FORCEINLINE void Serialize(FArchive &Ar) 
 		{
 			Ar << MMin << MMax;
@@ -756,13 +699,6 @@ namespace Chaos
 	private:
 		TVector<T, d> MMin, MMax;
 	};
-
-	template<class T, int d>
-	FORCEINLINE FChaosArchive& operator<<(FChaosArchive& Ar, TAABB<T, d>& AABB)
-	{
-		AABB.Serialize(Ar);
-		return Ar;
-	}
 
 	template<class T, int d>
 	FORCEINLINE FArchive& operator<<(FArchive& Ar, TAABB<T, d>& AABB)

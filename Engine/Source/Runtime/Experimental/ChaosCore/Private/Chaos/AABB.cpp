@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/AABB.h"
 #include "Chaos/Real.h"
-#include "Chaos/Sphere.h"
-#include "Chaos/Capsule.h"
+#include "Chaos/CoreSphere.h"
+#include "Chaos/CoreCapsule.h"
+#include "Chaos/CorePlane.h"
+#include "HAL/IConsoleManager.h"
 #include "AutoRTFM.h"
 #if INTEL_ISPC
 #include "AABB.ispc.generated.h"
@@ -63,9 +65,9 @@ TVector<T, d> TAABB<T, d>::FindClosestPoint(const TVector<T, d>& StartPoint, con
 		// sum interior direction to surface
 		for (int32 i = 0; i < d; ++i)
 		{
-			auto PlaneIntersection = TPlane<T, d>(MMin - Thickness, -TVector<T, d>::AxisVector(i)).FindClosestPoint(Result, 0);
+			auto PlaneIntersection = TCorePlane<T, d>(MMin - Thickness, -TVector<T, d>::AxisVector(i)).FindClosestPoint(Result, 0);
 			Intersections.Add(MakePair((T)(PlaneIntersection - Result).Size(), -TVector<T, d>::AxisVector(i)));
-			PlaneIntersection = TPlane<T, d>(MMax + Thickness, TVector<T, d>::AxisVector(i)).FindClosestPoint(Result, 0);
+			PlaneIntersection = TCorePlane<T, d>(MMax + Thickness, TVector<T, d>::AxisVector(i)).FindClosestPoint(Result, 0);
 			Intersections.Add(MakePair((T)(PlaneIntersection - Result).Size(), TVector<T, d>::AxisVector(i)));
 		}
 		Intersections.Sort([](const Pair<T, TVector<T, d>>& Elem1, const Pair<T, TVector<T, d>>& Elem2) { return Elem1.First < Elem2.First; });
@@ -89,10 +91,10 @@ Pair<TVector<FReal, d>, bool> TAABB<T, d>::FindClosestIntersectionImp(const TVec
 	TArray<Pair<FReal, TVector<FReal, d>>> Intersections;
 	for (int32 i = 0; i < d; ++i)
 	{
-		auto PlaneIntersection = TPlane<FReal, d>(TVector<FReal, d>(MMin) - Thickness, -TVector<FReal, d>::AxisVector(i)).FindClosestIntersection(StartPoint, EndPoint, 0);
+		auto PlaneIntersection = TCorePlane<FReal, d>(TVector<FReal, d>(MMin) - Thickness, -TVector<FReal, d>::AxisVector(i)).FindClosestIntersection(StartPoint, EndPoint, 0);
 		if (PlaneIntersection.Second)
 			Intersections.Add(MakePair((FReal)(PlaneIntersection.First - StartPoint).Size(), PlaneIntersection.First));
-		PlaneIntersection = TPlane<FReal, d>(TVector<FReal, d>(MMax) + Thickness, TVector<FReal, d>::AxisVector(i)).FindClosestIntersection(StartPoint, EndPoint, 0);
+		PlaneIntersection = TCorePlane<FReal, d>(TVector<FReal, d>(MMax) + Thickness, TVector<FReal, d>::AxisVector(i)).FindClosestIntersection(StartPoint, EndPoint, 0);
 		if (PlaneIntersection.Second)
 			Intersections.Add(MakePair((FReal)(PlaneIntersection.First - StartPoint).Size(), PlaneIntersection.First));
 	}
@@ -111,171 +113,7 @@ Pair<TVector<FReal, d>, bool> TAABB<T, d>::FindClosestIntersectionImp(const TVec
 template <typename T, int d>
 bool TAABB<T, d>::Raycast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, TVector<FReal, d>& OutPosition, TVector<FReal, d>& OutNormal, int32& OutFaceIndex) const
 {
-	ensure(Length > 0);
-	ensure(FMath::IsNearlyEqual(Dir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
-
-	OutFaceIndex = INDEX_NONE;
-	const TVector<FReal, d> MinInflated = TVector<FReal, d>(MMin) - Thickness;
-	const TVector<FReal,d> StartToMin = MinInflated - StartPoint;
-	
-	const TVector<FReal, d> MaxInflated = TVector<FReal, d>(MMax) + Thickness;
-	const TVector<FReal, d> StartToMax = MaxInflated - StartPoint;
-
-	//For each axis record the start and end time when ray is in the box. If the intervals overlap the ray is inside the box
-	FReal LatestStartTime = 0;
-	FReal EarliestEndTime = TNumericLimits<FReal>::Max();
-	TVector<FReal, d> Normal(0);	//not needed but fixes compiler warning
-
-	for (int Axis = 0; Axis < d; ++Axis)
-	{
-		const bool bParallel = FMath::IsNearlyZero(Dir[Axis]);
-		FReal Time1, Time2;
-		if (bParallel)
-		{
-			if (StartToMin[Axis] > 0 || StartToMax[Axis] < 0)
-			{
-				return false;	//parallel and outside
-			}
-			else
-			{
-				Time1 = 0;
-				Time2 = FLT_MAX;
-			}
-		}
-		else
-		{
-			const FReal InvDir = (FReal)1 / Dir[Axis];
-			Time1 = StartToMin[Axis] * InvDir;
-			Time2 = StartToMax[Axis] * InvDir;
-		}
-
-		TVector<FReal, d> CurNormal = TVector<FReal, d>::AxisVector(Axis);
-
-		if (Time1 > Time2)
-		{
-			//going from max to min direction
-			std::swap(Time1, Time2);
-		}
-		else
-		{
-			//hit negative plane first
-			CurNormal[Axis] = -1;
-		}
-
-		if (Time1 > LatestStartTime)
-		{
-			//last plane to enter so save its normal
-			Normal = CurNormal;
-		}
-		LatestStartTime = FMath::Max(LatestStartTime, Time1);
-		EarliestEndTime = FMath::Min(EarliestEndTime, Time2);
-
-		if (LatestStartTime > EarliestEndTime)
-		{
-			return false;	//Outside of slab before entering another
-		}
-	}
-
-	//infinite ray intersects with inflated box
-	if (LatestStartTime > Length || EarliestEndTime < 0)
-	{
-		//outside of line segment given
-		return false;
-	}
-	
-	const TVector<FReal, d> BoxIntersection = StartPoint + LatestStartTime * Dir;
-
-	//If the box is rounded we have to consider corners and edges.
-	//Break the box into voronoi regions based on features (corner, edge, face) and see which region the raycast hit
-
-	if (Thickness != (FReal)0)
-	{
-		check(d == 3);
-		TVector<FReal, d> GeomStart;
-		TVector<FReal, d> GeomEnd;
-		int32 NumAxes = 0;
-
-		for (int Axis = 0; Axis < d; ++Axis)
-		{
-			if (BoxIntersection[Axis] < (FReal)MMin[Axis])
-			{
-				GeomStart[Axis] = (FReal)MMin[Axis];
-				GeomEnd[Axis] = (FReal)MMin[Axis];
-				++NumAxes;
-			}
-			else if (BoxIntersection[Axis] > (FReal)MMax[Axis])
-			{
-				GeomStart[Axis] = (FReal)MMax[Axis];
-				GeomEnd[Axis] = (FReal)MMax[Axis];
-				++NumAxes;
-			}
-			else
-			{
-				GeomStart[Axis] = (FReal)MMin[Axis];
-				GeomEnd[Axis] = (FReal)MMax[Axis];
-			}
-		}
-
-		if (NumAxes >= 2)
-		{
-			bool bHit = false;
-			if (NumAxes == 3)
-			{
-				//hit a corner. For now just use 3 capsules, there's likely a better way to determine which capsule is needed
-				FReal CornerTimes[3];
-				TVector<FReal, d> CornerPositions[3];
-				TVector<FReal, d> CornerNormals[3];
-				int32 HitIdx = INDEX_NONE;
-				FReal MinTime = 0;	//initialization just here for compiler warning
-				for (int CurIdx = 0; CurIdx < 3; ++CurIdx)
-				{
-					TVector<FReal, d> End = GeomStart;
-					End[CurIdx] = End[CurIdx] == MMin[CurIdx] ? MMax[CurIdx] : MMin[CurIdx];
-					FCapsule Capsule(GeomStart, End, Thickness);
-					if (Capsule.Raycast(StartPoint, Dir, Length, 0, CornerTimes[CurIdx], CornerPositions[CurIdx], CornerNormals[CurIdx], OutFaceIndex))
-					{
-						if (HitIdx == INDEX_NONE || CornerTimes[CurIdx] < MinTime)
-						{
-							MinTime = CornerTimes[CurIdx];
-							HitIdx = CurIdx;
-
-							if (MinTime == 0)
-							{
-								OutTime = 0;	//initial overlap so just exit
-								return true;
-							}
-						}
-					}
-				}
-
-				if (HitIdx != INDEX_NONE)
-				{
-					OutPosition = CornerPositions[HitIdx];
-					OutTime = MinTime;
-					OutNormal = CornerNormals[HitIdx];
-					bHit = true;
-				}
-			}
-			else
-			{
-				//capsule: todo(use a cylinder which is cheaper. Our current cylinder raycast implementation doesn't quite work for this setup)
-				FCapsule CapsuleBorder(GeomStart, GeomEnd, Thickness);
-				bHit = CapsuleBorder.Raycast(StartPoint, Dir, Length, 0, OutTime, OutPosition, OutNormal, OutFaceIndex);
-			}
-
-			if (bHit && OutTime > 0)
-			{
-				OutPosition -= OutNormal * Thickness;
-			}
-			return bHit;
-		}
-	}
-	
-	// didn't hit any rounded parts so just use the box intersection
-	OutTime = LatestStartTime;
-	OutNormal = Normal;
-	OutPosition = BoxIntersection - Thickness * Normal;
-	return true;
+	return Raycasts::RayAabb(StartPoint, Dir, Length, Thickness, MMin, MMax, OutTime, OutPosition, OutNormal, OutFaceIndex);
 }
 
 template<typename T, typename U>

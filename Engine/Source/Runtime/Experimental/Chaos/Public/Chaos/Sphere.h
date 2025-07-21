@@ -5,6 +5,7 @@
 #include "Chaos/GJKShape.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ImplicitObject.h"
+#include "Chaos/Raycasts.h"
 #include "ChaosArchive.h"
 
 #include "Math/VectorRegister.h"
@@ -101,51 +102,8 @@ namespace Chaos
 
 		virtual bool Raycast(const TVector<T, d>& StartPoint, const TVector<T, d>& Dir, const T Length, const T Thickness, T& OutTime, TVector<T, d>& OutPosition, TVector<T, d>& OutNormal, int32& OutFaceIndex) const override
 		{
-			ensure(FMath::IsNearlyEqual(Dir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
-			ensure(Length > 0);
 			OutFaceIndex = INDEX_NONE;
-
-			const T EffectiveRadius = Thickness + GetRadiusf();
-			const T EffectiveRadius2 = EffectiveRadius * EffectiveRadius;
-			const TVector<T, d> Offset = Center - StartPoint;
-			const T OffsetSize2 = Offset.SizeSquared();
-			if (OffsetSize2 < EffectiveRadius2)
-			{
-				//initial overlap
-				OutTime = 0;	//no position or normal since initial overlap
-				return true;
-			}
-
-			//(MCenter-X) \dot (MCenter-X) = EffectiveRadius^2
-			//Let X be on ray, then (MCenter - StartPoint - t Dir) \dot (MCenter - StartPoint - t Dir) = EffectiveRadius^2
-			//Let Offset = (MCenter - StartPoint), then reduces to quadratic: t^2 - 2t*(Offset \dot Dir) + Offset^2 - EffectiveRadius^2 = 0
-			//const T A = 1;
-			const T HalfB = -TVector<T, d>::DotProduct(Offset, Dir);
-			const T C = OffsetSize2 - EffectiveRadius2;
-			//time = (-b +- sqrt(b^2 - 4ac)) / 2a
-			//2 from the B cancels because of 2a and 4ac
-			const T QuarterUnderRoot = HalfB * HalfB - C;
-			if (QuarterUnderRoot < 0)
-			{
-				return false;
-			}
-
-			constexpr T Epsilon = 1e-4f;
-			//we early out if starting in sphere, so using first time is always acceptable
-			T FirstTime = QuarterUnderRoot < Epsilon ? -HalfB : -HalfB - FMath::Sqrt(QuarterUnderRoot);
-			if (FirstTime >= 0 && FirstTime <= Length)
-			{
-				const TVector<T, d> FinalSpherePosition = StartPoint + FirstTime * Dir;
-				const TVector<T, d> FinalNormal = (FinalSpherePosition - Center) / EffectiveRadius;
-				const TVector<T, d> IntersectionPosition = FinalSpherePosition - FinalNormal * Thickness;
-				
-				OutTime = FirstTime;
-				OutPosition = IntersectionPosition;
-				OutNormal = FinalNormal;
-				return true;
-			}
-
-			return false;
+			return Raycasts::RaySphere(StartPoint, Dir, Length, Thickness, Center, GetRadiusf(), OutTime, OutPosition, OutNormal);
 		}
 
 		virtual Pair<TVector<T, d>, bool> FindClosestIntersectionImp(const TVector<T, d>& StartPoint, const TVector<T, d>& EndPoint, const T Thickness) const override

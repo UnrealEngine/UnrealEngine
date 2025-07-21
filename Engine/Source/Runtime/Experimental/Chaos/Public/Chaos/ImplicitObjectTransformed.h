@@ -7,7 +7,7 @@
 #include "Chaos/Transform.h"
 #include "ChaosArchive.h"
 #include "Templates/EnableIf.h"
-#include "AABB.h"
+#include "Chaos/AABB.h"
 
 namespace Chaos
 {
