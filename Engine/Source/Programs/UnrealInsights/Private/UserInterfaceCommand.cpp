@@ -108,7 +108,7 @@ void FUserInterfaceCommand::Run(bool bFrontendMode, const FString& TraceFileToOp
 
 	//////////////////////////////////////////////////
 	// Initialize source code access.
-	
+
 	// Load the source code access module.
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>(FName("SourceCodeAccess"));
 
@@ -249,6 +249,13 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 			}
 		}
 
+		const bool bListenForDirectTrace = FParse::Param(FCommandLine::Get(), TEXT("ListenForDirectTrace"));
+		uint16 DirectTracePort = 0;
+		if (bListenForDirectTrace)
+		{
+			FParse::Value(FCommandLine::Get(), TEXT("-DirectTracePort="), DirectTracePort);
+		}
+
 		FString Cmd;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ExecOnAnalysisCompleteCmd="), Cmd, false))
 		{
@@ -261,14 +268,19 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 			TraceInsightsModule.CreateSessionViewer(bAllowDebugTools);
 		}
 
-		if (bUseTraceId)
+		TraceInsightsModule.SetAutoQuit(bAutoQuit, bWaitForSymbolResolver);
+		if (bListenForDirectTrace)
+		{
+			TraceInsightsModule.StartAnalysisWithDirectTrace(nullptr, DirectTracePort);
+		}
+		else if (bUseTraceId)
 		{
 			TraceInsightsModule.ConnectToStore(*StoreHost, StorePort);
-			TraceInsightsModule.StartAnalysisForTrace(TraceId, bAutoQuit, bWaitForSymbolResolver);
+			TraceInsightsModule.StartAnalysisForTrace(TraceId);
 		}
 		else
 		{
-			TraceInsightsModule.StartAnalysisForTraceFile(*TraceFileToOpen, bAutoQuit, bWaitForSymbolResolver);
+			TraceInsightsModule.StartAnalysisForTraceFile(*TraceFileToOpen);
 		}
 	}
 	else // frontend mode

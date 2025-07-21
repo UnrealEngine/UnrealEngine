@@ -17,7 +17,7 @@ namespace Trace {
 class IInDataStream
 {
 public:
-	virtual			~IInDataStream() = default;
+	virtual ~IInDataStream() = default;
 
 	/**
 	 * Read bytes from the stream.
@@ -25,22 +25,22 @@ public:
 	 * @param Size Maximum size that can be read in bytes
 	 * @return Number of bytes read from the stream. Zero indicates end of stream and negative values indicate errors.
 	 */
-	virtual int32	Read(void* Data, uint32 Size) = 0;
+	virtual int32 Read(void* Data, uint32 Size) = 0;
 
 	/**
 	 * Close the stream. Reading from a closed stream
 	 * is considered an error.
 	 */
-	virtual void	Close() {}
-	
+	virtual void Close() {}
+
 	/**
 	 * Query if the stream is ready to read. Some streams may need to
 	 * establish the data stream before reading can begin. A stream may not
 	 * block indefinitely.
-	 * 
+	 *
 	 * @return if the stream is ready to be read from
 	 */
-	virtual bool	WaitUntilReady() { return true; }
+	virtual bool WaitUntilReady() { return true; }
 };
 
 /*
@@ -54,9 +54,9 @@ public:
 
 	/*
 	* Open the file.
-	* 
-	* @param Path	The path to the file.
-	* 
+	*
+	* @param Path The path to the file.
+	*
 	* @return True if the file was opened successfully.
 	*/
 	UE_API bool Open(const TCHAR* Path);
@@ -82,9 +82,10 @@ public:
 	/**
 	 * Initiates listening sockets. Must be called before attempting to read from
 	 * the stream.
-	 * @return Port number used for listening
+	 * @param Port The specific port number to connect to or 0 to use any available port
+	 * @return The actual port number used for listening
 	 */
-	UE_API uint16 StartListening();
+	UE_API uint16 StartListening(uint16 Port = 0);
 
 private:
 	enum
@@ -102,7 +103,7 @@ private:
 	// FRunnable interface
 	UE_API virtual uint32 Run() override;
 	UE_API virtual void Stop() override;
-	
+
 	void Accept();
 	bool CreateSocket(uint16 Port);
 

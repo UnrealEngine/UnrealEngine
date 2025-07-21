@@ -482,11 +482,18 @@ TSharedPtr<const TraceServices::IAnalysisSession> FTraceInsightsModule::GetAnaly
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit, bool InWaitForSymbolResolver)
+void FTraceInsightsModule::SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver)
+{
+	FInsightsManager::Get()->SetAutoQuit(bInAutoQuit, bInWaitForSymbolResolver);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::StartAnalysisForTrace(uint32 InTraceId)
 {
 	if (InTraceId != 0)
 	{
-		FInsightsManager::Get()->LoadTrace(InTraceId, InAutoQuit, InWaitForSymbolResolver);
+		FInsightsManager::Get()->LoadTrace(InTraceId);
 	}
 	UpdateAppTitle();
 }
@@ -501,20 +508,22 @@ void FTraceInsightsModule::StartAnalysisForLastLiveSession(float InRetryTime)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit, bool InWaitForSymbolResolver)
+void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile)
 {
 	if (InTraceFile != nullptr)
 	{
-		FInsightsManager::Get()->LoadTraceFile(FString(InTraceFile), InAutoQuit, InWaitForSymbolResolver);
+		FInsightsManager::Get()->LoadTraceFile(FString(InTraceFile));
 	}
 	UpdateAppTitle();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamName)
+uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamName, uint16 InPort)
 {
-	return FInsightsManager::Get()->ListenForDirectTrace(InStreamName);
+	uint16 Port = FInsightsManager::Get()->ListenForDirectTrace(InStreamName, InPort);
+	UpdateAppTitle();
+	return Port;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -522,6 +531,7 @@ uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamN
 void FTraceInsightsModule::StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName)
 {
 	FInsightsManager::Get()->StartAnalysisWithStream(MoveTemp(InStream), InStreamName);
+	UpdateAppTitle();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -538,13 +548,13 @@ void FTraceInsightsModule::OnWindowClosedEvent(const TSharedRef<SWindow>&)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::InitializeTesting(bool InInitAutomationModules, bool InAutoQuit)
+void FTraceInsightsModule::InitializeTesting(bool bInInitAutomationModules, bool bInAutoQuit)
 {
 #if !UE_BUILD_SHIPPING && !WITH_EDITOR
 	auto TestRunner = FInsightsTestRunner::CreateInstance();
 
-	TestRunner->SetInitAutomationModules(InInitAutomationModules);
-	TestRunner->SetAutoQuit(InAutoQuit);
+	TestRunner->SetInitAutomationModules(bInInitAutomationModules);
+	TestRunner->SetAutoQuit(bInAutoQuit);
 
 	RegisterComponent(TestRunner);
 #endif

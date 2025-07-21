@@ -58,19 +58,21 @@ public:
 
 	virtual void CreateSessionViewer(bool bAllowDebugTools = false) override;
 
+	virtual TSharedPtr<::Insights::IInsightsManager> GetInsightsManager() override;
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const override;
-	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) override;
+
+	virtual void SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver = false) override;
+
+	virtual void StartAnalysisForTrace(uint32 InTraceId) override;
 	virtual void StartAnalysisForLastLiveSession(float InRetryTime = 1.0f) override;
-	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) override;
-	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr) override;
+	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile) override;
+	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0) override;
 	virtual void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr) override;
 
 	virtual void ShutdownUserInterface() override;
 
 	virtual void RegisterComponent(TSharedPtr<IInsightsComponent> Component) override;
 	virtual void UnregisterComponent(TSharedPtr<IInsightsComponent> Component) override;
-
-	virtual TSharedPtr<::Insights::IInsightsManager> GetInsightsManager() override;
 
 	virtual void RegisterMajorTabConfig(const FName& InMajorTabId, const FInsightsMajorTabConfig& InConfig) override;
 	virtual void UnregisterMajorTabConfig(const FName& InMajorTabId) override;

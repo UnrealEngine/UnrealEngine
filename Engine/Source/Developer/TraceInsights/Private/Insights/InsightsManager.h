@@ -57,6 +57,15 @@ struct FAsyncTaskData
 	}
 };
 
+enum class ETraceStreamType
+{
+	Unknown,
+	TraceFile,
+	TraceStore,
+	DirectTrace,
+	Custom
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * This class manages following areas:
@@ -124,11 +133,17 @@ public:
 	/** @return an instance of the trace analysis session. */
 	TSharedPtr<const TraceServices::IAnalysisSession> GetSession() const;
 
-	/** @return the id of the trace being analyzed. */
+	/** @return the stream type of the trace being analyzed. */
+	ETraceStreamType GetTraceStreamType() const { return CurrentTraceStreamType; }
+
+	/** @return the name of the trace being analyzed. */
+	const FString& GetTraceName() const { return CurrentTraceName; }
+
+	/** @return the store id of the trace being analyzed. */
 	uint32 GetTraceId() const { return CurrentTraceId; }
 
-	/** @return the filename of the trace being analyzed. */
-	const FString& GetTraceFilename() const { return CurrentTraceFilename; }
+	/** @return the port of the direct trace connection. */
+	uint16 GetDirectTracePort() const { return CurrentDirectTracePort; }
 
 	//////////////////////////////////////////////////
 
@@ -170,8 +185,16 @@ public:
 	// Getters and setters used by Toggle Commands.
 
 	/** @return true, if UI is allowed to display debug info. */
-	const bool IsDebugInfoEnabled() const { return bIsDebugInfoEnabled; }
-	void SetDebugInfo(const bool bDebugInfoEnabledState) { bIsDebugInfoEnabled = bDebugInfoEnabledState; }
+	bool IsDebugInfoEnabled() const { return bIsDebugInfoEnabled; }
+	void SetDebugInfo(bool bDebugInfoEnabledState) { bIsDebugInfoEnabled = bDebugInfoEnabledState; }
+
+	bool IsAutoQuitEnabled() const { return bAutoQuit; }
+	bool IsWaitForSymbolResolverEnabled() const { return bAutoQuit && bWaitForSymbolResolver; }
+	void SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver = false)
+	{
+		bAutoQuit = bInAutoQuit;
+		bWaitForSymbolResolver = bInWaitForSymbolResolver;
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -207,11 +230,9 @@ public:
 	/**
 	 * Creates a new analysis session instance using the specified trace id.
 	 * Replaces the current analysis session.
-	 * @param TraceId - The id of the trace to analyze
-	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
-	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter
+	 * @param InTraceId - The id of the trace to analyze
 	 */
-	void LoadTrace(uint32 TraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false);
+	void LoadTrace(uint32 InTraceId);
 
 	/**
 	 * Shows the open file dialog and creates a new analysis session instance for the chosen trace file.
@@ -222,22 +243,22 @@ public:
 	/**
 	 * Creates a new analysis session instance and loads a trace file from the specified location.
 	 * Replaces the current analysis session.
-	 * @param TraceFilename - The trace file to analyze
-	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
-	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter
+	 * @param InTraceFilename - The trace file to analyze
 	 */
-	void LoadTraceFile(const FString& TraceFilename, bool InAutoQuit = false, bool InWaitForSymbolResolver = false);
+	void LoadTraceFile(const FString& InTraceFilename);
 
 	/**
 	 * Creates a new analysis session instance and opens a listening port to await connections.
+	 * Replaces the current analysis session.
 	 * @param InStreamName User facing name of stream
-	 * @return Port number to connect to
-	 * @return Port used for listening to incoming connections. 0 if failed to open port.
+	 * @param InPort The specific port number to listen to or 0 to use any available port
+	 * @return The actual port used for listening to incoming connections. 0 if failed to open port.
 	 */
-	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr);
+	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0);
 
 	/**
-	 * Creates a new analysis session instance from a provided data stream. Replaces the current analysis session.
+	 * Creates a new analysis session instance from a provided data stream.
+	 * Replaces the current analysis session.
 	 * @param InStream Stream to read from
 	 * @param InStreamName User facing name of stream
 	 */
@@ -351,11 +372,17 @@ private:
 	/** The trace analysis session. */
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 
+	/** The stream type of the trace being analyzed. */
+	ETraceStreamType CurrentTraceStreamType = ETraceStreamType::Unknown;
+
+	/** The name of the trace being analyzed. */
+	FString CurrentTraceName;
+
 	/** The id of the trace being analyzed. */
 	uint32 CurrentTraceId = 0;
 
-	/** The filename of the trace being analyzed. */
-	FString CurrentTraceFilename;
+	/** The port of the direct trace connection. */
+	uint16 CurrentDirectTracePort = 0;
 
 	/** List of UI commands for this manager. This will be filled by this and corresponding classes. */
 	TSharedRef<FUICommandList> CommandList;
@@ -376,8 +403,7 @@ private:
 	bool bIsSessionInfoSet = false;
 
 	bool bIsAnalysisComplete = false;
-	bool bSessionAnalysisCompletedAutoQuit = false;
-
+	bool bAutoQuit = false;
 	bool bIsSymbolResolvingComplete = false;
 	bool bWaitForSymbolResolver = false;
 

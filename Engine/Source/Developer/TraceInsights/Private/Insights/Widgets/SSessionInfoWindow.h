@@ -137,6 +137,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_SessionInfo(const FSpawnTabArgs& Args);
 	void OnSessionInfoTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	FText GetStreamTypeText() const { return StreamTypeText; }
 	FText GetSessionNameText() const { return SessionNameText; }
 	FText GetUriText() const { return UriText; }
 
@@ -153,6 +154,7 @@ private:
 
 	EVisibility IsAlwaysVisible() const { return EVisibility::Visible; }
 
+	EVisibility IsVisibleUriText() const { return UriText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisiblePlatformText() const { return PlatformText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleAppNameText() const { return AppNameText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleProjectNameText() const { return ProjectNameText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
@@ -180,6 +182,7 @@ private:
 	/** Holds the tab manager that manages the front-end's tabs. */
 	TSharedPtr<FTabManager> TabManager;
 
+	FText StreamTypeText;
 	FText SessionNameText;
 	FText UriText;
 

@@ -120,7 +120,8 @@ int32 UnrealInsightsMain(const TCHAR* CommandLine)
 	bool bFrontendMode;
 	FString TraceFileToOpen;
 
-	if (FCString::Strifind(CommandLine, TEXT("-OpenTraceId=")))
+	if (FCString::Strifind(CommandLine, TEXT("-OpenTraceId=")) ||
+		FCString::Strifind(CommandLine, TEXT("-ListenForDirectTrace")))
 	{
 		bFrontendMode = false;
 	}

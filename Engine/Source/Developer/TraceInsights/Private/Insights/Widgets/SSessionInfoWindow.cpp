@@ -295,7 +295,7 @@ TSharedRef<SDockTab> SSessionInfoWindow::SpawnTab_SessionInfo(const FSpawnTabArg
 	BeginSection(VerticalBox, LOCTEXT("SessionInfo_SectionText", "Session Info"));
 
 	AddInfoLine(VerticalBox, LOCTEXT("SessionName_HeaderText",		"Session Name"),		&SSessionInfoWindow::GetSessionNameText,	&SSessionInfoWindow::IsAlwaysVisible);
-	AddInfoLine(VerticalBox, LOCTEXT("Uri_HeaderText",				"URI"),					&SSessionInfoWindow::GetUriText,			&SSessionInfoWindow::IsAlwaysVisible);
+	AddInfoLine(VerticalBox, LOCTEXT("Uri_HeaderText",				"URI"),					&SSessionInfoWindow::GetUriText,			&SSessionInfoWindow::IsVisibleUriText);
 	AddInfoLine(VerticalBox, LOCTEXT("Platform_HeaderText",			"Platform"),			&SSessionInfoWindow::GetPlatformText,		&SSessionInfoWindow::IsVisiblePlatformText);
 	AddInfoLine(VerticalBox, LOCTEXT("AppName_HeaderText",			"Application Name"),	&SSessionInfoWindow::GetAppNameText,		&SSessionInfoWindow::IsVisibleAppNameText);
 	AddInfoLine(VerticalBox, LOCTEXT("ProjectName_HeaderText",		"Project Name"),		&SSessionInfoWindow::GetProjectNameText,	&SSessionInfoWindow::IsVisibleProjectNameText);
@@ -306,6 +306,7 @@ TSharedRef<SDockTab> SSessionInfoWindow::SpawnTab_SessionInfo(const FSpawnTabArg
 	AddInfoLine(VerticalBox, LOCTEXT("BuildTarget_HeaderText",		"Build Target"),		&SSessionInfoWindow::GetBuildTargetText,	&SSessionInfoWindow::IsVisibleBuildTargetText);
 	AddInfoLine(VerticalBox, LOCTEXT("CommandLine_HeaderText",		"Command Line"),		&SSessionInfoWindow::GetCommandLineText,	&SSessionInfoWindow::IsVisibleCommandLineText, true);
 	AddInfoLine(VerticalBox, LOCTEXT("OtherMetadata_HeaderText",	"Other Metadata"),		&SSessionInfoWindow::GetOtherMetadataText,	&SSessionInfoWindow::IsVisibleOtherMetadataText, true);
+	AddInfoLine(VerticalBox, LOCTEXT("StreamType_HeaderText",		"Stream Type"),			&SSessionInfoWindow::GetStreamTypeText,		&SSessionInfoWindow::IsAlwaysVisible);
 
 	EndSection(VerticalBox);
 
@@ -356,15 +357,51 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 		AnalysisSession = Session;
 		bIsSessionInfoSet = false;
 
+		ETraceStreamType TraceStreamType = FInsightsManager::Get()->GetTraceStreamType();
+
+		switch (TraceStreamType)
+		{
+			case ETraceStreamType::TraceFile:
+				StreamTypeText = LOCTEXT("TraceStreamType_TraceFile", "Trace File");
+				break;
+
+			case ETraceStreamType::TraceStore:
+				StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_TraceStore_Fmt", "Trace Store {0} -- TraceId={1}"),
+					FText::FromString(FString::Printf(TEXT("%s:%u"), *FInsightsManager::Get()->GetLastStoreHost(), FInsightsManager::Get()->GetLastStorePort())),
+					FText::FromString(FString::Printf(TEXT("0x%X"), Session->GetTraceId())));
+				break;
+
+			case ETraceStreamType::DirectTrace:
+				StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_DirectTrace_Fmt", "Direct Trace -- Port={0}"),
+					FText::AsNumber(uint32(FInsightsManager::Get()->GetDirectTracePort()), &FNumberFormattingOptions::DefaultNoGrouping()));
+				break;
+
+			case ETraceStreamType::Custom:
+				StreamTypeText = LOCTEXT("TraceStreamType_Custom", "Custom Stream");
+				break;
+
+			default:
+				StreamTypeText = LOCTEXT("TraceStreamType_Unknown", "Unknown");
+				break;
+		}
+
 		// We can quickly get the session name and uri.
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			SessionNameText = FText::FromString(FPaths::GetBaseFilename(Session->GetName()));
+			if (TraceStreamType == ETraceStreamType::TraceFile ||
+				TraceStreamType == ETraceStreamType::TraceStore)
+			{
+				SessionNameText = FText::FromString(FPaths::GetBaseFilename(Session->GetName()));
 
-			FString Uri(Session->GetName());
-			FPaths::NormalizeFilename(Uri);
-			UriText = FText::FromString(Uri);
+				FString Uri(Session->GetName());
+				FPaths::NormalizeFilename(Uri);
+				UriText = FText::FromString(Uri);
+			}
+			else
+			{
+				SessionNameText = FText::FromString(Session->GetName());
+			}
 		}
 
 		PlatformText = FText::GetEmpty();
@@ -400,11 +437,6 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 			CommandLineText = FText::FromString(SessionInfo.CommandLine);
 
 			TStringBuilder<1024> OtherMetadata;
-
-			if (Session->GetTraceId() != 0)
-			{
-				OtherMetadata.Appendf(TEXT("TraceId=0x%X"), Session->GetTraceId());
-			}
 
 			Session->EnumerateMetadata([&OtherMetadata](const TraceServices::FTraceSessionMetadata& Metadata)
 				{

@@ -254,13 +254,26 @@ public:
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const = 0;
 
 	/**
+	 * Sets the AutoQuit behavior when analysis is completed.
+	 *
+	 * @param bInAutoQuit - The Application will close when session analysis is complete or fails to start
+	 * @param bInWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved.Must be set together with the InAutoQuit parameter.
+	 */
+	virtual void SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver = false) = 0;
+
+	/**
 	 * Starts analysis of the specified trace. Called when the application starts in "Viewer" mode.
 	 *
 	 * @param InTraceId The id of the trace to analyze.
-	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
-	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter.
 	 */
-	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) = 0;
+	virtual void StartAnalysisForTrace(uint32 InTraceId) = 0;
+
+	UE_DEPRECATED(5.7, "Use explicit SetAutoQuit()")
+	virtual void StartAnalysisForTrace(uint32 InTraceId, bool bInAutoQuit, bool bInWaitForSymbolResolver = false)
+	{
+		SetAutoQuit(bInAutoQuit, bInWaitForSymbolResolver);
+		StartAnalysisForTrace(InTraceId);
+	}
 
 	/**
 	 * Starts analysis of the last live session. Called when the application starts in "Viewer" mode.
@@ -274,20 +287,25 @@ public:
 	 * Starts analysis of the specified *.utrace file. Called when the application starts in "Viewer" mode.
 	 *
 	 * @param InTraceFile The filename (*.utrace) of the trace to analyze.
-	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
-	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter.
 	 */
-	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) = 0;
+	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile) = 0;
+
+	UE_DEPRECATED(5.7, "Use explicit SetAutoQuit()")
+	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool bInAutoQuit, bool bInWaitForSymbolResolver = false)
+	{
+		SetAutoQuit(bInAutoQuit, bInWaitForSymbolResolver);
+		StartAnalysisForTraceFile(InTraceFile);
+	}
 
 	/**
 	 * Starts analysis for a direct connection from the tracing application (might be self). Notice that
 	 * analysis doesn't actually start until a connection has been made.
-	 * 
+	 *
 	 * @param InStreamName User facing display name for this stream
-	 * @return Port used for listening to incoming connections. 0 if failed to open port.
+	 * @param InPort The specific port number to listen to or 0 to use any available port
+	 * @return The actual port used for listening to incoming connections. 0 if failed to open port.
 	 */
-	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr) = 0;
-
+	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0) = 0;
 
 	/**
 	 * Start analysis given a data stream.

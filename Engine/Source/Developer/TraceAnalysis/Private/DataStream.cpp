@@ -178,15 +178,20 @@ FDirectSocketStream::~FDirectSocketStream()
 }
 	
 
-uint16 FDirectSocketStream::StartListening()
+uint16 FDirectSocketStream::StartListening(uint16 Port)
 {
-	uint16 Port = DefaultPort;
+	if (Port == 0)
+	{
+		Port = DefaultPort;
+	}
 	// Try to bind the default port. If that is busy move to next candidate
-	while (!CreateSocket(Port) && (Port - DefaultPort) < MaxPortAttempts)
+	int32 Attempts = 0;
+	while (!CreateSocket(Port) && Attempts < MaxPortAttempts)
 	{
 		++Port;
+		++Attempts;
 	}
-	if (Port - DefaultPort >= MaxPortAttempts)
+	if (Attempts >= MaxPortAttempts)
 	{
 		return 0;
 	}
