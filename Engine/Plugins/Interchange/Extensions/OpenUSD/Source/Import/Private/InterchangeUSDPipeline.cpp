@@ -2,6 +2,7 @@
 
 #include "InterchangeUSDPipeline.h"
 
+#include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
@@ -834,6 +835,21 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		using namespace UE::Interchange;
 
+		// TODO: This doesn't work yet, and would produce a ton of extra broken "compatible" materials if unchecked.
+		// The root issue being that the PrimvarToUVIndex map made for the Mesh prim doesn't consider how the mesh data
+		// will be combined into a single Static/SkeletalMesh asset. Different Mesh prims may claim different mappings,
+		// and it could be that none match the final PrimvarToUVIndex layout we actually end up with...
+		//
+		// Even more concerning: For now, Interchange currently will combine meshes without caring about their PrimvarToUVIndex
+		// layout in general, so two cubes may have different primvars assigned to UV0, that end up merged together.
+		// Now a material that wants to read this primvar will read unwanted data on half the combined mesh! On legacy USD
+		// we did a pre-pass to organize which primvar belonged to which UV index in the combined mesh. On Interchange
+		// this doesn't make sense, as the combining is dictated by (potentially custom) pipelines that will run only later
+		if (InMeshNode->IsSkinnedMesh())
+		{
+			return;
+		}
+
 		// Rebuild the mesh's primvar to UV index map
 		TMap<FString, int32> MeshPrimvarToUVIndex;
 		{
@@ -947,7 +963,12 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
-	void ProcessMeshNodes(UInterchangeBaseNodeContainer* NodeContainer, bool bGenerateCompatibleMaterials, EInterchangeUsdPrimvar ImportPrimvar)
+	void ProcessMeshNodes(
+		UInterchangeBaseNodeContainer* NodeContainer,
+		bool bGenerateCompatibleMaterials,
+		EInterchangeUsdPrimvar ImportPrimvar,
+		int32 SubdivisionLevel
+	)
 	{
 		using namespace UE::Interchange;
 
@@ -956,63 +977,89 @@ namespace UE::InterchangeUsdPipeline::Private
 		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToMeshFactoryNode;
 		TMap<const UInterchangeMeshNode*, UInterchangeMeshActorFactoryNode*> MeshNodeToMeshActorFactoryNode;
 
-		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
-			[NodeContainer, &MeshNodeToMeshFactoryNode, ImportPrimvar](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+		NodeContainer->IterateNodes(
+			[NodeContainer,
+			 &MeshNodeToMeshFactoryNode,
+			 ImportPrimvar,
+			 SubdivisionLevel,
+			 bGenerateCompatibleMaterials,
+			 &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeBaseNode* BaseNode)
 			{
-				const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
-				UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
-				if (!MeshFactoryNode)
+				if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode))
 				{
-					return;
-				}
-				MeshNodeToMeshFactoryNode.Add(MeshNode, MeshFactoryNode);
+					const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
+					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
+					if (!MeshFactoryNode)
+					{
+						if (!MeshFactoryNode)
+						{
+							return;
+						}
+					}
+
+					if (bGenerateCompatibleMaterials)
+					{
+						MeshNodeToMeshFactoryNode.Add(MeshNode, MeshFactoryNode);
+					}
+
+					if (SubdivisionLevel != 0)
+					{
+						MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::SubdivisionLevelAttributeKey, SubdivisionLevel);
+					}
 
 #if WITH_EDITORONLY_DATA
-				MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
-				if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
-				{
-					AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
-				}
+					MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
+					if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
+					{
+						AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
+					}
 #endif	  // WITH_EDITORONLY_DATA
+				}
+				else if (UInterchangeGeometryCacheFactoryNode* GeometryCacheNode = Cast<UInterchangeGeometryCacheFactoryNode>(BaseNode))
+				{
+					if (SubdivisionLevel != 0) 
+					{
+						GeometryCacheNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::SubdivisionLevelAttributeKey, SubdivisionLevel);
+					}
+				}
+				else if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(BaseNode))
+				{
+					// Also search through our mesh actor factory nodes: We may have added material overrides that also need to be made compatible.
+					if (bGenerateCompatibleMaterials)
+					{
+						TMap<FString, FString> MaterialDependencies;
+						MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
+						if (MaterialDependencies.Num() == 0)
+						{
+							return;
+						}
+
+						FString MeshFactoryNodeUid;
+						MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(MeshFactoryNodeUid);
+						UInterchangeMeshFactoryNode* AssignedMeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(
+							NodeContainer->GetFactoryNode(MeshFactoryNodeUid)
+						);
+						if (!AssignedMeshFactoryNode)
+						{
+							return;
+						}
+
+						TArray<FString> MeshFactoryNodeTargetUids;
+						AssignedMeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
+						for (const FString& TargetUid : MeshFactoryNodeTargetUids)
+						{
+							if (const UInterchangeMeshNode* AssignedMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid)))
+							{
+								MeshNodeToMeshActorFactoryNode.Add(AssignedMeshNode, MeshActorFactoryNode);
+							}
+						}
+					}
+				}
 			}
 		);
 
 		if (bGenerateCompatibleMaterials)
 		{
-			// Also search through our mesh actor factory nodes: We may have added material overrides that also need to be made compatible.
-			//
-			// Two passes through the node container is not ideal, but at least we can turn off this whole pass by disabling
-			// bGenerateCompatibleMaterials, as opposed to having the collection of these nodes always running on the above pass
-			NodeContainer->IterateNodesOfType<UInterchangeMeshActorFactoryNode>(
-				[NodeContainer, &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeMeshActorFactoryNode* MeshActorFactoryNode)
-				{
-					TMap<FString, FString> MaterialDependencies;
-					MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
-					if (MaterialDependencies.Num() == 0)
-					{
-						return;
-					}
-
-					FString MeshFactoryNodeUid;
-					MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(MeshFactoryNodeUid);
-					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(MeshFactoryNodeUid));
-					if (!MeshFactoryNode)
-					{
-						return;
-					}
-
-					TArray<FString> MeshFactoryNodeTargetUids;
-					MeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
-					for (const FString& TargetUid : MeshFactoryNodeTargetUids)
-					{
-						if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid)))
-						{
-							MeshNodeToMeshActorFactoryNode.Add(MeshNode, MeshActorFactoryNode);
-						}
-					}
-				}
-			);
-
 			// Build this map to prevent us from reparsing the same material in case multiple meshes are using them
 			TMap<FString, FMaterialPrimvarInfo> MaterialFactoryNodeUidToInfo;
 
@@ -1351,6 +1398,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
 	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
+	, SubdivisionLevel(0)
 	, bImportPseudoRoot(true)
 	, bGeneratePrimvarCompatibleMaterials(true)
 {
@@ -1414,7 +1462,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
 
-	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars);
+	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars, SubdivisionLevel);
 #endif	  // USE_USD_SDK
 }
 

@@ -35,6 +35,13 @@ public:
 	EInterchangeUsdPrimvar ImportPrimvars = EInterchangeUsdPrimvar::Bake;
 
 	/**
+	 * Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide".
+	 * The maximum level of subdivision allowed can be configured via the 'USD.Subdiv.MaxSubdivLevel' cvar.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
+	int32 SubdivisionLevel;
+
+	/**
 	 * The translator always emits a scene node for the stage pseudoroot. Setting this option to false means we will remove it from
 	 * the factory nodes, making top-level prims lead to top-level actors and components.
 	 */

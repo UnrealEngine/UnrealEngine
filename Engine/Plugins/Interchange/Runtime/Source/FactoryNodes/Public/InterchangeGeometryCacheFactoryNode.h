@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "GeometryCache.h"
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+
+#include "Templates/SubclassOf.h"
 
 #include "InterchangeGeometryCacheFactoryNode.generated.h"
 
@@ -115,7 +116,7 @@ private:
 	UE_API virtual bool SetNodeClassFromClassAttribute() override;
 
 protected:
-	TSubclassOf<UGeometryCache> AssetClass;
+	TSubclassOf<class UGeometryCache> AssetClass;
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(FlattenTracks);

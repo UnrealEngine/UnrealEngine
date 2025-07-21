@@ -1154,6 +1154,11 @@ namespace UE::UsdGeomMeshConversion::Private
 		pxr::VtArray<float> DisplayOpacities;
 		TArray<pxr::VtArray<pxr::GfVec2f>> UVSets;
 
+		// Attributes used for skinned meshes
+		pxr::VtArray<int> JointIndices;
+		pxr::VtArray<float> JointWeights;
+		uint32 NumInfluencesPerComponent;
+
 		// Custom attributes, that may come from primvars (used essentially for baking textures in Interchange)
 		struct FPrimvar
 		{
@@ -1178,6 +1183,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		pxr::TfToken DisplayColorInterpolation;
 		pxr::TfToken DisplayOpacityInterpolation;
 		TArray<pxr::TfToken> UVSetInterpolations;
+		pxr::TfToken JointIndexInterpolation;
+		pxr::TfToken JointWeightInterpolation;
 
 		// In case those are indexed primvars, these will contain the indices
 		// Note: Velocities is not a primvar, so it can't have indices
@@ -1186,9 +1193,12 @@ namespace UE::UsdGeomMeshConversion::Private
 		pxr::VtArray<int> DisplayColorIndices;
 		pxr::VtArray<int> DisplayOpacityIndices;
 		TArray<pxr::VtArray<int>> UVSetIndices;
+		pxr::VtArray<int> JointIndexIndices;
+		pxr::VtArray<int> JointWeightIndices;
 
 		// Attributes used for subdivision
-		pxr::TfToken SubdivScheme;
+		// Default to something usable so we can subdivide e.g. UsdGeom primitives even if they don't have anything authored
+		pxr::TfToken SubdivScheme = pxr::UsdGeomTokens->catmullClark;
 		pxr::TfToken InterpolateBoundary;
 		pxr::TfToken FaceVaryingInterpolation;
 		pxr::TfToken TriangleSubdivision;
@@ -1204,9 +1214,6 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		TOptional<int32> ProvidedNumUVSets;
 		int32 MaterialIndexOffset = 0;
-
-		// Attributes for SkeletalMesh:
-		TArray<FUsdRawBoneInfluence> Influences;
 	};
 
 	// https://en.cppreference.com/w/cpp/utility/variant/visit2
@@ -1375,13 +1382,45 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 	}
 
+	template<typename T>
+	void GetOrEarliest(const T& AttributeOrPrimvar, auto& OutputArray, pxr::UsdTimeCode TimeCode)
+	{
+		const bool bResult = AttributeOrPrimvar.Get(&OutputArray, TimeCode);
+
+		// Some DCCs seem to output all their mesh data in a single time sample sometimes, as opposed to on the default time code.
+		// When importing, by default we'll exclusively sample the Default timecode, which means we won't find anything in that
+		// case, and so Get() and the mesh parsing as a whole will likely fail.
+		// Here we use a fallback to also check the earliest time code in that case.
+		if (!bResult && TimeCode.IsDefault() && AttributeOrPrimvar.HasAuthoredValue())
+		{
+			if (AttributeOrPrimvar.Get(&OutputArray, pxr::UsdTimeCode::EarliestTime()))
+			{
+				pxr::UsdPrim Prim;
+				if constexpr (std::is_same_v<T, pxr::UsdAttribute>)
+				{
+					Prim = AttributeOrPrimvar.GetPrim();
+				}
+				else
+				{
+					Prim = AttributeOrPrimvar.GetAttr().GetPrim();
+				}
+
+				USD_LOG_WARNING(
+					TEXT(
+						"Mesh data attribute or primvar '%s' of prim '%s' exclusively has time samples but was sampled at the default time code, which failed. The importer will fallback to sampling the earliest time code instead."
+					),
+					*UsdToUnreal::ConvertToken(AttributeOrPrimvar.GetName()),
+					*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
+				);
+			}
+		}
+	}
+
 	bool CollectMeshData(
 		const pxr::UsdPrim& Prim,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FUsdMeshData& InOutMeshData,
-		UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutCombinedMaterialAssignments,
-		const pxr::UsdSkelSkinningQuery* SkinningQuery = nullptr,
-		const pxr::UsdSkelSkeletonQuery* SkeletonQuery = nullptr
+		UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutCombinedMaterialAssignments
 	)
 	{
 		FScopedUsdAllocs Allocs;
@@ -1392,30 +1431,6 @@ namespace UE::UsdGeomMeshConversion::Private
 			return false;
 		}
 
-		const bool bProcessSkeletalAttributes = SkeletonQuery && SkeletonQuery->IsValid() && SkinningQuery && SkinningQuery->IsValid();
-
-		auto GetOrEarliest = [&Prim](const auto& AttributeOrPrimvar, auto& OutputArray, pxr::UsdTimeCode TimeCode)
-		{
-			const bool bResult = AttributeOrPrimvar.Get(&OutputArray, TimeCode);
-
-			// Some DCCs seem to output all their mesh data in a single time sample sometimes, as opposed to on the default time code.
-			// When importing, by default we'll exclusively sample the Default timecode, which means we won't find anything in that
-			// case, and so Get() and the mesh parsing as a whole will likely fail.
-			// Here we use a fallback to also check the earliest time code in that case.
-			if (!bResult && TimeCode.IsDefault() && AttributeOrPrimvar.HasAuthoredValue())
-			{
-				if (AttributeOrPrimvar.Get(&OutputArray, pxr::UsdTimeCode::EarliestTime()))
-				{
-					USD_LOG_WARNING(
-						TEXT(
-							"Mesh data attribute or primvar '%s' of prim '%s' exclusively has time samples but was sampled at the default time code, which failed. The importer will fallback to sampling the earliest time code instead."
-						),
-						*UsdToUnreal::ConvertToken(AttributeOrPrimvar.GetName()),
-						*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
-					);
-				}
-			}
-		};
 		auto GetIndicesOrEarliest = [&Prim](const auto& AttributeOrPrimvar, auto& OutputArray, pxr::UsdTimeCode TimeCode)
 		{
 			const bool bResult = AttributeOrPrimvar.GetIndices(&OutputArray, TimeCode);
@@ -1424,29 +1439,6 @@ namespace UE::UsdGeomMeshConversion::Private
 				AttributeOrPrimvar.GetIndices(&OutputArray, pxr::UsdTimeCode::EarliestTime());
 			}
 		};
-
-		// Collect GeomBindTransform if we have one
-		bool bApplyGeomBindTransform = false;
-		pxr::GfMatrix4d GeomBindTransform{1.0};
-		pxr::GfMatrix4d InvTransposeGeomBindTransform{1.0};
-		if (bProcessSkeletalAttributes && SkinningQuery)
-		{
-			GeomBindTransform = SkinningQuery->GetGeomBindTransform(Options.TimeCode);
-			if (GeomBindTransform != pxr::GfMatrix4d(1.0))	  // This is USD's identity
-			{
-				if (GeomBindTransform.GetDeterminant() == 0.0)
-				{
-					// Can't invert, just use as-is
-					USD_LOG_WARNING(TEXT("Failed to invert geomBindTransform for prim '%s'"), *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
-					InvTransposeGeomBindTransform = GeomBindTransform;
-				}
-				else
-				{
-					InvTransposeGeomBindTransform = GeomBindTransform.GetInverse().GetTranspose();
-				}
-				bApplyGeomBindTransform = true;
-			}
-		}
 
 		// All pointsBased/Gprim attributes we'll retrieve happen to have default varying interpolation
 		const pxr::TfToken DefaultInterpolation = pxr::UsdGeomTokens->varying;
@@ -1499,13 +1491,6 @@ namespace UE::UsdGeomMeshConversion::Private
 				GetOrEarliest(PointsAttr, InOutMeshData.Points, Options.TimeCode);
 				InOutMeshData.PointInterpolation = GetAttrInterpolation(PointsAttr, pxr::UsdGeomTokens->vertex);
 			}
-			if (bApplyGeomBindTransform)
-			{
-				for (pxr::GfVec3f& Point : InOutMeshData.Points)
-				{
-					Point = static_cast<pxr::GfVec3f>(GeomBindTransform.Transform(Point));
-				}
-			}
 
 			// Normals
 			if (pxr::UsdGeomPrimvar NormalsPrimvar = pxr::UsdGeomPrimvar(Prim.GetAttribute(UnrealIdentifiers::PrimvarsNormals)))
@@ -1518,13 +1503,6 @@ namespace UE::UsdGeomMeshConversion::Private
 			{
 				GetOrEarliest(NormalsAttr, InOutMeshData.Normals, Options.TimeCode);
 				InOutMeshData.NormalInterpolation = GetAttrInterpolation(NormalsAttr, DefaultInterpolation);
-			}
-			if (bApplyGeomBindTransform)
-			{
-				for (pxr::GfVec3f& Normal : InOutMeshData.Normals)
-				{
-					Normal = static_cast<pxr::GfVec3f>(InvTransposeGeomBindTransform.TransformDir(Normal));
-				}
 			}
 
 			// Velocities
@@ -1652,100 +1630,22 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 		}
 
-		// Joint Indices/Weights
-		if (bProcessSkeletalAttributes)
+		// Skeletal attributes
 		{
-			const pxr::UsdPrim& SkinningPrim = SkinningQuery->GetPrim();
-			pxr::UsdSkelBindingAPI SkelBindingAPI(SkinningPrim);
-			if (SkelBindingAPI)
+			if (pxr::UsdGeomPrimvar JointIndicesPrimvar = pxr::UsdGeomPrimvar(Prim.GetAttribute(pxr::UsdSkelTokens->primvarsSkelJointIndices)))
 			{
-				// ComputeJointInfluences returns the influences per bone that applies to all the points of the mesh
-				// ComputeVaryingJointInfluences returns the joint influences for each points, expanding the influences to all points if the mesh is
-				// rigidly deformed
-				pxr::VtArray<int> JointIndices;
-				pxr::VtArray<float> JointWeights;
-				size_t NumPoints = InOutMeshData.Points.size();
-				SkinningQuery->ComputeVaryingJointInfluences(NumPoints, &JointIndices, &JointWeights);
+				GetOrEarliest(JointIndicesPrimvar, InOutMeshData.JointIndices, Options.TimeCode);
+				GetIndicesOrEarliest(JointIndicesPrimvar, InOutMeshData.JointIndices, Options.TimeCode);
+				InOutMeshData.JointIndexInterpolation = GetAttrInterpolation(JointIndicesPrimvar, pxr::UsdGeomTokens->vertex);
 
-				// Keep track of whether we added an additional "true" root bone in the cases the bound skeleton has
-				// multiple root bones
-				// We'll only ever set NumAdditionalBones to 1 or 0 (as we'll only either need a "true root bone" or
-				// not), but naming it this way allows us to use it like an offset, which should make it easier to
-				// understand whenever it is used
-				uint32 NumAdditionalBones = USDSkeletalDataConversion::HasMultipleRootBones(*SkeletonQuery) ? 1 : 0;
-				uint32 NumInfluencesPerComponent = SkinningQuery->GetNumInfluencesPerComponent();
+				InOutMeshData.NumInfluencesPerComponent = JointIndicesPrimvar.GetElementSize();
+			}
 
-				// We keep track of which influences we added because we combine many Mesh prim (each with potentially a different
-				// explicit joint order) into the same skeletal mesh asset
-				if (JointWeights.size() > (NumPoints - 1) * (NumInfluencesPerComponent - 1))
-				{
-					uint32 JointIndex = 0;
-					InOutMeshData.Influences.Reserve(NumPoints);
-					for (uint32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
-					{
-						// The JointIndices/JointWeights contain the influences data for NumPoints * NumInfluencesPerComponent
-						for (uint32 InfluenceIndex = 0; InfluenceIndex < NumInfluencesPerComponent; ++InfluenceIndex, ++JointIndex)
-						{
-							// BoneWeight could be 0 if the actual number of influences were less than NumInfluencesPerComponent for a given point so
-							// just ignore it
-							float BoneWeight = JointWeights[JointIndex];
-							if (BoneWeight != 0.f)
-							{
-								InOutMeshData.Influences.AddUninitialized();
-								InOutMeshData.Influences.Last().BoneIndex = NumAdditionalBones + JointIndices[JointIndex];
-								InOutMeshData.Influences.Last().Weight = BoneWeight;
-								InOutMeshData.Influences.Last().VertexIndex = PointIndex;
-							}
-						}
-					}
-				}
-				const int32 NumInfluences = InOutMeshData.Influences.Num();
-
-				// If we have a joint mapper this Mesh has an explicit joint ordering, so we need to map joint indices to the skeleton's bone indices
-				if (pxr::UsdSkelAnimMapperRefPtr AnimMapper = SkinningQuery->GetJointMapper())
-				{
-					pxr::VtArray<int> SkeletonBoneIndices;
-					if (pxr::UsdSkelSkeleton BoundSkeleton = SkelBindingAPI.GetInheritedSkeleton())
-					{
-						if (pxr::UsdAttribute SkeletonJointsAttr = BoundSkeleton.GetJointsAttr())
-						{
-							pxr::VtArray<pxr::TfToken> SkeletonJoints;
-							GetOrEarliest(SkeletonJointsAttr, SkeletonJoints, Options.TimeCode);
-
-							if (SkeletonJoints.size() > 0)
-							{
-								// If the skeleton has N bones, this will just contain { 0, 1, 2, ..., N-1 }
-								int NumUsdSkeletonBones = static_cast<int>(SkeletonJoints.size());
-								for (int SkeletonBoneIndex = 0; SkeletonBoneIndex < NumUsdSkeletonBones; ++SkeletonBoneIndex)
-								{
-									SkeletonBoneIndices.push_back(SkeletonBoneIndex);
-								}
-
-								// Use the AnimMapper to produce the indices of the Mesh's joints within the Skeleton's list of joints.
-								// Example: Imagine skeleton had { "Root", "Root/Hip", "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm",
-								// "Root/Hip/Shoulder/Arm/Elbow"
-								// }, and so BoneIndexRemapping was { 0, 1, 2, 3, 4 }. Consider a Mesh that specifies the explicit joints {
-								// "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm" }, and so uses the indices 0 and 1 to refer to Shoulder and Arm. After
-								// the Remap call SkeletonBoneIndices will hold { 2, 3 }, as those are the indices of Shoulder and Arm within the
-								// skeleton's bones
-								pxr::VtArray<int> BoneIndexRemapping;
-								if (AnimMapper->Remap(SkeletonBoneIndices, &BoneIndexRemapping))
-								{
-									for (int32 AddedInfluenceIndex = 0; AddedInfluenceIndex < NumInfluences; ++AddedInfluenceIndex)
-									{
-										FUsdRawBoneInfluence& Influence = InOutMeshData.Influences[AddedInfluenceIndex];
-
-										// We have to remove our "NumAdditionalBones" offset from the influence's bone index because that's a UE
-										// concept that the BoneIndexRemapping array doesn't really know about. After that, we have a bone index that
-										// matches the USD Skeleton joint order, then we can remap with BoneIndexRemapping and add our
-										// NumAdditionalBones back in so that it matches our USkeleton
-										Influence.BoneIndex = NumAdditionalBones + BoneIndexRemapping[Influence.BoneIndex - NumAdditionalBones];
-									}
-								}
-							}
-						}
-					}
-				}
+			if (pxr::UsdGeomPrimvar JointWeightsPrimvar = pxr::UsdGeomPrimvar(Prim.GetAttribute(pxr::UsdSkelTokens->primvarsSkelJointWeights)))
+			{
+				GetOrEarliest(JointWeightsPrimvar, InOutMeshData.JointWeights, Options.TimeCode);
+				GetIndicesOrEarliest(JointWeightsPrimvar, InOutMeshData.JointWeightIndices, Options.TimeCode);
+				InOutMeshData.JointWeightInterpolation = GetAttrInterpolation(JointWeightsPrimvar, pxr::UsdGeomTokens->vertex);
 			}
 		}
 
@@ -1764,6 +1664,134 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 
 		return true;
+	}
+
+	void ProcessSkinnedMeshData(
+		const pxr::UsdPrim& Prim,
+		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		FUsdMeshData& InOutMeshData,
+		const pxr::UsdSkelSkinningQuery* SkinningQuery,
+		const pxr::UsdSkelSkeletonQuery* SkeletonQuery
+	)
+	{
+		const bool bProcessSkeletalAttributes = SkeletonQuery && SkeletonQuery->IsValid() && SkinningQuery && SkinningQuery->IsValid();
+		if (!bProcessSkeletalAttributes)
+		{
+			return;
+		}
+
+		// Collect GeomBindTransform if we have one
+		bool bApplyGeomBindTransform = false;
+		pxr::GfMatrix4d GeomBindTransform{1.0};
+		pxr::GfMatrix4d InvTransposeGeomBindTransform{1.0};
+		if (bProcessSkeletalAttributes && SkinningQuery)
+		{
+			GeomBindTransform = SkinningQuery->GetGeomBindTransform(Options.TimeCode);
+			if (GeomBindTransform != pxr::GfMatrix4d(1.0))	  // This is USD's identity
+			{
+				if (GeomBindTransform.GetDeterminant() == 0.0)
+				{
+					// Can't invert, just use as-is
+					USD_LOG_WARNING(TEXT("Failed to invert geomBindTransform for prim '%s': Normals may be incorrect"), *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
+					InvTransposeGeomBindTransform = GeomBindTransform;
+				}
+				else
+				{
+					InvTransposeGeomBindTransform = GeomBindTransform.GetInverse().GetTranspose();
+				}
+				bApplyGeomBindTransform = true;
+			}
+		}
+
+		// Apply the geomBindTransform if we have a relevant one
+		if (bApplyGeomBindTransform)
+		{
+			for (pxr::GfVec3f& Point : InOutMeshData.Points)
+			{
+				Point = static_cast<pxr::GfVec3f>(GeomBindTransform.Transform(Point));
+			}
+			for (pxr::GfVec3f& Normal : InOutMeshData.Normals)
+			{
+				Normal = static_cast<pxr::GfVec3f>(InvTransposeGeomBindTransform.TransformDir(Normal));
+			}
+		}
+
+		const size_t NumPoints = InOutMeshData.Points.size();
+
+		// If our influences are marked as "constant", they won't necessarily have a value for each point, so here
+		// we "flatten" them by copy pasting that value until they match the count of points.
+		// See UsdSkelSkinningQuery::ComputeVaryingJointInfluences()
+		const bool bIsRigidlyDeformed = InOutMeshData.JointIndexInterpolation == pxr::UsdGeomTokens->constant;
+		if (bIsRigidlyDeformed)
+		{
+			pxr::UsdSkelExpandConstantInfluencesToVarying(&InOutMeshData.JointIndices, NumPoints);
+			pxr::UsdSkelExpandConstantInfluencesToVarying(&InOutMeshData.JointWeights, NumPoints);
+		}
+
+		// Compensate for any additional "true root bone" we may add in case the bound skeleton has multiple root bones
+		// We'll only ever set NumAdditionalBones to 1 or 0 (as we'll only either need a "true root bone" or
+		// not), but naming it this way allows us to use it like an offset, which should make it easier to
+		// understand whenever it is used
+		// TODO: Can this be done simpler by just performing it after the joint remapping?
+		uint32 NumAdditionalBones = USDSkeletalDataConversion::HasMultipleRootBones(*SkeletonQuery) ? 1 : 0;
+		if (NumAdditionalBones > 0)
+		{
+			for (int32 Index = 0; Index < InOutMeshData.JointIndices.size(); ++Index)
+			{
+				InOutMeshData.JointIndices[Index] += NumAdditionalBones;
+			}
+		}
+
+		// Remap the joint indices according to the Mesh's desired joint order
+		const pxr::UsdPrim& SkinningPrim = SkinningQuery->GetPrim();
+		pxr::UsdSkelBindingAPI SkelBindingAPI(SkinningPrim);
+		if (SkelBindingAPI)
+		{
+			// If we have a joint mapper this Mesh has an explicit joint ordering, so we need to map joint indices to the skeleton's bone indices
+			if (pxr::UsdSkelAnimMapperRefPtr AnimMapper = SkinningQuery->GetJointMapper())
+			{
+				pxr::VtArray<int> SkeletonBoneIndices;
+				if (pxr::UsdSkelSkeleton BoundSkeleton = SkelBindingAPI.GetInheritedSkeleton())
+				{
+					if (pxr::UsdAttribute SkeletonJointsAttr = BoundSkeleton.GetJointsAttr())
+					{
+						pxr::VtArray<pxr::TfToken> SkeletonJoints;
+						GetOrEarliest(SkeletonJointsAttr, SkeletonJoints, Options.TimeCode);
+
+						if (SkeletonJoints.size() > 0)
+						{
+							// If the skeleton has N bones, this will just contain { 0, 1, 2, ..., N-1 }
+							int NumUsdSkeletonBones = static_cast<int>(SkeletonJoints.size());
+							for (int SkeletonBoneIndex = 0; SkeletonBoneIndex < NumUsdSkeletonBones; ++SkeletonBoneIndex)
+							{
+								SkeletonBoneIndices.push_back(SkeletonBoneIndex);
+							}
+
+							// Use the AnimMapper to produce the indices of the Mesh's joints within the Skeleton's list of joints.
+							// Example: Imagine skeleton had { "Root", "Root/Hip", "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm",
+							// "Root/Hip/Shoulder/Arm/Elbow"
+							// }, and so BoneIndexRemapping was { 0, 1, 2, 3, 4 }. Consider a Mesh that specifies the explicit joints {
+							// "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm" }, and so uses the indices 0 and 1 to refer to Shoulder and Arm. After
+							// the Remap call SkeletonBoneIndices will hold { 2, 3 }, as those are the indices of Shoulder and Arm within the
+							// skeleton's bones
+							pxr::VtArray<int> BoneIndexRemapping;
+							if (AnimMapper->Remap(SkeletonBoneIndices, &BoneIndexRemapping))
+							{
+								for (int32 Index = 0; Index < InOutMeshData.JointIndices.size(); ++Index)
+								{
+									// We have to remove our "NumAdditionalBones" offset from the influence's bone index because that's a UE
+									// concept that the BoneIndexRemapping array doesn't really know about. After that, we have a bone index that
+									// matches the USD Skeleton joint order, then we can remap with BoneIndexRemapping and add our
+									// NumAdditionalBones back in so that it matches our USkeleton
+									int32 CurrentIndex = InOutMeshData.JointIndices[Index];
+									InOutMeshData.JointIndices[Index] = NumAdditionalBones + BoneIndexRemapping[CurrentIndex - NumAdditionalBones];
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// OpenSubdiv expects the data elements of its buffers to implement a simple interface,
@@ -1916,20 +1944,19 @@ namespace UE::UsdGeomMeshConversion::Private
 		Swap(FlattenedValues, SharedValuesArray);
 	};
 
-	bool SubdivideMeshData(const pxr::UsdPrim& Prim, const UsdToUnreal::FUsdMeshConversionOptions& Options, FUsdMeshData& InOutMeshData)
+	bool SubdivideMeshData(const UsdToUnreal::FUsdMeshConversionOptions& Options, FUsdMeshData& InOutMeshData)
 	{
 		// References:
 		// - USD's HdSt_OsdTopologyComputation::Resolve
 		// - UE's FSubdividePoly::ComputeTopologySubdivision
 		// - OpenSubdiv's https://github.com/PixarAnimationStudios/OpenSubdiv/blob/release/tutorials/far/tutorial_2_2/far_tutorial_2_2.cpp
 
-		FScopedUsdAllocs Allocs;
-
-		pxr::UsdGeomMesh UsdMesh{Prim};
-		if (!UsdMesh)
+		if (Options.SubdivisionLevel == 0 || InOutMeshData.SubdivScheme.IsEmpty() || InOutMeshData.SubdivScheme == pxr::UsdGeomTokens->none)
 		{
 			return false;
 		}
+
+		FScopedUsdAllocs Allocs;
 
 		int32 TargetSubdivLevel = FMath::Max(0, FMath::Min(GMaxSubdivLevel, Options.SubdivisionLevel));
 		if (TargetSubdivLevel < Options.SubdivisionLevel)
@@ -2525,6 +2552,12 @@ namespace UE::UsdGeomMeshConversion::Private
 		InOutMeshData.DisplayOpacities = ComputeFlattened(InOutMeshData.DisplayOpacities, InOutMeshData.DisplayOpacityIndices);
 		InOutMeshData.DisplayOpacityIndices = {};
 
+		InOutMeshData.JointIndices = ComputeFlattened(InOutMeshData.JointIndices, InOutMeshData.JointIndexIndices);
+		InOutMeshData.JointIndexIndices = {};
+
+		InOutMeshData.JointWeights = ComputeFlattened(InOutMeshData.JointWeights, InOutMeshData.JointWeightIndices);
+		InOutMeshData.JointWeightIndices = {};
+
 		for (int32 UVSetIndex = 0; UVSetIndex < InOutMeshData.UVSets.Num(); ++UVSetIndex)
 		{
 			pxr::VtArray<pxr::GfVec2f>& UVs = InOutMeshData.UVSets[UVSetIndex];
@@ -2723,18 +2756,19 @@ namespace UE::UsdGeomMeshConversion::Private
 		StaticMeshAttributes.Register(bKeepExistingAttribute);
 
 		// Vertex positions
+		const uint32 NumPoints = InMeshData.Points.size();
 		TVertexAttributesRef<FVector3f> MeshDescriptionVertexPositions = StaticMeshAttributes.GetVertexPositions();
 		TArray<FVertexID> VertexIDMap;
 		{
-			if (InMeshData.Points.size() < 3)
+			if (NumPoints < 3)
 			{
 				return false;
 			}
 
-			OutMeshDescription.ReserveNewVertices(InMeshData.Points.size());
-			VertexIDMap.Reserve(InMeshData.Points.size());
+			OutMeshDescription.ReserveNewVertices(NumPoints);
+			VertexIDMap.Reserve(NumPoints);
 
-			for (size_t LocalPointIndex = 0; LocalPointIndex < InMeshData.Points.size(); ++LocalPointIndex)
+			for (size_t LocalPointIndex = 0; LocalPointIndex < NumPoints; ++LocalPointIndex)
 			{
 				const pxr::GfVec3f& Point = InMeshData.Points.cdata()[LocalPointIndex];
 
@@ -3267,12 +3301,40 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 		}
 
-		if (InMeshData.Influences.Num())
+		// Handle skinned mesh data
+		if (InMeshData.JointIndices.size() > 0)
 		{
+			// Collect our joint influences in an array of structs
+			TArray<FUsdRawBoneInfluence> Influences;
+			if (InMeshData.JointWeights.size() > (NumPoints - 1) * (InMeshData.NumInfluencesPerComponent - 1))
+			{
+				uint32 JointIndex = 0;
+				Influences.Reserve(NumPoints);
+				for (uint32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+				{
+					// The JointIndices/JointWeights contain the influences data for NumPoints * NumInfluencesPerComponent
+					for (uint32 InfluenceIndex = 0; InfluenceIndex < InMeshData.NumInfluencesPerComponent; ++InfluenceIndex, ++JointIndex)
+					{
+						// BoneWeight could be 0 if the actual number of influences were less than NumInfluencesPerComponent for a given point so
+						// just ignore it
+						float BoneWeight = InMeshData.JointWeights[JointIndex];
+						if (BoneWeight != 0.f)
+						{
+							Influences.AddUninitialized();
+							Influences.Last().BoneIndex = InMeshData.JointIndices[JointIndex];
+							Influences.Last().Weight = BoneWeight;
+							Influences.Last().VertexIndex = PointIndex;
+						}
+					}
+				}
+			}
+
 			FSkeletalMeshAttributes MeshAttributes(OutMeshDescription);
 			MeshAttributes.Register(bKeepExistingAttribute);
+
 			FSkinWeightsVertexAttributesRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
-			USDSkeletalDataConversion::CopySkinWeightsToAttribute(InMeshData.Influences, VertexIDMap, VertexSkinWeights);
+
+			USDSkeletalDataConversion::CopySkinWeightsToAttribute(Influences, VertexIDMap, VertexSkinWeights);
 		}
 
 		if (NumPolygons > 0 && NumSkippedPolygons > 0)
@@ -3328,12 +3390,11 @@ bool UsdToUnreal::ConvertGeomMesh(
 
 	UsdGeomMeshImpl::FUsdMeshData MeshData;
 
-	UsdGeomMeshImpl::CollectMeshData(UsdPrim, Options, MeshData, OutMaterialAssignments, SkinningQuery, SkeletonQuery);
+	UsdGeomMeshImpl::CollectMeshData(UsdPrim, Options, MeshData, OutMaterialAssignments);
 
-	if (Options.SubdivisionLevel > 0 && MeshData.SubdivScheme != pxr::UsdGeomTokens->none)
-	{
-		UsdGeomMeshImpl::SubdivideMeshData(UsdPrim, Options, MeshData);
-	}
+	UsdGeomMeshImpl::ProcessSkinnedMeshData(UsdPrim, Options, MeshData, SkinningQuery, SkeletonQuery);
+
+	UsdGeomMeshImpl::SubdivideMeshData(Options, MeshData);
 
 	// Make sure primvars are flattened before calling ConvertMeshData.
 	// We keep faceVarying indexed primvars within CollectMeshData as they are used for subdiv,
@@ -3738,6 +3799,8 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 		MeshData.Points = PrimitivePoints;
 		MeshData.PointInterpolation = pxr::UsdGeomTokens->vertex;
 	}
+
+	SubdivideMeshData(InOptions, MeshData);
 
 	FlattenIndexedPrimvars(MeshData);
 

@@ -9,6 +9,8 @@
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
+#include "GeometryCache.h"
+
 void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 {
 	check(CommonMeshesProperties.IsValid());

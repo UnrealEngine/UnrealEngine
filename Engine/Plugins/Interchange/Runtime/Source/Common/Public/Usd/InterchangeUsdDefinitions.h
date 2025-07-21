@@ -48,6 +48,11 @@ namespace UE::Interchange::USD
 	// to it's field name only
 	const FString VolumeFieldNameMaterialParameterPrefix = TEXT("USD_FieldName_");
 
+	// The USD Pipeline moves its SubdivisionLevel property value onto its Mesh factory nodes under this payload
+	// attribute. The USD translator then retrieves this there and uses that subdivision level with OpenSubdiv for
+	// the actual subdivision
+	const FString SubdivisionLevelAttributeKey = TEXT("USD_SubdivisionLevel");
+
 	// Custom attribute keys used to describe SVT info extracted from the USD custom schemas.
 	// We add these to the Volume nodes that the USD translator emits.
 	namespace SparseVolumeTexture
