@@ -14,8 +14,6 @@
 #include "MaterialEditor/DEditorTextureCollectionParameterValue.h"
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/DEditorVectorParameterValue.h"
-#include "MaterialEditor/DEditorEnumerationParameterValue.h"
-#include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialParameters.h"
 #include "Math/Color.h"
 #include "Math/Vector4.h"
@@ -89,28 +87,6 @@ UDEditorRuntimeVirtualTextureParameterValue::UDEditorRuntimeVirtualTextureParame
 UDEditorSparseVolumeTextureParameterValue::UDEditorSparseVolumeTextureParameterValue(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-}
-
-UDEditorEnumerationParameterValue::UDEditorEnumerationParameterValue(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-TArray<FString> UDEditorEnumerationParameterValue::GetEntryOptions() const
-{
-	TArray<FString> Options;
-	if (Enumeration)
-	{
-		Cast<IMaterialEnumerationProvider>(Enumeration.Get())->ForEachEntry([&Options](FName InEntryName, int32 InEntryValue)
-		{
-			Options.Add(InEntryName.ToString());
-		});
-	}
-	if (Options.IsEmpty())
-	{
-		Options.Add(TEXT("None"));
-	}
-	return Options;
 }
 
 static UDEditorParameterValue* CreateParameter_Scalar(UObject* Owner, const FMaterialParameterMetadata& Meta)
@@ -239,17 +215,6 @@ static UDEditorParameterValue* CreateParameter_StaticComponentMask(UObject* Owne
 	return Parameter;
 }
 
-static UDEditorParameterValue* CreateParameter_Enumeration(UObject* Owner, const FMaterialParameterMetadata& Meta)
-{
-	UDEditorEnumerationParameterValue* Parameter = NewObject<UDEditorEnumerationParameterValue>(Owner);
-	if (Meta.Value.Type == EMaterialParameterType::Enumeration)
-	{
-		Parameter->Enumeration = Meta.Enumeration;
-		Parameter->ParameterValue = Meta.Value.EnumEntry;
-	}
-	return Parameter;
-}
-
 UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	EMaterialParameterType Type,
 	const FMaterialParameterInfo& ParameterInfo,
@@ -269,7 +234,6 @@ UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	case EMaterialParameterType::StaticSwitch: Parameter = CreateParameter_StaticSwitch(Owner, Meta); break;
 	case EMaterialParameterType::ParameterCollection: Parameter = CreateParameter_ParameterCollection(Owner, Meta); break;
 	case EMaterialParameterType::StaticComponentMask: Parameter = CreateParameter_StaticComponentMask(Owner, Meta); break;
-	case EMaterialParameterType::Enumeration: Parameter = CreateParameter_Enumeration(Owner, Meta); break;
 	default: break;
 	}
 

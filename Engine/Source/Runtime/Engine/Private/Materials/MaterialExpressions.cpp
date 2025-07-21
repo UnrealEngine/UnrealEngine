@@ -177,7 +177,6 @@
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionEnumerationParameter.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionShadowReplace.h"
 #include "Materials/MaterialExpressionSign.h"
@@ -15360,17 +15359,6 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 						}
 					}
 				}
-				else if (const UMaterialExpressionEnumerationParameter* EnumerationParameter = Cast<const UMaterialExpressionEnumerationParameter>(FunctionExpression))
-				{
-					for (FEnumerationParameterValue& EnumerationParameterValue : EnumerationParameterValues)
-					{
-						if (EnumerationParameterValue.ExpressionGUID == EnumerationParameter->ExpressionGUID)
-						{
-							EnumerationParameterValue.ParameterInfo.Name = EnumerationParameter->ParameterName;
-							break;
-						}
-					}
-				}
 			}
 		}
 	}
@@ -15387,7 +15375,6 @@ void UMaterialFunctionInstance::OverrideMaterialInstanceParameterValues(UMateria
 	Instance->RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
 	Instance->SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
 	Instance->FontParameterValues = FontParameterValues;
-	Instance->EnumerationParameterValues = EnumerationParameterValues;
 
 	// Static parameters
 	FStaticParameterSet StaticParametersOverride = Instance->GetStaticParameters();
@@ -15612,7 +15599,6 @@ bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticSwitchParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ParameterCollection: bResult = GameThread_GetParameterValue(ParameterCollectionParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticComponentMask: bResult = GameThread_GetParameterValue(StaticComponentMaskParameterValues, ParameterInfo, OutResult); break;
-	case EMaterialParameterType::Enumeration: bResult = GameThread_GetParameterValue(EnumerationParameterValues, ParameterInfo, OutResult); break;
 	default: checkNoEntry(); break;
 	}
 
@@ -24410,105 +24396,6 @@ void UMaterialExpressionOperator::PostLoad()
 {
 	Arity = GetMaterialExpressionOperatorArity(Operator);
 	UMaterialExpression::PostLoad();
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionEnumerationParameter
-///////////////////////////////////////////////////////////////////////////////
-
-int32 UMaterialExpressionEnumerationParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (!Enumeration)
-	{
-		return Compiler->Errorf(TEXT("Enum Parameter '%s': Enumeration asset missing."), *ParameterName.ToString());
-	}
-	int32 ResolvedDefaultValue = Enumeration->GetValueOrDefault(DefaultEntry, 0);
-	return Compiler->NumericParameter(EMaterialParameterType::Enumeration, ParameterName, ResolvedDefaultValue);
-}
-
-void UMaterialExpressionEnumerationParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString::Printf(TEXT("Param (%s)"), *DefaultEntry.ToString())); 
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString())); 
-}
-
-EMaterialValueType UMaterialExpressionEnumerationParameter::GetOutputValueType(int32 InIndex)
-{
-	return MCT_UInt1;
-}
-
-bool UMaterialExpressionEnumerationParameter::GetParameterValue(FMaterialParameterMetadata& OutMeta) const
-{
-	OutMeta.Value = FMaterialParameterValue(DefaultEntry);
-	OutMeta.Enumeration = Enumeration.GetObject();
-	return Super::GetParameterValue(OutMeta);
-}
-
-bool UMaterialExpressionEnumerationParameter::SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags)
-{
-	if (Meta.Value.Type == EMaterialParameterType::Enumeration)
-	{
-		if (SetParameterValue(Name, Meta.Enumeration.Get(), Meta.Value.EnumEntry, Flags))
-		{
-			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
-			{
-				Group = Meta.Group;
-				SortPriority = Meta.SortPriority;
-			}
-			return true;
-		}
-	}
-	return false;
-}
-
-void UMaterialExpressionEnumerationParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Enumeration)
-		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, DefaultEntry))
-	{
-		int32 DefaultEntryValue;
-		if (!Enumeration || !Enumeration->ResolveValue(DefaultEntry, DefaultEntryValue))
-		{
-			DefaultEntryValue = 0;
-			DefaultEntry = NAME_None;
-		}
-		FEditorSupportDelegates::NumericParameterDefaultChanged.Broadcast(this, EMaterialParameterType::Enumeration, ParameterName, DefaultEntryValue);
-	}
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-bool UMaterialExpressionEnumerationParameter::SetParameterValue(const FName& InParameterName, UObject* InEnumeration, FName InDefaultEntry, EMaterialExpressionSetParameterValueFlags Flags)
-{
-	if (InParameterName == ParameterName)
-	{
-		Enumeration = InEnumeration;
-		DefaultEntry = InDefaultEntry;
-		if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
-		{
-			SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Enumeration));
-			SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, DefaultEntry));
-		}
-		return true;
-	}
-	return false;
-}
-
-TArray<FString> UMaterialExpressionEnumerationParameter::GetEntryOptions() const
-{
-	TArray<FString> Options;
-	if (Enumeration)
-	{
-		Enumeration->ForEachEntry([&Options](FName InEntryName, int32 InEntryValue)
-		{
-			Options.Add(InEntryName.ToString());
-		});
-	}
-	if (Options.IsEmpty())
-	{
-		Options.Add(TEXT("None"));
-	}
-	return Options;
 }
 
 #endif // WITH_EDITOR

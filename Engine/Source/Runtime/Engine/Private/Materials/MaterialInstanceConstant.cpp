@@ -157,12 +157,6 @@ void UMaterialInstanceConstant::SetFontParameterValueEditorOnly(const FMaterialP
 	SetFontParameterValueInternal(ParameterInfo, FontValue, FontPage);
 }
 
-void UMaterialInstanceConstant::SetEnumerationParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FName Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	SetEnumerationParameterValueInternal(ParameterInfo, Value);
-}
-
 void UMaterialInstanceConstant::ClearParameterValuesEditorOnly()
 {
 	check(GIsEditor || IsRunningCommandlet());

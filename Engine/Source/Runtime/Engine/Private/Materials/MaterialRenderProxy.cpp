@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialEnumeration.h"
 #include "MaterialCachedData.h"
 #include "Engine/Texture.h"
 #include "EngineModule.h"
@@ -273,18 +272,7 @@ bool FMaterialRenderProxy::GetParameterShaderValue(EMaterialParameterType Type, 
 	FMaterialParameterValue Value;
 	if (GetParameterValue(Type, ParameterInfo, Value, Context))
 	{
-		if (Type == EMaterialParameterType::Enumeration)
-		{
-			FMaterialParameterMetadata ParameterMetadata;
-			bool bResult = GetMaterialInterface()->GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, ParameterMetadata);
-			check(bResult);
-
-			OutValue = Cast<IMaterialEnumerationProvider>(ParameterMetadata.Enumeration)->GetValueOrDefault(Value.EnumEntry);
-		}
-		else
-		{
-			OutValue = Value.AsShaderValue();
-		}
+		OutValue = Value.AsShaderValue();
 		return true;
 	}
 	return false;

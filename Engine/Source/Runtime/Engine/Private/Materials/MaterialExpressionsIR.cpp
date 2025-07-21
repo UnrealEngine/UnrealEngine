@@ -75,7 +75,6 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionDoubleVectorParameter.h"
-#include "Materials/MaterialExpressionEnumerationParameter.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionExponential.h"
 #include "Materials/MaterialExpressionExponential2.h"
@@ -655,22 +654,6 @@ void UMaterialExpressionShadowReplace::Build(MIR::FEmitter& Em)
 }
 
 #undef REPLACE_INPUTS
-
-void UMaterialExpressionEnumerationParameter::Build(MIR::FEmitter& Em)
-{
-	if (!Enumeration)
-	{
-		return Em.Errorf(TEXT("Enumeration definition unspecified in enumeration parameter '%s'."), *ParameterName.ToString());
-	}
-
-	FMaterialParameterMetadata Metadata;
-	if (!GetParameterValue(Metadata))
-	{
-		return Em.Errorf(TEXT("Could fetch parameter metadata from enumeration parameter '%s'."), *ParameterName.ToString());
-	}
-
-	Em.Output(0, Em.Parameter(ParameterName, Metadata));
-}
 
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 {

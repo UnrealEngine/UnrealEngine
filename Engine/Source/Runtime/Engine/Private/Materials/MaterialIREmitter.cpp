@@ -901,18 +901,13 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 	switch (Metadata.Value.Type)
 	{
 		case EMaterialParameterType::Scalar:
-		case EMaterialParameterType::Enumeration:
 		{
 			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
 			{
 				return CustomPrimitiveData(Metadata.PrimitiveDataIndex);
 			}
 
-			FType Type = Metadata.Value.Type == EMaterialParameterType::Enumeration
-				? FType::MakeIntScalar()
-				: FType::MakeFloatScalar();
-
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(Type);
+			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeFloatScalar());
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(*this, Prototype);
 		}
@@ -1532,7 +1527,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 	}
 }
 
-// It tries to apply a known identity of specified operator, e.g. "x + 0 = x ∀ x ∈ R".
+// It tries to apply a known identity of specified operator, e.g. "x + 0 = x ? x ? R".
 // If it returns a value, the operation has been "folded" and the returned value is the
 // result (in the example above, it would return "x").
 // If it returns null, the end result could not be inferred, but the operator could have
@@ -3573,7 +3568,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 					   E.Add(E.Multiply(dH, E.Subtract(G, F)), 
 						   E.Multiply(H, E.Subtract(dG, dF))));
 
-		// d/dx select(F, g(x), h(x)) ≈ select(F, g'(x), h'(x))
+		// d/dx select(F, g(x), h(x)) ˜ select(F, g'(x), h'(x))
 		case TO_Select:
 			return E.Select(F, dG, dH);
 

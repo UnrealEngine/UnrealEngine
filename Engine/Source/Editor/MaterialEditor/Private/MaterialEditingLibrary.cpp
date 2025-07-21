@@ -24,7 +24,6 @@
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialEnumeration.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialStatsCommon.h"
 #include "Particles/ParticleSystemComponent.h"
@@ -1273,27 +1272,6 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 	return bResult;
 }
 
-FName UMaterialEditingLibrary::GetMaterialInstanceEnumerationParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
-{
-	FName Result = {};
-	if (Instance)
-	{
-		Instance->GetEnumerationParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
-	}
-	return Result;
-}
-
-bool UMaterialEditingLibrary::SetMaterialInstanceEnumerationParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, FName Value, EMaterialParameterAssociation Association)
-{
-	bool bResult = false;
-	if (Instance)
-	{
-		Instance->SetEnumerationParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
-		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
-	}
-	return bResult;
-}
-
 void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* Instance)
 {
 	if (Instance)
@@ -1396,22 +1374,6 @@ void UMaterialEditingLibrary::GetStaticSwitchParameterNames(UMaterialInterface* 
 	}
 }
 
-void UMaterialEditingLibrary::GetEnumerationParameterNames(UMaterialInterface* Material, TArray<FName>& ParameterNames)
-{
-	ParameterNames.Empty();
-	if (Material)
-	{
-		TArray<FMaterialParameterInfo> MaterialInfo;
-		TArray<FGuid> MaterialGuids;
-		Material->GetAllEnumerationParameterInfo(MaterialInfo, MaterialGuids);
-
-		for (const FMaterialParameterInfo& Info : MaterialInfo)
-		{
-			ParameterNames.Add(Info.Name);
-		}
-	}
-}
-
 static bool GetParameterSource(UMaterialInterface* Material, const TArray<FMaterialParameterInfo>& Info, const TArray<FGuid>& Guids, const FName& ParameterName, FSoftObjectPath& OutParameterSource)
 {
 	bool bResult = false;
@@ -1478,46 +1440,6 @@ bool UMaterialEditingLibrary::GetStaticSwitchParameterSource(UMaterialInterface*
 		return GetParameterSource(Material, MaterialInfo, MaterialGuids, ParameterName, ParameterSource);
 	}
 	return false;
-}
-
-bool UMaterialEditingLibrary::GetEnumerationParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource)
-{
-	if (Material)
-	{
-		TArray<FMaterialParameterInfo> MaterialInfo;
-		TArray<FGuid> MaterialGuids;
-		Material->GetAllEnumerationParameterInfo(MaterialInfo, MaterialGuids);
-		return GetParameterSource(Material, MaterialInfo, MaterialGuids, ParameterName, ParameterSource);
-	}
-	return false;
-}
-
-bool UMaterialEditingLibrary::GetEnumerationParameterEntryNames(UMaterialInterface* Material, FName ParameterName, EMaterialParameterAssociation Association, TArray<FName>& OutEntryNames)
-{
-	if (!Material)
-	{
-		return false;
-	}
-
-	FHashedMaterialParameterInfo ParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE);
-	
-	FMaterialParameterMetadata ParameterMetadata;
-	if (!Material->GetCachedExpressionData().GetParameterValue(EMaterialParameterType::Enumeration, ParameterInfo, ParameterMetadata))
-	{
-		return false;
-	}
-
-	if (!ParameterMetadata.Enumeration)
-	{
-		return false;
-	}
-
-	Cast<IMaterialEnumerationProvider>(ParameterMetadata.Enumeration)->ForEachEntry([&OutEntryNames](FName EntryName, int32 EntryValue)
-	{
-		OutEntryNames.Add(EntryName);
-	});
-
-	return true;
 }
 
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)

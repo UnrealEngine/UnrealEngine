@@ -535,7 +535,6 @@ static inline EMaterialValueType GetMaterialValueType(EMaterialParameterType Typ
 	case EMaterialParameterType::Vector: return MCT_Float4;
 	case EMaterialParameterType::DoubleVector: return MCT_LWCVector4;
 	case EMaterialParameterType::StaticSwitch: return MCT_Bool;
-	case EMaterialParameterType::Enumeration: return MCT_UInt1;
 	default: checkNoEntry(); return MCT_Unknown;
 	}
 }

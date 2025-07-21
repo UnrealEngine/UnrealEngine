@@ -1061,17 +1061,6 @@ bool UMaterialInterface::GetFontParameterValue(const FHashedMaterialParameterInf
 	return false;
 }
 
-bool UMaterialInterface::GetEnumerationParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FName& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::Enumeration, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.EnumEntry;
-		return true;
-	}
-	return false;
-}
-
 bool UMaterialInterface::GetParameterDefaultValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutValue) const
 {
 	return GetParameterValue(Type, ParameterInfo, OutValue, EMaterialGetParameterValueFlags::CheckNonOverrides);
@@ -1178,17 +1167,6 @@ bool UMaterialInterface::GetFontParameterDefaultValue(const FHashedMaterialParam
 	return false;
 }
 
-bool UMaterialInterface::GetEnumerationParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, FName& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::Enumeration, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.EnumEntry;
-		return true;
-	}
-	return false;
-}
-
 #if WITH_EDITOR
 bool UMaterialInterface::GetStaticSwitchParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutValue, FGuid& OutExpressionGuid) const
 {
@@ -1275,11 +1253,6 @@ void UMaterialInterface::GetAllSparseVolumeTextureParameterInfo(TArray<FMaterial
 void UMaterialInterface::GetAllFontParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
 {
 	GetAllParameterInfoOfType(EMaterialParameterType::Font, OutParameterInfo, OutParameterIds);
-}
-
-void UMaterialInterface::GetAllEnumerationParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
-{
-	GetAllParameterInfoOfType(EMaterialParameterType::Enumeration, OutParameterInfo, OutParameterIds);
 }
 
 #if WITH_EDITORONLY_DATA

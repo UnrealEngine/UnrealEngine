@@ -250,7 +250,6 @@ public:
 		SparseVolumeTextureParameterArray.Empty();
 		ParameterCollectionParameterArray.Empty();
 		UserSceneTextureOverrides.Empty();
-		EnumerationParameterArray.Empty();
 	}
 
 	/**
@@ -419,8 +418,6 @@ private:
 	THashedMaterialParameterMap<const USparseVolumeTexture*> SparseVolumeTextureParameterArray;
 	/** Parameter collection parameters for this material instance. */
 	THashedMaterialParameterMap<const UMaterialParameterCollection*> ParameterCollectionParameterArray;
-	/** Enumeration parameters for this material instance. */
-	THashedMaterialParameterMap<FName> EnumerationParameterArray;
 	/** Remap layer indices for parent */
 	TArray<int32> ParentLayerIndexRemap;
 	/** User Scene Texture overrides for this material instance. */
@@ -438,7 +435,6 @@ template <> FORCEINLINE THashedMaterialParameterMap<const UTextureCollection*>& 
 template <> FORCEINLINE THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() { return SparseVolumeTextureParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() { return ParameterCollectionParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<FName>& FMaterialInstanceResource::GetValueArray() { return EnumerationParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<bool>& FMaterialInstanceResource::GetValueArray() const { return StaticSwitchParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<float>& FMaterialInstanceResource::GetValueArray() const { return ScalarParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceResource::GetValueArray() const { return VectorParameterArray; }
@@ -448,7 +444,6 @@ template <> FORCEINLINE const THashedMaterialParameterMap<const UTextureCollecti
 template <> FORCEINLINE const THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() const { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() const { return SparseVolumeTextureParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() const { return ParameterCollectionParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<FName>& FMaterialInstanceResource::GetValueArray() const { return EnumerationParameterArray; }
 
 struct FMaterialInstanceParameterSet
 {
@@ -461,7 +456,6 @@ struct FMaterialInstanceParameterSet
 	TArray<THashedMaterialParameterMap<const URuntimeVirtualTexture*>::TNamedParameter>			RuntimeVirtualTextureParameters;
 	TArray<THashedMaterialParameterMap<const USparseVolumeTexture*>::TNamedParameter>			SparseVolumeTextureParameters;
 	TArray<THashedMaterialParameterMap<const UMaterialParameterCollection*>::TNamedParameter>	ParameterCollectionParameters;
-	TArray<THashedMaterialParameterMap<FName>::TNamedParameter>									EnumerationParameters;
 	TArray<FUserSceneTextureOverride>															UserSceneTextureOverrides;
 	FPostProcessBlendableOverrides																PostProcessBlendableOverrides;
 };

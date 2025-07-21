@@ -328,12 +328,6 @@ struct FMaterialCachedExpressionData
 	TArray<int32> FontPageValues;
 	
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> Enumerations;
-
-	UPROPERTY()
-	TArray<FName> EnumerationEntryValues;
-
-	UPROPERTY()
 	TArray<TSoftObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextureValues;
 
 	UPROPERTY()

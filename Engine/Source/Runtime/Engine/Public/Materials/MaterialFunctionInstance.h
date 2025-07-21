@@ -73,10 +73,6 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category = MaterialFunctionInstance)
 	TArray<struct FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
 
-	/** Enumeration parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
-	TArray<struct FEnumerationParameterValue> EnumerationParameterValues;
-
 #if WITH_EDITOR
 	ENGINE_API void UpdateParameterSet();
 	ENGINE_API void OverrideMaterialInstanceParameterValues(class UMaterialInstance* Instance);
