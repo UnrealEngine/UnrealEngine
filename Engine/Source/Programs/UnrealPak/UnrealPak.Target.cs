@@ -43,5 +43,6 @@ public class UnrealPakTarget : TargetRules
 
 		bEnableTrace = true;
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+		GlobalDefinitions.Add("ALLOW_OTHER_PLATFORM_CONFIG=1"); 
 	}
 }
