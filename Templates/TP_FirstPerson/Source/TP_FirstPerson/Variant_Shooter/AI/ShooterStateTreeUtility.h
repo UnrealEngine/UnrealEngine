@@ -125,7 +125,7 @@ struct FStateTreeFaceLocationInstanceData
 
 	/** Location that will be faced towards */
 	UPROPERTY(EditAnywhere, Category = Parameter)
-	FVector FaceLocation;
+	FVector FaceLocation = FVector::ZeroVector;
 };
 
 /**
@@ -260,7 +260,7 @@ struct FStateTreeSenseEnemiesInstanceData
 
 	/** Sensed location to investigate */
 	UPROPERTY(EditAnywhere, Category = Output)
-	FVector InvestigateLocation;
+	FVector InvestigateLocation = FVector::ZeroVector;
 
 	/** True if a target was successfully sensed */
 	UPROPERTY(EditAnywhere, Category = Output)

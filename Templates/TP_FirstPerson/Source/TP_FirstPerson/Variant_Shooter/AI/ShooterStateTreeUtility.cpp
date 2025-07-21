@@ -266,10 +266,9 @@ EStateTreeRunStatus FStateTreeSenseEnemiesTask::EnterState(FStateTreeExecutionCo
 							LambdaInstanceData->bHasTarget = true;
 							LambdaInstanceData->bHasInvestigateLocation = false;
 
-							// no direct line of sight to target
-						}
-						else
-						{
+						// no direct line of sight to target
+						} else {
+
 							// if we already have a target, ignore the partial sense and keep on them
 							if (!IsValid(LambdaInstanceData->TargetActor))
 							{
