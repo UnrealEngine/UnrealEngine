@@ -52,7 +52,8 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor)
 			{
-				PrivateDependencyModuleNames.AddRange(
+                bEnableExceptions = true;
+                PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
 						"DesktopPlatform", // For OpenFileDialog/SaveFileDialog
