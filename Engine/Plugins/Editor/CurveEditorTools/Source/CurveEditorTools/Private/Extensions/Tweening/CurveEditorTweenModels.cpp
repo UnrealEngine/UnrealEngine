@@ -19,8 +19,9 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	{
 		using FModel = TEditorTweenModel<TContextAwareTweeningModel<TBlendFunction>>;
 		TUniquePtr<FModel> TweenModel = MakeUnique<FModel>(
-			InCurveEditor,			// TTangentFlatteningTweenProxy arg
-			InCurveEditor			// FContextAwareTweeningModel args
+			InCurveEditor,			// TTransactionalTweenModelProxy
+			InCurveEditor,			// TTangentFlatteningTweenProxy
+			InCurveEditor			// FContextAwareTweeningModel
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
@@ -33,8 +34,9 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	AddCurveTweenable.template operator()<EBlendFunction::BlendRelative>();
 	Result.Emplace(
 		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
-			InCurveEditor,		// TTangentFlatteningTweenProxy arg
-			InCurveEditor		// FCurveTimeOffsetTweenModel args
+			InCurveEditor,			// TTransactionalTweenModelProxy
+			InCurveEditor,		// TTangentFlatteningTweenProxy
+			InCurveEditor		// FCurveTimeOffsetTweenModel
 			),
 		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
 	);

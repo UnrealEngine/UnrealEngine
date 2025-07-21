@@ -9,6 +9,7 @@
 #include "ScopedTransaction.h"
 #include "CurveEditorSnapMetrics.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "CurveEditorTransformTool.generated.h"
 
 class FCurveEditor;
@@ -156,7 +157,7 @@ private:
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
 
 	/** The currently open transaction (if any) */
-	TUniquePtr<class FScopedTransaction> ActiveTransaction;
+	TUniquePtr<UE::CurveEditor::FScopedKeyChange> ActiveTransaction;
 
 	/** Cached information about our transform tool such as interaction state, etc. */
 	FCurveEditorTransformWidget TransformWidget;

@@ -110,6 +110,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 	TSharedRef<SWidget> OwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent
 	)
 {
+	using namespace UE::CurveEditor;
 	CancelDrag();
 	
 	const bool bHandled = ComputeHoverStateForLeftClick(
@@ -120,7 +121,11 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 			if (HoverState.HoveredCell)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlipCurves", "Flip curves"));
+				const FScopedKeyChange KeyChange(
+					FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
+					);
 				UndoObject->Modify();
+				
 				HandleMirrorGrid();
 				SaveUndoState(InCurveEditor);
 				return true;
@@ -128,7 +133,11 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 			if (HoverState.HoveredEdge)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlattenCurves", "Flatten curves"));
+				const FScopedKeyChange KeyChange(
+					FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
+					);
 				UndoObject->Modify();
+				
 				HandleMoveEdgeToOpposite(*HoverState.HoveredEdge);
 				SaveUndoState(InCurveEditor);
 				return true;
@@ -526,7 +535,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 		WeakCurveEditor, FControlPointArray{ ControlPoints[InControlPointIndex] }, InBounds, HandleDrag, HandleFinishDrag
 	);
 	FDragOpData DragDrop(
-		MoveTemp(Op),
+		WeakCurveEditor, MoveTemp(Op),
 		FText::Format(LOCTEXT("MoveControlPoint", "Move control point ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
 		);
 
@@ -577,7 +586,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 		WeakCurveEditor, MoveTemp(EdgePoints), InBounds, HandleDrag, HandleFinishDrag
 	);
 	FDragOpData DragDrop(
-		MoveTemp(Op),
+		WeakCurveEditor, MoveTemp(Op),
 		FText::Format(LOCTEXT("MoveEdge", "Move edge ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
 		);
 
@@ -630,7 +639,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 		WeakCurveEditor, MoveTemp(CellPoints), InBounds, HandleDrag, HandleFinishDrag
 	);
 	return FDragOpData(
-		MoveTemp(Op),
+		WeakCurveEditor, MoveTemp(Op),
 		FText::Format(LOCTEXT("MoveCell", "Move cell ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
 		);
 }
@@ -792,7 +801,6 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	// - SetKeyPositions 138.954 ms		- Total 139.229 ms
 	// - SetKeyPositions 269.523 ms		- Total 269.811 ms
 	// Conclusion: The following SetKeyPositions block is slow.
-	InCurveModel.Modify();
 	InCurveModel.SetKeyPositions(Handles, Keys, InChangeType);
 }
 
@@ -803,9 +811,6 @@ void FCurveEditorLatticeTool::MoveEdgeToOpposite(FPerCurveDeformer2D& InDeformer
 	{
 		return;
 	}
-	
-	// OnSetControlPoints modifies the curves too late - MirrorTangents will already have modified them.
-	InCurveModel.Modify();
 	
 	// Flatten tangents if moving top or bottom edge...
 	const FCurveEditor& CurveEditor = *WeakCurveEditor.Pin();
@@ -832,8 +837,6 @@ void FCurveEditorLatticeTool::MirrorGrid(FPerCurveDeformer2D& InDeformer, FCurve
 	{
 		return;
 	}
-	
-	InCurveModel.Modify(); 
 	
 	const TConstArrayView<FKeyHandle> Keys = InDeformer.GetCellMetaData(0);
 	const auto[Min, Max] = CurveEditor::FindMinMaxHeight(Keys, InCurveModel);

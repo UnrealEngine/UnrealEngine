@@ -155,13 +155,13 @@ FCurveEditorDragOperation_Marquee::FCurveEditorDragOperation_Marquee(FCurveEdito
 {}
 
 FCurveEditorDragOperation_Marquee::FCurveEditorDragOperation_Marquee(FCurveEditor* InCurveEditor, SCurveEditorView* InLockedToView)
-	: SelectionChange(InCurveEditor->AsShared())
-	, CurveEditor(InCurveEditor)
+	: CurveEditor(InCurveEditor)
 	, LockedToView(InLockedToView)
 {}
 
 void FCurveEditorDragOperation_Marquee::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
+	SelectionChange.Emplace(CurveEditor->AsShared());
 	RealInitialPosition = CurrentPosition;
 
 	Marquee = FSlateRect(
@@ -246,7 +246,8 @@ void FCurveEditorDragOperation_Marquee::OnEndDrag(FVector2D InitialPosition, FVe
 			CurveEditor->Selection.Add(Point);
 		}
 	}
-	
+
+	SelectionChange.Reset();
 }
 
 void FCurveEditorDragOperation_Marquee::OnPaint(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId)

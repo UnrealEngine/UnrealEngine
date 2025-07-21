@@ -4,12 +4,15 @@
 
 #include "TweenModel.h"
 
+#include "CurveEditor.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "ScopedTransaction.h"
+#include "Misc/Attribute.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "Templates/UniquePtr.h"
 
 #include <type_traits>
+
 
 class FCurveEditor;
 
@@ -22,12 +25,21 @@ class TTransactionalTweenModelProxy : public TBase
 public:
 
 	template<typename... TArg>
-	explicit TTransactionalTweenModelProxy(TArg&&... Arg) : TBase(Forward<TArg>(Arg)...) {}
+	explicit TTransactionalTweenModelProxy(TAttribute<TWeakPtr<FCurveEditor>> InCurveEditorAttr, TArg&&... Arg)
+		: TBase(Forward<TArg>(Arg)...)
+		, CurveEditorAttr(MoveTemp(InCurveEditorAttr))
+	{}
 	
 	//~ Begin FTweenModel Interface
 	virtual void StartBlendOperation() override
 	{
-		InProgressTransaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("FTransactionalTweenModelProxy", "Transaction", "Blend values"));
+		if (const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorAttr.Get().Pin())
+		{
+			InProgressTransaction.Emplace(
+				CurveEditor::FCurvesSnapshotBuilder(CurveEditor).TrackAllCurves(),
+				NSLOCTEXT("FTransactionalTweenModelProxy", "Transaction", "Blend values")
+				);
+		}
 		TBase::StartBlendOperation();
 	}
 	virtual void StopBlendOperation() override
@@ -39,8 +51,11 @@ public:
 
 private:
 
+	/** Used to detect key changes. */
+	const TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr;
+	
 	/** Active during a blend operation. */
-	TUniquePtr<FScopedTransaction> InProgressTransaction;
+	TOptional<CurveEditor::FScopedKeyChange> InProgressTransaction;
 };
 }
 

@@ -203,8 +203,6 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 			}
 		}
 
-		Curve->Modify();
-
 		// We want to store the newly added ones so we can add them to the users selection to mimic
 		// their selection pre-baking.
 		TArray<TOptional<FKeyHandle>> NewKeyHandles;

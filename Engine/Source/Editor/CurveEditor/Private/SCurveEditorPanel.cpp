@@ -67,6 +67,7 @@
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
 #include "Misc/ResizeParamUtils.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -1045,13 +1046,16 @@ EVisibility SCurveEditorPanel::GetSplitterVisibility() const
 
 void SCurveEditorPanel::SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description)
 {
-	FScopedTransaction Transaction(Description);
-
+	using namespace UE::CurveEditor;
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(GetCurveEditor(), ECurveChangeFlags::KeyAttributes).TrackSelectedCurves(),
+		Description
+		);
+	
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
 	{
 		if (FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key))
 		{
-			Curve->Modify();
 			Curve->SetKeyAttributes(Pair.Value.AsArray(), KeyAttributes);
 		}
 	}
@@ -1059,13 +1063,16 @@ void SCurveEditorPanel::SetKeyAttributes(FKeyAttributes KeyAttributes, FText Des
 
 void SCurveEditorPanel::SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description)
 {
-	FScopedTransaction Transaction(Description);
+	using namespace UE::CurveEditor;
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::CurveAttributes).TrackSelectedCurves(),
+		Description
+		);
 
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
 	{
 		if (FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key))
 		{
-			Curve->Modify();
 			Curve->SetCurveAttributes(CurveAttributes);
 		}
 	}
@@ -1073,16 +1080,17 @@ void SCurveEditorPanel::SetCurveAttributes(FCurveAttributes CurveAttributes, FTe
 
 void SCurveEditorPanel::ToggleWeightedTangents()
 {
-	FScopedTransaction Transaction(LOCTEXT("ToggleWeightedTangents_Transaction", "Toggle Weighted Tangents"));
-
-	TMap<FCurveModelID, TArray<FKeyAttributes>> KeyAttributesPerCurve;
-
+	using namespace UE::CurveEditor;
 	const TMap<FCurveModelID, FKeyHandleSet>& Selection = CurveEditor->GetSelection().GetAll();
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(CurveEditor, Selection, ECurveChangeFlags::KeyAttributes),
+		LOCTEXT("ToggleWeightedTangents_Transaction", "Toggle Weighted Tangents")
+		);
 
 	// Disable weights unless we find something that doesn't have weights, then add them
 	FKeyAttributes KeyAttributesToAssign = FKeyAttributes().SetTangentWeightMode(RCTWM_WeightedNone);
-
 	// Gather current key attributes
+	TMap<FCurveModelID, TArray<FKeyAttributes>> KeyAttributesPerCurve;
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection)
 	{
 		FCurveModel* Curve = CurveEditor->FindCurve(Pair.Key);
@@ -1119,7 +1127,6 @@ void SCurveEditorPanel::ToggleWeightedTangents()
 			}
 
 			TArrayView<const FKeyHandle> KeyHandles = Selection.FindChecked(Pair.Key).AsArray();
-			Curve->Modify();
 			Curve->SetKeyAttributes(KeyHandles, Pair.Value);
 		}
 	}

@@ -10,6 +10,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 
 class FCurveEditor;
 struct FCurveEditorScreenSpace;
@@ -88,7 +89,7 @@ namespace CurveEditorDragOperation
 		 * an ugly pop in the curve and it lets the Arrive tangents become Leave tangents which defeats the point.
 		 */
 		void MendNearlyZeroXTangentOffset(const bool bArriveTangent, FVector2D& InOutTangentOffset) const;
-
+		
 		/** Holds the last tanget offset. Useful when editing the tangent or weight exclusively. */
 		TOptional<FVector2D> LastTangentOffset;
 
@@ -99,7 +100,7 @@ namespace CurveEditorDragOperation
 		const FKeyAttributes InitialKeyAttributes;
 
 		/** The point type of the key handle for which the tangent is solved */
-		const ECurvePointType PointType; 
+		const ECurvePointType PointType;
 	};
 }
 
@@ -137,4 +138,7 @@ private:
 
 	/** Key dragging data stored per-curve */
 	TArray<FKeyData> KeysByCurve;
+	
+	/** Transacts the keys' tangents. */
+	TOptional<UE::CurveEditor::FScopedKeyChange> ScopedKeyChange;
 };

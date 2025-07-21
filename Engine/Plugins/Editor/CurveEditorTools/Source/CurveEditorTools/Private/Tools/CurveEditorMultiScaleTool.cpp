@@ -10,6 +10,8 @@
 #include "SCurveEditorPanel.h"
 #include "Algo/MaxElement.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
+#include "Modification/Keys/CurvesSnapshotBuilder.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorMultiScaleTool)
 
@@ -378,14 +380,17 @@ FSlateIcon FCurveEditorMultiScaleTool::GetIcon() const
 
 void FCurveEditorMultiScaleTool::OnDragStart()
 {
-	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorMultiScaleTool"), LOCTEXT("CurveEditorMultiScaleToolTransaction", "Multi Scale Key(s)"), nullptr);
-
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
 	{
 		return;
 	}
-	
+
+	using namespace UE::CurveEditor;
+	ActiveTransaction = MakeUnique<FScopedKeyChange>(
+		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves(),
+		LOCTEXT("CurveEditorMultiScaleToolTransaction", "Multi Scale Key(s)")
+		);
 	TangentFlattener.Emplace(*CurveEditor);
 
 	// We need to cache our key data because all of our calculations have to be relative to the starting data and not the current per-frame data.
@@ -399,8 +404,6 @@ void FCurveEditorMultiScaleTool::OnDragStart()
 
 		if (ensureAlways(Curve))
 		{
-			Curve->Modify();
-
 			TArrayView<const FKeyHandle> Handles = Pair.Value.AsArray();
 
 			FKeyData& KeyData = KeysByCurve.Emplace_GetRef(CurveID);

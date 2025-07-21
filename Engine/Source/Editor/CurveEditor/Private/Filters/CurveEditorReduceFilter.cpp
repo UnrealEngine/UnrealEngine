@@ -180,7 +180,6 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 					OutHandleSet.Remove(KeyHandles[TestIndex], ECurvePointType::Key);
 				}
 			}
-			Curve->Modify();
 			Curve->RemoveKeys(KeysToRemove,0.0);
 		}
 	}

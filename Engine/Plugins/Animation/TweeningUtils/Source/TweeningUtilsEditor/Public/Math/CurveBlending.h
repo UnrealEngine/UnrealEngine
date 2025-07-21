@@ -88,7 +88,6 @@ bool BlendCurve_ByKeyRange(const FCurveEditor& InCurveEditor, const FContiguousK
 		{
 			continue;
 		}
-		Curve->Modify();
 		
 		const FContiguousKeyMapping::FContiguousKeysArray& CurveBlendedKeys = KeysArray.Value;
 		for (const FContiguousKeys& BlendRange : CurveBlendedKeys.KeysArray)

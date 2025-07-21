@@ -229,10 +229,18 @@ void FCurveEditorDragOperation_Tangent::OnInitialize(FCurveEditor* InCurveEditor
 
 void FCurveEditorDragOperation_Tangent::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
-	int32 NumKeys = CurveEditor->GetSelection().Count();
+	using namespace UE::CurveEditor;
 
-	FText Description = FText::Format(NSLOCTEXT("CurveEditor", "DragTangentsFormat", "Drag {0}|plural(one=Tangent, other=Tangents)"), NumKeys);
-	Transaction = MakeUnique<FScopedTransaction>(Description);
+	// In OnBeginDrag, we should already be in a transaction. Setting "Transaction" will extend that transaction until the user lets go.
+	const int32 NumKeys = CurveEditor->GetSelection().Count();
+	Transaction = MakeUnique<FScopedTransaction>(
+		FText::Format(NSLOCTEXT("CurveEditor", "DragTangentsFormat", "Drag {0}|plural(one=Tangent, other=Tangents)"), NumKeys)
+		);
+	
+	TSharedRef<FCurveEditor> CurveEditorPin = CurveEditor->AsShared();
+	ScopedKeyChange.Emplace(
+		FCurvesSnapshotBuilder(CurveEditorPin, ECurveChangeFlags::KeyAttributes).TrackSelectedCurves()
+		);
 	CurveEditor->SuppressBoundTransformUpdates(true);
 
 	KeysByCurve.Reset();
@@ -243,8 +251,6 @@ void FCurveEditorDragOperation_Tangent::OnBeginDrag(FVector2D InitialPosition, F
 
 		if (ensureAlways(Curve))
 		{
-			Curve->Modify();
-
 			TArrayView<const FKeyHandle> Handles = Pair.Value.AsArray();
 
 			FKeyData& KeyData = KeysByCurve.Emplace_GetRef(CurveID);
@@ -320,6 +326,10 @@ void FCurveEditorDragOperation_Tangent::OnCancelDrag()
 	}
 
 	CurveEditor->SuppressBoundTransformUpdates(false);
+	
+	ScopedKeyChange->Cancel();
+	ScopedKeyChange.Reset();
+	Transaction.Reset();
 }
 
 void FCurveEditorDragOperation_Tangent::OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
@@ -339,4 +349,6 @@ void FCurveEditorDragOperation_Tangent::OnEndDrag(FVector2D InitialPosition, FVe
 	}
 	
 	CurveEditor->SuppressBoundTransformUpdates(false);
+	ScopedKeyChange.Reset();
+	Transaction.Reset();
 }

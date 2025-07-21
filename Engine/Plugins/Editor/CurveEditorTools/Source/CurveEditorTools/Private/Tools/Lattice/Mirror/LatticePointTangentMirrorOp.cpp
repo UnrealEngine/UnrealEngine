@@ -55,7 +55,6 @@ void FLatticePointTangentsMirrorOp::OnMovePoint(const FVector2D& InControlPoint,
 	{
 		return;
 	}
-	CurveModel->Modify();
 		
 	CurveEditor::FCurveTangentMirrorData& MirrorData = CurveData.TangentMirrorSolver.CurveData[CurveId];
 	RecomputeMirroringParallel(CurveEditor, CurveId, MirrorData, InControlPoint.Y,

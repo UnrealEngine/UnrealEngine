@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "ICurveEditorToolExtension.h"
-#include "Framework/DelayedDrag.h"
 #include "CurveDataAbstraction.h"
 #include "CurveEditorTypes.h"
-#include "ScopedTransaction.h"
+#include "Framework/DelayedDrag.h"
+#include "ICurveEditorToolExtension.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "UObject/StructOnScope.h"
 #include "CurveEditorMultiScaleTool.generated.h"
 
@@ -133,7 +133,7 @@ private:
 	TWeakPtr<FCurveEditor> WeakCurveEditor;
 
 	/** The currently open transaction (if any) */
-	TUniquePtr<class FScopedTransaction> ActiveTransaction;
+	TUniquePtr<UE::CurveEditor::FScopedKeyChange> ActiveTransaction;
 	
 	/** Set when attempting to move a drag handle. */
 	TOptional<FDelayedDrag> DelayedDrag;

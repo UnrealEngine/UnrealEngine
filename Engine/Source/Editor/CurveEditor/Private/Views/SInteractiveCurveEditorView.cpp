@@ -1593,6 +1593,8 @@ void SInteractiveCurveEditorView::HandleDirectKeySelectionByMouse(TSharedPtr<FCu
 
 FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	using namespace UE::CurveEditor;
+	
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	TSharedPtr<SCurveEditorPanel> EditorPanel = CurveEditor.IsValid() ? CurveEditor->GetPanel() : nullptr;
 	if (!CurveEditor || !EditorPanel)
@@ -1626,7 +1628,10 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 			if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists)
 			{
 				FScopedTransaction Transaction(LOCTEXT("InsertKey", "Insert Key")); // Selection and key change should be part of same undo / redo op.
-				UE::CurveEditor::FScopedSelectionChange SelectionChange(CurveEditor);
+				const FScopedSelectionChange SelectionChange(CurveEditor);
+				const FScopedKeyChange KeyChange(
+					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::AddKeys)
+					);
 
 				FCurveEditorScreenSpace CurveSpace = GetCurveSpace(HoveredCurve.GetValue());
 				double MouseTime = CurveSpace.ScreenToSeconds(MousePixel.X);
@@ -1666,8 +1671,6 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 				{
 					MouseValue = CurveOutputMin;
 				}
-
-				CurveToAddTo->Modify();
 
 				// Add a key on this curve
 				TOptional<FKeyHandle> NewKey = CurveToAddTo->AddKey(FKeyPosition(MouseTime, MouseValue), KeyAttributes);
@@ -2113,6 +2116,8 @@ void SInteractiveCurveEditorView::AddKeyAtMousePosition(TSet<FCurveModelID> ForC
 
 void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurves, double InTime)
 {
+	using namespace UE::CurveEditor;
+	
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
 	{
@@ -2120,7 +2125,11 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddKeyAtTime", "Add Key")); // Selection and key change should be part of same undo / redo op.
-	UE::CurveEditor::FScopedSelectionChange SelectionChange(WeakCurveEditor);
+	FScopedSelectionChange SelectionChange(WeakCurveEditor);
+	FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(WeakCurveEditor, ToCurves, ECurveChangeFlags::AddKeys)
+		);
+	
 	bool bAddedKey = false;
 
 	// Clear the selection set as we will be selecting all the new keys created.
@@ -2146,7 +2155,6 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 		double CurveValue = 0.0;
 		if (CurveModel->Evaluate(EvalTime, CurveValue))
 		{
-			CurveModel->Modify();
 			CurveValue = SnapMetrics.SnapOutput(CurveValue);
 
 			// Curve Models allow us to create new keys ontop of existing keys which works, but causes some user confusion

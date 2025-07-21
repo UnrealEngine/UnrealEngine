@@ -13,6 +13,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Fonts/FontMeasure.h"
 #include "SCurveEditorView.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "Styling/CoreStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorRetimeTool)
@@ -479,11 +480,9 @@ FSlateIcon FCurveEditorRetimeTool::GetIcon() const
 
 void FCurveEditorRetimeTool::OnDragStart()
 {
-	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorRetimeTool"), LOCTEXT("CurveEditorRetimeToolTransaction", "Retime Key(s)"), nullptr);
-
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-	if (CurveEditor)
+	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{
+		ActiveTransaction.Emplace(CurveEditor, LOCTEXT("CurveEditorRetimeToolTransaction", "Retime Key(s)"));
 		// Store our Retime Data so the handles reset to the correct location upon undo/redo.
 		RetimeData->Modify();
 
@@ -504,8 +503,6 @@ void FCurveEditorRetimeTool::OnDragStart()
 		{
 			FCurveModel* CurveModel = CurveEditor->FindCurve(CurveID);
 			check(CurveModel);
-
-			CurveModel->Modify();
 
 			FPreDragChannelData& ChannelData = ResizeData.CurveChannels[ResizeData.CurveChannels.Emplace(CurveID)];
 

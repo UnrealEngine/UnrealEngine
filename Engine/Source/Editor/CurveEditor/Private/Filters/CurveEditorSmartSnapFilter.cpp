@@ -14,7 +14,6 @@ void UCurveEditorSmartSnapFilter::ApplyFilter_Impl(
 	UE::CurveEditor::EnumerateSmartSnappableKeys(*InCurveEditor, InKeysToOperateOn, OutKeysToSelect,
 		[&OutKeysToSelect](const FCurveModelID& CurveModelId, FCurveModel& CurveModel, const UE::CurveEditor::FSmartSnapResult& SnapResult)
 		{
-			CurveModel.Modify();
 			ApplySmartSnap(CurveModel, SnapResult);
 		});
 }

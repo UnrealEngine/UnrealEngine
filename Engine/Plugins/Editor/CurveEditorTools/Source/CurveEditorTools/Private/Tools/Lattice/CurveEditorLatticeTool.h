@@ -16,6 +16,7 @@
 #include "Misc/LatticeDrawUtils.h"
 #include "PerCurveLatticeData.h"
 #include "ScopedTransaction.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealType.h"
 
@@ -139,6 +140,8 @@ private:
 		TUniquePtr<FLatticeDragOp> DragOp;
 		/** This transaction is active for the duration of the drag. */
 		TUniquePtr<FScopedTransaction> Transaction;
+		/** Transactions the key changes */
+		TUniquePtr<CurveEditor::FScopedKeyChange> KeyChange;
 		
 		/** Adjust tangents while dragging on an edge.*/
 		TMap<FCurveModelID, FLatticeEdgeTangentsMirrorOp> EdgeTangentMirroringOps;
@@ -148,9 +151,16 @@ private:
 		/** False until the first drag actually changes keys. We only need to capture undo state just before the first change. */
 		bool bSavedUndoState = false;
 
-		explicit FDragOpData(TUniquePtr<FLatticeDragOp> DragOp, const FText& TransactionText)
+		explicit FDragOpData(TWeakPtr<FCurveEditor> InCurveEditor, TUniquePtr<FLatticeDragOp> DragOp, const FText& TransactionText)
 			: DragOp(MoveTemp(DragOp))
 			, Transaction(MakeUnique<FScopedTransaction>(TEXT("CurveEditorLatticeTool"), TransactionText, nullptr))
+			, KeyChange([InCurveEditor]
+			{
+				using namespace UE::CurveEditor;
+				return MakeUnique<FScopedKeyChange>(
+					FCurvesSnapshotBuilder(InCurveEditor, ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes).TrackSelectedCurves()
+					);
+			}())
 		{}
 	};
 

@@ -85,7 +85,6 @@ void UCurveEditorEulerFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveE
 				KeyHandlesToModify.Add(KeyHandles[KeyIndex + 1]);
 			}
 
-			Curve->Modify();
 			Curve->SetKeyPositions(KeyHandlesToModify, NewKeyPositions);
 		}
 	}

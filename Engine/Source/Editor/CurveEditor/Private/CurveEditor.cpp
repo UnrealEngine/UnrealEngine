@@ -60,6 +60,7 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
+#include "Modification/Utils/ScopedKeyChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -1289,10 +1290,14 @@ void FCurveEditor::FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArr
 
 void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 {
-	FScopedTransaction Transaction(LOCTEXT("FlipCurve", "Flip Curve"));
-	for (FCurveModelID ID : GetEditedCurves())
+	using namespace UE::CurveEditor;
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes),
+		LOCTEXT("FlipCurve", "Flip Curve")
+		);
+	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveData)
 	{
-		if (FCurveModel* Curve = FindCurve(ID))
+		if (FCurveModel* Curve = Pair.Value.Get())
 		{
 			// Init key handles
 			TArray<FKeyHandle> KeyHandles;
@@ -1328,7 +1333,6 @@ void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 
 			if (AllKeyPositions.Num() > 0)
 			{
-				Curve->Modify();
 				Curve->SetKeyPositions(KeyHandles, AllKeyPositions);
 				Curve->SetKeyAttributes(KeyHandles, AllKeyAttributes);
 			}
@@ -1336,8 +1340,7 @@ void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 	}
 }
 
-void
-FCurveEditor::ToggleExpandCollapseNodes(bool bRecursive)
+void FCurveEditor::ToggleExpandCollapseNodes(bool bRecursive)
 {
 	Tree.ToggleExpansionState(bRecursive);
 }
@@ -1547,15 +1550,19 @@ public:
 
 void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
 {
-	FScopedTransaction Transaction(LOCTEXT("MatchTangents", "Match Tangents"));
-	bool bFoundAnyTangents = false;
+	using namespace UE::CurveEditor;
+	// FScopedKeyChange won't generate any transaction if no tangents are changed
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
+		LOCTEXT("MatchTangents", "Match Tangents")
+		);
 
-	TArray<FKeyHandle> KeyHandles;
+	TArray<FKeyHandle, TInlineAllocator<2>> KeyHandles;
 	KeyHandles.SetNum(2);
-	TArray<FKeyAttributes> KeyAttributes;
+	TArray<FKeyAttributes, TInlineAllocator<2>> KeyAttributes;
 	KeyAttributes.SetNum(2);
+	
 	TArray<FKeyHandle> AllKeyHandles;
-
 	for (const TTuple<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveData)
 	{
 		FCurveModel* CurveModel = Pair.Value.Get();
@@ -1569,7 +1576,6 @@ void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
 			{
 				continue;
 			}
-			bFoundAnyTangents = true;
 			KeyHandles[0] = AllKeyHandles[0];
 			KeyHandles[1] = AllKeyHandles[AllKeyHandles.Num() - 1];
 			
@@ -1584,10 +1590,6 @@ void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
 			}
 			CurveModel->SetKeyAttributes(KeyHandles, KeyAttributes);
 		}
-	}
-	if (!bFoundAnyTangents)
-	{
-		Transaction.Cancel();
 	}
 }
 
@@ -1783,6 +1785,8 @@ void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOv
 
 void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 {
+	using namespace UE::CurveEditor;
+	
 	// Grab the text to paste from the clipboard
 	FString TextToImport;
 	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
@@ -1847,9 +1851,10 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 	}
 	
 	const FScopedTransaction Transaction(LOCTEXT("PasteKeys", "Paste Keys")); // Selection and key change should be part of same undo / redo op.
-	const UE::CurveEditor::FScopedSelectionChange KeyChange(SharedThis(this));
+	const FScopedSelectionChange SelectionChange(SharedThis(this));
+	constexpr ECurveChangeFlags Flags = ECurveChangeFlags::AddKeys | ECurveChangeFlags::RemoveKeys | ECurveChangeFlags::KeyAttributes;
+	const FScopedKeyChange KeyChange(FCurvesSnapshotBuilder(SharedThis(this), TargetCurves, Flags));
 	Selection.Clear();
-
 
 	// Two simple cases, 1 to 1 and 1 to many.
 	TArray<TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>> CopyPairs;
@@ -1977,9 +1982,15 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 
 void FCurveEditor::DeleteSelection()
 {
-	const FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys")); // Selection and key change should be part of same undo / redo op.
-	const UE::CurveEditor::FScopedSelectionChange SelectionChange(SharedThis(this));
 
+	using namespace UE::CurveEditor;
+	
+	const FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys"));
+	const FScopedSelectionChange SelectionChange(SharedThis(this));
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::RemoveKeys).TrackSelectedCurves()
+		);
+	
 	double CurrentTime = 0.0;
 	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
 	{
@@ -1991,7 +2002,6 @@ void FCurveEditor::DeleteSelection()
 	{
 		if (FCurveModel* Curve = FindCurve(Pair.Key))
 		{
-			Curve->Modify();
 			Curve->RemoveKeys(Pair.Value.AsArray(), CurrentTime);
 		}
 	}
@@ -2001,8 +2011,12 @@ void FCurveEditor::DeleteSelection()
 
 void FCurveEditor::FlattenSelection()
 {
-	FScopedTransaction Transaction(LOCTEXT("FlattenTangents", "Flatten Tangents"));
-	bool bFoundAnyTangents = false;
+	using namespace UE::CurveEditor;
+	// FScopedKeyChange won't generate any transaction if no tangents are changed
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
+		LOCTEXT("FlattenTangents", "Flatten Tangents")
+		);
 
 	TArray<FKeyHandle> KeyHandles;
 	TArray<FKeyAttributes> AllKeyPositions;
@@ -2068,31 +2082,27 @@ void FCurveEditor::FlattenSelection()
 
 			if (AllKeyPositions.Num() > 0)
 			{
-				Curve->Modify();
 				Curve->SetKeyAttributes(KeyHandles, AllKeyPositions);
 				if (KeyAttributesWeighted.Num() > 0)
 				{
 					Curve->SetKeyAttributes(KeyHandlesWeighted, KeyAttributesWeighted);
 				}
-				bFoundAnyTangents = true;
 			}
 		}
-	}
-
-	if (!bFoundAnyTangents)
-	{
-		Transaction.Cancel();
 	}
 }
 
 void FCurveEditor::StraightenSelection()
 {
-	FScopedTransaction Transaction(LOCTEXT("StraightenTangents", "Straighten Tangents"));
-	bool bFoundAnyTangents = false;
+	using namespace UE::CurveEditor;
+	// FScopedKeyChange won't generate any transaction if no tangents are changed
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
+		LOCTEXT("StraightenTangents", "Straighten Tangents")
+		);
 
 	TArray<FKeyHandle> KeyHandles;
 	TArray<FKeyAttributes> AllKeyPositions;
-
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
 	{
 		if (FCurveModel* Curve = FindCurve(Pair.Key))
@@ -2125,16 +2135,9 @@ void FCurveEditor::StraightenSelection()
 
 			if (AllKeyPositions.Num() > 0)
 			{
-				Curve->Modify();
 				Curve->SetKeyAttributes(KeyHandles, AllKeyPositions);
-				bFoundAnyTangents = true;
 			}
 		}
-	}
-
-	if (!bFoundAnyTangents)
-	{
-		Transaction.Cancel();
 	}
 }
 
@@ -2145,14 +2148,17 @@ bool FCurveEditor::CanFlattenOrStraightenSelection() const
 
 void FCurveEditor::SmartSnapSelection()
 {
+	using namespace UE::CurveEditor;
 	const FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap")); // Selection and key change should be part of same undo / redo op.
-	const UE::CurveEditor::FScopedSelectionChange SelectionChange(SharedThis(this));
+	const FScopedSelectionChange SelectionChange(SharedThis(this));
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::RemoveKeys).TrackSelectedCurves()
+		);
 	
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
-	UE::CurveEditor::EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
-		[](const FCurveModelID&, FCurveModel& CurveModel, const UE::CurveEditor::FSmartSnapResult& SnapResult)
+	EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
+		[](const FCurveModelID&, FCurveModel& CurveModel, const FSmartSnapResult& SnapResult)
 		{
-			CurveModel.Modify();
 			ApplySmartSnap(CurveModel, SnapResult);
 		});
 
@@ -2355,7 +2361,12 @@ void FCurveEditor::ApplyBufferedCurveToTarget(const IBufferedCurveModel* Buffere
 
 bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves)
 {
-	FScopedTransaction Transaction(bSwapBufferCurves ? LOCTEXT("SwapBufferedCurves", "Swap Buffered Curves") : LOCTEXT("ApplyBufferedCurves", "Apply Buffered Curves"));
+	using namespace UE::CurveEditor;
+	// Fyi, FScopedKeyChange won't make any entry in the Undo/Redo buffer if nothing was changed.
+	const FScopedKeyChange KeyChange(
+		FCurvesSnapshotBuilder(SharedThis(this), InCurvesToApplyTo),
+		bSwapBufferCurves ? LOCTEXT("SwapBufferedCurves", "Swap Buffered Curves") : LOCTEXT("ApplyBufferedCurves", "Apply Buffered Curves")
+		);
 
 	// Each curve can specify an "Intention" name. This gives a little bit of context about how the curve is intended to be used,
 	// without locking anyone into a specific set of intentions. When you go to apply the buffered curves, for each curve that you
@@ -2369,7 +2380,6 @@ bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToAppl
 	bool bFoundAnyMatchedIntent = false;
 
 	TMap<FString, int32> IntentMatchIndexes;
-
 	for (const FCurveModelID& CurveModelID : InCurvesToApplyTo)
 	{
 		FCurveModel* TargetCurve = FindCurve(CurveModelID);
@@ -2383,8 +2393,6 @@ bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToAppl
 			NumCurvesNoMatchedIntent++;
 			continue;
 		}
-
-		TargetCurve->Modify();
 
 		// In an attempt to support buffering multiple curves with the same intention, we'll try to match them up in pairs. This means
 		// for the first curve that we're trying to apply to, if the intention is "Location.X" we will search the buffered curves for a
@@ -2538,8 +2546,6 @@ bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToAppl
 		FSlateNotificationManager::Get().AddNotification(FailInfo);
 	}
 
-	// No need to make a entry in the Undo/Redo buffer if it didn't apply anything.
-	Transaction.Cancel();
 	return false;
 }
 

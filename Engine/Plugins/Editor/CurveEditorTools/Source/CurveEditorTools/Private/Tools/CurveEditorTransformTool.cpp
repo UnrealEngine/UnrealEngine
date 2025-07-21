@@ -786,7 +786,11 @@ void FCurveEditorTransformTool::OnDragStart()
 		return;
 	}
 
-	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("CurveEditorTransformTool"), LOCTEXT("CurveEditorTransformToolTransaction", "Transform Key(s)"), nullptr);
+	using namespace UE::CurveEditor;
+	ActiveTransaction = MakeUnique<FScopedKeyChange>(
+		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves(),
+		LOCTEXT("CurveEditorTransformToolTransaction", "Transform Key(s)")
+		);
 	TangentFlattener.Emplace(*CurveEditor);
 
 	CurveEditor->SuppressBoundTransformUpdates(true);
@@ -802,8 +806,6 @@ void FCurveEditorTransformTool::OnDragStart()
 
 		if (ensureAlways(Curve))
 		{
-			Curve->Modify();
-
 			TArrayView<const FKeyHandle> Handles = Pair.Value.AsArray();
 
 			FKeyData& KeyData = KeysByCurve.Emplace_GetRef(CurveID);

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "ICurveEditorToolExtension.h"
 #include "Framework/DelayedDrag.h"
 #include "CurveDataAbstraction.h"
 #include "CurveEditorSelection.h"
+#include "Modification/Utils/ScopedKeyChange.h"
+#include "ScopedTransaction.h"
 #include "CurveEditorRetimeTool.generated.h"
 
 class FCurveEditor;
@@ -103,8 +106,22 @@ private:
 	/** The retiming data for this tool. This is a UObject for Undo/Redo purposes. Created and added to the root set on construction of the tool. */
 	UCurveEditorRetimeToolData* RetimeData;
 
+	struct FTransaction
+	{
+		FScopedTransaction Transaction;
+		UE::CurveEditor::FScopedKeyChange KeyChange;
+
+		explicit FTransaction(TWeakPtr<FCurveEditor> InCurveEditor, const FText& Description)
+			: Transaction(Description)
+			, KeyChange([InCurveEditor]
+			{
+				using namespace UE::CurveEditor;
+				return FCurvesSnapshotBuilder(InCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackAllCurves();
+			}())
+		{}
+	};
 	/** The currently open transaction (if any) */
-	TUniquePtr<class FScopedTransaction> ActiveTransaction;
+	TOptional<FTransaction> ActiveTransaction;
 	
 	/** Set when attempting to move a drag handle. */
 	TOptional<FDelayedDrag> DelayedDrag;

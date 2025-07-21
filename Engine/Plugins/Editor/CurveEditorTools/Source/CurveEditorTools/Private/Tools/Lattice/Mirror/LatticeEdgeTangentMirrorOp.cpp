@@ -87,7 +87,6 @@ void FLatticeEdgeTangentsMirrorOp::OnMoveEdge(TConstArrayView<FVector2D> InNewEd
 	{
 		return;
 	}
-	CurveModel->Modify();
 		
 	CurveMirrorData.Solver.OnMoveEdge(InCurveEditor, ChooseConsistentEdgeVert(*EdgeType, InNewEdge[0], InNewEdge[1]));
 }
