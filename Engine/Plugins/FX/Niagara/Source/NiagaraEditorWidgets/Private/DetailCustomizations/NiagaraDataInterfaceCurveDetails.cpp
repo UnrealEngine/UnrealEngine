@@ -398,8 +398,7 @@ private:
 
 	void GetSortedKeyHandlessAndPositionsForModel(FCurveModel& InCurveModel, TArray<FKeyHandlePositionPair>& OutSortedKeyHandlesAndPositions)
 	{
-		TArray<FKeyHandle> KeyHandles;
-		InCurveModel.GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+		const TArray<FKeyHandle> KeyHandles = InCurveModel.GetAllKeys();
 
 		TArray<FKeyPosition> KeyPositions;
 		KeyPositions.AddDefaulted(KeyHandles.Num());
@@ -681,8 +680,7 @@ private:
 			else if (CurveModelForAdd->GetNumKeys() == 1)
 			{
 				// If there's a single key, add the new key at the same value, but time + 1.
-				TArray<FKeyHandle> KeyHandles;
-				CurveModelForAdd->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+				const TArray<FKeyHandle> KeyHandles = CurveModelForAdd->GetAllKeys();
 				
 				TArray<FKeyPosition> KeyPositions;
 				KeyPositions.AddDefaulted();
@@ -1609,8 +1607,7 @@ FReply FNiagaraDataInterfaceCurveDetailsBase::CurveTemplateSelected(TWeakObjectP
 				FCurveModel* CurveModel = CurveEditor->GetCurves()[CurveModelId].Get();
 				if (CurveModel != nullptr)
 				{
-					TArray<FKeyHandle> KeyHandles;
-					CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+					const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 					CurveModel->RemoveKeys(KeyHandles,0.0);
 
 					const FRichCurve& FloatCurve = FloatCurveAsset->FloatCurve;

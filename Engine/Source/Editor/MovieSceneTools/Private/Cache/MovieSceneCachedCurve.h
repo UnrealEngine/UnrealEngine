@@ -409,10 +409,7 @@ namespace UE::MovieSceneTools
 		}
 
 		// Key Handles
-		TArray<FKeyHandle> NewKeyHandles;
-		NewKeyHandles.Reserve(Times.Num());
-
-		UpdateData.CurveModel.GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), NewKeyHandles);
+		TArray<FKeyHandle> NewKeyHandles = UpdateData.CurveModel.GetAllKeys();
 		if (KeyHandles != NewKeyHandles)
 		{
 			KeyHandles = NewKeyHandles;

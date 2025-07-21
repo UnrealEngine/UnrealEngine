@@ -1186,10 +1186,7 @@ bool SInteractiveCurveEditorView::GetCurveWithinWidgetRange(const FSlateRect& Wi
 	{
 		if (const FCurveModel* Curve = CurveEditor->FindCurve(CurveID))
 		{
-			TArray<FKeyHandle> KeyHandles;
-			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-
-			for (const FKeyHandle& KeyHandle : KeyHandles)
+			for (const FKeyHandle& KeyHandle : Curve->GetAllKeys())
 			{
 				OutPoints->Add(FCurvePointHandle(CurveID, ECurvePointType::Key, KeyHandle));
 				bPointsAdded = true;
@@ -1814,9 +1811,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 			const UE::CurveEditor::FScopedSelectionChange Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
 			FCurveModel* CurveModel = CurveEditor->FindCurve(HitCurve.GetValue());
 
-			TArray<FKeyHandle> KeyHandles;
-			KeyHandles.Reserve(CurveModel->GetNumKeys());
-			CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+			const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 
 			// Add or remove all keys from the curve.
 			if (bIsShiftDown)

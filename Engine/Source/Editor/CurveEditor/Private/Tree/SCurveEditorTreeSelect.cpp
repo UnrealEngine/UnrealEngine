@@ -72,9 +72,7 @@ FReply SCurveEditorTreeSelect::SelectAll()
 		FCurveModel* CurveModel = CurveEditor.Get()->FindCurve(CurveID);
 		if (CurveModel)
 		{
-			TArray<FKeyHandle> KeyHandles;
-			KeyHandles.Reserve(CurveModel->GetNumKeys());
-			CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+			const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 		
 			if (bIsControlDown)
 			{

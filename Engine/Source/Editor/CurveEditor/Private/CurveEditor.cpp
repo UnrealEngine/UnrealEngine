@@ -1053,8 +1053,7 @@ void FCurveEditor::SelectAllKeys()
 	{
 		if (FCurveModel* Curve = FindCurve(ID))
 		{
-			TArray<FKeyHandle> KeyHandles;
-			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+			const TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
 			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
 		}
 	}
@@ -1126,8 +1125,7 @@ void FCurveEditor::InvertSelection()
 		FCurveModelID CurveModelID = Pair.Key;
 		if (FCurveModel* Curve = FindCurve(CurveModelID))
 		{
-			TArray<FKeyHandle> KeyHandles;
-			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+			TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
 			
 			TArrayView<const FKeyHandle> SelectedKeyHandles = Pair.Value.AsArray();
 				
@@ -1300,8 +1298,7 @@ void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 		if (FCurveModel* Curve = Pair.Value.Get())
 		{
 			// Init key handles
-			TArray<FKeyHandle> KeyHandles;
-			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+			const TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
 
 			// Init key positions
 			TArray<FKeyPosition> AllKeyPositions;
@@ -1570,7 +1567,7 @@ void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
 		if (CurveModel)
 		{
 			// Get all of the key handles from this curve.
-			CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), AllKeyHandles);
+			CurveModel->GetAllKeys(AllKeyHandles);
 			//need 2
 			if (AllKeyHandles.Num() < 2)
 			{
@@ -2343,8 +2340,7 @@ void FCurveEditor::ApplyBufferedCurveToTarget(const IBufferedCurveModel* Buffere
 
 
 	// Copy the data from the Buffered curve into the target curve. This just does wholesale replacement.
-	TArray<FKeyHandle> TargetKeyHandles;
-	TargetCurve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TargetKeyHandles);
+	const TArray<FKeyHandle> TargetKeyHandles = TargetCurve->GetAllKeys();
 
 	double CurrentTime = 0.0;
 	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
@@ -2627,8 +2623,7 @@ void FCurveEditor::PostUndo(bool bSuccess)
 			continue;
 		}
 		// Get all of the key handles from this curve.
-		TArray<FKeyHandle> KeyHandles;
-		CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+		const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 
 		// The set handles will be mutated as we remove things so we need a copy that we can iterate through.
 		TArrayView<const FKeyHandle> SelectedHandles = Set.Value.AsArray();

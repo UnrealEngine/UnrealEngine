@@ -45,11 +45,7 @@ static void AppendKeyArray(
 {
 	if (const FCurveModel* Curve = InCurveEditor.FindCurve(InCurveId))
 	{
-		TArray<FKeyHandle> AllKeyHandles;
-		Curve->GetKeys(
-			TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(),
-			AllKeyHandles
-			);
+		const TArray<FKeyHandle> AllKeyHandles = Curve->GetAllKeys();
 		
 		TArray<FKeyPosition> AllKeyPositions;
 		AllKeyPositions.SetNum(AllKeyHandles.Num());
