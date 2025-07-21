@@ -2493,7 +2493,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (property.ArrayDimensions != null)
 			{
-				builder.Append("CPP_ARRAY_DIM(").Append(property.SourceName).Append(", ").Append(context.OuterStruct.SourceName).Append(')');
+				builder.Append("CPP_ARRAY_DIM(").Append(property.SourceName).Append(", ").Append(context.OuterStructNamespaceName).Append(context.OuterStruct.SourceName).Append(')');
 			}
 			else
 			{
