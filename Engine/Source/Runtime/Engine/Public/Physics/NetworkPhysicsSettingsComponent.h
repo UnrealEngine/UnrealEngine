@@ -392,15 +392,19 @@ struct FNetworkPhysicsSettingsResimulation
 USTRUCT()
 struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 {
-	FNetworkPhysicsSettingsNetworkPhysicsComponent()
-	: InputDecayCurve()
-	{
-		InputDecayCurve.GetRichCurve()->AddKey(0.0f, 0.0f);
-		InputDecayCurve.GetRichCurve()->AddKey(0.5f, 1.0f);
-		InputDecayCurve.GetRichCurve()->AddKey(1.0f, 1.0f);
-	};
+	FNetworkPhysicsSettingsNetworkPhysicsComponent() { }
 
 	GENERATED_BODY()
+
+	void Initialize()
+	{
+		if (InputDecayCurve.EditorCurveData.GetNumKeys() == 0)
+		{
+			InputDecayCurve.GetRichCurve()->AddKey(0.0f, 0.0f);
+			InputDecayCurve.GetRichCurve()->AddKey(0.5f, 1.0f);
+			InputDecayCurve.GetRichCurve()->AddKey(1.0f, 1.0f);
+		}
+	}
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideRedundantInputs : 1;
@@ -553,6 +557,15 @@ class UNetworkPhysicsSettingsDataAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+		if (!HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Settings.NetworkPhysicsComponentSettings.Initialize();
+		}
+	}
+
 public:
 	
 	void InitializeInternalSettings()
@@ -565,6 +578,11 @@ public:
 		Settings_Internal = MakeShared<FNetworkPhysicsSettingsData>(Settings);
 
 		bInitialized = true;
+	}
+
+	void MarkUninitialized()
+	{
+		bInitialized = false;
 	}
 
 	/** Get the settings, on the game thread */

@@ -136,6 +136,11 @@ void UNetworkPhysicsSettingsComponent::UninitializeComponent()
 {
 	Super::UninitializeComponent();
 
+	if (SettingsDataAsset)
+	{
+		SettingsDataAsset->MarkUninitialized();
+	}
+
 	using namespace Chaos;
 	if (NetworkPhysicsSettings_Internal)
 	{

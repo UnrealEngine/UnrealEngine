@@ -2122,6 +2122,9 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				// Calculate input decay if we are resimulating and we don't have up to date inputs
 				if (bIsSolverResim)
 				{
+					// If the input was extrapolated, set it back to the input frame it was extrapolated from (the last in the input history) so that we can calculate input decay during resimulation
+					PhysicsData->LocalFrame = FMath::Min(PhysicsData->LocalFrame, InputHistory->GetLatestFrame());
+
 					if (PhysicsData->LocalFrame < PhysicsStep)
 					{
 						const float InputDecay = GetCurrentInputDecay(PhysicsData);
