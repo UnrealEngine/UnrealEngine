@@ -51,6 +51,7 @@ void FAndroidDeviceProfileSelector::VerifySelectorParams()
 	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName));
 	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB));
 	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_SM5Available));
+	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_VKQuality));
 }
 
 FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& FallbackProfileName)
@@ -72,6 +73,7 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 	FString TotalPhysicalGB		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB);
 	FString HMDSystemName		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName);
 	FString SM5Available		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_SM5Available);
+	FString VKQuality			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_VKQuality);
 
 	for (const FProfileMatch& Profile : GetAndroidDeviceProfileMatchingRules()->MatchProfile)
 	{
@@ -128,6 +130,9 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 				break;
 			case ESourceType::SRC_SM5Available:
 				SourceString = &SM5Available;
+				break;
+			case ESourceType::SRC_VKQuality:
+				SourceString = &VKQuality;
 				break;
 			case ESourceType::SRC_ConfigRuleVar:
 				{

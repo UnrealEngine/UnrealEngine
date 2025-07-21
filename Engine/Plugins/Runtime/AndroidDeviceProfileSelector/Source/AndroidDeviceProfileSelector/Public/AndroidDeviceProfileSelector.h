@@ -29,6 +29,7 @@ namespace FAndroidProfileSelectorSourceProperties
 	static FName SRC_InsetsTop(TEXT("SRC_InsetsTop"));
 	static FName SRC_InsetsRight(TEXT("SRC_InsetsRight"));
 	static FName SRC_InsetsBottom(TEXT("SRC_InsetsBottom"));
+	static FName SRC_VKQuality(TEXT("SRC_VKQuality"));
 };
 
 class FAndroidDeviceProfileSelector

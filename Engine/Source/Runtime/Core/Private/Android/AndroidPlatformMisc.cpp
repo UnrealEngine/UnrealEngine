@@ -64,6 +64,8 @@
 #include <vulkan/vulkan_android.h>
 #include "Android/AndroidPlatformProperties.h"
 
+#include "AndroidVKQuality.h"
+
 #if USE_ANDROID_JNI
 extern AAssetManager * AndroidThunkCpp_GetAssetManager();
 extern int32 GAndroidPackageVersion;
@@ -2031,6 +2033,9 @@ namespace AndroidPlatformMisc
 
 #define UE_VK_API_VERSION	VK_MAKE_VERSION(1, 1, 0)
 
+// Only valid if EDeviceVulkanSupportStatus is EDeviceVulkanSupportStatus::Supported
+VkPhysicalDeviceProperties VulkanPhysicalDeviceProperties;
+
 static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 {
 	if (VulkanLib == nullptr)
@@ -2103,8 +2108,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 	}
 
 	// Don't care which device - This code is making the assumption that all devices will have same api version.
-	VkPhysicalDeviceProperties DeviceProperties;
-	vkGetPhysicalDeviceProperties(PhysicalDevices[0], &DeviceProperties);
+	vkGetPhysicalDeviceProperties(PhysicalDevices[0], &VulkanPhysicalDeviceProperties);
 
 	//for now we are allowing devices without the timing extension to run with a basic CPU frame pacer.
 #if 0
@@ -2150,7 +2154,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 	}
 #endif
 
-	VulkanVersionString = FString::Printf(TEXT("%d.%d.%d"), VK_VERSION_MAJOR(DeviceProperties.apiVersion), VK_VERSION_MINOR(DeviceProperties.apiVersion), VK_VERSION_PATCH(DeviceProperties.apiVersion));
+	VulkanVersionString = FString::Printf(TEXT("%d.%d.%d"), VK_VERSION_MAJOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_MINOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_PATCH(VulkanPhysicalDeviceProperties.apiVersion));
 	vkDestroyInstance(Instance, nullptr);
 
 	return EDeviceVulkanSupportStatus::Supported;
@@ -2161,15 +2165,12 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 
 bool FAndroidMisc::HasVulkanDriverSupport()
 {
-// @todo Lumin: this isn't really the best #define to check here - but basically, without JNI and other version checking, we can't safely do it - we'll need
-// non-JNI platforms that support Vulkan to figure out a way to force it (if they want GL + Vulkan support)
 #if !USE_ANDROID_JNI
 	VulkanSupport = EDeviceVulkanSupportStatus::NotSupported;
 	VulkanVersionString = TEXT("0.0.0");
 #else
 	// this version does not check for VulkanRHI or disabled by cvars!
 	if (VulkanSupport == EDeviceVulkanSupportStatus::Uninitialized)
-
 	{
 		// assume no
 		VulkanSupport = EDeviceVulkanSupportStatus::NotSupported;
@@ -2269,7 +2270,6 @@ bool FAndroidMisc::IsVulkanAvailable()
 			GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bDetectVulkanByDefault"), bDetectVulkanByDefault, GEngineIni);
 			const bool bDetectVulkanCmdLine = FParse::Param(FCommandLine::Get(), TEXT("detectvulkan"));
 
-			// @todo Lumin: Double check all this stuff after merging general android Vulkan SM5 from main
 			const bool bSupportsVulkanSM5 = IsDesktopVulkanAvailable();
 
 			const bool bVulkanDisabledCmdLine = FParse::Param(FCommandLine::Get(), TEXT("GL")) || FParse::Param(FCommandLine::Get(), TEXT("OpenGL"));
@@ -2373,6 +2373,30 @@ FString FAndroidMisc::GetVulkanVersion()
 {
 	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
 	return VulkanVersionString;
+}
+
+FString FAndroidMisc::GetVKQualityRecommendation()
+{
+	static bool bCachedResult = false;
+	static FString Result;
+
+#if USE_ANDROID_JNI
+	if (bCachedResult)
+	{
+		return Result;
+	}
+
+	if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
+	{
+		if (AndroidVKQuality::LoadVkQuality(TCHAR_TO_UTF8(*FAndroidMisc::GetGLVersion()), &AndroidPlatformMisc::VulkanPhysicalDeviceProperties))
+		{
+			Result = AndroidVKQuality::GetVKQualityRecommendation();
+			bCachedResult = true;
+			AndroidVKQuality::UnloadVkQuality();
+		}
+	}
+#endif
+	return Result;
 }
 
 bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()

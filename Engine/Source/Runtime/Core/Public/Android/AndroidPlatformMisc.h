@@ -218,6 +218,8 @@ public:
 	static CORE_API bool ShouldUseVulkan();
 	static CORE_API bool ShouldUseDesktopVulkan();
 	static CORE_API FString GetVulkanVersion();
+	static CORE_API FString GetVKQualityRecommendation();
+
 	static CORE_API bool IsExternalMemoryAndroidHardwareBufferExtensionLoaded();
 	typedef TFunction<void(void* NewNativeHandle)> ReInitWindowCallbackType;
 	static CORE_API ReInitWindowCallbackType GetOnReInitWindowCallback();

@@ -23,6 +23,7 @@ enum ESourceType : int
 	SRC_ConfigRuleVar,
 	SRC_HMDSystemName,
 	SRC_SM5Available,
+	SRC_VKQuality,
 	SRC_MAX,
 };
 
