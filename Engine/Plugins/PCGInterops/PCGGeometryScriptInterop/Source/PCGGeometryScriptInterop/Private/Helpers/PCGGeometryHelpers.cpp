@@ -5,6 +5,7 @@
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGCollisionWrapperData.h"
+#include "Data/PCGDynamicMeshData.h"
 #include "Data/PCGPrimitiveData.h"
 #include "Data/PCGVolumeData.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -346,6 +347,14 @@ namespace PCGGeometryHelpers
 						CurrentMesh = nullptr;
 					}
 				}
+			}
+		}
+		else if (const UPCGDynamicMeshData* DynamicMeshData = Cast<UPCGDynamicMeshData>(InData))
+		{
+			if (DynamicMeshData->GetDynamicMesh())
+			{
+				UDynamicMesh* NewMesh = OutMeshes.Emplace_GetRef(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				NewMesh->SetMesh(DynamicMeshData->GetDynamicMesh()->GetMeshRef());
 			}
 		}
 

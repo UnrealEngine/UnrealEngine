@@ -5,6 +5,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "Data/PCGDynamicMeshData.h"
 #include "Data/PCGPrimitiveData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGGeometryHelpers.h"
@@ -47,7 +48,7 @@ UPCGPrimitiveCrossSectionSettings::UPCGPrimitiveCrossSectionSettings()
 TArray<FPCGPinProperties> UPCGPrimitiveCrossSectionSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Primitive);
+	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Volume | EPCGDataType::Primitive | EPCGDataType::DynamicMesh);
 	return PinProperties;
 }
 
