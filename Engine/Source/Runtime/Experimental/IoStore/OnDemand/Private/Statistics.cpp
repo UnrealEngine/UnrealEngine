@@ -71,18 +71,34 @@ extern int32 GIasHttpRateLimitKiBPerSecond;
 
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandImmediateAnalyticHandler OnDemandImmediateAnalyticEventHandler;
+static FMutex OnDemandImmediateAnalyticEventHandlerMutex;
 void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler)
 {
+	TUniqueLock Lock(OnDemandImmediateAnalyticEventHandlerMutex);
 	OnDemandImmediateAnalyticEventHandler = MoveTemp(EventHandler);
 }
 
 static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 {
+	// FSafeHandler avoids racing with OnDemandSetImmediateAnalyticHandler.
+	// The handler should be set once before any event is sent.
+	struct FSafeHandler
+	{
+		FSafeHandler()
+		{
+			TUniqueLock Lock(OnDemandImmediateAnalyticEventHandlerMutex);
+			EventHandler = MoveTemp(OnDemandImmediateAnalyticEventHandler.EventHandler);
+		}
+
+		TUniqueFunction<void(FOnDemandImmediateAnalytic)> EventHandler;
+	};
+
 	if (GIaxImmediateAnalyticsChance > 0.0f && FMath::FRand() <= GIaxImmediateAnalyticsChance)
 	{
-		if (OnDemandImmediateAnalyticEventHandler.EventHandler)
+		static FSafeHandler SafeHandler;
+		if (SafeHandler.EventHandler)
 		{
-			OnDemandImmediateAnalyticEventHandler.EventHandler(MoveTemp(Event));
+			SafeHandler.EventHandler(MoveTemp(Event));
 		}
 	}
 }
@@ -1404,47 +1420,61 @@ void FOnDemandInstallCacheStats::OnCasVerificationError(int32 RemoveChunks)
 }
 
 void FOnDemandInstallCacheStats::OnPurge(
-	EIoErrorCode ErrorCode,
+	const FIoStatus& Status,
 	uint64 MaxCacheSize,
 	uint64 NewCacheSize,
 	uint64 BytesToPurge,
 	uint64 PurgedBytes)
 {
-	if (ErrorCode == EIoErrorCode::Cancelled)
+	if (Status.GetErrorCode() == EIoErrorCode::Cancelled)
 	{
 		return;
 	}
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (ErrorCode != EIoErrorCode::Ok)
 	{
-		InstallCacheAnalytics.PurgeErrorCount++;
+		UE::TUniqueLock Lock(InstallCacheAnalytics);
+		if (Status.IsOk() == false)
+		{
+			InstallCacheAnalytics.PurgeErrorCount++;
+		}
+		InstallCacheAnalytics.PurgeCount++;
+		InstallCacheAnalytics.PurgedBytes += PurgedBytes;
 	}
-	InstallCacheAnalytics.PurgeCount++;
-	InstallCacheAnalytics.PurgedBytes += PurgedBytes;
+
+	SendImmediateAnalytic(FOnDemandImmediateAnalytic
+	{
+		TEXT("IadCachePurge"),
+		MakeAnalyticsEventAttributeArray(
+			TEXT("Success"), Status.IsOk(),
+			TEXT("ErrorCode"), Status.ToString(),
+			TEXT("PurgedBytes"), PurgedBytes
+		)
+	});
 }
 
-void FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode ErrorCode, uint64 FragmentedBytes)
+void FOnDemandInstallCacheStats::OnDefrag(const FIoStatus& Status, uint64 FragmentedBytes)
 {
-	if (ErrorCode == EIoErrorCode::Cancelled)
+	if (Status.GetErrorCode() == EIoErrorCode::Cancelled)
 	{
 		return;
 	}
 
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (ErrorCode != EIoErrorCode::Ok)
 	{
-		InstallCacheAnalytics.DefragErrorCount++;
+		UE::TUniqueLock Lock(InstallCacheAnalytics);
+		if (Status.IsOk() == false)
+		{
+			InstallCacheAnalytics.DefragErrorCount++;
+		}
+		InstallCacheAnalytics.DefragCount++;
+		InstallCacheAnalytics.FragmentedBytes += FragmentedBytes;
 	}
-	InstallCacheAnalytics.DefragCount++;
-	InstallCacheAnalytics.FragmentedBytes += FragmentedBytes;
 
 	SendImmediateAnalytic(FOnDemandImmediateAnalytic
 	{
 		TEXT("IadCacheDefrag"),
 		MakeAnalyticsEventAttributeArray(
-			TEXT("Success"), ErrorCode == EIoErrorCode::Ok,
-			TEXT("ErrorCode"), GetIoErrorText(ErrorCode),
+			TEXT("Success"), Status.IsOk(),
+			TEXT("ErrorCode"), Status.ToString(),
 			TEXT("FragmentedBytes"), FragmentedBytes
 		)
 	});
@@ -1452,11 +1482,6 @@ void FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode ErrorCode, uint64 Fragmen
 
 void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag)
 {
-	if (!OnDemandImmediateAnalyticEventHandler.EventHandler)
-	{
-		return;
-	}
-
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);
 	const FTimespan BlockAge = ensure(Now >= BlockAccess) ? (Now - BlockAccess) : FTimespan::MaxValue();

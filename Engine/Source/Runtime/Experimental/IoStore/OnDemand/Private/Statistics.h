@@ -15,6 +15,7 @@
 #endif
 
 struct FAnalyticsEventAttribute;
+class FIoStatus;
 enum class EIoErrorCode;
 
 LLM_DECLARE_TAG(Ias);
@@ -137,12 +138,12 @@ public:
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnCasVerificationError(int32 RemoveChunks) IAS_STATISTICS_IMPL()
 	static void OnPurge(
-		EIoErrorCode ErrorCode,
+		const FIoStatus& Status,
 		uint64 MaxCacheSize,
 		uint64 NewCacheSize,
 		uint64 BytesToPurge,
 		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
-	static void OnDefrag(EIoErrorCode ErrorCode, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
+	static void OnDefrag(const FIoStatus& Status, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
 	static void OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		uint64 MaxCacheSize,
