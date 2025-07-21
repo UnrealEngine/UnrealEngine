@@ -5,12 +5,26 @@
 #include "ClothingAssetFactoryInterface.h"
 #include "Containers/Array.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "Modules/ModuleManager.h"
 #include "SimulationEditorExtender.h"
 #include "UObject/Class.h"
 
 IMPLEMENT_MODULE(FClothingSystemEditorInterfaceModule, ClothingSystemEditorInterface);
+
+
+namespace UE::Private
+{
+	static FString DefaultClothingAssetFactory = TEXT("ClothingAssetFactory");  // UClothingAssetFactory is the default provider 
+
+	static TAutoConsoleVariable<FString> CVarDefaultClothingAssetFactoryClass(
+		TEXT("p.Cloth.DefaultClothingAssetFactoryClass"),
+		DefaultClothingAssetFactory,
+		TEXT("The class name of the default clothing asset factory."),
+		ECVF_Default);
+}
+
 
 const FName FClothingSystemEditorInterfaceModule::ExtenderFeatureName(TEXT("ClothingSimulationEditorExtender"));
 
@@ -33,14 +47,39 @@ UClothingAssetFactoryBase* FClothingSystemEditorInterfaceModule::GetClothingAsse
 {
 	TArray<IClothingAssetFactoryProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IClothingAssetFactoryProvider>(IClothingAssetFactoryProvider::FeatureName);
 
-	// If we have providers, take the last one to register so clothing asst factories can be overridden
-	if(Providers.Num() > 0)
+	UClothingAssetFactoryBase* ClothingAssetFactory = nullptr;
+	for (IClothingAssetFactoryProvider* const Provider : Providers)
 	{
-		IClothingAssetFactoryProvider* Provider = Providers.Last();
-		return Provider->GetFactory();
+		if (Provider)
+		{
+			if (UClothingAssetFactoryBase* const Factory = Provider->GetFactory())
+			{
+				if (Factory->GetClass()->GetName() == UE::Private::CVarDefaultClothingAssetFactoryClass.GetValueOnAnyThread())
+				{
+					ClothingAssetFactory = Factory;
+				}
+			}
+		}
 	}
+	return ClothingAssetFactory;
+}
 
-	return nullptr;
+TArray<UClothingAssetFactoryBase*> FClothingSystemEditorInterfaceModule::GetClothingAssetFactories()
+{
+	const TArray<IClothingAssetFactoryProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IClothingAssetFactoryProvider>(IClothingAssetFactoryProvider::FeatureName);
+
+	TArray<UClothingAssetFactoryBase*> ClothingAssetFactories;
+	for (IClothingAssetFactoryProvider* const Provider : Providers)
+	{
+		if (Provider)
+		{
+			if (UClothingAssetFactoryBase* const Factory = Provider->GetFactory())
+			{
+				ClothingAssetFactories.Emplace(Factory);
+			}
+		}
+	}
+	return ClothingAssetFactories;
 }
 
 ISimulationEditorExtender* FClothingSystemEditorInterfaceModule::GetSimulationEditorExtender(FName InSimulationClassName)

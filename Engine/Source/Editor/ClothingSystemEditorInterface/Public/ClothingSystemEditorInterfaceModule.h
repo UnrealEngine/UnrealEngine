@@ -23,6 +23,7 @@ public:
 	UE_API virtual void ShutdownModule() override;
 
 	UE_API UClothingAssetFactoryBase* GetClothingAssetFactory();
+	UE_API TArray<UClothingAssetFactoryBase*> GetClothingAssetFactories();
 	UE_API ISimulationEditorExtender* GetSimulationEditorExtender(FName InSimulationFactoryClassName);
 
 private:
