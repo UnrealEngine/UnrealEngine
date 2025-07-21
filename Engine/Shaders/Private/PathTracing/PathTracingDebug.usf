@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define RANDSEQ_VERSION 1
+#define RANDSEQ_SFC_TEXTURE 1
+
 #define LIGHT_LOOP_METHOD 	2 // 0: stochastic (like ref PT) 1: loop over all lights 2: RIS (take N samples but trace a single shadow ray)
 
 #define USE_BSDF_SAMPLING 1 // 0: light sampling only (no MIS) 1: light sampling and BSDF sampling (with MIS)
@@ -47,11 +50,11 @@ int EnableEmissive;
 
 uint4 GridHash(uint4 P)
 {
-	const uint4 S = uint4(14, 15, 16, 17);
-	const uint K = 1664525u, O = 1013904223u; // pcg4d constants
-	P ^= P >> S; P = P * K + O; P ^= P.yzwx ^ P.zwxy;
-	P ^= P >> S; P = P * K + O; P ^= P.yzwx ^ P.zwxy;
-	P ^= P >> S; P = P * K + O; P ^= P.yzwx ^ P.zwxy;
+	const uint4 S = uint4(16, 17, 18, 19);
+	const uint K = 1159349557u;
+	P ^= P >> S; P *= K; P ^= P.yzwx ^ P.zwxy;
+	P ^= P >> S; P *= K; P ^= P.yzwx ^ P.zwxy;
+	P ^= P >> S; P *= K; P ^= P.yzwx ^ P.zwxy;
 	return P;
 }
 
@@ -198,8 +201,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 	float3 PathThroughput = 1;
 	float PathRoughness = 0;
 	uint ScatterType = PATHTRACER_SCATTER_CAMERA;
-	RandomSequence RandSequence;
-	RandomSequence_Initialize(RandSequence, LaunchIndex, SampleIndex, View.StateFrameIndex, SamplesPerPixel);
+	FRandomSequence RandSequence = RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), SampleIndex, SamplesPerPixel);
 
 	// State about the markov chain selection that needs to be kept from one bounce to the next
 	float ScoresSum = 0;
@@ -228,7 +230,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 		const uint MissShaderIndex = 0;
 
 		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(ScatterType, PathRoughness);
-		PackedPayload.SetStochasticSlabRand(RandomSequence_GenerateSample1D(RandSequence));
+		PackedPayload.SetStochasticSlabRand(RandSequence.Get1D());
 #if !INCLUDE_TRANSLUCENT
 		PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
 #endif
@@ -301,7 +303,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 		AdjustPayloadAfterUnpack(Payload, true);
 
 		// Generate main random number for direct+indirect sampling
-		float4 RandSample = RandomSequence_GenerateSample4D(RandSequence);
+		float4 RandSample = RandSequence.Get4D();
 
 #if LIGHT_LOOP_METHOD == 0
 		float LightPickingCdf[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
@@ -448,7 +450,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 			// Writes to grid for the parent path vertex
 			const float3 Contrib = LocalRadiance;
 			const float MCf = dot(Contrib, float3(0.25, 0.5, 0.25));
-			if (MCf > 0 && RandomSequence_GenerateSample1D(RandSequence) * ScoresSum < MCf * N_MC)
+			if (MCf > 0 && RandSequence.Get1D() * ScoresSum < MCf * N_MC)
 			{
 				const float3 AbsoluteWorldPosition = DFDemote(DFFastSubtract(Ray.Origin, ResolvedView.PreViewTranslation));
 				const float Distance = length(Ray.Origin);
@@ -470,7 +472,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 				if (AdaptiveGridProb < 1)
 				{
 					// Save to Static Grid
-					float3 RandSample = RandomSequence_GenerateSample3D(RandSequence);
+					float3 RandSample = RandSequence.Get3D();
 					int3 Coord = int3(floor(AbsoluteWorldPosition / StaticGridWidth + RandSample));
 					int Side = 0;
 					uint2 HashIndex = GridHash(int4(Coord, -6 + Side)).xy; // two-hashes for collision detection
@@ -480,7 +482,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 				if (AdaptiveGridProb > 0)
 				{
 					// Save to adaptive grid
-					float4 RandSample = RandomSequence_GenerateSample4D(RandSequence);
+					float4 RandSample = RandSequence.Get4D();
 					float TargetWidth = TanFactor * Distance;
 					float Level = round(LevelScale * log2(max(TargetWidth, MinWidth) / MinWidth)) + floor(-log2(1.0 - RandSample.w));
 					float CellWidth = MinWidth * exp2(Level / LevelScale);
@@ -517,11 +519,9 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 			UNROLL
 			for (int Index = 0; Index < N_MC; Index++)
 			{
-				// TODO: Add splitting API so we can re-use the outer RandSequence instead
-				RandomSequence SplitRandSequence;
-				RandomSequence_Initialize(SplitRandSequence, LaunchIndex, SampleIndex * N_MC + Index, View.StateFrameIndex, SamplesPerPixel * N_MC);
-				float4 RandSample1 = RandomSequence_GenerateSample4D(SplitRandSequence);
-				float4 RandSample2 = RandomSequence_GenerateSample4D(SplitRandSequence);
+				RandomSequence SplitRandSequence = RandSequence.Split(Index, N_MC);
+				float4 RandSample1 = SplitRandSequence.Get4D();
+				float4 RandSample2 = SplitRandSequence.Get4D();
 
 				bool bUseAdaptiveGrid = RandSample2.z < AdaptiveGridProb;
 
@@ -628,11 +628,8 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 	const uint MissShaderIndex = 0;
 
 	FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PATHTRACER_SCATTER_CAMERA, 0.0);
-	{
-		RandomSequence RandSequence;
-		RandomSequence_Initialize(RandSequence, LaunchIndex, 0, View.StateFrameIndex, 1);
-		PackedPayload.SetStochasticSlabRand(RandomSequence_GenerateSample1D(RandSequence));
-	}
+	PackedPayload.SetStochasticSlabRand(RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), 0, 1).Get1D());
+
 #if !INCLUDE_TRANSLUCENT
 	PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
 #endif

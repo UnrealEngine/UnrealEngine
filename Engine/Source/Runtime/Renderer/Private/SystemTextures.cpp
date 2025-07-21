@@ -1036,6 +1036,7 @@ void FSystemTextures::ReleaseRHI()
 	BlackDepthCube.SafeRelease();
 	GTAOPreIntegrated.SafeRelease();
 	AsciiTexture.SafeRelease();
+	SpaceFillingCurve.SafeRelease();
 
 	DefaultTextures.Empty();
 	DefaultBuffers.Empty();
@@ -1131,6 +1132,74 @@ FRDGTextureRef FSystemTextures::GetZeroUIntArrayDummy(FRDGBuilder& GraphBuilder)
 FRDGTextureRef FSystemTextures::GetZeroUIntArrayAtomicCompatDummy(FRDGBuilder& GraphBuilder) const
 {
     return GraphBuilder.RegisterExternalTexture(ZeroUIntArrayAtomicCompatDummy, TEXT("ZeroUIntArrayAtomicCompatDummy"), ERDGTextureFlags::SkipTracking);
+}
+
+FRDGTextureRef FSystemTextures::GetSpaceFillingCurveTexture(FRDGBuilder& GraphBuilder)
+{
+	if (!SpaceFillingCurve.IsValid())
+	{
+		// Initialize the texture the first time it is used
+		constexpr int Res = 256;
+		FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("SpaceFillingCurve"), Res, Res, PF_R16_UINT)
+			.SetFlags(ETextureCreateFlags::ShaderResource);
+		TArray<FIntVector> Temp;
+		Temp.Reserve(Res * Res);
+		for (int Dy = 0; Dy < Res; Dy++)
+		{
+			for (int Dx = 0; Dx < Res; Dx++)
+			{
+				unsigned X = Dx, Y = Dy;
+				// "A ROUTING SYSTEM BASED ON SPACEFILLING CURVES"
+				// https://www2.isye.gatech.edu/~jjb/research/mow/mow.pdf
+				// The paper describes a space filling curve from Sierpinski that passes through each pixel in a Res x Res square.
+				// This routine only gives results that are in the right _order_, but do not form a strict permutation
+				// so we need to store the inverse mapping and explicitly number the points after sorting them.
+				const unsigned M = Res - 1;
+				unsigned Result = 0;
+				if (X > Y)
+				{
+					Result++;
+					X = M - X;
+					Y = M - Y;
+				}
+				for (unsigned L = M; L > 0; L /= 2)
+				{
+					Result += Result;
+					if (X + Y > unsigned(M))
+					{
+						Result++;
+						unsigned OldX = X;
+						X = M - Y;
+						Y = OldX;
+					}
+					X += X;
+					Y += Y;
+					Result += Result;
+					if (Y > unsigned(M))
+					{
+						Result++;
+						unsigned OldX = X;
+						X = Y - M;
+						Y = M - OldX;
+					}
+				}
+				Temp.Add(FIntVector(Dx, Dy, Result));
+			}
+		}
+		Temp.Sort([](FIntVector A, FIntVector B) { return A.Z < B.Z; });
+		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, SpaceFillingCurve, Desc.DebugName);
+		check(SpaceFillingCurve.IsValid());
+		uint32 DestStride;
+		uint16* DestBuffer = (uint16*) GraphBuilder.RHICmdList.LockTexture2D(SpaceFillingCurve->GetRHI(), 0, RLM_WriteOnly, DestStride, false);
+		DestStride /= sizeof(uint16);
+		for (int Index = 0; Index < Res * Res; Index++)
+		{
+			FIntVector P = Temp[Index];
+			DestBuffer[P.X + DestStride * P.Y] = Index;
+		}
+		GraphBuilder.RHICmdList.UnlockTexture2D(SpaceFillingCurve->GetRHI(), 0, false);
+	}
+	return GraphBuilder.RegisterExternalTexture(GSystemTextures.SpaceFillingCurve, TEXT("SpaceFillingCurve"), ERDGTextureFlags::SkipTracking);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////

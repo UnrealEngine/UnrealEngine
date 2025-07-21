@@ -29,6 +29,14 @@
 #define RANDSEQ_UNROLL_SOBOL 1 // Use unrolled Sobol loop such that table can be inline constants.
 #endif
 
+#ifndef RANDSEQ_VERSION
+#define RANDSEQ_VERSION 1 // TODO: Remove code for old version (0) once all testsuite images have been updated
+#endif
+
+#ifndef RANDSEQ_SFC_TEXTURE
+#define RANDSEQ_SFC_TEXTURE 0 // 0 uses a Hilbert curve (ALU heavy) while 1 uses a precomputed texture (must be passed as a shader parameter)
+#endif
+
 // This hash mixes bits at the theoretical bias limit
 uint PerfectIntegerHash(uint x)
 {
@@ -48,22 +56,22 @@ uint PerfectIntegerHash(uint x)
 uint StrongIntegerHash(uint x)
 {
 	// From https://github.com/skeeto/hash-prospector
+#if RANDSEQ_VERSION == 1
+	// Current best hash in this form: https://github.com/skeeto/hash-prospector/issues/19#issuecomment-1105792898
+	// bias = 0.10734781817103507
+	x ^= x >> 16;
+	x *= 0x21f0aaad;
+	x ^= x >> 15;
+	x *= 0xf35a2d97;
+	x ^= x >> 15;
+#else
 	// bias = 0.16540778981744320
 	x ^= x >> 16;
 	x *= 0xa812d533;
 	x ^= x >> 15;
 	x *= 0xb278e4ad;
 	x ^= x >> 17;
-	return x;
-}
-
-// This is a much weaker hash, but is faster and can be used to drive other hashes
-uint WeakIntegerHash(uint x)
-{
-	// Generated using https://github.com/skeeto/hash-prospector
-	// Estimated Bias ~583
-	x *= 0x92955555u;
-	x ^= x >> 15;
+#endif
 	return x;
 }
 
@@ -94,6 +102,12 @@ uint FastOwenScramblingCore(uint Index, uint Seed)
 		Seed ^= Input & Mask;  // flip state  (depending on input)
 	}
 	return Index;
+#elif RANDSEQ_VERSION == 1
+	// This simple tweak appears to be nearly as good as the reference, while being cheaper to compute
+	Index ^= Index * 0xe0705d72u;
+	Index += Seed;
+	Seed ^= Seed >> 16;
+	Index *= Seed | 1;
 #elif 1
 	// Laine and Karras / Stratified Sampling for Stochastic Transparency / EGSR 2011
 
@@ -141,25 +155,40 @@ uint FastOwenScrambling(uint Index, uint Seed)
 	return reversebits(Index);
 }
 
+#if RANDSEQ_SFC_TEXTURE == 1
+Texture2D<uint> RandomSequenceSpaceFillingCurve;
+// Given a point (X,Y) on the unit square [0,2^B)^2, return the index along a space filling curve in [0,2^2B)
+// The space filling curve index is encoded in a texture which must be passed in as a shader parameter.
+
+uint SFCInverse(uint X, uint Y, int NumBits)
+{
+	const uint Mask = (1u << NumBits) - 1;
+	return RandomSequenceSpaceFillingCurve.Load(uint3(X & Mask, Y & Mask, 0));
+}
+#else
 // Given a point (X,Y) on the unit square [0,2^B)^2, return the index along the hilbert curve in [0,2^2B)
 // Because this function only loops over the bits it uses, there is no need to mask out bits beyond the
-// bit count, the pattern will simply tile.
-// TODO: This procedure should probably be turned into a small lookup texture
-uint HilbertCurveInverse(uint X, uint Y, int NumBits)
+// bit count, the pattern will simply tile. This is meant to be a fallback if you don't want/need to pass in
+// the space filling curve texture.
+uint SFCInverse(uint X, uint Y, int NumBits)
 {
 	// https://github.com/hcs0/Hackers-Delight/blob/master/hilbert/hil_s_from_xy.c.txt
-	uint TileID = 0, HilbertState = 0;
+	uint HilbertIndex = 0, HilbertState = 0;
 	for (int i = NumBits; i--;) {
 		uint xi = (X >> i) & 1;
 		uint yi = (Y >> i) & 1;
 		uint Row = 8 * HilbertState + 4 * xi + 2 * yi;
-		TileID = TileID * 4 + ((0x361E9CB4u >> Row) & 3);
+		HilbertIndex = HilbertIndex * 4 + ((0x361E9CB4u >> Row) & 3);
 		HilbertState = (0x8FE65831u >> Row) & 3;
 	}
-	return TileID;
+	return HilbertIndex;
 }
+#endif
 
-// 32-bit Sobol matrices for dimension 1,2,3 from:
+#if RANDSEQ_VERSION == 1
+// Matrices handled explicitly in SamplerCore
+#else
+// 32-bit Sobol matrices for dimension 2,3 from:
 // S. Joe and F. Y. Kuo, Constructing Sobol sequences with better two-dimensional projections, SIAM J. Sci. Comput. 30, 2635-2654 (2008)
 //    https://web.maths.unsw.edu.au/~fkuo/sobol/
 // NOTE: we don't bother storing dimension 0 since it is just a bit reversal
@@ -199,16 +228,34 @@ static const uint2 SobolMatrices[32] = {
 	uint2(0x77770071, 0x45004004),
 	uint2(0xaaaa00a3, 0xc900a00a)
 };
+#endif
 
 uint EvolveSobolSeed(inout uint Seed)
 {
+#if RANDSEQ_VERSION == 1
+	// LCG parameters from
+	// "Computationally Easy, Spectrally Good Multipliers for Congruential Pseudorandom Number Generators"
+	//   Guy Steele, Sebastiano Vigna
+	//  Journal of Software: Practice and Experience, Volume 52, Issue 2, Feb 2022
+	return Seed = Seed * 0x915f77f5u + 0x93d765ddu;
+#else
 	// constant from: https://www.pcg-random.org/posts/does-it-beat-the-minimal-standard.html
 	const uint MCG_C = 2739110765;
 	// a slightly weaker hash is ok since this drives FastOwenScrambling which is itself a hash
 	// Note that the Seed evolution is just an integer addition and the hash should optimize away
 	// when a particular dimension is not used
-	return WeakIntegerHash(Seed += MCG_C);
+	uint X = (Seed += MCG_C);
+	// Generated using https://github.com/skeeto/hash-prospector
+	// Estimated Bias ~583
+	X *= 0x92955555u;
+	X ^= X >> 15;
+	return X;
+#endif
 }
+
+#if RANDSEQ == RANDSEQ_PIX_LATTICE
+Texture2D<uint> PixelLatticeShift;
+#endif
 
 uint4 SamplerCore(uint SampleIndex, inout uint Seed)
 {
@@ -224,6 +271,57 @@ uint4 SamplerCore(uint SampleIndex, inout uint Seed)
 	uint SobolIndex = FastOwenScrambling(SampleIndex, EvolveSobolSeed(Seed));
 	// now get Sobol' point from this index
 	uint4 Result = uint4(SobolIndex, SobolIndex, 0, 0);
+#if RANDSEQ_VERSION == 1
+	// "SZ Sequences: Binary-Based (0,2^q)-Sequences"
+	//  Abdalla G. M. Ahmed, Matt Pharr, Victor Ostromoukhov, Hui Huang
+	// 	  https://arxiv.org/pdf/2505.20434
+	//    Preprint, May 2025
+	// We only need dimension 2 because 3 can be derived via the formula Uy = P * Ux
+	// TODO: The paper suggests a faster method via Equation 42
+	Result.z = SobolIndex & 3;
+	Result.z ^= ((SobolIndex >>  2) & 1) * 6u;
+	Result.z ^= ((SobolIndex >>  3) & 1) * 11u;
+	Result.z ^= ((SobolIndex >>  4) & 1) * 19u;
+	Result.z ^= ((SobolIndex >>  5) & 1) * 33u;
+	Result.z ^= ((SobolIndex >>  6) & 1) * 109u;
+	Result.z ^= ((SobolIndex >>  7) & 1) * 182u;
+	Result.z ^= ((SobolIndex >>  8) & 1) * 258u;
+	Result.z ^= ((SobolIndex >>  9) & 1) * 515u;
+	Result.z ^= ((SobolIndex >> 10) & 1) * 1547u;
+	Result.z ^= ((SobolIndex >> 11) & 1) * 2829u;
+	Result.z ^= ((SobolIndex >> 12) & 1) * 4897u;
+	Result.z ^= ((SobolIndex >> 13) & 1) * 8498u;
+	Result.z ^= ((SobolIndex >> 14) & 1) * 28086u;
+	Result.z ^= ((SobolIndex >> 15) & 1) * 46811u;
+	Result.z ^= ((SobolIndex >> 16) & 1) * 65539u;
+	Result.z ^= ((SobolIndex >> 17) & 1) * 131073u;
+	Result.z ^= ((SobolIndex >> 18) & 1) * 393229u;
+	Result.z ^= ((SobolIndex >> 19) & 1) * 720902u;
+	Result.z ^= ((SobolIndex >> 20) & 1) * 1245234u;
+	Result.z ^= ((SobolIndex >> 21) & 1) * 2162707u;
+	Result.z ^= ((SobolIndex >> 22) & 1) * 7143643u;
+	Result.z ^= ((SobolIndex >> 23) & 1) * 11927661u;
+	Result.z ^= ((SobolIndex >> 24) & 1) * 16909057u;
+	Result.z ^= ((SobolIndex >> 25) & 1) * 33751298u;
+	Result.z ^= ((SobolIndex >> 26) & 1) * 101387526u;
+	Result.z ^= ((SobolIndex >> 27) & 1) * 185402891u;
+	Result.z ^= ((SobolIndex >> 28) & 1) * 320942611u;
+	Result.z ^= ((SobolIndex >> 29) & 1) * 556929825u;
+	Result.z ^= ((SobolIndex >> 30) & 1) * 1840700269u;
+	Result.z ^= ((SobolIndex >> 31) & 1) * 3067833782u;
+   	// y and w component can be computed without iteration by starting with Result.xz
+	// "An Implementation Algorithm of 2D Sobol Sequence Fast, Elegant, and Compact"
+	// Abdalla Ahmed, EGSR 2024
+	// See listing (19) in the paper
+	// The code is different here because we want the output to be bit-reversed, but
+	// the methodology is the same
+	Result.w = Result.z;
+	Result.yw ^=  Result.yw               >> 16;
+	Result.yw ^= (Result.yw & 0xFF00FF00) >>  8;
+	Result.yw ^= (Result.yw & 0xF0F0F0F0) >>  4;
+	Result.yw ^= (Result.yw & 0xCCCCCCCC) >>  2;
+	Result.yw ^= (Result.yw & 0xAAAAAAAA) >>  1;
+#else
 	// y component can be computed without iteration
 	// "An Implementation Algorithm of 2D Sobol Sequence Fast, Elegant, and Compact"
 	// Abdalla Ahmed, EGSR 2024
@@ -247,6 +345,7 @@ uint4 SamplerCore(uint SampleIndex, inout uint Seed)
 #endif
 		Result.zw ^= IndexBit * SobolMatrices[b];
 	}
+#endif
 	// finally scramble the points to avoid structured artifacts
 	Result.x = FastOwenScrambling(Result.x, EvolveSobolSeed(Seed));
 	Result.y = FastOwenScrambling(Result.y, EvolveSobolSeed(Seed));
@@ -257,7 +356,9 @@ uint4 SamplerCore(uint SampleIndex, inout uint Seed)
 	// Simplified algorithm using rank-1 lattice sequences. It avoids the extra call to reverse bits
 	// Scrambling the _output_ does not appear to help, so we only need to scramble the index, leading to a very fast algorithm
 	// Unfortunately, the resulting sequence does not have quite as good quality as Sobol in practice
+
 	uint LatticeIndex = FastOwenScramblingCore(SampleIndex, EvolveSobolSeed(Seed));
+
 	// Lattice parameters taken from:
 	// Weighted compound integration rules with higher order convergence for all N
 	// Fred J. Hickernell, Peter Kritzer, Frances Y. Kuo, Dirk Nuyens
@@ -341,17 +442,26 @@ FRandomSequence RandomSequenceCreate(uint3 PixelCoordAndFrame, uint SampleIndex,
 	//   Siggraph Asia 2020
 	//   http://abdallagafar.com/publications/zsampler/
 	// Improvements made in this version are: 
-	//   - switching the z-order curve for a hilbert curve
+	//   - switching the z-order curve for a sierpinski curve
 	//   - switching sobol points for owen-sobol points
 	//   - recognizing that the hierarchical scrambling proposed in the original paper is equivalent to Owen-Scrambling of the index
 	// Downsides of this method:
 	//   - quality does not improve beyond the target sample count, making usage with adaptive sampling difficult
 	//   - error-diffusion property is only achieved at the target sample count, earlier samples look random (sometimes slightly worse than random)
 
-	uint TileID = HilbertCurveInverse(PixelCoordAndFrame.x, PixelCoordAndFrame.y, 8);
+	uint TileID = SFCInverse(PixelCoordAndFrame.x, PixelCoordAndFrame.y, 8);
+
+#if 0
+	// Combine frame/sample index into the spatial index in a way that diffuses the error spatially and temporally
+	// However this appears to be worse overall, averaging successive frames does not converge quickly
+	// instead there are artifacts resulting from the space filling curve being explored in linear order.
+	TileID ^= FastOwenScrambling(reversebits(PixelCoordAndFrame.z), 0xcafef00du);
+#else
+	TileID += PixelCoordAndFrame.z * 65536;
+#endif
 
 	// Combine pixel-level and sample-level bits into the sample index (visible structure will be hidden by owen scrambling of the index)
-	RandSequence.SampleIndex = reversebits((65536 * PixelCoordAndFrame.z + TileID) * MaxSamples + SampleIndex);
+	RandSequence.SampleIndex = reversebits(TileID * MaxSamples + SampleIndex);
 
 	// progressive encodings (these kind of work, but quality is much worse)
 	//RandSequence.SampleIndex = reversebits(MortonEncode(uint2(TimeSeed0, TileID)) * MaxSamples + SampleIndex);

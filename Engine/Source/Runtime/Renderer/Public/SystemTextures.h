@@ -170,6 +170,9 @@ public:
 	// ASCII Standard character set - IBM code page 437 (character 32-127)
 	TRefCountPtr<IPooledRenderTarget> AsciiTexture;
 
+	// Space Filling Curve (used in FRandomSequence shader API)
+	TRefCountPtr<IPooledRenderTarget> SpaceFillingCurve;
+
 	// Create simple default texture
 	FRDGTextureRef RENDERER_API GetWhiteDummy(FRDGBuilder& GraphBuilder) const;
 	FRDGTextureRef RENDERER_API GetBlackDummy(FRDGBuilder& GraphBuilder) const;
@@ -189,6 +192,7 @@ public:
 	FRDGTextureRef RENDERER_API GetVolumetricBlackUintDummy(FRDGBuilder& GraphBuilder) const;
 	FRDGTextureRef RENDERER_API GetCubeBlackDummy(FRDGBuilder& GraphBuilder) const;
 	FRDGTextureRef RENDERER_API GetCubeArrayBlackDummy(FRDGBuilder& GraphBuilder) const;
+	FRDGTextureRef RENDERER_API GetSpaceFillingCurveTexture(FRDGBuilder& GraphBuilder);
 
 	// Create default 2D texture (1x1) with specific format and initialize value 
 	FRDGTextureRef RENDERER_API GetDefaultTexture2D(FRDGBuilder& GraphBuilder, EPixelFormat Format, float Value);
