@@ -258,6 +258,7 @@ namespace UE::Mass
 		uint32 EntityCount = 0;
 		uint32 MaximumEntityCountShift = 0;
 		uint32 MaxEntitiesPerPage = 0;
+		uint32 MaxEntitiesPerPageShift = 0;
 		uint32 PageCount = 0;
 		/** ALWAYS acquire FreeListMutex before this one */
 		UE::FTransactionallySafeMutex PageAllocateMutex;
