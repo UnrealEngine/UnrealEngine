@@ -44,7 +44,7 @@ bool FOpenXREyeTracker::GetRequiredExtensions(TArray<const ANSICHAR*>& OutExtens
 		}
 	}
 
-	OutExtensions.Add("XR_EXT_eye_gaze_interaction");
+	OutExtensions.Add(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
 	return true;
 }
 

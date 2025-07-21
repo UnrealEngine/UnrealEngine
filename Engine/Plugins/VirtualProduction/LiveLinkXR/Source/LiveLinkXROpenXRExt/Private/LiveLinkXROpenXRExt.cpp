@@ -8,6 +8,7 @@
 #include "IOpenXRHMDModule.h"
 #include "IXRTrackingSystem.h"
 #include "OpenXRCore.h"
+#include "OpenXRPlatformRHI.h" // Needed to get openxr_platform.h with the correct #defines set
 
 #if PLATFORM_WINDOWS
 	#include "Microsoft/MinimalWindowsApi.h"
@@ -84,7 +85,7 @@ void FLiveLinkXROpenXRExtension::GetSubjectPoses(TMap<FName, FTransform>& OutPos
 bool FLiveLinkXROpenXRExtension::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions)
 {
 #if PLATFORM_WINDOWS
-	OutExtensions.Add("XR_KHR_win32_convert_performance_counter_time");
+	OutExtensions.Add(XR_KHR_WIN32_CONVERT_PERFORMANCE_COUNTER_TIME_EXTENSION_NAME);
 #endif
 
 	return true;

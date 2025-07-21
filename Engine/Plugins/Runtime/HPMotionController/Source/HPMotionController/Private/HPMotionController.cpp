@@ -113,7 +113,7 @@ void FHPMotionControllerModule::ShutdownModule()
 bool FHPMotionControllerModule::GetRequiredExtensions(TArray<const ANSICHAR*>& OutExtensions)
 {
 	// XR_EXT_HP_MIXED_REALITY_CONTROLLER_EXTENSION_NAME is defined in openxr.h starting with 1.0.10
-	OutExtensions.Add("XR_EXT_hp_mixed_reality_controller");
+	OutExtensions.Add(XR_EXT_HP_MIXED_REALITY_CONTROLLER_EXTENSION_NAME);
 	return true;
 }
 

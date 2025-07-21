@@ -33,7 +33,7 @@ void FOpenXRMsftHandInteraction::StartupModule()
 
 bool FOpenXRMsftHandInteraction::GetRequiredExtensions(TArray<const ANSICHAR*>& OutExtensions)
 {
-	OutExtensions.Add("XR_MSFT_hand_interaction");
+	OutExtensions.Add(XR_MSFT_HAND_INTERACTION_EXTENSION_NAME);
 	return true;
 }
 
