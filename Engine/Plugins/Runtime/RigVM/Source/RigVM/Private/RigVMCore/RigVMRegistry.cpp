@@ -2526,17 +2526,9 @@ const TArray<FRigVMFunction>* FRigVMRegistry_NoLock::GetPredicatesForStruct_NoLo
 	return StructNameToPredicates.Find(InStructName);
 }
 
-FRigVMRegistry_RWLock::FRigVMRegistry_RWLock(bool InIsGlobalRegistry)
-	: FRigVMRegistry_NoLock(InIsGlobalRegistry)
+FRigVMRegistry_RWLock::FRigVMRegistry_RWLock(bool bInIsGlobalRegistry)
+	: FRigVMRegistry_NoLock(bInIsGlobalRegistry)
 {
-	Initialize();
-}
-
-void FRigVMRegistry_RWLock::Initialize()
-{
-	LockType = LockType_Invalid;
-	LockCount = 0;
-	
 	FRigVMRegistryWriteLock WriteLock(*this);
 	Initialize_NoLock();
 }
@@ -2562,9 +2554,14 @@ void FRigVMRegistry_RWLock::EnsureLocked(ELockType InLockType)
 	check(InLockType != LockType_Invalid);
 
 	const FRigVMRegistry_RWLock& Registry = Get();
-	const ELockType CurrentLockType = Registry.LockType.load();
+	ELockType CurrentLockType = LockType_Invalid;
 
-	switch(InLockType)
+	UE_AUTORTFM_OPEN
+	{
+		CurrentLockType = Registry.LockType.load();
+	};
+
+	switch (InLockType)
 	{
 		case LockType_Read:
 		{
