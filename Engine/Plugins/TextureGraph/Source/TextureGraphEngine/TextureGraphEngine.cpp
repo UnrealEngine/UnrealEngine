@@ -25,6 +25,13 @@
 DECLARE_CYCLE_STAT(TEXT("TextureGraphEngine-Update"), STAT_TextureGraphEngine_Update, STATGROUP_TextureGraphEngine);
 DEFINE_LOG_CATEGORY(LogTextureGraphEngine);
 
+
+static TAutoConsoleVariable<bool> CVarAllowTextureGraphInCommandlets(
+	TEXT("TextureGraph.AllowCommandlets"),
+	false,
+	TEXT("Allow TextureGraph engine to be initialized when running via Commandlets")
+	);
+
 void FTextureGraphEngineModule::StartupModule()
 {
 	FDefaultGameModuleImpl::StartupModule();
@@ -129,8 +136,8 @@ void TextureGraphEngine::InitEngineInternal()
 
 	// Currently we're only supporting editor only 
 #if WITH_EDITOR
-	// No need to run during command-let execution
-	if (!GEditor || !FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	// Early out if commandlet execution is not allowed
+	if (TextureGraphEngine::BlockCommandlets())
 		return;
 
 	DeviceManagerObj = std::make_unique<DeviceManager>();
@@ -285,6 +292,15 @@ void TextureGraphEngine::SetRunEngine()
 	}
 }
 
+bool TextureGraphEngine::BlockCommandlets()
+{
+	return !CVarAllowTextureGraphInCommandlets.GetValueOnAnyThread()
+	#if WITH_EDITOR
+		&& !(GEditor && FSlateApplication::IsInitialized() && FApp::CanEverRender())
+	#endif
+	;
+}
+
 void TextureGraphEngine::FirstRunInit()
 {
 	check(IsInGameThread());
@@ -295,8 +311,8 @@ void TextureGraphEngine::FirstRunInit()
 	MaterialMgrObj = TStrongObjectPtr<UMaterialManager>(UMaterialManager::CreateNew<UMaterialManager>());
 	
 #if WITH_EDITOR
-	// No need to run during command-let execution
-	if (!GEditor || !FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	// Early out if commandlet execution is not allowed
+	if (TextureGraphEngine::BlockCommandlets())
 	{
 		return;
 	}
@@ -339,8 +355,8 @@ void TextureGraphEngine::Update(float dt)
 
 	// Currently we're only supporting editor only 
 #if WITH_EDITOR
-	// No need to run during command-let execution
-	if (!GEditor || !FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	// Early out if commandlet execution is not allowed
+	if (TextureGraphEngine::BlockCommandlets())
 		return;
 
 	// If engine is destroying then we don't do anything

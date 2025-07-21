@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Profiling/StatGroup.h"
 #include "UObject/StrongObjectPtr.h"
+#include "HAL/IConsoleManager.h"
 
 #include <memory>
 #include <mutex>
@@ -69,7 +70,6 @@ public:
 };
 typedef std::shared_ptr<EngineObserverSource>			EngineObserverSourcePtr;
 typedef std::shared_ptr<FTextureGraphErrorReporter>			ErrorReporterPtr;
-
 
 //////////////////////////////////////////////////////////////////////////
 /// The Engine is supposed to maintain a global state for the application
@@ -166,6 +166,7 @@ public:
 	FORCEINLINE static FTextureGraphErrorReporter*		GetErrorReporter(UMixInterface* MixKey) { return GInstance ? GInstance->ErrorReporters.Find(MixKey)->get() : nullptr; }
 
 	FORCEINLINE static bool								IsRunning() { return GInstance ? GInstance->bRunEngine.load() : false; }
+	static bool											BlockCommandlets();
 };
 
 

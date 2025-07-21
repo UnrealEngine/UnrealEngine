@@ -56,7 +56,7 @@ cti::continuable<int32> Job_ExportAsUAsset::PreExecAsync(ENamedThreads::Type exe
 cti::continuable<int32> Job_ExportAsUAsset::ExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread)
 {
 #if WITH_EDITOR
-	if (!GEditor || !FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	if (TextureGraphEngine::BlockCommandlets())
 		return cti::make_ready_continuable(0);
 
 	UE_LOG(LogData, Log, TEXT("Exporting As UAsset: %s [Width: %d Height: %d]"), *(Setting.Name.ToString()), Setting.Width, Setting.Height);

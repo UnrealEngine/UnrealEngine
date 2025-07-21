@@ -282,7 +282,7 @@ AsyncBool TextureExporter::ExportAsUAsset(UMixInterface* MixObj, const FExportSe
 }
 FExportMapSettings TextureExporter::GetExportSettingsForTarget(FExportSettings& ExportSettings, TiledBlobPtr BlobObj, FName Name)
 {
-	if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	if (TextureGraphEngine::BlockCommandlets())
 		return FExportMapSettings();
 	ExportSettings.PresetName = "ExportAsUAssetPreset";
 	

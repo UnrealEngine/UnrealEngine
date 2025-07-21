@@ -78,7 +78,7 @@ public:
 
 	void OnMapExportDone(FExportMapSettings MapSetting)
 	{
-		if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+		if (TextureGraphEngine::BlockCommandlets())
 			return;
 
 		MapsExported++;
