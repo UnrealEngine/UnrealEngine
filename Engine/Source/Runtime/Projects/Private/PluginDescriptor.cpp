@@ -6,8 +6,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ProjectDescriptor.h"
-#include "JsonUtils/JsonConversion.h"
-#include "RapidJsonPluginLoading.h"
 
 #define LOCTEXT_NAMESPACE "PluginDescriptor"
 
@@ -124,48 +122,26 @@ bool FPluginDescriptor::Load(const FString& FileName, FText& OutFailReason)
 
 bool FPluginDescriptor::Read(const FString& Text, FText* OutFailReason /*= nullptr*/)
 {
-	using namespace UE::Json;
-
 #if WITH_EDITOR
 	CachedJson.Reset();
 	AdditionalFieldsToWrite.Reset();
 	AdditionalFieldsToRemove.Reset();
 #endif // WITH_EDITOR
 
-	TValueOrError<FDocument, FParseError> ParseResult = Parse(Text);
-
 	// Deserialize a JSON object from the string
-	if (ParseResult.HasError())
-	{
-		if (OutFailReason)
-	{
-			*OutFailReason = FText::Format(LOCTEXT("FailedToReadDescriptorFile", "Failed to read file. {0}"), FText::FromString(ParseResult.GetError().CreateMessage(Text)));
-		}
-		return false;
-	}
-
-	FDocument Document = ParseResult.StealValue();
-
-	TOptional<FConstObject> RootObject = GetRootObject(Document);
-	if (RootObject.IsSet())
+	TSharedPtr<FJsonObject> JsonObject = PluginDescriptor::DeserializeJson(Text, OutFailReason);
+	if (JsonObject.IsValid())
 	{
 		// Parse it as a plug-in descriptor
-		if (TOptional<FText> ReadError = UE::Projects::Private::Read(*RootObject, *this))
+		if (Read(*JsonObject.Get(), OutFailReason))
 		{
-			if (OutFailReason)
-		{
-				*OutFailReason = MoveTemp(*ReadError);
-			}			
-			return false;
-		}
-
 #if WITH_EDITOR
-		CachedJson = ConvertRapidJsonToSharedJsonObject(*RootObject);
+			CachedJson = JsonObject;
 			AdditionalFieldsToWrite.Reset();
 			AdditionalFieldsToRemove.Reset();
 #endif // WITH_EDITOR
 			return true;
-
+		}
 	}
 	return false;
 }
@@ -175,15 +151,19 @@ bool FPluginDescriptor::Read(const FString& Text, FText& OutFailReason)
 	return Read(Text, &OutFailReason);
 }
 
-TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPluginDescriptor& Result)
+bool FPluginDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
 {
 	// Read the file version
 	int32 FileVersionInt32;
-	if(!TryGetNumberField(Object, TEXT("FileVersion"), FileVersionInt32))
+	if(!Object.TryGetNumberField(TEXT("FileVersion"), FileVersionInt32))
 	{
-		if(!TryGetNumberField(Object, TEXT("PluginFileVersion"), FileVersionInt32))
+		if(!Object.TryGetNumberField(TEXT("PluginFileVersion"), FileVersionInt32))
 		{
-			return LOCTEXT("InvalidProjectFileVersion", "File does not have a valid 'FileVersion' number.");
+			if (OutFailReason)
+			{
+				*OutFailReason = LOCTEXT("InvalidProjectFileVersion", "File does not have a valid 'FileVersion' number.");
+			}
+			return false;
 		}
 	}
 
@@ -191,149 +171,155 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	EPluginDescriptorVersion PluginFileVersion = (EPluginDescriptorVersion)FileVersionInt32;
 	if ((PluginFileVersion <= EPluginDescriptorVersion::Invalid) || (PluginFileVersion > EPluginDescriptorVersion::Latest))
 	{
+		if (OutFailReason)
+		{
 			const FText ReadVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)PluginFileVersion));
 			const FText LatestVersionText = FText::FromString(FString::Printf(TEXT("%d"), (int32)EPluginDescriptorVersion::Latest));
-		return FText::Format(LOCTEXT("ProjectFileVersionTooLarge", "File appears to be in a newer version ({0}) of the file format that we can load (max version: {1})."), ReadVersionText, LatestVersionText);
+			*OutFailReason = FText::Format(LOCTEXT("ProjectFileVersionTooLarge", "File appears to be in a newer version ({0}) of the file format that we can load (max version: {1})."), ReadVersionText, LatestVersionText);
+		}
+		return false;
 	}
 
 	// Read the other fields
-	TryGetNumberField(Object, TEXT("Version"), Result.Version);
-	TryGetStringField(Object, TEXT("VersionName"), Result.VersionName);
-	TryGetStringField(Object, TEXT("FriendlyName"), Result.FriendlyName);
-	TryGetStringField(Object, TEXT("Description"), Result.Description);
+	Object.TryGetNumberField(TEXT("Version"), Version);
+	Object.TryGetStringField(TEXT("VersionName"), VersionName);
+	Object.TryGetStringField(TEXT("FriendlyName"), FriendlyName);
+	Object.TryGetStringField(TEXT("Description"), Description);
 
-	if (!TryGetStringField(Object, TEXT("Category"), Result.Category))
+	if (!Object.TryGetStringField(TEXT("Category"), Category))
 	{
 		// Category used to be called CategoryPath in .uplugin files
-		TryGetStringField(Object, TEXT("CategoryPath"), Result.Category);
+		Object.TryGetStringField(TEXT("CategoryPath"), Category);
 	}
         
 	// Due to a difference in command line parsing between Windows and Mac, we shipped a few Mac samples containing
 	// a category name with escaped quotes. Remove them here to make sure we can list them in the right category.
-	if (Result.Category.Len() >= 2 && Result.Category.StartsWith(TEXT("\""), ESearchCase::CaseSensitive) && Result.Category.EndsWith(TEXT("\""), ESearchCase::CaseSensitive))
+	if (Category.Len() >= 2 && Category.StartsWith(TEXT("\""), ESearchCase::CaseSensitive) && Category.EndsWith(TEXT("\""), ESearchCase::CaseSensitive))
 	{
-		Result.Category.MidInline(1, Result.Category.Len() - 2, EAllowShrinking::No);
+		Category.MidInline(1, Category.Len() - 2, EAllowShrinking::No);
 	}
 
-	TryGetStringField(Object, TEXT("CreatedBy"), Result.CreatedBy);
-	TryGetStringField(Object, TEXT("CreatedByURL"), Result.CreatedByURL);
-	TryGetStringField(Object, TEXT("DocsURL"), Result.DocsURL);
-	TryGetStringField(Object, TEXT("MarketplaceURL"), Result.MarketplaceURL);
-	TryGetStringField(Object, TEXT("SupportURL"), Result.SupportURL);
-	TryGetStringField(Object, TEXT("EngineVersion"), Result.EngineVersion);
-	TryGetStringField(Object, TEXT("EditorCustomVirtualPath"), Result.EditorCustomVirtualPath);
-	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), Result.SupportedTargetPlatforms);
-	TryGetStringArrayField(Object, TEXT("SupportedPrograms"), Result.SupportedPrograms);
-	TryGetBoolField(Object, TEXT("bIsPluginExtension"), Result.bIsPluginExtension);
+	Object.TryGetStringField(TEXT("CreatedBy"), CreatedBy);
+	Object.TryGetStringField(TEXT("CreatedByURL"), CreatedByURL);
+	Object.TryGetStringField(TEXT("DocsURL"), DocsURL);
+	Object.TryGetStringField(TEXT("MarketplaceURL"), MarketplaceURL);
+	Object.TryGetStringField(TEXT("SupportURL"), SupportURL);
+	Object.TryGetStringField(TEXT("EngineVersion"), EngineVersion);
+	Object.TryGetStringField(TEXT("EditorCustomVirtualPath"), EditorCustomVirtualPath);
+	Object.TryGetStringArrayField(TEXT("SupportedTargetPlatforms"), SupportedTargetPlatforms);
+	Object.TryGetStringArrayField(TEXT("SupportedPrograms"), SupportedPrograms);
+	Object.TryGetBoolField(TEXT("bIsPluginExtension"), bIsPluginExtension);
 
-	if (TOptional<FText> ReadError = ReadArray(Object, TEXT("Modules"), Result.Modules))
+	if (!FModuleDescriptor::ReadArray(Object, TEXT("Modules"), Modules, OutFailReason))
 	{
-		return ReadError;
+		return false;
 	}
 
-	if (TOptional<FText> ReadError = ReadArray(Object, TEXT("LocalizationTargets"), Result.LocalizationTargets))
+	if (!FLocalizationTargetDescriptor::ReadArray(Object, TEXT("LocalizationTargets"), LocalizationTargets, OutFailReason))
 	{
-		return ReadError;
+		return false;
 	}
 
-	TryGetStringField(Object, TEXT("VersePath"), Result.VersePath);
-	TryGetStringField(Object, TEXT("DeprecatedEngineVersion"), Result.DeprecatedEngineVersion);
+	Object.TryGetStringField(TEXT("VersePath"), VersePath);
+	Object.TryGetStringField(TEXT("DeprecatedEngineVersion"), DeprecatedEngineVersion);
 
 	// Read the Verse scope
-	Json::FValue::ConstMemberIterator VerseScopeValue = Object.FindMember(TEXT("VerseScope"));
-	if (VerseScopeValue != Object.MemberEnd() && VerseScopeValue->value.IsString())
+	TSharedPtr<FJsonValue> VerseScopeValue = Object.TryGetField(TEXT("VerseScope"));
+	if (VerseScopeValue.IsValid() && VerseScopeValue->Type == EJson::String)
 	{
-		if (TOptional<EVerseScope::Type> MaybeVerseScope = EVerseScope::FromString(VerseScopeValue->value.GetString()))
+		if (TOptional<EVerseScope::Type> MaybeVerseScope = EVerseScope::FromString(*VerseScopeValue->AsString()))
 		{
-			Result.VerseScope = *MaybeVerseScope;
+			VerseScope = *MaybeVerseScope;
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("PluginWithInvalidVerseScope", "Plugin entry 'VerseScope' specified an unrecognized value '{0}'"), FText::FromString(VerseScopeValue->value.GetString()));
+			if (OutFailReason)
+			{
+				*OutFailReason = FText::Format(LOCTEXT("PluginWithInvalidVerseScope", "Plugin entry 'VerseScope' specified an unrecognized value '{1}'"), FText::FromString(VerseScopeValue->AsString()));
+			}
+			return false;
 		}
 	}
 
 	// Read the Verse version.
-	Json::FValue::ConstMemberIterator VerseVersionValue = Object.FindMember(TEXT("VerseVersion"));
-	if (VerseVersionValue != Object.MemberEnd())
+	TSharedPtr<FJsonValue> VerseVersionValue = Object.TryGetField(TEXT("VerseVersion"));
+	if (VerseVersionValue.IsValid())
 	{
-		if (VerseVersionValue->value.IsInt())
+		uint32 PluginVerseVersion;
+		if (VerseVersionValue->TryGetNumber(PluginVerseVersion))
 		{
-			Result.VerseVersion = VerseVersionValue->value.GetInt();
+			VerseVersion = PluginVerseVersion;
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("PluginWithInvalidVerseVersion", "Plugin entry 'VerseVersion' specified an unrecognized type '{0}'"), FText::FromString(Json::GetValueTypeName(VerseVersionValue->value)));
+			if (OutFailReason)
+			{
+				*OutFailReason = FText::Format(LOCTEXT("PluginWithInvalidVerseVersion", "Plugin entry 'VerseVersion' specified an unrecognized value '{1}'"), FText::FromString(VerseVersionValue->AsString()));
+			}
+			return false;
 		}
 	}
 
-	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
+	Object.TryGetBoolField(TEXT("EnableSceneGraph"), bEnableSceneGraph);
 	
-	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
+	Object.TryGetBoolField(TEXT("EnableVerseAssetReflection"), bEnableVerseAssetReflection);
 
-	TryGetBoolField(Object, TEXT("EnableIAD"), Result.bEnableIAD);
+	Object.TryGetBoolField(TEXT("EnableIAD"), bEnableIAD);
 
 	bool bEnabledByDefault;
-	if(TryGetBoolField(Object, TEXT("EnabledByDefault"), bEnabledByDefault))
+	if(Object.TryGetBoolField(TEXT("EnabledByDefault"), bEnabledByDefault))
 	{
-		Result.EnabledByDefault = bEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled;
+		EnabledByDefault = bEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled;
 	}
 
-	TryGetBoolField(Object, TEXT("CanContainContent"), Result.bCanContainContent);
-	TryGetBoolField(Object, TEXT("CanContainVerse"), Result.bCanContainVerse);
-	TryGetBoolField(Object, TEXT("NoCode"), Result.bNoCode);
-	TryGetBoolField(Object, TEXT("IsBetaVersion"), Result.bIsBetaVersion);
-	TryGetBoolField(Object, TEXT("IsExperimentalVersion"), Result.bIsExperimentalVersion);
-	TryGetBoolField(Object, TEXT("Installed"), Result.bInstalled);
-	TryGetBoolField(Object, TEXT("RequiresBuildPlatform"), Result.bRequiresBuildPlatform);
-	TryGetBoolField(Object, TEXT("Hidden"), Result.bIsHidden);
-	TryGetBoolField(Object, TEXT("Sealed"), Result.bIsSealed);
-	TryGetBoolField(Object, TEXT("ExplicitlyLoaded"), Result.bExplicitlyLoaded);
-	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Result.bHasExplicitPlatforms);
+	Object.TryGetBoolField(TEXT("CanContainContent"), bCanContainContent);
+	Object.TryGetBoolField(TEXT("CanContainVerse"), bCanContainVerse);
+	Object.TryGetBoolField(TEXT("NoCode"), bNoCode);
+	Object.TryGetBoolField(TEXT("IsBetaVersion"), bIsBetaVersion);
+	Object.TryGetBoolField(TEXT("IsExperimentalVersion"), bIsExperimentalVersion);
+	Object.TryGetBoolField(TEXT("Installed"), bInstalled);
+	Object.TryGetBoolField(TEXT("RequiresBuildPlatform"), bRequiresBuildPlatform);
+	Object.TryGetBoolField(TEXT("Hidden"), bIsHidden);
+	Object.TryGetBoolField(TEXT("Sealed"), bIsSealed);
+	Object.TryGetBoolField(TEXT("ExplicitlyLoaded"), bExplicitlyLoaded);
+	Object.TryGetBoolField(TEXT("HasExplicitPlatforms"), bHasExplicitPlatforms);
 
 	bool bCanBeUsedWithUnrealHeaderTool;
-	if(TryGetBoolField(Object, TEXT("CanBeUsedWithUnrealHeaderTool"), bCanBeUsedWithUnrealHeaderTool) && bCanBeUsedWithUnrealHeaderTool)
+	if(Object.TryGetBoolField(TEXT("CanBeUsedWithUnrealHeaderTool"), bCanBeUsedWithUnrealHeaderTool) && bCanBeUsedWithUnrealHeaderTool)
 	{
-		Result.SupportedPrograms.Add(TEXT("UnrealHeaderTool"));
+		SupportedPrograms.Add(TEXT("UnrealHeaderTool"));
 	}
 
-	Result.PreBuildSteps = ReadCustomBuildSteps(Object, TEXT("PreBuildSteps"));
-	Result.PostBuildSteps = ReadCustomBuildSteps(Object, TEXT("PostBuildSteps"));
+	PreBuildSteps.Read(Object, TEXT("PreBuildSteps"));
+	PostBuildSteps.Read(Object, TEXT("PostBuildSteps"));
 
-	if (TOptional<FText> ReadError = ReadArray(Object, TEXT("Plugins"), Result.Plugins))
+	if (!FPluginReferenceDescriptor::ReadArray(Object, TEXT("Plugins"), Plugins, OutFailReason))
 	{
-		return ReadError;
+		return false;
 	}
 
 	// Backwards compatibility support
-	if (TArray<FString> DisallowedPluginNameStrings; TryGetStringArrayField(Object, TEXT("DisallowedPlugins"), DisallowedPluginNameStrings))
+	TArray<FString> DisallowedPluginNameStrings;
+	if (Object.TryGetStringArrayField(TEXT("DisallowedPlugins"), DisallowedPluginNameStrings))
 	{
-		Result.DisallowedPlugins.Reserve(DisallowedPluginNameStrings.Num());
+		DisallowedPlugins.Reserve(DisallowedPluginNameStrings.Num());
 		for (int32 Index = 0; Index < DisallowedPluginNameStrings.Num(); ++Index)
 		{
-			FPluginDisallowedDescriptor& PluginDisallowedDescriptor = Result.DisallowedPlugins.AddDefaulted_GetRef();
+			FPluginDisallowedDescriptor& PluginDisallowedDescriptor = DisallowedPlugins.AddDefaulted_GetRef();
 			PluginDisallowedDescriptor.Name = DisallowedPluginNameStrings[Index];
 		}
 	}
-	else
+	else if (!FPluginDisallowedDescriptor::ReadArray(Object, TEXT("DisallowedPlugins"), DisallowedPlugins, OutFailReason))
 	{
-		if (TOptional<FText> ReadError = ReadArray(Object, TEXT("DisallowedPlugins"), Result.DisallowedPlugins))
-		{
-			return ReadError;
-		}
+		return false;
 	}
 
-	return {};
-}
-
-bool FPluginDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*= nullptr*/)
-{
-	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, OutFailReason);
+	return true;
 }
 
 bool FPluginDescriptor::Read(const FJsonObject& Object, FText& OutFailReason)
 {
-	return UE::Projects::Private::ReadFromDefaultJson(Object, *this, &OutFailReason);
+	return Read(Object, &OutFailReason);
 }
 
 bool FPluginDescriptor::Save(const TCHAR* FileName, FText* OutFailReason /*= nullptr*/) const

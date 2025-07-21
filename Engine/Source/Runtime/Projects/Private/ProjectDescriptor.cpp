@@ -8,8 +8,6 @@
 #include "Serialization/JsonSerializer.h"
 #include "Interfaces/IProjectManager.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
-#include "JsonUtils/JsonConversion.h"
-#include "RapidJsonPluginLoading.h"
 
 #define LOCTEXT_NAMESPACE "ProjectDescriptor"
 
@@ -57,8 +55,6 @@ void FProjectDescriptor::UpdateSupportedTargetPlatforms(const FName& InPlatformN
 
 bool FProjectDescriptor::Load(const FString& FileName, FText& OutFailReason)
 {
-	SCOPED_BOOT_TIMING("FProjectDescriptor::Load")
-
 	// Read the file to a string
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *FileName))
@@ -69,42 +65,28 @@ bool FProjectDescriptor::Load(const FString& FileName, FText& OutFailReason)
 		return false;
 	}
 
-	// grab the characters so we can parse insitu safely (FString API says adding non-terminating zeros can be unsafe so just take the data)
-	TArray<TCHAR> Characters = MoveTemp(FileContents.GetCharArray());
-	TValueOrError<UE::Json::FDocument, UE::Json::FParseError> ParseResult = UE::Json::ParseInPlace(Characters);
-
-	if (ParseResult.HasError())
+	// Deserialize a JSON object from the string
+	TSharedPtr< FJsonObject > Object;
+	TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create(FileContents);
+	if ( !FJsonSerializer::Deserialize(Reader, Object) || !Object.IsValid() )
 	{
-		// have to re-load the file because it was destructively altered
-		ensure(FFileHelper::LoadFileToString(FileContents, *FileName));
-
 		// Do not try to localize these messages, a missing project file usually indicates missing data and an
 		// access to ICU will result in failure that's harder to diagnose
-		OutFailReason = FText::FromString(FString::Printf(TEXT("Failed to read file %s: %s"), *FileName, *ParseResult.GetError().CreateMessage(FileContents)));
+		OutFailReason = FText::FromString(FString::Printf(TEXT("Failed to read file %s"), *FileName));
 		return false;
 	}
 
-	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(ParseResult.GetValue());
-	if (!RootObject.IsSet())
-	{
-		return false;
-	}
-
-	return Read(*RootObject, FPaths::GetPath(FileName), OutFailReason);
+	// Parse it as a project descriptor
+	return Read(*Object.Get(), FPaths::GetPath(FileName), OutFailReason);
 }
 
-bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString& PathToProject, FText& OutFailReason)
+bool FProjectDescriptor::Read(const FJsonObject& Object, const FString& PathToProject, FText& OutFailReason)
 {
-	SCOPED_BOOT_TIMING("FProjectDescriptor::Read")
-
-	using namespace UE::Json;
-	using namespace UE::Projects::Private;
-
 	// Read the file version
 	int32 FileVersionInt32;
-	if(!TryGetNumberField(Object, TEXT("FileVersion"), FileVersionInt32))
+	if(!Object.TryGetNumberField(TEXT("FileVersion"), FileVersionInt32))
 	{
-		if(!TryGetNumberField(Object, TEXT("ProjectFileVersion"), FileVersionInt32))
+		if(!Object.TryGetNumberField(TEXT("ProjectFileVersion"), FileVersionInt32))
 		{
 			OutFailReason = LOCTEXT("InvalidProjectFileVersion", "File does not have a valid 'FileVersion' number.");
 			return false;
@@ -122,45 +104,48 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 	}
 
 	// Read simple fields
-	TryGetStringField(Object, TEXT("EngineAssociation"), EngineAssociation);
-	TryGetStringField(Object, TEXT("Category"), Category);
-	TryGetStringField(Object, TEXT("Description"), Description);
-	TryGetBoolField(Object, TEXT("Enterprise"), bIsEnterpriseProject);
-	TryGetBoolField(Object, TEXT("DisableEnginePluginsByDefault"), bDisableEnginePluginsByDefault);
+	Object.TryGetStringField(TEXT("EngineAssociation"), EngineAssociation);
+	Object.TryGetStringField(TEXT("Category"), Category);
+	Object.TryGetStringField(TEXT("Description"), Description);
+	Object.TryGetBoolField(TEXT("Enterprise"), bIsEnterpriseProject);
+	Object.TryGetBoolField(TEXT("DisableEnginePluginsByDefault"), bDisableEnginePluginsByDefault);
 
 #if WITH_EDITOR
 	ModuleNamesCache.Reset();
 #endif
 
-	if (TOptional<FText> ReadModulesError = ReadArray(Object, TEXT("Modules"), Modules))
+	// Read the modules
+	if(!FModuleDescriptor::ReadArray(Object, TEXT("Modules"), Modules, OutFailReason))
 	{
-		OutFailReason = *ReadModulesError;
 		return false;
 	}
 
-	if (TOptional<FText> ReadPluginsError = ReadArray(Object, TEXT("Plugins"), Plugins))
+	// Read the plugins
+	if(!FPluginReferenceDescriptor::ReadArray(Object, TEXT("Plugins"), Plugins, OutFailReason))
 	{
-		OutFailReason = *ReadPluginsError;
 		return false;
 	}
 
 	// Read the list of additional plugin directories to scan
-	TArray<FString> AdditionalPluginDirectoriesValue;
-	if (TryGetStringArrayField(Object, TEXT("AdditionalPluginDirectories"), AdditionalPluginDirectoriesValue))
+	const TArray< TSharedPtr<FJsonValue> >* AdditionalPluginDirectoriesValue;
+	if (Object.TryGetArrayField(TEXT("AdditionalPluginDirectories"), AdditionalPluginDirectoriesValue))
 	{
 #if WITH_EDITOR || (IS_PROGRAM && WITH_PLUGIN_SUPPORT)
-		for (FString& AdditionalPluginDir : AdditionalPluginDirectoriesValue)
+		for (int32 Idx = 0; Idx < AdditionalPluginDirectoriesValue->Num(); Idx++)
 		{
+			FString AdditionalPluginDir;
+			if ((*AdditionalPluginDirectoriesValue)[Idx]->TryGetString(AdditionalPluginDir))
+			{
 				if (FPaths::IsRelative(AdditionalPluginDir))
 				{
 					AdditionalPluginDir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(PathToProject / AdditionalPluginDir));
 				}
 				AddPluginDirectory(AdditionalPluginDir);
 			}
-
+		}
 #endif //if WITH_EDITOR
 		// If this is a packaged build and there are additional directories, they need to be remapped to the packaged location
-		if (FPlatformProperties::RequiresCookedData() && AdditionalPluginDirectoriesValue.Num() > 0)
+		if (FPlatformProperties::RequiresCookedData() && AdditionalPluginDirectoriesValue->Num() > 0)
 		{
 			AdditionalPluginDirectories.Empty();
 			FString RemappedDir = FPaths::ProjectDir() / TEXT("../RemappedPlugins/");
@@ -174,11 +159,14 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 
 #if WITH_EDITOR
 	// Read the list of additional root directories to scan
-	TArray<FString> AdditionalRootDirectoriesValue;
-	if (TryGetStringArrayField(Object, TEXT("AdditionalRootDirectories"), AdditionalRootDirectoriesValue))
+	const TArray< TSharedPtr<FJsonValue> >* AdditionalRootDirectoriesValue;
+	if (Object.TryGetArrayField(TEXT("AdditionalRootDirectories"), AdditionalRootDirectoriesValue))
 	{
-		for (FString& AdditionalRoot : AdditionalRootDirectoriesValue)
+		for (const TSharedPtr<FJsonValue>& AdditionalRootDirectoryValue : *AdditionalRootDirectoriesValue)
 		{
+			FString AdditionalRoot;
+			if (AdditionalRootDirectoryValue->TryGetString(AdditionalRoot))
+			{
 				if (FPaths::IsRelative(AdditionalRoot))
 				{
 					AdditionalRoot = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(PathToProject / AdditionalRoot));
@@ -186,10 +174,22 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 				AddRootDirectory(AdditionalRoot);
 			}
 		}
+	}
 #endif //if WITH_EDITOR
 
 	// Read the target platforms
-	TryGetStringArrayField(Object, TEXT("TargetPlatforms"), TargetPlatforms);
+	const TArray< TSharedPtr<FJsonValue> > *TargetPlatformsValue;
+	if(Object.TryGetArrayField(TEXT("TargetPlatforms"), TargetPlatformsValue))
+	{
+		for(int32 Idx = 0; Idx < TargetPlatformsValue->Num(); Idx++)
+		{
+			FString TargetPlatform;
+			if((*TargetPlatformsValue)[Idx]->TryGetString(TargetPlatform))
+			{
+				TargetPlatforms.Add(*TargetPlatform);
+			}
+		}
+	}
 
 	// check if the project has directories for extended platforms, and assume support if it does
 	// however, if there were no platforms already listed, then all platforms are supported, and we don't
@@ -220,24 +220,13 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 	}
 
 	// Get the sample name hash
-	TryGetNumberField(Object, TEXT("EpicSampleNameHash"), EpicSampleNameHash);
+	Object.TryGetNumberField(TEXT("EpicSampleNameHash"), EpicSampleNameHash);
 
 	// Read the custom build steps
-	PreBuildSteps = ReadCustomBuildSteps(Object, TEXT("PreBuildSteps"));
-	PostBuildSteps = ReadCustomBuildSteps(Object, TEXT("PostBuildSteps"));
+	PreBuildSteps.Read(Object, TEXT("PreBuildSteps"));
+	PostBuildSteps.Read(Object, TEXT("PostBuildSteps"));
 
 	return true;
-}
-
-bool FProjectDescriptor::Read(const FJsonObject& Object, const FString& PathToProject, FText& OutFailReason)
-{
-	return UE::Projects::Private::ReadFromDefaultJsonHelper(
-		Object,
-		[&PathToProject, &OutFailReason, this](UE::Json::FConstObject Object)
-		{
-			return this->Read(Object, PathToProject, OutFailReason);
-		}
-	);
 }
 
 bool FProjectDescriptor::Save(const FString& FileName, FText& OutFailReason)

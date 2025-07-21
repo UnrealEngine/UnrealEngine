@@ -6,8 +6,6 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 #include "JsonUtils/JsonObjectArrayUpdater.h"
-#include "JsonUtils/JsonConversion.h"
-#include "RapidJsonPluginLoading.h"
 
 #define LOCTEXT_NAMESPACE "LocalizationDescriptor"
 
@@ -111,58 +109,98 @@ FLocalizationTargetDescriptor::FLocalizationTargetDescriptor(FString InName, ELo
 {
 }
 
-TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject InObject, FLocalizationTargetDescriptor& Result)
+bool FLocalizationTargetDescriptor::Read(const FJsonObject& InObject, FText* OutFailReason /*= nullptr*/)
 {
 	// Read the target name
-	if (!TryGetStringField(InObject, TEXT("Name"), Result.Name))
+	TSharedPtr<FJsonValue> NameValue = InObject.TryGetField(TEXT("Name"));
+	if (!NameValue.IsValid() || NameValue->Type != EJson::String)
 	{
-		return LOCTEXT("TargetWithoutAName", "Found a 'Localization Target' entry with a missing 'Name' field");
+		if (OutFailReason)
+		{
+			*OutFailReason = LOCTEXT("TargetWithoutAName", "Found a 'Localization Target' entry with a missing 'Name' field");
 		}
+		return false;
+	}
+	Name = NameValue->AsString();
 
 	// Read the target loading policy
-	FString LoadingPolicyValue;
-	if (TryGetStringField(InObject, TEXT("LoadingPolicy"), LoadingPolicyValue))
+	TSharedPtr<FJsonValue> LoadingPolicyValue = InObject.TryGetField(TEXT("LoadingPolicy"));
+	if (LoadingPolicyValue.IsValid() && LoadingPolicyValue->Type == EJson::String)
 	{
-		Result.LoadingPolicy = ELocalizationTargetDescriptorLoadingPolicy::FromString(*LoadingPolicyValue);
-		if (Result.LoadingPolicy == ELocalizationTargetDescriptorLoadingPolicy::Max)
+		LoadingPolicy = ELocalizationTargetDescriptorLoadingPolicy::FromString(*LoadingPolicyValue->AsString());
+		if (LoadingPolicy == ELocalizationTargetDescriptorLoadingPolicy::Max)
 		{
-			return FText::Format(LOCTEXT("TargetWithInvalidLoadingPolicy", "Localization Target entry '{0}' specified an unrecognized target LoadingPolicy '{1}'"), FText::FromString(Result.Name), FText::FromString(LoadingPolicyValue));
+			if (OutFailReason)
+			{
+				*OutFailReason = FText::Format(LOCTEXT("TargetWithInvalidLoadingPolicy", "Localization Target entry '{0}' specified an unrecognized target LoadingPolicy '{1}'"), FText::FromString(Name), FText::FromString(LoadingPolicyValue->AsString()));
+			}
+			return false;
 		}
 	}
 
 		// Read the target generation policy
-	FString ConfigGenerationPolicyValue;
-	if (TryGetStringField(InObject, TEXT("ConfigGenerationPolicy"), ConfigGenerationPolicyValue))
+	TSharedPtr<FJsonValue> ConfigGenerationPolicyValue = InObject.TryGetField(TEXT("ConfigGenerationPolicy"));
+	if (ConfigGenerationPolicyValue.IsValid() && ConfigGenerationPolicyValue->Type == EJson::String)
 	{
-		Result.ConfigGenerationPolicy = ELocalizationConfigGenerationPolicy::FromString(*ConfigGenerationPolicyValue);
-		if (Result.ConfigGenerationPolicy == ELocalizationConfigGenerationPolicy::Max)
+		ConfigGenerationPolicy = ELocalizationConfigGenerationPolicy::FromString(*ConfigGenerationPolicyValue->AsString());
+		if (ConfigGenerationPolicy == ELocalizationConfigGenerationPolicy::Max)
 		{
-			return FText::Format(LOCTEXT("TargetWithInvalidGenerationPolicy", "Localization Target entry '{0}' specified an unrecognized target GenerationPolicy'{1}'"), FText::FromString(Result.Name), FText::FromString(ConfigGenerationPolicyValue));
+			if (OutFailReason)
+			{
+				*OutFailReason = FText::Format(LOCTEXT("TargetWithInvalidGenerationPolicy", "Localization Target entry '{0}' specified an unrecognized target GenerationPolicy'{1}'"), FText::FromString(Name), FText::FromString(ConfigGenerationPolicyValue->AsString()));
 			}
+			return false;
 		}
+	}
 	// If we can't find the value, GenerationPolicy already defaults to Never so it's ok 
 
-	return {};
-}
-
-bool FLocalizationTargetDescriptor::Read(const FJsonObject& InObject, FText* OutFailReason /*= nullptr*/)
-{
-	return UE::Projects::Private::ReadFromDefaultJson(InObject, *this, OutFailReason);
+	return true;
 }
 
 bool FLocalizationTargetDescriptor::Read(const FJsonObject& InObject, FText& OutFailReason)
 {
-	return UE::Projects::Private::ReadFromDefaultJson(InObject, *this, &OutFailReason);
+	return Read(InObject, &OutFailReason);
 }
 
 bool FLocalizationTargetDescriptor::ReadArray(const FJsonObject& InObject, const TCHAR* InName, TArray<FLocalizationTargetDescriptor>& OutTargets, FText* OutFailReason /*= nullptr*/)
 {
-	return UE::Projects::Private::ReadArrayFromDefaultJson(InObject, InName, OutTargets, OutFailReason);
+	bool bResult = true;
+
+	TSharedPtr<FJsonValue> TargetsArrayValue = InObject.TryGetField(InName);
+	if (TargetsArrayValue.IsValid() && TargetsArrayValue->Type == EJson::Array)
+	{
+		const TArray<TSharedPtr<FJsonValue>>& TargetsArray = TargetsArrayValue->AsArray();
+		for (const TSharedPtr<FJsonValue>& TargetValue : TargetsArray)
+		{
+			if (TargetValue.IsValid() && TargetValue->Type == EJson::Object)
+			{
+				FLocalizationTargetDescriptor Descriptor;
+				if (Descriptor.Read(*TargetValue->AsObject().Get(), OutFailReason))
+				{
+					OutTargets.Add(Descriptor);
+				}
+				else
+				{
+					bResult = false;
+				}
+			}
+			else
+			{
+				if (OutFailReason)
+				{
+					*OutFailReason = LOCTEXT("TargetWithInvalidTargetsArray", "The 'Localization Targets' array has invalid contents and was not able to be loaded.");
+				}
+				bResult = false;
+			}
+		}
+	}
+
+	return bResult;
 }
 
 bool FLocalizationTargetDescriptor::ReadArray(const FJsonObject& InObject, const TCHAR* InName, TArray<FLocalizationTargetDescriptor>& OutTargets, FText& OutFailReason)
 {
-	return UE::Projects::Private::ReadArrayFromDefaultJson(InObject, InName, OutTargets, &OutFailReason);
+	return ReadArray(InObject, InName, OutTargets, &OutFailReason);
 }
 
 void FLocalizationTargetDescriptor::Write(TJsonWriter<>& Writer) const
