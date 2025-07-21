@@ -1157,7 +1157,8 @@ namespace UnrealBuildTool
 
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-feliminate-unused-debug-types
 					// Intel ICX 2024.2 does not have this option, but reports Clang 19, so turn it off here
-					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.bDebugLineTablesOnly)
+					// It also doesn't appear to be supported for Windows Arm64
+					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.bDebugLineTablesOnly && Target.WindowsPlatform.Architecture.bIsX64)
 					{
 						Arguments.Add("-fno-eliminate-unused-debug-types");
 					}
@@ -1420,9 +1421,18 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				// Enable codeview ghash for faster lld links on Clang and Intel
+				if (!Target.WindowsPlatform.Architecture.bIsX64)
+				{
+					// Workaround for compiler error for arm64 & arm64ec : "unknown codeview register Q16_Q17_Q18_Q19"  #jira UE-300337
+					// Use Dwarf instead of CodeView - debugging through VS is not possible
+					Arguments.Add("-gdwarf");
+					Arguments.Add("-gsplit-dwarf");
+					Arguments.Add("-gline-tables-only");
+				}
+				
 				if (Target.WindowsPlatform.bAllowClangLinker)
 				{
+					// Enable codeview ghash for faster lld links on Clang and Intel
 					Arguments.Add("-Xclang -gcodeview-ghash");
 				}
 

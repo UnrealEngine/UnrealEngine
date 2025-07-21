@@ -75,7 +75,7 @@ THIRD_PARTY_INCLUDES_END
 #include <fcntl.h>
 #include <io.h>
 
-#if PLATFORM_COMPILER_CLANG
+#if PLATFORM_COMPILER_CLANG && PLATFORM_CPU_X86_FAMILY
 	#include <cpuid.h>
 #else
 	#include <intrin.h>
@@ -109,7 +109,7 @@ static TAutoConsoleVariable<int32> CVarDriverDetectionMethod(
 	     "  5: Use Windows SetupAPI functions"),
 	ECVF_RenderThreadSafe);
 
-#if PLATFORM_COMPILER_CLANG
+#if PLATFORM_COMPILER_CLANG && PLATFORM_CPU_X86_FAMILY
 	#define UE_CPUID(Info, FunctionID) __cpuid(FunctionID, Info[0], Info[1], Info[2], Info[3]);
 #else
 	#define UE_CPUID(Info, FunctionID) __cpuid(Info, FunctionID);

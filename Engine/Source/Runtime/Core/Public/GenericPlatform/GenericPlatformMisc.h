@@ -1430,7 +1430,7 @@ public:
 #if PLATFORM_CPU_X86_FAMILY
 		_mm_prefetch(static_cast<const char*>(Ptr), _MM_HINT_T0);
 #elif PLATFORM_CPU_ARM_FAMILY
-#	if defined(_MSC_VER)
+#	if PLATFORM_COMPILER_MSVC
 		__prefetch(Ptr);
 #	else
 		__asm__ __volatile__("prfm pldl1keep, [%[ptr]]\n" ::[ptr] "r"(Ptr) : );

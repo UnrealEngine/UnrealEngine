@@ -33,7 +33,7 @@ static constexpr uint32_t ProblematicFloatingPointState = _MM_MASK_MASK | _MM_RO
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__clang__)
 
 // With VC++, there are intrinsics
 #include <intrin.h>
