@@ -12,6 +12,7 @@
 #include <atomic>
 
 class SVerticalBox;
+class SCheckBox;
 class SEditableTextBox;
 class SNotificationList;
 
@@ -38,14 +39,24 @@ public:
 
 private:
 	TSharedRef<SWidget> ConstructConnectPanel();
+	FReply StartUnrealInsightsDirectTrace_OnClicked();
 	FReply Connect_OnClicked();
 
 private:
 	TSharedPtr<UE::Trace::FStoreConnection> TraceStoreConnection;
 
+	TSharedPtr<SEditableTextBox> DirectTracePortTextBox;
+	TSharedPtr<SEditableTextBox> DirectTraceAdditionalParamsTextBox;
 	TSharedPtr<SEditableTextBox> TraceRecorderAddressTextBox;
 	TSharedPtr<SEditableTextBox> RunningInstanceAddressTextBox;
 	TSharedPtr<SEditableTextBox> ChannelsTextBox;
+
+	TSharedPtr<SCheckBox> AutoQuitCheckBox;
+	TSharedPtr<SCheckBox> WaitForSymbolResolverCheckBox;
+	TSharedPtr<SCheckBox> DisableFramerateThrottleCheckBox;
+	TSharedPtr<SCheckBox> InsightsTestCheckBox;
+	TSharedPtr<SCheckBox> NoUICheckBox;
+	TSharedPtr<SCheckBox> DebugToolsCheckBox;
 
 	/** Widget for the non-intrusive notifications. */
 	TSharedPtr<SNotificationList> NotificationList;
