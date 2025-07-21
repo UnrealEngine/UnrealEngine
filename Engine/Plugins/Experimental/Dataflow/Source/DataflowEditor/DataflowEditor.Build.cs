@@ -63,6 +63,8 @@ namespace UnrealBuildTool.Rules
 					"MeshModelingToolsExp",
 					"ModelingComponentsEditorOnly",
 					"ModelingComponents",
+//					"ModelingToolsEditorMode",
+					"PlanarCut",
 					"Projects",
 					"PropertyEditor",
 					"RenderCore",

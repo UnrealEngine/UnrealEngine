@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DataflowRendering/DataflowRenderableTypeInstance.h"
+
+#include "DataflowRendering/DataflowRenderableComponents.h"
+#include "DataflowRendering/DataflowRenderableType.h"
+#include "DataflowRendering/DataflowRenderableTypeRegistry.h"
+
+namespace UE::Dataflow
+{
+	/* static */ void FRenderableTypeInstance::GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FRenderableTypeInstance>& OutRenderableTypeInstances)
+	{
+		OutRenderableTypeInstances.Reset();
+
+		TArray<FDataflowOutput*> Outputs = Node.GetOutputs();
+		for (const FDataflowOutput* Output : Outputs)
+		{
+			if (Output)
+			{
+				const FRenderableTypeRegistry::FRenderableTypes& RenderableTypes = FRenderableTypeRegistry::GetInstance().GetRenderableTypes(Output->GetType());
+				for (const IRenderableType* RenderableType : RenderableTypes)
+				{
+					if (RenderableType  && RenderableType->IsViewModeSupported(ViewMode))
+					{
+						FRenderableTypeInstance RenderableTypeInstance(Context, Node.AsShared(), Output->GetName(), RenderableType);
+						if (RenderableTypeInstance.CanRender())
+						{
+							OutRenderableTypeInstances.Emplace(RenderableTypeInstance);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	bool FRenderableTypeInstance::CanRender() const
+	{
+		return RenderableType ? RenderableType->CanRender(*this) : false;
+	}
+
+	FString FRenderableTypeInstance::GetDisplayName() const
+	{
+		if (RenderableType)
+		{
+			return FString::Format(TEXT("{0}.{1}"), { RenderableType->GetOutputType().ToString(), RenderableType->GetRenderGroup().ToString() });
+		}
+		return { TEXT("-- Unknown --") };
+	}
+
+	void FRenderableTypeInstance::GetPrimitiveComponents(FRenderableComponents& OutComponents) const
+	{
+		if (RenderableType)
+		{
+			RenderableType->GetPrimitiveComponents(*this, OutComponents);
+			if (Node)
+			{
+				Node->OnRenderOutput(EvaluationContext, OutputName, RenderableType->GetRenderGroup(), OutComponents.GetComponents());
+			}
+		}
+	}
+}
