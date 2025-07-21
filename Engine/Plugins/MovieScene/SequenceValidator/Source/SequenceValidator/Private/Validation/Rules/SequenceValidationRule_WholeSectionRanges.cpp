@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Validation/Rules/SequenceValidationRule_WholeSectionRanges.h"
+
+#include "Internationalization/Internationalization.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneSequence.h"
+#include "MovieSceneSequenceVisitor.h"
+#include "Validation/SequenceValidationResult.h"
+
+#define LOCTEXT_NAMESPACE "SequenceValidationRule_WholeSectionRanges"
+
+namespace UE::Sequencer
+{
+
+class FWholeSectionRangeVisitor : public UE::MovieScene::ISequenceVisitor
+{
+	using FSubSequenceSpace = UE::MovieScene::FSubSequenceSpace;
+
+public:
+
+	FWholeSectionRangeVisitor(FSequenceValidationResults& OutResults)
+		: Results(OutResults)
+	{
+	}
+
+	virtual void VisitStartSubSequence(UMovieSceneSubSection* SubSection, const FGuid& ObjectBindingID, const FSubSequenceSpace& LocalSpace) override
+	{
+		CurrentSubSectionTrail.Add(SubSection);
+	}
+
+	virtual void VisitEndSubSequence(UMovieSceneSubSection* SubSection, const FGuid& ObjectBindingID, const FSubSequenceSpace& LocalSpace) override
+	{
+		ensure(CurrentSubSectionTrail.Num() > 0 && CurrentSubSectionTrail.Last() == SubSection);
+		CurrentSubSectionTrail.Pop(EAllowShrinking::No);
+	}
+
+	virtual void VisitSection(UMovieSceneTrack* Track, UMovieSceneSection* Section, const FGuid& ObjectBindingID, const FSubSequenceSpace& LocalSpace) override
+	{
+		UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>();
+		const FFrameRate& DisplayRate = MovieScene->GetDisplayRate();
+		const FFrameRate& TickResolution = MovieScene->GetTickResolution();
+
+		TRange<FFrameNumber> SectionRange = Section->GetRange();
+		if (SectionRange.HasLowerBound())
+		{
+			const FFrameTime StartTime = ConvertFrameTime(SectionRange.GetLowerBoundValue(), TickResolution, DisplayRate);
+			if (StartTime.GetSubFrame() != 0.f)
+			{
+				AddWarning(Section, StartTime);
+			}
+		}
+		if (SectionRange.HasUpperBound())
+		{
+			const FFrameTime EndTime = ConvertFrameTime(SectionRange.GetUpperBoundValue(), TickResolution, DisplayRate);
+			if (EndTime.GetSubFrame() != 0.f)
+			{
+				AddWarning(Section, EndTime);
+			}
+		}
+	}
+
+private:
+
+	void AddWarning(UMovieSceneSection* Section, FFrameTime LocalTime)
+	{
+		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section);
+		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
+		NewResult->SetLocalTime(LocalTime);
+		NewResult->SetUserMessage(LOCTEXT("WholeFrameWarningFmt", "Section bound is not on a whole frame."));
+		Results.AddResult(NewResult);
+	}
+
+private:
+
+	TArray<UMovieSceneSubSection*> CurrentSubSectionTrail;
+	FSequenceValidationResults& Results;
+};
+
+FSequenceValidationRuleInfo FSequenceValidationRule_WholeSectionRanges::MakeRuleInfo()
+{
+	FSequenceValidationRuleInfo RuleInfo;
+	RuleInfo.RuleName = LOCTEXT("RuleName", "Whole Section Ranges");
+	RuleInfo.RuleDescription = LOCTEXT("RuleDescription", "Check that sections start and end on whole frames.");
+	RuleInfo.RuleFactory = FOnCreateSequenceValidationRule::CreateLambda([]() { return MakeShared<FSequenceValidationRule_WholeSectionRanges>(); });
+	return RuleInfo;
+}
+
+void FSequenceValidationRule_WholeSectionRanges::OnRun(const UMovieSceneSequence* InSequence, FSequenceValidationResults& OutResults) const
+{
+	UE::MovieScene::FSequenceVisitParams VisitParams;
+	VisitParams.bVisitRootTracks = true;
+	VisitParams.bVisitObjectBindings = true;
+	VisitParams.bVisitSubSequences = true;
+	VisitParams.bVisitTracks = true;
+	VisitParams.bVisitSections = true;
+
+	FWholeSectionRangeVisitor Visitor(OutResults);
+	UE::MovieScene::VisitSequence(const_cast<UMovieSceneSequence*>(InSequence), VisitParams, Visitor);
+}
+
+}  // namespace UE::Sequencer
+
+#undef LOCTEXT_NAMESPACE
+

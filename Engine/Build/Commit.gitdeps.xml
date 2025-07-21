@@ -84450,6 +84450,12 @@
     <File Name="Engine/Plugins/MovieScene/MovieRenderPipeline/Content/Switch_OFF.png" Hash="d544ab5d4cdec9eee472a1940ade1d3362be9d00" />
     <File Name="Engine/Plugins/MovieScene/MovieRenderPipeline/Content/Switch_ON.png" Hash="f5fe4d4d4e5080e2d8088090e87a0790e659be85" />
     <File Name="Engine/Plugins/MovieScene/MovieRenderPipeline/Content/TabIcon_24x.png" Hash="15eef2bd6a683ce699b6b425f8faec8184165c80" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/SequenceValidation.svg" Hash="2b660befa6fdc25191e713419a0aca661d42b596" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/ValidationResult-Key.png" Hash="4d21c90be3d99542fd1fd4bcc4b0b92d2f5ab9d9" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/ValidationResult-Section.png" Hash="0c06043a092c46b50b4814ce21188d5a1563b266" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/ValidationResult-Sequence.png" Hash="15eef2bd6a683ce699b6b425f8faec8184165c80" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/ValidationResult-Track.png" Hash="f4c07ec649d899a4e9c31aece512a796ac31c2f1" />
+    <File Name="Engine/Plugins/MovieScene/SequenceValidator/Content/Icons/ValidationRule.svg" Hash="c27357cbea4bcfa6667fe403e71701b8acadfc58" />
     <File Name="Engine/Plugins/MovieScene/SequencerScripting/Content/Python/sequencer_anim_examples.py" Hash="eb3b5664bb9664ef320047d747d05741809f0f38" />
     <File Name="Engine/Plugins/MovieScene/SequencerScripting/Content/Python/sequencer_examples.py" Hash="39bc2f0a79d4bc6a36a9dca9c55d5d9f3f3b895c" />
     <File Name="Engine/Plugins/MovieScene/SequencerScripting/Content/Python/sequencer_fbx_examples.py" Hash="b95b252777d17407444a910b6e4dcfd914f4a1c4" />
