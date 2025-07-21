@@ -2014,10 +2014,26 @@ public:
 			, OutErrors(nullptr)
 			, bInRebuildUVChannelData(false)
 			, bInEnforceLightmapRestrictions(false)
-			, bIgnoreBoundsDiff(false)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			bIgnoreBoundsDiff = false;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+#else
+		FBuildParameters() = default;
 #endif
+
+		FBuildParameters(const FBuildParameters& Other)
+		{
+			bInSilent = Other.bInSilent;
+			OutErrors = Other.OutErrors;
+			bInRebuildUVChannelData = Other.bInRebuildUVChannelData;
+			bInEnforceLightmapRestrictions = Other.bInEnforceLightmapRestrictions;
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			bIgnoreBoundsDiff = Other.bIgnoreBoundsDiff;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 
 		// If true will not popup a progress dialog.
 		bool bInSilent = false;
@@ -2032,6 +2048,7 @@ public:
 		bool bInEnforceLightmapRestrictions = false;
 
 		// Whether to avoid outputting a warning if the render data and MeshDescription bounds differ too much.
+		UE_DEPRECATED(5.7, "This option no longer has any effect and will be removed in a future release.")
 		bool bIgnoreBoundsDiff = false;
 	};
 
@@ -2401,7 +2418,7 @@ private:
 	/**
 	 * Complete the static mesh building process - Can't be done in parallel.
 	 */
-	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bIgnoreBoundsDiff, bool bShouldComputeExtendedBounds = true);
+	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds = true);
 
 #if WITH_EDITORONLY_DATA
 	/**
