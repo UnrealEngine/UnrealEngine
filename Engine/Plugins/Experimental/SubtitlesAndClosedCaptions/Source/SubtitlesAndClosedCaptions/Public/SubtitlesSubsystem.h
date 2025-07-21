@@ -75,17 +75,19 @@ protected:
 	TArray<FActiveSubtitle> DelayedSubtitles;
 
 protected:
-	UE_API virtual void AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration);
-	UE_API virtual void MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle);
+	UE_API virtual void AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration, const ESubtitleTiming Timing);
+	UE_API virtual void MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle, const ESubtitleTiming Timing);
 	UE_API virtual void RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle);
 
+private:
+	UE_API void AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtitle);
+
 #if WITH_DEV_AUTOMATION_TESTS
-#if 0 // Temporarily disabling these tests as they have a dangling reference that trips up the static analysis on certain build configurations.
-	friend struct SubtitlesAndClosedCaptions::Test::FMovieSceneSubtitlesTest;
-#endif
-	friend struct SubtitlesAndClosedCaptions::Test::FSubtitlesTest;
+	// These functions are for testing subtitle functionality and aren't intended for general use.
 public:
-	const TArray<FActiveSubtitle>& GetActiveSubtitles() const
+	// GetActiveSubtitles returns the sorted array of queued subtitles. Higher priorities are earlier in the array.
+	// For equally-prioritized subtitles, the oldest one is first in this array.
+	UE_API const TArray<FActiveSubtitle>& GetActiveSubtitles() const
 	{
 		return ActiveSubtitles;
 	}
@@ -102,7 +104,7 @@ public:
 	void TestActivatingDelayedSubtitle(const UAssetUserData& Data)
 	{
 		const USubtitleAssetUserData* Subtitle = CastChecked<const USubtitleAssetUserData>(&Data);
-		MakeDelayedSubtitleActive(Subtitle);
+		MakeDelayedSubtitleActive(Subtitle, ESubtitleTiming::InternallyTimed);
 	}
 #endif
 	//	WITH_DEV_AUTOMATION_TESTS
