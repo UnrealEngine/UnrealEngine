@@ -40,7 +40,6 @@ namespace UnrealBuildTool.Rules
 					"InterchangeCommonParser",
 					"InterchangeMessages",
 					"InterchangeNodes",
-					"MeshConversion",
 					"MeshDescription",
 					"SkeletalMeshDescription",
 					"StaticMeshDescription", 
@@ -49,16 +48,19 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bCompileAgainstEngine)
 			{
+				PrivateDefinitions.Add("WITH_MESH_DESCRIPTION_BUILDER");
+
 				PrivateDependencyModuleNames.AddRange(
 					new string[] {
 						"Engine",
-						"InterchangeEngine"
+						"InterchangeEngine",
+						"MeshConversion",
 					}
 				);
 
 				PrivateIncludePathModuleNames.AddRange(
 					new string[] {
-						"InterchangeImport"
+						"InterchangeImport",
 					}
 				);
 				
