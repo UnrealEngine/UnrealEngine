@@ -38,47 +38,13 @@ namespace UE::K2NodeCallFunction::Private
 		return false;
 	}
 
-	// REMOVE IN 5.9
-	// 
-	// IsMutableContainerFunction and IsMutableContainerInput are used to permit connections between mutable array functions and read-only inputs.
-	// This will eventually become an error, but users might still have content that accidentally modifies read-only arrays.
-	// For now, we'll issue a warning and give them a chance to fix their content.
-
-	static bool IsMutableContainerFunction(UFunction* Function)
-	{
-		check(Function);
-
-		const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-		check(K2Schema);
-
-		return K2Schema->AllowedMutableContainerFunctions.Contains(FAllowedMutableContainerFunction{Function, TEXT("")});
-	}
-
-	static bool IsMutableContainerInput(FName InputName, UFunction* Function)
-	{
-		const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-		check(K2Schema);
-
-		if (const FAllowedMutableContainerFunction* Entry = K2Schema->AllowedMutableContainerFunctions.Find(FAllowedMutableContainerFunction{Function, TEXT("")}))
-		{
-			return (InputName == Entry->ContainerParameterName);
-		}
-
-		return false;
-	}
-
 	static bool FindMatchingReferencedNetOrFieldNotifyPropertyAndPin(TArray<UEdGraphPin*>& RemainingPins, FProperty* FunctionProperty, FProperty*& NetProperty, FProperty*& FieldNotifyProperty, UEdGraphPin*& PropertyObjectPin)
 	{
 		NetProperty = nullptr;
 		FieldNotifyProperty = nullptr;
 		PropertyObjectPin = nullptr;
 
-		const bool bIsValidProperty =
-			(FunctionProperty->HasAllPropertyFlags(CPF_OutParm | CPF_ReferenceParm) && !FunctionProperty->HasAnyPropertyFlags(CPF_ReturnParm | CPF_ConstParm)) ||
-			IsMutableContainerInput(FunctionProperty->GetFName(), FunctionProperty->GetTypedOwner<UFunction>())
-		;
-
-		if (bIsValidProperty)
+		if (UNLIKELY(FunctionProperty->HasAllPropertyFlags(CPF_OutParm | CPF_ReferenceParm) && !FunctionProperty->HasAnyPropertyFlags(CPF_ReturnParm | CPF_ConstParm)))
 		{
 			for (int32 i = 0; i < RemainingPins.Num(); ++i)
 			{
@@ -413,14 +379,7 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 								{
 									if (!Property->HasAnyPropertyFlags(CPF_ConstParm))
 									{
-										if (UE::K2NodeCallFunction::Private::IsMutableContainerFunction(Function))
-										{
-											CompilerContext.MessageLog.Warning(*LOCTEXT("MutatingReadOnlyData_Warning", "Array is changing read-only data @@. This will become an error in a future engine release.").ToString(), (*Term)->SourcePin);
-										}
-										else
-										{
-											CompilerContext.MessageLog.Error(*LOCTEXT("PassReadOnlyReferenceParam_Error", "Cannot pass a read-only variable to a reference parameter @@").ToString(), PinMatch);
-										}
+										CompilerContext.MessageLog.Error(*LOCTEXT("PassReadOnlyReferenceParam_Error", "Cannot pass a read-only variable to a reference parameter @@").ToString(), PinMatch);
 									}
 								}
 								else
@@ -917,17 +876,9 @@ void FKCHandler_CallFunction::Transform(FKismetFunctionContext& Context, UEdGrap
 			RemainingPins.Reserve(Node->Pins.Num());
 			for (UEdGraphPin* Pin : Node->Pins)
 			{
-				const bool bIsMutableContainerInput = 
-					UE::K2NodeCallFunction::Private::IsMutableContainerInput(Pin->GetFName(), Function)
-				;
-
-				const bool bIsNonConstReference =
-					(!Pin->PinType.bIsConst && Pin->PinType.bIsReference) ||
-					bIsMutableContainerInput
-				;
-
 				if (Pin->Direction == EGPD_Input &&
-					bIsNonConstReference &&
+					!Pin->PinType.bIsConst &&
+					Pin->PinType.bIsReference &&
 					Pin->LinkedTo.Num() > 0)
 				{
 					RemainingPins.Add(Pin);

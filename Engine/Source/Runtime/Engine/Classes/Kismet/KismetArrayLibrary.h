@@ -34,7 +34,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@return	The index of the newly added item
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Add", CompactNodeTitle = "ADD", ArrayParm = "TargetArray", ArrayTypeDependentParams = "NewItem", AutoCreateRefTerm = "NewItem"), Category="Utilities|Array")
-	static ENGINE_API int32 Array_Add(UPARAM(ref) TArray<int32>& TargetArray, const int32& NewItem);
+	static ENGINE_API int32 Array_Add(const TArray<int32>& TargetArray, const int32& NewItem);
 
 	/**
 	*Add item to array (unique)
@@ -44,7 +44,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	*@return	The index of the newly added item, or INDEX_NONE if the item is already present in the array
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta = (DisplayName = "Add Unique", CompactNodeTitle = "ADDUNIQUE", ArrayParm = "TargetArray", ArrayTypeDependentParams = "NewItem", AutoCreateRefTerm = "NewItem"), Category = "Utilities|Array")
-	static ENGINE_API int32 Array_AddUnique(UPARAM(ref) TArray<int32>& TargetArray, const int32& NewItem);
+	static ENGINE_API int32 Array_AddUnique(const TArray<int32>& TargetArray, const int32& NewItem);
 
 	/** 
 	 * Shuffle (randomize) the elements of an array
@@ -52,7 +52,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	TargetArray		The array to shuffle
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Shuffle", CompactNodeTitle = "SHUFFLE", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Shuffle(UPARAM(ref) TArray<int32>& TargetArray);
+	static ENGINE_API void Array_Shuffle(const TArray<int32>& TargetArray);
 	
 	/** 
 	 * Shuffle (randomize) the elements of an array from a specific stream of random data, useful for achieving determinism
@@ -61,7 +61,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 * @param	RandomStream	The random stream
 	 */
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Shuffle from Stream", CompactNodeTitle = "SHUFFLE", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_ShuffleFromStream(UPARAM(ref) TArray<int32>& TargetArray, UPARAM(Ref) FRandomStream& RandomStream);
+	static ENGINE_API void Array_ShuffleFromStream(const TArray<int32>& TargetArray, UPARAM(Ref) FRandomStream& RandomStream);
 
 	/** 
 	 * Checks if two arrays are memberwise identical
@@ -80,7 +80,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	SourceArray		The array to add to the target array
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Append Array", CompactNodeTitle = "APPEND", ArrayParm = "TargetArray,SourceArray", ArrayTypeDependentParams = "SourceArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Append(UPARAM(ref) TArray<int32>& TargetArray, const TArray<int32>& SourceArray);
+	static ENGINE_API void Array_Append(const TArray<int32>& TargetArray, const TArray<int32>& SourceArray);
 
 	/* 
 	 *Insert item at the given index into the array.
@@ -90,7 +90,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	Index			The index at which to insert the item into the array
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Insert", CompactNodeTitle = "INSERT", ArrayParm = "TargetArray", ArrayTypeDependentParams = "NewItem", AutoCreateRefTerm = "NewItem"), Category="Utilities|Array")
-	static ENGINE_API void Array_Insert(UPARAM(ref) TArray<int32>& TargetArray, const int32& NewItem, int32 Index);
+	static ENGINE_API void Array_Insert(const TArray<int32>& TargetArray, const int32& NewItem, int32 Index);
 
 
 	/* 
@@ -100,7 +100,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	IndexToRemove	The index into the array to remove from
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Remove Index", CompactNodeTitle = "REMOVE INDEX", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Remove(UPARAM(ref) TArray<int32>& TargetArray, int32 IndexToRemove);
+	static ENGINE_API void Array_Remove(const TArray<int32>& TargetArray, int32 IndexToRemove);
 
 	/* 
 	 *Remove all instances of item from array.
@@ -110,7 +110,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@return	True if one or more items were removed
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Remove Item", CompactNodeTitle = "REMOVE", ArrayParm = "TargetArray", ArrayTypeDependentParams = "Item", AutoCreateRefTerm = "Item"), Category="Utilities|Array")
-	static ENGINE_API bool Array_RemoveItem(UPARAM(ref) TArray<int32>& TargetArray, const int32 &Item);
+	static ENGINE_API bool Array_RemoveItem(const TArray<int32>& TargetArray, const int32 &Item);
 
 	/* 
 	 *Clear an array, removes all content
@@ -118,7 +118,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	TargetArray		The array to clear
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Clear", CompactNodeTitle = "CLEAR", Keywords = "empty", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Clear(UPARAM(ref) TArray<int32>& TargetArray);
+	static ENGINE_API void Array_Clear(const TArray<int32>& TargetArray);
 
 	/* 
 	 *Resize Array to specified size. 
@@ -127,7 +127,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	Size			The new size of the array
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Resize", CompactNodeTitle = "RESIZE", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Resize(UPARAM(ref) TArray<int32>& TargetArray, int32 Size);
+	static ENGINE_API void Array_Resize(const TArray<int32>& TargetArray, int32 Size);
 	
 	/**
 	 * Reverse the elements of an array
@@ -135,7 +135,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	TargetArray		The array to reverse
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta = (DisplayName = "Reverse", CompactNodeTitle = "REVERSE", ArrayParm = "TargetArray"), Category = "Utilities|Array")
-	static ENGINE_API void Array_Reverse(UPARAM(ref) TArray<int32>& TargetArray);
+	static ENGINE_API void Array_Reverse(const TArray<int32>& TargetArray);
 
 	/* 
 	 *Get the number of items in an array
@@ -193,7 +193,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param	bSizeToFit		If true, the array will expand if Index is greater than the current size of the array
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Set Array Elem", ArrayParm = "TargetArray", ArrayTypeDependentParams = "Item", AutoCreateRefTerm = "Item"), Category="Utilities|Array")
-	static ENGINE_API void Array_Set(UPARAM(ref) TArray<int32>& TargetArray, int32 Index, const int32& Item, bool bSizeToFit);
+	static ENGINE_API void Array_Set(const TArray<int32>& TargetArray, int32 Index, const int32& Item, bool bSizeToFit);
 
 	/*
 	 *Swaps the elements at the specified positions in the specified array
@@ -204,7 +204,7 @@ class UKismetArrayLibrary : public UBlueprintFunctionLibrary
 	 *@param    SecondIndex     The index of the other element to be swapped
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(DisplayName = "Swap Array Elements", CompactNodeTitle = "SWAP", ArrayParm = "TargetArray"), Category="Utilities|Array")
-	static ENGINE_API void Array_Swap(UPARAM(ref) TArray<int32>& TargetArray, int32 FirstIndex, int32 SecondIndex);
+	static ENGINE_API void Array_Swap(const TArray<int32>& TargetArray, int32 FirstIndex, int32 SecondIndex);
 
 	/*  
 	 *Finds the index of the first instance of the item within the array
@@ -400,6 +400,7 @@ public:
  
  		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		*(int32*)RESULT_PARAM = GenericArray_Add(ArrayAddr, ArrayProperty, StorageSpace);
 		P_NATIVE_END;
 		InnerProp->DestroyValue(StorageSpace);
@@ -429,6 +430,7 @@ public:
 
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		*(int32*)RESULT_PARAM = GenericArray_AddUnique(ArrayAddr, ArrayProperty, StorageSpace);
 		P_NATIVE_END;
 		InnerProp->DestroyValue(StorageSpace);
@@ -448,6 +450,7 @@ public:
 
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Shuffle(ArrayAddr, ArrayProperty);
 		P_NATIVE_END;
 	}
@@ -470,6 +473,7 @@ public:
 
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_ShuffleFromStream(ArrayAddr, ArrayProperty, RandomStream);
 		P_NATIVE_END;
 	}
@@ -528,6 +532,7 @@ public:
 
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, TargetArrayProperty);
 		GenericArray_Append(TargetArrayAddr, TargetArrayProperty, SourceArrayAddr, SourceArrayProperty);
 		P_NATIVE_END;
 	}
@@ -557,6 +562,7 @@ public:
 		P_GET_PROPERTY(FIntProperty, Index);
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Insert(ArrayAddr, ArrayProperty, StorageSpace, Index);
 		P_NATIVE_END;
 		InnerProp->DestroyValue(StorageSpace);
@@ -577,6 +583,7 @@ public:
 		P_GET_PROPERTY(FIntProperty, Index);
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Remove(ArrayAddr, ArrayProperty, Index);
 		P_NATIVE_END;
 	}
@@ -608,6 +615,7 @@ public:
 		// Bools need to be processed internally by the property so that C++ bool value is properly set.
 		GenericArray_HandleBool(InnerProp, ItemPtr);
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		*(bool*)RESULT_PARAM = GenericArray_RemoveItem(ArrayAddr, ArrayProperty, ItemPtr);
 		P_NATIVE_END;
 
@@ -627,6 +635,7 @@ public:
 		}
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Clear(ArrayAddr, ArrayProperty);
 		P_NATIVE_END;
 	}
@@ -645,6 +654,7 @@ public:
 		P_GET_PROPERTY(FIntProperty, Size);
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Resize(ArrayAddr, ArrayProperty, Size);
 		P_NATIVE_END;
 	}
@@ -805,6 +815,7 @@ public:
 		P_FINISH;
 
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Set(ArrayAddr, ArrayProperty, Index, StorageSpace, bSizeToFit);
 		P_NATIVE_END;
 		InnerProp->DestroyValue(StorageSpace);
@@ -828,6 +839,7 @@ public:
 
 		P_FINISH;
 		P_NATIVE_BEGIN;
+		MARK_PROPERTY_DIRTY(Stack.Object, ArrayProperty);
 		GenericArray_Swap(ArrayAddr, ArrayProperty, First, Second);
 		P_NATIVE_END;
 	}

@@ -659,39 +659,39 @@ void UKismetArrayLibrary::GenericArray_RandomFromStream(void* TargetArray, const
 //////////////////////////////////////////////////////////////////////////
 // Stubs for the UFunctions declared as kismet callable.  These are never actually called...the CustomThunk code calls the appropriate native function with a void* reference to the array
 
-int32 UKismetArrayLibrary::Array_Add(TArray<int32>& TargetArray, const int32& NewItem)
+int32 UKismetArrayLibrary::Array_Add(const TArray<int32>& TargetArray, const int32& NewItem)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 	return 0;
 }
 
-void UKismetArrayLibrary::Array_Shuffle(TArray<int32>& TargetArray)
+void UKismetArrayLibrary::Array_Shuffle(const TArray<int32>& TargetArray)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 }
 
-void UKismetArrayLibrary::Array_Insert(TArray<int32>& TargetArray, const int32& NewItem, int32 Index)
+void UKismetArrayLibrary::Array_Insert(const TArray<int32>& TargetArray, const int32& NewItem, int32 Index)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 }
 
-void UKismetArrayLibrary::Array_Remove(TArray<int32>& TargetArray, int32 IndexToRemove)
+void UKismetArrayLibrary::Array_Remove(const TArray<int32>& TargetArray, int32 IndexToRemove)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 }
 
-bool UKismetArrayLibrary::Array_RemoveItem(TArray<int32>& TargetArray, const int32& IndexToRemove)
+bool UKismetArrayLibrary::Array_RemoveItem(const TArray<int32>& TargetArray, const int32& IndexToRemove)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 	return true;
 }
 
-void UKismetArrayLibrary::Array_Clear(TArray<int32>& TargetArray)
+void UKismetArrayLibrary::Array_Clear(const TArray<int32>& TargetArray)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
@@ -737,13 +737,13 @@ void UKismetArrayLibrary::Array_Get(const TArray<int32>& TargetArray, int32 Inde
 	check(0);
 }
 
-void UKismetArrayLibrary::Array_Set(TArray<int32>& TargetArray, int32 Index, const int32& NewItem, bool bSizeToFit)
+void UKismetArrayLibrary::Array_Set(const TArray<int32>& TargetArray, int32 Index, const int32& NewItem, bool bSizeToFit)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
 }
 
-void UKismetArrayLibrary::Array_Swap(TArray<int32>& TargetArray, int32 First, int32 Second)
+void UKismetArrayLibrary::Array_Swap(const TArray<int32>& TargetArray, int32 First, int32 Second)
 {
 	// We should never hit these!  They're stubs to avoid NoExport on the class.  Call the Generic* equivalent instead
 	check(0);
