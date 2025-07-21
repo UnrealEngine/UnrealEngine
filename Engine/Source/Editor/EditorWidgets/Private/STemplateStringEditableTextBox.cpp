@@ -254,7 +254,7 @@ bool STemplateStringEditableTextBox::ValidateTokenizedText(const FText& InTokeni
 		ErrorMessage = ErrorMessageBuilder.ToText();
 	}
 
-	if (!ErrorMessage.IsEmpty()	&& OnValidateTokenizedText.IsBound())
+	if (ErrorMessage.IsEmpty()	&& OnValidateTokenizedText.IsBound())
 	{
 		OnValidateTokenizedText.Execute(InTokenizedText, ErrorMessage);
 	}
