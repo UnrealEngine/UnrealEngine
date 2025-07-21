@@ -244,6 +244,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DisplayName = "Find Builder By MetaSound"))
 	UE_API UPARAM(DisplayName = "Builder") UMetaSoundBuilderBase* FindBuilderOfDocument(TScriptInterface<const IMetaSoundDocumentInterface> InMetaSound) const;
 
+	/**
+	 * Returns the builder associated with the given MetaSound preset's parent. If bFollowPresetChain is true, continues traversing up the preset chain to return the highest non-preset ancestor.
+	 * Returns nullptr if the given MetaSound is not a preset, or if the parent builder is not yet registered.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DisplayName = "Find Parent Builder of MetaSound Preset"))
+	UE_API UPARAM(DisplayName = "Builder") UMetaSoundBuilderBase* FindParentBuilderOfPreset(TScriptInterface<const IMetaSoundDocumentInterface> InMetaSoundPreset, bool bFollowPresetChain = true);
+
 	// Returns the patch builder manually registered with the MetaSound Builder Subsystem with the provided custom name (if previously registered)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
 	UE_API UPARAM(DisplayName = "Patch Builder") UMetaSoundPatchBuilder* FindPatchBuilder(FName BuilderName);

@@ -1076,6 +1076,63 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindBuilderOfDocument(TScript
 	return FDocumentBuilderRegistry::GetChecked().FindBuilderObject(InMetaSound);
 }
 
+UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(const TScriptInterface<const IMetaSoundDocumentInterface> InMetaSoundPreset, const bool bFollowPresetChain)
+{
+	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
+
+	// Find the builder for the given asset to check if it is a preset.
+	const FDocumentBuilderRegistry& Registry = FDocumentBuilderRegistry::GetChecked();
+	const UMetaSoundBuilderBase* Builder = Registry.FindBuilderObject(InMetaSoundPreset);
+	if (!Builder)
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Could not find builder for MetaSound '%s'."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		return nullptr;
+	}
+
+	if (!Builder->IsPreset())
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s' is not a preset."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		return nullptr;
+	}
+
+	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = Builder->GetReferencedPresetAsset();
+	if (!ParentAsset)
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Could not find referenced preset asset for MetaSound '%s'."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		return nullptr;
+	}
+
+	UMetaSoundBuilderBase* ParentBuilder = Registry.FindBuilderObject(ParentAsset);
+	if (!bFollowPresetChain)
+	{
+		return ParentBuilder;
+	}
+
+	// Follow preset chain to the highest non-preset ancestor
+	TSet<const UObject*> CheckedAssets;
+	while (ParentBuilder && ParentBuilder->IsPreset())
+	{
+		// Check for circular references
+		if (CheckedAssets.Contains(ParentAsset.GetObject()))
+		{
+			return nullptr;
+		}
+
+		CheckedAssets.Add(ParentAsset.GetObject());
+
+		ParentAsset = ParentBuilder->GetReferencedPresetAsset();
+		if (!ParentAsset)
+		{
+			return nullptr;
+		}
+
+		ParentBuilder = Registry.FindBuilderObject(ParentAsset.GetObject());
+	}
+
+	return ParentBuilder;
+}
+
 UMetaSoundPatchBuilder* UMetaSoundBuilderSubsystem::FindPatchBuilder(FName BuilderName)
 {
 	if (UMetaSoundBuilderBase* Builder = FindBuilder(BuilderName))
