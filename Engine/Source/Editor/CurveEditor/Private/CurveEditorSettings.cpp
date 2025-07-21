@@ -8,7 +8,7 @@
 
 UCurveEditorSettings::UCurveEditorSettings()
 {
-	PanningMouseButton = ECurveEditorPanningMouseButton::Right;
+	PanningMouseButton = ECurveEditorPanningMouseButton::RightOrAltMiddle;
 	bAutoFrameCurveEditor = true;
 	bShowBars = true;
 	FrameInputPadding = 50;
@@ -38,6 +38,15 @@ bool UCurveEditorSettings::AllowMousePan(const FPointerEvent& MouseEvent) const
 	{
 		return MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && !MouseEvent.IsAltDown();
 	}
+	else if (PanningMouseButton == ECurveEditorPanningMouseButton::RightOrAltMiddle)
+	{
+		if ((MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && MouseEvent.IsAltDown()) ||
+			(MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && !MouseEvent.IsAltDown()))
+		{
+			return true;
+		}
+		return false;
+	}
 
 	// Default to right mouse button
 	return MouseEvent.GetEffectingButton() == EKeys::RightMouseButton;
@@ -54,6 +63,14 @@ bool UCurveEditorSettings::AllowMouseEdit(const FPointerEvent& MouseEvent) const
 	else if (PanningMouseButton == ECurveEditorPanningMouseButton::Right)
 	{
 		return MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+	}
+	else if (PanningMouseButton == ECurveEditorPanningMouseButton::RightOrAltMiddle)
+	{
+		if (MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && !MouseEvent.IsAltDown())
+		{
+			return true;
+		}
+		return false;
 	}
 
 	// Default to middle mouse button

@@ -25,7 +25,8 @@ UENUM()
 enum class ECurveEditorPanningMouseButton : uint8
 {
 	Right	  UMETA(DisplayName = "Right"),
-	AltMiddle UMETA(DisplayName = "Alt-Middle")
+	AltMiddle UMETA(DisplayName = "Alt-Middle"),
+	RightOrAltMiddle      UMETA(DisplayName = "Right or Alt-Middle")
 };
 
 /** Defines visibility states for the tangents in the curve editor. */
