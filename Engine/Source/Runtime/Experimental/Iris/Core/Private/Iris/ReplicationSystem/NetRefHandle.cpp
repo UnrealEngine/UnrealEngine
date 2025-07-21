@@ -21,6 +21,19 @@ FString FNetRefHandle::ToString() const
 	}
 }
 
+FString FNetRefHandle::ToCompactString() const
+{
+	if (IsCompleteHandle())
+	{
+		const uint32 ReplicationSystemIdToDisplay = GetReplicationSystemId();
+		return FString::Printf(TEXT("%" UINT64_FMT ":%u"), GetId(), ReplicationSystemIdToDisplay);
+	}
+	else
+	{
+		return FString::Printf(TEXT("%" UINT64_FMT ":?"), GetId());
+	}
+}
+
 }
 
 FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const UE::Net::FNetRefHandle& NetRefHandle) 

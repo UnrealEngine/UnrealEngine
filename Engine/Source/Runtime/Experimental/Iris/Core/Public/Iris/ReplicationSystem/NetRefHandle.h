@@ -57,6 +57,7 @@ public:
 	bool operator!=(const FNetRefHandle& Other)const { return Id != Other.Id; }
 
 	IRISCORE_API FString ToString() const;
+	IRISCORE_API FString ToCompactString() const;
 
 	static bool FullCompare(FNetRefHandle A, FNetRefHandle B) { return A.Value == B.Value; }
 	
