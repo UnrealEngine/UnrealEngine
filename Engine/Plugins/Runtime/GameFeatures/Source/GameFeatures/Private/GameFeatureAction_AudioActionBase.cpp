@@ -49,7 +49,11 @@ void UGameFeatureAction_AudioActionBase::OnDeviceDestroyed(Audio::FDeviceId InDe
 {
 	if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 	{
-		RemoveFromDevice(AudioDeviceManager->GetAudioDevice(InDeviceId));
+		FAudioDeviceHandle AudioDeviceHandle = AudioDeviceManager->GetAudioDevice(InDeviceId);
+		if (AudioDeviceHandle.IsValid())
+		{
+			RemoveFromDevice(AudioDeviceHandle);
+		}
 	}
 }
 
