@@ -30,7 +30,7 @@ static FAutoConsoleVariableRef CVarMorphTargetMinBlendWeight(
 	GMorphTargetMaxBlendWeight,
 	TEXT("Maximum value accepted as a morph target blend weight..\n")
 	TEXT("Blend target weights will be checked against this value for validation.Values smaller than this number will be clamped.\n"),
-	ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 namespace UE::SkeletalRender::Settings
