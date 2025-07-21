@@ -2645,3 +2645,28 @@ const int32 FAsyncNetworkPhysicsComponent::SetupRewindData()
 
 	return NumFrames;
 }
+
+namespace UE::NetworkPhysicsUtils
+{
+	int32 GetUpcomingServerFrame_External(UWorld* World)
+	{
+		if (World)
+		{
+			if (FPhysScene* Scene = World->GetPhysicsScene())
+			{
+				if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
+				{
+					int32 ServerFrame = Solver->GetMarshallingManager().GetInternalStep_External();
+					if (APlayerController* PlayerController = World->GetFirstPlayerController())
+					{
+						int32 NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
+						ServerFrame += NetworkPhysicsTickOffset;
+					}
+					return ServerFrame;
+				}
+			}
+		}
+
+		return INDEX_NONE;
+	}
+}

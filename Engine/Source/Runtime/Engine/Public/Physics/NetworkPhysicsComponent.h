@@ -1890,3 +1890,9 @@ private:
 	FDelegateHandle DelegateOnPreProcessInputs_Internal;
 	FDelegateHandle DelegateOnPostProcessInputs_Internal;
 };
+
+namespace UE::NetworkPhysicsUtils
+{
+	// Returns the index of the frame about to be simulated, in the server timeline
+	ENGINE_API int32 GetUpcomingServerFrame_External(UWorld* World);
+}
