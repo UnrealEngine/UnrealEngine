@@ -226,7 +226,6 @@ SRCPanelTreeNode::FMakeNodeWidgetArgs SRCPanelExposedField::CreateEntityWidgetIn
 				.ClearKeyboardFocusOnCommit(true)
 				.Text_Lambda([this] () { return GetPropertyIdText(); })
 				.OnTextCommitted(this, &SRCPanelExposedField::OnPropertyIdTextCommitted)
-				.ForegroundColor(this, &SRCPanelExposedField::GetIdWidgetTextColor)
 			];
 	}
 
@@ -912,16 +911,6 @@ void SRCPanelExposedField::OnPropertyIdTextCommitted(const FText& InText, ETextC
 			}
 		}
 	}
-}
-
-FSlateColor SRCPanelExposedField::GetIdWidgetTextColor() const
-{
-	if (bIsFieldInUse)
-	{
-		return FSlateColor::UseForeground();
-	}
-
-	return FSlateColor::UseSubduedForeground();
 }
 
 void SRCPanelFieldChildNode::Construct(const FArguments& InArgs, const TSharedRef<IDetailTreeNode>& InNode, FRCColumnSizeData InColumnSizeData)

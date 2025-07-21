@@ -117,7 +117,15 @@ struct SRCPanelTreeNode : public SCompoundWidget, public IHasProtocolExtensibili
 	/** Executed when the PropertyId of the node is changed. */
 	FOnPropertyIdRenamed& OnPropertyIdRenamed() { return OnPropertyIdRenamedDelegate; }
 
-	void SetFieldInUse(bool bInFieldInUse) { bIsFieldInUse = bInFieldInUse; }
+	bool IsFieldInUse() const 
+	{ 
+		return bIsFieldInUse; 
+	}
+
+	void SetFieldInUse(bool bInFieldInUse) 
+	{ 
+		bIsFieldInUse = bInFieldInUse; 
+	}
 
 protected:
 	struct FMakeNodeWidgetArgs

@@ -90,6 +90,8 @@ void FRemoteControlPanelStyle::Initialize()
 
 	StyleSet->Set("RemoteControlPanel.GroupRowSelected", new BOX_BRUSH("Common/GroupBorderLight", FMargin(4.0f / 16.0f), NewSelectionColor));
 	StyleSet->Set("RemoteControlPanel.TransparentBorder", new FSlateColorBrush(FColor::Transparent));
+
+	StyleSet->Set("RemoteControlPanel.EntityInUseBorder", new FSlateColorBrush(FStyleColors::SelectInactive.GetSpecifiedColor()));
 	
 	// Toggle Button Style
 	StyleSet->Set("Switch.ToggleOff", new IMAGE_PLUGIN_BRUSH("Icons/Switch_OFF", Icon28x14));

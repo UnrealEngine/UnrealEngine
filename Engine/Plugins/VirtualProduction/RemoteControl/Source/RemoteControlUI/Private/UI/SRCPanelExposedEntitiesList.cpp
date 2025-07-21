@@ -97,6 +97,16 @@ public:
 		FSuperRowType::Construct(SuperArgs, OwnerTableView);
 	}
 
+	virtual const FSlateBrush* GetBorder() const override
+	{
+		if (Entity.IsValid() && Entity->IsFieldInUse() && !IsHovered())
+		{
+			return FRemoteControlPanelStyle::Get()->GetBrush("RemoteControlPanel.EntityInUseBorder");
+		}
+
+		return SMultiColumnTableRow<TSharedPtr<SRCPanelTreeNode>>::GetBorder();
+	}
+
 	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
 		if (Entity.IsValid())
