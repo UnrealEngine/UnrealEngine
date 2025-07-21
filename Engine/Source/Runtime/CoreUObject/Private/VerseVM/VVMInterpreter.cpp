@@ -31,6 +31,7 @@
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
+#include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFloat.h"
@@ -2490,6 +2491,17 @@ class FInterpreter
 			}
 		}
 
+		if constexpr (std::is_same_v<OpType, FOpNewObjectICArchetype>)
+		{
+			// If we fail, take the slow path and swap the cache (LRU).
+			if (Op.CachedArchetype == &Archetype && !bNativeRepresentation)
+			{
+				VValue NewObject = ObjectClass.NewVObjectOfEmergentType(Context, *FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset));
+				DEF(Op.Dest, NewObject);
+				return {FOpResult::Return};
+			}
+		}
+
 		VValue NewObject;
 		if (bNativeRepresentation)
 		{
@@ -2527,7 +2539,15 @@ class FInterpreter
 		}
 		else
 		{
-			NewObject = ObjectClass.NewVObject(Context, Archetype);
+			VEmergentType& EmergentType = ObjectClass.GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, Archetype);
+			NewObject = ObjectClass.NewVObjectOfEmergentType(Context, EmergentType);
+			if constexpr (!std::is_same_v<OpType, FNewObjectSuspensionCaptures> && !std::is_same_v<OpType, FNewObjectICArchetypeSuspensionCaptures>)
+			{
+				Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(&EmergentType);
+				Op.CachedArchetype = &Archetype;
+				StoreStoreFence();
+				Op.Opcode = EOpcode::NewObjectICArchetype;
+			}
 		}
 		DEF(Op.Dest, NewObject);
 
@@ -3165,7 +3185,8 @@ class FInterpreter
 		}
 		else
 		{
-			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type indicates a problem in the codegen!");
+			auto Got = ObjectOperand.ToString(Context, EValueStringFormat::Verse);
+			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type (%hs) indicates a problem in the codegen!", ToCStr(Got));
 		}
 		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when
 		// we first create the native object.
@@ -3467,14 +3488,15 @@ class FInterpreter
 	END_OP_CASE()
 
 // Use when an instruction CreatesNewReturnEffectToken, typically because it is Call-like.
-#define OP_IMPL_CAPTURE_EFFECTS(OpName)                                                                     \
-	BEGIN_OP_CASE(OpName)                                                                                   \
-	{                                                                                                       \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                              \
-		FOpResult Result = OpName##Impl(Op, NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC); \
-		EffectToken.Set(Context, IncomingEffectToken);                                                      \
-		OP_RESULT_HELPER(Result);                                                                           \
-	}                                                                                                       \
+#define OP_IMPL_CAPTURE_EFFECTS(OpName) OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpName##Impl)
+#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl)                                             \
+	BEGIN_OP_CASE(OpName)                                                                             \
+	{                                                                                                 \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                        \
+		FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC); \
+		EffectToken.Set(Context, IncomingEffectToken);                                                \
+		OP_RESULT_HELPER(Result);                                                                     \
+	}                                                                                                 \
 	END_OP_CASE()
 
 #define NEXT_OP(bSuspended, bFailed)   \
@@ -3673,7 +3695,8 @@ class FInterpreter
 
 				OP(RequireConcreteDefaultField)
 
-				OP_IMPL_CAPTURE_EFFECTS(NewObject)
+				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
+				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
 				OP(CreateField)
 				OP(UnifyField)
 				OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
@@ -4155,7 +4178,7 @@ class FInterpreter
 		}
 
 #undef OP_IMPL_THREAD_EFFECTS
-#undef OP_IMPL_CAPTURE_EFFECTS
+#undef OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL
 #undef BEGIN_OP_CASE
 #undef END_OP_CASE
 #undef ENQUEUE_SUSPENSION
@@ -4173,16 +4196,16 @@ class FInterpreter
 	}                                                                    \
 	END_OP_CASE()
 
-#define OP_IMPL_CAPTURE_EFFECTS(OpName)                                                                                                                 \
-	BEGIN_OP_CASE(OpName)                                                                                                                               \
-	{                                                                                                                                                   \
-		FOp* NextPC = nullptr;                                                                                                                          \
-		VValue IncomingEffectToken = GetOperand(Op.EffectToken);                                                                                        \
-		FOpResult Result = OpName##Impl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), BytecodeSuspension.AwaitPC); \
-		Op.EffectToken.Set(Context, IncomingEffectToken);                                                                                               \
-		OP_RESULT_HELPER(Result)                                                                                                                        \
-		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                                 \
-	}                                                                                                                                                   \
+#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl)                                                                                         \
+	BEGIN_OP_CASE(OpName)                                                                                                                         \
+	{                                                                                                                                             \
+		FOp* NextPC = nullptr;                                                                                                                    \
+		VValue IncomingEffectToken = GetOperand(Op.EffectToken);                                                                                  \
+		FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), BytecodeSuspension.AwaitPC); \
+		Op.EffectToken.Set(Context, IncomingEffectToken);                                                                                         \
+		OP_RESULT_HELPER(Result)                                                                                                                  \
+		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                           \
+	}                                                                                                                                             \
 	END_OP_CASE()
 
 #define BEGIN_OP_CASE(Name)                                                                              \
@@ -4304,7 +4327,8 @@ class FInterpreter
 						OP(EndDefaultConstructor)
 						OP(RequireConcreteDefaultField)
 
-						OP_IMPL_CAPTURE_EFFECTS(NewObject)
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
 						OP(CreateField)
 						OP(UnifyField)
 						OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
@@ -4442,6 +4466,7 @@ class FInterpreter
 
 #undef OP_IMPL_THREAD_EFFECTS
 #undef OP_IMPL_CAPTURE_EFFECTS
+#undef OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL
 #undef BEGIN_OP_CASE
 #undef END_OP_CASE
 #undef ENQUEUE_SUSPENSION

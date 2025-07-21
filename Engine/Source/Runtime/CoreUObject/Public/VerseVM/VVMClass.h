@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMShape.h"
@@ -169,6 +170,8 @@ struct VClass : VNamedType
 
 	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
+	/// Allocates a new `VValueObject` of a known emergent type.
+	COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
 
 	COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
 
@@ -278,6 +281,7 @@ private:
 
 	// TODO: (yiliang.siew) This should be a weak map when we can support it in the GC. https://jira.it.epicgames.com/browse/SOL-5312
 	/// This is a cache that allows for fast vending of emergent types based on the fields being overridden.
+	/// When this is made weak, `VProcedure::VisitReferencesImpl` must be updated to keep OpNewObjectICArchetype's cached emergent type alive.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
 
 	/// The in-order list of superclasses that this class inherits from.

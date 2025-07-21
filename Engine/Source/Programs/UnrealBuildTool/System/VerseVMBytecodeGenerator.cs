@@ -1024,12 +1024,18 @@ namespace UnrealBuildTool
 				.Arg("FieldValue", Role.Use)
 				.Suspends();
 
-			Inst("NewObject")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("Archetype", Role.Use)
-				.CapturesEffectToken()
-				.CreatesNewReturnEffectToken()
-				.Suspends();
+			string[] NewObjectOps = ["NewObject", "NewObjectICArchetype"];
+			foreach (string Op in NewObjectOps)
+			{
+				Inst(Op)
+					.Arg("Dest", Role.UnifyDef)
+					.Arg("Archetype", Role.Use)
+					.Const("CachedArchetype", "VArchetype*", "nullptr")
+					.Const("EmergentTypeOffset", "uint32", "0")
+					.CapturesEffectToken()
+					.CreatesNewReturnEffectToken()
+					.Suspends();
+			}
 
 			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction", "LoadFieldICAccessor"];
 			foreach (string Op in LoadFieldOps)
@@ -1139,4 +1145,3 @@ namespace UnrealBuildTool
 		}
 	}
 }
-

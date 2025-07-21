@@ -263,7 +263,12 @@ VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArche
 	V_DIE_IF(IsNativeRepresentation());
 
 	VEmergentType& NewEmergentType = GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, InArchetype);
-	VValueObject& NewObject = VValueObject::NewUninitialized(Context, NewEmergentType);
+	return NewVObjectOfEmergentType(Context, NewEmergentType);
+}
+
+VValueObject& VClass::NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType)
+{
+	VValueObject& NewObject = VValueObject::NewUninitialized(Context, EmergentType);
 
 	if (Kind == EKind::Struct)
 	{
