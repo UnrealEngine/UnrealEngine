@@ -470,4 +470,7 @@ private:
 
 	// After a client connects to the proxy increment the value of PrimaryGameServerForNextClient.
 	bool bCyclePrimaryGameServer = false;
+
+	// As a client connects to the proxy, randomize PrimaryGameServerForNextClient to one of the known game servers.
+	bool bRandomizePrimaryGameServerForNextClient = false;
 };

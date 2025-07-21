@@ -218,6 +218,12 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 	// The NMT_Join message received by a proxy connection should trigger a connection to the backend game servers.
 	if (MessageType == NMT_Join)
 	{
+		if (ProxyNetDriver->bRandomizePrimaryGameServerForNextClient)
+		{
+			ProxyNetDriver->PrimaryGameServerForNextClient = FMath::RandHelper(ProxyNetDriver->GetGameServerConnectionCount());
+			ProxyNetDriver->bRandomizePrimaryGameServerForNextClient = false;
+		}
+
 		// For now, the primary game server is always the first registered game server.
 		for (int32 Index = 0; Index < ProxyNetDriver->GetGameServerConnectionCount(); Index++)
 		{
@@ -711,7 +717,14 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	FString ClientPrimaryGameServer;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ProxyClientPrimaryGameServer="), ClientPrimaryGameServer))
 	{
-		PrimaryGameServerForNextClient = FCString::Atoi(ToCStr(ClientPrimaryGameServer));
+		if (ClientPrimaryGameServer.Equals(TEXT("random"), ESearchCase::IgnoreCase))
+		{
+			bRandomizePrimaryGameServerForNextClient = true;
+		}
+		else
+		{
+			PrimaryGameServerForNextClient = FCString::Atoi(ToCStr(ClientPrimaryGameServer));
+		}
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("ProxyCyclePrimaryGameServer")))

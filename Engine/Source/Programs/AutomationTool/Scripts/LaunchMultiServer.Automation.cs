@@ -263,8 +263,8 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		[CommandLine, Help("ProxyBotCount=##", "Specify how many bots to launch PER SERVER in client=proxy mode")]
 		public int ProxyBotCount = 0;
 
-		[CommandLine, Help("ProxyClientPrimary=##", "Specify which game server to prefer as the initial proxy connection")]
-		public int ProxyClientPrimary = -1;
+		[CommandLine, Help("ProxyClientPrimary=##", "Specify which game server to prefer as the initial proxy connection, as an integer or the string \"random\"")]
+		public string ProxyClientPrimary = "";
 
 		[CommandLine, Help("ProxyCyclePrimary", "Specify that each subsequent proxy client should choose a different server")]
 		public bool ProxyCyclePrimary = false;
@@ -537,7 +537,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				CommonProxyServerArgs += $" -ProxyGameServers={string.Join(',', AllGameServerAddresses).TrimEnd(',')}";
 			}
 
-			if (ProxyClientPrimary > 0)
+			if (ProxyClientPrimary.Length > 0)
 			{
 				CommonProxyServerArgs += $" -ProxyClientPrimaryGameServer={ProxyClientPrimary}";
 			}
