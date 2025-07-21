@@ -645,7 +645,9 @@ void FWaveformEditor::UpdateTransformations()
 
 void FWaveformEditor::UpdateRenderElements()
 {
+	check(SoundWave);
 	WaveformView.DataProvider->UpdateRenderElements();
+	TransformationChainConfig = SoundWave->UpdateTransformations();
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
