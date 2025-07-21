@@ -26,7 +26,7 @@ namespace UE::Interchange::Private
 			if (!ensure(TransformNode))
 			{
 				UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
-				Message->Text = LOCTEXT("NodeAllocationError", "Unable to allocate a node when importing FBX.");
+				Message->Text = LOCTEXT("TransformNodeAllocationError", "Unable to allocate a node when importing FBX.");
 				return nullptr;
 			}
 			NodeContainer.SetupNode(TransformNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);

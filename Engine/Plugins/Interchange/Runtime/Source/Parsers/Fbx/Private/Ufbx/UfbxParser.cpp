@@ -286,11 +286,11 @@ bool FUfbxParser::FetchTexturePayload(const FString& PayloadKey, TOptional<TArra
 			return false;
 		}
 
-		AddMessage<UInterchangeResultError_Generic>()->Text = LOCTEXT("CannotRetrievePayload", "Cannot retrieve payload; FUfbxParser::FetchTexturePayload was called with non-texture payload key.");
+		AddMessage<UInterchangeResultError_Generic>()->Text = LOCTEXT("CannotRetrieveTexturePayloadNonTextureKey", "Cannot retrieve payload; FUfbxParser::FetchTexturePayload was called with non-texture payload key.");
 	}
 	else
 	{
-		AddMessage<UInterchangeResultError_Generic>()->Text = LOCTEXT("CannotRetrievePayload", "Cannot retrieve payload; FUfbxParser::FetchTexturePayload - payload key doesn't have any context.");
+		AddMessage<UInterchangeResultError_Generic>()->Text = LOCTEXT("CannotRetrieveTexturePayloadNoContext", "Cannot retrieve payload; FUfbxParser::FetchTexturePayload - payload key doesn't have any context.");
 	}
 
 	return false;
