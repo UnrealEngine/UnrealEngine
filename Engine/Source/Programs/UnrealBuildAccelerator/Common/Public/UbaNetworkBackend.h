@@ -54,6 +54,9 @@ namespace uba
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) = 0;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) = 0;
 
+		// Set priority of connection
+		virtual void SetPriority(void* connection) = 0;
+
 		// Start listen on port/ip.
 		using ListenConnectedFunc = Function<bool(void* connection, const sockaddr& remoteSocketAddr)>;
 		virtual bool StartListen(Logger& logger, u16 port, const tchar* ip, const ListenConnectedFunc& connectedFunc) = 0;

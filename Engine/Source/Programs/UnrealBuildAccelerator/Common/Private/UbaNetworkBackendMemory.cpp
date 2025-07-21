@@ -146,6 +146,10 @@ namespace uba
 		// Not implemented
 	}
 
+	void NetworkBackendMemory::SetPriority(void* connection)
+	{
+	}
+
 	bool NetworkBackendMemory::StartListen(Logger& logger, u16 port, const tchar* ip, const ListenConnectedFunc& connectedFunc)
 	{
 		SCOPED_WRITE_LOCK(m_connectedFuncLock, l);
