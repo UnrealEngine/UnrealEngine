@@ -75,6 +75,9 @@ public:
 
 	/** Whether this pass allows other passes to be composited on it. */
 	virtual bool GetAllowsCompositing() const { return true; }
+
+	/** Whether lossless compression must be forced on for this node. */
+	virtual bool GetForceLosslessCompression() const { return false; }
 	
 	/** Are we using high resolution tiling? */
 	virtual bool GetEnableHighResolutionTiling() const { return false; }
@@ -90,6 +93,7 @@ public:
 	
 	/** If using high resolution tiling, do we keep a unique scene view history for each tile? */
 	virtual bool GetEnableHistoryPerTile() const { return false; }
+
 protected:
 	// Note: Since *individual* show flags are overridden instead of the entire ShowFlags property, manually set to
 	// overridden so the traversal picks the changes up (otherwise they will be ignored).

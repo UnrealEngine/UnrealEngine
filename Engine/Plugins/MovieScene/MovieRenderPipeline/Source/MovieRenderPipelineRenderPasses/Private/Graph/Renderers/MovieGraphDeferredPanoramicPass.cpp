@@ -682,6 +682,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					SampleState.OverscanFraction = 0.f;
 					SampleState.CropRectangle = FIntRect(0, 0, DesiredOutputResolution.X, DesiredOutputResolution.Y); // ToDo: Output resolution will be forced to a 2:1 ratio but this currently respects what the user put in.
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
+					SampleState.bForceLosslessCompression = ParentNodeThisFrame->GetForceLosslessCompression();
 					SampleState.bAllowsCompositing = ParentNodeThisFrame->GetAllowsCompositing();
 					SampleState.SceneCaptureSource = SceneCaptureSource;
 					SampleState.CompositingSortOrder = 10;

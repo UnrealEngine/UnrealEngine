@@ -37,6 +37,7 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 		NewPass.Material = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(MaterialPath));
 		NewPass.bEnabled = false;
 		NewPass.bHighPrecisionOutput = MaterialPath.Equals(DefaultDepthAsset);
+		NewPass.bUseLosslessCompression = true;
 	}
 }
 

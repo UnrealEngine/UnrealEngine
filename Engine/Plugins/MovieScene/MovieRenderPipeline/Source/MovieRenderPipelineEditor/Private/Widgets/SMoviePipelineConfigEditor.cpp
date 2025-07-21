@@ -3,6 +3,7 @@
 #include "Widgets/SMoviePipelineConfigEditor.h"
 
 #include "MoviePipelineConsoleVariableSetting.h"
+#include "MoviePipelineDeferredPasses.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelineSetting.h"
 #include "MoviePipelineQueue.h"
@@ -37,14 +38,15 @@
 #include "ScopedTransaction.h"
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
-#include "FrameNumberDetailsCustomization.h"
 #include "IDetailCustomization.h"
 #include "Editor.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 
+#include "FrameNumberDetailsCustomization.h"
 #include "Customizations/ConsoleVariableSettingCustomization.h"
+#include "Customizations/PostProcessPassCustomization.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineEditor"
 
@@ -409,6 +411,7 @@ void SMoviePipelineConfigEditor::UpdateDetails()
 		{
 			TSharedRef<IDetailsView> Details = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 			Details->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FFrameNumberDetailsCustomization::MakeInstance, NumericTypeInterface));
+			Details->RegisterInstancedCustomPropertyTypeLayout(FMoviePipelinePostProcessPass::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(FPostProcessPassCustomization_MRQ::MakeInstance));
 			Details->RegisterInstancedCustomPropertyLayout(UMoviePipelineOutputSetting::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(FOutputFormatDetailsCustomization::MakeInstance, SharedThis(this)));
 			Details->RegisterInstancedCustomPropertyLayout(UMoviePipelineConsoleVariableSetting::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(FConsoleVariablesSettingDetailsCustomization::MakeInstance));
 

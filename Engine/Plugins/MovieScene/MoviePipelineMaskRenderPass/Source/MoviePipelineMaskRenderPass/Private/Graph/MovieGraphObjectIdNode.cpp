@@ -40,6 +40,12 @@ bool UMovieGraphObjectIdNode::GetAllowsCompositing() const
 	return false;
 }
 
+bool UMovieGraphObjectIdNode::GetForceLosslessCompression() const
+{
+	// Object ID data is highly sensitive to lossy compression; it should always use lossless compression.
+	return true;
+}
+
 #if WITH_EDITOR
 FText UMovieGraphObjectIdNode::GetNodeTitle(const bool bGetDescriptive) const
 {

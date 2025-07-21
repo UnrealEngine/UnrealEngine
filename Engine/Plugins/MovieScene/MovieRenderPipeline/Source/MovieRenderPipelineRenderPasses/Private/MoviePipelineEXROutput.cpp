@@ -126,8 +126,26 @@ void FEXRImageWriteTask::OnAbandoned()
 	}
 }
 
-bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolution, const TArray<FImagePixelData*>& InLayers, const FString& InPartName, FEXRPart& OutPart, TArray<TUniquePtr<FImagePixelData>>& OutQuantizedLayers)
+bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolution, const TArray<FImagePixelData*>& InLayers, const EEXRCompressionFormat CompressionType, const FString& InPartName, FEXRPart& OutPart, TArray<TUniquePtr<FImagePixelData>>& OutQuantizedLayers)
 {
+	// Generate the header that's either used for the entire file, or per-layer in multi-part EXRs.
+	auto GenerateHeader = [this, &InPartName]
+		(const IMATH_NAMESPACE::Box2i& InDisplayWindow, const IMATH_NAMESPACE::Box2i& InDataWindow, const Imf::Compression CompressionType) -> Imf::Header
+	{
+		Imf::Header Header(InDisplayWindow, InDataWindow, 1, Imath::V2f(0, 0), 1, Imf::LineOrder::INCREASING_Y, CompressionType);
+
+		if (bMultipart)
+		{
+			Header.setName(TCHAR_TO_ANSI(*InPartName));
+			Header.setType("scanlineimage");
+		}
+
+		// Add all of the `FileMetadata` metadata into the header.
+        AddFileMetadata(Header);
+
+		return Header;
+	};
+	
 	bool bSuccess = false;
 
 	OutPart.Scanlines = bPadToDataWindowSize ? Height : Resolution.Y;
@@ -159,16 +177,7 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 	IMATH_NAMESPACE::Box2i DisplayWindow = IMATH_NAMESPACE::Box2i(IMATH_NAMESPACE::V2i(0, 0),IMATH_NAMESPACE::V2i(DisplayWindowRes.X - 1, DisplayWindowRes.Y - 1));
 
 	static_assert(static_cast<uint8>(EEXRCompressionFormat::Max) == Imf::Compression::NUM_COMPRESSION_METHODS);
-	Imf::Compression FileCompression = static_cast<Imf::Compression>(Compression);
-
-	OutPart.Header = Imf::Header(DisplayWindow, DataWindow, 1, Imath::V2f(0, 0), 1, Imf::LineOrder::INCREASING_Y, FileCompression);
-
-	// Multi-part headers need unique names and need their type specified
-	if (bMultipart)
-	{
-		OutPart.Header.setName(TCHAR_TO_ANSI(*InPartName));
-		OutPart.Header.setType("scanlineimage");
-	}
+	Imf::Compression FileCompression = static_cast<Imf::Compression>(CompressionType);
 	
 	// If using lossy compression, specify the compression level in the header per exr spec.
 	if (FileCompression == Imf::Compression::DWAA_COMPRESSION ||
@@ -177,8 +186,7 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 		FileMetadata.Add("dwaCompressionLevel", CompressionLevel);
 	}
 
-	// Insert our key-value pair metadata (if any, can be an arbitrary set of key/value pairs)
-	AddFileMetadata(OutPart.Header);
+	OutPart.Header = GenerateHeader(DisplayWindow, DataWindow, FileCompression);
 
 	if (ColorSpaceChromaticities.Num() > 0)
 	{
@@ -310,11 +318,17 @@ bool FEXRImageWriteTask::WriteToDisk()
 		
 		if (bMultipart)
 		{
-			for (TUniquePtr<FImagePixelData>& Layer : Layers)
+			for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 			{
 				FEXRPart Part;
+				TUniquePtr<FImagePixelData>& Layer = Layers[LayerIndex];
 				FString PartName = LayerNames.Contains(Layer.Get()) ? LayerNames[Layer.Get()] : TEXT("FinalImage");
-				if (!GenerateFilePartsForResolution(Layer->GetSize(), { Layer.Get() }, PartName, Part, QuantizedLayers))
+
+				// Override the compression level for the layer if requested.
+				const bool bUsingPerLayerCompressionType = CompressionByLayer.Num() == Layers.Num();
+				const EEXRCompressionFormat LayerCompressionType = bUsingPerLayerCompressionType ? CompressionByLayer[LayerIndex] : Compression;
+				
+				if (!GenerateFilePartsForResolution(Layer->GetSize(), { Layer.Get() }, LayerCompressionType, PartName, Part, QuantizedLayers))
 				{
 					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("There was an error writing layer '%s' to the EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch."), *LayerNames[Layer.Get()]);
 					bSuccess = false;
@@ -329,7 +343,8 @@ bool FEXRImageWriteTask::WriteToDisk()
 			FEXRPart Part;
 			TArray<FImagePixelData*> LayerRawPtrs;
 			Algo::Transform(Layers, LayerRawPtrs, [](const TUniquePtr<FImagePixelData>& Layer) { return Layer.Get(); });
-			if (!GenerateFilePartsForResolution(FIntPoint(Width, Height), LayerRawPtrs, TEXT("FinalImage"), Part, QuantizedLayers))
+			
+			if (!GenerateFilePartsForResolution(FIntPoint(Width, Height), LayerRawPtrs, Compression, TEXT("FinalImage"), Part, QuantizedLayers))
 			{
 				bSuccess = false;
 			}

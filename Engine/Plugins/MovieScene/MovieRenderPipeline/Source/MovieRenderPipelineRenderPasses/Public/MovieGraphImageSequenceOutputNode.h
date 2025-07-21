@@ -105,6 +105,7 @@ public:
 		OutputFormat = EImageFormat::EXR;
 		bQuantizeTo8Bit = false;
 		Compression = EEXRCompressionFormat::PIZ;
+		LosslessCompression = EEXRCompressionFormat::PIZ;
 	}
 
 #if WITH_UNREALEXR
@@ -144,11 +145,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_Compression : 1;
 	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_LosslessCompression : 1;
+	
 	/**
-	 * Which compression method should the resulting EXR file be compressed with.
+	 * The type of compression the EXR file should be compressed with. This compression method will be applied to all layers unless the data in
+	 * a layer has been flagged as needing lossless compression. See "Lossless Compression" for more details.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_Compression"), Category = "EXR")
 	EEXRCompressionFormat Compression;
+
+	/**
+	 * The type of lossless compression that should be used when a render pass is either forced to use lossless (eg, Object ID), or when the pass
+	 * has been flagged to need lossless (eg, Post Process Material passes can opt-in to lossless).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_LosslessCompression", ValidEnumValues="None,RLE,ZIPS,ZIP,PIZ"), Category = "EXR")
+	EEXRCompressionFormat LosslessCompression;
 
 protected:
 
@@ -196,7 +208,6 @@ public:
 	{
 		// Multi-layer default excludes {layer_name}.
 		FileNameFormat = TEXT("{sequence_name}.{frame_number}");
-		bMultipart = false;
 	}
 
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const override
@@ -281,9 +292,12 @@ public:
 	 * Indicates whether the exr file should be written as a multi-part exr file, which supports having different image types and resolutions for each layer.
 	 * Multi-part EXRs are a feature of EXR 2.0 and may not be supported by all software. If the console variable 'MoviePipeline.PadLayersForMultiPartEXR' is enabled,
 	 * then all parts of the multi-part EXR will be padded to match the data window of the largest layer, as some software does not support different data window sizes.
+	 *
+	 * Note that multi-part will be forced on if layers are using more than one compression type (this can happen if rendering a beauty pass using lossy
+	 * compression, and Object IDs using lossless compression, for example).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EXR", meta=(EditCondition="bOverride_bMultiPart"))
-	bool bMultipart = false;
+	bool bMultipart = true;
 };
 
 /**

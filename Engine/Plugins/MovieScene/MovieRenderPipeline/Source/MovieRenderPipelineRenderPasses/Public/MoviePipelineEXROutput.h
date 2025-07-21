@@ -87,8 +87,17 @@ public:
 	/** True if this task is allowed to overwrite an existing file, false otherwise. */
 	bool bOverwriteFile;
 	
-	/** Compression method used for the resulting EXR files. */
+	/**
+	 * Compression method used for the resulting EXR files. Applies to all layers, but per-layer compression can be specified in
+	 * `CompressionByLayer` if needed.
+	 */
 	EEXRCompressionFormat Compression;
+
+	/**
+	 * Controls the compression per layer. Only used if `bMultiPart` is true. Takes precedence over `Compression`, but is ignored if this array is
+	 * either empty, or its size does not match the number of layers given in `Layers`.
+	 */
+	TArray<EEXRCompressionFormat> CompressionByLayer;
 
 	/** When using a lossy compression format, what is the base-error (CompressionLevel/100000) */
 	int32 CompressionLevel;
@@ -154,7 +163,7 @@ private:
 	};
 
 	/** Generates EXR file parts (header, framebuffer, etc) for the specified layers at the specified resolution */
-	bool GenerateFilePartsForResolution(const FIntPoint& Resolution, const TArray<FImagePixelData*>& InLayers, const FString& InPartName, FEXRPart& OutPart, TArray<TUniquePtr<FImagePixelData>>& OutQuantizedLayers);
+	bool GenerateFilePartsForResolution(const FIntPoint& Resolution, const TArray<FImagePixelData*>& InLayers, const EEXRCompressionFormat CompressionType, const FString& InPartName, FEXRPart& OutPart, TArray<TUniquePtr<FImagePixelData>>& OutQuantizedLayers);
 	
 	/**
 	 * Run the task, attempting to write out the raw data using the currently specified parameters
@@ -228,5 +237,4 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EXR")
 	bool bMultipart;
-
 };

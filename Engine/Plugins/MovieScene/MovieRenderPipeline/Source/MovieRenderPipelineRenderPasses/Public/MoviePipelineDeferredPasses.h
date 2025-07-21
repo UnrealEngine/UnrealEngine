@@ -43,6 +43,13 @@ public:
 	/** Request output to be 32-bit, usually for data exports. Note that scene color precision is still defined by r.SceneColorFormat.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", DisplayName="Use High Precision (32-bit) Output")
 	bool bHighPrecisionOutput = false;
+
+	/**
+	 * Whether this pass should use lossless compression in formats that support it. Should usually be turned on for passes that need a highly
+	 * accurate representation of the data (eg, depth).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bUseLosslessCompression = false;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

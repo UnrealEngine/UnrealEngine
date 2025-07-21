@@ -23,6 +23,21 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphImageSequenceOutputNode)
 
+/*
+ * Log a message once per render.
+ *
+ * Note that the arguments to this are the same as for UE_LOG, but also takes an additional `Identifier`. The identifier is what uniquely identifies
+ * this specific message within the current SCOPE (identifiers are NOT unique across scopes, so the same log message will be logged more than once per
+ * render if it appears in different scopes).
+ */
+#define MRG_LOG_ONCE_PER_RENDER(Identifier, LogCategory, LogVerbosity, LogFormat, ...)							\
+	static UWorld* PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) = nullptr;									\
+	if (PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) != MoviePipeline::FindCurrentWorld())					\
+	{																											\
+		PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) = MoviePipeline::FindCurrentWorld();					\
+		UE_LOG(LogCategory, LogVerbosity, LogFormat, ##__VA_ARGS__);											\
+	}																											\
+
 UMovieGraphImageSequenceOutputNode::UMovieGraphImageSequenceOutputNode()
 {
 	ImageWriteQueue = &FModuleManager::Get().LoadModuleChecked<IImageWriteQueueModule>("ImageWriteQueue").GetWriteQueue();
@@ -426,8 +441,11 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 		}
 
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+
+		// The pass may be need to be written out with lossless compression (eg, Object ID forces this on).
+		const EEXRCompressionFormat CompressionType = Payload->bForceLosslessCompression ? ParentNode->LosslessCompression : ParentNode->Compression;
 		
-		TUniquePtr<FEXRImageWriteTask> ImageWriteTask = CreateImageWriteTask(FileName, ParentNode->Compression);
+		TUniquePtr<FEXRImageWriteTask> ImageWriteTask = CreateImageWriteTask(FileName, CompressionType);
 		
 		PrepareTaskGlobalMetadata(*ImageWriteTask, InRawFrameData, ResolvedFormatArgs.FileMetadata);
 
@@ -503,6 +521,12 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 
 void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask)
 {
+	auto GetPayloadCompressionType = [](
+		const UE::MovieGraph::FMovieGraphSampleState* InPayload, const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode) -> EEXRCompressionFormat
+	{
+		return InPayload->bForceLosslessCompression ? InParentNode->LosslessCompression : InParentNode->Compression;
+	};
+	
 	check(InRawFrameData);
 
 	constexpr bool bIncludeCDOs = false;
@@ -522,7 +546,33 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 		const FString& Filename = RenderConfigForFilename.Key;
 		FEXROutputConfigForFilename& RenderConfig = RenderConfigForFilename.Value;
 		
-		TUniquePtr<FEXRImageWriteTask> MultiLayerImageTask = CreateImageWriteTask(Filename, ParentNode->Compression, ParentNode->bMultipart);
+		// If all layers are not using the same compression type, force multipart on.
+		bool bUseMultipart = ParentNode->bMultipart;
+		if (!bUseMultipart)
+		{
+			EEXRCompressionFormat LastCompressionType = EEXRCompressionFormat::Max;
+			
+			for (const FMovieGraphRenderDataIdentifier& RenderID : RenderConfig.RenderIDs)
+			{
+				const TUniquePtr<FImagePixelData>& ImageData = InRawFrameData->ImageOutputData[RenderID];
+				checkf(ImageData.IsValid(), TEXT("Unexpected empty image data: incorrectly moved or its production failed?"));
+
+				const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+				const EEXRCompressionFormat CompressionType = GetPayloadCompressionType(Payload, ParentNode);
+				if (LastCompressionType == EEXRCompressionFormat::Max)
+				{
+					LastCompressionType = CompressionType;
+				}
+				else if (CompressionType != LastCompressionType)
+				{
+					MRG_LOG_ONCE_PER_RENDER(ForceMultiPart, LogMovieRenderPipeline, Warning, TEXT("An EXR is being generated that containins layers with differing compression types (can happen especially when generating Object IDs or using PPMs). Forcing EXR multipart ON."));
+					bUseMultipart = true;
+					break;
+				}
+			}
+		}
+		
+		TUniquePtr<FEXRImageWriteTask> MultiLayerImageTask = CreateImageWriteTask(Filename, ParentNode->Compression, bUseMultipart);
 		PrepareTaskGlobalMetadata(*MultiLayerImageTask, InRawFrameData, RenderConfig.ResolveArgs.FileMetadata);
 
 		// Keep track of the lowest render layer index found among the layers that are included. This will be used as the index provided to the output
@@ -543,6 +593,13 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			ShotIndex = Payload->TraversalContext.ShotIndex;
 
 			LowestRenderLayerIndex = FMath::Min(LowestRenderLayerIndex, Payload->RenderLayerIndex);
+
+			// If using multipart, specify the compression type for each layer.
+			if (bUseMultipart)
+			{
+				const EEXRCompressionFormat LayerCompressionType = GetPayloadCompressionType(Payload, ParentNode);
+				MultiLayerImageTask->CompressionByLayer.Add(LayerCompressionType);
+			}
 
 			// The first layer that doesn't have an explicitly-specified name will have an empty layer name in the EXR -- this is the "primary"/RGBA
 			// layer. Otherwise, the layer name will be procedurally generated if the payload didn't specify a layer name override. Having a "primary"

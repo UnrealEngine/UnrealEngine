@@ -406,6 +406,7 @@ namespace UE::MovieGraph
 			, CompositingSortOrder(0)
 			, RenderLayerIndex(0)
 			, bAllowOCIO(true)
+			, bForceLosslessCompression(false)
 		{}
 
 		virtual TSharedRef<FMovieGraphSampleState> Copy() const
@@ -482,6 +483,9 @@ namespace UE::MovieGraph
 
 		/** Allow OpenColorIO transform to be used on this render. */
 		bool bAllowOCIO;
+
+		/** Whether this sample must use lossless compression when written to a format that supports it. */
+		bool bForceLosslessCompression;
 
 		/** Render scene capture source used for tracking the output color space (without OpenColorIO). */
 		ESceneCaptureSource SceneCaptureSource;

@@ -465,6 +465,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					SampleState.OverscanFraction = CameraInfo.ViewInfo.GetOverscan();
 					SampleState.CropRectangle = AccumulatorResolutionCropRect;
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
+					SampleState.bForceLosslessCompression = ParentNodeThisFrame->GetForceLosslessCompression();
 					SampleState.bAllowsCompositing = ParentNodeThisFrame->GetAllowsCompositing();
 					SampleState.SceneCaptureSource = SceneCaptureSource;
 					SampleState.CompositingSortOrder = 10;
@@ -518,7 +519,10 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 						// nor should they have OCIO applied (as they're going to be data buffers like depth).
 						PassSampleState.bAllowsCompositing = false;
 						PassSampleState.bAllowOCIO = false;
-				
+
+						// Some Post Process materials may need lossless compression in order to preserve the data properly.
+						PassSampleState.bForceLosslessCompression = PostProcessPass.bUseLosslessCompression;
+
 						// Give a lower priority to materials so they show up after the main pass in multi-layer exrs.
 						PassSampleState.CompositingSortOrder = SampleState.CompositingSortOrder + 1;
 						BufferPipe->AddEndpoint(MakeForwardingEndpoint(PassSampleState, InTimeData));
