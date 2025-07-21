@@ -99,7 +99,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = Inheritance)
 	TArray<TSoftObjectPtr<UPhysicsControlAsset>> AdditionalProfileAssets;
 
-	/** The PhysicsAsset that this control asset is targeting. Can also get the preview mesh from this */
+	// The PhysicsAsset that this control asset is targeting. This will also determine the preview
+	// mesh. You will need to close/re-open the Physics Control Asset editor in order to see the
+	// effect of changing it.
 	UPROPERTY(AssetRegistrySearchable, EditAnywhere, Category = PreviewMesh)
 	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
 

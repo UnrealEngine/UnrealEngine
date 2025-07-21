@@ -115,13 +115,14 @@ void FPhysicsControlAssetEditor::InitAssetEditor(
 					MakeShared<FPhysicsControlAssetEditorSkeletonTreeBuilder>(PhysicsAsset);
 			}
 		}
-		SkeletonTreeArgs.ContextName = GetToolkitFName();
 
-		GetMutableDefault<UPersonaOptions>()->bFlattenSkeletonHierarchyWhenFiltering = false;
-		GetMutableDefault<UPersonaOptions>()->bHideParentsWhenFiltering = true;
-		if (PersonaToolkit->GetSkeleton())
+		if (PersonaToolkit->GetSkeleton() && SkeletonTreeArgs.Builder.IsValid())
 		{
-			ISkeletonEditorModule& SkeletonEditorModule = 
+			SkeletonTreeArgs.ContextName = GetToolkitFName();
+			GetMutableDefault<UPersonaOptions>()->bFlattenSkeletonHierarchyWhenFiltering = false;
+			GetMutableDefault<UPersonaOptions>()->bHideParentsWhenFiltering = true;
+
+			ISkeletonEditorModule& SkeletonEditorModule =
 				FModuleManager::LoadModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
 			SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
 		}
@@ -974,6 +975,11 @@ void FPhysicsControlAssetEditor::HandleSelectionChanged(
 //======================================================================================================================
 void FPhysicsControlAssetEditor::HandleGetFilterLabel(TArray<FText>& InOutItems) const
 {
+	if (!SkeletonTreeBuilder.IsValid())
+	{
+		return;
+	}
+
 	if (SkeletonTreeBuilder->bShowBodies)
 	{
 		InOutItems.Add(LOCTEXT("BodiesFilterLabel", "Bodies"));
