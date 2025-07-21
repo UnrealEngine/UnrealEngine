@@ -75,6 +75,11 @@ void FTedsOutlinerMode::OnSelectionChanged()
 		}
 		return false;
 	});
+
+	if (FTedsOutlinerSelectionChangeColumn* SelectionChangeColumn = Storage->GetColumn<FTedsOutlinerSelectionChangeColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
+	{
+		SelectionChangeColumn->OnSelectionChanged.Broadcast();
+	}
 }
 
 void FTedsOutlinerMode::SynchronizeSelection()

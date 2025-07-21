@@ -5,6 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ISceneOutlinerHierarchy.h"
 #include "ISceneOutlinerMode.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -176,7 +177,6 @@ public:
 	UE_API TOptional<FName> GetSelectionSetName() const;
 
 	// Delegate fired when the selection in TEDS changes, only if SelectionSetName is set
-	DECLARE_MULTICAST_DELEGATE(FOnTedsOutlinerSelectionChanged)
 	UE_API FOnTedsOutlinerSelectionChanged& OnSelectionChanged();
 
 	// Delegate fired when the hierarchy changes due to item addition/removal/move
@@ -203,7 +203,7 @@ public:
 	UE_API void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
 	
 	// Outliner specific functionality
-	UE_API void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const;
+	UE_API void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode);
 	UE_API void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const;
 
 	// Get the parent row for a given row
@@ -224,6 +224,8 @@ public:
 	void OnSort(FName ColumnName, TSharedPtr<const DataStorage::FColumnSorterInterface> ColumnSorter, EColumnSortMode::Type Direction, 
 		EColumnSortPriority::Type Priority);
 	void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items, EColumnSortMode::Type Direction) const;
+
+	UE_API DataStorage::RowHandle GetOutlinerRowHandle() const;
 
 protected:
 	

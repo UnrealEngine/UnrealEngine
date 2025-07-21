@@ -298,6 +298,11 @@ void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView In
 {
 	for (DataStorage::RowHandle Row : InRows)
 	{
+		// If the row we are adding is selected, we are probably synced to some external selection and the Outliner needs to update selection
+		if (Storage->HasColumns<FTypedElementSelectionColumn>(Row))
+		{
+			bSelectionDirty = true;
+		}
 		FSceneOutlinerHierarchyChangedData EventData;
 		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
 		EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(Row, AsShared())));
@@ -570,7 +575,12 @@ void FTedsOutlinerImpl::RegenerateColumns()
 		MetaDataView, ColumnConstructor);
 }
 
-void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const
+DataStorage::RowHandle FTedsOutlinerImpl::GetOutlinerRowHandle() const
+{
+	return OutlinerRowHandle;
+}
+
+void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -593,6 +603,9 @@ void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& 
 			OutItems.Add(TreeItem);
 		}
 	}
+
+	// We need to update selection since the whole outliner was re-populated
+	bSelectionDirty = true;
 
 }
 
@@ -1120,7 +1133,7 @@ TOptional<FName> FTedsOutlinerImpl::GetSelectionSetName() const
 	return SelectionSetName;
 }
 
-FTedsOutlinerImpl::FOnTedsOutlinerSelectionChanged& FTedsOutlinerImpl::OnSelectionChanged()
+FOnTedsOutlinerSelectionChanged& FTedsOutlinerImpl::OnSelectionChanged()
 {
 	return OnTedsOutlinerSelectionChanged;
 }

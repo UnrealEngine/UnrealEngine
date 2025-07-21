@@ -17,6 +17,9 @@ namespace UE::Editor::Outliner
 	// Delegate that refreshes columns on the Teds Outliner it is bound to when executed
 	DECLARE_DELEGATE(FOnRefreshColumns)
 
+	// Delegate called when the selection in the Outliner changes
+	DECLARE_MULTICAST_DELEGATE(FOnTedsOutlinerSelectionChanged)
+
 	// Delegate to get the TreeItemID for a row
 	DECLARE_DELEGATE_RetVal_OneParam(FSceneOutlinerTreeItemID, FTreeItemIDDealiaser, DataStorage::RowHandle);
 
@@ -65,4 +68,13 @@ struct FTedsOutlinerDealiaserColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	UE::Editor::Outliner::FTreeItemIDDealiaser Dealiaser;
+};
+
+/** Column with a delegate that is broadcast when the outliner's selection changes */
+USTRUCT()
+struct FTedsOutlinerSelectionChangeColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged OnSelectionChanged;
 };
