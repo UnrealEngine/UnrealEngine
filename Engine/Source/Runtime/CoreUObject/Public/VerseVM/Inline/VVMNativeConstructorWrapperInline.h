@@ -11,7 +11,47 @@
 namespace Verse
 {
 
-inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName)
+inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache)
+{
+	bool bNewField = EmergentTypeOffset != Cache.NextEmergentTypeOffset;
+	switch (Cache.Kind)
+	{
+		case FCreateFieldCacheCase::EKind::NativeStruct:
+		{
+			VNativeStruct& NativeStruct = WrappedObject().template StaticCast<VNativeStruct>();
+			VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get();
+			const VShape::VEntry& Field = Shape->GetField(Cache.FieldIndex);
+			if (bNewField)
+			{
+				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
+				if (Field.IsProperty())
+				{
+					Field.UProperty->InitializeValue_InContainer(NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo));
+				}
+			}
+			break;
+		}
+		case FCreateFieldCacheCase::EKind::UObject:
+		{
+			UObject* UEObject = WrappedObject().ExtractUObject();
+			UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass());
+			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+			const VShape::VEntry& Field = Shape.GetField(Cache.FieldIndex);
+			if (bNewField)
+			{
+				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
+				if (Field.IsProperty())
+				{
+					Field.UProperty->InitializeValue_InContainer(UEObject);
+				}
+			}
+			break;
+		}
+	}
+	return bNewField;
+}
+
+inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase)
 {
 	if (VNativeStruct* NativeStruct = WrappedObject().template DynamicCast<VNativeStruct>())
 	{
@@ -24,9 +64,23 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			{
 				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
+					if (OutCacheCase)
+					{
+						OutCacheCase->Kind = FCreateFieldCacheCase::EKind::NativeStruct;
+						OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+						OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
+					}
 					return false;
 				}
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger()));
+				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger());
+				SetEmergentType(Context, NewType);
+				if (OutCacheCase)
+				{
+					OutCacheCase->Kind = FCreateFieldCacheCase::EKind::NativeStruct;
+					OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
+				}
+
 				if (Field.IsProperty())
 				{
 					Field.UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
@@ -47,9 +101,22 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			{
 				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
+					if (OutCacheCase)
+					{
+						OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
+						OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+						OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
+					}
 					return false;
 				}
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger()));
+				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger());
+				SetEmergentType(Context, NewType);
+				if (OutCacheCase)
+				{
+					OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
+					OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
+				}
 
 				if (Field.IsProperty())
 				{

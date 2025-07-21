@@ -95,6 +95,11 @@ inline const VShape::VEntry* VShape::GetField(const VUniqueString& Name) const
 	return Fields.FindByHash(GetTypeHash(Name), Name);
 }
 
+inline const VShape::VEntry& VShape::GetField(int32 FieldIndex) const
+{
+	return Fields.Get(FSetElementId::FromInteger(FieldIndex)).Value;
+}
+
 inline uint64 VShape::GetNumFields() const
 {
 	return Fields.Num();

@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMCell.h"
+#include "VVMAccessor.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 
 namespace Verse
@@ -12,19 +12,18 @@ namespace Verse
 
 struct VFunction;
 struct VNativeFunction;
-struct VAccessor;
 
-struct FCacheCase
+struct FLoadFieldCacheCase
 {
-	FCacheCase() = default;
-	FCacheCase(const FCacheCase& Other)
+	FLoadFieldCacheCase() = default;
+	FLoadFieldCacheCase(const FLoadFieldCacheCase& Other)
 		: Kind(Other.Kind)
 		, EmergentTypeOffset(Other.EmergentTypeOffset)
 	{
 		U.Offset = Other.U.Offset;
 	}
 
-	FCacheCase& operator=(const FCacheCase& Other)
+	FLoadFieldCacheCase& operator=(const FLoadFieldCacheCase& Other)
 	{
 		Kind = Other.Kind;
 		EmergentTypeOffset = Other.EmergentTypeOffset;
@@ -42,27 +41,27 @@ struct FCacheCase
 		Invalid
 	};
 
-	static FCacheCase Offset(VEmergentType* EmergentType, uint64 Offset)
+	static FLoadFieldCacheCase Offset(VEmergentType* EmergentType, uint64 Offset)
 	{
-		FCacheCase Result;
+		FLoadFieldCacheCase Result;
 		Result.Kind = EKind::Offset;
 		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 		Result.U.Offset = Offset;
 		return Result;
 	}
 
-	static FCacheCase Constant(VEmergentType* EmergentType, VValue Value)
+	static FLoadFieldCacheCase Constant(VEmergentType* EmergentType, VValue Value)
 	{
-		FCacheCase Result;
+		FLoadFieldCacheCase Result;
 		Result.Kind = EKind::ConstantValue;
 		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 		Result.U.Value = Value;
 		return Result;
 	}
 
-	static FCacheCase Function(VEmergentType* EmergentType, VFunction* Function)
+	static FLoadFieldCacheCase Function(VEmergentType* EmergentType, VFunction* Function)
 	{
-		FCacheCase Result;
+		FLoadFieldCacheCase Result;
 		Result.Kind = EKind::ConstantFunction;
 		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 		Result.U.Function = Function;
@@ -70,9 +69,9 @@ struct FCacheCase
 		return Result;
 	}
 
-	static FCacheCase NativeFunction(VEmergentType* EmergentType, VNativeFunction* NativeFunction)
+	static FLoadFieldCacheCase NativeFunction(VEmergentType* EmergentType, VNativeFunction* NativeFunction)
 	{
-		FCacheCase Result;
+		FLoadFieldCacheCase Result;
 		Result.Kind = EKind::ConstantNativeFunction;
 		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 		Result.U.NativeFunction = NativeFunction;
@@ -80,9 +79,9 @@ struct FCacheCase
 		return Result;
 	}
 
-	static FCacheCase Accessor(VEmergentType* EmergentType, VAccessor* Accessor)
+	static FLoadFieldCacheCase Accessor(VEmergentType* EmergentType, VAccessor* Accessor)
 	{
-		FCacheCase Result;
+		FLoadFieldCacheCase Result;
 		Result.Kind = EKind::Accessor;
 		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 		Result.U.Accessor = Accessor;

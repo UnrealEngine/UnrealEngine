@@ -30,6 +30,7 @@
 #include "VerseVM/VVMBytecodeOps.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMFailureContext.h"
@@ -40,6 +41,7 @@
 #include "VerseVM/VVMGlobalHeapPtr.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMInt.h"
+#include "VerseVM/VVMLoadFieldInlineCache.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMutableArray.h"
@@ -49,7 +51,6 @@
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMProfilingLibrary.h"
-#include "VerseVM/VVMPropertyInlineCache.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
@@ -2629,7 +2630,7 @@ class FInterpreter
 
 			if (VObject* Object = Cell.DynamicCast<VObject>())
 			{
-				FCacheCase CacheCase;
+				FLoadFieldCacheCase CacheCase;
 				FOpResult FieldResult = Object->LoadField(Context, FieldName, &CacheCase);
 				if (!FieldResult.IsReturn())
 				{
@@ -2645,23 +2646,23 @@ class FInterpreter
 						EOpcode NewOpcode;
 						switch (CacheCase.Kind)
 						{
-							case FCacheCase::EKind::Offset:
+							case FLoadFieldCacheCase::EKind::Offset:
 								Op.ICPayload = CacheCase.U.Offset;
 								NewOpcode = EOpcode::LoadFieldICOffset;
 								break;
-							case FCacheCase::EKind::ConstantValue:
+							case FLoadFieldCacheCase::EKind::ConstantValue:
 								Op.ICPayload = CacheCase.U.Value.Encode();
 								NewOpcode = EOpcode::LoadFieldICConstant;
 								break;
-							case FCacheCase::EKind::ConstantFunction:
+							case FLoadFieldCacheCase::EKind::ConstantFunction:
 								Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
 								NewOpcode = EOpcode::LoadFieldICFunction;
 								break;
-							case FCacheCase::EKind::ConstantNativeFunction:
+							case FLoadFieldCacheCase::EKind::ConstantNativeFunction:
 								Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
 								NewOpcode = EOpcode::LoadFieldICNativeFunction;
 								break;
-							case FCacheCase::EKind::Accessor:
+							case FLoadFieldCacheCase::EKind::Accessor:
 								Op.ICPayload = BitCast<uint64>(CacheCase.U.Accessor);
 								NewOpcode = EOpcode::LoadFieldICAccessor;
 								break;
@@ -3120,6 +3121,10 @@ class FInterpreter
 		// Send the token forward after all operands are concrete but before potentially failing.
 		DEF(Op.TokenDest, TokenOperand);
 
+		V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
+		VCell& Cell = ObjectOperand.AsCell();
+		uint32 InEmergentType = Cell.EmergentTypeOffset;
+
 		// The result of CreateField indicates whether the field has already been created, either
 		// by a previous initializer or as a constant entry in the object's shape.
 		//
@@ -3129,17 +3134,50 @@ class FInterpreter
 		//
 		// Constructors and class bodies use JumpIfInitialized on this result to skip overridden
 		// initializers, so the uninitialized `VValue()` indicates that the field is new.
-		VUniqueString& FieldName = *Op.Name.Get();
-		if (VNativeConstructorWrapper* WrappedObject = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		if constexpr (std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
 		{
-			if (!WrappedObject->CreateField(Context, FieldName))
+			if (VValueObject* Object = Cell.DynamicCast<VValueObject>();
+				Object && InEmergentType == Op.SourceEmergentTypeOffset)
+			{
+				constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
+																? FCreateFieldCacheCase::EKind::ValueObjectConstant
+																: FCreateFieldCacheCase::EKind::ValueObjectField;
+				if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+				{
+					FAIL();
+				}
+				return FOpResult{FOpResult::Return};
+			}
+		}
+
+		if constexpr (std::is_same_v<OpType, FOpCreateFieldICNativeStruct> || std::is_same_v<OpType, FOpCreateFieldICUObject>)
+		{
+			if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>();
+				WrappedObject && InEmergentType == Op.SourceEmergentTypeOffset)
+			{
+				constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
+																? FCreateFieldCacheCase::EKind::NativeStruct
+																: FCreateFieldCacheCase::EKind::UObject;
+				if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+				{
+					FAIL();
+				}
+				return FOpResult{FOpResult::Return};
+			}
+		}
+
+		VUniqueString& FieldName = *Op.Name.Get();
+		FCreateFieldCacheCase CacheCase;
+		if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>())
+		{
+			if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
 			{
 				FAIL();
 			}
 		}
-		else if (VValueObject* Object = ObjectOperand.DynamicCast<VValueObject>())
+		else if (VValueObject* Object = Cell.DynamicCast<VValueObject>())
 		{
-			if (!Object->CreateField(Context, FieldName))
+			if (!Object->CreateField(Context, FieldName, &CacheCase))
 			{
 				FAIL();
 			}
@@ -3147,6 +3185,37 @@ class FInterpreter
 		else
 		{
 			V_DIE("Unsupported object operand to a `CreateField` operation!");
+		}
+
+		if constexpr (std::is_same_v<OpType, FOpCreateField>
+					  || std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
+					  || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>
+					  || std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
+					  || std::is_same_v<OpType, FOpCreateFieldICUObject>)
+		{
+			EOpcode NewOpcode;
+			switch (CacheCase.Kind)
+			{
+				case FCreateFieldCacheCase::EKind::ValueObjectConstant:
+					NewOpcode = EOpcode::CreateFieldICValueObjectConstant;
+					break;
+				case FCreateFieldCacheCase::EKind::ValueObjectField:
+					NewOpcode = EOpcode::CreateFieldICValueObjectField;
+					break;
+				case FCreateFieldCacheCase::EKind::NativeStruct:
+					NewOpcode = EOpcode::CreateFieldICNativeStruct;
+					break;
+				case FCreateFieldCacheCase::EKind::UObject:
+					NewOpcode = EOpcode::CreateFieldICUObject;
+					break;
+				case FCreateFieldCacheCase::EKind::Invalid:
+					return FOpResult{FOpResult::Return};
+			}
+			Op.SourceEmergentTypeOffset = InEmergentType;
+			Op.FieldIndex = CacheCase.FieldIndex;
+			Op.NextEmergentTypeOffset = CacheCase.NextEmergentTypeOffset;
+			StoreStoreFence();
+			Op.Opcode = NewOpcode;
 		}
 
 		return FOpResult{FOpResult::Return};
@@ -3697,7 +3766,11 @@ class FInterpreter
 
 				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
 				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
-				OP(CreateField)
+				OP_WITH_IMPL(CreateField, CreateFieldImpl)
+				OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
+				OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
+				OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
+				OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
 				OP(UnifyField)
 				OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 				OP(UnwrapNativeConstructorWrapper)
@@ -4329,7 +4402,11 @@ class FInterpreter
 
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
 						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
-						OP(CreateField)
+						OP_WITH_IMPL(CreateField, CreateFieldImpl)
+						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
+						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
+						OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
+						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
 						OP(UnwrapNativeConstructorWrapper)

@@ -63,6 +63,21 @@ void VProcedure::ConductCensusImpl()
 				Op.Opcode = EOpcode::NewObject;
 			}
 		}
+		else if constexpr (std::is_same_v<OpType, FOpCreateFieldICUObject>
+						   || std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
+						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
+						   || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
+		{
+			LoadLoadFence();
+			VEmergentType* SourceEmergentType = FHeap::EmergentTypeOffsetToPtr(Op.SourceEmergentTypeOffset);
+			VEmergentType* NextEmergentType = FHeap::EmergentTypeOffsetToPtr(Op.NextEmergentTypeOffset);
+			// If any one of the emergent types is dead, there's no way to do this field transition,
+			// so we need to clear the IC before another emergent type is allocated with the same pointer.
+			if (!(FHeap::IsMarked(SourceEmergentType) && FHeap::IsMarked(NextEmergentType)))
+			{
+				Op.Opcode = EOpcode::CreateField;
+			}
+		}
 	});
 }
 

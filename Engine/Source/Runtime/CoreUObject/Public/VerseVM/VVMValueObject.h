@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMObject.h"
 
@@ -19,7 +20,8 @@ struct VValueObject : VObject
 	/// Allocate a new object with the given shape, populated with placeholders
 	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	bool CreateField(FAllocationContext Context, VUniqueString& Name);
+	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
+	bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 protected:
 	friend class FInterpreter;

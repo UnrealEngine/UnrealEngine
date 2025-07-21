@@ -1058,12 +1058,19 @@ namespace UnrealBuildTool
 
 			// Creates a field on an object, or fails if it already exists.
 			// Threads through an effect-like token to ensure archetype and subclass CreateFields run before superclass CreateFields.
-			Inst("CreateField")
-				.Arg("TokenDest", Role.UnifyDef)
-				.Arg("Token", Role.Use)
-				.Arg("Object", Role.Use)
-				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
-				.Suspends();
+			string[] CreateFieldOps = ["CreateField", "CreateFieldICValueObjectConstant", "CreateFieldICValueObjectField", "CreateFieldICNativeStruct", "CreateFieldICUObject"];
+			foreach (string Op in CreateFieldOps)
+			{
+				Inst(Op)
+					.Arg("TokenDest", Role.UnifyDef)
+					.Arg("Token", Role.Use)
+					.Arg("Object", Role.Use)
+					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+					.Const("SourceEmergentTypeOffset", "uint32", "0")
+					.Const("FieldIndex", "uint32", "0")
+					.Const("NextEmergentTypeOffset", "uint32", "0")
+					.Suspends();
+			}
 			Inst("UnifyField")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)

@@ -5,6 +5,7 @@
 
 #include "VerseVM/VVMBitMap.h"
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMap.h"
 
@@ -41,7 +42,8 @@ struct VNativeConstructorWrapper : VCell
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VNativeStruct& ObjectToWrap);
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, UObject& ObjectToWrap);
 
-	bool CreateField(FAllocationContext Context, VUniqueString& FieldName);
+	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
+	bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 	bool IsFieldCreated(uint32 FieldIndex)
 	{
