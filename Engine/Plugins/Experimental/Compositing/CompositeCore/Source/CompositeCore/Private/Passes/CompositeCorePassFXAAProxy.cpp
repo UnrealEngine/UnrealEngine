@@ -35,7 +35,7 @@ namespace UE
 	{
 		namespace Private
 		{
-			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, const FScreenPassRenderTarget& OverrideOutput, bool bIsForward, float Gamma = 2.2f)
+			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, const FScreenPassRenderTarget& OverrideOutput, bool bIsForward, float InGamma)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDisplayTransform);
@@ -59,8 +59,8 @@ namespace UE
 				Parameters->InputTexture = Input.Texture;
 				Parameters->InputSampler = TStaticSamplerState<>::GetRHI();
 				Parameters->bIsForward = bIsForward;
-				Parameters->Gamma = Gamma;
-				Parameters->InvGamma = 1.0f / Gamma;
+				Parameters->Gamma = InGamma;
+				Parameters->InvGamma = 1.0f / InGamma;
 				Parameters->bIsForward = bIsForward;
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 

@@ -11,6 +11,11 @@ namespace UE
 {
 	namespace CompositeCore
 	{
+		namespace Private
+		{
+			UE_API FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, const FScreenPassRenderTarget& OverrideOutput, bool bIsForward, float InGamma = 2.2f);
+		}
+
 		class FFXAAPassProxy : public FCompositeCorePassProxy
 		{
 		public:
