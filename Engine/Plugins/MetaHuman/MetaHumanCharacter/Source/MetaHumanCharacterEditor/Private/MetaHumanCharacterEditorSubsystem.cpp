@@ -1094,9 +1094,41 @@ AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharac
 		return nullptr;
 	}
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
-	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = CreateMetaHumanCharacterEditorActor(InCharacter, World);
-	return CastChecked<AActor>(ActorInterface.GetObject());
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = CreateMetaHumanCharacterEditorActor(InCharacter, GWorld);
+
+	// 	TODO: Refactor this so that enabling/disabling animation is handled by the actor itself
+	// Right now this is handled by the Mode and Toolkits
+	auto OnRiggingStateUpdated = [this, InCharacter, ActorInterface]
+	{
+		const EMetaHumanCharacterRigState State = GetRiggingState(InCharacter);
+
+		if (State == EMetaHumanCharacterRigState::Rigged)
+		{
+			// Enable animation
+			EnableSkeletalPostProcessing(InCharacter);
+		}
+		else
+		{
+			// Disable animation
+			DisableSkeletalPostProcessing(InCharacter);
+		}
+
+		// The actor was spawned in the level so it will likely be animated using sequencer
+		// ResetAnimation makes sure the actor can be driven directly from Animation Sequences
+		ActorInterface->ResetAnimation();
+	};
+
+	// Initialize the animation state so that if the character is rigged it can playback animations
+	OnRiggingStateUpdated();
+
+	// Clear the transient flag of the actor so it show up in PIE worlds
+	AActor* Actor = CastChecked<AActor>(ActorInterface.GetObject());
+	Actor->ClearFlags(RF_Transient);
+	
+	// Register callback to update the actors in case the MetaHuman Character Editor is not opened
+	InCharacter->OnRiggingStateChanged.AddWeakLambda(Actor, OnRiggingStateUpdated);
+
+	return Actor;
 }
 
 void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TScriptInterface<IMetaHumanCharacterEditorActorInterface> InEditorActorInterface, TNotNull<class UWorld*> InWorld)
