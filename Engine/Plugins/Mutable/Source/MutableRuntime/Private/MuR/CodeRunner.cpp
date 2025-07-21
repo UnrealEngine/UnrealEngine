@@ -925,7 +925,9 @@ namespace mu
 					Result = mu::CloneOrTakeOver<FInstance>(Base);
 				}
 
-				Result->AddOverlayMaterial(0, LoadMaterial(FCacheAddress(Args.Material, Item)));
+				// OverlayMaterial Material
+				TSharedPtr<FMaterial> LoadedMaterial = mu::CloneOrTakeOver<FMaterial>(LoadMaterial(FCacheAddress(Args.Material, Item)));
+				Result->AddOverlayMaterial(0, *LoadedMaterial.Get());
 
 				StoreInstance(Item, Result);
 				break;
@@ -964,7 +966,8 @@ namespace mu
 				}
 
 				// Material
-				Result->AddMaterial(0, 0, 0, LoadMaterial(FCacheAddress(Args.Material, Item)));
+				TSharedPtr<FMaterial> LoadedMaterial = mu::CloneOrTakeOver<FMaterial>(LoadMaterial(FCacheAddress(Args.Material, Item)));
+				Result->AddMaterial(0, 0, 0, *LoadedMaterial.Get());
 
 				StoreInstance(Item, Result);
 				break;
@@ -1159,8 +1162,8 @@ namespace mu
 		{
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
-			FMaterial Source;
-			Source.MaterialId = Args.value;
+			TSharedPtr<FMaterial> Source = MakeShared<FMaterial>();
+			Source->MaterialId = Args.value;
 
 			StoreMaterial(Item, Source);
 			break;
@@ -6170,8 +6173,8 @@ namespace mu
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, InParams, InModel, Args.variable);
 
-			FMaterial Material;
-			Material.Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.variable, Index.Get()));
+			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
+			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.variable, Index.Get()));
 			
 			StoreMaterial(Item, Material);
 			break;

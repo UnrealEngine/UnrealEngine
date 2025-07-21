@@ -497,7 +497,7 @@ namespace mu
 		TMemoryTrackedArray<TSharedPtr<const String>> StringResults;
 		TMemoryTrackedArray<TSharedPtr<const FExtensionData>> ExtensionDataResults;
 		TMemoryTrackedArray<FMatrix44f> MatrixResults;
-		TMemoryTrackedArray<FMaterial> MaterialResults;
+		TMemoryTrackedArray<TSharedPtr<const FMaterial>> MaterialResults;
 
 		/** */
 		inline const ExecutionIndex& GetRangeIndex(uint32_t i)
@@ -556,7 +556,7 @@ namespace mu
 				StringResults.Add(nullptr);
 				MatrixResults.Add(FMatrix44f());
 				ExtensionDataResults.Add(nullptr);
-				MaterialResults.Add(FMaterial());
+				MaterialResults.Add(nullptr);
 			}
 		}
 
@@ -722,7 +722,7 @@ namespace mu
 			return MatrixResults[Data->DataTypeIndex];
 		}
 
-		FMaterial GetMaterial(FCacheAddress at)
+		TSharedPtr<const FMaterial> GetMaterial(FCacheAddress at)
 		{
 			if (!at.At) return {};
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
@@ -926,7 +926,7 @@ namespace mu
 			check(Data->DataTypeIndex != 0);
 		}
 
-		void SetMaterial(FCacheAddress at, const FMaterial& v)
+		void SetMaterial(FCacheAddress at, TSharedPtr<const FMaterial> Value)
 		{
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
@@ -937,11 +937,11 @@ namespace mu
 			if (!Data->DataTypeIndex)
 			{
 				Data->DataTypeIndex = MaterialResults.Num();
-				MaterialResults.Add(v);
+				MaterialResults.Add(Value);
 			}
 			else
 			{
-				MaterialResults[Data->DataTypeIndex] = v;
+				MaterialResults[Data->DataTypeIndex] = Value;
 			}
 			check(Data->DataTypeIndex != 0);
 		}

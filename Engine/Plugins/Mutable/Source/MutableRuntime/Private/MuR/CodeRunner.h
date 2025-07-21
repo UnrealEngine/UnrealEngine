@@ -458,7 +458,7 @@ namespace  mu
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
 		}
 
-		inline FMaterial LoadMaterial(const FCacheAddress& From)
+		inline TSharedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetMaterial(From);
 		}
@@ -533,7 +533,7 @@ namespace  mu
 			System->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
 		}
 
-		inline void StoreMaterial(const FCacheAddress& To, const FMaterial& Value)
+		inline void StoreMaterial(const FCacheAddress& To, TSharedPtr<const FMaterial> Value)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetMaterial(To, Value);
 		}
