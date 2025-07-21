@@ -103,7 +103,7 @@ FTransform FMotionWarpingTarget::GetTargetTrasform() const
 		}
 
 		RecalculateOffset(Transform);
-		return Transform;
+		return FTransform(Transform.GetRotation(), Transform.GetLocation());
 	}
 
 	return FTransform(Rotation, Location);
