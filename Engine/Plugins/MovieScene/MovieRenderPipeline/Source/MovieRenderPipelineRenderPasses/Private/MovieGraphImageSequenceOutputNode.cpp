@@ -23,21 +23,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphImageSequenceOutputNode)
 
-/*
- * Log a message once per render.
- *
- * Note that the arguments to this are the same as for UE_LOG, but also takes an additional `Identifier`. The identifier is what uniquely identifies
- * this specific message within the current SCOPE (identifiers are NOT unique across scopes, so the same log message will be logged more than once per
- * render if it appears in different scopes).
- */
-#define MRG_LOG_ONCE_PER_RENDER(Identifier, LogCategory, LogVerbosity, LogFormat, ...)							\
-	static UWorld* PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) = nullptr;									\
-	if (PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) != MoviePipeline::FindCurrentWorld())					\
-	{																											\
-		PREPROCESSOR_JOIN(LastRenderWorld_, Identifier) = MoviePipeline::FindCurrentWorld();					\
-		UE_LOG(LogCategory, LogVerbosity, LogFormat, ##__VA_ARGS__);											\
-	}																											\
-
 UMovieGraphImageSequenceOutputNode::UMovieGraphImageSequenceOutputNode()
 {
 	ImageWriteQueue = &FModuleManager::Get().LoadModuleChecked<IImageWriteQueueModule>("ImageWriteQueue").GetWriteQueue();

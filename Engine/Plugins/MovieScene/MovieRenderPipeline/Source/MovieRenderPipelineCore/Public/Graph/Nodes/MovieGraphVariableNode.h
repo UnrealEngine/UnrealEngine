@@ -30,14 +30,21 @@ public:
 
 	/** Gets the variable that this node represents. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphVariable* GetVariable() const { return GraphVariable; }
+	UE_API UMovieGraphVariable* GetVariable() const;
 
 	/** Sets the variable that this node represents. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API void SetVariable(UMovieGraphVariable* InVariable);
 
 	/** Returns true if this node represents a global variable, else false. */
-	bool IsGlobalVariable() const { return GraphVariable && GraphVariable->IsGlobal(); }
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UE_API bool IsGlobalVariable() const;
+
+	/**
+	 * Resolves the provided variable, given a specific traversal context (needed in order to account for job-level overrides). If the variable value
+	 * could be resolved, returns true and provides the value in OutValueContainer, otherwise returns false.
+	 */
+	UE_API static bool GetResolvedVariableValue(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer);
 
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
@@ -52,8 +59,8 @@ private:
 	/** Updates the output pin on the node to match the provided variable. */
 	UE_API void UpdateOutputPin(UMovieGraphMember* ChangedVariable) const;
 
-	/** Determines if the job in the given context has a valid, enabled variable assignment for the variable this node represents. Sets OutVariableAssignment if it does. */
-	UE_API bool ContextHasEnabledAssignmentForVariable(const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment) const;
+	/** Determines if the job in the given context has a valid, enabled variable assignment for the provided variable. Sets OutVariableAssignment if it does. */
+	UE_API static bool ContextHasEnabledAssignmentForVariable(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment);
 
 private:
 	/** The underlying graph variable this node represents. */

@@ -37,7 +37,7 @@ FString UMovieGraphVariableNode::GetResolvedValueForOutputPin(const FName& InPin
 	if (GraphVariable && (GraphVariable->GetMemberName() == InPinName))
 	{
 		TObjectPtr<UMovieJobVariableAssignmentContainer> VariableAssignment;
-		if (ContextHasEnabledAssignmentForVariable(InContext, VariableAssignment))
+		if (ContextHasEnabledAssignmentForVariable(GraphVariable, InContext, VariableAssignment))
 		{
 			return VariableAssignment->GetValueSerializedString(GraphVariable);
 		}
@@ -54,7 +54,7 @@ bool UMovieGraphVariableNode::GetResolvedValueForOutputPin(const FName& InPinNam
 	if (GraphVariable && (GraphVariable->GetMemberName() == InPinName))
 	{
 		TObjectPtr<UMovieJobVariableAssignmentContainer> VariableAssignment;
-		if (ContextHasEnabledAssignmentForVariable(InContext, VariableAssignment))
+		if (ContextHasEnabledAssignmentForVariable(GraphVariable, InContext, VariableAssignment))
 		{
 			return VariableAssignment->GetValueContainer(GraphVariable, OutValueContainer);
 		}
@@ -65,6 +65,11 @@ bool UMovieGraphVariableNode::GetResolvedValueForOutputPin(const FName& InPinNam
 	}
 	
 	return false;
+}
+
+UMovieGraphVariable* UMovieGraphVariableNode::GetVariable() const
+{
+	return GraphVariable;
 }
 
 void UMovieGraphVariableNode::SetVariable(UMovieGraphVariable* InVariable)
@@ -79,6 +84,24 @@ void UMovieGraphVariableNode::SetVariable(UMovieGraphVariable* InVariable)
 
 		RegisterDelegates();
 	}
+}
+
+bool UMovieGraphVariableNode::IsGlobalVariable() const
+{
+	return GraphVariable && GraphVariable->IsGlobal();
+}
+
+bool UMovieGraphVariableNode::GetResolvedVariableValue(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer)
+{
+	TObjectPtr<UMovieJobVariableAssignmentContainer> VariableAssignment;
+	if (ContextHasEnabledAssignmentForVariable(InGraphVariable.Get(), InContext, VariableAssignment))
+	{
+		return VariableAssignment->GetValueContainer(InGraphVariable.Get(), OutValueContainer);
+	}
+	
+	// No valid variable assignment: just get the value from the variable
+	OutValueContainer = InGraphVariable;
+	return true;
 }
 
 #if WITH_EDITOR
@@ -133,7 +156,7 @@ void UMovieGraphVariableNode::UpdateOutputPin(UMovieGraphMember* ChangedVariable
 	OnNodeChangedDelegate.Broadcast(this);
 }
 
-bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment) const
+bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment)
 {
 	if (!InContext)
 	{
@@ -149,24 +172,24 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const FMovi
 	
 	if (Shot)
 	{
-		ShotVariableAssignments = Shot->GetOrCreateJobVariableAssignmentsForGraph(GetGraph());
+		ShotVariableAssignments = Shot->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph());
 		
 		// The shot can also override variables on the primary job's graph (in addition to the shot-level ones fetched/created above)
 		if (PrimaryJob)
 		{
 			constexpr bool bIsForPrimaryOverrides = true;
-			ShotVariableAssignments_PrimaryOverrides = Shot->GetOrCreateJobVariableAssignmentsForGraph(GetGraph(), bIsForPrimaryOverrides);
+			ShotVariableAssignments_PrimaryOverrides = Shot->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph(), bIsForPrimaryOverrides);
 		}
 	}
 
 	if (PrimaryJob)
 	{
-		JobVariableAssignments = PrimaryJob->GetOrCreateJobVariableAssignmentsForGraph(GetGraph());
+		JobVariableAssignments = PrimaryJob->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph());
 	}
 	
 	// Check the shot job first for an enabled job variable assignment for this variable. Shot jobs take precedence over primary jobs.
 	bool bIsEnabled = false;
-	if (ShotVariableAssignments && ShotVariableAssignments->GetVariableAssignmentEnableState(GraphVariable, bIsEnabled))
+	if (ShotVariableAssignments && ShotVariableAssignments->GetVariableAssignmentEnableState(InGraphVariable.Get(), bIsEnabled))
 	{
 		if (bIsEnabled)
 		{
@@ -176,7 +199,7 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const FMovi
 	}
 
 	// Next check for shot-level overrides to the primary graph variables.
-	if (ShotVariableAssignments_PrimaryOverrides && ShotVariableAssignments_PrimaryOverrides->GetVariableAssignmentEnableState(GraphVariable, bIsEnabled))
+	if (ShotVariableAssignments_PrimaryOverrides && ShotVariableAssignments_PrimaryOverrides->GetVariableAssignmentEnableState(InGraphVariable.Get(), bIsEnabled))
 	{
 		if (bIsEnabled)
 		{
@@ -186,7 +209,7 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const FMovi
 	}
 
 	// Check the primary job last.
-	if (JobVariableAssignments && JobVariableAssignments->GetVariableAssignmentEnableState(GraphVariable, bIsEnabled))
+	if (JobVariableAssignments && JobVariableAssignments->GetVariableAssignmentEnableState(InGraphVariable.Get(), bIsEnabled))
 	{
 		if (bIsEnabled)
 		{

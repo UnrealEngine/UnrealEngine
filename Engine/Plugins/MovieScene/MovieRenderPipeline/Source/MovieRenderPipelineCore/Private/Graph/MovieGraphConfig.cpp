@@ -19,6 +19,7 @@
 #include "Graph/MovieGraphUtils.h"
 #include "MovieGraphUtils.h"
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
 
@@ -418,6 +419,49 @@ void UMovieGraphOutput::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	OnMovieGraphOutputChangedDelegate.Broadcast(this);
 }
 #endif // WITH_EDITOR
+
+bool UMovieGraphEvaluatedConfig::GetVariableValueByName(const FString& InVariableName, UMovieGraphValueContainer*& OutVariableValue) const
+{
+	if (const TArray<UMovieGraphValueContainer*>* Variables = VariablesByName.Find(InVariableName))
+	{
+		if (Variables->Num() > 1)
+		{
+			MRG_LOG_ONCE_PER_RENDER(DuplicateVariableNameWarning, LogMovieRenderPipeline, Warning,
+				TEXT("GetVariableValueByName(): Found a duplicate variable name [%s] within the graphs being used to render (including subgraphs). "
+					 "It's suggested that variable names are unique so their values can be fetched reliably from within blueprints."), *InVariableName);
+		}
+
+		UMovieGraphValueContainer* FirstVariableWithName = (*Variables)[0];
+		check(FirstVariableWithName);
+
+		OutVariableValue = FirstVariableWithName;
+		return true;
+	}
+
+	// It's not ideal to allocate a new "default" value container in the case of an invalid variable name. However, doing this dramatically simplifies
+	// blueprints (eg, you don't have to do complicated control flow branching based on the true/false return value of this function to avoid
+	// evaluating a null OutVariableValue) and the allocation is arguably worth the convenience.
+	OutVariableValue = NewObject<UMovieGraphValueContainer>(GetTransientPackage());
+	return false;
+}
+
+bool UMovieGraphEvaluatedConfig::GetVariableStringValueByName(const FString& InVariableName, const FString& InDefaultValue, FString& OutVariableValue) const
+{
+	UMovieGraphValueContainer* ValueContainer;
+	if (GetVariableValueByName(InVariableName, ValueContainer))
+	{
+		OutVariableValue = ValueContainer->GetValueSerializedString();
+		return true;
+	}
+
+	OutVariableValue = InDefaultValue;
+	return false;
+}
+
+const TArray<UMovieGraphConfig*>& UMovieGraphEvaluatedConfig::GetEvaluatedGraphs() const
+{
+	return EvaluatedGraphs;
+}
 
 UMovieGraphConfig::UMovieGraphConfig()
 {
@@ -1818,10 +1862,13 @@ bool UMovieGraphConfig::CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfi
 
 	// Add this node to the set of visited nodes so it can be checked for cycles later. Get the graph from GetTypedOuter() rather than "this" because
 	// this method will be called recursively, potentially on pins within subgraphs.
-	const UMovieGraphConfig* OwningGraph = InPinToFollow->GetTypedOuter<UMovieGraphConfig>();
+	UMovieGraphConfig* OwningGraph = InPinToFollow->GetTypedOuter<UMovieGraphConfig>();
 	ensure(OwningGraph);
 	TSet<TObjectPtr<UMovieGraphNode>>& VisitedNodeSet = InEvaluationContext.VisitedNodesByOwningGraph.FindOrAdd(OwningGraph).VisitedNodes;
 	VisitedNodeSet.Add(Node);
+
+	// The evaluated config also keeps track of all the graphs that were visited.
+	InOwningConfig->EvaluatedGraphs.AddUnique(OwningGraph);
 	
 	const bool bShouldIncludeNode =
 		Node->IsA<UMovieGraphSettingNode>() &&
@@ -2163,6 +2210,23 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 			if (UMovieGraphSettingNode* Setting = Cast<UMovieGraphSettingNode>(Node))
 			{
 				Setting->PostFlatten();	
+			}
+		}
+	}
+
+	// Update the evaluated config with all of the evaluated variable values. These values are typically only used by scripting or blueprints.
+	for (const UMovieGraphConfig* EvaluatedGraph : NewContext->EvaluatedGraphs)
+	{
+		for (UMovieGraphVariable* GraphVariable : EvaluatedGraph->GetVariables())
+		{
+			TArray<UMovieGraphValueContainer*>& VariablesWithName = NewContext->VariablesByName.FindOrAdd(GraphVariable->GetMemberName());
+
+			TObjectPtr<UMovieGraphValueContainer> VariableValue;
+			if (UMovieGraphVariableNode::GetResolvedVariableValue(GraphVariable, &InContext, VariableValue))
+			{
+				// *All* variables with the given name are added. This is done so that we can warn that multiple variables were found with a specific
+				// name. May also have future uses if we need to get a resolved variable value from a specific graph.
+				VariablesWithName.Add(VariableValue);
 			}
 		}
 	}

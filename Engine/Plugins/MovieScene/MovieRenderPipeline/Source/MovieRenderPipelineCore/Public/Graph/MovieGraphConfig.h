@@ -553,11 +553,56 @@ public:
 
 		return ResultNodes;
 	}
+
+	/**
+	 * Gets a variable's value via a "value container". This container lets you fetch the variable's value in its native form, rather than being
+	 * forced into a string (see GetVariableStringValueByName()). The variable's value is returned from the container via any of its GetValue*()
+	 * methods, like GetValueFloat().
+	 *
+	 * Returns true if a variable with the provided name exists, else false. If the variable does not exist, the value container will be initialized
+	 * to an empty one, which defaults to containing a float with value 0. The evaluated graph does not store a reference to this value container, so
+	 * if used outside of blueprints, be sure to keep a reference to it in order to prevent it from being garbage collected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(ReturnDisplayName = "Variable Exists"))
+	bool GetVariableValueByName(
+		UPARAM(DisplayName = "Variable Name") const FString& InVariableName,
+		UPARAM(DisplayName = "Value Container") UMovieGraphValueContainer*& OutVariableValue) const;
+
+	/**
+	 * Convenience function to get a variable's string value, instead of its value container (see GetVariableValueByName()). Uses the provided
+	 * default value if a variable by the given name does not exist. For variables that aren't string-typed, this provides the serialized
+	 * representation of the variable value. Returns true if a variable with the provided name exists, else false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(ReturnDisplayName = "Variable Exists"))
+	bool GetVariableStringValueByName(
+		UPARAM(DisplayName = "Variable Name") const FString& InVariableName,
+		UPARAM(DisplayName = "Default Value") const FString& InDefaultValue,
+		UPARAM(DisplayName = "String Value") FString& OutVariableValue) const;
+
+	/** Gets all of the graphs that were included in the evaluation process. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	const TArray<UMovieGraphConfig*>& GetEvaluatedGraphs() const;
 	
 public:
 	/** Mapping between named branches (at the root of the config) and their evaluated values. */
 	UPROPERTY(Transient)
 	TMap<FName, FMovieGraphEvaluatedBranchConfig> BranchConfigMapping;
+
+private:
+	// Allow the graph traversal/evaluation process to update some private members.
+	friend class UMovieGraphConfig;
+
+	/**
+	 * The fully-evaluated values of all variables used in all graphs traversed in the evaluated result. The key is the variable name,
+	 * and the value is the resolved value of the variable. If there is more than one entry in the array, that means that multiple graphs
+	 * used the same variable name. This is not an error, but it makes fetching a variable by name challenging without any additional context.
+	 * For future use, all variables with the same name are gathered, where the first in the array is the variable from the parent-most graph,
+	 * and so on down the chain of subgraphs.
+	 */
+	TMap<FString, TArray<UMovieGraphValueContainer*>> VariablesByName;
+
+	/** All of the graphs that were included in the evaluation process. */
+	TArray<UMovieGraphConfig*> EvaluatedGraphs;
 };
 
 UINTERFACE(MinimalAPI)
