@@ -1054,7 +1054,8 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
-	if (bTranslucentBasePass)
+	if (bTranslucentBasePass && 
+		!SceneTexturesConfig.bRequiresDepthAux) // Really need to detect if we use single pass rendering
 	{		
 		EPixelFormat SceneColorFormat = SceneTexturesConfig.ColorFormat;
 		ETextureCreateFlags SceneColorCreateFlags = SceneTexturesConfig.ColorCreateFlags;
