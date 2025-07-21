@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
@@ -3161,50 +3162,47 @@ void UObject::ProcessContextOpcode( FFrame& Stack, RESULT_DECL, bool bCanFailSil
 
 		if (!bCanFailSilently)
 		{
-			UE_AUTORTFM_OPEN
+			if (NewContext && !IsValid(NewContext))
 			{
-				if (NewContext && !IsValid(NewContext))
-				{
-					FBlueprintExceptionInfo ExceptionInfo(
-						EBlueprintExceptionType::AccessViolation,
-						FText::Format(
-							LOCTEXT("AccessPendingKill", "Attempted to access {0} via property {1}, but {0} is not valid (pending kill or garbage)"),
-							FText::FromString(GetNameSafe(NewContext)),
-							FText::FromString(GetNameSafe(Stack.MostRecentProperty))
-						)
-					);
-					FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
-				}
-				else if (Stack.MostRecentProperty != NULL)
-				{
-						FBlueprintExceptionInfo ExceptionInfo(
-							EBlueprintExceptionType::AccessViolation,
-							Stack.MostRecentProperty->GetOwner<UClass>()
-							? FText::Format(
-								LOCTEXT("AccessNoneUClassContext", "Accessed None trying to read {2} property {0} in {1}"),
-								FText::FromString(Stack.MostRecentProperty->GetName()),
-								FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
-								FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
-							: FText::Format(
-								LOCTEXT("AccessNoneContext", "Accessed None trying to read {1} property {0} in not an UClass"),
-								FText::FromString(Stack.MostRecentProperty->GetName()),
-								FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual) ? "(virtual)" : "(real)"))
-						);
-						FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
-				}
-				else
-				{
-					// Stack.MostRecentProperty will be NULL under the following conditions:
-					//   1. the context expression was a function call which returned an object
-					//   2. the context expression was a literal object reference
-					//   3. the context expression was an instance variable that no longer exists (it was editor-only, etc.)
-					FBlueprintExceptionInfo ExceptionInfo(
-						EBlueprintExceptionType::AccessViolation,
-						LOCTEXT("AccessNoneNoContext", "Accessed None")
-					);
-					FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
-				}
-			};
+				FBlueprintExceptionInfo ExceptionInfo(
+					EBlueprintExceptionType::AccessViolation,
+					FText::Format(
+						LOCTEXT("AccessPendingKill", "Attempted to access {0} via property {1}, but {0} is not valid (pending kill or garbage)"),
+						FText::FromString(GetNameSafe(NewContext)),
+						FText::FromString(GetNameSafe(Stack.MostRecentProperty))
+					)
+				);
+				FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
+			}
+			else if (Stack.MostRecentProperty != NULL)
+			{
+				FBlueprintExceptionInfo ExceptionInfo(
+					EBlueprintExceptionType::AccessViolation,
+					Stack.MostRecentProperty->GetOwner<UClass>()
+					? FText::Format(
+						LOCTEXT("AccessNoneUClassContext", "Accessed None trying to read {2} property {0} in {1}"),
+						FText::FromString(Stack.MostRecentProperty->GetName()),
+						FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
+						FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
+					: FText::Format(
+						LOCTEXT("AccessNoneContext", "Accessed None trying to read {1} property {0} in not an UClass"),
+						FText::FromString(Stack.MostRecentProperty->GetName()),
+						FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual) ? "(virtual)" : "(real)"))
+				);
+				FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
+			}
+			else
+			{
+				// Stack.MostRecentProperty will be NULL under the following conditions:
+				//   1. the context expression was a function call which returned an object
+				//   2. the context expression was a literal object reference
+				//   3. the context expression was an instance variable that no longer exists (it was editor-only, etc.)
+				FBlueprintExceptionInfo ExceptionInfo(
+					EBlueprintExceptionType::AccessViolation,
+					LOCTEXT("AccessNoneNoContext", "Accessed None")
+				);
+				FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
+			}
 		}
 
 		const CodeSkipSizeType wSkip = Stack.ReadCodeSkipCount(); // Code offset for NULL expressions. Code += sizeof(CodeSkipSizeType)
