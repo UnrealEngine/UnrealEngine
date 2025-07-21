@@ -9,12 +9,9 @@ class FUAFAnimGraphUncookedOnlyStyle final : public FSlateStyleSet
 public:
 	static FUAFAnimGraphUncookedOnlyStyle& Get();
 
-protected:
-	static void Register();
-	static void Unregister();
-
 private:
 	FUAFAnimGraphUncookedOnlyStyle();
+	~FUAFAnimGraphUncookedOnlyStyle();
 
 	// Resolve path relative to plugin's resources directory
 	static FString InResources(const FString& RelativePath);

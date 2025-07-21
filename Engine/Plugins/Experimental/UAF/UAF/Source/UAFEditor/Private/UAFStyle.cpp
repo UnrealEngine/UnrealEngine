@@ -29,6 +29,11 @@ FUAFStyle::FUAFStyle()
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 
+FUAFStyle::~FUAFStyle()
+{
+	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+}
+
 void FUAFStyle::SetClassIcons()
 {
 	const FVector2D Icon16x16(16.0f, 16.0f);
@@ -101,16 +106,6 @@ void FUAFStyle::SetAssetWizardStyles()
 	Set("AssetWizard.TemplateFolderHoverBackground", new FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f));
 	Set("AssetWizard.TemplateFolderSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f));
 	Set("AssetWizard.TemplateFolderHoverSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f));
-}
-
-void FUAFStyle::Register()
-{
-	FSlateStyleRegistry::RegisterSlateStyle(Get());
-}
-
-void FUAFStyle::Unregister()
-{
-	FSlateStyleRegistry::UnRegisterSlateStyle(Get());
 }
 
 FUAFStyle& FUAFStyle::Get()

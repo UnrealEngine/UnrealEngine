@@ -21,14 +21,9 @@ FUAFAnimGraphUncookedOnlyStyle::FUAFAnimGraphUncookedOnlyStyle()
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 
-void FUAFAnimGraphUncookedOnlyStyle::Register()
+FUAFAnimGraphUncookedOnlyStyle::~FUAFAnimGraphUncookedOnlyStyle()
 {
-	FSlateStyleRegistry::RegisterSlateStyle(Get());
-}
-
-void FUAFAnimGraphUncookedOnlyStyle::Unregister()
-{
-	FSlateStyleRegistry::UnRegisterSlateStyle(Get());
+	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 }
 
 FUAFAnimGraphUncookedOnlyStyle& FUAFAnimGraphUncookedOnlyStyle::Get()

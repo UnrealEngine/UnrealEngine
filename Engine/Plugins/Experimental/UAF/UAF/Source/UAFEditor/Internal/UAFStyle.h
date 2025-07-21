@@ -11,12 +11,9 @@ class FUAFStyle final : public FSlateStyleSet
 public:
 	static UE_API FUAFStyle& Get();
 
-protected:
-	static UE_API void Register();
-	static UE_API void Unregister();
-
 private:
 	UE_API FUAFStyle();
+	UE_API ~FUAFStyle();
 
 	// Resolve path relative to plugin's resources directory
 	static UE_API FString InResources(const FString& RelativePath);
