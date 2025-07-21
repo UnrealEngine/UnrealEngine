@@ -105,19 +105,19 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	{
 		const FMassArchetypeCompositionDescriptor& ParentComposition = BaseArchetypeDebugData->Composition;
 
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Fragments, Composition.Fragments, TEXT("Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Tags, Composition.Tags, TEXT("Tags"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ChunkFragments, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.SharedFragments, Composition.SharedFragments, TEXT("Shared Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ConstSharedFragments, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetFragments(), Composition.GetFragments(), TEXT("Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetTags(), Composition.GetTags(), TEXT("Tags"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetChunkFragments(), Composition.GetChunkFragments(), TEXT("Chunk Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetSharedFragments(), Composition.GetSharedFragments(), TEXT("Shared Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetConstSharedFragments(), Composition.GetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, Prune, InDebuggerModel);
 	}
 	else
 	{
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Fragments, TEXT("Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Tags, TEXT("Tags"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.SharedFragments, TEXT("Shared Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetFragments(), TEXT("Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetTags(), TEXT("Tags"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetChunkFragments(), TEXT("Chunk Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetSharedFragments(), TEXT("Shared Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, InDebuggerModel);
 	}
 
 	TSharedRef<SVerticalBox> MainBox = SNew(SVerticalBox);

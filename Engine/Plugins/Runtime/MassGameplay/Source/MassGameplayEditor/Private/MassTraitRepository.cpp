@@ -365,33 +365,33 @@ void UMassTraitRepository::OnNewTraitType(UMassEntityTraitBase& Trait)
 
 	const FMassArchetypeCompositionDescriptor& Composition = InvestigationContext.EntityTemplate.GetCompositionDescriptor();
 
-	for (FMassFragmentBitSet::FIndexIterator It = Composition.Fragments.GetIndexIterator(); It; ++It)
+	for (FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.Fragments.DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetFragments().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 
-	for (FMassTagBitSet::FIndexIterator It = Composition.Tags.GetIndexIterator(); It; ++It)
+	for (FMassTagBitSet::FIndexIterator It = Composition.GetTags().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.Tags.DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetTags().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 
-	for (FMassChunkFragmentBitSet::FIndexIterator It = Composition.ChunkFragments.GetIndexIterator(); It; ++It)
+	for (FMassChunkFragmentBitSet::FIndexIterator It = Composition.GetChunkFragments().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.ChunkFragments.DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetChunkFragments().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 
-	for (FMassSharedFragmentBitSet::FIndexIterator It = Composition.SharedFragments.GetIndexIterator(); It; ++It)
+	for (FMassSharedFragmentBitSet::FIndexIterator It = Composition.GetSharedFragments().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.SharedFragments.DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetSharedFragments().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 
-	for (FMassConstSharedFragmentBitSet::FIndexIterator It = Composition.ConstSharedFragments.GetIndexIterator(); It; ++It)
+	for (FMassConstSharedFragmentBitSet::FIndexIterator It = Composition.GetConstSharedFragments().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.ConstSharedFragments.DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetConstSharedFragments().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 

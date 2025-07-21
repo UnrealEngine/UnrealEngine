@@ -54,7 +54,7 @@ void FMassArchetypeData::ForEachFragmentType(TFunction< void(const UScriptStruct
 
 bool FMassArchetypeData::HasFragmentType(const UScriptStruct* FragmentType) const
 {
-	return (FragmentType && CompositionDescriptor.Fragments.Contains(*FragmentType));
+	return (FragmentType && CompositionDescriptor.GetFragments().Contains(*FragmentType));
 }
 
 void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion)
@@ -69,16 +69,16 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	}
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
-	CompositionDescriptor.Fragments = InCompositionDescriptor.Fragments;
+	CompositionDescriptor.SetFragments(InCompositionDescriptor.GetFragments());
 	ConfigureFragments(EntityManager);
 
 	// Tags
-	CompositionDescriptor.Tags = InCompositionDescriptor.Tags;
+	CompositionDescriptor.SetTags(InCompositionDescriptor.GetTags());
 
 	// Chunk fragments
-	CompositionDescriptor.ChunkFragments = InCompositionDescriptor.ChunkFragments;
+	CompositionDescriptor.SetChunkFragments(InCompositionDescriptor.GetChunkFragments());
 	TArray<const UScriptStruct*, TInlineAllocator<16>> ChunkFragmentList;
-	CompositionDescriptor.ChunkFragments.ExportTypes(ChunkFragmentList);
+	CompositionDescriptor.GetChunkFragments().ExportTypes(ChunkFragmentList);
 	ChunkFragmentList.Sort(FScriptStructSortOperator());
 	for (const UScriptStruct* ChunkFragmentType : ChunkFragmentList)
 	{
@@ -87,8 +87,8 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	}
 
 	// Share fragments
-	CompositionDescriptor.SharedFragments = InCompositionDescriptor.SharedFragments;
-	CompositionDescriptor.ConstSharedFragments = InCompositionDescriptor.ConstSharedFragments;
+	CompositionDescriptor.SetSharedFragments(InCompositionDescriptor.GetSharedFragments());
+	CompositionDescriptor.SetConstSharedFragments(InCompositionDescriptor.GetConstSharedFragments());
 
 	EntityListOffsetWithinChunk = 0;
 
@@ -106,7 +106,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 
 	// note that we're calling this function rarely, so we can be a little bit inefficient here.
 	CompositionDescriptor = MoveTemp(NewComposition);
-	if (CompositionDescriptor.Fragments != BaseArchetype.GetCompositionDescriptor().Fragments)
+	if (CompositionDescriptor.GetFragments() != BaseArchetype.GetCompositionDescriptor().GetFragments())
 	{
 		ConfigureFragments(EntityManager);
 	}
@@ -131,7 +131,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityManager)
 {
 	TArray<const UScriptStruct*, TInlineAllocator<16>> SortedFragmentList;
-	CompositionDescriptor.Fragments.ExportTypes(SortedFragmentList);
+	CompositionDescriptor.GetFragments().ExportTypes(SortedFragmentList);
 
 	SortedFragmentList.Sort(FScriptStructSortOperator());
 
@@ -196,7 +196,7 @@ void FMassArchetypeData::AddEntity(FMassEntityHandle Entity, const FMassArchetyp
 int32 FMassArchetypeData::AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
 {
 	checkf(SharedFragmentValues.IsSorted(), TEXT("Expecting shared fragment values to be previously sorted"));
-	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.SharedFragments, CompositionDescriptor.ConstSharedFragments)
+	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.GetSharedFragments(), CompositionDescriptor.GetConstSharedFragments())
 		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"))
 
 	int32 IndexWithinChunk = 0;
@@ -370,7 +370,7 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 
 bool FMassArchetypeData::HasFragmentDataForEntity(const UScriptStruct* FragmentType, int32 EntityIndex) const
 {
-	return (FragmentType && CompositionDescriptor.Fragments.Contains(*FragmentType));
+	return (FragmentType && CompositionDescriptor.GetFragments().Contains(*FragmentType));
 }
 
 void* FMassArchetypeData::GetFragmentDataForEntityChecked(const UScriptStruct* FragmentType, int32 EntityIndex) const
@@ -954,11 +954,11 @@ FString FMassArchetypeData::DebugGetDescription() const
 		OutDescription += TEXT("\n");
 	}
 	OutDescription += TEXT("Chunk fragments: ");
-	CompositionDescriptor.ChunkFragments.DebugGetStringDesc(OutDescription);
+	CompositionDescriptor.GetChunkFragments().DebugGetStringDesc(OutDescription);
 	OutDescription += TEXT("\nTags: ");
-	CompositionDescriptor.Tags.DebugGetStringDesc(OutDescription);
+	CompositionDescriptor.GetTags().DebugGetStringDesc(OutDescription);
 	OutDescription += TEXT("\nFragments: ");
-	CompositionDescriptor.Fragments.DebugGetStringDesc(OutDescription);
+	CompositionDescriptor.GetFragments().DebugGetStringDesc(OutDescription);
 	
 	return static_cast<FString>(OutDescription);
 #else
@@ -992,7 +992,7 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 	Ar.Logf(ELogVerbosity::Log, TEXT("Name: %s"), *GetCombinedDebugNamesAsString());
 
 	FStringOutputDevice TagsDescription;
-	CompositionDescriptor.Tags.DebugGetStringDesc(TagsDescription);
+	CompositionDescriptor.GetTags().DebugGetStringDesc(TagsDescription);
 	Ar.Logf(ELogVerbosity::Log, TEXT("Tags: %s"), *TagsDescription);
 	Ar.Logf(ELogVerbosity::Log, TEXT("Fragments: %s"), *DebugGetDescription());
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tChunks: %d x %llu KB = %llu KB total"), Chunks.Num(), GetChunkAllocSize() / 1024, (GetChunkAllocSize()*Chunks.Num()) / 1024);
@@ -1115,8 +1115,8 @@ void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Ent
 {
 	SCOPE_CYCLE_COUNTER(STAT_Mass_ArchetypeBatchAdd);
 
-	testableCheckfReturn(SharedFragmentValues.HasExactSharedFragmentTypesMatch(GetCompositionDescriptor().SharedFragments), return, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
-	testableCheckfReturn(SharedFragmentValues.HasExactConstSharedFragmentTypesMatch(GetCompositionDescriptor().ConstSharedFragments), return, TEXT("%hs parameter ConstSharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
+	testableCheckfReturn(SharedFragmentValues.HasExactSharedFragmentTypesMatch(GetCompositionDescriptor().GetSharedFragments()), return, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
+	testableCheckfReturn(SharedFragmentValues.HasExactConstSharedFragmentTypesMatch(GetCompositionDescriptor().GetConstSharedFragments()), return, TEXT("%hs parameter ConstSharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange ResultSubchunk;
 	ResultSubchunk.ChunkIndex = 0;
@@ -1155,7 +1155,7 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 			FMassSharedFragmentBitSet NewSharedFragmentsBitset = GetSharedFragmentBitSet();
 			NewSharedFragmentsBitset -= *SharedFragmentToRemoveBitSet;
 			NewSharedFragmentsBitset += SharedFragmentValuesToAdd->GetSharedFragmentBitSet();
-			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().SharedFragments == NewSharedFragmentsBitset;
+			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().GetSharedFragments() == NewSharedFragmentsBitset;
 		}
 
 		if (bIsValidArchetype && ConstSharedFragmentToRemoveBitSet)
@@ -1163,7 +1163,7 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 			FMassConstSharedFragmentBitSet NewConstSharedFragmentsBitset = GetConstSharedFragmentBitSet();
 			NewConstSharedFragmentsBitset -= *ConstSharedFragmentToRemoveBitSet;
 			NewConstSharedFragmentsBitset += SharedFragmentValuesToAdd->GetConstSharedFragmentBitSet();
-			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().ConstSharedFragments == NewConstSharedFragmentsBitset;
+			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().GetConstSharedFragments() == NewConstSharedFragmentsBitset;
 		}
 
 		testableCheckfReturn(bIsValidArchetype, return, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
@@ -1273,7 +1273,7 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32 StartingChunk)
 {
 	checkf(SharedFragmentValues.IsSorted(), TEXT("Expecting shared fragment values to be previously sorted"));
-	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.SharedFragments, CompositionDescriptor.ConstSharedFragments)
+	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.GetSharedFragments(), CompositionDescriptor.GetConstSharedFragments())
 		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"))
 
 	int32 StartIndexWithinChunk = INDEX_NONE;

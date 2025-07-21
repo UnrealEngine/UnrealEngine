@@ -54,10 +54,10 @@ namespace UE::Editor::DataStorage
 		StringBuilder.Append( TEXT("Composition Descriptor:\nColumns: {"));
 		{
 			int32 FragmentsProcessed = 0;
-			const int32 FragmentCount = CompositionDescriptor.Fragments.CountStoredTypes();
-			for(auto IndexIterator = CompositionDescriptor.Fragments.GetIndexIterator(); IndexIterator; ++IndexIterator)
+			const int32 FragmentCount = CompositionDescriptor.GetFragments().CountStoredTypes();
+			for(auto IndexIterator = CompositionDescriptor.GetFragments().GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.Fragments.GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(CompositionDescriptor.GetFragments().GetTypeAtIndex(*IndexIterator)->GetName());
 				if (FragmentsProcessed != FragmentCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -68,11 +68,11 @@ namespace UE::Editor::DataStorage
 		}
 		{
 			int32 TagsProcessed = 0;
-			const int32 TagsCount = CompositionDescriptor.Tags.CountStoredTypes();
+			const int32 TagsCount = CompositionDescriptor.GetTags().CountStoredTypes();
 			StringBuilder.Append(TEXT("Tags: {"));
-			for(auto IndexIterator = CompositionDescriptor.Tags.GetIndexIterator(); IndexIterator; ++IndexIterator)
+			for(auto IndexIterator = CompositionDescriptor.GetTags().GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.Tags.GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(CompositionDescriptor.GetTags().GetTypeAtIndex(*IndexIterator)->GetName());
 				if (TagsProcessed != TagsCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -96,10 +96,10 @@ namespace UE::Editor::DataStorage
 		if (Query->Description.Conditions)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<64>> ColumnTypes;
-			auto FragmentIterator = CompositionDescriptor.Fragments.GetIndexIterator(true);
+			auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator(true);
 			while (FragmentIterator)
 			{
-				const UScriptStruct* FragmentStruct = CompositionDescriptor.Fragments.GetTypeAtIndex(*FragmentIterator);
+				const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
 				ColumnTypes.Add(FragmentStruct);
 				++FragmentIterator;
 			}
@@ -118,10 +118,10 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Then ensure it also matches the query conditions
-			auto TagIterator = CompositionDescriptor.Tags.GetIndexIterator(true);			
+			auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator(true);			
 			while (TagIterator)
 			{
-				const UScriptStruct* TagStruct = CompositionDescriptor.Tags.GetTypeAtIndex(*TagIterator);
+				const UScriptStruct* TagStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
 				ColumnTypes.Add(TagStruct);
 				++TagIterator;
 			}

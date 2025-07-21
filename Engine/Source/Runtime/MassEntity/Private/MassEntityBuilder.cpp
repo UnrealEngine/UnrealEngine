@@ -106,9 +106,9 @@ namespace UE::Mass
 			, TConstArrayView<FInstancedStruct> InitialFragmentValues, TConstArrayView<FConstSharedStruct> ConstSharedFragments, TConstArrayView<FSharedStruct> SharedFragments)
 		{
 			const UObject* LogOwner = InEntityManager->GetOwner();
-			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.Fragments, LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.ConstSharedFragments, LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.SharedFragments, LogOwner);
+			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetFragments(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetConstSharedFragments(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetSharedFragments(), LogOwner);
 			
 			return !bIssuesFound;
 		}
@@ -571,24 +571,24 @@ FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 {
 	if (UE::Mass::IsA<FMassTag>(ElementType))
 	{
-		Composition.Tags.Add(*ElementType);
+		Composition.GetTags().Add(*ElementType);
 	}
 	else if (UE::Mass::IsA<FMassFragment>(ElementType))
 	{
-		Composition.Fragments.Add(*ElementType);
+		Composition.GetFragments().Add(*ElementType);
 	}
 	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
 	{
-		Composition.SharedFragments.Add(*ElementType);
+		Composition.GetSharedFragments().Add(*ElementType);
 	}
 	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
 	{
-		Composition.ConstSharedFragments.Add(*ElementType);
+		Composition.GetConstSharedFragments().Add(*ElementType);
 	}
 	else if (ensureMsgf(UE::Mass::IsA<FMassChunkFragment>(ElementType)
 		, TEXT("Unhandled element type %s"), *ElementType->GetName()))
 	{
-		Composition.ChunkFragments.Add(*ElementType);
+		Composition.GetChunkFragments().Add(*ElementType);
 	}
 
 	State = EState::ReadyToCommit;

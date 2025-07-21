@@ -888,11 +888,11 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 			{
 				if (UE::Mass::IsA<FMassFragment>(*ColumnType))
 				{
-					bHasAllColumns = Composition.Fragments.Contains(**ColumnType);
+					bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
 				}
 				else if (UE::Mass::IsA<FMassTag>(*ColumnType))
 				{
-					bHasAllColumns = Composition.Tags.Contains(**ColumnType);
+					bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
 				}
 				else
 				{
@@ -934,12 +934,12 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 				{
 					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()))
 					{
-						bHasAllColumns = Composition.Fragments.Contains(**ColumnType);
+						bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
 						continue;
 					}
 					else if (UE::Mass::IsA<FMassTag>(ColumnType->Get()))
 					{
-						bHasAllColumns = Composition.Tags.Contains(**ColumnType);
+						bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
 						continue;
 					}
 				}
@@ -979,8 +979,8 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				};
-			Composition.Fragments.ExportTypes(CallbackWrapper);
-			Composition.Tags.ExportTypes(CallbackWrapper);
+			Composition.GetFragments().ExportTypes(CallbackWrapper);
+			Composition.GetTags().ExportTypes(CallbackWrapper);
 		}
 		else
 		{
@@ -999,7 +999,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
-			Composition.Fragments.ExportTypes(
+			Composition.GetFragments().ExportTypes(
 				[this, &Callback, Entity](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)
@@ -1008,7 +1008,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				});
-			Composition.Tags.ExportTypes(
+			Composition.GetTags().ExportTypes(
 				[&Callback](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)

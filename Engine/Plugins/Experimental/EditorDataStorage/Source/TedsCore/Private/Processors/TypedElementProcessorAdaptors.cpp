@@ -103,11 +103,11 @@ namespace UE::Editor::DataStorage
 
 				if (UE::Mass::IsA<FMassTag>(ColumnType))
 				{
-					return Composition.Tags.Contains(*ColumnType);
+					return Composition.GetTags().Contains(*ColumnType);
 				}
 				if (UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
-					return Composition.Fragments.Contains(*ColumnType);
+					return Composition.GetFragments().Contains(*ColumnType);
 				}
 				const bool bIsTagOrFragment = false;
 				checkf(bIsTagOrFragment, TEXT("Attempting to check for a column type that is not a column or tag."));
@@ -216,7 +216,7 @@ namespace UE::Editor::DataStorage
 					{
 						if (this->Context.DoesArchetypeHaveTag(*ColumnType))
 						{
-							Descriptor.Tags.Add(*ColumnType);
+							Descriptor.GetTags().Add(*ColumnType);
 						}
 					}
 					else
@@ -225,7 +225,7 @@ namespace UE::Editor::DataStorage
 							TEXT("Given struct type is not a valid fragment or tag type."));
 						if (this->Context.DoesArchetypeHaveFragment(*ColumnType))
 						{
-							Descriptor.Fragments.Add(*ColumnType);
+							Descriptor.GetFragments().Add(*ColumnType);
 						}
 					}
 				}
@@ -239,13 +239,13 @@ namespace UE::Editor::DataStorage
 				{
 					if (UE::Mass::IsA<FMassTag>(ColumnType))
 					{
-						Descriptor.Tags.Add(*ColumnType);
+						Descriptor.GetTags().Add(*ColumnType);
 					}
 					else
 					{
 						checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 							TEXT("Given struct type is not a valid fragment or tag type."));
-						Descriptor.Fragments.Add(*ColumnType);
+						Descriptor.GetFragments().Add(*ColumnType);
 
 					}
 				}
@@ -287,7 +287,7 @@ namespace UE::Editor::DataStorage
 							UniqueAdd;
 						for (const FAddedColumns* const AddColumns : AddedColumnsQueue)
 						{
-							UniqueAdd.Add(TPair<FMassTagBitSet, FMassFragmentBitSet>(AddColumns->AddDescriptor.Tags, AddColumns->AddDescriptor.Fragments));
+							UniqueAdd.Add(TPair<FMassTagBitSet, FMassFragmentBitSet>(AddColumns->AddDescriptor.GetTags(), AddColumns->AddDescriptor.GetFragments()));
 						}
 						const int32 AddedColumnsRowGuess = UniqueAdd.IsEmpty() ? 0 : AddedColumnsQueue.Num() / UniqueAdd.Num();
 						UniqueAdd.Empty();
@@ -346,8 +346,8 @@ namespace UE::Editor::DataStorage
 						for (FAddedColumns* const AddColumns : AddedColumnsQueue)
 						{
 							FRowOperations& Operations = RowOperations.FindOrAdd(AddColumns->Entity);
-							Operations.ColumnsChange.AddedTags = AddColumns->AddDescriptor.Tags;
-							Operations.ColumnsChange.AddedFragments = AddColumns->AddDescriptor.Fragments;
+							Operations.ColumnsChange.AddedTags = AddColumns->AddDescriptor.GetTags();
+							Operations.ColumnsChange.AddedFragments = AddColumns->AddDescriptor.GetFragments();
 						}
 						AddedColumnsQueue.Empty();
 
@@ -356,8 +356,8 @@ namespace UE::Editor::DataStorage
 							for (const FMassEntityHandle& Row : AddColumns->Entities)
 							{
 								FRowOperations& Operations = RowOperations.FindOrAdd(Row);
-								Operations.ColumnsChange.AddedTags += AddColumns->AddDescriptor.Tags;
-								Operations.ColumnsChange.AddedFragments += AddColumns->AddDescriptor.Fragments;
+								Operations.ColumnsChange.AddedTags += AddColumns->AddDescriptor.GetTags();
+								Operations.ColumnsChange.AddedFragments += AddColumns->AddDescriptor.GetFragments();
 							}
 						}
 						AddedColumnsBatchQueue.Empty();
@@ -400,8 +400,8 @@ namespace UE::Editor::DataStorage
 						for (FRemovedColumns* const RemovedColumns : RemovedColumnsQueue)
 						{
 							FRowOperations& Operations = RowOperations.FindOrAdd(RemovedColumns->Entity);
-							Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.Tags;
-							Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.Fragments;
+							Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.GetTags();
+							Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.GetFragments();
 						}
 						RemovedColumnsQueue.Empty();
 
@@ -410,8 +410,8 @@ namespace UE::Editor::DataStorage
 							for (const FMassEntityHandle& Row : RemovedColumns->Entities)
 							{
 								FRowOperations& Operations = RowOperations.FindOrAdd(Row);
-								Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.Tags;
-								Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.Fragments;
+								Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.GetTags();
+								Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.GetFragments();
 							}
 						}
 						RemovedColumnsBatchQueue.Empty();
@@ -869,7 +869,7 @@ namespace UE::Editor::DataStorage
 
 
 							// This could be improved by adding an operation that would both combine the Fragments and Tags change in one bath operation.
-							if (!RemovedColumns->RemoveDescriptor.Fragments.IsEmpty())
+							if (!RemovedColumns->RemoveDescriptor.GetFragments().IsEmpty())
 							{
 								for (FMassEntityHandle Entity : Entities)
 								{
@@ -889,9 +889,9 @@ namespace UE::Editor::DataStorage
 									EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
 								}
 
-								System.BatchChangeFragmentCompositionForEntities(EntityCollections, FMassFragmentBitSet(), RemovedColumns->RemoveDescriptor.Fragments);
+								System.BatchChangeFragmentCompositionForEntities(EntityCollections, FMassFragmentBitSet(), RemovedColumns->RemoveDescriptor.GetFragments());
 							}
-							if (!RemovedColumns->RemoveDescriptor.Tags.IsEmpty())
+							if (!RemovedColumns->RemoveDescriptor.GetTags().IsEmpty())
 							{
 								LookupTable.Reset();
 								EntityCollections.Reset();
@@ -914,7 +914,7 @@ namespace UE::Editor::DataStorage
 									EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
 								}
 
-								System.BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(), RemovedColumns->RemoveDescriptor.Tags);
+								System.BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(), RemovedColumns->RemoveDescriptor.GetTags());
 							}
 						});
 					}

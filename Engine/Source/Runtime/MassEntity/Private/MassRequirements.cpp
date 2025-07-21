@@ -227,11 +227,11 @@ bool FMassFragmentRequirements::IsEmpty() const
 bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
 {
 	return bHasOptionalRequirements
-		&& (ArchetypeComposition.Fragments.HasAny(RequiredOptionalFragments)
-			|| ArchetypeComposition.Tags.HasAny(RequiredOptionalTags)
-			|| ArchetypeComposition.ChunkFragments.HasAny(RequiredOptionalChunkFragments)
-			|| ArchetypeComposition.SharedFragments.HasAny(RequiredOptionalSharedFragments)
-			|| ArchetypeComposition.ConstSharedFragments.HasAny(RequiredOptionalConstSharedFragments));
+		&& (ArchetypeComposition.GetFragments().HasAny(RequiredOptionalFragments)
+			|| ArchetypeComposition.GetTags().HasAny(RequiredOptionalTags)
+			|| ArchetypeComposition.GetChunkFragments().HasAny(RequiredOptionalChunkFragments)
+			|| ArchetypeComposition.GetSharedFragments().HasAny(RequiredOptionalSharedFragments)
+			|| ArchetypeComposition.GetConstSharedFragments().HasAny(RequiredOptionalConstSharedFragments));
 }
 
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const
@@ -248,23 +248,23 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchet
 	CacheProperties();
 
 	const bool bPassNegativeFilter = bHasNegativeRequirements == false
-		|| (ArchetypeComposition.Fragments.HasNone(RequiredNoneFragments)
-			&& ArchetypeComposition.Tags.HasNone(RequiredNoneTags)
-			&& ArchetypeComposition.ChunkFragments.HasNone(RequiredNoneChunkFragments)
-			&& ArchetypeComposition.SharedFragments.HasNone(RequiredNoneSharedFragments)
-			&& ArchetypeComposition.ConstSharedFragments.HasNone(RequiredNoneConstSharedFragments));
+		|| (ArchetypeComposition.GetFragments().HasNone(RequiredNoneFragments)
+			&& ArchetypeComposition.GetTags().HasNone(RequiredNoneTags)
+			&& ArchetypeComposition.GetChunkFragments().HasNone(RequiredNoneChunkFragments)
+			&& ArchetypeComposition.GetSharedFragments().HasNone(RequiredNoneSharedFragments)
+			&& ArchetypeComposition.GetConstSharedFragments().HasNone(RequiredNoneConstSharedFragments));
 	
 	if (bPassNegativeFilter)
 	{
 		if (bHasPositiveRequirements)
 		{
-			return ArchetypeComposition.Fragments.HasAll(RequiredAllFragments)
-				&& (RequiredAnyFragments.IsEmpty() || ArchetypeComposition.Fragments.HasAny(RequiredAnyFragments))
-				&& ArchetypeComposition.Tags.HasAll(RequiredAllTags)
-				&& (RequiredAnyTags.IsEmpty() || ArchetypeComposition.Tags.HasAny(RequiredAnyTags))
-				&& ArchetypeComposition.ChunkFragments.HasAll(RequiredAllChunkFragments)
-				&& ArchetypeComposition.SharedFragments.HasAll(RequiredAllSharedFragments)
-				&& ArchetypeComposition.ConstSharedFragments.HasAll(RequiredAllConstSharedFragments);
+			return ArchetypeComposition.GetFragments().HasAll(RequiredAllFragments)
+				&& (RequiredAnyFragments.IsEmpty() || ArchetypeComposition.GetFragments().HasAny(RequiredAnyFragments))
+				&& ArchetypeComposition.GetTags().HasAll(RequiredAllTags)
+				&& (RequiredAnyTags.IsEmpty() || ArchetypeComposition.GetTags().HasAny(RequiredAnyTags))
+				&& ArchetypeComposition.GetChunkFragments().HasAll(RequiredAllChunkFragments)
+				&& ArchetypeComposition.GetSharedFragments().HasAll(RequiredAllSharedFragments)
+				&& ArchetypeComposition.GetConstSharedFragments().HasAll(RequiredAllConstSharedFragments);
 		}
 		else if (bHasOptionalRequirements)
 		{

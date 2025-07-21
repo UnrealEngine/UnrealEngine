@@ -608,13 +608,13 @@ struct FQueryTest_AllOptional : FEntityTestBase
 
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.ChunkFragments.Add<FTestChunkFragment_Int>();
+			Descriptor.GetChunkFragments().Add<FTestChunkFragment_Int>();
 			EntityManager->CreateArchetype(Descriptor);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.ChunkFragments.Add<FTestChunkFragment_Float>();
+			Descriptor.GetChunkFragments().Add<FTestChunkFragment_Float>();
 			EntityManager->CreateArchetype(Descriptor);
 		}
 		Query.CacheArchetypes();
@@ -677,13 +677,13 @@ struct FQueryTest_JustATag : FEntityTestBase
 
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.Tags.Add<FTestTag_A>();
+			Descriptor.GetTags().Add<FTestTag_A>();
 			EntityManager->CreateArchetype(Descriptor);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.Tags.Add<FTestTag_B>();
+			Descriptor.GetTags().Add<FTestTag_B>();
 			EntityManager->CreateArchetype(Descriptor);
 		}
 		Query.CacheArchetypes();
@@ -691,17 +691,17 @@ struct FQueryTest_JustATag : FEntityTestBase
 
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.Tags.Add<FTestTag_A>();
-			Descriptor.Tags.Add<FTestTag_C>();
-			Descriptor.Tags.Add<FTestTag_D>();
+			Descriptor.GetTags().Add<FTestTag_A>();
+			Descriptor.GetTags().Add<FTestTag_C>();
+			Descriptor.GetTags().Add<FTestTag_D>();
 			EntityManager->CreateArchetype(Descriptor);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.Tags.Add<FTestTag_B>();
-			Descriptor.Tags.Add<FTestTag_C>();
-			Descriptor.Tags.Add<FTestTag_D>();
+			Descriptor.GetTags().Add<FTestTag_B>();
+			Descriptor.GetTags().Add<FTestTag_C>();
+			Descriptor.GetTags().Add<FTestTag_D>();
 			EntityManager->CreateArchetype(Descriptor);
 		}
 		Query.CacheArchetypes();
@@ -730,13 +730,13 @@ struct FQueryTest_JustAChunkFragment : FEntityTestBase
 
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.ChunkFragments.Add<FTestChunkFragment_Int>();
+			Descriptor.GetChunkFragments().Add<FTestChunkFragment_Int>();
 			TargetArchetype = EntityManager->CreateArchetype(Descriptor);
 			++ExpectedNumOfArchetypes;
 		}
 		{
 			FMassArchetypeCompositionDescriptor Descriptor(EntityManager->GetArchetypeComposition(IntsArchetype));
-			Descriptor.ChunkFragments.Add<FTestChunkFragment_Float>();
+			Descriptor.GetChunkFragments().Add<FTestChunkFragment_Float>();
 			EntityManager->CreateArchetype(Descriptor);
 		}
 		Query.CacheArchetypes();

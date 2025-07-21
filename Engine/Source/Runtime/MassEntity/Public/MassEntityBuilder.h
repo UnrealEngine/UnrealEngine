@@ -351,7 +351,7 @@ struct FScopedEntityBuilder : FEntityBuilder
 template<CTag T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.Tags.Add<T>();
+	Composition.GetTags().Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
@@ -360,7 +360,7 @@ FEntityBuilder& FEntityBuilder::Add()
 template<CChunkFragment T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.ChunkFragments.Add<T>();
+	Composition.GetChunkFragments().Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;

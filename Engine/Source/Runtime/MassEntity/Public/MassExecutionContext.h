@@ -297,26 +297,26 @@ public:
 
 	bool DoesArchetypeHaveFragment(const UScriptStruct& FragmentType) const
 	{
-		return CurrentArchetypeCompositionDescriptor.Fragments.Contains(FragmentType);
+		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains(FragmentType);
 	}
 
 	template<typename T>
 	bool DoesArchetypeHaveFragment() const
 	{
 		static_assert(UE::Mass::CFragment<T>, "Given struct is not of a valid fragment type.");
-		return CurrentArchetypeCompositionDescriptor.Fragments.Contains<T>();
+		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains<T>();
 	}
 
 	bool DoesArchetypeHaveTag(const UScriptStruct& TagType) const
 	{
-		return CurrentArchetypeCompositionDescriptor.Tags.Contains(TagType);
+		return CurrentArchetypeCompositionDescriptor.GetTags().Contains(TagType);
 	}
 
 	template<typename T>
 	bool DoesArchetypeHaveTag() const
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct is not of a valid tag type.");
-		return CurrentArchetypeCompositionDescriptor.Tags.Contains<T>();
+		return CurrentArchetypeCompositionDescriptor.GetTags().Contains<T>();
 	}
 
 #if WITH_MASSENTITY_DEBUG

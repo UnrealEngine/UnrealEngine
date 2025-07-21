@@ -61,6 +61,7 @@ uint32 FMassArchetypeCompositionDescriptor::CalculateHash(const FMassFragmentBit
 				, ConstSharedFragmentsHash));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FMassArchetypeCompositionDescriptor::CountStoredTypes() const
 {
 	return Fragments.CountStoredTypes()
@@ -117,6 +118,7 @@ void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& 
 	Ar.SetAutoEmitLineTerminator(bAutoLineEnd);
 #endif // WITH_MASSENTITY_DEBUG
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues

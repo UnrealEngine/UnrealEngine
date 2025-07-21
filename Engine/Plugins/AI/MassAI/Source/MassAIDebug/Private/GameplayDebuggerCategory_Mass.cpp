@@ -472,20 +472,24 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 					};
 
 					TArray<FName> ItemNames;
-					Composition.Tags.DebugGetIndividualNames(ItemNames);
+					Composition.GetTags().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Tags:{White}%s"), *DescriptionBuilder(ItemNames)));
 					
 					ItemNames.Reset();
-					Composition.Fragments.DebugGetIndividualNames(ItemNames);
+					Composition.GetFragments().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 					
 					ItemNames.Reset();
-					Composition.ChunkFragments.DebugGetIndividualNames(ItemNames);
+					Composition.GetChunkFragments().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Chunk Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 
 					ItemNames.Reset();
-					Composition.SharedFragments.DebugGetIndividualNames(ItemNames);
+					Composition.GetSharedFragments().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Shared Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
+
+					ItemNames.Reset();
+					Composition.GetConstSharedFragments().DebugGetIndividualNames(ItemNames);
+					AddTextLine(FString::Printf(TEXT("{Green}Const Shared Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 				}
 
 				if (TransformFragment)

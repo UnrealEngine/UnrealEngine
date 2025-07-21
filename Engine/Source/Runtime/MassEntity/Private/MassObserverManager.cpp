@@ -145,25 +145,25 @@ namespace UE::Mass::ObserverManager
 
 		void operator()(const FMassArchetypeCompositionDescriptor& Change, const FEntityCollection& Entities)
 		{
-			if (Change.Fragments.IsEmpty() == false)
+			if (Change.GetFragments().IsEmpty() == false)
 			{
-				(*this)(Change.Fragments, Entities);
+				(*this)(Change.GetFragments(), Entities);
 			}
-			if (Change.Tags.IsEmpty() == false)
+			if (Change.GetTags().IsEmpty() == false)
 			{
-				(*this)(Change.Tags, Entities);
+				(*this)(Change.GetTags(), Entities);
 			}
 		}
 
 		void operator()(const FMassArchetypeCompositionDescriptor& Change, const FMassEntityHandle EntityHandle)
 		{
-			if (Change.Fragments.IsEmpty() == false)
+			if (Change.GetFragments().IsEmpty() == false)
 			{
-				(*this)(Change.Fragments, EntityHandle);
+				(*this)(Change.GetFragments(), EntityHandle);
 			}
-			if (Change.Tags.IsEmpty() == false)
+			if (Change.GetTags().IsEmpty() == false)
 			{
-				(*this)(Change.Tags, EntityHandle);
+				(*this)(Change.GetTags(), EntityHandle);
 			}
 		}
 
@@ -439,8 +439,8 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 
 	const int32 OperationIndex = static_cast<int32>(Operation);
 
-	FMassFragmentBitSet FragmentOverlap = ObservedFragments[OperationIndex].GetOverlap(CompositionDelta.Fragments);
-	FMassTagBitSet TagOverlap = ObservedTags[OperationIndex].GetOverlap(CompositionDelta.Tags);
+	FMassFragmentBitSet FragmentOverlap = ObservedFragments[OperationIndex].GetOverlap(CompositionDelta.GetFragments());
+	FMassTagBitSet TagOverlap = ObservedTags[OperationIndex].GetOverlap(CompositionDelta.GetTags());
 	const bool bHasFragmentsOverlap = !FragmentOverlap.IsEmpty();
 	const bool bHasTagsOverlap = !TagOverlap.IsEmpty();
 
@@ -565,8 +565,8 @@ bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext
 		checkfSlow(Collection.IsUpToDate(), TEXT("Out-of-date FMassArchetypeEntityCollection used. Stored information is unreliable."));
 
 		const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager.GetArchetypeComposition(Collection.GetArchetype());
-		FragmentOverlap += ArchetypeComposition.Fragments;
-		TagOverlap += ArchetypeComposition.Tags;
+		FragmentOverlap += ArchetypeComposition.GetFragments();
+		TagOverlap += ArchetypeComposition.GetTags();
 	}
 	FragmentOverlap = ObservedFragments[OperationIndex].GetOverlap(FragmentOverlap);
 	TagOverlap = ObservedTags[OperationIndex].GetOverlap(TagOverlap);

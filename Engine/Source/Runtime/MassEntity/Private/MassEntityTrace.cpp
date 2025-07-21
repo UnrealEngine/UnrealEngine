@@ -239,12 +239,12 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
 {
 	TArray<uint64> FragmentsScratch;
-	FragmentsScratch.Reserve(CompositionDescriptor.Fragments.CountStoredTypes() + CompositionDescriptor.Tags.CountStoredTypes());
+	FragmentsScratch.Reserve(CompositionDescriptor.GetFragments().CountStoredTypes() + CompositionDescriptor.GetTags().CountStoredTypes());
 
-	auto FragmentIterator = CompositionDescriptor.Fragments.GetIndexIterator();
+	auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator();
 	while (FragmentIterator)
 	{
-		const UScriptStruct* FragmentStruct = CompositionDescriptor.Fragments.GetTypeAtIndex(*FragmentIterator);
+		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
 
 		OutputRegisterFragment(FragmentStruct);
 
@@ -253,10 +253,10 @@ uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchet
 		++FragmentIterator;
 	}
 
-	auto TagIterator = CompositionDescriptor.Tags.GetIndexIterator();
+	auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator();
 	while (TagIterator)
 	{
-		const UScriptStruct* FragmentStruct = CompositionDescriptor.Tags.GetTypeAtIndex(*TagIterator);
+		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
 		{
 			OutputRegisterFragment(FragmentStruct);
 		}

@@ -40,6 +40,7 @@ namespace UE::Mass
 
 /** The type summarily describing a composition of an entity or an archetype. It contains information on both the
  *  fragments and tags */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FMassArchetypeCompositionDescriptor
 {
 	FMassArchetypeCompositionDescriptor() = default;
@@ -202,10 +203,37 @@ struct FMassArchetypeCompositionDescriptor
 	template<typename T>
 	void Add();
 
+	const FMassFragmentBitSet& GetFragments() const;
+	const FMassTagBitSet& GetTags() const;
+	const FMassChunkFragmentBitSet& GetChunkFragments() const;
+	const FMassSharedFragmentBitSet& GetSharedFragments() const;
+	const FMassConstSharedFragmentBitSet& GetConstSharedFragments() const;
+
+	FMassFragmentBitSet& GetFragments();
+	FMassTagBitSet& GetTags();
+	FMassChunkFragmentBitSet& GetChunkFragments();
+	FMassSharedFragmentBitSet& GetSharedFragments();
+	FMassConstSharedFragmentBitSet& GetConstSharedFragments();
+
+	void SetFragments(const FMassFragmentBitSet& InBitSet);
+	void SetTags(const FMassTagBitSet& InBitSet);
+	void SetChunkFragments(const FMassChunkFragmentBitSet& InBitSet);
+	void SetSharedFragments(const FMassSharedFragmentBitSet& InBitSet);
+	void SetConstSharedFragments(const FMassConstSharedFragmentBitSet& InBitSet);
+
+	UE_DEPRECATED(5.7, "Direct access to FMassArchetypeCompositionDescriptor's bitsets is deprecated. Use any of the newly added getters instead.")
 	FMassFragmentBitSet Fragments;
+
+	UE_DEPRECATED(5.7, "Direct access to FMassArchetypeCompositionDescriptor's bitsets is deprecated. Use any of the newly added getters instead.")
 	FMassTagBitSet Tags;
+
+	UE_DEPRECATED(5.7, "Direct access to FMassArchetypeCompositionDescriptor's bitsets is deprecated. Use any of the newly added getters instead.")
 	FMassChunkFragmentBitSet ChunkFragments;
+
+	UE_DEPRECATED(5.7, "Direct access to FMassArchetypeCompositionDescriptor's bitsets is deprecated. Use any of the newly added getters instead.")
 	FMassSharedFragmentBitSet SharedFragments;
+
+	UE_DEPRECATED(5.7, "Direct access to FMassArchetypeCompositionDescriptor's bitsets is deprecated. Use any of the newly added getters instead.")
 	FMassConstSharedFragmentBitSet ConstSharedFragments;
 
 	UE_DEPRECATED(5.5, "This FMassArchetypeCompositionDescriptor constructor is deprecated. Please explicitly provide FConstSharedFragmentBitSet.")
@@ -229,6 +257,7 @@ struct FMassArchetypeCompositionDescriptor
 		ensureMsgf(false, TEXT("This constructor is defunct. Please update your implementation based on deprecation warning."));
 	}
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** 
  * Wrapper for const and non-const shared fragment containers that tracks which struct types it holds (via a FMassSharedFragmentBitSet).
@@ -274,8 +303,8 @@ struct FMassArchetypeSharedFragmentValues
 	 */
 	bool DoesMatchComposition(const FMassArchetypeCompositionDescriptor& InDescriptor) const 
 	{
-		return HasExactSharedFragmentTypesMatch(InDescriptor.SharedFragments)
-			&& HasExactConstSharedFragmentTypesMatch(InDescriptor.ConstSharedFragments);
+		return HasExactSharedFragmentTypesMatch(InDescriptor.GetSharedFragments())
+			&& HasExactConstSharedFragmentTypesMatch(InDescriptor.GetConstSharedFragments());
 	}
 
 	inline bool IsEquivalent(const FMassArchetypeSharedFragmentValues& OtherSharedFragmentValues) const
@@ -403,7 +432,7 @@ struct FMassArchetypeSharedFragmentValues
 	 */
 	int32 Remove(const FMassArchetypeCompositionDescriptor& InDescriptor)
 	{
-		return Remove(InDescriptor.SharedFragments) + Remove(InDescriptor.ConstSharedFragments);
+		return Remove(InDescriptor.GetSharedFragments()) + Remove(InDescriptor.GetConstSharedFragments());
 	}
 
 	inline const TArray<FConstSharedStruct>& GetConstSharedFragments() const
@@ -773,6 +802,7 @@ struct FMassArchetypeCreationParams
 //-----------------------------------------------------------------------------
 // INLINES
 //-----------------------------------------------------------------------------
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template<typename T>
 auto& FMassArchetypeCompositionDescriptor::GetContainer() const
 {
@@ -844,6 +874,82 @@ void FMassArchetypeCompositionDescriptor::Add()
 	using FElementType = UE::Mass::TElementType<T>;
 	GetContainer<FElementType>().template Add<T>();
 }
+
+inline const FMassFragmentBitSet& FMassArchetypeCompositionDescriptor::GetFragments() const 
+{ 
+	return Fragments; 
+}
+
+inline const FMassTagBitSet& FMassArchetypeCompositionDescriptor::GetTags() const 
+{ 
+	return Tags; 
+}
+
+inline const FMassChunkFragmentBitSet& FMassArchetypeCompositionDescriptor::GetChunkFragments() const 
+{ 
+	return ChunkFragments; 
+}
+
+inline const FMassSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetSharedFragments() const 
+{ 
+	return SharedFragments; 
+}
+
+inline const FMassConstSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetConstSharedFragments() const 
+{ 
+	return ConstSharedFragments; 
+}
+
+inline FMassFragmentBitSet& FMassArchetypeCompositionDescriptor::GetFragments() 
+{ 
+	return Fragments; 
+}
+
+inline FMassTagBitSet& FMassArchetypeCompositionDescriptor::GetTags() 
+{ 
+	return Tags; 
+}
+
+inline FMassChunkFragmentBitSet& FMassArchetypeCompositionDescriptor::GetChunkFragments() 
+{ 
+	return ChunkFragments; 
+}
+
+inline FMassSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetSharedFragments() 
+{ 
+	return SharedFragments; 
+}
+
+inline FMassConstSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetConstSharedFragments() 
+{ 
+	return ConstSharedFragments; 
+}
+
+inline void FMassArchetypeCompositionDescriptor::SetFragments(const FMassFragmentBitSet& InBitSet)
+{ 
+	Fragments = InBitSet; 
+}
+
+inline void FMassArchetypeCompositionDescriptor::SetTags(const FMassTagBitSet& InBitSet)
+{ 
+	Tags = InBitSet; 
+}
+
+inline void FMassArchetypeCompositionDescriptor::SetChunkFragments(const FMassChunkFragmentBitSet& InBitSet)
+{ 
+	ChunkFragments = InBitSet; 
+}
+
+inline void FMassArchetypeCompositionDescriptor::SetSharedFragments(const FMassSharedFragmentBitSet& InBitSet)
+{ 
+	SharedFragments = InBitSet; 
+}
+
+inline void FMassArchetypeCompositionDescriptor::SetConstSharedFragments(const FMassConstSharedFragmentBitSet& InBitSet)
+{ 
+	ConstSharedFragments = InBitSet; 
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 inline SIZE_T FMassArchetypeSharedFragmentValues::GetAllocatedSize() const
 {
