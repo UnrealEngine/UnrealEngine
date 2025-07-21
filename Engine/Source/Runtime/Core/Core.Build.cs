@@ -18,7 +18,8 @@ public class Core : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			PrivateDependencyModuleNames.Add("GoogleGameSDK");
-			
+			PrivateDependencyModuleNames.Add("VKQuality");
+
 			PrivateIncludePathModuleNames.Add("VulkanRHI"); 				// Required for AndroidPlatformMisc
 
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping)
