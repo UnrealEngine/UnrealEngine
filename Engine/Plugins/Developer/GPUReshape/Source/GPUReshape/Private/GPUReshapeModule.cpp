@@ -19,6 +19,8 @@
 #include "Editor.h"
 #endif // WITH_EDITOR
 
+#include "Services/Loader/Loader.h"
+
 #if PLATFORM_WINDOWS
 #	include "Windows/WindowsHWrapper.h"
 #else // PLATFORM_WINDOWS
@@ -34,25 +36,6 @@ static FAutoConsoleVariableRef CVarAutoAttachGPUReshape(
 	TEXT("Automatically loads GPU-Reshape on startup"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
-
-/** Manually hoisted from Loader.h, until we have proper include paths */
-namespace Detail
-{
-	struct GRSLoaderSymbolInfo {
-		const char** paths = nullptr;
-		uint32_t pathCount = 0;
-		bool includeSubDirectories = false;
-	};
-
-	struct GRSLoaderInstallInfo {
-		GRSLoaderSymbolInfo symbol;
-	};
-
-	using PFN_GRS_LOADER_INSTALL            = bool(*)(const GRSLoaderInstallInfo* info);
-	using PFN_GRS_LOADER_GET_RESERVED_TOKEN = void(*)(char* output, uint32_t* length);
-	static constexpr const wchar_t* kPFNGRSLoaderInstallNameW = L"GRSLoaderInstall";
-	static constexpr const wchar_t* kPFNGRSLoaderGetReservedTokenNameW = L"GRSLoaderGetReservedToken";
-} // Detail
 
 void FGPUReshapeModule::StartupModule()
 {
@@ -88,19 +71,19 @@ void FGPUReshapeModule::StartupModule()
 
 bool FGPUReshapeModule::InstallLoader(void* Handle)
 {
-	Detail::PFN_GRS_LOADER_INSTALL PFNInstall = reinterpret_cast<Detail::PFN_GRS_LOADER_INSTALL>(FPlatformProcess::GetDllExport(Handle, Detail::kPFNGRSLoaderInstallNameW));
+	PFN_GRS_LOADER_INSTALL PFNInstall = reinterpret_cast<PFN_GRS_LOADER_INSTALL>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderInstallW));
 	if (!PFNInstall)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), Detail::kPFNGRSLoaderInstallNameW);
+		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), kPFNGRSLoaderInstallW);
 		return false;
 	}
 
 	// Symbol directory, Reshape is fairly Ansi based, for now at least
-	FAnsiString ProjectSymbolDir    = FAnsiString(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols"));
+	FAnsiString ProjectSymbolDir = FAnsiString(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols"));
 	const char* ProjectSymbolDirPtr = *ProjectSymbolDir;
 
 	// Setup the installation environment
-	Detail::GRSLoaderInstallInfo info{};
+	GRSLoaderInstallInfo info{};
 	info.symbol.includeSubDirectories = true;
 	info.symbol.pathCount = 1;
 	info.symbol.paths = &ProjectSymbolDirPtr;
@@ -111,10 +94,10 @@ bool FGPUReshapeModule::InstallLoader(void* Handle)
 
 void FGPUReshapeModule::CacheLoaderReservedToken(void* Handle)
 {
-	Detail::PFN_GRS_LOADER_GET_RESERVED_TOKEN PFNGetReservedToken = reinterpret_cast<Detail::PFN_GRS_LOADER_GET_RESERVED_TOKEN>(FPlatformProcess::GetDllExport(Handle, Detail::kPFNGRSLoaderGetReservedTokenNameW));
+	PFN_GRS_LOADER_GET_RESERVED_TOKEN PFNGetReservedToken = reinterpret_cast<PFN_GRS_LOADER_GET_RESERVED_TOKEN>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderGetReservedTokenW));
 	if (!PFNGetReservedToken)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), Detail::kPFNGRSLoaderGetReservedTokenNameW);
+		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), kPFNGRSLoaderGetReservedTokenW);
 		return;
 	}
 
@@ -156,7 +139,7 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 		FParse::Value(FCommandLine::Get(), TEXT("GRSBranch"), Branch);
 	
 		// Default path, for now at least
-		GPUReshapePath = FPaths::EngineDir() / TEXT("Restricted/NotForLicensees/Binaries/ThirdParty/GPUReshape/Branch") / Branch / TEXT("Win64");
+		GPUReshapePath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/GPUReshape/Win64") / Branch;
 	}
 
 	// Expected loader, handles all backends
@@ -185,6 +168,7 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 		return false;
 	}
 	
+
 	UE_LOG(LogGPUReshape, Display, TEXT("Installed loader: '%s'"), *GRSLoaderPath);
 
 	// The initialized workspace is assigned a token, let's get it for later attaching

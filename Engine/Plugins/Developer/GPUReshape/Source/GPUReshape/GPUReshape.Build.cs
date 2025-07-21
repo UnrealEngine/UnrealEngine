@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
+using System.Linq;
 using EpicGames.Core;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool.Rules
 {
@@ -23,6 +26,16 @@ namespace UnrealBuildTool.Rules
 				"RHI"
 			);
 
+			string[] SourcePaths = [
+				"Source/Services/Loader/Include",
+				"Source/Backends/DX12/Layer/Include",
+				"Source/Backends/Vulkan/Layer/Include"
+			];
+
+			PrivateIncludePaths.AddRange(SourcePaths.Select(Path => DirectoryReference.Combine(
+				Unreal.RootDirectory, "Engine", "Source", "ThirdParty", "GPUReshape", "Source", Path
+			).FullName));
+			
 			if (Target.bBuildEditor)
 			{
 				DynamicallyLoadedModuleNames.Add("LevelEditor");

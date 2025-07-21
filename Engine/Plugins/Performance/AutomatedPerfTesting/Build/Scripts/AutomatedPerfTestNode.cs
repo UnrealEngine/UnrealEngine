@@ -882,7 +882,7 @@ namespace AutomatedPerfTest
 			// Hardcoded path, for now
 			// Raytracing serves as the current development branch
 			string GPUReshapeBranch = "Raytracing";
-			string GPUReshapePath   = Path.Combine(Unreal.RootDirectory.FullName, $"Engine/Restricted/NotForLicensees/Binaries/ThirdParty/GPUReshape/Branch/{GPUReshapeBranch}/Win64/GPUReshape.exe");
+			string GPUReshapePath   = Path.Combine(Unreal.RootDirectory.FullName, $"Engine/Binaries/ThirdParty/GPUReshape/Win64/{GPUReshapeBranch}/GPUReshape.exe");
 			
 			// Get all reports, search each test case
 			var Reports = Directory.GetFiles(ArtifactPath, "*GRS.Report.json", SearchOption.AllDirectories).ToList();
