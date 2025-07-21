@@ -4,6 +4,7 @@
 
 #include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetViewUtils.h"
 #include "CineAssemblySchema.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyCustomizationHelpers.h"
@@ -134,6 +135,19 @@ bool FCineAssemblySchemaCustomization::ValidateSchemaName(const FText& InText, F
 	{
 		OutErrorMessage = LOCTEXT("DuplicateNameErrorMessage", "A schema with that name already exists");
 		return false;
+	}
+
+	/* Check the resulting package name would not fail validation if we have enough information. If not transient,
+	*  check the new name with the existing path name.
+	*  This is typically transient for schemas being created and non-transient for ones being edited.
+	*/
+	if (CustomizedSchema->GetPackage() != GetTransientPackage())
+	{
+		const FString PackageParentName = FPackageName::GetLongPackagePath(CustomizedSchema->GetPackage()->GetPathName());
+		if (!AssetViewUtils::IsValidPackageForCooking(PackageParentName / InText.ToString(), OutErrorMessage))
+		{
+			return false;
+		}
 	}
 
 	return FName::IsValidXName(InText.ToString(), INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &OutErrorMessage);

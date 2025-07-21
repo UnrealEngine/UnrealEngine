@@ -219,6 +219,15 @@ bool SCineAssemblySchemaWindow::ValidateSchemaName(const FText& InText, FText& O
 		return false;
 	}
 
+	const FString DesiredPackageName = !CreateAssetPath.IsEmpty()
+		? CreateAssetPath / InText.ToString()
+		: FPackageName::GetLongPackagePath(SchemaToConfigure->GetPackage()->GetPathName()) / InText.ToString();
+
+	if (!AssetViewUtils::IsValidPackageForCooking(DesiredPackageName, OutErrorMessage))
+	{
+		return false;
+	}
+
 	// It is valid if the input text matches the schema's current name
 	if (SchemaToConfigure->SchemaName == InText.ToString())
 	{
@@ -359,6 +368,18 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 							.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 							.HAlign(HAlign_Center)
 							.OnClicked(this, &SCineAssemblySchemaWindow::OnCreateAssetClicked)
+							.IsEnabled_Lambda([this]() -> bool
+								{
+									FText OutErrorMessage;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									return AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage);
+								})
+							.ToolTipText_Lambda([this]() -> FText
+								{
+									FText OutErrorMessage;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									return !AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage) ? OutErrorMessage : FText();
+								})
 					]
 
 				+ SHorizontalBox::Slot()

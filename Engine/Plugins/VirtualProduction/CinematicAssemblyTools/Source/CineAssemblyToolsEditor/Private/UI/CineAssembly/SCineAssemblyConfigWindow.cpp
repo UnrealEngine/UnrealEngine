@@ -2,6 +2,7 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "AssetViewUtils.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
@@ -211,6 +212,18 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 						.HAlign(HAlign_Center)
 						.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
+						.IsEnabled_Lambda([this]() -> bool
+							{
+								FText OutErrorMessage;
+								const FString AssemblyPackageName = UCineAssemblyFactory::MakeAssemblyPackageName(CineAssemblyToConfigure.Get(), CreateAssetPath);
+								return AssetViewUtils::IsValidPackageForCooking(AssemblyPackageName, OutErrorMessage);
+							})
+						.ToolTipText_Lambda([this]() -> FText
+							{
+								FText OutErrorMessage;
+								const FString AssemblyPackageName = UCineAssemblyFactory::MakeAssemblyPackageName(CineAssemblyToConfigure.Get(), CreateAssetPath);
+								return !AssetViewUtils::IsValidPackageForCooking(AssemblyPackageName, OutErrorMessage) ? OutErrorMessage : FText();
+							})
 				]
 
 			+ SHorizontalBox::Slot()

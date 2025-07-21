@@ -2,6 +2,7 @@
 
 #include "CineAssemblySchemaFactory.h"
 
+#include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsAnalytics.h"
@@ -66,6 +67,14 @@ void UCineAssemblySchemaFactory::CreateConfiguredSchema(UCineAssemblySchema* Con
 	}
 
 	const FString DesiredPackageName = CreateAssetPath / ConfiguredSchema->SchemaName;
+
+	// Ensure the package name length does not exceed the maximum cook path length as this may cause issues later on.
+	FText OutErrorMessage;
+	if (!AssetViewUtils::IsValidPackageForCooking(DesiredPackageName, OutErrorMessage))
+	{
+		return;
+	}
+
 	const FString DesiredSuffix = TEXT("");
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -73,6 +82,12 @@ void UCineAssemblySchemaFactory::CreateConfiguredSchema(UCineAssemblySchema* Con
 	FString UniquePackageName;
 	FString UniqueAssetName;
 	AssetTools.CreateUniqueAssetName(DesiredPackageName, DesiredSuffix, UniquePackageName, UniqueAssetName);
+
+	// Double check again now that we may have created a new unique name
+	if (!AssetViewUtils::IsValidPackageForCooking(UniquePackageName, OutErrorMessage))
+	{
+		return;
+	}
 
 	// The input schema object was created in the transient package while its properties were configured.
 	// Now, we can create a real package for it, rename it, and update its object flags.

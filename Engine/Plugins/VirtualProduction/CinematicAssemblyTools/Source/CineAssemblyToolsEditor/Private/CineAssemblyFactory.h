@@ -20,8 +20,11 @@ public:
 	/** Takes a pre-configured, transient assembly, creates a valid package for it, and initializes it */
 	static void CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 
+	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
+	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
+
 	/** Recursively evaluates the default assembly name and path until a unique combination is found */
-	static void MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName);
+	static bool MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName);
 
 protected:
 	UCineAssemblyFactory();

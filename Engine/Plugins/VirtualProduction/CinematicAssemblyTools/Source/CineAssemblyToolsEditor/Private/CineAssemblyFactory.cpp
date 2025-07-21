@@ -2,6 +2,7 @@
 
 #include "CineAssemblyFactory.h"
 
+#include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsAnalytics.h"
@@ -57,7 +58,7 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	return NewAssembly;
 }
 
-void UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName)
+FString UCineAssemblyFactory::MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
 {
 	// Resolve the default assembly path
 	FString DefaultAssemblyPath;
@@ -69,9 +70,21 @@ void UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssemb
 		}
 	}
 
+	return CreateAssetPath / DefaultAssemblyPath / ConfiguredAssembly->AssemblyName.Resolved.ToString();
+}
+
+bool UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName)
+{
+	const FString DesiredPackageName = MakeAssemblyPackageName(ConfiguredAssembly, CreateAssetPath);
+
+	// Ensure the package name length does not exceed the maximum cook path length as this may cause issues later on.
+	if (FText OutErrorMessage; !AssetViewUtils::IsValidPackageForCooking(DesiredPackageName, OutErrorMessage))
+	{
+		return false;
+	}
+
 	// Ensure that the resolved assembly name is actually unique
 	const FString AssemblyName = ConfiguredAssembly->AssemblyName.Resolved.ToString();
-	const FString DesiredPackageName = CreateAssetPath / DefaultAssemblyPath / AssemblyName;
 	const FString DesiredSuffix = TEXT("");
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -87,8 +100,10 @@ void UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssemb
 		// By updating the assembly name, we may also need to reevaluate the assembly path.
 		// However, once we change the assembly path, we need to verify uniqueness again (in the new path).
 		// Therefore, we recursively call this function until we end up with a combination of a unique assembly path and name.
-		MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName);
+		return MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName);
 	}
+
+	return true;
 }
 
 void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
@@ -111,7 +126,10 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 
 	FString UniquePackageName;
 	FString UniqueAssetName;
-	MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName);
+	if (!MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName))
+	{
+		return;
+	}
 
 	// The input assembly object was created in the transient package while its properties were configured.
 	// Now, we can create a real package for it, rename it, and update its object flags.
