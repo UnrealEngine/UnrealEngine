@@ -565,4 +565,6 @@ public:
 	/** Stop the AR system and reset its internal state; this task must succeed. */
 	virtual void OnStopARSession() {}
 
+	virtual const void* OnCreateHandTracker(const void* InNext) { return InNext;}
+	
 };

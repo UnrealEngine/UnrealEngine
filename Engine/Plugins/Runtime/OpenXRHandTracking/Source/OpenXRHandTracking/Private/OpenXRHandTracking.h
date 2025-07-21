@@ -113,6 +113,7 @@ private:
 	void SetupLiveLinkData();
 	void UpdateLiveLink();
 	void UpdateLiveLinkTransforms(TArray<FTransform>& OutTransforms, const FOpenXRHandTracking::FHandState& HandState);
+	void CreateHandTracker(XrSession InSession, XrHandEXT HandEXT, FHandState& HandState);
 
 	bool bHandTrackingAvailable = false;
 
