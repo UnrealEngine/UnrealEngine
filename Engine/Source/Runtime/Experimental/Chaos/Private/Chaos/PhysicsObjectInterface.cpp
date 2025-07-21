@@ -1029,6 +1029,96 @@ namespace Chaos
 	}
 
 	template<EThreadContext Id>
+	void FWritePhysicsObjectInterface<Id>::SetLinearVelocity(TArrayView<const FPhysicsObjectHandle> InObjects, const FVector& InVelocity, bool bAddToCurrent)
+	{
+		if (InObjects.IsEmpty())
+		{
+			return;
+		}
+
+		for (const FPhysicsObjectHandle Object : InObjects)
+		{
+			if (!Object)
+			{
+				continue;
+			}
+
+			if (TThreadParticle<Id>* Particle = Object->GetParticle<Id>())
+			{
+				if (Chaos::TThreadRigidParticle<Id>* Rigid = Particle->CastToRigidParticle())
+				{
+					FVector Final = InVelocity;
+
+					if (bAddToCurrent)
+					{
+						Final += Rigid->LinearImpulseVelocity();
+					}
+
+					Rigid->SetLinearImpulseVelocity(Final, false);
+				}
+			}
+		}
+
+		if constexpr (Id == EThreadContext::External)
+		{
+			if (Chaos::FPhysicsSolverBase* Solver = GetSolverForObjects(InObjects))
+			{
+				Solver->EnqueueCommandImmediate(
+					[AllObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InVelocity, bAddToCurrent]() {
+						Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						Interface.SetLinearVelocity(AllObjects, InVelocity, bAddToCurrent);
+					}
+				);
+			}
+		}
+	}
+
+	template<EThreadContext Id>
+	void FWritePhysicsObjectInterface<Id>::SetAngularVelocityInRadians(TArrayView<const FPhysicsObjectHandle> InObjects, const FVector& InAngularVelocity, bool bAddToCurrent)
+	{
+		if (InObjects.IsEmpty())
+		{
+			return;
+		}
+
+		for (const FPhysicsObjectHandle Object : InObjects)
+		{
+			if (!Object)
+			{
+				continue;
+			}
+
+			if (TThreadParticle<Id>* Particle = Object->GetParticle<Id>())
+			{
+				if (Chaos::TThreadRigidParticle<Id>* Rigid = Particle->CastToRigidParticle())
+				{
+					FVector Final = InAngularVelocity;
+
+					if (bAddToCurrent)
+					{
+						Final += Rigid->AngularImpulseVelocity();
+					}
+
+					Rigid->SetAngularImpulseVelocity(Final, false);
+				}
+			}
+		}
+
+		if constexpr (Id == EThreadContext::External)
+		{
+			if (Chaos::FPhysicsSolverBase* Solver = GetSolverForObjects(InObjects))
+			{
+				Solver->EnqueueCommandImmediate(
+					[AllObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InAngularVelocity, bAddToCurrent]() {
+						Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						Interface.SetAngularVelocityInRadians(AllObjects, InAngularVelocity, bAddToCurrent);
+					}
+				);
+			}
+		}
+	}
+
+	template<EThreadContext Id>
 	void FWritePhysicsObjectInterface<Id>::SetLinearImpulseVelocity(TArrayView<const FPhysicsObjectHandle> InObjects, const FVector& Impulse, bool bVelChange)
 	{
 		if (InObjects.IsEmpty())
