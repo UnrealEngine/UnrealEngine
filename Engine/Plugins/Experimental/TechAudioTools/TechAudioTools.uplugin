@@ -24,6 +24,11 @@
 			"Name": "TechAudioToolsMetaSoundEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "TechAudioTools",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
