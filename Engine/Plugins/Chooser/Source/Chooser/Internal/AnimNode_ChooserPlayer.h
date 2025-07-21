@@ -89,7 +89,6 @@ public:
 private:
 	UAnimationAsset* ChooseAsset(const FAnimationUpdateContext& Context);
 	FChooserPlayerSettings Settings;
-	FChooserEvaluationContext ChooserContext;
 	UAnimationAsset* CurrentAsset = nullptr;
 	float CurrentStartTime = 0;
 	bool CurrentMirror = false;

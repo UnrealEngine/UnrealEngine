@@ -560,6 +560,8 @@ public:
 	UE_API int32 GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const;
 
 	UE_API void AddAnimationAsset(FInstancedStruct AnimationAsset);
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API void InsertAnimationAssetAt(FInstancedStruct AnimationAsset, int32 AnimationAssetIndex);
 	UE_API void RemoveAnimationAssetAt(int32 AnimationAssetIndex);
 
 	template<typename TDatabaseAnimationAsset> const TDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const;

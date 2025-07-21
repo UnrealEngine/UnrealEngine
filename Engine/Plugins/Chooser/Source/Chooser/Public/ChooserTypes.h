@@ -79,6 +79,28 @@ struct FChooserPlayerSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending)
 	bool bUseInertialBlend = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// Currently playing animation
+	UPROPERTY(Transient)
+	TObjectPtr<const UObject> PlayingAsset = nullptr;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// Currently playing animation accumulated time
+	UPROPERTY(Transient)
+	float PlayingAssetAccumulatedTime = 0.f;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(Transient)
+	bool bIsPlayingAssetMirrored = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// PlayingAsset associated BlendParameters (if PlayingAsset is a UBlendSpace)
+	UPROPERTY(Transient)
+	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	const struct FAnimationUpdateContext* AnimationUpdateContext = nullptr;
 };
 
 template<> struct TStructOpsTypeTraits<FChooserPlayerSettings> : public TStructOpsTypeTraitsBase2<FChooserPlayerSettings>

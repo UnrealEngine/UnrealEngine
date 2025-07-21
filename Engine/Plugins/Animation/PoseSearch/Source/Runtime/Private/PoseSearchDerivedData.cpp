@@ -2291,8 +2291,17 @@ FAsyncPoseSearchDatabasesManagement::~FAsyncPoseSearchDatabasesManagement()
 // given Object it figures out a map of databases to UAnimSequenceBase(s) containing UAnimNotifyState_PoseSearchBranchIn
 void FAsyncPoseSearchDatabasesManagement::CollectDatabasesToSynchronize(UObject* Object)
 {
-	FScopeLock Lock(&Mutex);
+	if (!Object)
+	{
+		return;
+	}
+	
+	if (!Object->IsA<UAnimSequenceBase>() && Object->IsA<UAnimNotifyState_PoseSearchBranchIn>())
+	{
+		return;
+	}
 
+	FScopeLock Lock(&Mutex);
 	if (UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(Object))
 	{
 		for (const FAnimNotifyEvent& NotifyEvent : SequenceBase->Notifies)
@@ -2400,9 +2409,26 @@ void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
 	ClearPreCancelled();
 }
 
-void FAsyncPoseSearchDatabasesManagement::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent)
+void FAsyncPoseSearchDatabasesManagement::OnObjectTransacted(UObject*, const FTransactionObjectEvent&)
 {
-	PostModified(Object);
+	check(IsInGameThread());
+
+	FScopeLock Lock(&Mutex);
+
+	// collecting databases to synchronize, and merging the results with the PreModified collection
+	for (UObject* ObjectModifiedThisFrame : FCoreUObjectDelegates::ObjectsModifiedThisFrame)
+	{
+		CollectDatabasesToSynchronize(ObjectModifiedThisFrame);
+	}
+
+	SynchronizeDatabases();
+
+	for (UObject* ObjectModifiedThisFrame : FCoreUObjectDelegates::ObjectsModifiedThisFrame)
+	{
+		SynchronizeDatabaseChooser(ObjectModifiedThisFrame);
+	}
+
+	ClearPreCancelled();
 }
 
 void FAsyncPoseSearchDatabasesManagement::OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)

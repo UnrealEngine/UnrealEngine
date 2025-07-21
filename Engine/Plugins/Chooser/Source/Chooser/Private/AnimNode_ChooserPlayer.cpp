@@ -31,6 +31,16 @@ UAnimationAsset* FAnimNode_ChooserPlayer::ChooseAsset(const FAnimationUpdateCont
 		// reset settings to default
 		Settings = DefaultSettings;
 		
+		Settings.PlayingAsset = GetAnimAsset();
+		Settings.PlayingAssetAccumulatedTime = GetAccumulatedTime();
+		Settings.bIsPlayingAssetMirrored = GetMirror();
+		Settings.PlayingAssetBlendParameters = GetBlendParameters();
+		Settings.AnimationUpdateContext = &Context;
+
+		FChooserEvaluationContext ChooserContext;
+		ChooserContext.AddObjectParam(Context.GetAnimInstanceObject());
+		ChooserContext.AddStructParam(Settings);
+
 		const FObjectChooserBase& ChooserBase = Chooser.Get<FObjectChooserBase>();
 		if (bStartFromMatchingPose)
 		{
@@ -42,7 +52,6 @@ UAnimationAsset* FAnimNode_ChooserPlayer::ChooseAsset(const FAnimationUpdateCont
 						ChosenAssets.Add(InResult);
 						return FObjectChooserBase::EIteratorStatus::Continue;
 					}));
-
 
 				IPoseSearchProvider::FSearchPlayingAsset PlayingAsset;
 				PlayingAsset.Asset = GetAnimAsset();
@@ -76,9 +85,6 @@ void FAnimNode_ChooserPlayer::Initialize_AnyThread(const FAnimationInitializeCon
 	
 	if(!bInitialized)
 	{
-		ChooserContext.AddObjectParam(Context.GetAnimInstanceObject());
-		ChooserContext.AddStructParam(Settings);
-
 		if (FObjectChooserBase* ObjectChooser = Chooser.GetMutablePtr<FObjectChooserBase>())
 		{
 			ObjectChooser->Compile(this,false);

@@ -921,6 +921,11 @@ void UPoseSearchDatabase::AddAnimationAsset(FInstancedStruct AnimationAsset)
 	AnimationAssets.Add(AnimationAsset);
 }
 
+void UPoseSearchDatabase::InsertAnimationAssetAt(FInstancedStruct AnimationAsset, int32 AnimationAssetIndex)
+{
+	AnimationAssets.Insert(AnimationAsset, AnimationAssetIndex);
+}
+
 void UPoseSearchDatabase::RemoveAnimationAssetAt(int32 AnimationAssetIndex)
 {
 	AnimationAssets.RemoveAt(AnimationAssetIndex);

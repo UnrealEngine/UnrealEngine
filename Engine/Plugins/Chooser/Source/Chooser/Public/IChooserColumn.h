@@ -37,7 +37,7 @@ struct FChooserColumnBase
 
 public:
 	virtual ~FChooserColumnBase() {}
-	virtual void PostLoad() {};
+	virtual void PostLoad() {}
 	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const {}
 
 	virtual bool HasCosts() const { return false; }
@@ -60,9 +60,11 @@ public:
 		}
 	};
 
-	virtual void SetTestValue(TArrayView<const uint8> Value) { }
-	virtual FChooserParameterBase* GetInputValue() { return nullptr; };
+	virtual void SetTestValue(TArrayView<const uint8> Value) {}
+	virtual FChooserParameterBase* GetInputValue() { return nullptr; }
 #if WITH_EDITOR
+	virtual void Initialize(UChooserTable* OuterChooser) {}
+	
 	virtual FName RowValuesPropertyName() { return FName(); }
 	virtual void SetNumRows(int32 NumRows) {}
 	virtual void DeleteRows(const TArray<uint32> & RowIndices) {}
@@ -71,16 +73,16 @@ public:
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceIndex, int TargetIndex) {}
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) {}
 	
-	virtual UScriptStruct* GetInputBaseType() const { return nullptr; };
-	virtual const UScriptStruct* GetInputType() const { return nullptr; };
-	virtual void SetInputType(const UScriptStruct* Type) { };
+	virtual UScriptStruct* GetInputBaseType() const { return nullptr; }
+	virtual const UScriptStruct* GetInputType() const { return nullptr; }
+	virtual void SetInputType(const UScriptStruct* Type) { }
 
 	// random columns must go last, and get a special icon
 	// using a virtual fucntion to identify them (rather than hard coding a specific type) to potentially support multiple varieties of randomization column.
 	virtual bool IsRandomizeColumn() const { return false; }
 
 	virtual bool AutoPopulates() const { return false; }
-	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) { };
+	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) { }
 
 	virtual float EditorTestCost(int32 RowIndex) const { return 0.0f; }
 	virtual bool EditorTestFilter(int32 RowIndex) const { return false; }

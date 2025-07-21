@@ -1160,6 +1160,7 @@ void FChooserTableEditor::AddColumn(const UScriptStruct* ColumnType)
 
 	FInstancedStruct NewColumn;
 	NewColumn.InitializeAs(ColumnType);
+	NewColumn.GetMutable<FChooserColumnBase>().Initialize(Chooser);
 	const FChooserColumnBase& NewColumnRef = NewColumn.Get<FChooserColumnBase>();
 	int InsertIndex = 0;
 	if (NewColumnRef.IsRandomizeColumn())
