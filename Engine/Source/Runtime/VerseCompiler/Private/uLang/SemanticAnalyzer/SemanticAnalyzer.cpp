@@ -1008,7 +1008,7 @@ public:
         // some scope where Dependee is accessible, but Dependency is not.
         SAccessibilityScope DependeeAccessibility = GetAccessibilityScope(Dependee);
         SAccessibilityScope DependencyAccessibility = GetAccessibilityScope(Dependency);
-        if (DependeeAccessibility.IsMoreAccessibleThan(DependencyAccessibility))
+        if (DependeeAccessibility.IsMoreAccessibleThan(DependencyAccessibility, _Context._Package->_UploadedAtFNVersion))
         {
             AppendGlitch(
                 *Dependee.GetAstNode(),
@@ -1773,11 +1773,15 @@ public:
         {
             if (LogicalScope.GetKind() == CScope::EKind::Class)
             {
-                LinkClassOverrides(State, static_cast<const CClass*>(&LogicalScope));
+                const CClass* Class = static_cast<const CClass*>(&LogicalScope);
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Class->Definition()->_EnclosingScope.GetPackage());
+                LinkClassOverrides(State, Class);
             }
             else if (LogicalScope.GetKind() == CScope::EKind::Interface)
             {
-                LinkInterfaceOverrides(State, static_cast<const CInterface*>(&LogicalScope));
+                const CInterface* Interface = static_cast<const CInterface*>(&LogicalScope);
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Interface->Definition()->_EnclosingScope.GetPackage());
+                LinkInterfaceOverrides(State, Interface);
             }
             return EVisitResult::Continue;
         });
@@ -1822,12 +1826,12 @@ public:
         // Instantiate flow types for any type variables used in the types.
         if (const CFunctionType* DefinitionFunctionType = DefinitionType->GetNormalType().AsNullable<CFunctionType>())
         {
-            DefinitionType = SemanticTypeUtils::Instantiate(DefinitionFunctionType);
+            DefinitionType = SemanticTypeUtils::Instantiate(DefinitionFunctionType, _Context._Package->_UploadedAtFNVersion);
         }
 
         if (const CFunctionType* CompatConstraintDefinitionFunctionType = CompatConstraintDefinitionType->GetNormalType().AsNullable<CFunctionType>())
         {
-            CompatConstraintDefinitionType = SemanticTypeUtils::Instantiate(CompatConstraintDefinitionFunctionType);
+            CompatConstraintDefinitionType = SemanticTypeUtils::Instantiate(CompatConstraintDefinitionFunctionType, _Context._Package->_UploadedAtFNVersion);
         }
 
         // Remap any nominal types in the compatibility constraint type from the compatibility constraint version to the source version.
@@ -1839,9 +1843,9 @@ public:
         {
         case ETypeCompatibility::PublicNonFinalInstanceFunction:
         case ETypeCompatibility::InstanceData:
-            return SemanticTypeUtils::IsEquivalent(DefinitionType, CompatConstraintDefinitionType);
+            return SemanticTypeUtils::IsEquivalent(DefinitionType, CompatConstraintDefinitionType, _Context._Package->_UploadedAtFNVersion);
         case ETypeCompatibility::Other:
-            return SemanticTypeUtils::IsSubtype(DefinitionType, CompatConstraintDefinitionType);
+            return SemanticTypeUtils::IsSubtype(DefinitionType, CompatConstraintDefinitionType, _Context._Package->_UploadedAtFNVersion);
         default:
             ULANG_UNREACHABLE();
         }
@@ -2069,7 +2073,7 @@ public:
             const SAccessibilityScope AccessibilityScope = GetConstructorAccessibilityScope(Class);
             const SAccessibilityScope CompatConstraintAccessibilityScope = RemapAccessibilityFromCompatConstraintRoot(
                 GetConstructorAccessibilityScope(CompatConstraintClass));
-            if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope))
+            if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope, _Context._Package->_UploadedAtFNVersion))
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
@@ -2380,7 +2384,7 @@ public:
         const SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(
             CompatConstraintInterface,
             CompatConstraintInterface.DerivedConstructorAccessLevel());
-        if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope))
+        if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope, _Context._Package->_UploadedAtFNVersion))
         {
             AppendGlitch(
                 *Interface.GetAstNode(),
@@ -2460,7 +2464,8 @@ public:
     void AnalyzeCompatConstraints(const CTypeAlias& TypeAlias, const CTypeAlias& CompatConstraintTypeAlias)
     {
         const CTypeBase* CompatConstraintType = RemapTypeFromCompatConstraintRoot(CompatConstraintTypeAlias.GetType());
-        if (!SemanticTypeUtils::IsSubtype(TypeAlias.GetType(), CompatConstraintType) || !SemanticTypeUtils::IsSubtype(CompatConstraintType, TypeAlias.GetType()))
+        if (!SemanticTypeUtils::IsSubtype(TypeAlias.GetType(), CompatConstraintType, _Context._Package->_UploadedAtFNVersion) 
+            || !SemanticTypeUtils::IsSubtype(CompatConstraintType, TypeAlias.GetType(), _Context._Package->_UploadedAtFNVersion))
         {
             AppendGlitch(
                 *TypeAlias.GetAstNode(),
@@ -2483,7 +2488,7 @@ public:
         if (CompatConstraintRole == EPackageRole::GeneralCompatConstraint)
         {
             const SAccessibilityScope AccessibilityScope = GetAccessibilityScope(Definition);
-            if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope))
+            if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope, _Context._Package->_UploadedAtFNVersion))
             {
                 AppendGlitch(
                     *Definition.GetAstNode(),
@@ -2544,6 +2549,7 @@ public:
         {
             if (const CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
             {
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Definition->_EnclosingScope.GetPackage());
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint())
                 {
                     SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(*CompatConstraintDefinition);
@@ -3108,6 +3114,7 @@ public:
         {
             return;
         }
+        TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Scope.GetPackage());
         for (const TSRef<CDefinition>& CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
         {
             // Types need to be linked before Deferred_Type as type identifiers may be resolved then, but
@@ -5979,7 +5986,7 @@ private:
                 // permissible but it will need to qualify use of any overlapping conflict.
                 // `CScope::AddUsingInstance()` uses a similar test mechanism.
                 // [Note that `IsSubtype()` also matches for same type.]
-                if (_Context._Self && UsingType && SemanticTypeUtils::IsSubtype(_Context._Self, UsingType))
+                if (_Context._Self && UsingType && SemanticTypeUtils::IsSubtype(_Context._Self, UsingType, _Context._Package->_UploadedAtFNVersion))
                 {
                     // The domain of the using type is entirely overlapped by the Self type and so cannot be differentiated
                     AppendGlitch(
@@ -12902,7 +12909,7 @@ private:
 
         const CTypeBase* NegativeUpperBound = InnerTypes._NegativeType;
         const CTypeBase* PositiveUpperBound = InnerTypes._PositiveType;
-        if (bCastableSubtype && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(_Context._Package->_UploadedAtFNVersion))
+        if (bCastableSubtype)
         {
             NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
             PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);
@@ -18001,7 +18008,7 @@ private:
                                 {
                                     if ((OverriddenMember->HasAttributeClass(EditableAttrClass, *_Program)
                                         || (EditableNonConcreteAttrClass && OverriddenMember->HasAttributeClass(EditableNonConcreteAttrClass, *_Program)))
-                                        && !uLang::SemanticTypeUtils::Matches(OverriddenMember->GetType(), DataDefAst->_DataMember->GetType()))
+                                        && !uLang::SemanticTypeUtils::Matches(OverriddenMember->GetType(), DataDefAst->_DataMember->GetType(), _Context._Package->_UploadedAtFNVersion))
                                     {
                                         AppendGlitch(
                                             *DataDefAst,
@@ -18068,7 +18075,7 @@ private:
                     SAccessibilityScope ClassAccessibilityScope = GetConstructorAccessibilityScope(*ClassDefinition);
                     SAccessibilityScope DataMemberAccessibilityScope = GetAccessibilityScope(DataDefinition);
 
-                    if (ClassAccessibilityScope.IsMoreAccessibleThan(DataMemberAccessibilityScope)
+                    if (ClassAccessibilityScope.IsMoreAccessibleThan(DataMemberAccessibilityScope, _Context._Package->_UploadedAtFNVersion)
                         && !DataDefinition._OptionalAccessors)
                     {
                         AppendGlitch(
@@ -19354,7 +19361,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Constrain(Type1, Type2);
+        return SemanticTypeUtils::Constrain(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     void AssertConstrain(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -19365,22 +19372,22 @@ private:
 
     bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::IsSubtype(Type1, Type2);
+        return SemanticTypeUtils::IsSubtype(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     bool Matches(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Matches(Type1, Type2);
+        return SemanticTypeUtils::Matches(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     const CTypeBase* Meet(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Meet(Type1, Type2);
+        return SemanticTypeUtils::Meet(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2)
     {
-        return SemanticTypeUtils::Join(Type1, Type2);
+        return SemanticTypeUtils::Join(Type1, Type2, _Context._Package->_UploadedAtFNVersion);
     }
 
     struct SInstantiatedFunction
@@ -19450,7 +19457,7 @@ private:
                     return {Move(InstTypeVariables), FunctionType, NegativeReturnType};
                 }
             }
-            TArray<STypeVariableSubstitution> Substitutions = SemanticTypeUtils::Instantiate(FunctionType->GetTypeVariables());
+            TArray<STypeVariableSubstitution> Substitutions = SemanticTypeUtils::Instantiate(FunctionType->GetTypeVariables(), Function.GetPackage()->_UploadedAtFNVersion);
             if (!Substitutions.IsEmpty())
             {
                 const CTypeBase* ParamsType = &FunctionType->GetParamsType();

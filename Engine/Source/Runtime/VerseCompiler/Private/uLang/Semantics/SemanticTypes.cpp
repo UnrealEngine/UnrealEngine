@@ -502,9 +502,9 @@ void CFlowType::EmptyFlowEdges() const
 }
 
 namespace {
-    void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity);
+    void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
-    void MergeChild(const CFlowType& Dest, const CTypeBase* Src, ETypePolarity Polarity)
+    void MergeChild(const CFlowType& Dest, const CTypeBase* Src, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
     {
         ULANG_ASSERTF(Dest.Polarity() == Polarity, "`Dest`'s polarity must match `Polarity`");
         const CTypeBase* DestChild = Dest.GetChild();
@@ -512,17 +512,17 @@ namespace {
         switch (Polarity)
         {
         case ETypePolarity::Negative:
-            NewType = SemanticTypeUtils::Meet(DestChild, Src);
+            NewType = SemanticTypeUtils::Meet(DestChild, Src, UploadedAtFnVersion);
             break;
         case ETypePolarity::Positive:
-            NewType = SemanticTypeUtils::Join(DestChild, Src);
+            NewType = SemanticTypeUtils::Join(DestChild, Src, UploadedAtFnVersion);
             break;
         default:
             ULANG_UNREACHABLE();
         }
         if (const CFlowType* NewSrc = NewType->AsFlowType())
         {
-            Merge(Dest, *NewSrc, Polarity);
+            Merge(Dest, *NewSrc, Polarity, UploadedAtFnVersion);
         }
         else
         {
@@ -539,7 +539,7 @@ namespace {
         }
     }
 
-    void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity Polarity)
+    void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
     {
         ULANG_ASSERTF(Dest.Polarity() == Polarity, "`Dest`'s polarity must match `Polarity`");
         ULANG_ASSERTF(Src.Polarity() == Polarity, "`Src`'s polarity must match `Polarity`");
@@ -547,28 +547,28 @@ namespace {
         {
             return;
         }
-        MergeChild(Dest, Src.GetChild(), Polarity);
+        MergeChild(Dest, Src.GetChild(), Polarity, UploadedAtFnVersion);
         MergeFlowEdges(Dest, Src);
     }
 
-    void MergeNegativeChild(const CFlowType& Dest, const CTypeBase* Src)
+    void MergeNegativeChild(const CFlowType& Dest, const CTypeBase* Src, const uint32_t UploadedAtFnVersion)
     {
-        MergeChild(Dest, Src, ETypePolarity::Negative);
+        MergeChild(Dest, Src, ETypePolarity::Negative, UploadedAtFnVersion);
     }
 
-    void MergeNegative(const CFlowType& Dest, const CFlowType& Src)
+    void MergeNegative(const CFlowType& Dest, const CFlowType& Src, const uint32_t UploadedAtFnVersion)
     {
-        Merge(Dest, Src, ETypePolarity::Negative);
+        Merge(Dest, Src, ETypePolarity::Negative, UploadedAtFnVersion);
     }
 
-    void MergePositiveChild(const CFlowType& Dest, const CTypeBase* Src)
+    void MergePositiveChild(const CFlowType& Dest, const CTypeBase* Src, const uint32_t UploadedAtFnVersion)
     {
-        MergeChild(Dest, Src, ETypePolarity::Positive);
+        MergeChild(Dest, Src, ETypePolarity::Positive, UploadedAtFnVersion);
     }
 
-    void MergePositive(const CFlowType& Dest, const CFlowType& Src)
+    void MergePositive(const CFlowType& Dest, const CFlowType& Src, const uint32_t UploadedAtFnVersion)
     {
-        Merge(Dest, Src, ETypePolarity::Positive);
+        Merge(Dest, Src, ETypePolarity::Positive, UploadedAtFnVersion);
     }
 }
 
@@ -963,7 +963,7 @@ static TArray<STypeVariableSubstitution> ExplicitTypeVariableSubsitutions(const 
     return Result;
 }
 
-static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArray<const CTypeVariable*> TypeVariables)
+static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArray<const CTypeVariable*> TypeVariables, const uint32_t UploadedAtFnVersion)
 {
     TArray<STypeVariableSubstitution> Result;
     Result.Reserve(TypeVariables.Num());
@@ -997,7 +997,7 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
         if (const CFlowType* InstNegativeFlowType = InstNegativeType->AsFlowType())
         {
             // Maintain invariant that a `CFlowType`'s child is not a `CFlowType`.
-            Merge(*NegativeFlowType, *InstNegativeFlowType, ETypePolarity::Negative);
+            Merge(*NegativeFlowType, *InstNegativeFlowType, ETypePolarity::Negative, UploadedAtFnVersion);
         }
         else
         {
@@ -1012,7 +1012,7 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
         if (const CFlowType* InstPositiveFlowType = InstPositiveType->AsFlowType())
         {
             // Maintain invariant that a `CFlowType`'s child is not a `CFlowType`.
-            Merge(*PositiveFlowType, *InstPositiveFlowType, ETypePolarity::Positive);
+            Merge(*PositiveFlowType, *InstPositiveFlowType, ETypePolarity::Positive, UploadedAtFnVersion);
         }
         else
         {
@@ -1022,12 +1022,12 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
     return Result;
 }
 
-TArray<STypeVariableSubstitution> SemanticTypeUtils::Instantiate(const TArray<const CTypeVariable*>& TypeVariables)
+TArray<STypeVariableSubstitution> SemanticTypeUtils::Instantiate(const TArray<const CTypeVariable*>& TypeVariables, const uint32_t UploadedAtFnVersion)
 {
-    return Compose(ExplicitTypeVariableSubsitutions(TypeVariables), FlowTypeVariableSubsitutions(TypeVariables));
+    return Compose(ExplicitTypeVariableSubsitutions(TypeVariables), FlowTypeVariableSubsitutions(TypeVariables, UploadedAtFnVersion));
 }
 
-const CFunctionType* SemanticTypeUtils::Instantiate(const CFunctionType* FunctionType)
+const CFunctionType* SemanticTypeUtils::Instantiate(const CFunctionType* FunctionType, const uint32_t UploadedAtFnVersion)
 {
     if (!FunctionType)
     {
@@ -1040,7 +1040,7 @@ const CFunctionType* SemanticTypeUtils::Instantiate(const CFunctionType* Functio
     }
     const CTypeBase* ParamsType = &FunctionType->GetParamsType();
     const CTypeBase* ReturnType = &FunctionType->GetReturnType();
-    TArray<STypeVariableSubstitution> InstTypeVariables = Instantiate(FunctionType->GetTypeVariables());
+    TArray<STypeVariableSubstitution> InstTypeVariables = Instantiate(FunctionType->GetTypeVariables(), UploadedAtFnVersion);
     const CTypeBase* InstParamsType = Substitute(*ParamsType, ETypePolarity::Negative, InstTypeVariables);
     const CTypeBase* InstReturnType = Substitute(*ReturnType, ETypePolarity::Positive, InstTypeVariables);
     return ParamsType == InstParamsType && ReturnType == InstReturnType
@@ -1572,7 +1572,8 @@ namespace {
     TArray<STypeVariableSubstitution> JoinTypeVariableSubstitutions(
         const TArray<STypeVariableSubstitution>& TypeVariables,
         const TArray<STypeVariableSubstitution>& InstantiatedTypeVariables1,
-        const TArray<STypeVariableSubstitution>& InstantiatedTypeVariables2)
+        const TArray<STypeVariableSubstitution>& InstantiatedTypeVariables2,
+        const uint32_t UploadedAtFnVersion)
     {
         TArray<STypeVariableSubstitution> TypeVariableSubstitutions;
         using NumType = decltype(TypeVariables.Num());
@@ -1585,17 +1586,19 @@ namespace {
                 TypeVariables[J]._TypeVariable,
                 SemanticTypeUtils::Meet(
                     InstantiatedTypeVariables1[J]._NegativeType,
-                    InstantiatedTypeVariables2[J]._NegativeType),
+                    InstantiatedTypeVariables2[J]._NegativeType,
+                    UploadedAtFnVersion),
                 SemanticTypeUtils::Join(
                     InstantiatedTypeVariables1[J]._PositiveType,
-                    InstantiatedTypeVariables2[J]._PositiveType));
+                    InstantiatedTypeVariables2[J]._PositiveType,
+                    UploadedAtFnVersion));
         }
         return TypeVariableSubstitutions;
     }
 
     // Utility function that takes two containers with interfaces and returns container with the interfaces that are common to both.
     // If a interface is included in the result, then none of its super_interfaces are.
-    TInterfaceSet FindCommonInterfaces(const TInterfaceSet& LhsInterfaces, const TInterfaceSet& RhsInterfaces)
+    TInterfaceSet FindCommonInterfaces(const TInterfaceSet& LhsInterfaces, const TInterfaceSet& RhsInterfaces, const uint32_t UploadedAtFnVersion)
     {
         TInterfaceSet CommonInterfaces;
         for (const CInterface* LhsInterface : LhsInterfaces)
@@ -1610,7 +1613,8 @@ namespace {
                 TArray<STypeVariableSubstitution> TypeVariableSubstitutions = JoinTypeVariableSubstitutions(
                     GeneralizedInterface->_TypeVariableSubstitutions,
                     LhsInterface->_TypeVariableSubstitutions,
-                    RhsInterface->_TypeVariableSubstitutions);
+                    RhsInterface->_TypeVariableSubstitutions,
+                    UploadedAtFnVersion);
                 const CInterface* Interface;
                 if (auto InstantiatedInterface = InstantiateInterface(*GeneralizedInterface, ETypePolarity::Positive, TypeVariableSubstitutions))
                 {
@@ -1620,7 +1624,7 @@ namespace {
                 {
                     Interface = GeneralizedInterface;
                 }
-                if (CommonInterfaces.ContainsByPredicate([Interface](const CInterface* CommonInterface) { return SemanticTypeUtils::IsSubtype(CommonInterface, Interface); }))
+                if (CommonInterfaces.ContainsByPredicate([Interface, UploadedAtFnVersion](const CInterface* CommonInterface) { return SemanticTypeUtils::IsSubtype(CommonInterface, Interface, UploadedAtFnVersion); }))
                 {
                     continue;
                 }
@@ -1628,7 +1632,7 @@ namespace {
                 using NumType = decltype(CommonInterfaces.Num());
                 for (NumType I = 0, Last = CommonInterfaces.Num(); I != Last; ++I)
                 {
-                    if (SemanticTypeUtils::IsSubtype(Interface, CommonInterfaces[I]))
+                    if (SemanticTypeUtils::IsSubtype(Interface, CommonInterfaces[I], UploadedAtFnVersion))
                     {
                         CommonInterfaces.RemoveAtSwap(I);
                         --I;
@@ -1663,13 +1667,13 @@ namespace {
     /// Compute the join of a Interface and a Interface/Class: the "least" unique interface that is implemented by both the Interface and the Interface/Class.
     /// Return AnyType if no suitable unique interface is found.
     template<typename TClassOrInterface>
-    const CTypeBase* JoinInterfaces(const CInterface* Interface, const TClassOrInterface* ClassOrInterface)
+    const CTypeBase* JoinInterfaces(const CInterface* Interface, const TClassOrInterface* ClassOrInterface, const uint32_t UploadedAtFnVersion)
     {
         TInterfaceSet Interfaces1;
         CollectAllInterfaces(Interfaces1, Interface);
         TInterfaceSet Interfaces2;
         CollectAllInterfaces(Interfaces2, ClassOrInterface);
-        TInterfaceSet Common = FindCommonInterfaces(Interfaces1, Interfaces2);
+        TInterfaceSet Common = FindCommonInterfaces(Interfaces1, Interfaces2, UploadedAtFnVersion);
         if (1 == Common.Num())
         {
             return Common[0];
@@ -2007,10 +2011,11 @@ namespace {
         ETypeConstraintFlags Constraint2,
         const CNormalType& NormalType2,
         ETypePolarity Type2Polarity,
+        const uint32_t UploadedAtFnVersion,
         Function F)
     {
-        const bool bCastable1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Castable);
-        const bool bCastable2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Castable);
+        const bool bCastable1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
+        const bool bCastable2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
         const bool bConcrete1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Concrete);
         const bool bConcrete2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Concrete);
 
@@ -2423,6 +2428,7 @@ namespace {
         ETypePolarity Type1Polarity,
         const CNormalType& NormalType2,
         ETypePolarity Type2Polarity,
+        const uint32_t UploadedAtFnVersion,
         Function F)
     {
         if (&NormalType1 == &NormalType2)
@@ -2431,16 +2437,16 @@ namespace {
         }
         auto [Constraint1, FlatType1] = FlattenType(NormalType1);
         auto [Constraint2, FlatType2] = FlattenType(NormalType2);
-        return Match(Constraint1, *FlatType1, Type1Polarity, Constraint2, *FlatType2, Type2Polarity, F);
+        return Match(Constraint1, *FlatType1, Type1Polarity, Constraint2, *FlatType2, Type2Polarity, UploadedAtFnVersion, F);
     }
 
     using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
 
     /// Require `Type1` to be a subtype of `Type2`
     /// @returns false if `Type1` cannot be constrained to be a subtype of `Type2`
-    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited);
+    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited);
 
-    bool Constrain(const CTypeBase& Type1, const CTypeBase& Type2, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+    bool Constrain(const CTypeBase& Type1, const CTypeBase& Type2, const uint32_t UploadedAtFnVersion, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
     {
         if (Contains(Visited, SConstrainedTypes{&Type1, &Type2}))
         {
@@ -2453,57 +2459,57 @@ namespace {
             if (const CFlowType* FlowType2 = Type2.AsFlowType())
             {
                 ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-                if (!Constrain(FlowType1->GetChild(), FlowType2->GetChild(), Visited))
+                if (!Constrain(FlowType1->GetChild(), FlowType2->GetChild(), UploadedAtFnVersion, Visited))
                 {
                     return false;
                 }
                 for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
                 {
-                    MergeNegative(*NegativeFlowType1, *FlowType2);
+                    MergeNegative(*NegativeFlowType1, *FlowType2, UploadedAtFnVersion);
                 }
                 for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
                 {
-                    MergePositive(*PositiveFlowType2, *FlowType1);
+                    MergePositive(*PositiveFlowType2, *FlowType1, UploadedAtFnVersion);
                 }
                 return true;
             }
-            if (!Constrain(FlowType1->GetChild(), &Type2, Visited))
+            if (!Constrain(FlowType1->GetChild(), &Type2, UploadedAtFnVersion, Visited))
             {
                 return false;
             }
             for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
             {
-                MergeNegativeChild(*NegativeFlowType1, &Type2);
+                MergeNegativeChild(*NegativeFlowType1, &Type2, UploadedAtFnVersion);
             }
             return true;
         }
         else if (const CFlowType* FlowType2 = Type2.AsFlowType())
         {
             ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-            if (!Constrain(&Type1, FlowType2->GetChild(), Visited))
+            if (!Constrain(&Type1, FlowType2->GetChild(), UploadedAtFnVersion, Visited))
             {
                 return false;
             }
             for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
             {
-                MergePositiveChild(*PositiveFlowType2, &Type1);
+                MergePositiveChild(*PositiveFlowType2, &Type1, UploadedAtFnVersion);
             }
             return true;
         }
 
         const CNormalType& NormalType1 = Type1.GetNormalType();
         const CNormalType& NormalType2 = Type2.GetNormalType();
-        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Negative, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
+        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Negative, UploadedAtFnVersion, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
         {
-            return Constrain(ElementType1, ElementType2, Visited);
+            return Constrain(ElementType1, ElementType2, UploadedAtFnVersion, Visited);
         });
     }
 
-    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+    bool Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion, TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
     {
         ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
         ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
-        return Constrain(*Type1, *Type2, Visited);
+        return Constrain(*Type1, *Type2, UploadedAtFnVersion, Visited);
     }
 
     using SSubsumedTypes = TPair<const CTypeBase*, const CTypeBase*>;
@@ -2515,6 +2521,7 @@ namespace {
     bool Subsumes(
         const CTypeBase& Type1,
         const CTypeBase& Type2,
+        const uint32_t UploadedAtFnVersion,
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& NegativeFlowTypes,
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& PositiveFlowTypes,
         TArrayG<SSubsumedTypes, TInlineElementAllocator<16>>& Visited)
@@ -2544,20 +2551,21 @@ namespace {
 
         const CNormalType& NormalType1 = Type1.GetNormalType();
         const CNormalType& NormalType2 = Type2.GetNormalType();
-        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Positive, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
+        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Positive, UploadedAtFnVersion, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
         {
-            return Subsumes(*ElementType1, *ElementType2, NegativeFlowTypes, PositiveFlowTypes, Visited);
+            return Subsumes(*ElementType1, *ElementType2, UploadedAtFnVersion, NegativeFlowTypes, PositiveFlowTypes, Visited);
         });
     }
 
     bool Subsumes(
         const CTypeBase& Type1,
         const CTypeBase& Type2,
+        const uint32_t UploadedAtFnVersion,
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& NegativeFlowTypes,
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& PositiveFlowTypes)
     {
         TArrayG<SSubsumedTypes, TInlineElementAllocator<16>> Visited;
-        return Subsumes(Type1, Type2, NegativeFlowTypes, PositiveFlowTypes, Visited);
+        return Subsumes(Type1, Type2, UploadedAtFnVersion, NegativeFlowTypes, PositiveFlowTypes, Visited);
     }
 
     bool ConnectedFlowTypes(const CTypeBase& Type1, const CTypeBase& Type2)
@@ -2579,7 +2587,7 @@ namespace {
     using SAdmissableTypes = TPair<const CTypeBase*, const CTypeBase*>;
 
     /// @see Algebraic Subtyping, chapter 8
-    bool Admissable(const CTypeBase& NegativeType, const CTypeBase& PositiveType, TArrayG<SAdmissableTypes, TInlineElementAllocator<16>>& Visited)
+    bool Admissable(const CTypeBase& NegativeType, const CTypeBase& PositiveType, const uint32_t UploadedAtFnVersion, TArrayG<SAdmissableTypes, TInlineElementAllocator<16>>& Visited)
     {
         if (Contains(Visited, SAdmissableTypes{&NegativeType, &PositiveType}))
         {
@@ -2592,19 +2600,19 @@ namespace {
         }
         const CNormalType& NegativeNormalType = NegativeType.GetNormalType();
         const CNormalType& PositiveNormalType = PositiveType.GetNormalType();
-        return Match(NegativeNormalType, ETypePolarity::Negative, PositiveNormalType, ETypePolarity::Positive, [&](const CTypeBase* NegativeElementType, const CTypeBase* PositiveElementType)
+        return Match(NegativeNormalType, ETypePolarity::Negative, PositiveNormalType, ETypePolarity::Positive, UploadedAtFnVersion, [&](const CTypeBase* NegativeElementType, const CTypeBase* PositiveElementType)
         {
-            return Admissable(*NegativeElementType, *PositiveElementType, Visited);
+            return Admissable(*NegativeElementType, *PositiveElementType, UploadedAtFnVersion, Visited);
         });
     }
 
-    bool Admissable(const CTypeBase& NegativeType, const CTypeBase& PositiveType)
+    bool Admissable(const CTypeBase& NegativeType, const CTypeBase& PositiveType, const uint32_t UploadedAtFnVersion)
     {
         TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
-        return Admissable(NegativeType, PositiveType, Visited);
+        return Admissable(NegativeType, PositiveType, UploadedAtFnVersion, Visited);
     }
 
-    bool Admissable(const TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& NegativeFlowTypes, const TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& PositiveFlowTypes)
+    bool Admissable(const TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& NegativeFlowTypes, const TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>>& PositiveFlowTypes, const uint32_t UploadedAtFnVersion)
     {
         for (auto&& [NegativeFlowType2, NegativeFlowType1] : NegativeFlowTypes)
         {
@@ -2613,7 +2621,7 @@ namespace {
                 if (auto Last = PositiveFlowTypes.end(), I = FindIf(PositiveFlowTypes.begin(), Last, [=](auto&& Arg) { return Arg.First == PositiveFlowType1; }); I != Last)
                 {
                     const CFlowType* PositiveFlowType2 = I->Second;
-                    if (!Admissable(*NegativeFlowType2, *PositiveFlowType2))
+                    if (!Admissable(*NegativeFlowType2, *PositiveFlowType2, UploadedAtFnVersion))
                     {
                         return false;
                     }
@@ -2625,59 +2633,59 @@ namespace {
 
     /// @returns true if all instances of `Type1` are subtypes of `Type2`
     /// @see Algebraic Subtyping, chapter 8
-    bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2);
+    bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);
 
-    bool IsSubtype(const CTypeBase& Type1, const CTypeBase& Type2)
+    bool IsSubtype(const CTypeBase& Type1, const CTypeBase& Type2, const uint32_t UploadedAtFnVersion)
     {
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>> NegativeFlowTypes;
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>> PositiveFlowTypes;
-        if (!Subsumes(Type1, Type2, NegativeFlowTypes, PositiveFlowTypes))
+        if (!Subsumes(Type1, Type2, UploadedAtFnVersion, NegativeFlowTypes, PositiveFlowTypes))
         {
             return false;
         }
-        if (!Admissable(NegativeFlowTypes, PositiveFlowTypes))
+        if (!Admissable(NegativeFlowTypes, PositiveFlowTypes, UploadedAtFnVersion))
         {
             return false;
         }
         return true;
     }
 
-    bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2)
+    bool IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
     {
         ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
         ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
-        return IsSubtype(*Type1, *Type2);
+        return IsSubtype(*Type1, *Type2, UploadedAtFnVersion);
     }
     
-    bool IsEquivalent(const CTypeBase& Type1, const CTypeBase& Type2)
+    bool IsEquivalent(const CTypeBase& Type1, const CTypeBase& Type2, const uint32_t UploadedAtFnVersion)
     {
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>> NegativeFlowTypes;
         TArrayG<SSubsumedFlowTypes, TInlineElementAllocator<16>> PositiveFlowTypes;
-        if (!Subsumes(Type1, Type2, NegativeFlowTypes, PositiveFlowTypes))
+        if (!Subsumes(Type1, Type2, UploadedAtFnVersion, NegativeFlowTypes, PositiveFlowTypes))
         {
             return false;
         }
-        if (!Subsumes(Type2, Type1, NegativeFlowTypes, PositiveFlowTypes))
+        if (!Subsumes(Type2, Type1, UploadedAtFnVersion, NegativeFlowTypes, PositiveFlowTypes))
         {
             return false;
         }
-        if (!Admissable(NegativeFlowTypes, PositiveFlowTypes))
+        if (!Admissable(NegativeFlowTypes, PositiveFlowTypes, UploadedAtFnVersion))
         {
             return false;
         }
         return true;
     }
 
-    bool IsEquivalent(const CTypeBase* Type1, const CTypeBase* Type2)
+    bool IsEquivalent(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
     {
         ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
         ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
-        return IsEquivalent(*Type1, *Type2);
+        return IsEquivalent(*Type1, *Type2, UploadedAtFnVersion);
     }
 
     using SMatchedTypes = TPair<const CNormalType*, const CNormalType*>;
 
-    bool Matches(const CTypeBase* Type1, const CTypeBase* Type2, TArrayG<SMatchedTypes, TInlineElementAllocator<16>>& Visited)
+    bool Matches(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion, TArrayG<SMatchedTypes, TInlineElementAllocator<16>>& Visited)
     {
         // `nullptr` `Type1` or `Type2` may be possible due to a preceding
         // error, though latent bugs may result in this as well.  In such cases,
@@ -2707,38 +2715,38 @@ namespace {
             return true;
         }
         Visited.Add({&NormalType1, &NormalType2});
-        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Negative, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
+        return Match(NormalType1, ETypePolarity::Positive, NormalType2, ETypePolarity::Negative, UploadedAtFnVersion, [&](const CTypeBase* ElementType1, const CTypeBase* ElementType2)
         {
-            return Matches(ElementType1, ElementType2, Visited);
+            return Matches(ElementType1, ElementType2, UploadedAtFnVersion, Visited);
         });
     }
 }
 
-bool SemanticTypeUtils::Constrain(const CTypeBase* Type1, const CTypeBase* Type2)
+bool SemanticTypeUtils::Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     TArrayG<SConstrainedTypes, TInlineElementAllocator<16>> Visited;
-    return uLang::Constrain(Type1, Type2, Visited);
+    return uLang::Constrain(Type1, Type2, UploadedAtFnVersion, Visited);
 }
 
-bool SemanticTypeUtils::IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2)
+bool SemanticTypeUtils::IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
-    return uLang::IsSubtype(Type1, Type2);
+    return uLang::IsSubtype(Type1, Type2, UploadedAtFnVersion);
 }
 
-bool SemanticTypeUtils::IsEquivalent(const CTypeBase* Type1, const CTypeBase* Type2)
+bool SemanticTypeUtils::IsEquivalent(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
-    return uLang::IsEquivalent(Type1, Type2);
+    return uLang::IsEquivalent(Type1, Type2, UploadedAtFnVersion);
 }
 
-bool SemanticTypeUtils::Matches(const CTypeBase* Type1, const CTypeBase* Type2)
+bool SemanticTypeUtils::Matches(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     TArrayG<SMatchedTypes, TInlineElementAllocator<16>> Visited;
-    return uLang::Matches(Type1, Type2, Visited);
+    return uLang::Matches(Type1, Type2, UploadedAtFnVersion, Visited);
 }
 
 namespace {
-void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity)
-{
+    void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
+    {
     TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
     const CTypeBase* Child = FlowType.GetChild();
     TSet<const CFlowType*>& NegativeFlowTypes = FlowType.FlowEdges();
@@ -2751,10 +2759,10 @@ void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity
         switch (Polarity)
         {
         case ETypePolarity::Negative:
-            bAdmissable = Admissable(*Child, *NegativeChild, Visited);
+            bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
             break;
         case ETypePolarity::Positive:
-            bAdmissable = Admissable(*NegativeChild, *Child, Visited);
+            bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
             break;
         default:
             ULANG_UNREACHABLE();
@@ -2772,14 +2780,14 @@ void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity
     }
 }
 
-const CTypeBase* SkipIdentityFlowType(const CTypeBase&, ETypePolarity);
+const CTypeBase* SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
-const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolarity Polarity)
+const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
-    RemoveAdmissableFlowEdges(FlowType, Polarity);
+    RemoveAdmissableFlowEdges(FlowType, Polarity, UploadedAtFnVersion);
     if (FlowType.FlowEdges().IsEmpty())
     {
-        if (const CTypeBase* NewChild = SkipIdentityFlowType(*FlowType.GetChild(), Polarity))
+        if (const CTypeBase* NewChild = SkipIdentityFlowType(*FlowType.GetChild(), Polarity, UploadedAtFnVersion))
         {
             FlowType.SetChild(NewChild);
         }
@@ -2788,34 +2796,34 @@ const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolari
     return nullptr;
 }
 
-const CTypeBase* SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity)
+const CTypeBase* SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
     const CFlowType* FlowType = Type.AsFlowType();
     if (!FlowType)
     {
         return nullptr;
     }
-    return SkipIdentityFlowTypeImpl(*FlowType, Polarity);
+    return SkipIdentityFlowTypeImpl(*FlowType, Polarity, UploadedAtFnVersion);
 }
 }
 
-const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CFlowType& FlowType, ETypePolarity Polarity)
+const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
-    if (const CTypeBase* NewType = SkipIdentityFlowTypeImpl(FlowType, Polarity))
+    if (const CTypeBase* NewType = SkipIdentityFlowTypeImpl(FlowType, Polarity, UploadedAtFnVersion))
     {
         return *NewType;
     }
     return FlowType;
 }
 
-const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity)
+const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
     const CFlowType* FlowType = Type.AsFlowType();
     if (!FlowType)
     {
         return Type;
     }
-    return SkipIdentityFlowType(*FlowType, Polarity);
+    return SkipIdentityFlowType(*FlowType, Polarity, UploadedAtFnVersion);
 }
 
 const CTypeBase& SemanticTypeUtils::SkipEmptyFlowType(const CTypeBase& Type)
@@ -2845,7 +2853,7 @@ const CNamedType& GetOrCreateNamedType(CSemanticProgram& Program, const CNamedTy
         true);
 }
 
-const CTypeBase& JoinNamed(CSemanticProgram& Program, const CNamedType& Type1, const CNamedType& Type2)
+const CTypeBase& JoinNamed(CSemanticProgram& Program, const CNamedType& Type1, const CNamedType& Type2, const uint32_t UploadedAtFnVersion)
 {
     CSymbol Name = Type1.GetName();
     if (Name != Type2.GetName())
@@ -2857,12 +2865,12 @@ const CTypeBase& JoinNamed(CSemanticProgram& Program, const CNamedType& Type1, c
     }
     return Program.GetOrCreateNamedType(
         Name,
-        SemanticTypeUtils::Join(Type1.GetValueType(), Type2.GetValueType()),
+        SemanticTypeUtils::Join(Type1.GetValueType(), Type2.GetValueType(), UploadedAtFnVersion),
         Type1.HasValue() || Type2.HasValue());
 }
 
 template <typename FirstIterator1, typename LastIterator1, typename FirstIterator2, typename LastIterator2>
-bool JoinElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, CTupleType::ElementArray& Result)
+bool JoinElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, const uint32_t UploadedAtFnVersion, CTupleType::ElementArray& Result)
 {
     if (Last1 - First1 != Last2 - First2)
     {
@@ -2870,13 +2878,13 @@ bool JoinElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 Fir
     }
     for (; First1 != Last1; ++First1, ++First2)
     {
-        Result.Add(SemanticTypeUtils::Join(*First1, *First2));
+        Result.Add(SemanticTypeUtils::Join(*First1, *First2, UploadedAtFnVersion));
     }
     return true;
 }
 
 template <typename FirstIterator1, typename LastIterator1, typename FirstIterator2, typename LastIterator2>
-void JoinNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, CTupleType::ElementArray& Result)
+void JoinNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, const uint32_t UploadedAtFnVersion, CTupleType::ElementArray& Result)
 {
     while (First1 != Last1 && First2 != Last2)
     {
@@ -2896,7 +2904,7 @@ void JoinNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIte
         {
             Result.Add(&Program.GetOrCreateNamedType(
                 NamedElementType1.GetName(),
-                SemanticTypeUtils::Join(NamedElementType1.GetValueType(), NamedElementType2.GetValueType()),
+                SemanticTypeUtils::Join(NamedElementType1.GetValueType(), NamedElementType2.GetValueType(), UploadedAtFnVersion),
                 NamedElementType1.HasValue() || NamedElementType2.HasValue()));
             ++First1;
             ++First2;
@@ -2915,37 +2923,37 @@ void JoinNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIte
 }
 
 template <typename Range1, typename Range2>
-TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, Range1&& ElementTypes1, int32_t FirstNamedIndex1, Range2&& ElementTypes2, int32_t FirstNamedIndex2)
+TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, Range1&& ElementTypes1, int32_t FirstNamedIndex1, Range2&& ElementTypes2, int32_t FirstNamedIndex2, const uint32_t UploadedAtFnVersion)
 {
     CTupleType::ElementArray Result;
-    if (!JoinElements(ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, Result))
+    if (!JoinElements(ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, UploadedAtFnVersion, Result))
     {
         return {};
     }
-    JoinNamedElements(Program, ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), Result);
+    JoinNamedElements(Program, ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), UploadedAtFnVersion, Result);
     return Result;
 }
 
-TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTupleType& Type1, const CTupleType& Type2)
+TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTupleType& Type1, const CTupleType& Type2, const uint32_t UploadedAtFnVersion)
 {
-    return JoinElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex());
+    return JoinElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), UploadedAtFnVersion);
 }
 
-TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTypeBase* Type1, const CTupleType& Type2)
+TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTypeBase* Type1, const CTupleType& Type2, const uint32_t UploadedAtFnVersion)
 {
     TRangeView ElementTypes1{&Type1, &Type1 + 1};
     int32_t FirstNamedIndex1 = Type1->GetNormalType().IsA<CNamedType>() ? 0 : 1;
-    return JoinElements(Program, ElementTypes1, FirstNamedIndex1, Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex());
+    return JoinElements(Program, ElementTypes1, FirstNamedIndex1, Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), UploadedAtFnVersion);
 }
 
-TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTupleType& Type1, const CTypeBase* Type2)
+TOptional<CTupleType::ElementArray> JoinElements(CSemanticProgram& Program, const CTupleType& Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     TRangeView ElementTypes2{&Type2, &Type2 + 1};
     int32_t FirstNamedIndex2 = Type2->GetNormalType().IsA<CNamedType>() ? 0 : 1;
-    return JoinElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), ElementTypes2, FirstNamedIndex2);
+    return JoinElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), ElementTypes2, FirstNamedIndex2, UploadedAtFnVersion);
 }
 
-const CClass* JoinClasses(const CClass& Class1, const CClass& Class2)
+const CClass* JoinClasses(const CClass& Class1, const CClass& Class2, const uint32_t UploadedAtFnVersion)
 {
     auto CollectHierarchy = [] (const CClass* Class) -> TArray<const CClass*>
     {
@@ -2982,7 +2990,8 @@ const CClass* JoinClasses(const CClass& Class1, const CClass& Class2)
             TArray<STypeVariableSubstitution> TypeVariableSubstitutions = JoinTypeVariableSubstitutions(
                 GeneralizedClass->_TypeVariableSubstitutions,
                 HierarchyClass1->_TypeVariableSubstitutions,
-                HierarchyClass2->_TypeVariableSubstitutions);
+                HierarchyClass2->_TypeVariableSubstitutions,
+                UploadedAtFnVersion);
             if (auto InstantiatedClass = InstantiateClass(*GeneralizedClass, ETypePolarity::Positive, TypeVariableSubstitutions))
             {
                 return InstantiatedClass;
@@ -3013,14 +3022,14 @@ const CTypeBase& JoinInt(CSemanticProgram& Program, const CIntType& IntType1, co
     return Program._anyType;
 }
 
-const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2)
+const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     // These `IsSubtype` calls hold in general for `Join`, but are
     // necessary here to emulate
     // @code
     // Type1 /\ Type2 == Type1 <=> Type2 <= Type1
     // @endcode
-    if (IsSubtype(Type2, Type1))
+    if (IsSubtype(Type2, Type1, UploadedAtFnVersion))
     {
         return Type1;
     }
@@ -3028,7 +3037,7 @@ const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     // @code
     // Type1 /\ Type2 == Type2 <=> Type1 <= Type2
     // @endcode
-    if (IsSubtype(Type1, Type2))
+    if (IsSubtype(Type1, Type2, UploadedAtFnVersion))
     {
         return Type2;
     }
@@ -3041,11 +3050,11 @@ const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     {
         PositiveTypeType1 = Type1->GetProgram()._typeType;
     }
-    return SemanticTypeUtils::Join(PositiveTypeType1->PositiveType(), Type2);
+    return SemanticTypeUtils::Join(PositiveTypeType1->PositiveType(), Type2, UploadedAtFnVersion);
 }
 }
 
-const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase* Type2)
+const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     ULANG_ASSERTF(Type1 && Type2, "Expected non-null arguments to Join");
     ULANG_ASSERTF(
@@ -3059,14 +3068,14 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         const ETypePolarity Polarity = FlowType1->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        Merge(Result, *FlowType1, Polarity);
+        Merge(Result, *FlowType1, Polarity, UploadedAtFnVersion);
         if (const CFlowType* FlowType2 = Type2->AsFlowType())
         {
-            Merge(Result, *FlowType2, Polarity);
+            Merge(Result, *FlowType2, Polarity, UploadedAtFnVersion);
         }
         else
         {
-            MergeChild(Result, Type2, Polarity);
+            MergeChild(Result, Type2, Polarity, UploadedAtFnVersion);
         }
         return &Result;
     }
@@ -3074,8 +3083,8 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         const ETypePolarity Polarity = FlowType2->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        MergeChild(Result, Type1, Polarity);
-        Merge(Result, *FlowType2, Polarity);
+        MergeChild(Result, Type1, Polarity, UploadedAtFnVersion);
+        Merge(Result, *FlowType2, Polarity, UploadedAtFnVersion);
         return &Result;
     }
 
@@ -3098,7 +3107,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             const CTypeBase* ResultElementType = ArrayType->GetElementType();
             for (auto I = TupleElementTypes.begin(), Last = TupleElementTypes.begin() + TupleType->NumNonNamedElements(); I != Last; ++I)
             {
-                ResultElementType = Join(ResultElementType, *I);
+                ResultElementType = Join(ResultElementType, *I, UploadedAtFnVersion);
             }
             return &Program.GetOrCreateArrayType(ResultElementType);
         }
@@ -3117,7 +3126,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         const CInterface* Interface = &(NormalType1.IsA<CInterface>() ? NormalType1 : NormalType2).AsChecked<CInterface>();
         const CClass* Class         = &(NormalType1.IsA<CClass>()     ? NormalType1 : NormalType2).AsChecked<CClass>();
-        return JoinInterfaces(Interface, Class);
+        return JoinInterfaces(Interface, Class, UploadedAtFnVersion);
     }
     else if (NormalType1.IsA<CVoidType>() && NormalType2.IsA<CTrueType>()) { return Type2; }
     else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CVoidType>()) { return Type1; }
@@ -3128,24 +3137,24 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CFalseType>()) { return Type1; }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
-        return JoinTypeVariable(TypeVariable1, Type2);
+        return JoinTypeVariable(TypeVariable1, Type2, UploadedAtFnVersion);
     }
     else if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
     {
-        return JoinTypeVariable(TypeVariable2, Type1);
+        return JoinTypeVariable(TypeVariable2, Type1, UploadedAtFnVersion);
     }
     else if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>())
     {
         if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>())
         {
-            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, *TupleType1, *TupleType2))
+            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, *TupleType1, *TupleType2, UploadedAtFnVersion))
             {
                 return &Program.GetOrCreateTupleType(Move(*Elements), TupleType1->GetFirstNamedIndex());
             }
         }
         else if (TupleType1->Num() != 1)
         {
-            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, *TupleType1, Type2))
+            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, *TupleType1, Type2, UploadedAtFnVersion))
             {
                 return &Program.GetOrCreateTupleType(Move(*Elements), TupleType1->GetFirstNamedIndex());
             }
@@ -3160,7 +3169,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         if (TupleType2->Num() != 1)
         {
-            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, Type1, *TupleType2))
+            if (TOptional<CTupleType::ElementArray> Elements = JoinElements(Program, Type1, *TupleType2, UploadedAtFnVersion))
             {
                 return &Program.GetOrCreateTupleType(Move(*Elements), TupleType2->GetFirstNamedIndex());
             }
@@ -3177,9 +3186,9 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
         {
-            return &Program.GetOrCreateCastableType(*Join(&CastableType1->SuperType(), &CastableType2->SuperType()));
+            return &Program.GetOrCreateCastableType(*Join(&CastableType1->SuperType(), &CastableType2->SuperType(), UploadedAtFnVersion));
         }
-        const CTypeBase* JoinType = Join(&CastableType1->SuperType(), &NormalType2);
+        const CTypeBase* JoinType = Join(&CastableType1->SuperType(), &NormalType2, UploadedAtFnVersion);
         if (JoinType->GetNormalType().IsExplicitlyCastable())
         {
             return JoinType;
@@ -3192,7 +3201,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     }
     else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
     {
-        const CTypeBase* JoinType = Join(&NormalType1, &CastableType2->SuperType());
+        const CTypeBase* JoinType = Join(&NormalType1, &CastableType2->SuperType(), UploadedAtFnVersion);
         if (JoinType->GetNormalType().IsExplicitlyCastable())
         {
             return JoinType;
@@ -3207,9 +3216,9 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
         {
-            return &Program.GetOrCreateConcreteType(*Join(&ConcreteType1->SuperType(), &ConcreteType2->SuperType()));
+            return &Program.GetOrCreateConcreteType(*Join(&ConcreteType1->SuperType(), &ConcreteType2->SuperType(), UploadedAtFnVersion));
         }
-        const CTypeBase* JoinType = Join(&ConcreteType1->SuperType(), &NormalType2);
+        const CTypeBase* JoinType = Join(&ConcreteType1->SuperType(), &NormalType2, UploadedAtFnVersion);
         if (JoinType->GetNormalType().IsExplicitlyConcrete())
         {
             return JoinType;
@@ -3222,7 +3231,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         }
     else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
     {
-        const CTypeBase* JoinType = Join(&NormalType1, &ConcreteType2->SuperType());
+        const CTypeBase* JoinType = Join(&NormalType1, &ConcreteType2->SuperType(), UploadedAtFnVersion);
         if (JoinType->GetNormalType().IsExplicitlyConcrete())
         {
             return JoinType;
@@ -3259,20 +3268,20 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             const CClass& Class2 = NormalType2.AsChecked<CClass>();
 
             // For classes, find the most derived common ancestor
-            const CClass* CommonClass = JoinClasses(Class1, Class2);
+            const CClass* CommonClass = JoinClasses(Class1, Class2, UploadedAtFnVersion);
 
             // Find the set of interfaces both classes implement.
             TInterfaceSet Interfaces1;
             CollectAllInterfaces(Interfaces1, &Class1);
             TInterfaceSet Interfaces2;
             CollectAllInterfaces(Interfaces2, &Class2);
-            TInterfaceSet CommonInterfaces = FindCommonInterfaces(Interfaces1, Interfaces2);
+            TInterfaceSet CommonInterfaces = FindCommonInterfaces(Interfaces1, Interfaces2, UploadedAtFnVersion);
 
             // If there is a join of the two classes ignoring interfaces and it
             // is a subtype of the joins of the interfaces, use it.
             if (CommonClass)
             {
-                if (AllOf(CommonInterfaces, [=](const CInterface* CommonInterface) { return IsSubtype(CommonClass, CommonInterface); }))
+                if (AllOf(CommonInterfaces, [=](const CInterface* CommonInterface) { return IsSubtype(CommonClass, CommonInterface, UploadedAtFnVersion); }))
                 {
                     return CommonClass;
                 }
@@ -3297,8 +3306,8 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         {
             const CTypeType& TypeType1 = NormalType1.AsChecked<CTypeType>();
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
-            const CTypeBase* NegativeType = Meet(TypeType1.NegativeType(), TypeType2.NegativeType());
-            const CTypeBase* PositiveType = Join(TypeType1.PositiveType(), TypeType2.PositiveType());
+            const CTypeBase* NegativeType = Meet(TypeType1.NegativeType(), TypeType2.NegativeType(), UploadedAtFnVersion);
+            const CTypeBase* PositiveType = Join(TypeType1.PositiveType(), TypeType2.PositiveType(), UploadedAtFnVersion);
             return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
         }
         case ETypeKind::Interface:
@@ -3306,14 +3315,14 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // For interfaces, find the most derived common ancestor
             const CInterface* Interface1 = &NormalType1.AsChecked<CInterface>();
             const CInterface* Interface2 = &NormalType2.AsChecked<CInterface>();
-            return JoinInterfaces(Interface1, Interface2);
+            return JoinInterfaces(Interface1, Interface2, UploadedAtFnVersion);
         }
         case ETypeKind::Array:
         {
             // For array types, return an array type with the join of both element types.
             const CArrayType& ArrayType1 = NormalType1.AsChecked<CArrayType>();
             const CArrayType& ArrayType2 = NormalType2.AsChecked<CArrayType>();
-            const CTypeBase* JoinElementType = Join(ArrayType1.GetElementType(), ArrayType2.GetElementType());
+            const CTypeBase* JoinElementType = Join(ArrayType1.GetElementType(), ArrayType2.GetElementType(), UploadedAtFnVersion);
             return &Program.GetOrCreateArrayType(JoinElementType);
         }
         case ETypeKind::Generator:
@@ -3321,7 +3330,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // For generator types, return an generator type with the join of both element types.
             const CGeneratorType& GeneratorType1 = NormalType1.AsChecked<CGeneratorType>();
             const CGeneratorType& GeneratorType2 = NormalType2.AsChecked<CGeneratorType>();
-            const CTypeBase* JoinElementType = Join(GeneratorType1.GetElementType(), GeneratorType2.GetElementType());
+            const CTypeBase* JoinElementType = Join(GeneratorType1.GetElementType(), GeneratorType2.GetElementType(), UploadedAtFnVersion);
             return &Program.GetOrCreateGeneratorType(JoinElementType);
         }
         case ETypeKind::Map:
@@ -3329,24 +3338,24 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // The join of two map types is a map with the join (union) of their key type and the join (union) of their value type.
             const CMapType& MapType1 = NormalType1.AsChecked<CMapType>();
             const CMapType& MapType2 = NormalType2.AsChecked<CMapType>();
-            const CTypeBase* JoinKeyType = Join(MapType1.GetKeyType(), MapType2.GetKeyType());
-            const CTypeBase* JoinValueType = Join(MapType1.GetValueType(), MapType2.GetValueType());
+            const CTypeBase* JoinKeyType = Join(MapType1.GetKeyType(), MapType2.GetKeyType(), UploadedAtFnVersion);
+            const CTypeBase* JoinValueType = Join(MapType1.GetValueType(), MapType2.GetValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateMapType(*JoinKeyType, *JoinValueType, MapType1.IsWeak() || MapType2.IsWeak());
         }
         case ETypeKind::Pointer:
         {
             const CPointerType& PointerType1 = NormalType1.AsChecked<CPointerType>();
             const CPointerType& PointerType2 = NormalType2.AsChecked<CPointerType>();
-            const CTypeBase* MeetNegativeValueType = Meet(PointerType1.NegativeValueType(), PointerType2.NegativeValueType());
-            const CTypeBase* JoinPositiveValueType = Join(PointerType1.PositiveValueType(), PointerType2.PositiveValueType());
+            const CTypeBase* MeetNegativeValueType = Meet(PointerType1.NegativeValueType(), PointerType2.NegativeValueType(), UploadedAtFnVersion);
+            const CTypeBase* JoinPositiveValueType = Join(PointerType1.PositiveValueType(), PointerType2.PositiveValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreatePointerType(MeetNegativeValueType, JoinPositiveValueType);
         }
         case ETypeKind::Reference:
         {
             const CReferenceType& ReferenceType1 = NormalType1.AsChecked<CReferenceType>();
             const CReferenceType& ReferenceType2 = NormalType2.AsChecked<CReferenceType>();
-            const CTypeBase* MeetNegativeValueType = Meet(ReferenceType1.NegativeValueType(), ReferenceType2.NegativeValueType());
-            const CTypeBase* JoinPositiveValueType = Join(ReferenceType1.PositiveValueType(), ReferenceType2.PositiveValueType());
+            const CTypeBase* MeetNegativeValueType = Meet(ReferenceType1.NegativeValueType(), ReferenceType2.NegativeValueType(), UploadedAtFnVersion);
+            const CTypeBase* JoinPositiveValueType = Join(ReferenceType1.PositiveValueType(), ReferenceType2.PositiveValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateReferenceType(MeetNegativeValueType, JoinPositiveValueType);
         }
         case ETypeKind::Option:
@@ -3355,7 +3364,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             const COptionType& OptionType1 = NormalType1.AsChecked<COptionType>();
             const COptionType& OptionType2 = NormalType2.AsChecked<COptionType>();
 
-            const CTypeBase* CommonValueType = Join(OptionType1.GetValueType(), OptionType2.GetValueType());
+            const CTypeBase* CommonValueType = Join(OptionType1.GetValueType(), OptionType2.GetValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateOptionType(CommonValueType);
         }
         case ETypeKind::Function:
@@ -3363,13 +3372,13 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             const CFunctionType& FunctionType1 = NormalType1.AsChecked<CFunctionType>();
             const CFunctionType& FunctionType2 = NormalType2.AsChecked<CFunctionType>();
             // The join of two function types is the meet (intersection) of their parameter type and the join (union) of their return type.
-            const CTypeBase* MeetParamsType = Meet(&FunctionType1.GetParamsType(), &FunctionType2.GetParamsType());
-            const CTypeBase* JoinReturnType = Join(&FunctionType1.GetReturnType(), &FunctionType2.GetReturnType());
+            const CTypeBase* MeetParamsType = Meet(&FunctionType1.GetParamsType(), &FunctionType2.GetParamsType(), UploadedAtFnVersion);
+            const CTypeBase* JoinReturnType = Join(&FunctionType1.GetReturnType(), &FunctionType2.GetReturnType(), UploadedAtFnVersion);
             SEffectSet JoinEffects = FunctionType1.GetEffects() | FunctionType2.GetEffects();
             return &Program.GetOrCreateFunctionType(*MeetParamsType, *JoinReturnType, JoinEffects);
         }
         case ETypeKind::Named:
-            return &JoinNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>());
+            return &JoinNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>(), UploadedAtFnVersion);
 
         case ETypeKind::Float:
         {
@@ -3410,7 +3419,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
 }
 
 namespace {
-const CTypeBase& MeetNamed(CSemanticProgram& Program, const CNamedType& Type1, const CNamedType& Type2)
+const CTypeBase& MeetNamed(CSemanticProgram& Program, const CNamedType& Type1, const CNamedType& Type2, const uint32_t UploadedAtFnVersion)
 {
     CSymbol Name = Type1.GetName();
     if (Name != Type2.GetName())
@@ -3427,12 +3436,12 @@ const CTypeBase& MeetNamed(CSemanticProgram& Program, const CNamedType& Type1, c
     }
     return Program.GetOrCreateNamedType(
         Name,
-        SemanticTypeUtils::Meet(Type1.GetValueType(), Type2.GetValueType()),
+        SemanticTypeUtils::Meet(Type1.GetValueType(), Type2.GetValueType(), UploadedAtFnVersion),
         Type1.HasValue() && Type2.HasValue());
 }
 
 template <typename FirstIterator1, typename LastIterator1, typename FirstIterator2, typename LastIterator2>
-bool MeetElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, CTupleType::ElementArray& Result)
+bool MeetElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, const uint32_t UploadedAtFnVersion, CTupleType::ElementArray& Result)
 {
     if (Last1 - First1 != Last2 - First2)
     {
@@ -3440,13 +3449,13 @@ bool MeetElements(FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 Fir
     }
     for (; First1 != Last1; ++First1, ++First2)
     {
-        Result.Add(SemanticTypeUtils::Meet(*First1, *First2));
+        Result.Add(SemanticTypeUtils::Meet(*First1, *First2, UploadedAtFnVersion));
     }
     return true;
 }
 
 template <typename FirstIterator1, typename LastIterator1, typename FirstIterator2, typename LastIterator2>
-bool MeetNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, CTupleType::ElementArray& Result)
+bool MeetNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIterator1 Last1, FirstIterator2 First2, LastIterator2 Last2, const uint32_t UploadedAtFnVersion, CTupleType::ElementArray& Result)
 {
     while (First1 != Last1 && First2 != Last2)
     {
@@ -3472,7 +3481,7 @@ bool MeetNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIte
         {
             Result.Add(&Program.GetOrCreateNamedType(
                 NamedElementType1.GetName(),
-                SemanticTypeUtils::Meet(NamedElementType1.GetValueType(), NamedElementType2.GetValueType()),
+                SemanticTypeUtils::Meet(NamedElementType1.GetValueType(), NamedElementType2.GetValueType(), UploadedAtFnVersion),
                 NamedElementType1.HasValue() && NamedElementType2.HasValue()));
             ++First1;
             ++First2;
@@ -3498,37 +3507,37 @@ bool MeetNamedElements(CSemanticProgram& Program, FirstIterator1 First1, LastIte
 }
 
 template <typename Range1, typename Range2>
-TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, Range1&& ElementTypes1, int32_t FirstNamedIndex1, Range2&& ElementTypes2, int32_t FirstNamedIndex2)
+TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, Range1&& ElementTypes1, int32_t FirstNamedIndex1, Range2&& ElementTypes2, int32_t FirstNamedIndex2, const uint32_t UploadedAtFnVersion)
 {
     CTupleType::ElementArray Result;
-    if (!MeetElements(ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, Result))
+    if (!MeetElements(ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, UploadedAtFnVersion, Result))
     {
         return {};
     }
-    if (!MeetNamedElements(Program, ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), Result))
+    if (!MeetNamedElements(Program, ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), UploadedAtFnVersion, Result))
     {
         return {};
     }
     return Result;
 }
 
-TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTupleType& Type1, const CTupleType& Type2)
+TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTupleType& Type1, const CTupleType& Type2, const uint32_t UploadedAtFnVersion)
 {
-    return MeetElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex());
+    return MeetElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), UploadedAtFnVersion);
 }
 
-TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTypeBase* Type1, const CTupleType& Type2)
+TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTypeBase* Type1, const CTupleType& Type2, const uint32_t UploadedAtFnVersion)
 {
     TRangeView ElementTypes1{&Type1, &Type1 + 1};
     int32_t FirstNamedIndex1 = Type1->GetNormalType().IsA<CNamedType>() ? 0 : 1;
-    return MeetElements(Program, ElementTypes1, FirstNamedIndex1, Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex());
+    return MeetElements(Program, ElementTypes1, FirstNamedIndex1, Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), UploadedAtFnVersion);
 }
 
-TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTupleType& Type1, const CTypeBase* Type2)
+TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, const CTupleType& Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     TRangeView ElementTypes2{&Type2, &Type2 + 1};
     int32_t FirstNamedIndex2 = Type2->GetNormalType().IsA<CNamedType>() ? 0 : 1;
-    return MeetElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), ElementTypes2, FirstNamedIndex2);
+    return MeetElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), ElementTypes2, FirstNamedIndex2, UploadedAtFnVersion);
 }
 
 const CTypeBase& MeetInt(CSemanticProgram& Program, const CIntType& IntType1, const CNormalType& Type2)
@@ -3546,14 +3555,14 @@ const CTypeBase& MeetInt(CSemanticProgram& Program, const CIntType& IntType1, co
     return Program._falseType;
 }
 
-const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2)
+const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     // These `IsSubtype` calls hold in general for `Meet`, but are
     // necessary here to emulate
     // @code
     // Type1 \/ Type2 == Type1 <=> Type1 <= Type2
     // @endcode
-    if (IsSubtype(Type1, Type2))
+    if (IsSubtype(Type1, Type2, UploadedAtFnVersion))
     {
         return Type1;
     }
@@ -3561,7 +3570,7 @@ const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     // @code
     // Type1 \/ Type2 == Type2 <=> Type2 <= Type1
     // @endcode
-    if (IsSubtype(Type2, Type1))
+    if (IsSubtype(Type2, Type1, UploadedAtFnVersion))
     {
         return Type2;
     }
@@ -3574,11 +3583,11 @@ const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     {
         PositiveTypeType1 = Type1->GetProgram()._typeType;
     }
-    return SemanticTypeUtils::Meet(PositiveTypeType1->NegativeType(), Type2);
+    return SemanticTypeUtils::Meet(PositiveTypeType1->NegativeType(), Type2, UploadedAtFnVersion);
 }
 }
 
-const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase* Type2)
+const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
     ULANG_ASSERTF(Type1 && Type2, "Expected non-null arguments to Meet");
     ULANG_ASSERTF(
@@ -3592,14 +3601,14 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         const ETypePolarity Polarity = FlowType1->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        Merge(Result, *FlowType1, Polarity);
+        Merge(Result, *FlowType1, Polarity, UploadedAtFnVersion);
         if (const CFlowType* FlowType2 = Type2->AsFlowType())
         {
-            Merge(Result, *FlowType2, Polarity);
+            Merge(Result, *FlowType2, Polarity, UploadedAtFnVersion);
         }
         else
         {
-            MergeChild(Result, Type2, Polarity);
+            MergeChild(Result, Type2, Polarity, UploadedAtFnVersion);
         }
         return &Result;
     }
@@ -3607,8 +3616,8 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         const ETypePolarity Polarity = FlowType2->Polarity();
         CFlowType& Result = Program.CreateFlowType(Polarity);
-        MergeChild(Result, Type1, Polarity);
-        Merge(Result, *FlowType2, Polarity);
+        MergeChild(Result, Type1, Polarity, UploadedAtFnVersion);
+        Merge(Result, *FlowType2, Polarity, UploadedAtFnVersion);
         return &Result;
     }
 
@@ -3627,28 +3636,28 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
         {
-            return &Program.GetOrCreateCastableType(*Meet(&CastableType1->SuperType(), &CastableType2->SuperType()));
+            return &Program.GetOrCreateCastableType(*Meet(&CastableType1->SuperType(), &CastableType2->SuperType(), UploadedAtFnVersion));
         }
-        const CTypeBase* MeetType = Meet(&CastableType1->SuperType(), &NormalType2);
+        const CTypeBase* MeetType = Meet(&CastableType1->SuperType(), &NormalType2, UploadedAtFnVersion);
         return &Program.GetOrCreateCastableType(*MeetType);
     }
     else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
     {
-        const CTypeBase* MeetType = Meet(&NormalType1, &CastableType2->SuperType());
+        const CTypeBase* MeetType = Meet(&NormalType1, &CastableType2->SuperType(), UploadedAtFnVersion);
         return &Program.GetOrCreateCastableType(*MeetType);
     }
     else if (const CConcreteType* ConcreteType1 = NormalType1.AsNullable<CConcreteType>())
     {
         if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
         {
-            return &Program.GetOrCreateConcreteType(*Meet(&ConcreteType1->SuperType(), &ConcreteType2->SuperType()));
+            return &Program.GetOrCreateConcreteType(*Meet(&ConcreteType1->SuperType(), &ConcreteType2->SuperType(), UploadedAtFnVersion));
         }
-        const CTypeBase* MeetType = Meet(&ConcreteType1->SuperType(), &NormalType2);
+        const CTypeBase* MeetType = Meet(&ConcreteType1->SuperType(), &NormalType2, UploadedAtFnVersion);
         return &Program.GetOrCreateConcreteType(*MeetType);
     }
     else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
     {
-        const CTypeBase* MeetType = Meet(&NormalType1, &ConcreteType2->SuperType());
+        const CTypeBase* MeetType = Meet(&NormalType1, &ConcreteType2->SuperType(), UploadedAtFnVersion);
         return &Program.GetOrCreateConcreteType(*MeetType);
     }
     // If either type is any, the result is the other type.
@@ -3674,7 +3683,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // If named elements are present in the tuple and there is a single
             // unnamed tuple element, the meet may be the meet of the single
             // unnamed tuple element and the array.
-            const CTypeBase* ResultType = Meet(TupleElementTypes[0], &ArrayType);
+            const CTypeBase* ResultType = Meet(TupleElementTypes[0], &ArrayType, UploadedAtFnVersion);
             if (!ResultType->GetNormalType().IsA<CFalseType>())
             {
                 return ResultType;
@@ -3691,7 +3700,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         ResultElements.Reserve(TupleType.NumNonNamedElements());
         for (auto I = TupleElementTypes.begin(), Last = TupleElementTypes.begin() + TupleType.NumNonNamedElements(); I != Last; ++I)
         {
-            ResultElements.Add(Meet(*I, ArrayType.GetElementType()));
+            ResultElements.Add(Meet(*I, ArrayType.GetElementType(), UploadedAtFnVersion));
         }
         return &Program.GetOrCreateTupleType(Move(ResultElements));
     }
@@ -3701,7 +3710,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         const CInterface& Interface = (NormalType1.IsA<CInterface>() ? NormalType1 : NormalType2).AsChecked<CInterface>();
         const CClass&     Class     = (NormalType1.IsA<CClass>()     ? NormalType1 : NormalType2).AsChecked<CClass>();
-        if (SemanticTypeUtils::IsSubtype(&Class, &Interface))
+        if (SemanticTypeUtils::IsSubtype(&Class, &Interface, UploadedAtFnVersion))
         {
             return &Class;
         }
@@ -3714,17 +3723,17 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CUnknownType>()) { return Type2; }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
-        return MeetTypeVariable(TypeVariable1, Type2);
+        return MeetTypeVariable(TypeVariable1, Type2, UploadedAtFnVersion);
     }
     else if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
     {
-        return MeetTypeVariable(TypeVariable2, Type1);
+        return MeetTypeVariable(TypeVariable2, Type1, UploadedAtFnVersion);
     }
     else if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>())
     {
         if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>())
         {
-            TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, *TupleType1, *TupleType2);
+            TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, *TupleType1, *TupleType2, UploadedAtFnVersion);
             if (!Elements)
             {
                 return &Program._falseType;
@@ -3735,7 +3744,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         {
             return &Program._falseType;
         }
-        TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, *TupleType1, Type2);
+        TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, *TupleType1, Type2, UploadedAtFnVersion);
         if (!Elements)
         {
             return &Program._falseType;
@@ -3755,7 +3764,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         {
             return &Program._falseType;
         }
-        TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, Type1, *TupleType2);
+        TOptional<CTupleType::ElementArray> Elements = MeetElements(Program, Type1, *TupleType2, UploadedAtFnVersion);
         if (!Elements)
         {
             return &Program._falseType;
@@ -3790,8 +3799,8 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // For classes, if one is a subclass of the other, that is the meet of the two classes.
             const CClass& Class1 = NormalType1.AsChecked<CClass>();
             const CClass& Class2 = NormalType2.AsChecked<CClass>();
-            if (SemanticTypeUtils::IsSubtype(&Class1, &Class2)) { return Type1; }
-            if (SemanticTypeUtils::IsSubtype(&Class2, &Class1)) { return Type2; }
+            if (SemanticTypeUtils::IsSubtype(&Class1, &Class2, UploadedAtFnVersion)) { return Type1; }
+            if (SemanticTypeUtils::IsSubtype(&Class2, &Class1, UploadedAtFnVersion)) { return Type2; }
             return &Program._falseType;
         }
         case ETypeKind::Interface:
@@ -3799,16 +3808,16 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // For interfaces, if one is a subinterface of the other, that is the meet of the two interfaces.
             const CInterface& Interface1 = NormalType1.AsChecked<CInterface>();
             const CInterface& Interface2 = NormalType2.AsChecked<CInterface>();
-            if (SemanticTypeUtils::IsSubtype(&Interface2, &Interface1)) { return Type2; }
-            if (SemanticTypeUtils::IsSubtype(&Interface1, &Interface2)) { return Type1; }
+            if (SemanticTypeUtils::IsSubtype(&Interface2, &Interface1, UploadedAtFnVersion)) { return Type2; }
+            if (SemanticTypeUtils::IsSubtype(&Interface1, &Interface2, UploadedAtFnVersion)) { return Type1; }
             return &Program._falseType;
         }
         case ETypeKind::Type:
         {
             const CTypeType& TypeType1 = NormalType1.AsChecked<CTypeType>();
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
-            const CTypeBase* NegativeType = Join(TypeType1.NegativeType(), TypeType2.NegativeType());
-            const CTypeBase* PositiveType = Meet(TypeType1.PositiveType(), TypeType2.PositiveType());
+            const CTypeBase* NegativeType = Join(TypeType1.NegativeType(), TypeType2.NegativeType(), UploadedAtFnVersion);
+            const CTypeBase* PositiveType = Meet(TypeType1.PositiveType(), TypeType2.PositiveType(), UploadedAtFnVersion);
             return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
         }
         case ETypeKind::Array:
@@ -3816,7 +3825,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // For array types, return an array type with the meet of both element types.
             const CArrayType& ArrayType1 = NormalType1.AsChecked<CArrayType>();
             const CArrayType& ArrayType2 = NormalType2.AsChecked<CArrayType>();
-            const CTypeBase* MeetElementType = Meet(ArrayType1.GetElementType(), ArrayType2.GetElementType());
+            const CTypeBase* MeetElementType = Meet(ArrayType1.GetElementType(), ArrayType2.GetElementType(), UploadedAtFnVersion);
             return &Program.GetOrCreateArrayType(MeetElementType);
         }
         case ETypeKind::Generator:
@@ -3824,7 +3833,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // For generator types, return an generator type with the meet of both element types.
             const CGeneratorType& GeneratorType1 = NormalType1.AsChecked<CGeneratorType>();
             const CGeneratorType& GeneratorType2 = NormalType2.AsChecked<CGeneratorType>();
-            const CTypeBase* MeetElementType = Meet(GeneratorType1.GetElementType(), GeneratorType2.GetElementType());
+            const CTypeBase* MeetElementType = Meet(GeneratorType1.GetElementType(), GeneratorType2.GetElementType(), UploadedAtFnVersion);
             return &Program.GetOrCreateGeneratorType(MeetElementType);
         }
         case ETypeKind::Map:
@@ -3832,24 +3841,24 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // The meet of two map types is a map with the meet (intersection) of their key type and the meet (intersection) of their value type.
             const CMapType& MapType1 = NormalType1.AsChecked<CMapType>();
             const CMapType& MapType2 = NormalType2.AsChecked<CMapType>();
-            const CTypeBase* MeetKeyType   = Meet(MapType1.GetKeyType()  , MapType2.GetKeyType());
-            const CTypeBase* MeetValueType = Meet(MapType1.GetValueType(), MapType2.GetValueType());
+            const CTypeBase* MeetKeyType   = Meet(MapType1.GetKeyType()  , MapType2.GetKeyType(), UploadedAtFnVersion);
+            const CTypeBase* MeetValueType = Meet(MapType1.GetValueType(), MapType2.GetValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateMapType(*MeetKeyType, *MeetValueType, MapType1.IsWeak() && MapType2.IsWeak());
         }
         case ETypeKind::Pointer:
         {
             const CPointerType& PointerType1 = NormalType1.AsChecked<CPointerType>();
             const CPointerType& PointerType2 = NormalType2.AsChecked<CPointerType>();
-            const CTypeBase* JoinNegativeValueType = Join(PointerType1.NegativeValueType(), PointerType2.NegativeValueType());
-            const CTypeBase* MeetPositiveValueType = Meet(PointerType1.PositiveValueType(), PointerType2.PositiveValueType());
+            const CTypeBase* JoinNegativeValueType = Join(PointerType1.NegativeValueType(), PointerType2.NegativeValueType(), UploadedAtFnVersion);
+            const CTypeBase* MeetPositiveValueType = Meet(PointerType1.PositiveValueType(), PointerType2.PositiveValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreatePointerType(JoinNegativeValueType, MeetPositiveValueType);
         }
         case ETypeKind::Reference:
         {
             const CReferenceType& ReferenceType1 = NormalType1.AsChecked<CReferenceType>();
             const CReferenceType& ReferenceType2 = NormalType2.AsChecked<CReferenceType>();
-            const CTypeBase* JoinNegativeValueType = Join(ReferenceType1.NegativeValueType(), ReferenceType2.NegativeValueType());
-            const CTypeBase* MeetPositiveValueType = Meet(ReferenceType1.PositiveValueType(), ReferenceType2.PositiveValueType());
+            const CTypeBase* JoinNegativeValueType = Join(ReferenceType1.NegativeValueType(), ReferenceType2.NegativeValueType(), UploadedAtFnVersion);
+            const CTypeBase* MeetPositiveValueType = Meet(ReferenceType1.PositiveValueType(), ReferenceType2.PositiveValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateReferenceType(JoinNegativeValueType, MeetPositiveValueType);
         }
         case ETypeKind::Option:
@@ -3857,7 +3866,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // For option types, return an option type with the meet of both value types.
             const COptionType& OptionType1 = NormalType1.AsChecked<COptionType>();
             const COptionType& OptionType2 = NormalType2.AsChecked<COptionType>();
-            const CTypeBase* MeetValueType = Meet(OptionType1.GetValueType(), OptionType2.GetValueType());
+            const CTypeBase* MeetValueType = Meet(OptionType1.GetValueType(), OptionType2.GetValueType(), UploadedAtFnVersion);
             return &Program.GetOrCreateOptionType(MeetValueType);
         }
         case ETypeKind::Function:
@@ -3865,13 +3874,13 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             const CFunctionType& FunctionType1 = NormalType1.AsChecked<CFunctionType>();
             const CFunctionType& FunctionType2 = NormalType2.AsChecked<CFunctionType>();
             // The meet type of two functions is the join (union) of their parameter type and the meet (intersection) of their return type.
-            const CTypeBase* JoinParamsType = Join(&FunctionType1.GetParamsType(), &FunctionType2.GetParamsType());
-            const CTypeBase* MeetReturnType = Meet(&FunctionType1.GetReturnType(), &FunctionType2.GetReturnType());
+            const CTypeBase* JoinParamsType = Join(&FunctionType1.GetParamsType(), &FunctionType2.GetParamsType(), UploadedAtFnVersion);
+            const CTypeBase* MeetReturnType = Meet(&FunctionType1.GetReturnType(), &FunctionType2.GetReturnType(), UploadedAtFnVersion);
             SEffectSet MeetEffects = FunctionType1.GetEffects() & FunctionType2.GetEffects();
             return &Program.GetOrCreateFunctionType(*JoinParamsType, *MeetReturnType, MeetEffects);
         }
         case ETypeKind::Named:
-            return &MeetNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>());
+            return &MeetNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>(), UploadedAtFnVersion);
 
         case ETypeKind::Float:
         {

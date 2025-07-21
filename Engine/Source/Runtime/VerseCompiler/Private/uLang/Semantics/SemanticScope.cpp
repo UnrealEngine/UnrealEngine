@@ -415,7 +415,7 @@ const CDataDefinition* CScope::AddUsingInstance(const CDataDefinition* UsingCont
         // permissible but it will need to qualify use of any overlapping conflict.
         // `CSemanticAnalyzerImpl::AnalyzeMacroCall_Using ()` uses a similar test mechanism.
         // [Note that `IsSubtype()` also matches for same type.]
-        if (SemanticTypeUtils::IsSubtype(ExistingDef->GetType(), NewType))
+        if (SemanticTypeUtils::IsSubtype(ExistingDef->GetType(), NewType, GetPackage()->_UploadedAtFNVersion))
         {
             // Type being added already exists - do not add and return conflicting context
             return ExistingDef;

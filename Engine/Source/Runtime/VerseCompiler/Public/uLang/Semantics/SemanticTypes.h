@@ -1437,11 +1437,11 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CInterface* AsSingleInterface(const CNormalType& NegativeType, const CNormalType& PositiveType);
 
-    VERSECOMPILER_API TArray<STypeVariableSubstitution> Instantiate(const TArray<const CTypeVariable*>& TypeVariables);
+    VERSECOMPILER_API TArray<STypeVariableSubstitution> Instantiate(const TArray<const CTypeVariable*>& TypeVariables, const uint32_t UploadedAtFnVersion);
 
     VERSECOMPILER_API const CTypeBase* Substitute(const CTypeBase&, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& InstTypeVariables);
 
-    VERSECOMPILER_API const CFunctionType* Instantiate(const CFunctionType*);
+    VERSECOMPILER_API const CFunctionType* Instantiate(const CFunctionType* FunctionType, const uint32_t UploadedAtFnVersion);
 
     /// Replace all types with equivalent representations with a single
     /// canonical type - the type used when emitting code.  In particular,
@@ -1457,28 +1457,28 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase& AsNegative(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
 
     /// Constrain `PositiveType1` to be a subtype of `NegativeType2`
-    VERSECOMPILER_API bool Constrain(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2);
+    VERSECOMPILER_API bool Constrain(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
 
     /// Determine if `PositiveType1` is a subtype of `PositiveType2`
-    VERSECOMPILER_API bool IsSubtype(const CTypeBase* PositiveType1, const CTypeBase* PositiveType2);
+    VERSECOMPILER_API bool IsSubtype(const CTypeBase* PositiveType1, const CTypeBase* PositiveType2, const uint32_t UploadedAtFnVersion);
     
     /// Determine if `PositiveType1` is equivalent to `PositiveType2`
-    VERSECOMPILER_API bool IsEquivalent(const CTypeBase* PositiveType1, const CTypeBase* PositiveType2);
+    VERSECOMPILER_API bool IsEquivalent(const CTypeBase* PositiveType1, const CTypeBase* PositiveType2, const uint32_t UploadedAtFnVersion);
 
     /// Determine if argument `PositiveType1` is a match for parameter `NegativeType2`
-    VERSECOMPILER_API bool Matches(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2);
+    VERSECOMPILER_API bool Matches(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
 
-    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CFlowType&, ETypePolarity);
+    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CFlowType&, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
-    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CTypeBase&, ETypePolarity);
+    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
     VERSECOMPILER_API const CTypeBase& SkipEmptyFlowType(const CTypeBase&);
 
     /// Compute the join of Type1 and Type2: the "least" type that contains all values contained by either Type1 or Type2.
-    VERSECOMPILER_API const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2);
+    VERSECOMPILER_API const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);
 
     /// Compute the meet of Type1 and Type2: the "greatest" type that contains only values contained by both Type1 and Type2.
-    VERSECOMPILER_API const CTypeBase* Meet(const CTypeBase* Type1, const CTypeBase* Type2);
+    VERSECOMPILER_API const CTypeBase* Meet(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);
 
     /// Determine whether there two types are distinct; i.e. that there are no values that are members of both types.
     VERSECOMPILER_API bool AreDomainsDistinct(const CTypeBase* DomainType1, const CTypeBase* DomainType2);

@@ -48,11 +48,11 @@ CUTF8String SAccessibilityScope::Describe() const
     return Result.MoveToString();
 }
 
-bool SAccessibilityScope::IsSubsetOf(const SAccessibilityScope& Other) const
+bool SAccessibilityScope::IsSubsetOf(const SAccessibilityScope& Other, const uint32_t UploadedAtFnVersion) const
 {
     if (Other._SuperType)
     {
-        if (!_SuperType || SemanticTypeUtils::IsSubtype(_SuperType, Other._SuperType))
+        if (!_SuperType || SemanticTypeUtils::IsSubtype(_SuperType, Other._SuperType, UploadedAtFnVersion))
         {
             return false;
         }

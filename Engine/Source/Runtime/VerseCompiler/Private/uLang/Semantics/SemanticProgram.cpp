@@ -273,10 +273,10 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     {
         return nullptr;
     }
-    const CFunctionType* InstTaskType = SemanticTypeUtils::Instantiate(TaskFunction->_Signature.GetFunctionType());
+    const CFunctionType* InstTaskType = SemanticTypeUtils::Instantiate(TaskFunction->_Signature.GetFunctionType(), TaskFunction->GetPackage()->_UploadedAtFNVersion);
     // `task` does not make use of the negative part of the type argument.  Any
     // type at or above `TypeArgument` will do.
-    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument), &InstTaskType->GetParamsType());
+    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument), &InstTaskType->GetParamsType(), TaskFunction->GetPackage()->_UploadedAtFNVersion);
     ULANG_ASSERTF(bConstrained, "Expected %s <= t for task(t)", TypeArgument->AsCode(ETypeSyntaxPrecedence::Comparison).AsCString());
     const CTypeType& ParamTypeType = InstTaskType->GetParamsType().GetNormalType().AsChecked<CTypeType>();
     const CFlowType* ParamNegativeFlowType = ParamTypeType.NegativeType()->AsFlowType();

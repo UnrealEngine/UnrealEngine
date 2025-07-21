@@ -548,12 +548,13 @@ private:
         const CTypeBase* ArgumentType = Argument->GetResultType(*_SemanticProgram);
         TSRef<CExprQueryValue> QueryValue = NewIrNode<CExprQueryValue>(Move(Argument));
         const CFunction* CalleeFunction = _SemanticProgram->_OptionQueryOp;
-        const CFunctionType* CalleeType = SemanticTypeUtils::Instantiate(CalleeFunction->_Signature.GetFunctionType());
+        uint32_t UploadedAtFNVersion = CalleeFunction->GetPackage()->_UploadedAtFNVersion;
+        const CFunctionType* CalleeType = SemanticTypeUtils::Instantiate(CalleeFunction->_Signature.GetFunctionType(), UploadedAtFNVersion);
         TSPtr<CExpressionBase> Callee = NewIrNode<CExprIdentifierFunction>(
             *CalleeFunction,
             CalleeType);
         QueryValue->SetCallee(Move(Callee));
-        bool bConstrained = SemanticTypeUtils::Constrain(ArgumentType, &CalleeType->GetParamsType());
+        bool bConstrained = SemanticTypeUtils::Constrain(ArgumentType, &CalleeType->GetParamsType(), UploadedAtFNVersion);
         ULANG_ASSERTF(
             bConstrained,
             "`ArgumentType` must be a subtype of `CalleeType->GetParamsType()`");
@@ -868,10 +869,11 @@ private:
                 TSRef<CExprInvocation> MakeRationalFromInt = NewIrNode<CExprInvocation>(Move(Value));
 
                 const CFunction* MakeRationalFromIntFunction = _Program._MakeRationalFromInt;
-                const CFunctionType* MakeRationalFromIntFunctionType = SemanticTypeUtils::Instantiate(MakeRationalFromIntFunction->_Signature.GetFunctionType());
+                uint32_t UploadedAtFNVersion = MakeRationalFromIntFunction->GetPackage()->_UploadedAtFNVersion;
+                const CFunctionType* MakeRationalFromIntFunctionType = SemanticTypeUtils::Instantiate(MakeRationalFromIntFunction->_Signature.GetFunctionType(), UploadedAtFNVersion);
                 MakeRationalFromInt->SetCallee(TSRef<CExprIdentifierFunction>::New(*MakeRationalFromIntFunction, MakeRationalFromIntFunctionType));
 
-                bool bConstrained = SemanticTypeUtils::Constrain(SourceType, &MakeRationalFromIntFunctionType->GetParamsType());
+                bool bConstrained = SemanticTypeUtils::Constrain(SourceType, &MakeRationalFromIntFunctionType->GetParamsType(), UploadedAtFNVersion);
                 ULANG_ASSERTF(
                     bConstrained,
                     "`DivArgumentType` must be a subtype of `DivFunctionType->GetParamsType()`");
