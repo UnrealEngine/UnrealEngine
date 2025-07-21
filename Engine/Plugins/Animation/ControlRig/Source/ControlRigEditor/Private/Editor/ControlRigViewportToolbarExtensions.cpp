@@ -1462,6 +1462,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 	// Show this in the top-level to highlight it for Animation Mode users.
 	AnimationSubmenu.SetShowInToolbarTopLevel(true);
 	AnimationSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+	AnimationSubmenu.ToolBarData.ResizeParams.AllowClipping = false;
 	AllShowFlagsSection.AddEntry(AnimationSubmenu);
 }
 
