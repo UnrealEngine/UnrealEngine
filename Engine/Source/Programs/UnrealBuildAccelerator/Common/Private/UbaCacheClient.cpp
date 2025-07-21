@@ -517,13 +517,14 @@ namespace uba
 		bool success = false;
 		auto tg = MakeGuard([&]()
 			{
-				cacheStats.testEntry.time -= (cacheStats.fetchCasTable.time + cacheStats.normalizeFile.time);
 				BinaryWriter writer(memory, 0, SendMaxSize);
 				cacheStats.Write(writer);
 				storageStats.Write(writer);
 				kernelStats.Write(writer);
 				m_session.GetTrace().CacheEndFetch(fetchId, success, memory, writer.GetPosition());
 			});
+
+		auto subtractTimer = MakeGuard([&](){ cacheStats.testEntry.time -= (cacheStats.fetchCasTable.time + cacheStats.normalizeFile.time); });
 
 		BinaryReader reader(memory, 0, SendMaxSize);
 
@@ -782,6 +783,8 @@ namespace uba
 					if (!isMatch)
 						continue;
 				}
+
+				subtractTimer.Execute();
 
 				#if UBA_TRACE_FETCH_CACHE
 				addStoreKeyHint();
