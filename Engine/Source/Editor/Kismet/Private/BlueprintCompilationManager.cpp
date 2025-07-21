@@ -3246,6 +3246,10 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 						{
 							*NewArchetypeMapping = Pair.Value;
 						}
+						else
+						{
+							OldArchetypeToNewArchetype.Add(Pair.Key, Pair.Value);
+						}
 					}
 
 					OldInstance->RemoveFromRoot();
