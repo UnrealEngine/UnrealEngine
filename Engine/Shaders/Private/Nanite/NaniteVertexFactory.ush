@@ -707,6 +707,41 @@ FNanitePixelAttributes GetPixelAttributes(
 	return PixelAttributes;
 }
 
+float GetNaniteVoxelTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FNaniteTransformedVert Vert)
+{
+	// VOXELTODO
+	// Hack to determine TwoSidedSign from normals for voxel. Doesn't work well with trees that bend normals for shading
+	const float3 WorldNormal = mul(Vert.TangentBasis.TangentZ, DFToFloat3x3(InstanceData.LocalToWorld));
+	float Dot = dot(WorldNormal, NaniteView.ViewForward);
+
+	//return Dot < 0.0 ? -1.0f : 1.0f;
+	return 1.0f;
+}
+
+float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[1])
+{
+	// Assume voxel
+	return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
+}
+
+float GetNaniteTwoSidedSign(FInstanceSceneData InstanceData, FNaniteView NaniteView, FCluster Cluster, FBarycentrics Barycentrics, FNaniteTransformedVert Verts[3])
+{
+	if (Cluster.bVoxel)
+	{
+		return GetNaniteVoxelTwoSidedSign(InstanceData, NaniteView, Verts[0]);
+	}
+	else
+	{
+		// TODO: FIXME: using barycentric derivs here causes issues with tessellation
+	#if USES_DISPLACEMENT
+		const float SignTest = dot(cross(Verts[1].PointClip.xyw - Verts[0].PointClip.xyw, Verts[2].PointClip.xyw - Verts[0].PointClip.xyw), Verts[0].PointClip.xyw);
+	#else
+		const float SignTest = Barycentrics.Value_dx.y * Barycentrics.Value_dy.x - Barycentrics.Value_dx.x * Barycentrics.Value_dy.y;
+	#endif
+		return SignTest < 0.0f ? -1.0f : 1.0f;
+	}
+}
+
 template<uint N>
 FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 	FPrimitiveSceneData PrimitiveData,
@@ -722,26 +757,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 {
 	FMaterialPixelParameters Result = MakeInitializedMaterialPixelParameters();
 
-	// TODO Couldn't this be derived from the barycentric derivatives?
-
-	// VOXELTODO
-	// Hack to determine TwoSidedSign from normals for voxel. Doesn't work well with trees that bend normals for shading
-	if (Cluster.bVoxel)
-	{
-		const float3 WorldNormal = mul(Verts[0].TangentBasis.TangentZ, DFToFloat3x3(InstanceData.LocalToWorld));
-		float Dot = dot(WorldNormal, NaniteView.ViewForward);
-
-		Result.TwoSidedSign = Dot < 0.0 ? -1.0f : 1.0f;
-		Result.TwoSidedSign = 1.0f;
-	}
-	else
-	{
-		// TODO: FIXME: using barycentric derivs here causes issues with tessellation
-		//const float SignTest 	= Barycentrics.Value_dx.x * Barycentrics.Value_dy.y - Barycentrics.Value_dx.y * Barycentrics.Value_dy.x;
-		//Result.TwoSidedSign 	= SignTest > 0.0f ? -1.0f : 1.0f;
-		const float SignTest = dot(cross(Verts[1].PointClip.xyw - Verts[0].PointClip.xyw, Verts[2].PointClip.xyw - Verts[0].PointClip.xyw), Verts[0].PointClip.xyw);
-		Result.TwoSidedSign 	= SignTest < 0.0f ? -1.0f : 1.0f;
-	}
+	Result.TwoSidedSign 	= GetNaniteTwoSidedSign(InstanceData, NaniteView, Cluster, Barycentrics, Verts);
 
 	FNanitePixelAttributes PixelAttributes = GetPixelAttributes(InstanceData, Cluster, Transforms, Verts, Barycentrics);
 	
