@@ -63,12 +63,6 @@
 
 #include "USDIncludesEnd.h"
 
-#if WITH_EDITOR && PLATFORM_WINDOWS
-#include "MaterialXFormat/Util.h"
-
-namespace mx = MaterialX;
-#endif
-
 // Required for packaging
 class UTextureFactory;
 
@@ -3465,6 +3459,44 @@ bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& R
 	}
 
 	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
+	return static_cast<bool>(MaterialOutput);
+}
+
+bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetDisplacementOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
+	return static_cast<bool>(MaterialOutput);
+}
+
+bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetVolumeOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
 	return static_cast<bool>(MaterialOutput);
 }
 

@@ -11,6 +11,8 @@
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfLayer.h"
 
+#define LOCTEXT_NAMESPACE "USDMaterialXShaderGraph"
+
 namespace mx = MaterialX;
 
 FUsdMaterialXShaderGraph::FUsdMaterialXShaderGraph(const pxr::UsdPrim& UsdShadeMaterialPrim, const TCHAR* RenderContext)
@@ -70,17 +72,25 @@ FUsdMaterialXShaderGraph::FUsdMaterialXShaderGraph(const pxr::UsdPrim& UsdShadeM
 
 	if (!UsdShadeMaterial)
 	{
-		USD_LOG_ERROR(TEXT("Couldn't create a UsdShadeMaterial for the prim."));
+		USD_LOG_USERERROR(FText::Format(LOCTEXT("MaterialXShaderGraph", "Couldn't create a UsdShadeMaterial for the prim {0}"),
+						  FText::FromString(UsdToUnreal::ConvertToken(UsdShadeMaterialPrim.GetName()))));
 		return;
 	}
 
-	Document = mx::createDocument();
-	mx::DocumentPtr MaterialXLibrary = mx::createDocument();
-	mx::FileSearchPath MaterialXFolder{TCHAR_TO_UTF8(*FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("MaterialX")))};
-	mx::StringSet LoadedLibs = mx::loadLibraries({"libraries"}, MaterialXFolder, MaterialXLibrary);
-	Document->importLibrary(MaterialXLibrary);
-
-	CreateSurfaceMaterial(UsdShadeMaterial, RenderContext);
+	try
+	{
+		Document = mx::createDocument();
+		mx::DocumentPtr MaterialXLibrary = mx::createDocument();
+		mx::FileSearchPath MaterialXFolder{ TCHAR_TO_UTF8(*FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("MaterialX"))) };
+		mx::StringSet LoadedLibs = mx::loadLibraries({ "libraries" }, MaterialXFolder, MaterialXLibrary);
+		Document->importLibrary(MaterialXLibrary);
+		CreateMaterial(UsdShadeMaterial, RenderContext);
+	}
+	catch (const std::exception& Exception)
+	{
+		USD_LOG_USERERROR(FText::Format(LOCTEXT("MaterialXShaderGraph", "MaterialX: {0}\n shader graph creation aborted...\n"),
+						  FText::FromString(Exception.what())));
+	}
 }
 
 mx::DocumentPtr FUsdMaterialXShaderGraph::GetDocument() const
@@ -93,7 +103,7 @@ const TArray<FUsdMaterialXShaderGraph::FGeomProp>& FUsdMaterialXShaderGraph::Get
 	return GeomPropValueNames;
 }
 
-void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial& UsdShadeMaterial, const TCHAR* RenderContext)
+void FUsdMaterialXShaderGraph::CreateMaterial(const pxr::UsdShadeMaterial& UsdShadeMaterial, const TCHAR* RenderContext)
 {
 	pxr::TfToken RenderContextToken = pxr::UsdShadeTokens->universalRenderContext;
 	if (RenderContext)
@@ -102,22 +112,23 @@ void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial
 		RenderContextToken = ProvidedRenderContextToken;
 	}
 
-	pxr::UsdShadeShader SurfaceShader = UsdShadeMaterial.ComputeSurfaceSource(RenderContextToken);
-	pxr::UsdShadeShader DisplacementShader = UsdShadeMaterial.ComputeDisplacementSource(RenderContextToken);
+	pxr::UsdShadeShader SurfaceSource = UsdShadeMaterial.ComputeSurfaceSource(RenderContextToken);
+	pxr::UsdShadeShader DisplacementSource = UsdShadeMaterial.ComputeDisplacementSource(RenderContextToken);
+	pxr::UsdShadeShader VolumeSource = UsdShadeMaterial.ComputeVolumeSource(RenderContextToken);
 
-	if (!SurfaceShader)
+	if (!SurfaceSource && !VolumeSource)
 	{
 		USD_LOG_ERROR(
-			TEXT("Couldn't find a SurfaceShader for UsdShadeMaterial '%s'."),
+			TEXT("Couldn't find any surface or volume shaders for the UsdShadeMaterial: '%s'."),
 			*UsdToUnreal::ConvertToken(UsdShadeMaterial.GetPrim().GetName())
 		);
 		return;
 	}
 
-	auto CreateShaderGraph = [this](const pxr::UsdShadeShader& SurfaceShader, mx::DocumentPtr InDocument) -> mx::NodePtr
+	auto CreateShaderGraph = [this](const pxr::UsdShadeShader& ShadeShader, mx::DocumentPtr InDocument) -> mx::NodePtr
 	{
 		pxr::TfToken NodeDefTokenId;
-		SurfaceShader.GetShaderId(&NodeDefTokenId);
+		ShadeShader.GetShaderId(&NodeDefTokenId);
 		mx::NodeDefPtr NodeDef = InDocument->getNodeDef(NodeDefTokenId.GetString());
 
 		// no node definition, just return
@@ -126,15 +137,15 @@ void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial
 			return nullptr;
 		}
 
-		mx::NodePtr MtlxSurfaceShader = InDocument->addNodeInstance(NodeDef, SurfaceShader.GetPrim().GetName().GetString());
+		mx::NodePtr Shader = InDocument->addNodeInstance(NodeDef, ShadeShader.GetPrim().GetName().GetString());
 
 		// if the shadergraph is not valid (probably caused by a missing nodedef or wrong type), just invalidate it all
-		if (!ComputeShaderGraph(MtlxSurfaceShader, SurfaceShader))
+		if (!ComputeShaderGraph(Shader, ShadeShader))
 		{
-			MtlxSurfaceShader = nullptr;
+			Shader = nullptr;
 		}
 
-		return MtlxSurfaceShader;
+		return Shader;
 	};
 
 	// Create and store the input interface names
@@ -151,31 +162,75 @@ void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial
 		InterfaceNames.insert(InputInterfaceName->getName());
 	}
 
-	// Create the shader graph for the surface shader and displacement shader
-	if (mx::NodePtr MaterialXSurfaceShader = CreateShaderGraph(SurfaceShader, Document))
+	// Create the shader graph for the surface/volume/displacement shader
+	// for the following source materials since we create them after the shader graph, we need to make sure that their name is unique
+	// unlike MaterialX, USD allows a same name between a parent and its child
+	std::string MaterialName = UsdShadeMaterial.GetPrim().GetName().GetString();
+	mx::NodePtr SurfaceMaterial;
+	if(SurfaceSource)
 	{
-		mx::NodeDefPtr SurfaceMaterialNodeDef = Document->getNodeDef("ND_surfacematerial");
-		mx::NodePtr SurfaceMaterial = Document->addNodeInstance(SurfaceMaterialNodeDef, UsdShadeMaterial.GetPrim().GetName().GetString());
-
-		SurfaceMaterial->setConnectedNode("surfaceshader", MaterialXSurfaceShader);
-
-		// the displacement shader is not necessarily required
-		if (DisplacementShader)
+		mx::NodePtr SurfaceShader = CreateShaderGraph(SurfaceSource, Document);
+		if (SurfaceShader)
 		{
-			if (mx::NodePtr MaterialXDisplacementShader = CreateShaderGraph(DisplacementShader, Document))
-			{
-				SurfaceMaterial->setConnectedNode("displacementshader", MaterialXDisplacementShader);
-			}
-		}
+			// create the surfacematerial first
+			mx::NodeDefPtr SurfaceMaterialNodeDef = Document->getNodeDef("ND_surfacematerial");
+			std::string SurfaceMaterialName = Document->getChild(MaterialName) ? Document->createValidChildName(MaterialName) : MaterialName;
+			SurfaceMaterial = Document->addNodeInstance(SurfaceMaterialNodeDef, SurfaceMaterialName);
 
+			SurfaceMaterial->setConnectedNode("surfaceshader", SurfaceShader);
+		}
+	}
+
+	// a displacement shader is connected to a surfacematerial, we have to check if we created it before
+	if (DisplacementSource)
+	{
+		if (mx::NodePtr DisplacementShader = CreateShaderGraph(DisplacementSource, Document))
+		{
+			if (!SurfaceMaterial)
+			{
+				mx::NodeDefPtr SurfaceMaterialNodeDef = Document->getNodeDef("ND_surfacematerial");
+				std::string DisplacementMaterialName = Document->getChild(MaterialName) ? Document->createValidChildName(MaterialName) : MaterialName;
+				SurfaceMaterial = Document->addNodeInstance(SurfaceMaterialNodeDef, DisplacementMaterialName);
+			}
+			SurfaceMaterial->setConnectedNode("displacementshader", DisplacementShader);
+		}
+	}
+
+	if(SurfaceMaterial)
+	{
 		std::string ErrorMessage;
 		SurfaceMaterial->validate(&ErrorMessage);
 		if (!ErrorMessage.empty())
 		{
 			USD_LOG_ERROR(TEXT("USD MaterialX: %s."), UTF8_TO_TCHAR(ErrorMessage.c_str()));
+			Document->removeNode(UsdShadeMaterial.GetPrim().GetName().GetString());
 			SurfaceMaterial = nullptr;
 		}
 	}
+
+	// a volume material is another type of material different from a surface material, it's unclear if we can have both a surface and volume in the same Material
+	// if that's the case let's just suffix the name of the volume material to avoid collision during the creation of the node
+	if(VolumeSource)
+	{
+		if (mx::NodePtr VolumeShader = CreateShaderGraph(VolumeSource, Document))
+		{
+			mx::NodeDefPtr VolumeMaterialNodeDef = Document->getNodeDef("ND_volumematerial");
+			std::string VolumeMaterialName = Document->getChild(MaterialName) ? Document->createValidChildName(MaterialName) : MaterialName;
+			mx::NodePtr VolumeMaterial = Document->addNodeInstance(VolumeMaterialNodeDef, VolumeMaterialName);
+
+			VolumeMaterial->setConnectedNode("volumeshader", VolumeShader);
+
+			std::string ErrorVolumeMessage;
+			VolumeMaterial->validate(&ErrorVolumeMessage);
+			if (!ErrorVolumeMessage.empty())
+			{
+				USD_LOG_ERROR(TEXT("USD MaterialX: %s."), UTF8_TO_TCHAR(ErrorVolumeMessage.c_str()));
+				Document->removeNode(VolumeMaterialName);
+				VolumeMaterial = nullptr;
+			}
+		}
+	}
+
 }
 
 bool FUsdMaterialXShaderGraph::ComputeShaderGraph(mx::NodePtr Node, const pxr::UsdShadeShader& Shader)
@@ -540,4 +595,6 @@ bool FUsdMaterialXShaderGraph::IsTangentSpaceInput(const pxr::UsdShadeInput& Usd
 {
 	return TangentSpaceInputs.find(UsdInput.GetBaseName().GetString()) != TangentSpaceInputs.cend();
 }
+
+#undef LOCTEXT_NAMESPACE 
 #endif // USE_USD_SDK && ENABLE_USD_MATERIALX

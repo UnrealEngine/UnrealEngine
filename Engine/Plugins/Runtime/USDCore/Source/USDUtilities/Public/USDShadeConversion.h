@@ -20,10 +20,6 @@
 #include "pxr/usd/usdShade/tokens.h"
 #include "USDIncludesEnd.h"
 
-#if WITH_EDITOR && PLATFORM_WINDOWS
-#include "MaterialXCore/Document.h"
-#endif
-
 PXR_NAMESPACE_OPEN_SCOPE
 	class UsdAttribute;
 	class UsdGeomMesh;
@@ -278,6 +274,12 @@ namespace UsdUtils
 
 	// Returns whether MaterialPrim is an actual Material, and has a surface output authored for the provided render context
 	USDUTILITIES_API bool HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext);
+
+	// Returns whether MaterialPrim is an actual Material, and has a displacement output authored for the provided render context
+	USDUTILITIES_API bool HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext);
+
+	// Returns whether MaterialPrim is an actual Material, and has a volume output authored for the provided render context
+	USDUTILITIES_API bool HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext);
 
 	/**
 	 * Returns whether the material needs to be rendered with the Translucent rendering mode.

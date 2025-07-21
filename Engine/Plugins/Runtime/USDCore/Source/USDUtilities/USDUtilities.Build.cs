@@ -70,9 +70,7 @@ namespace UnrealBuildTool.Rules
 				// we work through issues affecting Mac and Linux.
 				if (Target.Platform == UnrealTargetPlatform.Win64)
 				{
-					// Public because MaterialX headers are #include'd in
-					// public USDUtilities headers.
-					PublicDependencyModuleNames.AddRange(
+					PrivateDependencyModuleNames.AddRange(
 						new string[]
 						{
 							"MaterialX"
