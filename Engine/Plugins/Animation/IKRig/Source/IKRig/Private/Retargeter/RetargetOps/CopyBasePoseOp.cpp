@@ -210,7 +210,7 @@ void UIKRetargetCopyBasePoseController::SetSettings(FIKRetargetCopyBasePoseOpSet
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
-void UIKRetargetCopyBasePoseController::SetCopyFromRootBone(const FName InBoneName) const
+void UIKRetargetCopyBasePoseController::SetCopyFromStart(const FName InBoneName) const
 {
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
@@ -221,7 +221,7 @@ void UIKRetargetCopyBasePoseController::SetCopyFromRootBone(const FName InBoneNa
 	Settings->CopyFromStart.BoneName = InBoneName;
 }
 
-FName UIKRetargetCopyBasePoseController::GetCopyFromRootBone(const FName InBoneName) const
+FName UIKRetargetCopyBasePoseController::GetCopyFromStart() const
 {
 	FIKRetargetCopyBasePoseOpSettings* Settings = reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 	if (!Settings)
