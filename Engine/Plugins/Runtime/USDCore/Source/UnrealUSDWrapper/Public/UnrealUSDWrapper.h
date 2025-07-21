@@ -246,61 +246,61 @@ struct FMatrix3D
 	bool operator==(const FMatrix3D& Other) const = default;
 };
 
-struct UNREALUSDWRAPPER_API FSdfTimeCode
+struct FSdfTimeCode
 {
 	double Time;
 
-	FSdfTimeCode(double Time = 0.0);
+	UNREALUSDWRAPPER_API FSdfTimeCode(double Time = 0.0);
 	bool operator==(const FSdfTimeCode& Other) const = default;
-	operator double() const;
+	UNREALUSDWRAPPER_API operator double() const;
 };
 
-struct UNREALUSDWRAPPER_API FSdfAssetPath
+struct FSdfAssetPath
 {
 	FString AssetPath;
 	FString ResolvedPath;
 
-	FSdfAssetPath(const FString& AssetPath = {}, const FString& ResolvedPath = {});
+	UNREALUSDWRAPPER_API FSdfAssetPath(const FString& AssetPath = {}, const FString& ResolvedPath = {});
 	bool operator==(const FSdfAssetPath& Other) const = default;
-	operator FString() const;
+	UNREALUSDWRAPPER_API operator FString() const;
 };
 
-struct UNREALUSDWRAPPER_API FQuat4h
+struct FQuat4h
 {
 	FFloat16 X;
 	FFloat16 Y;
 	FFloat16 Z;
 	FFloat16 W;
 
-	FQuat4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
-	FQuat4h(const FQuat4f& Quat);
+	UNREALUSDWRAPPER_API FQuat4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
+	UNREALUSDWRAPPER_API FQuat4h(const FQuat4f& Quat);
 	bool operator==(const FQuat4h& Other) const = default;
-	operator FQuat4f() const;
+	UNREALUSDWRAPPER_API operator FQuat4f() const;
 };
 
-struct UNREALUSDWRAPPER_API FVector3h
+struct FVector3h
 {
 	FFloat16 X;
 	FFloat16 Y;
 	FFloat16 Z;
 
-	FVector3h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f);
-	FVector3h(const FVector3f& Vec);
+	UNREALUSDWRAPPER_API FVector3h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f);
+	UNREALUSDWRAPPER_API FVector3h(const FVector3f& Vec);
 	bool operator==(const FVector3h& Other) const = default;
-	operator FVector3f() const;
+	UNREALUSDWRAPPER_API operator FVector3f() const;
 };
 
-struct UNREALUSDWRAPPER_API FVector4h
+struct FVector4h
 {
 	FFloat16 X;
 	FFloat16 Y;
 	FFloat16 Z;
 	FFloat16 W;
 
-	FVector4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
-	FVector4h(const FVector4f& Vec);
+	UNREALUSDWRAPPER_API FVector4h(float X = 0.0f, float Y = 0.0f, float Z = 0.0f, float W = 0.0f);
+	UNREALUSDWRAPPER_API FVector4h(const FVector4f& Vec);
 	bool operator==(const FVector4h& Other) const = default;
-	operator FVector4f() const;
+	UNREALUSDWRAPPER_API operator FVector4f() const;
 };
 
 class IUnrealUSDWrapperModule : public IModuleInterface
