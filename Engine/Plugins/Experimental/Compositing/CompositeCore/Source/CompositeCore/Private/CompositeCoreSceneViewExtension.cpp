@@ -565,58 +565,55 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 		// Iterate over declared pass inputs
 		for (int32 InputIndex = 0; InputIndex < Pass->GetNumDeclaredInputs(); ++InputIndex)
 		{
-			const TArray<const FCompositeCorePassProxy*>* SubPasses = Pass->GetSubPasses(InputIndex);
-			if (SubPasses)
+			const FPassInputDecl& DeclaredInput = Pass->GetDeclaredInput(InputIndex);
+
+			// Input is the output result of a child (sub)pass
+			if (DeclaredInput.IsType<const FCompositeCorePassProxy*>())
 			{
-				// Recursively apply sub-passes per input index, automatically overriding inputs.
-				UE::CompositeCore::FPassOutput SubPassOutput;
-				if (ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, *SubPasses, ExternalTextures, RecursionLevel + 1, SubPassOutput))
+				const FCompositeCorePassProxy* ChildPassProxy = DeclaredInput.Get<const FCompositeCorePassProxy*>();
+				UE::CompositeCore::FPassOutput ChildPassOutput;
+
+				if (ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, RecursionLevel + 1, ChildPassOutput))
 				{
-					UpdateNextPassInputs(GraphBuilder, SubPassOutput, InputIndex, PassInputs, ExternalTextures);
+					UpdateNextPassInputs(GraphBuilder, ChildPassOutput, InputIndex, PassInputs, ExternalTextures);
 				}
 			}
-			else
+			// If an external texture resource is expected, connect the current input index with the resolved identifier
+			else if (DeclaredInput.IsType<FPassExternalResourceDesc>())
 			{
-				// No sub-pass input override, fetch the regular input index
-				const FPassInputDecl& DeclaredInput = Pass->GetDeclaredInput(InputIndex);
+				const FPassExternalResourceDesc& Desc = DeclaredInput.Get<FPassExternalResourceDesc>();
+				const ResourceId DeclaredExternalId = Desc.Id;
 
-				// If an internal texture resource is expected, connect the current input index with either the original or current bass pass input.
-				if (DeclaredInput.IsType<FPassInternalResourceDesc>())
+				const FPassInput* SliceInput = ExternalTextures.Find(DeclaredExternalId);
+				if (ensureMsgf(SliceInput, TEXT("Invalid external input: %d"), DeclaredExternalId))
 				{
-					const FPassInternalResourceDesc& Desc = DeclaredInput.Get<FPassInternalResourceDesc>();
-					const int32 DeclaredInputIndex = Desc.Index;
-
-					if (Desc.bOriginalCopyBeforePasses)
-					{
-						if (ensureMsgf(OriginalInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
-						{
-							PassInputs[InputIndex] = OriginalInputs[DeclaredInputIndex];
-						}
-					}
-					else
-					{
-						if (ensureMsgf(BasePassInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
-						{
-							PassInputs[InputIndex] = BasePassInputs[DeclaredInputIndex];
-						}
-					}
+					PassInputs[InputIndex] = *SliceInput;
 				}
-				// If an external texture resource is expected, connect the current input index with the resolved identifier
-				else if (DeclaredInput.IsType<FPassExternalResourceDesc>())
-				{
-					const FPassExternalResourceDesc& Desc = DeclaredInput.Get<FPassExternalResourceDesc>();
-					const ResourceId DeclaredExternalId = Desc.Id;
+			}
+			// If an internal texture resource is expected, connect the current input index with either the original or current bass pass input.
+			else if (DeclaredInput.IsType<FPassInternalResourceDesc>())
+			{
+				const FPassInternalResourceDesc& Desc = DeclaredInput.Get<FPassInternalResourceDesc>();
+				const int32 DeclaredInputIndex = Desc.Index;
 
-					const FPassInput* SliceInput = ExternalTextures.Find(DeclaredExternalId);
-					if (ensureMsgf(SliceInput, TEXT("Invalid external input: %d"), DeclaredExternalId))
+				if (Desc.bOriginalCopyBeforePasses)
+				{
+					if (ensureMsgf(OriginalInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
 					{
-						PassInputs[InputIndex] = *SliceInput;
+						PassInputs[InputIndex] = OriginalInputs[DeclaredInputIndex];
 					}
 				}
 				else
 				{
-					checkNoEntry();
+					if (ensureMsgf(BasePassInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
+					{
+						PassInputs[InputIndex] = BasePassInputs[DeclaredInputIndex];
+					}
 				}
+			}
+			else
+			{
+				checkNoEntry();
 			}
 		}
 

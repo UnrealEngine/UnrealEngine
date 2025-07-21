@@ -393,9 +393,6 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 {
 	using namespace UE::CompositeCore;
 
-	FPassInputDeclArray Inputs;
-	Inputs.SetNum(2);
-
 	TOptional<ResourceId> TextureId;
 	TOptional<ResourceId> TextureProcessedId;
 
@@ -485,53 +482,33 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 		InputId = TextureId.GetValue();
 	}
 
-	Inputs[0].Set<FPassExternalResourceDesc>({ InputId });
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	FPassInputDecl PassInput;
+	PassInput.Set<FPassExternalResourceDesc>({ InputId });
 
-	// Copy for subpasses before we move the declared inputs
-	FPassInputDecl BaseInput0 = Inputs[0];
+	// Iterate backwards so that lower passes in the UI are executed first
+	for (int32 PassIndex = Postprocessing.Num() - 1; PassIndex >= 0; --PassIndex)
+	{
+		const TObjectPtr<UCompositePassBase>& SubPass = Postprocessing[PassIndex];
+
+		if (IsValid(SubPass) && SubPass->IsActive())
+		{
+			FCompositeCorePassProxy* ChildPassProxy;
+			if (SubPass->GetProxy(PassInput, InFrameAllocator, ChildPassProxy))
+			{
+				// Next pass should receive the output of the current child pass.
+				PassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);
+			}
+		}
+	}
+
+	FPassInputDeclArray Inputs;
+	Inputs.SetNum(FixedNumLayerInputs);
+	Inputs[0] = PassInput;
+	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	FMergePassProxy* Proxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
 	Proxy->MergeOp = GetOperation(InContext);
 	Proxy->bUseLensDistortion = false;
-
-	if (!Postprocessing.IsEmpty())
-	{
-		TArray<const FCompositeCorePassProxy*> SubPassProxies;
-		SubPassProxies.Reserve(Postprocessing.Num());
-
-		bool bFirstValidPass = true;
-
-		// Iterate backwards so that lower passes in the UI are executed first
-		for (int32 PassIndex = Postprocessing.Num() - 1; PassIndex >= 0; --PassIndex)
-		{
-			const TObjectPtr<UCompositePassBase>& SubPass = Postprocessing[PassIndex];
-
-			if (IsValid(SubPass) && SubPass->IsActive())
-			{
-				FPassInputDecl PassInput;
-				if (bFirstValidPass)
-				{
-					PassInput = BaseInput0;
-					bFirstValidPass = false;
-				}
-				else
-				{
-					// Default input from previous pass
-					PassInput.Set<FPassInternalResourceDesc>({});
-				}
-
-				FCompositeCorePassProxy* SubPassProxy;
-				if (SubPass->GetProxy(PassInput, InFrameAllocator, SubPassProxy))
-				{
-					SubPassProxies.Add(SubPassProxy);
-				}
-			}
-		}
-
-		// Apply sub-passes overriding the first input
-		Proxy->AddSubPasses(0, SubPassProxies);
-	}
 
 	OutProxy = Proxy;
 	return true;

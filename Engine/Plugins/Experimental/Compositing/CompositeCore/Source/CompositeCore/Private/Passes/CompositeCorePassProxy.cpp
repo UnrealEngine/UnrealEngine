@@ -99,15 +99,6 @@ FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDe
 	, PassOutputOverride(MoveTemp(InPassOutputOverride))
 { }
 
-
-void FCompositeCorePassProxy::AddSubPasses(int32 InputIndex, TArray<const FCompositeCorePassProxy*> InSubPasses)
-{
-	if (!InSubPasses.IsEmpty())
-	{
-		SubPasses.Emplace(InputIndex, MoveTemp(InSubPasses));
-	}
-}
-
 FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
 {

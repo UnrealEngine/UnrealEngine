@@ -80,8 +80,8 @@ namespace UE
 			ResourceId Id = 0;
 		};
 
-		/** Pass input declaration, referring to either internally or externally managed textures. */
-		using FPassInputDecl = TVariant<FPassInternalResourceDesc, FPassExternalResourceDesc>;
+		/** Pass input declaration, referring to internal textures, external textures or the output of another pass proxy. */
+		using FPassInputDecl = TVariant<FPassInternalResourceDesc, FPassExternalResourceDesc, const FCompositeCorePassProxy*>;
 
 		/** Enum to facilitate the declaration of passes that have one default internal input. */
 		enum EDefaultPassInputDecl { DefaultPassInputDecl };
@@ -303,15 +303,6 @@ public:
 		PassOutputOverride.Reset();
 	}
 
-	/** Return sub-passes per input index. */
-	const TArray<const FCompositeCorePassProxy*>* GetSubPasses(int32 InputIndex) const
-	{
-		return SubPasses.Find(InputIndex);
-	}
-
-	/** Add sub-passes per input index. */
-	UE_API void AddSubPasses(int32 InputIndex, TArray<const FCompositeCorePassProxy*> InSubPasses);
-
 	/** Convenience function to create an output render target with the specified resolution. */
 	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 		const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName);
@@ -326,9 +317,6 @@ protected:
 
 	/** Optional pass output override. */
 	TOptional<UE::CompositeCore::ResourceId> PassOutputOverride;
-
-	/** Map of sub-passes per input index. */
-	TSortedMap<int32, TArray<const FCompositeCorePassProxy*>> SubPasses;
 };
 
 #undef UE_API

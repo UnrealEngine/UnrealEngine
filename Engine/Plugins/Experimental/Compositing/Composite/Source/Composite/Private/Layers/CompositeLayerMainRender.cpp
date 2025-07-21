@@ -17,7 +17,7 @@ bool UCompositeLayerMainRender::GetProxy(FTraversalContext& InContext, FSceneRen
 	using namespace UE::CompositeCore;
 
 	FPassInputDeclArray Inputs;
-	Inputs.SetNum(2);
+	Inputs.SetNum(FixedNumLayerInputs);
 
 	FPassInternalResourceDesc Desc0;
 	Desc0.Index = 0;

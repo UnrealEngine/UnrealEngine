@@ -43,7 +43,6 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
-	constexpr int32 NumInputs = 2;
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (!IsValid(CompositeActor))
@@ -71,9 +70,9 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		ShadowReflectionPair[1]->HiddenActors = Actors;
 
 		FPassInputDeclArray Inputs;
-		Inputs.SetNum(NumInputs);
+		Inputs.SetNum(2);
 
-		for (int32 Index = 0; Index < NumInputs; ++Index)
+		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			const TObjectPtr<UCompositeShadowReflectionCatcherComponent>& Component = ShadowReflectionPair[Index];
 			const FIntPoint& RenderResolution = CompositeActor->RenderResolution;
@@ -92,22 +91,19 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		DivisionProxy->MergeOp = ECompositeCoreMergeOp::Divide;
 		DivisionProxy->bUseLensDistortion = false;
 	}
-	else
+	
+	if (DivisionProxy == nullptr)
 	{
 		return false;
 	}
 
 	FPassInputDeclArray Inputs;
-	Inputs.SetNum(NumInputs);
-	// Input 0 to be replaced with shadow reflection
+	Inputs.SetNum(FixedNumLayerInputs);
+	Inputs[0].Set<const FCompositeCorePassProxy*>(DivisionProxy);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	Proxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
 	Proxy->MergeOp = GetOperation(InContext);
-	if (DivisionProxy)
-	{
-		Proxy->AddSubPasses(0, { DivisionProxy });
-	}
 
 	OutProxy = Proxy;
 	return true;
