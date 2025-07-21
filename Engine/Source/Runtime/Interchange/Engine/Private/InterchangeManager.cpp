@@ -1126,7 +1126,7 @@ UInterchangeManager& UInterchangeManager::GetInterchangeManager()
 
 			if (InterchangeManager->QueuedPostImportTasksTickerHandle.IsValid())
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(InterchangeManager->QueuedPostImportTasksTickerHandle);
+				FTSTicker::RemoveTicker(InterchangeManager->QueuedPostImportTasksTickerHandle);
 				InterchangeManager->QueuedPostImportTasksTickerHandle.Reset();
 			}
 
@@ -3122,7 +3122,7 @@ void UInterchangeManager::SetActiveMode(bool IsActive)
 	}
 	else
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(NotificationTickHandle);
+		FTSTicker::RemoveTicker(NotificationTickHandle);
 		NotificationTickHandle.Reset();
 	}
 }

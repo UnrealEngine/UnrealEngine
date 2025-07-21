@@ -215,7 +215,7 @@ void FChaosVDRemoteSessionsManager::StopSessionDiscovery()
 	if (TickHandle.IsValid())
 	{
 		RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 		TickHandle = FTSTicker::FDelegateHandle();
 	}
 }

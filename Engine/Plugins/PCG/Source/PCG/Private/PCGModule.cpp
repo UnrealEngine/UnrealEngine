@@ -87,7 +87,7 @@ void FPCGModule::StartupModule()
 
 void FPCGModule::ShutdownModule()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	FTSTicker::RemoveTicker(TickDelegateHandle);
 
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 

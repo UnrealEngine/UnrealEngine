@@ -358,7 +358,7 @@ void FStateGraph::Run()
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TimeoutTicker);
+	FTSTicker::RemoveTicker(TimeoutTicker);
 
 	double NextTimeout = 0.f;
 	if (Timeout > 0.f)

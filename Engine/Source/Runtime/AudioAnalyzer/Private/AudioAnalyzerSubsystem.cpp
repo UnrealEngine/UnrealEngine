@@ -16,7 +16,7 @@ UAudioAnalyzerSubsystem::~UAudioAnalyzerSubsystem()
 {
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
 	AudioAnalyzers.Reset();
@@ -80,7 +80,7 @@ void UAudioAnalyzerSubsystem::UnregisterAudioAnalyzer(UAudioAnalyzer* InAnalyzer
 	AudioAnalyzers.Remove(InAnalyzer);
 	if (AudioAnalyzers.IsEmpty() && TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
 }

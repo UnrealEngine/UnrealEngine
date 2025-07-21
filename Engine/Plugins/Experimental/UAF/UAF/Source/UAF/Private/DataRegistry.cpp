@@ -45,7 +45,7 @@ namespace UE::UAF
 		{
 			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
 
-			FTSTicker::GetCoreTicker().RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
+			FTSTicker::RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
 		}
 
 		// When the module unloads, we cannot use ScriptStructs and our ParamTypes to free the memory
@@ -97,7 +97,7 @@ FDataRegistry* FDataRegistry::Get()
 
 		if (GAnimationDataRegistry->GCCleanupTickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
+			FTSTicker::RemoveTicker(GAnimationDataRegistry->GCCleanupTickerHandle);
 		}
 
 		// Copy our keys into a temporary array, we'll process them in small batches over time

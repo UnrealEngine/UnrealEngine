@@ -666,7 +666,7 @@ void FUdpMessageTransport::StopAutoRepairRoutine()
 {
 	if (AutoRepairHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(AutoRepairHandle);
+		FTSTicker::RemoveTicker(AutoRepairHandle);
 	}
 }
 

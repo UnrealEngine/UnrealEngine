@@ -88,7 +88,7 @@ FIoDispatcherFilesystemStats::FIoDispatcherFilesystemStats()
 FIoDispatcherFilesystemStats::~FIoDispatcherFilesystemStats()
 {
 #if CSV_PROFILER_STATS
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 #endif
 }
 

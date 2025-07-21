@@ -12,7 +12,7 @@ FMessageSanitizerNull::~FMessageSanitizerNull()
 {
 	for (TPair<int32, FTSTicker::FDelegateHandle>& Pair : RequestIdHandleMap)
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(Pair.Value);
+		FTSTicker::RemoveTicker(Pair.Value);
 	}
 }
 

@@ -164,7 +164,7 @@ void UWorldMetricsSubsystem::Enable(bool bEnable)
 	}
 	else if (IsEnabled())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(UpdateTickerHandle);
+		FTSTicker::RemoveTicker(UpdateTickerHandle);
 		UpdateTickerHandle.Reset();
 
 		DeinitializeMetrics();

@@ -174,7 +174,7 @@ FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
 
 FSkinningSceneExtension::~FSkinningSceneExtension()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(UpdateTimerHandle);
+	FTSTicker::RemoveTicker(UpdateTimerHandle);
 }
 
 void FSkinningSceneExtension::InitExtension(FScene& InScene)

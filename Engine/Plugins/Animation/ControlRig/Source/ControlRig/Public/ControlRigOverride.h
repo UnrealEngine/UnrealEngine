@@ -364,9 +364,9 @@ private:
 	inline uint32 GetLookupHash(const FString& InPath, const FName& InSubjectKey) const
 	{
 		const uint32 PathHash = CityHash32(
-				(const char*)InPath.GetCharArray().GetData(),
-				InPath.GetCharArray().GetTypeSize() *
-				InPath.GetCharArray().Num());
+			(const char*)InPath.GetCharArray().GetData(),
+			TRemoveReference<decltype(InPath.GetCharArray())>::Type::GetTypeSize() *
+			InPath.GetCharArray().Num());
 		return HashCombineFast(GetTypeHash(InSubjectKey), PathHash);
 	}
 

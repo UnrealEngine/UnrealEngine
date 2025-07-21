@@ -54,13 +54,13 @@ void FAsyncLoadingFlushContext::CleanupTickers()
 {
 	if (LoadingCompleteCheckDelegateHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(LoadingCompleteCheckDelegateHandle);
+		FTSTicker::RemoveTicker(LoadingCompleteCheckDelegateHandle);
 		LoadingCompleteCheckDelegateHandle.Reset();
 	}
 
 	if (WaitingWarnDelegateHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(WaitingWarnDelegateHandle);
+		FTSTicker::RemoveTicker(WaitingWarnDelegateHandle);
 		WaitingWarnDelegateHandle.Reset();
 	}
 }

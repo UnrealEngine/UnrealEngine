@@ -4525,7 +4525,7 @@ FPakPlatformFile::~FPakPlatformFile()
 {
 	UE_LOG(LogPakFile, Log, TEXT("Destroying PakPlatformFile"));
 
-	FTSTicker::GetCoreTicker().RemoveTicker(RetireReadersHandle);
+	FTSTicker::RemoveTicker(RetireReadersHandle);
 
 	UE::FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
 	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);

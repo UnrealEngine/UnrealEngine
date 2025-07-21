@@ -995,7 +995,7 @@ void FTabManager::ClearPendingLayoutSave()
 {
 	if (PendingLayoutSaveHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(PendingLayoutSaveHandle);
+		FTSTicker::RemoveTicker(PendingLayoutSaveHandle);
 		PendingLayoutSaveHandle.Reset();
 	}
 }

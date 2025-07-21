@@ -478,7 +478,7 @@ public:
 
 	virtual int32 GetSize() const override
 	{
-		return UniqueNetIdStr.GetCharArray().GetTypeSize() * UniqueNetIdStr.GetCharArray().Num();
+		return TRemoveReference<decltype(UniqueNetIdStr.GetCharArray())>::Type::GetTypeSize() * UniqueNetIdStr.GetCharArray().Num();
 	}
 
 	virtual bool IsValid() const override

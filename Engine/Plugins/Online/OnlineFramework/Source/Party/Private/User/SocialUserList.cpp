@@ -96,7 +96,7 @@ void FSocialUserList::SetAllowAutoUpdate(bool bIsEnabled)
 
 	if (AutoUpdateRequests == 0 && UpdateTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(UpdateTickerHandle);
+		FTSTicker::RemoveTicker(UpdateTickerHandle);
 		UpdateTickerHandle.Reset();
 	}
 	else if (bIsEnabled && !UpdateTickerHandle.IsValid())

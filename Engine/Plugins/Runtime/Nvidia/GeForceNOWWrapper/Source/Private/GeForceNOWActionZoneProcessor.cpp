@@ -227,7 +227,7 @@ void GeForceNOWActionZoneProcessor::StartProcess()
 
 void GeForceNOWActionZoneProcessor::StopProcess()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(ProcessDelegateHandle);
+	FTSTicker::RemoveTicker(ProcessDelegateHandle);
 	ProcessDelegateHandle.Reset();
 }
 

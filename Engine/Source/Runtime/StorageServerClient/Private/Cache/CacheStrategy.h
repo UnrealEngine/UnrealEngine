@@ -35,7 +35,7 @@ namespace StorageServer
 		{
 			if (FlushTicker.IsValid())
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(FlushTicker);
+				FTSTicker::RemoveTicker(FlushTicker);
 				FlushTicker.Reset();
 			}
 		}

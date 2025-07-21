@@ -578,7 +578,7 @@ void UAnimationCompressionLibraryDatabase::BeginDestroy()
 	// Remove our ticker if we have one
 	if (FidelityUpdateTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(FidelityUpdateTickerHandle);
+		FTSTicker::RemoveTicker(FidelityUpdateTickerHandle);
 		FidelityUpdateTickerHandle.Reset();
 	}
 

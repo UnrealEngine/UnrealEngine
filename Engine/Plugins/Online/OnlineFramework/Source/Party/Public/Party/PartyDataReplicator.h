@@ -65,7 +65,7 @@ public:
 		if (UpdateTickerHandle.IsValid())
 		{
 			// Running manually - unregister ticker.
-			FTSTicker::GetCoreTicker().RemoveTicker(UpdateTickerHandle);
+			FTSTicker::RemoveTicker(UpdateTickerHandle);
 			UpdateTickerHandle.Reset();
 			DeferredHandleReplicateChanges(0.f);
 		}
@@ -110,7 +110,7 @@ protected:
 		}
 		if (UpdateTickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(UpdateTickerHandle);
+			FTSTicker::RemoveTicker(UpdateTickerHandle);
 			UpdateTickerHandle.Reset();
 		}
 	}

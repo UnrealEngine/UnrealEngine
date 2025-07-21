@@ -12152,7 +12152,7 @@ UEngine::FErrorsAndWarningsCollector::~FErrorsAndWarningsCollector()
 	if (TickerHandle.IsValid())
 	{
 		FOutputDeviceRedirector::Get()->RemoveOutputDevice(this);
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 }
 

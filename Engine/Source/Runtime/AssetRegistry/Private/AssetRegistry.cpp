@@ -4945,7 +4945,7 @@ void UAssetRegistryImpl::ClearRequestTick()
 	{
 		return;
 	}
-	FTSTicker::GetCoreTicker().RemoveTicker(TickRequestHandle);
+	FTSTicker::RemoveTicker(TickRequestHandle);
 	TickRequestHandle.Reset();
 #endif
 }

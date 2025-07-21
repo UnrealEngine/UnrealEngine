@@ -518,7 +518,7 @@ private:
 
 	~FTextRenderComponentMIDCache()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	bool PurgeUnreferencedMIDsTicker(float)

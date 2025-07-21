@@ -207,10 +207,10 @@ FDefaultInstallBundleManager::FDefaultInstallBundleManager(FInstallBundleSourceF
 
 FDefaultInstallBundleManager::~FDefaultInstallBundleManager()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	TickHandle.Reset();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ReportingHandle);
+	FTSTicker::RemoveTicker(ReportingHandle);
 	ReportingHandle.Reset();
 
 	InstallBundleUtil::CleanupInstallBundleAsyncIOTasks(AsyncIOTasks);

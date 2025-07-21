@@ -125,7 +125,7 @@ void SCheckBoxStack::EndHoldPress()
 {
 	if (HoldPressHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldPressHandle);
+		FTSTicker::RemoveTicker(HoldPressHandle);
 		HoldPressHandle.Reset();
 	}
 }

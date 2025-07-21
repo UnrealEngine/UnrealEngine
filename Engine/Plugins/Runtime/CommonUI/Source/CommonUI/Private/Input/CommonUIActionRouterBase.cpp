@@ -349,7 +349,7 @@ void UCommonUIActionRouterBase::RegisterAnalogCursorTick()
 
 	if (bIsActivatableTreeEnabled)
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UCommonUIActionRouterBase::Tick));
 	}
 }
@@ -377,7 +377,7 @@ void UCommonUIActionRouterBase::Deinitialize()
 #endif
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	SetActiveRoot(nullptr);
 	HeldKeys.Empty();
 }

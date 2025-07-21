@@ -110,7 +110,7 @@ public:
 			AutomationController->OnTestsRefreshed().RemoveAll(this);
 		}
 
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandler);
+		FTSTicker::RemoveTicker(TickHandler);
 	}
 
 	bool IsTestingComplete()

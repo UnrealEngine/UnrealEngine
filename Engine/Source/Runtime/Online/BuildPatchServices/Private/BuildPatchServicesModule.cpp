@@ -109,7 +109,7 @@ void FBuildPatchServicesModule::ShutdownModule()
 
 	// Remove our ticker
 	GLog->Log(ELogVerbosity::VeryVerbose, TEXT( "BuildPatchServicesModule: Removing Ticker" ) );
-	FTSTicker::GetCoreTicker().RemoveTicker( TickDelegateHandle );
+	FTSTicker::RemoveTicker( TickDelegateHandle );
 
 	GLog->Log(ELogVerbosity::VeryVerbose, TEXT( "BuildPatchServicesModule: Finished shutting down" ) );
 }

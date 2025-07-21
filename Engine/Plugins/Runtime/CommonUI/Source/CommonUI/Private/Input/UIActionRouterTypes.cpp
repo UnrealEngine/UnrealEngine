@@ -334,7 +334,7 @@ void FUIActionBinding::BeginHold()
 {
 	if (HoldProgressRollbackTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+		FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 		HoldProgressRollbackTickerHandle = nullptr;
 	}
 	
@@ -401,7 +401,7 @@ void FUIActionBinding::BeginRollback(float TargetHoldRollbackTime, float InHoldT
             			
 			if (HoldRollbackPercent <= 0.f)
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(InBinding->HoldProgressRollbackTickerHandle);
+				FTSTicker::RemoveTicker(InBinding->HoldProgressRollbackTickerHandle);
 				InBinding->HoldProgressRollbackTickerHandle = nullptr;
 				InBinding->HoldStartSecond = 0.f;
 				InBinding->CurrentHoldSecond = 0.f;
@@ -425,7 +425,7 @@ void FUIActionBinding::ResetHold()
 {
 	if (HoldProgressRollbackTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+		FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 		HoldProgressRollbackTickerHandle = nullptr;
 	}
 	HoldStartSecond = 0.0f;

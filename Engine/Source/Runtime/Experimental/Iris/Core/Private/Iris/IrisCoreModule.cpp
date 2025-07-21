@@ -198,7 +198,7 @@ private:
 	{
 		if (BroadcastModulesUpdatedHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(BroadcastModulesUpdatedHandle);
+			FTSTicker::RemoveTicker(BroadcastModulesUpdatedHandle);
 			BroadcastModulesUpdatedHandle.Reset();
 		}
 	}

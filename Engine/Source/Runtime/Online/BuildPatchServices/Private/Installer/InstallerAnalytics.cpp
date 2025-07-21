@@ -95,7 +95,7 @@ namespace BuildPatchServices
 	FInstallerAnalytics::~FInstallerAnalytics()
 	{
 		// Remove ticker.
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	void FInstallerAnalytics::RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString)

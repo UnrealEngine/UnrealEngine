@@ -37,6 +37,6 @@ FTSBackgroundableTicker::FTSBackgroundableTicker()
 
 FTSBackgroundableTicker::~FTSBackgroundableTicker()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(CoreTickerHandle);
+	FTSTicker::RemoveTicker(CoreTickerHandle);
 	FCoreDelegates::MobileBackgroundTickDelegate.Remove(BackgroundTickerHandle);
 }

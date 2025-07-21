@@ -22,7 +22,7 @@ FMessageTracer::FMessageTracer()
 
 FMessageTracer::~FMessageTracer()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+	FTSTicker::RemoveTicker(TickDelegateHandle);
 	FPlatformProcess::ReturnSynchEventToPool(ContinueEvent);
 	ContinueEvent = nullptr;
 }

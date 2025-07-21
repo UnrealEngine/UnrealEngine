@@ -201,7 +201,7 @@ namespace UE::GameFeatures
 		{
 			if (TickHandle.IsValid())
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(TickHandle));
+				FTSTicker::RemoveTicker(MoveTemp(TickHandle));
 			}
 
 			FGameFeaturePluginRequestUpdateStateMachine UpdateRequest;
@@ -664,7 +664,7 @@ void FGameFeaturePluginState::CleanupDeferredUpdateCallbacks() const
 {
 	if (TickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 		TickHandle.Reset();
 	}
 }
@@ -1561,7 +1561,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 	{
 		if (ProgressUpdateHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(ProgressUpdateHandle);
+			FTSTicker::RemoveTicker(ProgressUpdateHandle);
 			ProgressUpdateHandle.Reset();
 		}
 

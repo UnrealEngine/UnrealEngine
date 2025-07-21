@@ -50,7 +50,7 @@ FNiagaraDebuggerClient::FNiagaraDebuggerClient()
 
 FNiagaraDebuggerClient::~FNiagaraDebuggerClient()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 
 	CloseConnection();
 }

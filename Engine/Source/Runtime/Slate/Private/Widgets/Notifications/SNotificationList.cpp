@@ -45,7 +45,7 @@ public:
 			FSlateThrottleManager::Get().LeaveResponsiveMode( ThrottleHandle );
 		}
 
-		FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+		FTSTicker::RemoveTicker(TickDelegateHandle);
 	}
 	
 	

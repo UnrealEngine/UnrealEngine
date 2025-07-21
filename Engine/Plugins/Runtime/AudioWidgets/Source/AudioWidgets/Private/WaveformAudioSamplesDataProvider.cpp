@@ -94,7 +94,7 @@ namespace AudioWidgets
 	{
 		if (TickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 			TickerHandle.Reset();
 		}
 

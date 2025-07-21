@@ -33,7 +33,7 @@ FSlateAsyncTaskNotificationImpl::~FSlateAsyncTaskNotificationImpl()
 {
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 }
 
@@ -250,7 +250,7 @@ void FSlateAsyncTaskNotificationImpl::OnCloseButtonClicked()
 		// Unregister our ticker now that we're closing
 		if (TickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+			FTSTicker::RemoveTicker(TickerHandle);
 			TickerHandle.Reset();
 		}
 

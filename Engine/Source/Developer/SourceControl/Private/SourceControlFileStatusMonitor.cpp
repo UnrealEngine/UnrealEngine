@@ -37,7 +37,7 @@ FSourceControlFileStatusMonitor::FSourceControlFileStatusMonitor()
 
 FSourceControlFileStatusMonitor::~FSourceControlFileStatusMonitor()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	FTSTicker::RemoveTicker(TickerHandle);
 }
 
 TSharedPtr<FSourceControlFileStatusMonitor::FSourceControlFileStatus> FSourceControlFileStatusMonitor::FindFileStatus(const FString& AbsPathname) const

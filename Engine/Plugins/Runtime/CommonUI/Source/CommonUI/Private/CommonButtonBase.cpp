@@ -553,12 +553,12 @@ void UCommonButtonBase::NativeDestruct()
 
 	if (HoldTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldTickerHandle);
+		FTSTicker::RemoveTicker(HoldTickerHandle);
 		HoldTickerHandle = nullptr;
 	}
 	if (HoldProgressRollbackTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+		FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 		HoldProgressRollbackTickerHandle = nullptr;
 	}
 }
@@ -969,7 +969,7 @@ bool UCommonButtonBase::NativeOnHoldProgressRollback(float DeltaTime)
 		NativeOnActionProgress(CurrentHoldProgress);
 		if (CurrentHoldProgress <= 0.f)
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+			FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 			HoldProgressRollbackTickerHandle = nullptr;
 
 			return false;
@@ -986,12 +986,12 @@ void UCommonButtonBase::HoldReset()
 {
 	if (HoldTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldTickerHandle);
+		FTSTicker::RemoveTicker(HoldTickerHandle);
 		HoldTickerHandle = nullptr;
 	}
 	if (HoldProgressRollbackTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+		FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 		HoldProgressRollbackTickerHandle = nullptr;
 	}
 	CurrentHoldTime = 0.f;
@@ -1552,7 +1552,7 @@ void UCommonButtonBase::HandleButtonPressed()
 		HoldTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UCommonButtonBase::NativeOnHoldProgress));
 		if (HoldProgressRollbackTickerHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(HoldProgressRollbackTickerHandle);
+			FTSTicker::RemoveTicker(HoldProgressRollbackTickerHandle);
 			HoldProgressRollbackTickerHandle = nullptr;
 		}
 	}
@@ -1585,7 +1585,7 @@ void UCommonButtonBase::HandleButtonReleased()
 			// Begin hold progress rollback
 			HoldProgressRollbackTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UCommonButtonBase::NativeOnHoldProgressRollback));
 
-			FTSTicker::GetCoreTicker().RemoveTicker(HoldTickerHandle);
+			FTSTicker::RemoveTicker(HoldTickerHandle);
 			HoldTickerHandle = nullptr;
 		}
 	}

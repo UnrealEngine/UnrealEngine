@@ -1066,10 +1066,10 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 #define INST_CULL_CREATE_STRUCT_BUFF_ARGS_BIN_INDEX(ArrayName) \
 	GraphBuilder, \
 	TEXT("InstanceCulling.") TEXT(#ArrayName), \
-	DeferredContext->ArrayName[BinIndex].GetTypeSize(), \
+	TRemoveReference<decltype(DeferredContext->ArrayName[BinIndex])>::Type::GetTypeSize(), \
 	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].Num()), \
 	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].GetData()), \
-	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].Num() * DeferredContext->ArrayName[BinIndex].GetTypeSize())
+	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].Num() * TRemoveReference<decltype(DeferredContext->ArrayName[BinIndex])>::Type::GetTypeSize())
 
 	const ERHIFeatureLevel::Type FeatureLevel = GPUScene.GetFeatureLevel();
 	const EShaderPlatform ShaderPlatform = GPUScene.GetShaderPlatform();

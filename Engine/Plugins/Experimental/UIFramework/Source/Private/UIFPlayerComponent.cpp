@@ -129,7 +129,7 @@ void UUIFrameworkPlayerComponent::UninitializeComponent()
 				ChildWidget->LocalDestroyUMGWidget();
 			}
 		}
-		FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
+		FTSTicker::RemoveTicker(PendingWidgetConstructedTickerHandle);
 	}
 
 	Super::UninitializeComponent();
@@ -498,7 +498,7 @@ bool UUIFrameworkPlayerComponent::TrySetFocus(float DeltaTime, FUIFrameworkWidge
 						}
 					}
 				}
-				FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
+				FTSTicker::RemoveTicker(PendingWidgetConstructedTickerHandle);
 			}
 		}
 	}
@@ -522,7 +522,7 @@ void UUIFrameworkPlayerComponent::OnRep_WidgetToFocus()
 			}
 			if (PendingWidgetConstructedTickerHandle.IsValid())
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
+				FTSTicker::RemoveTicker(PendingWidgetConstructedTickerHandle);
 			}
 			PendingWidgetConstructedTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UUIFrameworkPlayerComponent::TrySetFocus, WidgetToFocus));
 			WidgetToFocus = FUIFrameworkWidgetId();

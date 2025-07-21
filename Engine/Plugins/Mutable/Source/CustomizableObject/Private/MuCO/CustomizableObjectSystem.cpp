@@ -882,7 +882,7 @@ void UCustomizableObjectSystem::BeginDestroy()
 #if !UE_SERVER
 		FStreamingManagerCollection::Get().RemoveStreamingManager(GetPrivate());
 		
-		FTSTicker::GetCoreTicker().RemoveTicker(Private->TickWarningsDelegateHandle);
+		FTSTicker::RemoveTicker(Private->TickWarningsDelegateHandle);
 #endif // !UE_SERVER
 		
 		// Complete pending taskgraph tasks

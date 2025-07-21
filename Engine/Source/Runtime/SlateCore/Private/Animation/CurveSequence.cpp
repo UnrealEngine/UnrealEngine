@@ -42,7 +42,7 @@ FCurveSequence::~FCurveSequence()
 
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 }
 

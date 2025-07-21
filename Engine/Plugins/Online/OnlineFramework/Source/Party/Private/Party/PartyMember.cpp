@@ -576,7 +576,7 @@ void UPartyMember::FDebugInitializer::ClearWarningTimers()
 {
 	if (TickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 	}
 }
 

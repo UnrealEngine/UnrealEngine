@@ -64,7 +64,7 @@ void FChaosVDEngineEditorBridge::HandleCVDRecordingStopped()
 {
 	RemoveOnScreenRecordingMessage();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(RecordingStatusUpdateHandle);
+	FTSTicker::RemoveTicker(RecordingStatusUpdateHandle);
 	BroadcastSessionStatus(FApp::GetDeltaTime());
 }
 
@@ -178,7 +178,7 @@ void FChaosVDEngineEditorBridge::Initialize()
 
 void FChaosVDEngineEditorBridge::TearDown()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(RecordingStatusUpdateHandle);
+	FTSTicker::RemoveTicker(RecordingStatusUpdateHandle);
 
 	// Note: This works during engine shutdown because the Module Manager doesn't free the dll on module unload to account for use cases like this
 	// If this appears in a callstack crash it means that assumption changed or was not correct to begin with.

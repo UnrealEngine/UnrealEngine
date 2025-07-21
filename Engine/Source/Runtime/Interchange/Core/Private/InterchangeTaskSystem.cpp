@@ -97,7 +97,7 @@ UE::Interchange::FInterchangeTaskSystem& UE::Interchange::FInterchangeTaskSystem
 
 				if (TaskSystemPtr->TickTickerHandle.IsValid())
 				{
-					FTSTicker::GetCoreTicker().RemoveTicker(TaskSystemPtr->TickTickerHandle);
+					FTSTicker::RemoveTicker(TaskSystemPtr->TickTickerHandle);
 					TaskSystemPtr->TickTickerHandle.Reset();
 				}
 

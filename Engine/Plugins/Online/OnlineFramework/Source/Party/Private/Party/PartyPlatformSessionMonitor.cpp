@@ -531,7 +531,7 @@ void FPartyPlatformSessionMonitor::ShutdownInternal()
 
 	if (RetryTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(RetryTickerHandle);
+		FTSTicker::RemoveTicker(RetryTickerHandle);
 		RetryTickerHandle.Reset();
 	}
 

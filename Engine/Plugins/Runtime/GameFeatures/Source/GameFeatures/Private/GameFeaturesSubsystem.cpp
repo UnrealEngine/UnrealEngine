@@ -521,7 +521,7 @@ void UGameFeaturesSubsystem::Deinitialize()
 
 	if (TickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(TickHandle));
+		FTSTicker::RemoveTicker(MoveTemp(TickHandle));
 		TickHandle.Reset();
 	}
 }
@@ -2862,7 +2862,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	{
 		if (TickHandle.IsValid())
 		{
-			FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+			FTSTicker::RemoveTicker(TickHandle);
 		}		
 		IInstallBundleManager::InstallBundleCompleteDelegate.RemoveAll(this);
 		IInstallBundleManager::PausedBundleDelegate.RemoveAll(this);

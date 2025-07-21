@@ -186,8 +186,8 @@ struct FCPUTimeDump
 			FParse::Value(*Args[0], TEXT("delay="), Delay);
 		}
 
-		FTSTicker::GetCoreTicker().RemoveTicker( GetCPUTimeDelegateHandle );
-		FTSTicker::GetCoreTicker().RemoveTicker( CPUTimeDumpDelegateHandle );
+		FTSTicker::RemoveTicker( GetCPUTimeDelegateHandle );
+		FTSTicker::RemoveTicker( CPUTimeDumpDelegateHandle );
 		GetCPUTimeDelegateHandle .Reset();
 		CPUTimeDumpDelegateHandle.Reset();
 

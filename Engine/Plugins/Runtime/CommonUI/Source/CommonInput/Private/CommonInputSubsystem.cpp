@@ -102,7 +102,7 @@ void UCommonInputSubsystem::Deinitialize()
 	}
 	CommonInputPreprocessor.Reset();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 }
 
 FGamepadChangeDetectedEvent& UCommonInputSubsystem::GetOnGamepadChangeDetected()

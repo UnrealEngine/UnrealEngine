@@ -157,7 +157,7 @@ FInstallBundleSourceBulk::FInstallBundleSourceBulk()
 
 FInstallBundleSourceBulk::~FInstallBundleSourceBulk()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FTSTicker::RemoveTicker(TickHandle);
 	TickHandle.Reset();
 
 	InstallBundleUtil::CleanupInstallBundleAsyncIOTasks(InitAsyncTasks);

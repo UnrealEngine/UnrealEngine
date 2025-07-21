@@ -1638,7 +1638,7 @@ TFuture<TDefaultErrorResultInternal<FLobbyId>> AwaitInvitation(
 		{
 			if (Notification.Lobby->LobbyId == LobbyId && Notification.LocalAccountId == TargetAccountId)
 			{
-				FTSTicker::GetCoreTicker().RemoveTicker(AwaitState->OnAwaitExpiredHandle);
+				FTSTicker::RemoveTicker(AwaitState->OnAwaitExpiredHandle);
 				AwaitState->bSignaled = true;
 
 				AwaitNextGameTick()
@@ -1661,7 +1661,7 @@ TFuture<TDefaultErrorResultInternal<FLobbyId>> AwaitInvitation(
 			AwaitState->bSignaled = true;
 			AwaitState->OnLobbyInvitationAddedHandle.Unbind();
 			AwaitState->Promise.EmplaceValue(Errors::NotImplemented());
-			FTSTicker::GetCoreTicker().RemoveTicker(AwaitState->OnAwaitExpiredHandle);
+			FTSTicker::RemoveTicker(AwaitState->OnAwaitExpiredHandle);
 		}
 
 		return false;

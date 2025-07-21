@@ -1130,7 +1130,7 @@ namespace UE::Learning::Observation
 			const FString NameString = Name.ToString().ToLower();
 			return (int32)CityHash32(
 				(const char*)NameString.GetCharArray().GetData(), 
-				NameString.GetCharArray().GetTypeSize() * 
+				TRemoveReference<decltype(NameString.GetCharArray())>::Type::GetTypeSize() *
 				NameString.GetCharArray().Num());
 		}
 
