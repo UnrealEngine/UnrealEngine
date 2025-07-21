@@ -25,8 +25,8 @@ class FLobbyDetailsInfoEOS;
 class FLobbyInviteDataEOSRegistry;
 class FLobbySchema;
 struct FLobbyEvents;
-class FAuthEOSGS;
 struct FLobbyMemberServiceSnapshot;
+class IEpicProductUserIdResolver;
 
 //--------------------------------------------------------------------------------------------------
 // Translated types
@@ -38,6 +38,8 @@ class FLobbyBucketIdEOS
 {
 public:
 	FLobbyBucketIdEOS() = default;
+	FLobbyBucketIdEOS(const FString& ProductName, int32 ProductVersion);
+
 	FLobbyBucketIdEOS(const FLobbyBucketIdEOS&) = default;
 	FLobbyBucketIdEOS(FLobbyBucketIdEOS&&) = default;
 	FLobbyBucketIdEOS& operator=(const FLobbyBucketIdEOS&) = default;
@@ -52,8 +54,6 @@ public:
 	{
 		return !(*this == Other);
 	}
-
-	FLobbyBucketIdEOS(FString ProductName, int32 ProductVersion);
 
 	const FString& GetProductName() const { return ProductName; }
 	int32 GetProductVersion() const { return ProductVersion; }
@@ -183,7 +183,7 @@ using FLobbySearchParameters = FFindLobbies::Params;
 struct FLobbyPrerequisitesEOS
 {
 	EOS_HLobby LobbyInterfaceHandle = {};
-	TWeakPtr<FAuthEOSGS> AuthInterface;
+	IEpicProductUserIdResolver* ResolverInterface;
 	FLobbyBucketIdEOS BucketId;
 	TSharedRef<FSchemaRegistry> SchemaRegistry;
 };

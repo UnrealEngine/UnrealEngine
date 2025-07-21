@@ -5,6 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOSGS.h"
+#include "Online/EpicProductUserIdResolver.h"
 #include "Online/LobbiesCommonTypes.h"
 #include "Online/NboSerializerEOSGSSvc.h"
 #include "Online/OnlineErrorEpicCommon.h"
@@ -1393,7 +1394,7 @@ TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> FSessionsEOSGS::BuildSessio
 
 	if (GetIdsResult.IsOk())
 	{
-		Services.Get<FAuthEOSGS>()->ResolveAccountIds(Params.LocalAccountId, GetIdsResult.GetOkValue())
+		Services.Get<IEpicProductUserIdResolver>()->ResolveAccountIds(Params.LocalAccountId, GetIdsResult.GetOkValue())
 			.Next([this, WeakOp = Op->AsWeak(), Params = MoveTemp(Params)](TArray<FAccountId> ResolvedAccountIds) mutable
 		{
 			if (TOnlineAsyncOpPtr<FBuildSessionFromDetailsHandle> StrongOp = WeakOp.Pin())
@@ -1509,7 +1510,7 @@ TFuture<TOnlineResult<FAddSessionMember>> FSessionsEOSGS::AddSessionMemberImpl(c
 	TPromise<TOnlineResult<FAddSessionMember>> Promise;
 	TFuture<TOnlineResult<FAddSessionMember>> Future = Promise.GetFuture();
 
-	Services.Get<FAuthEOSGS>()->ResolveAccountIds(Params.LocalAccountId, { GetProductUserIdChecked(Params.LocalAccountId) })
+	Services.Get<IEpicProductUserIdResolver>()->ResolveAccountIds(Params.LocalAccountId, { GetProductUserIdChecked(Params.LocalAccountId) })
 		.Next([this, Promise = MoveTemp(Promise), Params](TArray<FAccountId> ResolvedAccountIds) mutable
 			{
 				if (!ResolvedAccountIds.IsEmpty())
@@ -1562,7 +1563,7 @@ TFuture<TOnlineResult<FRemoveSessionMember>> FSessionsEOSGS::RemoveSessionMember
 	TPromise<TOnlineResult<FRemoveSessionMember>> Promise;
 	TFuture<TOnlineResult<FRemoveSessionMember>> Future = Promise.GetFuture();
 
-	Services.Get<FAuthEOSGS>()->ResolveAccountIds(Params.LocalAccountId, { GetProductUserIdChecked(Params.LocalAccountId) })
+	Services.Get<IEpicProductUserIdResolver>()->ResolveAccountIds(Params.LocalAccountId, { GetProductUserIdChecked(Params.LocalAccountId) })
 		.Next([this, Promise = MoveTemp(Promise), Params](TArray<FAccountId> ResolvedAccountIds) mutable
 			{
 				if (!ResolvedAccountIds.IsEmpty())

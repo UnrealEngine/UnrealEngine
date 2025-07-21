@@ -38,7 +38,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsEOSGS::UpdateStats(FUpdateStats::Params
 {
 	TOnlineAsyncOpRef<FUpdateStats> Op = GetOp<FUpdateStats>(MoveTemp(Params));
 
-	if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Op->GetParams().LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Op->GetParams().LocalAccountId))
 	{
 		Op->SetError(Errors::InvalidUser());
 		return Op->GetHandle();
@@ -231,7 +231,7 @@ TOnlineAsyncOpHandle<FQueryStats> FStatsEOSGS::QueryStats(FQueryStats::Params&& 
 		Op->Then([this](TOnlineAsyncOp<FQueryStats>& InAsyncOp)
 		{
 			const FQueryStats::Params& Params = InAsyncOp.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}
@@ -275,7 +275,7 @@ TOnlineAsyncOpHandle<FBatchQueryStats> FStatsEOSGS::BatchQueryStats(FBatchQueryS
 		Op->Then([this](TOnlineAsyncOp<FBatchQueryStats>& InAsyncOp)
 		{
 			const FBatchQueryStats::Params& Params = InAsyncOp.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}

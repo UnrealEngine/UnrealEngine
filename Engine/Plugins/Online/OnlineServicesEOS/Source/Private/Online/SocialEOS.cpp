@@ -4,6 +4,7 @@
 
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOS.h"
+#include "Online/EpicAccountIdResolver.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
@@ -75,7 +76,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialEOS::QueryFriends(FQueryFriends::Para
 			return;
 		}
 
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			return;
@@ -120,7 +121,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialEOS::QueryFriends(FQueryFriends::Para
 		}
 		return CurrentFriends;
 	})
-	.Then(Services.Get<FAuthEOS>()->ResolveEpicIdsFn())
+	.Then(Services.Get<IEpicAccountIdResolver>()->ResolveEpicAccountIdsFn())
 	.Then([this](TOnlineAsyncOp<FQueryFriends>& Op, const TArray<FAccountId>& CurrentFriendIds)
 	{
 		const FAccountId LocalUserId = Op.GetParams().LocalAccountId;
@@ -199,7 +200,7 @@ TOnlineAsyncOpHandle<FSendFriendInvite> FSocialEOS::SendFriendInvite(FSendFriend
 			return;
 		}
 
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			return;
@@ -251,7 +252,7 @@ TOnlineAsyncOpHandle<FAcceptFriendInvite> FSocialEOS::AcceptFriendInvite(FAccept
 			return;
 		}
 
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			return;
@@ -303,7 +304,7 @@ TOnlineAsyncOpHandle<FRejectFriendInvite> FSocialEOS::RejectFriendInvite(FReject
 			return;
 		}
 
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			return;
@@ -361,7 +362,7 @@ TOnlineAsyncOpHandle<FBlockUser> FSocialEOS::BlockUser(FBlockUser::Params&& Para
 			return;
 		}
 
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			return;
@@ -404,7 +405,7 @@ void FSocialEOS::HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data
 		return;
 	}
 
-	Services.Get<FAuthEOS>()->ResolveAccountId(LocalAccountId, Data->TargetUserId)
+	Services.Get<IEpicAccountIdResolver>()->ResolveAccountId(LocalAccountId, Data->TargetUserId)
 	.Next([this, LocalAccountId, PreviousStatus = Data->PreviousStatus, CurrentStatus = Data->CurrentStatus](const FAccountId& FriendAccountId)
 	{
 		const EOS_EpicAccountId LocalUserEasId = GetEpicAccountIdChecked(LocalAccountId);

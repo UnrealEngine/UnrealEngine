@@ -44,7 +44,7 @@ TOnlineAsyncOpHandle<FUserFileEnumerateFiles> FUserFileEOSGS::EnumerateFiles(FUs
 		{
 			const FUserFileEnumerateFiles::Params& Params = Op.GetParams();
 
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::InvalidUser());
 			}
@@ -125,7 +125,7 @@ TOnlineAsyncOpHandle<FUserFileEnumerateFiles> FUserFileEOSGS::EnumerateFiles(FUs
 
 TOnlineResult<FUserFileGetEnumeratedFiles> FUserFileEOSGS::GetEnumeratedFiles(FUserFileGetEnumeratedFiles::Params&& Params)
 {
-	if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		return TOnlineResult<FUserFileGetEnumeratedFiles>(Errors::InvalidUser());
 	}
@@ -170,7 +170,7 @@ TOnlineAsyncOpHandle<FUserFileReadFile> FUserFileEOSGS::ReadFile(FUserFileReadFi
 		Op->Then([this](TOnlineAsyncOp<FUserFileReadFile>& Op)
 		{
 			const FUserFileReadFile::Params& Params = Op.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::InvalidUser());
 			}
@@ -257,7 +257,7 @@ TOnlineAsyncOpHandle<FUserFileWriteFile> FUserFileEOSGS::WriteFile(FUserFileWrit
 	{
 		const FUserFileWriteFile::Params& Params = Op.GetParams();
 
-		if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::InvalidUser());
 			Promise.EmplaceValue();
@@ -316,7 +316,7 @@ TOnlineAsyncOpHandle<FUserFileCopyFile> FUserFileEOSGS::CopyFile(FUserFileCopyFi
 	{
 		const FUserFileCopyFile::Params& Params = Op.GetParams();
 
-		if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::InvalidUser());
 			Promise.EmplaceValue();
@@ -366,7 +366,7 @@ TOnlineAsyncOpHandle<FUserFileDeleteFile> FUserFileEOSGS::DeleteFile(FUserFileDe
 	{
 		const FUserFileDeleteFile::Params& Params = Op.GetParams();
 
-		if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::InvalidUser());
 			Promise.EmplaceValue();

@@ -60,7 +60,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceEOS::QueryOffers(FCommerceQu
 		Op->Then([this](TOnlineAsyncOp<FCommerceQueryOffers>& Op)
 		{
 			const FCommerceQueryOffers::Params& Params = Op.GetParams();
-			if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::NotLoggedIn());
 				return;
@@ -154,7 +154,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceEOS::QueryOffersById(FCo
 
 TOnlineResult<FCommerceGetOffers> FCommerceEOS::GetOffers(FCommerceGetOffers::Params&& Params)
 {
-	if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		return TOnlineResult<FCommerceGetOffers>(Errors::NotLoggedIn());
 	}
@@ -168,7 +168,7 @@ TOnlineResult<FCommerceGetOffers> FCommerceEOS::GetOffers(FCommerceGetOffers::Pa
 
 TOnlineResult<FCommerceGetOffersById> FCommerceEOS::GetOffersById(FCommerceGetOffersById::Params&& Params)
 {
-	if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		return TOnlineResult<FCommerceGetOffersById>(Errors::NotLoggedIn());
 	}
@@ -200,7 +200,7 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceEOS::Checkout(FCommerceCheckout
 	Op->Then([this](TOnlineAsyncOp<FCommerceCheckout>& Op, TPromise<const EOS_Ecom_CheckoutCallbackInfo*>&& Promise)
 	{
 		const FCommerceCheckout::Params& Params = Op.GetParams();
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			Promise.SetValue(nullptr);
@@ -280,7 +280,7 @@ TOnlineAsyncOpHandle<FCommerceQueryTransactionEntitlements> FCommerceEOS::QueryT
 		Op->Then([this](TOnlineAsyncOp<FCommerceQueryTransactionEntitlements>& Op)
 		{
 			const FCommerceQueryTransactionEntitlements::Params& Params = Op.GetParams();
-			if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::NotLoggedIn());
 				return;
@@ -355,7 +355,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 		Op->Then([this](TOnlineAsyncOp<FCommerceQueryEntitlements>& Op)
 		{
 			const FCommerceQueryEntitlements::Params& Params = Op.GetParams();
-			if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::NotLoggedIn());
 				return;
@@ -495,7 +495,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 
 TOnlineResult<FCommerceGetEntitlements> FCommerceEOS::GetEntitlements(FCommerceGetEntitlements::Params&& Params)
 {
-	if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		return TOnlineResult<FCommerceGetEntitlements>(Errors::NotLoggedIn());
 	}
@@ -514,7 +514,7 @@ TOnlineAsyncOpHandle<FCommerceRedeemEntitlement> FCommerceEOS::RedeemEntitlement
 	Op->Then([this](TOnlineAsyncOp<FCommerceRedeemEntitlement>& Op, TPromise<const EOS_Ecom_RedeemEntitlementsCallbackInfo*>&& Promise)
 	{
 		const FCommerceRedeemEntitlement::Params& Params = Op.GetParams();
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op.SetError(Errors::NotLoggedIn());
 			Promise.SetValue(nullptr);
@@ -569,7 +569,7 @@ TOnlineAsyncOpHandle<FCommerceRetrieveS2SToken> FCommerceEOS::RetrieveS2SToken(F
 		Op->Then([this](TOnlineAsyncOp<FCommerceRetrieveS2SToken>& Op)
 		{
 			const FCommerceRetrieveS2SToken::Params& Params = Op.GetParams();
-			if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				Op.SetError(Errors::NotLoggedIn());
 				return;

@@ -5,6 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOS.h"
+#include "Online/EpicAccountIdResolver.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
@@ -106,7 +107,7 @@ void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& E
 		{
 			for (EOS_EpicAccountId& PresenceAccountId : *PendingPresenceUpdateArray)
 			{
-				Services.Get<FAuthEOS>()->ResolveAccountId(LocalAccountId, PresenceAccountId)
+				Services.Get<IEpicAccountIdResolver>()->ResolveAccountId(LocalAccountId, PresenceAccountId)
 					.Next([WeakThis = AsWeak(), LocalAccountId](const FAccountId& PresenceAccountId)
 						{
 							if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
@@ -129,7 +130,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 	{
 		// Initialize
 		const FQueryPresence::Params& Params = Op->GetParams();
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op->SetError(Errors::NotLoggedIn());
 			return Op->GetHandle();
@@ -142,7 +143,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 		}
 
 		// TODO:  If we try to query a local user's presence, is that an error, should we return the cached state, should we still ask EOS?
-		const bool bIsLocalUser = Services.Get<FAuthEOS>()->IsLoggedIn(Params.TargetAccountId);
+		const bool bIsLocalUser = Services.Get<IAuth>()->IsLoggedIn(Params.TargetAccountId);
 		if (bIsLocalUser)
 		{
 			Op->SetError(Errors::CannotQueryLocalUsers()); 
@@ -200,7 +201,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 {
 	TOnlineAsyncOpRef<FUpdatePresence> Op = GetOp<FUpdatePresence>(MoveTemp(InParams));
 	const FUpdatePresence::Params& Params = Op->GetParams();
-	if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		Op->SetError(Errors::NotLoggedIn());
 		return Op->GetHandle();
@@ -390,7 +391,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 	{
 		// Initialize
 		const FPartialUpdatePresence::Params& Params = Op->GetParams();
-		if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 		{
 			Op->SetError(Errors::NotLoggedIn());
 			return Op->GetHandle();
@@ -707,7 +708,7 @@ void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallb
 {
 	if (const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId))
 	{
-		Services.Get<FAuthEOS>()->ResolveAccountId(LocalAccountId, Data->PresenceUserId)
+		Services.Get<IEpicAccountIdResolver>()->ResolveAccountId(LocalAccountId, Data->PresenceUserId)
 		.Next([WeakThis = AsWeak(), LocalAccountId, Func = __FUNCTION__](const FAccountId& PresenceAccountId)
 			{
 				if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))

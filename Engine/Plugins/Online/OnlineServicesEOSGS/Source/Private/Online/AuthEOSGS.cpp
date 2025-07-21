@@ -860,48 +860,6 @@ TOnlineAsyncOpHandle<FAuthEndVerifiedAuthSession> FAuthEOSGS::EndVerifiedAuthSes
 	return Operation->GetHandle();
 }
 
-TFuture<FAccountId> FAuthEOSGS::ResolveAccountId(const FAccountId& LocalAccountId, const EOS_ProductUserId ProductUserId)
-{
-	return MakeFulfilledPromise<FAccountId>(CreateAccountId(ProductUserId)).GetFuture();
-}
-
-TFuture<TArray<FAccountId>> FAuthEOSGS::ResolveAccountIds(const FAccountId& LocalAccountId, const TArray<EOS_ProductUserId>& InProductUserIds)
-{
-	TArray<FAccountId> AccountIds;
-	AccountIds.Reserve(InProductUserIds.Num());
-	for (const EOS_ProductUserId ProductUserId : InProductUserIds)
-	{
-		AccountIds.Emplace(CreateAccountId(ProductUserId));
-	}
-	return MakeFulfilledPromise<TArray<FAccountId>>(MoveTemp(AccountIds)).GetFuture();
-}
-
-TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)> FAuthEOSGS::ResolveProductIdFn()
-{
-	return [this](FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)
-	{
-		const FAccountId* LocalAccountIdPtr = InAsyncOp.Data.Get<FAccountId>(TEXT("LocalAccountId"));
-		if (!ensure(LocalAccountIdPtr))
-		{
-			return MakeFulfilledPromise<FAccountId>().GetFuture();
-		}
-		return ResolveAccountId(*LocalAccountIdPtr, ProductUserId);
-	};
-}
-
-TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)> FAuthEOSGS::ResolveProductIdsFn()
-{
-	return [this](FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)
-	{
-		const FAccountId* LocalAccountIdPtr = InAsyncOp.Data.Get<FAccountId>(TEXT("LocalAccountId"));
-		if (!ensure(LocalAccountIdPtr))
-		{
-			return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
-		}
-		return ResolveAccountIds(*LocalAccountIdPtr, ProductUserIds);
-	};
-}
-
 TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const FAuthLoginEASImpl::Params& LoginParams)
 {
 	TDefaultErrorResultInternal<FEOSAuthLoginOptions> LoginOptionsResult = FEOSAuthLoginOptions::Create(LoginParams.CredentialsType, LoginParams.CredentialsId, LoginParams.CredentialsToken, LoginParams.Scopes);

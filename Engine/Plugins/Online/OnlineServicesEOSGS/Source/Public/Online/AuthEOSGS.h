@@ -222,13 +222,6 @@ public:
 	ONLINESERVICESEOSGS_API virtual TOnlineResult<FAuthGetRelyingParty> GetRelyingParty(FAuthGetRelyingParty::Params&& Params) const override;
 	// End IAuth
 
-	// Begin FAuthEOSGS
-	ONLINESERVICESEOSGS_API virtual TFuture<FAccountId> ResolveAccountId(const FAccountId& LocalAccountId, const EOS_ProductUserId ProductUserId);
-	ONLINESERVICESEOSGS_API virtual TFuture<TArray<FAccountId>> ResolveAccountIds(const FAccountId& LocalAccountId, const TArray<EOS_ProductUserId>& ProductUserIds);
-	ONLINESERVICESEOSGS_API virtual TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)> ResolveProductIdFn();
-	ONLINESERVICESEOSGS_API virtual TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)> ResolveProductIdsFn();
-	// End FAuthEOSGS
-
 protected:
 	// internal operations.
 

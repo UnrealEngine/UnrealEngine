@@ -47,7 +47,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoEOS::QueryUserInfo(FQueryUserInfo:
 			{
 				const FQueryUserInfo::Params& Params = Op.GetParams();
 
-				if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+				if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 				{
 					Op.SetError(Errors::NotLoggedIn());
 					Promise.EmplaceValue();
@@ -121,7 +121,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoEOS::QueryUserInfo(FQueryUserInfo:
 
 TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Params)
 {
-	if (!Services.Get<FAuthEOS>()->IsLoggedIn(Params.LocalAccountId))
+	if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 	{
 		return TOnlineResult<FGetUserInfo>(Errors::NotLoggedIn());
 	}

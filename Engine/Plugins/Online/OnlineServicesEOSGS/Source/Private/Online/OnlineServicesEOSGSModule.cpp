@@ -37,10 +37,7 @@ void FOnlineServicesEOSGSModule::StartupModule()
 	const bool bEnableEOSSplitPlugins = FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins"));
 	if (bEnableEOSSplitPlugins)
 	{
-		FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesEpicGameInternal"));
-		FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesEpicAccountInternal"));
-
-		UE_LOG(LogOnlineServices, Verbose, TEXT("EnableEOSSplitPlugins launch parameter detected. Loading OnlineServicesEpicGameInternal and OnlineServicesEpicAccountInternal modules. Skipping FOnlineServicesEOSGSModule startup."));
+		UE_LOG(LogOnlineServices, Verbose, TEXT("EnableEOSSplitPlugins launch parameter detected. Skipping FOnlineServicesEOSGSModule startup."));
 		return;
 	}
 

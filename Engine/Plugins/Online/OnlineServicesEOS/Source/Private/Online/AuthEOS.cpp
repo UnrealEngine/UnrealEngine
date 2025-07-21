@@ -9,6 +9,8 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthErrors.h"
+#include "Online/EpicAccountIdResolver.h"
+#include "Online/EpicProductUserIdResolver.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOS.h"
 #include "Online/OnlineServicesEOS.h"
@@ -568,25 +570,6 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 	return Op->GetHandle();
 }
 
-template <typename IdType>
-TFuture<FAccountId> ResolveAccountIdImpl(FAuthEOS& AuthEOS, const FAccountId& LocalAccountId, const IdType InId)
-{
-	TPromise<FAccountId> Promise;
-	TFuture<FAccountId> Future = Promise.GetFuture();
-
-	AuthEOS.ResolveAccountIds(LocalAccountId, { InId }).Next([Promise = MoveTemp(Promise)](const TArray<FAccountId>& AccountIds) mutable
-	{
-		FAccountId Result;
-		if (AccountIds.Num() == 1)
-		{
-			Result = AccountIds[0];
-		}
-		Promise.SetValue(Result);
-	});
-
-	return Future;
-}
-
 TOnlineAsyncOpHandle<FAuthQueryExternalServerAuthTicket> FAuthEOS::QueryExternalServerAuthTicket(FAuthQueryExternalServerAuthTicket::Params&& Params)
 {
 	TOnlineAsyncOpRef<FAuthQueryExternalServerAuthTicket> Op = GetJoinableOp<FAuthQueryExternalServerAuthTicket>(MoveTemp(Params));
@@ -719,16 +702,6 @@ TOnlineResult<FAuthGetLinkAccountContinuationId> FAuthEOS::GetLinkAccountContinu
 
 	UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Found continuation id. PlatformUserId: %s, ContinuationId: %s."), __FUNCTION__, *ToLogString(Params.PlatformUserId), *ToLogString(UserData->LastLoginContinuationId));
 	return TOnlineResult<FAuthGetLinkAccountContinuationId>(FAuthGetLinkAccountContinuationId::Result{UserData->LastLoginContinuationId});
-}
-
-TFuture<FAccountId> FAuthEOS::ResolveAccountId(const FAccountId& LocalAccountId, const EOS_EpicAccountId EpicAccountId)
-{
-	return ResolveAccountIdImpl(*this, LocalAccountId, EpicAccountId);
-}
-
-TFuture<FAccountId> FAuthEOS::ResolveAccountId(const FAccountId& LocalAccountId, const EOS_ProductUserId ProductUserId)
-{
-	return ResolveAccountIdImpl(*this, LocalAccountId, ProductUserId);
 }
 
 using FEpicAccountIdStrBuffer = TStaticArray<char, EOS_EPICACCOUNTID_MAX_LENGTH + 1>;
@@ -924,50 +897,6 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 	});
 
 	return Future;
-}
-
-template<typename ParamType>
-TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const ParamType& Param)> ResolveIdFnImpl(FAuthEOS* AuthEOS)
-{
-	return [AuthEOS](FOnlineAsyncOp& InAsyncOp, const ParamType& Param)
-	{
-		const FAccountId* LocalAccountIdPtr = InAsyncOp.Data.Get<FAccountId>(TEXT("LocalAccountId"));
-		if (!ensure(LocalAccountIdPtr))
-		{
-			return MakeFulfilledPromise<FAccountId>().GetFuture();
-		}
-		return AuthEOS->ResolveAccountId(*LocalAccountIdPtr, Param);
-	};
-}
-TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_EpicAccountId& ProductUserId)> FAuthEOS::ResolveEpicIdFn()
-{
-	return ResolveIdFnImpl<EOS_EpicAccountId>(this);
-}
-TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)> FAuthEOS::ResolveProductIdFn()
-{
-	return ResolveIdFnImpl<EOS_ProductUserId>(this);
-}
-
-template<typename ParamType>
-TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<ParamType>& Param)> ResolveIdsFnImpl(FAuthEOS* AuthEOS)
-{
-	return [AuthEOS](FOnlineAsyncOp& InAsyncOp, const TArray<ParamType>& Param)
-	{
-		const FAccountId* LocalAccountIdPtr = InAsyncOp.Data.Get<FAccountId>(TEXT("LocalAccountId"));
-		if (!ensure(LocalAccountIdPtr))
-		{
-			return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
-		}
-		return AuthEOS->ResolveAccountIds(*LocalAccountIdPtr, Param);
-	};
-}
-TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_EpicAccountId>& EpicAccountIds)> FAuthEOS::ResolveEpicIdsFn()
-{
-	return ResolveIdsFnImpl<EOS_EpicAccountId>(this);
-}
-TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)> FAuthEOS::ResolveProductIdsFn()
-{
-	return ResolveIdsFnImpl<EOS_ProductUserId>(this);
 }
 
 FAccountId FAuthEOS::CreateAccountId(const EOS_EpicAccountId EpicAccountId, const EOS_ProductUserId ProductUserId)

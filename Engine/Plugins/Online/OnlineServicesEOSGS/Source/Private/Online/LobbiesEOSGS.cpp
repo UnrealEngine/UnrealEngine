@@ -39,11 +39,11 @@ void FLobbiesEOSGS::Initialize()
 	EOS_HLobby LobbyInterfaceHandle = EOS_Platform_GetLobbyInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(LobbyInterfaceHandle != nullptr);
 
-	LobbyPrerequisites = MakeShared<FLobbyPrerequisitesEOS>(FLobbyPrerequisitesEOS{
+	LobbyPrerequisites = MakeShared<FLobbyPrerequisitesEOS>(
 		LobbyInterfaceHandle,
-		StaticCastSharedPtr<FAuthEOSGS>(Services.GetAuthInterface()),
-		{SDKManager->GetProductName(), GetBuildUniqueId()},
-		SchemaRegistry});
+		Services.Get<IEpicProductUserIdResolver>(),
+		FLobbyBucketIdEOS(SDKManager->GetProductName(), GetBuildUniqueId()),
+		SchemaRegistry);
 
 	LobbyDataRegistry = MakeShared<FLobbyDataRegistryEOS>(LobbyPrerequisites.ToSharedRef());
 

@@ -37,7 +37,7 @@ TOnlineAsyncOpHandle<FReadEntriesForUsers> FLeaderboardsEOSGS::ReadEntriesForUse
 		Op->Then([this](TOnlineAsyncOp<FReadEntriesForUsers>& InAsyncOp)
 		{
 			const FReadEntriesForUsers::Params& Params = InAsyncOp.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}
@@ -175,7 +175,7 @@ TOnlineAsyncOpHandle<FReadEntriesAroundRank> FLeaderboardsEOSGS::ReadEntriesArou
 		Op->Then([this](TOnlineAsyncOp<FReadEntriesAroundRank>& InAsyncOp)
 		{
 			const FReadEntriesAroundRank::Params& Params = InAsyncOp.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}
@@ -220,7 +220,7 @@ TOnlineAsyncOpHandle<FReadEntriesAroundUser> FLeaderboardsEOSGS::ReadEntriesArou
 		Op->Then([this](TOnlineAsyncOp<FReadEntriesAroundUser>& InAsyncOp)
 		{
 			const FReadEntriesAroundUser::Params& Params = InAsyncOp.GetParams();
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}

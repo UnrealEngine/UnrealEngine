@@ -77,7 +77,7 @@ TOnlineAsyncOpHandle<FSendPlayerReport> FPlayerReportsEOSGS::SendPlayerReport(FS
 		{
 			const FSendPlayerReport::Params& Params = InAsyncOp.GetParams();
 
-			if (!Services.Get<FAuthEOSGS>()->IsLoggedIn(Params.LocalAccountId))
+			if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
 			{
 				InAsyncOp.SetError(Errors::InvalidUser());
 			}

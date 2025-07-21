@@ -4,6 +4,7 @@
 
 #include "Online/AchievementsEOSGS.h"
 #include "Online/AuthEOSGS.h"
+#include "Online/EpicProductUserIdResolverEOSGS.h"
 #include "Online/LeaderboardsEOSGS.h"
 #include "Online/LobbiesEOSGS.h"
 #include "Online/OnlineIdEOSGS.h"
@@ -68,12 +69,13 @@ void FOnlineServicesEOSGS::RegisterComponents()
 {
 	Components.Register<FAchievementsEOSGS>(*this);
 	Components.Register<FAuthEOSGS>(*this);
+	Components.Register<FEpicProductUserIdResolverEOSGS>(*this);
 	Components.Register<FLeaderboardsEOSGS>(*this);
 	Components.Register<FLobbiesEOSGS>(*this);
-	Components.Register<FStatsEOSGS>(*this);
-	Components.Register<FSessionsEOSGS>(*this);
 	Components.Register<FPlayerReportsEOSGS>(*this);
 	Components.Register<FPlayerSanctionsEOSGS>(*this);
+	Components.Register<FStatsEOSGS>(*this);
+	Components.Register<FSessionsEOSGS>(*this);
 	if (EOS_Platform_GetTitleStorageInterface(*GetEOSPlatformHandle()))
 	{
 		Components.Register<FTitleFileEOSGS>(*this);

@@ -3,6 +3,8 @@
 #include "Online/OnlineServicesEOS.h"
 
 #include "Online/AuthEOS.h"
+#include "Online/EpicAccountIdResolverEOS.h"
+#include "Online/EpicProductUserIdResolverEOS.h"
 #include "Online/ExternalUIEOS.h"
 #include "Online/SocialEOS.h"
 #include "Online/PresenceEOS.h"
@@ -19,6 +21,8 @@ FOnlineServicesEOS::FOnlineServicesEOS(FName InInstanceName, FName InInstanceCon
 void FOnlineServicesEOS::RegisterComponents()
 {
 	Components.Register<FAuthEOS>(*this);
+	Components.Register<FEpicAccountIdResolverEOS>(*this);
+	Components.Register<FEpicProductUserIdResolverEOS>(*this);
 	Components.Register<FExternalUIEOS>(*this);
 	Components.Register<FSocialEOS>(*this);
 	Components.Register<FPresenceEOS>(*this);

@@ -3,9 +3,12 @@
 #include "LobbiesEOSGSTypes.h"
 
 #include "EOSShared.h"
-#include "Online/AuthEOSGS.h"
+#include "EOSSharedTypes.h"
+#include "Online/EpicProductUserIdResolver.h"
+#include "Online/OnlineAsyncOp.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
+#include "Online/OnlineServicesLog.h"
 #include "Online/OnlineUtils.h"
 #include <eos_lobby.h>
 
@@ -42,9 +45,9 @@ FString ToLogString(const FLobbyBucketIdEOS& BucketId)
 	return FString::Printf(TEXT("%s:%d"), *BucketId.GetProductName(), BucketId.GetProductVersion());
 }
 
-FLobbyBucketIdEOS::FLobbyBucketIdEOS(FString ProductName, int32 ProductVersion)
-	: ProductName(ProductName.Replace(UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, TEXT("_")))
-	, ProductVersion(ProductVersion)
+FLobbyBucketIdEOS::FLobbyBucketIdEOS(const FString& InProductName, int32 InProductVersion)
+	: ProductName(InProductName.Replace(UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, TEXT("_")))
+	, ProductVersion(InProductVersion)
 {
 }
 
@@ -302,10 +305,9 @@ bool FLobbyDetailsEOS::IsBucketCompatible() const
 
 TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::GetLobbySnapshot(bool bCopyMemberData) const
 {
-	TSharedPtr<FAuthEOSGS> AuthInterface = Prerequisites->AuthInterface.Pin();
-	if (!AuthInterface)
+	if (!Prerequisites->ResolverInterface)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::GetLobbySnapshot] Failed: Auth interface missing. Lobby[%s]"),
+		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::GetLobbySnapshot] Failed: Resolver interface missing. Lobby[%s]"),
 			UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()));
 		return MakeFulfilledPromise<TDefaultErrorResultInternal<FLobbyServiceSnapshot>>(Errors::MissingInterface()).GetFuture();
 	}
@@ -357,7 +359,7 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 	TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> Future = Promise.GetFuture();
 
 	// Resolve lobby member product user ids to FAccountId before proceeding.
-	AuthInterface->ResolveAccountIds(AssociatedLocalUser, *MemberProductUserIds)
+	Prerequisites->ResolverInterface->ResolveAccountIds(AssociatedLocalUser, *MemberProductUserIds)
 	.Next([StrongThis = AsShared(), Promise = MoveTemp(Promise), MemberProductUserIds, LobbyOwner](TArray<FAccountId>&& ResolvedAccountIds) mutable
 	{
 		if (MemberProductUserIds->Num() != ResolvedAccountIds.Num())
