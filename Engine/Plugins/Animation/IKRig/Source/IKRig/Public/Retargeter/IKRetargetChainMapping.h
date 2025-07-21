@@ -47,6 +47,9 @@ public:
 	/** returns true if both a source and target IK Rig have been loaded */
 	UE_API bool IsReady() const;
 
+	/** returns true if any chains have been loaded, regardless of if they are mapped */
+	UE_API bool HasAnyChains() const;
+
 	/* get one of the IK Rigs used in this mapping */
 	UE_API const UIKRigDefinition* GetIKRig(ERetargetSourceOrTarget SourceOrTarget);
 

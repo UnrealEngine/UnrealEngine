@@ -233,6 +233,16 @@ void SIKRetargetChainMapList::Construct(const FArguments& InArgs)
 		return; // chain map editing must be associated with a particular op
 	}
 	
+	// register callback to refresh when the retargeter is initialized (happens whenever IK Rigs are swapped or edited)
+	TWeakPtr<SIKRetargetChainMapList> WeakSelf = StaticCastWeakPtr<SIKRetargetChainMapList>(AsWeak());
+	Config.Controller->OnRetargeterNeedsInitialized().AddLambda([WeakSelf]()
+	{
+		if (WeakSelf.IsValid())
+		{
+			WeakSelf.Pin()->RefreshView();
+		}
+	});
+	
 	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString));
 	
 	// create property view for the chain properties
@@ -465,10 +475,14 @@ void SIKRetargetChainMapList::RefreshView()
 
 	// get the chain mapping for the op
 	const FRetargetChainMapping* ChainMapping = Config.Controller->GetChainMapping(Config.OpWithChainMapping);
-	if (!ChainMapping->IsReady())
+	if (!ChainMapping)
 	{
-		// invalid chain mapping means we don't display anything
-		// user must have valid source and target IK rigs to make a mapping and store settings
+		return; // op deleted, being cleaned up
+	}
+	
+	if (!ChainMapping->HasAnyChains())
+	{
+		// must have at least a target IK rig assigned with some chains loaded
 		return;
 	}
 

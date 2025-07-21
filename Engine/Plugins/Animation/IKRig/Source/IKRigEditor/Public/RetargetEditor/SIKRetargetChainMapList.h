@@ -136,6 +136,9 @@ public:
 
 	void ResetChainSettings(const FName InTargetChainName) const;
 
+	/** call to refresh the list view */
+	void RefreshView();
+
 	// FGCObject interface
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
@@ -178,9 +181,6 @@ private:
 
 	/** list view generate row callback */
 	TSharedRef<ITableRow> MakeListRowWidget(TSharedPtr<FRetargetChainMapElement> InElement, const TSharedRef<STableViewBase>& OwnerTable);
-
-	/** call to refresh the list view */
-	void RefreshView();
 
 	friend SIKRetargetChainMapRow;
 	friend FIKRetargetEditorController;

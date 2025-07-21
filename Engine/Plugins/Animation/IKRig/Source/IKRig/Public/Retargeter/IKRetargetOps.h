@@ -122,7 +122,7 @@ public:
 
 	/** (optional) override to react after user assigns a new IK Rig to all ops
 	 * @param SourceOrTarget: whether the source or target IK Rig was changed
-	 * @param InIKRig: the IK rig asset to assign to this op
+	 * @param InIKRig: the IK rig asset to assign to this op (will be NULL if user cleared an IK Rig)
 	 * @param InParentOp: the parent for this op (may be null if unparented) */
 	virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) {};
 	

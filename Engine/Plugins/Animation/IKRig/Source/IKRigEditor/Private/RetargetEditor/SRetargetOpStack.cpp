@@ -508,7 +508,7 @@ TSharedRef<SWidget> SRetargetOpList::CreateAddNewOpMenu()
 	constexpr bool bCloseMenuAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
 
-	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
+	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Op"));
 
 	// add menu option to create each retarget op type
 	const TObjectPtr<UIKRetargeterController> AssetController = EditorController.Pin()->AssetController;
@@ -831,14 +831,14 @@ void SRetargetOpStack::Construct(
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
+					.AutoWidth()
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Left)
-			
-					.Padding(6.0f, 4.0f)
+					.Padding(2.0f, 4.0f)
 					[
 						SNew(SPositiveActionButton)
 						.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-						.Text(LOCTEXT("AddNewRetargetOpLabel", "Add New Retarget Op"))
+						.Text(LOCTEXT("AddNewRetargetOpLabel", "Add New Op"))
 						.ToolTipText(LOCTEXT("AddNewToolTip", "Add a new operation to run as part of the retargeter."))
 						.OnGetMenuContent_Lambda([this]()
 						{
@@ -847,10 +847,10 @@ void SRetargetOpStack::Construct(
 					]
 
 					+ SHorizontalBox::Slot()
+					.AutoWidth()
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Left)
-				
-					.Padding(6.0f, 4.0f)
+					.Padding(2.0f, 4.0f)
 					[
 						SNew(SPositiveActionButton)
 						.Icon(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.PostSettingsSmall"))

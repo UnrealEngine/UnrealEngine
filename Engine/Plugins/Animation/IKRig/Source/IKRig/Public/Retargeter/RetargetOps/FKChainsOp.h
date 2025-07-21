@@ -235,7 +235,7 @@ struct FFKChainDebugData
 };
 #endif
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Retarget FK Chains"))
+USTRUCT(BlueprintType, meta = (DisplayName = "FK Chains"))
 struct FIKRetargetFKChainsOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()

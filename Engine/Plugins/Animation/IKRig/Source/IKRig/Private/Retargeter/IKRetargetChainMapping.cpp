@@ -14,10 +14,16 @@ void FRetargetChainMapping::ReinitializeWithIKRigs(const UIKRigDefinition* InSou
 	SourceIKRig = InSourceIKRig;
 	TargetIKRig = InTargetIKRig;
 	
-	if (!(IsValid(SourceIKRig) && IsValid(TargetIKRig)))
+	if (!ChainMap.IsEmpty() && !(IsValid(SourceIKRig) && IsValid(TargetIKRig)))
 	{
 		// don't clean data until we have a replacement
 		// we want to preserve existing mappings in case they are still relevant once the op is configured with both rigs
+		return;
+	}
+
+	if (!IsValid(TargetIKRig))
+	{
+		// need at least a target before we can add target chains
 		return;
 	}
 	
@@ -44,7 +50,7 @@ void FRetargetChainMapping::ReinitializeWithIKRigs(const UIKRigDefinition* InSou
 	}
 	
 	// reset any sources that are no longer present to "None"
-	TArray<FName> SourceChainNames = SourceIKRig->GetRetargetChainNames();
+	TArray<FName> SourceChainNames = SourceIKRig ? SourceIKRig->GetRetargetChainNames() : TArray<FName>();
 	for (FRetargetChainPair& Pair : ChainMap)
 	{
 		if (!SourceChainNames.Contains(Pair.SourceChainName))
@@ -60,6 +66,11 @@ void FRetargetChainMapping::ReinitializeWithIKRigs(const UIKRigDefinition* InSou
 bool FRetargetChainMapping::IsReady() const
 {
 	return SourceIKRig && TargetIKRig && !ChainMap.IsEmpty();
+}
+
+bool FRetargetChainMapping::HasAnyChains() const
+{
+	return !ChainMap.IsEmpty();
 }
 
 const UIKRigDefinition* FRetargetChainMapping::GetIKRig(ERetargetSourceOrTarget SourceOrTarget)

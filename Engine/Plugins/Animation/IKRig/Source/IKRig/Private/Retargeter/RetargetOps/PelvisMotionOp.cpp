@@ -130,6 +130,11 @@ void FIKRetargetPelvisMotionOp::OnAssignIKRig(
 	const UIKRigDefinition* InIKRig,
 	const FIKRetargetOpBase* InParentOp)
 {
+	if (!InIKRig)
+	{
+		return;
+	}
+	
 	FName& PelvisNameSetting = SourceOrTarget == ERetargetSourceOrTarget::Source ? Settings.SourcePelvisBone.BoneName : Settings.TargetPelvisBone.BoneName;
 	PelvisNameSetting = InIKRig->GetPelvis();
 }
