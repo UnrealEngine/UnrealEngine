@@ -68,6 +68,13 @@ bool FCommonAccount::AddId(FName FrameworkInstance, UE::Online::FAccountId Accou
 		ensure(ExistingAccountId == AccountId);
 		return false;
 	}
+	else if (RedirectAccount.IsValid())
+	{
+		if (FCommonAccountPtr PinnedRedirectAccount = RedirectAccount.Pin())
+		{
+			return PinnedRedirectAccount->AddId(FrameworkInstance, AccountId);
+		}
+	}
 
 	FCommonAccountManagerPtr StrongManager = Manager.Pin();
 	TOptional<FCommonConfigInstance> ConfigInstance = CommonConfig.GetFrameworkInstanceConfig(FrameworkInstance);
