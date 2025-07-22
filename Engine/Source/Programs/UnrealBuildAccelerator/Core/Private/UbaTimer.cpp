@@ -68,32 +68,4 @@ namespace uba
 		return u64(tv.tv_sec) * 1'000'000ull + u64(tv.tv_usec);
 		#endif
 	}
-
-	TimeToText::TimeToText(u64 time, bool allowMinutes) : TimeToText(time, allowMinutes, GetFrequency()) {}
-	TimeToText::TimeToText(u64 time, bool allowMinutes, u64 frequency)
-	{
-		u64 ms = TimeToMs(time, frequency);
-		if (ms == 0 && time != 0)
-			TStrcpy_s(str, 32, TC("<1ms"));
-		else if (ms < 1000)
-			TSprintf_s(str, 32, TC("%llums"), ms);
-		else if (ms < 60 * 1000 || !allowMinutes)
-			TSprintf_s(str, 32, TC("%.1fs"), float(ms) / 1000);
-		else
-		{
-			u32 totalSec = u32(float(ms) / 1000);
-			u32 totalMin = totalSec / 60;
-			u32 min = totalMin % 60;
-			u32 sec = totalSec % 60;
-			u32 hour = totalMin / 60;
-			u32 days = hour / 24;
-			hour -= days*24;
-			if (days)
-				TSprintf_s(str, 32, TC("%ud%uh%um"), (unsigned int)days, (unsigned int)hour, (unsigned int)min);
-			else if (hour)
-				TSprintf_s(str, 32, TC("%uh%um%us"), (unsigned int)hour, (unsigned int)min, (unsigned int)sec);
-			else
-				TSprintf_s(str, 32, TC("%um%us"), (unsigned int)min, (unsigned int)sec);
-		}
-	}
 }

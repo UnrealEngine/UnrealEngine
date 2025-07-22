@@ -367,32 +367,94 @@ namespace uba
 #endif
 	}
 
-	BytesToText::BytesToText(u64 bytes)
+	u32 UToA(tchar* out, u32 val)
 	{
-		if (bytes < 1000)
-			TSprintf_s(str, 32, TC("%ub"), u32(bytes));
-		else if (bytes < 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fkb"), double(bytes) / 1000ull);
-		else if (bytes < 1000ull * 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fmb"), double(bytes) / (1000ull * 1000));
-		else if (bytes < 1000ull * 1000 * 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fgb"), double(bytes) / (1000ull * 1000 * 1000));
+		tchar tmp[16];
+		tchar* last = tmp + sizeof_array(tmp) - 1;
+		tchar* p = last;
+		*p = 0;
+		do
+		{
+			*--p = '0' + (val % 10);
+			val /= 10;
+		}
+		while (val);
+		u32 len = u32(last - p);
+		memcpy(out, p, (len+1)*sizeof(tchar));
+		return len;
+	}
+
+	void Format(tchar* out, u32 value, const tchar* suffix)
+	{
+		out += UToA(out, value);
+		TStrcpy_s(out, 4, suffix);
+	}
+
+	void Format1dp(tchar* out, double value, const tchar* suffix)
+	{
+		u32 scaled = (u32)(value * 10 + 0.5); // round to 1 decimal
+		out += UToA(out, scaled / 10);
+		*out++ = '.';
+		*out++ = '0' + scaled % 10;
+		TStrcpy_s(out, 4, suffix);
+	}
+
+	BytesToText::BytesToText(u64 bytes, bool base2)
+	{
+		u64 v = base2 ? 1024 : 1000;
+
+		if (bytes < v)
+			Format(str, u32(bytes), TC("b"));
+		else if (bytes < v * v)
+			Format1dp(str, double(bytes)/double(v), TC("kb"));
+		else if (bytes < v * v * v)
+			Format1dp(str, double(bytes)/double(v * v), TC("mb"));
+		else if (bytes < v * v * v * v)
+			Format1dp(str, double(bytes)/double(v * v * v), TC("gb"));
 		else
-			TSprintf_s(str, 32, TC("%.1ftb"), double(bytes) / (1000ull * 1000 * 1000 * 1000));
+			Format1dp(str, double(bytes)/double(v * v * v * v), TC("tb"));
 	}
 
 	CountToText::CountToText(u64 count)
 	{
 		if (count < 1000)
-			TSprintf_s(str, 32, TC("%u"), u32(count));
+			UToA(str, u32(count));
 		else if (count < 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fk"), double(count) / 1000ull);
+			Format1dp(str, double(count) / (1000ull), TC("k"));
 		else if (count < 1000ull * 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fm"), double(count) / (1000ull * 1000));
+			Format1dp(str, double(count) / (1000ull * 1000), TC("m"));
 		else if (count < 1000ull * 1000 * 1000 * 1000)
-			TSprintf_s(str, 32, TC("%.1fg"), double(count) / (1000ull * 1000 * 1000));
+			Format1dp(str, double(count) / (1000ull * 1000 * 1000), TC("g"));
 		else
-			TSprintf_s(str, 32, TC("%.1ft"), double(count) / (1000ull * 1000 * 1000 * 1000));
+			Format1dp(str, double(count) / (1000ull * 1000 * 1000 * 1000), TC("t"));
+	}
+
+	TimeToText::TimeToText(u64 time, bool allowMinutes) : TimeToText(time, allowMinutes, GetFrequency()) {}
+	TimeToText::TimeToText(u64 time, bool allowMinutes, u64 frequency)
+	{
+		u64 ms = TimeToMs(time, frequency);
+		if (ms == 0 && time != 0)
+			TStrcpy_s(str, 32, TC("<1ms"));
+		else if (ms < 1000)
+			Format(str, u32(ms), TC("ms"));
+		else if (ms < 60 * 1000 || !allowMinutes)
+			Format1dp(str, double(ms) / 1000, TC("s"));
+		else
+		{
+			u32 totalSec = u32(float(ms) / 1000);
+			u32 totalMin = totalSec / 60;
+			u32 min = totalMin % 60;
+			u32 sec = totalSec % 60;
+			u32 hour = totalMin / 60;
+			u32 days = hour / 24;
+			hour -= days*24;
+			if (days)
+				TSprintf_s(str, 32, TC("%ud%uh%um"), (unsigned int)days, (unsigned int)hour, (unsigned int)min);
+			else if (hour)
+				TSprintf_s(str, 32, TC("%uh%um%us"), (unsigned int)hour, (unsigned int)min, (unsigned int)sec);
+			else
+				TSprintf_s(str, 32, TC("%um%us"), (unsigned int)min, (unsigned int)sec);
+		}
 	}
 
 #if UBA_DEBUG_LOGGER

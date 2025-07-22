@@ -11,16 +11,22 @@
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class StringBufferBase;
 	struct BinaryReader;
 	struct StringView;
 	using TraverseThreadErrorFunc = Function<void(const StringView& error)>;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct LogEntry
 	{
 		LogEntryType type;
 		const tchar* string;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class Logger
 	{
@@ -43,6 +49,8 @@ namespace uba
 		bool ToFalse() { return false; }
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class LoggerWithWriter : public Logger
 	{
 	public:
@@ -57,6 +65,8 @@ namespace uba
 		u32 m_prefixLen;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct MutableLogger : public LoggerWithWriter
 	{
 		MutableLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
@@ -64,6 +74,8 @@ namespace uba
 		using LoggerWithWriter::Log;
 		Atomic<u32> isMuted;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class FilteredLogWriter : public LogWriter
 	{
@@ -77,12 +89,16 @@ namespace uba
 		LogEntryType m_level;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct BytesToText
 	{
-		BytesToText(u64 bytes);
+		BytesToText(u64 bytes, bool base2 = false);
 		operator const tchar* () const { return str; };
 		tchar str[32];
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct CountToText
 	{
@@ -91,6 +107,18 @@ namespace uba
 		tchar str[32];
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct TimeToText
+	{
+		TimeToText(float seconds, bool allowMinutes = false);
+		TimeToText(u64 time, bool allowMinutes = false);
+		TimeToText(u64 time, bool allowMinutes, u64 frequency);
+		operator const tchar*() const { return str; };
+		tchar str[32];
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#if UBA_DEBUG_LOGGER
 	Logger* StartDebugLogger(Logger& outerLogger, const tchar* fileName);
@@ -104,6 +132,7 @@ namespace uba
 	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func, const TraverseThreadErrorFunc& errorFunc);
 	void PrintAllCallstacks(Logger& logger);
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct LogStallScope
 	{
@@ -121,4 +150,6 @@ namespace uba
 	#else
 	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat)
 	#endif
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
