@@ -612,6 +612,7 @@ private:
 	FIntPoint LastCursorPointPreWrap;
 	int32 NumPreWrapMsgsToRespect;
 	RECT ClipCursorRect;
+	DWORD CachedDragAndDropKeyState;
 
 	double RepeatTime[EMouseButtons::Invalid];
 };
