@@ -231,8 +231,9 @@ void FUbaControllerModule::InitializeController()
 				DebugInfoPath = UbaControllerModule::MakeAndGetDebugInfoPath();
 			}
 
-            // Make sure http module is loaded in game thread before launch UBA client
+            // Make sure HTTP and Scokets modules are loaded in game thread before launching UBA client
 			FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
+			FModuleManager::LoadModuleChecked<FHttpModule>("Sockets");
 
 			StartDispatcherThread();
 		}
