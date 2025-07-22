@@ -769,6 +769,62 @@ const FDynamicMeshWeightAttribute* FDynamicMeshAttributeSet::GetWeightLayer(int 
 	return &WeightLayers[Index];
 }
 
+void FDynamicMeshAttributeSet::EnableMatchingWeightLayersByNames(const FDynamicMeshAttributeSet* ToMatch, bool bDiscardUnmatched)
+{
+	if (!ToMatch)
+	{
+		if (bDiscardUnmatched)
+		{
+			SetNumWeightLayers(0);
+		}
+		return;
+	}
+
+	for (int32 MatchLayerIdx = 0; MatchLayerIdx < ToMatch->WeightLayers.Num(); ++MatchLayerIdx)
+	{
+		const FDynamicMeshWeightAttribute& MatchLayer = ToMatch->WeightLayers[MatchLayerIdx];
+		// Forward-search for a matching layer, and if found swap it back as needed
+		bool bFound = false;
+		for (int32 LayerIdx = MatchLayerIdx; LayerIdx < WeightLayers.Num(); ++LayerIdx)
+		{
+			FDynamicMeshWeightAttribute& Layer = WeightLayers[LayerIdx];
+			if (MatchLayer.GetName() == Layer.GetName())
+			{
+				bFound = true;
+				if (LayerIdx > MatchLayerIdx)
+				{
+					Swap(WeightLayers[LayerIdx], WeightLayers[MatchLayerIdx]);
+				}
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			if (MatchLayerIdx >= WeightLayers.Num())
+			{
+				// Add all remaining reference layers
+				SetNumWeightLayers(ToMatch->WeightLayers.Num());
+				for (int32 Idx = MatchLayerIdx; Idx < ToMatch->WeightLayers.Num(); ++Idx)
+				{
+					WeightLayers[Idx].SetName(ToMatch->WeightLayers[Idx].GetName());
+				}
+				break;
+			}
+			else
+			{
+				// Insert the missing layer
+				FDynamicMeshWeightAttribute* ToInsert = new FDynamicMeshWeightAttribute(ParentMesh);
+				ToInsert->SetName(MatchLayer.GetName());
+				WeightLayers.Insert(ToInsert, MatchLayerIdx);
+			}
+		}
+	}
+	if (bDiscardUnmatched)
+	{
+		SetNumWeightLayers(ToMatch->WeightLayers.Num());
+	}
+}
+
 
 void FDynamicMeshAttributeSet::EnableMaterialID()
 {

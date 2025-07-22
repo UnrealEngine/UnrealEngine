@@ -334,6 +334,14 @@ public:
 	/** @return the weight layer at the given Index */
 	GEOMETRYCORE_API const FDynamicMeshWeightAttribute* GetWeightLayer(int Index) const;
 
+	/**
+	 * Make the weight layers 1:1 with those of the ToMatch attribute set, 
+	 * adding any missing layers and re-ordering existing layers to match the reference name ordering 
+	 * @param ToMatch Reference attribute set whose weight layer names / ordering we must match
+	 * @param bDiscardUnmatched Whether to remove unmatched weight layers. Otherwise, they will be left at the end of the weight attribute array.
+	 */
+	GEOMETRYCORE_API void EnableMatchingWeightLayersByNames(const FDynamicMeshAttributeSet* ToMatch, bool bDiscardUnmatched);
+
 
 
 	//
