@@ -813,23 +813,27 @@ void VirtualShadowMapProjection(
 
 #if ONE_PASS_PROJECTION
 	const FCulledLightsGridHeader LightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);	
-	// We can only handle so many lights in our output encoding right now, so no purpose in computing more
-	uint LightCount = min(GetPackedShadowMaskMaxLightCount(), LightGridHeader.NumLights);
-	bool bLightCountOverflow = GetPackedShadowMaskMaxLightCount() < LightGridHeader.NumLights;
-	StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_OPP_MAX_LIGHTS, bLightCountOverflow, true);
+	// Allow one extra loop iteration to detect potential overflow
+	const uint LoopCount = min(GetPackedShadowMaskMaxLightCount() + 1, LightGridHeader.NumLights);
 
 	uint4 ShadowMask = InitializePackedShadowMask();
-
 	LOOP
-	for (uint Index = 0; Index < LightCount; ++Index)
+	for (uint Index = 0; Index < LoopCount; ++Index)
 	{
 		const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, Index);
-		int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
-
-		if (VirtualShadowMapId != INDEX_NONE)
+		
+		// Megalights are sorted to the end (See LightSceneInfo.h SortyKey) so if we hit one we're done
+		if (UnpackIsHandledByMegaLights(LightData))
 		{
-			FLightShaderParameters Light = ConvertFromLocal( LightData );
+			break;
+		}
 
+		if (Index < GetPackedShadowMaskMaxLightCount())
+		{
+			// VSM pruned light grid, so this should always be valid
+			int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
+
+			FLightShaderParameters Light = ConvertFromLocal(LightData);
 			FVirtualShadowMapSampleResult Result = ProjectLight(
 				VirtualShadowMapId,
 				Light,
@@ -847,6 +851,11 @@ void VirtualShadowMapProjection(
 #if VISUALIZE_OUTPUT
 			OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
 #endif // VISUALIZE_OUTPUT
+		}
+		else
+		{
+			// Record overflow
+			StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_OPP_MAX_LIGHTS, true, true);
 		}
 	}
 
