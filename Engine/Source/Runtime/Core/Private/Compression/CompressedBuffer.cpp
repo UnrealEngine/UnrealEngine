@@ -998,6 +998,8 @@ private:
 
 } // UE::CompressedBuffer::Private
 
+const FCompressedBuffer FCompressedBuffer::Null;
+
 FCompressedBuffer FCompressedBuffer::Compress(const FCompositeBuffer& RawData)
 {
 	return Compress(RawData, ECompressedBufferCompressor::Mermaid, ECompressedBufferCompressionLevel::VeryFast);

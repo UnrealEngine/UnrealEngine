@@ -49,6 +49,9 @@ public:
 		}
 	}
 
+	/** Destructor. */
+	CORE_API ~FCompositeBuffer();
+
 	/** Reset this to null. */
 	CORE_API void Reset();
 
@@ -122,7 +125,7 @@ public:
 	[[nodiscard]] CORE_API bool EqualBytes(const FCompositeBuffer& Other) const;
 
 	/** A null composite buffer. */
-	static const FCompositeBuffer Null;
+	CORE_API static const FCompositeBuffer Null;
 
 private:
 	static inline int32 GetBufferCount(const FCompositeBuffer& Buffer) { return Buffer.Segments.Num(); }
@@ -141,6 +144,4 @@ private:
 private:
 	TArray<FSharedBuffer, TInlineAllocator<1>> Segments;
 };
-
-inline const FCompositeBuffer FCompositeBuffer::Null;
 

@@ -11,6 +11,10 @@
 #include "Templates/Function.h"
 #include "Templates/RemoveReference.h"
 
+const FCompositeBuffer FCompositeBuffer::Null;
+
+FCompositeBuffer::~FCompositeBuffer() = default;
+
 void FCompositeBuffer::Reset()
 {
 	Segments.Empty();
