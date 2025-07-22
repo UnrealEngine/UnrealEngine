@@ -4183,7 +4183,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Make sure the GE actually wants to refresh its duration
 		// Client's predicted GE will be combined with the existing GE and we don't want to set any duration timer in this case
-		if (InPredictionKey.IsLocalClientKey() || GEDef->StackDurationRefreshPolicy == EGameplayEffectStackingDurationPolicy::NeverRefresh)
+		if ((InPredictionKey.IsLocalClientKey() && InPredictionKey.WasLocallyGenerated()) || GEDef->StackDurationRefreshPolicy == EGameplayEffectStackingDurationPolicy::NeverRefresh)
 		{
 			bSetDuration = false;
 		}
