@@ -2,6 +2,7 @@
 
 #pragma once
 #include "StateTree.h"
+#include "StateTreeExecutionContextTypes.h"
 #include "StateTreeInstanceData.h"
 
 #define UE_API STATETREEMODULE_API
@@ -34,10 +35,10 @@ namespace UE::StateTree::Async
 
 		const FStateTreeNodeBase& GetNode() const;
 
-		const FStateTreeExecutionFrame* Frame = nullptr;
-		const FStateTreeExecutionFrame* ParentFrame = nullptr;
-		const FStateTreeStateHandle StateHandle;
-		const FStateTreeIndex16 NodeIndex;
+		FStateTreeExecutionFrame* Frame = nullptr;
+		FStateTreeExecutionFrame* ParentFrame = nullptr;
+		FStateTreeStateHandle StateHandle;
+		FStateTreeIndex16 NodeIndex;
 	};
 }
 
@@ -195,6 +196,7 @@ private:
 	TStrongObjectPtr<UObject> Owner;
 	TStrongObjectPtr<const UStateTree> StateTree;
 	TSharedPtr<FStateTreeInstanceStorage> Storage;
+	TSharedPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> TemporaryStorage;
 
 	UE::StateTree::FActiveFrameID FrameID;
 	UE::StateTree::FActiveStateID StateID;
@@ -325,6 +327,7 @@ private:
 	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakPtr<FStateTreeInstanceStorage> Storage;
+	TWeakPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> TemporaryStorage;
 
 	UE::StateTree::FActiveFrameID FrameID;
 	UE::StateTree::FActiveStateID StateID;

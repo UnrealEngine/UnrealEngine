@@ -183,6 +183,58 @@ struct FTestEval_A : public FStateTreeEvaluatorBase
 };
 
 USTRUCT()
+struct FTestEval_Custom : public FStateTreeEvaluatorBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestEval_AInstanceData;
+
+	FTestEval_Custom() = default;
+	FTestEval_Custom(const FName InName) { Name = InName; }
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual void TreeStart(FStateTreeExecutionContext& Context) const override
+	{
+		if (CustomEnterStateFunc)
+		{
+			CustomEnterStateFunc(Context, this);
+		}
+	}
+
+	virtual void TreeStop(FStateTreeExecutionContext& Context) const override 
+	{
+		if (CustomExitStateFunc)
+		{
+			CustomExitStateFunc(Context, this);
+		}
+	}
+
+	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
+	{
+		if (CustomTickFunc)
+		{
+			CustomTickFunc(Context, this);
+		}
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override
+	{
+		Linker.LinkExternalData(LogHandle);
+		return true;
+	}
+
+	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
+
+	TFunction<void(FStateTreeExecutionContext&, const FTestEval_Custom*)> CustomEnterStateFunc;
+	TFunction<void(FStateTreeExecutionContext&, const FTestEval_Custom*)> CustomExitStateFunc;
+	TFunction<void(FStateTreeExecutionContext&, const FTestEval_Custom*)> CustomTickFunc;
+};
+
+USTRUCT()
 struct FTestTask_BInstanceData
 {
 	GENERATED_BODY()

@@ -5,6 +5,7 @@
 #include "StateTree.h"
 #include "StateTreeExecutionExtension.h"
 #include "StateTreeExecutionTypes.h"
+#include "StateTreeExecutionContextTypes.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeNodeRef.h"
 #include "StateTreeReference.h"
@@ -38,21 +39,6 @@ namespace UE::StateTree::ExecutionContext
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
 	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
-
-	/** Helper that combines the state handle and its tree asset. */
-	struct FStateHandleContext
-	{
-		FStateHandleContext() = default;
-		FStateHandleContext(TNotNull<const UStateTree*> InStateTree, FStateTreeStateHandle InStateHandle)
-			: StateTree(InStateTree)
-			, StateHandle(InStateHandle)
-		{
-		}
-		const UStateTree* StateTree = nullptr;
-		FStateTreeStateHandle StateHandle;
-
-		bool operator==(const FStateHandleContext&) const = default;
-	};
 }
 
 /**
@@ -600,6 +586,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CurrentlyProcessedParentFrame;
 	}
 
+	/** @return in progress transition or the latest requested transition. */
+	TSharedPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> GetCurrentlyProcessedTemporaryStorage() const
+	{
+		// A transition requests can be in progress or already succeeded.
+		//Use the current transition request first (for linked frame).
+		return CurrentlyProcessedTemporaryStorage ? CurrentlyProcessedTemporaryStorage : RequestedTransition ? RequestedTransition->Selection : nullptr;
+	}
+
 	/** @return Array view to named external data descriptors associated with this context. Note: Init() must be called before calling this method. */
 	TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
 	{
@@ -773,13 +767,10 @@ protected:
 	};
 
 	/** Describes a result of States Selection. */
-	struct FSelectStateResult
+	struct FSelectStateResult : public UE::StateTree::ExecutionContext::ITemporaryStorage
 	{
 		FSelectStateResult() = default;
-		FSelectStateResult(const FSelectStateResult&) = delete;
-		FSelectStateResult(FSelectStateResult&&) = default;
-		FSelectStateResult& operator=(const FSelectStateResult&) = delete;
-		FSelectStateResult& operator=(FSelectStateResult&&) = default;
+		virtual ~FSelectStateResult() = default;
 
 		/** The active states selected. They are in order from the root to the leaf. */
 		TArray<UE::StateTree::FActiveState> SelectedStates;
@@ -802,6 +793,10 @@ protected:
 		/** @return a new temporary frame */
 		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrame(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameKey& FrameKey, bool bIsGlobalFrame);
 		UE_API FStateTreeExecutionFrame& MakeAndAddTemporaryFrameWithNewRoot(UE::StateTree::FActiveFrameID FrameID, const UE::StateTree::FExecutionFrameKey& FrameKey, FStateTreeExecutionFrame& OtherFrame);
+
+		//~ITemporaryStorage
+		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
+		virtual UE::StateTree::FActiveState GetStateHandle(UE::StateTree::FActiveStateID ID) const override;
 	};
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -870,7 +865,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** The result of the RequestTransition function. */
 	struct FRequestTransitionResult
 	{
-		FSelectStateResult Selection;
+		TSharedPtr<FSelectStateResult> Selection;
 		FStateTreeTransitionResult Transition;
 		FStateTreeTransitionSource Source;
 	};
@@ -886,7 +881,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames);
 
 	/** Allocate the instance data. Fixup the TemporarySelectedFrame with the correct data. */
-	UE_API void UpdateInstanceData(FSelectStateResult& SelectStateResult);
+	UE_API void UpdateInstanceData(const TSharedPtr<FSelectStateResult>& SelectStateResult);
 
 	UE_DEPRECATED(5.7, "Use the EnterState with the FSelectStateResult argument.")
 	UE_API EStateTreeRunStatus EnterState(FStateTreeTransitionResult& Transition);
@@ -897,7 +892,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * and still active after the transition will remain intact.
 	 * @return run status returned by the tasks.
 	 */
-	UE_API EStateTreeRunStatus EnterState(FSelectStateResult& SelectStateResult, const FStateTreeTransitionResult& Transition);
+	UE_API EStateTreeRunStatus EnterState(const TSharedPtr<FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
 
 	UE_DEPRECATED(5.7, "Use the ExitState with the FSelectStateResult argument.")
 	UE_API void ExitState(const FStateTreeTransitionResult& Transition);
@@ -907,7 +902,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
 	 */
-	UE_API void ExitState(const FSelectStateResult& SelectStateResult, const FStateTreeTransitionResult& Transition);
+	UE_API void ExitState(const TSharedPtr<const FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Removes all delegate listeners.
@@ -1142,7 +1137,7 @@ protected:
 	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
 
 	/** Create a new recorded transition from a select state result. */
-	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FSelectStateResult& Args, const FStateTreeTransitionResult& Transition) const;
+	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const TSharedRef<FSelectStateResult>& Args, const FStateTreeTransitionResult& Transition) const;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
@@ -1172,7 +1167,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
 
 	/** Forces transition to a state. It will skip all conditions. */
-	UE_API bool ForceTransitionInternal(const TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> States, FSelectStateResult& OutSelectionResult);
+	UE_API bool ForceTransitionInternal(const TArrayView<const UE::StateTree::ExecutionContext::FStateHandleContext> States, const TSharedRef<FSelectStateResult>& OutSelectionResult);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the SelectState with the FSelectStateArguments argument.")
@@ -1213,7 +1208,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param OutSelectionResult the result of the selection.
 	 * @return True if succeeded to select new active states.
 	 */
-	UE_API bool SelectState(const FSelectStateArguments& SelectStateArgs, FSelectStateResult& OutSelectionResult);
+	UE_API bool SelectState(const FSelectStateArguments& SelectStateArgs, const TSharedRef<FSelectStateResult>& OutSelectionResult);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the SelectStateInternal with FSelectStateArguments argument.")
@@ -1232,13 +1227,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult);
+		const TSharedRef<FSelectStateResult>& OutSelectionResult);
 
 	/** Used internally to select state until we reach the transition source or the transition target. */
 	UE_API TOptional<bool> SelectStateFromSourceInternal(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		const FStateTreeExecutionFrame& NextFrame,
 		const FCompactStateTreeState& NextState,
 		FStateTreeStateHandle NextStateHandle,
@@ -1247,7 +1242,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_Linked(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& NextState,
 		bool bShouldCreateNewState
@@ -1256,7 +1251,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_LinkedAsset(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& NextState,
 		const UStateTree* NextLinkedStateAsset,
@@ -1265,7 +1260,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_TrySelectChildrenInOrder(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& TargetState,
 		const FStateTreeStateHandle TargetStateHandle);
@@ -1273,7 +1268,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_TrySelectChildrenAtRandom(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& TargetState,
 		const FStateTreeStateHandle TargetStateHandle);
@@ -1281,7 +1276,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_TrySelectChildrenWithHighestUtility(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& TargetState,
 		const FStateTreeStateHandle TargetStateHandle);
@@ -1289,7 +1284,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_TrySelectChildrenAtRandomWeightedByUtility(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& TargetState,
 		const FStateTreeStateHandle TargetStateHandle);
@@ -1297,7 +1292,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool SelectStateInternal_TryFollowTransitions(
 		const FSelectStateArguments& Args,
 		const FSelectStateInternalArguments& InternalArgs,
-		FSelectStateResult& OutSelectionResult,
+		const TSharedRef<FSelectStateResult>& OutSelectionResult,
 		TNotNull<const UStateTree*> NextStateTree,
 		const FCompactStateTreeState& TargetState,
 		const FStateTreeStateHandle TargetStateHandle);
@@ -1405,7 +1400,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Captures StateTree events used during the state selection.
 	 */
-	UE_API void CaptureNewStateEvents(FSelectStateResult& Args);
+	UE_API void CaptureNewStateEvents(const TSharedRef<const FSelectStateResult>& Args);
 
 	/** @return a weak reference for a task that can be stored for later uses. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1542,8 +1537,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FStateTreeExecutionContext& Context;
 	};
 
-	/** Current select state result we're processing during the state selection, or invalid if not applicable. */
-	FSelectStateResult* CurrentlyProcessedStateSelectionResult = nullptr;
+	/**
+	 * Current select state result we're processing during the state selection, or invalid if not applicable.
+	 * Used by the GetDataView when accessing event data.
+	 * @note used only during selection and will always point to CurrentlyProcessedTemporaryStorage.
+	 */
+	FSelectStateResult* CurrentlyProcessedStateSelectionResult  = nullptr;
+
+	/** Current temporary storage for instance data, frames and state. Valid during the state selection, ExitState and EnterState. */
+	TSharedPtr<FSelectStateResult> CurrentlyProcessedTemporaryStorage;
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
