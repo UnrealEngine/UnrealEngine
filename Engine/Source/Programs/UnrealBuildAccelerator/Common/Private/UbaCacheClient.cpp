@@ -82,10 +82,12 @@ namespace uba
 		CompactPathTable sendPathTable;
 		Futex sendPathTableNetworkLock;
 		u32 pathTableSizeSent = 0;
+		Atomic<u32> pathTableSizeMaxToSend;
 
 		CompactCasKeyTable sendCasKeyTable;
 		Futex sendCasKeyTableNetworkLock;
 		u32 casKeyTableSizeSent = 0;
+		Atomic<u32> casKeyTableSizeMaxToSend;
 	};
 
 	CacheClient::CacheClient(const CacheClientCreateInfo& info)
@@ -193,11 +195,19 @@ namespace uba
 			return false;
 		}
 
+		CacheSendStats stats;
+
 		bool finished = false;
-		u64 bytesSent = 0;
 		if (processId)
 			m_session.GetTrace().CacheBeginWrite(processId);
-		auto tg = MakeGuard([&]() { if (processId) m_session.GetTrace().CacheEndWrite(processId, finished, bytesSent); });
+		auto tg = MakeGuard([&]()
+			{
+				if (!processId)
+					return;
+				StackBinaryWriter<128> writer;
+				stats.Write(writer);
+				m_session.GetTrace().CacheEndWrite(processId, finished, writer.GetData(), writer.GetPosition());
+			});
 
 		BinaryReader inputsReader(inputs, 0, inputsSize);
 		BinaryReader outputsReader(outputs, 0, outputsSize);
@@ -220,6 +230,8 @@ namespace uba
 		handledPathHashes.resize(m_pathHashes.size());
 
 		UBA_TRACE_WRITE_HINT("TraverseInputsOutputs");
+
+		TimerScope buildTs(stats.build);
 
 		// Traverse all inputs and outputs. to create cache entry that we can send to server
 		while (true)
@@ -421,23 +433,25 @@ namespace uba
 		if (!success)
 			return false;
 
+		buildTs.Leave();
+
 		if (outputsStringToCasKey.empty())
 			m_logger.Warning(TC("NO OUTPUTS FROM process %s"), info.GetDescription()); 
 
 		UBA_TRACE_WRITE_HINT("SendPathTable");
 
 		// Make sure server has enough of the path table to be able to resolve offsets from cache entry
-		if (!SendPathTable(bucket, requiredPathTableSize))
+		if (!SendPathTable(bucket, stats, requiredPathTableSize))
 			return false;
 
 		UBA_TRACE_WRITE_HINT("SendCasTable");
 
 		// Make sure server has enough of the cas table to be able to resolve offsets from cache entry
-		if (!SendCasTable(bucket, requiredCasTableSize))
+		if (!SendCasTable(bucket, stats, requiredCasTableSize))
 			return false;
 
 		// actual cache entry now when we know server has the needed tables
-		if (!SendCacheEntry(tws, bucket, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize, bytesSent))
+		if (!SendCacheEntry(tws, bucket, stats, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
 			return false;
 
 
@@ -493,7 +507,7 @@ namespace uba
 		TrackWorkScope tws;
 		#endif
 
-		CacheStats cacheStats;
+		CacheFetchStats cacheStats;
 		StorageStats storageStats;
 		KernelStats kernelStats;
 		auto kg = MakeGuard([&]() { KernelStats::GetGlobal().Add(kernelStats); m_storage.AddStats(storageStats); });
@@ -847,7 +861,7 @@ namespace uba
 		return false;
 	}
 
-	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset)
+	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset)
 	{
 		StringBuffer<MaxPath> path;
 		CasKey casKey;
@@ -1059,15 +1073,32 @@ namespace uba
 		m_session.GetTrace().CacheSummary(writer.GetData(), writer.GetPosition());
 	}
 
-	bool CacheClient::SendPathTable(Bucket& bucket, u32 requiredPathTableSize)
+	template<typename T>
+	void AtomicMax(Atomic<T>& target, T value)
 	{
+		T current = target.load(std::memory_order_relaxed);
+		while (current < value && !target.compare_exchange_weak(current, value, std::memory_order_relaxed, std::memory_order_relaxed))
+		{
+			// current is updated by compare_exchange_weak
+		}
+	}
+
+	bool CacheClient::SendPathTable(Bucket& bucket, CacheSendStats& stats, u32 requiredPathTableSize)
+	{
+		AtomicMax(bucket.pathTableSizeMaxToSend, requiredPathTableSize);
+
+		TimerScope waitTs(stats.sendTableWait);
 		SCOPED_FUTEX(bucket.sendPathTableNetworkLock, lock);
 		if (requiredPathTableSize <= bucket.pathTableSizeSent)
 			return true;
+		waitTs.Leave();
+
+		requiredPathTableSize = bucket.pathTableSizeMaxToSend;
 
 		u32 left = requiredPathTableSize - bucket.pathTableSizeSent;
 		while (left)
 		{
+			TimerScope ts(stats.sendPathTable);
 			StackBinaryWriter<SendMaxSize> writer;
 			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StorePathTable, writer);
 			writer.Write7BitEncoded(MakeId(bucket.id));
@@ -1084,15 +1115,22 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::SendCasTable(Bucket& bucket, u32 requiredCasTableSize)
+	bool CacheClient::SendCasTable(Bucket& bucket, CacheSendStats& stats, u32 requiredCasTableSize)
 	{
+		AtomicMax(bucket.casKeyTableSizeMaxToSend, requiredCasTableSize);
+
+		TimerScope waitTs(stats.sendTableWait);
 		SCOPED_FUTEX(bucket.sendCasKeyTableNetworkLock, lock);
 		if (requiredCasTableSize <= bucket.casKeyTableSizeSent)
 			return true;
+		waitTs.Leave();
+
+		requiredCasTableSize = bucket.casKeyTableSizeMaxToSend; // Send as much as possible
 
 		u32 left = requiredCasTableSize - bucket.casKeyTableSizeSent;
 		while (left)
 		{
+			TimerScope ts(stats.sendCasTable);
 			StackBinaryWriter<SendMaxSize> writer;
 			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreCasTable, writer);
 			writer.Write7BitEncoded(MakeId(bucket.id));
@@ -1109,13 +1147,13 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent)
+	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize)
 	{
 		StackBinaryReader<1024> reader;
 
 		UBA_TRACE_WRITE_HINT("SendCacheEntryMessage");
 
-		if (!SendCacheEntryMessage(reader, bucket, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
+		if (!SendCacheEntryMessage(reader, bucket, stats, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
 			return false;
 
 		// Server has all content for caskeys.. upload is done
@@ -1125,6 +1163,8 @@ namespace uba
 		bool success = false;
 		auto doneGuard = MakeGuard([&]()
 			{
+				TimerScope ts(stats.sendEntry);
+
 				// Send done.. confirm to server
 				UBA_TRACE_WRITE_HINT("SendCacheDone");
 				StackBinaryWriter<64> writer;
@@ -1154,10 +1194,16 @@ namespace uba
 				casKey = AsExecutable(casKey, false); // Remove exec bit when storing in casdb
 			#endif
 
+			TimerScope createCasTs(stats.createCas);
 			StorageImpl::CasEntry* casEntry;
-			if (m_storage.HasCasFile(casKey, &casEntry))
+			bool hasCasFile = m_storage.HasCasFile(casKey, &casEntry);
+
+			if (hasCasFile)
 			{
+				createCasTs.Leave();
+
 				UBA_TRACE_WRITE_HINT("SendFile");
+				TimerScope ts(stats.sendFile);
 
 				UBA_ASSERT(!IsNormalized(casKey));
 				StringBuffer<> casKeyFileName;
@@ -1198,11 +1244,14 @@ namespace uba
 				if (!SendFile(logger, m_client, &m_storage.m_workManager, casKey, fileData, fileSize, path.data))
 					return false;
 
-				outBytesSent += fileSize;
+				stats.sendBytesComp += fileSize;
 			}
 			else // If we don't have the cas key it should be one of the normalized files.... otherwise there is a bug
 			{
+				createCasTs.Cancel();
+
 				UBA_TRACE_WRITE_HINT("SendNormalizedFile");
+				TimerScope ts(stats.sendNormalizedFile);
 
 				if (!IsNormalized(casKey))
 					return m_logger.Error(TC("Can't find output file %s to send to cache server"), path.data);
@@ -1251,7 +1300,7 @@ namespace uba
 				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, path.data))
 					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
 
-				outBytesSent += sender.m_bytesSent;
+				stats.sendBytesComp += sender.m_bytesSent;
 			}
 
 		}
@@ -1260,8 +1309,10 @@ namespace uba
 		return doneGuard.Execute();
 	}
 
-	bool CacheClient::SendCacheEntryMessage(BinaryReader& out, Bucket& bucket, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize)
+	bool CacheClient::SendCacheEntryMessage(BinaryReader& out, Bucket& bucket, CacheSendStats& stats, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize)
 	{
+		TimerScope ts(stats.sendEntry);
+
 		StackBinaryWriter<SendMaxSize> writer;
 
 		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntry, writer);
@@ -1291,14 +1342,14 @@ namespace uba
 		return false;
 	}
 
-	bool CacheClient::FetchCasTable(TrackWorkScope& tws, Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
+	bool CacheClient::FetchCasTable(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredCasTableOffset)
 	{
 		if (HasEnoughData(bucket, requiredCasTableOffset))
 			return true;
 		return FetchCasTable2(tws, bucket, stats, requiredCasTableOffset);
 	}
 
-	bool CacheClient::FetchCasTable2(TrackWorkScope& tws, Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
+	bool CacheClient::FetchCasTable2(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredCasTableOffset)
 	{
 		UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
 

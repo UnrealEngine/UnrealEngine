@@ -70,7 +70,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 44;
+	static constexpr u32 TraceVersion = 45;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	class Trace : public WorkTracker
@@ -112,7 +112,7 @@ namespace uba
 		void CacheBeginFetch(u32 fetchId, const tchar* description);
 		void CacheEndFetch(u32 fetchId, bool success, const u8* data, u64 dataSize);
 		void CacheBeginWrite(u32 processId);
-		void CacheEndWrite(u32 processId, bool success, u64 bytesSent);
+		void CacheEndWrite(u32 processId, bool success, const u8* data, u64 dataSize);
 		void CacheSummary(const u8* data, u64 dataSize);
 
 		// Writes the current state of the trace to the specified output file without stopping anything

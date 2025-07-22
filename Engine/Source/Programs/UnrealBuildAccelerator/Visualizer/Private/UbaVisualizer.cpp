@@ -801,7 +801,11 @@ namespace uba
 		{
 			logger.Info(L"  Duration                    %9s", TimeToText(write.end - write.start).str);
 			logger.Info(L"  Success                     %9s", write.success ? L"true" : L"false");
-			logger.Info(L"  Bytes sent                  %9s", BytesToText(write.bytesSent).str);
+
+			BinaryReader reader(write.stats.data(), 0, write.stats.size());
+			CacheSendStats stats;
+			stats.Read(reader, m_traceView.version);
+			stats.Print(logger, m_traceView.frequency);
 		}
 		else
 		{
@@ -2139,7 +2143,7 @@ namespace uba
 				SessionStats sessionStats;
 				StorageStats storageStats;
 				KernelStats kernelStats;
-				CacheStats cacheStats;
+				CacheFetchStats cacheStats;
 
 				if (process.cacheFetch)
 				{

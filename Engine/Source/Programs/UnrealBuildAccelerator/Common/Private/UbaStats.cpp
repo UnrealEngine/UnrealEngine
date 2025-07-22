@@ -416,33 +416,64 @@ namespace uba
 		logger.Info(TC(""));
 	}
 
-	void CacheStats::Write(BinaryWriter& writer)
+	void CacheFetchStats::Write(BinaryWriter& writer)
 	{
 		#define UBA_CACHE_STAT(type, var, ver) uba::Write(writer, var);
-		UBA_CACHE_STATS
+		UBA_CACHE_FETCH_STATS
 		#undef UBA_CACHE_STAT
 	}
 
-	void CacheStats::Read(BinaryReader& reader, u32 version)
+	void CacheFetchStats::Read(BinaryReader& reader, u32 version)
 	{
 		#define UBA_CACHE_STAT(type, var, ver) if (ver <= version) uba::Read(reader, var, version);
-		UBA_CACHE_STATS
+		UBA_CACHE_FETCH_STATS
 		#undef UBA_CACHE_STAT
 	}
 
-	void CacheStats::Print(Logger& logger, u64 frequency)
+	void CacheFetchStats::Print(Logger& logger, u64 frequency)
 	{
 		#define UBA_CACHE_STAT(type, var, ver) LogStat(logger, #var, var, frequency);
-		UBA_CACHE_STATS
+		UBA_CACHE_FETCH_STATS
 		#undef UBA_CACHE_STAT
 		if (fetchBytesComp)
 			logger.Info(TC("   Bytes   Raw/Comp %9s %9s"), BytesToText(fetchBytesRaw).str, BytesToText(fetchBytesComp).str);
 	}
 
-	bool CacheStats::IsEmpty()
+	bool CacheFetchStats::IsEmpty()
 	{
 		#define UBA_CACHE_STAT(type, var, ver) if (var != type()) return false;
-		UBA_CACHE_STATS
+		UBA_CACHE_FETCH_STATS
+		#undef UBA_CACHE_STAT
+		return true;
+	}
+
+	void CacheSendStats::Write(BinaryWriter& writer)
+	{
+		#define UBA_CACHE_STAT(type, var, ver) uba::Write(writer, var);
+		UBA_CACHE_SEND_STATS
+		#undef UBA_CACHE_STAT
+	}
+
+	void CacheSendStats::Read(BinaryReader& reader, u32 version)
+	{
+		#define UBA_CACHE_STAT(type, var, ver) if (ver <= version) uba::Read(reader, var, version);
+		UBA_CACHE_SEND_STATS
+		#undef UBA_CACHE_STAT
+	}
+
+	void CacheSendStats::Print(Logger& logger, u64 frequency)
+	{
+		#define UBA_CACHE_STAT(type, var, ver) LogStat(logger, #var, var, frequency);
+		UBA_CACHE_SEND_STATS
+		#undef UBA_CACHE_STAT
+		if (sendBytesComp)
+			logger.Info(TC("   Bytes   Raw/Comp %9s %9s"), BytesToText(sendBytesRaw).str, BytesToText(sendBytesComp).str);
+	}
+
+	bool CacheSendStats::IsEmpty()
+	{
+		#define UBA_CACHE_STAT(type, var, ver) if (var != type()) return false;
+		UBA_CACHE_SEND_STATS
 		#undef UBA_CACHE_STAT
 		return true;
 	}

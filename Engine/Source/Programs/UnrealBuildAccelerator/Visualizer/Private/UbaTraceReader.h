@@ -153,7 +153,7 @@ namespace uba
 		{
 			u64 start = 0;
 			u64 end = 0;
-			u64 bytesSent = 0;
+			Vector<u8> stats;
 			bool success = false;
 		};
 

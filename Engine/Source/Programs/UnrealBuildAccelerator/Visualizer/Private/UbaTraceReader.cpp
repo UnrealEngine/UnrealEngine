@@ -1283,7 +1283,7 @@ namespace uba
 			if (!success)
 				process.returnedReason = TC("M");
 
-			CacheStats cacheStats;
+			CacheFetchStats cacheStats;
 			KernelStats kernelStats;
 			StorageStats storageStats;
 			const u8* dataStart = reader.GetPositionData();
@@ -1309,7 +1309,18 @@ namespace uba
 			u32 processId = u32(reader.Read7BitEncoded());
 			TraceView::CacheWrite& write = out.cacheWrites[processId];
 			write.success = reader.ReadBool();
-			write.bytesSent = reader.Read7BitEncoded();
+
+			CacheSendStats stats;
+			const u8* dataStart = reader.GetPositionData();
+			if (out.version < 45)
+				stats.sendBytesComp = reader.Read7BitEncoded();
+			else
+				stats.Read(reader, out.version);
+
+			const u8* dataEnd = reader.GetPositionData();
+			write.stats.resize(dataEnd - dataStart);
+			memcpy(write.stats.data(), dataStart, dataEnd - dataStart);
+
 			write.end = time;
 			break;
 		}

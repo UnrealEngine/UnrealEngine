@@ -529,12 +529,12 @@ namespace uba
 		writer.Write7BitEncoded(processId);
 	}
 
-	void Trace::CacheEndWrite(u32 processId, bool success, u64 bytesSent)
+	void Trace::CacheEndWrite(u32 processId, bool success, const u8* data, u64 dataSize)
 	{
 		BEGIN_TRACE_ENTRY(CacheEndWrite);
 		writer.Write7BitEncoded(processId);
 		writer.WriteBool(success);
-		writer.Write7BitEncoded(bytesSent);
+		writer.WriteBytes(data, dataSize);
 	}
 
 	void Trace::CacheSummary(const u8* data, u64 dataSize)

@@ -132,7 +132,7 @@ namespace uba
 		void Print(Logger& logger, u64 frequency = GetFrequency());
 	};
 
-	#define UBA_CACHE_STATS \
+	#define UBA_CACHE_FETCH_STATS \
 		UBA_CACHE_STAT(Timer, fetchEntries, 0) \
 		UBA_CACHE_STAT(Timer, fetchCasTable, 0) \
 		UBA_CACHE_STAT(Timer, normalizeFile, 28) \
@@ -141,10 +141,34 @@ namespace uba
 		UBA_CACHE_STAT(AtomicU64, fetchBytesRaw, 26) \
 		UBA_CACHE_STAT(AtomicU64, fetchBytesComp, 26) \
 
-    struct CacheStats
+    struct CacheFetchStats
 	{
 		#define UBA_CACHE_STAT(type, var, ver) type var;
-		UBA_CACHE_STATS
+		UBA_CACHE_FETCH_STATS
+		#undef UBA_CACHE_STAT
+
+		void Write(BinaryWriter& writer);
+		void Read(BinaryReader& reader, u32 version);
+		void Print(Logger& logger, u64 frequency = GetFrequency());
+		bool IsEmpty();
+	};
+
+	#define UBA_CACHE_SEND_STATS \
+		UBA_CACHE_STAT(Timer, build, 0) \
+		UBA_CACHE_STAT(Timer, sendPathTable, 0) \
+		UBA_CACHE_STAT(Timer, sendCasTable, 0) \
+		UBA_CACHE_STAT(Timer, sendTableWait, 0) \
+		UBA_CACHE_STAT(Timer, sendEntry, 0) \
+		UBA_CACHE_STAT(Timer, createCas, 0) \
+		UBA_CACHE_STAT(Timer, sendFile, 0) \
+		UBA_CACHE_STAT(Timer, sendNormalizedFile, 0) \
+		UBA_CACHE_STAT(AtomicU64, sendBytesRaw, 0) \
+		UBA_CACHE_STAT(AtomicU64, sendBytesComp, 0) \
+
+    struct CacheSendStats
+	{
+		#define UBA_CACHE_STAT(type, var, ver) type var;
+		UBA_CACHE_SEND_STATS
 		#undef UBA_CACHE_STAT
 
 		void Write(BinaryWriter& writer);
