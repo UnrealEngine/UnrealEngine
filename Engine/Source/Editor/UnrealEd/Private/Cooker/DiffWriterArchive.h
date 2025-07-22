@@ -111,7 +111,7 @@ struct FCallstackKey
 	{
 		return Other.SerializedObject == SerializedObject &&
 			Other.SerializedProperty == SerializedProperty &&
-			Other.CppCallstackHash == Other.CppCallstackHash;
+			Other.CppCallstackHash == CppCallstackHash;
 	}
 	friend uint32 GetTypeHash(const FCallstackKey& Key)
 	{
