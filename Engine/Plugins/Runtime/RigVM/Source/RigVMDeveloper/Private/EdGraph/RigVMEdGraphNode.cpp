@@ -2313,8 +2313,6 @@ TArray<URigVMPin*>& URigVMEdGraphNode::PinListForPin(const URigVMPin* InModelPin
 		{
 			return OutputPins;
 		}
-
-		checkNoEntry();
 	}
 	static TArray<URigVMPin*> EmptyList;
 	return EmptyList;
