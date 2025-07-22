@@ -229,12 +229,9 @@ bool FStateTreeDebuggerOwnerTrack::UpdateInternal()
 	return bChanged;
 }
 
-void FStateTreeDebuggerOwnerTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> InIteratorFunction)
+TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FStateTreeDebuggerOwnerTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for (TSharedPtr<FStateTreeDebuggerInstanceTrack>& Track : SubTracks)
-	{
-		InIteratorFunction(Track);
-	}
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(SubTracks.GetData()), SubTracks.Num());
 }
 
 void FStateTreeDebuggerOwnerTrack::MarkAsStale(const double InStaleTime)

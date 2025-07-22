@@ -146,16 +146,64 @@ public:
 		return FObjectId(GetObjectIdInternal());
 	}
 
-	/** iterates over all sub-tracks of this track and call Iterator function */
-	EVisitResult VisitSubTracks(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	/**
+	 * Visit the current track along with its child hierarchy recursively
+	 * to call provided function on each track until a call returns EVisitResult::Break
+	 */
+	static EVisitResult Visit(TSharedPtr<FRewindDebuggerTrack> Track, TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
 	{
-		return VisitSubTracksInternal(IteratorFunction);
+		if (IteratorFunction(Track) == EVisitResult::Break)
+		{
+			return EVisitResult::Break;
+		}
+
+		return Track->Visit(IteratorFunction);
 	}
 
-	/** iterates over all sub-tracks of this track and call Iterator function */
-	void IterateSubTracks(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+private:
+	/**
+	 * Visit the child hierarchy recursively to call provided function on each track until a call returns EVisitResult::Break
+	 */
+	EVisitResult Visit(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
 	{
-		IterateSubTracksInternal(IteratorFunction);
+		// GetChildrenInternal can provide children using the returned array view,
+		// the output parameter, or both.
+		TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
+		for (const TSharedPtr<FRewindDebuggerTrack>& Track : GetChildrenInternal(Children))
+		{
+			if (Visit(Track, IteratorFunction) == EVisitResult::Break)
+			{
+				return EVisitResult::Break;
+			}
+		}
+
+		for (const TSharedPtr<FRewindDebuggerTrack>& Track : Children)
+		{
+			if (Visit(Track, IteratorFunction) == EVisitResult::Break)
+			{
+				return EVisitResult::Break;
+			}
+		}
+
+		return EVisitResult::Continue;
+	}
+public:
+
+	/** iterates over all sub-tracks of this track and call Iterator function */
+	void IterateSubTracks(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) const
+	{
+		// GetChildrenInternal can provide children using the returned array view,
+		// the output parameter, or both.
+		TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
+		for (const TSharedPtr<FRewindDebuggerTrack>& Track : GetChildrenInternal(Children))
+		{
+			IteratorFunction(Track);
+		}
+
+		for (const TSharedPtr<FRewindDebuggerTrack>& Track : Children)
+		{
+			IteratorFunction(Track);
+		}
 	}
 
 	/** returns true for tracks that contain debug data (used for filtering out parts of the hierarchy with no useful information in them) */
@@ -248,24 +296,20 @@ private:
 		return true;
 	}
 
-	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	UE_DEPRECATED(5.7, "Implement and use GetChildrenInternal instead.")
+	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) final
 	{
 	}
 
-	virtual EVisitResult VisitSubTracksInternal(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	/**
+	 * Method that derive classes can override to provide children tracks for methods like Visit and IterateSubTracks
+	 * Caller of this method is expected to handle both the return value and the output parameter.
+	 * @param OutTracks Optional parameter that can be used when the derived class can't provide a const view of the children
+	 * @return An array view on the sub tracks
+	 */
+	virtual TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 	{
-		// This is an opt-in optimization added later in the API so default implementation is provided using IterateSubTracks
-		// Not perfect since we keep iterating, but we stop calling the function after getting a result that indicates to stop.
-		EVisitResult Result = EVisitResult::Continue;
-		IterateSubTracks([IteratorFunction, &Result](TSharedPtr<FRewindDebuggerTrack> SubTrack)
-			{
-				if (Result == EVisitResult::Continue)
-				{
-					Result = IteratorFunction(SubTrack);
-				}
-			});
-
-		return EVisitResult::Continue;
+		return {};
 	}
 
 	virtual bool HandleDoubleClickInternal()

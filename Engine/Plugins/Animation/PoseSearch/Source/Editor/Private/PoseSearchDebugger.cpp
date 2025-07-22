@@ -551,13 +551,10 @@ TSharedPtr<SWidget> FDebuggerTrack::GetDetailsViewInternal()
 	return FDebugger::Get()->GenerateInstance(ObjectId);
 }
 
-void FDebuggerTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FDebuggerTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FSearchTrack>& SearchTrack : SearchTracks)
-	{
-		IteratorFunction(SearchTrack);
-	}
-};
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(SearchTracks.GetData()), SearchTracks.Num());
+}
 
 // FDebuggerTrackCreator
 ///////////////////////////////////////////////////

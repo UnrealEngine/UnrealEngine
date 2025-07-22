@@ -112,7 +112,7 @@ namespace RewindDebugger
 		/** Begin IRewindDebuggerTrack interface */
 		virtual bool UpdateInternal() override;
 		virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
-		virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) override;
+		virtual TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const override;
 		virtual FSlateIcon GetIconInternal() override;
 		virtual FName GetNameInternal() const override;
 		virtual FText GetDisplayNameInternal() const override;

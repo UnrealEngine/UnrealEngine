@@ -193,7 +193,7 @@ struct FStateTreeDebuggerOwnerTrack : FStateTreeDebuggerBaseTrack
 
 protected:
 	virtual bool UpdateInternal() override;
-	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> InIteratorFunction) override;
+	virtual TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const override;
 
 private:
 	TArray<TSharedPtr<FStateTreeDebuggerInstanceTrack>> SubTracks;

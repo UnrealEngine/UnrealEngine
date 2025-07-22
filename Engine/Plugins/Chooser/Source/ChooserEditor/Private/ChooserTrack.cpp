@@ -245,13 +245,10 @@ bool FChoosersTrack::UpdateInternal()
 	return bChanged;
 }
 
-void FChoosersTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FChoosersTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FChooserTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+}
 
 bool FChoosersTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {

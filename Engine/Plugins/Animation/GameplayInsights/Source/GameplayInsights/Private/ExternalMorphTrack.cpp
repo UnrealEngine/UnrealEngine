@@ -18,13 +18,10 @@ namespace RewindDebugger
 		Icon = FSlateIcon("EditorStyle", "AnimGraph.Attribute.Curves.Icon", "AnimGraph.Attribute.Curves.Icon");
 	}
 
-	void FExternalMorphSetGroupTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FExternalMorphSetGroupTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 	{
-		for (TSharedPtr<FExternalMorphSetTrack>& Track : Children)
-		{
-			IteratorFunction(Track);
-		}
-	};
+		return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+	}
 
 	bool FExternalMorphSetGroupTrack::UpdateInternal()
 	{
@@ -102,13 +99,10 @@ namespace RewindDebugger
 	
 	}
 
-	void FExternalMorphSetTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FExternalMorphSetTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 	{
-		for (TSharedPtr<FExternalMorphTrack>& Track : Children)
-		{
-			IteratorFunction(Track);
-		}
-	};
+		return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+	}
 
 	bool FExternalMorphSetTrack::UpdateInternal()
 	{

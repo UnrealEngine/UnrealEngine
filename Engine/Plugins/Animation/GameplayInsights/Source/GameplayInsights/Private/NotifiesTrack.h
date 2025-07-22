@@ -87,7 +87,7 @@ private:
 	virtual FName GetNameInternal() const override { return "Notifies"; }
 	virtual FText GetDisplayNameInternal() const override { return NSLOCTEXT("RewindDebugger", "NotifiesTrackName", "Notifies"); }
 	virtual uint64 GetObjectIdInternal() const override { return ObjectId; }
-	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) override;
+	virtual TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const override;
 
 	FSlateIcon Icon;
 	uint64 ObjectId;

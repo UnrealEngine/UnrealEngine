@@ -233,12 +233,9 @@ TSharedPtr<SWidget> FPoseWatchTrack::GetTimelineViewInternal()
 	return TimelineView;
 }
 
-void FPoseWatchTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FPoseWatchTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FPoseWatchCurveTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
 }
 
 FName FPoseWatchesTrackCreator::GetTargetTypeNameInternal() const
@@ -340,14 +337,11 @@ bool FPoseWatchesTrack::UpdateInternal()
 	
 	return bChanged;
 }
-	
-void FPoseWatchesTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FPoseWatchesTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FPoseWatchTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+}
 
 bool FPoseWatchesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
@@ -366,7 +360,6 @@ bool FPoseWatchesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId)
 	return bHasData;
 }
 
-	
 }
 
 #undef LOCTEXT_NAMESPACE

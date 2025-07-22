@@ -27,13 +27,10 @@ FInertializationsTrack::FInertializationsTrack(uint64 InObjectId) : ObjectId(InO
 	Icon = FSlateIcon("EditorStyle", "AnimGraph.Attribute.InertialBlending.Icon", "AnimGraph.Attribute.InertialBlending.Icon");
 }
 
-void FInertializationsTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FInertializationsTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FInertializationTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+}
 
 bool FInertializationsTrack::UpdateInternal()
 {

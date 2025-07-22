@@ -168,7 +168,6 @@ bool FRewindDebuggerTrack::UpdateInternal()
 				|| bActivateStatesChanged)
 			{
 				CompactTreeView->Refresh();
-				return true;
 			}
 		}
 	}

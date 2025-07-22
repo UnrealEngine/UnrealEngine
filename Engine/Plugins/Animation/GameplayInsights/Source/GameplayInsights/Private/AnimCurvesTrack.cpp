@@ -27,18 +27,15 @@ TSharedPtr<SWidget> FAnimCurvesTrack::GetDetailsViewInternal()
 	
 }
 
-void FAnimCurvesTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FAnimCurvesTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
 	if (Children.Num() == 0)
 	{
-		IteratorFunction(ChildPlaceholder);
+		return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(&ChildPlaceholder), 1);
 	}
-	
-	for(TSharedPtr<FAnimCurveTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
+
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+}
 
 bool FAnimCurvesTrack::UpdateInternal()
 {

@@ -247,7 +247,10 @@ bool FVisualLogTrack::UpdateInternal()
 		const int32 TrackCount = UniqueTrackIds.Num();
 
 		if (Children.Num() != TrackCount)
+		{
+			UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed because track count (%d) != current number of children (%d)"), TrackCount, Children.Num());
 			bChanged = true;
+		}
 
 		Children.SetNum(UniqueTrackIds.Num());
 		for (int i = 0; i < TrackCount; i++)
@@ -268,13 +271,10 @@ bool FVisualLogTrack::UpdateInternal()
 	return bChanged;
 }
 
-void FVisualLogTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FVisualLogTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for (TSharedPtr<FVisualLogCategoryTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
+}
 
 TSharedPtr<SWidget> FVisualLogTrack::GetDetailsViewInternal()
 {

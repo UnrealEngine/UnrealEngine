@@ -154,44 +154,17 @@ bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 	return true;
 }
 
-void FRewindDebuggerObjectTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FRewindDebuggerObjectTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for (FTrackCreatorAndTrack& TrackChild : ChildTrackCreators)
+	for (const FTrackCreatorAndTrack& Creator : ChildTrackCreators)
 	{
-		if (TrackChild.Track.IsValid())
+		if (Creator.Track.IsValid())
 		{
-			IteratorFunction(TrackChild.Track);
+			OutTracks.Push(Creator.Track);
 		}
 	}
 
-	for (TSharedPtr<FRewindDebuggerTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-}
-
-FRewindDebuggerTrack::EVisitResult FRewindDebuggerObjectTrack::VisitSubTracksInternal(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
-{
-	for (FTrackCreatorAndTrack& TrackChild : ChildTrackCreators)
-	{
-		if (TrackChild.Track.IsValid())
-		{
-			if (IteratorFunction(TrackChild.Track) == EVisitResult::Break)
-			{
-				return EVisitResult::Break;
-			}
-		}
-	}
-
-	for (const TSharedPtr<FRewindDebuggerTrack>& Track : Children)
-	{
-		if (Track->VisitSubTracks(IteratorFunction) == EVisitResult::Break)
-		{
-			return EVisitResult::Break;
-		}
-	}
-
-	return EVisitResult::Continue;
+	return Children;
 }
 
 FName FRewindDebuggerObjectTrack::GetNameInternal() const
@@ -466,22 +439,24 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateChilden);
-		for (auto& Child : Children)
+		for (const TSharedPtr<FRewindDebuggerTrack>& Child : Children)
 		{
 			if (Child->Update())
 			{
+				UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *Child->GetDisplayName().ToString());
 				bChanged = true;
 			}
 		}
 	}
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateTrackChilden);
-		for (auto& TrackChild : ChildTrackCreators)
+		for (FTrackCreatorAndTrack& Creator : ChildTrackCreators)
 		{
-			if (TrackChild.Track.IsValid())
+			if (Creator.Track.IsValid())
 			{
-				if (TrackChild.Track->Update())
+				if (Creator.Track->Update())
 				{
+					UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *Creator.Track->GetDisplayName().ToString());
 					bChanged = true;
 				}
 			}

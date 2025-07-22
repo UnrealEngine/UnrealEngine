@@ -221,12 +221,9 @@ uint64 FObjectTrack::GetObjectIdInternal() const
 	return ObjectId;
 }
 
-void FObjectTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FObjectTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
-	for(TSharedPtr<FFieldNotifyTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
+	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
 }
 
 FName FTracksCreator::GetTargetTypeNameInternal() const
