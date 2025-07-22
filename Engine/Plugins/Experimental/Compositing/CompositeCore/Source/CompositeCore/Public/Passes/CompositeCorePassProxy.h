@@ -82,12 +82,12 @@ namespace UE
 
 		/** Pass input declaration, referring to internal textures, external textures or the output of another pass proxy. */
 		using FPassInputDecl = TVariant<FPassInternalResourceDesc, FPassExternalResourceDesc, const FCompositeCorePassProxy*>;
-
-		/** Enum to facilitate the declaration of passes that have one default internal input. */
-		enum EDefaultPassInputDecl { DefaultPassInputDecl };
 		
 		/** Array of pass input declarations. */
 		using FPassInputDeclArray = TArray<FPassInputDecl>;
+
+		/** Returns a default input array declaring one internal texture resource. */
+		UE_API FPassInputDeclArray GetDefaultInputDeclArray();
 
 		/** External texture resource and its accompanying metadata. */
 		struct FExternalTexture
@@ -256,14 +256,11 @@ public:
 	/** Default constructor. */
 	FCompositeCorePassProxy() = default;
 
-	/** Constructor for a single default internal input. */
-	UE_API FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl);
-
 	/** Constructor. */
-	UE_API FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride = {});
+	UE_API FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs);
 
 	/** Virtual destructor */
-	virtual ~FCompositeCorePassProxy() { };
+	UE_API virtual ~FCompositeCorePassProxy() = default;
 
 	/** Render-thread add pass method to override. */
 	virtual UE::CompositeCore::FPassOutput Add(

@@ -114,6 +114,13 @@ namespace UE
 			return Parameters;
 		}
 
+		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, ELensDistortionHandling bInUseLensDistortion)
+			: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
+			, MergeOp(InMergeOp)
+			, bUseLensDistortion(bInUseLensDistortion)
+		{
+		}
+
 		FPassOutput FMergePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreMerge, "CompositeCore.Merge");
@@ -126,7 +133,7 @@ namespace UE
 			FResourceMetadata OutMetadata = {};
 
 			const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
-			const bool bIsLensDistortionActive = bUseLensDistortion && LensDistortionLUT.IsEnabled()
+			const bool bIsLensDistortionActive = static_cast<bool>(bUseLensDistortion) && LensDistortionLUT.IsEnabled()
 				&& PassContext.Location >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
 			if (bIsLensDistortionActive && PassContext.bOutputSceneColor)

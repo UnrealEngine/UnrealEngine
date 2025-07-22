@@ -25,10 +25,7 @@ bool UCompositeLayerMainRender::GetProxy(FTraversalContext& InContext, FSceneRen
 	Inputs[0].Set<FPassInternalResourceDesc>(Desc0);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	FMergePassProxy* Proxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
-	Proxy->MergeOp = GetOperation(InContext);
-
-	OutProxy = Proxy;
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext));
 	return true;
 }
 

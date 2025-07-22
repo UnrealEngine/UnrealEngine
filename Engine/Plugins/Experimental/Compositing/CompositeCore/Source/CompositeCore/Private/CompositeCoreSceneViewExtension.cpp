@@ -359,7 +359,7 @@ void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuild
 
 	if ((CompositeRenderPassPtr != nullptr) && CVarCompositeCoreApplyFXAA.GetValueOnRenderThread())
 	{
-		static FFXAAPassProxy FXAAPassProxy = FFXAAPassProxy(DefaultPassInputDecl);
+		static FFXAAPassProxy FXAAPassProxy = FFXAAPassProxy(GetDefaultInputDeclArray());
 
 		// Set the composite render target as the pass input
 		FPassInputArray PassInputs;

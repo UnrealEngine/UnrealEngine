@@ -88,9 +88,7 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 			Inputs[Index].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
 		}
 
-		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
-		DivisionProxy->MergeOp = ECompositeCoreMergeOp::Divide;
-		DivisionProxy->bUseLensDistortion = false;
+		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, ELensDistortionHandling::Disabled);
 	}
 	
 	if (DivisionProxy == nullptr)
@@ -103,10 +101,7 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 	Inputs[0].Set<const FCompositeCorePassProxy*>(DivisionProxy);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	Proxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs));
-	Proxy->MergeOp = GetOperation(InContext);
-
-	OutProxy = Proxy;
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext));
 	return true;
 }
 

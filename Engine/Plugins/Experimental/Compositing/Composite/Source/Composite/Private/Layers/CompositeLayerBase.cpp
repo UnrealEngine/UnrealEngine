@@ -69,7 +69,7 @@ const FIntPoint UCompositeLayerBase::GetRenderResolution() const
 	return FCompositeRenderTargetPool::DefaultSize;
 }
 
-ECompositeCoreMergeOp UCompositeLayerBase::GetOperation(const FTraversalContext& InContext) const
+ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FTraversalContext& InContext) const
 {
 	return InContext.bIsSolo ? ECompositeCoreMergeOp::None : Operation;
 }

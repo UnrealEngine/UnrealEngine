@@ -36,10 +36,20 @@ namespace UE
 {
 	namespace CompositeCore
 	{
+		/** Describe whether lens distortion is handled in the merge shader pass. */
+		enum class ELensDistortionHandling : uint8
+		{
+			Disabled = 0u,
+			Enabled = 1u
+		};
+
 		class FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+			/** Constructor */
+			UE_API FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, ELensDistortionHandling bInUseLensDistortion = ELensDistortionHandling::Enabled);
 
 			UE_API FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
@@ -47,7 +57,7 @@ namespace UE
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
 
 			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
-			bool bUseLensDistortion = true;
+			ELensDistortionHandling bUseLensDistortion = ELensDistortionHandling::Enabled;
 		};
 	}
 }

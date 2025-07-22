@@ -84,19 +84,17 @@ namespace UE
 
 			return bIsEmpty;
 		}
+
+		FPassInputDeclArray GetDefaultInputDeclArray()
+		{
+			return FPassInputDeclArray{ FPassInputDecl{TInPlaceType<FPassInternalResourceDesc>(), FPassInternalResourceDesc{}} };
+		}
 	}
 }
 
-
-FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl)
-	: PassDeclaredInputs({ UE::CompositeCore::FPassInputDecl(TInPlaceType<UE::CompositeCore::FPassInternalResourceDesc>(), UE::CompositeCore::FPassInternalResourceDesc{}) })
-	, PassOutputOverride()
-{
-}
-
-FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride)
+FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
 	: PassDeclaredInputs(MoveTemp(InPassDeclaredInputs))
-	, PassOutputOverride(MoveTemp(InPassOutputOverride))
+	, PassOutputOverride()
 { }
 
 FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,

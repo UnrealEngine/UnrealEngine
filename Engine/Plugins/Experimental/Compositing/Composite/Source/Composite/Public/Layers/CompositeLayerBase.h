@@ -79,7 +79,7 @@ protected:
 	const FIntPoint GetRenderResolution() const;
 
 	/** Convenience function that returns the merge operation depending on the traversal context. */
-	ECompositeCoreMergeOp GetOperation(const FTraversalContext& InContext) const;
+	ECompositeCoreMergeOp GetMergeOperation(const FTraversalContext& InContext) const;
 
 	/** Convenience function that returns the default secondary input depending on the traversal context. */
 	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FTraversalContext& InContext) const;
