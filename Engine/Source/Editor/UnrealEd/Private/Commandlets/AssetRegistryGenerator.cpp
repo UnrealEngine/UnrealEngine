@@ -2383,17 +2383,8 @@ bool FAssetRegistryGenerator::GenerateAssetChunkInformationCSV(const FString& Ou
 	FString TmpString, TmpStringChunks;
 	ANSICHAR HeaderText[] = "ChunkID, Package Name, Class Type, Hard or Soft Chunk, File Size, Other Chunks\n";
 
-	TArray<const FAssetData*> AssetDataList;
-	State.EnumerateAllAssets([&AssetDataList](const FAssetData& AssetData)
-	{
-		AssetDataList.Add(&AssetData);
-	});
-
-	// Sort list so it's consistent over time
-	AssetDataList.Sort([](const FAssetData& A, const FAssetData& B)
-	{
-		return A.GetSoftObjectPath().LexicalLess(B.GetSoftObjectPath());
-	});
+	// Get the list of assets sorted by packagename, so the CSV is consistent between cooks.
+	TArray<FAssetData*> AssetDataList = State.GetMutableAssetsSortedByObjectPath();
 
 	// Create file for all chunks
 	TUniquePtr<FArchive> AllChunksFile(IFileManager::Get().CreateFileWriter(*FPaths::Combine(*OutputPath, TEXT("AllChunksInfo.csv"))));

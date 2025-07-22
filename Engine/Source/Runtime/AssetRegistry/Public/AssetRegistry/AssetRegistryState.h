@@ -572,6 +572,14 @@ public:
 private:
 	// Accessors of mutable FAssetData*, for friend classes
 	ASSETREGISTRY_API void EnumerateAllMutableAssets(TFunctionRef<void(FAssetData&)> Callback) const;
+	/**
+	 * Copy the results of EnumerateAllMutableAssets into an array of pointers and sort it by the FAssetData's
+	 * objectpaths. Do not use this unless you need them sorted; it is wasteful to sort. Use EnumerateAllMutableAssets
+	 * instead, and make your own array. Uses ParallelSort, so do not call this function within functions that are
+	 * already running in parallel.
+	 */
+	ASSETREGISTRY_API TArray<FAssetData*> GetMutableAssetsSortedByObjectPath();
+
 	FAssetData* GetMutableAssetByObjectPath(const FSoftObjectPath& ObjectPath) const;
 	FAssetData* GetMutableAssetByObjectPath(const UE::AssetRegistry::Private::FCachedAssetKey& Key) const;
 	void EnumerateMutableAssetsByPackageName(const FName PackageName,

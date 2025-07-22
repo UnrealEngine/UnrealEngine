@@ -3,6 +3,8 @@
 #include "AssetRegistry/AssetRegistryState.h"
 
 #include "Algo/Compare.h"
+#include "AssetRegistry/LinearBlockAllocator.h"
+#include "AssetRegistry/ParallelSort.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
@@ -1844,6 +1846,117 @@ bool FAssetRegistryState::Serialize(FArchive& Ar, const FAssetRegistrySerializat
 	return Ar.IsSaving() ? Save(Ar, Options) : Load(Ar, FAssetRegistryLoadOptions(Options));
 }
 
+static UTF8CHAR* ToLowerStrNDup(UE::FLinearBlockAllocatorThreadAccessor& Allocator, const UTF8CHAR* Src, int32 Len)
+{
+	if (!Src || Len == 0)
+	{
+		return nullptr;
+	}
+
+	UTF8CHAR* Dest = reinterpret_cast<UTF8CHAR*>(Allocator.Malloc((Len + 1) * sizeof(UTF8CHAR), alignof(UTF8CHAR)));
+	for (int32 N = 0; N < Len; ++N)
+	{
+		Dest[N] = TChar<UTF8CHAR>::ToLower(Src[N]);
+	}
+	Dest[Len] = '\0';
+	return Dest;
+}
+
+TArray<FAssetData*> FAssetRegistryState::GetMutableAssetsSortedByObjectPath()
+{
+	struct FSortData
+	{
+		FAssetData* AssetData;
+		// Components of AssetData.GetSoftObjectPath, separated for faster sorting
+		UTF8CHAR* PackageName;
+		FName AssetName;
+		UTF8CHAR* SubPath;
+	};
+
+	TArray<FSortData> SortDatas;
+	SortDatas.Reserve(CachedAssets.Num());
+	EnumerateAllMutableAssets([&SortDatas](FAssetData& AssetData)
+		{
+			SortDatas.Emplace_GetRef().AssetData = &AssetData;
+		});
+
+	UE::FLinearBlockAllocator SharedAllocator;
+	TArray<UE::FLinearBlockAllocatorThreadAccessor> ThreadAllocators;
+	// Set minbatchsize to avoid wasting memory by having threads allocate a 64K block and then not use most of it
+	constexpr int32 MinSetupBatchSize = 500;
+	int32 CachedAssetsMaxIndex = CachedAssets.GetMaxIndex();
+	ParallelForWithTaskContext(TEXT("GetMutableAssetsSortedByObjectPath"), ThreadAllocators, SortDatas.Num(),
+		MinSetupBatchSize,
+		// ContextConstructor
+		[&SharedAllocator](int32 ThreadIndex, int32 NumThreads) -> UE::FLinearBlockAllocator&
+		{
+			return SharedAllocator;
+		},
+		// Body
+		[this, &SortDatas](UE::FLinearBlockAllocatorThreadAccessor& Allocator, int32 Index)
+		{
+			FSortData& Data = SortDatas[Index];
+			FSoftObjectPath AssetId = Data.AssetData->GetSoftObjectPath();
+
+			TUtf8StringBuilder<1024> PackageName(InPlace, AssetId.GetLongPackageFName());
+			Data.PackageName = ToLowerStrNDup(Allocator, PackageName.GetData(), PackageName.Len());
+			Data.AssetName = AssetId.GetAssetFName();
+			const FUtf8String& SubPath = AssetId.GetSubPathUtf8String();
+			Data.SubPath = ToLowerStrNDup(Allocator, GetData(SubPath), SubPath.Len());
+		}
+	);
+
+	auto CompareSortData = [](const FSortData& A, const FSortData& B)
+		{
+			int32 PackageNameDiff = TCString<UTF8CHAR>::Strcmp(A.PackageName, B.PackageName);
+			if (PackageNameDiff != 0)
+			{
+				return PackageNameDiff < 0;
+			}
+			int32 AssetNameDiff = A.AssetName.Compare(B.AssetName);
+			if (AssetNameDiff != 0)
+			{
+				return AssetNameDiff < 0;
+			}
+			if ((A.SubPath == nullptr) != (B.SubPath == nullptr))
+			{
+				return A.SubPath == nullptr;
+			}
+			if (A.SubPath)
+			{
+				int32 SubPathDiff = TCString<UTF8CHAR>::Strcmp(A.SubPath, B.SubPath);
+				if (SubPathDiff != 0)
+				{
+					return SubPathDiff < 0;
+				}
+			}
+			return false;
+		};
+	Algo::ParallelSort(SortDatas, CompareSortData);
+	// TODO: Temporary validation of ParallelSort, Remove after a few days
+	for (int32 Index = 0; Index < SortDatas.Num() - 1; ++Index)
+	{
+		if (CompareSortData(SortDatas[Index+1], SortDatas[Index]))
+		{
+			UE_LOG(LogAssetRegistry, Warning,
+				TEXT("Algo::ParallelSort failed to sort correctly. Falling back to Algo::Sort.\n")
+				TEXT("Failed at %d: '%s' > '%s'"),
+				Index, *SortDatas[Index].AssetData->GetSoftObjectPath().ToString(),
+				 *SortDatas[Index+1].AssetData->GetSoftObjectPath().ToString());
+			Algo::Sort(SortDatas, CompareSortData);
+			break;
+		}
+	}	
+
+	TArray<FAssetData*> Result;
+	Result.Reserve(SortDatas.Num());
+	for (const FSortData& SortData : SortDatas)
+	{
+		Result.Add(SortData.AssetData);
+	}
+	return Result;
+}
+
 bool FAssetRegistryState::Save(FArchive& OriginalAr, const FAssetRegistrySerializationOptions& Options)
 {
 	SCOPED_BOOT_TIMING("FAssetRegistryState::Save");
@@ -1869,23 +1982,12 @@ bool FAssetRegistryState::Save(FArchive& OriginalAr, const FAssetRegistrySeriali
 
 	// Write asset data first
 	{
-		TArray<TPair<FAssetData*, FSoftObjectPath>> SortedAssetsByObjectPath;
-		SortedAssetsByObjectPath.Reserve(AssetCount);
-		EnumerateAllMutableAssets([&SortedAssetsByObjectPath](FAssetData& AssetData)
-			{
-				SortedAssetsByObjectPath.Add({ &AssetData, AssetData.GetSoftObjectPath() });
-			});
-		Algo::Sort(SortedAssetsByObjectPath, [](const TPair<FAssetData*, FSoftObjectPath>& A,
-			const TPair<FAssetData*, FSoftObjectPath>& B)
-		{
-			return A.Value.LexicalLess(B.Value);
-		});
-
-		for (TPair<FAssetData*, FSoftObjectPath>& Asset : SortedAssetsByObjectPath)
+		TArray<FAssetData*> SortedAssetsByObjectPath = GetMutableAssetsSortedByObjectPath();
+		for (FAssetData* Asset : SortedAssetsByObjectPath)
 		{
 			// Hardcoding FAssetRegistryVersion::LatestVersion here so that branches can get optimized out in
 			// the forceinlined SerializeForCache
-			Asset.Key->SerializeForCache(Ar);
+			Asset->SerializeForCache(Ar);
 		}
 	}
 
