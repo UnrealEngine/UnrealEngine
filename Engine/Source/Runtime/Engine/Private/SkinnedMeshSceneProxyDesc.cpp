@@ -312,7 +312,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 		return false;
 	}
 
-	if (GetMeshDeformerInstance() != nullptr)
+	if (GetMeshDeformerInstanceForLOD(LodIdx) != nullptr)
 	{
 		// Disable skin cache if a mesh deformer is in use.
 		// Any animation buffers are expected to be owned by the MeshDeformer.
