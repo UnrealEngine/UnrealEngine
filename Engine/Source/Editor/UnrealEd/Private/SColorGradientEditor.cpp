@@ -624,6 +624,18 @@ FReply SColorGradientEditor::OnMouseButtonUp( const FGeometry& MyGeometry, const
 	return FReply::Unhandled();
 }
 
+void SColorGradientEditor::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	if (bDraggingStop == true)
+	{
+		GEditor->EndTransaction();
+		DistanceDragged = 0;
+		bDraggingStop = false;
+		CurveOwner->OnCurveChanged(CurveOwner->GetCurves());
+	}
+
+}
+
 FReply SColorGradientEditor::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
 	if ( IsEditingEnabled.Get() == true && InKeyEvent.GetKey() == EKeys::Platform_Delete )

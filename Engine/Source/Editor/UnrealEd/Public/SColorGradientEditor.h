@@ -73,6 +73,7 @@ public:
 	UNREALED_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	UNREALED_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	UNREALED_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UNREALED_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/**
 	 * Sets the curve that is being edited by this editor
