@@ -350,8 +350,8 @@ void BinScalarization(FTask Task, int4 ShadingBins, uint ThreadIndex)
 	}
 	else
 	{
-		int MaxBin;
-		while (MaxBin = max(max3(ShadingBins.x, ShadingBins.y, ShadingBins.z), ShadingBins.w), WaveActiveAnyTrue(IsValidBin(MaxBin)))
+		int MaxBin = max(max3(ShadingBins.x, ShadingBins.y, ShadingBins.z), ShadingBins.w);
+		while (WaveActiveAnyTrue(IsValidBin(MaxBin)))
 		{
 			if (bAllowInactiveLanes)
 			{
@@ -368,6 +368,7 @@ void BinScalarization(FTask Task, int4 ShadingBins, uint ThreadIndex)
 				const int VotedBin = WaveReadLaneAt(MaxBin, BitIndex);
 				Task.ProcessBin(ShadingBins, VotedBin, MaxBin, ThreadIndex);
 			}
+			MaxBin = max(max3(ShadingBins.x, ShadingBins.y, ShadingBins.z), ShadingBins.w);
 		}
 	}
 
