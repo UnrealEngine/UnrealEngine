@@ -18,6 +18,10 @@ namespace UE::MassBehavior
 {
 	struct FStateTreeDependencyBuilder;
 };
+namespace UE::Mass::SmartObject
+{
+	struct FMRUSlotsFragment;
+};
 
 USTRUCT()
 struct FMassFindSmartObjectTaskInstanceData
@@ -65,6 +69,7 @@ protected:
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FTransformFragment> EntityTransformHandle;
 	TStateTreeExternalDataHandle<FMassSmartObjectUserFragment> SmartObjectUserHandle;
+	TStateTreeExternalDataHandle<UE::Mass::SmartObject::FMRUSlotsFragment, EStateTreeExternalDataRequirement::Optional> SmartObjectMRUSlotsHandle;
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment, EStateTreeExternalDataRequirement::Optional> LocationHandle;
 
 	/** Gameplay tag query for finding matching smart objects. */

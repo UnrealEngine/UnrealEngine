@@ -6,7 +6,10 @@
 #include "MassEntityTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityHandle.h"
+#include "SmartObjectTypes.h"
 #include "MassSmartObjectTypes.generated.h"
+
+#define UE_API MASSSMARTOBJECTS_API
 
 namespace UE::Mass::Signals
 {
@@ -17,13 +20,13 @@ namespace UE::Mass::Signals
 }
 
 UENUM()
-enum class EMassSmartObjectInteractionStatus: uint8
+enum class EMassSmartObjectInteractionStatus : uint8
 {
 	Unset,
-    InProgress,			// Claimed and Behavior activated
-    BehaviorCompleted,	// Behavior is completed but task still running (not updated yet)
+	InProgress,			// Claimed and Behavior activated
+	BehaviorCompleted,	// Behavior is completed but task still running (not updated yet)
 	TaskCompleted,		// Task has been notified that behavior is completed and completes
-    Aborted				// Task and Behavior were aborted
+	Aborted				// Task and Behavior were aborted
 };
 
 /**
@@ -68,3 +71,53 @@ struct FSmartObjectMassEntityUserData
 	UPROPERTY()
 	FMassEntityHandle UserEntity;
 };
+
+namespace UE::Mass::SmartObject
+{
+
+/**
+ * Struct holding data related to a single recently used smart object slot.
+ */
+USTRUCT()
+struct FMRUSlot
+{
+	GENERATED_BODY()
+
+	static constexpr float NoCoolDown = -1.f;
+
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
+	FSmartObjectSlotHandle Slot;
+
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
+	float RemainingTime = NoCoolDown;
+};
+
+/**
+ * Struct used as a container for the most recently used slots.
+ */
+USTRUCT()
+struct FMRUSlots
+{
+	GENERATED_BODY()
+
+	void Reset()
+	{
+		NumSlots = 0;
+	}
+
+	UE_API void Push(const FSmartObjectSlotHandle& ClaimedSlot);
+	UE_API void AppendTo(TArray<FSmartObjectSlotHandle>& OutSlots) const;
+
+	/** Using a fixed maximum number of slots to use fixed inline allocation in the fragments. */
+	static constexpr uint32 MaxNumSlots = 4;
+
+	UPROPERTY(Transient)
+	FMRUSlot Slots[MaxNumSlots];
+
+	UPROPERTY(Transient)
+	uint8 NumSlots = 0;
+};
+
+} // UE::Mass::SmartObject
+
+#undef UE_API

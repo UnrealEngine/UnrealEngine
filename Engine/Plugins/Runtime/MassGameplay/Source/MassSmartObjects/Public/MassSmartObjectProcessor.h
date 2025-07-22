@@ -65,5 +65,24 @@ protected:
 
 	FMassEntityQuery EntityQuery;
 };
+namespace UE::Mass::SmartObject
+{
 
+/** Processor to decay smart object MRU slots */
+UCLASS(MinimalAPI)
+class UMRUSlotsProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMRUSlotsProcessor();
+
+protected:
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
+} // UE::Mass::SmartObject
 #undef UE_API

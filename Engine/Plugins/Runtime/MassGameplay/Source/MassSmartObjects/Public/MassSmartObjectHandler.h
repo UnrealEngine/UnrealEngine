@@ -52,6 +52,7 @@ struct FMassSmartObjectHandler
 	 * @param Location The center of the query
 	 * @return Request identifier that can be used to try claiming a result once available
 	 */
+	UE_DEPRECATED(5.7, "Use the overload taking FFindCandidatesParameters instead")
 	[[nodiscard]] UE_API FMassSmartObjectRequestID FindCandidatesAsync(const FMassEntityHandle RequestingEntity, const FGameplayTagContainer& UserTags, const FGameplayTagQuery& ActivityRequirements, const FVector& Location) const;
 
 	/**
@@ -62,7 +63,18 @@ struct FMassSmartObjectHandler
 	 * @param LaneLocation The lane location as reference for the query
 	 * @return Request identifier that can be used to try claiming a result once available
 	 */
+	UE_DEPRECATED(5.7, "Use the overload taking FFindCandidatesParameters instead")
 	[[nodiscard]] UE_API FMassSmartObjectRequestID FindCandidatesAsync(const FMassEntityHandle RequestingEntity, const FGameplayTagContainer& UserTags, const FGameplayTagQuery& ActivityRequirements, const FZoneGraphCompactLaneLocation& LaneLocation) const;
+
+	/**
+	 * Creates an async request to build a list of compatible smart objects
+	 * using the provided set of parameters. The caller must poll using the request id
+	 * to know when the reservation can be done.
+	 * @param RequestingEntity Entity requesting the candidates list
+	 * @param Parameters All parameters of the query
+	 * @return Request identifier that can be used to try claiming a result once available
+	 */
+	[[nodiscard]] UE_API FMassSmartObjectRequestID FindCandidatesAsync(const FMassEntityHandle RequestingEntity, UE::Mass::SmartObject::FFindCandidatesParameters&& Parameters) const;
 
 	/**
 	 * Provides the result of a previously created request from FindCandidatesAsync to indicate if it has been processed

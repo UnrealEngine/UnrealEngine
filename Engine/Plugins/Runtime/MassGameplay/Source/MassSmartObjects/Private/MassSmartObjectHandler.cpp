@@ -67,34 +67,69 @@ namespace UE::Mass::SmartObject
 //----------------------------------------------------------------------//
 FMassSmartObjectRequestID FMassSmartObjectHandler::FindCandidatesAsync(const FMassEntityHandle RequestingEntity, const FGameplayTagContainer& UserTags, const FGameplayTagQuery& ActivityRequirements, const FVector& Location) const
 {
-	const FMassEntityHandle ReservedEntity = ExecutionContext.GetEntityManagerChecked().ReserveEntity();
+	UE::Mass::SmartObject::FFindCandidatesParameters Parameters
+	{
+		.UserTags = UserTags,
+		.ActivityRequirements = ActivityRequirements,
+		.Location = Location
+	};
 
-	FMassSmartObjectWorldLocationRequestFragment RequestFragment;
-	RequestFragment.SearchOrigin = Location;
-	RequestFragment.RequestingEntity = RequestingEntity;
-	RequestFragment.UserTags = UserTags;
-	RequestFragment.ActivityRequirements = ActivityRequirements;
-
-	FMassSmartObjectRequestResultFragment ResultFragment;
-
-	ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, ResultFragment);
-
-	return FMassSmartObjectRequestID(ReservedEntity);
+	return FindCandidatesAsync(RequestingEntity, MoveTemp(Parameters));
 }
 
 FMassSmartObjectRequestID FMassSmartObjectHandler::FindCandidatesAsync(const FMassEntityHandle RequestingEntity, const FGameplayTagContainer& UserTags, const FGameplayTagQuery& ActivityRequirements, const FZoneGraphCompactLaneLocation& LaneLocation) const
 {
+	UE::Mass::SmartObject::FFindCandidatesParameters Parameters
+	{
+		.UserTags = UserTags,
+		.ActivityRequirements = ActivityRequirements,
+		.LaneLocation = LaneLocation
+	};
+
+	return FindCandidatesAsync(RequestingEntity, MoveTemp(Parameters));
+}
+
+FMassSmartObjectRequestID FMassSmartObjectHandler::FindCandidatesAsync(const FMassEntityHandle RequestingEntity, UE::Mass::SmartObject::FFindCandidatesParameters&& Parameters) const
+{
 	const FMassEntityHandle ReservedEntity = ExecutionContext.GetEntityManagerChecked().ReserveEntity();
-
-	FMassSmartObjectLaneLocationRequestFragment RequestFragment;
-	RequestFragment.CompactLaneLocation = LaneLocation;
-	RequestFragment.RequestingEntity = RequestingEntity;
-	RequestFragment.UserTags = UserTags;
-	RequestFragment.ActivityRequirements = ActivityRequirements;
-
 	FMassSmartObjectRequestResultFragment ResultFragment;
 
-	ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, ResultFragment);
+	if (Parameters.LaneLocation.LaneHandle.IsValid())
+	{
+		FMassSmartObjectLaneLocationRequestFragment RequestFragment;
+		RequestFragment.CompactLaneLocation = Parameters.LaneLocation;
+		RequestFragment.RequestingEntity = RequestingEntity;
+		RequestFragment.UserTags = Parameters.UserTags;
+		RequestFragment.ActivityRequirements = Parameters.ActivityRequirements;
+
+		if (Parameters.MRUSlots.NumSlots > 0)
+		{
+			UE::Mass::SmartObject::FMRUSlotsFragment MRUSlotsFragment{.Slots = Parameters.MRUSlots};
+			ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, MRUSlotsFragment, ResultFragment);
+		}
+		else
+		{
+			ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, ResultFragment);
+		}
+	}
+	else
+	{
+		FMassSmartObjectWorldLocationRequestFragment RequestFragment;
+		RequestFragment.SearchOrigin = Parameters.Location;
+		RequestFragment.RequestingEntity = RequestingEntity;
+		RequestFragment.UserTags = Parameters.UserTags;
+		RequestFragment.ActivityRequirements = Parameters.ActivityRequirements;
+
+		if (Parameters.MRUSlots.NumSlots > 0)
+		{
+			UE::Mass::SmartObject::FMRUSlotsFragment MRUSlotsFragment{ .Slots = Parameters.MRUSlots };
+			ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, MRUSlotsFragment, ResultFragment);
+		}
+		else
+		{
+			ExecutionContext.Defer().PushCommand<FMassCommandAddFragmentInstances>(ReservedEntity, RequestFragment, ResultFragment);
+		}
+	}
 
 	return FMassSmartObjectRequestID(ReservedEntity);
 }

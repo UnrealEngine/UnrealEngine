@@ -19,6 +19,10 @@ namespace UE::MassBehavior
 {
 	struct FStateTreeDependencyBuilder;
 };
+namespace UE::Mass::SmartObject
+{
+	struct FMRUSlotsFragment;
+}
 
 /**
  * Tasks to claim a smart object from search results and release it when done.
@@ -54,6 +58,7 @@ protected:
 	MASSAIBEHAVIOR_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassSmartObjectUserFragment> SmartObjectUserHandle;
+	TStateTreeExternalDataHandle<UE::Mass::SmartObject::FMRUSlotsFragment, EStateTreeExternalDataRequirement::Optional> SmartObjectMRUSlotsHandle;
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 

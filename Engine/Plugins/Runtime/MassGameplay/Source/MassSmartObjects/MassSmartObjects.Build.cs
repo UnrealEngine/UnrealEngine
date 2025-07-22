@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public MassSmartObjects(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;

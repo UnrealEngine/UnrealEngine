@@ -45,3 +45,18 @@ struct FMassSmartObjectTimedBehaviorFragment : public FMassFragment
 	UPROPERTY(Transient)
 	float UseTime = 0.f;
 };
+
+namespace UE::Mass::SmartObject
+{
+
+/** Fragment used to track most recently used slots for a given smart object user */
+USTRUCT()
+struct FMRUSlotsFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FMRUSlots Slots;
+};
+
+} //  UE::Mass::SmartObject

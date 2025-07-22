@@ -8,6 +8,7 @@
 #include "Containers/StaticArray.h"
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
+#include "MassSmartObjectTypes.h"
 #include "SmartObjectRequestTypes.h"
 #include "ZoneGraphTypes.h"
 #include "MassSmartObjectRequest.generated.h"
@@ -164,3 +165,32 @@ struct FMassSmartObjectCompletedRequestTag : public FMassTag
 {
 	GENERATED_BODY()
 };
+
+namespace UE::Mass::SmartObject
+{
+
+/**
+ * Struct used to store parameters for FindCandidatesAsync requests
+ */
+USTRUCT()
+struct FFindCandidatesParameters
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FGameplayTagContainer UserTags;
+
+	UPROPERTY(Transient)
+	FGameplayTagQuery ActivityRequirements;
+
+	UPROPERTY(Transient)
+	FZoneGraphCompactLaneLocation LaneLocation;
+
+	UPROPERTY(Transient)
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(Transient)
+	FMRUSlots MRUSlots;
+};
+
+} // UE::Mass::SmartObject

@@ -29,12 +29,14 @@ void UMassSmartObjectCandidatesFinderProcessor::ConfigureQueries(const TSharedRe
 {
 	WorldRequestQuery.AddRequirement<FMassSmartObjectWorldLocationRequestFragment>(EMassFragmentAccess::ReadOnly);
 	WorldRequestQuery.AddRequirement<FMassSmartObjectRequestResultFragment>(EMassFragmentAccess::ReadWrite);
+	WorldRequestQuery.AddRequirement<UE::Mass::SmartObject::FMRUSlotsFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	WorldRequestQuery.AddTagRequirement<FMassSmartObjectCompletedRequestTag>(EMassFragmentPresence::None);
 	WorldRequestQuery.AddSubsystemRequirement<USmartObjectSubsystem>(EMassFragmentAccess::ReadOnly);
 	WorldRequestQuery.RegisterWithProcessor(*this);
 
 	LaneRequestQuery.AddRequirement<FMassSmartObjectLaneLocationRequestFragment>(EMassFragmentAccess::ReadOnly);
 	LaneRequestQuery.AddRequirement<FMassSmartObjectRequestResultFragment>(EMassFragmentAccess::ReadWrite);
+	LaneRequestQuery.AddRequirement<UE::Mass::SmartObject::FMRUSlotsFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	LaneRequestQuery.AddTagRequirement<FMassSmartObjectCompletedRequestTag>(EMassFragmentPresence::None);
 	LaneRequestQuery.AddSubsystemRequirement<UZoneGraphSubsystem>(EMassFragmentAccess::ReadOnly);
 	LaneRequestQuery.AddSubsystemRequirement<USmartObjectSubsystem>(EMassFragmentAccess::ReadOnly);
@@ -96,6 +98,7 @@ void UMassSmartObjectCandidatesFinderProcessor::Execute(FMassEntityManager& Enti
 		EntitiesToSignal.Reserve(EntitiesToSignal.Num() + NumEntities);
 
 		const TConstArrayView<FMassSmartObjectWorldLocationRequestFragment> RequestList = Context.GetFragmentView<FMassSmartObjectWorldLocationRequestFragment>();
+		const TConstArrayView<UE::Mass::SmartObject::FMRUSlotsFragment> MRUSlotsList = Context.GetFragmentView<UE::Mass::SmartObject::FMRUSlotsFragment>();
 		const TArrayView<FMassSmartObjectRequestResultFragment> ResultList = Context.GetMutableFragmentView<FMassSmartObjectRequestResultFragment>();
 
 		TArray<FSmartObjectRequestResult> QueryResults;
@@ -129,8 +132,29 @@ void UMassSmartObjectCandidatesFinderProcessor::Execute(FMassEntityManager& Enti
 			SmartObjectSubsystem.FindSmartObjects(FSmartObjectRequest(SearchBounds, Filter), QueryResults);
 
 			SortedCandidateSlots.Reset(QueryResults.Num());
+
+			// Gather MRU slots to ignore if the settings are set to use them
+			TArray<FSmartObjectSlotHandle> SlotsToIgnore;
+			if (MRUSlotsList.Num() > 0)
+			{
+				MRUSlotsList[EntityIt].Slots.AppendTo(SlotsToIgnore);
+
+				const UE::Mass::SmartObject::FMRUSlots& Slots = MRUSlotsList[EntityIt].Slots;
+				SlotsToIgnore.Reserve(Slots.NumSlots);
+
+				for (int32 SlotIndex = Slots.NumSlots - 1; SlotIndex >= 0; SlotIndex--)
+				{
+					SlotsToIgnore.Push(Slots.Slots[SlotIndex].Slot);
+				}
+			}
+
 			for (const FSmartObjectRequestResult& QueryResult : QueryResults)
 			{
+				if (SlotsToIgnore.Contains(QueryResult.SlotHandle))
+				{
+					continue;
+				}
+
 				const FVector SlotLocation = SmartObjectSubsystem.GetSlotLocation(QueryResult.SlotHandle).GetValue();
 				SortedCandidateSlots.Emplace(QueryResult, UE_REAL_TO_FLOAT_CLAMPED_MAX(FVector::DistSquared(SearchOrigin, SlotLocation)));
 
@@ -170,6 +194,7 @@ void UMassSmartObjectCandidatesFinderProcessor::Execute(FMassEntityManager& Enti
 
 			TConstArrayView<FMassSmartObjectLaneLocationRequestFragment> RequestList = Context.GetFragmentView<FMassSmartObjectLaneLocationRequestFragment>();
 			TArrayView<FMassSmartObjectRequestResultFragment> ResultList = Context.GetMutableFragmentView<FMassSmartObjectRequestResultFragment>();
+			const TConstArrayView<UE::Mass::SmartObject::FMRUSlotsFragment> MRUSlotsList = Context.GetFragmentView<UE::Mass::SmartObject::FMRUSlotsFragment>();
 
 			// Cache latest used data since request are most of the time on the same zone graph
 			FZoneGraphDataHandle LastUsedDataHandle;
@@ -263,8 +288,20 @@ void UMassSmartObjectCandidatesFinderProcessor::Execute(FMassEntityManager& Enti
 						continue;
 					}
 
+					// Gather MRU slots to ignore if the settings are set to use them
+					TArray<FSmartObjectSlotHandle> SlotsToIgnore;
+					if (MRUSlotsList.Num() > 0)
+					{
+						MRUSlotsList[EntityIt].Slots.AppendTo(SlotsToIgnore);
+					}
+
 					for (FSmartObjectSlotHandle SlotHandle : SlotHandles)
 					{
+						if (SlotsToIgnore.Contains(SlotHandle))
+						{
+							continue;
+						}
+
 						Result.Candidates.Slots[Result.Candidates.NumSlots++] = FSmartObjectCandidateSlot(FSmartObjectRequestResult(Handle, SlotHandle), Cost);
 
 #if WITH_MASSGAMEPLAY_DEBUG
@@ -381,6 +418,7 @@ void UMassSmartObjectTimedBehaviorProcessor::Execute(FMassEntityManager& EntityM
 	}
 }
 
+
 //----------------------------------------------------------------------//
 //  UMassSmartObjectUserFragmentDeinitializer
 //----------------------------------------------------------------------//
@@ -411,3 +449,58 @@ void UMassSmartObjectUserFragmentDeinitializer::Execute(FMassEntityManager& Enti
 			}
 		});
 }
+
+namespace UE::Mass::SmartObject
+{
+
+//----------------------------------------------------------------------//
+// UMRUSlotsProcessor
+//----------------------------------------------------------------------//
+void UMRUSlotsProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FMassSmartObjectUserFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMRUSlotsFragment>(EMassFragmentAccess::ReadWrite);
+}
+
+UMRUSlotsProcessor::UMRUSlotsProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionOrder.ExecuteInGroup = ProcessorGroupNames::SyncWorldToMass;
+}
+
+void UMRUSlotsProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(UMassProcessor_SmartObjecMRUSlots);
+
+	const UMassSmartObjectSettings* Settings = GetDefault<UMassSmartObjectSettings>();
+	if (Settings && Settings->bUseCooldownForMRUSlots == false)
+	{
+		return;
+	}
+
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+	{
+		const float DT = Context.GetDeltaTimeSeconds();
+		const TArrayView<FMRUSlotsFragment> MRUsList = Context.GetMutableFragmentView<FMRUSlotsFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			FMRUSlotsFragment& MRUs = MRUsList[EntityIt];
+			FMRUSlots UpdatedSlots;
+			for (int32 Index = MRUs.Slots.NumSlots - 1; Index >= 0; Index--)
+			{
+				float& Time = MRUs.Slots.Slots[Index].RemainingTime;
+				Time = FMath::Max(Time - DT, 0.0f);
+				if (Time > 0.f)
+				{
+					UpdatedSlots.Slots[UpdatedSlots.NumSlots] = MRUs.Slots.Slots[Index];
+					UpdatedSlots.NumSlots++;
+				}
+			}
+
+			MRUs.Slots = MoveTemp(UpdatedSlots);
+		}
+	});
+}
+
+} // UE::Mass::SmartObject
