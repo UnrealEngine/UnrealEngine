@@ -32,7 +32,7 @@ AGameStateBase::AGameStateBase(const FObjectInitializer& ObjectInitializer)
 	// may end up deleting the new PlayerStates they had just spawned.
 	bNetLoadOnClient = false;
 
-	// Default to every few seconds.
+	// Default to every 100 ms
 	ServerWorldTimeSecondsUpdateFrequency = 0.1f;
 
 	SumServerWorldTimeSecondsDelta = 0.0;
@@ -161,24 +161,6 @@ void AGameStateBase::UpdateServerTimeSeconds()
 	}
 }
 
-void AGameStateBase::OnRep_ReplicatedWorldTimeSeconds()
-{
-	UWorld* World = GetWorld();
-	if (World)
-	{
-		const UDemoNetDriver* DemoNetDriver = World ? World->GetDemoNetDriver() : nullptr;
-
-		// Support old replays.
-		if (DemoNetDriver && DemoNetDriver->IsPlaying() && (DemoNetDriver->GetPlaybackEngineNetworkProtocolVersion() < FEngineNetworkCustomVersion::GameStateReplicatedTimeAsDouble))
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			ReplicatedWorldTimeSecondsDouble = ReplicatedWorldTimeSeconds;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			OnRep_ReplicatedWorldTimeSecondsDouble();
-		}
-	}
-}
-
 void AGameStateBase::OnRep_ReplicatedWorldTimeSecondsDouble()
 {
 	UWorld* World = GetWorld();
@@ -276,10 +258,6 @@ void AGameStateBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// ReplicatedWorldTimeSeconds is still 'replicated' to support old replays, however this variable does not change value on the server now and is never dirtyed.
-	DOREPLIFETIME_WITH_PARAMS_FAST(AGameStateBase, ReplicatedWorldTimeSeconds, Params);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DOREPLIFETIME( AGameStateBase, bReplicatedHasBegunPlay );
 }

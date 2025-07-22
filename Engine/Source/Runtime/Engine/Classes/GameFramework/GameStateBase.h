@@ -143,19 +143,10 @@ protected:
 	ENGINE_API virtual void UpdateServerTimeSeconds();
 
 	/** Allows clients to calculate ServerWorldTimeSecondsDelta */
-	UE_DEPRECATED(5.2, "OnRep_ReplicatedWorldTimeSeconds() is deprecated. Use OnRep_ReplicatedWorldTimeSecondsDouble().")
-	UFUNCTION()
-	ENGINE_API virtual void OnRep_ReplicatedWorldTimeSeconds() final;
-
-	/** Allows clients to calculate ServerWorldTimeSecondsDelta */
 	UFUNCTION()
 	ENGINE_API virtual void OnRep_ReplicatedWorldTimeSecondsDouble();
 
 	/** Server TimeSeconds. Useful for syncing up animation and gameplay. */
-	UE_DEPRECATED(5.2, "ReplicatedWorldTimeSeconds is deprecated. Use ReplicatedWorldTimeSecondsDouble.")
-	UPROPERTY(Transient, ReplicatedUsing=OnRep_ReplicatedWorldTimeSeconds)
-	float ReplicatedWorldTimeSeconds;
-
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_ReplicatedWorldTimeSecondsDouble)
 	double ReplicatedWorldTimeSecondsDouble;
 
@@ -163,7 +154,7 @@ protected:
 	UPROPERTY(Transient)
 	float ServerWorldTimeSecondsDelta;
 
-	/** Frequency that the server updates the replicated TimeSeconds from the world. Set to zero to disable periodic updates. */
+	/** How often the server updates the replicated TimeSeconds from the world. Values mean "update every X seconds", so 0.5 means update every half second. Set to zero to disable periodic updates. */
 	UPROPERTY(EditDefaultsOnly, Category=GameState)
 	float ServerWorldTimeSecondsUpdateFrequency;
 
