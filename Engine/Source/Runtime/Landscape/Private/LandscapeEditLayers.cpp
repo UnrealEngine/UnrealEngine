@@ -4156,13 +4156,13 @@ void ALandscape::PrintLayersDebugTextureResource(const FString& InContext, FText
 
 bool ALandscape::PrepareTextureResourcesLimited(bool bInWaitForStreaming)
 {
-	// Rate-limit to once per frame
-	if (GFrameNumber != LastPrepareTextureResourcesCalled)
+	// Rate-limit to once per frame.  Note that commandlets don't advance the frame counter.
+	if (GFrameNumber != LastPrepareTextureResourcesCalled || IsRunningCommandlet())
 	{
 		LastPrepareTextureResourcesCalled = GFrameNumber;
-		return PrepareTextureResources(bInWaitForStreaming);
+		bLastPrepareTextureResourcesResult = PrepareTextureResources(bInWaitForStreaming);
 	}
-	return true;
+	return bLastPrepareTextureResourcesResult;
 }
 
 bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)

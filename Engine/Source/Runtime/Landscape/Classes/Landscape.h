@@ -827,6 +827,7 @@ private:
 
 	uint32 LastFlushedLayerUpdateFrame = 0;
 	uint32 LastPrepareTextureResourcesCalled = 0;
+	bool bLastPrepareTextureResourcesResult = false;
 	bool bHasWarnedAboutInvalidShadingModel = false;
 
 	// Counter to detect re-entrance
