@@ -151,7 +151,8 @@ void DoSimplifyMesh(
 	bool bTargetIsTriCount,
 	int32 TargetCount,
 	FMeshProjectionTarget* ProjectionTarget = nullptr,
-	double GeometricTolerance = 0)
+	double GeometricTolerance = -1 // Note: Values < 0 will skip using GeometricTolerance
+)
 {
 	SimplificationType Simplifier(&EditMesh);
 
@@ -189,7 +190,7 @@ void DoSimplifyMesh(
 		Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
 	}
 
-	if ( ProjectionTarget != nullptr && GeometricTolerance > 0)
+	if ( ProjectionTarget != nullptr && GeometricTolerance >= 0)
 	{
 		Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
 		Simplifier.GeometricErrorTolerance = GeometricTolerance;
