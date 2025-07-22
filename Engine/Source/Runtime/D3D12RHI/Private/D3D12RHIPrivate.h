@@ -177,6 +177,12 @@ public:
 	// Main crash function for handling D3D API errors
 	void HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* Device, bool bCreatingTextures, const TCHAR* Message);
 
+#if WITH_RHI_BREADCRUMBS
+	// Prints the active breadcrumb tree to the log.
+	// Can only be called on the interrupt thread.
+	void DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity Verbosity);
+#endif
+
 private:
 	// Calls OutputGpuCrashReport, and also forces a quit.
 	void TerminateOnGPUCrash();

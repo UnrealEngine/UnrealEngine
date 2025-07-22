@@ -819,6 +819,55 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 #endif // !PLATFORM_WINDOWS
 }
 
+#if WITH_RHI_BREADCRUMBS
+void FD3D12DynamicRHI::DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity Verbosity)
+{
+	check(IsInInterruptThread());
+
+	if (UE::RHI::UseGPUCrashBreadcrumbs())
+	{
+		TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
+		FRHIBreadcrumbState BreadcrumbState;
+
+		ForEachQueue([&](FD3D12Queue& Queue)
+		{
+			if (!Queue.DiagnosticBuffer)
+				return;
+
+			uint32 const DeviceIndex = Queue.Device->GetGPUIndex();
+
+			ERHIPipeline Pipeline;
+			switch (Queue.QueueType)
+			{
+			default: return; // Skip pipelines that the RHI doesn't handle
+			case ED3D12QueueType::Direct: Pipeline = ERHIPipeline::Graphics; break;
+			case ED3D12QueueType::Async: Pipeline = ERHIPipeline::AsyncCompute; break;
+			}
+
+			TArray<FRHIBreadcrumbRange>& Ranges = QueueRanges.Add({ DeviceIndex, Pipeline });
+
+			// Extract the breadcrumb ranges for the payloads still in the interrupt queue.
+			for (FD3D12Payload* Payload : Queue.PendingInterrupt)
+			{
+				if (Payload->BreadcrumbRange)
+				{
+					Ranges.AddUnique(Payload->BreadcrumbRange);
+				}
+			}
+
+			BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = Queue.DiagnosticBuffer->ReadMarkerOut();
+			BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = Queue.DiagnosticBuffer->ReadMarkerIn();
+		});
+
+		// Traverse the breadcrumb tree and log active GPU work
+		if (!QueueRanges.IsEmpty())
+		{
+			BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges, Verbosity);
+		}
+	}
+}
+#endif // WITH_RHI_BREADCRUMBS
+
 void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 {
 	// Mark critical and gpu crash
@@ -846,80 +895,33 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 		UE_LOG(LogD3D12RHI, Error, TEXT("GPU crash detected:%s\r\n"), *RemovedReasons);
 	}
 
-	// Log RHI breadcrumb data and shader asserts / prints
+
+	// Log shader asserts / prints
 	{
-#if WITH_RHI_BREADCRUMBS
-		TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
-		FRHIBreadcrumbState BreadcrumbState;
-#endif
 		FString ShaderDiagnostics;
-
-		for (uint32 DeviceIndex = 0; DeviceIndex < GNumExplicitGPUsForRendering; ++DeviceIndex)
+		ForEachQueue([&](FD3D12Queue& Queue)
 		{
-			FD3D12Device* Device = GetAdapter().GetDevices()[DeviceIndex];
-			for (int32 QueueIndex = 0; QueueIndex < Device->GetQueues().Num(); ++QueueIndex)
-			{
-				FD3D12Queue& Queue = Device->GetQueues()[QueueIndex];
+			if (!Queue.DiagnosticBuffer)
+				return;
 
-				if (!Queue.DiagnosticBuffer)
-					continue;
-
-				const TCHAR* QueueName = GetD3DCommandQueueTypeName(ED3D12QueueType(QueueIndex));
-
-				ShaderDiagnostics += Queue.DiagnosticBuffer->GetShaderDiagnosticMessages(DeviceIndex, QueueIndex, QueueName);
-
-#if WITH_RHI_BREADCRUMBS
-				// Don't collect breadcrumb ranges if we don't have breadcrumbs enabled. The breadcrumbs
-				// will not have meaningful GPU state information because GPU markers are not written.
-				if (UE::RHI::UseGPUCrashBreadcrumbs())
-				{
-					ERHIPipeline Pipeline;
-					switch (Queue.QueueType)
-					{
-						default: continue; // Skip pipelines that the RHI doesn't handle
-						case ED3D12QueueType::Direct: Pipeline = ERHIPipeline::Graphics; break;
-						case ED3D12QueueType::Async: Pipeline = ERHIPipeline::AsyncCompute; break;
-					}
-
-					TArray<FRHIBreadcrumbRange>& Ranges = QueueRanges.Add({ DeviceIndex, Pipeline });
-
-					// Pull all incomplete payloads from the pending interrupt queue.
-					TArray<FD3D12Payload*> Payloads;
-					{
-						FD3D12Payload* Payload;
-						while (Queue.PendingInterrupt.Dequeue(Payload))
-							Payloads.Add(Payload);
-					}
-
-					// Extract the breadcrumb ranges for these payloads.
-					for (FD3D12Payload* Payload : Payloads)
-					{
-						if (Payload->BreadcrumbRange)
-						{
-							Ranges.AddUnique(Payload->BreadcrumbRange);
-						}
-					}
-
-					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = Queue.DiagnosticBuffer->ReadMarkerOut();
-					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = Queue.DiagnosticBuffer->ReadMarkerIn();
-				}
-#endif
-			}
-		}
-
-#if WITH_RHI_BREADCRUMBS
-		// Traverse the breadcrumb tree and log active GPU work
-		if (!QueueRanges.IsEmpty())
-		{
-			BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges);
-		}
-#endif // WITH_RHI_BREADCRUMBS
+			ShaderDiagnostics += Queue.DiagnosticBuffer->GetShaderDiagnosticMessages(Queue.Device->GetGPUIndex(), Queue.QueueIndex, GetD3DCommandQueueTypeName(Queue.QueueType));
+		});
 
 		if (!ShaderDiagnostics.IsEmpty())
 		{
 			UE_LOG(LogD3D12RHI, Error, TEXT("Shader diagnostic messages and asserts:%s\r\n"), *ShaderDiagnostics);
 		}
 	}
+
+#if WITH_RHI_BREADCRUMBS
+	//
+	// Log RHI breadcrumb data
+	// 
+	// Don't collect breadcrumb ranges if we don't have breadcrumbs enabled. The breadcrumbs
+	// will not have meaningful GPU state information because GPU markers are not written.
+	//
+	DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity::Error);
+#endif
 
 #if NV_AFTERMATH
 	TArray<UE::RHICore::Nvidia::Aftermath::FCrashResult> AftermathResults;

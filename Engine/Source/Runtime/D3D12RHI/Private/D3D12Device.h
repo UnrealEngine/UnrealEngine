@@ -19,6 +19,8 @@ D3D12Device.h: D3D12 Device Interfaces
 #include "D3D12GPUProfiler.h"
 
 #include "Containers/LruCache.h"
+#include "Containers/SpscQueue.h"
+#include "Containers/MpscQueue.h"
 
 class FD3D12Device;
 class FD3D12DynamicRHI;
@@ -103,6 +105,7 @@ class FD3D12Queue final
 public:
 	FD3D12Device* const Device;
 	ED3D12QueueType const QueueType;
+	int32 const QueueIndex;
 
 	// The underlying D3D queue object
 	TRefCountPtr<ID3D12CommandQueue> D3DCommandQueue;
@@ -110,16 +113,8 @@ public:
 	// A single D3D fence to manage completion of work on this queue
 	FD3D12Fence Fence;
 
-	struct : public TQueue<FD3D12Payload*, EQueueMode::Mpsc>
-	{
-		FD3D12Payload* Peek()
-		{
-			if (FD3D12Payload** Result = TQueue::Peek())
-				return *Result;
-
-			return nullptr;
-		}		
-	} PendingSubmission, PendingInterrupt;
+	TMpscQueue<FD3D12Payload*> PendingSubmission;
+	TSpscQueue<FD3D12Payload*> PendingInterrupt;
 
 	FD3D12Payload*          PayloadToSubmit  = nullptr;
 	FD3D12CommandAllocator* BarrierAllocator = nullptr;
@@ -162,7 +157,7 @@ public:
 #endif
 	);
 
-	FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType);
+	FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex);
 	~FD3D12Queue();
 
 #if RHI_NEW_GPU_PROFILER

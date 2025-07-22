@@ -430,9 +430,11 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 			while (true)
 			{
 				{
-					FD3D12Payload* Payload = CurrentQueue.PendingSubmission.Peek();
-					if (!Payload)
+					FD3D12Payload** PayloadPtr = CurrentQueue.PendingSubmission.Peek();
+					if (!PayloadPtr)
 						return;
+
+					FD3D12Payload* Payload = *PayloadPtr;
 
 					// Accumulate the list of fences to await, and their maximum values
 					while (Payload->SyncPointsToWait.Index < Payload->SyncPointsToWait.Num())
@@ -460,7 +462,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 				
 					// All necessary sync points have been resolved.
 					Payload->SyncPointsToWait = {};
-					CurrentQueue.PendingSubmission.Pop();
+					CurrentQueue.PendingSubmission.Dequeue();
 					bProgress = true;
 
 					check(!CurrentQueue.PayloadToSubmit);
@@ -1138,8 +1140,10 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 	FProcessResult Result;
 	ForEachQueue([&](FD3D12Queue& CurrentQueue)
 	{
-		while (FD3D12Payload* Payload = CurrentQueue.PendingInterrupt.Peek())
+		while (FD3D12Payload** PayloadPtr = CurrentQueue.PendingInterrupt.Peek())
 		{
+			FD3D12Payload* Payload = *PayloadPtr;
+
 			if (!Payload->bSubmitted)
 				break;
 
@@ -1207,7 +1211,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 
 			// At this point, the current command list has completed on the GPU.
 			CurrentQueue.Fence.bInterruptAwaited = false;
-			CurrentQueue.PendingInterrupt.Pop();
+			CurrentQueue.PendingInterrupt.Dequeue();
 			Result.Status |= EQueueStatus::Processed;
 
 			// Resolve query results

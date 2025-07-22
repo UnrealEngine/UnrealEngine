@@ -40,9 +40,10 @@ FD3D12Timing::FD3D12Timing(FD3D12Queue& Queue)
 #endif
 {}
 
-FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType)
+FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex)
 	: Device(Device)
 	, QueueType(QueueType)
+	, QueueIndex(QueueIndex)
 	, Fence(this)
 	, BarrierTimestamps(Device, QueueType, D3D12_QUERY_TYPE_TIMESTAMP)
 	, bSupportsTileMapping(FD3D12DynamicRHI::GetD3DRHI()->QueueSupportsTileMapping(QueueType))
@@ -129,9 +130,9 @@ FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 		OfflineDescriptorManagers.Emplace(this, (ERHIDescriptorHeapType)HeapType);
 	}
 
-	for (uint32 QueueType = 0; QueueType < (uint32)ED3D12QueueType::Count; ++QueueType)
+	for (uint32 QueueIndex = 0; QueueIndex < (uint32)ED3D12QueueType::Count; ++QueueIndex)
 	{
-		Queues.Emplace(this, (ED3D12QueueType)QueueType);
+		Queues.Emplace(this, (ED3D12QueueType)QueueIndex, QueueIndex);
 	}
 
 	// Some hardware is not capable of running tile mapping operations on all queue types.

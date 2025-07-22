@@ -120,7 +120,7 @@ RHI_API void FRHIBreadcrumbNode::WriteCrashData(struct FCrashContextExtendedWrit
 	UE_LOG(LogRHI, Error, TEXT("%s"), String);
 }
 
-RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges) const
+RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges, EVerbosity Verbosity) const
 {
 	FRHIBreadcrumb::FBuffer Buffer;
 	FGPUBreadcrumbCrashData CrashData(TEXT("RHI"));
@@ -336,7 +336,14 @@ RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FR
 	{
 		FGenericCrashContext::SetGPUBreadcrumbs(MoveTemp(CrashData));
 	}
-	UE_LOG(LogRHI, Error, TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree);
+
+	switch (Verbosity)
+	{
+	case EVerbosity::Log    : UE_LOG(LogRHI, Log    , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break; 
+	case EVerbosity::Warning: UE_LOG(LogRHI, Warning, TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
+	case EVerbosity::Error  : UE_LOG(LogRHI, Error  , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
+	}
+	
 }
 
 #endif // WITH_ADDITIONAL_CRASH_CONTEXTS

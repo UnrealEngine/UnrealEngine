@@ -939,6 +939,10 @@ void FD3D12DynamicRHI::HandleGpuTimeout(FD3D12Payload* Payload, double SecondsSi
 		, GetD3DCommandQueueTypeName(Payload->Queue.QueueType)
 		, SecondsSinceSubmission
 	);
+
+#if WITH_RHI_BREADCRUMBS
+	DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity::Warning);
+#endif
 }
 
 void FD3D12DynamicRHI::SetupD3D12Debug()

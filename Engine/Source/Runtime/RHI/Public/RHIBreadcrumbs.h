@@ -223,7 +223,14 @@ namespace UE::RHI::GPUProfiler
 			}
 		};
 
-		RHI_API void DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges) const;
+		enum EVerbosity
+		{
+			Log,
+			Warning,
+			Error
+		};
+
+		RHI_API void DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges, EVerbosity Verbosity = EVerbosity::Error) const;
 	};
 
 	struct FRHIBreadcrumbNode
