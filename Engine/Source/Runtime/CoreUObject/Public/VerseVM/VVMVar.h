@@ -101,6 +101,8 @@ struct VVar : VHeapValue
 		return RareData && RareData->AnyAwaitTask(F);
 	}
 
+	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
+
 private:
 	VRestValue Value;
 	TWriteBarrier<VVarRareData> RareData;

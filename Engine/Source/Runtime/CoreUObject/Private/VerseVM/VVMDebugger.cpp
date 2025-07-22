@@ -78,14 +78,14 @@ void Debugger::ForEachStackFrame(
 			}
 
 			uint32 BytecodeOffset = Frame->Procedure->BytecodeOffset(*CurrentOp);
-			for (FRegisterName *Reg = Frame->Procedure->GetRegisterNamesBegin(), *Last = Frame->Procedure->GetRegisterNamesEnd(); Reg != Last; ++Reg)
+			for (FRegisterName *I = Frame->Procedure->GetRegisterNamesBegin(), *Last = Frame->Procedure->GetRegisterNamesEnd(); I != Last; ++I)
 			{
-				VValue RegValue;
-				if (Reg->LiveRange.Contains(BytecodeOffset))
+				VValue RegisterValue;
+				if (I->LiveRange.Contains(BytecodeOffset))
 				{
-					RegValue = Frame->Registers[Reg->Index.Index].Get(Context);
+					RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
 				}
-				Registers.Emplace(Reg->Name, RegValue);
+				Registers.Emplace(I->Name, RegisterValue);
 			}
 
 			FFrame DebuggerFrame{Context, *Frame->Procedure->Name, FilePath, ::MoveTemp(Registers)};

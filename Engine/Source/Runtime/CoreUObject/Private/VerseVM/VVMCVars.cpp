@@ -10,7 +10,11 @@ TAutoConsoleVariable<bool> CVarTraceExecution(TEXT("verse.TraceExecution"), fals
 TAutoConsoleVariable<bool> CVarSingleStepTraceExecution(TEXT("verse.SingleStepTraceExecution"), false, TEXT("When true, require input from stdin before continuing to the next bytecode."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecode(TEXT("verse.DumpBytecode"), false, TEXT("When true, dump bytecode of all functions."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG(TEXT("verse.DumpBytecodeAsCFG"), false, TEXT("When true, bytecode dumps as a CFG with liveness info.\n"), ECVF_Default);
-TAutoConsoleVariable<bool> CVarDoBytecodeRegisterAllocation(TEXT("verse.DoBytecodeRegisterAllocation"), false, TEXT("When true, run register allocation over bytecode.\n"), ECVF_Default);
+TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
+	TEXT("verse.BytecodeRegisterAllocation"),
+	static_cast<int32>(BytecodeRegisterAllocation::SetLiveRanges),
+	TEXT("When 2, run register allocation over bytecode.  When 1, still set register live ranges based on liveness.  Otherwise, set live ranges to entire procedure.\n"),
+	ECVF_Default);
 TAutoConsoleVariable<float> CVarUObjectProbability(TEXT("verse.UObjectProbablity"), 0.0f, TEXT("Probability (0.0..1.0) that we substitute VObjects with UObjects upon creation (for testing only)."), ECVF_Default);
 FRandomStream RandomUObjectProbability{42}; // Constant seed so sequence is deterministic
 

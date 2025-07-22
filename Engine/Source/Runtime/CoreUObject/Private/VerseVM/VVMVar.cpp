@@ -122,6 +122,20 @@ void VVar::SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredA
 	}
 }
 
+void VVar::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor)
+{
+	if (Value.IsRoot())
+	{
+		return;
+	}
+	VCell* Cell = Value.Get(Context).ExtractCell();
+	if (!Cell)
+	{
+		return;
+	}
+	Cell->VisitMembers(Context, Visitor);
+}
+
 void VVar::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));

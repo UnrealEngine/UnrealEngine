@@ -107,20 +107,31 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		FixupLabel(UnwindEdge->OnUnwind, LabelOffsetOffset);
 	}
 
-	if (bEnableRegisterAllocation && CVarDoBytecodeRegisterAllocation.GetValueOnAnyThread())
+	if (bEnableRegisterAllocation && CVarBytecodeRegisterAllocation.GetValueOnAnyThread() == BytecodeRegisterAllocation::AllocateRegisters)
 	{
 		BytecodeAnalysis::AllocateRegisters(Procedure);
 	}
 	else
 	{
-		TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
-		TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
-		TArray<BytecodeAnalysis::FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
-		FRegisterIndex PinnedEnd = FRegisterIndex{FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters};
 		uint32 LastBytecodeOffset = Procedure.BytecodeOffset(BitCast<uint8*>(Procedure.GetOpsEnd()) - 1);
-		for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
+		BytecodeAnalysis::FLiveRange TopLiveRange{0, LastBytecodeOffset};
+		if (CVarBytecodeRegisterAllocation.GetValueOnAnyThread() == BytecodeRegisterAllocation::SetLiveRanges)
 		{
-			RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? BytecodeAnalysis::FLiveRange{0, LastBytecodeOffset} : LiveRanges[RegisterName->Index.Index];
+			TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
+			TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
+			TArray<BytecodeAnalysis::FLiveRange> LiveRanges = BytecodeAnalysis::ComputeLiveRanges(Procedure, *Liveness);
+			FRegisterIndex PinnedEnd = FRegisterIndex{FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters};
+			for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
+			{
+				RegisterName->LiveRange = RegisterName->Index < PinnedEnd ? TopLiveRange : LiveRanges[RegisterName->Index.Index];
+			}
+		}
+		else
+		{
+			for (FRegisterName* RegisterName = Procedure.GetRegisterNamesBegin(); RegisterName != Procedure.GetRegisterNamesEnd(); ++RegisterName)
+			{
+				RegisterName->LiveRange = TopLiveRange;
+			}
 		}
 	}
 
