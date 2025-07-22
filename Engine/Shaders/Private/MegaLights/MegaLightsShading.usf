@@ -196,11 +196,9 @@ void ShadeLightSamplesCS(
 
 			if (Material.Depth > 0.0f && Material.IsValid())
 			{
-				DiffuseLighting = 0.0f;
-				SpecularLighting = 0.0f;
-
 				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 				float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+				bool bValidPixel = true;
 
 #if	DOWNSAMPLE_FACTOR == 2
 				// Prepare weights for upsampling
@@ -261,6 +259,7 @@ void ShadeLightSamplesCS(
 					InterpolationWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(1, 1)) ? InterpolationWeights.w : 0.0f;
 
 					DownsampledScreenWeights = InterpolationWeights;
+					bValidPixel = dot(DownsampledScreenWeights, 1.0f) >= 0.01f;
 				}
 
 				const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
@@ -289,116 +288,122 @@ void ShadeLightSamplesCS(
 				uint2 DownsampledScreenCoord = ScreenCoord;
 #endif
 
-				// Load samples into registers
-				uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D];
-				uint PackedTransmittanceMasks[NUM_SAMPLES_PER_PIXEL_1D];
-				for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+				if (bValidPixel)
 				{
-					uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
-					PackedLightSamples[SampleIndex] = LightSamples[LightSampleCoord];
-					#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
-					PackedTransmittanceMasks[SampleIndex] = HairTransmittanceMaskTexture[LightSampleCoord];
-					#endif
-				}
+					DiffuseLighting = 0.0f;
+					SpecularLighting = 0.0f;
 
-				uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
-				FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
-
-				while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
-				{
-					uint LocalLightIndex = NextLocalLightIndex;
-					NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
-
-					float SampleWeight = 0.0f;
-					uint ValidSampleMask = 0;
-					AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask, DebugContext);
-
-					// Normalize weight by a number of samples taken
-					SampleWeight /= float(NUM_SAMPLES_PER_PIXEL_1D);
-
-					SampleWeight = min(SampleWeight, MaxShadingWeight);
-
-					const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
-					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-
-					if ((Material.LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)
+					// Load samples into registers
+					uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D];
+					uint PackedTransmittanceMasks[NUM_SAMPLES_PER_PIXEL_1D];
+					for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 					{
-						if (UseLightFunctionAtlas == 0)
-						{
-							LightData.LightFunctionAtlasLightIndex = 0;
-						}
+						uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
+						PackedLightSamples[SampleIndex] = LightSamples[LightSampleCoord];
+						#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+						PackedTransmittanceMasks[SampleIndex] = HairTransmittanceMaskTexture[LightSampleCoord];
+						#endif
+					}
 
-						if (UseIESProfiles == 0)
-						{
-							LightData.IESAtlasIndex = -1;
-						}
-						
-						if (!IsRectLightTileType(TILE_TYPE))
-						{
-							LightData.bRectLight = false;
-						}
+					uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
+					FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
 
-						if (!IsTexturedLightTileType(TILE_TYPE))
-						{
-							LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
-						}
-						
-						if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
-						{
-							SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-						}
+					while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
+					{
+						uint LocalLightIndex = NextLocalLightIndex;
+						NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 
-						if (DebugContext.bIsActive)
-						{
-							Newline(DebugContext);
-							Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-							Print(DebugContext, SampleWeight, FontValue);
-						}
+						float SampleWeight = 0.0f;
+						uint ValidSampleMask = 0;
+						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask, DebugContext);
 
-						if (SampleWeight > 0.0f)
-						{
-							float4 LightAttenuation = 1.0f;
-							float Dither = 0.5f;
-							float SurfaceShadow = 1;
-							float AmbientOcclusion = ScreenSpaceAO;
-							LightData.ShadowedBits = 0;
+						// Normalize weight by a number of samples taken
+						SampleWeight /= float(NUM_SAMPLES_PER_PIXEL_1D);
 
-							#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
-							for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+						SampleWeight = min(SampleWeight, MaxShadingWeight);
+
+						const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
+						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+
+						if ((Material.LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)
+						{
+							if (UseLightFunctionAtlas == 0)
 							{
-								if ((ValidSampleMask & (1u << SampleIndex)) != 0)
-								{
-									const FHairTransmittanceMask HairTransmittanceMask = UnpackTransmittanceMask(PackedTransmittanceMasks[SampleIndex]); // TODO_HAIR_ML: handle multi light per pixel 
-									LightData.HairTransmittance = GetTransmittanceDataFromTransmitttanceMask(LightData, Material, HairTransmittanceMask, TranslatedWorldPosition, CameraVector);
-									break;
-								}
+								LightData.LightFunctionAtlasLightIndex = 0;
 							}
-							#endif
 
-							FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
-								TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
-								LightData, LightAttenuation, Dither, ScreenCoord, 
-								SurfaceShadow);
+							if (UseIESProfiles == 0)
+							{
+								LightData.IESAtlasIndex = -1;
+							}
+						
+							if (!IsRectLightTileType(TILE_TYPE))
+							{
+								LightData.bRectLight = false;
+							}
 
-							DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
-							SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
+							if (!IsTexturedLightTileType(TILE_TYPE))
+							{
+								LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
+							}
+						
+							if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
+							{
+								SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+							}
 
 							if (DebugContext.bIsActive)
 							{
-								Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue, 8, 3);
-								Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue, 8, 3);
+								Newline(DebugContext);
+								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+								Print(DebugContext, SampleWeight, FontValue);
 							}
-						}				
+
+							if (SampleWeight > 0.0f)
+							{
+								float4 LightAttenuation = 1.0f;
+								float Dither = 0.5f;
+								float SurfaceShadow = 1;
+								float AmbientOcclusion = ScreenSpaceAO;
+								LightData.ShadowedBits = 0;
+
+								#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+								for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+								{
+									if ((ValidSampleMask & (1u << SampleIndex)) != 0)
+									{
+										const FHairTransmittanceMask HairTransmittanceMask = UnpackTransmittanceMask(PackedTransmittanceMasks[SampleIndex]); // TODO_HAIR_ML: handle multi light per pixel 
+										LightData.HairTransmittance = GetTransmittanceDataFromTransmitttanceMask(LightData, Material, HairTransmittanceMask, TranslatedWorldPosition, CameraVector);
+										break;
+									}
+								}
+								#endif
+
+								FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
+									TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
+									LightData, LightAttenuation, Dither, ScreenCoord, 
+									SurfaceShadow);
+
+								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
+								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
+
+								if (DebugContext.bIsActive)
+								{
+									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue, 8, 3);
+									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue, 8, 3);
+								}
+							}				
+						}
 					}
+
+					// Apply pre-exposure
+					DiffuseLighting *= View.PreExposure;
+					SpecularLighting *= View.PreExposure;
+
+					#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
+						DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+					#endif
 				}
-
-				// Apply pre-exposure
-				DiffuseLighting *= View.PreExposure;
-				SpecularLighting *= View.PreExposure;
-
-				#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
-					DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
-				#endif
 			}
 
 			// Normalize weight by a number of samples taken

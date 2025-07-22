@@ -222,6 +222,7 @@ void DenoiserTemporalCS(
 		uint3 PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
 		float3 DiffuseLighting = UnpackDiffuse(PackedLighting);
 		float3 SpecularLighting = UnpackSpecular(PackedLighting);
+		bool bLightingValid = IsLightingValid(DiffuseLighting);
 		float2 DiffuseMoments = 0.0f;
 		float2 SpecularMoments = 0.0f;
 		float NumFramesAccumulated = 0.0f;
@@ -243,18 +244,28 @@ void DenoiserTemporalCS(
 			Print(DebugContext, SpecularLighting, FontValue);
 		}
 
-		if (IsLightingValid(DiffuseLighting))
+		if (Material.Depth > 0.0f && Material.IsValid())
 		{
 			if (IsLightingValid(DiffuseLighting))
 			{
 				DiffuseLighting = LumenYCoCgToRGB(DiffuseLighting);
 				DiffuseMoments = float2(Luminance(DiffuseLighting), Pow2(Luminance(DiffuseLighting)));
 			}
+			else
+			{
+				DiffuseLighting = 0;
+				DiffuseMoments = 0;
+			}
 
 			if (IsLightingValid(SpecularLighting))
 			{
 				SpecularLighting = LumenYCoCgToRGB(SpecularLighting);
 				SpecularMoments = float2(Luminance(SpecularLighting), Pow2(Luminance(SpecularLighting)));
+			}
+			else
+			{
+				SpecularLighting = 0;
+				SpecularMoments = 0;
 			}
 
 			#if VALID_HISTORY
@@ -353,6 +364,8 @@ void DenoiserTemporalCS(
 						// Clamp diffuse history
 						float DiffuseConfidence = 1.0f;
 						float3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
+
+						if (bLightingValid)
 						{
 							HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting);
 							ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, DiffuseNeighborhood.Center - DiffuseNeighborhood.Extent, DiffuseNeighborhood.Center + DiffuseNeighborhood.Extent);
@@ -367,6 +380,8 @@ void DenoiserTemporalCS(
 						// Clamp specular history
 						float SpecularConfidence = 1.0f;
 						float3 ClampedHistorySpecularLighting = HistorySpecularLighting;
+
+						if (bLightingValid)
 						{
 							HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting);						
 							ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, SpecularNeighborhood.Center - SpecularNeighborhood.Extent, SpecularNeighborhood.Center + SpecularNeighborhood.Extent);
@@ -391,14 +406,26 @@ void DenoiserTemporalCS(
 						float SpecularNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0f, MaxSpecularFrames);
 						NumFramesAccumulated = lerp(DiffuseNumFramesAccumulated, SpecularNumFramesAccumulated, 0.5f);
 
-						// Blend history with new samples
-						float DiffuseAlpha = 1.0f / DiffuseNumFramesAccumulated;
-						DiffuseLighting = lerp(ClampedHistoryDiffuseLighting, DiffuseLighting, DiffuseAlpha);
-						DiffuseMoments = lerp(HistoryDiffuseMoments, DiffuseMoments, DiffuseAlpha);
+						if (bLightingValid)
+						{
+							// Blend history with new samples
+							float DiffuseAlpha = 1.0f / DiffuseNumFramesAccumulated;
+							DiffuseLighting = lerp(ClampedHistoryDiffuseLighting, DiffuseLighting, DiffuseAlpha);
+							DiffuseMoments = lerp(HistoryDiffuseMoments, DiffuseMoments, DiffuseAlpha);
 
-						float SpecularAlpha = 1.0f / SpecularNumFramesAccumulated;
-						SpecularLighting = lerp(ClampedHistorySpecularLighting, SpecularLighting, SpecularAlpha);
-						SpecularMoments = lerp(HistorySpecularMoments, SpecularMoments, SpecularAlpha);
+							float SpecularAlpha = 1.0f / SpecularNumFramesAccumulated;
+							SpecularLighting = lerp(ClampedHistorySpecularLighting, SpecularLighting, SpecularAlpha);
+							SpecularMoments = lerp(HistorySpecularMoments, SpecularMoments, SpecularAlpha);
+						}
+						else
+						{
+							// No valid samples this frame - reuse history
+							DiffuseLighting = ClampedHistoryDiffuseLighting;
+							DiffuseMoments = HistoryDiffuseMoments;
+
+							SpecularLighting = ClampedHistorySpecularLighting;
+							SpecularMoments = HistorySpecularMoments;
+						}
 
 						DiffuseLighting = MakeFinite(DiffuseLighting);
 						SpecularLighting = MakeFinite(SpecularLighting);
