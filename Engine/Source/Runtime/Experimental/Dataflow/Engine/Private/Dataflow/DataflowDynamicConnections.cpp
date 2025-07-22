@@ -71,6 +71,8 @@ void FDataflowDynamicConnections::Refresh()
 		}
 	}
 	// clear all the dynamic connections
+	// and first keep the name to id mapping in case we need it for the fallback of not finding the id from the new properties in the bag 
+	TMap<FName, FGuid> PreviousConnectionNameToPropertyId = MoveTemp(ConnectionNameToPropertyId);
 	ClearDynamicConnections();
 
 	OwnerNode->ResumeInvalidations();
@@ -88,8 +90,19 @@ void FDataflowDynamicConnections::Refresh()
 				const FName CppType = GetCppTypeFromPropertyDesc(PropertyDesc);
 				if (FDataflowConnection* NewConnection = AddNewConnectionFromPropertyDesc(PropertyDesc))
 				{
+					FRemoteConnections* RemoteConnections = RemoteConnectionsByPropertyId.Find(PropertyDesc.ID);
+					if (!RemoteConnections)
+					{
+						// Ids may not match anymore ( internal logic of the property bag ) 
+						// so let's fall back to the name
+						if (const FGuid* PropertyId = PreviousConnectionNameToPropertyId.Find(NewConnection->GetName()))
+						{
+							RemoteConnections = RemoteConnectionsByPropertyId.Find(*PropertyId);
+						}
+					}
+
 					// now try to reconnect what was connected before
-					if (FRemoteConnections* RemoteConnections = RemoteConnectionsByPropertyId.Find(PropertyDesc.ID))
+					if (RemoteConnections)
 					{
 						for (FDataflowConnection* RemoteConnection : *RemoteConnections)
 						{
