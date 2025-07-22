@@ -118,6 +118,15 @@ namespace uba
 			table->GetValueAsBool(remoteTraceEnabled, TC("RemoteTraceEnabled"));
 			table->GetValueAsBool(nameToHashTableEnabled, TC("NameToHashTableEnabled"));
 			table->GetValueAsBool(traceIOEnabled, TC("TraceIOEnabled"));
+
+			table->GetValueAsBool(allowWaitOnMem, TC("AllowWaitOnMem"));
+			table->GetValueAsBool(allowKillOnMem, TC("AllowKillOnMem"));
+
+			u32 temp = 0;
+			if (table->GetValueAsU32(temp, TC("MemWaitLoadPercent")))
+				memWaitLoadPercent = u8(temp);
+			if (table->GetValueAsU32(temp, TC("MemKillLoadPercent")))
+				memKillLoadPercent = u8(temp);
 		}
 	}
 
