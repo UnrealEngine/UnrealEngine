@@ -61,6 +61,12 @@
 #define SUBSTRATE_DEFERRED_SHADING (SUBSTRATE_INLINE_SHADING == 0)
 #endif 
 
+// Allow Substrate tree to be built and process. 
+// For certain shader, tree building & processing is not needed. For such shader, the tree are bypassed to fix shader compilation issue on certain platforms
+#ifndef ALLOW_SUBSTRATE_TREE
+#define ALLOW_SUBSTRATE_TREE 1
+#endif
+
 // During the unpacking of the Substrate material data, if a slab has some sub-surface scattering, its BaseColor/Specular value will be 
 // patched/overriden with white albedo (and optionally no specular) for computing the incoming irradiance without any albedo information. 
 // This is required by the post-process/screen-space sub-surface methods. This override can be opt-out. This is used during the classification 
@@ -1215,8 +1221,13 @@ struct FSubstrateTree
 	int BSDFCount;
 	uint OperatorCount;
 
+	#if ALLOW_SUBSTRATE_TREE
 	FSubstrateBSDF BSDFs[SUBSTRATE_MAX_CLOSURE_COUNT];
 	FSubstrateOperator Operators[SUBSTRATE_MAX_OPERATOR_COUNT];
+	#else
+	FSubstrateBSDF BSDFs[1];
+	FSubstrateOperator Operators[1];
+	#endif
 
 	// Certain compiler don't support struct forward declaration. This function depends on FSubstratePixelHeader, 
 	// which depends on FSubstrateTree. To overcome circular dependency without forward declaration, a standalone 
@@ -1706,6 +1717,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	bool bIsAtTheBottomOfTopology,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	return InternalGetSubstrateSlabBSDF(
 		InPixelFootprint,
 		RawNormal,
@@ -1722,6 +1734,9 @@ FSubstrateData GetSubstrateSlabBSDF(
 		bIsThinSurface,
 		bIsAtTheBottomOfTopology,
 		SharedLocalBasisIndex, SharedLocalBasisTypes);
+	#else
+	return (FSubstrateData)0;
+	#endif
 }
 
 
@@ -1742,6 +1757,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	bool bIsAtTheBottomOfTopology,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	return InternalGetSubstrateSlabBSDF(
 		InPixelFootprint,
 		RawNormal,
@@ -1758,6 +1774,9 @@ FSubstrateData GetSubstrateSlabBSDF(
 		bIsThinSurface,
 		bIsAtTheBottomOfTopology,
 		SharedLocalBasisIndex, SharedLocalBasisTypes);
+	#else
+	return (FSubstrateData)0;
+	#endif
 }
 
 FSubstrateData GetSubstrateVolumeFogCloudBSDF(float3 Albedo, float3 Extinction, float3 Emissive, float AmbientOcclusion)
@@ -2570,6 +2589,7 @@ uint SubstrateGetBSDFBasisType(in FSubstratePixelHeader SubstratePixelHeader, in
 
 FSubstrateData FSubstrateTree::SubstrateAdd(FSubstrateData A, FSubstrateData B, int OperatorIndex, uint MaxDistanceFromLeaves)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 	SubstrateData.OperatorIndex = OperatorIndex;
 #if USE_DEVELOPMENT_SHADERS
@@ -2587,10 +2607,14 @@ FSubstrateData FSubstrateTree::SubstrateAdd(FSubstrateData A, FSubstrateData B, 
 	Operators[B.OperatorIndex].ParentIndex			= OperatorIndex;
 
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 FSubstrateData FSubstrateTree::SubstrateWeight(FSubstrateData A, float Weight, int OperatorIndex, uint MaxDistanceFromLeaves)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	const float SafeWeight = saturate(Weight);
 
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
@@ -2609,10 +2633,14 @@ FSubstrateData FSubstrateTree::SubstrateWeight(FSubstrateData A, float Weight, i
 	Operators[A.OperatorIndex].ParentIndex			= OperatorIndex;
 
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 FSubstrateData FSubstrateTree::SubstrateHorizontalMixing(FSubstrateData Background, FSubstrateData Foreground, float Mix, int OperatorIndex, uint MaxDistanceFromLeaves)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	const float ForegroundMixFactor = saturate(Mix);
 	const float BackgroundMixFactor = 1.0 - ForegroundMixFactor;
 
@@ -2634,10 +2662,14 @@ FSubstrateData FSubstrateTree::SubstrateHorizontalMixing(FSubstrateData Backgrou
 	Operators[Foreground.OperatorIndex].ParentIndex	= OperatorIndex;
 
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 FSubstrateData FSubstrateTree::SubstrateVerticalLayering(FSubstrateData Top, FSubstrateData Base, int OperatorIndex, uint MaxDistanceFromLeaves)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 	SubstrateData.OperatorIndex = OperatorIndex;
 #if USE_DEVELOPMENT_SHADERS
@@ -2655,11 +2687,15 @@ FSubstrateData FSubstrateTree::SubstrateVerticalLayering(FSubstrateData Top, FSu
 	Operators[Base.OperatorIndex].ParentIndex		= OperatorIndex;
 
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 // Take the inlined BSDF resulting from parameter blending (or BSDF creation) and register it to the SubstrateTree
 FSubstrateData FSubstrateTree::PromoteParameterBlendedBSDFToOperator(FSubstrateData SubstrateData, int OperatorIndex, int BSDFIndex, int LayerDepth, int bIsBottom)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	BSDFCount++;
 	OperatorCount++;
 
@@ -2677,6 +2713,9 @@ FSubstrateData FSubstrateTree::PromoteParameterBlendedBSDFToOperator(FSubstrateD
 
 	SubstrateData.OperatorIndex = OperatorIndex;
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 float HorizontalMixingParameterBlendingBSDFCoverageToNormalMix(FSubstrateData Background, FSubstrateData Foreground, float HorizontalMixValue)
@@ -2710,6 +2749,7 @@ uint SubstrateMergeSSSType(uint SSSType0, uint SSSType1)
 // ==> NOTE: Always pair with the compiler behavior in SubstrateCompilationInfoHorizontalMixingParamBlend
 FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Background, FSubstrateData Foreground, float HorizontalMixValue, float NormalMixCodeChunk, uint NewNormalIndex, inout uint OutSharedLocalBasisTypes, float BackgroundNoV, float ForegroundNoV)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	const float ForegroundOtherMixFactor = saturate(NormalMixCodeChunk);	// Horizontal mixing value combined with coverage
 	const float ForegroundLightingMixFactor = saturate(HorizontalMixValue);
 
@@ -2823,6 +2863,9 @@ FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Backgro
 #undef ForegroundBSDF
 #undef BackgroundBSDF
 	return Result;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 float AddParameterBlendingBSDFCoverageToNormalMix(FSubstrateData ASubstrate, FSubstrateData BSubstrate)
@@ -2841,6 +2884,7 @@ float AddParameterBlendingBSDFCoverageToNormalMix(FSubstrateData ASubstrate, FSu
 // ==> NOTE: Always pair with the compiler behavior in SubstrateCompilationInfoAddParamBlend
 FSubstrateData SubstrateAddParameterBlending(FSubstrateData A, FSubstrateData B, float AMixFactor, uint NewNormalIndex, float ANoV, float BNoV)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	FSubstrateData Result = GetInitialisedSubstrateData();
 #define ResultBSDF		Result.InlinedBSDF
 #define ABSDF			A.InlinedBSDF
@@ -2925,6 +2969,9 @@ FSubstrateData SubstrateAddParameterBlending(FSubstrateData A, FSubstrateData B,
 #undef ABSDF
 #undef BBSDF
 	return Result;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 float VerticalLayeringParameterBlendingBSDFCoverageToNormalMix(FSubstrateData TopSubstrate)
@@ -2971,6 +3018,7 @@ float SubstrateComputeTransmittanceNoV(float3 InF0, float InNoV)
 
 FSubstrateData SubstrateVerticalLayeringParameterBlending(in FSubstrateData Top, in FSubstrateData Base, uint NewNormalIndex, float TopNoV, float BaseNoV)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	FSubstrateData Result = (FSubstrateData)0;
 #define ResultBSDF		Result.InlinedBSDF
 #define TopBSDF			Top.InlinedBSDF
@@ -3105,10 +3153,14 @@ FSubstrateData SubstrateVerticalLayeringParameterBlending(in FSubstrateData Top,
 #undef TopBSDF
 #undef BaseBSDF
 	return Result;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 FSubstrateData SubstrateWeightParameterBlending(FSubstrateData A, float Weight)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	const float SafeWeight = saturate(Weight);
 	FSubstrateData SubstrateData = A;
 
@@ -3122,6 +3174,9 @@ FSubstrateData SubstrateWeightParameterBlending(FSubstrateData A, float Weight)
 #endif
 
 	return SubstrateData;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 float SelectParameterBlendingToNormal(float SelectValue)
@@ -3135,8 +3190,8 @@ float SelectParameterBlendingToNormal(float SelectValue)
 
 FSubstrateData SubstrateSelectParameterBlending(FSubstrateData A, FSubstrateData B, float SelectValue, uint NewNormalIndex, inout uint OutSharedLocalBasisTypes)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	// It is fine to reuse A&B and morph them since they are here a copy of the original SubstrateData.
-
 	if (SelectValue <= 0.0f)
 	{
 		BSDF_SETSHAREDLOCALBASISID(A.InlinedBSDF, NewNormalIndex);
@@ -3153,6 +3208,9 @@ FSubstrateData SubstrateSelectParameterBlending(FSubstrateData A, FSubstrateData
 		SubstrateRequestSharedLocalBasisTangent(OutSharedLocalBasisTypes, NewNormalIndex);
 	}
 	return B;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
 }
 
 void SubstrateGetThinFilmF0F90(float NoV, float ThinFilmNormalizedThickness, float ThinFilmIOR, inout float3 OutF0, inout float3 OutF90)
@@ -3983,6 +4041,7 @@ void FSubstratePixelHeader::SubstrateUpdateTree(
 	float3 V,
 	FSubstrateIntegrationSettings Settings)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	// bStaticBoolUseFullySimplifiedPath is meant to be staticalyl assigfned so that only one of the path below is ever compiled.
 #if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1
 	{
@@ -4029,6 +4088,7 @@ void FSubstratePixelHeader::SubstrateUpdateTree(
 		this.UpdateAllBSDFWithBottomUpOperatorVisit();
 	}
 #endif // SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
+	#endif // ALLOW_SUBSTRATE_TREE
 }
 
 void FSubstratePixelHeader::SubstrateUpdateTree(
@@ -4038,12 +4098,14 @@ void FSubstratePixelHeader::SubstrateUpdateTree(
 	inout float OutCoverage,
 	inout float3 OutTransmittancePreCoverage)
 {
+	#if ALLOW_SUBSTRATE_TREE
 	this.SubstrateUpdateTree(
 		V,
 		Settings);
 
 	OutCoverage = saturate(SubstrateTree.Operators[SubstrateData.OperatorIndex].Coverage);
 	OutTransmittancePreCoverage = saturate(SubstrateTree.Operators[SubstrateData.OperatorIndex].ThroughputAlongV);
+	#endif
 }
 
 #endif // SUBSTRATE_INLINE_SHADING && SUBSTRATE_CLAMPED_CLOSURE_COUNT > 0

@@ -15,6 +15,7 @@
 
 ///////////////////////////////////////////////////////////////////////////////
 // Tree processing functions
+#if ALLOW_SUBSTRATE_TREE
 
 #if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION
 void FSubstrateTree::UpdateSingleBSDFOperatorCoverageTransmittance(
@@ -427,4 +428,38 @@ void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Vertical(
 #undef Op
 #undef CurrentBSDF
 
+#else // ALLOW_SUBSTRATE_TREE
 
+#if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION
+void FSubstrateTree::UpdateSingleBSDFOperatorCoverageTransmittance(
+	FSubstratePixelHeader SubstratePixelHeader,
+	int BSDFIndex,
+	FSubstrateIntegrationSettings Settings,
+	float3 V){}
+#else
+void UpdateSingleBSDFOperatorCoverageTransmittance(
+	inout FSubstrateTree InSubstrateTree,
+	FSubstratePixelHeader SubstratePixelHeader,
+	int BSDFIndex,
+	FSubstrateIntegrationSettings Settings,
+	float3 V){}
+#endif
+
+void FSubstrateTree::UpdateSingleOperatorCoverageTransmittance(
+	int OpIndex){}
+
+void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Weight(
+	int BSDFIndex,
+	int OpIndex,
+	int PreviousIsInputA){}
+
+void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Horizontal(
+	int BSDFIndex,
+	int OpIndex,
+	int PreviousIsInputA){}
+
+void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Vertical(
+	int BSDFIndex,
+	int OpIndex,
+	int PreviousIsInputA){}
+#endif // ALLOW_SUBSTRATE_TREE

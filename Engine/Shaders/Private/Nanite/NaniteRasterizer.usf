@@ -4,6 +4,7 @@
 #define SHADOW_DEPTH_SHADER DEPTH_ONLY
 
 #define SPLIT_WORK_QUEUE NANITE_TESSELLATION	// TODO: Remove once shader rewriter has been fixed (UE-202409)
+#define ALLOW_SUBSTRATE_TREE 0
 
 #include "NaniteRasterizationCommon.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
