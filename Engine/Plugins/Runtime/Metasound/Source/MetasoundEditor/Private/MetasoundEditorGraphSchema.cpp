@@ -773,7 +773,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							if (ensure(SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*EdGraphNode, FromPin)))
 							{
-								FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound);
+								Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+								RegOptions.bIgnoreIfLiveAuditioning = true;
+								FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, MoveTemp(RegOptions));
 								if (bSelectNewNode)
 								{
 									SchemaPrivate::SelectNodeInEditorForRename(*MetasoundGraph, *NewGraphNode);

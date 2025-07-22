@@ -409,7 +409,12 @@ bool UMetaSoundEditorSubsystem::IsPageAuditionPlatformCookTarget(const FGuid& In
 
 void UMetaSoundEditorSubsystem::RegisterGraphWithFrontend(UObject& InMetaSound, bool bInForceViewSynchronization) const
 {
-	Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(InMetaSound, bInForceViewSynchronization);
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+	
+	FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+	RegOptions.bForceViewSynchronization = bInForceViewSynchronization;
+	FGraphBuilder::RegisterGraphWithFrontend(InMetaSound, MoveTemp(RegOptions));
 }
 
 void UMetaSoundEditorSubsystem::RegisterToolbarExtender(TSharedRef<FExtender> InExtender)

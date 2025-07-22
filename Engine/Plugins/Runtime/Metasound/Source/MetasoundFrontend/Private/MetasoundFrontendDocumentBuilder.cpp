@@ -2264,6 +2264,18 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertToPreset(const FMetasoundFrontend
 	return false;
 }
 
+TOptional<Metasound::FAnyDataReference> FMetaSoundFrontendDocumentBuilder::CreateDataReference(
+	const Metasound::FOperatorSettings& InOperatorSettings,
+	FName DataType,
+	const Metasound::FLiteral& InLiteral,
+	Metasound::EDataReferenceAccessType AccessType)
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+
+	return IDataTypeRegistry::Get().CreateDataReference(DataType, AccessType, InLiteral, InOperatorSettings);
+};
+
 #if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::DiffAgainstRegistryInterface(const FGuid& InNodeID, const FGuid& InPageID, bool bInUseHighestMinorVersion, Metasound::Frontend::FClassInterfaceUpdates& OutInterfaceUpdates) const
 {

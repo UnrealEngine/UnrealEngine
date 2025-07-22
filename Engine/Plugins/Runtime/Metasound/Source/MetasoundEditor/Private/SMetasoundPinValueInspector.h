@@ -65,13 +65,9 @@ namespace Metasound
 
 			Frontend::FConstOutputHandle GetConstReroutedOutputHandle() const;
 
-			Frontend::FOutputHandle GetReroutedOutputHandle();
-
-			Frontend::FGraphHandle GetGraphHandle();
-
 			Frontend::FConstGraphHandle GetConstGraphHandle() const;
 
-			FGraphConnectionManager* GetConnectionManager();
+			const FGraphConnectionManager* GetConnectionManager() const;
 
 			const FMetasoundFrontendEdgeStyle* FindConstEdgeStyle() const;
 

@@ -8,6 +8,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphInputNode.h"
@@ -70,7 +71,12 @@ namespace Metasound::Editor
 			{
 				if (UObject* MetaSound = InMember.GetOutermostObject())
 				{
-					FGraphBuilder::RegisterGraphWithFrontend(*MetaSound);
+					{
+						Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+						RegOptions.bIgnoreIfLiveAuditioning = true;
+						FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, MoveTemp(RegOptions));
+					}
+
 					if (FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound))
 					{
 						MetaSoundAsset->GetModifyContext().AddMemberIDsModified({ InMember.GetMemberID() });

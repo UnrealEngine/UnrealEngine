@@ -125,7 +125,7 @@ namespace Metasound
 		{
 			using namespace Frontend;
 
-			FConstOutputHandle ReroutedOutputHandle = GetReroutedOutputHandle();
+			FConstOutputHandle ReroutedOutputHandle = GetConstReroutedOutputHandle();
 			ColorLiterals = PinValueInspectorPrivate::InitializeLiterals(ReroutedOutputHandle->GetDataType());
 			Update();
 			DisplayName = FGraphBuilder::GetDisplayName(*ReroutedOutputHandle);
@@ -175,11 +175,6 @@ namespace Metasound
 		Frontend::FConstOutputHandle FMetasoundNumericDebugLineItem::GetConstReroutedOutputHandle() const
 		{
 			return FGraphBuilder::FindReroutedConstOutputHandleFromPin(GraphPinObj);
-		}
-
-		Frontend::FOutputHandle FMetasoundNumericDebugLineItem::GetReroutedOutputHandle()
-		{
-			return FGraphBuilder::FindReroutedOutputHandleFromPin(GraphPinObj);
 		}
 
 		bool FMetasoundNumericDebugLineItem::GetNodeIDAndOutputName(FGuid& OutNodeID, FName& OutName) const
@@ -285,7 +280,7 @@ namespace Metasound
 
 			static const FText SetValueFormat = LOCTEXT("PinValueInspector_SetMinColorFormat", "Set '{0}[{1}]' Color to '{2}'");
 
-			const FConstOutputHandle OutputHandle = GetReroutedOutputHandle();
+			const FConstOutputHandle OutputHandle = GetConstReroutedOutputHandle();
 			const FName Name = OutputHandle->GetName();
 			FScopedTransaction Transaction(FText::Format(SetValueFormat, FText::FromName(Name), FText::AsNumber(InIndex), FText::FromString(InColor.ToString())));
 
@@ -306,7 +301,7 @@ namespace Metasound
 		{
 			using namespace Frontend;
 
-			FOutputHandle OutputHandle = GetReroutedOutputHandle();
+			FConstOutputHandle OutputHandle = GetConstReroutedOutputHandle();
 
 			static const FText SetValueFormat = LOCTEXT("PinValueInspector_SetColorLiteralValueFormat", "Set '{0}[{1}]' EdgeStyle Color Value to '{2}'");
 			const FName Name = OutputHandle->GetName();
@@ -327,19 +322,13 @@ namespace Metasound
 			}
 		}
 
-		Frontend::FGraphHandle FMetasoundNumericDebugLineItem::GetGraphHandle()
-		{
-			Frontend::FOutputHandle OutputHandle = FGraphBuilder::GetOutputHandleFromPin(GraphPinObj);
-			return OutputHandle->GetOwningNode()->GetOwningGraph();
-		}
-
 		Frontend::FConstGraphHandle FMetasoundNumericDebugLineItem::GetConstGraphHandle() const
 		{
 			Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(GraphPinObj);
 			return OutputHandle->GetOwningNode()->GetOwningGraph();
 		}
 
-		FGraphConnectionManager* FMetasoundNumericDebugLineItem::GetConnectionManager()
+		const FGraphConnectionManager* FMetasoundNumericDebugLineItem::GetConnectionManager() const
 		{
 			using namespace Frontend;
 
@@ -429,7 +418,7 @@ namespace Metasound
 					}
 				}
 
-				if (FGraphConnectionManager* ConnectionManager = GetConnectionManager())
+				if (const FGraphConnectionManager* ConnectionManager = GetConnectionManager())
 				{
 					Message = FString::Format(TEXT("Value: {0}"), { GetValueStringFunction(*ConnectionManager, NodeID, OutputName) });
 				}
@@ -494,7 +483,7 @@ namespace Metasound
 					.Font(FontInfo)
 				];
 
-			const FName DataType = GetReroutedOutputHandle()->GetDataType();
+			const FName DataType = GetConstReroutedOutputHandle()->GetDataType();
 			const bool bConnectionAnimationsEnabled = GetDefault<UMetasoundEditorSettings>()->AnalyzerAnimationSettings.bAnimateConnections;
 			const bool bIsTypeSupported = PinValueInspectorPrivate::IsMetasoundPrimitiveValueColorizationSupported(DataType);
 			if (bConnectionAnimationsEnabled && bIsTypeSupported)

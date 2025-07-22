@@ -116,8 +116,6 @@ protected:
 	UE_API virtual void OnRemovingAssetReference(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) override;
 
 private:
-	static UE_API TOptional<Metasound::FAnyDataReference> CreateDataReference(const Metasound::FOperatorSettings& InOperatorSettings, FName DataType, const Metasound::FLiteral& InLiteral, Metasound::EDataReferenceAccessType AccessType);
-
 	UE_API const FMetasoundFrontendGraph& GetConstTargetPageGraphChecked() const;
 
 	UE_API const UMetaSoundSource& GetMetaSoundSource() const;

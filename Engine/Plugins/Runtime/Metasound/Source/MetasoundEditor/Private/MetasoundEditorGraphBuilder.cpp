@@ -1001,6 +1001,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return IOutputController::GetInvalidHandle();
 		}
 
+		bool FGraphBuilder::IsPreviewingMetaSound(const UObject& InMetaSound)
+		{
+			using namespace Engine;
+			if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
+			{
+				if (PreviewComponent->IsPlaying())
+				{
+					if (const USoundBase* Sound = PreviewComponent->Sound)
+					{
+						return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
+					}
+				}
+			}
+
+			return false;
+		}
+
 		UEdGraphPin* FGraphBuilder::FindReroutedOutputPin(UEdGraphPin* OutputPin)
 		{
 			using namespace Frontend;
@@ -1053,35 +1070,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			return OutputPin;
-		}
-
-		Frontend::FOutputHandle FGraphBuilder::FindReroutedOutputHandleFromPin(const UEdGraphPin* OutputPin)
-		{
-			using namespace Frontend;
-
-			if (OutputPin)
-			{
-				if (UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(OutputPin->GetOwningNode()))
-				{
-					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
-					{
-						auto IsInput = [](UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
-						{
-							TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
-							if (!LinkedTo.IsEmpty())
-							{
-								UEdGraphPin* ReroutedOutput = LinkedTo.Last();
-								return FindReroutedOutputHandleFromPin(ReroutedOutput);
-							}
-						}
-					}
-				}
-
-				return GetOutputHandleFromPin(OutputPin);
-			}
-
-			return IOutputController::GetInvalidHandle();
 		}
 
 		Frontend::FConstOutputHandle FGraphBuilder::FindReroutedConstOutputHandleFromPin(const UEdGraphPin* OutputPin)
@@ -1530,7 +1518,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		void FGraphBuilder::RegisterGraphWithFrontend(UObject& InMetaSound, bool bInForceViewSynchronization)
+		void FGraphBuilder::RegisterGraphWithFrontend(UObject& InMetaSound, Frontend::FMetaSoundAssetRegistrationOptions RegOptions)
 		{
 			using namespace Frontend;
 
@@ -1560,24 +1548,46 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			FMetaSoundAssetRegistrationOptions RegOptions;
-			RegOptions.bForceReregister = true;
-			RegOptions.bForceViewSynchronization = bInForceViewSynchronization;
-			RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
-			
+			auto CheckShouldIgnore = [&](const FMetasoundAssetBase& InAsset)
+			{
+				if (FEditor::IsLiveAuditionEnabled())
+				{
+					if (RegOptions.bIgnoreIfLiveAuditioning)
+					{
+						const UObject* AssetToTest = InAsset.GetOwningAsset();
+						check(AssetToTest);
+						const bool bIsPreviewing = FGraphBuilder::IsPreviewingMetaSound(*AssetToTest);
+						if (bIsPreviewing)
+						{
+							return true;
+						}
+
+						return false;
+					}
+				}
+
+				return false;
+			};
+
 			// if EditedReferencingMetaSounds is empty, then no MetaSounds are open
 			// that reference this MetaSound, so just register this asset. Otherwise,
 			// this graph will recursively get updated when the open referencing graphs
 			// are registered recursively via bRegisterDependencies flag.
 			if (EditedReferencingMetaSounds.IsEmpty())
 			{
-				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+				if (!CheckShouldIgnore(*MetaSoundAsset))
+				{
+					MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+				}
 			}
 			else
 			{
-				for (FMetasoundAssetBase* MetaSound : EditedReferencingMetaSounds)
+				for (FMetasoundAssetBase* RefMetaSound : EditedReferencingMetaSounds)
 				{
-					MetaSound->UpdateAndRegisterForExecution(RegOptions);
+					if (!CheckShouldIgnore(*RefMetaSound))
+					{
+						RefMetaSound->UpdateAndRegisterForExecution(RegOptions);
+					}
 				}
 			}
 		}

@@ -3,12 +3,14 @@
 
 #include "Internationalization/Text.h"
 #include "Logging/TokenizedMessage.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundEditorGraphValidation.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundSettings.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/NoExportTypes.h"
@@ -75,11 +77,19 @@ namespace Metasound
 			// EdGraph synchronization, or if any of its referenced asset graphs have been marked as modified.
 			static bool RecurseGetDocumentModified(FMetasoundAssetBase& InAssetBase);
 
+			// Returns default registration options when registering from this graph builder API.
+			static Frontend::FMetaSoundAssetRegistrationOptions GetDefaultRegistrationOptions()
+			{
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+				RegOptions.bForceViewSynchronization = false;
+				RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
+				return RegOptions;
+			}
+
 			// Wraps RegisterGraphWithFrontend logic in Frontend with any additional logic required to refresh editor & respective editor object state.
 			// @param InMetaSound - MetaSound to register
-			// @param bInForceSynchronize - Forces the synchronize flag for all open graphs being registered by this call (all referenced graphs and
-			// referencing graphs open in editors)
-			static void RegisterGraphWithFrontend(UObject& InMetaSound, bool bInForceViewSynchronization = false);
+			// @param RegOptions - Registration options utilized
+			static void RegisterGraphWithFrontend(UObject& InMetaSound, Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetDefaultRegistrationOptions());
 
 			// Returns whether pin category is a custom MetaSound DataType
 			static bool IsPinCategoryMetaSoundCustomDataType(FName InPinCategoryName);
@@ -108,12 +118,6 @@ namespace Metasound
 			// Returns a display name for a variable. If the variable has an empty or whitespace
 			// only DisplayName, then the VariableName is used. 
 			static FText GetDisplayName(const Frontend::IVariableController& InFrontendVariable, bool bInIncludeNamespace = false);
-
-			// Returns the PinName for an IOutputController.
-			static FName GetPinName(const Frontend::IOutputController& InFrontendOutput);
-
-			// Returns the PinName for an IInputController.
-			static FName GetPinName(const Frontend::IInputController& InFrontendInput);
 
 			// Adds a new EdGraph comment node associated with the given MetaSoundFrontendGraph comment ID
 			static UMetasoundEditorGraphCommentNode* CreateCommentNode(UObject& InMetaSound, bool bInSelectNewNode = true, FGuid InCommentID = FGuid::NewGuid());
@@ -190,12 +194,13 @@ namespace Metasound
 			static Frontend::FOutputHandle GetOutputHandleFromPin(const UEdGraphPin* InPin);
 			static Frontend::FConstOutputHandle GetConstOutputHandleFromPin(const UEdGraphPin* InPin);
 
+			static bool IsPreviewingMetaSound(const UObject& InObject);
+
 			static UEdGraphPin* FindReroutedOutputPin(UEdGraphPin* InPin);
 			static const UEdGraphPin* FindReroutedOutputPin(const UEdGraphPin* InPin);
 
 			// Find the "concrete" output handle associated with an output pin.  If the given output pin is on
 			// a reroute node, will recursively search for the non-rerouted output its representing.
-			static Frontend::FOutputHandle FindReroutedOutputHandleFromPin(const UEdGraphPin* InOutputPin);
 			static Frontend::FConstOutputHandle FindReroutedConstOutputHandleFromPin(const UEdGraphPin* InPin);
 
 			// Find the "concrete" input handle associated with an output pin.  If the given input pin is on

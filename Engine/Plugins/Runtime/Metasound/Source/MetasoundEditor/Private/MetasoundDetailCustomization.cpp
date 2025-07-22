@@ -244,8 +244,12 @@ namespace Metasound::Editor
 							{
 								DocBuilder.GetConstDocumentChecked().RootGraph.Style.UpdateChangeID();
 							}
-							constexpr bool bForceViewSynchronization = true;
-							FGraphBuilder::RegisterGraphWithFrontend(DocBuilder.CastDocumentObjectChecked<UObject>(), bForceViewSynchronization);
+
+							{
+								FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+								RegOptions.bForceViewSynchronization = true;
+								FGraphBuilder::RegisterGraphWithFrontend(DocBuilder.CastDocumentObjectChecked<UObject>(), MoveTemp(RegOptions));
+							}
 						}
 					});
 					AuthorHandle->SetOnChildPropertyValueChanged(RegisterOnChange);

@@ -972,9 +972,11 @@ namespace Metasound::Editor
 			{
 				using namespace Engine;
 
-				// Use the editor version of RegisterWithFrontend so it refreshes any open MetaSound editors.
-				const bool bForceViewSynchronization = AssetContext == ERegistrationAssetContext::Renaming;
-				FGraphBuilder::RegisterGraphWithFrontend(InMetaSound, bForceViewSynchronization);
+				{
+					Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+					RegOptions.bForceViewSynchronization = AssetContext == ERegistrationAssetContext::Renaming;
+					FGraphBuilder::RegisterGraphWithFrontend(InMetaSound, MoveTemp(RegOptions));
+				}
 			});
 			MetaSoundEngineModule.GetOnGraphUnregisteredDelegate().BindLambda([](UObject& InMetaSound, Engine::ERegistrationAssetContext AssetContext)
 			{

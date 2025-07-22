@@ -2859,8 +2859,10 @@ UAudioComponent* UEditorEngine::GetPreviewAudioComponent()
 	return PreviewAudioComponent;
 }
 
-UAudioComponent* UEditorEngine::ResetPreviewAudioComponent( USoundBase* Sound, USoundNode* SoundNode )
+UAudioComponent* UEditorEngine::ResetPreviewAudioComponent(USoundBase* Sound, USoundNode* SoundNode)
 {
+	PreviewSoundCue = nullptr;
+
 	if (FAudioDevice* AudioDevice = GetMainAudioDeviceRaw())
 	{
 		if (PreviewAudioComponent)
@@ -2869,15 +2871,47 @@ UAudioComponent* UEditorEngine::ResetPreviewAudioComponent( USoundBase* Sound, U
 		}
 		else
 		{
-			PreviewSoundCue = NewObject<USoundCue>();
-			// Set world to NULL as it will most likely become invalid in the next PIE/Simulate session and the
-			// component will be left with invalid pointer.
-			PreviewAudioComponent = FAudioDevice::CreateComponent(PreviewSoundCue);
+			if (Sound)
+			{
+				PreviewAudioComponent = FAudioDevice::CreateComponent(Sound);
+			}
+			else if (SoundNode)
+			{
+				PreviewSoundCue = NewObject<USoundCue>();
+				PreviewAudioComponent = FAudioDevice::CreateComponent(PreviewSoundCue);
+			}
+			else
+			{
+				PreviewAudioComponent = NewObject<UAudioComponent>();
+			}
 		}
 
 		check(PreviewAudioComponent);
-		// Mark as a preview component so the distance calculations can be ignored
+
+		// Mark as a preview component so the distance calculations is ignored
 		PreviewAudioComponent->bPreviewComponent = true;
+		PreviewAudioComponent->bIsPreviewSound = true;
+		PreviewAudioComponent->bAutoDestroy = false;
+		PreviewAudioComponent->bIsUISound = true;
+		PreviewAudioComponent->bAllowSpatialization = false;
+		PreviewAudioComponent->bReverb = false;
+		PreviewAudioComponent->bCenterChannelOnly = false;
+
+		if (!::IsValid(Sound) || Sound->EditorData.OverrideUseSubmixesOnPreview == EUseSubmixOnPreviewMode::UseEditorPreference)
+		{
+			const UAudioEditorSettings* AudioEditorSettings = GetDefault<UAudioEditorSettings>();
+			PreviewAudioComponent->bIsDryPreviewPlayback = !AudioEditorSettings->bUseSubmixesForPreviewSound;
+		}
+		else
+		{
+			const bool bIsDryPreviewPlayback = Sound->EditorData.OverrideUseSubmixesOnPreview == EUseSubmixOnPreviewMode::PlayPreviewsWithoutSubmixes;
+			PreviewAudioComponent->bIsDryPreviewPlayback = bIsDryPreviewPlayback;
+		}
+
+		if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
+		{
+			PreviewAudioComponent->AudioDeviceID = DeviceManager->GetActiveAudioDevice()->DeviceID;
+		}
 
 		if (Sound)
 		{
@@ -2885,6 +2919,7 @@ UAudioComponent* UEditorEngine::ResetPreviewAudioComponent( USoundBase* Sound, U
 		}
 		else if (SoundNode)
 		{
+			check(PreviewSoundCue);
 			PreviewSoundCue->FirstNode = SoundNode;
 			PreviewAudioComponent->Sound = PreviewSoundCue;
 			PreviewSoundCue->CacheAggregateValues();
@@ -2898,30 +2933,7 @@ UAudioComponent* UEditorEngine::PlayPreviewSound(USoundBase* Sound,  USoundNode*
 {
 	if(UAudioComponent* AudioComponent = ResetPreviewAudioComponent(Sound, SoundNode))
 	{
-		AudioComponent->bAutoDestroy = false;
-		AudioComponent->bIsUISound = true;
-		AudioComponent->bAllowSpatialization = false;
-		AudioComponent->bReverb = false;
-		AudioComponent->bCenterChannelOnly = false;
-		AudioComponent->bIsPreviewSound = true;
-
-		if (!::IsValid(Sound) || Sound->EditorData.OverrideUseSubmixesOnPreview == EUseSubmixOnPreviewMode::UseEditorPreference)
-		{
-			const UAudioEditorSettings* AudioEditorSettings = GetDefault<UAudioEditorSettings>();
-			AudioComponent->bIsDryPreviewPlayback = !AudioEditorSettings->bUseSubmixesForPreviewSound;
-		}
-		else
-		{
-			AudioComponent->bIsDryPreviewPlayback = (Sound->EditorData.OverrideUseSubmixesOnPreview == EUseSubmixOnPreviewMode::PlayPreviewsWithoutSubmixes) ? true : false;
-		}
-
-		if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
-		{
-			AudioComponent->AudioDeviceID = DeviceManager->GetActiveAudioDevice()->DeviceID;
-		}
-
 		AudioComponent->Play();
-
 		return AudioComponent;
 	}
 

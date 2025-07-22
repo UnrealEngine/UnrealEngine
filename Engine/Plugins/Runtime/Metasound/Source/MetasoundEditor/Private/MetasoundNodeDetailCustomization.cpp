@@ -1578,8 +1578,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						VertexPtr->SetSortOrderIndex(NewValue);
 
-						constexpr bool bInForceViewSynchronization = true;
-						FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundObject, bInForceViewSynchronization);
+						{
+							Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+							RegOptions.bForceViewSynchronization = true;
+							FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundObject, MoveTemp(RegOptions));
+						}
 					})
 					.Font(IDetailLayoutBuilder::GetDetailFont())
 				];

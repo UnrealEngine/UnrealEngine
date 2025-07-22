@@ -44,7 +44,7 @@ namespace Metasound::Editor
 					FGraphConnectionManager& ConnectionManager = Editor->GetConnectionManager();
 					if (!AnalyzerInstanceID.IsValid() || !ConnectionManager.HasAudioBusWriter(AnalyzerInstanceID))
 					{
-						const Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedOutputHandleFromPin(SourcePin);
+						const Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedConstOutputHandleFromPin(SourcePin);
 						const FGuid NodeID = OutputHandle->GetOwningNodeID();
 						const FName OutputName = OutputHandle->GetName();
 						const Audio::FDeviceId DeviceId = GEditor->GetMainAudioDeviceID();

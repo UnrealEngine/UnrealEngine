@@ -2,6 +2,7 @@
 
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 
+#include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
@@ -148,6 +149,27 @@ namespace Metasound::Frontend
 	{
 		return true;
 	}
+
+	bool FNodeTemplateBase::OnEdgeAdded(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
+	{
+		return false;
+	}
+
+	bool FNodeTemplateBase::OnNodeAdded(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
+	{
+		return false;
+	}
+
+	bool FNodeTemplateBase::OnRemoveSwappingEdge(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
+	{
+		return false;
+	}
+
+	bool FNodeTemplateBase::OnRemoveSwappingNode(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
+	{
+		return false;
+	}
+
 #endif // WITH_EDITOR
 
 	void RegisterNodeTemplate(TUniquePtr<INodeTemplate>&& InTemplate)

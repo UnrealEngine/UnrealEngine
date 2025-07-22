@@ -98,7 +98,6 @@ class UMetasoundPagesView : public UMetasoundEditorViewBase
 
 namespace Metasound::Editor
 {
-	bool IsPreviewingMetaSound(const UObject& InMetaSound);
 	bool IsPreviewingPageInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassInput& InClassInput, const FGuid& InPageID);
 	bool IsPreviewingPageGraph(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InPageID);
 	bool PageEditorEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues, bool bPresetCanEditPageValues = false);
@@ -170,6 +169,9 @@ namespace Metasound::Editor
 
 		virtual void Play() override;
 		virtual void Stop() override;
+
+		/** Returns whether or not live audition is enabled for previewing */
+		static bool IsLiveAuditionEnabled();
 
 		virtual bool IsPlaying() const override;
 

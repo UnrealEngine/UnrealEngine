@@ -4,11 +4,14 @@
 #include "Containers/Map.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundFrontendDocumentCacheInterface.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendTransform.h"
+#include "MetasoundLiteral.h"
+#include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
 #include "UObject/ScriptInterface.h"
@@ -224,6 +227,8 @@ public:
 
 	UE_API bool ConvertFromPreset();
 	UE_API bool ConvertToPreset(const FMetasoundFrontendDocument& InReferencedDocument, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
+
+	static UE_API TOptional<Metasound::FAnyDataReference> CreateDataReference(const Metasound::FOperatorSettings& InOperatorSettings, FName DataType, const Metasound::FLiteral& InLiteral, Metasound::EDataReferenceAccessType AccessType);
 
 #if WITH_EDITORONLY_DATA
 	// Fills out the provided ClassInterfaceUpdate struct with the differences between

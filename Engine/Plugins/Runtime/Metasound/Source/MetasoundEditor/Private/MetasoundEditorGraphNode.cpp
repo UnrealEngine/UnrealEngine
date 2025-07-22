@@ -562,16 +562,24 @@ void UMetasoundEditorGraphNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 
 	if (Pin && Pin->Direction == EGPD_Input)
 	{
-		GetMetasoundChecked().Modify();
-
-		FInputHandle InputHandle = FGraphBuilder::GetInputHandleFromPin(Pin);
-		if (InputHandle->IsValid())
+		FMetasoundFrontendLiteral LiteralValue;
+		if (FGraphBuilder::GetPinLiteral(*Pin, LiteralValue))
 		{
-			FMetasoundFrontendLiteral LiteralValue;
-			if (FGraphBuilder::GetPinLiteral(*Pin, LiteralValue))
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = GetBuilderChecked().GetBuilder();
+			FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, Pin);
+			if (!ensure(InputVertexHandle.IsSet()))
 			{
-				InputHandle->SetLiteral(LiteralValue);
+				return;
 			}
+
+			const FMetasoundFrontendVertex* InputVertex = DocBuilder.FindNodeInput(InputVertexHandle.NodeID, InputVertexHandle.VertexID);
+			if (!ensure(InputVertex))
+			{
+				return;
+			}
+
+			GetMetasoundChecked().Modify();
+			DocBuilder.SetNodeInputDefault(InputVertexHandle.NodeID, InputVertexHandle.VertexID, LiteralValue);
 		}
 	}
 }

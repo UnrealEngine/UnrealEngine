@@ -111,24 +111,16 @@ namespace Metasound
 		namespace AssetEditorPrivate
 		{
 			static const FText LoadingAssetsFormat = LOCTEXT("MetaSoundScanInProgressNotificationText", "Loading {0} MetaSound Assets...");
+			static bool bEnableLiveAudition = false;
+			FAutoConsoleVariableRef CVarMetaSoundEditorEnableLiveAudition(
+				TEXT("au.MetaSound.Editor.Experimental.EnableLiveAudition"),
+				bEnableLiveAudition,
+				TEXT("If true, enable live audition in MetaSound Editor. This allows immediate audible feedback from all builder actions supported"
+					"by the MetaSound Dynamic Transactor (ex. connecting, disconnecting, creating and removing nodes. Experimental).\n")
+				TEXT("Default: false"),
+				ECVF_Default);
+
 		} // namespace AssetEditorPrivate
-
-		bool IsPreviewingMetaSound(const UObject& InMetaSound)
-		{
-			using namespace Engine;
-			if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
-			{
-				if (PreviewComponent->IsPlaying())
-				{
-					if (const USoundBase* Sound = PreviewComponent->Sound)
-					{
-						return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
-					}
-				}
-			}
-
-			return false;
-		}
 
 		bool IsPreviewingPageInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassInput& InClassInput, const FGuid& InPageID)
 		{
@@ -136,7 +128,7 @@ namespace Metasound
 			using namespace Frontend;
 
 			const UObject& MetaSound = Builder.CastDocumentObjectChecked<const UObject>();
-			if (IsPreviewingMetaSound(MetaSound))
+			if (FGraphBuilder::IsPreviewingMetaSound(MetaSound))
 			{
 				if (const FMetasoundFrontendClassInputDefault* InputDefault = FindPreferredPage(InClassInput.GetDefaults(), UMetaSoundSettings::GetPageOrder()))
 				{
@@ -153,7 +145,7 @@ namespace Metasound
 			using namespace Frontend;
 
 			const UObject& MetaSound = Builder.CastDocumentObjectChecked<const UObject>();
-			if (IsPreviewingMetaSound(MetaSound))
+			if (FGraphBuilder::IsPreviewingMetaSound(MetaSound))
 			{
 				const FMetasoundFrontendGraphClass& GraphClass = Builder.GetConstDocumentChecked().RootGraph;
 				if (const FMetasoundFrontendGraph* GraphPage = FindPreferredPage(GraphClass.GetConstGraphPages(), UMetaSoundSettings::GetPageOrder()))
@@ -1081,6 +1073,11 @@ namespace Metasound
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Interfaces);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Find);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::UserPresetWidget);
+		}
+
+		bool FEditor::IsLiveAuditionEnabled()
+		{
+			return AssetEditorPrivate::bEnableLiveAudition;
 		}
 
 		bool FEditor::IsPlaying() const
@@ -2555,16 +2552,20 @@ namespace Metasound
 				// re-registering to make sure everything is up-to-date.
 				FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundToPlay);
 
-				// Set the send to the audio bus that is used for analyzing the metasound output
-				check(GEditor);
-
 				UpdateRenderInfo(true /* bIsPlaying */);
 				UpdatePageInfo(true);
 
 				if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(GetMetasoundObject()))
 				{
-					if (UAudioComponent* PreviewComp = GEditor->PlayPreviewSound(Source))
+					check(GEditor);
+					if (UAudioComponent* PreviewComp = GEditor->ResetPreviewAudioComponent())
 					{
+						if (Builder.IsValid())
+						{
+							FOnCreateAuditionGeneratorHandleDelegate GeneratorHandleDelegate;
+							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
+						}
+
 						SetPreviewID(PreviewComp->GetUniqueID());
 
 						if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
@@ -3762,7 +3763,11 @@ namespace Metasound
 				}
 			}
 
-			FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, true);
+			{
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+				RegOptions.bForceViewSynchronization = true;
+				FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, MoveTemp(RegOptions));
+			}
 
 			if (GraphMembersMenu.IsValid())
 			{
@@ -3952,7 +3957,11 @@ namespace Metasound
 					checkNoEntry();
 				}
 
-				FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, true);
+				{
+					Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+					RegOptions.bForceViewSynchronization = true;
+					FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, MoveTemp(RegOptions));
+				}
 			}
 		}
 
@@ -4952,7 +4961,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return FReply::Unhandled();
 			}
 
-			FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, true);
+			{
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+				RegOptions.bForceViewSynchronization = true;
+				FGraphBuilder::RegisterGraphWithFrontend(*MetaSound, MoveTemp(RegOptions));
+			}
 
 			if (GraphMembersMenu.IsValid())
 			{
@@ -5411,7 +5424,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, true);
+			{
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+				RegOptions.bForceViewSynchronization = true;
+				FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, MoveTemp(RegOptions));
+			}
 		}
 
 		bool FEditor::CanPromoteAllToCommonInputs()
@@ -5521,7 +5538,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, true);
+			{
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions = FGraphBuilder::GetDefaultRegistrationOptions();
+				RegOptions.bForceViewSynchronization = true;
+				FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, MoveTemp(RegOptions));
+			}
 		}
 	}
 }
