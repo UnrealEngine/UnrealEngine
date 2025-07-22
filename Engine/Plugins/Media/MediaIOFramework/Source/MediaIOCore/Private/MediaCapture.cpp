@@ -753,7 +753,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 	}
 	if (bFoundMatchingData == false)
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("Can't capture frame. Could not find the matching game frame %d."), GFrameCounterRenderThread);
+		UE_LOG(LogMediaIOCore, Warning, TEXT("Can't capture frame. Could not find the matching game frame %llu."), GFrameCounterRenderThread);
 		return false;
 	}
 
