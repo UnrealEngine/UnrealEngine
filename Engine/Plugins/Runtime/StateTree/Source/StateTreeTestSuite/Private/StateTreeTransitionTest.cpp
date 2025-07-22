@@ -1706,12 +1706,12 @@ struct FStateTreeTest_TransitionToNone : FStateTreeTestBase
 		UStateTreeState& State1 = Root.AddChildState(FName(TEXT("State1")));
 		UStateTreeState& State2 = Root.AddChildState(FName(TEXT("State2")));
 
-		auto& TransitionRoot = Root.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState);
+		FStateTreeTransition& TransitionRoot = Root.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState);
 		TransitionRoot.State = State1.GetLinkToState();
 		TransitionRoot.RequiredEvent.Tag = Tag;
 
-		auto& Task1 = State1.AddTask<FTestTask_StandNoTick>(FName(TEXT("Task1")));
-		auto& TransitionState1 = State1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::None);
+		TStateTreeEditorNode<FTestTask_StandNoTick>& Task1 = State1.AddTask<FTestTask_StandNoTick>(FName(TEXT("Task1")));
+		FStateTreeTransition& TransitionState1 = State1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::None);
 		TransitionState1.RequiredEvent.Tag = Tag;
 
 		FStateTreeCompilerLog Log;
@@ -1748,6 +1748,116 @@ struct FStateTreeTest_TransitionToNone : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionToNone, "System.StateTree.Transition.ToNone");
+
+struct FStateTreeTest_TransitionTwoEvents : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
+			UStateTreeState& State1 = Root.AddChildState(FName(TEXT("State1")));
+			UStateTreeState& State2 = Root.AddChildState(FName(TEXT("State2")));
+			UStateTreeState& State3 = State2.AddChildState(FName(TEXT("State3")));
+			UStateTreeState& State4 = State2.AddChildState(FName(TEXT("State4")));
+
+			State2.bHasRequiredEventToEnter = true;
+			State2.RequiredEventToEnter.Tag = GetTestTag1();
+
+			State3.bHasRequiredEventToEnter = true;
+			State3.RequiredEventToEnter.Tag = GetTestTag2();
+
+			FStateTreeTransition& TransitionA = State1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState);
+			TransitionA.State = State2.GetLinkToState();
+			TransitionA.RequiredEvent.Tag = GetTestTag1();
+
+			TStateTreeEditorNode<FTestTask_StandNoTick>& State3Task1 = State3.AddTask<FTestTask_StandNoTick>(FName(TEXT("State3Task1")));
+		}
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		const TCHAR* EnterStateStr(TEXT("EnterState"));
+		const TCHAR* ExitStateStr(TEXT("ExitState"));
+
+		FStateTreeInstanceData InstanceData;
+		TArray<FRecordedStateTreeTransitionResult> RecordedTransitions;
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData, {}, EStateTreeRecordTransitions::Yes);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			// Start and enter state
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State1"));
+			Exec.LogClear();
+
+			// Transition from State1 to State2. State3 fails (missing event), enter State4.
+			Exec.SendEvent(GetTestTag1());
+			Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State2", "State4"));
+			Exec.LogClear();
+
+			Exec.Stop();
+			Exec.Start();
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State1"));
+
+			// Transition from State1 to State2 failed.
+			Exec.SendEvent(GetTestTag2());
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State1"));
+			Exec.LogClear();
+
+			// Transition from State1 to State2. State3 succeed.
+			Exec.SendEvent(GetTestTag2());
+			Exec.SendEvent(GetTestTag1());
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State2", "State3"));
+			Exec.LogClear();
+
+			RecordedTransitions = Exec.GetRecordedTransitions();
+			Exec.Stop();
+		}
+
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			// Start and enter state
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_TRUE(TEXT("Active states should stay the same"), Exec.ExpectInActiveStates("Root", "State1"));
+			Exec.LogClear();
+
+			AITEST_TRUE(TEXT("Wrong number of transitions"), RecordedTransitions.Num() == 5);
+
+			Exec.ForceTransition(RecordedTransitions[0]); // start
+			AITEST_TRUE(TEXT("Start."), Exec.ExpectInActiveStates("Root", "State1"));
+
+			Exec.ForceTransition(RecordedTransitions[1]); // state 3 doesn't have the event
+			AITEST_TRUE(TEXT("State3 failed."), Exec.ExpectInActiveStates("Root", "State2", "State4"));
+			
+			Exec.ForceTransition(RecordedTransitions[2]); // start
+			AITEST_TRUE(TEXT("Start and failed transition."), Exec.ExpectInActiveStates("Root", "State1"));
+
+			Exec.ForceTransition(RecordedTransitions[3]); // failed
+			AITEST_TRUE(TEXT("Start and failed transition."), Exec.ExpectInActiveStates("Root", "State1"));
+
+			Exec.ForceTransition(RecordedTransitions[4]); // succeed
+			AITEST_TRUE(TEXT("State3 succeed."), Exec.ExpectInActiveStates("Root", "State2", "State3"));
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTwoEvents, "System.StateTree.Transition.TwoEvents");
 
 } // namespace UE::StateTree::Tests
 

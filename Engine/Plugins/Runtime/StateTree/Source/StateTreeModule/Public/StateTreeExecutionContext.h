@@ -50,6 +50,8 @@ namespace UE::StateTree::ExecutionContext
 		}
 		const UStateTree* StateTree = nullptr;
 		FStateTreeStateHandle StateHandle;
+
+		bool operator==(const FStateHandleContext&) const = default;
 	};
 }
 

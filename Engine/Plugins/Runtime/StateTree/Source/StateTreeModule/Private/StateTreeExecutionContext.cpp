@@ -67,6 +67,14 @@ namespace UE::StateTree::ExecutionContext::Private
 		TEXT("The information is not relevant and not valid but can be needed for backward compatibility.")
 	);
 
+	bool bTargetStateRequiresTheSameEventForStateSelectionAsTheRequestedTransition = false;
+	FAutoConsoleVariableRef CVarTargetStateRequiresTheSameEventForStateSelectionAsTheRequestedTransition(
+		TEXT("StateTree.TargetStateRequiresTheSameEventForStateSelectionAsTheRequestedTransition"),
+		bTargetStateRequiresTheSameEventForStateSelectionAsTheRequestedTransition,
+		TEXT("If true, when a transition is triggered by an event that occurs and the target state requires an event, \n")
+		TEXT("then the state required event must match the transition required event.")
+	);
+
 	const FLazyName Name_Tick = "Tick";
 	const FLazyName Name_Start = "Start";
 	const FLazyName Name_Stop = "Stop";
@@ -6412,12 +6420,19 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		if (ensure(NextState.RequiredEventToEnter.IsValid()))
 		{
 			// Use the same event as performed transition unless it didn't lead to this state as only state selected by the transition should get it's event.
-			if (Args.TransitionEvent.IsValid() && bIsTargetState)
+			const bool bCanUseTransitionEvent = Args.TransitionEvent.IsValid()
+				&& Args.TargetState == NextStateContext
+				&& bIsTargetState;
+			if (bCanUseTransitionEvent && bTargetStateRequiresTheSameEventForStateSelectionAsTheRequestedTransition)
 			{
 				if (NextState.RequiredEventToEnter.DoesEventMatchDesc(*Args.TransitionEvent))
 				{
 					StateSelectionEvents.Emplace(Args.TransitionEvent);
 				}
+			}
+			else if (bCanUseTransitionEvent && NextState.RequiredEventToEnter.DoesEventMatchDesc(*Args.TransitionEvent))
+			{
+				StateSelectionEvents.Emplace(Args.TransitionEvent);
 			}
 			else
 			{
@@ -6675,9 +6690,9 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 		{
 			OutSelectionResult.SelectedStates.Add(InternalArgs.MissingSourceStates[0]);
 
-			bool bSucceededToSelectState = false;
+			bool bSelectStateInternalSucceeded = false;
 			ON_SCOPE_EXIT{
-				if (bSucceededToSelectState == false)
+				if (bSelectStateInternalSucceeded == false)
 				{
 					OutSelectionResult.SelectedStates.Pop();
 				}
@@ -6689,9 +6704,9 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 				.MissingSourceStates = InternalArgs.MissingSourceStates.Mid(1),
 				.MissingStatesToReachTarget = InternalArgs.MissingStatesToReachTarget.Mid(1)
 			};
-			bSucceededToSelectState = SelectStateInternal(Args, NewInternalArgs, OutSelectionResult);
+			bSelectStateInternalSucceeded = SelectStateInternal(Args, NewInternalArgs, OutSelectionResult);
 
-			if (bSucceededToSelectState && bCompletedState)
+			if (bSelectStateInternalSucceeded && bCompletedState)
 			{
 				check(EnumHasAllFlags(NextFrame.StateTree->StateSelectionRules, EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition));
 				// Before the source, there's a completed state.
@@ -6708,10 +6723,10 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 
 					UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Selection fails because parent state '%s' is completed."), *NextState.Name.ToString());
 
-					bSucceededToSelectState = false;
+					bSelectStateInternalSucceeded = false;
 				}
 			}
-			return bSucceededToSelectState;
+			return bSelectStateInternalSucceeded;
 		}
 	}
 	return {};
