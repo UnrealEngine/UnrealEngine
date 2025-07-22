@@ -22,7 +22,7 @@ public:
 
 	// Blend mode determine how inputs texture mix together.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Setting"))
-	TEnumAsByte<EBlendModes> BlendMode = EBlendModes::Normal;
+	TEnumAsByte<EBlendModes::Type> BlendMode = EBlendModes::Normal;
 
 	// The opacity to be used in conjunction with the mask. The final blend value = 'Mask[RedChannel] * Opacity'
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1"))

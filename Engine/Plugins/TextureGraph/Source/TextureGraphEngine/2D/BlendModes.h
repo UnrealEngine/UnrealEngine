@@ -6,17 +6,20 @@
 #include "BlendModes.generated.h"
 
 UENUM(BlueprintType)
-enum EBlendModes : int
+namespace EBlendModes
 {
-	Normal						UMETA(DisplayName = "Copy"),
-	Add							UMETA(DisplayName = "Add"),
-	Subtract					UMETA(DisplayName = "Subtract"),
-	Multiply					UMETA(DisplayName = "Multiply"),
-	Divide						UMETA(DisplayName = "Divide"),
-	Difference					UMETA(DisplayName = "Difference"),
-	Max 						UMETA(DisplayName = "Max"),
-	Min 						UMETA(DisplayName = "Min"),
-	Step						UMETA(DisplayName = "Step"),
-	Overlay						UMETA(DisplayName = "Overlay"),
-	// Distort						UMETA(DisplayName = "Distort")
-};
+	enum Type : int
+	{
+		Normal						UMETA(DisplayName = "Copy"),
+		Add							UMETA(DisplayName = "Add"),
+		Subtract					UMETA(DisplayName = "Subtract"),
+		Multiply					UMETA(DisplayName = "Multiply"),
+		Divide						UMETA(DisplayName = "Divide"),
+		Difference					UMETA(DisplayName = "Difference"),
+		Max 						UMETA(DisplayName = "Max"),
+		Min 						UMETA(DisplayName = "Min"),
+		Step						UMETA(DisplayName = "Step"),
+		Overlay						UMETA(DisplayName = "Overlay"),
+		// Distort						UMETA(DisplayName = "Distort")
+	};
+}
