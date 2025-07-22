@@ -1195,7 +1195,7 @@ namespace uba
 					fileSize = file.GetSize();
 				}
 
-				if (!SendFile(logger, m_client, casKey, fileData, fileSize, path.data))
+				if (!SendFile(logger, m_client, &m_storage.m_workManager, casKey, fileData, fileSize, path.data))
 					return false;
 
 				outBytesSent += fileSize;

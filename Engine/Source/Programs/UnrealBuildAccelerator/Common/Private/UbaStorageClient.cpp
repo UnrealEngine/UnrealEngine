@@ -999,7 +999,7 @@ namespace uba
 			{
 				auto& stats = Stats();
 				TimerScope ts(stats.sendCas);
-				if (!SendFile(m_logger, m_client, casKey, fileMem, fileSize, hint))
+				if (!SendFile(m_logger, m_client, &m_workManager, casKey, fileMem, fileSize, hint))
 					return false;
 				stats.sendCasBytesRaw += fileSize;
 				stats.sendCasBytesComp += fileSize;
