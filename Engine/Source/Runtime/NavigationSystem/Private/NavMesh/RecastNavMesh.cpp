@@ -1312,7 +1312,6 @@ void ARecastNavMesh::FillConfig(FNavDataConfig& Dest)
 void ARecastNavMesh::BeginBatchQuery() const
 {
 #if RECAST_ASYNC_REBUILDING
-	// lock critical section when no other batch queries are active
 	if (BatchQueryCounter <= 0)
 	{
 		BatchQueryCounter = 0;
