@@ -54,7 +54,7 @@ public:
 /**
  * A Material Function is a collection of material expressions that can be reused in different materials
  */
-UCLASS(abstract, hidecategories=object, MinimalAPI)
+UCLASS(BlueprintType, abstract, hidecategories=object, MinimalAPI)
 class UMaterialFunctionInterface : public UObject
 {
 	GENERATED_BODY()
