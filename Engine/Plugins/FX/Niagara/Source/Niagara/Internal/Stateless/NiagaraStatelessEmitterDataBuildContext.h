@@ -117,6 +117,11 @@ public:
 				FNiagaraStatelessBuiltDistribution::SetIsBinding(BuiltDistribution);
 				FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, ParameterOffset);
 			}
+			else
+			{
+				const auto DefaultValues = { TDistribution::GetDefaultValue(), TDistribution::GetDefaultValue() };
+				BuiltDistribution = AddDistribution(ENiagaraDistributionMode::NonUniformConstant, MakeArrayView(DefaultValues), FVector2f::ZeroVector);
+			}
 		}
 		else if (Distribution.Mode == ENiagaraDistributionMode::Expression)
 		{
@@ -126,6 +131,11 @@ public:
 			{
 				FNiagaraStatelessBuiltDistribution::SetIsBinding(BuiltDistribution);
 				FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, ParameterOffset);
+			}
+			else
+			{
+				const auto DefaultValues = { TDistribution::GetDefaultValue(), TDistribution::GetDefaultValue() };
+				BuiltDistribution = AddDistribution(ENiagaraDistributionMode::NonUniformConstant, MakeArrayView(DefaultValues), FVector2f::ZeroVector);
 			}
 		}
 		else
