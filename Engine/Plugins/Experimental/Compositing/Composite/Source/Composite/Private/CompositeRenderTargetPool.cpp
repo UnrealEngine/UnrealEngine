@@ -87,6 +87,11 @@ bool FCompositeRenderTargetPool::ConditionalAcquireTarget(UObject* InAssignee, T
 
 void FCompositeRenderTargetPool::ReleaseTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget)
 {
+	if (!IsValid(InTarget))
+	{
+		return;
+	}
+
 	if (AssignedTargets.Remove(InTarget) > 0)
 	{
 		const FRenderTargetDesc Desc{ FIntPoint(InTarget->SizeX, InTarget->SizeY), InTarget->RenderTargetFormat };
