@@ -627,7 +627,6 @@ protected:
 private:
 	UE_API void InitializeOutputResources(int32 InNumberOfBuffers);
 	
-	/** Used by RHI capture to buffer captured frame data dependant on game thread such as timecode */
 	UE_API void OnBeginFrame_GameThread();
 	UE_API void OnEndFrame_GameThread();
 	UE_API void CacheMediaOutput(EMediaCaptureSourceType InSourceType);
@@ -672,6 +671,9 @@ private:
 	 * When not using it, the capture callback will be called on the render thread which can introduce a delay.
 	 */
 	UE_API bool UseAnyThreadCapture() const;
+
+	/** Caches game thread dependent frame data for use by Capture Immediate. */
+	void AddFrameInfoForCaptureImmediate(const uint64 FrameNumber);
 
 	/** Returns bytes per pixel based on pixel format */
 	static UE_API int32 GetBytesPerPixel(EPixelFormat InPixelFormat);
