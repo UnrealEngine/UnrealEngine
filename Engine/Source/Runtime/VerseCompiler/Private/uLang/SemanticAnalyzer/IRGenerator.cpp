@@ -2572,10 +2572,6 @@ private:
             GenNode(AstNode.ValueDomain()),
             GenNode(AstNode.Value()),
             EVstMappingType::Ir);
-
-        // nb: attributes are copied over because some are used by the bpvm verse class generator
-        IrNode->Element()->_Attributes = AstNode.Element()->_Attributes;
-
         AstNode._Function->SetIrNode(IrNode);
         return IrNode;
     }
