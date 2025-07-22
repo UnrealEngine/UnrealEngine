@@ -75,7 +75,7 @@ struct FAsyncConsumer
 	* been decided not to be used. For performance reasons, this must be called within the WriteScopeLock, and the caller
 	* must handle the possibility that it leaves and reenters the lock.
 	*/
-	void Wait(UAssetRegistryImpl& UARI, FInterfaceWriteScopeLock& ScopeLock);
+	void Wait(FInterfaceWriteScopeLock& ScopeLock);
 	/** Callback from the async thread to consume the Premade ARState */
 	void Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext, ELoadResult LoadResult, FAssetRegistryState&& ARState);
 
@@ -359,7 +359,7 @@ public:
 	/** Constructor initializes as little as possible; meaningful operations are first done during Initialize. */
 	FAssetRegistryImpl();
 	/** Construct the AssetRegistryImpl, including initial scans if applicable. */
-	void Initialize(Impl::FInitializeContext& Context);
+	void Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FInitializeContext& Context);
 
 	/** Event for when duplicated assets are found and needs to be resolved */
 	IAssetRegistry::FAssetCollisionEvent& OnAssetCollision_Private();
@@ -368,8 +368,18 @@ public:
 
 
 	bool HasAssets(const FName PackagePath, const bool bRecursive) const;
-	FSoftObjectPath GetRedirectedObjectPath(const FSoftObjectPath& ObjectPath, UE::AssetRegistry::Impl::FEventContext* EventContext, 
-		UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext, bool bNeedsScanning);
+	/** 
+	* Returns the redirected object path for the provided soft object path. 
+	* This function will not attempt to scan the redirected path to ensure it has been registered with the Asset Registry. 
+	* If it's unclear if the object path is known to the Asset Registry already, call GetAndScanRedirectedObjectPath instead.
+	*/
+	FSoftObjectPath GetRedirectedObjectPath(FInterfaceReadScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath);
+	/**
+	* Returns the redirected object path for the provided soft object path.
+	* This function will scan the redirected path to ensure it has been registered with the Asset Registry.
+	*/
+	FSoftObjectPath GetAndScanRedirectedObjectPath(FInterfaceWriteScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath, 
+		UE::AssetRegistry::Impl::FEventContext* EventContext, UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext);
 	bool GetAncestorClassNames(Impl::FClassInheritanceContext& InheritanceContext, FTopLevelAssetPath ClassName,
 		TArray<FTopLevelAssetPath>& OutAncestorClassNames) const;
 	void CompileFilter(Impl::FClassInheritanceContext& InheritanceContext, const FARFilter& InFilter,
@@ -380,9 +390,9 @@ public:
 	void SearchAllAssets(Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
 		bool bSynchronousSearch);
 	bool GetVerseFilesByPath(FName PackagePath, TArray<FName>* OutFilePaths, bool bRecursive) const;
-	void ScanPathsSynchronous(Impl::FScanPathContext& Context);
+	void ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLock, Impl::FScanPathContext& Context);
 	void PrioritizeSearchPath(const FString& PathToPrioritize);
-	void ScanModifiedAssetFiles(Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
+	void ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
 		const TArray<FString>& InFilePaths, UE::AssetRegistry::EScanFlags ScanFlags);
 	void Serialize(FArchive& Ar, Impl::FEventContext& EventContext);
 	void AppendState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
@@ -395,13 +405,13 @@ public:
 	bool SetPrimaryAssetIdForObjectPath(Impl::FEventContext& EventContext, const FSoftObjectPath& ObjectPath, FPrimaryAssetId PrimaryAssetId);
 	bool ResolveRedirect(const FString& InPackageName, FString& OutPackageName) const;
 #if WITH_EDITOR
-	void OnDirectoryChanged(Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
+	void OnDirectoryChanged(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
 		TArray<FFileChangeData>& FileChangesProcessed);
-	void OnDirectoryRescanRequired(Impl::FEventContext& EventContext,
+	void OnDirectoryRescanRequired(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
 		Impl::FClassInheritanceContext& InheritanceContext, FString& DirPath, int64 BeforeTimeStamp);
 	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 #endif
-	void OnContentPathMounted(Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
+	void OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
 		const FString& InAssetPath, const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath);
 	void OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath,
 		const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath);
@@ -444,7 +454,7 @@ public:
 	 */
 	void LogSearchDiagnostics(double StartTime);
 	/** Look for and load a single AssetData result from the gatherer. */
-	void TickGatherPackage(Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath);
+	void TickGatherPackage(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath);
 	void ClearGathererCache();
 #if WITH_EDITOR
 	void AssetsSaved(UE::AssetRegistry::Impl::FEventContext& EventContext, TArray<FAssetData>&& Assets);
@@ -537,8 +547,7 @@ public:
 	 * For performance reasons, this must be called within the WriteScopeLock, and the caller 
 	 * must handle the possibility that it leaves and reenters the lock.
 	 */
-	void ConditionalLoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, 
-		UE::AssetRegistry::Impl::FEventContext& EventContext, FInterfaceWriteScopeLock& ScopeLock);
+	void ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, UE::AssetRegistry::Impl::FEventContext& EventContext);
 
 #if WITH_EDITOR
 	/** Request to pause or resume background processing of scan results.
@@ -556,6 +565,10 @@ private:
 	/** The delegate to execute when an asset collision is detected */
 	IAssetRegistry::FAssetCollisionEvent AssetCollisionEvent;
 
+	/** Helper method for public implementations which vary based on lock type */
+	template<typename TScopeLock>
+	FSoftObjectPath GetRedirectedObjectPath(TScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath, UE::AssetRegistry::Impl::FEventContext* EventContext,
+		UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext);
 	/**
 	 * Enumerate all AssetData in memory and in the State that match the given path.
 	 * The returned AssetData for objects present in memory have no AssetRegistryTags calculated
@@ -746,7 +759,9 @@ private:
 	/** Time the additional mount async search was started */
 	double AdditionalMountSearchStartTime = 0.0f;
 	/** Flag to indicate if we used an initial async search */
-	bool bInitialSearchStarted;
+	bool bInitialSearchStarted = false;
+	/** Flag to indicate Initialize() has run to completion */
+	bool bInitializationComplete = false;
 	/** Flag to indicate if the initial background search has completed. All access are relaxed because
 	 *  the actual search data can only be accessed under a proper lock.
 	 */
@@ -894,6 +909,8 @@ struct FClassInheritanceContext
 {
 	/** The Buffer providing the data for this context. */
 	FClassInheritanceBuffer* Buffer = nullptr;
+	/** The stack allocated Buffer which may be used to provide data for this context. */
+	FClassInheritanceBuffer* StackBuffer = nullptr;
 	/** Back pointer to the AssetRegistryImpl to update the Buffer if necessary */
 	FAssetRegistryImpl* AssetRegistryImpl = nullptr;
 	/** Whether ConditionalUpdate needs to update inheritance data */
@@ -906,6 +923,10 @@ struct FClassInheritanceContext
 		bool bInInheritanceMapUpToDate, bool bInCodeGeneratorClassesUpToDate);
 	/** Update the backing buffer if it is out of date */
 	void ConditionalUpdate();
+	/** Selects and binds a FClassInheritanceBuffer buffer to be used by this context. */
+	void SelectBuffer(FAssetRegistryImpl& GuardedData, uint64 CurrentGeneratorClassesVersionNumber, uint64 CurrentAllClassesVersionNumber);
+	/** Updates the context after the InterfaceLock has been unlocked and locked while the context is in use. */
+	void OnLockReentered(FAssetRegistryImpl& GuardedData);
 };
 
 /** Context to transform, collect, and pass along ScanPathsSynchronous arguments and results */
@@ -930,10 +951,6 @@ struct FScanPathContext
 	bool bIgnoreInvalidPathWarning = false;
 	EGatherStatus Status = EGatherStatus::TickActiveGatherActive;
 };
-
-/** Callback types for FTickContext */
-typedef TFunctionRef<void(const TMultiMap<FName, FAssetData*>&)> FAssetsFoundCallback;
-typedef TFunctionRef<void(const TRingBuffer<FName>&)> FVerseFilesFoundCallback;
 
 /** Input and output variables for the TickGatherer function. */
 struct FTickContext
@@ -991,8 +1008,6 @@ public:
 	FAssetRegistryImpl& GuardedData;
 	Impl::FEventContext& EventContext;
 	Impl::FClassInheritanceContext& InheritanceContext;
-	TOptional<FAssetsFoundCallback> AssetsFoundCallback;
-	TOptional<FVerseFilesFoundCallback> VerseFilesFoundCallback;
 	TOptional<TSet<FString>> MountPointsForVerifyAfterGather;
 	double TimingStartTime = -1.;
 	int32 NumGatherFromDiskPending = 0;

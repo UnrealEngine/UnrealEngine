@@ -296,10 +296,6 @@ private:
 	void GetInheritanceContextWithRequiredLock(UE::AssetRegistry::FInterfaceWriteScopeLock& InOutScopeLock,
 		UE::AssetRegistry::Impl::FClassInheritanceContext& InheritanceContext,
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer& StackBuffer);
-	void GetInheritanceContextAfterVerifyingLock(uint64 CurrentGeneratorClassesVersionNumber,
-		uint64 CurrentAllClassesVersionNumber,
-		UE::AssetRegistry::Impl::FClassInheritanceContext& InheritanceContext,
-		UE::AssetRegistry::Impl::FClassInheritanceBuffer& StackBuffer);
 
 
 #if WITH_EDITOR
