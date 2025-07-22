@@ -48,6 +48,14 @@ void UUIFrameworkGameViewportPresenter::RemoveFromViewport(FUIFrameworkWidgetId 
 	}
 }
 
+void UUIFrameworkGameViewportPresenter::FocusWidget(UWidget* UMGWidget)
+{
+	if (UMGWidget)
+	{
+		UMGWidget->SetFocus();
+	}
+}
+
 void UUIFrameworkGameViewportPresenter::BeginDestroy()
 {
 	if (GetOuter() && !IsTemplate())

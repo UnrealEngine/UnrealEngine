@@ -29,6 +29,10 @@ public:
 	{
 
 	}
+	virtual void FocusWidget(UWidget* UMGWidget)
+	{
+
+	}
 };
 
 
@@ -43,7 +47,7 @@ class UUIFrameworkGameViewportPresenter : public UUIFrameworkPresenter
 public:
 	UE_API virtual void AddToViewport(UWidget* UMGWidget, const FUIFrameworkGameLayerSlot& Slot) override;
 	UE_API virtual void RemoveFromViewport(FUIFrameworkWidgetId WidgetId) override;
-
+	UE_API virtual void FocusWidget(UWidget* UMGWidget) override;
 	UE_API virtual void BeginDestroy() override;
 
 private:

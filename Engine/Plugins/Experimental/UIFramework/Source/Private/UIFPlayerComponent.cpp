@@ -451,7 +451,7 @@ void UUIFrameworkPlayerComponent::LocalOnClassLoaded(TSoftClassPtr<UWidget> Widg
 void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 {
 	UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(WidgetId);
-	if (FUIFrameworkGameLayerSlot* LayerEntry = RootList.FindEntry(WidgetId))
+	if (FUIFrameworkGameLayerSlot* LayerSlot = RootList.FindEntry(WidgetId))
 	{
 		if (Widget)
 		{
@@ -459,9 +459,9 @@ void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 			if (ensure(UMGWidget))
 			{
 				UMGWidget->RemoveFromParent();
-				LayerEntry->LocalAquireWidget();
+				LayerSlot->LocalAquireWidget();
 				check(Presenter);
-				Presenter->AddToViewport(UMGWidget, *LayerEntry);
+				Presenter->AddToViewport(UMGWidget, *LayerSlot);
 			}
 		}
 		else
@@ -490,11 +490,12 @@ bool UUIFrameworkPlayerComponent::TrySetFocus(float DeltaTime, FUIFrameworkWidge
 				const FUIFrameworkWidgetTreeEntry* RootEntry = GetWidgetTree().FindRootEntryById(CurrentWidgetToFocus);
 				if (RootEntry)
 				{
-					if (FUIFrameworkGameLayerSlot* Slot = RootList.FindEntry(RootEntry->ChildId))
+					if (FUIFrameworkGameLayerSlot* LayerSlot = RootList.FindEntry(RootEntry->ChildId))
 					{
-						if (Slot->InputMode == EUIFrameworkInputMode::UI)
+						if (LayerSlot->InputMode == EUIFrameworkInputMode::UI)
 						{
-							UMGWidget->SetFocus();
+							check(Presenter);
+							Presenter->FocusWidget(UMGWidget);
 						}
 					}
 				}
