@@ -10,6 +10,7 @@
 #include "Materials/HLSLMaterialDerivativeAutogen.h"
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "RHIDefinitions.h"
+#include "RHIFeatureLevel.h"
 
 #include "MaterialExternalCodeRegistry.generated.h"
 
@@ -22,6 +23,18 @@ enum class EMaterialShaderFrequency : uint8
 	Any     = Vertex | Pixel | Compute,
 };
 ENUM_CLASS_FLAGS(EMaterialShaderFrequency);
+
+UENUM()
+enum class EMaterialFeatureLevel : uint8
+{
+	ES2_REMOVED = ERHIFeatureLevel::ES2_REMOVED,
+	ES3_1 = ERHIFeatureLevel::ES3_1,
+	SM4_REMOVED = ERHIFeatureLevel::SM4_REMOVED,
+	SM5 = ERHIFeatureLevel::SM5,
+	SM6 = ERHIFeatureLevel::SM6,
+	Num
+};
+static_assert((uint8)ERHIFeatureLevel::Num == (uint8)EMaterialFeatureLevel::Num);
 
 /**
  * This has to be kept in sync with EMaterialValueType.
@@ -139,6 +152,10 @@ public:
 	/** List of shader environment defines to enable for this external code declaration. */
 	UPROPERTY(Config)
 	TArray<FMaterialExternalCodeEnvironmentDefine> EnvironmentDefines;
+
+	/** Minimum required feature level for this external code. */
+	UPROPERTY(Config)
+	EMaterialFeatureLevel MinimumFeatureLevel = (EMaterialFeatureLevel)0;		// Default is lowest feature level (zero), whatever that is in the enum
 
 public:
 	/**

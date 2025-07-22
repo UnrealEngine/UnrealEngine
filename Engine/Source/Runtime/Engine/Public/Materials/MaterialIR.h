@@ -406,6 +406,7 @@ enum class EExternalInput
 	ObjectPosition_CameraRelative,
 	ViewMaterialTextureMipBias,
 	ViewMaterialTextureDerivativeMultiply,
+	GlobalDistanceField,					// Flag to mark that global distance fields are used, for value analyzer step.  Doesn't generate code.
 
 	Count,
 };

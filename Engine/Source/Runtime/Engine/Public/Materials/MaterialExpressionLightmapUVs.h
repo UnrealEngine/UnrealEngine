@@ -10,10 +10,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionLightmapUVs.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionLightmapUVs : public UMaterialExpression
+class UMaterialExpressionLightmapUVs : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
