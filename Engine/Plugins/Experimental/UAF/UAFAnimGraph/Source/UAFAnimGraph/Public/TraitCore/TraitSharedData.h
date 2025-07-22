@@ -147,6 +147,8 @@ struct FAnimNextTraitSharedData
 	  * If the property is found within this type, its latent property 1-based index is returned (a positive value)
 	  * If the property isn't found, this function returns the number of latent properties (as a zero or negative value)
 	  * Derived types will have latent property indices higher than their base type
+	  * Note that the property index is derived from the order specified in the GENERATE_TRAIT_LATENT_PROPERTIES enumerator macro
+	  * which might not match the order of the UStruct
 	  */
 	static constexpr int32 GetLatentPropertyIndex(const size_t LatentPropertyOffset) { return 0; }
 };

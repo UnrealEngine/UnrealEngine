@@ -28,17 +28,26 @@ struct FTestTraitSharedData : public FAnimNextTraitSharedData
 	float SomeFloat = 34.0f;
 
 	UPROPERTY(meta = (Input))
-	int32 SomeLatentInt32 = 3;			// MathAdd with constants, latent
+	int32 SomeLatentInt32 = 5;			// MathAdd with constants, latent
 
 	UPROPERTY(meta = (Input))
-	int32 SomeOtherLatentInt32 = 3;		// GetParameter, latent
+	int32 SomeOtherLatentInt32 = 7;		// GetParameter, latent
+
+	UPROPERTY(meta = (Input))
+	bool SomeOutOfOrderLatentBool = false;	// GetParameter, latent
+
+	UPROPERTY(meta = (Input))
+	FVector SomeLatentVector = FVector::OneVector;	// GetParameter, latent
 
 	UPROPERTY(meta = (Input))
 	float SomeLatentFloat = 34.0f;		// Inline value, not latent
 
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(SomeLatentInt32) \
+		/* Out of order with property definition above */ \
+		GeneratorMacro(SomeOutOfOrderLatentBool) \
 		GeneratorMacro(SomeOtherLatentInt32) \
+		GeneratorMacro(SomeLatentVector) \
 		GeneratorMacro(SomeLatentFloat) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FTestTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)

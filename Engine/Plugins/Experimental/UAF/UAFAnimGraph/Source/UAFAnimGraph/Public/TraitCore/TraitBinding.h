@@ -86,6 +86,8 @@ namespace UE::UAF
 
 		// Queries a node for a pointer to its trait latent properties.
 		// If the trait handle is invalid or if we have no latent properties, a null pointer is returned.
+		// WARNING: Latent property handles are in the order defined by the enumerator macro within the shared data,
+		// @see FAnimNextTraitSharedData::GetLatentPropertyIndex
 		const FLatentPropertyHandle* GetLatentPropertyHandles() const
 		{
 			if (!IsValid())

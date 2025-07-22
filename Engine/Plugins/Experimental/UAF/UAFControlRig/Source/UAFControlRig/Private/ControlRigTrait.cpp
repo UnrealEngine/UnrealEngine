@@ -475,14 +475,14 @@ FTraitLatentPropertyMemoryLayout FControlRigTrait::GetLatentPropertyMemoryLayout
 	if (LatentPropertyIndex == INDEX_NONE)
 	{
 		// This property isn't being tracked, ignore it
-		return FTraitLatentPropertyMemoryLayout{ 0, 1 };
+		return FTraitLatentPropertyMemoryLayout();
 	}
 
 	const uint32 PropertyLayout = ControlRigSharedData.LatentPropertyMemoryLayouts[LatentPropertyIndex];
 	const uint32 PropertySize = PropertyLayout >> 16;
 	const uint32 PropertyAlignment = PropertyLayout & MAX_uint16;
 
-	return FTraitLatentPropertyMemoryLayout{ PropertySize, PropertyAlignment };
+	return FTraitLatentPropertyMemoryLayout{ PropertySize, PropertyAlignment, LatentPropertyIndex };
 }
 
 // --- IUpdate impl --- 
@@ -743,29 +743,10 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 	}
 }
 
-bool FControlRigTrait::IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const
+int32 FControlRigTrait::GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const
 {
 	const FControlRigTraitSharedData& SharedData = (const FControlRigTraitSharedData&)InSharedData;
-
-	// --- Exposed Public Variables ---
-	if (SharedData.ExposedPropertyVariableNames.Num() > 0)
-	{
-		if (SharedData.ExposedPropertyVariableNames.Contains(PropertyName))
-		{
-			return true;
-		}
-	}
-
-	// --- Exposed Controls ---
-	if (SharedData.ExposedPropertyControlNames.Num() > 0)
-	{
-		if (SharedData.ExposedPropertyControlNames.Contains(PropertyName))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return SharedData.LatentProperties.IndexOfByKey(PropertyName);
 }
 
 uint32 FControlRigTrait::GetLatentPropertyHandles(

@@ -106,12 +106,16 @@ namespace UE::UAF
 		}
 
 		// Returns a pointer to the specified trait latent property handles on the current node
+		// WARNING: Latent property handles are in the order defined by the enumerator macro within the shared data,
+		// @see FAnimNextTraitSharedData::GetLatentPropertyIndex
 		FLatentPropertyHandle* GetTraitLatentPropertyHandles(FNodeDescription& NodeDescription) const noexcept
 		{
 			return reinterpret_cast<FLatentPropertyHandle*>(reinterpret_cast<uint8*>(&NodeDescription) + GetNodeSharedLatentPropertyHandlesOffset());
 		}
 
 		// Returns a pointer to the specified trait latent property handles on the current node
+		// WARNING: Latent property handles are in the order defined by the enumerator macro within the shared data,
+		// @see FAnimNextTraitSharedData::GetLatentPropertyIndex
 		const FLatentPropertyHandle* GetTraitLatentPropertyHandles(const FNodeDescription& NodeDescription) const noexcept
 		{
 			return reinterpret_cast<const FLatentPropertyHandle*>(reinterpret_cast<const uint8*>(&NodeDescription) + GetNodeSharedLatentPropertyHandlesOffset());

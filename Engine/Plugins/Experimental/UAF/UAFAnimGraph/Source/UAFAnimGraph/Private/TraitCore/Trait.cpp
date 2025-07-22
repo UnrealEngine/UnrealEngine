@@ -13,10 +13,12 @@ namespace UE::UAF
 	}
 
 	FTraitLatentPropertyMemoryLayout FTrait::GetLatentPropertyMemoryLayoutImpl(
+		const FAnimNextTraitSharedData& SharedData,
 		FName PropertyName,
 		uint32 PropertyIndex,
 		TArray<FTraitLatentPropertyMemoryLayout>& LatentPropertyMemoryLayouts) const
 	{
+		// The property index here isn't important as long as it is stable, only used for caching purposes
 		check(LatentPropertyMemoryLayouts.IsValidIndex(PropertyIndex));
 		if (LatentPropertyMemoryLayouts[PropertyIndex].Size == 0)
 		{
@@ -27,6 +29,10 @@ namespace UE::UAF
 			check(Property != nullptr);
 
 			LatentPropertyMemoryLayouts[PropertyIndex].Alignment = Property->GetMinAlignment();
+
+			// Latent property handles are in the order defined by the enumerator macro within the shared data,
+			// which means their index can differ from the one we serialize with which uses the UStruct order
+			LatentPropertyMemoryLayouts[PropertyIndex].LatentPropertyIndex = GetLatentPropertyIndex(SharedData, PropertyName);
 
 			// Ensure alignment is visible before we write the size to avoid torn reads
 			FPlatformMisc::MemoryBarrier();

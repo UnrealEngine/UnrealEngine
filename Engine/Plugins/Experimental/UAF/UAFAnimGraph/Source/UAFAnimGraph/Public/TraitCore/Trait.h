@@ -49,7 +49,7 @@ struct FRigVMPinInfoArray;
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT() \
 	virtual uint32 GetNumLatentTraitProperties() const override { return -FSharedData::GetLatentPropertyIndex(~(size_t)0); } \
 	virtual UE::UAF::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override; \
-	virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const override;
+	virtual int32 GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const override;
 
 // Helper macros
 // In the trait class declaration, this macro declares the Super alias and base functions we override
@@ -109,16 +109,16 @@ struct FRigVMPinInfoArray;
 	{ \
 		/* Thread safe cache initialization */ \
 		static TArray<UE::UAF::FTraitLatentPropertyMemoryLayout> CachedLatentPropertyMemoryLayouts = [this](){ TArray<UE::UAF::FTraitLatentPropertyMemoryLayout> Result; Result.SetNum(GetNumLatentTraitProperties()); return Result; }(); \
-		return GetLatentPropertyMemoryLayoutImpl(PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
+		return GetLatentPropertyMemoryLayoutImpl(SharedData, PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
 	}
 
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_IS_PROPERTY_LATENT(TraitName) \
-	bool TraitName::IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const \
+	int32 TraitName::GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const \
 	{ \
 		const UScriptStruct* SharedDataStruct = FSharedData::StaticStruct(); \
 		const FProperty* Property = SharedDataStruct->FindPropertyByName(PropertyName); \
-		check(Property != nullptr); \
-		return FSharedData::GetLatentPropertyIndex(Property->GetOffset_ForInternal()) > 0; \
+		ensure(Property != nullptr); \
+		return Property != nullptr ? (FSharedData::GetLatentPropertyIndex(Property->GetOffset_ForInternal()) - 1) : INDEX_NONE; \
 	}
 
 // Helper that handles the GetTraitInterface() details for each interface specified by the generator macro
@@ -328,6 +328,9 @@ namespace UE::UAF
 
 		// The alignment in bytes of the latent property
 		uint32 Alignment = 1;
+
+		// The latent property index that matches the enumerator macro, @see FTrait::GetLatentPropertyIndex
+		int32 LatentPropertyIndex = INDEX_NONE;
 	};
 
 	/**
@@ -463,11 +466,17 @@ namespace UE::UAF
 			const TFunction<uint16(FName PropertyName)>& GetTraitLatentPropertyIndex) const;
 
 		// Returns whether or not the specified property has been marked as latent
-		virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return false; }
+		bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return GetLatentPropertyIndex(InSharedData, PropertyName) != INDEX_NONE; }
+
+		// Returns the latent property index or INDEX_NONE if the property isn't found or if it isn't latent
+		// WARNING: Latent property handles are in the order defined by the enumerator macro within the shared data,
+		// @see FAnimNextTraitSharedData::GetLatentPropertyIndex
+		virtual int32 GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return INDEX_NONE; }
 		
 	protected:
 		// Implements GetLatentPropertyMemoryLayout() by allowing a map to be provided for caching purposes to speed up repeated queries
 		UE_API FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayoutImpl(
+			const FAnimNextTraitSharedData& SharedData,
 			FName PropertyName,
 			uint32 PropertyIndex,
 			TArray<FTraitLatentPropertyMemoryLayout>& LatentPropertyMemoryLayouts) const;

@@ -166,7 +166,16 @@ namespace UE::UAF
 				const FTraitRegistryHandle TraitHandle = TraitTemplate.GetRegistryHandle();
 				const FTrait* Trait = TraitRegistry.Find(TraitHandle);
 
-				for (uint32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; ++LatentPropertyIndex)
+				if (Trait == nullptr)
+				{
+					// Default initialize our latent property handles if we don't have a valid trait
+					for (uint32 LatentPropertyIndex = 0; LatentPropertyIndex < NumLatentProperties; ++LatentPropertyIndex)
+					{
+						LatentHandles[LatentPropertyIndex] = FLatentPropertyHandle();
+					}
+				}
+
+				for (uint32 SerializedLatentPropertyIndex = 0; SerializedLatentPropertyIndex < NumLatentProperties; ++SerializedLatentPropertyIndex)
 				{
 					FLatentPropertyMetadata Metadata;
 					*this << Metadata;
@@ -178,13 +187,14 @@ namespace UE::UAF
 
 					if (Trait != nullptr)
 					{
+						const FTraitLatentPropertyMemoryLayout PropertyMemoryLayout = Trait->GetLatentPropertyMemoryLayout(*SharedData, Metadata.Name, SerializedLatentPropertyIndex);
+						check(PropertyMemoryLayout.Size != 0);
+						check(PropertyMemoryLayout.Alignment != 0 && FMath::IsPowerOfTwo(PropertyMemoryLayout.Alignment));
+						check(PropertyMemoryLayout.LatentPropertyIndex != INDEX_NONE && (uint32)PropertyMemoryLayout.LatentPropertyIndex < NumLatentProperties);
+
 						// If this property is valid, setup our binding for it
 						if (Metadata.RigVMIndex != MAX_uint16)
 						{
-							const FTraitLatentPropertyMemoryLayout PropertyMemoryLayout = Trait->GetLatentPropertyMemoryLayout(*SharedData, Metadata.Name, LatentPropertyIndex);
-							check(PropertyMemoryLayout.Size != 0);
-							check(PropertyMemoryLayout.Alignment != 0 && FMath::IsPowerOfTwo(PropertyMemoryLayout.Alignment));
-
 							// Align our property
 							LatentPropertyOffset = Align(LatentPropertyOffset, PropertyMemoryLayout.Alignment);
 
@@ -201,9 +211,11 @@ namespace UE::UAF
 							// Consume the property size
 							LatentPropertyOffset += PropertyMemoryLayout.Size;
 						}
-					}
 
-					LatentHandles[LatentPropertyIndex] = FLatentPropertyHandle(RigVMIndex, CurrentLatentPropertyOffset, bCanFreeze, bOnBecomeRelevant);
+						// Latent property handles are in the order defined by the enumerator macro within the shared data,
+						// which means their index can differ from the one we serialize with which uses the UStruct order
+						LatentHandles[PropertyMemoryLayout.LatentPropertyIndex] = FLatentPropertyHandle(RigVMIndex, CurrentLatentPropertyOffset, bCanFreeze, bOnBecomeRelevant);
+					}
 				}
 
 				LatentHeader.bHasValidLatentProperties = bHasValidLatentProperties;
