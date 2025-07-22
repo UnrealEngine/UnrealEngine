@@ -23,6 +23,8 @@ enum class EOpcode : FOpcodeInt
 #define VISIT_OP(Name) Name,
 	VERSE_ENUM_OPS(VISIT_OP)
 #undef VISIT_OP
+	// Not a real opcode, but one to just check the count.
+	OpcodeCount
 };
 
 COREUOBJECT_API const char* ToString(EOpcode Opcode);

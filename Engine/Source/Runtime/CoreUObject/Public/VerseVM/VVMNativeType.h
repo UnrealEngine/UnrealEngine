@@ -8,6 +8,9 @@
 #include "UObject/ObjectPtr.h"
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif
 

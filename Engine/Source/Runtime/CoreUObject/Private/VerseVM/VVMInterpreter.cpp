@@ -291,7 +291,7 @@ static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 
 }
 
 template <typename ReturnSlotType, typename ArgFunction, typename NamedArgFunction>
-static VFrame& MakeFrameForCallee(
+V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	FRunningContext Context,
 	FOp* CallerPC,
 	VFrame* CallerFrame,
@@ -3513,32 +3513,63 @@ class FInterpreter
 #undef YIELD
 #undef RUNTIME_ERROR
 
-	// NOTE: (yiliang.siew) We don't templat-ize `bHasOutermostPCBounds` since it would mean duplicating the codegen
-	// where `ExecuteImpl` gets called. Since it's the interpreter loop and a really big function, it bloats compile times.
-	template <bool bPrintTrace>
-	FORCENOINLINE FOpResult::EKind ExecuteImpl(const bool bHasOutermostPCBounds)
-	{
-		// Macros to be used in both the interpreter loops.
-		// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
+	using FDispatchFn = FOpResult::EKind (FInterpreter::*)(const bool);
+	using FDispatchArray = TStaticArray<FDispatchFn, static_cast<FOpcodeInt>(EOpcode::OpcodeCount)>;
+	inline static FDispatchArray TraceDispatchArray = {};
+	inline static FDispatchArray NoTraceDispatchArray = {};
 
-#define OP_IMPL_HELPER(OpImpl, ...)               \
-	FOpResult Result = OpImpl(Op, ##__VA_ARGS__); \
+	struct FDispatchInstaller
+	{
+		FDispatchInstaller(FDispatchArray& DispatchArray, EOpcode Opcode, FDispatchFn Handler)
+		{
+			DispatchArray[static_cast<FOpcodeInt>(Opcode)] = Handler;
+		}
+	};
+
+	// NOTE: (yiliang.siew) We don't templat-ize `bHasOutermostPCBounds` since it would mean duplicating all the opcode handlers,
+	// which bloats compile times.
+	template <bool bPrintTrace>
+	V_FORCEINLINE FOpResult::EKind Dispatch(bool bHasOutermostPCBounds)
+	{
+		// We want the handshake to be before we load the opcode.
+		Context.CheckForHandshake([this] {
+			HandleHandshakeSlowpath();
+		});
+
+		if (UnblockedSuspensionQueue)
+		{
+			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(bHasOutermostPCBounds);
+		}
+
+		EOpcode Opcode = State.PC->Opcode;
+		checkSlow(Opcode < EOpcode::OpcodeCount);
+		FOpcodeInt OpInt = static_cast<FOpcodeInt>(Opcode);
+		FDispatchFn Fn;
+		if constexpr (bPrintTrace)
+		{
+			Fn = TraceDispatchArray[OpInt];
+		}
+		else
+		{
+			Fn = NoTraceDispatchArray[OpInt];
+		}
+		checkSlow(Fn);
+		[[clang::musttail]] return (this->*Fn)(bHasOutermostPCBounds);
+	}
+
+// Macros to be used in both the interpreter loops.
+// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
+#define OP_IMPL_HELPER(OpImpl, ...)                              \
+	FOpResult Result = {FOpResult::Error};                       \
+	[[clang::always_inline]] Result = OpImpl(Op, ##__VA_ARGS__); \
 	OP_RESULT_HELPER(Result)
 
 /// Define an opcode implementation that may suspend as part of execution.
-#define OP(OpName, ...)                              \
-	BEGIN_OP_CASE(OpName)                            \
-	{                                                \
-		OP_IMPL_HELPER(OpName##Impl, ##__VA_ARGS__); \
-	}                                                \
-	END_OP_CASE()
-
-#define OP_WITH_IMPL(OpName, OpImpl) \
-	BEGIN_OP_CASE(OpName)            \
-	{                                \
-		OP_IMPL_HELPER(OpImpl);      \
-	}                                \
-	END_OP_CASE()
+#define OP_WITH_IMPL(OpName, OpImpl, ...) \
+	BEGIN_OP_CASE(OpName)                 \
+	OP_IMPL_HELPER(OpImpl, ##__VA_ARGS__) \
+	END_OP_CASE(OpName)
+#define OP(OpName, ...) OP_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
 
 // Macro definitions to be used in the main interpreter loop.
 
@@ -3554,41 +3585,57 @@ class FInterpreter
 		OP_IMPL_HELPER(OpName##Impl, IncomingEffectToken, ##__VA_ARGS__) \
 		DEF(EffectToken, IncomingEffectToken);                           \
 	}                                                                    \
-	END_OP_CASE()
+	END_OP_CASE(OpName)
 
 // Use when an instruction CreatesNewReturnEffectToken, typically because it is Call-like.
 #define OP_IMPL_CAPTURE_EFFECTS(OpName) OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpName##Impl)
-#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl)                                             \
-	BEGIN_OP_CASE(OpName)                                                                             \
-	{                                                                                                 \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                        \
-		FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC); \
-		EffectToken.Set(Context, IncomingEffectToken);                                                \
-		OP_RESULT_HELPER(Result);                                                                     \
-	}                                                                                                 \
-	END_OP_CASE()
+#define OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(OpName, OpImpl)                                               \
+	BEGIN_OP_CASE(OpName)                                                                               \
+	{                                                                                                   \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                          \
+		FOpResult Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC); \
+		EffectToken.Set(Context, IncomingEffectToken);                                                  \
+		OP_RESULT_HELPER(Result);                                                                       \
+	}                                                                                                   \
+	END_OP_CASE(OpName)
 
-#define NEXT_OP(bSuspended, bFailed)   \
-	if constexpr (bPrintTrace)         \
-	{                                  \
-		EndTrace(bSuspended, bFailed); \
-	}                                  \
-	NextOp();                          \
-	break
+#define NEXT_OP(bSuspended, bFailed)                                              \
+	if constexpr (bPrintTrace)                                                    \
+	{                                                                             \
+		EndTrace(bSuspended, bFailed);                                            \
+	}                                                                             \
+                                                                                  \
+	if (bHasOutermostPCBounds)                                                    \
+	{                                                                             \
+		if (UNLIKELY(!State.Frame->CallerFrame                                    \
+					 && (NextPC < OutermostStartPC || NextPC >= OutermostEndPC))) \
+		{                                                                         \
+			NextPC = &StopInterpreterSentry;                                      \
+		}                                                                         \
+	}                                                                             \
+                                                                                  \
+	State.PC = NextPC;                                                            \
+	[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
 
-#define BEGIN_OP_CASE(Name)                                 \
-	case EOpcode::Name:                                     \
-	{                                                       \
-		if constexpr (bPrintTrace)                          \
-		{                                                   \
-			BeginTrace();                                   \
-		}                                                   \
-		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC); \
-		NextPC = BitCast<FOp*>(&Op + 1);
+// TODO: This should be __attribute__((preserve_none)) when we upgrade to clang 19.1.0+
+#define BEGIN_OP_CASE(Name)                                                     \
+	template <bool bPrintTrace>                                                 \
+	FOpResult::EKind Name##InternalDispatcher(const bool bHasOutermostPCBounds) \
+	{                                                                           \
+		if constexpr (bPrintTrace)                                              \
+		{                                                                       \
+			BeginTrace();                                                       \
+		}                                                                       \
+		FOp##Name& Op = *static_cast<FOp##Name*>(State.PC);                     \
+		FOp* NextPC = BitCast<FOp*>(&Op + 1);
 
-#define END_OP_CASE()      \
-	NEXT_OP(false, false); \
-	}
+#define END_OP_CASE(Name)                                                                                     \
+	NEXT_OP(false, false);                                                                                    \
+	}                                                                                                         \
+	inline static const FDispatchInstaller Name##TraceInstaller =                                             \
+		FDispatchInstaller(TraceDispatchArray, EOpcode::Name, &FInterpreter::Name##InternalDispatcher<true>); \
+	inline static const FDispatchInstaller Name##NoTraceInstaller =                                           \
+		FDispatchInstaller(NoTraceDispatchArray, EOpcode::Name, &FInterpreter::Name##InternalDispatcher<false>);
 
 #define ENQUEUE_SUSPENSION(Value)                               \
 	VBytecodeSuspension& Suspension = VBytecodeSuspension::New( \
@@ -3626,629 +3673,587 @@ class FInterpreter
 
 #define RUNTIME_ERROR(Value) return FOpResult::Error
 
-		if (UnblockedSuspensionQueue)
+#define UPDATE_EXECUTION_STATE(PC, Frame) \
+	NextPC = PC;                          \
+	State = FExecutionState(NextPC, Frame);
+
+#define RETURN_TO(PC, Frame)              \
+	if (Frame)                            \
+	{                                     \
+		UPDATE_EXECUTION_STATE(PC, Frame) \
+	}                                     \
+	else                                  \
+	{                                     \
+		NextPC = &StopInterpreterSentry;  \
+	}
+
+#define GET_FAILURE_CONTEXT [this] { \
+	return FailureContext();         \
+}
+
+	OP(Add)
+	OP(Sub)
+	OP(Mul)
+	OP(Div)
+	OP(Mod)
+	OP(Neg)
+
+	OP(MutableAdd)
+
+	OP(Neq)
+	OP(Lt)
+	OP(Lte)
+	OP(Gt)
+	OP(Gte)
+
+	OP(Query)
+
+	OP(Melt)
+	OP_IMPL_CAPTURE_EFFECTS(Freeze)
+
+	BEGIN_OP_CASE(NewVar)
+	{
+		DEF(Op.Dest, VVar::New(Context));
+	}
+	END_OP_CASE(NewVar)
+	OP_IMPL_THREAD_EFFECTS(VarGet, Task, AwaitPC)
+	OP_IMPL_CAPTURE_EFFECTS(VarSet)
+	OP_IMPL_THREAD_EFFECTS(VarSetLive, GET_FAILURE_CONTEXT, Task)
+	OP_IMPL_CAPTURE_EFFECTS(SetField)
+	OP_IMPL_CAPTURE_EFFECTS(CallSet)
+
+	OP(NewOption)
+	OP(Length)
+	OP(NewArray)
+	OP(NewMutableArray)
+	OP(NewMutableArrayWithCapacity)
+	OP_IMPL_THREAD_EFFECTS(ArrayAdd)
+	OP(InPlaceMakeImmutable)
+	OP(NewMap)
+	OP(MapKey)
+	OP(MapValue)
+
+	OP(NewClass)
+	OP_IMPL_CAPTURE_EFFECTS(BindNativeClass)
+	OP_IMPL_CAPTURE_EFFECTS(ConstructNativeDefaultObject)
+
+	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
+	// This is currently the case because CallWithSelf requires a concrete Self.
+	BEGIN_OP_CASE(BeginDefaultConstructor)
+	{
+		VValue SelfOperand = GetOperand(Op.Object);
+		V_DIE_IF(SelfOperand.IsPlaceholder());
+		if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			goto SuspensionInterpreterLoop;
-		}
-
-	MainInterpreterLoop:
-		while (true)
-		{
-			FOp* NextPC = nullptr;
-
-			auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
-				State = FExecutionState(PC, Frame);
-				NextPC = PC;
-			};
-
-			auto ReturnTo = [&](FOp* PC, VFrame* Frame) {
-				if (Frame)
-				{
-					UpdateExecutionState(PC, Frame);
-				}
-				else
-				{
-					NextPC = &StopInterpreterSentry;
-				}
-			};
-
-			auto NextOp = [&] {
-				if (bHasOutermostPCBounds)
-				{
-					if (UNLIKELY(!State.Frame->CallerFrame
-								 && (NextPC < OutermostStartPC || NextPC >= OutermostEndPC)))
-					{
-						NextPC = &StopInterpreterSentry;
-					}
-				}
-
-				State.PC = NextPC;
-			};
-
-			auto GetFailureContext = [&] {
-				return FailureContext();
-			};
-
-			Context.CheckForHandshake([&] {
-				HandleHandshakeSlowpath();
-			});
-
-			switch (State.PC->Opcode)
+			if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
 			{
-				OP(Add)
-				OP(Sub)
-				OP(Mul)
-				OP(Div)
-				OP(Mod)
-				OP(Neg)
-
-				OP(MutableAdd)
-
-				OP(Neq)
-				OP(Lt)
-				OP(Lte)
-				OP(Gt)
-				OP(Gte)
-
-				OP(Query)
-
-				OP(Melt)
-				OP_IMPL_CAPTURE_EFFECTS(Freeze)
-
-				BEGIN_OP_CASE(NewVar)
+				if (Object->HasAnyFlags(RF_ClassDefaultObject))
 				{
-					DEF(Op.Dest, VVar::New(Context));
+					InstantiationContext.Emplace(FInstantiationContext{.Outer = Object, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
 				}
-				END_OP_CASE()
-				OP_IMPL_THREAD_EFFECTS(VarGet, Task, AwaitPC)
-				OP_IMPL_CAPTURE_EFFECTS(VarSet)
-				OP_IMPL_THREAD_EFFECTS(VarSetLive, GetFailureContext, Task)
-				OP_IMPL_CAPTURE_EFFECTS(SetField)
-				OP_IMPL_CAPTURE_EFFECTS(CallSet)
-
-				OP(NewOption)
-				OP(Length)
-				OP(NewArray)
-				OP(NewMutableArray)
-				OP(NewMutableArrayWithCapacity)
-				OP_IMPL_THREAD_EFFECTS(ArrayAdd)
-				OP(InPlaceMakeImmutable)
-				OP(NewMap)
-				OP(MapKey)
-				OP(MapValue)
-
-				OP(NewClass)
-				OP_IMPL_CAPTURE_EFFECTS(BindNativeClass)
-				OP_IMPL_CAPTURE_EFFECTS(ConstructNativeDefaultObject)
-
-				// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
-				// This is currently the case because CallWithSelf requires a concrete Self.
-				BEGIN_OP_CASE(BeginDefaultConstructor)
+				else if (Object->HasAnyFlags(RF_DefaultSubObject))
 				{
-					VValue SelfOperand = GetOperand(Op.Object);
-					V_DIE_IF(SelfOperand.IsPlaceholder());
-					if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
-					{
-						if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
-						{
-							if (Object->HasAnyFlags(RF_ClassDefaultObject))
-							{
-								InstantiationContext.Emplace(FInstantiationContext{.Outer = Object, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
-							}
-							else if (Object->HasAnyFlags(RF_DefaultSubObject))
-							{
-								NextPC = Op.OnDefaultSubObject.GetLabeledPC();
-							}
-						}
-					}
+					NextPC = Op.OnDefaultSubObject.GetLabeledPC();
 				}
-				END_OP_CASE()
-				BEGIN_OP_CASE(EndDefaultConstructor)
-				{
-					VValue SelfOperand = GetOperand(Op.Object);
-					V_DIE_IF(SelfOperand.IsPlaceholder());
-					if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
-					{
-						if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
-						{
-							if (Object->HasAnyFlags(RF_ClassDefaultObject))
-							{
-								InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
-							}
-						}
-					}
-
-					OP_IMPL_HELPER(EndDefaultConstructorImpl)
-				}
-				END_OP_CASE()
-
-				OP(RequireConcreteDefaultField)
-
-				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
-				OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
-				OP_WITH_IMPL(CreateField, CreateFieldImpl)
-				OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
-				OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
-				OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
-				OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
-				OP(UnifyField)
-				OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
-				OP(UnwrapNativeConstructorWrapper)
-
-				OP_WITH_IMPL(LoadField, LoadFieldImpl)
-				OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
-				OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
-				OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
-				OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
-				OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
-				OP(LoadFieldFromSuper)
-
-				OP(NewScope)
-				OP(NewFunction)
-				OP(LoadParentScope)
-				OP(LoadCapture)
-
-				OP(BeginProfileBlock)
-				OP(EndProfileBlock)
-
-				BEGIN_OP_CASE(Err)
-				{
-					// If this is the stop interpreter sentry op, return.
-					if (&Op == &StopInterpreterSentry)
-					{
-						return FOpResult::Return;
-					}
-
-					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
-					return FOpResult::Error;
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Tracepoint)
-				{
-					VUniqueString& Name = *Op.Name.Get();
-					UE_LOG(LogVerseVM, Display, TEXT("Hit tracepoint: %s"), *Name.AsString());
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Move)
-				{
-					// TODO SOL-4459: This doesn't work with leniency and failure. For example,
-					// if both Dest/Source are placeholders, failure will never be associated
-					// to this Move, but that can't be right.
-					DEF(Op.Dest, GetOperand(Op.Source));
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Reset)
-				{
-					State.Frame->Registers[Op.Dest.Index].Reset(0);
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Jump)
-				{
-					NextPC = Op.JumpOffset.GetLabeledPC();
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(JumpIfInitialized)
-				{
-					VValue Val = GetOperand(Op.Source);
-					V_DIE_IF(Val.IsPlaceholder());
-					if (!Val.IsUninitialized())
-					{
-						NextPC = Op.JumpOffset.GetLabeledPC();
-					}
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Switch)
-				{
-					VValue Which = GetOperand(Op.Which);
-					TArrayView<FLabelOffset> Offsets = GetConstants(Op.JumpOffsets);
-					NextPC = Offsets[Which.AsInt32()].GetLabeledPC();
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(BeginFailureContext)
-				{
-					if constexpr (DoStats)
-					{
-						TotalNumFailureContexts += 1.0;
-					}
-
-					VValue IncomingEffectToken = EffectToken.Get(Context);
-
-					static_assert(std::is_trivially_destructible_v<VFailureContext>);
-					void* Allocation = PopReusableFailureContext();
-					if (!Allocation)
-					{
-						Allocation = FAllocationContext(Context).AllocateFastCell(sizeof(VFailureContext));
-					}
-					_FailureContext = new (Allocation) VFailureContext(Context, Task, _FailureContext, *State.Frame, IncomingEffectToken, Op.OnFailure.GetLabeledPC());
-
-					if (IncomingEffectToken.IsPlaceholder())
-					{
-						BumpEffectEpoch();
-						// This purposefully escapes the failure context.
-						DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Start>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
-					}
-					else
-					{
-						_FailureContext->Transaction.Start(Context);
-						++NumUnescapedFailureContexts;
-					}
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(EndFailureContext)
-				{
-					V_DIE_IF(_FailureContext->bFailed);   // We shouldn't have failed and still made it here.
-					V_DIE_UNLESS(_FailureContext->Frame); // A null Frame indicates an artificial context from task resumption.
-
-					if (_FailureContext->SuspensionCount)
-					{
-						// When we suspend inside of a failure context, we escape that failure context.
-						V_DIE_UNLESS(NumUnescapedFailureContexts == 0);
-
-						_FailureContext->bExecutedEndFailureContextOpcode = true;
-						_FailureContext->ThenPC = NextPC;
-						_FailureContext->DonePC = Op.Done.GetLabeledPC();
-
-						if (_FailureContext->Parent)
-						{
-							++_FailureContext->Parent->SuspensionCount;
-						}
-						_FailureContext->BeforeThenEffectToken.Set(Context, EffectToken.Get(Context));
-						EffectToken.Set(Context, _FailureContext->DoneEffectToken.Get(Context));
-						NextPC = Op.Done.GetLabeledPC();
-						_FailureContext->Frame.Set(Context, _FailureContext->Frame->CloneWithoutCallerInfo(Context));
-					}
-					else
-					{
-						_FailureContext->FinishedExecuting(Context);
-
-						if (VValue IncomingEffectToken = EffectToken.Get(Context); IncomingEffectToken.IsPlaceholder())
-						{
-							// This is the case where an effect token wasn't concrete when the failure context started.
-							// We shouldn't have created an unescaped failure context to begin with in this case. See
-							// code in BeginFailureContext.
-							checkSlow(NumUnescapedFailureContexts == 0);
-							BumpEffectEpoch();
-							DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Commit>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
-						}
-						else
-						{
-							if (NumUnescapedFailureContexts)
-							{
-								// We didn't escape the current failure context: we didn't suspend and the effect token is concrete.
-								// Therefore, we can put it into our cache for reuse.
-								PushReusableFailureContext();
-							}
-							_FailureContext->Transaction.Commit(Context);
-						}
-					}
-
-					_FailureContext = _FailureContext->Parent.Get();
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(BeginTask)
-				{
-					VTask* Parent = Op.bAttached ? Task : nullptr;
-					Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
-
-					DEF(Op.Dest, *Task);
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(EndTask)
-				{
-					V_DIE_UNLESS(Task->bRunning);
-
-					if (Task->Phase == VTask::EPhase::CancelRequested)
-					{
-						Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
-					}
-
-					VValue Result;
-					VTask* Awaiter;
-					VTask* SignaledTask = nullptr;
-					if (Task->Phase == VTask::EPhase::Active)
-					{
-						if (!Task->CancelChildren(Context))
-						{
-							VTask* Child = Task->LastChild.Get();
-							Task->Park(Context, Child->LastCancel);
-							Task->Defer(Context, [Child](FAllocationContext Context, VTask* Task) {
-								AutoRTFM::Open([&] { Task->Unpark(Context, Child->LastCancel); });
-							});
-
-							NextPC = &Op;
-							YIELD();
-						}
-
-						Result = GetOperand(Op.Value);
-						Task->Result.SetTransactionally(Context, Result);
-
-						// Communicate the result to the parent task, if there is one.
-						if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
-						{
-							VVar& Write = State.Registers[Op.Write.Index].Get(Context).StaticCast<VVar>();
-							if (Write.Get(Context).IsUninitialized())
-							{
-								Write.Set(Context, Result);
-							}
-						}
-						if (Op.Signal.IsRegister())
-						{
-							VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
-							if (Semaphore.IncrementCount(1) == 0)
-							{
-								V_DIE_UNLESS(Semaphore.Await.Get());
-								SignaledTask = Semaphore.Await.Get();
-								Semaphore.Await.ResetTransactionally(Context);
-							}
-						}
-
-						Awaiter = Task->LastAwait.Get();
-						Task->LastAwait.ResetTransactionally(Context);
-					}
-					else
-					{
-						V_DIE_UNLESS(VTask::EPhase::CancelStarted <= Task->Phase && Task->Phase < VTask::EPhase::Canceled);
-
-						if (!Task->CancelChildren(Context))
-						{
-							V_DIE_UNLESS(Task->Phase == VTask::EPhase::CancelStarted);
-
-							NextPC = &Op;
-							YIELD();
-						}
-
-						Task->SetPhaseTransactionally(VTask::EPhase::Canceled);
-						Result = GlobalFalse();
-
-						Awaiter = Task->LastCancel.Get();
-						Task->LastCancel.ResetTransactionally(Context);
-
-						if (VTask* Parent = Task->Parent.Get())
-						{
-							// A canceling parent is implicitly awaiting its last child.
-							if (Parent->Phase == VTask::EPhase::CancelStarted && Parent->LastChild.Get() == Task)
-							{
-								SignaledTask = Parent;
-							}
-						}
-					}
-
-					Task->ExecNativeAwaits(Context);
-					Task->Suspend(Context);
-					Task->DetachTransactionally(Context);
-
-					// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
-					Task->SetResumePCTransactionally(&StopInterpreterSentry);
-					Task->ResumeFrame.SetTransactionally(Context, State.Frame);
-
-					UpdateExecutionState(Task->YieldPC, Task->YieldFrame.Get());
-					Task = Task->YieldTask.Get();
-
-					auto ResumeAwaiter = [&](VTask* Awaiter) {
-						Awaiter->SetYieldPCTransactionally(NextPC);
-						Awaiter->YieldFrame.SetTransactionally(Context, State.Frame);
-						Awaiter->YieldTask.SetTransactionally(Context, Task);
-						Awaiter->Resume(Context);
-
-						UpdateExecutionState(Awaiter->ResumePC, Awaiter->ResumeFrame.Get());
-						if (Task == nullptr)
-						{
-							OutermostTask = Awaiter;
-						}
-						Task = Awaiter;
-					};
-
-					// Resume any awaiting (or cancelling) tasks in the order they arrived.
-					// The front of the list is the most recently-awaiting task, which should run last.
-					if (SignaledTask && !SignaledTask->bRunning)
-					{
-						ResumeAwaiter(SignaledTask);
-					}
-					for (VTask* PrevTask; Awaiter != nullptr; Awaiter = PrevTask)
-					{
-						PrevTask = Awaiter->PrevTask.Get();
-
-						// Normal resumption of a canceling task is a no-op.
-						if (Awaiter->Phase != VTask::EPhase::Active)
-						{
-							continue;
-						}
-
-						ResumeAwaiter(Awaiter);
-						Task->ExecNativeDefer(Context);
-						if (!Def(Task->ResumeSlot, Result))
-						{
-							V_DIE("Failed unifying the result of `Await` or `Cancel`");
-						}
-					}
-
-					// A resumed task may already have been re-suspended or canceled.
-					if (Task == nullptr || !YieldIfNeeded(NextPC))
-					{
-						return FOpResult::Yield;
-					}
-					NextPC = State.PC;
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(BeginAwait)
-				{
-					V_DIE_IF(bAwaitInitializing);
-					V_DIE_IF(AwaitPC);
-					bAwaitInitializing = true;
-					AwaitPC = NextPC;
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(AwaitSuccess)
-				{
-					if (bAwaitInitializing)
-					{
-						FAIL();
-					}
-					else
-					{
-						AwaitPC = nullptr;
-					}
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(EndAwait)
-				{
-					V_DIE_UNLESS(AwaitPC);
-					bAwaitInitializing = false;
-					AwaitPC = nullptr;
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(Yield)
-				{
-					NextPC = Op.ResumeOffset.GetLabeledPC();
-					YIELD();
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(NewSemaphore)
-				{
-					VSemaphore& Semaphore = VSemaphore::New(Context);
-					DEF(Op.Dest, Semaphore);
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(WaitSemaphore)
-				{
-					VSemaphore& Semaphore = GetOperand(Op.Source).StaticCast<VSemaphore>();
-					if (Semaphore.DecrementCount(Op.Count) < 0)
-					{
-						V_DIE_IF(Semaphore.Await.Get());
-						Semaphore.Await.SetTransactionally(Context, Task);
-						YIELD();
-					}
-				}
-				END_OP_CASE()
-
-				// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
-				BEGIN_OP_CASE(Call)
-				{
-					VValue Callee = GetOperand(Op.Callee);
-					REQUIRE_CONCRETE(Callee);
-
-					TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
-					TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
-					TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
-
-					VValue IncomingEffectToken = EffectToken.Get(Context);
-
-					if (VFunction* Function = Callee.DynamicCast<VFunction>())
-					{
-						FOpResult Result = CallFunction(
-							Function, Function->Self.Get(), Arguments, NamedArguments, NamedArgumentValues, Op.Dest,
-							NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC);
-						OP_RESULT_HELPER(Result)
-					}
-					else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
-					{
-						FOpResult Result = CallNativeFunction(
-							NativeFunction, NativeFunction->Self.Get(), Arguments, Op.Dest,
-							NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC);
-						OP_RESULT_HELPER(Result)
-					}
-					else
-					{
-						OP_IMPL_HELPER(CallImpl, Callee);
-					}
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(CallWithSelf)
-				{
-					VValue Callee = GetOperand(Op.Callee);
-					REQUIRE_CONCRETE(Callee);
-
-					VValue Self = GetOperand(Op.Self);
-					REQUIRE_CONCRETE(Self);
-
-					TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
-					TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
-					TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
-
-					VValue IncomingEffectToken = EffectToken.Get(Context);
-
-					if (VFunction* Function = Callee.DynamicCast<VFunction>(); Function)
-					{
-						V_DIE_IF(Function->HasSelf());
-
-						FOpResult Result = CallFunction(
-							Function, Self, Arguments, NamedArguments, NamedArgumentValues, Op.Dest,
-							NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC);
-						OP_RESULT_HELPER(Result)
-					}
-					else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
-					{
-						V_DIE_IF(NativeFunction->HasSelf());
-
-						FOpResult Result = CallNativeFunction(
-							NativeFunction, Self, Arguments, Op.Dest,
-							NextPC, IncomingEffectToken, GetFailureContext, Task, AwaitPC);
-						OP_RESULT_HELPER(Result)
-					}
-					else
-					{
-						V_DIE("Unsupported callee operand type: %s passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
-					}
-				}
-				END_OP_CASE() // CallWithSelf
-
-				BEGIN_OP_CASE(Return)
-				{
-					// TODO SOL-4461: Return should work with lenient execution of failure contexts.
-					// We can't just logically execute the first Return we encounter during lenient
-					// execution if the then/else when executed would've returned.
-					//
-					// We also need to figure out how to properly pop a frame off if the
-					// failure context we're leniently executing returns. We could continue
-					// to execute the current frame and just not thread through the effect
-					// token, so no effects could happen. But that's inefficient.
-
-					VValue IncomingEffectToken = EffectToken.Get(Context);
-					DEF(State.Frame->ReturnSlot.EffectToken, IncomingEffectToken); // This can't fail.
-
-					VValue Value = GetOperand(Op.Value);
-					VFrame& Frame = *State.Frame;
-
-					ReturnTo(Frame.CallerPC, Frame.CallerFrame.Get());
-
-					// TODO: Add a test where this unification fails at the top level with no return continuation.
-					DEF(Frame.ReturnSlot, Value);
-				}
-				END_OP_CASE()
-
-				BEGIN_OP_CASE(ResumeUnwind)
-				{
-					BeginUnwind(NextPC);
-					NextPC = State.PC;
-				}
-				END_OP_CASE()
-
-				default:
-					V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
-			}
-
-			if (UnblockedSuspensionQueue)
-			{
-				goto SuspensionInterpreterLoop;
 			}
 		}
+	}
+	END_OP_CASE(BeginDefaultConstructor)
+	BEGIN_OP_CASE(EndDefaultConstructor)
+	{
+		VValue SelfOperand = GetOperand(Op.Object);
+		V_DIE_IF(SelfOperand.IsPlaceholder());
+		if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
+			{
+				if (Object->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
+				}
+			}
+		}
+
+		OP_IMPL_HELPER(EndDefaultConstructorImpl)
+	}
+	END_OP_CASE(EndDefaultConstructor)
+
+	OP(RequireConcreteDefaultField)
+
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObject, NewObjectImpl)
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(NewObjectICArchetype, NewObjectImpl)
+	OP_WITH_IMPL(CreateField, CreateFieldImpl)
+	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl)
+	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl)
+	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl)
+	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
+	OP(UnifyField)
+	OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
+	OP(UnwrapNativeConstructorWrapper)
+
+	OP_WITH_IMPL(LoadField, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
+	OP(LoadFieldFromSuper)
+
+	OP(NewScope)
+	OP(NewFunction)
+	OP(LoadParentScope)
+	OP(LoadCapture)
+
+	OP(BeginProfileBlock)
+	OP(EndProfileBlock)
+
+	BEGIN_OP_CASE(Err)
+	{
+		// If this is the stop interpreter sentry op, return.
+		if (&Op == &StopInterpreterSentry)
+		{
+			return FOpResult::Return;
+		}
+
+		RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
+		return FOpResult::Error;
+	}
+	END_OP_CASE(Err)
+
+	BEGIN_OP_CASE(Tracepoint)
+	{
+		VUniqueString& Name = *Op.Name.Get();
+		UE_LOG(LogVerseVM, Display, TEXT("Hit tracepoint: %s"), *Name.AsString());
+	}
+	END_OP_CASE(Tracepoint)
+
+	BEGIN_OP_CASE(Move)
+	{
+		// TODO SOL-4459: This doesn't work with leniency and failure. For example,
+		// if both Dest/Source are placeholders, failure will never be associated
+		// to this Move, but that can't be right.
+		DEF(Op.Dest, GetOperand(Op.Source));
+	}
+	END_OP_CASE(Move)
+
+	BEGIN_OP_CASE(Reset)
+	{
+		State.Frame->Registers[Op.Dest.Index].Reset(0);
+	}
+	END_OP_CASE(Reset)
+
+	BEGIN_OP_CASE(Jump)
+	{
+		NextPC = Op.JumpOffset.GetLabeledPC();
+	}
+	END_OP_CASE(Jump)
+
+	BEGIN_OP_CASE(JumpIfInitialized)
+	{
+		VValue Val = GetOperand(Op.Source);
+		if (!Val.IsUninitialized())
+		{
+			NextPC = Op.JumpOffset.GetLabeledPC();
+		}
+	}
+	END_OP_CASE(JumpIfInitialized)
+
+	BEGIN_OP_CASE(Switch)
+	{
+		VValue Which = GetOperand(Op.Which);
+		TArrayView<FLabelOffset> Offsets = GetConstants(Op.JumpOffsets);
+		NextPC = Offsets[Which.AsInt32()].GetLabeledPC();
+	}
+	END_OP_CASE(Switch)
+
+	BEGIN_OP_CASE(BeginFailureContext)
+	{
+		if constexpr (DoStats)
+		{
+			TotalNumFailureContexts += 1.0;
+		}
+
+		VValue IncomingEffectToken = EffectToken.Get(Context);
+
+		static_assert(std::is_trivially_destructible_v<VFailureContext>);
+		void* Allocation = PopReusableFailureContext();
+		if (!Allocation)
+		{
+			Allocation = FAllocationContext(Context).AllocateFastCell(sizeof(VFailureContext));
+		}
+		_FailureContext = new (Allocation) VFailureContext(Context, Task, _FailureContext, *State.Frame, IncomingEffectToken, Op.OnFailure.GetLabeledPC());
+
+		if (IncomingEffectToken.IsPlaceholder())
+		{
+			BumpEffectEpoch();
+			// This purposefully escapes the failure context.
+			DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Start>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
+		}
+		else
+		{
+			_FailureContext->Transaction.Start(Context);
+			++NumUnescapedFailureContexts;
+		}
+	}
+	END_OP_CASE(BeginFailureContext)
+
+	BEGIN_OP_CASE(EndFailureContext)
+	{
+		V_DIE_IF(_FailureContext->bFailed);   // We shouldn't have failed and still made it here.
+		V_DIE_UNLESS(_FailureContext->Frame); // A null Frame indicates an artificial context from task resumption.
+
+		if (_FailureContext->SuspensionCount)
+		{
+			// When we suspend inside of a failure context, we escape that failure context.
+			V_DIE_UNLESS(NumUnescapedFailureContexts == 0);
+
+			_FailureContext->bExecutedEndFailureContextOpcode = true;
+			_FailureContext->ThenPC = NextPC;
+			_FailureContext->DonePC = Op.Done.GetLabeledPC();
+
+			if (_FailureContext->Parent)
+			{
+				++_FailureContext->Parent->SuspensionCount;
+			}
+			_FailureContext->BeforeThenEffectToken.Set(Context, EffectToken.Get(Context));
+			EffectToken.Set(Context, _FailureContext->DoneEffectToken.Get(Context));
+			NextPC = Op.Done.GetLabeledPC();
+			_FailureContext->Frame.Set(Context, _FailureContext->Frame->CloneWithoutCallerInfo(Context));
+		}
+		else
+		{
+			_FailureContext->FinishedExecuting(Context);
+
+			if (VValue IncomingEffectToken = EffectToken.Get(Context); IncomingEffectToken.IsPlaceholder())
+			{
+				// This is the case where an effect token wasn't concrete when the failure context started.
+				// We shouldn't have created an unescaped failure context to begin with in this case. See
+				// code in BeginFailureContext.
+				checkSlow(NumUnescapedFailureContexts == 0);
+				BumpEffectEpoch();
+				DoTransactionActionWhenEffectTokenIsConcrete<TransactAction::Commit>(*FailureContext(), *Task, IncomingEffectToken, EffectToken.Get(Context));
+			}
+			else
+			{
+				if (NumUnescapedFailureContexts)
+				{
+					// We didn't escape the current failure context: we didn't suspend and the effect token is concrete.
+					// Therefore, we can put it into our cache for reuse.
+					PushReusableFailureContext();
+				}
+				_FailureContext->Transaction.Commit(Context);
+			}
+		}
+
+		_FailureContext = _FailureContext->Parent.Get();
+	}
+	END_OP_CASE(EndFailureContext)
+
+	BEGIN_OP_CASE(BeginTask)
+	{
+		VTask* Parent = Op.bAttached ? Task : nullptr;
+		Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
+
+		DEF(Op.Dest, *Task);
+	}
+	END_OP_CASE(BeginTask)
+
+	BEGIN_OP_CASE(EndTask)
+	{
+		V_DIE_UNLESS(Task->bRunning);
+
+		if (Task->Phase == VTask::EPhase::CancelRequested)
+		{
+			Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
+		}
+
+		VValue Result;
+		VTask* Awaiter;
+		VTask* SignaledTask = nullptr;
+		if (Task->Phase == VTask::EPhase::Active)
+		{
+			if (!Task->CancelChildren(Context))
+			{
+				VTask* Child = Task->LastChild.Get();
+				Task->Park(Context, Child->LastCancel);
+				Task->Defer(Context, [Child](FAllocationContext Context, VTask* Task) {
+					AutoRTFM::Open([&] { Task->Unpark(Context, Child->LastCancel); });
+				});
+
+				NextPC = &Op;
+				YIELD();
+			}
+
+			Result = GetOperand(Op.Value);
+			Task->Result.SetTransactionally(Context, Result);
+
+			// Communicate the result to the parent task, if there is one.
+			if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
+			{
+				VVar& Write = State.Registers[Op.Write.Index].Get(Context).StaticCast<VVar>();
+				if (Write.Get(Context).IsUninitialized())
+				{
+					Write.Set(Context, Result);
+				}
+			}
+			if (Op.Signal.IsRegister())
+			{
+				VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
+				if (Semaphore.IncrementCount(1) == 0)
+				{
+					V_DIE_UNLESS(Semaphore.Await.Get());
+					SignaledTask = Semaphore.Await.Get();
+					Semaphore.Await.ResetTransactionally(Context);
+				}
+			}
+
+			Awaiter = Task->LastAwait.Get();
+			Task->LastAwait.ResetTransactionally(Context);
+		}
+		else
+		{
+			V_DIE_UNLESS(VTask::EPhase::CancelStarted <= Task->Phase && Task->Phase < VTask::EPhase::Canceled);
+
+			if (!Task->CancelChildren(Context))
+			{
+				V_DIE_UNLESS(Task->Phase == VTask::EPhase::CancelStarted);
+
+				NextPC = &Op;
+				YIELD();
+			}
+
+			Task->SetPhaseTransactionally(VTask::EPhase::Canceled);
+			Result = GlobalFalse();
+
+			Awaiter = Task->LastCancel.Get();
+			Task->LastCancel.ResetTransactionally(Context);
+
+			if (VTask* Parent = Task->Parent.Get())
+			{
+				// A canceling parent is implicitly awaiting its last child.
+				if (Parent->Phase == VTask::EPhase::CancelStarted && Parent->LastChild.Get() == Task)
+				{
+					SignaledTask = Parent;
+				}
+			}
+		}
+
+		Task->ExecNativeAwaits(Context);
+		Task->Suspend(Context);
+		Task->DetachTransactionally(Context);
+
+		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
+		Task->SetResumePCTransactionally(&StopInterpreterSentry);
+		Task->ResumeFrame.SetTransactionally(Context, State.Frame);
+
+		UPDATE_EXECUTION_STATE(Task->YieldPC, Task->YieldFrame.Get());
+		Task = Task->YieldTask.Get();
+
+		auto ResumeAwaiter = [&](VTask* Awaiter) {
+			Awaiter->SetYieldPCTransactionally(NextPC);
+			Awaiter->YieldFrame.SetTransactionally(Context, State.Frame);
+			Awaiter->YieldTask.SetTransactionally(Context, Task);
+			Awaiter->Resume(Context);
+
+			UPDATE_EXECUTION_STATE(Awaiter->ResumePC, Awaiter->ResumeFrame.Get());
+			if (Task == nullptr)
+			{
+				OutermostTask = Awaiter;
+			}
+			Task = Awaiter;
+		};
+
+		// Resume any awaiting (or cancelling) tasks in the order they arrived.
+		// The front of the list is the most recently-awaiting task, which should run last.
+		if (SignaledTask && !SignaledTask->bRunning)
+		{
+			ResumeAwaiter(SignaledTask);
+		}
+		for (VTask* PrevTask; Awaiter != nullptr; Awaiter = PrevTask)
+		{
+			PrevTask = Awaiter->PrevTask.Get();
+
+			// Normal resumption of a canceling task is a no-op.
+			if (Awaiter->Phase != VTask::EPhase::Active)
+			{
+				continue;
+			}
+
+			ResumeAwaiter(Awaiter);
+			Task->ExecNativeDefer(Context);
+			if (!Def(Task->ResumeSlot, Result))
+			{
+				V_DIE("Failed unifying the result of `Await` or `Cancel`");
+			}
+		}
+
+		// A resumed task may already have been re-suspended or canceled.
+		if (Task == nullptr || !YieldIfNeeded(NextPC))
+		{
+			return FOpResult::Yield;
+		}
+		NextPC = State.PC;
+	}
+	END_OP_CASE(EndTask)
+
+	BEGIN_OP_CASE(BeginAwait)
+	{
+		V_DIE_IF(bAwaitInitializing);
+		V_DIE_IF(AwaitPC);
+		bAwaitInitializing = true;
+		AwaitPC = NextPC;
+	}
+	END_OP_CASE(BeginAwait)
+
+	BEGIN_OP_CASE(AwaitSuccess)
+	{
+		if (bAwaitInitializing)
+		{
+			FAIL();
+		}
+		else
+		{
+			AwaitPC = nullptr;
+		}
+	}
+	END_OP_CASE(AwaitSuccess)
+
+	BEGIN_OP_CASE(EndAwait)
+	{
+		V_DIE_UNLESS(AwaitPC);
+		bAwaitInitializing = false;
+		AwaitPC = nullptr;
+	}
+	END_OP_CASE(EndAwait)
+
+	BEGIN_OP_CASE(Yield)
+	{
+		NextPC = Op.ResumeOffset.GetLabeledPC();
+		YIELD();
+	}
+	END_OP_CASE(Yield)
+
+	BEGIN_OP_CASE(NewSemaphore)
+	{
+		VSemaphore& Semaphore = VSemaphore::New(Context);
+		DEF(Op.Dest, Semaphore);
+	}
+	END_OP_CASE(NewSemaphore)
+
+	BEGIN_OP_CASE(WaitSemaphore)
+	{
+		VSemaphore& Semaphore = GetOperand(Op.Source).StaticCast<VSemaphore>();
+		if (Semaphore.DecrementCount(Op.Count) < 0)
+		{
+			V_DIE_IF(Semaphore.Await.Get());
+			Semaphore.Await.SetTransactionally(Context, Task);
+			YIELD();
+		}
+	}
+	END_OP_CASE(WaitSemaphore)
+
+	// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
+	BEGIN_OP_CASE(Call)
+	{
+		VValue Callee = GetOperand(Op.Callee);
+		REQUIRE_CONCRETE(Callee);
+
+		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
+		TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
+		TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
+
+		VValue IncomingEffectToken = EffectToken.Get(Context);
+
+		if (VFunction* Function = Callee.DynamicCast<VFunction>())
+		{
+			FOpResult Result = CallFunction(
+				Function, Function->Self.Get(), Arguments, NamedArguments, NamedArgumentValues, Op.Dest,
+				NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC);
+			OP_RESULT_HELPER(Result)
+		}
+		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
+		{
+			FOpResult Result = CallNativeFunction(
+				NativeFunction, NativeFunction->Self.Get(), Arguments, Op.Dest,
+				NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC);
+			OP_RESULT_HELPER(Result)
+		}
+		else
+		{
+			OP_IMPL_HELPER(CallImpl, Callee);
+		}
+	}
+	END_OP_CASE(Call)
+
+	BEGIN_OP_CASE(CallWithSelf)
+	{
+		VValue Callee = GetOperand(Op.Callee);
+		REQUIRE_CONCRETE(Callee);
+
+		VValue Self = GetOperand(Op.Self);
+		REQUIRE_CONCRETE(Self);
+
+		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
+		TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
+		TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
+
+		VValue IncomingEffectToken = EffectToken.Get(Context);
+
+		if (VFunction* Function = Callee.DynamicCast<VFunction>(); Function)
+		{
+			V_DIE_IF(Function->HasSelf());
+
+			FOpResult Result = CallFunction(
+				Function, Self, Arguments, NamedArguments, NamedArgumentValues, Op.Dest,
+				NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC);
+			OP_RESULT_HELPER(Result)
+		}
+		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
+		{
+			V_DIE_IF(NativeFunction->HasSelf());
+
+			FOpResult Result = CallNativeFunction(
+				NativeFunction, Self, Arguments, Op.Dest,
+				NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, AwaitPC);
+			OP_RESULT_HELPER(Result)
+		}
+		else
+		{
+			V_DIE("Unsupported callee operand type: %s passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
+		}
+	}
+	END_OP_CASE(CallWithSelf) // CallWithSelf
+
+	BEGIN_OP_CASE(Return)
+	{
+		// TODO SOL-4461: Return should work with lenient execution of failure contexts.
+		// We can't just logically execute the first Return we encounter during lenient
+		// execution if the then/else when executed would've returned.
+		//
+		// We also need to figure out how to properly pop a frame off if the
+		// failure context we're leniently executing returns. We could continue
+		// to execute the current frame and just not thread through the effect
+		// token, so no effects could happen. But that's inefficient.
+
+		VValue IncomingEffectToken = EffectToken.Get(Context);
+		DEF(State.Frame->ReturnSlot.EffectToken, IncomingEffectToken); // This can't fail.
+
+		VValue Value = GetOperand(Op.Value);
+		VFrame& Frame = *State.Frame;
+
+		RETURN_TO(Frame.CallerPC, Frame.CallerFrame.Get());
+
+		// TODO: Add a test where this unification fails at the top level with no return continuation.
+		DEF(Frame.ReturnSlot, Value);
+	}
+	END_OP_CASE(Return)
+
+	BEGIN_OP_CASE(ResumeUnwind)
+	{
+		BeginUnwind(NextPC);
+		NextPC = State.PC;
+	}
+	END_OP_CASE(ResumeUnwind)
 
 #undef OP_IMPL_THREAD_EFFECTS
 #undef OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL
@@ -4258,8 +4263,7 @@ class FInterpreter
 #undef FAIL
 #undef YIELD
 
-		// Macro definitions to be used in the suspension interpreter loop.
-
+// Macro definitions to be used in the suspension interpreter loop.
 #define OP_IMPL_THREAD_EFFECTS(OpName, ...)                              \
 	BEGIN_OP_CASE(OpName)                                                \
 	{                                                                    \
@@ -4279,7 +4283,7 @@ class FInterpreter
 		OP_RESULT_HELPER(Result)                                                                                                                  \
 		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                           \
 	}                                                                                                                                             \
-	END_OP_CASE()
+	END_OP_CASE(OpName)
 
 #define BEGIN_OP_CASE(Name)                                                                              \
 	case EOpcode::Name:                                                                                  \
@@ -4290,7 +4294,7 @@ class FInterpreter
 			BeginTrace(Op, BytecodeSuspension);                                                          \
 		}
 
-#define END_OP_CASE()                                                  \
+#define END_OP_CASE(Name)                                              \
 	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
 	if constexpr (bPrintTrace)                                         \
 	{                                                                  \
@@ -4327,7 +4331,10 @@ class FInterpreter
 	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
 	break
 
-	SuspensionInterpreterLoop:
+	// Don't inline to keep suspension handling from bloating the icache when not needed.
+	template <bool bPrintTrace>
+	__attribute__((noinline)) FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
+	{
 		EscapeFailureContext();
 		do
 		{
@@ -4468,7 +4475,7 @@ class FInterpreter
 							}
 							OP_RESULT_HELPER(Result)
 						}
-						END_OP_CASE()
+						END_OP_CASE(Call)
 
 						BEGIN_OP_CASE(CallWithSelf)
 						{
@@ -4520,7 +4527,7 @@ class FInterpreter
 							}
 							OP_RESULT_HELPER(Result)
 						}
-						END_OP_CASE() // CallWithSelf
+						END_OP_CASE(CallWithSelf) // CallWithSelf
 
 						default:
 							V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
@@ -4539,7 +4546,8 @@ class FInterpreter
 			return FOpResult::Return;
 		}
 
-		goto MainInterpreterLoop;
+		[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
+	}
 
 #undef OP_IMPL_THREAD_EFFECTS
 #undef OP_IMPL_CAPTURE_EFFECTS
@@ -4553,8 +4561,6 @@ class FInterpreter
 #undef RAISE_RUNTIME_ERROR_CODE
 #undef RAISE_RUNTIME_ERROR
 #undef RAISE_RUNTIME_ERROR_FORMAT
-	}
-
 #undef OP_RESULT_HELPER
 
 public:
@@ -4590,22 +4596,22 @@ public:
 		{
 			if (OutermostStartPC)
 			{
-				return ExecuteImpl<true>(true);
+				return Dispatch<true>(true);
 			}
 			else
 			{
-				return ExecuteImpl<true>(false);
+				return Dispatch<true>(false);
 			}
 		}
 		else
 		{
 			if (OutermostStartPC)
 			{
-				return ExecuteImpl<false>(true);
+				return Dispatch<false>(true);
 			}
 			else
 			{
-				return ExecuteImpl<false>(false);
+				return Dispatch<false>(false);
 			}
 		}
 	}
