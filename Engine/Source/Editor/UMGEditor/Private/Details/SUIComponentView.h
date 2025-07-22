@@ -34,10 +34,10 @@ private:
 	
 	FReply OnAddComponentButtonClicked();
 
-	TSharedPtr<SWidget> OnContextMenuOpening();	
-	bool CanExecuteContextMenuAction() const;
+	TSharedPtr<SWidget> OnContextMenuOpening();
 
-	void OnDeleteComponent();
+	bool CanExecuteDeleteSelectedComponent() const;
+	void OnDeleteSelectedComponent();
 	
 	TSharedRef<ITableRow> OnGenerateWidgetForComponent(TSharedPtr<FUIComponentListItem> InListItem, const TSharedRef< STableViewBase >& InOwnerTableView);
 	

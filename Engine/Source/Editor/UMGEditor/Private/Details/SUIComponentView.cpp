@@ -248,8 +248,8 @@ void SUIComponentView::CreateCommandList()
 
 	CommandList->MapAction(
 		FGenericCommands::Get().Delete,
-		FExecuteAction::CreateSP(this, &SUIComponentView::OnDeleteComponent),
-		FCanExecuteAction::CreateSP(this, &SUIComponentView::CanExecuteContextMenuAction)
+		FExecuteAction::CreateSP(this, &SUIComponentView::OnDeleteSelectedComponent),
+		FCanExecuteAction::CreateSP(this, &SUIComponentView::CanExecuteDeleteSelectedComponent)
 	);
 }
 
@@ -316,12 +316,18 @@ TSharedPtr<SWidget> SUIComponentView::OnContextMenuOpening()
 	return MenuBuilder.MakeWidget();
 }
 
-bool SUIComponentView::CanExecuteContextMenuAction() const
+bool SUIComponentView::CanExecuteDeleteSelectedComponent() const
 {
-	return true;
+	if (ComponentListView)
+	{
+
+		return ComponentListView->GetNumItemsSelected() > 0;
+	}	
+
+	return false;
 }
 
-void SUIComponentView::OnDeleteComponent()
+void SUIComponentView::OnDeleteSelectedComponent()
 {
 	if (!ComponentListView)
 	{
