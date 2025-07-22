@@ -39,6 +39,7 @@ namespace uba
 		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		bool logConnections = true;
 		bool useKeepAlive = false;
+		bool useMessagePriority = false;
 	};
 
 	struct MessageInfo
@@ -175,6 +176,7 @@ namespace uba
 		bool m_workersEnabled = true;
 		bool m_logConnections = true;
 		bool m_useKeepAlive = false;
+		bool m_useMessagePriority = false;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;
