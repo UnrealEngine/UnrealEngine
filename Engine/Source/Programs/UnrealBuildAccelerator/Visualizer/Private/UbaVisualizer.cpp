@@ -2295,6 +2295,13 @@ namespace uba
 				logger.Log(LogEntryType_Info, line);
 			logger.AddTextOffset(0);
 
+			if (m_sessionSelectedIndex == 0)
+			{
+				for (auto& cacheSummary : m_traceView.cacheSummaries)
+					for (auto& line : cacheSummary.lines)
+						logger.Log(LogEntryType_Info, line);
+			}
+
 			for (auto& pair : session.drives)
 			{
 				auto& d = pair.second;

@@ -167,7 +167,13 @@ namespace uba
 			u16 count;
 		};
 
+		struct CacheSummary
+		{
+			Vector<TString> lines;
+		};
+
 		Vector<Session> sessions;
+		Vector<CacheSummary> cacheSummaries;
 		Vector<WorkTrack> workTracks;
 		Vector<tchar*> strings;
 		Vector<ActiveProcessCount> activeProcessCounts;

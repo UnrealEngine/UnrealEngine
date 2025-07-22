@@ -1049,6 +1049,16 @@ namespace uba
 		m_connected = false;
 	}
 
+	void CacheClient::TraceSummary()
+	{
+		StackBinaryWriter<256*1024> writer;
+		m_session.GetTrace().WriteSummaryText(writer, [&](Logger& logger)
+			{
+				m_client.PrintSummary(logger);
+			});
+		m_session.GetTrace().CacheSummary(writer.GetData(), writer.GetPosition());
+	}
+
 	bool CacheClient::SendPathTable(Bucket& bucket, u32 requiredPathTableSize)
 	{
 		SCOPED_FUTEX(bucket.sendPathTableNetworkLock, lock);

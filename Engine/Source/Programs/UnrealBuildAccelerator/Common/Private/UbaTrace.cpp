@@ -537,6 +537,12 @@ namespace uba
 		writer.Write7BitEncoded(bytesSent);
 	}
 
+	void Trace::CacheSummary(const u8* data, u64 dataSize)
+	{
+		BEGIN_TRACE_ENTRY(CacheSummary);
+		writer.WriteBytes(data, dataSize);
+	}
+
 	TraceChannel::TraceChannel(Logger& logger) : m_logger(logger)
 	{
 	}

@@ -177,6 +177,9 @@ namespace uba
 		m_processEntries.clear();
 		m_processEntriesStart = 0;
 		m_session.SetOuterScheduler(nullptr);
+
+		for (auto cacheClient : m_cacheClients)
+			cacheClient->TraceSummary();
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
@@ -530,7 +533,7 @@ namespace uba
 
 					CacheResult cacheResult;
 					bool isHit = false;
-					for (auto& cacheClient : m_cacheClients)
+					for (auto cacheClient : m_cacheClients)
 					{
 						if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) || !cacheResult.hit)
 							continue;

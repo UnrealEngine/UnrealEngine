@@ -72,6 +72,8 @@ namespace uba
 
 		void Disable();
 
+		void TraceSummary();
+
 	private:
 		struct Bucket;
 		u64 MakeId(u32 bucketId);

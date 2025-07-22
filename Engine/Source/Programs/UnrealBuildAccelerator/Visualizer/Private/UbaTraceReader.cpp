@@ -35,6 +35,7 @@ namespace uba
 		version = 0;
 		sessions.clear();
 		workTracks.clear();
+		cacheSummaries.clear();
 		for (auto s : strings)
 			free((void*)s);
 		strings.clear();
@@ -1350,6 +1351,16 @@ namespace uba
 
 			if (!handled)
 				record.entries.emplace_back(time, startTime, text); 
+			break;
+		}
+		case TraceType_CacheSummary:
+		{
+			auto& cacheSummary = out.cacheSummaries.emplace_back();
+
+			u32 lineCount = reader.ReadU32();
+			cacheSummary.lines.reserve(lineCount);
+			for (u32 i=0; i!=lineCount; ++i)
+				cacheSummary.lines.push_back(reader.ReadString());
 			break;
 		}
 		default:
