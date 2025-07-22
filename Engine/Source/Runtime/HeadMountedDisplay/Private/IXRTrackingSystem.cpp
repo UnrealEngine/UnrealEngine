@@ -26,20 +26,13 @@ void IXRTrackingSystem::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuild
 
 void IXRTrackingSystem::GetHMDData(UObject* WorldContext, FXRHMDData& HMDData)
 {
-	HMDData.bValid = true;
 	HMDData.DeviceName = GetHMDDevice() ? GetHMDDevice()->GetHMDName() : GetSystemName();
 	HMDData.ApplicationInstanceID = FApp::GetInstanceId();
 
 	bool bIsTracking = IsTracking(IXRTrackingSystem::HMDDeviceId);
 	HMDData.TrackingStatus = bIsTracking ? ETrackingStatus::Tracked : ETrackingStatus::NotTracked;
 
-	APlayerCameraManager* CameraManager = UGameplayStatics::GetPlayerCameraManager(WorldContext, 0);
-	if (CameraManager)
-	{
-		HMDData.Rotation = CameraManager->GetCameraRotation().Quaternion();
-		HMDData.Position = CameraManager->GetCameraLocation();
-	}
-	//GetCurrentPose(0, HMDVisualizationData.Rotation, HMDVisualizationData.Position);
+	HMDData.bValid = GetCurrentPose(IXRTrackingSystem::HMDDeviceId, HMDData.Rotation, HMDData.Position);
 }
 
 bool IXRTrackingSystem::IsHeadTrackingAllowedForWorld(UWorld& World) const

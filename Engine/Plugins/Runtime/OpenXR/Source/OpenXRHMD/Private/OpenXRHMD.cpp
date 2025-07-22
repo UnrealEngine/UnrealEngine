@@ -262,103 +262,6 @@ bool FOpenXRHMD::FVulkanExtensions::GetVulkanDeviceExtensionsRequired(VkPhysical
 	return true;
 }
 
-void FOpenXRHMD::GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData)
-{
-	MotionControllerData.DeviceName = NAME_None;
-	MotionControllerData.ApplicationInstanceID = FApp::GetInstanceId();
-	MotionControllerData.DeviceVisualType = EXRVisualType::Controller;
-	MotionControllerData.TrackingStatus = ETrackingStatus::NotTracked;
-	MotionControllerData.HandIndex = Hand;
-	MotionControllerData.bValid = false;
-
-	FString InteractionProfile;
-	if (GetCurrentInteractionProfile(Hand, InteractionProfile))
-	{
-		MotionControllerData.DeviceName = FName(InteractionProfile);
-	}
-
-	FName HandTrackerName("OpenXRHandTracking");
-	TArray<IHandTracker*> HandTrackers = IModularFeatures::Get().GetModularFeatureImplementations<IHandTracker>(IHandTracker::GetModularFeatureName());
-	IHandTracker* HandTracker = nullptr;
-	for (auto Itr : HandTrackers)
-	{
-		if (Itr->GetHandTrackerDeviceTypeName() == HandTrackerName)
-		{
-			HandTracker = Itr;
-			break;
-		}
-	}
-
-	if ((Hand == EControllerHand::Left) || (Hand == EControllerHand::Right))
-	{
-		FName MotionControllerName("OpenXR");
-		TArray<IMotionController*> MotionControllers = IModularFeatures::Get().GetModularFeatureImplementations<IMotionController>(IMotionController::GetModularFeatureName());
-		IMotionController* MotionController = nullptr;
-		for (auto Itr : MotionControllers)
-		{
-			if (Itr->GetMotionControllerDeviceTypeName() == MotionControllerName)
-			{
-				MotionController = Itr;
-				break;
-			}
-		}
-
-		const float WorldToMeters = GetWorldToMetersScale();
-		if (MotionController)
-		{
-			bool bSuccess = false;
-			FVector Position = FVector::ZeroVector;
-			FRotator Rotation = FRotator::ZeroRotator;
-			FTransform trackingToWorld = GetTrackingToWorldTransform();
-			FName AimSource = Hand == EControllerHand::Left ? FName("LeftAim") : FName("RightAim");
-			bSuccess = MotionController->GetControllerOrientationAndPosition(0, AimSource, Rotation, Position, WorldToMeters);
-			if (bSuccess)
-			{
-				MotionControllerData.AimPosition = trackingToWorld.TransformPosition(Position);
-				MotionControllerData.AimRotation = trackingToWorld.TransformRotation(FQuat(Rotation));
-			}
-			MotionControllerData.bValid |= bSuccess;
-
-			FName GripSource = Hand == EControllerHand::Left ? FName("LeftGrip") : FName("RightGrip");
-			bSuccess = MotionController->GetControllerOrientationAndPosition(0, GripSource, Rotation, Position, WorldToMeters);
-			if (bSuccess)
-			{
-				MotionControllerData.GripPosition = trackingToWorld.TransformPosition(Position);
-				MotionControllerData.GripRotation = trackingToWorld.TransformRotation(FQuat(Rotation));
-			}
-			MotionControllerData.bValid |= bSuccess;
-
-			FName PalmSource = Hand == EControllerHand::Left ? FName("LeftPalm") : FName("RightPalm");
-			bSuccess = MotionController->GetControllerOrientationAndPosition(0, PalmSource, Rotation, Position, WorldToMeters);
-			if (bSuccess)
-			{
-				MotionControllerData.GripPosition = trackingToWorld.TransformPosition(Position);
-				MotionControllerData.GripRotation = trackingToWorld.TransformRotation(FQuat(Rotation));
-			}
-			MotionControllerData.bValid |= bSuccess;
-
-			MotionControllerData.TrackingStatus = MotionController->GetControllerTrackingStatus(0, GripSource);
-		}
-
-
-		if (HandTracker && HandTracker->IsHandTrackingStateValid())
-		{
-			MotionControllerData.DeviceVisualType = EXRVisualType::Hand;
-
-			bool bTracked_UNUSED = false;
-			MotionControllerData.bValid = HandTracker->GetAllKeypointStates(Hand, MotionControllerData.HandKeyPositions, MotionControllerData.HandKeyRotations, MotionControllerData.HandKeyRadii, bTracked_UNUSED);
-			// Begin backward compatibility with deprecated function, remove this block along with the deprecated GetAllKeypointStates.  (Though it shoudl be time to remove this entire function as well!)
-			if (MotionControllerData.bValid == false)
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				MotionControllerData.bValid = HandTracker->GetAllKeypointStates(Hand, MotionControllerData.HandKeyPositions, MotionControllerData.HandKeyRotations, MotionControllerData.HandKeyRadii);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			// End backward compability
-			check(!MotionControllerData.bValid || (MotionControllerData.HandKeyPositions.Num() == EHandKeypointCount && MotionControllerData.HandKeyRotations.Num() == EHandKeypointCount && MotionControllerData.HandKeyRadii.Num() == EHandKeypointCount));
-		}
-	}
-}
 void FOpenXRHMD::GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState)
 {
 	auto ToMotionSourceName = [](const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType)
@@ -493,15 +396,6 @@ void FOpenXRHMD::GetHandTrackingState(UObject* WorldContext, const EXRSpaceType 
 		{
 			bool bTracked = false;
 			HandTrackingState.bValid = HandTracker->GetAllKeypointStates(Hand, HandTrackingState.HandKeyLocations, HandTrackingState.HandKeyRotations, HandTrackingState.HandKeyRadii, bTracked);
-			// Begin backward compatibility with deprecated function, remove this block along with the deprecated GetAllKeypointStates.
-			if (HandTrackingState.bValid == false)
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				HandTrackingState.bValid = HandTracker->GetAllKeypointStates(Hand, HandTrackingState.HandKeyLocations, HandTrackingState.HandKeyRotations, HandTrackingState.HandKeyRadii);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				bTracked = HandTrackingState.bValid; // The inability to distinguish this is the reason for the deprecation.
-			}
-			// End backward compability
 			if (HandTrackingState.bValid)
 			{
 				HandTrackingState.TrackingStatus = bTracked ? ETrackingStatus::Tracked : ETrackingStatus::NotTracked;
@@ -825,7 +719,7 @@ float FOpenXRHMD::GetInterpupillaryDistance() const
 	return FVector::Dist(leftPos, rightPos);
 }	
 
-bool FOpenXRHMD::GetIsTracked(int32 DeviceId)
+bool FOpenXRHMD::IsTracking(int32 DeviceId)
 {
 	// This function is called from both the game and rendering thread and each thread maintains separate pose
 	// snapshots to prevent inconsistent poses (tearing) on the same frame.
@@ -840,6 +734,18 @@ bool FOpenXRHMD::GetIsTracked(int32 DeviceId)
 	const XrSpaceLocation& Location = PipelineState.DeviceLocations[DeviceId];
 	return Location.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT &&
 		Location.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+}
+
+bool FOpenXRHMD::HasValidTrackingPosition()
+{
+	FQuat Orientation;
+	FVector Position;
+	return GetCurrentPose(HMDDeviceId, Orientation, Position);
+}
+
+bool FOpenXRHMD::GetIsTracked(int32 DeviceId)
+{
+	return IsTracking(DeviceId);
 }
 
 bool FOpenXRHMD::GetCurrentPose(int32 DeviceId, FQuat& CurrentOrientation, FVector& CurrentPosition)
@@ -866,7 +772,7 @@ bool FOpenXRHMD::GetCurrentPose(int32 DeviceId, FQuat& CurrentOrientation, FVect
 	{
 		CurrentPosition = ToFVector(Location.pose.position, GetWorldToMetersScale());
 	}
-	return true;
+	return (Location.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) && (Location.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT);
 }
 
 bool FOpenXRHMD::GetPoseForTime(int32 DeviceId, FTimespan Timespan, bool& OutTimeWasUsed, FQuat& Orientation, FVector& Position, bool& bProvidedLinearVelocity, FVector& LinearVelocity, bool& bProvidedAngularVelocity, FVector& AngularVelocityAsAxisAndLength, bool& bProvidedLinearAcceleration, FVector& LinearAcceleration, float InWorldToMetersScale)

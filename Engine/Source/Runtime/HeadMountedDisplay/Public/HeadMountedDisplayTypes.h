@@ -295,9 +295,7 @@ class UHandKeypointConversion : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	// Convert EHandKeypoint to int to use directly as indices in FXRMotionControllerData arrays.
-
-	/** Interpret a HandKeypoint as an int input */
+	/** Interpret a HandKeypoint as an int input, useful for indexing into arrays of hand keypoint data. */
 	UFUNCTION(BlueprintPure, BlueprintInternalUseOnly, meta = (CompactNodeTitle = "->", BlueprintAutocast))
 	static int32 Conv_HandKeypointToInt32(EHandKeypoint input)
 	{
@@ -359,61 +357,6 @@ struct FXRHMDData
 	FVector Position = FVector(0.0f);;
 	UPROPERTY(BlueprintReadOnly, Category = "XR")
 	FQuat Rotation = FQuat(EForceInit::ForceInitToZero);
-};
-
-USTRUCT(BlueprintType, meta=(Deprecated="5.5", DeprecationMessage="Use FXRMotionControllerState and FXRHandTrackingState instead."))
-struct FXRMotionControllerData
-{
-	GENERATED_USTRUCT_BODY();
-
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	bool bValid = false;
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FName DeviceName;
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FGuid ApplicationInstanceID;
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	EXRVisualType DeviceVisualType = EXRVisualType::Controller;
-
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	EControllerHand HandIndex = EControllerHand::Left;
-
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	ETrackingStatus TrackingStatus = ETrackingStatus::NotTracked;
-
-	// Vector representing an object being held in the player's hand
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FVector GripPosition = FVector(0.0f);
-	// Quaternion representing an object being held in the player's hand
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FQuat GripRotation = FQuat(EForceInit::ForceInitToZero);
-
-	// For handheld controllers, gives a vector for pointing at objects
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FVector AimPosition = FVector(0.0f);
-	// For handheld controllers, gives a quaternion for pointing at objects
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FQuat AimRotation = FQuat(EForceInit::ForceInitToZero);
-
-	// For handheld controllers, gives a vector for representing the hand
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FVector PalmPosition = FVector(0.0f);
-	// For handheld controllers, gives a quaternion for representing the hand
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	FQuat PalmRotation = FQuat(EForceInit::ForceInitToZero);
-
-	// The indices of this array are the values of EHandKeypoint (Palm, Wrist, ThumbMetacarpal, etc).
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	TArray<FVector> HandKeyPositions;
-	// The indices of this array are the values of EHandKeypoint (Palm, Wrist, ThumbMetacarpal, etc).
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	TArray<FQuat> HandKeyRotations;
-	// The indices of this array are the values of EHandKeypoint (Palm, Wrist, ThumbMetacarpal, etc).
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	TArray<float> HandKeyRadii;
-
-	UPROPERTY(BlueprintReadOnly, Category = "XR")
-	bool bIsGrasped = false;
 };
 
 USTRUCT(BlueprintType)

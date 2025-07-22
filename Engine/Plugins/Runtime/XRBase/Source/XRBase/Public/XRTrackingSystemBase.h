@@ -168,7 +168,6 @@ public:
 	UE_API virtual void UpdateExternalTrackingPosition(const FTransform& ExternalTrackingTransform) override;
 	UE_API virtual class IXRLoadingScreen* GetLoadingScreen() override final;
 
-	UE_API virtual void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData) override;
 	UE_API virtual void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState) override;
 	UE_API virtual void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState) override;
 	UE_API virtual bool GetCurrentInteractionProfile(const EControllerHand Hand, FString& InteractionProfile) override;

@@ -440,19 +440,6 @@ void UHeadMountedDisplayFunctionLibrary::GetHMDData(UObject* WorldContext, FXRHM
 	}
 }
 
-void UHeadMountedDisplayFunctionLibrary::GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData)
-{
-	MotionControllerData.bValid = false;
-	
-	IXRTrackingSystem* TrackingSys = GEngine->XRSystem.Get();
-	if (TrackingSys)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TrackingSys->GetMotionControllerData(WorldContext, Hand, MotionControllerData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-}
-
 void UHeadMountedDisplayFunctionLibrary::GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType ControllerPoseType, FXRMotionControllerState& MotionControllerState)
 {
 	MotionControllerState.bValid = false;

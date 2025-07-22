@@ -330,16 +330,6 @@ class UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionLibrary
 	static UE_API void GetHMDData(UObject* WorldContext, FXRHMDData& HMDData);
 
 	/**
-	 * Cross XR-System query that returns critical information about the motion controller (position, orientation, hand/finger position)
-	 *
-	 * @param  WorldContext				Any object in the world (the player pawn would work).  Used in PIE to make sure we get this data from a motioncontroller component that is currently active, rather than one in an editor view world that is never tracked.
-	 * @param  Hand						Indicates which hand we want data for.
-	 * @param  MotionControllerData		[out] Struct filled with information about the motion controller state.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Input|XRTracking", meta=(DeprecatedFunction, Deprecationmessage="Replaced with GetMotionControllerState/GetHandTrackingState for 5.5."))
-	static UE_API void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData);
-
-	/**
 	 * Cross XR-System query that returns critical information about the motion controller (position, orientation)
 	 *
 	 * @param  WorldContext				Any object in the world (the player pawn would work).  Used in PIE to make sure we get this data from a motioncontroller component that is currently active, rather than one in an editor view world that is never tracked.

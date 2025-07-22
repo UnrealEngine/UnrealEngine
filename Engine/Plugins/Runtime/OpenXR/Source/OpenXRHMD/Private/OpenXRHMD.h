@@ -308,7 +308,6 @@ public:
 		return this;
 	}
 
-	virtual void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData) override;
 	virtual void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState) override;
 	virtual void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState) override;
 
@@ -363,7 +362,8 @@ public:
 	/** IXRTrackingSystem interface */
 	virtual bool DoesSupportLateProjectionUpdate() const override { return true; }
 	virtual FString GetVersionString() const override;
-	virtual bool HasValidTrackingPosition() override { return IsTracking(HMDDeviceId); }
+	virtual bool IsTracking(int32 DeviceId) override;
+	virtual bool HasValidTrackingPosition() override;
 	virtual IOpenXRHMD* GetIOpenXRHMD() { return this; }
 
 	/** IHeadMountedDisplay interface */

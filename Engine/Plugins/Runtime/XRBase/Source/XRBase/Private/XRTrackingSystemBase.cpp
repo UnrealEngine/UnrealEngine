@@ -124,60 +124,6 @@ void FXRTrackingSystemBase::UpdateExternalTrackingPosition(const FTransform& Ext
 	SetBasePosition(GetBasePosition() - DeltaOffset.GetTranslation());
 }
 
-void FXRTrackingSystemBase::GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData)
-{
-	MotionControllerData.DeviceName = GetSystemName();
-	MotionControllerData.ApplicationInstanceID = FApp::GetInstanceId();
-
-	//get all motion controllers and find the one for this hand for this local player
-	TArray<UObject*> MotionControllers;
-	GetObjectsOfClass(UMotionControllerComponent::StaticClass(), MotionControllers);
-
-	MotionControllerData.bValid = false;
-	MotionControllerData.HandIndex = Hand;
-
-#if WITH_EDITOR
-	const UWorld* const MyWorld = WorldContext ? WorldContext->GetWorld() : nullptr;
-#endif // WITH_EDITOR
-
-	for (int32 MotionControllerIndex = 0; MotionControllerIndex < MotionControllers.Num(); ++MotionControllerIndex)
-	{
-		UMotionControllerComponent* MotionController = Cast<UMotionControllerComponent>(MotionControllers[MotionControllerIndex]);
-		check(MotionController);
-
-#if WITH_EDITOR
-		// In PIE there could be motion controller components that are not part of the world. We need to ignore those.
-		// If no world context is provided it's hard to tell what world we care about. 
-		if (MyWorld && (MotionController->GetWorld() != MyWorld))
-		{
-			continue;
-		}
-#endif // WITH_EDITOR
-
-		AActor* Owner = MotionController->GetOwner();
-		if ((Owner!= nullptr) && (MotionController->GetTrackingSource() == Hand) && (Owner->GetLocalRole() == ROLE_Authority))
-		{
-			MotionControllerData.bValid = true;
-			MotionControllerData.DeviceVisualType = EXRVisualType::Controller;
-			MotionControllerData.TrackingStatus = MotionController->CurrentTrackingStatus;
-
-			FTransform WorldTransform = MotionController->GetComponentTransform();
-			MotionControllerData.GripPosition = WorldTransform.GetLocation();
-			MotionControllerData.GripRotation = WorldTransform.GetRotation();
-
-			MotionControllerData.AimPosition = MotionControllerData.GripPosition;
-			MotionControllerData.AimRotation = MotionControllerData.GripRotation;
-
-			break;
-		}
-	}
-
-	if (!MotionControllerData.bValid)
-	{
-		UE_LOG(LogHMD, Warning, TEXT("GetMotionControllerData could not find matching UMotionControllerComponent, Hand: %d"), int(Hand));
-	}
-}
-
 void FXRTrackingSystemBase::GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState)
 {
 	MotionControllerState.bValid = false;
