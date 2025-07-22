@@ -4206,7 +4206,13 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 			Channel->Optimize(Params);
 		}
 	}
-	
+	else
+	{
+		for (FMovieSceneFloatChannel* Channel : FloatChannels)
+		{
+			Channel->AutoSetTangents();
+		}
+	}
 	return true;
 }
 
