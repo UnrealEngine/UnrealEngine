@@ -169,7 +169,7 @@ int32 FError::GetModuleId() const
 
 class FAppendFormatStringDetails : public FDynamicErrorDetails
 {
-	DECLARE_FERROR_DETAILS(UnifiedError, FAppendFormatStringDetails);
+	UE_DECLARE_FERROR_DETAILS(UnifiedError, FAppendFormatStringDetails);
 public:
 	FAppendFormatStringDetails() {}
 	FAppendFormatStringDetails(FText&& InAppendFormatString, TRefCountPtr<const IErrorDetails> InInnerErrorDetails = nullptr) : FDynamicErrorDetails(InInnerErrorDetails)
@@ -269,7 +269,7 @@ void FDynamicErrorDetails::SetInnerErrorDetails(TRefCountPtr<const IErrorDetails
 
 // FStaticErrorDetails functions
 
-FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView& InErrorName, const FAnsiStringView& InModuleName, const FText& InErrorFormatString) : ErrorName(InErrorName), ModuleName(InModuleName), ErrorFormatString(InErrorFormatString)
+FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView InErrorName, const FAnsiStringView InModuleName, const FText& InErrorFormatString) : ErrorName(InErrorName), ModuleName(InModuleName), ErrorFormatString(InErrorFormatString)
 {
 }
 
@@ -295,6 +295,60 @@ uint32 FErrorDetailsRegistry::RegisterDetails(const FAnsiStringView& ErrorDetail
 	CreateFunctions.Add(DetailsId, CreationFunction);
 	return DetailsId;
 }
+
+// ErrorRegistry functionality
+
+namespace ErrorRegistry
+{
+	class FErrorRegistry
+	{
+	public:
+		FErrorRegistry() {}
+
+	public:
+		uint32 RegisterModule(const FAnsiStringView ModuleName);
+
+		int32 RegisterErrorCode(const FAnsiStringView ErrorName, int32 ModuleId, int32 ErrorCode);
+
+	private:
+		TMap<int32, FAnsiString> ModuleNameMap;
+		TMap<TPair<int32, int32>, FAnsiString> ErrorCodeNameMap;
+	};
+
+	
+	uint32 FErrorRegistry::RegisterModule(const FAnsiStringView ModuleName)
+	{
+		// todo: need to replace this with a stable hashing function
+		uint32 ModuleId = GetTypeHash(ModuleName);
+		checkf(ModuleNameMap.Contains(ModuleId) == false, TEXT("Module %s and %s are trying to register under module id %d"), ANSI_TO_TCHAR(ModuleName.GetData()), ANSI_TO_TCHAR(*ModuleNameMap.FindRef(ModuleId)), ModuleId);
+		ModuleNameMap.Add(ModuleId, ModuleName.GetData());
+		return ModuleId;
+	}
+
+	int32 FErrorRegistry::RegisterErrorCode(const FAnsiStringView ErrorName, int32 ModuleId, int32 ErrorCode)
+	{
+		TPair<int32, int32> CombinedErrorId(ModuleId, ErrorCode);
+		checkf(ErrorCodeNameMap.Contains(CombinedErrorId) == false, TEXT("Error %s and %s are trying to register under same error code moduleid:%d errorcode:%d"), ANSI_TO_TCHAR(ErrorName.GetData()), ANSI_TO_TCHAR(*ErrorCodeNameMap.FindRef(CombinedErrorId)), ModuleId, ErrorCode);
+		ErrorCodeNameMap.Add(CombinedErrorId, ErrorName.GetData());
+		return ErrorCode;
+	}
+
+	FErrorRegistry GErrorRegistry;
+
+	CORE_API uint32 RegisterModule(const FAnsiStringView ModuleName)
+	{
+		return GetTypeHash(ModuleName);
+		//return GErrorRegistry.RegisterModule(ModuleName);
+	}
+
+	CORE_API int32 RegisterErrorCode(const FAnsiStringView ErrorName, int32 ModuleId, int32 ErrorCode)
+	{
+		return ErrorCode;
+		// return GErrorRegistry.RegisterErrorCode(ErrorName, ModuleId, ErrorCode);
+	}
+}
+
+
 
 
 } // namespace UE::Error

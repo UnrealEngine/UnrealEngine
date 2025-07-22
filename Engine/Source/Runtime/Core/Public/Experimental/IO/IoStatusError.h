@@ -6,7 +6,7 @@
 
 class FIoStatus;
 
-DECLARE_ERROR_MODULE(IoStore, 0x15);
+UE_DECLARE_ERROR_MODULE(CORE_API, IoStore);
 
 
 namespace UE::UnifiedError::IoStore

@@ -7,8 +7,16 @@
 #include "Internationalization/Text.h"
 
 
+UE_DEFINE_ERROR_MODULE(IoStore);
+
 namespace UE::UnifiedError::IoStore
 {
+
+	void StripInvalidErrorCodeCharacters(FUtf8String& ErrorCode)
+	{
+		ErrorCode.ReplaceCharInline(UTF8TEXT(' '), UTF8TEXT('_'));
+	}
+
 	class FIoStoreErrorDetails : public UE::UnifiedError::FManditoryErrorDetails, public FRefCountBase
 	{
 	private:
@@ -28,9 +36,10 @@ namespace UE::UnifiedError::IoStore
 
 		const FUtf8String& GetErrorName(const FError& Error) const
 		{
-			if (CachedErrorName.IsEmpty() && (ErrorMessage[0] != TEXT('\0')))
+			if (CachedErrorName.IsEmpty())
 			{
 				CachedErrorName = TCHAR_TO_UTF8(GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
+				StripInvalidErrorCodeCharacters(CachedErrorName);
 			}
 			return CachedErrorName;
 		}
@@ -42,7 +51,7 @@ namespace UE::UnifiedError::IoStore
 
 		FAnsiString GetModuleIdString(const UE::UnifiedError::FError& Error) const override
 		{
-			return FAnsiString(UE::UnifiedError::IoStore::StaticModuleName);
+			return FAnsiString(UE::UnifiedError::IoStore::GetStaticModuleName());
 		}
 
 		virtual const FText GetErrorFormatString(const FError& Error) const final override
@@ -55,8 +64,8 @@ namespace UE::UnifiedError::IoStore
 			Writer.BeginObject();
 			if (Error.GetModuleId() == UE::UnifiedError::IoStore::StaticModuleId)
 			{
-				Writer.AddString(UTF8TEXTVIEW("ErrorCodeString"), GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
-				Writer.AddString(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::StaticModuleName);
+				Writer.AddString(UTF8TEXTVIEW("ErrorCodeString"), GetErrorName(Error));
+				Writer.AddString(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::GetStaticModuleName());
 				Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
 				Writer.AddInteger(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
 			}
