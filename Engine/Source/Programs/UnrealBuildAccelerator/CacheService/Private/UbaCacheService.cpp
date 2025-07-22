@@ -64,6 +64,7 @@ namespace uba
 		logger.Info(TC("  -nomaintenance          Skip all maintenance"));
 		logger.Info(TC("  -crash                  Force a crash (for testing)"));
 		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
+		logger.Info(TC("  -notips                 Disable printing of tips at startup"));
 		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
 		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
 		logger.Info(TC("  -trace                  Create a trace file that is written out when cache service exits"));
@@ -132,6 +133,7 @@ namespace uba
 		bool shouldCrash = false;
 		bool requiresCrypto = false;
 		bool writeTrace = false;
+		bool printTips = true;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
 		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
@@ -263,6 +265,10 @@ namespace uba
 			{
 				maintenanceEnabled = false;
 			}
+			else if (name.Equals(TCV("-notips")))
+			{
+				printTips = false;
+			}
 			else if (name.Equals(TCV("-nosave")))
 			{
 				allowSave = false;
@@ -313,9 +319,12 @@ namespace uba
 		{
 			u64 hugePageCount = GetHugePageCount();
 			u64 recommendedHugePageCount = (maintenanceReserveSizeMb*GetLogicalProcessorCount())/2;
-			if (hugePageCount < recommendedHugePageCount)
-				logger.Info(TC("  Improve maintenance performance by enabling %llu huge pages on system (%llu enabled)"), recommendedHugePageCount, hugePageCount);
+			if (hugePageCount < recommendedHugePageCount && printTips)
+				logger.Info(TC("  TIP: Improve maintenance performance by enabling %llu huge pages on system (%llu enabled)"), recommendedHugePageCount, hugePageCount);
 		}
+
+		if (!NetworkBackendTcp::CheckEnvironment(logger, printTips))
+			return false;
 
 		StringBuffer<512> currentDir;
 		GetCurrentDirectoryW(currentDir);
@@ -490,6 +499,7 @@ namespace uba
 		nsci.workerCount = maxWorkerCount;
 		nsci.logConnections = false; // Let the cache server report instead
 		nsci.receiveTimeoutSeconds = 2*60*60; // Two hours timeout
+		nsci.useMessagePriority = true;
 		bool ctorSuccess = true;
 		NetworkServer networkServer(ctorSuccess, nsci);
 		if (!ctorSuccess)

@@ -52,6 +52,8 @@ namespace uba
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) override;
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;
 
+		static bool CheckEnvironment(Logger& logger, bool printTips);
+
 	private:
 		bool EnsureInitialized(Logger& logger);
 
@@ -82,7 +84,9 @@ namespace uba
 		bool m_disableNagle;
 
 		#if PLATFORM_WINDOWS
-		bool m_wsaInitDone = false;
+		Futex m_initLock;
+		bool m_initDone = false;
+		bool m_initSuccess = false;
 		bool m_useOverlappedSend;
 		u16 m_iocpWorkerCount;
 		#endif

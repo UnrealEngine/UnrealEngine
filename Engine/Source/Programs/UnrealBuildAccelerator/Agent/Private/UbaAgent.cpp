@@ -108,6 +108,7 @@ namespace uba
 		logger.Info(TC("  -noproxy                Does not allow this agent to be a storage proxy for other agents"));
 		logger.Info(TC("  -proxyuselocalstorage   Storage proxy will use local storage to see if files exist"));
 		logger.Info(TC("  -nocloud                Will not try to connect to cloud meta data server (this can take time during first startup)"));
+		logger.Info(TC("  -notips                 Disable printing of tips at startup"));
 		logger.Info(TC("  -killrandom             Kills random process and exit session"));
 		logger.Info(TC("  -memwait=<percent>      The amount of memory needed to spawn a process. Set this to 100 to disable. Defaults to 80%%"));
 		logger.Info(TC("  -memkill=<percent>      The amount of memory needed before processes starts to be killed. Set this to 100 to disable. Defaults to 90%%"));
@@ -367,6 +368,7 @@ namespace uba
 		bool allowProxy = true;
 		bool proxyUseLocalStorage = false;
 		bool couldBeCloud = true;
+		bool printTips = true;
 		bool useStorage = true;
 		bool resetStore = false;
 		bool quiet = false;
@@ -709,6 +711,10 @@ namespace uba
 			{
 				couldBeCloud = false;
 			}
+			else if (name.Equals(TCV("-notips")))
+			{
+				printTips = false;
+			}
 			else if (name.Equals(TCV("-command")))
 			{
 				if (!parseValue(command))
@@ -839,6 +845,9 @@ namespace uba
 		if constexpr (!IsArmBinary)
 			if (IsRunningArm())
 				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
+
+		if (!NetworkBackendTcp::CheckEnvironment(logger, printTips))
+			return false;
 
 		logger.Info(TC(""));
 
