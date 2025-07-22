@@ -251,7 +251,36 @@ private:
 	    This is called when the plugin manager singleton is first accessed. */
 	void DiscoverAllPlugins();
 	
-	void ProcessEnabledPlugins();
+	/**
+	 * Helper functions just to split up the massive size of ConfigureEnabledPlugins()
+	 */
+	struct FPluginDiscoveryContext
+	{
+		// Set of all the plugins which have been enabled
+		TMap<FString, FPlugin*> EnabledPlugins;
+
+		// Keep a set of all the plugin names that have been configured. We read configuration data from different places, but only configure a plugin from the first place that it's referenced.
+		TSet<FString> ConfiguredPluginNames;
+
+		// Keep the list of newly available localization targets
+		TArray<FString> AdditionalLocResPaths;
+
+#if UE_BUILD_SHIPPING
+		// const to ensure it to stays empty
+		const TSet<FString> AllowedOptionalDependencies;
+#else
+		// Set of all the plugin names that are allowed to be enabled for a plugin with optional dependencies. Only read in Editor
+		TSet<FString> AllowedOptionalDependencies;
+#endif
+
+	};
+	void FindCompileTimePlugins(FPluginDiscoveryContext& Context);
+	bool FindCommandLinePlugins(FPluginDiscoveryContext& Context);
+	bool FindTargetPlugins(FPluginDiscoveryContext& Context);
+	bool FindProgramPlugins(FPluginDiscoveryContext& Context);
+	void MarkEnabledPlugins(FPluginDiscoveryContext& Context);
+	void ProcessEnabledPlugins(FPluginDiscoveryContext& Context);
+	void MountContentPlugins(FPluginDiscoveryContext& Context);
 
 	/** Reads all the plugin descriptors */
 	static void ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FString>& ExtraSearchPaths,
