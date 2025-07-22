@@ -78,11 +78,6 @@
  * const functions require a ReadLock critical section; non-const require a WriteLock.
  * The requirement that functions must be called only from within a critical section(and non-const only within a
  * WriteLock) is not enforced technically; change authors need to carefully follow the synchronization model.
- * FAssetRegistryImpl methods that expect an FInterfaceScope[Read|Write]Lock& may release and re-acquire the lock. Functions
- * re-entering the lock are expected to validate possible re-entrancy issues that may arise from doing so.
- * FAssetRegistryImpl methods that expect an FInterfaceScope[Read|Write]Lock* work like above however passing in nullptr
- * indicates that the function should maintain the lock state from the caller and the caller is responsible for ensuring
- * the threading model is being adhered to.
 
  * *** Events, Callbacks, and Object Virtuals ***
  * The AssetRegistry provides several Events(e.g.AssetAddedEvent) that can be subscribed to from arbitrary engine or
@@ -654,7 +649,7 @@ void FAsyncConsumer::PrepareForConsume()
 	++ReferenceCount;
 };
 
-void FAsyncConsumer::Wait(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock)
+void FAsyncConsumer::Wait(UAssetRegistryImpl& UARI, UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock)
 {
 	// Called within the lock
 	if (ReferenceCount == 0)
@@ -665,8 +660,8 @@ void FAsyncConsumer::Wait(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock
 
 	// Wait outside of the lock so that the AsyncThread can enter the lock to call Consume
 	{
-		ScopeLock.Lock.WriteUnlock();
-		ON_SCOPE_EXIT{ ScopeLock.Lock.WriteLock(); };
+		UARI.InterfaceLock.WriteUnlock();
+		ON_SCOPE_EXIT{ UARI.InterfaceLock.WriteLock(); };
 		check(Consumed != nullptr);
 		Consumed->Wait();
 	}
@@ -738,9 +733,9 @@ struct FGatherDependencyDataScratchpad
 
 }
 
-void FAssetRegistryImpl::ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext)
+void FAssetRegistryImpl::ConditionalLoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext, UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock)
 {
-	AsyncConsumer.Wait(ScopeLock);
+	AsyncConsumer.Wait(UARI, ScopeLock);
 }
 
 void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext)
@@ -889,7 +884,7 @@ UAssetRegistryImpl::UAssetRegistryImpl(const FObjectInitializer& ObjectInitializ
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, Context.InheritanceContext,
 			Context.InheritanceBuffer);
 
-		GuardedData.Initialize(InterfaceScopeLock, Context);
+		GuardedData.Initialize(Context);
 		InitializeEvents(Context);
 	}
 	Broadcast(Context.Events);
@@ -996,15 +991,11 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventCont
 	bPreloadingComplete = true;
 }
 
-void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FInitializeContext& Context)
+void FAssetRegistryImpl::Initialize(Impl::FInitializeContext& Context)
 {
-	if (bInitializationComplete)
-	{
-		return;
-	}
-
 	const double StartupStartTime = FPlatformTime::Seconds();
 
+	bInitialSearchStarted = false;
 	bInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	bAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 #if WITH_EDITOR
@@ -1118,8 +1109,6 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 	// Make sure first call to LoadCalculatedDependencies builds the Gatherer list. At that point Classes should be loaded.
 	bRegisteredDependencyGathererClassesDirty = true;
 #endif
-
-	bInitializationComplete = true;
 }
 
 }
@@ -1369,7 +1358,7 @@ void FAssetRegistryImpl::InitRedirectors(Impl::FEventContext& EventContext,
 			PathsToSearch.Add(RootPackageName);
 
 			Impl::FScanPathContext Context(EventContext, InheritanceContext, PathsToSearch, TArray<FString>());
-			ScanPathsSynchronous(nullptr /*ScopeLock*/, Context);
+			ScanPathsSynchronous(Context);
 		}
 
 		FName PluginPackageName = FName(*FString::Printf(TEXT("/%s/"), *Plugin->GetName()));
@@ -2003,7 +1992,7 @@ void UAssetRegistryImpl::SearchAllAssets(bool bSynchronousSearch)
 		if (bSynchronousSearch)
 		{
 			// make sure any outstanding async preload is complete
-			GuardedData.ConditionalLoadPremadeAssetRegistry(InterfaceScopeLock, EventContext);
+			GuardedData.ConditionalLoadPremadeAssetRegistry(*this, EventContext, InterfaceScopeLock);
 		}
 		GuardedData.SearchAllAssets(EventContext, InheritanceContext, bSynchronousSearch);
 	}
@@ -2237,7 +2226,7 @@ void UAssetRegistryImpl::WaitForPremadeAssetRegistry()
 		FClassInheritanceContext InheritanceContext;
 		FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.ConditionalLoadPremadeAssetRegistry(InterfaceScopeLock, EventContext);
+		GuardedData.ConditionalLoadPremadeAssetRegistry(*this, EventContext, InterfaceScopeLock);
 	}
 	Broadcast(EventContext);
 }
@@ -2284,7 +2273,7 @@ void UAssetRegistryImpl::WaitForPackage(const FString& PackageName)
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.TickGatherPackage(InterfaceScopeLock, EventContext, PackageName, LocalPath);
+		GuardedData.TickGatherPackage(EventContext, PackageName, LocalPath);
 	}
 	Broadcast(EventContext);
 }
@@ -3411,10 +3400,10 @@ FSoftObjectPath UAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPat
 	// In that case, we can skip further scanning while looking for a redirected path
 	if (!GuardedData.IsGathering())
 	{
-		UE::AssetRegistry::FInterfaceReadScopeLock ReadScopeLock(InterfaceLock);
+		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 		if (GuardedData.IsSearchAllAssets())
 		{
-			return GuardedData.GetRedirectedObjectPath(ReadScopeLock, ObjectPath);
+			return GuardedData.GetRedirectedObjectPath(ObjectPath, nullptr, nullptr, /*bNeedsScanning*/ false);
 		}
 	}
 
@@ -3426,7 +3415,7 @@ FSoftObjectPath UAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPat
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock WriteScopeLock(InterfaceLock);
 		GetInheritanceContextWithRequiredLock(WriteScopeLock, InheritanceContext, InheritanceBuffer);
-		RedirectedObjectPath = GuardedData.GetAndScanRedirectedObjectPath(WriteScopeLock, ObjectPath, &EventContext, &InheritanceContext);
+		RedirectedObjectPath = GuardedData.GetRedirectedObjectPath(ObjectPath, &EventContext, &InheritanceContext, /*bNeedsScanning*/ true);
 	}	
 	Broadcast(EventContext);
 
@@ -3436,23 +3425,8 @@ FSoftObjectPath UAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPat
 namespace UE::AssetRegistry
 {
 
-FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(FInterfaceReadScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath)
+FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPath& ObjectPath, UE::AssetRegistry::Impl::FEventContext* EventContext, UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext, bool bNeedsScanning)
 {
-	return GetRedirectedObjectPath(ScopeLock, ObjectPath, nullptr, nullptr);
-}
-
-FSoftObjectPath FAssetRegistryImpl::GetAndScanRedirectedObjectPath(FInterfaceWriteScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath,
-	UE::AssetRegistry::Impl::FEventContext* EventContext, UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext)
-{
-	return GetRedirectedObjectPath(ScopeLock, ObjectPath, EventContext, InheritanceContext);
-}
-
-template <typename TScopeLock>
-FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(TScopeLock& ScopeLock, const FSoftObjectPath& ObjectPath, 
-	UE::AssetRegistry::Impl::FEventContext* EventContext, UE::AssetRegistry::Impl::FClassInheritanceContext* InheritanceContext)
-{
-	static_assert(std::is_same_v<TScopeLock, FInterfaceWriteScopeLock> || std::is_same_v<TScopeLock, FInterfaceReadScopeLock>, "Only expect scope lock types of either FInterfaceWriteScopeLock or FInterfaceReadScopeLock");
-	constexpr bool bNeedsScanning = std::is_same_v<TScopeLock, FInterfaceWriteScopeLock>;
 	check(!bNeedsScanning || (EventContext && InheritanceContext));
 
 	FSoftObjectPath RedirectedPath = ObjectPath;
@@ -3489,16 +3463,13 @@ FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(TScopeLock& ScopeLoc
 
 	const FAssetData* AssetData = RetrieveAssetData();
 
-	if constexpr (bNeedsScanning)
+	if (!AssetData && bNeedsScanning)
 	{
-		if (!AssetData)
-		{
-			UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() },
-				UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
-			ScanPathsSynchronous(&ScopeLock, Context);
+		UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() },
+			UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
+		ScanPathsSynchronous(Context);
 
-			AssetData = RetrieveAssetData();
-		}
+		AssetData = RetrieveAssetData();
 	}
 
 	// Most of the time this will either not be a redirector or only have one redirect, so optimize for that case
@@ -3524,15 +3495,12 @@ FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(TScopeLock& ScopeLoc
 		}
 
 		AssetData = State.GetAssetByObjectPath(RedirectedPath);
-		if constexpr (bNeedsScanning)
+		if (!AssetData && bNeedsScanning)
 		{
-			if (!AssetData)
-			{
-				UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() });
-				ScanPathsSynchronous(&ScopeLock, Context);
+			UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() });
+			ScanPathsSynchronous(Context);
 
-				AssetData = State.GetAssetByObjectPath(RedirectedPath);
-			}
+			AssetData = State.GetAssetByObjectPath(RedirectedPath);
 		}
 
 		SeenPaths.Add(RedirectedPath);
@@ -4311,8 +4279,8 @@ void UAssetRegistryImpl::ScanPathsSynchronousInternal(const TArray<FString>& InD
 		bInitialSearchCompleted = GuardedData.IsInitialSearchCompleted();
 		bAdditionalMountSearchInProgress = GuardedData.IsAdditionalMountSearchInProgress();
 		// make sure any outstanding async preload is complete
-		GuardedData.ConditionalLoadPremadeAssetRegistry(InterfaceScopeLock, EventContext);
-		GuardedData.ScanPathsSynchronous(&InterfaceScopeLock, Context);
+		GuardedData.ConditionalLoadPremadeAssetRegistry(*this, EventContext, InterfaceScopeLock);
+		GuardedData.ScanPathsSynchronous(Context);
 	}
 	if (Context.LocalPaths.IsEmpty())
 	{
@@ -5172,6 +5140,10 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	if (BackgroundResults.VerseFiles.Num())
 	{
 		TickContext.LazyStartTimer();
+		if (TickContext.VerseFilesFoundCallback.IsSet())
+		{
+			TickContext.VerseFilesFoundCallback.GetValue()(BackgroundResults.VerseFiles);
+		}
 
 		VerseFilesGathered(EventContext, BackgroundResults.VerseFiles, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
@@ -5454,6 +5426,16 @@ void FTickContext::RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAsset
 	if (InAssetResults.Num())
 	{
 		LazyStartTimer();
+		// Mark the first amortize time
+		if (AssetsFoundCallback.IsSet())
+		{
+			TMultiMap<FName, FAssetData*> NonOwningContainer;
+			for (auto Iter = InAssetResults.CreateIterator(); Iter; ++Iter)
+			{
+				NonOwningContainer.Add(Iter.Key(), Iter.Value().Get());
+			}
+			AssetsFoundCallback.GetValue()(NonOwningContainer);
+		}
 
 		GuardedData.AssetSearchDataGathered(EventContext, InAssetResults, OutDeferredAssetResults,
 			InterruptionContext, MountPointsForVerifyAfterGather);
@@ -5674,19 +5656,13 @@ void FAssetRegistryImpl::LogSearchDiagnostics(double StartTime)
 #endif // !NO_LOGGING
 }
 
-void FAssetRegistryImpl::TickGatherPackage(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath)
+void FAssetRegistryImpl::TickGatherPackage(Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath)
 {
 	if (!GlobalGatherer.IsValid())
 	{
 		return;
 	}
-
-	// Release the lock while performing expensive calls that don't need the lock
-	ScopeLock.Lock.WriteUnlock();
 	GlobalGatherer->WaitOnPath(LocalPath);
-	ScopeLock.Lock.WriteLock();
-	check(GlobalGatherer.IsValid());
-
 	double TimingStartTime = -1.;
 	auto LazyStartTimer = [&TimingStartTime]()
 	{
@@ -6393,10 +6369,8 @@ FScanPathContext::FScanPathContext(FEventContext& InEventContext, FClassInherita
 
 }
 
-void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLock, Impl::FScanPathContext& Context)
+void FAssetRegistryImpl::ScanPathsSynchronous(Impl::FScanPathContext& Context)
 {
-	// We always expect a valid lock to be provided except before initialization is complete.
-	check(ScopeLock || bInitializationComplete);
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
 	if (!TryConstructGathererIfNeeded())
@@ -6414,87 +6388,13 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 	}
 	Gatherer.AddRequiredMountPoints(Context.LocalPaths);
 
-	auto IsInRequestedDir = [&Context](const FAssetData& AssetData)
-		{
-			TStringBuilder<128> PackageNameStr;
-			AssetData.PackageName.ToString(PackageNameStr);
-			FStringView PackageName(PackageNameStr.ToString(), PackageNameStr.Len());
-
-			for (const FString& RequestedPackageDir : Context.PackageDirs)
-			{
-				if (FPathViews::IsParentPathOf(RequestedPackageDir, PackageName))
-				{
-					return true;
-				}
-			}
-			return false;
-		};
-
-	TSet<FSoftObjectPath> GatheredAssets;
-	TSet<FName> GatheredVerseFiles;
-	FDelegateHandle GatheredResultsHandle;
-	if (Context.bForceRescan)
-	{
-		GatheredResultsHandle = Gatherer.GetGatheredResultsEvent().AddLambda(
-			[&GatheredAssets, &GatheredVerseFiles, &IsInRequestedDir, OutFoundAssets = Context.OutFoundAssets](const UE::AssetDataGather::FResults& Results)
-			{
-				auto AddGatheredAssets = [&IsInRequestedDir, OutFoundAssets](TSet<FSoftObjectPath>& InOutGatheredAssets, const TMultiMap<FName, TUniquePtr<FAssetData>>& AssetMap)
-					{
-						for (TMultiMap<FName, TUniquePtr<FAssetData>>::TConstIterator It = AssetMap.CreateConstIterator(); It; ++It)
-						{
-							const FAssetData* AssetData = It.Value().Get();
-							if (OutFoundAssets)
-							{
-								// The gatherer may have added other assets that were scanned as part of the ongoing background scan,
-								// so remove any assets that were not in the requested paths
-								if (IsInRequestedDir(*AssetData))
-								{
-									UE_LOG(LogAssetRegistry, VeryVerbose, TEXT("FAssetRegistryImpl::ScanPathsSynchronous: Found Asset: %s"),
-										*AssetData->GetObjectPathString());
-									OutFoundAssets->Add(AssetData->GetSoftObjectPath());
-								}
-							}
-
-							InOutGatheredAssets.Add(AssetData->GetSoftObjectPath());
-						}
-					};
-				AddGatheredAssets(GatheredAssets, Results.Assets);
-				AddGatheredAssets(GatheredAssets, Results.AssetsForGameThread);
-
-				for (FName VerseFile : Results.VerseFiles)
-				{
-					GatheredVerseFiles.Add(VerseFile);
-				}
-			});
-	}
-	ON_SCOPE_EXIT
-	{
-		if (Context.bForceRescan)
-		{
-			Gatherer.GetGatheredResultsEvent().Remove(GatheredResultsHandle);
-		}
-	};
-
-	// Conditionally release the lock while performing expensive calls that don't need the lock. 
-	// If no lock was passed we assume the caller does not want us to unlock.
-	if (ScopeLock)
-	{
-		ScopeLock->Lock.WriteUnlock();
-	}
-	Gatherer.ScanPathsSynchronous(Context.LocalPaths, Context.bForceRescan, Context.bIgnoreDenyListScanFilters);
-	if (ScopeLock)
-	{
-		ScopeLock->Lock.WriteLock();
-		Context.InheritanceContext.OnLockReentered(*this);
-	}
-
 	// If we are forcing a rescan, then delete any old assets that no longer exist. If we are not forcing a rescan,
 	// then there should not be any old assets that no longer exist, so we skip the cost of searching for them.
-	TSet<FSoftObjectPath> ExistingAssets;
-	TSet<FName> ExistingVerseFiles;
+	TSet<FSoftObjectPath> OldAssetsToRemove;
+	TSet<FName> OldVerseFilesToRemove;
 	if (Context.bForceRescan)
 	{
-		// Initialize ExistingAssets to the list of all assets in the given paths.
+		// Initialize OldAssetsToRemove to the list of all assets in the given paths.
 		if (!Context.PackageDirs.IsEmpty())
 		{
 			FARFilter Filter;
@@ -6508,9 +6408,9 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 			CompileFilter(Context.InheritanceContext, Filter, CompiledFilter);
 			TArray<FAssetData> AssetsInPaths;
 			State.EnumerateAssets(CompiledFilter, TSet<FName>() /* PackageNamesToSkip */,
-				[&ExistingAssets](const FAssetData& AssetData)
+				[&OldAssetsToRemove](const FAssetData& AssetData)
 				{
-					ExistingAssets.Add(AssetData.ToSoftObjectPath());
+					OldAssetsToRemove.Add(AssetData.ToSoftObjectPath());
 					return true;
 				}, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
 			for (FName PackagePath : CompiledFilter.PackagePaths)
@@ -6518,16 +6418,16 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 				TArray<FName>* VerseFiles = CachedVerseFilesByPath.Find(PackagePath);
 				if (VerseFiles)
 				{
-					ExistingVerseFiles.Append(*VerseFiles);
+					OldVerseFilesToRemove.Append(*VerseFiles);
 				}
 			}
 		}
 		for (const FString& PackageName : Context.PackageFiles)
 		{
 			State.EnumerateAssetsByPackageName(FName(*PackageName),
-				[&ExistingAssets](const FAssetData* AssetData)
+				[&OldAssetsToRemove](const FAssetData* AssetData)
 				{
-					ExistingAssets.Add(AssetData->ToSoftObjectPath());
+					OldAssetsToRemove.Add(AssetData->ToSoftObjectPath());
 					return true;
 				});
 			for (const TCHAR* Extension : FAssetDataGatherer::GetVerseFileExtensions())
@@ -6535,13 +6435,96 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 				FName VerseName(*WriteToString<256>(PackageName, Extension), FNAME_Find);
 				if (!VerseName.IsNone() && CachedVerseFiles.Contains(VerseName))
 				{
-					ExistingVerseFiles.Add(VerseName);
+					OldVerseFilesToRemove.Add(VerseName);
 				}
 			}
 		}
 	}
 
+	Gatherer.ScanPathsSynchronous(Context.LocalPaths, Context.bForceRescan, Context.bIgnoreDenyListScanFilters);
+	TArray<FName> FoundAssetPackageNames;
+
+	auto IsInRequestedDir = [&Context](const FAssetData& AssetData)
+	{
+		TStringBuilder<128> PackageNameStr;
+		AssetData.PackageName.ToString(PackageNameStr);
+		FStringView PackageName(PackageNameStr.ToString(), PackageNameStr.Len());
+
+		for (const FString& RequestedPackageDir : Context.PackageDirs)
+		{
+			if (FPathViews::IsParentPathOf(RequestedPackageDir, PackageName))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	auto AssetsFoundCallback =
+		[&IsInRequestedDir, &Context, &FoundAssetPackageNames, &OldAssetsToRemove, this]
+		(const TMultiMap<FName, FAssetData*>& InFoundAssets)
+	{
+		Context.NumFoundAssets = InFoundAssets.Num();
+
+		FoundAssetPackageNames.Reserve(FoundAssetPackageNames.Num() + Context.NumFoundAssets);
+
+		// The gatherer may have added other assets that were scanned as part of the ongoing background scan,
+		// so remove any assets that were not in the requested paths
+		for (const TPair<FName,FAssetData*>& Pair : InFoundAssets)
+		{
+			FAssetData* AssetData = Pair.Value;
+			bool bIsInRequestedPaths = false;
+
+			TStringBuilder<128> PackageNameStr;
+			AssetData->PackageName.ToString(PackageNameStr);
+			FStringView PackageName(PackageNameStr.ToString(), PackageNameStr.Len());
+
+			bIsInRequestedPaths = IsInRequestedDir(*AssetData);
+
+			if (!bIsInRequestedPaths)
+			{
+				for (const FString& RequestedPackageFile : Context.PackageFiles)
+				{
+					if (PackageName.Equals(RequestedPackageFile, ESearchCase::IgnoreCase))
+					{
+						bIsInRequestedPaths = true;
+						break;
+					}
+				}
+			}
+
+			if (bIsInRequestedPaths)
+			{
+				UE_LOG(LogAssetRegistry, VeryVerbose, TEXT("FAssetRegistryImpl::ScanPathsSynchronous: Found Asset: %s"),
+					*AssetData->GetObjectPathString());
+				if (Context.OutFoundAssets)
+				{
+					Context.OutFoundAssets->Add(AssetData->GetSoftObjectPath());
+				}
+				FoundAssetPackageNames.Add(AssetData->PackageName);
+			}
+
+			if (!OldAssetsToRemove.IsEmpty())
+			{
+				OldAssetsToRemove.Remove(AssetData->ToSoftObjectPath());
+			}
+		}
+	};
+	auto VerseFileFoundCallback =
+		[&OldVerseFilesToRemove]
+		(const TRingBuffer<FName>& InFoundVerseFiles)
+		{
+			if (!OldVerseFilesToRemove.IsEmpty())
+			{
+				for (const FName VerseFile : InFoundVerseFiles)
+				{
+					OldVerseFilesToRemove.Remove(VerseFile);
+				}
+			}
+		};
+
 	Impl::FTickContext TickContext(*this, Context.EventContext, Context.InheritanceContext);
+	TickContext.AssetsFoundCallback = Impl::FAssetsFoundCallback(AssetsFoundCallback);
+	TickContext.VerseFilesFoundCallback = Impl::FVerseFilesFoundCallback(VerseFileFoundCallback);
 	Context.Status = TickGatherer(TickContext);
 
 	// Temporary hack/partial solution. The expectation is that this function will return cause all assets
@@ -6555,7 +6538,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 	// we manually identify any deferred assets that fall under the paths we are scanning and ask the asset registry
 	// to process them ignoring any failures of TryPostLoadAssetRegistryTags. We then run a second full Tick to finish
 	// out their processing. See UE-210249 for the desired fix.
-	TArray<FName> FoundAssetPackageNames;
+
 	{
 		// Find any assets that were deferred but fall into the paths we are interested in. Extract them from 
 		// the DeferredAssets and DeferredAssetsForGameThread containers
@@ -6599,6 +6582,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 		bForceCompletionEvenIfPostLoadsFail = bOldForceCompletionEvenIfPostLoadsFail;
 		// Tick to perform any subsequent processing required for these assets beyond AssetSearchDataGathered
 		Impl::FTickContext AssetTickContext(*this, Context.EventContext, Context.InheritanceContext);
+		AssetTickContext.AssetsFoundCallback = Impl::FAssetsFoundCallback(AssetsFoundCallback);
 		Context.Status = TickGatherer(AssetTickContext);
 	}
 	FoundAssetPackageNames.Sort(FNameFastLess());
@@ -6610,8 +6594,6 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 	LoadCalculatedDependencies(&FoundAssetPackageNames, Context.InheritanceContext,
 		&PackagesNeedingDependencyCalculationOnGameThread, TickContext.InterruptionContext);
 #endif
-
-	TSet<FSoftObjectPath> OldAssetsToRemove = ExistingAssets.Difference(GatheredAssets);
 	for (FSoftObjectPath& OldAssetToRemove : OldAssetsToRemove)
 	{
 		FAssetData* AssetDataToRemove = State.GetMutableAssetByObjectPath(OldAssetToRemove);
@@ -6620,8 +6602,6 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 			RemoveAssetData(Context.EventContext, AssetDataToRemove);
 		}
 	}
-	
-	TSet<FName> OldVerseFilesToRemove = ExistingVerseFiles.Difference(GatheredVerseFiles);
 	for (FName OldVerseFileToRemove : OldVerseFilesToRemove)
 	{
 		RemoveVerseFile(Context.EventContext, OldVerseFileToRemove);
@@ -7985,7 +7965,7 @@ void UAssetRegistryImpl::OnDirectoryChanged(const TArray<FFileChangeData>& FileC
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.OnDirectoryChanged(InterfaceScopeLock, EventContext, InheritanceContext, FileChangesProcessed);
+		GuardedData.OnDirectoryChanged(EventContext, InheritanceContext, FileChangesProcessed);
 	}
 	Broadcast(EventContext);
 	
@@ -8001,7 +7981,7 @@ void UAssetRegistryImpl::OnDirectoryChanged(const TArray<FFileChangeData>& FileC
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnDirectoryChanged(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
+void FAssetRegistryImpl::OnDirectoryChanged(Impl::FEventContext& EventContext,
 	Impl::FClassInheritanceContext& InheritanceContext, TArray<FFileChangeData>& FileChangesProcessed)
 {
 	TArray<FString> NewDirs;
@@ -8018,7 +7998,7 @@ void FAssetRegistryImpl::OnDirectoryChanged(FInterfaceWriteScopeLock& ScopeLock,
 			}
 			else
 			{
-				OnDirectoryRescanRequired(ScopeLock, EventContext, InheritanceContext, FileChangesProcessed[FileIdx].Filename,
+				OnDirectoryRescanRequired(EventContext, InheritanceContext, FileChangesProcessed[FileIdx].Filename,
 					FileChangesProcessed[FileIdx].TimeStamp);
 			}
 
@@ -8172,14 +8152,14 @@ void FAssetRegistryImpl::OnDirectoryChanged(FInterfaceWriteScopeLock& ScopeLock,
 			{
 				Impl::FScanPathContext Context(EventContext, InheritanceContext, NewDirs, NewFiles,
 					UE::AssetRegistry::EScanFlags::None, nullptr /* OutFoundAssets */);
-				ScanPathsSynchronous(&ScopeLock, Context);
+				ScanPathsSynchronous(Context);
 			}
 		}
 	}
-	ScanModifiedAssetFiles(ScopeLock, EventContext, InheritanceContext, ModifiedFiles, UE::AssetRegistry::EScanFlags::None);
+	ScanModifiedAssetFiles(EventContext, InheritanceContext, ModifiedFiles, UE::AssetRegistry::EScanFlags::None);
 }
 
-void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
+void FAssetRegistryImpl::OnDirectoryRescanRequired(Impl::FEventContext& EventContext,
 	Impl::FClassInheritanceContext& InheritanceContext, FString& DirPath, int64 BeforeTimeStamp)
 {
 	TArray<TPair<FString,FString>> DirPathsAndPackageNames;
@@ -8317,11 +8297,11 @@ void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& Sco
 				TArray<FString> UnusedNewDirs;
 				Impl::FScanPathContext Context(EventContext, InheritanceContext, UnusedNewDirs, FinalResult.NewFiles,
 					UE::AssetRegistry::EScanFlags::None, nullptr /* OutFoundAssets */);
-				ScanPathsSynchronous(&ScopeLock, Context);
+				ScanPathsSynchronous(Context);
 			}
 		}
 	}
-	ScanModifiedAssetFiles(ScopeLock, EventContext, InheritanceContext, FinalResult.ModifiedFiles, UE::AssetRegistry::EScanFlags::None);
+	ScanModifiedAssetFiles(EventContext, InheritanceContext, FinalResult.ModifiedFiles, UE::AssetRegistry::EScanFlags::None);
 }
 
 }
@@ -8523,7 +8503,7 @@ void UAssetRegistryImpl::ScanModifiedAssetFiles(const TArray<FString>& InFilePat
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.ScanModifiedAssetFiles(InterfaceScopeLock, EventContext, InheritanceContext, InFilePaths, ScanFlags);
+		GuardedData.ScanModifiedAssetFiles(EventContext, InheritanceContext, InFilePaths, ScanFlags);
 	}
 
 #if WITH_EDITOR
@@ -8541,21 +8521,12 @@ void UAssetRegistryImpl::ScanModifiedAssetFiles(const TArray<FString>& InFilePat
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
+void FAssetRegistryImpl::ScanModifiedAssetFiles(Impl::FEventContext& EventContext,
 	Impl::FClassInheritanceContext& InheritanceContext, const TArray<FString>& InFilePaths,
 	UE::AssetRegistry::EScanFlags InScanFlags)
 {
 	if (InFilePaths.Num() > 0)
 	{
-		// ScanModifiedAssetFiles always does a force rescan of the given files
-		InScanFlags |= UE::AssetRegistry::EScanFlags::ForceRescan;
-
-		// Re-scan and update the asset registry with the new asset data
-		TArray<FSoftObjectPath> FoundAssets;
-		Impl::FScanPathContext Context(EventContext, InheritanceContext, TArray<FString>(), InFilePaths,
-			InScanFlags, &FoundAssets);
-		ScanPathsSynchronous(&ScopeLock, Context);
-
 		// Convert all the filenames to package names
 		TArray<FString> ModifiedPackageNames;
 		ModifiedPackageNames.Reserve(InFilePaths.Num());
@@ -8584,6 +8555,15 @@ void FAssetRegistryImpl::ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeL
 				}
 			}
 		}
+
+		// ScanModifiedAssetFiles always does a force rescan of the given files
+		InScanFlags |= UE::AssetRegistry::EScanFlags::ForceRescan;
+
+		// Re-scan and update the asset registry with the new asset data
+		TArray<FSoftObjectPath> FoundAssets;
+		Impl::FScanPathContext Context(EventContext, InheritanceContext, TArray<FString>(), InFilePaths,
+			InScanFlags, &FoundAssets);
+		ScanPathsSynchronous(Context);
 
 		// Remove any assets that are no longer present in the package
 		for (FSoftObjectPath& OldAssetPath : ExistingAssetDatas)
@@ -8649,7 +8629,7 @@ void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const 
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.OnContentPathMounted(InterfaceScopeLock, EventContext, InheritanceContext, InAssetPath, AssetPathWithTrailingSlash,
+		GuardedData.OnContentPathMounted(EventContext, InheritanceContext, InAssetPath, AssetPathWithTrailingSlash,
 			FileSystemPath);
 
 		// Listen for directory changes in this content path
@@ -8679,7 +8659,7 @@ void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const 
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
+void FAssetRegistryImpl::OnContentPathMounted(Impl::FEventContext& EventContext,
 	Impl::FClassInheritanceContext& InheritanceContext, const FString& InAssetPath,
 	const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath)
 {
@@ -8691,7 +8671,7 @@ void FAssetRegistryImpl::OnContentPathMounted(UE::AssetRegistry::FInterfaceWrite
 		if (GlobalGatherer->IsSynchronous())
 		{
 			Impl::FScanPathContext Context(EventContext, InheritanceContext, { FileSystemPath }, TArray<FString>());
-			ScanPathsSynchronous(&ScopeLock, Context);
+			ScanPathsSynchronous(Context);
 		}
 		else
 		{
@@ -9023,8 +9003,8 @@ void UAssetRegistryImpl::GetInheritanceContextWithRequiredLock(UE::AssetRegistry
 	}
 
 	// Note that we have to reread all data since we may have dropped the lock
-	InheritanceContext.StackBuffer = &StackBuffer;
-	InheritanceContext.SelectBuffer(GuardedData, CurrentGeneratorClassesVersionNumber, CurrentAllClassesVersionNumber);
+	GetInheritanceContextAfterVerifyingLock(CurrentGeneratorClassesVersionNumber, CurrentAllClassesVersionNumber,
+		InheritanceContext, StackBuffer);
 }
 
 void UAssetRegistryImpl::GetInheritanceContextWithRequiredLock(UE::AssetRegistry::FInterfaceWriteScopeLock& InOutScopeLock,
@@ -9035,8 +9015,32 @@ void UAssetRegistryImpl::GetInheritanceContextWithRequiredLock(UE::AssetRegistry
 
 	uint64 CurrentGeneratorClassesVersionNumber = FAssetRegistryImpl::GetCurrentGeneratorClassesVersionNumber();
 	uint64 CurrentAllClassesVersionNumber = FAssetRegistryImpl::GetCurrentAllClassesVersionNumber();
-	InheritanceContext.StackBuffer = &StackBuffer;
-	InheritanceContext.SelectBuffer(GuardedData, CurrentGeneratorClassesVersionNumber, CurrentAllClassesVersionNumber);
+	GetInheritanceContextAfterVerifyingLock(CurrentGeneratorClassesVersionNumber, CurrentAllClassesVersionNumber,
+		InheritanceContext, StackBuffer);
+}
+
+void UAssetRegistryImpl::GetInheritanceContextAfterVerifyingLock(uint64 CurrentGeneratorClassesVersionNumber,
+	uint64 CurrentAllClassesVersionNumber,
+	UE::AssetRegistry::Impl::FClassInheritanceContext& InheritanceContext,
+	UE::AssetRegistry::Impl::FClassInheritanceBuffer& StackBuffer)
+{
+	// If bIsTempCachingAlwaysEnabled, then we are guaranteed that bIsTempCachingEnabled=true.
+	// We rely on this to simplify logic and only check bIsTempCachingEnabled
+	check(!GuardedData.IsTempCachingAlwaysEnabled() || GuardedData.IsTempCachingEnabled());
+
+	bool bCodeGeneratorClassesUpToDate = GuardedData.GetSavedGeneratorClassesVersionNumber() == CurrentGeneratorClassesVersionNumber;
+	if (GuardedData.IsTempCachingEnabled())
+	{
+		// Use the persistent buffer
+		UE::AssetRegistry::Impl::FClassInheritanceBuffer& TempCachedInheritanceBuffer = GuardedData.GetTempCachedInheritanceBuffer();
+		bool bInheritanceMapUpToDate = TempCachedInheritanceBuffer.IsUpToDate(CurrentAllClassesVersionNumber);
+		InheritanceContext.BindToBuffer(TempCachedInheritanceBuffer, GuardedData, bInheritanceMapUpToDate, bCodeGeneratorClassesUpToDate);
+	}
+	else
+	{
+		// Use the StackBuffer for the duration of the caller
+		InheritanceContext.BindToBuffer(StackBuffer, GuardedData, false /* bInInheritanceMapUpToDate */, bCodeGeneratorClassesUpToDate);
+	}
 }
 
 #if WITH_EDITOR
@@ -9139,34 +9143,6 @@ void FClassInheritanceContext::ConditionalUpdate()
 	bInheritanceMapUpToDate = true;
 }
 
-void FClassInheritanceContext::SelectBuffer(FAssetRegistryImpl& GuardedData, uint64 CurrentGeneratorClassesVersionNumber, uint64 CurrentAllClassesVersionNumber)
-{
-	// If bIsTempCachingAlwaysEnabled, then we are guaranteed that bIsTempCachingEnabled=true.
-	// We rely on this to simplify logic and only check bIsTempCachingEnabled
-	check(!GuardedData.IsTempCachingAlwaysEnabled() || GuardedData.IsTempCachingEnabled());
-
-	bool bLocalCodeGeneratorClassesUpToDate = GuardedData.GetSavedGeneratorClassesVersionNumber() == CurrentGeneratorClassesVersionNumber;
-	if (GuardedData.IsTempCachingEnabled())
-	{
-		// Use the persistent buffer
-		UE::AssetRegistry::Impl::FClassInheritanceBuffer& TempCachedInheritanceBuffer = GuardedData.GetTempCachedInheritanceBuffer();
-		bool bLocalInheritanceMapUpToDate = TempCachedInheritanceBuffer.IsUpToDate(CurrentAllClassesVersionNumber);
-		BindToBuffer(TempCachedInheritanceBuffer, GuardedData, bLocalInheritanceMapUpToDate, bLocalCodeGeneratorClassesUpToDate);
-	}
-	else
-	{
-		// Use the StackBuffer for the duration of the caller
-		check(StackBuffer);
-		BindToBuffer(*StackBuffer, GuardedData, false /* bInInheritanceMapUpToDate */, bLocalCodeGeneratorClassesUpToDate);
-	}
-}
-
-void FClassInheritanceContext::OnLockReentered(FAssetRegistryImpl& GuardedData)
-{
-	uint64 CurrentGeneratorClassesVersionNumber = FAssetRegistryImpl::GetCurrentGeneratorClassesVersionNumber();
-	uint64 CurrentAllClassesVersionNumber = FAssetRegistryImpl::GetCurrentAllClassesVersionNumber();
-	SelectBuffer(GuardedData, CurrentGeneratorClassesVersionNumber, CurrentAllClassesVersionNumber);
-}
 }
 
 void FAssetRegistryImpl::GetSubClasses(Impl::FClassInheritanceContext& InheritanceContext,

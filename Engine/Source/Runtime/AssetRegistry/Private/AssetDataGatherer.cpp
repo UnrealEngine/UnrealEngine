@@ -4782,40 +4782,33 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	// GetPackageResults takes its own lock.
 	GetPackageResults(InOutResults);
 
+	FGathererScopeLock ResultsScopeLock(&ResultsLock);
+
+	MoveAppendRangeToRingBuffer(InOutResults.Paths, DiscoveredPaths);
+
+
+	MoveAppendRangeToRingBuffer(InOutResults.CookedPackageNamesWithoutAssetData, CookedPackageNamesWithoutAssetDataResults);
+	MoveAppendRangeToRingBuffer(InOutResults.VerseFiles, VerseResults);
+
+	InOutResults.BlockedFiles.Append(MoveTemp(BlockedResults));
+	BlockedResults.Reset();
+
+	OutContext.SearchTimes.Append(MoveTemp(SearchTimes));
+	SearchTimes.Reset();
+
+	OutContext.NumFilesToSearch = FilesToSearch->Num();
+	OutContext.NumPathsToSearch = NumPathsToSearchAtLastSyncPoint;
+	OutContext.bIsDiscoveringFiles = !bDiscoveryIsComplete;
+
+	// Idle means no more work OR we are blocked on external events, but complete means no more work period.
+	bool bLocalIsComplete = bIsIdle && FilesToSearch->Num() == 0;
+	if (bLocalIsComplete && !bIsComplete)
 	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-
-		MoveAppendRangeToRingBuffer(InOutResults.Paths, DiscoveredPaths);
-
-
-		MoveAppendRangeToRingBuffer(InOutResults.CookedPackageNamesWithoutAssetData, CookedPackageNamesWithoutAssetDataResults);
-		MoveAppendRangeToRingBuffer(InOutResults.VerseFiles, VerseResults);
-
-		InOutResults.BlockedFiles.Append(MoveTemp(BlockedResults));
-		BlockedResults.Reset();
-
-		OutContext.SearchTimes.Append(MoveTemp(SearchTimes));
-		SearchTimes.Reset();
-
-		OutContext.NumFilesToSearch = FilesToSearch->Num();
-		OutContext.NumPathsToSearch = NumPathsToSearchAtLastSyncPoint;
-		OutContext.bIsDiscoveringFiles = !bDiscoveryIsComplete;
-
-		// Idle means no more work OR we are blocked on external events, but complete means no more work period.
-		bool bLocalIsComplete = bIsIdle && FilesToSearch->Num() == 0;
-		if (bLocalIsComplete && !bIsComplete)
-		{
-			bIsComplete = true;
-			Shrink();
-		}
-		OutContext.bIsSearching = !bLocalIsComplete;
-		OutContext.bAbleToProgress = !bIsIdle;
+		bIsComplete = true;
+		Shrink();
 	}
-
-	if (GatheredResultsEvent.IsBound())
-	{
-		GatheredResultsEvent.Broadcast(InOutResults);
-	}
+	OutContext.bIsSearching = !bLocalIsComplete;
+	OutContext.bAbleToProgress = !bIsIdle;
 }
 
 FAssetGatherDiagnostics FAssetDataGatherer::GetDiagnostics()

@@ -29,15 +29,18 @@ struct FAssetData;
 class FDiskCachedAssetData;
 class FAssetRegistryReader;
 class FAssetRegistryWriter; // Not defined if !ALLOW_NAME_BATCH_SAVING
-namespace UE::AssetDataGather { struct FResults; }
-namespace UE::AssetDataGather::Private { class FAssetDataDiscovery; }
-namespace UE::AssetDataGather::Private { class FFilesToSearch; }
-namespace UE::AssetDataGather::Private { struct FCachePayload; }
-namespace UE::AssetDataGather::Private { struct FGatheredPathData; }
-namespace UE::AssetDataGather::Private { struct FPathExistence; }
-namespace UE::AssetDataGather::Private { struct FSetPathProperties; }
-namespace UE::AssetDataGather::Private { enum class EPriority : uint8; }
 namespace UE::AssetRegistry { class FAssetRegistryImpl; }
+
+namespace UE::AssetDataGather::Private
+{
+class FAssetDataDiscovery;
+class FFilesToSearch;
+struct FCachePayload;
+struct FGatheredPathData;
+struct FPathExistence;
+struct FSetPathProperties;
+enum class EPriority : uint8;
+}
 
 #if DO_CHECK
 typedef FCriticalSectionQueryable FGathererCriticalSection;
@@ -50,8 +53,6 @@ typedef FScopeLock FGathererScopeLock;
 #define CHECK_IS_LOCKED_CURRENT_THREAD(CritSec) do {} while (false)
 #define CHECK_IS_NOT_LOCKED_CURRENT_THREAD(CritSec) do {} while (false)
 #endif
-
-DECLARE_TS_MULTICAST_DELEGATE_OneParam(FGatheredResultsEvent, const UE::AssetDataGather::FResults&);
 
 struct FAssetGatherDiagnostics
 {
@@ -156,8 +157,6 @@ public:
 	/** Signals to end the thread and waits for it to close before returning */
 	void EnsureCompletion();
 
-	/** Returns reference to delegate invoked when search results have been gathered in GetAndTrimSearchResults. */
-	FGatheredResultsEvent& GetGatheredResultsEvent();
 
 	/** Gets search results from the data gatherer. */
 	void GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
@@ -402,9 +401,6 @@ private:
 	 */
 	mutable FGathererCriticalSection ResultsLock;
 
-	/** Delegates invoked when results are gathered in GetAndTrimSearchResults */
-	FGatheredResultsEvent GatheredResultsEvent;
-
 	// Variable section for variables that are constant during threading.
 	UAssetRegistryImpl& AssetRegistry;
 
@@ -553,11 +549,6 @@ private:
 inline void FAssetDataGatherer::RequestAsyncCacheSave()
 {
 	bSaveAsyncCacheTriggered = true;
-}
-
-inline FGatheredResultsEvent& FAssetDataGatherer::GetGatheredResultsEvent()
-{
-	return GatheredResultsEvent;
 }
 
 inline void FAssetDataGatherer::SetGatherOnGameThreadOnly(bool bValue)
