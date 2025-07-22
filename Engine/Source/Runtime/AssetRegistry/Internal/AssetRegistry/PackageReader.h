@@ -54,8 +54,7 @@ public:
 	ASSETREGISTRY_API bool OpenPackageFile(FStringView PackageFilename, EOpenPackageResult* OutErrorCode = nullptr);
 	ASSETREGISTRY_API bool OpenPackageFile(FStringView LongPackageName, FStringView PackageFilename,
 		EOpenPackageResult* OutErrorCode = nullptr);
-	ASSETREGISTRY_API bool OpenPackageFile(FArchive* Loader, FStringView LongPackageName = FStringView(), 
-		EOpenPackageResult* OutErrorCode = nullptr);
+	ASSETREGISTRY_API bool OpenPackageFile(FArchive* Loader, EOpenPackageResult* OutErrorCode = nullptr);
 	ASSETREGISTRY_API bool OpenPackageFile(TUniquePtr<FArchive> Loader, EOpenPackageResult* OutErrorCode = nullptr);
 	ASSETREGISTRY_API bool OpenPackageFile(EOpenPackageResult& OutErrorCode);
 
