@@ -765,6 +765,22 @@ private:
 	uint16 ShadingModelField = 0;
 };
 
+/** 
+* Enumerates available Substrate storage format
+*/
+UENUM()
+namespace ESubstrateStorageFormat
+{
+	enum Type : int
+	{
+		/** Blendable GBuffer - Fast but with limited lighting complexity. If selected, all platforms will be forced to use this format. */
+		BlendableGBuffer = 0 UMETA(DisplayName = "Blendable GBuffer"),
+
+		/** Adaptive GBuffer - More heavy but enable complex lighting behavior per pixel. If selected, only compatible platforms will use this format. Uncompatible platforms will use Blendable GBuffer format. */
+		AdaptiveBuffer = 1 UMETA(DisplayName = "Adaptive GBuffer"),
+	};
+}
+
 /**
  * Specifies the Substrate runtime shading model summarized from the material graph
  * Not exposed in UI, only used in code.

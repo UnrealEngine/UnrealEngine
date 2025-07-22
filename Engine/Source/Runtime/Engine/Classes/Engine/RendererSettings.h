@@ -1214,6 +1214,16 @@ class URendererSettings : public UDeveloperSettings
 		uint32 bEnableSubstrate : 1;
 
 	/**
+	"Enable Substrate storage format."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
+		ConsoleVariable = "r.Substrate.ProjectGBufferFormat",
+		DisplayName = "Substrate GBuffer Format",
+		ToolTip = "Select the GBuffer format used for this project. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	TEnumAsByte<ESubstrateStorageFormat::Type> SubstrateGBufferFormat;
+
+	/**
 	"Enable Substrate opaque material rough refractions effect from top layers over layers below."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
