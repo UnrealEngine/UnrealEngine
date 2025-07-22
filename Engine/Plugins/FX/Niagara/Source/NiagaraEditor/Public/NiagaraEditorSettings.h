@@ -417,6 +417,10 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Niagara Graph")
 	EGraphZoomLimitHandling ScriptGraphZoomLimitHandling = EGraphZoomLimitHandling::Default;
+
+	/** Module Notes that were defined in a Module Script will expand by default, if true. Consider setting this to false if you are familiar with Niagara and don't need module notes. */
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Stack")
+	bool bExpandModuleNotesByDefault = true;
 	
 	NIAGARAEDITOR_API TArray<float> GetPlaybackSpeeds() const;
 

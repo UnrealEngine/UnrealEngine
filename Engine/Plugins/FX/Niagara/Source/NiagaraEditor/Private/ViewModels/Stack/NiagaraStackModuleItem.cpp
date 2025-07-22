@@ -1105,7 +1105,7 @@ void UNiagaraStackModuleItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 				ScriptData->NoteMessage,
 				GetStackEditorDataKey(),
 				true);
-			NoteIssue.SetIsExpandedByDefault(false);
+			NoteIssue.SetIsExpandedByDefault(GetDefault<UNiagaraEditorSettings>()->bExpandModuleNotesByDefault);
 			NewIssues.Add(NoteIssue);
 		}
 	}
