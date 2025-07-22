@@ -539,6 +539,10 @@ void FRigVMEditorModule::GetInstanceActions(URigVMBlueprint* RigVMBlueprint, FBl
 
 	if (URigVMBlueprintGeneratedClass* GeneratedClass = RigVMBlueprint->GetRigVMBlueprintGeneratedClass())
 	{
+		if (!ActionRegistrar.IsOpenForRegistration(GeneratedClass))
+		{
+			return;
+		}
 		if (URigVMHost* CDO = Cast<URigVMHost>(GeneratedClass->GetDefaultObject()))
 		{
 			static const FText NodeCategory = LOCTEXT("Variables", "Variables");
