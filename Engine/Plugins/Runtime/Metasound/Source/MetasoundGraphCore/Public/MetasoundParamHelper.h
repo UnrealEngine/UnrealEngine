@@ -86,11 +86,11 @@
 #define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata { NAME##Tooltip, NAME##DisplayName, true }
 #define METASOUND_GET_PARAM_DISPLAYNAME(NAME) NAME##DisplayName
 #else
-#define METASOUND_GET_PARAM_TT(NAME) FText::GetEmpty()
-#define METASOUND_GET_PARAM_NAME_AND_TT(NAME) NAME##Name, FText::GetEmpty()
-#define METASOUND_GET_PARAM_METADATA(NAME) FDataVertexMetadata { FText::GetEmpty(), FText::GetEmpty() }
-#define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata { FText::GetEmpty(), FText::GetEmpty(), true }
-#define METASOUND_GET_PARAM_DISPLAYNAME(NAME) FText::GetEmpty()
+#define METASOUND_GET_PARAM_TT(NAME) FText{}
+#define METASOUND_GET_PARAM_NAME_AND_TT(NAME) NAME##Name, FText{}
+#define METASOUND_GET_PARAM_METADATA(NAME) FDataVertexMetadata::EmptyBasic
+#define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata::EmptyAdvanced
+#define METASOUND_GET_PARAM_DISPLAYNAME(NAME) FText{}
 #endif // WITH_EDITOR
 #define METASOUND_GET_PARAM_NAME_AND_METADATA(NAME) METASOUND_GET_PARAM_NAME(NAME), METASOUND_GET_PARAM_METADATA(NAME)
 
@@ -102,8 +102,8 @@
 #define METASOUND_GET_PARAM_TT_WITH_INDEX(NAME, INDEX)  FText::Format(NAME##Tooltip, INDEX)
 #define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_METADATA(NAME, INDEX)  METASOUND_GET_PARAM_NAME_WITH_INDEX(NAME, INDEX), FDataVertexMetadata {FText::Format(NAME##Tooltip, INDEX)}
 #else 
-#define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_TT(NAME, INDEX)  *FString::Format(*static_cast<FName>(NAME##Name).ToString(), {INDEX}), FText::GetEmpty()
-#define METASOUND_GET_PARAM_TT_WITH_INDEX(NAME, INDEX)  FText::GetEmpty();
-#define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_METADATA(NAME, INDEX)  *FString::Format(*static_cast<FName>(NAME##Name).ToString(), {INDEX}), FDataVertexMetadata {FText::GetEmpty()}
+#define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_TT(NAME, INDEX)  *FString::Format(*static_cast<FName>(NAME##Name).ToString(), {INDEX}), FText{}
+#define METASOUND_GET_PARAM_TT_WITH_INDEX(NAME, INDEX)  FText{}
+#define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_METADATA(NAME, INDEX)  *FString::Format(*static_cast<FName>(NAME##Name).ToString(), {INDEX}), FDataVertexMetadata::EmptyBasic
 #endif // WITH_EDITOR
 

@@ -171,6 +171,8 @@ namespace Metasound::Frontend
 				}
 			}
 		};
+
+		UE_API bool RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry);
 	} // namespace NodeRegistrationPrivate
 
 
@@ -184,18 +186,14 @@ namespace Metasound::Frontend
 		}
 		else
 		{
-			Frontend::FNodeRegistryKey Key = INodeClassRegistry::Get()->RegisterNode(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata));
-			const bool bSuccessfullyRegisteredNode = Key.IsValid();
-			ensureAlwaysMsgf(bSuccessfullyRegisteredNode, TEXT("Registering node class failed. Please check the logs."));
-
-			return bSuccessfullyRegisteredNode;
+			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata));
 		}
 	} 
 
 	template <typename TNodeType, typename ConfigurationType=void>
 	bool RegisterNode()
 	{
-		 static_assert(::Metasound::TIsNodeConstructorSupported<TNodeType>::Value, "In order to be registered as a MetaSound node, the node needs to implement the following public constructor: Constructor(Metasound::FNodeData InNodeData) or Construct(Metasound::FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)"); 
+		static_assert(::Metasound::TIsNodeConstructorSupported<TNodeType>::Value, "In order to be registered as a MetaSound node, the node needs to implement the following public constructor: Constructor(Metasound::FNodeData InNodeData) or Construct(Metasound::FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InMetadata)"); 
 
 		if constexpr(TIsCreateNodeClassMetadataDeclared<TNodeType>::Value)
 		{
@@ -235,21 +233,21 @@ namespace Metasound::Frontend
 
 	namespace NodeRegistrationPrivate
 	{
+		UE_API bool RegisterNodeUsingMacroCheck(bool& bAlreadyRegistered);
+		UE_API bool RegisterNodeDeferred(void (*InRegisterFunc)());
+
 		template<typename NodeType, typename ConfigurationType=void>
-		bool RegisterNodeUsingMacro()
+		void RegisterNodeUsingMacro()
 		{
 			// if we reenter this code (because METASOUND_REGISTER_NODE was called twice with the same node type),
 			// we catch it here.
 			static bool bAlreadyRegisteredThisDataType = false;
-			if (bAlreadyRegisteredThisDataType)
+			if (!RegisterNodeUsingMacroCheck(bAlreadyRegisteredThisDataType))
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("Tried to call METASOUND_REGISTER_NODE twice with the same class. ignoring the second call. Likely because METASOUND_REGISTER_NODE is in a header that's used in multiple modules. Consider moving it to a private header or cpp file."));
-				return false;
+				return;
 			}
 
-			bAlreadyRegisteredThisDataType = true;
-
-			return RegisterNode<NodeType, ConfigurationType>();
+			RegisterNode<NodeType, ConfigurationType>();
 		}
 	} // namespace NodeRegistrationPrivate
 }
@@ -289,7 +287,9 @@ namespace Metasound
 #define METASOUND_REGISTER_NODE_AND_CONFIGURATION(NodeClass, ConfigurationClass) \
 	 static_assert(std::is_base_of<::Metasound::INodeBase, NodeClass>::value, "To be registered as a  Metasound Node," #NodeClass "need to be a derived class from Metasound::INodeBase, Metasound::INode, or Metasound::FNode."); \
 	 static_assert(::Metasound::TIsNodeConstructorSupported<NodeClass>::Value, "In order to be registered as a Metasound Node, " #NodeClass " needs to implement the following public constructor: " #NodeClass "(Metasound::FNodeData InNodeData);"); \
-	 static bool bSuccessfullyRegistered##NodeClass  = ::Metasound::Frontend::INodeClassRegistry::Get()->EnqueueInitCommand([](){ ::Metasound::Frontend::NodeRegistrationPrivate::RegisterNodeUsingMacro<NodeClass, ConfigurationClass>(); }); // This static bool is useful for debugging, but also is the only way the compiler will let us call this function outside of an expression.
+	 static bool bSuccessfullyRegistered##NodeClass = \
+		/* This static bool is useful for debugging, but also is the only way the compiler will let us call this function outside of an expression. */ \
+		::Metasound::Frontend::NodeRegistrationPrivate::RegisterNodeDeferred(::Metasound::Frontend::NodeRegistrationPrivate::RegisterNodeUsingMacro<NodeClass, ConfigurationClass>);
 
 #define METASOUND_REGISTER_NODE(NodeClass) METASOUND_REGISTER_NODE_AND_CONFIGURATION(NodeClass, void)
 /*
@@ -299,8 +299,8 @@ Macros to help define various FText node fields.
 #define METASOUND_LOCTEXT(KEY, NAME_TEXT) LOCTEXT(KEY, NAME_TEXT)
 #define METASOUND_LOCTEXT_FORMAT(KEY, NAME_TEXT, ...) FText::Format(LOCTEXT(KEY, NAME_TEXT), __VA_ARGS__)
 #else 
-#define METASOUND_LOCTEXT(KEY, NAME_TEXT) FText::GetEmpty()
-#define METASOUND_LOCTEXT_FORMAT(KEY, NAME_TEXT, ...) FText::GetEmpty()
+#define METASOUND_LOCTEXT(KEY, NAME_TEXT) FText{}
+#define METASOUND_LOCTEXT_FORMAT(KEY, NAME_TEXT, ...) FText{}
 #endif // WITH_EDITOR
 
 #undef UE_API

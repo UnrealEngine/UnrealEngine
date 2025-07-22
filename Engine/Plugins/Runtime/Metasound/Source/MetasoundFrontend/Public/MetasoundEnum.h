@@ -42,13 +42,19 @@ namespace Metasound
 	{
 		T Value;
 		FName Name;
-		FText DisplayName;		// TODO: Remove this from runtime.
-		FText Tooltip;			// TODO: Remove this from runtime.
+#if WITH_EDITOR
+		FText DisplayName;
+		FText Tooltip;
+#endif
 
 		// Allow implicit conversion to int32 entry
 		operator TEnumEntry<int32>() const
 		{
+#if WITH_EDITOR
 			return TEnumEntry<int32>{ static_cast<int32>(Value), Name, DisplayName, Tooltip };
+#else
+			return TEnumEntry<int32>{ static_cast<int32>(Value), Name };
+#endif
 		}	
 	};
 

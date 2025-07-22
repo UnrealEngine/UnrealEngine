@@ -9,6 +9,10 @@
 
 namespace Metasound
 {
+	FNodeData::FNodeData() = default;
+
+	FNodeData::FNodeData(const FNodeData&) = default;
+
 	FNodeData::FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface)
 	: FNodeData(InName, InID, MoveTemp(InInterface), TSharedPtr<const IOperatorData>())
 	{
@@ -21,6 +25,8 @@ namespace Metasound
 	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
+
+	FNodeData::~FNodeData() = default;
 
 	const FString PluginAuthor = TEXT("Epic Games, Inc.");
 #if WITH_EDITOR
@@ -104,6 +110,8 @@ namespace Metasound
 	{
 		return *this != InvalidNodeClassName;
 	}
+
+	FNodeClassMetadata::~FNodeClassMetadata() = default;
 
 	const FNodeClassMetadata& FNodeClassMetadata::GetEmpty()
 	{

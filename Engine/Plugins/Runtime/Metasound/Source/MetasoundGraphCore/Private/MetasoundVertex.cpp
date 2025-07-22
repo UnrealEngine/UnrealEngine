@@ -359,6 +359,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		};
 	}
 
+	FDataVertexMetadata FDataVertexMetadata::EmptyBasic { FText{}, FText{}, false };
+	FDataVertexMetadata FDataVertexMetadata::EmptyAdvanced { FText{}, FText{}, true };
+
 	bool operator==(const FInputDataVertex& InLHS, const FInputDataVertex& InRHS)
 	{
 		return (InLHS.VertexName == InRHS.VertexName) && (InLHS.DataTypeName == InRHS.DataTypeName);
@@ -418,6 +421,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		return InLHS.VertexName.FastLess(InRHS.VertexName);
 	}
 
+	FInputVertexInterface::FInputVertexInterface() = default;
+
 	FInputVertexInterface::FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces)
 	: TVertexInterfaceImpl<FInputDataVertex>(MoveTemp(InVertices))
 	, SubInterfaces(MoveTemp(InSubInterfaces))
@@ -463,6 +468,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		return SubInterfaces.FindByPredicate(VertexPrivate::FEqualSubInterfaceName(InName));
 	}
+
+	FOutputVertexInterface::FOutputVertexInterface() = default;
 
 	FOutputVertexInterface::FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces)
 	: TVertexInterfaceImpl<FOutputDataVertex>(MoveTemp(InVertices))
@@ -513,6 +520,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	{
 	}
 
+	FVertexInterface::FVertexInterface() = default;
+
 	FVertexInterface::FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs)
 	:	InputInterface(InInputs)
 	,	OutputInterface(InOutputs)
@@ -525,6 +534,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	,	EnvironmentInterface(MoveTemp(InEnvironmentVariables))
 	{
 	}
+
+	FVertexInterface::~FVertexInterface() = default;
 
 	const FInputVertexInterface& FVertexInterface::GetInputInterface() const
 	{

@@ -95,5 +95,31 @@ namespace Metasound::Frontend
 		{
 			return Factory;
 		}
+
+		bool RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry)
+		{
+			Frontend::FNodeRegistryKey Key = INodeClassRegistry::Get()->RegisterNode(MoveTemp(InEntry));
+			const bool bSuccessfullyRegisteredNode = Key.IsValid();
+			ensureAlwaysMsgf(bSuccessfullyRegisteredNode, TEXT("Registering node class failed. Please check the logs."));
+
+			return bSuccessfullyRegisteredNode;
+		}
+
+		FORCENOINLINE bool RegisterNodeUsingMacroCheck(bool& bAlreadyRegistered)
+		{
+			if (bAlreadyRegistered)
+			{
+				UE_LOG(LogMetaSound, Display, TEXT("Tried to call METASOUND_REGISTER_NODE twice with the same class. ignoring the second call. Likely because METASOUND_REGISTER_NODE is in a header that's used in multiple modules. Consider moving it to a private header or cpp file."));
+				return false;
+			}
+
+			bAlreadyRegistered = true;
+			return true;
+		}
+
+		FORCENOINLINE bool RegisterNodeDeferred(void (*InRegisterFunc)())
+		{
+			return INodeClassRegistry::Get()->EnqueueInitCommand(InRegisterFunc);
+		}
 	}
 }

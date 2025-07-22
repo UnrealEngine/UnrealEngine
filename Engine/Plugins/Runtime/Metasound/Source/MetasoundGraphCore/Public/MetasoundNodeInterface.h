@@ -38,9 +38,11 @@ namespace Metasound
 	/** Data used to construct a Node. */
 	struct FNodeData
 	{
-		FNodeData() = default;
+		UE_API FNodeData();
+		UE_API FNodeData(const FNodeData&);
 		UE_API FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface);
 		UE_API FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface, TSharedPtr<const IOperatorData> InOperatorData);
+		UE_API ~FNodeData();
 
 		FName Name;
 		FGuid ID;
@@ -160,6 +162,9 @@ namespace Metasound
 
 		/** If true, the node is deprecated and should not be used in new MetaSounds. */
 		bool bDeprecated = false;
+
+		/** Destructor. */
+		METASOUNDGRAPHCORE_API ~FNodeClassMetadata();
 
 		/** Returns an empty FNodeClassMetadata object. */
 		static METASOUNDGRAPHCORE_API const FNodeClassMetadata& GetEmpty();

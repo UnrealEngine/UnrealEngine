@@ -75,6 +75,9 @@ namespace Metasound
 		FText Description;
 		FText DisplayName;
 		bool bIsAdvancedDisplay = false;
+
+		METASOUNDGRAPHCORE_API static FDataVertexMetadata EmptyBasic;
+		METASOUNDGRAPHCORE_API static FDataVertexMetadata EmptyAdvanced;
 	};
 
 	/** Describe how the vertex will access connected data. */
@@ -188,7 +191,19 @@ namespace Metasound
 		TInputDataVertex() = default;
 
 		template<typename... ArgTypes>
-		TInputDataVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		FORCENOINLINE TInputDataVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: FInputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
+		{
+		}
+
+		template<typename... ArgTypes>
+		FORCENOINLINE TInputDataVertex(const FLazyName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: FInputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
+		{
+		}
+
+		template<typename... ArgTypes>
+		FORCENOINLINE TInputDataVertex(const char* InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
 		: FInputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
 		{
 		}
@@ -232,7 +247,19 @@ namespace Metasound
 		TOutputDataVertex() = default;
 
 		template<typename... ArgTypes>
-		TOutputDataVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		FORCENOINLINE TOutputDataVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: FOutputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
+		{
+		}
+
+		template<typename... ArgTypes>
+		FORCENOINLINE TOutputDataVertex(const FLazyName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: FOutputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
+		{
+		}
+
+		template<typename... ArgTypes>
+		FORCENOINLINE TOutputDataVertex(const char* InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
 		: FOutputDataVertex(InVertexName, GetMetasoundDataTypeName<DataType>(), InMetadata, EVertexAccessType::Reference, Forward<ArgTypes>(Args)...)
 		{
 		}
@@ -641,7 +668,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	class FInputVertexInterface : public TVertexInterfaceImpl<FInputDataVertex>
 	{
 	public:
-		FInputVertexInterface() = default;
+		UE_API FInputVertexInterface();
 
 		/** Construct an FInputVertexInterface from a parameter pack. This allows 
 		 * node interfaces to be declared in a single function.
@@ -683,7 +710,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	class FOutputVertexInterface : public TVertexInterfaceImpl<FOutputDataVertex>
 	{
 	public:
-		FOutputVertexInterface() = default;
+		UE_API FOutputVertexInterface();
 
 		/** Construct an FOutputVertexInterface from a parameter pack. This allows 
 		 * node interfaces to be declared in a single function.
@@ -701,6 +728,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		 */
 		template<typename... ArgTypes>
 		explicit FOutputVertexInterface(ArgTypes && ... InArgs)
+		: FOutputVertexInterface()
 		{
 			VertexPrivate::FOutputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices, SubInterfaces);
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
@@ -748,13 +776,16 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		public:
 
 			/** Default constructor. */
-			FVertexInterface() = default;
+			UE_API FVertexInterface();
 
 			/** Construct with an input and output interface. */
 			UE_API FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs);
 
 			/** Construct with input, output and environment interface. */
 			UE_API FVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironmentVariables);
+
+			/** Destructor. */
+			UE_API ~FVertexInterface();
 
 			/** Return the input interface. */
 			UE_API const FInputVertexInterface& GetInputInterface() const;
