@@ -69,6 +69,14 @@ public:
 	virtual const FRegionLane* GetLane(int32 Index) const = 0;
 
 	/**
+	 * Enumerates all region names for a given timeline. Considers all lanes.
+	 * 
+	 * @param Callback a callback called for each region. Return false to abort iteration.
+	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
+	 */
+	virtual const bool EnumerateUniqueRegionNames(TFunctionRef<bool(const TCHAR*)> Callback) const = 0;
+
+	/**
 	 * Enumerates all regions that overlap a certain time interval. Will enumerate by depth but does not expose lanes.
 	 * 
 	 * @param Callback a callback called for each region. Return false to abort iteration.

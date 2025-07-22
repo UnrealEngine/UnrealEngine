@@ -41,6 +41,21 @@ const FRegionLane* FRegionTimeline::GetLane(int32 Index) const
 	return nullptr;
 }
 
+const bool FRegionTimeline::EnumerateUniqueRegionNames(TFunctionRef<bool(const TCHAR*)> Callback) const
+{
+	Provider.ReadAccessCheck();
+
+	for (const TCHAR* RegionName : TimelineUniqueRegions)
+	{
+		if (!Callback(RegionName))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 	TFunctionRef<bool(const FTimeRegion&)> Callback) const
 {
@@ -89,6 +104,8 @@ FTimeRegion* FRegionTimeline::InsertNewRegion(double BeginTime, const TCHAR* Nam
 	}
 	FRegionLane& NewLane = Lanes[Region.Depth];	
 	NewLane.Regions.EmplaceBack(Region);
+	TimelineUniqueRegions.FindOrAdd(Region.Text);
+
 	FTimeRegion* NewOpenRegion = &(Lanes[Region.Depth].Regions.Last());
 
 	return NewOpenRegion;

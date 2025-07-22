@@ -35,7 +35,9 @@
 #include "Widgets/Text/STextBlock.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
+#include "TraceServices/Model/Regions.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
@@ -5250,6 +5252,19 @@ void STimingView::QuickFind_Execute()
 
 		NewFilterConfigurator->Add(MakeShared<FTimerNameFilter>());
 		NewFilterConfigurator->Add(MakeShared<FMetadataFilter>());
+		
+		TSharedRef<FFilterWithSuggestions> RegionNameFilter = MakeShared<FFilterWithSuggestions>(
+			static_cast<int32>(EFilterField::RegionName),
+			LOCTEXT("RegionName", "Region Name"),
+			LOCTEXT("RegionName", "Region Name"),
+			EFilterDataType::String,
+			nullptr,
+			FFilterService::Get()->GetStringOperators());
+		RegionNameFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+		{
+			this->PopulateRegionNameSuggestionList(Text, OutSuggestions);
+		});
+		NewFilterConfigurator->Add(RegionNameFilter);
 
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
 		{
@@ -5704,6 +5719,30 @@ void STimingView::PopulateTimerNameSuggestionList(const FString& Text, TArray<FS
 				}
 			}
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions)
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
+		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
+		
+		RegionProvider.EnumerateTimelinesByCategory([&Text, &OutSuggestions](const TraceServices::IRegionTimeline& Timeline, const TCHAR* Category)
+		{
+			Timeline.EnumerateUniqueRegionNames([&Text, &OutSuggestions](const TCHAR* RegionName) -> bool
+			{
+				if (FCString::Stristr(RegionName, *Text) || Text.IsEmpty())
+				{
+					OutSuggestions.Add(RegionName);
+				}
+				return true;
+			});
+		});
 	}
 }
 

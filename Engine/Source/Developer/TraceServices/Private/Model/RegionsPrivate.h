@@ -47,6 +47,14 @@ public:
 	UE_API const FRegionLane* GetLane(int32 Index) const override;
 
 	/**
+	 * Enumerates all region names for a given timeline. Considers all lanes.
+	 * 
+	 * @param Callback a callback called for each region. Return false to abort iteration.
+	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
+	 */
+	UE_API const bool EnumerateUniqueRegionNames(TFunctionRef<bool(const TCHAR*)> Callback) const override;
+	
+	/**
 	 * Enumerates all regions that overlap a certain time interval. Will enumerate by depth but does not expose lanes.
 	 * 
 	 * @param Callback a callback called for each region. Return false to abort iteration.
@@ -72,6 +80,7 @@ private:
 	
 	// Closed regions
 	TArray<FRegionLane> Lanes;
+	TSet<const TCHAR*, TStringPointerSetKeyFuncs_DEPRECATED<const TCHAR*>> TimelineUniqueRegions;
 	const TCHAR* Category = nullptr;
 	TraceServices::IAnalysisSession& Session;
 	// the parent provider. Required to engage the ReadAccessLock or WriteAccessLock when a Lane is modified
