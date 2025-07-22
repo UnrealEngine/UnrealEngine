@@ -223,7 +223,7 @@ namespace UE::RHI::GPUProfiler
 			}
 		};
 
-		enum EVerbosity
+		enum class EVerbosity
 		{
 			Log,
 			Warning,
