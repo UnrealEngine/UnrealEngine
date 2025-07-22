@@ -1979,7 +1979,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 			OutDevelopmentAssetRegistryHash = DevArXxHash;
 		}
 
-		if (bGenerateChunks)
+		if (bGenerateChunks || FParse::Param(FCommandLine::Get(), TEXT("ForceGenerateAllChunksInfo")))
 		{
 			FString ChunkListsPath = PlatformSandboxPath.Replace(*FString::Printf(TEXT("/%s"), DevelopmentAssetRegistryFilename), TEXT(""));
 
