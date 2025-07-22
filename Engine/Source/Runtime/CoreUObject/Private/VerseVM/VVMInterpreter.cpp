@@ -1947,6 +1947,9 @@ class FInterpreter
 			Self = Wrapper->SelfPlaceholder.Get(Context);
 		}
 
+		// we are going to perform a `CallWithSelf` on our accessor func. So we suspend just as that opcode does if SELF is not concrete
+		REQUIRE_CONCRETE(Self);
+
 		VValue Callee;
 		if (VValueObject* Object = ObjectOperand.DynamicCast<VValueObject>())
 		{
@@ -2893,6 +2896,38 @@ class FInterpreter
 		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
 	}
 
+	template <typename OpType>
+	FOpResult InitializeAccessorImpl(OpType& Op)
+	{
+		VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			VUniqueString& FieldName = *Op.Name.Get();
+			if (VValue Placeholder = Wrapper->UnifyFieldPlaceholder(Context, FieldName))
+			{
+				const VShape::VEntry* Field = nullptr;
+				VValue Self = Wrapper->WrappedObject();
+				if (VObject* Object = Self.DynamicCast<VObject>()) // Handles both `VValueObject`s and `VNativeStruct`s.
+				{
+					VEmergentType* EmergentType = Object->GetEmergentType();
+					Field = EmergentType->Shape->GetField(FieldName);
+				}
+				else if (UObject* UEObject = Self.ExtractUObject())
+				{
+					UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
+					VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
+					Field = Shape.GetField(FieldName);
+				}
+				V_DIE_IF(Field == nullptr);
+				V_DIE_IF(Field->Type != EFieldType::Constant);
+
+				DEF(Placeholder, VAccessChain::New(Context, &Field->Value.Get().StaticCast<VAccessor>(), *Wrapper));
+			}
+		}
+		return {FOpResult::Return};
+	}
+
 	template <typename OpType, typename GetFailureContextType>
 	FOpResult InitializeVarImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask, FOp* CurrentAwaitPC)
 	{
@@ -2966,6 +3001,11 @@ class FInterpreter
 					VAccessor* Accessor = Field->Value.Get().DynamicCast<VAccessor>();
 					V_DIE_UNLESS(Accessor != nullptr);
 					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Wrapper ? *Wrapper : UnwrappedObject);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
+						DEF(Placeholder, NewAccessChain);
+					}
 					return CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 				}
 
@@ -3022,6 +3062,11 @@ class FInterpreter
 					VAccessor* Accessor = Field->Value.Get().DynamicCast<VAccessor>();
 					V_DIE_UNLESS(Accessor != nullptr);
 					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Wrapper ? *Wrapper : UnwrappedObject);
+					if (VValue Placeholder = UnifyFieldPlaceholder())
+					{
+						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
+						DEF(Placeholder, NewAccessChain);
+					}
 					return CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 				}
 
@@ -3789,6 +3834,7 @@ class FInterpreter
 	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
 	OP(UnifyField)
 	OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
+	OP(InitializeAccessor)
 	OP(UnwrapNativeConstructorWrapper)
 
 	OP_WITH_IMPL(LoadField, LoadFieldImpl)
@@ -4416,6 +4462,7 @@ class FInterpreter
 						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURE_EFFECTS(InitializeVar)
+						OP(InitializeAccessor)
 						OP(UnwrapNativeConstructorWrapper)
 
 						OP_WITH_IMPL(LoadField, LoadFieldImpl)

@@ -6,6 +6,7 @@
 #include "Templates/TypeHash.h"
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMUnreachable.h"
@@ -30,6 +31,11 @@ inline VShape::VEntry::VEntry(const VShape::VEntry& Other)
 			new (&Value) TWriteBarrier<VValue>(Other.Value);
 			break;
 	}
+}
+
+inline bool VShape::VEntry::IsAccessor() const
+{
+	return Type == EFieldType::Constant && Value.Get().IsCellOfType<VAccessor>();
 }
 
 inline VShape::VEntry::VEntry()

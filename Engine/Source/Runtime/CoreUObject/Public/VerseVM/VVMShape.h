@@ -75,6 +75,7 @@ struct VShape : VCell
 		bool operator==(const VEntry& Other) const;
 
 		bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
+		bool IsAccessor() const;
 
 	private:
 		VEntry();

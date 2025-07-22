@@ -1085,6 +1085,10 @@ namespace UnrealBuildTool
 				.CapturesEffectToken()
 				.CreatesNewReturnEffectToken()
 				.Suspends();
+			Inst("InitializeAccessor")
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Suspends();
 
 			Inst("SetField")
 				.Arg("Object", Role.Use)

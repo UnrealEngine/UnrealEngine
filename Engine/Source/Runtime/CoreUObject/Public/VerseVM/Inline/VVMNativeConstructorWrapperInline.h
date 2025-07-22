@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/Inline/VVMNativeStructInline.h"
+#include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMNativeConstructorWrapper.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -59,8 +60,7 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 		{
 			FSetElementId FieldIndex = Shape->Fields.FindId({Context, FieldName});
 			const VShape::VEntry& Field = Shape->Fields.Get(FieldIndex).Value;
-			const bool bIsAccessor = Field.Type == EFieldType::Constant && Field.Value.Get().IsCellOfType<VAccessor>();
-			if (Field.IsProperty() || bIsAccessor)
+			if (Field.IsProperty() || Field.IsAccessor())
 			{
 				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
@@ -96,8 +96,7 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
 			FSetElementId FieldIndex = Shape.Fields.FindId({Context, FieldName});
 			const VShape::VEntry& Field = Shape.Fields.Get(FieldIndex).Value;
-			const bool bIsAccessor = Field.Type == EFieldType::Constant && Field.Value.Get().IsCellOfType<VAccessor>();
-			if (Field.IsProperty() || bIsAccessor)
+			if (Field.IsProperty() || Field.IsAccessor())
 			{
 				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
@@ -138,7 +137,7 @@ inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context
 		if (VShape* Shape = EmergentType->Shape.Get())
 		{
 			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			if (Field->IsProperty())
+			if (Field->IsProperty() || Field->IsAccessor())
 			{
 				return Shape->GetFieldIndex(Context, FieldName);
 			}
@@ -150,7 +149,7 @@ inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context
 		{
 			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
 			const VShape::VEntry* Field = Shape.GetField(FieldName);
-			if (Field->IsProperty())
+			if (Field->IsProperty() || Field->IsAccessor())
 			{
 				return Shape.GetFieldIndex(Context, FieldName);
 			}
