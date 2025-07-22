@@ -275,7 +275,7 @@ static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* Fac
 	}
 
 	// Get the Texture for the slot with the same name as the TextureType
-	const FName TextureSlotName = FName(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)));
+	const FName TextureSlotName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(TextureType);
 	UTexture* OutTexture = nullptr;
 	if (!FaceMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureSlotName), OutTexture))
 	{
@@ -290,7 +290,7 @@ static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* Fac
 	return Character->SynthesizedFaceTextures[TextureType].Get() == Cast<UTexture2D>(OutTexture);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTest, "MetaHuman.Creator.Character", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTest, "MetaHumanCreator.Character.AssetCreation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 {
@@ -344,13 +344,22 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 
 	UTEST_EQUAL("MetaHuman Character synthesized face textures expected count", Character->SynthesizedFaceTextures.Num(), static_cast<int32>(EFaceTextureType::Count));
 
-	// Check that synthesized textures are referenced by the Face preview material
+	// Check that synthesized textures are referenced by the Face preview 
+	MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
 	const TArray<FSkeletalMaterial>& FaceMaterials = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetMaterials();
 	const FSkeletalMaterial* MaterialSlot = Algo::FindBy(FaceMaterials, TEXT("head_shader_shader"), &FSkeletalMaterial::MaterialSlotName);
 	UTEST_NOT_NULL("MetaHuman Character Face Material slot", MaterialSlot);
 	const UMaterialInterface* FaceMaterial = MaterialSlot->MaterialInterface;
 	UTEST_NOT_NULL("MetaHuman Character Face Material", FaceMaterial);
-	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
+
+	// Check the textures objects are set correctly for the local material (no synthesized animated textures)
+	TArray<EFaceTextureType> LocalTextureTypes =
+	{
+		EFaceTextureType::Basecolor,
+		EFaceTextureType::Normal,
+		EFaceTextureType::Cavity
+	};
+	for (EFaceTextureType TextureType : LocalTextureTypes)
 	{
 		UTEST_TRUE("MetaHuman Character face material texture slot", CheckSynthesizedTexturesInFaceMaterial(FaceMaterial, Character, TextureType));
 	}
@@ -359,7 +368,7 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 }
 
 // This test reproduces the crash from UE-289477, where RemoveObjectToEdit can be called from within TryAddObjectToEdit
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetHumanCharacterOpenAndClose, "MetaHuman.Creator.OpenAndClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetHumanCharacterOpenAndClose, "MetaHumanCreator.Character.OpenAndClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 {
@@ -371,14 +380,31 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	UMetaHumanCharacter* Char2 = NewObject<UMetaHumanCharacter>();
 
 	UTEST_NOT_NULL_EXPR(Char1);
-	UTEST_NOT_NULL_EXPR(Char2);
+	UTEST_NOT_NULL_EXPR(Char2); 
 	
 	Subsystem->InitializeMetaHumanCharacter(Char1);
 	Subsystem->InitializeMetaHumanCharacter(Char2);
 
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char1));
 
-	Subsystem->RequestHighResolutionTextures(Char1);
+	// Autorigging needs to run at least once in an editor session before attempting any texture service requests
+	{
+		// AR may throw errors but we are not tracking them as part of this test, only need to kick off the request
+		bSuppressLogErrors = true;
+		Subsystem->RequestAutoRigging(Char1, FMetaHumanCharacterAutoRiggingRequestParams
+			{
+				.RigType = EMetaHumanRigType::JointsOnly,
+				.bReportProgress = false,
+				.bBlocking = true
+			});
+		bSuppressLogErrors = false;
+	}
+
+	Subsystem->RequestHighResolutionTextures(Char1, FMetaHumanCharacterTextureRequestParams
+											{
+												.bReportProgress = false,
+												.bBlocking = true
+											});
 
 	// Register the removal of Char1 into TaskGraph, simulating the removal of an object while
 	// another one is being added to the subsystem. It is important for this to be registered
@@ -394,7 +420,11 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char2));
 	UTEST_TRUE_EXPR(bChar1Removed);
 
-	Subsystem->RequestHighResolutionTextures(Char1);
+	Subsystem->RequestHighResolutionTextures(Char1, FMetaHumanCharacterTextureRequestParams
+											{
+												.bReportProgress = false,
+												.bBlocking = true
+											});
 
 	Subsystem->RemoveObjectToEdit(Char2);
 
@@ -403,7 +433,7 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHuman.Creator.Properties.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHumanCreator.Properties.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 
 bool FMetaHumanCharacterEditorSkinPropertiesTest::RunTest(const FString& InParams)
@@ -446,7 +476,7 @@ bool FMetaHumanCharacterEditorSkinPropertiesTest::RunTest(const FString& InParam
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorMakeupPropertiesTest, "MetaHuman.Creator.Properties.Makeup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorMakeupPropertiesTest, "MetaHumanCreator.Properties.Makeup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorMakeupPropertiesTest::RunTest(const FString& InParams)
 {
@@ -576,7 +606,7 @@ bool FMetaHumanCharacterEditorMakeupPropertiesTest::RunTest(const FString& InPar
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorViewportPropertiesTest, "MetaHuman.Creator.Properties.Viewport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorViewportPropertiesTest, "MetaHumanCreator.Properties.Viewport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InParams)
 {
@@ -606,7 +636,7 @@ bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InP
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorEyesPropertiesTest, "MetaHuman.Creator.Properties.Eyes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorEyesPropertiesTest, "MetaHumanCreator.Properties.Eyes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorEyesPropertiesTest::RunTest(const FString& InParams)
 {
@@ -659,7 +689,7 @@ bool FMetaHumanCharacterEditorEyesPropertiesTest::RunTest(const FString& InParam
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTeethEyelashesPropertiesTest, "MetaHuman.Creator.Properties.Teeth&Eyelashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTeethEyelashesPropertiesTest, "MetaHumanCreator.Properties.Teeth&Eyelashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorTeethEyelashesPropertiesTest::RunTest(const FString& InParams)
 {
@@ -693,7 +723,7 @@ bool FMetaHumanCharacterEditorTeethEyelashesPropertiesTest::RunTest(const FStrin
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterSynthesizeAndUpdateTexturesTest, "MetaHuman.Creator.TextureSynthesis.SynthesizeAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterSynthesizeAndUpdateTexturesTest, "MetaHumanCreator.TextureSynthesis.SynthesizeAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterSynthesizeAndUpdateTexturesTest::RunTest(const FString& InParams)
 {
@@ -748,7 +778,7 @@ bool FMetaHumanCharacterSynthesizeAndUpdateTexturesTest::RunTest(const FString& 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanTextureSynthesisServiceTests, "MetaHuman.Creator.TextureSynthesis.Service", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanTextureSynthesisServiceTests, "MetaHumanCreator.Service.TexturesRequestService", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 {
@@ -834,15 +864,7 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAutorigServiceTests, "MetaHuman.Creator.MetaHumanAutorigServiceTests", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
-
-bool FMetaHumanAutorigServiceTests::RunTest(const FString& InParams)
-{
-	//TODO: test mesh upload and response of valid DNA
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHuman.Creator.AutoRigServiceTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHumanCreator.Service.AutoRigServiceTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
@@ -893,17 +915,14 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CharacterActor = MetaHumanCharacterSubsystem->CreateMetaHumanCharacterEditorActor(Character, TestWorld.World);
 	UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
 	UTEST_NOT_SAME_PTR("MetaHuman Character Actor Face Skeletal Mesh", CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset(), FaceArchetypeMesh);
-	// Map joints explicitly.
-	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShared<FDNAToSkelMeshMap>(*MetaHumanCharacterSubsystem->GetFaceDnaToSkelMeshMap(Character));
-	FaceDnaToSkelMeshMap->MapJoints(DNAReader.Get());
-	UTEST_FALSE("MetaHuman Character FaceStateData has data", Character->GetFaceStateData().GetSize() == 0);
 	
-	// TODO: Calling Reset then calling AutorigService should ideally attach updated DNA to updated SkeletalMesh.
-	// TODO: Until AutoRigService calls are implemented the test will work with a copy of Archetype DNA from the MH Character.
+	// Reset the character to set a face state and autorig with blend shapes
 	MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
 	MetaHumanCharacterSubsystem->RequestAutoRigging(Character, FMetaHumanCharacterAutoRiggingRequestParams
 													{
-														.RigType = EMetaHumanRigType::JointsOnly
+														.RigType = EMetaHumanRigType::JointsAndBlendShapes,
+														.bReportProgress = false,
+														.bBlocking = true
 													});
 
 	// Fetch updated DNA.
@@ -913,6 +932,11 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(DNAAsset);
 	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
+
+	// Map joints explicitly.
+	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShared<FDNAToSkelMeshMap>(*MetaHumanCharacterSubsystem->GetFaceDnaToSkelMeshMap(Character));
+	FaceDnaToSkelMeshMap->MapJoints(DNAReader.Get());
+	UTEST_FALSE("MetaHuman Character FaceStateData has data", Character->GetFaceStateData().GetSize() == 0);
 
 	UTEST_EQUAL("DNA number of LODs", DNAReader->GetLODCount(), UpdatedDNAReader->GetLODCount());
 	// Make sure DNAs have the same mesh count and same vertex count per mesh.
@@ -952,16 +976,20 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 		FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
 		for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
 		{
-			const int32 VertexCount = UpdatedDNAReader->GetVertexPositionCount(MeshIndex);
-			for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
+			// Only check vertices with a valid mapping
+			// TODO: re-assess whether this test can be strengthened to cover blend shape meshes
+			if (!FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex].IsEmpty())
 			{
-				int32 VertexIndex = FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex][DNAVertexIndex];
-				TArray<FSoftSkinVertex> Vertices;
-				LODModel.GetVertices(Vertices);
-				UTEST_TRUE("Skeletal mesh vertex index valid", Vertices.IsValidIndex(VertexIndex));
-				const FVector UpdatedPosition = UpdatedDNAReader->GetVertexPosition(MeshIndex, DNAVertexIndex);
-				const bool bPositionsEqual = Vertices[VertexIndex].Position.Equals(FVector3f{ UpdatedPosition }, UE_KINDA_SMALL_NUMBER);
-				UTEST_TRUE("Skeletal mesh vertex correct position", bPositionsEqual);
+				const int32 VertexCount = UpdatedDNAReader->GetVertexPositionCount(MeshIndex);
+				for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
+				{
+					int32 VertexIndex = FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex][DNAVertexIndex];
+					TArray<FSoftSkinVertex> Vertices;
+					LODModel.GetVertices(Vertices);
+					UTEST_TRUE("Skeletal mesh vertex index valid", Vertices.IsValidIndex(VertexIndex));
+					const FVector UpdatedPosition = UpdatedDNAReader->GetVertexPosition(MeshIndex, DNAVertexIndex);
+					UTEST_EQUAL_TOLERANCE("Skeletal mesh vertex correct position", FVector{ Vertices[VertexIndex].Position }, UpdatedPosition, UE_KINDA_SMALL_NUMBER);
+				}
 			}
 		}
 	}
@@ -969,14 +997,14 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHuman.Creator.UpdateBodyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHumanCreator.Body.UpdateBodyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 {
 	// Check body archetype
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
-    
+	
 	UAssetUserData* UserData = BodyArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
 	UTEST_NOT_NULL_EXPR(UserData);
 	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
@@ -1066,7 +1094,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterDuplicationTest, "MetaHuman.Creator.CharacterDuplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterDuplicationTest, "MetaHumanCreator.Character.AssetDuplication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 {
@@ -1143,7 +1171,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 	return bSuccess;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanInitializeFromPresetTest, "MetaHuman.Creator.InitializeFromPreset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanInitializeFromPresetTest, "MetaHumanCreator.Character.InitializeFromPreset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 {

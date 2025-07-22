@@ -35,7 +35,7 @@ namespace UE::MetaHuman
 }
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerTest, "MetaHuman.Creator.MetaHumanFaceTextureSynthesizerTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerTest, "MetaHumanCreator.TextureSynthesis.FaceTextureSynthesizerTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMetaHumanFaceTextureSynthesizerTest::RunTest(const FString& InParams)
 {
@@ -142,7 +142,7 @@ bool FMetaHumanFaceTextureSynthesizerTest::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerPerfTest, "MetaHuman.Creator.MetaHumanFaceTextureSynthesizerPerfTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanFaceTextureSynthesizerPerfTest, "MetaHumanCreator.TextureSynthesis.FaceTextureSynthesizerPerfTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMetaHumanFaceTextureSynthesizerPerfTest::RunTest(const FString& InParams)
 {
