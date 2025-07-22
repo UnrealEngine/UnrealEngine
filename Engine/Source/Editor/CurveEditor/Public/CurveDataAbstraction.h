@@ -40,6 +40,9 @@ struct FKeyPosition
 	/** The key's output (t-axis) position (i.e. it's value) */
 	UPROPERTY()
 	double OutputValue;
+	
+	bool operator==(const FKeyPosition& Other) const = default;
+	bool operator!=(const FKeyPosition& Other) const = default;
 };
 
 /**

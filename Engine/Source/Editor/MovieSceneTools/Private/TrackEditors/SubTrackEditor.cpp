@@ -730,6 +730,12 @@ void FSubTrackEditor::OnRelease()
 	{
 		GLevelEditorModeTools().DeactivateMode(FSubTrackEditorMode::ModeName);
 	}
+
+	if (!GetSequencer())
+	{
+		return;
+	}
+	
 	GetSequencer()->GetViewModel()->GetSelection()->TrackArea.OnChanged.RemoveAll(this);
 
 	SectionsWithPreviews.Empty();
