@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class SMediaFrameworkTimecodeGenlockHeader;
 class SMediaProfileViewport;
 class FMediaFrameworkCaptureLevelEditorViewportClient;
 class UMediaFrameworkWorldSettingsAssetUserData;
@@ -99,6 +100,8 @@ private:
 	TSharedRef<SDockTab> SpawnTab_MediaTree(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Timecode(const FSpawnTabArgs& InArgs);
+
+	void ExtendToolbar();
 	
 	void OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex);
 	void OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs);
@@ -124,6 +127,9 @@ private:
 
 	TSharedPtr<SMediaProfileDetailsPanel> DetailsPanel;
 	TSharedPtr<SMediaProfileViewport> ViewportPanel;
+	
+	/** Timecode/Genlock header widget that is displayed in the editor's primary toolbar */
+	TSharedPtr<SMediaFrameworkTimecodeGenlockHeader> TimecodeToolbarEntry;
 
 	/**
 	 * A map that stores the viewport captures for specific media capture camera viewport outputs.

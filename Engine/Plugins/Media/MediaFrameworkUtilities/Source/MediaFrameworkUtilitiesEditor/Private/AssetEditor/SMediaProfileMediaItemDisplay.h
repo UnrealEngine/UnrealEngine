@@ -5,13 +5,17 @@
 #include "LevelViewportActions.h"
 #include "MediaOutput.h"
 #include "MediaProfileEditor.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
 #include "PropertyEditorModule.h"
 #include "SMediaProfileViewport.h"
 #include "ToolMenus.h"
+#include "ToolMenusEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Profile/MediaProfile.h"
 #include "Styling/SlateIconFinder.h"
+#include "Tests/ToolMenusTestUtilities.h"
+#include "UI/MediaFrameworkTimecodeGenlockToolMenuEntry.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
@@ -73,6 +77,8 @@ public:
 		MediaItemIndex = InArgs._MediaItemIndex;
 		PanelIndex = InArgs._PanelIndex;
 
+		TimecodeGenlockToolMenuEntry = MakeShared<FMediaFrameworkTimecodeGenlockToolMenuEntry>(GetMediaProfile());
+		
 		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SMediaProfileMediaItemDisplayBase::OnObjectPropertyChanged);
 
 		CommandList = MakeShared<FUICommandList>();
@@ -93,12 +99,7 @@ public:
 					SNew(SHorizontalBox)
 
 					+SHorizontalBox::Slot()
-					[
-						SNew(SSpacer)
-					]
-
-					+SHorizontalBox::Slot()
-					.AutoWidth()
+					.FillWidth(1.0f)
 					[
 						CreateToolbar()
 					]
@@ -236,6 +237,47 @@ protected:
 		{
 			UToolMenu* ToolbarMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 			ToolbarMenu->StyleName = "ViewportToolbar";
+
+			// Need empty left section to ensure the middle and right sections get positioned correctly
+			FToolMenuSection& LeftSection = ToolbarMenu->AddSection("Left");
+			LeftSection.Alignment = EToolMenuSectionAlign::First;
+			
+			LeftSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+			{
+				UMediaProfileMediaItemDisplayContext* Context = Section.FindContext<UMediaProfileMediaItemDisplayContext>();
+				TSharedPtr<SMediaProfileMediaItemDisplayBase<TMediaItem>> ContextWidget = Context->GetDisplayWidget<SMediaProfileMediaItemDisplayBase<TMediaItem>>();
+				
+				if (!ContextWidget.IsValid())
+				{
+					return;
+				}
+
+				FToolMenuEntry TimecodeEntry = ContextWidget->TimecodeGenlockToolMenuEntry->CreateTimecodeToolMenuEntry(TAttribute<bool>::CreateLambda([]
+				{
+					if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+					{
+						return UserSettings->bShowTimecodeInViewportToolbar;
+					}
+
+					return true;
+				}));
+
+				//TODO: Hidden for now until per-source timecode can be figured out (see UE-UE-305891)
+				//Section.AddEntry(TimecodeEntry);
+				
+				FToolMenuEntry GenlockEntry = ContextWidget->TimecodeGenlockToolMenuEntry->CreateGenlockToolMenuEntry(TAttribute<bool>::CreateLambda([]
+				{
+					if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+					{
+						return UserSettings->bShowGenlockInViewportToolbar;
+					}
+
+					return true;
+				}));
+
+				//TODO: Hidden for now until per-source genlock can be figured out (see UE-UE-305891)
+				//Section.AddEntry(GenlockEntry);
+			}));
 			
 			FToolMenuSection& RightSection = ToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
@@ -253,6 +295,9 @@ protected:
 				Section.AddEntry(ContextWidget->CreateMediaItemsComboButton());
 				ContextWidget->AddToolbarEntries(Section);
 				Section.AddEntry(ContextWidget->CreateViewportArrangementMenu());
+
+				//TODO: Hidden for now until per-source timecode/genlock can be figured out (see UE-UE-305891)
+				//Section.AddEntry(ContextWidget->CreateSettingsMenu());
 			}));
 		}
 		
@@ -455,6 +500,74 @@ protected:
 		return MaximizeRestoreEntry;
 	}
 
+	FToolMenuEntry CreateSettingsMenu()
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"SettingsMenu",
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* Submenu)
+			{
+				FToolMenuSection& TimecodeGenlockSection = Submenu->AddSection("TimecodeGenlockSettingsSection", LOCTEXT("TimecodeGenlockSettingsSectionLabel", "Timecode & Genlock"));
+				TimecodeGenlockSection.AddMenuEntry(
+					"ShowTimecodeInToolbar",
+					LOCTEXT("ShowTimecodeInToolbarLabel", "Show Timecode in Viewport Toolbar"),
+					LOCTEXT("ShowTimecodeInToolbarTooltip", "Whether to show the timecode in the viewport toolbar"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([]
+						{
+							if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+							{
+								UserSettings->bShowTimecodeInViewportToolbar = !UserSettings->bShowTimecodeInViewportToolbar;
+								UserSettings->SaveConfig();
+							}
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([]
+						{
+							if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+							{
+								return UserSettings->bShowTimecodeInViewportToolbar;
+							}
+
+							return true;
+						})),
+						EUserInterfaceActionType::ToggleButton);
+				
+				TimecodeGenlockSection.AddMenuEntry(
+					"ShowGenlockInToolbar",
+					LOCTEXT("ShowGenlockInToolbarLabel", "Show Genlock in Viewport Toolbar"),
+					LOCTEXT("ShowGenlockInToolbarTooltip", "Whether to show the genlock status in the viewport toolbar"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([]
+						{
+							if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+							{
+								UserSettings->bShowGenlockInViewportToolbar = !UserSettings->bShowGenlockInViewportToolbar;
+								UserSettings->SaveConfig();
+							}
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([]
+						{
+							if (const UMediaProfileEditorUserSettings* UserSettings = GetDefault<UMediaProfileEditorUserSettings>())
+							{
+								return UserSettings->bShowGenlockInViewportToolbar;
+							}
+
+							return true;
+						})),
+						EUserInterfaceActionType::ToggleButton);
+			}),
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings")
+		);
+
+		return Entry;
+	}
+	
 	/** Gets the label to display for this panel's content in the media items combo button */
 	virtual FText GetActiveMediaItemLabel() const
 	{
@@ -581,6 +694,9 @@ protected:
 	/** The index of the media item being displayed by this display */
 	int32 MediaItemIndex = INDEX_NONE;
 
+	/** Entry for the media profile's timecode and genlock configuration to display in the viewport toolbar */
+	TSharedPtr<FMediaFrameworkTimecodeGenlockToolMenuEntry> TimecodeGenlockToolMenuEntry;
+	
 	TSharedPtr<SOverlay> Overlay;
 	TSharedPtr<SBorder> MediaImageContainer;
 	TSharedPtr<FUICommandList> CommandList;

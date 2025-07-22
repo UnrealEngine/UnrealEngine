@@ -75,6 +75,18 @@ public:
 			PropertyModule.RegisterCustomClassLayout(UMediaProfile::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMediaProfileCustomization::MakeInstance));
 			PropertyModule.RegisterCustomClassLayout(UMediaProfileSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMediaProfileSettingsCustomization::MakeInstance));
 
+			RegisterSection(PropertyModule,
+				UMediaProfile::StaticClass(),
+				TEXT("TimecodeProvider"),
+				LOCTEXT("TimecodeProviderSection", "Timecode Provider"),
+				TArray<FName> { TEXT("Timecode Provider") });
+
+			RegisterSection(PropertyModule,
+				UMediaProfile::StaticClass(),
+				TEXT("Genlock"),
+				LOCTEXT("GenlockSection", "Genlock"),
+				TArray<FName> { TEXT("Genlock") });
+			
 			{
 				const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
 				TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorVirtualProductionCategory()->AddGroup(
@@ -147,6 +159,16 @@ public:
 		}
 	}
 
+private:
+	void RegisterSection(FPropertyEditorModule& PropertyModule, UClass* InClass, FName InSectionName, FText InSectionLabel, const TArray<FName>& InCategoriesInSection)
+	{
+		const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(InClass->GetFName(), InSectionName,InSectionLabel);
+		for (const FName& Category : InCategoriesInSection)
+		{
+			Section->AddCategory(Category);
+		}
+	}
+	
 private:
 
 	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;

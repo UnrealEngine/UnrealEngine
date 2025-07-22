@@ -18,6 +18,9 @@
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Slate/SceneViewport.h"
+#include "UI/MediaFrameworkUtilitiesEditorStyle.h"
+#include "UI/SMediaFrameworkTimecodeGenlockHeader.h"
+#include "UI/SMediaFrameworkTimecodeGenlockPanel.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -215,6 +218,9 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	const bool bCreateDefaultToolbar = true;
 	InitAssetEditor(Mode, InitToolkitHost, AppName, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, InMediaProfile);
 
+	ExtendToolbar();
+	RegenerateMenusAndToolbars();
+	
 	// TODO: Not sure this is the best place for this, but for now, when we open a media profile, automatically make it the active media profile
 	// First, update the media profile settings config to match the media profile's source and output count
 	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources());
@@ -256,7 +262,8 @@ void FMediaProfileEditor::RegisterTabSpawners(const TSharedRef<class FTabManager
 
 	InTabManager->RegisterTabSpawner(TimecodeTabId, FOnSpawnTab::CreateSP(this, &FMediaProfileEditor::SpawnTab_Timecode))
 		.SetDisplayName(LOCTEXT("TimecodeTabDisplayName", "Timecode/Genlock"))
-		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ToolbarIcon.Timecode")));
 }
 
 void FMediaProfileEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -561,10 +568,29 @@ TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Details(const FSpawnTabArgs& 
 TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Timecode(const FSpawnTabArgs& InArgs)
 {
 	return SNew(SDockTab)
-		.Label(LOCTEXT("TimecodeTabLabel", "Timecode/Genlock"))
+		.Label(LOCTEXT("TimecodeTabLabel", "TC/Genlock"))
+		.ToolTipText(LOCTEXT("TimecodeTabTooltip", "Timecode and Genlock settings"))
 		[
-			SNullWidget::NullWidget
+			SNew(SMediaFrameworkTimecodeGenlockPanel)
+				.MediaProfile(MediaProfileBeingEdited)
 		];
+}
+
+void FMediaProfileEditor::ExtendToolbar()
+{
+	TSharedPtr<FExtender> ToolbarExtender = MakeShared<FExtender>();
+
+	ToolbarExtender->AddToolBarExtension(
+		"Asset",
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
+		{
+			ToolbarBuilder.AddWidget(SAssignNew(TimecodeToolbarEntry, SMediaFrameworkTimecodeGenlockHeader));
+		})
+	);
+
+	AddToolbarExtender(ToolbarExtender);
 }
 
 void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex)

@@ -212,6 +212,12 @@ public:
 	 */
 	UEngineCustomTimeStep* GetCustomTimeStep() const;
 
+	/** Resets and applies the media profile's timecode to the engine if it is set to override the project settings timecode */
+	void ApplyTimecodeProvider();
+
+	/** Resets and applies the media profile's custom time step to the engine if it is set to override the project settings timecode */
+	void ApplyCustomTimeStep();
+	
 public:
 
 	/**

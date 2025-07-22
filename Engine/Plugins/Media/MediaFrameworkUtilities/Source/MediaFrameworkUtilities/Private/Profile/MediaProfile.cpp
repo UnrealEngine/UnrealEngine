@@ -374,6 +374,45 @@ UEngineCustomTimeStep* UMediaProfile::GetCustomTimeStep() const
 	return bOverrideCustomTimeStep ? CustomTimeStep : nullptr;
 }
 
+void UMediaProfile::ApplyTimecodeProvider()
+{
+	ResetTimecodeProvider();
+	if (bOverrideTimecodeProvider)
+	{
+		bTimecodeProvideWasApplied = true;
+		AppliedTimecodeProvider = TimecodeProvider;
+		PreviousTimecodeProvider = GEngine->GetTimecodeProvider();
+
+		if (PreviousTimecodeProvider && AppliedTimecodeProvider && PreviousTimecodeProvider->GetClass() == AppliedTimecodeProvider->GetClass())
+		{
+			GEngine->SetTimecodeProvider(nullptr);
+			// Sleep to let the timecode provider complete its shutdown on its hardware.
+			FPlatformProcess::Sleep(0.2);
+		}
+
+		bool bResult = GEngine->SetTimecodeProvider(TimecodeProvider);
+		if (!bResult && TimecodeProvider)
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Timecode Provider '%s' could not be initialized."), *TimecodeProvider->GetName());
+		}
+	}
+}
+
+void UMediaProfile::ApplyCustomTimeStep()
+{
+	ResetCustomTimeStep();
+	if (bOverrideCustomTimeStep)
+	{
+		bCustomTimeStepWasApplied = true;
+		AppliedCustomTimeStep = CustomTimeStep;
+		PreviousCustomTimeStep = GEngine->GetCustomTimeStep();
+		bool bResult = GEngine->SetCustomTimeStep(CustomTimeStep);
+		if (!bResult && CustomTimeStep)
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Custom Time Step '%s' could not be initialized."), *CustomTimeStep->GetName());
+		}
+	}
+}
 
 void UMediaProfile::Apply()
 {
@@ -416,39 +455,8 @@ void UMediaProfile::Apply()
 		}
 	}
 
-	ResetTimecodeProvider();
-	if (bOverrideTimecodeProvider)
-	{
-		bTimecodeProvideWasApplied = true;
-		AppliedTimecodeProvider = TimecodeProvider;
-		PreviousTimecodeProvider = GEngine->GetTimecodeProvider();
-
-		if (PreviousTimecodeProvider && AppliedTimecodeProvider && PreviousTimecodeProvider->GetClass() == AppliedTimecodeProvider->GetClass())
-		{
-			GEngine->SetTimecodeProvider(nullptr);
-			// Sleep to let the timecode provider complete its shutdown on its hardware.
-			FPlatformProcess::Sleep(0.2);
-		}
-
-		bool bResult = GEngine->SetTimecodeProvider(TimecodeProvider);
-		if (!bResult && TimecodeProvider)
-		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Timecode Provider '%s' could not be initialized."), *TimecodeProvider->GetName());
-		}
-	}
-
-	ResetCustomTimeStep();
-	if (bOverrideCustomTimeStep)
-	{
-		bCustomTimeStepWasApplied = true;
-		AppliedCustomTimeStep = CustomTimeStep;
-		PreviousCustomTimeStep = GEngine->GetCustomTimeStep();
-		bool bResult = GEngine->SetCustomTimeStep(CustomTimeStep);
-		if (!bResult && CustomTimeStep)
-		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Custom Time Step '%s' could not be initialized."), *CustomTimeStep->GetName());
-		}
-	}
+	ApplyTimecodeProvider();
+	ApplyCustomTimeStep();
 
 	SendAnalytics();
 }
