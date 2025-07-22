@@ -105,8 +105,8 @@ public:
 		Diff.Size = 1;
 		if (DifferenceCallstackData)
 		{
-			Diff.ObjectName = DifferenceCallstackData->SerializedObjectName;
-			Diff.PropertyName = DifferenceCallstackData->SerializedPropertyName;
+			Diff.ObjectName = DifferenceCallstackData->GetObjectName();
+			Diff.PropertyName = DifferenceCallstackData->GetPropertyName();
 			Diff.Callstack = DifferenceCallstackData->ToString(CallstackCutoffString);
 		}
 		CurrentPackage.bHasDiffs = true;

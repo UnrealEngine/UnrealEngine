@@ -16,6 +16,7 @@
 #include "Serialization/PackageWriter.h"
 #include "Templates/RefCounting.h"
 #include "Templates/Function.h"
+#include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -96,10 +97,75 @@ public:
 	}
 };
 
+/**
+ * Key for the data that is stored per unique callstack by FCallstacks.
+ * Each FCallstackAtOffset constructs the key based on c++ callstack and other data from the serialize
+ * call. If the key does not already exist, more information is collected and stored under the key.
+ */
+struct FCallstackKey
+{
+	UObject* SerializedObject = nullptr;
+	FProperty* SerializedProperty = nullptr;
+	uint32 CppCallstackHash = MAX_uint32;
+	bool operator==(const FCallstackKey& Other) const
+	{
+		return Other.SerializedObject == SerializedObject &&
+			Other.SerializedProperty == SerializedProperty &&
+			Other.CppCallstackHash == Other.CppCallstackHash;
+	}
+	friend uint32 GetTypeHash(const FCallstackKey& Key)
+	{
+		constexpr uint32 Prime = 101;
+		const uint32* WordPtr = reinterpret_cast<const uint32*>(&Key);
+		const uint32* WordPtrEnd = WordPtr + sizeof(Key) / sizeof(uint32);
+		uint32 Hash = 0;
+		while (WordPtr < WordPtrEnd)
+		{
+			Hash = Hash * Prime + *WordPtr;
+			++WordPtr;
+		}
+		return Hash;
+	}
+};
+
 /** Holds offsets to captured callstacks. */
 class FCallstacks
 {
 public:
+	/** Struct to hold the actual Serialize call callstack and any associated data */
+	struct FCallstackData : public FThreadSafeRefCountedObject
+	{
+		/** Full callstack */
+		TUniquePtr<ANSICHAR[]> Callstack;
+		/**
+		 * The export being serialized. Garbage collections do not occur during the savepackage call,
+		 * so it is safe for us to hold a raw pointer.
+		 */
+		UObject* SerializedObject = nullptr;
+		/** The currently serialized property */
+		FProperty* SerializedProp = nullptr;
+		/** Hash of this->Callstack. */
+		uint32 CppCallstackHash = MAX_uint32;
+
+		FCallstackData() = default;
+		FCallstackData(TUniquePtr<ANSICHAR[]>&& InCallstack, uint32 InCppCallstackHash, UObject* InSerializedObject, FProperty* InSerializedProperty);
+		FCallstackData(FCallstackData&&) = delete; // FThreadSafeRefCountedObject doesn't allow it
+		FCallstackData(const FCallstackData&) = delete;
+
+		FCallstackData& operator=(FCallstackData&&) = delete; // FThreadSafeRefCountedObject doesn't allow it
+		FCallstackData& operator=(const FCallstackData&) = delete;
+
+		/** Converts the callstack and associated data to human readable string */
+		FString ToString(const TCHAR* CallstackCutoffText) const;
+
+		/** Clone the callstack data */
+		TRefCountPtr<FCallstackData> Clone() const;
+		/** Get the key under which this FCallstackData is stored. */
+		FCallstackKey GetKey() const;
+		FString GetObjectName() const;
+		FString GetPropertyName() const;
+	};
+
 	/** Offset and callstack pair */
 	struct FCallstackAtOffset
 	{
@@ -118,38 +184,11 @@ public:
 		/** The length written by the Serialize call. */
 		int64 SerializeCallLength = -1;
 		/** Callstack CRC for the Serialize call */
-		uint32 Callstack = 0;
+		TRefCountPtr<FCallstackData> Callstack;
 		/** Collected inside of a scope that indicates diff should be recorded but logging should be suppressed */
 		bool bSuppressLogging = false;
 	};
 
-	/** Struct to hold the actual Serialize call callstack and any associated data */
-	struct FCallstackData
-	{
-		/** Full callstack */
-		TUniquePtr<ANSICHAR[]> Callstack;
-		/** Full name of the currently serialized object */
-		FString SerializedObjectName;
-		/** The currently serialized property */
-		FProperty* SerializedProp = nullptr;
-		/** Name of the currently serialized property */
-		FString SerializedPropertyName;
-
-		FCallstackData() = default;
-		FCallstackData(TUniquePtr<ANSICHAR[]>&& InCallstack, UObject* InSerializedObject, FProperty* InSerializedProperty);
-		FCallstackData(FCallstackData&&) = default;
-		FCallstackData(const FCallstackData&) = delete;
-
-		FCallstackData& operator=(FCallstackData&&) = default;
-		FCallstackData& operator=(const FCallstackData&) = delete;
-
-		/** Converts the callstack and associated data to human readable string */
-		FString ToString(const TCHAR* CallstackCutoffText) const;
-
-		/** Clone the callstack data */
-		FCallstackData Clone() const;
-	};
-	
 	FCallstacks();
 
 	/** Returns the total number of callstacks. */
@@ -191,9 +230,9 @@ public:
 		return CallstackAtOffsetMap[CallstackIndex];
 	}
 	
-	const FCallstackData& GetCallstackData(const FCallstackAtOffset& CallstackOffset) const
+	const TRefCountPtr<FCallstackData>& GetCallstackData(const FCallstackAtOffset& CallstackOffset) const
 	{
-		return UniqueCallstacks[CallstackOffset.Callstack];
+		return CallstackOffset.Callstack;
 	}
 
 	int64 GetEndOffset() const
@@ -203,20 +242,24 @@ public:
 
 private:
 	/** Adds a unique callstack to UniqueCallstacks map */
-	ANSICHAR* AddUniqueCallstack(bool bIsCollectingCallstacks, UObject* SerializedObject, FProperty* SerializedProperty, uint32& OutCallstackCRC);
+	TRefCountPtr<FCallstackData> AddUniqueCallstack(const FCallstackKey& Key);
 
 	/** List of offsets and their respective callstacks */
 	TArray<FCallstackAtOffset> CallstackAtOffsetMap;
 	/** Contains all unique callstacks for all Serialize calls */
-	TMap<uint32, FCallstackData> UniqueCallstacks;
-	/** Optimizes callstack comparison. If true the current and the last callstack should be compared as it may have changed */
-	bool bCallstacksDirty;
+	TMap<FCallstackKey, TRefCountPtr<FCallstackData>> UniqueCallstacks;
 	/** Maximum size of the stack trace */
 	const SIZE_T StackTraceSize;
 	/** Buffer for getting the current stack trace */
 	TUniquePtr<ANSICHAR[]> StackTrace;
 	/** Callstack associated with the previous Serialize call */
-	ANSICHAR* LastSerializeCallstack;
+	uint32 PreviousCppCallstackHash;
+	/**
+	 * Optimizes callstack comparison. If false the Cpp callstack has not changed and does not need to be compared when
+	 * checking whether the current UniqueCallstackHash has changed.
+	 */
+	bool bCppCallstackDirty;
+
 	/** Total serialized bytes */
 	int64 EndOffset;
 };
