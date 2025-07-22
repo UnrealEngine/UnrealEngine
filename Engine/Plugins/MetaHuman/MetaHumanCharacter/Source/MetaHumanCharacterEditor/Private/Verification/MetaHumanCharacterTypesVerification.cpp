@@ -29,7 +29,7 @@ const UMetaHumanWardrobeItem* GetWardrobeItem(TNotNull<const UObject*> Target, U
 	return WardrobeItem;
 }
 
-void CheckPrincipalItem(TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem, TNotNull<const UObject*> MainAsset, UMetaHumanAssetReport* Report)
+void CheckPrincipalItem(TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem, TNotNull<const UObject*> MainAsset, TNotNull<UMetaHumanAssetReport*> Report)
 {
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("WardrobeItemName"), FText::FromString(WardrobeItem->GetName()));
@@ -40,6 +40,36 @@ void CheckPrincipalItem(TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem, TN
 		Report->AddError({FText::Format(LOCTEXT("WardrobeItemDoesNotReferencePrincipalAsset", "The WardrobeItem {WardrobeItemName} does not reference {MainAssetName} as its Principal Asset."), Args)});
 	}
 }
+
+bool WardrobeItemHasClothingMask(TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem)
+{
+	if(const UMetaHumanItemEditorPipeline* EditorPipeline = WardrobeItem->GetEditorPipeline())
+	{
+		// Use reflection to avoid a circular dependency on MetaHumanDefaultEditorPipeline.
+		if (FProperty* BodyHiddenFaceMap = EditorPipeline->GetClass()->FindPropertyByName(TEXT("BodyHiddenFaceMap")))
+		{
+			UTexture2D* Value = nullptr;
+			BodyHiddenFaceMap->GetValue_InContainer(EditorPipeline, &Value);
+			if (Value)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void CheckClothingMask(TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem, TNotNull<UMetaHumanAssetReport*> Report)
+{
+	if (!WardrobeItemHasClothingMask(WardrobeItem))
+	{
+		// 2000
+		Report->AddWarning({FText::Format(LOCTEXT("MissingFaceCullingMap", "The WardrobeItem {0} does not have a Body Hidden Face Map set."), FText::FromName(WardrobeItem->GetFName())), WardrobeItem});
+	}
+
+}
+
 }
 
 void UMetaHumanCharacterTypesVerification::VerifyGroomWardrobeItem(TNotNull<const UObject*> Target, TNotNull<const UObject*> GroomBindingAsset, UMetaHumanAssetReport* Report)
@@ -95,6 +125,7 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitWardrobeItem(TNotNull<con
 	check(Cast<UChaosOutfitAsset>(OutfitAsset));
 
 	CheckPrincipalItem(WardrobeItem, OutfitAsset, Report);
+	CheckClothingMask(WardrobeItem, Report);
 
 	const TObjectPtr<const UMetaHumanItemPipeline> Pipeline = WardrobeItem->GetPipeline();
 	if (Pipeline != nullptr && !Pipeline->GetClass()->IsChildOf(UMetaHumanOutfitPipeline::StaticClass()))
@@ -154,6 +185,8 @@ void UMetaHumanCharacterTypesVerification::VerifyMetaHumanCharacterAsset(TNotNul
 
 FClothingAssetDetails UMetaHumanCharacterTypesVerification::GetDetailsForClothingAsset(TNotNull<const UObject*> Target)
 {
+	using namespace UE::MetaHuman::Private;
+
 	FClothingAssetDetails Details;
 	if (const UChaosOutfitAsset* OutfitAsset = Cast<UChaosOutfitAsset>(Target))
 	{
@@ -168,21 +201,9 @@ FClothingAssetDetails UMetaHumanCharacterTypesVerification::GetDetailsForClothin
 	UPackage* Package = Target->GetPackage();
 	check(Package);
 	FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(Package->GetFName());
-	if (UMetaHumanWardrobeItem* WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *WardrobeItemPackage.ToString()))
+	if (const UMetaHumanWardrobeItem* WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *WardrobeItemPackage.ToString()))
 	{
-		if(const UMetaHumanItemEditorPipeline* EditorPipeline = WardrobeItem->GetEditorPipeline())
-		{
-			// Use reflection to avoid a circular dependency on MetaHumanDefaultEditorPipeline.
-			if (FProperty* BodyHiddenFaceMap = EditorPipeline->GetClass()->FindPropertyByName(TEXT("BodyHiddenFaceMap")))
-			{
-				UTexture2D* Value = nullptr;
-				BodyHiddenFaceMap->GetValue_InContainer(EditorPipeline, &Value);
-				if (Value)
-				{
-					Details.bHasClothingMask = true;
-				}
-			}
-		}
+		Details.bHasClothingMask = WardrobeItemHasClothingMask(WardrobeItem);
 	}
 	return Details;
 }

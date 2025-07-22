@@ -52,19 +52,6 @@ void UVerifyMetaHumanOutfitClothing::Verify_Implementation(const UObject* ToVeri
 		return;
 	}
 
-	FString RootFolder = FPaths::GetPath(ToVerify->GetPathName());
-
-	TArray<FAssetData> TopLevelItems;
-	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
-
-	for (const FAssetData& Item : TopLevelItems)
-	{
-		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
-		{
-			UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyOutfitWardrobeItem(Item.GetAsset(), ToVerify, Report);
-		}
-	}
-
 	// Verify the structure of the OutfitAsset itself (need to defer implementation to another module due to dependencies)
 	UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyOutfitAsset(ToVerify, Report);
 
