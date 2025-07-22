@@ -47,6 +47,20 @@ public:
 			Template->GetClearBinding());
 	}
 
+	/** 
+	 * Used to wrap OpenXR calls which can submit directly to the graphics queue (xrBeginFrame, xrEndFrame, xrAcquireSwapchainImage, xrReleaseSwapchainImage) and their surrounding logic.
+	 * When a submission thread is in use, only that thread is permitted to submit to the graphics queue.
+	 * Implmentations for RHIs using a submission thread should override this function to run the provided code on the submission thread via RHIRunOnQueue.
+	 * 
+	 * Note: This is not necessary for calls in Present/HMDOnFinishRendering_RHIThread because FD3D12Viewport::Present and FVulkanViewport::Present 
+	 * both flush the submission thread before calling FRHICustomPresent::Present.
+	 */
+	virtual void RunOnRHISubmissionThread(TFunction<void()>&& CodeToRun)
+	{
+		ensure(IsInRenderingThread() || IsInRHIThread());
+		CodeToRun();
+	};
+
 	/** FRHICustomPresent */
 	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
 

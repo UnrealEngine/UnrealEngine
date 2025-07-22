@@ -52,8 +52,6 @@ void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 
 void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 {
-	check(IsInRenderingThread() || IsInRHIThread() || IsInParallelRHIThread());
-
 	bool WasAcquired = true;
 	ImageAcquired.compare_exchange_strong(WasAcquired, false);
 	if (!WasAcquired)
@@ -99,8 +97,6 @@ void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 
 void FOpenXRSwapchain::ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdContext)
 {
-	check(IsInRenderingThread() || IsInRHIThread() || IsInParallelRHIThread());
-
 	bool WasReady = true;
 	ImageReady.compare_exchange_strong(WasReady, false);
 	if (!WasReady)

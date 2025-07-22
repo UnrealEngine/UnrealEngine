@@ -191,25 +191,6 @@ namespace {
 	#endif
 		return nullptr;
 	}
-
-	/** Hotfix 5.6.1: Helper function to run OpenXR calls which may access VkQueue on the Vulkan submission thread */
-	void RunOnGraphicsQueue(TFunction<void()>&& CodeToRun)
-	{
-#ifdef XR_USE_GRAPHICS_API_VULKAN
-		if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
-		{
-			GetIVulkanDynamicRHI()->RHIRunOnQueue(EVulkanRHIRunOnQueueType::Graphics, [CodeToRun](VkQueue Queue)
-			{
-				FTaskTagScope Scope(ETaskTag::EParallelRhiThread);
-				CodeToRun();
-			}, false);
-		}
-		else
-#endif
-		{
-			CodeToRun();
-		}
-	}
 }
 
 //---------------------------------------------------
@@ -2640,9 +2621,9 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
 			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-			RHICmdList.EnqueueLambda([Swapchain](FRHICommandListImmediate&)
+			RHICmdList.EnqueueLambda([this, Swapchain](FRHICommandListImmediate&)
 			{
-				RunOnGraphicsQueue([Swapchain]()
+				RenderBridge->RunOnRHISubmissionThread([Swapchain]()
 				{
 					Swapchain->IncrementSwapChainIndex_RHIThread();
 				});
@@ -2678,9 +2659,9 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 			if (!bIsAcquireOnAnyThreadSupported)
 			{
 				FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-				RHICmdList.EnqueueLambda([EmulationSwapchain](FRHICommandListImmediate&)
+				RHICmdList.EnqueueLambda([this, EmulationSwapchain](FRHICommandListImmediate&)
 				{
-					RunOnGraphicsQueue([EmulationSwapchain]
+					RenderBridge->RunOnRHISubmissionThread([EmulationSwapchain]
 					{
 						EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
 					});
@@ -2737,9 +2718,9 @@ void FOpenXRHMD::AllocateDepthTextureInternal(uint32 SizeX, uint32 SizeY, uint32
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
 			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-			RHICmdList.EnqueueLambda([DepthSwapchain](FRHICommandListImmediate&)
+			RHICmdList.EnqueueLambda([this, DepthSwapchain](FRHICommandListImmediate&)
 			{
-				RunOnGraphicsQueue([DepthSwapchain]()
+				RenderBridge->RunOnRHISubmissionThread([DepthSwapchain]()
 				{
 					DepthSwapchain->IncrementSwapChainIndex_RHIThread();
 				});
@@ -3316,7 +3297,7 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
 		{
 			IRHICommandContext* Context = &InRHICmdList.GetContext();
-			RunOnGraphicsQueue([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain, Context]()
+			RenderBridge->RunOnRHISubmissionThread([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain, Context]()
 			{
 				OnBeginRendering_RHIThread(*Context, FrameState, ColorSwapchain, DepthSwapchain, EmulationSwapchain);
 			});
@@ -3782,8 +3763,6 @@ void FOpenXRHMD::RequestExitApp()
 
 void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr EmulationSwapchain)
 {
-	ensure(IsInRenderingThread() || IsInRHIThread() || IsInParallelRHIThread());
-
 	// TODO: Add a hook to resolve discarded frames before we start a new frame.
 	UE_CLOG(bIsRendering, LogHMD, Verbose, TEXT("Discarded previous frame and started rendering a new frame."));
 
@@ -3893,7 +3872,7 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 
 void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 {
-	ensure(IsInRenderingThread() || IsInRHIThread() || IsInParallelRHIThread());
+	check(IsInRenderingThread() || IsInRHIThread());
 
 	SCOPED_NAMED_EVENT(EndFrame, FColor::Red);
 
@@ -4130,11 +4109,11 @@ FIntRect FOpenXRHMD::GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeT
 void FOpenXRHMD::CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain,
 	FIntRect DstRect, bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const
 {
-	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_AcquireLayerSwapchain"), [DstSwapChain](FRHICommandListImmediate& RHICmdList)
+	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_AcquireLayerSwapchain"), [this, DstSwapChain](FRHICommandListImmediate& RHICmdList)
 	{
-		RHICmdList.EnqueueLambda([DstSwapChain](FRHICommandListImmediate& InRHICmdList)
+		RHICmdList.EnqueueLambda([this, DstSwapChain](FRHICommandListImmediate& InRHICmdList)
 		{
-			RunOnGraphicsQueue([DstSwapChain]()
+			RenderBridge->RunOnRHISubmissionThread([DstSwapChain]()
 			{
 				DstSwapChain->IncrementSwapChainIndex_RHIThread();
 				DstSwapChain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
@@ -4156,11 +4135,11 @@ void FOpenXRHMD::CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FR
 
 	// Enqueue a command to release the image after the copy is done
 	bool bCapturableRequiresRHIContext = RuntimeRequiresRHIContext();
-	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_ReleaseLayerSwapchain"), [DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& RHICmdList)
+	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_ReleaseLayerSwapchain"), [this, DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& RHICmdList)
 	{
-		RHICmdList.EnqueueLambda([DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& InRHICmdList)
+		RHICmdList.EnqueueLambda([this, DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& InRHICmdList)
 		{
-			RunOnGraphicsQueue([DstSwapChain, bCapturableRequiresRHIContext, &InRHICmdList]()
+			RenderBridge->RunOnRHISubmissionThread([DstSwapChain, bCapturableRequiresRHIContext, &InRHICmdList]()
 			{
 				DstSwapChain->ReleaseCurrentImage_RHIThread(bCapturableRequiresRHIContext ? &InRHICmdList.GetContext() : nullptr);
 			});
