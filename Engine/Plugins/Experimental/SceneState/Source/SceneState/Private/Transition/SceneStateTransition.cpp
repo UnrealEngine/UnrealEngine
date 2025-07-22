@@ -44,10 +44,10 @@ void FSceneStateTransition::Setup(const FSceneStateExecutionContext& InContext) 
 	Instance->Parameters = InContext.GetTemplateTransitionParameter(*this);
 
 	// Setup the conduit chaining this transition
-	// if (const FSceneStateConduit* Conduit = FindConduitTarget(InContext))
-	// {
-	// 	Conduit->Setup(InContext);
-	// }
+	if (const FSceneStateConduit* Conduit = FindConduitTarget(InContext))
+	{
+		Conduit->Setup(InContext);
+	}
 }
 
 bool FSceneStateTransition::Evaluate(const UE::SceneState::FTransitionEvaluationParams& InParams) const
