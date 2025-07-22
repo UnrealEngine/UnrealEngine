@@ -125,13 +125,10 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 void FRewindDebuggerVLog::ImmediateRender(const UObject* Object, const FVisualLogEntry& Entry)
 {
 #if OBJECT_TRACE_ENABLED
-	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	uint64 ObjectId = FObjectTrace::GetObjectId(Object);
+	if (DebuggedObjectIds.Contains(ObjectId))
 	{
-		uint64 ObjectId = FObjectTrace::GetObjectId(Object);
-		if (RewindDebugger->IsObjectCurrentlyDebugged(ObjectId))
-		{
-			ImmediateRenderQueue.Add(Entry);
-		}
+		ImmediateRenderQueue.Add(Entry);
 	}
 #endif
 }
@@ -251,6 +248,19 @@ AVLogRenderingActor* FRewindDebuggerVLog::GetRenderingActor()
 
 void FRewindDebuggerVLog::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
+}
+
+void FRewindDebuggerVLog::OnTrackListChanged(IRewindDebugger* RewindDebugger)
+{
+	const TArray<TSharedPtr<FDebugObjectInfo>>& DebuggedObjects = RewindDebugger->GetDebuggedObjects();
+	DebuggedObjectIds.Reset(DebuggedObjects.Num());
+	for (const TSharedPtr<FDebugObjectInfo>& Object : DebuggedObjects)
+	{
+		if (Object->Id.IsSet())
+		{
+			DebuggedObjectIds.Push(Object->GetUObjectId());
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

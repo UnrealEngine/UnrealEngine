@@ -30,7 +30,9 @@ public:
 	static ELogVerbosity::Type GetMinLogVerbosity();
 	static void SetMinLogVerbosity(ELogVerbosity::Type Value);
 
+protected:
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
+	virtual void OnTrackListChanged(IRewindDebugger* RewindDebugger) override;
 
 private:
 	void AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const class IVisualLoggerProvider* Provider, UCanvas* Canvas);
@@ -47,5 +49,6 @@ private:
 	FDelegateHandle DelegateHandle;
 	UFont* MonospaceFont = nullptr;
 
+	TArray<uint64> DebuggedObjectIds;
 	TArray<FVisualLogEntry> ImmediateRenderQueue;
 };

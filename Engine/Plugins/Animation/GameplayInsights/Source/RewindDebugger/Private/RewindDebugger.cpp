@@ -361,7 +361,7 @@ void FRewindDebugger::RefreshDebugTracks()
 		{
 			DebugTracks[0] = MakeShared<FRewindDebuggerPlaceholderTrack>(FName(SelectionName), FText::FromString(SelectionName));
 			DebugTracks[1] = MakeShared<FRewindDebuggerPlaceholderTrack>(DebugMessageTrackName, NSLOCTEXT("RewindDebugger", "No Debug Data", " - Start a recording to debug"));
-			TrackListChangedDelegate.ExecuteIfBound();
+			OnTrackListChanged();
 		}
 	}
 	else if (DebugTracks.Num() || CandidateIds.Num())
@@ -398,13 +398,14 @@ void FRewindDebugger::RefreshDebugTracks()
 		{
 			if (DebugTrack->Update())
 			{
+				UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *DebugTrack->GetDisplayName().ToString());
 				bChanged = true;
 			}
 		}
 
 		if (bChanged)
 		{
-			TrackListChangedDelegate.ExecuteIfBound();
+			OnTrackListChanged();
 		}
 	}
 }
@@ -1157,6 +1158,18 @@ void FRewindDebugger::Tick(float DeltaTime)
 			}
 		);
 	}
+}
+
+void FRewindDebugger::OnTrackListChanged()
+{
+	TrackListChangedDelegate.ExecuteIfBound();
+
+	IterateExtensions([this](IRewindDebuggerExtension* Extension)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Extension->GetName());
+			Extension->OnTrackListChanged(this);
+		}
+	);
 }
 
 void FRewindDebugger::OpenDetailsPanel()
