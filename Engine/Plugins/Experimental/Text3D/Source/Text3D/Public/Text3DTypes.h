@@ -61,6 +61,13 @@ enum class EText3DBevelType : uint8
 	Engraved
 };
 
+UENUM()
+enum class EText3DOutlineType : uint8
+{
+	Stroke,
+	Fill
+};
+
 enum class EText3DGroupType : uint8
 {
 	Front = 0,

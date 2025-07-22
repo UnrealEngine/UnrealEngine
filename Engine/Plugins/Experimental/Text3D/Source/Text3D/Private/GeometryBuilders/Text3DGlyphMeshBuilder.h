@@ -23,14 +23,15 @@ public:
 	/**
 	 * CreateMeshes
 	 * @param Root - Tree of contours.	 
-	 * @param Extrude - Orthogonal (to front cap) offset value.
-	 * @param Bevel - Bevel value (bevel happens before extrude).
-	 * @param Type - Defines shape of beveled part.
-	 * @param BevelSegments - Segments count.
-	 * @param bOutline - Front face has outline and is not filled.
-	 * @param OutlineExpand - Offsets the outline by the specified amount.
+	 * @param InExtrude - Orthogonal (to front cap) offset value.
+	 * @param InBevel - Bevel value (bevel happens before extrude).
+	 * @param InBevelType - Defines shape of beveled part.
+	 * @param InBevelSegments - Segments count.
+	 * @param bInOutline - Front face has outline and is not filled.
+	 * @param InOutlineExpand - Offsets the outline by the specified amount.
+	 * @param InOutlineType - Defines the outline behavior.
 	 */
-	void CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float Extrude, const float Bevel, const EText3DBevelType Type, const int32 BevelSegments, const bool bOutline, const float OutlineExpand = 0.5f);
+	void CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType);
 	void SetFrontAndBevelTextureCoordinates(const float Bevel);
 	void MirrorGroups(const float Extrude);
 
@@ -57,8 +58,10 @@ private:
 	 * @param Root - Tree root.
 	 * @param bOutline - Front face has outline and is not filled.
 	 * @param OutlineExpand - Offsets the outline by the specified amount.
+	 * @param InOutlineType - Defines the outline behavior.
 	 */
-	void CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float& OutlineExpand = 0.5f);
+	void CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType);
+
 	/**
 	 * Create 'Bevel' part of glyph (actually half of it, will be mirrored later).
 	 * @param Bevel - Bevel value (bevel happens before extrude).
@@ -66,6 +69,7 @@ private:
 	 * @param BevelSegments - Segments count.
 	 */
 	void CreateBevelMesh(const float Bevel, const EText3DBevelType Type, const int32 BevelSegments);
+
 	/**
 	 * Create 'Extrude' part of glyph.
 	 * @param Extrude - Extrude value.
@@ -75,8 +79,16 @@ private:
 	 */
 	void CreateExtrudeMesh(float Extrude, float Bevel, const EText3DBevelType Type, bool bFlipNormals = false);
 
-	void MirrorGroup(const EText3DGroupType TypeIn, const EText3DGroupType TypeOut, const float Extrude);
+	/**
+	 * Create 'Outline' part of glyph. Not compatible with Bevel
+	 * @param InOutlineExpand - outline expansion value.
+	 */
+	void CreateOutlineMesh(float InOutlineExpand);
 
+	/**
+	 * Copies and reflect source group into a destination group based on extrusion value
+	 */
+	void MirrorGroup(const EText3DGroupType TypeIn, const EText3DGroupType TypeOut, const float Extrude);
 
 	/**
 	 * Recursively compute vertex count in tree.
@@ -84,15 +96,14 @@ private:
 	 * @param OutVertexCount - Pointer to counter.
 	 */
 	void AddToVertexCount(const TText3DGlyphContourNodeShared& Node, int32& OutVertexCount);
+
 	/**
 	 * Triangulate solid region with holes and convert contours to old format.
 	 * @param Node - Tree node.
 	 * @param OutVertexIndex - Pointer to last used vertex index.
 	 * @param bOutline - Front face has outline and is not filled.
 	 */
-	void TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline);
-
-	void MakeOutline(float OutlineExpand = 0.5f);
+	void TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType);
 
 	void BevelLinearWithSegments(const float Extrude, const float Expand, const int32 BevelSegments, const FVector2D Normal);
 	void BevelCurve(const float Angle, const int32 BevelSegments, TFunction<FVector2D(const float CurrentCos, const float CurrentSin, const float NextCos, const float Next)> ComputeOffset);
@@ -130,6 +141,7 @@ private:
 	 * @param TextureCoordinates - Texcture coordinates of added vertices.
 	 */
 	void ExpandPoint(const FText3DGlyphPartPtr& Point, const FVector2D TextureCoordinates = FVector2D(0.f, 0.f));
+
 	/**
 	 * Common code for expanding, vertices are added uninitialized.
 	 * @param Point - Expanded point.
@@ -142,6 +154,7 @@ private:
 	 * @param TextureCoordinates - Texture coordinates of added vertex.
 	 */
 	void AddVertexSmooth(const FText3DGlyphPartConstPtr& Point, const FVector2D TextureCoordinates);
+
 	/**
 	 * Add vertex for sharp point.
 	 * @param Point - Expanded point.

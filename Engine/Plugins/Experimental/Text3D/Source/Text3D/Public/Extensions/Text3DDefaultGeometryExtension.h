@@ -79,6 +79,15 @@ public:
 	void SetOutline(const float Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
+	void SetOutlineType(EText3DOutlineType InType);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Geometry")
+	EText3DOutlineType GetOutlineType() const
+	{
+		return OutlineType;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
 	void SetPivotHAlignment(EText3DHorizontalTextAlignment InPivot);
 
 	EText3DHorizontalTextAlignment GetPivotHAlignment() const
@@ -138,9 +147,13 @@ protected:
 	UPROPERTY(EditAnywhere, Getter = "GetUseOutline", Setter = "SetUseOutline", Category = "Geometry", meta = (AllowPrivateAccess = "true"))
 	bool bUseOutline = false;
 
-	/** Outline expand/offset amount */
+	/** Outline expand/offset amount, incompatible with bevel */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (EditCondition = "bUseOutline", AllowPrivateAccess = "true"))
 	float Outline = 0.5f;
+
+	/** Outline Type */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (EditCondition = "bUseOutline", AllowPrivateAccess = "true"))
+	EText3DOutlineType OutlineType = EText3DOutlineType::Stroke;
 
 	/** Pivot alignment of each character */
 	UPROPERTY(EditAnywhere, DisplayName="Character Pivot Alignment Horizontal", Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true"))

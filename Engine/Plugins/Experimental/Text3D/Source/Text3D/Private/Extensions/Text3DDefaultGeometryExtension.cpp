@@ -32,6 +32,17 @@ void UText3DDefaultGeometryExtension::SetOutline(const float Value)
 	OnGeometryOptionsChanged();
 }
 
+void UText3DDefaultGeometryExtension::SetOutlineType(EText3DOutlineType InType)
+{
+	if (OutlineType == InType)
+	{
+		return;
+	}
+
+	OutlineType = InType;
+	OnGeometryOptionsChanged();
+}
+
 void UText3DDefaultGeometryExtension::SetPivotHAlignment(EText3DHorizontalTextAlignment InPivot)
 {
 	if (PivotHAlignment == InPivot)
@@ -126,6 +137,7 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, BevelSegments),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, bUseOutline),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, Outline),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, OutlineType),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, PivotHAlignment),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, PivotVAlignment),
 	};
@@ -203,6 +215,7 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 		.BevelSegments = GetBevelSegments(),
 		.bOutline = GetUseOutline(),
 		.OutlineExpand = GetOutline(),
+		.OutlineType = GetOutlineType(),
 		.TypefaceIndex = TypefaceIndex,
 		.PivotOffset = GetPivotOffset(),
 	};
@@ -220,11 +233,9 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PostRendererUpdate(const
 void UText3DDefaultGeometryExtension::OnGeometryOptionsChanged()
 {
 	// Extrude
-
 	Extrude = FMath::Max(0.0f, Extrude);
 
 	// Bevels
-	
 	Bevel = FMath::Clamp(Bevel, 0.f, GetMaxBevel());
 
 	int32 MaxBevelSegments = 1;

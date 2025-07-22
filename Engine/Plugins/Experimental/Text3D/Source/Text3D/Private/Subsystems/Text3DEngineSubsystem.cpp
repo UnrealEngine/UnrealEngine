@@ -340,7 +340,16 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	CachedMesh.DynamicMesh = NewObject<UDynamicMesh>(TextSubsystem, DynamicMeshName, RF_Transient | RF_Public);
 
 	FText3DGlyphMeshBuilder MeshCreator;
-	MeshCreator.CreateMeshes(Root, InParameters.Extrude, InParameters.Bevel, InParameters.BevelType, InParameters.BevelSegments, InParameters.bOutline, InParameters.OutlineExpand);
+	MeshCreator.CreateMeshes(
+		Root,
+		InParameters.Extrude,
+		InParameters.Bevel,
+		InParameters.BevelType,
+		InParameters.BevelSegments,
+		InParameters.bOutline,
+		InParameters.OutlineExpand,
+		InParameters.OutlineType
+	);
 	MeshCreator.SetFrontAndBevelTextureCoordinates(InParameters.Bevel);
 	MeshCreator.MirrorGroups(InParameters.Extrude);
 	MeshCreator.MovePivot(InParameters.PivotOffset);

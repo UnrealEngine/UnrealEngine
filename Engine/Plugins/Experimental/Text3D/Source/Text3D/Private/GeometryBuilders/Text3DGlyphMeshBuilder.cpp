@@ -17,18 +17,24 @@ FText3DGlyphMeshBuilder::FText3DGlyphMeshBuilder() :
 {
 }
 
-void FText3DGlyphMeshBuilder::CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float Extrude, const float Bevel, const EText3DBevelType Type, const int32 BevelSegments, const bool bOutline, const float OutlineExpand)
+void FText3DGlyphMeshBuilder::CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType)
 {
-	CreateFrontMesh(Root, bOutline, OutlineExpand);
+	CreateFrontMesh(Root, bInOutline, InOutlineExpand, InOutlineType);
+
 	if (Contours->Num() == 0)
 	{
 		return;
 	}
 
 	const bool bFlipNormals = FMath::Sign(Data->GetPlannedExpand()) < 0;
-	const float BevelLocal = bOutline ? 0.f : Bevel;
-	CreateBevelMesh(BevelLocal, Type, BevelSegments);
-	CreateExtrudeMesh(Extrude, BevelLocal, Type, bFlipNormals);
+	const float BevelLocal = bInOutline ? 0.f : InBevel;
+
+	if (!bInOutline)
+	{
+		CreateBevelMesh(BevelLocal, InBevelType, InBevelSegments);	
+	}
+
+	CreateExtrudeMesh(InExtrude, BevelLocal, InBevelType, bFlipNormals);
 }
 
 void FText3DGlyphMeshBuilder::SetFrontAndBevelTextureCoordinates(const float Bevel)
@@ -146,7 +152,7 @@ FVector FText3DGlyphMeshBuilder::GetMeshOffset() const
 	return MeshOffset;
 }
 
-void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float& OutlineExpand)
+void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType)
 {
 	int32 VertexCount = 0;
 	AddToVertexCount(Root, VertexCount);
@@ -156,13 +162,13 @@ void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShare
 	Contours = MakeShared<FText3DGlyphContourList>();
 
 	int32 VertexIndex = Data->AddVertices(VertexCount);
-	TriangulateAndConvert(Root, VertexIndex, bOutline);
+	TriangulateAndConvert(Root, VertexIndex, bOutline, InOutlineType);
 
 	Contours->Initialize(Data);
 
 	if (bOutline)
 	{
-		MakeOutline(OutlineExpand);
+		CreateOutlineMesh(OutlineExpand);
 	}
 }
 
@@ -411,7 +417,7 @@ void FText3DGlyphMeshBuilder::AddToVertexCount(const TText3DGlyphContourNodeShar
 	}
 }
 
-void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline)
+void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType)
 {
 	// If this is solid region
 	if (!Node->bClockwise)
@@ -422,7 +428,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 
 		const TSharedPtr<FText3DGlyphContourList> ContoursLocal = Contours;
 		const TSharedRef<FText3DGlyphData> DataLocal = Data;
-		auto ProcessContour = [ContoursLocal, DataLocal, &VertexCount, &Triangulation, bOutline](const TText3DGlyphContourNodeShared NodeIn)
+		auto ProcessContour = [ContoursLocal, DataLocal, &VertexCount, &Triangulation, bOutline, InOutlineType](const TText3DGlyphContourNodeShared NodeIn)
 		{
 			// Create contour in old format
 			FText3DGlyphContour& Contour = ContoursLocal->Add();
@@ -445,12 +451,11 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 			VertexCount += Polygon.VertexCount();
 
 			// Add contour to triangulation
-			if (!bOutline)
+			if (!bOutline || InOutlineType != EText3DOutlineType::Stroke)
 			{
 				Triangulation.Add(Polygon, NodeIn->bClockwise);
 			}
 		};
-
 
 		// Outer
 		ProcessContour(Node);
@@ -461,7 +466,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 			ProcessContour(Child);
 		}
 
-		if (!bOutline)
+		if (!bOutline || InOutlineType != EText3DOutlineType::Stroke)
 		{
 			Triangulation.Triangulate();
 			const TArray<FIndex3i>& Triangles = Triangulation.Triangles;
@@ -479,12 +484,14 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 	// Continue with children
 	for (const TText3DGlyphContourNodeShared& Child : Node->Children)
 	{
-		TriangulateAndConvert(Child, OutVertexIndex, bOutline);
+		TriangulateAndConvert(Child, OutVertexIndex, bOutline, InOutlineType);
 	}
 }
 
-void FText3DGlyphMeshBuilder::MakeOutline(float OutlineExpand)
+void FText3DGlyphMeshBuilder::CreateOutlineMesh(float InOutlineExpand)
 {
+	Data->SetCurrentGroup(EText3DGroupType::Bevel, InOutlineExpand);
+
 	FText3DGlyphContourList InitialContours = *Contours;
 
 	for (FText3DGlyphContour& Contour : InitialContours)
@@ -496,7 +503,6 @@ void FText3DGlyphMeshBuilder::MakeOutline(float OutlineExpand)
 			Swap(Point->Prev, Point->Next);
 			Point->Normal *= -1.f;
 		}
-
 
 		const FText3DGlyphPartPtr First = Contour[0];
 		const FText3DGlyphPartPtr Last = Contour.Last();
@@ -511,13 +517,10 @@ void FText3DGlyphMeshBuilder::MakeOutline(float OutlineExpand)
 		Last->TangentX = -FirstTangentX;
 	}
 
-
 	const FVector2D Normal = {0.f, -1.f};
-	BevelLinear(0.f, OutlineExpand, Normal, Normal, false);
-
+	BevelLinear(0.f, InOutlineExpand, Normal, Normal, false);
 
 	Contours->Reset();
-
 
 	TDoubleLinkedList<FText3DGlyphContour>::TDoubleLinkedListNode* Node = InitialContours.GetHead();
 	while (Node)

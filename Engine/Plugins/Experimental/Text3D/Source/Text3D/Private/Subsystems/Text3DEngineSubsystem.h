@@ -42,6 +42,9 @@ struct FGlyphMeshParameters
 	float OutlineExpand = 0.5f;
 
 	UPROPERTY()
+	EText3DOutlineType OutlineType = EText3DOutlineType::Stroke;
+
+	UPROPERTY()
 	uint32 TypefaceIndex = 0;
 
 	UPROPERTY()
@@ -56,6 +59,7 @@ struct FGlyphMeshParameters
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelSegments));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.bOutline));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineExpand));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineType));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.TypefaceIndex));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.PivotOffset));
 		return HashParameters;
