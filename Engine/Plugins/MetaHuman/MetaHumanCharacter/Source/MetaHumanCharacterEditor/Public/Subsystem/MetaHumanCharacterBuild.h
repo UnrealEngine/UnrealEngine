@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Templates/Function.h"
 #include "MetaHumanTypesEditor.h"
+#include "Features/IModularFeatures.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
 
@@ -44,6 +45,22 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	 */
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
+};
+
+class IMetaHumanCreatorBuildExtender : public IModularFeature
+{
+public:
+	virtual ~IMetaHumanCreatorBuildExtender() = default;
+	static METAHUMANCHARACTEREDITOR_API const FName FeatureName;
+
+	// Additional mount points so assets get considered by assembly.
+	virtual TSet<FString> GetMountPoints() const { return {}; }
+
+	// Additional package root path like a plugin path to copy assets into Common. Assets within that package will be copied over to the project common folder.
+	virtual TSet<FName> GetPackageRootsToCopyFrom() const { return {}; }
+
+	// Manually copied, additional assets for cases where dependencies are created after duplication in the assembly process or there is no depenceny from the actor blueprint at all.
+	virtual TArray<UObject*> GetRootObjects() const { return {}; }
 };
 
 struct FMetaHumanCharacterEditorBuild

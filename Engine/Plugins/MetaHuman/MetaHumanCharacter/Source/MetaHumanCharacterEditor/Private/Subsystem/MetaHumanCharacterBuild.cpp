@@ -60,6 +60,8 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
+const FName IMetaHumanCreatorBuildExtender::FeatureName = TEXT("MetaHumanCreatorBuildExtender");
+
 namespace UE::MetaHuman::Build
 {
 	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState)
@@ -653,6 +655,15 @@ void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>&
 	AllowedMountPoints.Add(UE_PLUGIN_NAME);
 	AllowedMountPoints.Add(TEXT("Game"));
 	AllowedMountPoints.Append(InAllowedMountPoints);
+	
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+	{
+		TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
+		for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+		{
+			AllowedMountPoints.Append(Extender->GetMountPoints());
+		}
+	}
 
 	// Initialize with the root object
 	TArray<UObject*> PendingRefs;
@@ -1092,18 +1103,39 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 								CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
 								RootObjects.Add(GeneratedBlueprint);
 
+								// Gather additional root objects required by the registered extenders. 
+								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+								{
+									TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
+									for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+									{
+										RootObjects.Append(Extender->GetRootObjects());
+									}
+								}
+
 								TSet<UObject*> AllAssetDependencies;
 								CollectDependencies(RootObjects, {}, AllAssetDependencies);
 
 								TSet<UObject*> PluginDependencies;
 								TSet<UObject*> UnpackedDependencies;
 
+								// Collect package root paths to copy assets from.
+								TSet<FName> PackageRootsToCopyFrom = { UE_PLUGIN_NAME };
+								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCreatorBuildExtender::FeatureName))
+								{
+									TArray<IMetaHumanCreatorBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCreatorBuildExtender>(IMetaHumanCreatorBuildExtender::FeatureName);
+									for (IMetaHumanCreatorBuildExtender* Extender : Extenders)
+									{
+										PackageRootsToCopyFrom.Append(Extender->GetPackageRootsToCopyFrom());
+									}
+								}
+
 								// Select the packages of the objects that are in the plugin content
 								Algo::CopyIf(AllAssetDependencies, PluginDependencies,
-									[](const UObject* Obj) -> bool
+									[&PackageRootsToCopyFrom](const UObject* Obj) -> bool
 									{
 										const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
-										return PackageRoot == UE_PLUGIN_NAME;
+										return PackageRootsToCopyFrom.Contains(PackageRoot);
 									});
 
 								// Select the packages of the objects that are in the plugin content
