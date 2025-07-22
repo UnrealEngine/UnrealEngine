@@ -2176,13 +2176,13 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 					if (ExistingMeshDescriptionSrc.Vertices().Num() == PointNumberDest)
 					{
 						FSkeletalMeshAttributes AttributesDest(MeshDescriptionDest);
-						if (AttributesDest.GetSkinWeightProfileNames().Find(ProfileName))
+						if (AttributesDest.GetSkinWeightProfileNames().Contains(ProfileName))
 						{
 							AttributesDest.UnregisterSkinWeightAttribute(ProfileName);
 						}
 
 						FSkeletalMeshConstAttributes AttributesExistingSrc(ExistingMeshDescriptionSrc);
-						if (AttributesExistingSrc.GetSkinWeightProfileNames().Find(ProfileName))
+						if (AttributesExistingSrc.GetSkinWeightProfileNames().Contains(ProfileName))
 						{
 							AttributesDest.RegisterSkinWeightAttribute(ProfileName);
 							//Fill the SkinWeightsAttribute
