@@ -703,6 +703,9 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 
 		const FMVVMBlueprintPropertyPath EventPath = EventSelected->GetEventPath();
 		NewEvent->SetEventPath(EventPath);
+
+		NewEvent->RecreateWrapperGraph();
+		NewEvent->UpdatePinValues();
 		BlueprintView->ReplaceEvent(EventSelected, NewEvent);
 	}
 }
