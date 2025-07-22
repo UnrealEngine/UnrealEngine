@@ -45,6 +45,7 @@ UGameMapsSettings::UGameMapsSettings( const FObjectInitializer& ObjectInitialize
 	, bUseSplitscreen(true)
 	, TwoPlayerSplitscreenLayout(ETwoPlayerSplitScreenType::Horizontal)
 	, ThreePlayerSplitscreenLayout(EThreePlayerSplitScreenType::FavorTop)
+	, bShowAllPlayerWidgetsWhenSplitscreenDisabled(false)
 	, bOffsetPlayerGamepadIds(false)
 { }
 

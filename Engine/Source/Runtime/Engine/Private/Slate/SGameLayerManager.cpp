@@ -10,6 +10,7 @@
 #include "Engine/GameEngine.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "GeneralProjectSettings.h"
+#include "GameMapsSettings.h"
 #include "Input/HittestGrid.h"
 #include "Widgets/LayerManager/STooltipPresenter.h"
 #include "Widgets/Layout/SBox.h"
@@ -638,16 +639,26 @@ void SGameLayerManager::AddOrUpdatePlayerLayers(const FGeometry& AllottedGeometr
 	{
 		ULocalPlayer* Player = GamePlayers[PlayerIndex];
 
-		if ( SplitType < SplitInfo.Num() && PlayerIndex < SplitInfo[SplitType].PlayerData.Num() )
+		if ( SplitType < SplitInfo.Num() )
 		{
-			TSharedPtr<FPlayerLayer> PlayerLayer = FindOrCreatePlayerLayer(Player);
-			FPerPlayerSplitscreenData& SplitData = SplitInfo[SplitType].PlayerData[PlayerIndex];
-
 			// Viewport Sizes
 			FVector2D Position(0.0, 0.0);
-			FVector2D Size(SplitData.SizeX, SplitData.SizeY);
-			GetNormalizeRect(Player, Position, Size);
+			FVector2D Size(0.0, 0.0);
 
+			TSharedPtr<FPlayerLayer> PlayerLayer = FindOrCreatePlayerLayer(Player);
+			if (PlayerIndex < SplitInfo[SplitType].PlayerData.Num())
+			{
+				FPerPlayerSplitscreenData& SplitData = SplitInfo[SplitType].PlayerData[PlayerIndex];
+				Size = FVector2D(SplitData.SizeX, SplitData.SizeY);
+			}
+			else if (SplitType == ESplitScreenType::None && GetDefault<UGameMapsSettings>()->bShowAllPlayerWidgetsWhenSplitscreenDisabled )
+			{
+				// If splitscreen is disabled, we should overlay all of the player layers in the viewport
+				FPerPlayerSplitscreenData& SplitData = SplitInfo[SplitType].PlayerData[0];
+				Size = FVector2D(SplitData.SizeX, SplitData.SizeY);
+			}		
+
+			GetNormalizeRect(Player, Position, Size);
 			Size = Size * AllottedGeometry.GetLocalSize() * InverseDPIScale;
 			Position = Position * AllottedGeometry.GetLocalSize() * InverseDPIScale;
 

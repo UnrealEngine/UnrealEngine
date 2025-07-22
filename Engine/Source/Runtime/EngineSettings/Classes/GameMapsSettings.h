@@ -187,6 +187,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=LocalMultiplayer, meta=(editcondition="bUseSplitScreen"))
 	EFourPlayerSplitScreenType FourPlayerSplitscreenLayout;
 
+	/** Determines whether all player widget layers should be displayed in the main viewport when splitscreen is disabled. If unchecked, only Player 1 widget will be visible */
+	UPROPERTY(config, EditAnywhere, Category=LocalMultiplayer)
+	bool bShowAllPlayerWidgetsWhenSplitscreenDisabled;
+
 	/**
 	* If enabled, this will make so that gamepads start being assigned to the second controller ID in local multiplayer games.
 	* In PIE sessions with multiple windows, this has the same effect as enabling "Route 1st Gamepad to 2nd Client"
