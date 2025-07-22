@@ -17,6 +17,7 @@ class ALevelInstance;
 class FPreviewScene;
 class UInterchangeActorFactoryNode;
 class UInterchangeLevelFactoryNode;
+class UInterchangeStaticMeshFactoryNode;
 class UInterchangeLevelInstanceActorFactoryNode;
 class UInterchangeSceneNode;
 class UInterchangeSceneVariantSetsNode;
@@ -82,10 +83,21 @@ protected:
 	}
 	/** END UInterchangePipelineBase overrides */
 
+	struct FSceneNodePreImportData
+	{
+		FSceneNodePreImportData(const UInterchangeSceneNode* InSceneNode, const UInterchangeStaticMeshFactoryNode* InLodGroupFactoryNode, bool bInIsSkinnedMesh)
+			: SceneNode(InSceneNode), LodGroupFactoryNode(InLodGroupFactoryNode), bIsSkinnedMesh(bInIsSkinnedMesh) {
+		}
+
+		const UInterchangeSceneNode* SceneNode;
+		const UInterchangeStaticMeshFactoryNode* LodGroupFactoryNode;
+		bool bIsSkinnedMesh;
+	};
+
 	/**
 	 * PreImport step called for each translated SceneNode.
 	 */
-	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);
+	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const FSceneNodePreImportData& SceneNodeData);
 
 	/**
 	 * PreImport step called for each translated SceneVariantSetNode.
@@ -101,6 +113,10 @@ protected:
 	 * Use to set up the given factory node's attributes after its initialization.
 	 */
 	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+
+	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
+		TMap<FString, const UInterchangeStaticMeshFactoryNode*>& StaticMeshFactoryNodesBySceneNodeUid,
+		TSet<FString>& SkinnedMeshNodes) const;
 	
 	/** Disable this option to not convert Standard(Perspective) to Physical Cameras*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
