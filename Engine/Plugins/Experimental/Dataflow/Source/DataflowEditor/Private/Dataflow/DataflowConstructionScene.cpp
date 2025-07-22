@@ -184,13 +184,13 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 					RenderingFacade.DefineSchema();
 					
-					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
+					const bool bHasRenderCollectionPrimitives = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
 
 					if (Target == EditorContent->GetSelectedNode())
 					{
 						EditorContent->SetRenderCollection(RenderCollection);
 					}
-					if(!bHasPrimitves)
+					if(!bHasRenderCollectionPrimitives)
 					{
 						const int32 NumGeometry = RenderingFacade.NumGeometry();
 	
@@ -271,7 +271,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 					RenderingFacade.DefineSchema();
 
-					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
+					const bool bHasRenderCollectionPrimitives = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
 
 					if (Target == EditorContent->GetSelectedNode())
 
@@ -279,7 +279,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 						EditorContent->SetRenderCollection(RenderCollection);
 					}
 
-					if(!bHasPrimitves)
+					if(!bHasRenderCollectionPrimitives)
 					{
 						const int32 NumGeometry = RenderingFacade.NumGeometry();
 						for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
@@ -351,7 +351,7 @@ void FDataflowConstructionScene::UpdatePrimitiveComponents()
 				{
 					if(SelectedDataflowNode->IsA(FDataflowPrimitiveNode::StaticType()))
 					{
-						StaticCastSharedPtr<FDataflowPrimitiveNode>(SelectedDataflowNode)->AddPrimitiveComponents( 
+						StaticCastSharedPtr<FDataflowPrimitiveNode>(SelectedDataflowNode)->AddPrimitiveComponents(*DataflowContext,  
 							EditorContent->GetRenderCollection(), DataflowContext->Owner, RootSceneActor, PrimitiveComponents);
 					}
 				}

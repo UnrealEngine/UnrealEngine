@@ -117,8 +117,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.4, "FDataflowNode::IsExperimental is deprecated.")
 	virtual bool IsExperimental() { return false; }
 
-	/** Override if the node could generate primitives .*/
-	virtual bool HasPrimitives() const
+	/** Override if node will generate primitives from the RenderCollection.*/
+	virtual bool HasRenderCollectionPrimitives() const
 	{
 		return false;
 	}

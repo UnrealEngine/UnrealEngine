@@ -148,7 +148,7 @@ namespace UE::Dataflow
 		const IDataflowConstructionViewMode* ConstructionViewMode = EditorContent.GetConstructionViewMode();
 		const TSharedPtr<FEngineContext>& DataflowContext = EditorContent.GetDataflowContext();
 
-		bool bHasPrimitives = false;
+		bool bHasRenderCollectionPrimitives = false;
 		if (DataflowAsset && DataflowContext && ConstructionViewMode)
 		{
 			if (FRenderingFactory* const Factory = FRenderingFactory::GetInstance())
@@ -160,13 +160,13 @@ namespace UE::Dataflow
 						if (TSharedPtr<const FDataflowNode> NodeTarget = Graph->FindBaseNode(FName(Node.GetName())))
 						{
 							Factory->RenderNodeOutput(RenderingFacade, FGraphRenderingState{ Node.GetDataflowNodeGuid(), NodeTarget.Get(), Parameter, *DataflowContext, *ConstructionViewMode, bEvaluateOutputs });
-							bHasPrimitives = bHasPrimitives || NodeTarget->HasPrimitives();
+							bHasRenderCollectionPrimitives = bHasRenderCollectionPrimitives || NodeTarget->HasRenderCollectionPrimitives();
 						}
 					}
 				}
 			}
 		}
-		return bHasPrimitives;
+		return bHasRenderCollectionPrimitives;
 	}
 
 

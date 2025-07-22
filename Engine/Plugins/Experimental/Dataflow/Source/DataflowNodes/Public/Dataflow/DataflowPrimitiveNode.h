@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -33,13 +33,13 @@ struct FDataflowPrimitiveNode : public FDataflowNode
 			|| Super::IsA(InType); 
 	}
 
-	virtual bool HasPrimitives() const override
+	virtual bool HasRenderCollectionPrimitives() const override
 	{
 		return true;
 	}
 
 	/** Add primitive components to the construction scene */
-	virtual void AddPrimitiveComponents(const TSharedPtr<const FManagedArrayCollection> RenderCollection, TObjectPtr<UObject> NodeOwner, 
+	virtual void AddPrimitiveComponents(UE::Dataflow::FContext& Context, const TSharedPtr<const FManagedArrayCollection> RenderCollection, TObjectPtr<UObject> NodeOwner,
 		TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents) {}
 };
 
