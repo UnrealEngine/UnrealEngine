@@ -33,6 +33,8 @@ static void AddAssemblyPart(
 	DstDAG.bHasTangents	|= SrcDAG.bHasTangents;
 	DstDAG.bHasColors	|= SrcDAG.bHasColors;
 
+	DstDAG.MaxTexCoords = FMath::Max(DstDAG.MaxTexCoords, SrcDAG.MaxTexCoords);
+
 	// Add the part's transformed bounds into the final product as well
 	for( uint32 i = 0; i < PartData.NumInstances; i++ )
 	{

@@ -43,13 +43,13 @@ struct FPageDiskHeader
 	uint32 NumClusters;
 	uint32 NumRawFloat4s;
 	uint32 NumVertexRefs;
-	uint32 DecodeInfoOffset;
 	uint32 StripBitmaskOffset;
 	uint32 VertexRefBitmaskOffset;
 };
 
 struct FClusterDiskHeader
 {
+	uint32 DecodeInfoOffset;
 	uint32 IndexDataOffset;
 	uint32 PageClusterMapOffset;
 	uint32 VertexRefDataOffset;
@@ -830,6 +830,10 @@ static void WritePages(
 		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 		{
 			const FCluster& Cluster = Clusters[ClusterIndex];
+			
+			FClusterDiskHeader& ClusterDiskHeader = ClusterDiskHeaders[LocalClusterIndex];
+			ClusterDiskHeader.DecodeInfoOffset = PageWriter.Offset();
+
 			FPackedUVHeader* UVHeaders = PageWriter.Append_Ptr<FPackedUVHeader>(Cluster.Verts.Format.NumTexCoords);
 
 			for (uint32 i = 0; i < Cluster.Verts.Format.NumTexCoords; i++)
@@ -967,7 +971,6 @@ static void WritePages(
 			PageDiskHeader.NumClusters = Page.NumClusters;
 			PageDiskHeader.NumRawFloat4s = NumRawFloat4Bytes / 16u;
 			PageDiskHeader.NumVertexRefs = Streams.VertexRef.Num();
-			PageDiskHeader.DecodeInfoOffset = DecodeInfoOffset;
 			PageDiskHeader.StripBitmaskOffset = StripBitmaskOffset;
 			PageDiskHeader.VertexRefBitmaskOffset = VertexRefBitmaskOffset;
 			FMemory::Memcpy(PageResult.GetData() + PageDiskHeaderOffset, &PageDiskHeader, sizeof(PageDiskHeader));

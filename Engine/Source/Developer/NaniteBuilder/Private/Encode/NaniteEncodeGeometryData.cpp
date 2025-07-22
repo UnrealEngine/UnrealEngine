@@ -365,7 +365,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 
 	const uint32 NumPositions = (Cluster.NumTris != 0) ? NumClusterVerts : 0;
 #if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
-	const uint32 AttribBytesPerVertex = (3 * sizeof(float) + (Cluster.VertexFormat.bHasTangents ? (4 * sizeof(float)) : 0) + sizeof(uint32) + Cluster.VertexFormat.NumTexCoords * 2 * sizeof(float));
+	const uint32 AttribBytesPerVertex = (3 * sizeof(float) + (Cluster.Verts.Format.bHasTangents ? (4 * sizeof(float)) : 0) + sizeof(uint32) + Cluster.Verts.Format.NumTexCoords * 2 * sizeof(float));
 
 	Info.BitsPerAttribute = AttribBytesPerVertex * 8;
 	Info.ColorMin = FIntVector4(0, 0, 0, 0);
@@ -608,7 +608,7 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 	FBitWriter BitWriter_Position(Streams.LowByte);
 	for (uint32 VertexIndex = 0; VertexIndex < NumClusterVerts; VertexIndex++)
 	{
-		const FVector3f& Position = Cluster.GetPosition(VertexIndex);
+		const FVector3f& Position = Cluster.Verts.GetPosition(VertexIndex);
 		BitWriter_Position.PutBits(*(uint32*)&Position.X, 32);
 		BitWriter_Position.PutBits(*(uint32*)&Position.Y, 32);
 		BitWriter_Position.PutBits(*(uint32*)&Position.Z, 32);
@@ -619,33 +619,33 @@ void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster
 	for (uint32 VertexIndex = 0; VertexIndex < NumClusterVerts; VertexIndex++)
 	{
 		// Normal
-		const FVector3f& Normal = Cluster.GetNormal(VertexIndex);
+		const FVector3f& Normal = Cluster.Verts.GetNormal(VertexIndex);
 		BitWriter_Attribute.PutBits(*(uint32*)&Normal.X, 32);
 		BitWriter_Attribute.PutBits(*(uint32*)&Normal.Y, 32);
 		BitWriter_Attribute.PutBits(*(uint32*)&Normal.Z, 32);
 
-		if(Cluster.VertexFormat.bHasTangents)
+		if(Cluster.Verts.Format.bHasTangents)
 		{
-			const FVector3f TangentX = Cluster.GetTangentX(VertexIndex);
+			const FVector3f TangentX = Cluster.Verts.GetTangentX(VertexIndex);
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentX.X, 32);
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentX.Y, 32);
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentX.Z, 32);
 
-			const float TangentYSign = Cluster.GetTangentYSign(VertexIndex) < 0.0f ? -1.0f : 1.0f;
+			const float TangentYSign = Cluster.Verts.GetTangentYSign(VertexIndex) < 0.0f ? -1.0f : 1.0f;
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentYSign, 32);
 		}
 
 		// Color
-		uint32 ColorDW = Cluster.VertexFormat.bHasColors ? Cluster.GetColor(VertexIndex).ToFColor(false).DWColor() : 0xFFFFFFFFu;
+		uint32 ColorDW = Cluster.Verts.Format.bHasColors ? Cluster.Verts.GetColor(VertexIndex).ToFColor(false).DWColor() : 0xFFFFFFFFu;
 		BitWriter_Attribute.PutBits(ColorDW, 32);
 
 		// UVs
-		if (Cluster.VertexFormat.NumTexCoords > 0)
+		if (Cluster.Verts.Format.NumTexCoords > 0)
 		{
-			const FVector2f* UVs = Cluster.GetUVs(VertexIndex);
-			for (uint32 TexCoordIndex = 0; TexCoordIndex < Cluster.VertexFormat.NumTexCoords; TexCoordIndex++)
+			const FVector2f* UVs = Cluster.Verts.GetUVs(VertexIndex);
+			for (uint32 TexCoordIndex = 0; TexCoordIndex < Cluster.Verts.Format.NumTexCoords; TexCoordIndex++)
 			{
-				const FVector2f UV = (TexCoordIndex < Cluster.VertexFormat.NumTexCoords) ? UVs[TexCoordIndex] : FVector2f(0.0f);
+				const FVector2f UV = (TexCoordIndex < Cluster.Verts.Format.NumTexCoords) ? UVs[TexCoordIndex] : FVector2f(0.0f);
 				BitWriter_Attribute.PutBits(*(uint32*)&UV.X, 32);
 				BitWriter_Attribute.PutBits(*(uint32*)&UV.Y, 32);
 			}

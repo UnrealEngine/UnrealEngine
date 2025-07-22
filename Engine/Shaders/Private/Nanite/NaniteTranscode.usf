@@ -29,14 +29,14 @@ struct FPageDiskHeader
 	uint NumClusters;
 	uint NumRawFloat4s;
 	uint NumVertexRefs;
-	uint DecodeInfoOffset;
 	uint StripBitmaskOffset;
 	uint VertexRefBitmaskOffset;
 };
-#define SIZEOF_PAGE_DISK_HEADER	(6*4)
+#define SIZEOF_PAGE_DISK_HEADER	(5*4)
 
 struct FClusterDiskHeader
 {
+	uint DecodeInfoOffset;
 	uint IndexDataOffset;
 	uint PageClusterMapOffset;
 	uint VertexRefDataOffset;
@@ -48,7 +48,7 @@ struct FClusterDiskHeader
 	uint NumPrevNewVerticesBeforeDwords;
 };
 
-#define SIZEOF_CLUSTER_DISK_HEADER	(9*4)
+#define SIZEOF_CLUSTER_DISK_HEADER	(10*4)
 
 uint										StartClusterIndex;
 uint										NumClusters;
@@ -62,15 +62,14 @@ RWByteAddressBuffer							DstPageBuffer;
 FPageDiskHeader GetPageDiskHeader(uint PageBaseOffset)
 {
 	const uint4 Data0 = SrcPageBuffer.Load4(PageBaseOffset + 0);
-	const uint2 Data1 = SrcPageBuffer.Load2(PageBaseOffset + 16);
+	const uint Data1 = SrcPageBuffer.Load(PageBaseOffset + 16);
 
 	FPageDiskHeader DiskHeader;
 	DiskHeader.NumClusters				= Data0.x;
 	DiskHeader.NumRawFloat4s			= Data0.y;
 	DiskHeader.NumVertexRefs			= Data0.z;
-	DiskHeader.DecodeInfoOffset			= Data0.w;
-	DiskHeader.StripBitmaskOffset		= Data1.x;
-	DiskHeader.VertexRefBitmaskOffset	= Data1.y;
+	DiskHeader.StripBitmaskOffset		= Data0.w;
+	DiskHeader.VertexRefBitmaskOffset	= Data1;
 	return DiskHeader;
 }
 
@@ -80,18 +79,19 @@ FClusterDiskHeader GetClusterDiskHeader(uint PageBaseOffset, uint ClusterIndex)
 	
 	const uint4 Data0 = SrcPageBuffer.Load4(ByteOffset);
 	const uint4 Data1 = SrcPageBuffer.Load4(ByteOffset + 16);
-	const uint  Data2 = SrcPageBuffer.Load(ByteOffset + 32);
+	const uint2 Data2 = SrcPageBuffer.Load2(ByteOffset + 32);
 	
 	FClusterDiskHeader Header;
-	Header.IndexDataOffset					= Data0.x;
-	Header.PageClusterMapOffset				= Data0.y;
-	Header.VertexRefDataOffset				= Data0.z;
-	Header.LowBytesDataOffset				= Data0.w;
-	Header.MidBytesDataOffset				= Data1.x;
-	Header.HighBytesDataOffset				= Data1.y;
-	Header.NumVertexRefs					= Data1.z;
-	Header.NumPrevRefVerticesBeforeDwords	= Data1.w;
-	Header.NumPrevNewVerticesBeforeDwords	= Data2;
+	Header.DecodeInfoOffset					= Data0.x;
+	Header.IndexDataOffset					= Data0.y;
+	Header.PageClusterMapOffset				= Data0.z;
+	Header.VertexRefDataOffset				= Data0.w;
+	Header.LowBytesDataOffset				= Data1.x;
+	Header.MidBytesDataOffset				= Data1.y;
+	Header.HighBytesDataOffset				= Data1.z;
+	Header.NumVertexRefs					= Data1.w;
+	Header.NumPrevRefVerticesBeforeDwords	= Data2.x;
+	Header.NumPrevNewVerticesBeforeDwords	= Data2.y;
 	return Header;
 }
 
@@ -298,7 +298,7 @@ uint3 UnpackStripIndices(uint SrcPageBaseOffset, FPageDiskHeader PageDiskHeader,
 }
 
 template<uint NumTexCoords>
-void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FCluster Cluster, uint DstPageBaseOffset, uint LocalClusterIndex, uint VertexIndex,
+void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FClusterDiskHeader ClusterDiskHeader, FCluster Cluster, uint DstPageBaseOffset, uint LocalClusterIndex, uint VertexIndex,
 								FCluster RefCluster, uint RefPageBaseOffset, uint RefVertexIndex, uint SrcPageBaseOffset)
 {
 	const uint CompileTimeMaxAttributeBits = CalculateMaxAttributeBits(NumTexCoords);
@@ -338,8 +338,6 @@ void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FCluster Cluster,
         }
     }
 
-	const uint Stride = NumTexCoords * SIZEOF_PACKED_UV_HEADER + (Cluster.bSkinning ? SIZEOF_PACKED_BONE_INFLUENCE_HEADER : 0u); // Assumes bSkinning is the same for all clusters on the page.
-
 	// UVs
 	UNROLL_N(NANITE_MAX_UVS)
 	for (uint TexCoordIndex = 0; TexCoordIndex <  NumTexCoords ; TexCoordIndex++)
@@ -347,7 +345,7 @@ void TranscodeVertexAttributes(FPageDiskHeader PageDiskHeader, FCluster Cluster,
 
 		const FUVHeader SrcUVHeader	= GetUVHeader(DstPageBuffer, RefPageBaseOffset + RefCluster.DecodeInfoOffset, TexCoordIndex);
 
-		const FUVHeader DstUVHeader	= GetUVHeader(SrcPageBuffer, SrcPageBaseOffset + PageDiskHeader.DecodeInfoOffset + LocalClusterIndex * Stride, TexCoordIndex);
+		const FUVHeader DstUVHeader	= GetUVHeader(SrcPageBuffer, SrcPageBaseOffset + ClusterDiskHeader.DecodeInfoOffset, TexCoordIndex);
 
 		const uint2 SrcLocalUV		= BitStreamReader_Read2_RW(DstPageBuffer, InputStream, SrcUVHeader.NumBits, NANITE_MAX_TEXCOORD_COMPONENT_BITS);
 		const uint2 DstLocalUV		= SrcLocalUV + SrcUVHeader.Min - DstUVHeader.Min;
@@ -553,14 +551,13 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 			
 			BitStreamWriter_Writer(DstPageBuffer, AttribStream, PackedDeltaColor, DstComponentBits.x + DstComponentBits.y + DstComponentBits.z + DstComponentBits.w, 4 * NANITE_MAX_COLOR_QUANTIZATION_BITS);
 		}
-		
-		const uint Stride = Cluster.NumUVs * SIZEOF_PACKED_UV_HEADER + (Cluster.bSkinning ? SIZEOF_PACKED_BONE_INFLUENCE_HEADER : 0u);  // Assumes bSkinning is the same for all clusters on the page.
+	
 
 		uint3 TexCoordLowMidHighOffsets = TexCoordLowMidHighBaseOffsets;
 		UNROLL_N(NANITE_MAX_UVS)
 		for (uint TexCoordIndex = 0; TexCoordIndex < Cluster.NumUVs; TexCoordIndex++)
 		{
-			const FUVHeader UVHeader = GetUVHeader(SrcPageBuffer, SrcPageBaseOffset + PageDiskHeader.DecodeInfoOffset + LocalClusterIndex * Stride, TexCoordIndex);
+			const FUVHeader UVHeader = GetUVHeader(SrcPageBuffer, SrcPageBaseOffset + ClusterDiskHeader.DecodeInfoOffset, TexCoordIndex);
 
 			const uint TexCoordBytesPerValue = (max(UVHeader.NumBits.x, UVHeader.NumBits.y) + 7) / 8;
 			const int2 UV = UnpackZigZagDeltas<2, NANITE_MAX_TEXCOORD_COMPONENT_BYTES>(SrcPageBuffer, TexCoordLowMidHighOffsets, TexCoordBytesPerValue, NonRefVertexIndex, PrevPassUVs[TexCoordIndex]).xy & ((int(1) << int2(UVHeader.NumBits)) - 1);
@@ -648,27 +645,27 @@ void TranscodePageParentDependent(uint ClusterInstallIndex, uint WaveNumActiveLa
 		const uint NumTexCoords = Cluster.NumUVs;
 		if (NumTexCoords == 0)
 		{
-			TranscodeVertexAttributes<0>(PageDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
+			TranscodeVertexAttributes<0>(PageDiskHeader, ClusterDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
 				RefCluster, RefPageBaseOffset, RefVertexIndex, SrcPageBaseOffset);
 		}
 		else if(NumTexCoords == 1)
         {
-            TranscodeVertexAttributes<1>(PageDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
+            TranscodeVertexAttributes<1>(PageDiskHeader, ClusterDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
 				RefCluster, RefPageBaseOffset, RefVertexIndex, SrcPageBaseOffset);
         }
         else if(NumTexCoords == 2)
         {
-            TranscodeVertexAttributes<2>(PageDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
+            TranscodeVertexAttributes<2>(PageDiskHeader, ClusterDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
 				RefCluster, RefPageBaseOffset, RefVertexIndex, SrcPageBaseOffset);
         }
         else if(NumTexCoords == 3)
         {
-            TranscodeVertexAttributes<3>(PageDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
+            TranscodeVertexAttributes<3>(PageDiskHeader, ClusterDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
 				RefCluster, RefPageBaseOffset, RefVertexIndex, SrcPageBaseOffset);
         }
         else if(NumTexCoords == 4)
         {
-            TranscodeVertexAttributes<4>(PageDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
+            TranscodeVertexAttributes<4>(PageDiskHeader, ClusterDiskHeader, Cluster, DstPageBaseOffset, LocalClusterIndex, VertexIndex,
 				RefCluster, RefPageBaseOffset, RefVertexIndex, SrcPageBaseOffset);
         }
 	}
