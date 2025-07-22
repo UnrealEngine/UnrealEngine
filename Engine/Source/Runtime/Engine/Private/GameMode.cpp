@@ -482,7 +482,7 @@ void AGameMode::InitSeamlessTravelPlayer(AController* NewController)
 
 void AGameMode::SetSeamlessTravelViewTarget(APlayerController* PC)
 {
-	PC->SetViewTarget(PC);
+	PC->SetViewTarget(PC); //-V678
 }
 
 void AGameMode::PlayerSwitchedToSpectatorOnly(APlayerController* PC)

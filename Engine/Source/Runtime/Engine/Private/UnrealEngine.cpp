@@ -15500,7 +15500,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 
 	if( !Context.World()->NextURL.IsEmpty() )
 	{
-		Context.World()->NextSwitchCountdown -= DeltaSeconds;
+		Context.World()->NextSwitchCountdown -= DeltaSeconds; //-V595
 		if( Context.World()->NextSwitchCountdown <= 0.f )
 		{
 			UE_LOG(LogEngine, Log,  TEXT("Server switch level: %s"), *Context.World()->NextURL );
@@ -15510,7 +15510,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 			}
 			FString Error;
 			FString NextURL = Context.World()->NextURL;
-			EBrowseReturnVal::Type Ret = Browse( Context, FURL(&Context.LastURL,*NextURL,(ETravelType)Context.World()->NextTravelType), Error );
+			EBrowseReturnVal::Type Ret = Browse( Context, FURL(&Context.LastURL,*NextURL,(ETravelType)Context.World()->NextTravelType), Error ); //-V595
 			if (Ret != EBrowseReturnVal::Success )
 			{
 				UE_LOG(LogLoad, Warning, TEXT("UEngine::TickWorldTravel failed to Handle server travel to URL: %s. Error: %s"), *NextURL, *Error);
@@ -15538,7 +15538,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 	// Handle client traveling.
 	if( !Context.TravelURL.IsEmpty() )
 	{	
-		AGameModeBase* const GameMode = Context.World()->GetAuthGameMode();
+		AGameModeBase* const GameMode = Context.World()->GetAuthGameMode(); //-V595
 		if (GameMode)
 		{
 			GameMode->StartToLeaveMap();

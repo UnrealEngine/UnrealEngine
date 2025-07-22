@@ -112,7 +112,7 @@
 	#pragma warning(disable : 6393) // warning C6393: A lookup table of size 365 is not sufficient to handle leap years.
 
 	//PVS-Studio settings:
-	//-V::505,542,581,601,623,668,677,690,704,719,720,730,735,751,758,780,781,1002,1008,1055,1062,1100
+	//-V::505,542,677,704,719,720,730,735,780,1002,1055,1062,1100
 	//-V:TRYCOMPRESSION:519,547
 	//-V:check(:501,547,560,605
 	//-V:checkSlow(:547
@@ -126,104 +126,34 @@
 	//-V:WITH_EDITOR:560
 	//-V:UE_LOG_ACTIVE:560
 	//-V:verify:501
-	//-V:%n:609
 	//-V:UE_BUILD_SHIPPING:501
 	//-V:WITH_EDITOR:501
 	//-V:TestTrueExpr:501
 	//-V:PLATFORM_:517,547
 	//-V:ensureMsgf:562
-	//-V:WindowsMinorVersion:547
-	//-V:Import.XObject:547,560
-	//-V:MotionControllerComponent:547,560
-	//-V:AddUninitialized(sizeof(void*)/:514
-	//-V:TestTrue:678
-	//-V:SetViewTarget:678
-	//-V:Slot:607
-	//-V:RESIDENCY_CHECK_RESULT:607
-	//-V:bHitTesting:581
-	//-V:OptionalType:580 
-	//-V:GetNextNode:681
-	//-V:ConvertToAbsolutePathForExternalAppFor:524
-	//-V:CopySingleValue:524
-	//-V:bTimeLimitReached:560
-	//-V:bRedirectionAllowed:560
-	//-V:NumFailures:560
-	//-V:bAllowInstantToolTips:560
-	//-V:bIsRealTime:560
-	//-V:Position:519
-	//-V:DynamicParameterValue[ParameterIndex]:557
-	//-V:ViewIndex:557
-	//-V:DeviceIndex:557
-	//-V:Interpolation:560
-	//-V:storePortals:560
-	//-V:bDefaultShouldBeMaximized:560
-	//-V:bAllowPerfHUD:560
-	//-V:bUseClientStorage:560
-	//-V:bCalculateThisMapping:560
-	//-V:bDebugSelectedTaskOnly:560
-	//-V:bDebugSelectedTaskOnly:560
-	//-V:bIsPreview:560
-	//-V:bSupportsFastClear:560
-	//-V:bUseAPILibaries:560
-	//-V:bUseCachedBlobs:560
-	//-V:bWireframe:560
-	//-V:Num():560
-	//-V:PLATFORM_MAC:560
-	//-V:Particle->Size.Z:570
-	//-V:ComponentMaskParameter:601
-	//-V:Format(:601
 	//-V:SelectedEmitter:519
 	//-V:MAX_VERTS_PER_POLY:512
 	//-V:127:547
 	//-V:0x7F:547
 	//-V:WARN_COLOR:547
 	//-V:<<:614
-	//-V:FT_LOAD_TARGET_NORMAL:616
 	//-V:OPENGL_PERFORMANCE_DATA_INVALID:564
-	//-V:HLSLCC_VersionMajor:616
-	//-V:bIgnoreFieldReferences:519
-	//-V:CachedQueryInstance:519
-	//-V:MeshContext:519
-	//-V:bAffectedByMarquee:519
-	//-V:CopyCompleteValueFromScriptVM:524
-	//-V:OnStopWatchingPin:524
-	//-V:GetMinChildNodes:524
-	//-V:FromWorldMatrix:524
-	//-V:RemoveSelectedActorsFromSelectedLayer_CanExecute:524
-	//-V:NotifyLevelRemovedFromWorld:524
 	//-V:SPAWN_INIT:595
 	//-V:BEGIN_UPDATE_LOOP:595
 	//-V:OPENGL_PERFORMANCE_DATA_INVALID:560
-	//-V:bSkipTranslationTrack:560
-	//-V:NumSelected>0:581
-	//-V:bTryPerTrackBitwiseCompression:581
-	//-V:DataStripped:581
-	//-V:FromInt:601
 	//-V:UE_CLOG(:501,560
 	//-V:UE_LOG(:501,510,560
 	//-V:UGL_REQUIRED_VOID:501
-	//-V:AnimScriptInstance:595
-	//-V:Driver:595
-	//-V:PSceneAsync->lockWrite:595
-	//-V:Context.World():595
-	//-V:UNIT_LOG:595
 	//-V:ensure(:595
 	//-V:ALLOCATE_VERTEX_DATA_TEMPLATE:501
 	//-V:UGL_REQUIRED:501
 	//-V:DEBUG_LOG_HTTP:523
 	//-V:GIsEditor:560
-	//-V:bHasEditorToken:560
 	//-V:GEventDrivenLoaderEnabled:501
-	//-V:WALK_TO_CHARACTER:519
 	//-V:IMPLEMENT_AI_INSTANT_TEST:773
 	//-V:ENABLE_VERIFY_GL:564
 	//-V:INC_MEMORY_STAT_BY:568
 	//-V:DEC_MEMORY_STAT_BY:568
-	//-V:Key():568
-	//-V:Modify:762
-	//-V:GetTransitionList:762
-	//-V:Execute:768
-	//-V:LAUNCHERSERVICES_SHAREABLEPROJECTPATHS:768
 	//-V:SELECT_STATIC_MESH_VERTEX_TYPE:622
 	//-V:GET_FUNCTION_NAME_CHECKED:685
 	//-V:This(:678
@@ -239,8 +169,12 @@
 	//-V:VertexData:773
 	//-V:Linker:678
 	//-V:self:678
-	//-V:AccumulateParentID:678
 	//-V:FindChar:679
+	//-V:BytesToHex:530
+	//-V:FindOrAdd:530
+	//-V:GetPawn:623
+	//-V:FindComponentByClass:623
+	//-V:Response.Response:1051
 
 	// The following classes retain a reference to data supplied in the constructor by the derived class which can not yet be initialized.
 	//-V:FMemoryWriter(:1050
@@ -252,17 +186,8 @@
 	// Exclude all generated protobuf files
 	//V_EXCLUDE_PATH *.pb.cc
 
-	// warning V530: The return value of function 'HashCombine' is required to be utilized.
-	//-V::530
-
 	// warning V630: Instantiation of TRingBuffer < FString >: The 'Malloc' function is used to allocate memory for an array of objects which are classes containing constructors and destructors.
 	//-V::630
-
-	// warning V1043: A global object variable 'GSmallNumber' is declared in the header. Multiple copies of it will be created in all translation units that include this header file.
-	//-V::1043
-
-	// warning V1051: Consider checking for misprints. It's possible that the 'LayerInfo' should be checked here.
-	//-V::1051
 
 	// Disabling because incorrectly flagging all TStaticArrays
 	// V557: Array overrun is possible

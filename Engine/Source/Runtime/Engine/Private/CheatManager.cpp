@@ -510,7 +510,7 @@ void UCheatManager::ViewSelf()
 	}
 	else
 	{
-		GetOuterAPlayerController()->SetViewTarget(GetOuterAPlayerController());
+		GetOuterAPlayerController()->SetViewTarget(GetOuterAPlayerController()); //-V678
 	}
 	GetOuterAPlayerController()->ClientMessage(LOCTEXT("OwnCamera", "Viewing from own camera").ToString(), TEXT("Event"));
 }

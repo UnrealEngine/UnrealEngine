@@ -64,7 +64,7 @@ void AppendGlyphFlags(const FFreeTypeFace& InFace, const FFontData& InFontData, 
 		case EFontHinting::Monochrome:	InOutGlyphFlags |= FT_LOAD_TARGET_MONO | FT_LOAD_FORCE_AUTOHINT; break;
 		case EFontHinting::None:		InOutGlyphFlags |= FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_HINTING; break;
 		case EFontHinting::Default:
-		default:						InOutGlyphFlags |= FT_LOAD_TARGET_NORMAL; break;
+		default:						InOutGlyphFlags |= FT_LOAD_TARGET_NORMAL; break; //-V616
 		}
 	}
 	else

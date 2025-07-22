@@ -1787,10 +1787,10 @@ static void mergePolys(unsigned short* pa, unsigned short* pb, int ea, int eb)
 	int n = 0;
 	// Add pa
 	for (int i = 0; i < na-1; ++i)
-		tmp[n++] = pa[(ea+1+i) % na];
+		tmp[n++] = pa[(ea+1+i) % na]; //-V609
 	// Add pb
 	for (int i = 0; i < nb-1; ++i)
-		tmp[n++] = pb[(eb+1+i) % nb];
+		tmp[n++] = pb[(eb+1+i) % nb]; //-V609
 	
 	memcpy(pa, tmp, sizeof(unsigned short)*MAX_VERTS_PER_POLY);
 }

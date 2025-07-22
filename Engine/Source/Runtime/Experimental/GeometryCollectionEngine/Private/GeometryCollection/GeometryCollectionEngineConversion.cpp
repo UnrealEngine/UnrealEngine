@@ -1061,7 +1061,7 @@ void FGeometryCollectionEngineConversion::AppendStaticMesh(const UStaticMesh* St
 	GeometryCollectionObject->Materials.Remove(BoneSelectedMaterial);
 	Materials.Remove(BoneSelectedMaterial);
 	
-	AppendStaticMesh(StaticMesh, Materials, StaticMeshTransform, GeometryCollectionObject, ReindexMaterials, bAddInternalMaterials, bSplitComponents, bSetInternalFromMaterialIndex);
+	(void)AppendStaticMesh(StaticMesh, Materials, StaticMeshTransform, GeometryCollectionObject, ReindexMaterials, bAddInternalMaterials, bSplitComponents, bSetInternalFromMaterialIndex);
 }
 
 
@@ -1571,7 +1571,7 @@ bool FGeometryCollectionEngineConversion::AppendGeometryCollectionSourceNoMateri
 		if (const UStaticMesh* SourceStaticMesh = Cast<UStaticMesh>(SourceObject))
 		{
 			bool bLegacyAddInternal = GeometryCollectionSource.bAddInternalMaterials;
-			AppendStaticMesh(
+			(void)AppendStaticMesh(
 				SourceStaticMesh,
 				StartMaterialIndex,
 				GeometryCollectionSource.LocalTransform,
@@ -1585,7 +1585,7 @@ bool FGeometryCollectionEngineConversion::AppendGeometryCollectionSourceNoMateri
 		}
 		else if (const USkeletalMesh* SourceSkeletalMesh = Cast<USkeletalMesh>(SourceObject))
 		{
-			AppendSkeletalMesh(
+			(void)AppendSkeletalMesh(
 				SourceSkeletalMesh,
 				StartMaterialIndex,
 				GeometryCollectionSource.LocalTransform,
