@@ -41,7 +41,7 @@ Texture2D SearchTex;
 		FSMAABlendingWeightCalculationVertexOutput Input,
 		out float4 OutColor : SV_Target0)
 	{
-		OutColor = SMAABlendingWeightCalculationPS(Input.UV, Input.Pixcoord, Input.Offset, Input_Texture,AreaTex, SearchTex, 0);
+		OutColor = SMAABlendingWeightCalculationPS(Input.UV, Input.Pixcoord, Input.Offset, Input_Texture, AreaTex, SearchTex, 0);
 	}
 
 #endif // MainPS

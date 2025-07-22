@@ -9,6 +9,8 @@ struct FSMAAEdgeDetectionScreenVertexOutput
 	float4 Position : SV_POSITION;
 };
 
+int EdgeMode;
+
 /*-----------------------------------------------------------------------------
 	vertex shader
 -----------------------------------------------------------------------------*/
@@ -37,7 +39,15 @@ struct FSMAAEdgeDetectionScreenVertexOutput
 		FSMAAEdgeDetectionScreenVertexOutput Input,
 		out float2 OutColor : SV_Target0)
 	{
-		OutColor.rg = SMAAColorEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture);
+		BRANCH
+		if (EdgeMode == 0) // Color
+		{
+			OutColor.rg = SMAAColorEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture);
+		}
+		else // if (EdgeMode == 1) // Luma (uses Linear Color as input texture)
+		{
+			OutColor.rg = SMAALumaEdgeDetectionPS(Input.UV, Input.Offset, Input_Texture);
+		}
 	}
 
 #endif // MainPS
