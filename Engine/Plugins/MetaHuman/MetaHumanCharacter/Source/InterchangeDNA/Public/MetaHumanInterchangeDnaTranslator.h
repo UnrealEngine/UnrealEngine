@@ -11,7 +11,7 @@
 
 #include "MetaHumanInterchangeDnaTranslator.generated.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator2, Log, All);
 
 class IDNAReader;
 
