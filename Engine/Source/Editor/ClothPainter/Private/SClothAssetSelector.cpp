@@ -1205,21 +1205,34 @@ void SClothAssetSelector::PostUndo(bool bSuccess)
 
 void SClothAssetSelector::OnCopyClothingAssetSelected(const FAssetData& AssetData)
 {
-	USkeletalMesh* SourceSkelMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-
-	if (Mesh && SourceSkelMesh && Mesh != SourceSkelMesh)
+	if (const UObject* const SourceAsset = AssetData.GetAsset())
 	{
-		FScopedTransaction Transaction(LOCTEXT("CopiedClothingAssetsFromSkelMesh", "Copied clothing assets from another SkelMesh"));
-		Mesh->Modify();
-		FClothingSystemEditorInterfaceModule& ClothingEditorModule = FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>("ClothingSystemEditorInterface");
-		UClothingAssetFactoryBase* AssetFactory = ClothingEditorModule.GetClothingAssetFactory();
-
-		for (UClothingAssetBase* ClothingAsset : SourceSkelMesh->GetMeshClothingAssets())
+		if (Mesh && Mesh != Cast<USkeletalMesh>(SourceAsset))
 		{
-			UClothingAssetCommon* NewAsset = Cast<UClothingAssetCommon>(AssetFactory->CreateFromExistingCloth(Mesh, SourceSkelMesh, ClothingAsset));
-			Mesh->AddClothingAsset(NewAsset);
+			TOptional<FScopedTransaction> Transaction;
+
+			FClothingSystemEditorInterfaceModule& ClothingEditorModule = FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>("ClothingSystemEditorInterface");
+			for (const UClothingAssetFactoryBase* const ClothingAssetFactory : ClothingEditorModule.GetClothingAssetFactories())
+			{
+				if (SourceAsset->GetClass()->IsChildOf(ClothingAssetFactory->GetSupportedSourceAssetType()))
+				{
+					if (!Transaction.IsSet())
+					{
+						Transaction.Emplace(LOCTEXT("CreatingClothingAsset", "Creating clothing asset from another asset."));
+						Mesh->Modify();
+					}
+
+					for (UClothingAssetBase* const NewAsset : ClothingAssetFactory->CreateFromSourceAsset(Mesh, SourceAsset))
+					{
+						Mesh->AddClothingAsset(NewAsset);
+					}
+				}
+			}
+			if (Transaction.IsSet())
+			{
+				OnRefresh();
+			}
 		}
-		OnRefresh();
 	}
 	FSlateApplication::Get().DismissAllMenus();
 }

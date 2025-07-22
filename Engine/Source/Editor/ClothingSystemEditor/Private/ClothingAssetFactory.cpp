@@ -101,19 +101,31 @@ UClothingAssetFactory::UClothingAssetFactory(const FObjectInitializer& ObjectIni
 {
 }
 
-UClothingAssetBase* UClothingAssetFactory::Import
-(
-	const FString& Filename, 
-	USkeletalMesh* TargetMesh,
-	FName InName
-)
+const UClass* UClothingAssetFactory::GetSupportedSourceAssetType() const
 {
-	return nullptr;
+	return USkeletalMesh::StaticClass();
 }
 
-UClothingAssetBase* UClothingAssetFactory::Reimport(const FString& Filename, USkeletalMesh* TargetMesh, UClothingAssetBase* OriginalAsset)
+TArray<UClothingAssetBase*> UClothingAssetFactory::CreateFromSourceAsset(USkeletalMesh* TargetMesh, const UObject* SourceAsset) const
 {
-	return nullptr;
+	TArray<UClothingAssetBase*> ClothingAssets;
+	if (const USkeletalMesh* const SourceSkeletalMesh = Cast<USkeletalMesh>(SourceAsset))
+	{
+		for (const UClothingAssetBase* const ClothingAsset : SourceSkeletalMesh->GetMeshClothingAssets())
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, ""): CreateFromExistingCloth will be moved out of UClothingAssetFactoryBase to this class
+			if (UClothingAssetBase* const NewAsset =
+				const_cast<UClothingAssetFactory*>(this)->CreateFromExistingCloth(
+					TargetMesh,
+					const_cast<USkeletalMesh*>(SourceSkeletalMesh),
+					const_cast<UClothingAssetBase*>(ClothingAsset)))
+{
+				ClothingAssets.Emplace(NewAsset);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+	return ClothingAssets;
 }
 
 UClothingAssetBase* UClothingAssetFactory::CreateFromSkeletalMesh(USkeletalMesh* TargetMesh, FSkeletalMeshClothBuildParams& Params)
@@ -192,9 +204,9 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromSkeletalMesh(USkeletalMesh*
 	return nullptr;
 }
 
-UClothingAssetBase* UClothingAssetFactory::CreateFromExistingCloth(USkeletalMesh* TargetMesh, USkeletalMesh* SourceMesh, UClothingAssetBase* SourceAsset)
+UClothingAssetBase* UClothingAssetFactory::CreateFromExistingCloth(USkeletalMesh* TargetMesh, const USkeletalMesh* /*SourceMesh*/, const UClothingAssetBase* SourceAsset) const
 {
-	UClothingAssetCommon* SourceClothingAsset = Cast<UClothingAssetCommon>(SourceAsset);
+	const UClothingAssetCommon* const SourceClothingAsset = Cast<const UClothingAssetCommon>(SourceAsset);
 
 	if (!SourceClothingAsset)
 	{
@@ -202,7 +214,8 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromExistingCloth(USkeletalMesh
 	}
 
 	//Duplicating the clothing asset using the existing asset as a template
-	UClothingAssetCommon* NewAsset = DuplicateObject<UClothingAssetCommon>(SourceClothingAsset, TargetMesh, SourceClothingAsset->GetFName());
+	const FName NewAssetName = MakeUniqueObjectName(TargetMesh, UClothingAssetCommon::StaticClass(), SourceClothingAsset->GetFName());
+	UClothingAssetCommon* const NewAsset = DuplicateObject<UClothingAssetCommon>(SourceClothingAsset, TargetMesh, NewAssetName);
 
 	NewAsset->AssetGuid = FGuid::NewGuid();
 	//Need to empty LODMap to remove previous mappings from cloth LOD to SkelMesh LOD
@@ -241,8 +254,8 @@ UClothingAssetBase* UClothingAssetFactory::ImportLodToClothing(USkeletalMesh* Ta
 		if(TargetMesh->GetMeshClothingAssets().Find(TargetClothing, MeshAssetIndex))
 		{
 			// Everything looks good, continue to actual import
-			UClothingAssetCommon* ConcreteTarget = CastChecked<UClothingAssetCommon>(TargetClothing);
-
+			if(UClothingAssetCommon* const ConcreteTarget = Cast<UClothingAssetCommon>(TargetClothing))
+			{
 			const FClothLODDataCommon* RemapSource = nullptr;
 
 			if(Params.bRemapParameters)
@@ -292,18 +305,9 @@ UClothingAssetBase* UClothingAssetFactory::ImportLodToClothing(USkeletalMesh* Ta
 			}
 		}
 	}
-
-	return nullptr;
 }
 
-UClothingAssetBase* UClothingAssetFactory::CreateFromApexAsset(nvidia::apex::ClothingAsset* InApexAsset, USkeletalMesh* TargetMesh, FName InName)
-{
 	return nullptr;
-}
-
-bool UClothingAssetFactory::CanImport(const FString& Filename)
-{
-	return false;
 }
 
 bool UClothingAssetFactory::ImportToLodInternal(
