@@ -227,11 +227,11 @@ void FDirtyNetObjectTracker::UpdateDirtyNetObjects()
 
 	ApplyAndTryResetGlobalDirtyObjectList();
 
-	//$IRIS TODO:  We could look if any objects where actually in the global list and skip the array iteration if not needed.
-
 	const uint32 NumWords = AccumulatedDirtyNetObjects.GetNumWords();
 
-	const FNetBitArrayView GlobalScopeList = NetRefHandleManager->GetCurrentFrameScopableInternalIndices();
+	// Note: We use the actual GlobalScopableInternalIndices BitArray as we allow new (sub)objects to be added
+	// during the NetUpdate and we do not want them to be removed from the set of dirty objects.
+	const FNetBitArrayView GlobalScopeList = NetRefHandleManager->GetGlobalScopableInternalIndices();
 	const uint32* GlobalScopeListData = GlobalScopeList.GetDataChecked(NumWords);
 	
 	uint32* AccumulatedDirtyNetObjectsData = AccumulatedDirtyNetObjects.GetDataChecked(NumWords);

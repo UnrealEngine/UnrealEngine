@@ -131,6 +131,22 @@ public:
 	}
 
 	template<typename T>
+	T* CreateObjectWithParams(const UObjectReplicationBridge::FRootObjectReplicationParams& Params)
+	{
+		T* CreatedObject = NewObject<T>();
+		if (Cast<UReplicatedTestObject>(CreatedObject))
+		{
+			CreatedObjects.Add(TStrongObjectPtr<UObject>(CreatedObject));
+
+			// Add it to the bridge for replication
+			ReplicationBridge->BeginReplication(CreatedObject, Params);
+	
+			return CreatedObject;
+		}
+		return nullptr;
+	}
+
+	template<typename T>
 	T* CreateSubObject(FNetRefHandle OwnerHandle, FNetRefHandle InsertRelativeToSubObjectHandle = FNetRefHandle::GetInvalid(), UReplicationBridge::ESubObjectInsertionOrder InsertionOrder = UReplicationBridge::ESubObjectInsertionOrder::None)
 	{
 		T* CreatedObject = NewObject<T>();
