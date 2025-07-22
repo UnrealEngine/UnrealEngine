@@ -252,7 +252,7 @@ const FRigVMTemplate* FRigVMDispatchFactory::CreateTemplateForArgumentInfos_NoLo
 	});
 	
 	CachedTemplate = InRegistry->AddTemplateFromArguments_NoLock(GetFactoryName(), InArguments, Delegates);
-	(void)UpdateArgumentNameCache_NoLock(InArguments.Num(), OwnerRegistry->Context);
+	(void)UpdateArgumentNameCache_NoLock(InArguments.Num(), OwnerRegistry->ThisHandle);
 
 	CachedArgumentInfos = InArguments;
 	
@@ -412,6 +412,10 @@ const FRigVMTemplate* FRigVMDispatchFactory::GetTemplate_NoLock(FRigVMRegistryHa
 	
 	if(CachedTemplate)
 	{
+		if (!CachedTemplate->IsValid())
+		{
+			return nullptr;
+		}
 		return CachedTemplate;
 	}
 	

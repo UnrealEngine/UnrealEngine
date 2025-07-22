@@ -77,8 +77,20 @@ public:
 	// for example "FMyStruct::MyVirtualMethod"
 	UE_API virtual void Register_NoLock(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>());
 
+	// Unregisters a function given its function index.
+	// This keeps the function index stable - but assigns an invalid function
+	UE_API virtual bool RemoveFunction_NoLock(int32 InFunctionIndex);
+
 	// Registers a dispatch factory given its struct.
 	UE_API virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct, const TArray<FRigVMTemplateArgumentInfo>& InArgumentInfos = {});
+
+	// Unregisters a factory given its script struct.
+	// This keeps the template index stable
+	UE_API virtual bool RemoveFactory_NoLock(UScriptStruct* InFactoryStruct);
+
+	// Unregisters a template given its index.
+	// This keeps the template index stable - but assigns an invalid template
+	UE_API virtual bool RemoveTemplate_NoLock(int32 InTemplateIndex);
 
 	// Register a predicate contained in the input struct
 	UE_API virtual void RegisterPredicate_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments);
@@ -119,6 +131,15 @@ public:
 	// Update the registry when old types are removed
 	UE_API virtual bool OnAssetRemoved_NoLock(const FAssetData& InAssetData);
 
+	// Returns the prefixes for all modules within a plugin
+	UE_API static TArray<FString> GetPluginModulePrefixes(const IPlugin& InPlugin);
+
+	// Returns true if a given object is part of a plugin
+	UE_API static bool IsWithinPlugin(const IPlugin& InPlugin, const UObject* InObject);
+
+	// Returns true if a given object is part of a plugin object path
+	UE_API static bool IsWithinPlugin(const TArray<FString>& InModulePrefixes, const UObject* InObject);
+
 	// May add factories and unit functions declared in the plugin 
 	UE_API virtual bool OnPluginLoaded_NoLock(IPlugin& InPlugin);
 
@@ -141,7 +162,11 @@ public:
 
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
-	UE_API virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass);
+	UE_API virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath);
+
+	// Removes a type from the registry, and updates all dependent templates
+	// which also creates invalid permutations in templates that we should ignore
+	UE_API virtual bool RemoveType_NoLock(TRigVMTypeIndex InTypeIndex);
 
 	// Returns the type index given a type
 	UE_API virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const;
@@ -338,7 +363,7 @@ protected:
 	UE_API FRigVMRegistry_NoLock(bool InIsGlobalRegistry);
 
 	// disable copy constructor
-	FRigVMRegistry_NoLock(const FRigVMRegistry_NoLock&) = delete;
+	FRigVMRegistry_NoLock(const FRigVMRegistry_NoLock&);
 	// disable assignment operator
 	FRigVMRegistry_NoLock& operator= (const FRigVMRegistry_NoLock &InOther) = delete;
 
@@ -361,6 +386,11 @@ protected:
 		mutable uint32 Hash;
 
 		void Serialize_NoLock(FArchive& Ar);
+
+		bool IsUnknownType() const
+		{
+			return Type.IsUnknownType();
+		}
 	};
 
 	// Initialize the base types
@@ -386,8 +416,8 @@ protected:
 	UE_API void PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
 	UE_API void RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory, TRigVMTypeIndex InTypeIndex);
 
-	// the context storing this registry
-	mutable FRigVMRegistryHandle Context;
+	// the handle storing this registry
+	mutable FRigVMRegistryHandle ThisHandle;
 	
 	// true if this registry is the globally shared registry 
 	bool bIsGlobalRegistry;
@@ -412,11 +442,17 @@ protected:
 	// name lookup for functions
 	TMap<FName, int32> FunctionNameToIndex;
 
+	// Previous value for name lookups - this can happen to functions which get deregistered
+	TMap<FName, int32> PreviousFunctionNameToIndex;
+
 	// lookup all the predicate functions of this struct
 	TMap<FName, TArray<FRigVMFunction>> StructNameToPredicates;
 
 	// name lookup for non-deprecated templates
 	TMap<FName, int32> TemplateNotationToIndex;
+
+	// previous name lookup for templates which got removed
+	TMap<FName, int32> PreviousTemplateNotationToIndex;
 
 	// name lookup for deprecated templates
 	TMap<FName, int32> DeprecatedTemplateNotationToIndex;
@@ -427,9 +463,12 @@ protected:
 	// Lookup per type category to know which template to keep in sync
 	TMap<FRigVMTemplateArgument::ETypeCategory, TArray<int32>> TemplatesPerCategory;
 
-	// Name loop up for user defined types since they can be deleted.
+	// This type index triple represents the single value, array value, and 2d array value type indices.
+	using TRigVMTypeIndexTriple = TTuple<TRigVMTypeIndex, TRigVMTypeIndex, TRigVMTypeIndex>; 
+
+	// Name lookup for types since they can be deleted.
 	// When that happens, it won't be safe to reload deleted assets so only type names are reliable
-	TMap<FSoftObjectPath, TRigVMTypeIndex> UserDefinedTypeToIndex;
+	TMap<FSoftObjectPath, TRigVMTypeIndexTriple> SoftObjectPathToTypeIndex;
 	
 	// All allowed classes
 	TSet<TObjectPtr<const UClass>> AllowedClasses;
@@ -628,11 +667,35 @@ public:
 		Super::Register_NoLock(InName, InFunctionPtr, InStruct, InArguments);
 	}
 
+	// Unregisters a function given its function index.
+	// This keeps the function index stable - but assigns an invalid function
+	bool RemoveFunction(int32 InFunctionIndex)
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RemoveFunction_NoLock(InFunctionIndex);
+	}
+
 	// Registers a dispatch factory given its struct.
 	const FRigVMDispatchFactory* RegisterFactory(UScriptStruct* InFactoryStruct)
 	{
 		FConditionalWriteScopeLock _(*this);
 		return Super::RegisterFactory_NoLock(InFactoryStruct);
+	}
+
+	// Unregisters a factory given its script struct.
+	// This keeps the template index stable
+	bool RemoveFactory(UScriptStruct* InFactoryStruct)
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RemoveFactory_NoLock(InFactoryStruct);
+	}
+
+	// Unregisters a template given its index.
+	// This keeps the template index stable - but assigns an invalid template
+	bool RemoveTemplate(int32 InTemplateIndex)
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RemoveTemplate_NoLock(InTemplateIndex);
 	}
 
 	// Register a predicate contained in the input struct
@@ -722,10 +785,18 @@ public:
 
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
-	bool RemoveType(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass)
+	bool RemoveType(const FSoftObjectPath& InObjectPath)
 	{
 		FConditionalWriteScopeLock _(*this);
-		return Super::RemoveType_NoLock(InObjectPath, InObjectClass);
+		return Super::RemoveType_NoLock(InObjectPath);
+	}
+
+	// Removes a type from the registry, and updates all dependent templates
+	// which also creates invalid permutations in templates that we should ignore
+	bool RemoveType(TRigVMTypeIndex InTypeIndex)
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RemoveType_NoLock(InTypeIndex);
 	}
 
 	// Returns the type index given a type
@@ -1008,11 +1079,32 @@ protected:
 		Super::Register_NoLock(InName, InFunctionPtr, InStruct, InArguments);
 	}
 
+	// Unregisters a function given its function index.
+	// This keeps the function index stable - but assigns an invalid function
+	virtual bool RemoveFunction_NoLock(int32 InFunctionIndex) override
+	{
+		return Super::RemoveFunction_NoLock(InFunctionIndex);
+	}
+
 	// Registers a dispatch factory given its struct.
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
 	virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct, const TArray<FRigVMTemplateArgumentInfo>& InArgumentInfos = {}) override
 	{
 		return Super::RegisterFactory_NoLock(InFactoryStruct, InArgumentInfos);
+	}
+
+	// Unregisters a factory given its script struct.
+	// This keeps the template index stable
+	virtual bool RemoveFactory_NoLock(UScriptStruct* InFactoryStruct) override
+	{
+		return Super::RemoveFactory_NoLock(InFactoryStruct);
+	}
+
+	// Unregisters a template given its index.
+	// This keeps the template index stable - but assigns an invalid template
+	virtual bool RemoveTemplate_NoLock(int32 InTemplateIndex) override
+	{
+		return Super::RemoveTemplate_NoLock(InTemplateIndex);
 	}
 
 	// Register a predicate contained in the input struct
@@ -1112,9 +1204,17 @@ protected:
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
-	virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass) override
+	virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath) override
 	{
-		return Super::RemoveType_NoLock(InObjectPath, InObjectClass);
+		return Super::RemoveType_NoLock(InObjectPath);
+	}
+
+	// Removes a type from the registry, and updates all dependent templates
+	// which also creates invalid permutations in templates that we should ignore
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual bool RemoveType_NoLock(TRigVMTypeIndex InTypeIndex) override
+	{
+		return Super::RemoveType_NoLock(InTypeIndex);
 	}
 
 	// Returns the type index given a type

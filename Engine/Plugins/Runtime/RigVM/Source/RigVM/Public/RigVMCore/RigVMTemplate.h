@@ -87,6 +87,15 @@ struct FRigVMTemplateArgumentType
 		return !CPPType.IsNone();
 	}
 
+	bool IsUnknownType() const
+	{
+		if (CPPTypeObject)
+		{
+			return CPPTypeObject == RigVMTypeUtils::GetWildCardCPPTypeObject();
+		}
+		return false;
+	}
+	
 	void Serialize_NoLock(FArchive& Ar);
 
 	static FRigVMTemplateArgumentType Array()
@@ -567,7 +576,7 @@ public:
 	RIGVM_API bool HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry);
 
 	// Invalidates template permutations whenever a type such as a user defined struct is removed
-	RIGVM_API void HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, const FRigVMRegistryHandle& InRegistry);
+	RIGVM_API void HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry);
 	
 	// Returns the delegate to be able to react to type changes dynamically
 	// This delegate is deprecated
@@ -621,6 +630,11 @@ private:
 		const FRigVMDispatchFactory* InFactory,
 		TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& InOutTypesArray);
 
+	// returns true if this is a type which should be ignored by this template
+	// since it got removed by unloading a plugin
+	bool IsIgnoredType(const TRigVMTypeIndex& InTypeIndex) const;
+	bool IsIgnoredType(const FName& InTypeName) const;
+
 	int32 Index;
 	FName Notation;
 	TArray<FRigVMTemplateArgument> Arguments;
@@ -631,6 +645,9 @@ private:
 	FRigVMRegistry_NoLock* OwnerRegistry;
 
 	FRigVMTemplateDelegates Delegates;
+
+	TArray<TRigVMTypeIndex> TypeIndicesToIgnore;
+	TArray<FName> TypeNamesToIgnore;
 
 	friend struct FRigVMRegistry_NoLock;
 	friend class URigVMController;

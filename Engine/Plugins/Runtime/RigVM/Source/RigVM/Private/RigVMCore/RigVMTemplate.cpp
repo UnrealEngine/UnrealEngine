@@ -1138,6 +1138,13 @@ FRigVMTemplate::FTypeMap FRigVMTemplate::GetArgumentTypesFromString_NoLock(const
 			{
 				if(const FRigVMTemplateArgument* Argument = FindArgument(*ArgumentName))
 				{
+					const FName TypeFName = *TypeName;
+					if (IsIgnoredType(TypeFName))
+					{
+						Types.Reset();
+						return Types;
+					}
+
 					TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(TypeName);
 
 					// If the type was not found, check if it's a user-defined type that hasn't been registered yet.
@@ -1145,7 +1152,7 @@ FRigVMTemplate::FTypeMap FRigVMTemplate::GetArgumentTypesFromString_NoLock(const
 					{
 						UObject* CPPTypeObject = RigVMTypeUtils::ObjectFromCPPType(TypeName, true, InTypeResolver);
 						
-						FRigVMTemplateArgumentType ArgType(*TypeName, CPPTypeObject);
+						FRigVMTemplateArgumentType ArgType(TypeFName, CPPTypeObject);
 						TypeIndex = InRegistry->FindOrAddType_NoLock(ArgType, false);
 					}
 					
@@ -1759,7 +1766,12 @@ const FRigVMFunction* FRigVMTemplate::GetOrCreatePermutation_NoLock(int32 InInde
 		FTypeMap Types;
 		for(const FRigVMTemplateArgument& Argument : Arguments)
 		{
-			Types.Add(Argument.GetName(), Argument.GetTypeIndex_NoLock(InIndex, InRegistry));
+			const TRigVMTypeIndex TypeIndex = Argument.GetTypeIndex_NoLock(InIndex, InRegistry);
+			if (IsIgnoredType(TypeIndex))
+			{
+				return nullptr;
+			}
+			Types.Add(Argument.GetName(), TypeIndex);
 		}
 
 		FRigVMDispatchFactory* Factory = Delegates.GetDispatchFactoryDelegate.Execute(InRegistry);
@@ -1776,17 +1788,38 @@ const FRigVMFunction* FRigVMTemplate::GetOrCreatePermutation_NoLock(int32 InInde
 			
 			static constexpr TCHAR Format[] = TEXT("%s::%s");
 			const FString PermutationName = Factory->GetPermutationNameImpl(Types, InRegistry);
-			const int32 FunctionIndex = Permutations[InIndex] = InRegistry->Functions.Num();
-			
-			InRegistry->Functions.AddElement(
-				FRigVMFunction(
+
+			int32 FunctionIndex = InRegistry->Functions.Num();
+			if (const int32* ExistingFunctionIndex = InRegistry->PreviousFunctionNameToIndex.Find(*PermutationName))
+			{
+				FunctionIndex = *ExistingFunctionIndex;
+			}
+
+			Permutations[InIndex] = FunctionIndex;
+
+			if (FunctionIndex  == InRegistry->Functions.Num())
+			{
+				InRegistry->Functions.AddElement(
+					FRigVMFunction(
+						PermutationName,
+						DispatchFunction,
+						Factory,
+						FunctionIndex,
+						FunctionArguments
+					)
+				);
+			}
+			else
+			{
+				InRegistry->Functions[FunctionIndex] = FRigVMFunction(
 					PermutationName,
 					DispatchFunction,
 					Factory,
 					FunctionIndex,
 					FunctionArguments
-				)
-			);
+				);
+			}
+			
 			InRegistry->Functions[FunctionIndex].TemplateIndex = Index;
 			InRegistry->Functions[FunctionIndex].PermutationIndex = InIndex;
 			InRegistry->Functions[FunctionIndex].OwnerRegistry = InRegistry.GetRegistry();
@@ -2214,6 +2247,11 @@ FRigVMTemplateTypeMap FRigVMTemplate::GetTypesForPermutation_NoLock(const int32 
 		const TOptional<TRigVMTypeIndex> TypeIndex = Argument->TryToGetTypeIndex_NoLock(InPermutationIndex, InRegistry);
 		if(TypeIndex.IsSet())
 		{
+			if (IsIgnoredType(TypeIndex.GetValue()))
+			{
+				TypeMap.Reset();
+				return TypeMap;
+			}
 			TypeMap.Add(Argument->GetName(), TypeIndex.GetValue());
 		}
 		else
@@ -2440,6 +2478,16 @@ bool FRigVMTemplate::UpdateArgumentTypes_Impl(
 	return true;
 }
 
+bool FRigVMTemplate::IsIgnoredType(const TRigVMTypeIndex& InTypeIndex) const
+{
+	return TypeIndicesToIgnore.Contains(InTypeIndex);
+}
+
+bool FRigVMTemplate::IsIgnoredType(const FName& InTypeName) const
+{
+	return TypeNamesToIgnore.Contains(InTypeName);
+}
+
 bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry)
 {
 	check(InRegistry.GetRegistry() == OwnerRegistry);
@@ -2453,6 +2501,12 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 	if(PrimaryArgumentIndex == INDEX_NONE)
 	{
 		return true;
+	}
+
+	// clear out the type to ignore as it is being added back
+	if (TypeIndicesToIgnore.Remove(InTypeIndex) > 0)
+	{
+		TypeNamesToIgnore.Remove(InRegistry->GetType_NoLock(InTypeIndex).CPPType);
 	}
 
 	InvalidateHash();
@@ -2541,38 +2595,35 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 	return bResult;
 }
 
-void FRigVMTemplate::HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, const FRigVMRegistryHandle& InRegistry)
+void FRigVMTemplate::HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry)
 {
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 
 	InvalidateHash();
 
-	TArray<int32> PermutationsToRemove;
-	for (int32 PermutationIndex = 0; PermutationIndex < NumPermutations_NoLock(InRegistry); PermutationIndex++)
+	const int32 CurrentNumPermutations = NumPermutations_NoLock(InRegistry);
+	for (int32 PermutationIndex = 0; PermutationIndex < CurrentNumPermutations; PermutationIndex++)
 	{
-		FRigVMTemplateTypeMap TypeMap = GetTypesForPermutation_NoLock(PermutationIndex, InRegistry);
+		const FRigVMTemplateTypeMap TypeMap = GetTypesForPermutation_NoLock(PermutationIndex, InRegistry);
 
-		TArray<TRigVMTypeIndex> Types;
-		TypeMap.GenerateValueArray(Types);
-
-		if (Types.Contains(InTypeIndex))
+		for (const TPair<FName, TRigVMTypeIndex>& Pair : TypeMap)
 		{
-			PermutationsToRemove.Add(PermutationIndex);
-		}
-	}
-
-	for (FRigVMTemplateArgument& Argument : Arguments)
-	{
-		TArray<TRigVMTypeIndex> NewTypeIndices; 
-		for (int32 PermutationIndex = 0; PermutationIndex < Argument.TypeIndices.Num(); PermutationIndex++)
-		{
-			if (PermutationsToRemove.Contains(PermutationIndex))
+			if (Pair.Value == InTypeIndex)
 			{
-				// invalidate the type index for this permutation
-				Argument.TypeIndices[PermutationIndex] = INDEX_NONE;
+				if (const FRigVMFunction* Permutation = GetPermutation_NoLock(PermutationIndex, InRegistry))
+				{
+					const int32 FunctionIndex = Permutation->Index;
+					InRegistry->RemoveFunction_NoLock(FunctionIndex);
+					Permutations[PermutationIndex] = INDEX_NONE;
+				}
+				break;
 			}
 		}
 	}
+
+	check(!TypeIndicesToIgnore.Contains(InTypeIndex));
+	TypeIndicesToIgnore.Add(InTypeIndex);
+	TypeNamesToIgnore.Add(InRegistry->GetType_NoLock(InTypeIndex).CPPType);
 
 #if WITH_EDITOR
 	for (FRigVMTemplateArgument& Argument : Arguments)

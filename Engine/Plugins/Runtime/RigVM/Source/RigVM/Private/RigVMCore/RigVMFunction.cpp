@@ -185,6 +185,11 @@ const FRigVMTemplate* FRigVMFunction::GetTemplate_NoLock(const FRigVMRegistryHan
 	}
 
 	const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
+	if (!Template->IsValid())
+	{
+		return nullptr;
+	}
+	
 	if(Template->NumPermutations_NoLock(InRegistry) <= 1)
 	{
 		return nullptr;
