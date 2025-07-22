@@ -13,7 +13,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
 #include "PropertyCustomizationHelpers.h"
-#include "ClothingAssetBase.h"
+#include "ClothingAsset.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -147,12 +147,12 @@ TSharedRef<SWidget> FClothCreateSettingsCustomization::OnGetTargetAssetMenu()
 
 	Builder.BeginSection(TEXT("TargetAssetDropdown"), LOCTEXT("TargetAssetMenuHeader", "Available Assets"));
 	{
-		if(USkeletalMesh* Mesh = MeshPtr.Get())
+		if (const USkeletalMesh* const Mesh = MeshPtr.Get())
 		{
 			const int32 NumCloths = Mesh->GetMeshClothingAssets().Num();
-			for(int32 ClothIndex = 0 ; ClothIndex < NumCloths ; ++ClothIndex)
+			for (int32 ClothIndex = 0; ClothIndex < NumCloths; ++ClothIndex)
 			{
-				if (UClothingAssetBase* ClothingAsset = Mesh->GetMeshClothingAssets()[ClothIndex])
+				if (const UClothingAssetCommon* const ClothingAsset = Cast<const UClothingAssetCommon>(Mesh->GetMeshClothingAssets()[ClothIndex]))
 				{
 					FUIAction Action;
 					Action.ExecuteAction = FExecuteAction::CreateSP(this, &FClothCreateSettingsCustomization::OnAssetSelected, ClothIndex);
@@ -202,13 +202,13 @@ TSharedRef<SWidget> FClothCreateSettingsCustomization::OnGetTargetLodMenu()
 {
 	check(ParamsStruct);
 
-	USkeletalMesh* Mesh = MeshPtr.Get();
+	const USkeletalMesh* const Mesh = MeshPtr.Get();
 
 	FMenuBuilder Builder(true, nullptr, TSharedPtr<FExtender>(), true);
 
 	Builder.BeginSection(TEXT("TargetLodDropdown"), LOCTEXT("TargetLodMenuHeader", "Available LODs"));
 	{
-		if(UClothingAssetBase* ClothingAsset = ParamsStruct->TargetAsset.Get())
+		if(const UClothingAssetCommon* const ClothingAsset = Cast<const UClothingAssetCommon>(ParamsStruct->TargetAsset.Get()))
 		{
 			const int32 NumLodEntries = ClothingAsset->GetNumLods();
 			for(int32 LodEntryIndex = 0; LodEntryIndex < NumLodEntries + 1; ++LodEntryIndex)

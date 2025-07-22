@@ -31,6 +31,7 @@ class SHorizontalBox;
 class STableViewBase;
 class SWidget;
 class UClothingAssetCommon;
+class UClothingAssetBase;
 class USkeletalMesh;
 struct FAssetData;
 struct FClothPhysicalMeshData;
@@ -38,7 +39,7 @@ struct FPointWeightMap;
 
 struct FClothingAssetListItem
 {
-	TWeakObjectPtr<UClothingAssetCommon> ClothingAsset;
+	TWeakObjectPtr<UClothingAssetBase> ClothingAsset;
 };
 
 struct FClothingMaskListItem
@@ -60,7 +61,7 @@ struct FClothingMaskListItem
 typedef SListView<TSharedPtr<FClothingAssetListItem>> SAssetList;
 typedef SListView<TSharedPtr<FClothingMaskListItem>> SMaskList;
 
-DECLARE_DELEGATE_ThreeParams(FOnClothAssetSelectionChanged, TWeakObjectPtr<UClothingAssetCommon>, int32, int32);
+DECLARE_DELEGATE_ThreeParams(FOnClothAssetSelectionChanged, TWeakObjectPtr<UClothingAssetBase>, int32, int32);
 
 class SClothAssetSelector : public SCompoundWidget, public FEditorUndoClient
 {
@@ -74,7 +75,7 @@ public:
 
 	void Construct(const FArguments& InArgs, USkeletalMesh* InMesh);
 
-	TWeakObjectPtr<UClothingAssetCommon> GetSelectedAsset() const;
+	TWeakObjectPtr<UClothingAssetBase> GetSelectedAsset() const;
 	int32 GetSelectedLod() const;
 	int32 GetSelectedMask() const;
 
@@ -127,7 +128,7 @@ protected:
 	void OnClothingLodSelected(int32 InNewLod);
 
 	// Setters for the list selections so we can handle list selections changing properly
-	void SetSelectedAsset(TWeakObjectPtr<UClothingAssetCommon> InSelectedAsset);
+	void SetSelectedAsset(TWeakObjectPtr<UClothingAssetBase> InSelectedAsset);
 	void SetSelectedLod(int32 InLodIndex, bool bRefreshMasks = true);
 	void SetSelectedMask(int32 InMaskIndex);
 
@@ -144,7 +145,7 @@ protected:
 	TArray<TSharedPtr<FClothingMaskListItem>> MaskListItems;
 
 	// Currently selected clothing asset, Lod Index and Mask index
-	TWeakObjectPtr<UClothingAssetCommon> SelectedAsset;
+	TWeakObjectPtr<UClothingAssetBase> SelectedAsset;
 	int32 SelectedLod;
 	int32 SelectedMask;
 
@@ -152,4 +153,8 @@ protected:
 
 	// Handle for mesh event callback when clothing changes.
 	FDelegateHandle MeshClothingChangedHandle;
+
+private:
+	bool CanSelectLod() const;
+	bool CanEditDeformer() const;
 };

@@ -16,7 +16,7 @@ class ISkeletalMeshEditor;
 class SClothAssetSelector;
 class SClothPaintWidget;
 class SScrollBox;
-class UClothingAssetCommon;
+class UClothingAssetBase;
 struct FGeometry;
 
 class SClothPaintTab : public SCompoundWidget
@@ -41,7 +41,7 @@ public:
 protected:
 
 	/** Called from the selector when the asset selection changes (Asset, LOD, Mask) */
-	UE_API void OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetCommon> InAssetPtr, int32 InLodIndex, int32 InMaskIndex);
+	UE_API void OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetBase> InAssetPtr, int32 InLodIndex, int32 InMaskIndex);
 
 	/** Whether or not the asset config section is enabled for editing */
 	UE_API bool IsAssetDetailsPanelEnabled();

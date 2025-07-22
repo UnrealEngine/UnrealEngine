@@ -609,8 +609,14 @@ void FClothPainter::OnAssetSelectionChanged(UClothingAssetCommon* InNewSelectedA
 			{
 				Tool->OnMeshChanged();
 			}
+			return;
 		}
 	}
+
+	// Nothing to paint
+	SkeletalMeshComponent->SetMeshSectionVisibilityForCloth(SkeletalMeshComponent->SelectedClothingGuidForPainting, true);
+	SkeletalMeshComponent->SelectedClothingGuidForPainting = FGuid();
+	SkeletalMeshComponent->bDisableClothSimulation = false;
 }
 
 #undef LOCTEXT_NAMESPACE // "ClothPainter"

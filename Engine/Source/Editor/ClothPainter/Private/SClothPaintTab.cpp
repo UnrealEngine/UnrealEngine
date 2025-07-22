@@ -49,6 +49,7 @@ SClothPaintTab::~SClothPaintTab()
 void SClothPaintTab::Construct(const FArguments& InArgs)
 {
 	// Detail view for UClothingAssetCommon
+	const IConsoleVariable* const EnableCardLayoutVarriable = IConsoleManager::Get().FindConsoleVariable(TEXT("DetailsPanel.Style.EnableCardLayout"));
 	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	FDetailsViewArgs DetailsViewArgs;
@@ -58,6 +59,9 @@ void SClothPaintTab::Construct(const FArguments& InArgs)
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
 	DetailsViewArgs.bShowOptions = false;
 	DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
+	DetailsViewArgs.StyleKey = EnableCardLayoutVarriable && EnableCardLayoutVarriable->GetBool() ?
+		MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Card()) :
+		MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Classic());
 
 	DetailsView = EditModule.CreateDetailView(DetailsViewArgs);
 	
@@ -131,12 +135,8 @@ void SClothPaintTab::EnterPaintMode()
 
 	if(SelectorWidget.IsValid())
 	{
-		TWeakObjectPtr<UClothingAssetCommon> WeakAsset = SelectorWidget->GetSelectedAsset();
-
-		if(WeakAsset.Get())
-		{
-			ClothPainter->OnAssetSelectionChanged(WeakAsset.Get(), SelectorWidget->GetSelectedLod(), SelectorWidget->GetSelectedMask());
-		}
+		UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectorWidget->GetSelectedAsset().Get());
+		ClothPainter->OnAssetSelectionChanged(Asset, SelectorWidget->GetSelectedLod(), SelectorWidget->GetSelectedMask());
 	}
 }
 
@@ -146,7 +146,7 @@ void SClothPaintTab::ExitPaintMode()
 	ModeWidget = nullptr;
 }
 
-void SClothPaintTab::OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetCommon> InAssetPtr, int32 InLodIndex, int32 InMaskIndex)
+void SClothPaintTab::OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetBase> InAssetPtr, int32 InLodIndex, int32 InMaskIndex)
 {
 	const ISkeletalMeshEditor* SkeletalMeshEditor = GetSkeletalMeshEditor();
 	if (!SkeletalMeshEditor)
@@ -157,20 +157,22 @@ void SClothPaintTab::OnAssetSelectionChanged(TWeakObjectPtr<UClothingAssetCommon
 	FClothingPaintEditMode* PaintMode = (FClothingPaintEditMode*)SkeletalMeshEditor->GetEditorModeManager().GetActiveMode(PaintModeID);
 	if(PaintMode)
 	{
-		if(FClothPainter* ClothPainter = static_cast<FClothPainter*>(PaintMode->GetMeshPainter()))
+		if(FClothPainter* const ClothPainter = static_cast<FClothPainter*>(PaintMode->GetMeshPainter()))
 		{
-			ClothPainter->OnAssetSelectionChanged(InAssetPtr.Get(), InLodIndex, InMaskIndex);
+			ClothPainter->OnAssetSelectionChanged(Cast<UClothingAssetCommon>(InAssetPtr.Get()), InLodIndex, InMaskIndex);
 		}
 	}
 
-	if(UClothingAssetCommon* Asset = InAssetPtr.Get())
+	TArray<UObject*> Objects;
+	if(UClothingAssetBase* const Asset = InAssetPtr.Get())
 	{
-		TArray<UObject*> Objects;
-
 		Objects.Add(Asset);
-
-		DetailsView->SetObjects(Objects, true);
 	}
+	else
+	{
+		Objects.Add(UClothingAssetCommon::StaticClass()->GetDefaultObject());  // Add CDO by default
+	}
+	DetailsView->SetObjects(Objects, true);
 }
 
 bool SClothPaintTab::IsAssetDetailsPanelEnabled()

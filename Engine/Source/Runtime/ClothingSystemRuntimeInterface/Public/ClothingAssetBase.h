@@ -52,7 +52,7 @@ public:
 	PURE_VIRTUAL(UClothingAssetBase::UpdateAllLODBiasMappings,);
 
 	/** Add a new LOD class instance. */
-	UE_DEPRECATED(5.7, "Use UClothingAssetCommone::AddNewLod() instead.")
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::AddNewLod() instead.")
 	virtual int32 AddNewLod()
 	PURE_VIRTUAL(UClothingAssetBase::AddNewLod(), return INDEX_NONE;);
 
@@ -86,10 +86,12 @@ public:
 	PURE_VIRTUAL(UClothingAssetBase::RefreshBoneMapping, );
 
 	/** Check the validity of a LOD index */
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::IsValidLod() instead.")
 	virtual bool IsValidLod(int32 InLodIndex) const
 	PURE_VIRTUAL(UClothingAssetBase::IsValidLod(), return false;);
 
 	/** Get the number of LODs defined in the clothing asset */
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::GetNumLods() instead.")
 	virtual int32 GetNumLods() const
 	PURE_VIRTUAL(UClothingAssetBase::GetNumLods(), return 0;);
 

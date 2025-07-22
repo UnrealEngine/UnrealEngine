@@ -67,6 +67,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -164,7 +165,7 @@ public:
 	{
 		if(Item.IsValid())
 		{
-			if(UClothingAssetCommon* Asset = Item->ClothingAsset.Get())
+			if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
 			{
 				FText TrimText = FText::TrimPrecedingAndTrailing(InText);
 
@@ -173,9 +174,9 @@ public:
 					FName NewName(*TrimText.ToString());
 
 					// Check for an existing object, and if we find one build a unique name based on the request
-					if(UObject* ExistingObject = StaticFindObject(UClothingAssetCommon::StaticClass(), Asset->GetOuter(), *NewName.ToString()))
+					if(StaticFindObject(UClothingAssetBase::StaticClass(), Asset->GetOuter(), *NewName.ToString()))
 					{
-						NewName = MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetCommon::StaticClass(), FName(*TrimText.ToString()));
+						NewName = MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(*TrimText.ToString()));
 					}
 
 					Asset->Rename(*NewName.ToString(), Asset->GetOuter());
@@ -261,7 +262,7 @@ private:
 			SourceSectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
 		};
 
-		if(UClothingAssetCommon* Asset = Item->ClothingAsset.Get())
+		if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
 		{
 			if(USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
 			{
@@ -307,7 +308,7 @@ private:
 			return;
 		}
 
-		if(UClothingAssetCommon* Asset = Item->ClothingAsset.Get())
+		if(UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))
 		{
 			const int32 NumLods = Asset->GetNumLods();
 
@@ -348,7 +349,7 @@ private:
 			return;
 		}
 
-		if (const UClothingAssetCommon* const ClothingAsset = Item->ClothingAsset.Get())
+		if (const UClothingAssetBase* const ClothingAsset = Item->ClothingAsset.Get())
 		{
 			ExportClothingAsset(ClothingAsset, ExportedType);
 		}
@@ -361,7 +362,7 @@ private:
 			return false;
 		}
 
-		if(UClothingAssetCommon* Asset = Item->ClothingAsset.Get())
+		if(const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))
 		{
 			if(Asset->GetNumLods() > 1)
 			{
@@ -600,7 +601,7 @@ private:
 			{
 				if (FPointWeightMap* Mask = Item->GetMask())
 				{
-					if (UClothingAssetCommon* const ClothingAsset = AssetSelectorPtr.Pin()->GetSelectedAsset().Get())
+					if (UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(AssetSelectorPtr.Pin()->GetSelectedAsset().Get()))
 					{
 						const int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
 						if (ClothingAsset->LodData.IsValidIndex(LOD))
@@ -656,7 +657,7 @@ private:
 	{
 		if (AssetSelectorPtr.IsValid() && Item.IsValid())
 		{
-			if (const UClothingAssetCommon* const ClothingAsset = AssetSelectorPtr.Pin()->GetSelectedAsset().Get())
+			if (const UClothingAssetCommon* const ClothingAsset = Cast<const UClothingAssetCommon>(AssetSelectorPtr.Pin()->GetSelectedAsset().Get()))
 			{
 				const int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
 				if (ClothingAsset->LodData.IsValidIndex(LOD))
@@ -685,13 +686,15 @@ private:
 	{
 		if (AssetSelectorPtr.IsValid())
 		{
-			UClothingAssetCommon* ClothingAsset = AssetSelectorPtr.Pin()->GetSelectedAsset().Get();
-			int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
-			FPointWeightMap* Mask = Item->GetMask();
+			if (UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(AssetSelectorPtr.Pin()->GetSelectedAsset().Get()))
+			{
+				const int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
+				FPointWeightMap* const Mask = Item->GetMask();
 
-			TSharedRef<SWidget> Widget = SNew(SCopyVertexColorSettingsPanel, ClothingAsset, LOD, Mask);
+				const TSharedRef<SWidget> Widget = SNew(SCopyVertexColorSettingsPanel, ClothingAsset, LOD, Mask);
 
-			Builder.AddWidget(Widget, FText::GetEmpty(), true, false);
+				Builder.AddWidget(Widget, FText::GetEmpty(), true, false);
+			}
 		}
 	}
 
@@ -825,11 +828,9 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 				SAssignNew(AssetHeaderBox, SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.Padding(10.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("AssetExpander_Title", "Clothing Data"))
-					.TransformPolicy(ETextTransformPolicy::ToUpper)
 					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
 				]
@@ -842,7 +843,7 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 					SNew(SPositiveActionButton)
 					.Text(LOCTEXT("CopyClothingFromMeshText_TEXT", "Add Clothing"))
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-					.ToolTipText(LOCTEXT("CopyClothingFromMeshText_TOOLTIP", "Copy Clothing from SkeletalMesh"))
+					.ToolTipText(LOCTEXT("CopyClothingFromMeshText_TOOLTIP", "Create clothing data from another asset."))
 					.OnGetMenuContent(this, &SClothAssetSelector::OnGenerateSkeletalMeshPickerForClothCopy)
 				]
 
@@ -852,12 +853,14 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 				.HAlign(HAlign_Right)
 				[
 					SNew(SComboButton)
+					.Visibility_Lambda([this]() -> EVisibility { return CanSelectLod() ? EVisibility::Visible : EVisibility::Collapsed; })
 					.ForegroundColor(FSlateColor::UseStyle())
 					.OnGetMenuContent(this, &SClothAssetSelector::OnGetLodMenu)
 					.HasDownArrow(true)
 					.ButtonContent()
 					[
 						SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.Text(this, &SClothAssetSelector::GetLodButtonText)
 					]
 				]
@@ -883,6 +886,7 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 		.AutoHeight()
 		[
 			SNew(SExpandableArea)
+			.Visibility_Lambda([this]() -> EVisibility { return CanAddNewMask() ? EVisibility::Visible : EVisibility::Collapsed; })
 			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
 			.Padding(FMargin(0.f, 2.0f))
 			.HeaderContent()
@@ -890,11 +894,9 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 				SAssignNew(MaskHeaderBox, SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.Padding(10.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("MaskExpander_Title", "Masks"))
-					.TransformPolicy(ETextTransformPolicy::ToUpper)
 					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
 				]
@@ -952,6 +954,7 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 		.Padding(FMargin(0.0f, 0.0f, 0.0f, 1.0f))
 		[
 			SNew(SExpandableArea)
+			.Visibility_Lambda([this]() -> EVisibility { return CanEditDeformer() ? EVisibility::Visible : EVisibility::Collapsed; })
 			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
 			.Padding(FMargin(0.f, 2.0f))
 			.HeaderContent()
@@ -959,11 +962,9 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.Padding(10, 8, 0, 8)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("MeshSkinning_Title", "Mesh Skinning"))
-					.TransformPolicy(ETextTransformPolicy::ToUpper)
+					.Text(LOCTEXT("MeshProxyDeformer", "Mesh Proxy Deformer"))
 					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
 				]
@@ -988,6 +989,7 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 						SNew(STextBlock)
 						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 						.Text(LOCTEXT("MultipleInfluences", "Use Multiple Influences"))
+						.ToolTipText(LOCTEXT("MultipleInfluencesToolTip", "When enabled, use multiple triangles from the simulation mesh to deform the render section, instead of a single one."))
 					]
 
 					+ SVerticalBox::Slot()
@@ -996,17 +998,17 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 					[
 						SNew(STextBlock)
 						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-						.Text(LOCTEXT("CurrentRadius", "Kernel Radius"))
+						.Text(LOCTEXT("SearchRadius", "Search Radius"))
+						.ToolTipText(LOCTEXT("SearchRadiusToolTip", "The search radius around the render section vertices to look for all the influencing simulation triangles."))
 					]
 					
 					+ SVerticalBox::Slot()
-					.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-					.AutoHeight()
+					.Padding(16.0f, 2.0f, 0.0f, 2.0f)
 					[
 						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFontBold())
-						.Text(LOCTEXT("SmoothTransition", "Smooth Transition From Skin to Cloth"))
-						.ShadowOffset(FVector2D(1, 1))
+						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+						.Text(LOCTEXT("SmoothTransition", "Smooth Transition"))
+						.ToolTipText(LOCTEXT("SmoothTransitionToolTip", "Whether to enable smooth transitions between kinematic and dynamic simulation triangles deforming the render section."))
 					]
 				]
 
@@ -1042,8 +1044,8 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 					]
 					
 					+ SVerticalBox::Slot()
-					.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-					.AutoHeight()
+					.VAlign(VAlign_Center)
+					.Padding(12.0f, 4.0f, 0.0f, 4.0f)
 					[
 						SNew(SCheckBox)
 						.IsChecked(this, &SClothAssetSelector::GetCurrentSmoothTransition)
@@ -1051,7 +1053,6 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 						.IsEnabled(this, &SClothAssetSelector::IsValidClothLodSelected)
 					]
 				]
-
 			]
 		]
 	];
@@ -1060,22 +1061,20 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 	RefreshMaskList();
 }
 
-
 TOptional<float> SClothAssetSelector::GetCurrentKernelRadius() const
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		return LodData.SkinningKernelRadius;
 	}
-
 	return TOptional<float>();
 }
 
 void SClothAssetSelector::OnCurrentKernelRadiusChanged(float InValue)
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1085,7 +1084,7 @@ void SClothAssetSelector::OnCurrentKernelRadiusChanged(float InValue)
 
 void SClothAssetSelector::OnCurrentKernelRadiusCommitted(float InValue, ETextCommit::Type CommitType)
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1107,7 +1106,7 @@ bool SClothAssetSelector::CurrentKernelRadiusIsEnabled() const
 
 ECheckBoxState SClothAssetSelector::GetCurrentUseMultipleInfluences() const
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1124,7 +1123,7 @@ void SClothAssetSelector::OnCurrentUseMultipleInfluencesChanged(ECheckBoxState I
 		return;
 	}
 
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1142,7 +1141,7 @@ void SClothAssetSelector::OnCurrentUseMultipleInfluencesChanged(ECheckBoxState I
 
 ECheckBoxState SClothAssetSelector::GetCurrentSmoothTransition() const
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if (Asset && Asset->IsValidLod(SelectedLod))
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1160,8 +1159,8 @@ void SClothAssetSelector::OnCurrentSmoothTransitionChanged(ECheckBoxState InValu
 		return;
 	}
 
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
-	if (Asset && Asset->IsValidLod(SelectedLod))
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	if (Asset &&Asset->IsValidLod(SelectedLod))
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		LodData.bSmoothTransition = (InValue == ECheckBoxState::Checked);
@@ -1177,12 +1176,11 @@ void SClothAssetSelector::OnCurrentSmoothTransitionChanged(ECheckBoxState InValu
 
 bool SClothAssetSelector::IsValidClothLodSelected() const
 {
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	return (Asset && Asset->IsValidLod(SelectedLod));
 }
 
-
-TWeakObjectPtr<UClothingAssetCommon> SClothAssetSelector::GetSelectedAsset() const
+TWeakObjectPtr<UClothingAssetBase> SClothAssetSelector::GetSelectedAsset() const
 {
 	return SelectedAsset;
 	
@@ -1239,12 +1237,28 @@ void SClothAssetSelector::OnCopyClothingAssetSelected(const FAssetData& AssetDat
 
 TSharedRef<SWidget> SClothAssetSelector::OnGenerateSkeletalMeshPickerForClothCopy()
 {
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	FClothingSystemEditorInterfaceModule& ClothingEditorModule = FModuleManager::LoadModuleChecked<FClothingSystemEditorInterfaceModule>("ClothingSystemEditorInterface");
 
 	FAssetPickerConfig AssetPickerConfig;
-	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
 	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SClothAssetSelector::OnCopyClothingAssetSelected);
-	AssetPickerConfig.bAllowNullSelection = true;
+	AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda(
+		[this, &ClothingEditorModule](const FAssetData& AssetData)
+		{
+			const FSoftClassPath SoftClassPath(AssetData.AssetClassPath.ToString());
+			if (UClass* const ResolvedClass = SoftClassPath.ResolveClass())
+			{
+				for (const UClothingAssetFactoryBase* const ClothingAssetFactory : ClothingEditorModule.GetClothingAssetFactories())
+				{
+					if (ResolvedClass->IsChildOf(ClothingAssetFactory->GetSupportedSourceAssetType()))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		});
+	AssetPickerConfig.bAllowNullSelection = false;
 	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 	AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
 	AssetPickerConfig.bShowBottomToolbar = false;
@@ -1272,13 +1286,23 @@ EVisibility SClothAssetSelector::GetMaskHeaderButtonTextVisibility() const
 	return bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
+bool SClothAssetSelector::CanSelectLod() const
+{
+	return Cast<const UClothingAssetCommon>(SelectedAsset.Get()) != nullptr;
+}
+
+bool SClothAssetSelector::CanEditDeformer() const
+{
+	return Cast<const UClothingAssetCommon>(SelectedAsset.Get()) != nullptr;
+}
+
 TSharedRef<SWidget> SClothAssetSelector::OnGetLodMenu()
 {
 	FMenuBuilder Builder(true, nullptr);
 
 	int32 NumLods = 0;
 
-	if(UClothingAssetCommon* CurrAsset = SelectedAsset.Get())
+	if(const UClothingAssetCommon* const CurrAsset = Cast<UClothingAssetCommon>(SelectedAsset.Get()))
 	{
 		NumLods = CurrAsset->GetNumLods();
 	}
@@ -1316,7 +1340,7 @@ FText SClothAssetSelector::GetLodButtonText() const
 
 TSharedRef<ITableRow> SClothAssetSelector::OnGenerateWidgetForClothingAssetItem(TSharedPtr<FClothingAssetListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	if(UClothingAssetCommon* Asset = InItem->ClothingAsset.Get())
+	if(InItem.IsValid() && InItem->ClothingAsset.Get())
 	{
 		return SNew(SAssetListRow, OwnerTable, InItem)
 			.OnInvalidateList(this, &SClothAssetSelector::OnRefresh);
@@ -1366,7 +1390,7 @@ void SClothAssetSelector::OnMaskSelectionChanged(TSharedPtr<FClothingMaskListIte
 
 FReply SClothAssetSelector::AddNewMask()
 {
-	if(UClothingAssetCommon* Asset = SelectedAsset.Get())
+	if(UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get()))
 	{
 		if(Asset->LodData.IsValidIndex(SelectedLod))
 		{
@@ -1390,7 +1414,7 @@ FReply SClothAssetSelector::AddNewMask()
 
 bool SClothAssetSelector::CanAddNewMask() const
 {
-	return SelectedAsset.Get() != nullptr;
+	return Cast<const UClothingAssetCommon>(SelectedAsset.Get()) != nullptr;
 }
 
 void SClothAssetSelector::OnRefresh()
@@ -1401,7 +1425,7 @@ void SClothAssetSelector::OnRefresh()
 
 void SClothAssetSelector::RefreshAssetList()
 {
-	UClothingAssetCommon* CurrSelectedAsset = nullptr;
+	UClothingAssetBase* CurrSelectedAsset = nullptr;
 	int32 SelectedItem = INDEX_NONE;
 
 	if(AssetList.IsValid())
@@ -1419,15 +1443,13 @@ void SClothAssetSelector::RefreshAssetList()
 
 	for(UClothingAssetBase* Asset : Mesh->GetMeshClothingAssets())
 	{
-		UClothingAssetCommon* ConcreteAsset = Cast<UClothingAssetCommon>(Asset);
-
 		TSharedPtr<FClothingAssetListItem> Entry = MakeShareable(new FClothingAssetListItem);
 
-		Entry->ClothingAsset = ConcreteAsset;
+		Entry->ClothingAsset = Asset;
 
 		AssetListItems.Add(Entry);
 
-		if(ConcreteAsset == CurrSelectedAsset)
+		if(Asset == CurrSelectedAsset)
 		{
 			SelectedItem = AssetListItems.Num() - 1;
 		}
@@ -1471,7 +1493,7 @@ void SClothAssetSelector::RefreshMaskList()
 
 	MaskListItems.Empty();
 
-	UClothingAssetCommon* Asset = SelectedAsset.Get();
+	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
 	if(Asset && Asset->IsValidLod(SelectedLod))
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
@@ -1480,7 +1502,7 @@ void SClothAssetSelector::RefreshMaskList()
 		for(int32 Index = 0; Index < NumMasks; ++Index)
 		{
 			TSharedPtr<FClothingMaskListItem> NewItem = MakeShareable(new FClothingMaskListItem);
-			NewItem->ClothingAsset = SelectedAsset;
+			NewItem->ClothingAsset = Asset;
 			NewItem->LodIndex = SelectedLod;
 			NewItem->MaskIndex = Index;
 			MaskListItems.Add(NewItem);
@@ -1519,14 +1541,14 @@ void SClothAssetSelector::OnClothingLodSelected(int32 InNewLod)
 		//ClothPainterSettings->OnAssetSelectionChanged.Broadcast(SelectedAsset.Get(), SelectedLod, SelectedMask);
 	}
 
-	if(SelectedAsset.IsValid())
+	if(const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get()))
 	{
 		SetSelectedLod(InNewLod);
 
 		int32 NewMaskSelection = INDEX_NONE;
-		if(SelectedAsset->LodData.IsValidIndex(SelectedLod))
+		if(Asset->LodData.IsValidIndex(SelectedLod))
 		{
-			const FClothLODDataCommon& LodData = SelectedAsset->LodData[SelectedLod];
+			const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 
 			if(LodData.PointWeightMaps.Num() > 0)
 			{
@@ -1538,36 +1560,34 @@ void SClothAssetSelector::OnClothingLodSelected(int32 InNewLod)
 	}
 }
 
-void SClothAssetSelector::SetSelectedAsset(TWeakObjectPtr<UClothingAssetCommon> InSelectedAsset)
+void SClothAssetSelector::SetSelectedAsset(TWeakObjectPtr<UClothingAssetBase> InSelectedAsset)
 {
 	SelectedAsset = InSelectedAsset;
 
 	RefreshMaskList();
 
-	if(UClothingAssetCommon* NewAsset = SelectedAsset.Get())
+	const UClothingAssetCommon* const NewAsset = Cast<const UClothingAssetCommon>(SelectedAsset.Get());
+	if(NewAsset && NewAsset->GetNumLods() > 0)
 	{
-		if(NewAsset->GetNumLods() > 0)
-		{
-			SetSelectedLod(0);
+		SetSelectedLod(0);
 
-			const FClothLODDataCommon& LodData = NewAsset->LodData[SelectedLod];
-			if(LodData.PointWeightMaps.Num() > 0)
-			{
-				SetSelectedMask(0);
-			}
-			else
-			{
-				SetSelectedMask(INDEX_NONE);
-			}
+		const FClothLODDataCommon& LodData = NewAsset->LodData[SelectedLod];
+		if(LodData.PointWeightMaps.Num() > 0)
+		{
+			SetSelectedMask(0);
 		}
 		else
 		{
-			SetSelectedLod(INDEX_NONE);
 			SetSelectedMask(INDEX_NONE);
 		}
-
-		OnSelectionChanged.ExecuteIfBound(SelectedAsset, SelectedLod, SelectedMask);
 	}
+	else
+	{
+		SetSelectedLod(INDEX_NONE);
+		SetSelectedMask(INDEX_NONE);
+	}
+
+	OnSelectionChanged.ExecuteIfBound(SelectedAsset, SelectedLod, SelectedMask);
 }
 
 void SClothAssetSelector::SetSelectedLod(int32 InLodIndex, bool bRefreshMasks /*= true*/)

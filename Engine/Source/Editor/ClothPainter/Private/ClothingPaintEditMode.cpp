@@ -107,10 +107,12 @@ void FClothingPaintEditMode::Exit()
 			{
 				for(UClothingAssetBase* AssetBase : SkelMesh->GetMeshClothingAssets())
 				{
-					UClothingAssetCommon* ConcreteAsset = CastChecked<UClothingAssetCommon>(AssetBase);
-					constexpr bool bUpdateFixedVertData = true;
-					constexpr bool bInvalidateDerivedDataCache = true;
-					ConcreteAsset->ApplyParameterMasks(bUpdateFixedVertData, bInvalidateDerivedDataCache);
+					if (UClothingAssetCommon* const ConcreteAsset = Cast<UClothingAssetCommon>(AssetBase))
+					{
+						constexpr bool bUpdateFixedVertData = true;
+						constexpr bool bInvalidateDerivedDataCache = true;
+						ConcreteAsset->ApplyParameterMasks(bUpdateFixedVertData, bInvalidateDerivedDataCache);
+					}
 				}
 			}
 

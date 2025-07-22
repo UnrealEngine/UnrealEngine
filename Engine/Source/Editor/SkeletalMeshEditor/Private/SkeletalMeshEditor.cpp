@@ -703,38 +703,47 @@ void FSkeletalMeshEditor::OnRemoveSectionFromLodAndBelowMenuItemClicked(int32 Lo
 
 void FSkeletalMeshEditor::FillApplyClothingAssetMenu(FMenuBuilder& MenuBuilder, int32 InLodIndex, int32 InSectionIndex)
 {
-	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
-
-	// Nothing to fill
-	if(!Mesh)
+	if (const USkeletalMesh* const Mesh = GetPersonaToolkit()->GetPreviewMesh())
 	{
-		return;
-	}
-
-	MenuBuilder.BeginSection(TEXT("ApplyClothingMenu"), LOCTEXT("ApplyClothingMenuHeader", "Available Assets"));
-	{
-		for(UClothingAssetBase* BaseAsset : Mesh->GetMeshClothingAssets())
+		MenuBuilder.BeginSection(TEXT("ApplyClothingMenu"), LOCTEXT("ApplyClothingMenuHeader", "Available Assets"));
 		{
-			UClothingAssetCommon* ClothAsset = CastChecked<UClothingAssetCommon>(BaseAsset);
-
-			FUIAction Action;
-			Action.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FSkeletalMeshEditor::CanApplyClothing, InLodIndex, InSectionIndex);
-
-			const int32 NumClothLods = ClothAsset->GetNumLods();
-			for(int32 ClothLodIndex = 0; ClothLodIndex < NumClothLods; ++ClothLodIndex)
+			for (UClothingAssetBase* const Asset : Mesh->GetMeshClothingAssets())
 			{
-				Action.ExecuteAction = FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::OnApplyClothingAssetClicked, BaseAsset, InLodIndex, InSectionIndex, ClothLodIndex);
+				if (Asset)  // Asset could be null if the relevant plugin isn't loaded
+				{
+					FUIAction Action;
+					Action.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FSkeletalMeshEditor::CanApplyClothing, InLodIndex, InSectionIndex);
 
-				MenuBuilder.AddMenuEntry(
-					FText::Format(LOCTEXT("ApplyClothingMenuItem", "{0} - LOD{1}"), FText::FromString(ClothAsset->GetName()), FText::AsNumber(ClothLodIndex)),
-					LOCTEXT("ApplyClothingMenuItem_ToolTip", "Apply this clothing asset to the selected mesh LOD and section"),
-					FSlateIcon(),
-					Action
-					);
+					if (const UClothingAssetCommon* const AssetCommon = Cast<UClothingAssetCommon>(Asset))
+					{
+						const int32 NumClothLods = AssetCommon->GetNumLods();
+						for (int32 ClothLodIndex = 0; ClothLodIndex < NumClothLods; ++ClothLodIndex)
+						{
+							Action.ExecuteAction = FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::OnApplyClothingAssetClicked, Asset, InLodIndex, InSectionIndex, ClothLodIndex);
+
+							MenuBuilder.AddMenuEntry(
+								FText::Format(LOCTEXT("ApplyClothingMenuItem", "{0} - LOD{1}"), FText::FromString(Asset->GetName()), FText::AsNumber(ClothLodIndex)),
+								LOCTEXT("ApplyClothingMenuItem_ToolTip", "Apply this clothing data to the selected mesh LOD and section"),
+								FSlateIcon(),
+								Action);
+						}
+					}
+					else
+					{
+						const int32 ClothLodIndex = InLodIndex;  // Use the same LOD as the cloth for all other types of clothing data
+						Action.ExecuteAction = FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::OnApplyClothingAssetClicked, Asset, InLodIndex, InSectionIndex, ClothLodIndex);
+
+						MenuBuilder.AddMenuEntry(
+							FText::FromString(Asset->GetName()),
+							LOCTEXT("ApplyClothingMenuItem_ToolTip", "Apply this clothing data to the selected mesh LOD and section"),
+							FSlateIcon(),
+							Action);
+					}
+				}
 			}
 		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
 }
 
 void FSkeletalMeshEditor::FillCreateClothingMenu(FMenuBuilder& MenuBuilder, int32 InLodIndex, int32 InSectionIndex)
@@ -966,9 +975,9 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 			OriginalSectionData.ClothingData.AssetGuid = FGuid();
 			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
 		};
-		if (UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(InAsset))
+		if (InAsset)
 		{
-			ClothingAsset->Modify();
+			InAsset->Modify();
 
 			// Look for a currently bound asset an unbind it if necessary first
 			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
@@ -978,13 +987,13 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 				ClearOriginalSectionUserData();
 			}
 
-			if (ClothingAsset->BindToSkeletalMesh(Mesh, InLodIndex, InSectionIndex, InClothingLod))
+			if (InAsset->BindToSkeletalMesh(Mesh, InLodIndex, InSectionIndex, InClothingLod))
 			{
 				//Successful bind so set the SectionUserData
 				int32 AssetIndex = INDEX_NONE;
-				check(Mesh->GetMeshClothingAssets().Find(ClothingAsset, AssetIndex));
+				verify(Mesh->GetMeshClothingAssets().Find(InAsset, AssetIndex));
 				OriginalSectionData.CorrespondClothAssetIndex = static_cast<int16>(AssetIndex);
-				OriginalSectionData.ClothingData.AssetGuid = ClothingAsset->GetAssetGuid();
+				OriginalSectionData.ClothingData.AssetGuid = InAsset->GetAssetGuid();
 				OriginalSectionData.ClothingData.AssetLodIndex = InClothingLod;
 			}
 		}

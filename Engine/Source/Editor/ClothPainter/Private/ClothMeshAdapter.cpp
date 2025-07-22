@@ -214,22 +214,24 @@ void FClothMeshPaintAdapter::SetSelectedClothingAsset(const FGuid& InAssetGuid, 
 	{
 		for(UClothingAssetBase* Asset : ReferencedSkeletalMesh->GetMeshClothingAssets())
 		{
-			UClothingAssetCommon* ConcreteAsset = CastChecked<UClothingAssetCommon>(Asset);
-			if(ConcreteAsset->GetAssetGuid() == InAssetGuid)
+			if(const UClothingAssetCommon* const ConcreteAsset = Cast<const UClothingAssetCommon>(Asset))
 			{
-				if(ConcreteAsset->IsValidLod(InAssetLod))
+				if(ConcreteAsset->GetAssetGuid() == InAssetGuid)
 				{
-					FClothLODDataCommon& LodData = ConcreteAsset->LodData[InAssetLod];
-
-					if(LodData.PointWeightMaps.IsValidIndex(InMaskIndex))
+					if(ConcreteAsset->IsValidLod(InAssetLod))
 					{
-						PaintingClothLODIndex = InAssetLod;
-						PaintingClothMaskIndex = InMaskIndex;
-						SelectedAsset = Asset;
-					}
-				}
+						const FClothLODDataCommon& LodData = ConcreteAsset->LodData[InAssetLod];
 
-				break;
+						if(LodData.PointWeightMaps.IsValidIndex(InMaskIndex))
+						{
+							PaintingClothLODIndex = InAssetLod;
+							PaintingClothMaskIndex = InMaskIndex;
+							SelectedAsset = Asset;
+						}
+					}
+
+					break;
+				}
 			}
 		}
 	}
@@ -263,13 +265,12 @@ bool FClothMeshPaintAdapter::InitializeVertexData()
 	MeshVertices.Empty();
 	MeshIndices.Empty();
 
-	if (SelectedAsset)
+	if (UClothingAssetCommon* const ConcreteAsset = Cast<UClothingAssetCommon>(SelectedAsset))
 	{
-		if(UDebugSkelMeshComponent* DebugComponent = Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent))
+		if(const UDebugSkelMeshComponent* const DebugComponent = Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent))
 		{
 			if(DebugComponent->SkinnedSelectedClothingPositions.Num() > 0)
 			{
-				UClothingAssetCommon* const ConcreteAsset = CastChecked<UClothingAssetCommon>(SelectedAsset);
 				if (ConcreteAsset->LodData.IsValidIndex(PaintingClothLODIndex))
 				{
 					const FClothLODDataCommon& LODData = ConcreteAsset->LodData[PaintingClothLODIndex];
@@ -334,9 +335,10 @@ FPointWeightMap* FClothMeshPaintAdapter::GetCurrentMask() const
 {
 	if(HasValidSelection())
 	{
-		UClothingAssetCommon* ConcreteAsset = CastChecked<UClothingAssetCommon>(SelectedAsset);
-
-		return &ConcreteAsset->LodData[PaintingClothLODIndex].PointWeightMaps[PaintingClothMaskIndex];
+		if(UClothingAssetCommon* const ConcreteAsset = Cast<UClothingAssetCommon>(SelectedAsset))
+		{
+			return &ConcreteAsset->LodData[PaintingClothLODIndex].PointWeightMaps[PaintingClothMaskIndex];
+		}
 	}
 
 	return nullptr;
@@ -344,10 +346,8 @@ FPointWeightMap* FClothMeshPaintAdapter::GetCurrentMask() const
 
 bool FClothMeshPaintAdapter::HasValidSelection() const
 {
-	if(SelectedAsset)
+	if(const UClothingAssetCommon* const ConcreteAsset = Cast<UClothingAssetCommon>(SelectedAsset))
 	{
-		UClothingAssetCommon* ConcreteAsset = Cast<UClothingAssetCommon>(SelectedAsset);
-
 		// Only valid selection if we have a valid asset, asset LOD and a mask
 		if(ConcreteAsset->LodData.IsValidIndex(PaintingClothLODIndex) &&
 			ConcreteAsset->LodData[PaintingClothLODIndex].PointWeightMaps.IsValidIndex(PaintingClothMaskIndex))

@@ -6765,8 +6765,8 @@ void FPersonaMeshDetails::OnGenerateElementForClothingAsset( TSharedRef<IPropert
 	[
 		MakeClothingDetailsWidget(ElementIndex)
 	];	
-	
-	// Properties are now inside UClothingAssetCommon, so we just add a new inspector and handle everything through that
+
+	// Properties are now inside the clothing data, so we just add a new inspector and handle everything through that
 	FDetailWidgetRow& ClothPropRow = ChildrenBuilder.AddCustomRow(LOCTEXT("ClothingAsset_Search_Properties", "Properties"));
 
 	TSharedPtr<SKismetInspector> Inspector = nullptr;
@@ -6805,31 +6805,25 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 	TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(2.0f);
 
 	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
-	UClothingAssetBase* ClothingAsset = SkelMesh->GetMeshClothingAssets()[AssetIndex];
-	if (!ClothingAsset)
+
+	if (UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(SkelMesh->GetMeshClothingAssets()[AssetIndex]))
 	{
-		return Grid;
-	}
-
-
-	const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
-	const int32 NumLODs = ClothingAsset->GetNumLods();
-	int32 RowNumber = 0;
-	for(int32 LODIndex=0; LODIndex < NumLODs; LODIndex++)
-	{
-		Grid->AddSlot(0, RowNumber) // x, y
-		.HAlign(HAlign_Left)
-		[
-			SNew(STextBlock)
-			.Font(DetailFontInfo)
-			.Text(FText::Format(LOCTEXT("LODIndexLabel", "LOD {0}"), FText::AsNumber(LODIndex)))			
-		];
-
-		RowNumber++;
-
-		if (UClothingAssetCommon* Asset = Cast<UClothingAssetCommon>(ClothingAsset))
+		const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
+		const int32 NumLODs = ClothingAsset->GetNumLods();
+		int32 RowNumber = 0;
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
-			const FClothLODDataCommon& LodData = Asset->LodData[LODIndex];
+			Grid->AddSlot(0, RowNumber) // x, y
+				.HAlign(HAlign_Left)
+				[
+					SNew(STextBlock)
+					.Font(DetailFontInfo)
+					.Text(FText::Format(LOCTEXT("LODIndexLabel", "LOD {0}"), FText::AsNumber(LODIndex)))
+				];
+
+			++RowNumber;
+
+			const FClothLODDataCommon& LodData = ClothingAsset->LodData[LODIndex];
 			const FClothPhysicalMeshData& PhysMeshData = LodData.PhysicalMeshData;
 
 			Grid->AddSlot(0, RowNumber)
@@ -6837,7 +6831,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(LOCTEXT("SimulVertexCount", "Simul Verts"))
+					.Text(LOCTEXT("SimulVertexCount", "Simul Verts"))
 				];
 
 			Grid->AddSlot(0, RowNumber + 1)
@@ -6845,7 +6839,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(FText::AsNumber(PhysMeshData.Vertices.Num() - PhysMeshData.NumFixedVerts))
+					.Text(FText::AsNumber(PhysMeshData.Vertices.Num() - PhysMeshData.NumFixedVerts))
 				];
 
 			Grid->AddSlot(1, RowNumber)
@@ -6853,7 +6847,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(LOCTEXT("FixedVertexCount", "Fixed Verts"))
+					.Text(LOCTEXT("FixedVertexCount", "Fixed Verts"))
 				];
 
 			Grid->AddSlot(1, RowNumber + 1)
@@ -6861,7 +6855,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(FText::AsNumber(PhysMeshData.NumFixedVerts))
+					.Text(FText::AsNumber(PhysMeshData.NumFixedVerts))
 				];
 
 			Grid->AddSlot(2, RowNumber)
@@ -6869,7 +6863,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(LOCTEXT("TriangleCount", "Sim Triangles"))
+					.Text(LOCTEXT("TriangleCount", "Sim Triangles"))
 				];
 
 			Grid->AddSlot(2, RowNumber + 1)
@@ -6877,7 +6871,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(FText::AsNumber(PhysMeshData.Indices.Num() / 3))
+					.Text(FText::AsNumber(PhysMeshData.Indices.Num() / 3))
 				];
 
 			Grid->AddSlot(3, RowNumber)
@@ -6885,7 +6879,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(LOCTEXT("NumUsedBones", "Bones"))
+					.Text(LOCTEXT("NumUsedBones", "Bones"))
 				];
 
 			Grid->AddSlot(3, RowNumber + 1)
@@ -6893,15 +6887,10 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 				[
 					SNew(STextBlock)
 					.Font(DetailFontInfo)
-				.Text(FText::AsNumber(PhysMeshData.MaxBoneWeights))
+					.Text(FText::AsNumber(PhysMeshData.MaxBoneWeights))
 				];
 
 			RowNumber += 2;
-		}
-		else
-		{
-			// Unsupported asset type
-			check(false);
 		}
 	}
 
@@ -6966,15 +6955,26 @@ void FPersonaMeshDetails::UpdateClothingEntries()
 	const int32 NumClothingAssets = Mesh->GetMeshClothingAssets().Num();
 	for(int32 Idx = 0; Idx < NumClothingAssets; ++Idx)
 	{
-		if (UClothingAssetBase* ClothingAsset = Mesh->GetMeshClothingAssets()[Idx])
+		if (UClothingAssetBase* const ClothingAsset = Mesh->GetMeshClothingAssets()[Idx])
 		{
-			const int32 NumAssetLods = ClothingAsset->GetNumLods();
-			for (int32 AssetLodIndex = 0; AssetLodIndex < NumAssetLods; ++AssetLodIndex)
+			if (UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(ClothingAsset))
+			{
+				const int32 NumAssetLods = ClothingAssetCommon->GetNumLods();
+				for (int32 AssetLodIndex = 0; AssetLodIndex < NumAssetLods; ++AssetLodIndex)
+				{
+					TSharedPtr<FClothingEntry> NewEntry = MakeShared<FClothingEntry>();
+					NewEntry->Asset = ClothingAsset;
+					NewEntry->AssetIndex = Idx;
+					NewEntry->AssetLodIndex = AssetLodIndex;
+					NewClothingAssetEntries.Add(NewEntry);
+				}
+			}
+			else
 			{
 				TSharedPtr<FClothingEntry> NewEntry = MakeShared<FClothingEntry>();
 				NewEntry->Asset = ClothingAsset;
 				NewEntry->AssetIndex = Idx;
-				NewEntry->AssetLodIndex = AssetLodIndex;
+				NewEntry->AssetLodIndex = INDEX_NONE;
 				NewClothingAssetEntries.Add(NewEntry);
 			}
 		}
@@ -7000,12 +7000,14 @@ void FPersonaMeshDetails::OnClothingComboBoxOpening()
 
 TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateWidgetForClothingEntry(TSharedPtr<FClothingEntry> InEntry)
 {
-	UClothingAssetCommon* Asset = Cast<UClothingAssetCommon>(InEntry->Asset.Get());
+	const UClothingAssetBase* const Asset = Cast<UClothingAssetBase>(InEntry->Asset.Get());
 
 	FText EntryText;
 	if(Asset)
 	{
-		EntryText = FText::Format(LOCTEXT("ClothingAssetEntry_Name", "{0} - LOD{1}"), FText::FromString(Asset->GetName()), FText::AsNumber(InEntry->AssetLodIndex));
+		EntryText = (InEntry->AssetLodIndex != INDEX_NONE) ?
+			FText::Format(LOCTEXT("ClothingAssetEntry_Name", "{0} - LOD{1}"), FText::FromString(Asset->GetName()), FText::AsNumber(InEntry->AssetLodIndex)) : 
+			FText::FromString(Asset->GetName());
 	}
 	else
 	{
@@ -7018,16 +7020,25 @@ TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateWidgetForClothingEntry(TShare
 
 FText FPersonaMeshDetails::OnGetClothingComboText(int32 InLodIdx, int32 InSectionIdx) const
 {
-	USkeletalMesh* Mesh = GetPersonaToolkit()->GetMesh();
+	const USkeletalMesh* const Mesh = GetPersonaToolkit()->GetMesh();
 
-	if(Mesh && !Mesh->IsCompiling())
+	if (Mesh && !Mesh->IsCompiling())
 	{
-		UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx));
-
-		if(ClothingAsset && ClothingAsset->LodMap.IsValidIndex(InLodIdx))
+		if (const UClothingAssetBase* const ClothingAsset = Cast<const UClothingAssetBase>(Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx)))
 		{
-			const int32 ClothingLOD = ClothingAsset->LodMap[InLodIdx];
-			return FText::Format(LOCTEXT("ClothingAssetEntry_Name", "{0} - LOD{1}"), FText::FromString(ClothingAsset->GetName()), FText::AsNumber(ClothingLOD));
+			if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<const UClothingAssetCommon>(Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx)))
+			{
+				if (ClothingAssetCommon->LodMap.IsValidIndex(InLodIdx))
+				{
+					const int32 ClothingLOD = ClothingAssetCommon->LodMap[InLodIdx];
+					return FText::Format(LOCTEXT("ClothingAssetEntry_Name", "{0} - LOD{1}"), FText::FromString(ClothingAsset->GetName()), FText::AsNumber(ClothingLOD));
+				}
+			}
+			else
+			{
+				// Non ClothingAssetCommon clothing data cannot have a different LOD index to the section's LOD index, so just show the name
+				return FText::FromString(ClothingAsset->GetName());
+			}
 		}
 	}
 
@@ -7062,7 +7073,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			OriginalSectionData.ClothingData.AssetGuid = FGuid();
 			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
 		};
-		if (UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(InNewEntry->Asset.Get()))
+		if (UClothingAssetBase* const ClothingAsset = InNewEntry->Asset.Get())
 		{
 			ClothingAsset->Modify();
 
@@ -7087,10 +7098,11 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			{
 				//Successful bind so set the SectionUserData
 				int32 AssetIndex = INDEX_NONE;
-				check(Mesh->GetMeshClothingAssets().Find(ClothingAsset, AssetIndex));
+				verify(Mesh->GetMeshClothingAssets().Find(ClothingAsset, AssetIndex));
+				const int32 AssetLodIndex = InNewEntry->AssetLodIndex != INDEX_NONE ? InNewEntry->AssetLodIndex : InLodIdx;  //  Use the mesh LOD index if the asset type doesn't allow independent LOD setting
 				OriginalSectionData.CorrespondClothAssetIndex = static_cast<int16>(AssetIndex);
 				OriginalSectionData.ClothingData.AssetGuid = ClothingAsset->GetAssetGuid();
-				OriginalSectionData.ClothingData.AssetLodIndex = InNewEntry->AssetLodIndex;
+				OriginalSectionData.ClothingData.AssetLodIndex = AssetLodIndex;
 			}
 		}
 		else if (Mesh)
