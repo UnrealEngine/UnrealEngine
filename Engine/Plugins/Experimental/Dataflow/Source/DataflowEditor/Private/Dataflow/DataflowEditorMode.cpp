@@ -380,6 +380,12 @@ void UDataflowEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInter
 
 	// Temporarily disable wireframe render toggle switch on all nodes
 	SetWireframeRenderToggleEnabled(false);
+
+	// Force redraw
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+	{
+		ConstructionScenePtr->SetDirtyFlag();
+	}
 }
 
 void UDataflowEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)

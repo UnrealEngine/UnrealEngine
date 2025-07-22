@@ -131,6 +131,9 @@ public:
 	/** Return true if the preview scene is dirty */
 	bool IsSceneDirty() const {return bPreviewSceneDirty;}
 
+	/** Set the dirty flag */
+	void SetDirtyFlag() { bPreviewSceneDirty = true; }
+
 	/** Reset the dirty flag */
 	void ResetDirtyFlag() {bPreviewSceneDirty = false;}
 
