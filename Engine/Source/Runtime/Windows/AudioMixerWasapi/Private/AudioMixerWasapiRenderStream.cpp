@@ -185,16 +185,17 @@ namespace Audio
 		// The downmixing code assumes float audio buffers
 		check(InFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
 
-		MonoDownmixBuffer.Reset();
-		MonoDownmixBuffer.AddUninitialized(InNumFrames);
+		DownmixScratchBuffer.Reset();
+		DownmixScratchBuffer.AddUninitialized(InNumFrames);
 
 		MixdownGainsMap.Reset();
-		const float MonoDownmixGain = 1.0f / InNumInputChannels;
+
+		const float DownmixGain = 1.0f / InNumInputChannels;
 
 		// Gain values used when downmixing from input channel count to mono
 		for (int32 Index = 0; Index < InNumInputChannels; ++Index)
 		{
-			MixdownGainsMap.Add(MonoDownmixGain);
+			MixdownGainsMap.Add(DownmixGain);
 		}
 	}
 
