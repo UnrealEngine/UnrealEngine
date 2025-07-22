@@ -324,6 +324,11 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 {
 	FMediaProfileMediaItemDetailCustomization::CustomizeDetails(DetailBuilder);
 
+	// Hack to avoid the details builder separating out categories that only have advanced properties in them and putting them at the bottom.
+	// If there is any sort function provided, the builder lumps all categories together and sorts via their sort order. We don't need to manually
+	// adjust the sort order, but we do need the details builder to lump all categories together, hence the empty sort function
+	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap) { });
+	
 	MediaProfileEditor.Pin()->GetOnCaptureSettingsObjectChanged().AddSP(this, &FMediaProfileMediaOutputDetailCustomization::OnCaptureSettingsObjectChanged);
 	
 	TArray<TWeakObjectPtr<UObject>> Objects;

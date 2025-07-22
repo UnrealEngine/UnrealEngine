@@ -45,7 +45,7 @@ enum class EBlackmagicMediaOutputAudioBitDepth : uint8
  * @note	'Frame Buffer Pixel Format' must be set to at least 8 bits of alpha to enabled the Key.
  * @note	'Enable alpha channel support in post-processing' must be set to 'Allow through tonemapper' to enabled the Key.
  */
-UCLASS(BlueprintType, meta = (MediaIOCustomLayout = "Blackmagic"))
+UCLASS(BlueprintType, PrioritizeCategories=(Blackmagic, Output, Synchronization, Debug), meta = (MediaIOCustomLayout = "Blackmagic"))
 class BLACKMAGICMEDIAOUTPUT_API UBlackmagicMediaOutput : public UMediaOutput
 {
 	GENERATED_UCLASS_BODY()

@@ -49,7 +49,7 @@ enum class ENDIMediaOutputAudioSampleRate : uint32
  * Output information for a NDI media capture.
  * @note	'Frame Buffer Pixel Format' must be set to RGBA8
  */
-UCLASS(BlueprintType, meta = (MediaIOCustomLayout = "NDI"))
+UCLASS(BlueprintType, PrioritizeCategories=(Media, Audio, Output, Synchronization), meta = (MediaIOCustomLayout = "NDI"))
 class NDIMEDIA_API UNDIMediaOutput : public UMediaOutput
 {
 	GENERATED_BODY()
