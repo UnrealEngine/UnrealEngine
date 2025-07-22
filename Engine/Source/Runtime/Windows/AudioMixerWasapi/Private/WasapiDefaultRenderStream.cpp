@@ -91,11 +91,14 @@ namespace Audio
 	{
 		if (InBuffer && RenderBufferView.Num() >= InNumFrames)
 		{
-			check(InNumFrames == RenderStreamParams.NumFrames);
+			checkf(InNumFrames == RenderStreamParams.NumFrames, TEXT("InNumFrames = %d, RenderStreamParams.NumFrames = %d"), InNumFrames, RenderStreamParams.NumFrames);
 			const SIZE_T NumBytes = InNumFrames * AudioFormat.GetFrameSizeInBytes();
 
 			if (uint8* RenderBufferPtr = RenderBufferView.GetData())
 			{
+				// HardwareDeviceInfo is somewhat of a misnomer, HardwareDeviceInfo.NumChannels is the number of channels
+				// that the AudioMixer is requesting. AudioFormat is fetched from the hardware and represents the 
+				// actual number of output channels on the hardware device.
 				const int32 InputNumChannels = RenderStreamParams.HardwareDeviceInfo.NumChannels;
 				const int32 OutputNumChannels = AudioFormat.GetNumChannels();
 				
@@ -106,7 +109,7 @@ namespace Audio
 				}
 				else
 				{
-					check(OutputNumChannels == InputNumChannels);
+					checkf(OutputNumChannels == InputNumChannels, TEXT("OutputNumChannels = %d, InputNumChannels = %d"), OutputNumChannels, InputNumChannels);
 					FMemory::Memcpy(RenderBufferPtr, InBuffer, NumBytes);
 				}
 			}

@@ -132,9 +132,16 @@ namespace Audio
 			return false;
 		}
 
-		if (InParams.HardwareDeviceInfo.NumChannels != StreamFormat.GetNumChannels())
+		// HardwareDeviceInfo is somewhat of a misnomer, HardwareDeviceInfo.NumChannels is the number of channels
+		// that the AudioMixer is requesting. StreamFormat is fetched from the hardware and represents the 
+		// actual number of output channels on the hardware device.
+		const int32 AudioMixerNumChannels = InParams.HardwareDeviceInfo.NumChannels;
+		const int32 RenderStreamHardwareChannels = StreamFormat.GetNumChannels();
+		UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRenderStream::InitializeHardware audio mixer requested num channels: %d, Wasapi render stream hardware supports num channels: %d"), AudioMixerNumChannels, RenderStreamHardwareChannels);
+
+		if (AudioMixerNumChannels != RenderStreamHardwareChannels)
 		{
-			InitializeDownmixBuffers(InParams.HardwareDeviceInfo.NumChannels, InParams.NumFrames, StreamFormat);
+			InitializeDownmixBuffers(AudioMixerNumChannels, InParams.NumFrames, StreamFormat);
 		}
 		
 		AudioClient = MoveTemp(TempAudioClient);
@@ -173,6 +180,8 @@ namespace Audio
 
 	void FAudioMixerWasapiRenderStream::InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InFormat)
 	{
+		UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRenderStream: Initializing mono downmix buffer"));
+
 		// The downmixing code assumes float audio buffers
 		check(InFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
 
