@@ -15,6 +15,7 @@ class UFunction;
 class UObject;
 class USceneStateGeneratedClass;
 struct FSceneState;
+struct FSceneStateConduit;
 struct FSceneStateExecutionContext;
 struct FSceneStateMachine;
 struct FSceneStateMachineInstance;
@@ -63,6 +64,9 @@ private:
 
 	/** Calls the evaluation event (can return early if optimized away via the evaluation flags) */
 	bool ProcessEvaluationEvent(const UE::SceneState::FTransitionEvaluationParams& InParams) const;
+
+	/** If the transition target is a conduit, returns the pointer to such conduit */
+	const FSceneStateConduit* FindConduitTarget(const FSceneStateExecutionContext& InContext) const;
 
 	/** Bindings Batch where this Transition is target */
 	UPROPERTY()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Conduit/SceneStateConduit.h"
+#include "Conduit/SceneStateConduitInstance.h"
 #include "Conduit/SceneStateConduitLink.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateGeneratedClass.h"
@@ -31,6 +32,22 @@ void FSceneStateConduit::Link(const FSceneStateConduitLink& InConduitLink, UScen
 	}
 }
 
+void FSceneStateConduit::Setup(const FSceneStateExecutionContext& InContext) const
+{
+	FSceneStateConduitInstance* Instance = InContext.FindOrAddConduitInstance(*this);
+	if (!Instance || Instance->bInitialized)
+	{
+		return;
+	}
+
+	Instance->bInitialized = true;
+
+	for (const FSceneStateTransition& Transition : InContext.GetTransitions(*this))
+	{
+		Transition.Setup(InContext);
+	}
+}
+
 bool FSceneStateConduit::Evaluate(const UE::SceneState::FTransitionEvaluationParams& InParams) const
 {
 	// Early return if waiting for tasks to finish and there are still active tasks yet to finish
@@ -41,6 +58,11 @@ bool FSceneStateConduit::Evaluate(const UE::SceneState::FTransitionEvaluationPar
 	}
 
 	return ProcessEvaluationEvent(InParams);
+}
+
+void FSceneStateConduit::Exit(const FSceneStateExecutionContext& InContext) const
+{
+	InContext.RemoveConduitInstance(*this);
 }
 
 bool FSceneStateConduit::ProcessEvaluationEvent(const UE::SceneState::FTransitionEvaluationParams& InParams) const

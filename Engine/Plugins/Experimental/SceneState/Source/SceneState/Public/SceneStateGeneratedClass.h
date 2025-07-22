@@ -89,7 +89,7 @@ public:
 		return Transitions;
 	}
 
-	FInstancedPropertyBag GetTransitionParameter(uint16 InAbsoluteIndex) const;
+	FInstancedPropertyBag GetTransitionParameters(uint16 InAbsoluteIndex) const;
 
 	TConstArrayView<FSceneStateMachine> GetStateMachines() const
 	{

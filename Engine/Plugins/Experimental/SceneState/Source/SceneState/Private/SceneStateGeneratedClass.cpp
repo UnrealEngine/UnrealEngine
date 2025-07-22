@@ -50,7 +50,7 @@ const FSceneStateMachine* USceneStateGeneratedClass::FindStateMachine(const FGui
 	return nullptr;
 }
 
-FInstancedPropertyBag USceneStateGeneratedClass::GetTransitionParameter(uint16 InAbsoluteIndex) const
+FInstancedPropertyBag USceneStateGeneratedClass::GetTransitionParameters(uint16 InAbsoluteIndex) const
 {
 	return TransitionParameters.FindRef(InAbsoluteIndex);
 }

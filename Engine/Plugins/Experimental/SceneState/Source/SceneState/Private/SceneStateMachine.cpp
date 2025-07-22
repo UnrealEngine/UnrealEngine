@@ -5,6 +5,7 @@
 #include "SceneState.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateExecutionContext.h"
+#include "SceneStateExecutionScope.h"
 #include "SceneStateLog.h"
 #include "SceneStateMachineInstance.h"
 #include "SceneStateObject.h"
@@ -59,7 +60,12 @@ void FSceneStateMachine::Start(const FSceneStateExecutionContext& InContext) con
 	}
 
 	Instance->Status = EExecutionStatus::Running;
-	ActiveState->Enter(InContext);
+
+	{
+		const FExecutionScope ExecutionScope(InContext, *this);
+		ActiveState->Enter(InContext);
+	}
+
 	EvaluateStateTransitions(InContext, *Instance, *ActiveState);
 }
 
@@ -86,7 +92,10 @@ void FSceneStateMachine::Tick(const FSceneStateExecutionContext& InContext, floa
 		return;
 	}
 
-	ActiveState->Tick(InContext, InDeltaSeconds);
+	{
+		const FExecutionScope ExecutionScope(InContext, *this);
+		ActiveState->Tick(InContext, InDeltaSeconds);
+	}
 
 	EvaluateStateTransitions(InContext, *Instance, *ActiveState);
 }
@@ -127,6 +136,7 @@ void FSceneStateMachine::EvaluateStateTransitions(const FSceneStateExecutionCont
 				.SourceState = InActiveState
 			};
 
+		const FExecutionScope ExecutionScope(InContext, *this);
 		Transition = EvaluateTransitions(InContext.GetTransitions(InActiveState), EvaluationParams);
 	}
 
@@ -158,6 +168,7 @@ void FSceneStateMachine::EvaluateStateTransitions(const FSceneStateExecutionCont
 		return;
 	}
 
+	const FExecutionScope ExecutionScope(InContext, *this);
 	NewActiveState->Enter(InContext);
 }
 
@@ -245,6 +256,7 @@ void FSceneStateMachine::StopActiveState(const FSceneStateExecutionContext& InCo
 {
 	if (const FSceneState* ActiveState = InContext.GetActiveState(*this))
 	{
+		const UE::SceneState::FExecutionScope ExecutionScope(InContext, *this);
 		ActiveState->Exit(InContext);
 	}
 }

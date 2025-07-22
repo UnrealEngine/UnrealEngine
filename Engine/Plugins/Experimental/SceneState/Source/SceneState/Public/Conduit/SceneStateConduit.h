@@ -9,6 +9,7 @@
 
 class USceneStateGeneratedClass;
 struct FSceneStateConduitLink;
+struct FSceneStateExecutionContext;
 
 namespace UE::SceneState
 {
@@ -30,8 +31,14 @@ struct FSceneStateConduit
 	/** Called when the Generated Class is linking to cache the Event function and Result property */
 	void Link(const FSceneStateConduitLink& InConduitLink, USceneStateGeneratedClass* InGeneratedClass);
 
-	/** Called to evaluate this transition. Returns true if the transition should take place */
+	/** Called when a state that could evaluate this conduit has entered. Allocates and initializes the conduit instance */
+	void Setup(const FSceneStateExecutionContext& InContext) const;
+
+	/** Called to evaluate this conduit. Returns true if the conduit should take place */
 	bool Evaluate(const UE::SceneState::FTransitionEvaluationParams& InParams) const;
+
+	/** Called when the State has exited. Cleans up the conduit instance */
+	void Exit(const FSceneStateExecutionContext& InContext) const;
 
 	FSceneStateRange GetTransitionRange() const
 	{

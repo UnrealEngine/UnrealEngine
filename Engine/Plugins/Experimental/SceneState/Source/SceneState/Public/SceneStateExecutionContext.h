@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Conduit/SceneStateConduitInstance.h"
 #include "Containers/Array.h"
 #include "SceneStateExecutionContextHandle.h"
 #include "SceneStateInstance.h"
@@ -33,6 +34,7 @@ struct FSceneStateTransition;
 namespace UE::SceneState
 {
 	class FExecutionContextRegistry;
+	class FExecutionScope;
 }
 
 /**
@@ -138,6 +140,12 @@ struct FSceneStateExecutionContext
 	/** Returns the State Machine linked to the given id */
 	const FSceneStateMachine* GetStateMachine(const FGuid& InStateMachineId) const;
 
+	/** Returns the State Machine at the given absolute index */
+	const FSceneStateMachine* GetStateMachine(uint16 InAbsoluteIndex) const;
+
+	/** Returns the most relevant State Machine in the current scope, if any */
+	const FSceneStateMachine* GetContextStateMachine() const;
+
 	/** Returns the currently Active State within this context for the given State Machine */
 	const FSceneState* GetActiveState(const FSceneStateMachine& InStateMachine) const;
 
@@ -207,6 +215,12 @@ struct FSceneStateExecutionContext
 	/** Removes the transition instance of this context for the given transition */
 	void RemoveTransitionInstance(const FSceneStateTransition& InTransition) const;
 
+	/** Returns the conduit instance of this context for the given conduit, adding a new one if it's not found */
+	FSceneStateConduitInstance* FindOrAddConduitInstance(const FSceneStateConduit& InConduit) const;
+
+	/** Removes the conduit instance of this context for the given conduit */
+	void RemoveConduitInstance(const FSceneStateConduit& InConduit) const;
+
 private:
 	/** Retrieves the parent execution context if existing. Can be null */
 	const FSceneStateExecutionContext* FindParentContext() const;
@@ -219,6 +233,9 @@ private:
 
 	/** Retrieves the Absolute Index of a Transition in the Transitions array */
 	bool GetTransitionIndex(const FSceneStateTransition& InTransition, uint16& OutIndex) const;
+
+	/** Retrieves the Absolute Index of a Conduit in the Conduits array */
+	bool GetConduitIndex(const FSceneStateConduit& InConduit, uint16& OutIndex) const;
 
 	/** Root state object owning the Scene State Execution */
 	UPROPERTY()
@@ -249,6 +266,9 @@ private:
 	UPROPERTY()
 	mutable TMap<uint16, FSceneStateMachineInstance> StateMachineInstances;
 
+	/** Array of state machine absolute indices from outermost to innermost for this execution context */
+	mutable TArray<uint16, TInlineAllocator<4>> StateMachineExecutionStack;
+
 	/**
 	 * Map of the transition absolute index to its instance data
 	 * It's allocated when the state starts (along with the other exit transitions) and removed on state exit
@@ -256,9 +276,18 @@ private:
 	UPROPERTY()
 	mutable TMap<uint16, FSceneStateTransitionInstance> TransitionInstances;
 
+	/**
+	 * Map of the conduit absolute index to its instance data
+	 * It's allocated when a state that could evaluate the conduit starts and removed on state exit
+	 */
+	UPROPERTY()
+	mutable TMap<uint16, FSceneStateConduitInstance> ConduitInstances;
+
 	/** Context handle to the parent execution context. Can be invalid. */
 	UE::SceneState::FExecutionContextHandle ParentHandle;
 
 	/** Weak reference to the registry containing this context */
 	TWeakPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistryWeak;
+
+	friend class UE::SceneState::FExecutionScope;
 };

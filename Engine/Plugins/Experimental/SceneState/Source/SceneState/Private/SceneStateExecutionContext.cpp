@@ -288,7 +288,7 @@ FInstancedPropertyBag FSceneStateExecutionContext::GetTemplateTransitionParamete
 	uint16 TransitionIndex;
 	if (GetTransitionIndex(InTransition, TransitionIndex))
 	{
-		return GeneratedClass->GetTransitionParameter(TransitionIndex);
+		return GeneratedClass->GetTransitionParameters(TransitionIndex);
 	}
 	return FInstancedPropertyBag();
 }
@@ -371,6 +371,34 @@ const FSceneStateMachine* FSceneStateExecutionContext::GetStateMachine(const FGu
 		return GeneratedClass->FindStateMachine(InStateMachineId);
 	}
 	return nullptr;
+}
+
+const FSceneStateMachine* FSceneStateExecutionContext::GetStateMachine(uint16 InAbsoluteIndex) const
+{
+	if (!GeneratedClass)
+	{
+		return nullptr;
+	}
+
+	const TConstArrayView<FSceneStateMachine> StateMachinesView = GeneratedClass->GetStateMachines();
+
+	checkfSlow(StateMachinesView.IsValidIndex(InAbsoluteIndex)
+		, TEXT("[Context: %s] Absolute Index %d is out of bounds! (Total State Machine Count: %d)")
+		, *GetExecutionContextName()
+		, InAbsoluteIndex
+		, StateMachinesView.Num());
+
+	return &StateMachinesView[InAbsoluteIndex];
+}
+
+const FSceneStateMachine* FSceneStateExecutionContext::GetContextStateMachine() const
+{
+	if (StateMachineExecutionStack.IsEmpty() || !GeneratedClass)
+	{
+		return nullptr;
+	}
+
+	return GetStateMachine(StateMachineExecutionStack.Last());
 }
 
 const FSceneState* FSceneStateExecutionContext::GetActiveState(const FSceneStateMachine& InStateMachine) const
@@ -660,6 +688,25 @@ void FSceneStateExecutionContext::RemoveTransitionInstance(const FSceneStateTran
 	}
 }
 
+FSceneStateConduitInstance* FSceneStateExecutionContext::FindOrAddConduitInstance(const FSceneStateConduit& InConduit) const
+{
+	uint16 ConduitIndex;
+	if (GetConduitIndex(InConduit, /*out*/ConduitIndex))
+	{
+		return &ConduitInstances.FindOrAdd(ConduitIndex);
+	}
+	return nullptr;
+}
+
+void FSceneStateExecutionContext::RemoveConduitInstance(const FSceneStateConduit& InConduit) const
+{
+	uint16 ConduitIndex;
+	if (GetConduitIndex(InConduit, /*out*/ConduitIndex))
+	{
+		ConduitInstances.Remove(ConduitIndex);
+	}
+}
+
 const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContext() const
 {
 	if (TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry = ContextRegistryWeak.Pin())
@@ -702,6 +749,19 @@ bool FSceneStateExecutionContext::GetTransitionIndex(const FSceneStateTransition
 		TConstArrayView<FSceneStateTransition> TransitionsView = GeneratedClass->GetTransitions();
 		const int32 Index = static_cast<int32>(&InTransition - TransitionsView.GetData());
 		checkSlow(TransitionsView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
+		OutIndex = static_cast<uint16>(Index);
+		return true;
+	}
+	return false;
+}
+
+bool FSceneStateExecutionContext::GetConduitIndex(const FSceneStateConduit& InConduit, uint16& OutIndex) const
+{
+	if (GeneratedClass)
+	{
+		TConstArrayView<FSceneStateConduit> ConduitsView = GeneratedClass->GetConduits();
+		const int32 Index = static_cast<int32>(&InConduit - ConduitsView.GetData());
+		checkSlow(ConduitsView.IsValidIndex(Index) && Index >= 0 && Index <= TNumericLimits<uint16>::Max());
 		OutIndex = static_cast<uint16>(Index);
 		return true;
 	}

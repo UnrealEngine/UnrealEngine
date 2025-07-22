@@ -35,10 +35,19 @@ void FSceneStateTransition::Link(const FSceneStateTransitionLink& InTransitionLi
 
 void FSceneStateTransition::Setup(const FSceneStateExecutionContext& InContext) const
 {
-	if (FSceneStateTransitionInstance* Instance = InContext.FindOrAddTransitionInstance(*this))
+	FSceneStateTransitionInstance* Instance = InContext.FindOrAddTransitionInstance(*this);
+	if (!ensure(Instance))
 	{
-		Instance->Parameters = InContext.GetTemplateTransitionParameter(*this);
+		return;
 	}
+
+	Instance->Parameters = InContext.GetTemplateTransitionParameter(*this);
+
+	// Setup the conduit chaining this transition
+	// if (const FSceneStateConduit* Conduit = FindConduitTarget(InContext))
+	// {
+	// 	Conduit->Setup(InContext);
+	// }
 }
 
 bool FSceneStateTransition::Evaluate(const UE::SceneState::FTransitionEvaluationParams& InParams) const
@@ -62,6 +71,12 @@ bool FSceneStateTransition::Evaluate(const UE::SceneState::FTransitionEvaluation
 void FSceneStateTransition::Exit(const FSceneStateExecutionContext& InContext) const
 {
 	InContext.RemoveTransitionInstance(*this);
+
+	// Exit the conduit chaining this transition
+	if (const FSceneStateConduit* Conduit = FindConduitTarget(InContext))
+	{
+		Conduit->Exit(InContext);
+	}
 }
 
 bool FSceneStateTransition::ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateTransitionInstance& InInstance) const
@@ -142,17 +157,23 @@ bool FSceneStateTransition::ProcessEvaluationEvent(const UE::SceneState::FTransi
 	if (EvaluationEvent->NumParms != 0)
 	{
 		FSceneStateTransitionInstance* Instance = InParams.ExecutionContext.FindOrAddTransitionInstance(*this);
-		if (Instance && Instance->Parameters.IsValid())
+		if (!ensureMsgf(Instance && Instance->Parameters.IsValid()
+			, TEXT("Transition Instance Parameters is not valid. Transition evaluation event expects %d parameters.")
+			, EvaluationEvent->NumParms))
 		{
-			ApplyBindings(InParams.ExecutionContext, *Instance);
-
-			checkfSlow(EvaluationEvent->NumParms == Instance->Parameters.GetNumPropertiesInBag()
-				, TEXT("Unexpected parameter mismatch! Event Parameter Count: %d... Transition Parameter Count: %d")
-				, EvaluationEvent->NumParms
-				, Instance->Parameters.GetNumPropertiesInBag());
-
-			FunctionParams = Instance->Parameters.GetMutableValue().GetMemory();
+			return false;
 		}
+
+		if (!ensureMsgf(EvaluationEvent->NumParms == Instance->Parameters.GetNumPropertiesInBag()
+			, TEXT("Unexpected parameter mismatch! Event Parameter Count: %d... Transition Parameter Count: %d")
+			, EvaluationEvent->NumParms
+			, Instance->Parameters.GetNumPropertiesInBag()))
+		{
+			return false;
+		}
+
+		ApplyBindings(InParams.ExecutionContext, *Instance);
+		FunctionParams = Instance->Parameters.GetMutableValue().GetMemory();
 	}
 
 	USceneStateObject* RootState = InParams.ExecutionContext.GetRootState();
@@ -162,4 +183,27 @@ bool FSceneStateTransition::ProcessEvaluationEvent(const UE::SceneState::FTransi
 	const FSceneStateTransitionResult* Result = ResultProperty->ContainerPtrToValuePtr<FSceneStateTransitionResult>(RootState);
 	check(Result);
 	return Result->bCanTransition;
+}
+
+const FSceneStateConduit* FSceneStateTransition::FindConduitTarget(const FSceneStateExecutionContext& InContext) const
+{
+	if (Target.Type != ESceneStateTransitionTargetType::Conduit)
+	{
+		// Target isn't a conduit, skip
+		return nullptr;
+	}
+
+	const FSceneStateMachine* StateMachine = InContext.GetContextStateMachine();
+	if (!ensureMsgf(StateMachine, TEXT("Unexpectedly found no context state machine. Is this being directly called outside of a State Machine?")))
+	{
+		return nullptr;
+	}
+
+	const FSceneStateConduit* Conduit = InContext.GetConduit(*StateMachine, Target.Index);
+	if (!ensureMsgf(Conduit, TEXT("Unable to find conduit at target index %d. State Machine Conduit count: %d"), Target.Index, StateMachine->GetConduitRange().Count))
+	{
+		return nullptr;
+	}
+
+	return Conduit;
 }
