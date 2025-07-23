@@ -1275,7 +1275,7 @@ namespace uba
 
 						if (process.isRemote)
 							str.Append(L" [").Append(session.name).Append(']');
-						else if (process.cacheFetch)
+						else if (process.type == TraceView::ProcessType_CacheFetch)
 							str.Append(L" [cache]");
 						if (boxRect.left < 0)
 							str.Appendf(L"   %s", TimeToText(playTime - process.start, true).str);
@@ -2091,8 +2091,11 @@ namespace uba
 
 			logger.AddSpace(2);
 			logger.Info(L"  %ls", process.description.c_str());
-			logger.Info(L"  Host:        %ls", m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
-			logger.Info(L"  ProcessId:  %6u", process.id);
+			if (process.type != TraceView::ProcessType_Task)
+			{
+				logger.Info(L"  Host:        %ls", m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
+				logger.Info(L"  ProcessId:  %6u", process.id);
+			}
 			logger.Info(L"  Start:     %7ls (%ls)", TimeToText(process.start, true).str, GetWorldTime(process.start).data);
 			logger.Info(L"  Duration:  %7ls", TimeToText(duration, true).str);
 			if (!process.returnedReason.empty())
@@ -2145,7 +2148,7 @@ namespace uba
 				KernelStats kernelStats;
 				CacheFetchStats cacheStats;
 
-				if (process.cacheFetch)
+				if (process.type == TraceView::ProcessType_CacheFetch)
 				{
 					if (!process.returnedReason.empty())
 						logger.Info(L"  Cache:       Miss");
@@ -2510,7 +2513,7 @@ namespace uba
 			brush = m_processBrushes[selected].returned;
 		else if (!done)
 			brush = m_processBrushes[selected].inProgress;
-		else if (process.cacheFetch)
+		else if (process.type == TraceView::ProcessType_CacheFetch)
 			brush = m_processBrushes[selected].cacheFetch;
 		else if (process.exitCode == ProcessCancelExitCode)
 			brush = m_processBrushes[selected].returned;

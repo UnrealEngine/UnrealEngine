@@ -543,6 +543,29 @@ namespace uba
 		writer.WriteBytes(data, dataSize);
 	}
 
+	void Trace::TaskBegin(u32 processId, const StringView& description, const StringView& details, const Color& color)
+	{
+		BEGIN_TRACE_ENTRY(TaskBegin);
+		writer.Write7BitEncoded(processId);
+		writer.WriteString(description);
+		writer.WriteString(details);
+		writer.WriteU32(color);
+	}
+
+	void Trace::TaskHint(u32 processId, const StringView& hint)
+	{
+		BEGIN_TRACE_ENTRY(TaskHint);
+		writer.Write7BitEncoded(processId);
+		writer.WriteString(hint);
+	}
+
+	void Trace::TaskEnd(u32 processId, bool success)
+	{
+		BEGIN_TRACE_ENTRY(TaskEnd);
+		writer.Write7BitEncoded(processId);
+		writer.WriteBool(success);
+	}
+
 	TraceChannel::TraceChannel(Logger& logger) : m_logger(logger)
 	{
 	}

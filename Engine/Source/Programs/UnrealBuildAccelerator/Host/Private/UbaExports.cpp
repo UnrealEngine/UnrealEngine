@@ -597,6 +597,23 @@ extern "C"
 			server->SaveSnapshotOfTrace();
 	}
 
+	uba::u32 SessionServer_TaskBegin(uba::SessionServer* server, const uba::tchar* description, const uba::tchar* details, uba::u32 color)
+	{
+		uba::u32 taskId = server->CreateProcessId();
+		server->GetTrace().TaskBegin(taskId, uba::ToView(description), uba::ToView(details), color);
+		return taskId;
+	}
+
+	void SessionServer_TaskHint(uba::SessionServer* server, uba::u32 taskId, const uba::tchar* hint)
+	{
+		server->GetTrace().TaskHint(taskId, uba::ToView(hint));
+	}
+
+	void SessionServer_TaskEnd(uba::SessionServer* server, uba::u32 taskId, bool success)
+	{
+		server->GetTrace().TaskEnd(taskId, success);
+	}
+
 	void SessionServer_Destroy(uba::SessionServer* server)
 	{
 		if (server)

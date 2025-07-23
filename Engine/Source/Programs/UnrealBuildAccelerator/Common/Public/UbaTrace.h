@@ -62,6 +62,9 @@ namespace uba
 		UBA_TRACE_TYPE(WorkHint) \
 		UBA_TRACE_TYPE(DriveUpdate) \
 		UBA_TRACE_TYPE(CacheSummary) \
+		UBA_TRACE_TYPE(TaskBegin) \
+		UBA_TRACE_TYPE(TaskHint) \
+		UBA_TRACE_TYPE(TaskEnd) \
 
 	enum TraceType : u8
 	{
@@ -70,7 +73,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 45;
+	static constexpr u32 TraceVersion = 46;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	class Trace : public WorkTracker
@@ -114,6 +117,10 @@ namespace uba
 		void CacheBeginWrite(u32 processId);
 		void CacheEndWrite(u32 processId, bool success, const u8* data, u64 dataSize);
 		void CacheSummary(const u8* data, u64 dataSize);
+
+		void TaskBegin(u32 processId, const StringView& description, const StringView& details, const Color& color);
+		void TaskHint(u32 processId, const StringView& hint);
+		void TaskEnd(u32 processId, bool success);
 
 		// Writes the current state of the trace to the specified output file without stopping anything
 		bool Write(const tchar* writeFileName, bool writeSummary);

@@ -630,8 +630,7 @@ namespace uba
 		{
 			u32 sessionIndex = reader.ReadU32();
 			u32 id = reader.ReadU32();
-			StringBuffer<> desc;
-			reader.ReadString(desc);
+			TString desc = reader.ReadString();
 
 			TString breadcrumbs;
 			if (out.version >= 35)
@@ -663,7 +662,7 @@ namespace uba
 				}
 			}
 
-			ProcessBegin(out, sessionIndex, id, time, desc, breadcrumbs);
+			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs));
 			break;
 		}
 		case TraceType_ProcessExited:
@@ -1146,6 +1145,31 @@ namespace uba
 
 			break;
 		}
+		case TraceType_TaskBegin:
+		{
+			u32 id = u32(reader.Read7BitEncoded());
+			TString desc = reader.ReadString();
+			TString details = reader.ReadString();
+			u32 color =  reader.ReadU32();(void)color;
+			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details))->type = TraceView::ProcessType_Task;
+			break;
+		}
+		case TraceType_TaskHint:
+		{
+			u32 id = u32(reader.Read7BitEncoded());(void)id;
+			TString hint = reader.ReadString();
+			break;
+		}
+		case TraceType_TaskEnd:
+		{
+			u32 id = u32(reader.Read7BitEncoded());
+			bool success = reader.ReadBool();
+
+			u32 sessionIndex;
+			TraceView::Process& process = *ProcessEnd(out, sessionIndex, id, time);
+			process.exitCode = success ? 0 : -1;
+			break;
+		}
 		case TraceType_ProgressUpdate:
 		{
 			out.progressProcessesTotal = u32(reader.Read7BitEncoded());
@@ -1267,9 +1291,8 @@ namespace uba
 		case TraceType_CacheBeginFetch:
 		{
 			u32 id = u32(reader.Read7BitEncoded());
-			StringBuffer<> desc;
-			reader.ReadString(desc);
-			ProcessBegin(out, 0, id, time, desc, StringView())->cacheFetch = true;
+			TString desc = reader.ReadString();
+			ProcessBegin(out, 0, id, time, std::move(desc), {})->type = TraceView::ProcessType_CacheFetch;
 			break;
 		}
 		case TraceType_CacheEndFetch:
@@ -1463,7 +1486,7 @@ namespace uba
 		return nullptr;
 	}
 
-	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, const StringView& description, const StringView& breadcrumbs)
+	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs)
 	{
 		TraceView::Processor* processor = nullptr;
 		TraceView::Session& session = GetSession(out, sessionIndex);
@@ -1498,8 +1521,8 @@ namespace uba
 		++out.totalProcessActiveCount;
 
 		process.id = id;
-		process.description = description.data;
-		process.breadcrumbs = breadcrumbs.data;
+		process.description = std::move(description);
+		process.breadcrumbs = std::move(breadcrumbs);
 		process.start = time;
 		process.stop = ~u64(0);
 		process.exitCode = ~0u;

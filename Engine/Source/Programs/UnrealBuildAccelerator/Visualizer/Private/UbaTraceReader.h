@@ -13,6 +13,8 @@ namespace uba
 	class TraceView
 	{
 	public:
+		enum ProcessType : u8 { ProcessType_Normal, ProcessType_CacheFetch, ProcessType_Task };
+
 		struct Process
 		{
 			u32 id = 0;
@@ -24,8 +26,8 @@ namespace uba
 			TString breadcrumbs;
 			HBITMAP bitmap = 0;
 			u32 bitmapOffset = 0;
+			ProcessType type = ProcessType_Normal;
 			bool bitmapDirty = true;
-			bool cacheFetch = false;
 			bool isRemote = false;
 			bool isReuse = false;
 			u64 createFilesTime = 0;
@@ -229,7 +231,7 @@ namespace uba
 		TraceView::Session& GetSession(TraceView& out, u32 sessionIndex);
 		TraceView::Session* GetSession(TraceView& out, const Guid& clientUid);
 
-		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, const StringView& description, const StringView& breadcrumbs);
+		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs);
 		TraceView::Process* ProcessEnd(TraceView& out, u32& outSessionIndex, u32 id, u64 time);
 
 		UnorderedMap<u32, TraceView::ProcessLocation> m_activeProcesses;
