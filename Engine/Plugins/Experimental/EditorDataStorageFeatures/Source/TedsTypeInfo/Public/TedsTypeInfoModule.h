@@ -20,10 +20,13 @@ namespace UE::Editor::DataStorage::TypeInfo
 		TEDSTYPEINFO_API bool IsTedsTypeInfoIntegrationEnabled();
 
 		TEDSTYPEINFO_API void RefreshTypeInfo();
+		TEDSTYPEINFO_API void FlushTypeInfo();
+
+		void SetTypeInfoFactoryEnabled() { bTypeInfoFactoryEnabled = true; }
 
 	private:
-		void FlushTypeInfo();
 
+		bool bTypeInfoFactoryEnabled = false;
 		bool bDataStorageFeaturesEnabled = false;
 	};
 }

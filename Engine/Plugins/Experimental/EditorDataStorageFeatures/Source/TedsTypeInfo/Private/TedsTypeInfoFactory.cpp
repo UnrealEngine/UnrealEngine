@@ -8,6 +8,8 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 
+#include "TedsTypeInfoModule.h"
+
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -68,6 +70,15 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 			.Where()
 				.All<FTypeInfoRequiresHierarchyUpdateTag>()
 			.Compile());
+
+	// Populate our type info on register if our CVar is enabled
+	static const auto TedsTypeInfoEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.TypeInfoIntegration.Enable"));
+	if (TedsTypeInfoEnabledCVar && TedsTypeInfoEnabledCVar->GetBool())
+	{
+		RefreshAllTypeInfo();
+	}
+
+	TypeInfo::FTedsTypeInfoModule::GetChecked().SetTypeInfoFactoryEnabled();
 }
 
 UE::Editor::DataStorage::TableHandle UTypeInfoFactory::GetTypeTable() const

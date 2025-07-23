@@ -23,11 +23,11 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 					if (bIsEnabled)
 					{
-						Module.EnableTedsTypeInfoIntegration();
+						Module.RefreshTypeInfo();
 					}
 					else
 					{
-						Module.DisableTedsTypeInfoIntegration();
+						Module.FlushTypeInfo();
 					}
 				}));
 	}
@@ -39,10 +39,6 @@ namespace UE::Editor::DataStorage::TypeInfo
 		UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().AddLambda([this]()
 			{
 				bDataStorageFeaturesEnabled = true;
-				if (Private::CVarTEDSTypeInfoEnabled.GetValueOnGameThread())
-				{
-					EnableTedsTypeInfoIntegration();
-				}
 			});
 	}
 
@@ -63,22 +59,12 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 	void FTedsTypeInfoModule::EnableTedsTypeInfoIntegration()
 	{
-		if (!bDataStorageFeaturesEnabled)
-		{
-			return;
-		}
-
 		Private::CVarTEDSTypeInfoEnabled.AsVariable()->Set(true);
 		RefreshTypeInfo();
 	}
 
 	void FTedsTypeInfoModule::DisableTedsTypeInfoIntegration()
 	{
-		if (!bDataStorageFeaturesEnabled)
-		{
-			return;
-		}
-
 		FlushTypeInfo();
 		Private::CVarTEDSTypeInfoEnabled.AsVariable()->Set(false);
 	}
@@ -93,6 +79,11 @@ namespace UE::Editor::DataStorage::TypeInfo
 		using namespace UE::Editor::DataStorage;
 
 		if (!IsTedsTypeInfoIntegrationEnabled())
+		{
+			return;
+		}
+
+		if (!bDataStorageFeaturesEnabled || bTypeInfoFactoryEnabled)
 		{
 			return;
 		}
@@ -112,6 +103,11 @@ namespace UE::Editor::DataStorage::TypeInfo
 		using namespace UE::Editor::DataStorage;
 
 		if (!IsTedsTypeInfoIntegrationEnabled())
+		{
+			return;
+		}
+
+		if (!bDataStorageFeaturesEnabled || !bTypeInfoFactoryEnabled)
 		{
 			return;
 		}
