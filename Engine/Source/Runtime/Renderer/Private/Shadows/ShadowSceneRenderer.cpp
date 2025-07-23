@@ -626,7 +626,7 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 			}
 
 			const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = ClipmapInfo.Clipmap->GetCacheEntry();
-			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.Allocate(false, CacheEntry->ShadowMapEntries.Num());
+			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateDirectional(CacheEntry->ShadowMapEntries.Num());
 			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
 		}
 	}
@@ -635,7 +635,7 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 	for (const FLocalLightShadowFrameSetup& FrameSetup : LocalLights)
 	{
 		const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = FrameSetup.PerLightCacheEntry;
-		const int32 NextVirtualShadowMapId = VirtualShadowMapArray.Allocate(CacheEntry->bIsDistantLight, CacheEntry->ShadowMapEntries.Num());
+		const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateLocal(CacheEntry->bIsDistantLight, CacheEntry->ShadowMapEntries.Num());
 		CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
 	}
 

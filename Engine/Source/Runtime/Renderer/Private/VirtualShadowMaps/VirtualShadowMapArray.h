@@ -168,6 +168,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER(uint32, PageTableRowMask)
 	// xy == PageTableTextureSize, zw == 1.0f/PageTableTextureSize
 	SHADER_PARAMETER(FVector4f, PageTableTextureSizeInvSize) 
+	SHADER_PARAMETER(FVector4f, PageReceiverMaskTextureSizeInvSize)
 
 	// Set to 1 if r.Shadow.Virtual.NonNanite.IncludeInCoarsePages is set to 0 in order to signal that we want to use the legacy path for just excluding non-nanite
 	SHADER_PARAMETER(uint32, bExcludeNonNaniteFromCoarsePages)
@@ -179,7 +180,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER(uint32, SceneFrameNumber)
 
 	SHADER_PARAMETER(float, GlobalResolutionLodBias)
-	SHADER_PARAMETER(int32, bEnableReceiverMasks)
 	SHADER_PARAMETER(int32, MipModeLocal)
 
 	// SMRT parameters that are sometimes used globally
@@ -291,8 +291,11 @@ public:
 		return bEnabled;
 	}
 
-	// Returns the first in a continuously allocated range of new VirtualShadowMapIds
-	int32 Allocate(bool bSinglePageShadowMap, int32 Count);
+	// NOTE: All directional lights must be allocated before all local lights
+	// due to receiver mask allocation logic. Unreferenced lights must be allocated last.
+	int32 AllocateDirectional(int32 Count);
+	int32 AllocateLocal(bool bSinglePageShadowMap, int32 Count);
+	int32 AllocateUnreferenced(bool bSinglePageShadowMap, int32 Count);
 	
 	void UpdateNextData(int32 PrevVirtualShadowMapId, const FNextVirtualShadowMapData& Data);
 	
@@ -500,6 +503,8 @@ public:
 	bool bEnableNaniteVisualization = false;
 
 private:
+	int32 AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count);
+
 	void UpdateVisualizeLight(
 		const TConstArrayView<FViewInfo> &Views,
 		const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos);
@@ -530,8 +535,18 @@ private:
 	// This is primarily an indirection that allows us to reallocate/repack VirtualShadowMapIds each frame
 	TArray<FNextVirtualShadowMapData, SceneRenderingAllocator> NextData;
 
-	int32 NumShadowMapSlots = 0;
-	int32 NumSinglePageShadowMaps = 0;
+	// Allocation/page table order is:
+	// - Single page local light shadow maps (fixed number of slots)
+	// - Directional light shadow maps (always full)
+	// - Full local light shadow maps
+	// - Any unreferenced lights of any type (see FVirtualShadowMapCacheManager::UpdateUnreferencedCacheEntries)
+
+	int32 NumDirectionalShadowMaps = 0;
+	int32 NumLocalShadowMaps = 0;			// Includes both single page and full
+	int32 NumUnreferencedShadowMaps = 0;	// Includes both single page and full
+
+	int32 NumSinglePageShadowMaps = 0;	// Single page slot allocation counter
+	int32 NumShadowMapSlots = 0;		// Total/full allocation counter
 
 	// Gets created in dummy form at initialization time, then updated after VSM data is computed
 	TArray<TRDGUniformBufferRef<FVirtualShadowMapUniformParameters>> CachedUniformBuffers;

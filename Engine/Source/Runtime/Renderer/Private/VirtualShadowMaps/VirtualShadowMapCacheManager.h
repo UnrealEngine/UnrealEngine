@@ -251,7 +251,7 @@ struct FVirtualShadowMapCacheKey
 inline uint32 GetTypeHash(FVirtualShadowMapCacheKey Key)
 {
 	return HashCombineFast(GetTypeHash(Key.LightSceneId), HashCombineFast(GetTypeHash(Key.ViewUniqueID), GetTypeHash(Key.ShadowTypeId)));
-}
+} 
 
 class FVirtualShadowMapArrayCacheManager : public ISceneExtension
 {

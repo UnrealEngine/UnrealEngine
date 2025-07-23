@@ -69,7 +69,7 @@ uint4 GatherPageFlags(uint2 TexelCoord, uint HMipLevel)
 uint4 GatherReceiverMask(uint2 TexelCoord, uint HMipLevel)
 {
 	// Note: UV scaled by extra 0.5f to account for 2x size of mask texture
-	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, 0.5f * VirtualShadowMap.PageTableTextureSizeInvSize.zw);
+	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, VirtualShadowMap.PageReceiverMaskTextureSizeInvSize.zw);
 }
 
 // Returns true if ANY flags in FlagMask are set on at least one overlapped page (see GetPageFlagMaskForRendering below)
@@ -168,7 +168,7 @@ bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint M
 		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
 	{
 		BRANCH
-		if (VirtualShadowMap.bEnableReceiverMasks && bUseReceiverMask)
+		if (bUseReceiverMask)
 		{
 			// Rect in 2x page space storing 4x4 masks in each uint
 			uint4 MaskFPRect = uint4(ClampedScreenRect.Pixels) >> (VSM_LOG2_PAGE_SIZE - 1u);

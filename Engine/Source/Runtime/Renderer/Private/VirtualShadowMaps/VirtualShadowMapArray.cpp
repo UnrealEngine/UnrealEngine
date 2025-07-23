@@ -669,7 +669,6 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.CoarsePagePixelThresholdDynamic = CVarCoarsePagePixelThresholdDynamic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdStatic = CVarCoarsePagePixelThresholdStatic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdDynamicNanite = CVarCoarsePagePixelThresholdDynamicNanite.GetValueOnRenderThread();
-	UniformParameters.bEnableReceiverMasks = IsVirtualShadowMapDirectionalReceiverMaskEnabled() || IsVirtualShadowMapLocalReceiverMaskEnabled();
 	UniformParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
 
 	UniformParameters.SceneFrameNumber = Scene.GetFrameNumberRenderThread();
@@ -710,7 +709,7 @@ void FVirtualShadowMapArray::Initialize(
 
 	if (bShouldRetainCacheInfo)
 	{
-		// Always reserve IDs for the single-page SMs.
+		// Always reserve slots for the single-page SMs.
 		NumShadowMapSlots = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS;
 
 		// Fixed physical page pool width, we adjust the height to accomodate the requested maximum
@@ -757,6 +756,7 @@ void FVirtualShadowMapArray::Initialize(
 		UniformParameters.PageTableRowMask = CacheManager->PrevUniformParameters.PageTableRowMask;
 		UniformParameters.PageTableRowShift = CacheManager->PrevUniformParameters.PageTableRowShift;
 		UniformParameters.PageTableTextureSizeInvSize = CacheManager->PrevUniformParameters.PageTableTextureSizeInvSize;
+		UniformParameters.PageReceiverMaskTextureSizeInvSize = CacheManager->PrevUniformParameters.PageReceiverMaskTextureSizeInvSize;
 
 		// TODO: Parameterize this in a useful way; potentially modify it automatically
 		// when there are fewer lights in the scene and/or clustered shading settings differ.
@@ -813,7 +813,7 @@ void FVirtualShadowMapArray::Initialize(
 	UpdateCachedUniformBuffers(GraphBuilder);
 }
 
-int32 FVirtualShadowMapArray::Allocate(bool bSinglePageShadowMap, int32 Count)
+int32 FVirtualShadowMapArray::AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count)
 {
 	check(IsEnabled());
 	int32 VirtualShadowMapId = INDEX_NONE;
@@ -831,8 +831,31 @@ int32 FVirtualShadowMapArray::Allocate(bool bSinglePageShadowMap, int32 Count)
 		VirtualShadowMapId = NumShadowMapSlots;
 		NumShadowMapSlots += Count;
 	}
-
 	return VirtualShadowMapId;
+}
+
+int32 FVirtualShadowMapArray::AllocateDirectional(int32 Count)
+{	
+	check(IsEnabled());
+	check(NumUnreferencedShadowMaps == 0);
+	check(NumLocalShadowMaps == 0);
+	NumDirectionalShadowMaps += Count;
+	return AllocateShadowMapSlots(false, Count);
+}
+
+int32 FVirtualShadowMapArray::AllocateLocal(bool bSinglePageShadowMap, int32 Count)
+{
+	check(IsEnabled());
+	check(NumUnreferencedShadowMaps == 0);
+	NumLocalShadowMaps += Count;
+	return AllocateShadowMapSlots(bSinglePageShadowMap, Count);
+}
+
+int32 FVirtualShadowMapArray::AllocateUnreferenced(bool bSinglePageShadowMap, int32 Count)
+{
+	check(IsEnabled());
+	NumUnreferencedShadowMaps += Count;
+	return AllocateShadowMapSlots(bSinglePageShadowMap, Count);
 }
 
 FVirtualShadowMapArray::~FVirtualShadowMapArray()
@@ -2017,7 +2040,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	FIntPoint PageTableTextureSize(NumPageTablesEntriesPerRow * VSM_PAGE_TABLE_TEX2D_SIZE_X, NumPageTableRows * VSM_PAGE_TABLE_TEX2D_SIZE_Y);
 	UniformParameters.PageTableRowShift = uint32(FMath::FloorLog2(NumPageTablesEntriesPerRow));
 	UniformParameters.PageTableRowMask = NumPageTablesEntriesPerRow - 1u;
-
 	UniformParameters.PageTableTextureSizeInvSize = FVector4f(FVector2f(PageTableTextureSize), FVector2f(1.0f, 1.0f) / FVector2f(PageTableTextureSize));
 
 	auto AllocatePageTable = [&](bool bAllocateMipLevels, EPixelFormat PixelFormat, const TCHAR* DebugName, uint32 SampleStride = 1u)
@@ -2029,6 +2051,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				FClearValueBinding(0), 
 				TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible,
 				// Technically one Hmip too little but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
+				// TODO: Should this be Log2(SampleStride)...? Only used with 2 currently
 				bAllocateMipLevels ? (VSM_LOG2_PAGE_SIZE + SampleStride / 2u): 1u), 
 			DebugName);
 	};
@@ -2091,11 +2114,40 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	// TODO: should be uint8 - but atomics prevent this
 	PageRequestFlagsRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageRequestFlags"));
 	AddClearPageTableUAVPass(GraphBuilder, PageRequestFlagsRDG, 0u);
-	if (UniformParameters.bEnableReceiverMasks)
+
+	if (IsVirtualShadowMapDirectionalReceiverMaskEnabled() || IsVirtualShadowMapLocalReceiverMaskEnabled())
 	{
-		// TODO: should be uint16 - but atomics prevent this
-		PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
-		AddClearPageTableUAVPass(GraphBuilder, PageReceiverMasksRDG, 0u, 2u);
+		// If local light receiver masks are enabled (and present), allocate and clear it as another full page table
+		if (IsVirtualShadowMapLocalReceiverMaskEnabled())
+		{
+			PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
+			UniformParameters.PageReceiverMaskTextureSizeInvSize = UniformParameters.PageTableTextureSizeInvSize;
+			// TODO: If we don't actually have any local lights perhaps worth doing the simpler ClearUAVPass below instead?
+			AddClearPageTableUAVPass(GraphBuilder, PageReceiverMasksRDG, 0u, 2u);
+		}
+		else
+		{
+			// Directional goes before local so that if local receiver masks are disabled we don't need to allocate them
+			// NOTE: One extra for the single page entries
+			int32 NumDirectionalPageReceiverMaskEntriesRequired = NumDirectionalShadowMaps + 1;
+			const uint32 NumPageReceiverMaskRows = FMath::DivideAndRoundUp((uint32)NumDirectionalPageReceiverMaskEntriesRequired, NumPageTablesEntriesPerRow);
+			// Each page stores 2x2 masks, each representing a 4x4 tile
+			FIntPoint PageReceiverMaskTextureSize(2U * NumPageTablesEntriesPerRow * VSM_PAGE_TABLE_TEX2D_SIZE_X, 2U * NumPageReceiverMaskRows * VSM_PAGE_TABLE_TEX2D_SIZE_Y);
+			UniformParameters.PageReceiverMaskTextureSizeInvSize = FVector4f(FVector2f(PageReceiverMaskTextureSize), FVector2f(1.0f, 1.0f) / FVector2f(PageReceiverMaskTextureSize));
+
+			// TODO: should be uint16 - but atomics prevent this
+			PageReceiverMasksRDG = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(
+					PageReceiverMaskTextureSize,
+					PF_R32_UINT, 
+					FClearValueBinding(0), 
+					TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible,
+					// Technically one Hmip too few but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
+					// One extra mip level for the 2x2 tiles
+					(VSM_LOG2_PAGE_SIZE + 1)),
+				TEXT("Shadow.Virtual.PageReceiverMasks"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageReceiverMasksRDG), FUintVector4(0, 0, 0, 0));
+		}
 	}
 	else
 	{
