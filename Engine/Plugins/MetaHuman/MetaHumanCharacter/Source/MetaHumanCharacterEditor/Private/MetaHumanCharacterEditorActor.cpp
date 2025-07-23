@@ -38,33 +38,80 @@ AMetaHumanCharacterEditorActor::AMetaHumanCharacterEditorActor()
 	}
 
 	RetargetComponent = CreateDefaultSubobject<URetargetComponent>(TEXT("Retarget"));
+}
+
+void AMetaHumanCharacterEditorActor::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+
+	// PostRegisterAllComponents is called after all the components are initialized
+	// ReinitAnimation will handle animation setup for this actor in the world
+	// where it was spawned
+	ReinitAnimation();
+}
+
+void AMetaHumanCharacterEditorActor::OnConstruction(const FTransform& InTransform)
+{
+	Super::OnConstruction(InTransform);
+
+	// OnConstruction is called at the end of the construction script. This is here
+	// to make sure animation is initialized in all cases where this actor can be used
 	ReinitAnimation();
 }
 
 void AMetaHumanCharacterEditorActor::ReinitAnimation()
 {
-	if (RetargetComponent)
+	if (!IsValid(FaceComponent) || !IsValid(BodyComponent) || !IsValid(Character))
 	{
-		RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(false);
-		RetargetComponent->SetRetargetAsset(IKRetargeter.Get());
-		RetargetComponent->SetControlledMesh(BodyComponent);
+		return;
+	}
+
+	const bool bIsCharacterRigged = Character->HasFaceDNA();
+
+	if (bIsCharacterRigged)
+	{
+		// TODO: Maybe define this at the blueprint level?
+		TSubclassOf<UAnimInstance> FacePostProcessAnimBPClass = LoadClass<UAnimInstance>(this, TEXTVIEW("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess.ABP_Face_PostProcess_C"));
+		TSubclassOf<UAnimInstance> BodyPostProcessAnimBPClass = LoadClass<UAnimInstance>(this, TEXTVIEW("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess.ABP_Body_PostProcess_C"));
+
+		FaceComponent->SetOverridePostProcessAnimBP(FacePostProcessAnimBPClass);
+		BodyComponent->SetOverridePostProcessAnimBP(BodyPostProcessAnimBPClass);
+
+		switch (ActorDrivingAnimationMode)
+		{
+			case EMetaHumanActorDrivingAnimationMode::FromRetargetSource:
+				RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(false);
+				RetargetComponent->SetRetargetAsset(IKRetargeter);
+				RetargetComponent->SetControlledMesh(BodyComponent);
+				break;
+
+			case EMetaHumanActorDrivingAnimationMode::Manual:
+				// The actor was likely spawned in the level so it will likely be animated using sequencer
+				// ResetAnimation makes sure the actor can be driven directly from Animation Sequences
+				FaceComponent->SetAnimInstanceClass(nullptr);
+				BodyComponent->SetAnimInstanceClass(nullptr);
+
+				RetargetComponent->SetRetargetAsset(nullptr);
+				RetargetComponent->SetControlledMesh(nullptr);
+
+				break;
+
+			default:
+				checkNoEntry();
+		}
+	}
+	else
+	{
+		FaceComponent->SetOverridePostProcessAnimBP(nullptr);
+		BodyComponent->SetOverridePostProcessAnimBP(nullptr);
 	}
 }
 
 void AMetaHumanCharacterEditorActor::ResetAnimation()
 {
-	if (FaceComponent)
-	{
-		FaceComponent->SetAnimInstanceClass(nullptr);
-	}
-
-	if (BodyComponent)
-	{
-		BodyComponent->SetAnimInstanceClass(nullptr);
-	}
-
-	RetargetComponent->SetRetargetAsset(nullptr);
-	RetargetComponent->SetControlledMesh(nullptr);
+	// This function is not needed anymore as enabling/disabling animation is handled in OnRiggingStateChanged
+	// But since this is needed as part of IMetaHumanCharacterEditorActorInterface, this body needs to be here until
+	// the function can be removed from the interface
 }
 
 void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
@@ -104,6 +151,8 @@ void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
 
 		LODSyncComponent->RefreshSyncComponents();
 	}
+
+	InCharacter->OnRiggingStateChanged.AddUObject(this, &AMetaHumanCharacterEditorActor::OnRiggingStateChanged);
 }
 
 void AMetaHumanCharacterEditorActor::SetForcedLOD(int32 InForcedLOD)
@@ -138,9 +187,28 @@ void AMetaHumanCharacterEditorActor::OnBodyMeshUpdated()
 	BodyComponent->UpdateBounds();
 }
 
+void AMetaHumanCharacterEditorActor::SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode InDrivingAnimationMode)
+{
+	if (ActorDrivingAnimationMode != InDrivingAnimationMode)
+	{
+		ActorDrivingAnimationMode = InDrivingAnimationMode;
+
+		ReinitAnimation();
+	}
+}
+
 void AMetaHumanCharacterEditorActor::SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent)
 {
 	RetargetComponent->SetSourcePerformerMesh(DrivingSkelMeshComponent);
+
+	if (IsValid(DrivingSkelMeshComponent))
+	{
+		SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode::FromRetargetSource);
+	}
+	else
+	{
+		SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode::Manual);
+	}	
 }
 
 void AMetaHumanCharacterEditorActor::UpdateFaceComponentMesh(USkeletalMesh* InFaceMesh)
@@ -167,4 +235,10 @@ void AMetaHumanCharacterEditorActor::SetHairVisibilityState(EMetaHumanHairVisibi
 void AMetaHumanCharacterEditorActor::SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial)
 {
 	Blueprint_SetClothingVisibilityState(State, OverrideMaterial);
+}
+
+void AMetaHumanCharacterEditorActor::OnRiggingStateChanged()
+{
+	// Make sure the animation mode is up to date with the rigging state of the character
+	ReinitAnimation();
 }

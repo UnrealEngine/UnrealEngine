@@ -260,21 +260,19 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFrom
 	}
 }
 
-void UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged(TNotNull<const UMetaHumanCharacter*> Character, EMetaHumanCharacterRigState State)
+void UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged(TNotNull<UMetaHumanCharacter*> Character)
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	if (MetaHumanCharacterSubsystem)
+	const EMetaHumanCharacterRigState State = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character);
+
+	if (State == EMetaHumanCharacterRigState::Rigged)
 	{
-		if (State == EMetaHumanCharacterRigState::Rigged)
-		{
-			bAnimationControllerEnabled = true;
-			SetAnimationController(EMetaHumanCharacterAnimationController::AnimSequence);
-		}
-		else if (State == EMetaHumanCharacterRigState::Unrigged)
-		{
-			SetAnimationController(EMetaHumanCharacterAnimationController::None);
-			bAnimationControllerEnabled = false;
-		}
+		bAnimationControllerEnabled = true;
+		SetAnimationController(EMetaHumanCharacterAnimationController::AnimSequence);
+	}
+	else if (State == EMetaHumanCharacterRigState::Unrigged)
+	{
+		SetAnimationController(EMetaHumanCharacterAnimationController::None);
+		bAnimationControllerEnabled = false;
 	}
 }
 

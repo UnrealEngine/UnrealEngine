@@ -581,10 +581,6 @@ public:
 	 */
 	bool RemoveTexturesAndRigs(TNotNull<UMetaHumanCharacter*> InCharacter);
 
-	/** Callback when rigging state changes in editor */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FMetaHumanOnRiggingStateChanged, TNotNull<const UMetaHumanCharacter*>, EMetaHumanCharacterRigState);
-	FMetaHumanOnRiggingStateChanged OnRiggingStateChanged;
-
 public:
 	//
 	// Build and Export
@@ -962,24 +958,28 @@ public:
 	 * Enable skeletal post-processing.
 	 * This will enable running the face and body rig and correctives.
 	 */
+	UE_DEPRECATED(5.7, "Enabling animation is now handled internally by the actors and this function is not needed anymore")
 	void EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Disable skeletal post-processing.
 	 * This will enable running the face and body rig and correctives.
 	 */
+	UE_DEPRECATED(5.7, "Disabling animation is now handled internally by the actors and this function is not needed anymore")
 	void DisableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Enable animation.
 	 * This will connect the preview character to the invisible driving actor.
 	 */
+	UE_DEPRECATED(5.7, "Enabling animation is now handled internally by the actors and this function is not needed anymore")
 	void EnableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Disable animation.
 	 * This will disconnect the preview character from the invisible driving actor.
 	 */
+	UE_DEPRECATED(5.7, "Disabling animation is now handled internally by the actors and this function is not needed anymore")
 	void DisableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/**
@@ -1042,7 +1042,8 @@ public:
 	 *
 	 * Requires the character to be added for edit using TryAddObjectToEdit
 	 * The number of landmark indices and deltas must match
-	 *
+	 * 
+	 * 
 	 * @param InCharacter the character to translate the landmarks for
 	 * @param InLandmarkIndices The index of each landmark to be translated
 	 * @param InDeltas the list of translation deltas to apply to each landmark

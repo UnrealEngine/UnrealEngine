@@ -1096,37 +1096,12 @@ AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharac
 
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = CreateMetaHumanCharacterEditorActor(InCharacter, GWorld);
 
-	// 	TODO: Refactor this so that enabling/disabling animation is handled by the actor itself
-	// Right now this is handled by the Mode and Toolkits
-	auto OnRiggingStateUpdated = [this, InCharacter, ActorInterface]
-	{
-		const EMetaHumanCharacterRigState State = GetRiggingState(InCharacter);
-
-		if (State == EMetaHumanCharacterRigState::Rigged)
-		{
-			// Enable animation
-			EnableSkeletalPostProcessing(InCharacter);
-		}
-		else
-		{
-			// Disable animation
-			DisableSkeletalPostProcessing(InCharacter);
-		}
-
-		// The actor was spawned in the level so it will likely be animated using sequencer
-		// ResetAnimation makes sure the actor can be driven directly from Animation Sequences
-		ActorInterface->ResetAnimation();
-	};
-
-	// Initialize the animation state so that if the character is rigged it can playback animations
-	OnRiggingStateUpdated();
+	// The actor was spawned in the level, so make sure the animation mode is set to manual as it will likely be driven by Sequencer or Animation Sequences
+	ActorInterface->SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode::Manual);
 
 	// Clear the transient flag of the actor so it show up in PIE worlds
 	AActor* Actor = CastChecked<AActor>(ActorInterface.GetObject());
 	Actor->ClearFlags(RF_Transient);
-	
-	// Register callback to update the actors in case the MetaHuman Character Editor is not opened
-	InCharacter->OnRiggingStateChanged.AddWeakLambda(Actor, OnRiggingStateUpdated);
 
 	return Actor;
 }
@@ -1765,22 +1740,14 @@ void UMetaHumanCharacterEditorSubsystem::DisableSkeletalPostProcessing(TNotNull<
 
 void UMetaHumanCharacterEditorSubsystem::EnableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterEditorData = CharacterDataMap[InCharacter];
-	ForEachCharacterActor(CharacterEditorData,
-		[CharacterEditorData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-		{
-			Actor->ReinitAnimation();
-		});
+	// This function is not needed anymore as enabling/disabling animation is handled internally by the actors.
+	// Any code using this function will continue to compile and work as expected
 }
 
 void UMetaHumanCharacterEditorSubsystem::DisableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterEditorData = CharacterDataMap[InCharacter];
-	ForEachCharacterActor(CharacterEditorData,
-		[CharacterEditorData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-		{
-			Actor->ResetAnimation();
-		});
+	// This function is not needed anymore as enabling/disabling animation is handled internally by the actors.
+	// Any code using this function will continue to compile and work as expected
 }
 
 void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader)
@@ -1820,10 +1787,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 		InCharacter->MarkPackageDirty();
 
 		RunCharacterEditorPipelineForPreview(InCharacter);
-
 	}
 
-	EnableSkeletalPostProcessing(InCharacter);
+	InCharacter->NotifyRiggingStateChanged();
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -2228,7 +2194,7 @@ void UMetaHumanCharacterEditorSubsystem::RequestAutoRigging(UMetaHumanCharacter*
 	CloudRequests.AutoRig->RequestSolveAsync();
 	CloudRequests.AutoRiggingStartTime = FPlatformTime::Seconds();
 
-	InCharacter->OnRiggingStateChanged.Broadcast();
+	InCharacter->NotifyRiggingStateChanged();
 
 	UE::MetaHuman::Analytics::RecordRequestAutorigEvent(InCharacter, AutoRigParameters.RigType);
 
@@ -2339,7 +2305,6 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			WriteDNAToFile(InResponse.Dna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorig.dna"))));
 			WriteDNAToFile(BodyDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterBody.dna"))));
 			WriteDNAToFile(OutDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorigApplied.dna"))));
-
 		}
 	}
 	else
@@ -2359,7 +2324,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		AutoRiggingNotificationItem->ExpireAndFadeout();
 	}
 
-	Character->OnRiggingStateChanged.Broadcast();
+	Character->NotifyRiggingStateChanged();
 }
 
 void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey)
@@ -2406,7 +2371,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestFailed(EMetaHumanSe
 		return;
 	}
 
-	Character->OnRiggingStateChanged.Broadcast();
+	Character->NotifyRiggingStateChanged();
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth, ELodUpdateOption InUpdateOption) const
@@ -4845,8 +4810,6 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 				InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
 				InMetaHumanCharacter->MarkPackageDirty();
 			}
-
-			InMetaHumanCharacter->OnRiggingStateChanged.Broadcast();
 		}
 	}
 

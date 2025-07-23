@@ -105,22 +105,6 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 
 			}
 		}
-
-		if (State == EMetaHumanCharacterRigState::Rigged)
-		{
-			// Enable animation
-			MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(Character);
-			MetaHumanCharacterSubsystem->EnableAnimation(Character);
-		}
-		else if (State != EMetaHumanCharacterRigState::Rigged)
-		{
-			// Disable animation
-			MetaHumanCharacterSubsystem->DisableAnimation(Character);
-			MetaHumanCharacterSubsystem->DisableSkeletalPostProcessing(Character);
-		}
-
-		// Forward the event to the editor subsystem.
-		MetaHumanCharacterSubsystem->OnRiggingStateChanged.Broadcast(Character, State);
 	}
 
 }

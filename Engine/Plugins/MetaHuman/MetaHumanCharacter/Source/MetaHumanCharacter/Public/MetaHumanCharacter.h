@@ -440,6 +440,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
+	/**
+	 * Notifies that the rigging state of the character changed
+	 */
+	void NotifyRiggingStateChanged() const;
+
 	/** Generates a full object path from the character object path and camera position to be used in the package thumbnail map. */
 	static FName GetThumbnailPathInPackage(const FString& InCharacterAssetPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition);
 

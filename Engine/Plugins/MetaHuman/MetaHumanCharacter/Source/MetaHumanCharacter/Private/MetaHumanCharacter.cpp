@@ -199,8 +199,9 @@ void UMetaHumanCharacter::SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffe
 {
 	FaceDNABulkData.UpdatePayload(FSharedBuffer::MakeView(InFaceDNABuffer.GetData(), InFaceDNABuffer.Num()));
 	bHasFaceDNABlendshapes = bInHasFaceDNABlendshapes;
+
 #if WITH_EDITOR
-	OnRiggingStateChanged.Broadcast();
+	NotifyRiggingStateChanged();
 #endif
 }
 
@@ -565,6 +566,11 @@ void UMetaHumanCharacter::ConfigureCollection()
 		InternalCollectionKey));
 
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
+}
+
+void UMetaHumanCharacter::NotifyRiggingStateChanged() const
+{
+	OnRiggingStateChanged.Broadcast();
 }
 
 FName UMetaHumanCharacter::GetThumbnailPathInPackage(const FString& InCharacterAssetPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition)

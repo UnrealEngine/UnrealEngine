@@ -1370,7 +1370,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 		SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::None;
 	}
 
-	MetaHumanCharacterSubsystem->OnRiggingStateChanged.AddUObject(SceneDescription, &UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged);
+	MetaHumanCharacter->OnRiggingStateChanged.AddUObject(SceneDescription, &UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged, MetaHumanCharacter);
 
 	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
 	if (const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>())

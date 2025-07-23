@@ -125,7 +125,7 @@ public:
 	 */
 	void AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath);
 
-	void OnRiggingStateChanged(TNotNull<const UMetaHumanCharacter*> Character, EMetaHumanCharacterRigState State);
+	void OnRiggingStateChanged(TNotNull<UMetaHumanCharacter*> Character);
 
 	void SetAnimationController(EMetaHumanCharacterAnimationController InAnimationController);
 

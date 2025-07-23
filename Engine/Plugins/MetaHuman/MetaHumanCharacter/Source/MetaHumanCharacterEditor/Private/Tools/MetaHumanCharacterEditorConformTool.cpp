@@ -236,7 +236,7 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 			// broadcast that the rigging state has changed
 			if (ImportOptions.bImportWholeRig)
 			{
-				Character->OnRiggingStateChanged.Broadcast();
+				Character->NotifyRiggingStateChanged();
 			}
 		}
 		else
