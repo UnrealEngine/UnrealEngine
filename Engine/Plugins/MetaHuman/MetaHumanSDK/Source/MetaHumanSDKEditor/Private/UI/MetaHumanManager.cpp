@@ -61,7 +61,7 @@ public:
 				.WidgetIndex(this, &SMetaHumanManagerWindow::GetMainSwitcherIndex)
 				+ SWidgetSwitcher::Slot()
 				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Top)
+				.VAlign(VAlign_Fill)
 				[
 					SNew(SPackagingInstructions)
 				]
