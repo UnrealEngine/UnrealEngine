@@ -1380,6 +1380,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithName(InName))
 			{
 				Desc->Metadata.SetDisplayName(InDisplayName);
+				if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
+				{
+					for (const FMetasoundFrontendClassInput& Input : GraphClass->GetDefaultInterface().Inputs)
+					{
+						if (Input.Name == InName)
+						{
+							if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+							{
+								if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+								{
+									const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.Find(Input);
+									FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+									DocumentDelegates.InterfaceDelegates.OnInputDisplayNameChanged.Broadcast(Index);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
@@ -1388,6 +1406,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FMetasoundFrontendClassOutput* Desc = FindOutputDescriptionWithName(InName))
 			{
 				Desc->Metadata.SetDisplayName(InDisplayName);
+				if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
+				{
+					for (const FMetasoundFrontendClassOutput& Output : GraphClass->GetDefaultInterface().Outputs)
+					{
+						if (Output.Name == InName)
+						{
+							if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+							{
+								if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+								{
+									const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Outputs.Find(Output);
+									FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+									DocumentDelegates.InterfaceDelegates.OnOutputDisplayNameChanged.Broadcast(Index);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
@@ -1396,6 +1432,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithName(InName))
 			{
 				Desc->Metadata.SetDescription(InDescription);
+				if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
+				{
+					for (const FMetasoundFrontendClassInput& Input : GraphClass->GetDefaultInterface().Inputs)
+					{
+						if (Input.Name == InName)
+						{
+							if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+							{
+								if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+								{
+									const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.Find(Input);
+									FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+									DocumentDelegates.InterfaceDelegates.OnInputDescriptionChanged.Broadcast(Index);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
@@ -1404,6 +1458,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FMetasoundFrontendClassOutput* Desc = FindOutputDescriptionWithName(InName))
 			{
 				Desc->Metadata.SetDescription(InDescription);
+				if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
+				{
+					for (const FMetasoundFrontendClassOutput& Output : GraphClass->GetDefaultInterface().Outputs)
+					{
+						if (Output.Name == InName)
+						{
+							if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+							{
+								if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+								{
+									const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Outputs.Find(Output);
+									FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+									DocumentDelegates.InterfaceDelegates.OnOutputDescriptionChanged.Broadcast(Index);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 
@@ -1418,6 +1490,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (Input.Name == InName)
 					{
 						Input.Metadata.SortOrderIndex = InSortOrderIndex;
+						if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+						{
+							if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+							{
+								const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.Find(Input);
+								FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+								DocumentDelegates.InterfaceDelegates.OnInputSortOrderIndexChanged.Broadcast(Index);
+							}
+						}
 					}
 					Style.DefaultSortOrder.Add(Input.Metadata.SortOrderIndex);
 				}
@@ -1436,6 +1517,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (Output.Name == InName)
 					{
 						Output.Metadata.SortOrderIndex = InSortOrderIndex;
+						if (const IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+						{
+							if (FMetaSoundFrontendDocumentBuilder* Builder = BuilderRegistry->FindBuilder(GraphClass->Metadata.GetClassName(), { }))
+							{
+								const int32 Index = Builder->GetConstDocumentChecked().RootGraph.GetDefaultInterface().Outputs.Find(Output);
+								FDocumentModifyDelegates& DocumentDelegates = Builder->GetDocumentDelegates();
+								DocumentDelegates.InterfaceDelegates.OnOutputSortOrderIndexChanged.Broadcast(Index);
+							}
+						}
 					}
 					Style.DefaultSortOrder.Add(Output.Metadata.SortOrderIndex);
 				}

@@ -243,6 +243,8 @@ namespace Metasound::Editor
 							if (DocBuilder.IsValid())
 							{
 								DocBuilder.GetConstDocumentChecked().RootGraph.Style.UpdateChangeID();
+								const FDocumentModifyDelegates& DocumentDelegates = DocBuilder.GetDocumentDelegates();
+								DocumentDelegates.OnDocumentMetadataChanged.Broadcast();
 							}
 
 							{
@@ -252,11 +254,13 @@ namespace Metasound::Editor
 							}
 						}
 					});
-					AuthorHandle->SetOnChildPropertyValueChanged(RegisterOnChange);
+					AuthorHandle->SetOnPropertyValueChanged(RegisterOnChange);
 					DescHandle->SetOnPropertyValueChanged(RegisterOnChange);
 					DisplayNameHandle->SetOnPropertyValueChanged(RegisterOnChange);
 					KeywordsHandle->SetOnPropertyValueChanged(RegisterOnChange);
 					KeywordsHandle->SetOnChildPropertyValueChanged(RegisterOnChange);
+					CategoryHierarchyHandle->SetOnPropertyValueChanged(RegisterOnChange);
+					CategoryHierarchyHandle->SetOnChildPropertyValueChanged(RegisterOnChange);
 					IsDeprecatedHandle->SetOnPropertyValueChanged(RegisterOnChange);
 				}
 

@@ -5164,6 +5164,7 @@ void FMetaSoundFrontendDocumentBuilder::SetAuthor(const FString& InAuthor)
 {
 	FMetasoundFrontendClassMetadata& ClassMetadata = GetDocumentChecked().RootGraph.Metadata;
 	ClassMetadata.SetAuthor(InAuthor);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 #endif // WITH_EDITOR
 
@@ -5204,6 +5205,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputAdvancedDisplay(const FName
 		{
 			GraphInput.Metadata.SetIsAdvancedDisplay(InAdvancedDisplay);
 			Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.VertexID);
+			DocumentDelegates->InterfaceDelegates.OnInputIsAdvancedDisplayChanged.Broadcast(*Index);
 			return true;
 		}
 	}
@@ -5294,6 +5296,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputAccessType(FName InputName,
 			return false;
 		}
 
+		DocumentDelegates->InterfaceDelegates.OnInputIsConstructorPinChanged.Broadcast(*Index);
+
 #if WITH_EDITORONLY_DATA
 		RootGraph.GetDefaultInterface().UpdateChangeID();
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
@@ -5359,9 +5363,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 				return false;
 			}
 
-#if WITH_EDITOR
 			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
-#endif // WITH_EDITOR
+			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(*Index);
 
 			RemoveUnusedDependencies();
 
@@ -5465,6 +5468,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDescription(FName InputName
 		FMetasoundFrontendClassInput& GraphInput = Document.RootGraph.GetDefaultInterface().Inputs[*Index];
 		GraphInput.Metadata.SetDescription(Description);
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnInputDescriptionChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5481,6 +5485,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDisplayName(FName InputName
 		FMetasoundFrontendClassInput& GraphInput = Document.RootGraph.GetDefaultInterface().Inputs[*Index];
 		GraphInput.Metadata.SetDisplayName(DisplayName);
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnInputDisplayNameChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5491,22 +5496,30 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDisplayName(FName InputName
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputInheritsDefault(FName InName, bool bInputInheritsDefault, bool bForceUpdate)
 {
 	FMetasoundFrontendGraphClassPresetOptions& PresetOptions = GetDocumentChecked().RootGraph.PresetOptions;
+	if (!PresetOptions.bIsPreset && !bForceUpdate)
+	{
+		return false;
+	}
+
+	bool bValueChanged;
 	if (bInputInheritsDefault)
 	{
-		if (PresetOptions.bIsPreset || bForceUpdate)
-		{
-			return PresetOptions.InputsInheritingDefault.Add(InName).IsValidId();
-		}
+		bValueChanged = PresetOptions.InputsInheritingDefault.Add(InName).IsValidId();
 	}
 	else
 	{
-		if (PresetOptions.bIsPreset || bForceUpdate)
+		bValueChanged = PresetOptions.InputsInheritingDefault.Remove(InName) > 0;
+	}
+
+	if (bValueChanged)
+	{
+		if (const int32* Index = DocumentCache->GetInterfaceCache().FindInputIndex(InName))
 		{
-			return PresetOptions.InputsInheritingDefault.Remove(InName) > 0;
+			DocumentDelegates->InterfaceDelegates.OnInputInheritsDefaultChanged.Broadcast(*Index);
 		}
 	}
 
-	return false;
+	return bValueChanged;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputName(FName InputName, FName NewName)
@@ -5569,6 +5582,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputSortOrderIndex(const FName 
 		FMetasoundFrontendClassInput& GraphInput = Document.RootGraph.GetDefaultInterface().Inputs[*Index];
 		GraphInput.Metadata.SortOrderIndex = InSortOrderIndex;
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnInputSortOrderIndexChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5585,6 +5599,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputSortOrderIndex(const FName
 		FMetasoundFrontendClassOutput& GraphOutput = Document.RootGraph.GetDefaultInterface().Outputs[*Index];
 		GraphOutput.Metadata.SortOrderIndex = InSortOrderIndex;
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnOutputSortOrderIndexChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5603,6 +5618,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputAdvancedDisplay(const FNam
 		{
 			GraphOutput.Metadata.SetIsAdvancedDisplay(InAdvancedDisplay);
 			Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.VertexID);
+			DocumentDelegates->InterfaceDelegates.OnOutputIsAdvancedDisplayChanged.Broadcast(*Index);
 			return true;
 		}
 	}
@@ -5663,6 +5679,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputAccessType(FName OutputNam
 			return false;
 		}
 
+		DocumentDelegates->InterfaceDelegates.OnOutputIsConstructorPinChanged.Broadcast(*Index);
+
 #if WITH_EDITORONLY_DATA
 		RootGraph.GetDefaultInterface().UpdateChangeID();
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.NodeID);
@@ -5714,9 +5732,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputDataType(FName OutputName,
 		{
 			return false;
 		}
-#if WITH_EDITOR
+
 		DocumentDelegates->InterfaceDelegates.OnOutputDataTypeChanged.Broadcast(*Index);
-#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 		RootGraph.GetDefaultInterface().UpdateChangeID();
@@ -5739,6 +5756,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputDescription(FName OutputNa
 		FMetasoundFrontendClassOutput& GraphOutput = Document.RootGraph.GetDefaultInterface().Outputs[*Index];
 		GraphOutput.Metadata.SetDescription(Description);
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnOutputDescriptionChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5755,6 +5773,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputDisplayName(FName OutputNa
 		FMetasoundFrontendClassOutput& GraphOutput = Document.RootGraph.GetDefaultInterface().Outputs[*Index];
 		GraphOutput.Metadata.SetDisplayName(DisplayName);
 		Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.NodeID);
+		DocumentDelegates->InterfaceDelegates.OnOutputDisplayNameChanged.Broadcast(*Index);
 		return true;
 	}
 
@@ -5881,26 +5900,31 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphVariableName(FName VariableName,
 void FMetaSoundFrontendDocumentBuilder::SetDisplayName(const FText& InDisplayName)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetDisplayName(InDisplayName);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetDescription(const FText& InDescription)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetDescription(InDescription);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetKeywords(const TArray<FText>& InKeywords)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetKeywords(InKeywords);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetCategoryHierarchy(InCategoryHierarchy);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetIsDeprecated(const bool bInIsDeprecated)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetIsDeprecated(bInIsDeprecated);
+	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetMemberMetadata(UMetaSoundFrontendMemberMetadata& NewMetadata)

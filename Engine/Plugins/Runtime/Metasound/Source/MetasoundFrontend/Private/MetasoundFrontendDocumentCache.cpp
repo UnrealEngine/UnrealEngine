@@ -403,17 +403,29 @@ namespace Metasound::Frontend
 	void FDocumentGraphInterfaceCache::Init(FInterfaceModifyDelegates& OutDelegates)
 	{
 		OutDelegates.OnInputAdded.AddSP(this, &FDocumentGraphInterfaceCache::OnInputAdded);
-		OutDelegates.OnInputDefaultChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDefaultChanged);
-		OutDelegates.OnOutputAdded.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputAdded);
-
 		OutDelegates.OnRemovingInput.AddSP(this, &FDocumentGraphInterfaceCache::OnRemovingInput);
-		OutDelegates.OnRemovingOutput.AddSP(this, &FDocumentGraphInterfaceCache::OnRemovingOutput);
-
 		OutDelegates.OnInputNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputNameChanged);
-		OutDelegates.OnOutputNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputNameChanged);
-#if WITH_EDITOR
 		OutDelegates.OnInputDataTypeChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDataTypeChanged);
+		OutDelegates.OnInputDefaultChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDefaultChanged);
+		OutDelegates.OnInputInheritsDefaultChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputInheritsDefaultChanged);
+
+#if WITH_EDITOR
+		OutDelegates.OnInputDisplayNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDisplayNameChanged);
+		OutDelegates.OnInputDescriptionChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDescriptionChanged);
+		OutDelegates.OnInputSortOrderIndexChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputSortOrderIndexChanged);
+		OutDelegates.OnInputIsAdvancedDisplayChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputIsAdvancedDisplayChanged);
+#endif // WITH_EDITOR
+
+		OutDelegates.OnOutputAdded.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputAdded);
+		OutDelegates.OnRemovingOutput.AddSP(this, &FDocumentGraphInterfaceCache::OnRemovingOutput);
+		OutDelegates.OnOutputNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputNameChanged);
 		OutDelegates.OnOutputDataTypeChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputDataTypeChanged);
+
+#if WITH_EDITOR
+		OutDelegates.OnOutputDisplayNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputDisplayNameChanged);
+		OutDelegates.OnOutputDescriptionChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputDescriptionChanged);
+		OutDelegates.OnOutputSortOrderIndexChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputSortOrderIndexChanged);
+		OutDelegates.OnOutputIsAdvancedDisplayChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputIsAdvancedDisplayChanged);
 #endif // WITH_EDITOR
 	}
 
@@ -423,55 +435,6 @@ namespace Metasound::Frontend
 		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
 		const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[NewIndex];
 		InputNameToIndex.Add(Input.Name, NewIndex);
-
-		++TransactionCount;
-	}
-
-#if WITH_EDITOR
-	void FDocumentGraphInterfaceCache::OnInputDataTypeChanged(int32 Index)
-	{
-		++TransactionCount;
-	}
-#endif // WITH_EDITOR
-
-	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(int32 NewIndex)
-	{
-		++TransactionCount;
-	}
-
-	void FDocumentGraphInterfaceCache::OnInputNameChanged(FName OldName, FName NewName)
-	{
-		int32* Index = InputNameToIndex.Find(OldName);
-		check(Index);
-		InputNameToIndex.Remove(OldName);
-		InputNameToIndex.Add(NewName, *Index);
-
-		++TransactionCount;
-	}
-
-	void FDocumentGraphInterfaceCache::OnOutputAdded(int32 NewIndex)
-	{
-		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[NewIndex];
-		OutputNameToIndex.Add(Output.Name, NewIndex);
-
-		++TransactionCount;
-	}
-
-#if WITH_EDITOR
-	void FDocumentGraphInterfaceCache::OnOutputDataTypeChanged(int32 Index)
-	{
-		++TransactionCount;
-	}
-#endif // WITH_EDITOR
-
-	void FDocumentGraphInterfaceCache::OnOutputNameChanged(FName OldName, FName NewName)
-	{
-		int32* Index = OutputNameToIndex.Find(OldName);
-		check(Index);
-		OutputNameToIndex.Remove(OldName);
-		OutputNameToIndex.Add(NewName, *Index);
 
 		++TransactionCount;
 	}
@@ -486,6 +449,63 @@ namespace Metasound::Frontend
 		++TransactionCount;
 	}
 
+	void FDocumentGraphInterfaceCache::OnInputNameChanged(FName OldName, FName NewName)
+	{
+		int32* Index = InputNameToIndex.Find(OldName);
+		check(Index);
+		InputNameToIndex.Remove(OldName);
+		InputNameToIndex.Add(NewName, *Index);
+
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnInputDataTypeChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(int32 NewIndex)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnInputInheritsDefaultChanged(int32 NewIndex)
+	{
+		++TransactionCount;
+	}
+
+#if WITH_EDITOR
+	void FDocumentGraphInterfaceCache::OnInputDescriptionChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnInputSortOrderIndexChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnInputIsAdvancedDisplayChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnOutputDisplayNameChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+#endif // WITH_EDITOR
+
+	void FDocumentGraphInterfaceCache::OnOutputAdded(int32 NewIndex)
+	{
+		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
+		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
+		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[NewIndex];
+		OutputNameToIndex.Add(Output.Name, NewIndex);
+
+		++TransactionCount;
+	}
+
 	void FDocumentGraphInterfaceCache::OnRemovingOutput(int32 IndexBeingRemoved)
 	{
 		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
@@ -495,6 +515,43 @@ namespace Metasound::Frontend
 
 		++TransactionCount;
 	}
+
+	void FDocumentGraphInterfaceCache::OnOutputNameChanged(FName OldName, FName NewName)
+	{
+		int32* Index = OutputNameToIndex.Find(OldName);
+		check(Index);
+		OutputNameToIndex.Remove(OldName);
+		OutputNameToIndex.Add(NewName, *Index);
+
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnOutputDataTypeChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+#if WITH_EDITOR
+	void FDocumentGraphInterfaceCache::OnInputDisplayNameChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnOutputDescriptionChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnOutputSortOrderIndexChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+
+	void FDocumentGraphInterfaceCache::OnOutputIsAdvancedDisplayChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+#endif // WITH_EDITOR
 
 	FDocumentGraphNodeCache::FDocumentGraphNodeCache()
 		: Parent(MakeShared<FDocumentCache>())

@@ -9,6 +9,7 @@
 
 
 // TODO: Move these to namespace
+DECLARE_MULTICAST_DELEGATE(FOnMetaSoundFrontendDocumentMutateMetadata);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateArray, int32 /* Index */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateInterfaceArray, const FMetasoundFrontendInterface& /* Interface */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRemoveSwappingArray, int32 /* Index */, int32 /* LastIndex */);
@@ -40,24 +41,31 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateInterfaceArray OnRemovingInterface;
 
 		FOnMetaSoundFrontendDocumentMutateArray OnInputAdded;
-
-// Currently only used in editor contexts  
-// so only enabled there to avoid unnecessary delegate overhead
-// but may be changed in the future 
-#if WITH_EDITOR
-		FOnMetaSoundFrontendDocumentMutateArray OnInputDataTypeChanged;
-#endif // WITH_EDITOR
-		FOnMetaSoundFrontendDocumentMutateArray OnInputDefaultChanged;
-
-		FOnMetaSoundFrontendDocumentRenameVertex OnInputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingInput;
+		FOnMetaSoundFrontendDocumentRenameVertex OnInputNameChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputDataTypeChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputDefaultChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputIsConstructorPinChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputInheritsDefaultChanged;
+
+#if WITH_EDITOR
+		FOnMetaSoundFrontendDocumentMutateArray OnInputDisplayNameChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputDescriptionChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputSortOrderIndexChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnInputIsAdvancedDisplayChanged;
+#endif // WITH_EDITOR
 
 		FOnMetaSoundFrontendDocumentMutateArray OnOutputAdded;
-#if WITH_EDITOR
-		FOnMetaSoundFrontendDocumentMutateArray OnOutputDataTypeChanged;
-#endif // WITH_EDITOR
-		FOnMetaSoundFrontendDocumentRenameVertex OnOutputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingOutput;
+		FOnMetaSoundFrontendDocumentRenameVertex OnOutputNameChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputDataTypeChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputIsConstructorPinChanged;
+#if WITH_EDITOR
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputDisplayNameChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputDescriptionChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputSortOrderIndexChanged;
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputIsAdvancedDisplayChanged;
+#endif // WITH_EDITOR
 	};
 
 	struct FNodeModifyDelegates
@@ -84,7 +92,7 @@ namespace Metasound::Frontend
 		UE_API FDocumentModifyDelegates& operator=(const FDocumentModifyDelegates&);
 		UE_API FDocumentModifyDelegates& operator=(FDocumentModifyDelegates&&);
 
-
+		FOnMetaSoundFrontendDocumentMutateMetadata OnDocumentMetadataChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnDependencyAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingDependency;
 		FOnMetaSoundFrontendDocumentRenameClass OnRenamingDependencyClass;
