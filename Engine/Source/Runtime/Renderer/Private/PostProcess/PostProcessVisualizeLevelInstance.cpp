@@ -81,6 +81,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 			DepthStencilDesc.ClearValue = FClearValueBinding((float)ERHIZBuffer::FarPlane, 0);
 			DepthStencilDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
 			DepthStencilDesc.NumSamples = NumSamples;
+			DepthStencilDesc.AliasableFormats.Add(PF_X24_G8);
 
 			DepthStencilTexture = GraphBuilder.CreateTexture(DepthStencilDesc, TEXT("LevelInstanceDepth"));
 		}
