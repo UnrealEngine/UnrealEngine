@@ -7,7 +7,7 @@ using HordeServer.Users;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Result from checking a shelved change status

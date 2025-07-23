@@ -11,7 +11,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
 using EpicGames.Perforce;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Storage;
 using HordeServer.Streams;
 using Microsoft.Extensions.Logging;

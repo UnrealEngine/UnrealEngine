@@ -35,7 +35,7 @@ using HordeServer.Jobs.TestData;
 using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Streams;

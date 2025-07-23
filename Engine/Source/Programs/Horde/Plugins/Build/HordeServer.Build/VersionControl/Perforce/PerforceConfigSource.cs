@@ -9,7 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Perforce cluster config file source

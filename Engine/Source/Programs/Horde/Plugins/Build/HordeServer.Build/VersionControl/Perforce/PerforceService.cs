@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Exception raised by errors in <see cref="PerforceService" />

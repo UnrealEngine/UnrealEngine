@@ -24,7 +24,7 @@ using HordeServer.Jobs.Templates;
 using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;

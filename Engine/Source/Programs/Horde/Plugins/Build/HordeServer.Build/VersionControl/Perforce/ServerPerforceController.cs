@@ -8,7 +8,7 @@ using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Implements preflight of config changes with Perforce

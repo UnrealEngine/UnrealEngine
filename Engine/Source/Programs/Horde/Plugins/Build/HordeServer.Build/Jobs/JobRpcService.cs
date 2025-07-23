@@ -24,7 +24,7 @@ using HordeServer.Artifacts;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Tasks;

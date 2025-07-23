@@ -22,7 +22,7 @@ using MongoDB.Driver;
 using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Service which mirrors changes from Perforce

@@ -29,7 +29,7 @@ using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
 using HordeServer.Notifications.Sinks;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Plugins;
 using HordeServer.Replicators;
 using HordeServer.Streams;

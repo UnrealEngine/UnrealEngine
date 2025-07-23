@@ -22,7 +22,7 @@ using MongoDB.Bson.Serialization.Attributes;
 using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	using Condition = EpicGames.Horde.Common.Condition;
 

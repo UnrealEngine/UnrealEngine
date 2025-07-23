@@ -2,7 +2,7 @@
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
 using Microsoft.Extensions.Options;
 

@@ -21,7 +21,7 @@ using HordeServer.Agents.Pools;
 using HordeServer.Artifacts;
 using HordeServer.Commits;
 using HordeServer.Devices;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Plugins;
 using HordeServer.Projects;
 using HordeServer.Streams;

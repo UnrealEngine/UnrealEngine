@@ -22,7 +22,7 @@ using HordeServer.Agents.Pools;
 using HordeServer.Jobs.Bisect;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Logs;
-using HordeServer.Perforce;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
 using HordeServer.Tasks;
 using HordeServer.Ugs;

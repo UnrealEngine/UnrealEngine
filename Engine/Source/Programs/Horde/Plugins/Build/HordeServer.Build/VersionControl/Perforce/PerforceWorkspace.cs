@@ -8,7 +8,7 @@ using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Streams;
 
-namespace HordeServer.Perforce
+namespace HordeServer.VersionControl.Perforce
 {
 	/// <summary>
 	/// Helper methods for dealing with Perforce workspaces
