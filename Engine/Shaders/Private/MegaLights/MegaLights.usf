@@ -76,16 +76,16 @@ void MegaLightsTileClassificationBuildListsCS(
 
 	uint TileMode = 0xFF;
 
-#if DOWNSAMPLE_FACTOR != 1
+#if DOWNSAMPLE_FACTOR_X != 1
 	if (all(LocalTileCoord < DownsampledViewSizeInTiles))
 	{
 		uint MergedTileBitmask = 0;
 
-		for (uint Y = 0; Y < DOWNSAMPLE_FACTOR; ++Y)
+		for (uint Y = 0; Y < DOWNSAMPLE_FACTOR_Y; ++Y)
 		{
-			for (uint X = 0; X < DOWNSAMPLE_FACTOR; ++X)
+			for (uint X = 0; X < DOWNSAMPLE_FACTOR_X; ++X)
 			{
-				uint2 GatherTileCoord = LocalTileCoord * DOWNSAMPLE_FACTOR + uint2(X, Y) + ViewMinInTiles;
+				uint2 GatherTileCoord = LocalTileCoord * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + uint2(X, Y) + ViewMinInTiles;
 				if (all(GatherTileCoord.xy < ViewMinInTiles + ViewSizeInTiles))
 				{
 					MergedTileBitmask |= MegaLightsTileBitmask[GatherTileCoord];

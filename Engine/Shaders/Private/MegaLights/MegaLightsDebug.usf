@@ -114,7 +114,12 @@ void MegaLightsDebugCS(
 		{
 			uint2 TileCoord = GetUnpackedTileData(TileType, TileIndex);
 			float4 Color = GetTileTypeColor(TileType);
-			float2 TileSizeOnScreen = ((DebugTileClassificationMode % 2 == 1) ? 1.0f : 2.0f) * TILE_SIZE;
+			float2 TileSizeOnScreen = TILE_SIZE;
+
+			if (DebugTileClassificationMode % 2 == 0)
+			{
+				TileSizeOnScreen *= GetDownsampleFactor();
+			}
 
 			AddFilledQuadSS(
 				DebugContext, 

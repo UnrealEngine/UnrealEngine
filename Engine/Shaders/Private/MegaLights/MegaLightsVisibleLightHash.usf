@@ -33,7 +33,7 @@ void VisibleLightHashCS(
 		VisibleLightMaskHash[IndexInHash] = 0;
 	}
 
-	const uint2 DownsampledTileSize = uint(VISIBLE_LIGHT_HASH_TILE_SIZE) >> DownsampleFactorMultShift;
+	const uint2 DownsampledTileSize = uint2(VISIBLE_LIGHT_HASH_TILE_SIZE, VISIBLE_LIGHT_HASH_TILE_SIZE) / GetDownsampleFactor();
 	const uint2 TileSize = DownsampledTileSize * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
 	const uint2 TileCoord = VisibleLightHashViewMinInTiles + GroupId.xy;
 	const uint2 TileSampleCoord = TileCoord * TileSize;

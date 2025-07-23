@@ -114,7 +114,13 @@ int2 GetDebugScreenCoord()
 	return DebugScreenCoord;
 }
 
-uint DownsampleFactorMultShift;
+uint2 DownsampleFactor;
+
+// Utility to avoid int mult/div operations
+uint2 GetDownsampleFactor()
+{
+	return select(DownsampleFactor == 1, 1, 2);
+}
 
 FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
 {
@@ -123,7 +129,7 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 	int2 DebugScreenCoord = GetDebugScreenCoord();
 	if (bDownsampled)
 	{
-		DebugScreenCoord = DebugScreenCoord >> DownsampleFactorMultShift;
+		DebugScreenCoord /= GetDownsampleFactor();
 	}
 	DebugContext = InitShaderPrintContext(all(ScreenCoord == DebugScreenCoord), StartPos);
 #else
@@ -259,21 +265,30 @@ bool GetLightVisibility(uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], uint Pre
 uint MegaLightsStateFrameIndex;
 
 /** 
- * Returns sample jitter offset in the range [0, DOWNSAMPLE_FACTOR - 1]
+ * Returns sample jitter offset in the range [0, DOWNSAMPLE_FACTOR_XY - 1]
  */
 uint2 GetSampleScreenCoordJitter(uint2 DownsampledScreenCoord)
 {
 	uint2 Jitter = 0;
 
-	if (DownsampleFactorMultShift > 0)
+	if (DownsampleFactor.x != 1)
 	{
-		uint2 CellIndex = DownsampledScreenCoord % 2;
-		uint LinearIndex = CellIndex.x + CellIndex.y * 2;
-		LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 4;
+		if (DownsampleFactor.y != 1)
+		{
+			uint2 CellIndex = DownsampledScreenCoord % 2;
+			uint LinearIndex = CellIndex.x + CellIndex.y * 2;
+			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 4;
 
-		// 4-rooks sampling pattern
-		Jitter.x = LinearIndex & 0x02 ? 1 : 0;
-		Jitter.y = LinearIndex & 0x01 ? 0 : 1;	
+			// 4-rooks sampling pattern
+			Jitter.x = LinearIndex & 0x02 ? 1 : 0;
+			Jitter.y = LinearIndex & 0x01 ? 0 : 1;
+		}
+		else
+		{
+			// Checkberboarding
+			Jitter.x = (DownsampledScreenCoord.y + MegaLightsStateFrameIndex) % 2;
+			Jitter.y = 0.0f;
+		}
 	}
 
 	return Jitter;
@@ -281,7 +296,7 @@ uint2 GetSampleScreenCoordJitter(uint2 DownsampledScreenCoord)
 
 uint2 DownsampledScreenCoordToScreenCoord(uint2 DownsampledScreenCoord)
 {
-	return (DownsampledScreenCoord << DownsampleFactorMultShift) + GetSampleScreenCoordJitter(DownsampledScreenCoord);
+	return DownsampledScreenCoord * GetDownsampleFactor() + GetSampleScreenCoordJitter(DownsampledScreenCoord);
 }
 
 float2 DownsampledScreenCoordToScreenUV(uint2 DownsampledScreenCoord)
@@ -289,4 +304,26 @@ float2 DownsampledScreenCoordToScreenUV(uint2 DownsampledScreenCoord)
 	uint2 ScreenCoord = DownsampledScreenCoordToScreenCoord(DownsampledScreenCoord);
 	float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 	return ScreenUV;
+}
+
+uint2 NumSamplesPerPixelDivideShift;
+
+uint2 SampleCoordToDownsampledScreenCoord(uint2 SampleCoord)
+{
+	// SampleCoord / NumSamplesPerPixel
+	return SampleCoord >> NumSamplesPerPixelDivideShift;
+}
+
+uint3 NumSamplesPerVoxelDivideShift;
+
+uint3 SampleCoordToDownsampledVolumeCoord(uint3 SampleCoord)
+{
+	// SampleCoord / NumSamplesPerVoxel
+	return SampleCoord >> NumSamplesPerVoxelDivideShift;
+}
+
+uint2 SampleCoordToScreenCoord(uint2 SampleCoord)
+{
+	uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
+	return DownsampledScreenCoord * GetDownsampleFactor() + GetSampleScreenCoordJitter(DownsampledScreenCoord);
 }

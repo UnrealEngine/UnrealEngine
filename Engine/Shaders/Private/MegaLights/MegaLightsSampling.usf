@@ -723,18 +723,18 @@ void GenerateLightSamplesCS(
 			}
 
 			float4 QuadColor = float4(HSV_2_LinearRGB(float3(QuadHue, 1, 1)), 0.5);
-			uint TileSize = uint(TILE_SIZE) << DownsampleFactorMultShift;
+			uint2 TileSize = uint2(TILE_SIZE, TILE_SIZE) / GetDownsampleFactor();
 
 			AddFilledQuadSS(
 				DebugContext_VisIterations,
-				((DownsampledTileCoord + 0) * TileSize) / View.ViewResolutionFraction,
-				((DownsampledTileCoord + 1) * TileSize) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 0) * TileSize.x) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 1) * TileSize.y) / View.ViewResolutionFraction,
 				QuadColor);
 
 			AddQuadSS(
 				DebugContext_VisIterations,
-				((DownsampledTileCoord + 0) * TileSize) / View.ViewResolutionFraction,
-				((DownsampledTileCoord + 1) * TileSize) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 0) * TileSize.x) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 1) * TileSize.y) / View.ViewResolutionFraction,
 				ColorWhite);
 		}
 	#endif // DEBUG_MODE

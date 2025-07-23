@@ -200,11 +200,74 @@ void ShadeLightSamplesCS(
 				float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 				bool bValidPixel = true;
 
-#if	DOWNSAMPLE_FACTOR == 2
-				// Prepare weights for upsampling
 				float4 DownsampledScreenWeights = 0.0f;
+				uint2 DownsampledScreenCoord = ScreenCoord;
+
+				#if DOWNSAMPLE_FACTOR_X == 2 && DOWNSAMPLE_FACTOR_Y == 1
+				{			
+					int2 DownsampledScreenCoord00 = ScreenCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+					float2 DownsampledGatherUV = DownsampledScreenCoord00 * DownsampledBufferInvSize;
+
+					int2 TracedPixelOffset = GetSampleScreenCoordJitter(DownsampledScreenCoord00);
+					bool bCopyPixel = ScreenCoord.x % 2 == TracedPixelOffset.x;
+
+					int2 SampleOffsets[4];
+					SampleOffsets[0] = int2(0, 0);
+					SampleOffsets[1] = int2(select(ScreenCoord.x % DOWNSAMPLE_FACTOR_X == 0, -1, 1), 0);
+					SampleOffsets[2] = int2(0, -1);
+					SampleOffsets[3] = int2(0, +1);
+
+					DownsampledScreenWeights = select(bCopyPixel, float4(1.0f, 0.0f, 0.0f, 0.0f), float4(0.25f, 0.25f, 0.25f, 0.25f));
+
+					float4 DepthWeights = 1.0f;
+					if (!bCopyPixel)
+					{
+						float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
+
+						float4 CornerDepths = 0.0f;
+						float4 Depth4 = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV);
+						CornerDepths.xyz = Depth4.yxz;
+
+						Depth4 = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV + DownsampledBufferInvSize);
+						CornerDepths.w = Depth4.x;
+						CornerDepths.y = select(SampleOffsets[1].x > 0, Depth4.z, CornerDepths.y);
+
+						float3 Position00 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[0]), CornerDepths.x);
+						float3 Position10 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[1]), CornerDepths.y);
+						float3 Position01 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[2]), CornerDepths.z);
+						float3 Position11 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[3]), CornerDepths.w);
+
+						float4 PlaneDistances;
+						PlaneDistances.x = abs(dot(float4(Position00, -1), ScenePlane));
+						PlaneDistances.y = abs(dot(float4(Position10, -1), ScenePlane));
+						PlaneDistances.z = abs(dot(float4(Position01, -1), ScenePlane));
+						PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
+
+						float4 RelativeDepthDifference = PlaneDistances / Material.Depth;
+
+						DepthWeights = select(CornerDepths > 0.0f, exp2(-10000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
+					}
+					DownsampledScreenWeights *= DepthWeights;
+
+					float4 NormalWeights = 1.0f;
+					if (!bCopyPixel)
+					{
+						NormalWeights.x = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[0]);
+						NormalWeights.y = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[1]);
+						NormalWeights.z = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[2]);
+						NormalWeights.w = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[3]);
+					}
+					DownsampledScreenWeights *= NormalWeights;
+
+					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
+					int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights, SampleOffsets);
+					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
+
+					bValidPixel = dot(DownsampledScreenWeights, 1.0f) >= 0.01f;
+				}
+				#elif DOWNSAMPLE_FACTOR_X == 2
 				{
-					int2 DownsampledScreenCoord00 = floor(ScreenUV * View.BufferSizeAndInvSize.xy / DOWNSAMPLE_FACTOR - 0.5f);
+					int2 DownsampledScreenCoord00 = floor(ScreenUV * View.BufferSizeAndInvSize.xy / DOWNSAMPLE_FACTOR_X - 0.5f);
 					float2 DownsampledGatherUV = (DownsampledScreenCoord00 + 1.0f) * DownsampledBufferInvSize;
 
 					float4 CornerDepths = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy;
@@ -259,12 +322,14 @@ void ShadeLightSamplesCS(
 					InterpolationWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(1, 1)) ? InterpolationWeights.w : 0.0f;
 
 					DownsampledScreenWeights = InterpolationWeights;
+
+					const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
+					const int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights);
+					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
+
 					bValidPixel = dot(DownsampledScreenWeights, 1.0f) >= 0.01f;
 				}
-
-				const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-				const uint2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights);
-#endif
+				#endif
 
 				if (DebugContext.bIsActive)
 				{
@@ -272,21 +337,14 @@ void ShadeLightSamplesCS(
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("ScreenCoord         : "));
 					Print(DebugContext, ScreenCoord, FontValue);
-#if DOWNSAMPLE_FACTOR == 2
+				#if DOWNSAMPLE_FACTOR_X != 1
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("DownsampledWeights  : "));
 					Print(DebugContext, DownsampledScreenWeights, FontValue);
-#endif
+				#endif
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("LightId    | Weight  | Diffuse                 | Specular"), FontSilver); 
 				}
-
-#if DOWNSAMPLE_FACTOR == 2
-				int2 DownsampledScreenCoord = (int2(ScreenCoord) - 1) / DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
-				DownsampledScreenCoord = clamp(DownsampledScreenCoord, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
-#else
-				uint2 DownsampledScreenCoord = ScreenCoord;
-#endif
 
 				if (bValidPixel)
 				{

@@ -7,28 +7,6 @@
 #include "../RayTracing/RayTracingRectLight.ush"
 #include "../RayTracing/RayTracingDirectionalLight.ush"
 
-uint2 NumSamplesPerPixelDivideShift;
-
-uint2 SampleCoordToDownsampledScreenCoord(uint2 SampleCoord)
-{
-	// SampleCoord / NumSamplesPerPixel
-	return SampleCoord >> NumSamplesPerPixelDivideShift;
-}
-
-uint3 NumSamplesPerVoxelDivideShift;
-
-uint3 SampleCoordToDownsampledVolumeCoord(uint3 SampleCoord)
-{
-	// SampleCoord / NumSamplesPerVoxel
-	return SampleCoord >> NumSamplesPerVoxelDivideShift;
-}
-
-uint2 SampleCoordToScreenCoord(uint2 SampleCoord)
-{
-	uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
-	return (DownsampledScreenCoord << DownsampleFactorMultShift) + GetSampleScreenCoordJitter(DownsampledScreenCoord);
-}
-
 bool GenerateShadowRay(
 	FLightShaderParameters LightParameters,
 	bool bSpotLight,

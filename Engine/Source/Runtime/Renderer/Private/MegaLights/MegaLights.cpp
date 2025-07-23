@@ -43,6 +43,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactor(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsDownsampleCheckerboard(
+	TEXT("r.MegaLights.DownsampleCheckerboard"),
+	false,
+	TEXT("Whether to use checkerboard downsampling when DownsampleFactor is greater than one."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("r.MegaLights.NumSamplesPerPixel"),
 	4,
@@ -535,10 +542,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
-	TEXT("r.MegaLights.HairStrands.DownsampleFactor"),
+static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleModeHairStrands(
+	TEXT("r.MegaLights.HairStrands.DownsampleMode"),
 	1,
-	TEXT("Downsample factor from the main viewport to trace rays with hair strands."),
+	TEXT("Downsample mode from the main viewport to sample and trace rays for hair strands.\n")
+	TEXT("1 - full resolution\n")
+	TEXT("2 - half resolution (checkboard)\n")
+	TEXT("3 - quarter resolution\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -716,14 +726,33 @@ namespace MegaLights
 		return StateFrameIndex;
 	}
 
-	uint32 GetDownsampleFactor(EMegaLightsInput InputType)
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType)
 	{
-		switch (InputType)
+		uint32 DownsampleFactor = 1;
+		bool bDownsampleCheckboard = false;
+
+		if (InputType == EMegaLightsInput::GBuffer)
 		{
-			case EMegaLightsInput::GBuffer: return FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
-			case EMegaLightsInput::HairStrands: return FMath::Clamp(CVarMegaLightsDownsampleFactorHairStrands.GetValueOnAnyThread(), 1, 2);
-			default: checkf(false, TEXT("MegaLight::GetDownsampleFactor not implemented")); return 1;
-		};
+			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+			bDownsampleCheckboard = CVarMegaLightsDownsampleCheckerboard.GetValueOnAnyThread();
+		}
+		else if (InputType == EMegaLightsInput::HairStrands)
+		{
+			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+			bDownsampleCheckboard = false;
+		}
+		else
+		{
+			checkf(false, TEXT("MegaLight::GetDownsampleFactor not implemented"));
+		}
+
+		FIntPoint DownsampleFactorXY = DownsampleFactor;
+		if (bDownsampleCheckboard)
+		{
+			DownsampleFactorXY.Y = 1;
+		}
+
+		return DownsampleFactorXY;
 	}
 
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d)
@@ -1037,16 +1066,28 @@ class FMegaLightsTileClassificationBuildListsCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, OutputTileDataStride)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactor>;
+	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
+	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY>;
 
-	static int32 GetGroupSize()
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		return 8;
+		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		return PermutationVector;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1056,6 +1097,11 @@ class FMegaLightsTileClassificationBuildListsCS : public FGlobalShader
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 8;
 	}
 };
 
@@ -1337,20 +1383,37 @@ class FShadeLightSamplesCS : public FGlobalShader
 	}
 
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
-	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
+	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
+	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FInputType, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactorX, FDownsampleFactorY, FNumSamplesPerPixel1d, FInputType, FDebugMode>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
 		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
 		{
 			return false;
 		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -2103,7 +2166,7 @@ static void InternalRenderMegaLights(
 		const FIntVector NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
 		const FIntVector NumSamplesPerTranslucencyVoxel3d = MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d();
 
-		const uint32 DownsampleFactor = MegaLights::GetDownsampleFactor(InputType);
+		const FIntPoint DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType);
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 		const FIntPoint SampleViewSize = DownsampledViewSize * NumSamplesPerPixel2d;
 		const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, DownsampleFactor);
@@ -2320,7 +2383,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.DownsampledViewSize = DownsampledViewSize;
 			MegaLightsParameters.SampleViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor) * NumSamplesPerPixel2d;
 			MegaLightsParameters.SampleViewSize = SampleViewSize;
-			MegaLightsParameters.DownsampleFactorMultShift = FMath::FloorLog2(DownsampleFactor);
+			MegaLightsParameters.DownsampleFactor = DownsampleFactor;
 			MegaLightsParameters.NumSamplesPerPixel = NumSamplesPerPixel2d;
 			MegaLightsParameters.NumSamplesPerPixelDivideShift.X = FMath::FloorLog2(NumSamplesPerPixel2d.X);
 			MegaLightsParameters.NumSamplesPerPixelDivideShift.Y = FMath::FloorLog2(NumSamplesPerPixel2d.Y);
@@ -2456,7 +2519,7 @@ static void InternalRenderMegaLights(
 		FRDGBufferRef DownsampledTileAllocator = TileAllocator;
 		FRDGBufferRef DownsampledTileData = TileData;
 
-		if (DownsampleFactor != 1)
+		if (DownsampleFactor.X != 1)
 		{
 			DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
 			DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
@@ -2517,7 +2580,9 @@ static void InternalRenderMegaLights(
 				PassParameters->OutputTileDataStride = TileDataStride;
 
 				FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactor>(1);
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorX>(1);
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorY>(1);
+				PermutationVector = FMegaLightsTileClassificationBuildListsCS::RemapPermutation(PermutationVector);
 				auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsTileClassificationBuildListsCS>(PermutationVector);
 				 
 				FComputeShaderUtils::AddPass(
@@ -2528,7 +2593,7 @@ static void InternalRenderMegaLights(
 					FComputeShaderUtils::GetGroupCount(ViewSizeInTiles, FMegaLightsTileClassificationBuildListsCS::GetGroupSize()));
 			}
 
-			if (DownsampleFactor != 1)
+			if (DownsampleFactor.X != 1)
 			{
 				FMegaLightsTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsTileClassificationBuildListsCS::FParameters>();
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
@@ -2542,7 +2607,9 @@ static void InternalRenderMegaLights(
 				PassParameters->OutputTileDataStride = DownsampledTileDataStride;
 
 				FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactor>(DownsampleFactor);
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorX>(DownsampleFactor.X);
+				PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorY>(DownsampleFactor.Y);
+				PermutationVector = FMegaLightsTileClassificationBuildListsCS::RemapPermutation(PermutationVector);
 				auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsTileClassificationBuildListsCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -2661,7 +2728,8 @@ static void InternalRenderMegaLights(
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("GenerateSamples DownsampleFactor:%d SamplesPerPixel:%dx%d TileType:%s", DownsampleFactor, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
+					RDG_EVENT_NAME("GenerateSamples DownsampleFactor:%dx%d SamplesPerPixel:%dx%d TileType:%s",
+						DownsampleFactor.X, DownsampleFactor.Y, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
 					ComputeShader,
 					PassParameters,
 					DownsampledTileIndirectArgs,
@@ -2908,7 +2976,8 @@ static void InternalRenderMegaLights(
 
 					FShadeLightSamplesCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
-					PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
+					PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactorX>(DownsampleFactor.X);
+					PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactorY>(DownsampleFactor.Y);
 					PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 					PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
 					PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
