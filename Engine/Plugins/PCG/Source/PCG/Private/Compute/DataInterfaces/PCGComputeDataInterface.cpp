@@ -68,13 +68,13 @@ void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInte
 	const UPCGComputeDataInterface* DataInterface = CastChecked<UPCGComputeDataInterface>(InDataInterface);
 	ResolvedProducerSettings = DataInterface->GetProducerSettings();
 	ProducerSettings = ResolvedProducerSettings;
-	bRequiresUpload = DataInterface->bRequiresUpload;
+	bProducedByCPU = DataInterface->bProducedByCPU;
 	GraphBindingIndex = DataInterface->GraphBindingIndex;
 	ProducerKernel = DataInterface->ProducerKernel;
 	DownstreamInputPinLabelAliases = DataInterface->DownstreamInputPinLabelAliases;
 
-	// Set data that is only relevant for inter-kernel data interfaces, and compute graph outputs. Don't set them for inputs (CPU->GPU uploads).
-	if (!bRequiresUpload)
+	// Set data that is only relevant for data produced on GPU, mainly to help prevent misuse.
+	if (!bProducedByCPU)
 	{
 		// The original label is needed to store inspection data.
 		OutputPinLabel = DataInterface->OutputPinLabel;
@@ -98,7 +98,7 @@ void UPCGComputeDataProvider::Reset()
 	OutputPinLabel = NAME_None;
 	OutputPinLabelAlias = NAME_None;
 	DownstreamInputPinLabelAliases.Empty();
-	bRequiresUpload = false;
+	bProducedByCPU = false;
 }
 
 const UPCGSettings* UPCGComputeDataProvider::GetProducerSettings() const
@@ -164,10 +164,11 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 	const UPCGExportableDataInterface* DataInterface = CastChecked<UPCGExportableDataInterface>(InDataInterface);
 	Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	if (!bRequiresUpload)
-	{
-		ExportMode = DataInterface->GetRequiresExport() ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
+	ExportMode = DataInterface->GetRequiresExport() ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
+	// Debug/inspection functionality for GPU-produced data.
+	if (!bProducedByCPU)
+	{
 #if WITH_EDITOR
 		// Some exportable data providers don't support inspect/debug because their producer settings are not available (e.g. GridLinkage).
 		const UPCGSettings* LocalProducerSettings = GetProducerSettings();

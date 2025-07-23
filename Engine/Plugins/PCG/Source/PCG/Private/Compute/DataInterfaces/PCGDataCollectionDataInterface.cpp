@@ -538,8 +538,8 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	// Initialize settings relevant for inter-kernel and graph output DIs.
-	if (!bRequiresUpload)
+	// Initialize settings relevant for data produced on GPU.
+	if (!bProducedByCPU)
 	{
 		const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
 
@@ -572,7 +572,7 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		bBufferSizeValidated = true;
 	}
 
-	if (bRequiresUpload)
+	if (bProducedByCPU)
 	{
 		if (!DataAdaptor)
 		{
@@ -623,7 +623,7 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 		.ElementCountMultiplier = ElementCountMultiplier,
 		.OutputPinLabel = OutputPinLabel,
 		.OutputPinLabelAlias = OutputPinLabelAlias,
-		.bRequiresUpload = bRequiresUpload,
+		.bProducedByCPU = bProducedByCPU,
 		.DataAdaptor = DataAdaptor,
 	};
 
@@ -647,7 +647,7 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 	, DataProviderWeakPtr(InParams.DataProvider)
 	, OutputPinLabel(InParams.OutputPinLabel)
 	, OutputPinLabelAlias(InParams.OutputPinLabelAlias)
-	, bRequiresUpload(InParams.bRequiresUpload)
+	, bProducedByCPU(InParams.bProducedByCPU)
 	, DataAdaptor(InParams.DataAdaptor)
 {
 	OriginatingGenerationCount = DataProviderWeakPtr->GenerationCounter;
@@ -684,7 +684,7 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 		return false;
 	}
 
-	if (bRequiresUpload && !DataAdaptor.IsValid())
+	if (bProducedByCPU && !DataAdaptor.IsValid())
 	{
 		UE_LOG(LogPCG, Warning, TEXT("FPCGDataProviderDataCollectionProxy invalid due to null DataAdaptor (and bRequiresUpload=true)."));
 		return false;
@@ -714,7 +714,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources);
 
-	if (!bRequiresUpload)
+	if (!bProducedByCPU)
 	{
 		// Initialize buffer for output from a GPU kernel.
 
@@ -812,7 +812,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	}
 	else
 	{
-		// For the upload case, obtain the buffers from the data adaptor.
+		// For the CPU->GPU upload case, obtain the buffers from the data adaptor.
 		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
 		BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
@@ -823,7 +823,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const
 {
-	if (!bRequiresUpload || !DataAdaptor || !DataAdaptor->UsesAttributeIdRemap())
+	if (!bProducedByCPU || !DataAdaptor || !DataAdaptor->UsesAttributeIdRemap())
 	{
 		// Default implementation. No remap required, disabled remapping.
 		OutFirstRemappedAttributeId = PCGComputeConstants::MAX_NUM_ATTRS;
@@ -838,7 +838,7 @@ FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetAttributeIdRemapBufferS
 
 FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetBufferToGraphStringKeySRV(FRDGBuilder& GraphBuilder, int32& OutNumRemappedStringKeys) const
 {
-	if (!bRequiresUpload || !DataAdaptor || !DataAdaptor->UsesStringKeyRemap())
+	if (!bProducedByCPU || !DataAdaptor || !DataAdaptor->UsesStringKeyRemap())
 	{
 		// Default implementation. Disable remapping.
 		OutNumRemappedStringKeys = 0;

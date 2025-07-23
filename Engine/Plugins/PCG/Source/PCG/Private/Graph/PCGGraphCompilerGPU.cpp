@@ -932,10 +932,8 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			UPCGDataCollectionDataInterface* DataInterfacePCGData = InOutContext.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InOutComputeGraph);
 
 			// If data comes from a CPU task, upload it to the GPU.
-			const bool bRequiresUpload = !bUpstreamIsGPUTask;
-			ensureMsgf(!bRequiresUpload || !bRequiresExport, TEXT("A data interface represents a kernel input or output and should not both upload and download to/from the GPU simultaneously."));
+			ensureMsgf(!bRequiresExport || bUpstreamIsGPUTask, TEXT("Download from GPU only relevant for data produced on GPU."));
 
-			DataInterfacePCGData->SetRequiresUpload(bRequiresUpload);
 			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
 
 			if (ProducerPin)
@@ -990,6 +988,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			DataInterface->ProducerKernel = ProducerKernel;
 			DataInterface->SetProducerSettings(ProducerSettings);
 			DataInterface->SetOutputPin(InOutputPinProperties.Label);
+			DataInterface->SetProducedByCPU(!bUpstreamIsGPUTask);
 		}
 
 		return DataInterface;

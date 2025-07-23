@@ -99,7 +99,7 @@ public:
 		uint32 ElementCountMultiplier = 0;
 		FName OutputPinLabel;
 		FName OutputPinLabelAlias;
-		bool bRequiresUpload = false;
+		bool bProducedByCPU = false;
 		TSharedPtr<FPCGDataUploadAdaptor> DataAdaptor;
 	};
 
@@ -152,7 +152,7 @@ protected:
 
 	int32 LargestAttributeIndex = INDEX_NONE;
 
-	bool bRequiresUpload = false;
+	bool bProducedByCPU = false;
 
 	TSharedPtr<FPCGDataUploadAdaptor> DataAdaptor;
 };
