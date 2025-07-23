@@ -720,17 +720,31 @@ void PackSubstrateOut(
 								SUBSTRATE_STORE_UINT1(Data2);
 							}
 
-							if (BSDF_GETHASF90(BSDF) || BSDF_GETHASHAZINESS(BSDF))
+							const bool bHasF90 = BSDF_GETHASF90(BSDF);
+							if (bHasF90 || BSDF_GETHASHAZINESS(BSDF))
 							{
-								// What is important is to maintain the hue and saturation, so we scale the color by the maximum of its components
-								float3 F90 = saturate(SLAB_F90(BSDF));
-								const float Divisor = max(F90.r, max(F90.g, F90.b));
-								F90 = Divisor > 0.0f ? F90 / Divisor : 1.0f;
-								float3 F90YCoCg = LinearRGB_2_NormalisedYCoCg(F90);
+								BRANCH
+								if (bHasF90)
+								{
+									// What is important is to maintain the hue and saturation, so we scale the color by the maximum of its components
+									float3 F90 = saturate(SLAB_F90(BSDF));
+									const float Divisor = max(F90.r, max(F90.g, F90.b));
+									F90 = Divisor > 0.0f ? F90 / Divisor : 1.0f;
+									float3 F90YCoCg = LinearRGB_2_NormalisedYCoCg(F90);
 
-								uint F90Data = PackRGBA8(float4(F90YCoCg.y, F90YCoCg.z, 0, 0));
-								uint HazinessData = SLAB_HAZINESS(BSDF);
-								SUBSTRATE_STORE_UINT1(HazinessData << 16 | F90Data);
+									uint F90Data = PackRGBA8(float4(F90YCoCg.y, F90YCoCg.z, 0, 0));
+									uint HazinessData = SLAB_HAZINESS(BSDF);
+									SUBSTRATE_STORE_UINT1(HazinessData << 16 | F90Data);
+								}
+								else
+								{
+									// We only need to render clear coat material with bottom normal when converting legacy materials.
+									// That can be a single material or a complex material such as when anisotropy is enabled on legacy material conversion.
+									// In this case we must write the 32 bits of HAZINESS to get the bottom normal.
+									// And that is fine because for legacy materials F90 is not allowed.
+									uint HazinessData = SLAB_HAZINESS(BSDF);
+									SUBSTRATE_STORE_UINT1(HazinessData);
+								}
 							}
 
 							if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE)
