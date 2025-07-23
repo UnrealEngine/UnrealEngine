@@ -10,6 +10,8 @@
 #include "Algo/AnyOf.h"
 #include "ClothingAsset.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogClothingAsset, Log, All);
+
 class UPhysicsAsset;
 struct FSkelMeshSection;
 

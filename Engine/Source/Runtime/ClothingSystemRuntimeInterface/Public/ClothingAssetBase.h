@@ -8,10 +8,6 @@
 
 class USkeletalMesh;
 
-#define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
-
-UE_API DECLARE_LOG_CATEGORY_EXTERN(LogClothingAsset, Log, All);
-
 /**
  * An interface object for any clothing asset the engine can use.
  * Any clothing asset concrete object should derive from this.
@@ -58,9 +54,7 @@ public:
 	/** Add a new LOD class instance. */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::AddNewLod() instead.")
 	virtual int32 AddNewLod()
-	{
-		return INDEX_NONE;
-	}
+	PURE_VIRTUAL(UClothingAssetBase::AddNewLod(), return INDEX_NONE;);
 
 	/**
 	*	Builds the LOD transition data
@@ -68,7 +62,8 @@ public:
 	*	in exactly the same way the render mesh is skinned to create a smooth swap
 	*/
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::BuildLodTransitionData() instead.")
-	virtual void BuildLodTransitionData() {}
+	virtual void BuildLodTransitionData()
+	PURE_VIRTUAL(UClothingAssetBase::BuildLodTransitionData(), );
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -77,7 +72,8 @@ public:
 	 * has changed, so any intermediate generated data can be regenerated.
 	 */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::InvalidateAllCachedData() instead.")
-	virtual void InvalidateAllCachedData() {}
+	virtual void InvalidateAllCachedData()
+	PURE_VIRTUAL(UClothingAssetBase::InvalidateAllCachedData(),);
 #endif // WITH_EDITORONLY_DATA
 
 	/** 
@@ -92,16 +88,12 @@ public:
 	/** Check the validity of a LOD index */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::IsValidLod() instead.")
 	virtual bool IsValidLod(int32 InLodIndex) const
-	{
-		return false;
-	}
+	PURE_VIRTUAL(UClothingAssetBase::IsValidLod(), return false;);
 
 	/** Get the number of LODs defined in the clothing asset */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::GetNumLods() instead.")
 	virtual int32 GetNumLods() const
-	{
-		return 0;
-	}
+	PURE_VIRTUAL(UClothingAssetBase::GetNumLods(), return 0;);
 
 	/** Called after all cloth assets sharing the same simulation are added or loaded */
 	virtual void PostUpdateAllAssets()
@@ -124,14 +116,7 @@ protected:
 	/** The asset factory should have access, as it will assign the asset guid when building assets */
 	friend class UClothingAssetFactory;
 
-#if WITH_EDITOR
-	/** Warn using slate's notification manager. Use this method to notify binding issues back to the user. */
-	static UE_API void WarningNotification(const FText& Text);
-#endif
-
 	/** Guid to identify this asset. Will be embedded into chunks that are created using this asset */
 	UPROPERTY()
 	FGuid AssetGuid;
 };
-
-#undef UE_API

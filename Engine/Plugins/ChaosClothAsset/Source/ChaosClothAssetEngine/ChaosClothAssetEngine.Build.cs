@@ -29,8 +29,7 @@ public class ChaosClothAssetEngine : ModuleRules
 				"ChaosClothAsset",
 				"ChaosCloth",
 				"ChaosCaching",
-				"ClothingSystemRuntimeInterface",
-				"ClothingSystemEditorInterface"  // For UChaosClothAssetSKMClothingAssetFactory
+				"ClothingSystemRuntimeInterface"
 			}
 		);
 		SetupModulePhysicsSupport(Target);

@@ -33,6 +33,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAsset)
 
+DEFINE_LOG_CATEGORY(LogClothingAsset)
 #define LOCTEXT_NAMESPACE "ClothingAsset"
 
 //==============================================================================
@@ -125,6 +126,16 @@ UClothingAssetCommon::UClothingAssetCommon(const FObjectInitializer& ObjectIniti
 }
 
 #if WITH_EDITOR
+
+void Warn(const FText& Error)
+{
+	FNotificationInfo* const NotificationInfo = new FNotificationInfo(Error);
+	NotificationInfo->ExpireDuration = 5.0f;
+	FSlateNotificationManager::Get().QueueNotification(NotificationInfo);
+
+	UE_LOG(LogClothingAsset, Warning, TEXT("%s"), *Error.ToString());
+}
+
 bool UClothingAssetCommon::BindToSkeletalMesh(
 	USkeletalMesh* InSkelMesh, 
 	const int32 InMeshLodIndex, 
@@ -147,43 +158,43 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 	// If we've been added to the wrong mesh
 	if(InSkelMesh != GetOuter())
 	{
-		const FText Error = FText::Format(
+		FText Error = FText::Format(
 			LOCTEXT("Error_WrongMesh", "Failed to bind clothing asset {0} as the provided mesh is not the owner of this asset."), 
 			FText::FromString(GetName()));
-		WarningNotification(Error);
+		Warn(Error);
 		return false;
 	}
 
 	// If we don't have clothing data
 	if(!LodData.IsValidIndex(InAssetLodIndex))
 	{
-		const FText Error = FText::Format(
+		FText Error = FText::Format(
 			LOCTEXT("Error_NoClothingLod", "Failed to bind clothing asset {0} LOD{1} as LOD{2} does not exist."), 
 			FText::FromString(GetName()), 
 			InAssetLodIndex,
 			InAssetLodIndex);
-		WarningNotification(Error);
+		Warn(Error);
 		return false;
 	}
 
 	// If we don't have a mesh
 	if(!InSkelMesh)
 	{
-		const FText Error = FText::Format(
+		FText Error = FText::Format(
 			LOCTEXT("Error_NoMesh", "Failed to bind clothing asset {0} as provided skel mesh does not exist."), 
 			FText::FromString(GetName()));
-		WarningNotification(Error);
+		Warn(Error);
 		return false;
 	}
 
 	// If the mesh LOD index is invalid
 	if(!InSkelMesh->GetImportedModel()->LODModels.IsValidIndex(InMeshLodIndex))
 	{
-		const FText Error = FText::Format(
+		FText Error = FText::Format(
 			LOCTEXT("Error_InvalidMeshLOD", "Failed to bind clothing asset {0} as mesh LOD{1} does not exist."), 
 			FText::FromString(GetName()), 
 			InMeshLodIndex);
-		WarningNotification(Error);
+		Warn(Error);
 		return false;
 	}
 
@@ -193,13 +204,13 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 		const int32& MappedLod = LodMap[MapIndex];
 		if(MappedLod == InAssetLodIndex)
 		{
-			const FText Error = FText::Format(
+			FText Error = FText::Format(
 				LOCTEXT("Error_LodMapped", "Failed to bind clothing asset {0} LOD{1} as LOD{2} is already mapped to mesh LOD{3}."), 
 				FText::FromString(GetName()), 
 				InAssetLodIndex, 
 				InAssetLodIndex, 
 				MapIndex);
-			WarningNotification(Error);
+			Warn(Error);
 			return false;
 		}
 	}
@@ -273,13 +284,13 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 	if(TempBoneMap.Num() > FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones())
 	{
 		// Failed to apply as we've exceeded the number of bones we can skin
-		const FText Error = FText::Format(
+		FText Error = FText::Format(
 			LOCTEXT("Error_TooManyBones", "Failed to bind clothing asset {0} LOD{1} as this causes the section to require {2} bones. The maximum per section is currently {3}."), 
 			FText::FromString(GetName()), 
 			InAssetLodIndex, 
 			TempBoneMap.Num(), 
 			FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones());
-		WarningNotification(Error);
+		Warn(Error);
 		return false;
 	}
 
@@ -526,7 +537,7 @@ void UClothingAssetCommon::UpdateLODBiasMappings(const USkeletalMesh* SkeletalMe
 					SectionIndex,
 					UpdatedLODIndex, 
 					LODIndex);
-				WarningNotification(Error);
+				Warn(Error);
 				continue;
 			}
 
@@ -614,11 +625,11 @@ void UClothingAssetCommon::UnbindFromSkeletalMesh(
 	{
 		if(!Mesh->LODModels.IsValidIndex(InMeshLodIndex))
 		{
-			const FText Error = FText::Format(
+			FText Error = FText::Format(
 				LOCTEXT("Error_UnbindNoMeshLod", "Failed to remove clothing asset {0} from mesh LOD{1} as that LOD doesn't exist."), 
 				FText::FromString(GetName()), 
 				InMeshLodIndex);
-			WarningNotification(Error);
+			Warn(Error);
 
 			return;
 		}

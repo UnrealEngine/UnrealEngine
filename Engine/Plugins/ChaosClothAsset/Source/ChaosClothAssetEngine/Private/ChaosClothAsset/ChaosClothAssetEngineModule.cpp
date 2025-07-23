@@ -1,15 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothAssetPrivate.h"
-#include "ChaosClothAsset/ClothAssetSKMSimulationFactory.h"
+#include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothComponentCacheAdapter.h"
-#include "Features/IModularFeatures.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
-#include "ChaosClothAsset/ClothAssetSKMClothingAssetFactory.h"
-#include "ChaosClothAsset/ClothComponent.h"
-#include "ClothingAssetFactoryInterface.h"
 #include "PropertyEditorModule.h"
 #endif
 
@@ -19,15 +15,9 @@ DEFINE_LOG_CATEGORY(LogChaosClothAsset);
 
 namespace UE::Chaos::ClothAsset
 {
-	class FClothAssetEngineModule
-		: public IModuleInterface
-		, public IClothingSimulationFactoryClassProvider
-#if WITH_EDITOR
-		, public IClothingAssetFactoryProvider
-#endif
+	class FClothAssetEngineModule : public IModuleInterface
 	{
 	public:
-		//~ Begin IModuleInterface
 		virtual void StartupModule() override
 		{
 			ClothComponentCacheAdapter = MakeUnique<FClothComponentCacheAdapter>();
@@ -39,18 +29,12 @@ namespace UE::Chaos::ClothAsset
 			const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(UChaosClothComponent::StaticClass()->GetFName(), TEXT("ClothSim"), LOCTEXT("ClothSim", "Cloth Sim"));
 			Section->AddCategory("Cloth Component");
 			PropertyModule.NotifyCustomizationModuleChanged();
-
-			IModularFeatures::Get().RegisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
 #endif
-			IModularFeatures::Get().RegisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, static_cast<IClothingSimulationFactoryClassProvider*>(this));
 		}
 
 		virtual void ShutdownModule() override
 		{
-			IModularFeatures::Get().UnregisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, static_cast<IClothingSimulationFactoryClassProvider*>(this));
 #if WITH_EDITOR
-			IModularFeatures::Get().UnregisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
-
 			if (UObjectInitialized())
 			{
 				// Remove sections
@@ -59,24 +43,6 @@ namespace UE::Chaos::ClothAsset
 			}
 #endif
 		}
-		//~ End IModuleInterface
-
-		//~ Begin IClothingSimulationFactoryClassProvider
-		virtual TSubclassOf<class UClothingSimulationFactory> GetClothingSimulationFactoryClass() const override
-		{
-			return UChaosClothAssetSKMSimulationFactory::StaticClass();
-		}
-		//~ End IClothingSimulationFactoryClassProvider
-
-#if WITH_EDITOR
-		//~ Begin IClothingAssetFactoryProvider
-		virtual UClothingAssetFactoryBase* GetFactory() override
-		{
-			return UChaosClothAssetSKMClothingAssetFactory::StaticClass()->GetDefaultObject<UClothingAssetFactoryBase>();
-		}
-		//~ End IClothingSimulationFactoryClassProvider
-#endif
-
 	private:
 		TUniquePtr<FClothComponentCacheAdapter> ClothComponentCacheAdapter;
 	};
