@@ -133,9 +133,13 @@ public:
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsES31() const;
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsVulkan() const;
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsVulkanSM5() const;
-protected:
 
-	
+	virtual bool UsesDistanceFields() const override
+	{
+		return bDistanceField;
+	}
+
+protected:
 
 	// r.Mobile.ShadingPath value
 	int32 MobileShadingPath;
