@@ -365,8 +365,7 @@ private:
 	{
 		const uint32 PathHash = CityHash32(
 			(const char*)InPath.GetCharArray().GetData(),
-			TRemoveReference<decltype(InPath.GetCharArray())>::Type::GetTypeSize() *
-			InPath.GetCharArray().Num());
+			sizeof(InPath[0]) * InPath.GetCharArray().Num());
 		return HashCombineFast(GetTypeHash(InSubjectKey), PathHash);
 	}
 

@@ -1472,8 +1472,7 @@ namespace UE::Learning::Action
 			const FString NameString = Name.ToString().ToLower();
 			return (int32)CityHash32(
 				(const char*)NameString.GetCharArray().GetData(),
-				TRemoveReference<decltype(NameString.GetCharArray())>::Type::GetTypeSize() *
-				NameString.GetCharArray().Num());
+				sizeof(NameString[0]) * NameString.GetCharArray().Num());
 		}
 
 		static inline int32 HashInt(const int32 Int)
