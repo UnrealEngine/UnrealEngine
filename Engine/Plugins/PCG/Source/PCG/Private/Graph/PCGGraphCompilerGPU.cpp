@@ -12,7 +12,6 @@
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/DataInterfaces/PCGCustomKernelDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
-#include "Compute/DataInterfaces/PCGDataCollectionUploadDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
@@ -930,20 +929,13 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		case EPCGDataType::Point:
 		case EPCGDataType::Param:
 		{
-			UPCGDataCollectionDataInterface* DataInterfacePCGData = nullptr;
+			UPCGDataCollectionDataInterface* DataInterfacePCGData = InOutContext.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InOutComputeGraph);
 
-			if (bUpstreamIsGPUTask)
-			{
-				// Provides data for GPU -> GPU and GPU -> CPU edges.
-				DataInterfacePCGData = InOutContext.NewObject_AnyThread<UPCGDataCollectionDataInterface>(InOutComputeGraph);
-			}
-			else
-			{
-				// Provides data for CPU -> GPU edge.
-				DataInterfacePCGData = InOutContext.NewObject_AnyThread<UPCGDataCollectionUploadDataInterface>(InOutComputeGraph);
-			}
+			// If data comes from a CPU task, upload it to the GPU.
+			const bool bRequiresUpload = !bUpstreamIsGPUTask;
+			ensureMsgf(!bRequiresUpload || !bRequiresExport, TEXT("A data interface represents a kernel input or output and should not both upload and download to/from the GPU simultaneously."));
 
-			check(DataInterfacePCGData);
+			DataInterfacePCGData->SetRequiresUpload(bRequiresUpload);
 			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
 
 			if (ProducerPin)

@@ -29,6 +29,9 @@ public:
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	/** Set whether data originates from the CPU and should be uploaded to the GPU. */
+	void SetRequiresUpload(bool bInRequiresUpload) { bRequiresUpload = bInRequiresUpload; }
+
 public:
 	UPROPERTY()
 	int32 GraphBindingIndex = INDEX_NONE;
@@ -46,6 +49,9 @@ public:
 	/** Generated PCG data will be assigned these labels. */
 	UPROPERTY()
 	TArray<FName> DownstreamInputPinLabelAliases;
+
+	UPROPERTY()
+	bool bRequiresUpload = false;
 
 protected:
 	UPROPERTY()
@@ -90,6 +96,7 @@ public:
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
 	TArray<FName> DownstreamInputPinLabelAliases;
+	bool bRequiresUpload = false;
 
 	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
 	std::atomic<uint64> GenerationCounter = 0;
@@ -106,6 +113,7 @@ private:
 	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
 };
 
+/** Interface for data that can be exported/downloaded from the GPU to the CPU. */
 UCLASS(Abstract, ClassGroup = (Procedural))
 class UPCGExportableDataInterface : public UPCGComputeDataInterface
 {

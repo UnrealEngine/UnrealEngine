@@ -10,6 +10,7 @@
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Helpers/PCGHelpers.h"
@@ -537,11 +538,15 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
+	// Initialize settings relevant for inter-kernel and graph output DIs.
+	if (!bRequiresUpload)
+	{
+		const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
 
-	bRequiresZeroInitialization = DataInterface->bRequiresZeroInitialization;
-
-	ElementCountMultiplier = DataInterface->ElementCountMultiplier;
+		// Only applicable for outputs from GPU nodes (not uploads from CPU).
+		bRequiresZeroInitialization = DataInterface->bRequiresZeroInitialization;
+		ElementCountMultiplier = DataInterface->ElementCountMultiplier;
+	}
 }
 
 bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -556,19 +561,73 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 
 	check(PinDesc);
 
-	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
+	if (!bBufferSizeValidated)
 	{
-		PinDesc = nullptr;
+		if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
+		{
+			PinDesc = nullptr;
+			return true;
+		}
+
+		bBufferSizeValidated = true;
 	}
 
-	return true;
+	if (bRequiresUpload)
+	{
+		if (!DataAdaptor)
+		{
+			// Requires virtual input pin labels to pick the data items from the compute graph element's input data collection.
+			check(!DownstreamInputPinLabelAliases.IsEmpty());
+			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabelAliases[0]);
+		}
+
+		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread();
+
+#if WITH_EDITOR
+		if (bPreparationDone && DataAdaptor && DataAdaptor->IsUploadingFromCPU())
+		{
+			NotifyProducerUploadedData(InBinding);
+		}
+#endif
+
+		return bPreparationDone;
+	}
+	else
+	{
+		return true;
+	}
+}
+
+void UPCGDataCollectionDataProvider::ReleaseTransientResources(const TCHAR* InReason)
+{
+	if (DataAdaptor)
+	{
+#ifdef PCG_DATA_USAGE_LOGGING
+		UE_LOG(LogPCG, Warning, TEXT("%s: Releasing resources due to %s"), *GetName(), InReason ? InReason : TEXT("NOREASON"));
+#endif
+
+		DataAdaptor.Reset();
+	}
 }
 
 FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
 
-	return new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bRequiresZeroInitialization, ElementCountMultiplier, OutputPinLabel, OutputPinLabelAlias);
+	FPCGDataCollectionDataProviderProxy::FSetupParams ProxyParams =
+	{
+		.DataProvider = this,
+		.PinDesc = PinDesc,
+		.ExportMode = ExportMode,
+		.bZeroInitialize = bRequiresZeroInitialization,
+		.ElementCountMultiplier = ElementCountMultiplier,
+		.OutputPinLabel = OutputPinLabel,
+		.OutputPinLabelAlias = OutputPinLabelAlias,
+		.bRequiresUpload = bRequiresUpload,
+		.DataAdaptor = DataAdaptor,
+	};
+
+	return new FPCGDataCollectionDataProviderProxy(ProxyParams);
 }
 
 void UPCGDataCollectionDataProvider::Reset()
@@ -577,31 +636,28 @@ void UPCGDataCollectionDataProvider::Reset()
 
 	ElementCountMultiplier = 0;
 	bRequiresZeroInitialization = false;
+	DataAdaptor.Reset();
+	bBufferSizeValidated = false;
 }
 
-FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
-	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
-	const FPCGDataCollectionDesc* InPinDesc,
-	EPCGExportMode InExportMode,
-	bool bInZeroInitialize,
-	uint32 InElementCountMultiplier,
-	FName InOutputPinLabel,
-	FName InOutputPinLabelAlias)
-	: ExportMode(InExportMode)
-	, bZeroInitialize(bInZeroInitialize)
-	, ElementCountMultiplier(InElementCountMultiplier)
-	, DataProviderWeakPtr(InDataProvider)
-	, OutputPinLabel(InOutputPinLabel)
-	, OutputPinLabelAlias(InOutputPinLabelAlias)
+FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const FSetupParams& InParams)
+	: ExportMode(InParams.ExportMode)
+	, bZeroInitialize(InParams.bZeroInitialize)
+	, ElementCountMultiplier(InParams.ElementCountMultiplier)
+	, DataProviderWeakPtr(InParams.DataProvider)
+	, OutputPinLabel(InParams.OutputPinLabel)
+	, OutputPinLabelAlias(InParams.OutputPinLabelAlias)
+	, bRequiresUpload(InParams.bRequiresUpload)
+	, DataAdaptor(InParams.DataAdaptor)
 {
-	OriginatingGenerationCount = InDataProvider->GenerationCounter;
+	OriginatingGenerationCount = DataProviderWeakPtr->GenerationCounter;
 
-	if (InPinDesc)
+	if (InParams.PinDesc)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
 
 		// @todo_pcg: Avoid costly copy of data description.
-		PinDesc = *InPinDesc;
+		PinDesc = *InParams.PinDesc;
 
 		for (const FPCGDataDesc& DataDesc : PinDesc.DataDescs)
 		{
@@ -628,6 +684,12 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 		return false;
 	}
 
+	if (bRequiresUpload && !DataAdaptor.IsValid())
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGDataProviderDataCollectionProxy invalid due to null DataAdaptor (and bRequiresUpload=true)."));
+		return false;
+	}
+
 	return true;
 }
 
@@ -651,113 +713,142 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources);
-	check(SizeBytes > 0);
 
-	AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);
-
-	BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
-
-	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
-	if (ExportMode != EPCGExportMode::NoExport)
+	if (!bRequiresUpload)
 	{
-		// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
-		Desc.Usage |= BUF_SourceCopy;
-	}
+		// Initialize buffer for output from a GPU kernel.
 
-	Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollection"));
-	BufferUAV = GraphBuilder.CreateUAV(Buffer);
+		check(SizeBytes > 0);
 
-	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
-	// there is something meaningful to readback.
-	TArray<uint32> PackedDataCollection;
-	PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc.ComputePackedHeaderSizeBytes());
+		AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);
 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::WriteHeader);
-		PinDesc.WriteHeader(PackedDataCollection);
-	}
+		BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
 
-	if (bZeroInitialize)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::ZeroInitialize);
-
-		// Fill remaining part of full buffer with 0s.
-		PackedDataCollection.SetNumZeroed(SizeBytes / PackedDataCollection.GetTypeSize());
-	}
-#if !UE_BUILD_SHIPPING
-	else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
-	{
-		// Allocate rest of buffer and initialize with random numbers below.
-		const int NumBefore = PackedDataCollection.Num();
-		PackedDataCollection.SetNumUninitialized(SizeBytes / PackedDataCollection.GetTypeSize());
-
-		FRandomStream Rand(GFrameCounter);
-		for (int Index = NumBefore; Index < PackedDataCollection.Num(); ++Index)
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
+		if (ExportMode != EPCGExportMode::NoExport)
 		{
-			PackedDataCollection[Index] = Rand.GetUnsignedInt();
+			// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
+			Desc.Usage |= BUF_SourceCopy;
 		}
-	}
+
+		Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollection"));
+		BufferUAV = GraphBuilder.CreateUAV(Buffer);
+
+		// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
+		// there is something meaningful to readback.
+		TArray<uint32> PackedDataCollection;
+		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc.ComputePackedHeaderSizeBytes());
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::WriteHeader);
+			PinDesc.WriteHeader(PackedDataCollection);
+		}
+
+		if (bZeroInitialize)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::ZeroInitialize);
+
+			// Fill remaining part of full buffer with 0s.
+			PackedDataCollection.SetNumZeroed(SizeBytes / PackedDataCollection.GetTypeSize());
+		}
+#if !UE_BUILD_SHIPPING
+		else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
+		{
+			// Allocate rest of buffer and initialize with random numbers below.
+			const int NumBefore = PackedDataCollection.Num();
+			PackedDataCollection.SetNumUninitialized(SizeBytes / PackedDataCollection.GetTypeSize());
+
+			FRandomStream Rand(GFrameCounter);
+			for (int Index = NumBefore; Index < PackedDataCollection.Num(); ++Index)
+			{
+				PackedDataCollection[Index] = Rand.GetUnsignedInt();
+			}
+		}
 #endif // !UE_BUILD_SHIPPING
 
-	GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
+		GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
 
-	// If buffer needs to be exported, can do it now. Pass back a reference to the main thread where it can be picked up by the compute graph element.
-	if (ExportMode != EPCGExportMode::NoExport)
-	{
-		const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
-		GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
-
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias, GenerationCount=OriginatingGenerationCount]()
+		// If buffer needs to be exported, can do it now. Pass back a reference to the main thread where it can be picked up by the compute graph element.
+		if (ExportMode != EPCGExportMode::NoExport)
 		{
-			// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
-			UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
-			if (!DataProvider)
+			const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
+			GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
+
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, SizeBytes = SizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
 			{
-				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
-				return;
-			}
-
-			if (DataProvider->GenerationCounter != GenerationCount)
-			{
-				return;
-			}
-
-			UPCGDataBinding* Binding = DataProvider ? DataProvider->GetDataBinding() : nullptr;
-			UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
-
-			if (Binding && Subsystem)
-			{
-				TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
-
-				for (int DataIndex = 0; DataIndex < PinDesc.DataDescs.Num(); ++DataIndex)
+				// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
+				UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
+				if (!DataProvider)
 				{
-					UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
-					Proxy->Initialize(DataCollectionOnGPU, DataIndex);
-
-					// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
-					Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
+					UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
+					return;
 				}
 
-				DataProvider->OnDataExported_GameThread().Broadcast();
-			}
-		});
+				if (DataProvider->GenerationCounter != GenerationCount)
+				{
+					return;
+				}
+
+				UPCGDataBinding* Binding = DataProvider ? DataProvider->GetDataBinding() : nullptr;
+				UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
+
+				if (Binding && Subsystem)
+				{
+					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
+
+					for (int DataIndex = 0; DataIndex < PinDesc.DataDescs.Num(); ++DataIndex)
+					{
+						UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
+						Proxy->Initialize(DataCollectionOnGPU, DataIndex);
+
+						// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
+						Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
+					}
+
+					DataProvider->OnDataExported_GameThread().Broadcast();
+				}
+			});
+		}
+	}
+	else
+	{
+		// For the upload case, obtain the buffers from the data adaptor.
+		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
+		BufferUAV = GraphBuilder.CreateUAV(Buffer);
+
+		AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);
+		BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
 	}
 }
 
 FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const
 {
-	// Default implementation. No remap required, disabled remapping.
-	OutFirstRemappedAttributeId = PCGComputeConstants::MAX_NUM_ATTRS;
+	if (!bRequiresUpload || !DataAdaptor || !DataAdaptor->UsesAttributeIdRemap())
+	{
+		// Default implementation. No remap required, disabled remapping.
+		OutFirstRemappedAttributeId = PCGComputeConstants::MAX_NUM_ATTRS;
 
-	return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
+		return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
+	}
+	else
+	{
+		return DataAdaptor->GetAttributeRemapBufferSRV(GraphBuilder, OutFirstRemappedAttributeId);
+	}
 }
 
 FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetBufferToGraphStringKeySRV(FRDGBuilder& GraphBuilder, int32& OutNumRemappedStringKeys) const
 {
-	// Default implementation. Disable remapping.
-	OutNumRemappedStringKeys = 0;
+	if (!bRequiresUpload || !DataAdaptor || !DataAdaptor->UsesStringKeyRemap())
+	{
+		// Default implementation. Disable remapping.
+		OutNumRemappedStringKeys = 0;
 
-	return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
+		return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
+	}
+	else
+	{
+		return DataAdaptor->GetBufferToGraphStringKeySRV(GraphBuilder, OutNumRemappedStringKeys);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
