@@ -275,8 +275,14 @@ FName UMovieSceneSpawnableActorBindingBase::GetSpawnName(const FGuid& BindingId,
 
 #if WITH_EDITOR
 		UClass* ActorClass = GetActorClass();
-		return bUseNetAddressableName ? GetNetAddressableName(SharedPlaybackState, BindingId, TemplateID, DesiredBindingName)
-			: MakeUniqueObjectName(WorldContext->PersistentLevel, ActorClass ? ActorClass : AActor::StaticClass(), *DesiredBindingName);
+		if (bUseNetAddressableName)
+		{
+			return GetNetAddressableName(SharedPlaybackState, BindingId, TemplateID, DesiredBindingName);
+		}
+		else if (ensure(WorldContext && WorldContext->PersistentLevel))
+		{
+			return MakeUniqueObjectName(WorldContext->PersistentLevel, ActorClass ? ActorClass : AActor::StaticClass(), *DesiredBindingName);
+		}
 #else
 		return bUseNetAddressableName ? GetNetAddressableName(SharedPlaybackState, BindingId, TemplateID, DesiredBindingName) : NAME_None;
 #endif

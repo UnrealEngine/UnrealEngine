@@ -75,10 +75,12 @@ FName UMovieSceneSpawnableDirectorBlueprintBinding::GetSpawnName(const FGuid& Bi
 
 #if WITH_EDITOR
 	UClass* ObjectClass = GetBoundObjectClass();
-	return MakeUniqueObjectName(WorldContext->PersistentLevel.Get(), ObjectClass ? ObjectClass : UObject::StaticClass(), *DesiredBindingName);
-#else
-	return *DesiredBindingName;
+	if (ensure(WorldContext && WorldContext->PersistentLevel))
+	{
+		return MakeUniqueObjectName(WorldContext->PersistentLevel.Get(), ObjectClass ? ObjectClass : UObject::StaticClass(), *DesiredBindingName);
+	}
 #endif
+	return *DesiredBindingName;
 }
 
 bool UMovieSceneSpawnableDirectorBlueprintBinding::SupportsBindingCreationFromObject(const UObject* SourceObject) const
