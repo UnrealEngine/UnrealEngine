@@ -229,5 +229,5 @@ namespace BuildPatchServices
 	 * @param ErrorType     The error type value.
 	 * @return A string value for the EBuildPatchInstallError enum.
 	 */
-	const FString& EnumToString(const EBuildPatchInstallError& ErrorType);
+	FString EnumToString(const EBuildPatchInstallError& ErrorType);
 }
