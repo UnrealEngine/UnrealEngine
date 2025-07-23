@@ -1421,22 +1421,6 @@ const FMinimalViewInfo& APlayerCameraManager::GetLastFrameCameraCacheView() cons
 	return LastFrameCameraCachePrivate.POV;
 }
 
-FMinimalViewInfo APlayerCameraManager::GetCameraCachePOV() const
-{
-	return GetCameraCacheView();
-}
-
-FMinimalViewInfo APlayerCameraManager::GetLastFrameCameraCachePOV() const
-{
-	return GetLastFrameCameraCacheView();
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-APlayerCameraManager::~APlayerCameraManager()
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 //////////////////////////////////////////////////////////////////////////
 // FTViewTarget
 

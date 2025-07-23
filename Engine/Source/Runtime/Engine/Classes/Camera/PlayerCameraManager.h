@@ -189,9 +189,6 @@ class APlayerCameraManager : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
-	// destructor for handling property deprecation, please remove after all deprecated properties are gone
-	ENGINE_API virtual ~APlayerCameraManager();
-
 	/** PlayerController that owns this Camera actor */
 	UPROPERTY(transient)
 	TObjectPtr<class APlayerController> PCOwner;
@@ -335,14 +332,6 @@ public:
 
 	/** Gets value of LastFrameCameraCachePrivate.POV */
 	ENGINE_API virtual const FMinimalViewInfo& GetLastFrameCameraCacheView() const;
-
-	/** Gets value of CameraCachePrivate.POV */
-	UE_DEPRECATED(5.0, "APlayerCameraManager::GetCameraCacheView is favored now, and this function forwards to that one.")
-	ENGINE_API virtual FMinimalViewInfo GetCameraCachePOV() const;
-
-	/** Gets value of LastFrameCameraCachePrivate.POV */
-	UE_DEPRECATED(5.0, "APlayerCameraManager::GetLastFrameCameraCacheView is favored now, and this function forwards to that one.")
-	ENGINE_API virtual FMinimalViewInfo GetLastFrameCameraCachePOV() const;
 
 	/** Get value of CameraCachePrivate.Time  */
 	float GetCameraCacheTime() const { return CameraCachePrivate.TimeStamp; }
