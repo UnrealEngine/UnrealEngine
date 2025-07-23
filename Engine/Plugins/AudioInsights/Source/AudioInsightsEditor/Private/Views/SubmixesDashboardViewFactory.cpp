@@ -226,6 +226,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("Submixes_ActiveDisplayName", "Active"),
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+						nullptr		/* GetIconName */,
 						false,		/* bDefaultHidden */
 						0.08f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Center
@@ -236,6 +237,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("Submixes_NameColumnDisplayName", "Name"),
 						[](const IDashboardDataViewEntry& InData) { return SubmixesPrivate::CastEntry(InData).GetDisplayName(); },
+						nullptr		/* GetIconName */,
 						false,		/* bDefaultHidden */
 						0.92f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Left

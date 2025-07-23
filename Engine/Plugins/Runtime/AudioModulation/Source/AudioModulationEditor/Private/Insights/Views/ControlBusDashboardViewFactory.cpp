@@ -129,6 +129,7 @@ namespace AudioModulationEditor
 					{
 						LOCTEXT("ControlBus_BusIdColumnDisplayName", "Control Bus ID"),
 						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(ControlBusPrivate::CastEntry(InData).ControlBusId); },
+						nullptr	/* GetIconName */,
 						true /* bDefaultHidden */,
 						0.08f /* FillWidth */
 					}
@@ -138,6 +139,7 @@ namespace AudioModulationEditor
 					{
 						LOCTEXT("ControlBus_NameColumnDisplayName", "Name"),
 						[](const IDashboardDataViewEntry& InData) { return ControlBusPrivate::CastEntry(InData).GetDisplayNameAsFText(); },
+						nullptr	/* GetIconName */,
 						false /* bDefaultHidden */,
 						0.75f /* FillWidth */
 					}
@@ -147,6 +149,7 @@ namespace AudioModulationEditor
 					{
 						LOCTEXT("ControlBus_ParamNameColumnDisplayName", "Parameter"),
 						[](const IDashboardDataViewEntry& InData) { return FText::FromString(ControlBusPrivate::CastEntry(InData).ParamName); },
+						nullptr	/* GetIconName */,
 						false /* bDefaultHidden */,
 						0.15f /* FillWidth */
 					}
@@ -156,6 +159,7 @@ namespace AudioModulationEditor
 					{
 						LOCTEXT("ControlBus_ValueColumnDisplayName", "Value"),
 						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(ControlBusPrivate::CastEntry(InData).Value, FSlateStyle::Get().GetLinearVolumeFloatFormat()); },
+						nullptr	/* GetIconName */,
 						false /* bDefaultHidden */,
 						0.07f /* FillWidth */
 					}

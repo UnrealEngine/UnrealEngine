@@ -313,6 +313,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("AudioBuses_ActiveDisplayName", "Active"),
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+						nullptr		/* GetIconName */,
 						false,		/* bDefaultHidden */
 						0.08f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Center
@@ -327,6 +328,7 @@ namespace UE::Audio::Insights
 							const FAudioBusAssetDashboardEntry& AudioBusAssetDashboardEntry = AudioBusesPrivate::CastEntry(InData);
 							return AudioBusAssetDashboardEntry.EntryType == EAudioBusEntryType::AssetBased ? AudioBusAssetDashboardEntry.GetDisplayName() : FText::FromString(AudioBusAssetDashboardEntry.Name);
 						},
+						nullptr		/* GetIconName */,
 						false,		/* bDefaultHidden */
 						0.92f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Left

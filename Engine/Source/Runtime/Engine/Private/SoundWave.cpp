@@ -3,6 +3,7 @@
 #include "Sound/SoundWave.h"
 
 #include "Audio/AudioTimingLog.h"
+#include "Audio/AudioTraceUtil.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
 #include "AudioDerivedData.h"
@@ -116,9 +117,9 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, OwnerActorName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
@@ -126,9 +127,9 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, OwnerActorName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundPriority)
@@ -3932,17 +3933,17 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
 			if (SoundWaveObjectPtr)
 			{
-				const FString SoundWaveBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = AudioProfilerTrace::GetOwnerActorLabel(ActiveSound);
+				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
+				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
 
 				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
 					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
 					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
 					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
 					<< SoundWaveStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveStart.Name(*SoundWaveObjectPtr->GetPathName())
+					<< SoundWaveStart.AssetPath(*SoundWaveObjectPtr->GetPathName())
 					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveStart.OwnerActorName(*OwnerActorLabel);
+					<< SoundWaveStart.ActorLabel(*OwnerActorLabel);
 			}
 		}
 		// Occasionally send a ping to Audio Insights to confirm the sound is still playing.
@@ -3952,17 +3953,17 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
 			if (SoundWaveObjectPtr)
 			{
-				const FString SoundWaveBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = AudioProfilerTrace::GetOwnerActorLabel(ActiveSound);
+				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
+				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
 
 				UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioMixerChannel)
 					<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
 					<< SoundWaveIsAlivePing.Timestamp(FPlatformTime::Cycles64())
 					<< SoundWaveIsAlivePing.PlayOrder(WaveInstance->GetPlayOrder())
 					<< SoundWaveIsAlivePing.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveIsAlivePing.Name(*SoundWaveObjectPtr->GetPathName())
+					<< SoundWaveIsAlivePing.AssetPath(*SoundWaveObjectPtr->GetPathName())
 					<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveIsAlivePing.OwnerActorName(*OwnerActorLabel);
+					<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel);
 			}
 		}
 

@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 #include "Views/AudioAnalyzerRackDashboardViewFactory.h"
 #include "Views/AudioBusesDashboardViewFactory.h"
+#include "Views/AudioEventLogDashboardViewFactory.h"
 #include "Views/AudioMetersDashboardViewFactory.h"
 #include "Views/LogDashboardViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
@@ -41,6 +42,7 @@ namespace UE::Audio::Insights
 			// @TODO UE-274216: Decide what to do with the Viewport dashboard
 			//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FLogDashboardViewFactory>());
+			DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(SoundsDashboard);
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FSubmixesDashboardViewFactory>());

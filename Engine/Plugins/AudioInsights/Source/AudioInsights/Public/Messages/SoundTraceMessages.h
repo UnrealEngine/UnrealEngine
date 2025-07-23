@@ -28,6 +28,15 @@ namespace UE::Audio::Insights
 		Pinned
 	};
 
+	namespace SoundClassNames
+	{
+		const FString MetaSoundSource = TEXT("MetaSoundSource");
+		const FString SoundWaveProcedural = TEXT("SoundWaveProcedural");
+		const FString SoundCue = TEXT("SoundCue");
+		const FString SoundWave = TEXT("SoundWave");
+		const FString SoundCueTemplate = TEXT("SoundCueTemplate");
+	}
+
 	// Trace messages
 	struct FSoundMessageBase
 	{
@@ -61,7 +70,7 @@ namespace UE::Audio::Insights
 		ESoundDashboardEntryType EntryType;
 
 #if WITH_EDITOR
-		FString OwnerActorName;
+		FString ActorLabel;
 #endif // WITH_EDITOR
 	};
 
@@ -253,7 +262,7 @@ namespace UE::Audio::Insights
 		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
 
 #if WITH_EDITOR
-		FText OwnerActorName;
+		FText ActorLabel;
 #endif // WITH_EDITOR
 
 	private:

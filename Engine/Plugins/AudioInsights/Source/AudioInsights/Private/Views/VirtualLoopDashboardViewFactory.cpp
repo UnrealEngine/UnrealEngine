@@ -86,6 +86,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("VirtualLoop_PlayOrderColumnDisplayName", "Play Order"),
 						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(static_cast<const FVirtualLoopDashboardEntry&>(InData).PlayOrder); },
+						nullptr /*GetIconName*/,
 						true /* bDefaultHidden */,
 						0.1f /* FillWidth */
 					}
@@ -95,6 +96,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("VirtualLoop_NameColumnDisplayName", "Name"),
 						[](const IDashboardDataViewEntry& InData) { return VirtualLoopPrivate::CastEntry(InData).GetDisplayName(); },
+						nullptr /*GetIconName*/,
 						false /* bDefaultHidden */,
 						0.6f  /* FillWidth */
 					}
@@ -104,6 +106,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("VirtualLoop_VirtualizedTimeColumnDisplayName", "Time (Virtualized)"),
 						[](const IDashboardDataViewEntry& InData) { return FSlateStyle::Get().FormatSecondsAsTime(VirtualLoopPrivate::CastEntry(InData).TimeVirtualized); },
+						nullptr /*GetIconName*/,
 						false /* bDefaultHidden */,
 						0.15f /* FillWidth */
 					}
@@ -113,6 +116,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("VirtualLoop_TotalTimeColumnDisplayName", "Time (Total)"),
 						[](const IDashboardDataViewEntry& InData) { return FSlateStyle::Get().FormatSecondsAsTime(VirtualLoopPrivate::CastEntry(InData).PlaybackTime); },
+						nullptr /*GetIconName*/,
 						false /* bDefaultHidden */,
 						0.12f /* FillWidth */
 					}
@@ -122,6 +126,7 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("VirtualLoop_UpdateIntervalColumnDisplayName", "Update Interval"),
 						[](const IDashboardDataViewEntry& InData) { return FSlateStyle::Get().FormatSecondsAsTime(VirtualLoopPrivate::CastEntry(InData).UpdateInterval); },
+						nullptr /*GetIconName*/,
 						false /* bDefaultHidden */,
 						0.13f /* FillWidth */
 					}

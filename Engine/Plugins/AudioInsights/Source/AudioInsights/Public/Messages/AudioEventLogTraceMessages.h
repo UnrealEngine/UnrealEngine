@@ -1,0 +1,74 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "AudioDefines.h"
+#include "Messages/AnalyzerMessageQueue.h"
+#include "SoundTraceMessages.h"
+#include "Trace/Analyzer.h"
+#include "Views/TableDashboardViewFactory.h"
+
+#if !WITH_EDITOR
+#include "Common/PagedArray.h"
+#include "TraceServices/Model/AnalysisSession.h"
+#endif // !WITH_EDITOR
+
+namespace UE::Audio::Insights
+{
+	enum class EAudioEventLogSoundCategory : uint8
+	{
+		None,
+		MetaSound,
+		SoundCue,
+		ProceduralSource,
+		SoundWave,
+		SoundCueTemplate
+	};
+
+	struct FAudioEventLogMessage
+	{
+		FAudioEventLogMessage() = default;
+		FAudioEventLogMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		::Audio::FDeviceId DeviceId = INDEX_NONE;
+		uint32 MessageID = INDEX_NONE;
+		uint32 PlayOrder = INDEX_NONE;
+
+		FString EventName;
+		FString AssetPath;
+		FString ActorName;
+		FString ActorIconName;
+		FString CategoryName;
+
+		EAudioEventLogSoundCategory CategoryType;
+
+		double Timestamp = 0.0;
+	};
+
+	class FAudioEventLogDashboardEntry : public FSoundAssetDashboardEntry
+	{
+	public:
+		FAudioEventLogDashboardEntry() = default;
+		virtual ~FAudioEventLogDashboardEntry() = default;
+
+		virtual bool IsValid() const override
+		{
+			return MessageID != static_cast<uint32>(INDEX_NONE);
+		}
+
+		uint32 MessageID = INDEX_NONE;
+
+		FString EventName;
+		FString ActorName;
+		FName ActorIconName;
+		FString CategoryName;
+
+		EAudioEventLogSoundCategory Category = EAudioEventLogSoundCategory::None;
+	};
+
+	class FAudioEventLogMessages
+	{
+		TAnalyzerMessageQueue<FAudioEventLogMessage> AudioEventLogMessages { 5.0 };
+
+		friend class FAudioEventLogTraceProvider;
+	};
+} // namespace UE::Audio::Insights

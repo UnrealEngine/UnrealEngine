@@ -104,6 +104,7 @@ namespace AudioModulationEditor
 						const FSourceId SourceId = CastEntry(InData).SourceId;
 						return SourceId != INDEX_NONE ? FText::AsNumber(SourceId) : FText::GetEmpty();
 					},
+					nullptr	/* GetIconName */,
 					true /* bDefaultHidden */,
 					0.1f /* FillWidth */
 				}
@@ -113,6 +114,7 @@ namespace AudioModulationEditor
 				{
 					LOCTEXT("ModulationMatrix_ModulatingSourceDisplayName", "Modulating Source"),
 					[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).DisplayName); },
+					nullptr	/* GetIconName */,
 					false /* bDefaultHidden */,
 					0.4f /* FillWidth */
 				}
@@ -139,6 +141,7 @@ namespace AudioModulationEditor
 
 						return FText::GetEmpty();
 					},
+					nullptr	/* GetIconName */,
 					false /* bDefaultHidden */,
 					0.125f /* FillWidth */
 				}
@@ -323,6 +326,7 @@ namespace AudioModulationEditor
 
 					return FText::GetEmpty();
 				},
+				nullptr	/* GetIconName */,
 				false /* bDefaultHidden */,
 				0.1f  /* FillWidth */
 			});

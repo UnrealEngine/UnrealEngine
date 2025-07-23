@@ -8,12 +8,19 @@ namespace UE::Audio::Insights
 {
 	void FAudioInsightsTimingViewExtender::OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession)
 	{
+		if (TimingView == nullptr)
+		{
+			TimingView = &InSession;
+		}
+
 		InSession.OnTimeMarkerChanged().AddRaw(this, &FAudioInsightsTimingViewExtender::OnTimeMarkerChanged);
 	}
 
 	void FAudioInsightsTimingViewExtender::OnEndSession(UE::Insights::Timing::ITimingViewSession& InSession)
 	{
 		InSession.OnTimeMarkerChanged().RemoveAll(this);
+
+		TimingView = nullptr;
 	}
 
 	void FAudioInsightsTimingViewExtender::Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession)
@@ -29,6 +36,16 @@ namespace UE::Audio::Insights
 	double FAudioInsightsTimingViewExtender::GetCurrentDurationSeconds() const
 	{
 		return TraceDurationSeconds;
+	}
+
+	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp)
+	{
+		if (TimingView == nullptr)
+		{
+			return;
+		}
+
+		TimingView->SetAndCenterOnTimeMarker(Timestamp);
 	}
 
 	void FAudioInsightsTimingViewExtender::OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker)

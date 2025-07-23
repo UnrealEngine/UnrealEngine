@@ -3,15 +3,6 @@
 
 namespace UE::Audio::Insights
 {
-	namespace SoundClassNames
-	{
-		const FString MetaSoundSource = TEXT("MetaSoundSource");
-		const FString SoundWaveProcedural = TEXT("SoundWaveProcedural");
-		const FString SoundCue = TEXT("SoundCue");
-		const FString SoundWave = TEXT("SoundWave");
-		const FString SoundCueTemplate = TEXT("SoundCueTemplate");
-	}
-
 	FSoundMessageBase::FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
@@ -25,7 +16,7 @@ namespace UE::Audio::Insights
 		: FSoundMessageBase(InContext)
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-		EventData.GetString("Name", Name);
+		EventData.GetString("AssetPath", Name);
 
 		FString SoundClassName;
 
@@ -57,7 +48,7 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
-		EventData.GetString("OwnerActorName", OwnerActorName);
+		EventData.GetString("ActorLabel", ActorLabel);
 #endif // WITH_EDITOR
 	}
 

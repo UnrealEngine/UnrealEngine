@@ -2,6 +2,7 @@
 #include "Views/TableDashboardViewFactory.h"
 
 #include "Algo/Transform.h"
+#include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Containers/Array.h"
 #include "Framework/Commands/UICommandList.h"
@@ -25,7 +26,10 @@ namespace UE::Audio::Insights
 	{
 		Data = InData;
 		Factory = InFactory;
-		SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
+
+		FSuperRowType::FArguments Args = InArgs._Style != nullptr ? FSuperRowType::FArguments().Style(InArgs._Style) : FSuperRowType::FArguments();
+
+		SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>::Construct(Args, InOwnerTable);
 	}
 
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::SRowWidget::GenerateWidgetForColumn(const FName& Column)
@@ -36,17 +40,36 @@ namespace UE::Audio::Insights
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
 	{
 		const FColumnData& ColumnData = GetColumns()[Column];
-		const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+		const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+		const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
-		if (ValueText.IsEmpty())
+		if (ValueText.IsEmpty() && IconName == NAME_None)
 		{
 			return SNullWidget::NullWidget;
 		}
 
 		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().Padding(2)
+
+		// Icon
+		+ SHorizontalBox::Slot()
+		.Padding(0.0f, 2.0f)
+		.AutoWidth()
 		[
-			SNew(STextBlock)
+			IconName != NAME_None
+
+			? SNew(SImage)
+			.Image(FSlateStyle::Get().GetBrush(IconName))
+
+			: SNullWidget::NullWidget
+		]
+
+		+ SHorizontalBox::Slot()
+		.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f)
+		.FillWidth(0.9f)
+		[
+			ValueText.IsEmpty()
+
+			? SNew(STextBlock)
 			.Text_Lambda([this, InRowData, Column]()
 			{
 				const FColumnData& ColumnData = GetColumns()[Column];
@@ -54,6 +77,8 @@ namespace UE::Audio::Insights
 
 				return ValueText;
 			})
+
+			: SNullWidget::NullWidget
 		];
 	}
 
@@ -79,6 +104,12 @@ namespace UE::Audio::Insights
 
 	void FTraceTableDashboardViewFactory::OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode)
 	{
+		// Sorting can be disabled on specified columns
+		if (!IsColumnSortable(InColumnId))
+		{
+			return;
+		}
+
 		SortByColumn = InColumnId;
 		SortMode = InSortMode;
 		RequestSort();
@@ -142,9 +173,11 @@ namespace UE::Audio::Insights
 			.ListItemsSource(&DataViewEntries)
 			.OnContextMenuOpening(this, &FTraceTableDashboardViewFactory::OnConstructContextMenu)
 			.OnSelectionChanged(this, &FTraceTableDashboardViewFactory::OnSelectionChanged)
+			.ClearSelectionOnClick(ClearSelectionOnClick())
 			.OnGenerateRow_Lambda([this](TSharedPtr<IDashboardDataViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
 			{
-				return SNew(SRowWidget, OwnerTable, Item, AsShared());
+				return SNew(SRowWidget, OwnerTable, Item, AsShared())
+					.Style(GetRowStyle());
 			})
 			.HeaderRow
 			(
@@ -304,15 +337,32 @@ namespace UE::Audio::Insights
 	TSharedRef<SWidget> FTraceObjectTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
 	{
 		const FColumnData& ColumnData = GetColumns()[Column];
-		const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+		const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+		const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
-		if (ValueText.IsEmpty())
+		if (ValueText.IsEmpty() && IconName == NAME_None)
 		{
 			return SNullWidget::NullWidget;
 		}
 
 		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().Padding(2)
+
+		// Icon
+		+ SHorizontalBox::Slot()
+		.Padding(0.0f, 2.0f)
+		.AutoWidth()
+		[
+			IconName != NAME_None
+
+			? SNew(SImage)
+			.Image(FSlateStyle::Get().GetBrush(IconName))
+
+			: SNullWidget::NullWidget
+		]
+
+		+ SHorizontalBox::Slot()
+		.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f)
+		.FillWidth(0.9f)
 		[
 			SNew(STextBlock)
 			.Text_Lambda([this, InRowData, Column]()

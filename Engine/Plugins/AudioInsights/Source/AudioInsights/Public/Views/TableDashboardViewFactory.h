@@ -11,7 +11,6 @@
 
 #define UE_API AUDIOINSIGHTS_API
 
-
 namespace UE::Audio::Insights
 {
 	class IObjectDashboardEntry : public IDashboardDataViewEntry
@@ -49,7 +48,10 @@ namespace UE::Audio::Insights
 	protected:
 		struct SRowWidget : public SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>
 		{
-			SLATE_BEGIN_ARGS(SRowWidget) { }
+			SLATE_BEGIN_ARGS(SRowWidget)
+				: _Style(nullptr)
+				{}
+				SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
 			SLATE_END_ARGS()
 
 			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<IDashboardDataViewEntry> InData, TSharedRef<FTraceTableDashboardViewFactory> InFactory);
@@ -122,28 +124,33 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
-		virtual bool IsDebugDrawEnabled() const { return false; }
-		virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };
+		UE_API virtual bool IsDebugDrawEnabled() const { return false; }
+		UE_API virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };
 #endif // WITH_EDITOR
 
 		struct FColumnData
 		{
 			const FText DisplayName;
 			const TFunction<FText(const IDashboardDataViewEntry&)> GetDisplayValue;
+			const TFunction<FName(const IDashboardDataViewEntry&)> GetIconName;
 			bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
 			const EHorizontalAlignment Alignment = HAlign_Left;
 		};
 
-		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
-		virtual void ProcessEntries(EProcessReason Reason) = 0;
+		UE_API virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
+		UE_API virtual void ProcessEntries(EProcessReason Reason) = 0;
 
 		UE_API const FText& GetSearchFilterText() const;
 
-		virtual void SortTable() = 0;
+		UE_API virtual void SortTable() = 0;
+		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
 		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu();
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
+		UE_API virtual bool ClearSelectionOnClick() const { return false; }
+
+		UE_API virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
 
 		EProcessReason UpdateFilterReason = EProcessReason::None;

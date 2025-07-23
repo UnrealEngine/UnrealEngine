@@ -523,9 +523,9 @@ namespace UE::Audio::Insights
 		const FText RelativeRenderCostColumnDisplayName = LOCTEXT("SoundDashboard_RelativeRenderCostColumnDisplayName", "Rel. Render Cost");
 		const FText RelativeRenderCostColumnTooltip = LOCTEXT("SoundDashboard_RelativeRenderCostColumnTooltip", "The estimated relative render cost of the sound.");
 
-		const FName ActorColumnName = "Actor";
-		const FText ActorColumnDisplayName = LOCTEXT("SoundDashboard_ActorColumnDisplayName", "Actor");
-		const FText ActorColumnTooltip = LOCTEXT("SoundDashboard_ActorColumnTooltip", "The name of the Actor this sound is playing on (if applicable).");
+		const FName ActorLabelColumnName = "ActorLabel";
+		const FText ActorLabelColumnDisplayName = LOCTEXT("SoundDashboard_ActorLabelColumnDisplayName", "Actor Label");
+		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The editor label of the Actor this sound is playing on (if applicable).");
 
 		const FName CategoryColumnName = "Category";
 		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");
@@ -1781,11 +1781,11 @@ namespace UE::Audio::Insights
 			},
 #if WITH_EDITOR
 			{
-				ActorColumnName,
+				ActorLabelColumnName,
 				{
-					.DisplayName	  = ActorColumnDisplayName,
+					.DisplayName	  = ActorLabelColumnDisplayName,
 					.IconName		  = NAME_None,
-					.TooltipText	  = ActorColumnTooltip,
+					.TooltipText	  = ActorLabelColumnTooltip,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = !VisibleColumns.bActor,
 					.FillWidth		  = 0.1f,
@@ -2060,13 +2060,13 @@ namespace UE::Audio::Insights
 			},
 #if WITH_EDITOR
 			{
-				ActorColumnName,
+				ActorLabelColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
 
-						return SoundDashboardEntry.OwnerActorName;
+						return SoundDashboardEntry.ActorLabel;
 					}
 				}
 			},
@@ -2213,7 +2213,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		auto SortByActor = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const int32 Comparison = First.OwnerActorName.CompareToCaseIgnored(Second.OwnerActorName);
+			const int32 Comparison = First.ActorLabel.CompareToCaseIgnored(Second.ActorLabel);
 			if (Comparison == 0)
 			{
 				return SortByPlayOrder(First, Second);
@@ -2279,7 +2279,7 @@ namespace UE::Audio::Insights
 			SortByPredicate(SortByRelativeRenderCost);
 		}
 #if WITH_EDITOR
-		else if (SortByColumn == ActorColumnName)
+		else if (SortByColumn == ActorLabelColumnName)
 		{
 			SortByPredicate(SortByActor);
 		}

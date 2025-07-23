@@ -24,6 +24,8 @@ namespace UE::Audio::Insights
 
 		double GetCurrentDurationSeconds() const;
 
+		void SetTimeMarker(const double Timestamp);
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimingViewTimeMarkerChanged, double /*TimeMarker*/);
 		FOnTimingViewTimeMarkerChanged OnTimingViewTimeMarkerChanged;
 
@@ -31,6 +33,7 @@ namespace UE::Audio::Insights
 		void OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);
 
 		const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
+		UE::Insights::Timing::ITimingViewSession* TimingView = nullptr;
 
 		double TraceDurationSeconds = 0.0;
 	};

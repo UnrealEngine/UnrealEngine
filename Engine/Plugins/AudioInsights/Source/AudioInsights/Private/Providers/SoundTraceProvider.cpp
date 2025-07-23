@@ -424,7 +424,7 @@ namespace UE::Audio::Insights
 			}
 
 #if WITH_EDITOR
-			ActiveSoundEntryRef.OwnerActorName = FText::FromString(*Msg.OwnerActorName);
+			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
 #endif // WITH_EDITOR
 		};
 
@@ -462,7 +462,7 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
 
 #if WITH_EDITOR
-			SoundWaveEntry->OwnerActorName = FText::FromString(*Msg.OwnerActorName);
+			SoundWaveEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
 #endif // WITH_EDITOR
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
@@ -1164,7 +1164,7 @@ namespace UE::Audio::Insights
 
 			GetActiveSoundEntryFromIDs(SoundWaveStartCachedMessage.ActiveSoundPlayOrder, ParentSoundEntryReturn);
 
-			if (!ParentSoundEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundEntryReturn->EntryType))
+			if (ParentSoundEntryReturn == nullptr || !ParentSoundEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundEntryReturn->EntryType))
 			{
 				continue;
 			}
@@ -1196,7 +1196,7 @@ namespace UE::Audio::Insights
 
 			GetActiveSoundEntryFromIDs(SoundWaveIsAlivePingCachedMessage.ActiveSoundPlayOrder, ParentSoundIsAlivePingEntryReturn);
 
-			if (!ParentSoundIsAlivePingEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundIsAlivePingEntryReturn->EntryType))
+			if (ParentSoundEntryReturn == nullptr || !ParentSoundIsAlivePingEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundIsAlivePingEntryReturn->EntryType))
 			{
 				continue;
 			}

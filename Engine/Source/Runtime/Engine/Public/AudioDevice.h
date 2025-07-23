@@ -149,14 +149,6 @@ namespace ESortedActiveWaveGetType
 	};
 }
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-namespace AudioProfilerTrace
-{
-	FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass);
-	FString GetOwnerActorLabel(const FActiveSound& InActiveSound);
-}
-#endif // #if UE_AUDIO_PROFILERTRACE_ENABLED
-
 /**
  * Defines the properties of the listener
  */
