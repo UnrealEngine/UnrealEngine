@@ -6,9 +6,15 @@
 
 #include "PCGTransformPoints.generated.h"
 
+class FPCGTransformPointsElement;
+class UPCGTransformPointsKernel;
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGTransformPointsSettings : public UPCGSettings
 {
+	friend UPCGTransformPointsKernel;
+	friend FPCGTransformPointsElement;
+	
 	GENERATED_BODY()
 
 public:
@@ -17,6 +23,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("TransformPoints")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGTransformPointsSettings", "NodeTitle", "Transform Points"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::PointOps; }
+	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 #endif
 	virtual bool UseSeed() const override { return true; }
 
@@ -25,12 +33,15 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+	
+	EPCGPointNativeProperties GetPropertiesToAllocate() const;
 
 public:
+	/** If the operation should be applied to a Transform attribute instead of the point transform. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bApplyToAttribute = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition="bApplyToAttribute", PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition="bApplyToAttribute", EditConditionHides, PCG_Overridable))
 	FName AttributeName;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))

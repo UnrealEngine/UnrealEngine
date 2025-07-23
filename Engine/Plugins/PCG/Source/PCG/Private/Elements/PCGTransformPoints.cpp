@@ -9,15 +9,49 @@
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
+#if WITH_EDITOR
+#include "Compute/PCGComputeKernel.h"
+#include "Compute/Elements/PCGTransformPointsKernel.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
+#endif // WITH_EDITOR
+
 #include "Math/RandomStream.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTransformPoints)
 
 #define LOCTEXT_NAMESPACE "PCGTransformPointsElement"
 
+class UPCGTransformPointsKernel;
+
+#if WITH_EDITOR
+/**
+ * TODO: This function might be interesting to factorized in the base PCGSettings class, or even into a UInterface so we have those boilerplate functions
+ * already defined since most of those nodes would work with the default implementation.
+ */
+void UPCGTransformPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter,
+                                                TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	FPCGComputeKernelParams KernelParams;
+	KernelParams.Settings = this;
+	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+
+	UPCGTransformPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGTransformPointsKernel>(InObjectOuter);
+	Kernel->Initialize(KernelParams);
+	OutKernels.Add(Kernel);
+	
+	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
+	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+}
+#endif // WITH_EDITOR
+
 FPCGElementPtr UPCGTransformPointsSettings::CreateElement() const
 {
 	return MakeShared<FPCGTransformPointsElement>();
+}
+
+EPCGPointNativeProperties UPCGTransformPointsSettings::GetPropertiesToAllocate() const
+{
+	return bApplyToAttribute ? EPCGPointNativeProperties::MetadataEntry : (bRecomputeSeed ? (EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed) : EPCGPointNativeProperties::Transform);
 }
 
 bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
@@ -99,7 +133,7 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 		OutputData->InitializeFromData(PointData);
 		OutputData->SetNumPoints(PointData->GetNumPoints(), /*bInitializeValues=*/false);
 
-		const EPCGPointNativeProperties PropertiesToAllocate = bApplyToAttribute ? EPCGPointNativeProperties::MetadataEntry : (bRecomputeSeed ? (EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed) : EPCGPointNativeProperties::Transform);
+		const EPCGPointNativeProperties PropertiesToAllocate = Settings->GetPropertiesToAllocate();
 
 		if (OutputData->HasSpatialDataParent())
 		{
