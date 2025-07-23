@@ -167,10 +167,12 @@ float4x4 GetScreenToViewDistanceMatrix()
 #elif SPHERICAL_HARMONIC_ORDER == 2
 #define FSSDSphericalHarmonic FTwoBandSHVector
 #define FSSDSphericalHarmonicRGB FTwoBandSHVectorRGB
+#define SSDAddSH AddSH
 
 #elif SPHERICAL_HARMONIC_ORDER == 3
 #define FSSDSphericalHarmonic FThreeBandSHVector
 #define FSSDSphericalHarmonicRGB FThreeBandSHVectorRGB
+#define SSDAddSH AddSH3
 
 #else
 	#error Unknown spherical harmonic configuration.

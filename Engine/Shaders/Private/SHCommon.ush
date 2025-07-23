@@ -118,7 +118,7 @@ FTwoBandSHVectorRGB AddSH(FTwoBandSHVectorRGB A, FTwoBandSHVectorRGB B)
 	return Result;
 }
 
-FThreeBandSHVector AddSH(FThreeBandSHVector A, FThreeBandSHVector B)
+FThreeBandSHVector AddSH3(FThreeBandSHVector A, FThreeBandSHVector B)
 {
 	FThreeBandSHVector Result = A;
 	Result.V0 += B.V0;
@@ -127,12 +127,12 @@ FThreeBandSHVector AddSH(FThreeBandSHVector A, FThreeBandSHVector B)
 	return Result;
 }
 
-FThreeBandSHVectorRGB AddSH(FThreeBandSHVectorRGB A, FThreeBandSHVectorRGB B)
+FThreeBandSHVectorRGB AddSH3(FThreeBandSHVectorRGB A, FThreeBandSHVectorRGB B)
 {
 	FThreeBandSHVectorRGB Result;
-	Result.R = AddSH(A.R, B.R);
-	Result.G = AddSH(A.G, B.G);
-	Result.B = AddSH(A.B, B.B);
+	Result.R = AddSH3(A.R, B.R);
+	Result.G = AddSH3(A.G, B.G);
+	Result.B = AddSH3(A.B, B.B);
 	return Result;
 }
 

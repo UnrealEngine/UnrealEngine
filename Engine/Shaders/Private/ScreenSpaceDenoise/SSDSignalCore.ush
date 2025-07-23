@@ -191,7 +191,7 @@ FSSDSignalSample AddSignal(FSSDSignalSample SampleA, FSSDSignalSample SampleB)
 	}
 	#endif
 	#if COMPILE_SIGNAL_COLOR_SH
-		SampleA.ColorSH            = AddSH(SampleA.ColorSH, SampleB.ColorSH);
+		SampleA.ColorSH            = SSDAddSH(SampleA.ColorSH, SampleB.ColorSH);
 	#endif
 	SampleA.SampleCount            += SampleB.SampleCount;
 	SampleA.MissCount              += SampleB.MissCount;

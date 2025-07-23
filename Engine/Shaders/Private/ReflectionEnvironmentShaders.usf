@@ -788,7 +788,7 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 		for (float V = 0.0f; V < 1.0f; V += 1.0f / SuperSampleAxisCount)
 		{
 			const float3 SampleDirection = UniformSampleSphere((float2(ThreadId.xy) + float2(U,V)) / float2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y)).xyz;
-			IrradianceSHAcc = AddSH(IrradianceSHAcc, SampleSHRGB(SampleDirection, SuperSampleUniformSampleSolidAngle, MipLevel));
+			IrradianceSHAcc = AddSH3(IrradianceSHAcc, SampleSHRGB(SampleDirection, SuperSampleUniformSampleSolidAngle, MipLevel));
 		}
 	}
 
@@ -805,13 +805,13 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 
 	if (LinearIndex < 32)
 	{
-		IrradianceSHShared[LinearIndex] = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 32]);
+		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 32]);
 	}
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearIndex < 16)
 	{
-		IrradianceSHShared[LinearIndex] = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 16]);
+		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 16]);
 	}
 	GroupMemoryBarrierWithGroupSync();
 
@@ -819,20 +819,20 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 
 	if (LinearIndex < 8)
 	{
-		IrradianceSHShared[LinearIndex] = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 8]);
+		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 8]);
 	}
 	if (LinearIndex < 4)
 	{
-		IrradianceSHShared[LinearIndex] = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 4]);
+		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 4]);
 	}
 	if (LinearIndex < 2)
 	{
-		IrradianceSHShared[LinearIndex] = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 2]);
+		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 2]);
 	}
 
 	if (LinearIndex < 1)
 	{
-		FThreeBandSHVectorRGB SkyIrradiance = AddSH(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 1]);
+		FThreeBandSHVectorRGB SkyIrradiance = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 1]);
 
 		// Pack the SH coefficients in a way that makes applying the lighting use the least shader instructions
 		// This has the diffuse convolution coefficients baked in. See "Stupid Spherical Harmonics (SH) Tricks".

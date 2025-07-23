@@ -148,17 +148,17 @@ void ScreenProbeComputeBRDFProbabilityDensityFunctionCS(
 
 					if (ThreadBaseIndex + 1 < NumSHToAccumulate)
 					{
-						PDF = AddSH(PDF, GetGroupSharedSH(ThreadBaseIndex + 1 + Offset));
+						PDF = AddSH3(PDF, GetGroupSharedSH(ThreadBaseIndex + 1 + Offset));
 					}
 
 					if (ThreadBaseIndex + 2 < NumSHToAccumulate)
 					{
-						PDF = AddSH(PDF, GetGroupSharedSH(ThreadBaseIndex + 2 + Offset));
+						PDF = AddSH3(PDF, GetGroupSharedSH(ThreadBaseIndex + 2 + Offset));
 					}
 
 					if (ThreadBaseIndex + 3 < NumSHToAccumulate)
 					{
-						PDF = AddSH(PDF, GetGroupSharedSH(ThreadBaseIndex + 3 + Offset));
+						PDF = AddSH3(PDF, GetGroupSharedSH(ThreadBaseIndex + 3 + Offset));
 					}
 
 					WriteGroupSharedSH(PDF, ThreadIndex + Offset + NumSHToAccumulate);
