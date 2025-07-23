@@ -43,6 +43,7 @@ namespace UnrealBuildTool
 		public WarningLevel UndefinedIdentifierWarningLevel => _inner.UndefinedIdentifierWarningLevel;
 		public WarningLevel UnsafeTypeCastWarningLevel => _inner.UnsafeTypeCastWarningLevel;
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel => _inner.SwitchUnhandledEnumeratorWarningLevel;
+		public WarningLevel ShortenSizeTToIntWarningLevel => _inner.ShortenSizeTToIntWarningLevel;
 
 		#region -- Clang Compiler Disables --
 

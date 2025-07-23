@@ -84,11 +84,6 @@ namespace UnrealBuildTool
 		public DirectoryReference? GeneratedCodeDirectoryVNI => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "VNI") : null;
 
 		/// <summary>
-		/// The directory for this module's generated Protobuf code
-		/// </summary>
-		public DirectoryReference? GeneratedCodeDirectoryProto => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "Proto") : null;
-
-		/// <summary>
 		/// Global override to force all include paths to be always added
 		/// </summary>
 		public static bool bForceAddGeneratedCodeIncludePath;
@@ -456,11 +451,6 @@ namespace UnrealBuildTool
 				{
 					IncludePaths.Add(GeneratedCodeDirectoryVNI!);
 				}
-				
-				if (bHasProto || bForceAddIncludePath)
-				{
-					IncludePaths.Add(GeneratedCodeDirectoryProto!);
-				}
 
 				foreach ((string Subdirectory, Action<ILogger, DirectoryReference> _) in Rules.GenerateHeaderFuncs)
 				{
@@ -618,6 +608,34 @@ namespace UnrealBuildTool
 				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(ISPCHeaders);
 				CppCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
 				ModuleCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
+			}
+
+			if (bHasProto)
+			{
+				DirectoryReference ProtoDirectory = DirectoryReference.Combine(Rules.File.Directory, "Proto");
+				ProtocOutput OutputFiles = ProtoExecution.CompileProtoFiles(InputFiles.ProtoFiles, ProtoDirectory, IntermediateDirectory, Graph);
+				CppCompileEnvironment.AdditionalPrerequisites.AddRange(OutputFiles.HeaderFiles);
+				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(OutputFiles.HeaderFiles);
+				CppCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
+				ModuleCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
+
+				CppCompileEnvironment ProtoCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				ProtoCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
+				ProtoCompileEnvironment.bUseUnity = false;
+				ProtoCompileEnvironment.bWarningsAsErrors = false;
+				// Disable dynamic analysis on generated proto code as it causes issues when the proto/grpc libs are not
+				// compiled the same way. This can cause false positive in some situations, for example with address
+				// sanitize enabled (see: https://github.com/protocolbuffers/protobuf/issues/13115).
+				ProtoCompileEnvironment.bDisableDynamicAnalysis = true;
+				// Disable warnings that are common in genereated proto cpp
+				ProtoCompileEnvironment.CppCompileWarnings.DeprecationWarningLevel = WarningLevel.Off;
+				ProtoCompileEnvironment.CppCompileWarnings.ShortenSizeTToIntWarningLevel = WarningLevel.Off;
+				ProtoCompileEnvironment.CppCompileWarnings.UnusedParameterWarningLevel = WarningLevel.Off;
+				ProtoCompileEnvironment.CppCompileWarnings.DeprecationWarningLevel = WarningLevel.Off;
+
+				CPPOutput Output = ToolChain.CompileAllCPPFiles(ProtoCompileEnvironment, OutputFiles.CppFiles, IntermediateDirectory, Name, Graph);
+
+				LinkInputFiles.AddRange(Output.ObjectFiles);
 			}
 
 			// Write all the definitions to a separate file
@@ -930,34 +948,6 @@ namespace UnrealBuildTool
 					// @todo: this could have different per-arch headers- should be rare but possible
 					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
 					CppCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
-				}
-			}
-
-			if (bHasProto && GeneratedCodeDirectoryProto != null && DirectoryReference.Exists(GeneratedCodeDirectoryProto))
-			{
-				CppCompileEnvironment ProtoCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
-				ProtoCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
-				ProtoCompileEnvironment.bUseUnity = false;
-				ProtoCompileEnvironment.bWarningsAsErrors = false;
-				// Disable dynamic analysis on generated proto code as it causes issues when the proto/grpc libs are not
-				// compiled the same way. This can cause false positive in some situations, for example with address
-				// sanitize enabled (see: https://github.com/protocolbuffers/protobuf/issues/13115).
-				ProtoCompileEnvironment.bDisableDynamicAnalysis = true;
-
-				IEnumerable<FileItem> ProtoCPPFiles = from x in DirectoryReference.EnumerateFiles(GeneratedCodeDirectoryProto, "*.pb.cc", SearchOption.AllDirectories) select FileItem.GetItemByFileReference(x);
-				CPPOutput Output = ToolChain.CompileAllCPPFiles(ProtoCompileEnvironment, ProtoCPPFiles, IntermediateDirectory, Name, Graph);
-
-				LinkInputFiles.AddRange(Output.ObjectFiles);
-
-				// TODO(jamal.fanaian): Temporary hack to deal with `verify` macro causing issues with absl having a `verify` method
-				foreach (FileReference HeaderFile in DirectoryReference.EnumerateFiles(GeneratedCodeDirectoryProto, "*.pb.h", SearchOption.AllDirectories))
-				{
-					// TODO(jamal.fanaian): Use a StreamReader so we don't load the entire file in memory
-					string Content = FileReference.ReadAllText(HeaderFile);
-					if (!Content.StartsWith("#undef verify"))
-					{
-						FileReference.WriteAllText(HeaderFile, "#undef verify" + Environment.NewLine + Content);
-					}
 				}
 			}
 

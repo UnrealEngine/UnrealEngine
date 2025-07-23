@@ -2612,11 +2612,6 @@ namespace UnrealBuildTool
 				return Makefile;
 			}
 			
-			using (GlobalTracer.Instance.BuildSpan("ProtoExecution.SetupProtoModules()").StartActive())
-			{
-				ProtoExecution.SetupProtoModules(ModulesToGenerateHeadersFor, Makefile, Logger);
-			}
-
 #if __VPROJECT_AVAILABLE__
 			// Copy Verse BPVM usage flag
 			Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
@@ -2649,13 +2644,6 @@ namespace UnrealBuildTool
 
 				// Create all the shared PCH instances before processing the modules
 				CreateSharedPCHInstances(Rules, TargetToolChain, OriginalBinaries, GlobalCompileEnvironment, MakefileBuilder, Logger);
-			}
-			
-			if (Makefile.ProtoModules.Count > 0)
-			{
-				//GlobalCompileEnvironment.ExtraGeneratedCPPFileTypes.Add("*.pb.cc");
-				// ProtoExecution.CreateProtocActions(MakefileBuilder);
-				ProtoExecution.ExecuteProtocActions(Makefile, Logger);
 			}
 
 			// Can probably be moved further down?

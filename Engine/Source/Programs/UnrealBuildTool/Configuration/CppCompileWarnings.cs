@@ -173,6 +173,22 @@ namespace UnrealBuildTool
 		}
 		private WarningLevel _switchUnhandledEnumeratorWarningLevel;
 
+		/// <summary>
+		/// The compiler detected a conversion from size_t to a smaller type.
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-3-c4267
+		///		4267 - 'var' : conversion from 'size_t' to 'type', possible loss of data
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[WarningsVCToolChain(["/wd4267"], ["/w4267"], ["/we4267"])]
+		[BasicWarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel ShortenSizeTToIntWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _shortenSizeTToIntWarningLevel);
+			set => _shortenSizeTToIntWarningLevel = value;
+		}
+		private WarningLevel _shortenSizeTToIntWarningLevel;
+
 		#region -- Clang Compiler --
 
 		/// <summary>
@@ -858,10 +874,14 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Indicates what warning/error level to treat function parameters that are declared, but not used within the function body.
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4100
+		///		4100 - 'identifier' : unreferenced formal parameter
 		/// Clang -
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-parameter
 		/// </summary>
 		/// <remarks>Unused function parameter. A lot are named 'bUnused'...</remarks>
+		[WarningsMSCV(["/wd4100"], ["/w4100"], ["/we4100"])]
 		[WarningsVCClang(["-Wno-unused-parameter"], ["-Wunused-parameter", "-Wno-error=unused-parameter"], ["-Wunused-parameter"])]
 		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel UnusedParameterWarningLevel

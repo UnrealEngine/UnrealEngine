@@ -349,11 +349,6 @@ namespace UnrealBuildTool
 #endif
 
 		/// <summary>
-		/// All build modules containing Verse code
-		/// </summary>
-		public List<ProtoModuleInfo> ProtoModules;
-
-		/// <summary>
 		/// List of all plugin names. The makefile will be considered invalid if any of these changes, or new plugins are added.
 		/// </summary>
 		public HashSet<FileItem> PluginFiles;
@@ -462,7 +457,6 @@ namespace UnrealBuildTool
 #if __VPROJECT_AVAILABLE__
 			VNIModules = new List<VNIModuleInfo>();
 #endif
-			ProtoModules = new List<ProtoModuleInfo>();
 			PluginFiles = new HashSet<FileItem>();
 			ExternalDependencies = new HashSet<FileItem>();
 			InternalDependencies = new HashSet<FileItem>();
@@ -517,7 +511,6 @@ namespace UnrealBuildTool
 			VNIModules = Reader.ReadList(() => new VNIModuleInfo(Reader))!;
 			bUseVerseBPVM = Reader.ReadBool();
 #endif
-			ProtoModules = Reader.ReadList(() => new ProtoModuleInfo(Reader))!;
 			PluginFiles = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			ExternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			InternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
@@ -592,7 +585,6 @@ namespace UnrealBuildTool
 			Writer.WriteList(VNIModules, e => e.Write(Writer));
 			Writer.WriteBool(bUseVerseBPVM);
 #endif
-			Writer.WriteList(ProtoModules, e => e.Write(Writer));
 			Writer.WriteHashSet(PluginFiles, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(ExternalDependencies, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(InternalDependencies, x => Writer.WriteFileItem(x));
