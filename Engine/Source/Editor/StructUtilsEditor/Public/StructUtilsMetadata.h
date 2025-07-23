@@ -43,15 +43,28 @@ namespace UE::StructUtils::Metadata
 	extern STRUCTUTILSEDITOR_API const FLazyName CategoryName;
 
 	/** If organizing by category is enabled for this property. */
-	extern STRUCTUTILSEDITOR_API bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& OutDesc);
+	STRUCTUTILSEDITOR_API bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc);
 	/** Enable category organization for this property. */
-	extern STRUCTUTILSEDITOR_API void EnableCategories(FPropertyBagPropertyDesc& OutDesc);
+	STRUCTUTILSEDITOR_API void EnableCategories(FPropertyBagPropertyDesc& OutDesc);
 	/** Disable category organization for this property. */
-	extern STRUCTUTILSEDITOR_API void DisableCategories(FPropertyBagPropertyDesc& OutDesc);
+	STRUCTUTILSEDITOR_API void DisableCategories(FPropertyBagPropertyDesc& OutDesc);
 	/** Set the category for this property. */
-	extern STRUCTUTILSEDITOR_API void SetCategory(FPropertyBagPropertyDesc& OutDesc, const FString& InGroupLabel, bool bAutoEnableCategories = true);
+	STRUCTUTILSEDITOR_API void SetCategory(FPropertyBagPropertyDesc& OutDesc, const FString& InGroupLabel, bool bAutoEnableCategories = true);
 	/** Remove the category for this property. */
-	extern STRUCTUTILSEDITOR_API void RemoveCategory(FPropertyBagPropertyDesc& OutDesc, bool bAutoDisableCategories = true);
+	STRUCTUTILSEDITOR_API void RemoveCategory(FPropertyBagPropertyDesc& OutDesc, bool bAutoDisableCategories = true);
 	/** Get the category for this property. */
-	extern STRUCTUTILSEDITOR_API FString GetCategory(const FPropertyBagPropertyDesc& InDesc);
+	STRUCTUTILSEDITOR_API FString GetCategory(const FPropertyBagPropertyDesc& InDesc);
+
+	namespace Specifiers
+	{
+		extern STRUCTUTILSEDITOR_API const FLazyName ToolTipName;
+		extern STRUCTUTILSEDITOR_API const FLazyName ClampMinName;
+		extern STRUCTUTILSEDITOR_API const FLazyName ClampMaxName;
+		extern STRUCTUTILSEDITOR_API const FLazyName UIMinName;
+		extern STRUCTUTILSEDITOR_API const FLazyName UIMaxName;
+		extern STRUCTUTILSEDITOR_API const FLazyName UnitsName;
+
+		STRUCTUTILSEDITOR_API bool SupportsClamping(const FPropertyBagPropertyDesc& InDesc);
+		STRUCTUTILSEDITOR_API bool SupportsSettingUnits(const FPropertyBagPropertyDesc& InDesc);
+	}
 }

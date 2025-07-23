@@ -43,12 +43,13 @@ enum class EPropertyBagChildRowFeatures : uint64
 	// Insert new drop general features above this line.
 
 	/** Menu Options (for drop-down menu or other future menus (right click) */
-	Menu_TypeSelector = 1ULL << 17, // Adds the type selector pill widget to the drop-down.
-	Menu_Rename       = 1ULL << 18, // Renaming the property from the drop-down menu. Requires property renaming enabled.
-	Menu_Delete       = 1ULL << 19, // Deleting the property from the drop-down menu.
-	Menu_Categories   = 1ULL << 20, // Create new/remove from categories
+	Menu_TypeSelector       = 1ULL << 17, // Adds the type selector pill widget to the drop-down.
+	Menu_Rename             = 1ULL << 18, // Renaming the property from the drop-down menu. Requires property renaming enabled.
+	Menu_Delete             = 1ULL << 19, // Deleting the property from the drop-down menu.
+	Menu_Categories         = 1ULL << 20, // Create new/remove from categories.
+	Menu_MetadataSpecifiers = 1ULL << 21, // Common metadata specifier options.
 
-	AllMenuOptions = Menu_TypeSelector | Menu_Rename | Menu_Delete | Menu_Categories,
+	AllMenuOptions = Menu_TypeSelector | Menu_Rename | Menu_Delete | Menu_Categories | Menu_MetadataSpecifiers,
 
 	// Insert new menu features above this line.
 	Deprecated = 1ULL << 63, // To allow for deprecating older features.
@@ -58,7 +59,7 @@ enum class EPropertyBagChildRowFeatures : uint64
 	// Renaming and deleting enabled, with type selection happening in the drop-down menu.
 	Core     = Renaming | Deletion | DropDownMenuButton | Menu_TypeSelector | Menu_Rename | Menu_Delete,
 	// Also enables the compact type selector icon, drag and drop, and categories support.
-	Extended = Core | DragAndDrop | CompactTypeSelector | Categories | Menu_Categories,
+	Extended = Core | DragAndDrop | CompactTypeSelector | Categories | Menu_Categories | Menu_MetadataSpecifiers,
 	// All options.
 	All      = AllGeneralOptions | AllMenuOptions,
 	// The default version includes deprecated UI features to support previous behavior.

@@ -1877,6 +1877,42 @@ bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Ot
 	return true;
 }
 
+#if WITH_EDITOR
+bool FPropertyBagPropertyDesc::HasMetaData(FName SpecifierName) const
+{
+	return MetaData.ContainsByPredicate([SpecifierName](const FPropertyBagPropertyDescMetaData& MetaData)
+	{
+		return MetaData.Key == SpecifierName;
+	});
+}
+
+void FPropertyBagPropertyDesc::SetMetaData(FName SpecifierName, const FString& InValue)
+{
+	if (FPropertyBagPropertyDescMetaData* Specifier =
+		MetaData.FindByPredicate([SpecifierName](const FPropertyBagPropertyDescMetaData& InMetaData) { return InMetaData.Key == SpecifierName; }))
+	{
+		Specifier->Value = InValue;
+	}
+	else
+	{
+		MetaData.Emplace(FPropertyBagPropertyDescMetaData(SpecifierName, InValue));
+	}
+}
+
+FString FPropertyBagPropertyDesc::GetMetaData(FName SpecifierName) const
+{
+	if (const FPropertyBagPropertyDescMetaData* Specifier = MetaData.FindByPredicate(
+		[SpecifierName](const FPropertyBagPropertyDescMetaData& MetaData) { return MetaData.Key == SpecifierName; }))
+	{
+		return *Specifier->Value;
+	}
+	else
+	{
+		return {};
+	}
+}
+#endif // WITH_EDITOR
+
 //----------------------------------------------------------------//
 //  FInstancedPropertyBag
 //----------------------------------------------------------------//

@@ -307,7 +307,18 @@ struct FPropertyBagPropertyDesc
 	 * @param Ar The archive to serialize from or into.
 	 * @param Desc The PropertyBagPropertyDesc to serialize.
 	 */
-	 UE_API friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Desc);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Desc);
+
+#if WITH_EDITOR
+	/** @return true if the property has a metadata specifier */
+	UE_API bool HasMetaData(FName SpecifierName) const;
+
+	/** Set the metadata specifier value. Will add the specifier if it does not exist */
+	UE_API void SetMetaData(FName SpecifierName, const FString& InValue);
+
+	/** @return retrieves the metadata specifier value */
+	UE_API FString GetMetaData(FName SpecifierName) const;
+#endif // WITH_EDITOR
 
 	/** Pointer to object that defines the Enum, Struct, or Class. */
 	UPROPERTY(EditAnywhere, Category="Default")

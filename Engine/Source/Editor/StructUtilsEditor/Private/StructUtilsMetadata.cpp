@@ -22,9 +22,9 @@ namespace UE::StructUtils::Metadata
 	const FLazyName CanRemovePropertyName = "CanRemoveProperty";
 	const FLazyName ChildRowFeaturesName = "ChildRowFeatures";
 
-	bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& OutDesc)
+	bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc)
 	{
-		return OutDesc.MetaData.ContainsByPredicate([](const FPropertyBagPropertyDescMetaData& MetaData) { return MetaData.Key == EnableCategoriesName; });
+		return Desc.HasMetaData(EnableCategoriesName);
 	}
 
 	void EnableCategories(FPropertyBagPropertyDesc& OutDesc)
@@ -45,14 +45,7 @@ namespace UE::StructUtils::Metadata
 
 	void SetCategory(FPropertyBagPropertyDesc& OutDesc, const FString& InGroupLabel, const bool bAutoEnableCategories)
 	{
-		if (FPropertyBagPropertyDescMetaData* MetaData = OutDesc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaData) { return InMetaData.Key == CategoryName; }))
-		{
-			MetaData->Value = InGroupLabel;
-		}
-		else
-		{
-			OutDesc.MetaData.Emplace(FPropertyBagPropertyDescMetaData(CategoryName, InGroupLabel));
-		}
+		OutDesc.SetMetaData(CategoryName, InGroupLabel);
 
 		if (bAutoEnableCategories)
 		{
@@ -75,11 +68,26 @@ namespace UE::StructUtils::Metadata
 
 	FString GetCategory(const FPropertyBagPropertyDesc& InDesc)
 	{
-		if (const FPropertyBagPropertyDescMetaData* MetaData = InDesc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaData) { return InMetaData.Key == CategoryName; }))
+		return InDesc.GetMetaData(CategoryName);
+	}
+
+	namespace Specifiers
+	{
+		const FLazyName ToolTipName = "ToolTip";
+		const FLazyName ClampMinName = "ClampMin";
+		const FLazyName ClampMaxName = "ClampMax";
+		const FLazyName UIMinName = "UIMin";
+		const FLazyName UIMaxName = "UIMax";
+		const FLazyName UnitsName = "Units";
+
+		bool SupportsClamping(const FPropertyBagPropertyDesc& InDesc)
 		{
-			return MetaData->Value;
+			return InDesc.IsNumericType();
 		}
 
-		return FString("");
+		bool SupportsSettingUnits(const FPropertyBagPropertyDesc& InDesc)
+		{
+			return InDesc.IsNumericType();
+		}
 	}
 }
