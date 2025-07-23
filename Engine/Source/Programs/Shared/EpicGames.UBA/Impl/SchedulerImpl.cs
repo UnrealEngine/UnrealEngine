@@ -133,7 +133,6 @@ namespace EpicGames.UBA.Impl
 
 			using IConfig config = IConfig.LoadConfig("");
 			config.AddValue("Scheduler", "MaxLocalProcessors", maxLocalProcessors.ToString());
-			config.AddValue("Scheduler", "MaxParallelCacheQueries", "100");
 			if (forceRemote)
 			{
 				config.AddValue("Scheduler", "ForceRemote", "True");
