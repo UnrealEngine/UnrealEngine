@@ -1866,7 +1866,8 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			auto ReceiveHelper = [&](Chaos::FBaseRewindHistory* History, Chaos::FBaseRewindHistory* ReceiveData, const bool bImportant, const bool bCompareData)
 			{
 				const bool bCompareDataForRewind = bCompareData && !bIsServer;
-				const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (bIsServer ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant);
+				const int32 TryInjectAtFrame = bIsServer ? PhysicsStep : 0;
+				const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (bIsServer ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant, TryInjectAtFrame);
 				if (bCompareDataForRewind)
 				{
 					TriggerResimulation(ResimFrame);
@@ -1889,24 +1890,6 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			// Receive Inputs
 			if (AsyncInput->InputData && AsyncInput->InputData->HasDataInHistory())
 			{
-				/* Extract latest received input from client on the server, to be used if input buffer runs empty
-				* TODO, improve flow to not require this before ReceiveHelper */
-				FNetworkPhysicsBase* PhysicsData = nullptr;
-				if (bIsServer && LatestInputReceiveData)
-				{
-					PhysicsData = LatestInputReceiveData.Get();
-					if (AsyncInput->InputData->ExtractData(AsyncInput->InputData->GetLatestFrame(), false, PhysicsData, true) == false)
-					{
-						// Extraction failed
-						ensureMsgf(false, TEXT("Failed to extract latest input data from received inputs"));
-						PhysicsData = nullptr;
-
-#if DEBUG_NETWORK_PHYSICS
-						AsyncInput->InputData->DebugData(FString::Printf(TEXT("SERVER | PT | Failed to extract LatestInputReceiveData | LatestFrame: %d | Name: %s"), AsyncInput->InputData->GetLatestFrame(), *GetActorName()));
-#endif
-					}
-				}
-
 				// Validate data in the received inputs on the server
 				if (!ComponentSettings.GetValidateDataOnGameThread() && bIsServer)
 				{
@@ -1926,22 +1909,6 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 					}
 				}
 				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
-
-				/* If the server-side input history doesn't have any entries ahead of the current physics tick, the input buffer is empty, inject the latest received input as the input for the current tick.
-				* This happens during a desync where the client is far behind the server */
-				if (bIsServer && InputHistory->GetLatestFrame() < PhysicsStep && PhysicsData)
-				{
-#if DEBUG_NETWORK_PHYSICS
-					UE_LOG(LogChaos, Log, TEXT("SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %s || Actor: %s")
-						, PhysicsStep, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData(), *GetActorName());
-#endif
-					
-					// Record data in InputHistory
-					PhysicsData->LocalFrame = PhysicsStep;
-					PhysicsData->ServerFrame = PhysicsStep;
-					InputHistory->RecordData(PhysicsStep, PhysicsData);
-				}
-
 			}
 
 			// Receive States
@@ -2104,8 +2071,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				// Check if the extracted data was altered and if we have a hole in the buffer
 				if (bIsServer && PhysicsData->bDataAltered)
 				{
-					// Check if the buffer is empty
-					if (PhysicsStep <= InputHistory->GetLatestFrame())
+					if (PhysicsStep < InputHistory->GetLatestFrame())
 					{
 						// A missing input was detected and buffer is not empty, inform the owning client to send more inputs in each RPC to not get a gaps in the buffer
 						// NOTE: We don't send more extra inputs when the buffer runs empty since that case is corrected via time dilation, not sending extra inputs
@@ -2173,10 +2139,11 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					}
 				}
 
-				// If the extracted input data was altered (merged, extrapolated, interpolated) on the server, record it into the history for it to get replicated to clients
+				// If the extracted input data was altered (merged, extrapolated, interpolated, injected) on the server, record it into the history for it to get replicated to clients
 				if (bIsServer && PhysicsData->bDataAltered)
 				{
-					PhysicsData->bReceivedData = true; // Mark the input data as received so that it doesn't get overwritten by incoming client inputs
+					// Explicitly say this input was not received, since it was altered by the server and when receiving the input for this frame it should get processed as altered but not received when calling ReceiveNewData()
+					PhysicsData->bReceivedData = false;
 					PhysicsData->bImportant = false;
 					InputHistory->RecordData(PhysicsStep, PhysicsData);
 				}

@@ -98,8 +98,16 @@ struct FBaseRewindHistory
 	* @param EndFrame = Excluded */
 	virtual TUniquePtr<FBaseRewindHistory> CopyFramesWithOffset(const uint32 StartFrame, const uint32 EndFrame, const int32 FrameOffset) = 0;
 
-	/** Copy new data (received from the network) into this history, returns frame to resimulate from if @param CompareDataForRewind is set to true and compared data differ enough */
-	virtual int32 ReceiveNewData(FBaseRewindHistory& NewData, const int32 FrameOffset, const bool CompareDataForRewind = false, const bool bImportant = false) { return INDEX_NONE; }
+	/** Copy new data (received from the network) into this history
+	* Returns frame to resimulate from if @param CompareDataForRewind is set to true and compared data differ enough 
+	* @param TryInjectAtFrame puts the latest of the received data entries at the specified frame (if there isn't data for that frame yet), used to inject the latest data at the head of the buffer if it's empty */
+	virtual int32 ReceiveNewData(FBaseRewindHistory& NewData, const int32 FrameOffset, const bool CompareDataForRewind = false, const bool bImportant = false, int32 TryInjectAtFrame = INDEX_NONE) { return INDEX_NONE; }
+	
+	UE_DEPRECATED(5.7, "Deprecated, use the ReceiveNewData call with parameter InjectAtFrameIfEmpty, pass in nullptr to opt out of implementing a function.")
+	virtual int32 ReceiveNewData(FBaseRewindHistory& NewData, const int32 FrameOffset, const bool CompareDataForRewind = false, const bool bImportant = false) 
+	{
+		return ReceiveNewData(NewData, FrameOffset, CompareDataForRewind, bImportant, INDEX_NONE);
+	}
 
 	/** Serialize the data to or from a network archive */
 	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
@@ -257,7 +265,7 @@ public :
 				const int32 DeltaFrame = FMath::Abs(ExtractFrame - DataHistory[MinFrameIndex].LocalFrame);
 
 				ExtractedData.LocalFrame = ExtractFrame;
-				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
+				ExtractedData.ServerFrame += DeltaFrame;
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
 #if DEBUG_NETWORK_PHYSICS
@@ -339,6 +347,39 @@ public :
 	DataType& GetCurrentData() { return DataHistory[CurrentIndex]; }
 
 	const DataType& GetCurrentData() const { return DataHistory[CurrentIndex]; }
+
+	/** Returns the earliest data entry and loads it as the current data of the history */
+	DataType& GetAndLoadEarliestData()
+	{
+		int32 EarliestFrame = INT_MAX;
+		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
+		{
+			DataType& Data = DataHistory[FrameIndex];
+			if (Data.LocalFrame > INDEX_NONE && Data.LocalFrame < EarliestFrame)
+			{
+				CurrentIndex = FrameIndex;
+				CurrentFrame = Data.LocalFrame;
+				EarliestFrame = CurrentFrame;
+			}
+		}
+
+		return GetCurrentData();
+	}
+
+	/** Returns the next incremental data entry after the CurrentIndex (and loads it as the current data of the history), if there isn't a data entry with a higher LocalFrame value, nullptr is returned */
+	DataType* GetAndLoadNextIncrementalData()
+	{
+		const int32 NextIndex = (CurrentIndex + 1) % NumFrames;
+		if (DataHistory[NextIndex].LocalFrame > CurrentFrame)
+		{
+			CurrentIndex = NextIndex;
+			CurrentFrame = DataHistory[NextIndex].LocalFrame;
+
+			return &DataHistory[NextIndex];
+		}
+
+		return nullptr;
+	}
 
 	/** Get the number of valid data in the buffer index range */
 	FORCEINLINE uint32 NumValidData(const uint32 StartFrame, const uint32 EndFrame) const

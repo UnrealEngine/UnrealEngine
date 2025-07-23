@@ -232,48 +232,103 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		return Copy;
 	}
 
-	virtual int32 ReceiveNewData(Chaos::FBaseRewindHistory& NewData, const int32 FrameOffset, bool CompareDataForRewind = false, const bool bImportant = false) override
+	virtual int32 ReceiveNewData(Chaos::FBaseRewindHistory& NewData, const int32 FrameOffset, bool CompareDataForRewind = false, const bool bImportant = false, int32 TryInjectAtFrame = INDEX_NONE) override
 	{
 		TNetRewindHistory& NetNewData = static_cast<TNetRewindHistory&>(NewData);
 
 		int32 RewindFrame = INDEX_NONE;
-		if (NetNewData.NumFrames > 0)
+		DataType& ReceiveData = NetNewData.GetAndLoadEarliestData();
+		
+		for (int32 Itr = 0; Itr < NetNewData.GetHistorySize(); Itr++)
 		{
-			for (int32 FrameIndex = 0; FrameIndex < NetNewData.NumFrames; ++FrameIndex)
+			DataType* NextReceiveData = NetNewData.GetAndLoadNextIncrementalData();
+
+			ReceiveData.bImportant = bImportant;
+			ReceiveData.bReceivedData = true; // Received data is marked to differentiate from locally predicted data
+
+			ReceiveData.LocalFrame = ReceiveData.ServerFrame - FrameOffset;
+
+			if (ShouldRecordReceivedDataOnFrame(ReceiveData, NextReceiveData))
 			{
-				DataType& FrameData = NetNewData.DataHistory[FrameIndex];
-				FrameData.bImportant = bImportant;
-				FrameData.bReceivedData = true; // Received data is marked to differentiate from locally predicted data
-
-				FrameData.LocalFrame = FrameData.ServerFrame - FrameOffset;
-
-				if (ShouldRecordReceivedDataOnFrame(FrameData))
+				if (CompareDataForRewind && ReceiveData.LocalFrame > RewindFrame && TriggerRewindFromNewData(ReceiveData))
 				{
-					if (CompareDataForRewind && FrameData.LocalFrame > RewindFrame && TriggerRewindFromNewData(FrameData))
-					{
-						RewindFrame = FrameData.LocalFrame;
-					}
-
-					Super::RecordData(FrameData.LocalFrame, &FrameData);
+					RewindFrame = ReceiveData.LocalFrame;
 				}
+
+				Super::RecordData(ReceiveData.LocalFrame, &ReceiveData);
+			}
+
+			if (NextReceiveData)
+			{
+				ReceiveData = *NextReceiveData;
+			}
+			else
+			{
+				// Record a copy of the last data at specified frame if the history doesn't have data for that frame yet
+				if (TryInjectAtFrame > Super::GetLatestFrame())
+				{
+#if DEBUG_NETWORK_PHYSICS
+					UE_LOG(LogChaos, Log, TEXT("SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %s")
+						, TryInjectAtFrame, ReceiveData.LocalFrame, ReceiveData.ServerFrame, ReceiveData.bDataAltered, *ReceiveData.DebugData());
+#endif
+
+					DataType InjectData = ReceiveData;
+					InjectData.bReceivedData = false;
+					InjectData.bDataAltered = true;
+					InjectData.LocalFrame = TryInjectAtFrame;
+					InjectData.ServerFrame = TryInjectAtFrame + FrameOffset;
+
+					Super::RecordData(TryInjectAtFrame, &InjectData);
+				}
+
+				break;
 			}
 		}
+		
 		return RewindFrame;
 	}
 
 	/** Check if we should record received data into history.
 	* Can for example block received data from client from overriding server authoritative data */
-	virtual bool ShouldRecordReceivedDataOnFrame(const DataType& ReceivedData)
+	virtual bool ShouldRecordReceivedDataOnFrame(const DataType& ReceivedData, DataType* NextReceivedData = nullptr)
 	{
 		if (ReceivedData.LocalFrame < 0)
 		{
 			return false;
 		}
 
-		// Allow received data to get recorded if it's for a newer frame than already stored at the history index or if the data stored is not marked as received (i.e. it's locally predicted)
+		// Get the cached data at the index slot for the received data 
 		Super::LoadData(ReceivedData.LocalFrame);
 		DataType& Data = Super::DataHistory[Super::CurrentIndex];
-		return (Data.LocalFrame < ReceivedData.LocalFrame || (!Data.bReceivedData && Data.LocalFrame == ReceivedData.LocalFrame));
+
+		if (Data.LocalFrame < ReceivedData.LocalFrame)
+		{
+			// Allow recording the received data if it's newer than the already recorded data on this index
+			return true;
+		}
+		else if (!Data.bReceivedData && Data.LocalFrame == ReceivedData.LocalFrame)
+		{
+			// If the data exist but is not marked as received and marked as altered, the server has produced this input via extrapolation or interpolation, don't overwrite it with data from the client.
+			if (Data.bDataAltered)
+			{
+				// If we have a newer received data (since we receive multiple data at the same time) merge this data into the newer which can either get recorded or injected at the front of the input buffer on the server.
+				if (NextReceivedData != nullptr)
+				{
+					NextReceivedData->MergeData(ReceivedData);
+					NextReceivedData->bDataAltered = true;
+				}
+
+				// Mark the already cached data as received so that we don't perform this merge again when receiving redundant inputs / states
+				Data.bReceivedData = true; 
+				return false;
+			}
+			else
+			{
+				// Allow recording the received data if we already have data for the same frame cached, not marked as altered, meaning it was predicted data on the client
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Compares new received data with local predicted data and returns true if they differ enough to trigger a resimulation  */
@@ -1065,10 +1120,13 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 	{
 		Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<Chaos::TDataRewindHistory<DataType>*>(To);
 
+		// Record at same index as taken from
+		int32 Idx = 0;
 		for (const TInstancedStruct<FNetworkPhysicsBase>& DataInstance : From.DataArray)
 		{
 			const DataType& Data = DataInstance.Get<DataType>();
-			NetHistory->RecordData(Data.LocalFrame, &Data);
+			NetHistory->RecordData(Idx, &Data);
+			Idx++;
 		}
 	}
 
@@ -1148,9 +1206,9 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 		Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<Chaos::TDataRewindHistory<DataType>*>(History);
 		TArray<DataType>& HistoryArray = NetHistory->GetDataHistory();
 
-		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		for (int32 Idx = 0; Idx < NetHistory->GetHistorySize(); Idx++)
 		{
-			FNetworkPhysicsBase& Data = HistoryArray[FromIdx];
+			FNetworkPhysicsBase& Data = HistoryArray[Idx];
 			Interface.ValidateInput(Data);
 		}
 	}
