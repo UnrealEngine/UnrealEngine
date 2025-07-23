@@ -17,7 +17,7 @@ class UGizmoElementGroupBase : public UGizmoElementLineBase
 {
 	GENERATED_BODY()
 
-	friend class FGizmoElementTraverser;
+	friend class FGizmoElementAccessor;
 
 public:
 
@@ -27,10 +27,19 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection) override;
 
 	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
-	using UGizmoElementLineBase::SetPartIdentifier;
+	using UGizmoElementBase::SetPartIdentifier;
 
 	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet = true) override;
+
+	// Returns the element associated with the specified part id, or nullptr if not found.
+	INTERACTIVETOOLSFRAMEWORK_API virtual UGizmoElementBase* FindPartElement(const uint32 InPartId) override;
+
+	// Returns the element associated with the specified part id, or nullptr if not found.
+	INTERACTIVETOOLSFRAMEWORK_API virtual const UGizmoElementBase* FindPartElement(const uint32 InPartId) const override;
+
+	// Get the (top-level) sub-elements, if any.
+	INTERACTIVETOOLSFRAMEWORK_API virtual TConstArrayView<TObjectPtr<UGizmoElementBase>> GetSubElements() const override;
 
 	// Update group and contained elements' visibility state for elements in specified gizmo parts, return true if part was found.
 	// Setting bAllowMultipleElements to true will allow multiple elements with the same Part Id to be updated.
@@ -69,9 +78,6 @@ protected:
 	// Remove object from group, if it exists
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Remove(UGizmoElementBase* InElement);
 
-	// Iterate over each element in the group
-	INTERACTIVETOOLSFRAMEWORK_API void ForEachElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc);
-
 protected:
 
 	// When true, maintains view-dependent constant scale for this gizmo object hierarchy
@@ -89,6 +95,9 @@ protected:
 
 	// Updates input transform's scale component to have uniform scale and applies constant scale if bConstantScale is true
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyUniformConstantScaleToTransform(double PixelToWorldScale, FTransform& InOutLocalToWorldTransform) const;
+
+	// Updates input transform's scale component to have uniform scale and applies constant scale if bConstantScale or bInForceApply is true
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyUniformConstantScaleToTransform(double PixelToWorldScale, FTransform& InOutLocalToWorldTransform, const bool bInForceApply) const;
 };
 
 /**

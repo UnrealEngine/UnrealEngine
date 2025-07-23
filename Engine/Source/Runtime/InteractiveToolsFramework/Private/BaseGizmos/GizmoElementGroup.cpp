@@ -7,8 +7,13 @@
 
 void UGizmoElementGroupBase::ApplyUniformConstantScaleToTransform(double PixelToWorldScale, FTransform& InOutLocalToWorldTransform) const
 {
+	return ApplyUniformConstantScaleToTransform(PixelToWorldScale, InOutLocalToWorldTransform, false);
+}
+
+void UGizmoElementGroupBase::ApplyUniformConstantScaleToTransform(double PixelToWorldScale, FTransform& InOutLocalToWorldTransform, const bool bInForceApply) const
+{
 	double Scale = InOutLocalToWorldTransform.GetScale3D().X;
-	if (bConstantScale)
+	if (bInForceApply || bConstantScale)
 	{
 		Scale *= PixelToWorldScale;
 	}
@@ -26,7 +31,7 @@ void UGizmoElementGroupBase::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 
 		// Continue render even if not visible so all transforms will be cached 
 		// for subsequent line tracing.
-		ForEachElement([RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
+		ForEachSubElement([RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
 		{
 			Element->Render(RenderAPI, CurrentRenderState);
 		});
@@ -44,7 +49,7 @@ void UGizmoElementGroupBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Re
 
 		// Continue render even if not visible so all transforms will be cached
 		// for subsequent line tracing.
-		ForEachElement([Canvas, RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
+		ForEachSubElement([Canvas, RenderAPI, &CurrentRenderState](UGizmoElementBase* Element)
 		{
 			Element->DrawHUD(Canvas, RenderAPI, CurrentRenderState);
 		});
@@ -62,7 +67,7 @@ FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewCont
 	{
 		ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
 
-		ForEachElement([this, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit](UGizmoElementBase* Element)
+		ForEachSubElement([this, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit](UGizmoElementBase* Element)
 		{
 			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
 			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
@@ -89,15 +94,41 @@ void UGizmoElementGroupBase::SetPartIdentifier(uint32 InPartId, const bool bInOv
 	// Only set if the part identifier is current Default (0), and bInOverrideSet is true 
 	if (bInOverrideSet || GetPartIdentifier() == 0)
 	{
-		Super::SetPartIdentifier(InPartId);
+		UGizmoElementBase::SetPartIdentifier(InPartId);
 	}
 
-	ForEachElement([InPartId, bInOverrideUnsetChildren](UGizmoElementBase* Element)
+	ForEachSubElement([InPartId, bInOverrideUnsetChildren](UGizmoElementBase* Element)
 	{
 		// By default, bOverrideChildIfSet is true, but we only want that for the root element
 		constexpr bool bOverrideChildIfSet = false;
 		Element->SetPartIdentifier(InPartId, bInOverrideUnsetChildren, bOverrideChildIfSet);
 	});
+}
+
+UGizmoElementBase* UGizmoElementGroupBase::FindPartElement(const uint32 InPartId)
+{
+	for (UGizmoElementBase* Element : Elements)
+	{
+		if (Element && Element->GetPartIdentifier() == InPartId)
+		{
+			return Element;
+		}
+	}
+
+	return nullptr;
+}
+
+const UGizmoElementBase* UGizmoElementGroupBase::FindPartElement(const uint32 InPartId) const
+{
+	for (UGizmoElementBase* Element : Elements)
+	{
+		if (Element && Element->GetPartIdentifier() == InPartId)
+		{
+			return Element;
+		}
+	}
+
+	return nullptr;
 }
 
 void UGizmoElementGroupBase::Add(UGizmoElementBase* InElement)
@@ -120,15 +151,9 @@ void UGizmoElementGroupBase::Remove(UGizmoElementBase* InElement)
 	}
 }
 
-void UGizmoElementGroupBase::ForEachElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc)
+TConstArrayView<TObjectPtr<UGizmoElementBase>> UGizmoElementGroupBase::GetSubElements() const
 {
-	for (UGizmoElementBase* Element : Elements)
-	{
-		if (Element)
-		{
-			InFunc(Element);
-		}
-	}
+	return Elements;
 }
 
 bool UGizmoElementGroupBase::UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier, bool bInAllowMultipleElements)

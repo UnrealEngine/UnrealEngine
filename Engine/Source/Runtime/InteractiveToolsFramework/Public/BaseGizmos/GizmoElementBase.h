@@ -25,6 +25,9 @@ UCLASS(Transient, Abstract, MinimalAPI)
 class UGizmoElementBase : public UObject
 {
 	GENERATED_BODY()
+
+	friend class FGizmoElementAccessor;
+	
 public:
 
 	static constexpr float DefaultViewDependentAngleTol = 0.052f;			// ~3 degrees
@@ -175,6 +178,15 @@ public:
 	// Sets the part identifier for this element and all of its children whose current ID is 0/Default.
 	// If bInOverrideSet is true, the PartId will be set even if it's currently 0. 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPartIdentifier(uint32 InPartId, const bool bInOverrideUnsetChildren, const bool bInOverrideSet = true);
+
+	// Returns the element associated with the specified part id, or nullptr if not found.
+	INTERACTIVETOOLSFRAMEWORK_API virtual UGizmoElementBase* FindPartElement(const uint32 InPartId);
+
+	// Returns the element associated with the specified part id, or nullptr if not found.
+	INTERACTIVETOOLSFRAMEWORK_API virtual const UGizmoElementBase* FindPartElement(const uint32 InPartId) const;
+
+	// Get the (top-level) sub-elements, if any.
+	INTERACTIVETOOLSFRAMEWORK_API virtual TConstArrayView<TObjectPtr<UGizmoElementBase>> GetSubElements() const;
 
 	// Object type bitmask indicating whether this object is visible or hittable or both
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetElementState(EGizmoElementState InElementState);
@@ -541,6 +553,21 @@ private:
 	float ViewDepthOffset = 0.0;
 
 protected:
+
+	// Iterate over each top-level element (sub-element), excluding the element itself.
+	INTERACTIVETOOLSFRAMEWORK_API void ForEachSubElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc);
+
+	// Iterate over each element (sub-element) in the element tree, excluding the element itself.
+	INTERACTIVETOOLSFRAMEWORK_API void ForEachSubElementRecursive(const TFunctionRef<void(UGizmoElementBase*)>& InFunc) const;
+
+	// Iterate over each sub-element with the given Part Id in the element tree, excluding the element itself.
+	INTERACTIVETOOLSFRAMEWORK_API void ForEachSubElementRecursive(const TFunctionRef<void(UGizmoElementBase*)>& InFunc, const uint32 InPartId) const;
+
+	// Get all sub-elements for the element tree, if any. Returns true if any sub-elements were found.
+	INTERACTIVETOOLSFRAMEWORK_API bool GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements) const;
+
+	// Get all sub-elements with the given Part Id for the element tree, if any. Returns true if any sub-elements were found.
+	INTERACTIVETOOLSFRAMEWORK_API bool GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements, const uint32 InPartId) const;
 
 	// Return whether element is currently visible.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState, 

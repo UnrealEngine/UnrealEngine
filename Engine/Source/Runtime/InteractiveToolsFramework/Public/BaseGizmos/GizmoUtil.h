@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GizmoElementBase.h"
 #include "InteractiveGizmoBuilder.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
@@ -9,8 +10,35 @@
 #include "GizmoUtil.generated.h"
 
 class FString;
+class UGizmoElementCircleBase;
 class UInteractiveGizmo;
 class UInteractiveGizmoManager;
+
+/** A utility class to access GizmoElements that aren't otherwise publicly exposed. Use responsibly. */
+class FGizmoElementAccessor
+{
+public:
+	INTERACTIVETOOLSFRAMEWORK_API static TConstArrayView<TObjectPtr<UGizmoElementBase>> GetSubElements(const UGizmoElementBase& InGizmoElement);
+	INTERACTIVETOOLSFRAMEWORK_API static void GetSubElementsRecursive(const UGizmoElementBase& InGizmoElement, TArray<TObjectPtr<UGizmoElementBase>>& OutElements);
+	INTERACTIVETOOLSFRAMEWORK_API static bool GetSubElementsRecursive(const UGizmoElementBase& InGizmoElement, TArray<TObjectPtr<UGizmoElementBase>>& OutElements, const uint32 InPartId);
+
+	/** Updates the given render state from the given GizmoElement. */
+	INTERACTIVETOOLSFRAMEWORK_API bool UpdateRenderState(UGizmoElementBase& InGizmoElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const;
+
+	/** Updates the given render state from the given GizmoElement. */
+	INTERACTIVETOOLSFRAMEWORK_API bool UpdateRenderState(UGizmoElementBase& InGizmoElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState, bool& bOutHasAlignRot, FQuat& OutAlignRot) const;
+
+	/** Returns whether element is enabled for given interaction state. If the provided interaction state isn't set, it will use the currently applied state to the given element. */
+	INTERACTIVETOOLSFRAMEWORK_API static bool IsEnabledForInteractionState(const UGizmoElementBase& InGizmoElement, const TOptional<EGizmoElementInteractionState>& InInteractionState = {});
+
+	INTERACTIVETOOLSFRAMEWORK_API static bool IsPartial(
+		UGizmoElementCircleBase& InGizmoElement,
+		const FVector& InWorldCenter,
+		const FVector& InWorldNormal,
+		const FVector& InViewLocation,
+		const FVector& InViewDirection,
+		const bool bIsPerspectiveProjection);
+};
 
 /**
  * Gizmo builder that simply calls a particular lambda when building a gizmo. Makes it easy to

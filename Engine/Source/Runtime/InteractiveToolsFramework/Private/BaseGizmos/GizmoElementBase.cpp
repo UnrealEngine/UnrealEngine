@@ -302,6 +302,86 @@ bool UGizmoElementBase::GetEnabledForViewProjection(bool bIsPerspectiveProjectio
 	return false;
 }
 
+void UGizmoElementBase::ForEachSubElement(const TFunctionRef<void(UGizmoElementBase*)>& InFunc)
+{
+	for (UGizmoElementBase* Element : GetSubElements())
+	{
+		if (Element)
+		{
+			InFunc(Element);
+		}
+	}
+}
+
+void UGizmoElementBase::ForEachSubElementRecursive(const TFunctionRef<void(UGizmoElementBase*)>& InFunc) const
+{
+	TArray<TObjectPtr<UGizmoElementBase>> SubElements;
+	if (GetSubElementsRecursive(SubElements))
+	{
+		for (UGizmoElementBase* Element : SubElements)
+		{
+			if (Element)
+			{
+				InFunc(Element);
+			}
+		}
+	}
+}
+
+void UGizmoElementBase::ForEachSubElementRecursive(const TFunctionRef<void(UGizmoElementBase*)>& InFunc, const uint32 InPartId) const
+{
+	TArray<TObjectPtr<UGizmoElementBase>> SubElements;
+	if (GetSubElementsRecursive(SubElements, InPartId))
+	{
+		for (UGizmoElementBase* Element : SubElements)
+		{
+			if (Element)
+			{
+				InFunc(Element);
+			}
+		}
+	}
+}
+
+TConstArrayView<TObjectPtr<UGizmoElementBase>> UGizmoElementBase::GetSubElements() const
+{
+	// The default element has no sub-elements, so we do nothing and return and empty result
+	return { };
+}
+
+bool UGizmoElementBase::GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements) const
+{
+	OutElements.Append(GetSubElements());
+
+	for (const TObjectPtr<UGizmoElementBase>& Element : GetSubElements())
+	{
+		if (Element)
+		{
+			Element->GetSubElementsRecursive(OutElements);
+		}
+	}
+
+	return !OutElements.IsEmpty();
+}
+
+bool UGizmoElementBase::GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements, const uint32 InPartId) const
+{
+	for (const TObjectPtr<UGizmoElementBase>& Element : GetSubElements())
+	{
+		if (Element)
+		{
+			if (Element->GetPartIdentifier() == InPartId)
+			{
+				OutElements.Add(Element);	
+			}
+
+			Element->GetSubElementsRecursive(OutElements, InPartId);
+		}
+	}
+
+	return !OutElements.IsEmpty();
+}
+
 bool UGizmoElementBase::IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState,
 	const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
 {
@@ -523,6 +603,26 @@ void UGizmoElementBase::SetPartIdentifier(uint32 InPartId, const bool bInOverrid
 		// The base implementation has no children, so we just call the default Setter
 		SetPartIdentifier(InPartId);	
 	}
+}
+
+UGizmoElementBase* UGizmoElementBase::FindPartElement(const uint32 InPartId)
+{
+	if (GetPartIdentifier() == InPartId)
+	{
+		return this; // Return this element if the identifier matches
+	}
+
+	return nullptr;
+}
+
+const UGizmoElementBase* UGizmoElementBase::FindPartElement(const uint32 InPartId) const
+{
+	if (GetPartIdentifier() == InPartId)
+	{
+		return this; // Return this element if the identifier matches
+	}
+
+	return nullptr;
 }
 
 void UGizmoElementBase::SetElementState(EGizmoElementState InElementState)
