@@ -159,6 +159,9 @@ namespace UE::Audio::Insights
 		UE_API void ChangeAutoExpandMode(const ESoundDashboardAutoExpandOptions SelectedMode, const bool bUpdateEditorSettings = true);
 		UE_API void RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		UE_API void BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder);
+		UE_API void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
+		UE_API void ToggleColumnVisibility(FName ColumnId);
+		UE_API ECheckBoxState GetIsColumnVisibleCheckedState(FName ColumnId) const;
 
 		UE_API void FilterText();
 		UE_API void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);

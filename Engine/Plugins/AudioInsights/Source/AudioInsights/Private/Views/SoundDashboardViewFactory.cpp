@@ -1504,6 +1504,35 @@ namespace UE::Audio::Insights
 		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandNothingCommand());
 	}
 
+	void FSoundDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+		{
+			MenuBuilder.AddMenuEntry(
+				Column.DefaultText,
+				FText::GetEmpty(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &FSoundDashboardViewFactory::ToggleColumnVisibility, Column.ColumnId),
+					FCanExecuteAction::CreateLambda([]() { return true; }),
+					FGetActionCheckState::CreateSP(this, &FSoundDashboardViewFactory::GetIsColumnVisibleCheckedState, Column.ColumnId)
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton);
+		}
+	}
+
+	void FSoundDashboardViewFactory::ToggleColumnVisibility(FName ColumnId)
+	{
+		const bool bIsColumnVisible = HeaderRowWidget->IsColumnVisible(ColumnId);
+		HeaderRowWidget->SetShowGeneratedColumn(ColumnId, !bIsColumnVisible);
+	}
+
+	ECheckBoxState FSoundDashboardViewFactory::GetIsColumnVisibleCheckedState(FName ColumnId) const
+	{
+		return HeaderRowWidget->IsColumnVisible(ColumnId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
 	void FSoundDashboardViewFactory::FilterText()
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -2482,6 +2511,13 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundsDashboard_AutoExpandTooltip", "Choose whether new items in the Sounds Dashboard are automatically expanded or not."),
 				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildAutoExpandMenuContent),
 				false
+			);
+
+			// Visible columns
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("SoundsDashboard_VisibleColumns", "Visible Columns"),
+				LOCTEXT("SoundsDashboard_VisibleColumnsTooltip", "Show/hide columns"),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildVisibleColumnsMenuContent)
 			);
 
 			// Show Stopped Sounds checkbox
