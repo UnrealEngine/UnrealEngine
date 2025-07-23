@@ -5954,6 +5954,9 @@ Trace.endSection();
 					InputMethodManager imm =(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
 					imm.hideSoftInputFromWindow(newVirtualKeyboardInput.getWindowToken(), 0);
 
+					String finalMessage = newVirtualKeyboardInput.getText().toString();
+					nativeVirtualKeyboardResult(true, finalMessage);
+					
 					nativeVirtualKeyboardVisible(false);
 					bKeyboardShowing = false;
 				}

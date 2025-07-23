@@ -814,14 +814,12 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeVirtualKeyboardVisi
 	//remove reference so the object can be clicked again to show the virtual keyboard
 	if (!bShown)
 	{
-		VirtualKeyboardWidget.Reset();
-
 		if (FTaskGraphInterface::IsRunning())
 		{
 			FGraphEventRef VirtualKeyboardShown = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
 			{
 				FAndroidApplication::Get()->OnVirtualKeyboardHidden().Broadcast();
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+        	}, TStatId(), NULL, ENamedThreads::GameThread);
 		}
 	}
 }
@@ -1148,9 +1146,6 @@ void AndroidThunkCpp_HideVirtualKeyboardInput()
 
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
-		// ignore anything it might return
-		VirtualKeyboardWidget.Reset();
-
 		// call the java side
 		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_HideVirtualKeyboardInput);
 	}
