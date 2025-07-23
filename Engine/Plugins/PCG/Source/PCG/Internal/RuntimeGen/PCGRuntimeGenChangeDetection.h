@@ -12,17 +12,20 @@ class UPCGComponent;
 
 namespace PCGRuntimeGenChangeDetection
 {
+	using FDetectionInputsBase = TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool, /*MinGridSize*/uint32>;
+
 	/** The key used for the state cache. */
-	struct FDetectionInputs : TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool>
+	struct FDetectionInputs : FDetectionInputsBase
 	{
-		FDetectionInputs(const UPCGComponent* InOriginalComponent, const IPCGGenSourceBase* InGenSource, float InRadiusMultiplier, bool bInUseGenSourceDirection)
-			: TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, float, bool>(InOriginalComponent, InGenSource, InRadiusMultiplier, bInUseGenSourceDirection)
+		FDetectionInputs(const UPCGComponent* InOriginalComponent, const IPCGGenSourceBase* InGenSource, float InRadiusMultiplier, bool bInUseGenSourceDirection, uint32 InMinGridSize)
+			: FDetectionInputsBase(InOriginalComponent, InGenSource, InRadiusMultiplier, bInUseGenSourceDirection, InMinGridSize)
 		{}
 
 		const UPCGComponent* GetOriginalComponent() const { return Get<0>().ResolveObjectPtr(); }
 		const IPCGGenSourceBase* GetGenSource() const { return Get<1>(); }
 		float GetGenerationRadiusMultiplier() const { return Get<2>(); }
 		bool UseGenSourceDirection() const { return Get<3>(); }
+		uint32 GetMinGridSize() const { return Get<4>(); }
 	};
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
@@ -35,8 +38,8 @@ namespace PCGRuntimeGenChangeDetection
 
 			bool ShouldScanCells(const FDetectionInputs& InInputs) const;
 
-			TOptional<FVector> QuantizedGenSourcePosition;
-			TOptional<FVector> QuantizedGenSourceDirection;
+			TOptional<FVector> GenSourcePosition;
+			TOptional<FVector> GenSourceDirection;
 			float GenerationRadiusMultiplier = 1.0f;
 		};
 

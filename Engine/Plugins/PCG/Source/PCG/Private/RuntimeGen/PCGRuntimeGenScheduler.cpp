@@ -527,7 +527,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 					OriginalComponent,
 					GenSource,
 					PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnGameThread(),
-					Policy->CullsBasedOnDirection()
+					Policy->CullsBasedOnDirection(),
+					GridSizes.IsEmpty() ? PCGHiGenGrid::UnboundedGridSize() : GridSizes.Last(),
 				};
 
 				if (bDoChangeDetection && !ChangeDetector.IsCellScanRequired(ChangeDetectionInputs))

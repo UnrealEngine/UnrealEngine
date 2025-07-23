@@ -7,42 +7,27 @@
 
 namespace PCGRuntimeGenChangeDetection
 {
-	static FVector QuantizeVector(const FVector& InVector, float InQuanta)
-	{
-		return FVector(
-			FMath::FloorToFloat(InVector.X / InQuanta) * InQuanta,
-			FMath::FloorToFloat(InVector.Y / InQuanta) * InQuanta,
-			FMath::FloorToFloat(InVector.Z / InQuanta) * InQuanta
-		);
-	}
+	static TAutoConsoleVariable<float> CVarMaxPositionDeltaGridProportion(
+		TEXT("pcg.RuntimeGeneration.ChangeDetection.MaxPositionDeltaGridProportion"),
+		0.1f,
+		TEXT("For partitioned components that have one or more grid, use this proportion of the smallest grid as the maximum generation source position delta before triggering a rescan of cells."));
 
-	const static float DirectionQuantaSize = 0.025f;
+	static TAutoConsoleVariable<float> CVarMaxPositionDeltaUnbounded(
+		TEXT("pcg.RuntimeGeneration.ChangeDetection.MaxPositionDeltaUnbounded"),
+		100.0f,
+		TEXT("The maximum generation source position delta for unbounded generation (cm)."));
 
 	void FDetector::FCachedState::UpdateFromInputs(const FDetectionInputs& InInputs)
 	{
-		QuantizedGenSourcePosition = InInputs.GetGenSource()->GetPosition();
-
-		if (QuantizedGenSourcePosition)
-		{
-			// todo_pcg: possibly proportional to grid size, but need to ensure we generate parents when a child generates.
-			const float QuantaSize = 50.0f;
-
-			QuantizedGenSourcePosition = PCGRuntimeGenChangeDetection::QuantizeVector(*QuantizedGenSourcePosition, QuantaSize);
-		}
+		GenSourcePosition = InInputs.GetGenSource()->GetPosition();
 
 		if (InInputs.UseGenSourceDirection())
 		{
-			QuantizedGenSourceDirection = InInputs.GetGenSource()->GetDirection();
-
-			if (QuantizedGenSourceDirection)
-			{
-				// Quantize direction vector. Could be expanded to heading angle or such in the future.
-				QuantizedGenSourceDirection = PCGRuntimeGenChangeDetection::QuantizeVector(*QuantizedGenSourceDirection, DirectionQuantaSize);
-			}
+			GenSourceDirection = InInputs.GetGenSource()->GetDirection();
 		}
 		else
 		{
-			QuantizedGenSourceDirection.Reset();
+			GenSourceDirection.Reset();
 		}
 
 		GenerationRadiusMultiplier = InInputs.GetGenerationRadiusMultiplier();
@@ -52,17 +37,18 @@ namespace PCGRuntimeGenChangeDetection
 	{
 		if (TOptional<FVector> NewPosition = InInputs.GetGenSource()->GetPosition())
 		{
-			if (!QuantizedGenSourcePosition)
+			if (!GenSourcePosition)
 			{
-				// Position has just become available.
+				// Position has just become available, perform scan.
 				return true;
 			}
 
 			// Rescan if position has changed significantly.
-			// todo_pcg: Possibly proportional to (smallest?) grid size, but need to ensure we generate parents when a child generates.
-			const float QuantaSize = 50.0f;
+			const float MaxPositionDelta = (InInputs.GetMinGridSize() == PCGHiGenGrid::UnboundedGridSize())
+				? CVarMaxPositionDeltaUnbounded.GetValueOnGameThread()
+				: (CVarMaxPositionDeltaGridProportion.GetValueOnGameThread() * static_cast<float>(InInputs.GetMinGridSize()));
 
-			if (PCGRuntimeGenChangeDetection::QuantizeVector(*NewPosition, QuantaSize) != *QuantizedGenSourcePosition)
+			if (FVector::DistSquared(*GenSourcePosition, *NewPosition) > MaxPositionDelta * MaxPositionDelta)
 			{
 				return true;
 			}
@@ -72,7 +58,7 @@ namespace PCGRuntimeGenChangeDetection
 		{
 			if (TOptional<FVector> NewDirection = InInputs.GetGenSource()->GetDirection())
 			{
-				if (!QuantizedGenSourceDirection)
+				if (!GenSourceDirection)
 				{
 					// Direction has just become available.
 					return true;
@@ -80,12 +66,13 @@ namespace PCGRuntimeGenChangeDetection
 
 				// Rescan if direction has changed significantly.
 				// todo_pcg: Possibly only take heading angle if 2D grid.
-				if (PCGRuntimeGenChangeDetection::QuantizeVector(*NewDirection, DirectionQuantaSize) != *QuantizedGenSourceDirection)
+				const double MinDotProduct = 0.997; // Value tweaked by hand, could be driven by cvar if needed.
+				if (FVector::DotProduct(*GenSourceDirection, *NewDirection) < MinDotProduct)
 				{
 					return true;
 				}
 			}
-			else if (QuantizedGenSourceDirection)
+			else if (GenSourceDirection)
 			{
 				// Gen source direction has stopped coming through. Safest to trigger rescan - for e.g. this might disable frustum culling.
 				return true;
