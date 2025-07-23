@@ -227,6 +227,7 @@ namespace UnrealBuildTool
 		/// Enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheEnabled")]
+		[CommandLine("-UBAHordeCacheEnabled")]
 		public bool bCacheEnabled { get; set; } = false;
 
 		/// <summary>
