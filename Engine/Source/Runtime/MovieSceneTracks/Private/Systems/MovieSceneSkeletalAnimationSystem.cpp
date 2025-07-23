@@ -10,6 +10,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
+#include "EntitySystem/MovieSceneEntityGroupingSystem.h"
 #include "IMovieScenePlayer.h"
 #include "MovieScene.h"
 #include "MovieSceneExecutionToken.h"
@@ -1333,6 +1334,27 @@ void UMovieSceneSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& InPrere
 	.SetStat(GET_STATID(MovieSceneEval_EvaluateSkeletalAnimations))
 	.SetDesiredThread(Linker->EntityManager.GetGatherThread())
 	.Dispatch<FEvaluateSkeletalAnimations>(&Linker->EntityManager, EvalPrereqs, &Subsequents, Linker, &SystemData);
+}
+
+void UMovieSceneSkeletalAnimationSystem::OnLink()
+{
+	using namespace UE::MovieScene;
+	
+	UMovieSceneEntityGroupingSystem* GroupingSystem = Linker->LinkSystem<UMovieSceneEntityGroupingSystem>();
+
+	GroupingKey = GroupingSystem->AddGrouping(FAnimationGroupingPolicy(), FBuiltInComponentTypes::Get()->BoundObject, FMovieSceneTracksComponentTypes::Get()->SkeletalAnimation);
+}
+
+void UMovieSceneSkeletalAnimationSystem::OnUnlink()
+{
+	using namespace UE::MovieScene;
+	
+	UMovieSceneEntityGroupingSystem* GroupingSystem = Linker->FindSystem<UMovieSceneEntityGroupingSystem>();
+	if (ensure(GroupingSystem))
+	{
+		GroupingSystem->RemoveGrouping(GroupingKey);
+	}
+	GroupingKey = FEntityGroupingPolicyKey();
 }
 
 bool UMovieSceneSkeletalAnimationSystem::IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const
