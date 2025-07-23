@@ -2139,6 +2139,16 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	{
 		// Make sure the Override properties belong to the module class
 		FControlRigOverrideValue CorrectedOverride = Override;
+		if (CorrectedOverride.GetRootProperty() == nullptr)
+		{
+			UE_LOG(LogControlRig, Display, TEXT("Cannot determine root property '%s' in instance class %s."), *CorrectedOverride.GetPath(), *Module->Class.ToString());
+			continue;
+		}
+		if (CorrectedOverride.GetLeafProperty() == nullptr)
+		{
+			UE_LOG(LogControlRig, Display, TEXT("Cannot determine leaf property '%s' in instance class %s."), *CorrectedOverride.GetPath(), *Module->Class.ToString());
+			continue;
+		}
 		if(Override.GetRootProperty()->GetOwnerUObject() != Module->Class.Get())
 		{
 			for (int32 i=0; i<Override.Properties.Num(); i++)

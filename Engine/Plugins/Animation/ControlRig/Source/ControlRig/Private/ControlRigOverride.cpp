@@ -255,7 +255,10 @@ uint8* FControlRigOverrideValue::SubjectPtrToValuePtr(const void* InSubjectPtr, 
 	for (const FPropertyInfo& Info : Properties)
 	{
 		const FProperty* Property = Info.Property.Get();
-		check(Property);
+		if (!Property)
+		{
+			return nullptr;
+		}
 
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 		if(ArrayProperty == nullptr)
