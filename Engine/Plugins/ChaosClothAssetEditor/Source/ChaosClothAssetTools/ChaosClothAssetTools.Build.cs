@@ -30,6 +30,7 @@ public class ChaosClothAssetTools : ModuleRules
 				"Projects",
 				"ClothPainter",                 // For clothing asset exporter
 				"ClothingSystemRuntimeCommon",
+				"ClothingSystemEditorInterface",  // For UChaosClothAssetSKMClothingAssetFactory
 				"GeometryCore",					// For DynamicMesh conversion
 				"MeshConversion",
 				"MeshDescription",
