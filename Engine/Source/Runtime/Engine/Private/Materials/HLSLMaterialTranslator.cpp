@@ -5067,28 +5067,25 @@ int32 FHLSLMaterialTranslator::ValidCast(int32 Code, EMaterialValueType DestType
 
 	const EMaterialCastFlags Flags = EMaterialCastFlags::ValidCast;
 	const EMaterialValueType SourceType = GetParameterType(Code);
-	int32 CompiledResult = INDEX_NONE;
 
 	if (SourceType & DestType)
 	{
-		CompiledResult = Code;
+		return Code;
 	}
-	else if(GetParameterUniformExpression(Code) && !GetParameterUniformExpression(Code)->IsConstant())
-	{
-		if ((SourceType & MCT_TextureVirtual) && (DestType & MCT_Texture2D))
-		{
-			return Code;
-		}
-		else
-		{
-			return ValidCast(AccessUniformExpression(Code), DestType);
-		}
-	}
-	else if ((SourceType & (MCT_TextureMeshPaint | MCT_TextureMaterialCache)) && (DestType & MCT_Texture2D))
+	else if ((SourceType & (MCT_TextureVirtual | MCT_TextureMeshPaint | MCT_TextureMaterialCache)) && (DestType & MCT_Texture2D))
 	{
 		return Code;
 	}
-	else if(IsFloatNumericType(SourceType) && IsFloatNumericType(DestType))
+	else if (DestType == MCT_MaterialAttributes)
+	{
+		// We can feed any type into a material attributes socket as we're really just passing them through.
+		return Code;
+	}
+	else if (GetParameterUniformExpression(Code) && !GetParameterUniformExpression(Code)->IsConstant())
+	{
+		return ValidCast(AccessUniformExpression(Code), DestType);
+	}
+	else if (IsFloatNumericType(SourceType) && IsFloatNumericType(DestType))
 	{
 		const FDerivInfo CodeDerivInfo = GetDerivInfo(Code);
 
@@ -5113,20 +5110,8 @@ int32 FHLSLMaterialTranslator::ValidCast(int32 Code, EMaterialValueType DestType
 			return AddInlinedCodeChunk(DestType, *FiniteCode);
 		}
 	}
-	else
-	{
-		//We can feed any type into a material attributes socket as we're really just passing them through.
-		if( DestType == MCT_MaterialAttributes )
-		{
-			CompiledResult = Code;
-		}
-		else
-		{
-			CompiledResult = Errorf(TEXT("Cannot cast from %s to %s."), DescribeType(SourceType), DescribeType(DestType));
-		}
-	}
-
-	return CompiledResult;
+	
+	return Errorf(TEXT("Cannot cast from %s to %s."), DescribeType(SourceType), DescribeType(DestType));
 }
 
 EMaterialCastFlags GetForceCastFlags(uint32 ForceCastFlags)
