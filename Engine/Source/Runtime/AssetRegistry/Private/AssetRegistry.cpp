@@ -6396,7 +6396,7 @@ FScanPathContext::FScanPathContext(FEventContext& InEventContext, FClassInherita
 void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLock, Impl::FScanPathContext& Context)
 {
 	// We always expect a valid lock to be provided except before initialization is complete.
-	check(ScopeLock || bInitializationComplete);
+	check(ScopeLock || !bInitializationComplete);
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
 	if (!TryConstructGathererIfNeeded())
