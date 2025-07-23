@@ -439,6 +439,12 @@ protected:
 	// memory for all dispatch factories
 	TArray<FRigVMDispatchFactory*> Factories;
 
+	// name lookup for factories
+	TMap<FName, FRigVMDispatchFactory*> FactoryNameToFactory;
+
+	// struct lookup for factories
+	TMap<const UScriptStruct*, FRigVMDispatchFactory*> FactoryStructToFactory;
+
 	// name lookup for functions
 	TMap<FName, int32> FunctionNameToIndex;
 

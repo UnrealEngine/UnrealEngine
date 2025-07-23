@@ -55,6 +55,7 @@ public:
 
 	FRigVMDispatchFactory()
 		: FactoryIndex(INDEX_NONE)
+		, FactoryName(NAME_None)
 		, FactoryScriptStruct(nullptr)
 		, CachedTemplate(nullptr)
 		, OwnerRegistry(nullptr)
@@ -67,11 +68,14 @@ public:
 		delete ArgumentNamesMutex;
 	}
 
-	// returns the name of the factory template
-	RIGVM_API FName GetFactoryName() const;
-
 	// returns the index of this factory in its registry
 	int32 GetFactoryIndex() const { return FactoryIndex; }
+
+	// returns the name of this factory
+	RIGVM_API FName GetFactoryName() const;
+
+	// returns the name of the factory given the factory's struct 
+	RIGVM_API static FName GetFactoryName(const UScriptStruct* InFactoryStruct);
 
 	// returns the struct for this dispatch factory
 	UScriptStruct* GetScriptStruct() const { return FactoryScriptStruct; };
@@ -280,6 +284,8 @@ protected:
 	const TArray<FName>* UpdateArgumentNameCache_NoLock(int32 InNumberOperands, FRigVMRegistryHandle& InRegistry) const;
 
 	int32 FactoryIndex;
+	mutable FName FactoryName;
+	FString FactoryNameString;
 	UScriptStruct* FactoryScriptStruct;
 	mutable const FRigVMTemplate* CachedTemplate;
 	const FRigVMRegistry_NoLock* OwnerRegistry;

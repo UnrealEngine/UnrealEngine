@@ -276,6 +276,8 @@ void FRigVMRegistry_NoLock::RebuildRegistry_NoLock()
 	Templates.Empty();
 	DeprecatedTemplates.Empty();
 	Factories.Reset();
+	FactoryNameToFactory.Reset();
+	FactoryStructToFactory.Reset();
 	FunctionNameToIndex.Reset();
 	StructNameToPredicates.Reset();
 	TemplateNotationToIndex.Reset();
@@ -540,8 +542,12 @@ void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar)
 
 				if(const FRigVMDispatchFactory* Factory = RegisterFactory_NoLock(FactoryScriptStruct, FlattenedArguments))
 				{
-					// pulling on this caches the template
+					// pulling on the caches the template
 					Factory->GetTemplate_NoLock(ThisHandle);
+				}
+				else
+				{
+					UE_LOG(LogRigVM, Error, TEXT("Failed to register dispatch factory struct '%s' when loading '%s'"), *FactoryScriptStruct->GetName(), *Ar.GetArchiveState().GetArchiveName());
 				}
 			}
 		}
@@ -991,6 +997,8 @@ void FRigVMRegistry_NoLock::Reset_NoLock()
 		FMemory::Free(Factory);
 	}
 	Factories.Reset();
+	FactoryNameToFactory.Reset();
+	FactoryStructToFactory.Reset();
 }
 
 TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplateArgumentType& InType, bool bForce)
@@ -2200,20 +2208,9 @@ const FRigVMDispatchFactory* FRigVMRegistry_NoLock::RegisterFactory_NoLock(UScri
 	check(InFactoryStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()));
 
 	// ensure to register factories only once
-	const FRigVMDispatchFactory* ExistingFactory = nullptr;
-
-	const bool bFactoryAlreadyRegistered = Factories.ContainsByPredicate([InFactoryStruct, &ExistingFactory](const FRigVMDispatchFactory* Factory)
+	if(const FRigVMDispatchFactory* const* ExistingFactory = FactoryStructToFactory.Find(InFactoryStruct))
 	{
-		if(Factory->GetScriptStruct() == InFactoryStruct)
-		{
-			ExistingFactory = Factory;
-			return true;
-		}
-		return false;
-	});
-	if(bFactoryAlreadyRegistered)
-	{
-		return ExistingFactory;
+		return *ExistingFactory;
 	}
 
 #if WITH_EDITOR
@@ -2227,7 +2224,11 @@ const FRigVMDispatchFactory* FRigVMRegistry_NoLock::RegisterFactory_NoLock(UScri
 	InFactoryStruct->InitializeStruct(Factory, 1);
 	Factory->FactoryScriptStruct = InFactoryStruct;
 	Factory->FactoryIndex = Factories.Add(Factory);
+	Factory->FactoryName = FRigVMDispatchFactory::GetFactoryName(InFactoryStruct);
+	Factory->FactoryNameString = Factory->FactoryName.ToString();
 	Factory->OwnerRegistry = this;
+	FactoryNameToFactory.Add(Factory->FactoryName, Factory);
+	FactoryStructToFactory.Add(InFactoryStruct, Factory);
 	Factory->RegisterDependencyTypes_NoLock(ThisHandle);
 
 	if(!InArgumentInfos.IsEmpty())
@@ -2259,10 +2260,13 @@ bool FRigVMRegistry_NoLock::RemoveFactory_NoLock(UScriptStruct* InFactoryStruct)
 		return false;
 	}
 
+	const FName FactoryName = Factories[FactoryIndex]->GetFactoryName();
 	InFactoryStruct->DestroyStruct(Factories[FactoryIndex], 1);
 	FMemory::Free(Factories[FactoryIndex]);
 	
 	Factories.RemoveAt(FactoryIndex);
+	FactoryNameToFactory.Remove(FactoryName);
+	FactoryStructToFactory.Remove(InFactoryStruct);
 	return true;
 }
 
@@ -2772,32 +2776,41 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 
 FRigVMDispatchFactory* FRigVMRegistry_NoLock::FindDispatchFactory_NoLock(const FName& InFactoryName) const
 {
-	FRigVMDispatchFactory* const* FactoryPtr = Factories.FindByPredicate([InFactoryName](const FRigVMDispatchFactory* Factory) -> bool
+	if (FRigVMDispatchFactory* const* ExistingFactory = FactoryNameToFactory.Find(InFactoryName))
 	{
-		return Factory->GetFactoryName() == InFactoryName;
-	});
-	if(FactoryPtr)
-	{
-		return *FactoryPtr;
-	}
-
-	if(!bIsGlobalRegistry)
-	{
-		return nullptr;
+		return *ExistingFactory;
 	}
 	
-	FString FactoryName = InFactoryName.ToString();
-	
-	// if the factory has never been registered - we should try to look it up	
-	if(FactoryName.StartsWith(FRigVMDispatchFactory::DispatchPrefix))
+	if (bIsGlobalRegistry)
 	{
-		const FString ScriptStructName = FactoryName.Mid(FCString::Strlen(FRigVMDispatchFactory::DispatchPrefix));
-		if(UScriptStruct* FactoryStruct = FindFirstObject<UScriptStruct>(*ScriptStructName, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous))
+		if(InFactoryName.ToString().StartsWith(FRigVMDispatchFactory::DispatchPrefix))
 		{
-			FRigVMRegistry_NoLock* MutableThis = const_cast<FRigVMRegistry_NoLock*>(this);
-			return const_cast<FRigVMDispatchFactory*>(MutableThis->RegisterFactory_NoLock(FactoryStruct));
+			FRigVMDispatchFactory* FoundFactory = nullptr;
+		
+			// if the factory has never been registered - we should try to look it up	
+			for (TObjectIterator<UScriptStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
+			{
+				static const UScriptStruct* SuperStruct = FRigVMDispatchFactory::StaticStruct();
+
+				UScriptStruct* FactoryStruct = *ScriptStructIt;
+				if ((FactoryStruct == SuperStruct) || !FactoryStruct->IsChildOf(SuperStruct))
+				{
+					continue;
+				}
+
+				// for the global registry make sure to register all factories
+				FRigVMRegistry_NoLock* MutableThis = const_cast<FRigVMRegistry_NoLock*>(this);
+				FRigVMDispatchFactory* Factory = const_cast<FRigVMDispatchFactory*>(MutableThis->RegisterFactory_NoLock(FactoryStruct));
+
+				if (Factory && !FoundFactory && Factory->GetFactoryName().IsEqual(InFactoryName, ENameCase::IgnoreCase))
+				{
+					FoundFactory = Factory;
+				}
+			}
+
+			return FoundFactory;
 		}
-	}	
+	}
 	
 	return nullptr;
 }

@@ -10,11 +10,6 @@
 
 FCriticalSection FRigVMDispatchFactory::GetTemplateMutex;
 
-FName FRigVMDispatchFactory::GetFactoryName() const
-{
-	return *(DispatchPrefix + GetScriptStruct()->GetName());
-}
-
 #if WITH_EDITOR
 
 FName FRigVMDispatchFactory::GetNextAggregateName(const FName& InLastAggregatePinName) const
@@ -39,6 +34,26 @@ FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, 
 		return TrueString;
 	}
 	return FString();
+}
+
+FName FRigVMDispatchFactory::GetFactoryName() const
+{
+#if WITH_EDITOR
+	// for unit testing we create factories temporarily and they don't
+	// have the factory name / nor factoryname string set
+	if (FactoryName.IsNone())
+	{
+		FactoryName = GetFactoryName(GetScriptStruct());
+	}
+#endif
+	return FactoryName;
+}
+
+FName FRigVMDispatchFactory::GetFactoryName(const UScriptStruct* InFactoryStruct)
+{
+	check(InFactoryStruct);
+	check(InFactoryStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()));
+	return *(DispatchPrefix + InFactoryStruct->GetName());
 }
 
 FLinearColor FRigVMDispatchFactory::GetNodeColor() const
@@ -242,13 +257,12 @@ const FRigVMTemplate* FRigVMDispatchFactory::CreateTemplateForArgumentInfos_NoLo
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 	check(CachedTemplate == nullptr);
 
-	const FName FactoryName = GetFactoryName();
-
+	const FName CopyOfFactoryName = GetFactoryName();
 	FRigVMTemplateDelegates Delegates;
 	Delegates.GetDispatchFactoryDelegate = FRigVMTemplate_GetDispatchFactoryDelegate::CreateLambda(
-	[FactoryName](const FRigVMRegistryHandle& InRegistry)
+	[CopyOfFactoryName](const FRigVMRegistryHandle& InRegistry)
 	{
-		return InRegistry->FindDispatchFactory_NoLock(FactoryName);
+		return InRegistry->FindDispatchFactory_NoLock(CopyOfFactoryName);
 	});
 	
 	CachedTemplate = InRegistry->AddTemplateFromArguments_NoLock(GetFactoryName(), InArguments, Delegates);
@@ -296,7 +310,7 @@ FString FRigVMDispatchFactory::GetPermutationName_NoLock(const FRigVMTemplateTyp
 #if WITH_EDITOR
 	const TArray<FRigVMTemplateArgumentInfo>& Arguments = GetArgumentInfos(InRegistry);
 	
-	checkf(InTypes.Num() == Arguments.Num(), TEXT("Failed getting permutation names for '%s' "), *GetFactoryName().ToString());
+	checkf(InTypes.Num() == Arguments.Num(), TEXT("Failed getting permutation names for '%s' "), *FactoryNameString);
 	
 	for(const FRigVMTemplateArgumentInfo& Argument : Arguments)
 	{
@@ -381,7 +395,7 @@ TArray<FRigVMTemplateArgumentInfo> FRigVMDispatchFactory::BuildArgumentListFromP
 FString FRigVMDispatchFactory::GetPermutationNameImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
 	const FString TypePairStrings = FRigVMTemplate::GetStringFromArgumentTypes(InTypes, InRegistry);
-	return RigVMStringUtils::JoinStrings(GetFactoryName().ToString(), TypePairStrings, TEXT("::"));
+	return RigVMStringUtils::JoinStrings(FactoryNameString, TypePairStrings, TEXT("::"));
 }
 
 bool FRigVMDispatchFactory::CopyProperty(const FProperty* InTargetProperty, uint8* InTargetPtr,
@@ -399,8 +413,7 @@ const FRigVMTemplate* FRigVMDispatchFactory::GetTemplate() const
 const FRigVMTemplate* FRigVMDispatchFactory::GetTemplate_NoLock(FRigVMRegistryHandle& InRegistry) const
 {
 	// make sure to rely on the instance of this factory that's stored under the registry
-	const FName FactoryName = GetFactoryName();
-	const FRigVMDispatchFactory* ThisFactory = InRegistry->FindDispatchFactory_NoLock(FactoryName);
+	const FRigVMDispatchFactory* ThisFactory = InRegistry->FindDispatchFactory_NoLock(GetFactoryName());
 	if(ThisFactory != this)
 	{
 		return ThisFactory->GetTemplate_NoLock(InRegistry);
@@ -432,16 +445,17 @@ const FRigVMTemplate* FRigVMDispatchFactory::GetTemplate_NoLock(FRigVMRegistryHa
 		if (Index != INDEX_NONE)
 		{
 			UE_LOG(LogRigVM, Error, TEXT("Failed to add template for dispatch '%s'. Argument '%s' is an execute type."),
-				*FactoryName.ToString(), *Info.Name.ToString());
+				*FactoryNameString, *Info.Name.ToString());
 			return nullptr;			
 		}
 	}
 
+	const FName CopyOfFactoryName = GetFactoryName();
 	FRigVMTemplateDelegates Delegates;
 	Delegates.GetDispatchFactoryDelegate = FRigVMTemplate_GetDispatchFactoryDelegate::CreateLambda(
-	[FactoryName](const FRigVMRegistryHandle& InRegistry)
+	[CopyOfFactoryName](const FRigVMRegistryHandle& InRegistry)
 	{
-		return InRegistry->FindDispatchFactory_NoLock(FactoryName);
+		return InRegistry->FindDispatchFactory_NoLock(CopyOfFactoryName);
 	});
 
 	CachedTemplate = InRegistry->AddTemplateFromArguments_NoLock(GetFactoryName(), Infos, Delegates); 
