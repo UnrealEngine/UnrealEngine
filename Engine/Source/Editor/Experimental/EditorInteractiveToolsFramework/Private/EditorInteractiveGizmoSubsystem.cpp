@@ -46,7 +46,7 @@ void UEditorInteractiveGizmoSubsystem::Deinitialize()
 void UEditorInteractiveGizmoSubsystem::RegisterBuiltinEditorGizmoTypes()
 {
 	// Setup gizmo transform builder
-	TransformGizmoBuilder = NewObject<UEditorTransformGizmoBuilder>();
+	RegisterTransformGizmoBuilder(NewObject<UEditorTransformGizmoBuilder>());
 
 	// Register built-in gizmo types here
 
@@ -70,6 +70,11 @@ void UEditorInteractiveGizmoSubsystem::GetQualifiedGlobalEditorGizmoBuilders(EEd
 {
 	check(Registry);
 	Registry->GetQualifiedEditorGizmoBuilders(InGizmoCategory, InToolBuilderState, InFoundBuilders);
+}
+
+void UEditorInteractiveGizmoSubsystem::RegisterTransformGizmoBuilder(UInteractiveGizmoBuilder* InTransformGizmoBuilder)
+{
+	TransformGizmoBuilder = InTransformGizmoBuilder;
 }
 
 void UEditorInteractiveGizmoSubsystem::DeregisterGlobalEditorGizmoType(EEditorGizmoCategory InGizmoCategory, UInteractiveGizmoBuilder* InGizmoBuilder)

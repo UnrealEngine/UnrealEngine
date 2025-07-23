@@ -21,6 +21,9 @@ class UInteractiveGizmoBuilder;
 class UObject;
 struct FToolBuilderState;
 
+// @NOTE: The following changes should be made (reverted) prior to 5.7 Release:
+// - Remove RegisterTransformGizmoBuilder
+
 /**
  * The InteractiveGizmoSubsystem provides methods for registering and unregistering 
  * selection-based gizmo builders. This subsystem will be queried for qualified 
@@ -100,6 +103,11 @@ public:
 	 */
 	UE_API void GetQualifiedGlobalEditorGizmoBuilders(EEditorGizmoCategory InGizmoCategory, const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& InFoundBuilders);
 
+	/**
+	 * Register a transform gizmo builder used to build the Level Editor TRS gizmo, allowing the replacement of the default TRS gizmo builder.
+	 */
+ 	UE_API void RegisterTransformGizmoBuilder(UInteractiveGizmoBuilder* InTransformGizmoBuilder);
+ 	
 	/** 
 	 * Get transform gizmo builder used to build the Level Editor TRS gizmo. 
 	 */
