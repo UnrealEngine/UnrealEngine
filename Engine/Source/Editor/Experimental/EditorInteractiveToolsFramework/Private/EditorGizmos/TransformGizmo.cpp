@@ -62,35 +62,6 @@ static FAutoConsoleVariableRef CVarProjectIndirect(
 	ProjectIndirect,
 	TEXT("Project to the nearest point of the curve when handling indirect rotation.")
 	);
-
-//cf. GeometryCore implementation
-void MakePerpVectors(const FVector& Normal, FVector& OutPerp1, FVector& OutPerp2)
-{
-	// Duff et al method, from https://graphics.pixar.com/library/OrthonormalB/paper.pdf
-	if (Normal.Z < 0.0)
-	{
-		double A = 1.0 / (1.0 - Normal.Z);
-		double B = Normal.X * Normal.Y * A;
-		OutPerp1.X = 1.0 - Normal.X * Normal.X * A;
-		OutPerp1.Y = -B;
-		OutPerp1.Z = Normal.X;
-		OutPerp2.X = B;
-		OutPerp2.Y = Normal.Y * Normal.Y * A - 1.0;
-		OutPerp2.Z = -Normal.Y;
-	}
-	else
-	{
-		double A = 1.0 / (1.0 + Normal.Z);
-		double B = -Normal.X * Normal.Y * A;
-		OutPerp1.X = 1.0 - Normal.X * Normal.X * A;
-		OutPerp1.Y = B;
-		OutPerp1.Z = -Normal.X;
-		OutPerp2.X = B;
-		OutPerp2.Y = 1.0 - Normal.Y * Normal.Y * A;
-		OutPerp2.Z = -Normal.Y;
-	}
-}
-	
 }
 
 namespace UE::EditorInteractiveToolsFramework::Private
@@ -513,7 +484,7 @@ void UTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 		CurrentTransform = ActiveTarget->GetTransform();
 
 		UGizmoElementBase::FRenderTraversalState RenderState;
-		RenderState.Initialize(RenderAPI->GetSceneView(), GetGizmoTransform());
+		RenderState.Initialize(RenderAPI->GetSceneView(), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
 		GizmoElementRoot->Render(RenderAPI, RenderState);
 
 		RenderDebug(RenderAPI);
@@ -2499,7 +2470,7 @@ void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		const FVector2D YAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
 		const FVector2D ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 
-		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation());
+		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
 		
 		FVector Delta((InteractionAxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
 					  (InteractionAxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
@@ -2549,7 +2520,7 @@ void UTransformGizmo::OnClickPressTranslateXYPlanar(const FInputDeviceRay& Press
 	InteractionPlanarAxisX = GetWorldAxis(FVector::XAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::YAxisVector);
 	InteractionAxisList = EAxisList::XY;
-	OnClickPressPlanar(PressPos);
+	OnClickPressTranslatePlanar(PressPos);
 }
 
 void UTransformGizmo::OnClickPressTranslateYZPlanar(const FInputDeviceRay& PressPos)
@@ -2559,7 +2530,7 @@ void UTransformGizmo::OnClickPressTranslateYZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarAxisX = GetWorldAxis(FVector::YAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::ZAxisVector);
 	InteractionAxisList = EAxisList::YZ;
-	OnClickPressPlanar(PressPos);
+	OnClickPressTranslatePlanar(PressPos);
 }
 
 void UTransformGizmo::OnClickPressTranslateXZPlanar(const FInputDeviceRay& PressPos)
@@ -2569,7 +2540,7 @@ void UTransformGizmo::OnClickPressTranslateXZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarAxisX = GetWorldAxis(FVector::ZAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::XAxisVector);
 	InteractionAxisList = EAxisList::XZ;
-	OnClickPressPlanar(PressPos);
+	OnClickPressTranslatePlanar(PressPos);
 }
 
 void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
@@ -2592,6 +2563,11 @@ void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
 		
 		SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 	}
+}
+
+void UTransformGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPos)
+{
+	OnClickPressPlanar(PressPos);
 }
 
 void UTransformGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
@@ -3091,6 +3067,7 @@ void UTransformGizmo::OnClickDragRotateAxis(const FInputDeviceRay& DragPos)
 		break;
 	}
 	case EAxisRotateMode::Arc:
+	case EAxisRotateMode::ScreenArc:
 	{
 		FVector::FReal HitDepth;
 		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
@@ -3246,7 +3223,7 @@ void UTransformGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 		const FVector WorldPlaneNormal = GetGimbalRotationAxis(RotateID);
 
 		FVector WorldPlaneAxis1, WorldPlaneAxis2;
-		GizmoLocals::MakePerpVectors(WorldPlaneNormal, WorldPlaneAxis1, WorldPlaneAxis2);
+		UE::Geometry::VectorUtil::MakePerpVectors(WorldPlaneNormal, WorldPlaneAxis1, WorldPlaneAxis2);
 		
 		const bool bCanRotateArc = OnClickPressRotateArc(InPressPos, WorldPlaneNormal, WorldPlaneAxis1, WorldPlaneAxis2);
 		if (bCanRotateArc)
@@ -3299,6 +3276,7 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 			break;
 		}
 	case EAxisRotateMode::Arc:
+	case EAxisRotateMode::ScreenArc:
 		{
 			FVector::FReal HitDepth;
 			if (GetRayParamIntersectionWithInteractionPlane(InDragPos, HitDepth))
@@ -3637,7 +3615,7 @@ void UTransformGizmo::OnClickReleaseArcBallRotate(const FInputDeviceRay& Release
 
 float UTransformGizmo::GetWorldRadius(const float InRadius) const
 {
-	const float PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation());
+	const float PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
 	const float GizmoScale = TransformGizmoSource ? TransformGizmoSource->GetGizmoScale() : 1.0f;
 	return InRadius * GetSizeCoefficient() * PixelToWorldScale * GizmoScale;
 }

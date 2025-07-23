@@ -57,6 +57,19 @@ class UObject;
 class UTransformProxy;
 class UGizmoElementGimbal;
 
+// @NOTE: The following changes should be made prior to 5.7 Release:
+// De-virtualize:
+//  HandleWidgetModeChanged
+//  OnParametersChanged
+//  SetupIndirectBehaviors
+//  UpdateRotationMode
+//  GetGimbalRotationAxis
+//  ResetHoverStates
+//  ResetInteractingStates
+//  OnClickPressRotateAxis
+//  ComputeGimbalRotateDelta
+//  OnClickPressGimbalRotateAxis
+
 //
 // Interface for the Transform gizmo.
 //
@@ -105,8 +118,9 @@ namespace EAxisRotateMode
 {
 	enum Type : uint8
 	{
-		Pull,
-		Arc
+		Pull = 0,
+		Arc = 1,
+		ScreenArc = 2, // Like Arc, but in screen space, rather than aligned to the associated axis
 	};
 }
 
@@ -296,12 +310,12 @@ public:
 	/**
 	 * Handle widget mode changed.
 	 */
-	UE_API void HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
+	UE_API virtual void HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
 
 	/**
 	 * Handle user parameters changes
 	 */
-	UE_API void OnParametersChanged(const FGizmosParameters& InParameters);
+	UE_API virtual void OnParametersChanged(const FGizmosParameters& InParameters);
 	
 public:
 
@@ -498,7 +512,7 @@ protected:
 	UE_API virtual void SetupBehaviors();
 
 	/** Setup indirect behaviors */
-	UE_API void SetupIndirectBehaviors();
+	UE_API virtual void SetupIndirectBehaviors();
 
 	/** Setup materials */
 	UE_API virtual void SetupMaterials();
@@ -510,7 +524,7 @@ protected:
 	UE_API virtual void UpdateMode();
 
 	/** Update current gizmo rotation mode (default or gimbal)*/
-	UE_API void UpdateRotationMode();
+	UE_API virtual void UpdateRotationMode();
 
 	/** Enable the given mode with the specified axes, EAxisList::Type::None will hide objects associated with mode */
 	UE_API virtual void EnableMode(EGizmoTransformMode InGizmoMode, EAxisList::Type InAxisListToDraw);
@@ -608,7 +622,7 @@ protected:
 	UE_API virtual FVector GetWorldAxis(const FVector& InAxis) const;
 
 	/** Get gimbal rotation axis (InAxis is expected to be in [0,2] range) */
-	UE_API FVector GetGimbalRotationAxis(const int32 InAxis) const;
+	UE_API virtual FVector GetGimbalRotationAxis(const int32 InAxis) const;
 
 	/** Get nearest param along input ray to the current interaction axis */
 	UE_API virtual float GetNearestRayParamToInteractionAxis(const FInputDeviceRay& InRay);
@@ -620,13 +634,13 @@ protected:
 	UE_API virtual void UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InPartId);
 
 	/** Reset all hover states related to the transform mode to false */
-	UE_API void ResetHoverStates(const EGizmoTransformMode InMode);
+	UE_API virtual void ResetHoverStates(const EGizmoTransformMode InMode);
 
 	/** Update interacting state for given part id */
 	UE_API virtual void UpdateInteractingState(const bool bInInteracting, const ETransformGizmoPartIdentifier InPartId, const bool bIdOnly = false);
 
 	/** Reset all interacting states related to the transform mode to false */
-	UE_API void ResetInteractingStates(const EGizmoTransformMode InMode);
+	UE_API virtual void ResetInteractingStates(const EGizmoTransformMode InMode);
 
 	/** Called at the start of a sequence of gizmo transform edits */
 	UE_API virtual void BeginTransformEditSequence();
@@ -672,6 +686,9 @@ protected:
 	/** Handle click press for generic planar */
 	UE_API virtual void OnClickPressPlanar(const FInputDeviceRay& PressPos);
 
+	/** Handle click press for translate planar */
+	UE_API virtual void OnClickPressTranslatePlanar(const FInputDeviceRay& PressPos);
+
 	/** Handle click drag for translate planar */
 	UE_API virtual void OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos);
 
@@ -711,7 +728,7 @@ protected:
 	UE_API virtual void OnClickPressRotateZAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click press for any rotate axis */
-	UE_API void OnClickPressRotateAxis(const FInputDeviceRay& InPressPos);
+	UE_API virtual void OnClickPressRotateAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click drag for rotate axis */
 	UE_API virtual void OnClickDragRotateAxis(const FInputDeviceRay& InDragPos);
@@ -735,7 +752,7 @@ protected:
 	UE_API virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
 
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	UE_API FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
+	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
 	UE_API bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
@@ -747,7 +764,7 @@ protected:
 	 */
 
 	/** Handle click press for any gimbal rotate axis */
-	UE_API void OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos);
+	UE_API virtual void OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos);
 
 	/** Handle click drag for gimbal rotate axis */
 	UE_API virtual void OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos);
