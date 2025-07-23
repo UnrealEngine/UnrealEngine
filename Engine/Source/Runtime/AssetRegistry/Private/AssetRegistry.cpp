@@ -2986,9 +2986,11 @@ bool UAssetRegistryImpl::GetAllAssets(TArray<FAssetData>& OutAssetData, bool bIn
 
 bool UAssetRegistryImpl::EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback, UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const
 {
+	using namespace UE::AssetRegistry;
+
 	TSet<FName> PackageNamesToSkip;
 	// All in memory assets
-	if (!EnumHasAnyFlags(InEnumerateFlags, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets))
+	if (!EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::OnlyOnDiskAssets))
 	{
 		bool bStopIteration;
 		UE::AssetRegistry::Utils::EnumerateAllMemoryAssets(PackageNamesToSkip, bStopIteration,
@@ -3006,6 +3008,7 @@ bool UAssetRegistryImpl::EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)
 	TArray<FAssetData, TInlineAllocator<128>> OnDiskAssetDatas;
 	{
 		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+		OnDiskAssetDatas.Reserve(GuardedData.State.GetNumAssets());
 		GuardedData.EnumerateAllDiskAssets(PackageNamesToSkip,
 			[&OnDiskAssetDatas](const FAssetData& AssetData)
 			{
@@ -3014,11 +3017,29 @@ bool UAssetRegistryImpl::EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)
 			}, InEnumerateFlags);
 	}
 
-	for (const FAssetData& AssetData : OnDiskAssetDatas)
+	if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
 	{
-		if (!Callback(AssetData))
+		ParallelFor(OnDiskAssetDatas.Num(), [&OnDiskAssetDatas, &Callback](int32 Index)
+			{
+				const FAssetData& AssetData = OnDiskAssetDatas[Index];
+				// The Callback returns bContinueIterating, and it would be nice to have a contract that we never
+				// call the Callback again after it returns bContinueIterating. But guaranteeing that contract in
+				// multithreaded code is not possible without taking a lock which is prohibitively expensive. So
+				// for the parallel version of EnumerateAllAssets, we require that the caller handle the Callback
+				// being called again even after it returns false. Since we have that requirement, and we don't
+				// expect it to be important for performance to early exit as soon as possible, we omit early exiting
+				// entirely to get a performance benefit from not needing to frequently test a contended atomic.
+				(void)Callback(AssetData);
+			});
+	}
+	else
+	{
+		for (const FAssetData& AssetData : OnDiskAssetDatas)
 		{
-			return true;
+			if (!Callback(AssetData))
+			{
+				return true;
+			}
 		}
 	}
 	return true;

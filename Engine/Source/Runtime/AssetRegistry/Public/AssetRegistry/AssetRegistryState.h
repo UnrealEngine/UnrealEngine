@@ -182,6 +182,7 @@ public:
 	ASSETREGISTRY_API FAssetRegistryState& operator=(FAssetRegistryState&& O);
 
 	using EInitializationMode = UE::AssetRegistry::EAppendMode;
+	using EEnumerateAssetsFlags = UE::AssetRegistry::EEnumerateAssetsFlags;
 
 	/**
 	 * Does the given path contain assets?
@@ -212,12 +213,12 @@ public:
 	 * @param Filter filter to apply to the assets in the AssetRegistry
 	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
 	 * @param Callback function to call for each asset data enumerated
-	 * @param InEnumerateFlags flags to control enumeration and filtering.
-	 *        @see EEnumerateAssetsFlags.
+	 * @param InEnumerateFlags flags to control enumeration and filtering. Note that the default
+	 *        does not include AllowUnmountedPaths; they will be skipped by default. @see EEnumerateAssetsFlags.
 	 */
 	ASSETREGISTRY_API bool EnumerateAssets(const FARCompiledFilter& Filter, const TSet<FName>& PackageNamesToSkip, 
 		TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
+		EEnumerateAssetsFlags InEnumerateFlags = EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
 
 	/**
 	 * Gets asset data for all assets in the registry state.
@@ -232,16 +233,26 @@ public:
 	/**
 	 * Enumerates asset data for all assets in the registry state.
 	 *
+	 * @param Callback function to call for each asset data enumerated
+	 * @param InEnumerateFlags flags to control enumeration and filtering. The default includes
+	 *        all AllowFlags and no assets will be skipped by default. @see EEnumerateAssetsFlags.
+	 */
+	ASSETREGISTRY_API void EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback,
+		EEnumerateAssetsFlags InEnumerateFlags = EEnumerateAssetsFlags::AllowAll) const;
+
+	/**
+	 * Enumerates asset data for all assets in the registry state, except for assets in packages that are
+	 * in PackageNamesToSkip. Used by the AssetRegistry for scans after an in-memory scan has already been
+	 * completed.
+	 *
 	 * @param PackageNamesToSkip explicit list of packages to skip, because they were already added
 	 * @param Callback function to call for each asset data enumerated
-	 * @param InEnumerateFlags flags to control enumeration and filtering.
-	 *        @see EEnumerateAssetsFlags.
+	 * @param InEnumerateFlags flags to control enumeration and filtering. Note that the default
+	 *        does not include AllowUnmountedPaths; they will be skipped by default. @see EEnumerateAssetsFlags.
 	 */
 	ASSETREGISTRY_API bool EnumerateAllAssets(const TSet<FName>& PackageNamesToSkip,
 		TFunctionRef<bool(const FAssetData&)> Callback,
-		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
-	ASSETREGISTRY_API void EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback) const;
-
+		EEnumerateAssetsFlags InEnumerateFlags = EEnumerateAssetsFlags::AllowUnfilteredArAssets) const;
 
 	/**
 	 * Calls the callback with the LongPackageName of each path that has assets as direct children.
@@ -571,7 +582,8 @@ public:
 
 private:
 	// Accessors of mutable FAssetData*, for friend classes
-	ASSETREGISTRY_API void EnumerateAllMutableAssets(TFunctionRef<void(FAssetData&)> Callback) const;
+	ASSETREGISTRY_API void EnumerateAllMutableAssets(TFunctionRef<void(FAssetData&)> Callback,
+		EEnumerateAssetsFlags InEnumerateFlags = EEnumerateAssetsFlags::AllowAll) const;
 	/**
 	 * Copy the results of EnumerateAllMutableAssets into an array of pointers and sort it by the FAssetData's
 	 * objectpaths. Do not use this unless you need them sorted; it is wasteful to sort. Use EnumerateAllMutableAssets

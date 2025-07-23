@@ -377,6 +377,8 @@ public:
 	 * @param Callback function to call for each asset data enumerated
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see EEnumerateAssetsFlags.
+	 *        EEnumerateAssetsFlags::Parallel note: in-memory assets enumeration ignores the parallel
+	 *        flag and is always single-threaded.
 	 * @return False if filter is invalid, otherwise true.
 	 */
 	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
@@ -461,6 +463,8 @@ public:
 	 * @param Callback function to call for each asset data enumerated
 	 * @param InEnumerateFlags flags to control enumeration and filtering.
 	 *        @see IAssetRegistry class header for EEnumerateAssetsFlags.
+	 *        EEnumerateAssetsFlags::Parallel note: in-memory assets enumeration ignores the parallel
+	 *        flag and is always single-threaded.
 	 */
 	virtual bool EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback,
 		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;

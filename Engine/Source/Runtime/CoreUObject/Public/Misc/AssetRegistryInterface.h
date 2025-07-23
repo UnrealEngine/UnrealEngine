@@ -209,10 +209,34 @@ namespace UE::AssetRegistry
 
 	enum class EEnumerateAssetsFlags : uint32
 	{
-		None = 0,							// No flags
-		OnlyOnDiskAssets = (1 << 0),		// should only assets on disk be included in the enumeration. When set only DiskGatheredData will be used, does not calculate from UObjects.
-		AllowUnmountedPaths = (1 << 1),		// should unmounted asset paths be allowed
-		AllowUnfilteredArAssets = (1 << 2),	// skip the filtering of UE::AssetRegistry::FFiltering
+		/**
+		 * No flags. This implies a request to filter by some properties, because filtering is the default state that
+		 * that is turned off by some flags; see e.g. AllowUnfilteredAssets.
+		 **/
+		None = 0,
+		/** If set, only DiskGatheredData are returned, AssetDatas are not created from in-memory UObjects. */
+		OnlyOnDiskAssets = (1 << 0),
+		/**
+		 * If set, unmounted asset paths (!FPackageName::IsValidPath) are returned.
+		 * When not set (the default), they are skipped.
+		 */
+		AllowUnmountedPaths = (1 << 1),
+		/**
+		 * If set, asset paths are returned even if UE::AssetRegistry::FFiltering::ShouldSkipAsset is true for them.
+		 * When not set (the default), they are skipped.
+		 */
+		AllowUnfilteredArAssets = (1 << 2),
+		/**
+		 * All allowflags are set, no discovered assets are filtered. Does not impact memory vs OnDiskAssets; in-memory
+		 * assets may still be skipped even if this flag is set, depending on whether OnlyOnDiskAssets is set.
+		 */
+		AllowAll = AllowUnmountedPaths | AllowUnfilteredArAssets,
+		/**
+		 * Enumeration of the Assets is done with ParallelFor; the callback must be threadsafe. This flag is a request
+		 * only, and some functions may not support it or may ignore it if not performant; caller must behave correctly
+		 * if callbacks are called singlethreadedly.
+		 */
+		Parallel = (1 << 3),
 	};
 	ENUM_CLASS_FLAGS(EEnumerateAssetsFlags);
 	

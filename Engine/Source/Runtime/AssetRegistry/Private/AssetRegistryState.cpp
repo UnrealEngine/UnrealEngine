@@ -1530,20 +1530,82 @@ bool FAssetRegistryState::GetAllAssets(const TSet<FName>& PackageNamesToSkip, TA
 	EnumerateFlags);
 }
 
-void FAssetRegistryState::EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback) const
+void FAssetRegistryState::EnumerateAllAssets(TFunctionRef<void(const FAssetData&)> Callback,
+	UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const
 {
 	EnumerateAllMutableAssets([&Callback](FAssetData& AssetData)
 		{
 			Callback(AssetData);
-		});
+		}, InEnumerateFlags);
 }
 
-void FAssetRegistryState::EnumerateAllMutableAssets(TFunctionRef<void(FAssetData&)> Callback) const
+void FAssetRegistryState::EnumerateAllMutableAssets(TFunctionRef<void(FAssetData&)> Callback,
+	UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const
 {
-	for (FAssetData* AssetData : CachedAssets)
+	using namespace UE::AssetRegistry;
+
+	bool bAllowUnfilteredAssets = EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::AllowUnfilteredArAssets);
+	bool bAllowUnmountedPaths = EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::AllowUnmountedPaths);
+	if (bAllowUnfilteredAssets && bAllowUnmountedPaths)
 	{
-		check(AssetData);
-		Callback(*AssetData);
+		if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
+		{
+			int32 MaxId = CachedAssets.GetMaxIndex();
+			ParallelFor(MaxId, [this, &Callback](int32 Index)
+				{
+					FSetElementId Id = FSetElementId::FromInteger(Index);
+					if (CachedAssets.IsValidId(Id))
+					{
+						FAssetData* AssetData = CachedAssets.Get(Id);
+						check(AssetData);
+						Callback(*AssetData);
+					}
+				});
+		}
+		else
+		{
+			for (FAssetData* AssetData : CachedAssets)
+			{
+				check(AssetData);
+				Callback(*AssetData);
+			}
+		}
+	}
+	else
+	{
+		if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
+		{
+			int32 MaxId = CachedAssets.GetMaxIndex();
+			ParallelFor(MaxId, [this, &Callback, InEnumerateFlags, bAllowUnfilteredAssets, bAllowUnmountedPaths]
+			(int32 Index)
+				{
+					FSetElementId Id = FSetElementId::FromInteger(Index);
+					if (CachedAssets.IsValidId(Id))
+					{
+						FAssetData* AssetData = CachedAssets.Get(Id);
+						check(AssetData);
+						if ((bAllowUnmountedPaths || !IsPackageUnmountedAndFiltered(AssetData->PackageName))
+							&& (bAllowUnfilteredAssets
+								|| !FFiltering::ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags)))
+						{
+							Callback(*AssetData);
+						}
+					}
+				});
+		}
+		else
+		{
+			for (FAssetData* AssetData : CachedAssets)
+			{
+				check(AssetData);
+				if ((bAllowUnmountedPaths || !IsPackageUnmountedAndFiltered(AssetData->PackageName))
+					&& (bAllowUnfilteredAssets
+						|| !FFiltering::ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags)))
+				{
+					Callback(*AssetData);
+				}
+			}
+		}
 	}
 }
 
@@ -1553,14 +1615,9 @@ bool FAssetRegistryState::EnumerateAllAssets(const TSet<FName>& PackageNamesToSk
 {
 	using namespace UE::AssetRegistry;
 
-	EnumerateAllMutableAssets([&PackageNamesToSkip, &Callback, InEnumerateFlags, this](const FAssetData& AssetData)
+	EnumerateAllMutableAssets([&PackageNamesToSkip, &Callback, this](const FAssetData& AssetData)
 		{
-			if (!PackageNamesToSkip.Contains(AssetData.PackageName)
-				&& (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::AllowUnmountedPaths)
-					|| !IsPackageUnmountedAndFiltered(AssetData.PackageName))
-				&& (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::AllowUnfilteredArAssets)
-					|| !FFiltering::ShouldSkipAsset(AssetData.AssetClassPath,
-						AssetData.PackageFlags)))
+			if (!PackageNamesToSkip.Contains(AssetData.PackageName))
 			{
 				if (!Callback(AssetData))
 				{
@@ -1568,7 +1625,7 @@ bool FAssetRegistryState::EnumerateAllAssets(const TSet<FName>& PackageNamesToSk
 				}
 			}
 			return true; // keep iterating
-		});
+		}, InEnumerateFlags);
 	return true;
 }
 
