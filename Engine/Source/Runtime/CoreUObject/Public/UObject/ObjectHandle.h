@@ -406,7 +406,7 @@ namespace UE::CoreUObject::Private
 		}
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		UObject* Obj = nullptr;
-		if (IsObjectHandleResolved(Handle))
+		if (IsObjectHandleResolved_ForGC(Handle))
 		{
 			Obj = ReadObjectHandlePointerNoCheck(Handle);
 		}
