@@ -6,6 +6,7 @@
 #include "MaterialDomain.h"
 #include "MaterialIRInternal.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -265,22 +266,18 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void GeneratePixelAttributesHLSL()
 	{
-		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+		for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
 		{
-			EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || !MIR::MaterialOutputEvaluatesInStage(Property, MIR::Stage_Pixel))
+			if (!MIR::MaterialOutputEvaluatesInStage(Property, MIR::Stage_Pixel))
 			{
 				continue;
 			}
-		
-			check(FMaterialAttributeDefinitionMap::GetShaderFrequency(Property) == SF_Pixel);
 			
-			// Special case MP_SubsurfaceColor as the actual property is a combination of the color and the profile but we don't want to expose the profile
-			FStringView PropertyName = (Property == MP_SubsurfaceColor) ? TEXTVIEW("Subsurface") : FStringView{ FMaterialAttributeDefinitionMap::GetAttributeName(Property) };
-			EMaterialValueType Type = (Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property);
-			check(PropertyName.Len() > 0);
-
-			PixelAttributesHLSL.Appendf(TEXT(TAB "%s %s;\n"), GetHLSLTypeString(Type), PropertyName.GetData());
+			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(Property))
+			{
+				check(PropertyAggregate->Name.IsValid());
+				PixelAttributesHLSL.Appendf(TEXT(TAB "%s %s;\n"), GetHLSLTypeString(PropertyAggregate->ToMaterialValueType()), *(PropertyAggregate->Name.ToString()));
+			}
 		}
 	}
 	
@@ -315,10 +312,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				Printer << TEXTVIEW("Parameters.SharedLocalBases.Tangents[0] *= Parameters.TwoSidedSign") << EndOfStatement;
 				Printer << TEXTVIEW("#endif") << NewLine;
 				Printer << TEXTVIEW("Parameters.SharedLocalBases.Count = 1") << EndOfStatement;
-			}
-			else
-			{
-				Printer << TEXTVIEW("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
 			}
 		}
 
@@ -1172,16 +1165,20 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* Output)
 	{
-		// Special case MP_SubsurfaceColor as the actual property is a combination of the color and the profile but we don't want to expose the profile
-		FStringView PropertyName = (Output->Property == MP_SubsurfaceColor) ? TEXTVIEW("Subsurface") : FStringView{ FMaterialAttributeDefinitionMap::GetAttributeName(Output->Property) };
-
 		if (Output->Property == MP_WorldPositionOffset)
 		{
 			Printer << TEXTVIEW("return ");
 		}
 		else
 		{
-			Printer << TEXTVIEW("PixelMaterialInputs.") << PropertyName << TEXTVIEW(" = ");
+			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(Output->Property))
+			{
+				Printer << TEXTVIEW("PixelMaterialInputs.") << PropertyAggregate->Name.ToString() << TEXTVIEW(" = ");
+			}
+			else
+			{
+				UE_MIR_UNREACHABLE();
+			}			
 		}
 
 		if (Substrate::IsSubstrateEnabled())
@@ -1845,8 +1842,12 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		FString GetMaterialCustomizedUVS;
 		for (int32 CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
 		{
-			const FString AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName((EMaterialProperty)(MP_CustomizedUVs0 + CustomUVIndex));
-			GetMaterialCustomizedUVS.Appendf(TEXT(TAB "OutTexCoords[%u] = Parameters.MaterialAttributes.%s;\n"), CustomUVIndex, *AttributeName);
+			const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute((EMaterialProperty)(MP_CustomizedUVs0 + CustomUVIndex));
+			if (!PropertyAggregate)
+			{
+				continue;
+			}
+			GetMaterialCustomizedUVS.Appendf(TEXT(TAB "OutTexCoords[%u] = Parameters.MaterialAttributes.%s;\n"), CustomUVIndex, *(PropertyAggregate->Name.ToString()));
 		}
 		Params.Add(TEXT("get_material_customized_u_vs"), MoveTemp(GetMaterialCustomizedUVS));
 		

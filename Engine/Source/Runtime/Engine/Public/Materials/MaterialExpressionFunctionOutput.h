@@ -64,6 +64,7 @@ class UMaterialExpressionFunctionOutput : public UMaterialExpression
 	}
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;

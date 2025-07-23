@@ -29,8 +29,13 @@ enum class EMaterialAggregateAttributeType
 	Float3,
 	Float4,
 
+	// Attribute is a shading mode. Used in by MaterialAttributes aggregate.
 	ShadingModel,
 
+	// Attribute is of type MaterialAttributes aggregate.
+	MaterialAttributes,
+
+	// Attribute is of specified user aggregate type.
 	Aggregate,
 };
 
@@ -85,14 +90,24 @@ public:
 public:
 #if WITH_EDITOR
 
+	static const TConstArrayView<EMaterialProperty> GetMaterialAttributesProperties();
+
 	// Returns a reference to the global material attributes aggregate used by the engine.
 	static const UMaterialAggregate* GetMaterialAttributes();
+
+	// Returns a single cached aggregate for the specified material property.
+	static const FMaterialAggregateAttribute* GetMaterialAttribute(EMaterialProperty Property);
 
 	// Maps a material property to the corresponding attribute index in the aggregate.
 	static int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
 
 	// Maps an attribute index back to the corresponding material property.
 	static EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
+
+	static inline bool IsMaterialPropertyEnabled(EMaterialProperty Property)
+	{
+		return MaterialPropertyToAttributeIndex(Property) != INDEX_NONE;
+	}
 
 	// Finds the index of an attribute in the aggregate by name.
 	int32 FindAttributeIndexByName(FName Name) const;

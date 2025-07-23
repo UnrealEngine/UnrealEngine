@@ -17940,6 +17940,16 @@ EMaterialValueType UMaterialExpressionMaterialFunctionCall::GetInputValueType(in
 	}
 	return MCT_Unknown;
 }
+
+EMaterialValueType UMaterialExpressionMaterialFunctionCall::GetOutputValueType(int32 OutputIndex)
+{
+	if (OutputIndex >= 0 && OutputIndex < FunctionOutputs.Num() && FunctionOutputs[OutputIndex].ExpressionOutput)
+	{
+		return FunctionOutputs[OutputIndex].ExpressionOutput->GetOutputValueType(0);
+	}
+	return Super::GetOutputValueType(OutputIndex);
+}
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -18557,6 +18567,16 @@ EMaterialValueType UMaterialExpressionFunctionOutput::GetInputValueType(int32 In
 {
 	// Acceptable types for material function outputs
 	return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes | MCT_Substrate);
+}
+
+EMaterialValueType UMaterialExpressionFunctionOutput::GetOutputValueType(int32 OutputIndex)
+{
+	const FExpressionInput& ExpressionInputRef = A.GetTracedInput();
+	if (ExpressionInputRef.Expression)
+	{
+		return ExpressionInputRef.Expression->GetOutputValueType(ExpressionInputRef.OutputIndex);
+	}
+	return Super::GetOutputValueType(OutputIndex);
 }
 
 int32 UMaterialExpressionFunctionOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -24515,6 +24535,11 @@ EMaterialValueType UMaterialExpressionAggregate::GetInputValueType(int32 InputIn
 EMaterialValueType UMaterialExpressionAggregate::GetOutputValueType(int32 OutputIndex)
 {
 	return GetPinValueType(this, OutputIndex);
+}
+
+bool UMaterialExpressionAggregate::IsResultMaterialAttributes(int32 OutputIndex)
+{
+	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
 }
 
 void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChange)

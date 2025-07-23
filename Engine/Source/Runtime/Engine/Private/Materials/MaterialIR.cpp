@@ -3,6 +3,7 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "Engine/Texture.h"
 
@@ -24,8 +25,8 @@ const TCHAR* LexToString(EStage Stage)
 }
 
 bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage)
-{
-	if (Property == MP_WorldPositionOffset)
+{	
+	if (FMaterialAttributeDefinitionMap::GetShaderFrequency(Property) == EShaderFrequency::SF_Vertex)
 	{
 		return Stage == Stage_Vertex;
 	}

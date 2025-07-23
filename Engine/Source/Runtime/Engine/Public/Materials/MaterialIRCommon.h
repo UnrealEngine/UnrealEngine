@@ -22,6 +22,7 @@ class UTexture;
 enum EMaterialProperty : int;
 struct FExpressionInput;
 struct FExpressionOutput;
+struct FMaterialAggregateAttribute;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
 struct FMaterialIRModuleBuilder;

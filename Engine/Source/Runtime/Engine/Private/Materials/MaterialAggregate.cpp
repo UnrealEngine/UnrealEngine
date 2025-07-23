@@ -3,7 +3,10 @@
 #include "Materials/MaterialAggregate.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "RenderUtils.h"
 #include "SceneTypes.h"
 #include "UObject/Package.h"
 
@@ -24,16 +27,17 @@ EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeTyp
 		case MCT_Float2: return EMaterialAggregateAttributeType::Float2;
 		case MCT_Float3: return EMaterialAggregateAttributeType::Float3;
 		case MCT_Float4: return EMaterialAggregateAttributeType::Float4;
-		
-		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
-
-		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
 	
+		case MCT_UInt:
 		case MCT_UInt1: return EMaterialAggregateAttributeType::UInt1;
 		case MCT_UInt2: return EMaterialAggregateAttributeType::UInt2;
 		case MCT_UInt3: return EMaterialAggregateAttributeType::UInt3;
 		case MCT_UInt4: return EMaterialAggregateAttributeType::UInt4;
-		case MCT_UInt: return EMaterialAggregateAttributeType::UInt4;
+
+		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
+
+		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
+		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
 	
 		default:
 			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
@@ -61,7 +65,7 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::Float4: return MCT_Float4;
 		
 		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
-		
+		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
 		case EMaterialAggregateAttributeType::Aggregate:
 			return Aggregate.Get() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
 		
@@ -128,45 +132,91 @@ static void ClearCyclicDependencies(UMaterialAggregate* Aggregate, bool bDisplay
 	}
 }
 
-static FMaterialAggregateAttribute MaterialPropertyToAttribute(EMaterialProperty Property)
+static FMaterialAggregateAttribute MakeAttributeFromMaterialProperty(EMaterialProperty Property)
 { 
 	FMaterialAggregateAttribute Attribute;
-	Attribute.Name = *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
-	Attribute.DefaultValue = FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
+	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
+	
+	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
+	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
+	
 	return Attribute;
 }
 
-// This array declares the material properties that are referenced by each attribute in the MaterialAttributes aggregate.
-static constexpr EMaterialProperty MaterialAttributesProperties[] = {
-	MP_BaseColor,
-	MP_Metallic,
-	MP_Specular,
-	MP_Roughness,
-	MP_Anisotropy,
-	MP_EmissiveColor,
-	MP_Opacity,
-	MP_OpacityMask,
-	MP_Normal,
-	MP_Tangent,
-	MP_WorldPositionOffset,
-	MP_SubsurfaceColor,
-	MP_CustomData0,
-	MP_CustomData1,
-	MP_AmbientOcclusion,
-	MP_Refraction,
-	MP_CustomizedUVs0,
-	MP_CustomizedUVs1,
-	MP_CustomizedUVs2,
-	MP_CustomizedUVs3,
-	MP_CustomizedUVs4,
-	MP_CustomizedUVs5,
-	MP_CustomizedUVs6,
-	MP_CustomizedUVs7,
-	MP_PixelDepthOffset,
-	MP_ShadingModel,
-	MP_Displacement,
+struct FMaterialAttributePropertyIndexMap
+{
+	// Constant time lookups for Property/Index mapping
+	EMaterialProperty IndexToProperty[MP_MAX];
+	int PropertyToIndex[MP_MAX];
+
+	int NumAttributes = 0;
+
+	static const FMaterialAttributePropertyIndexMap& Get()
+	{
+		static const FMaterialAttributePropertyIndexMap MaterialAttributeProperties;
+		return MaterialAttributeProperties;
+	}
+
+	// This map is the ground truth for which material properties we compile in the new compiler.
+	// Dynamically extendable whilst retaining constant time referencing.
+	FMaterialAttributePropertyIndexMap()
+	{
+		//Initialise all empty values to defaults so we aren't referencing incorrect data after creating the maps
+		for (int32 ArrayIndex = 0; ArrayIndex < MP_MAX; ArrayIndex++)
+		{
+			IndexToProperty[ArrayIndex] = MP_MAX;
+			PropertyToIndex[ArrayIndex] = INDEX_NONE;
+		}
+
+		// The normal input is read back from the value set in the material attribute.
+		// For this reason, the normal attribute is evaluated and set first, ensuring that
+		// other inputs can read its value.
+		PushAttribute(MP_Normal);
+
+		PushAttribute(MP_BaseColor);
+		PushAttribute(MP_Metallic);
+		PushAttribute(MP_Specular);
+		PushAttribute(MP_Roughness);
+		PushAttribute(MP_Anisotropy);
+		PushAttribute(MP_EmissiveColor);
+		PushAttribute(MP_Opacity);
+		PushAttribute(MP_OpacityMask);
+		PushAttribute(MP_Tangent);
+		PushAttribute(MP_WorldPositionOffset);
+		PushAttribute(MP_SubsurfaceColor);
+		PushAttribute(MP_CustomData0);
+		PushAttribute(MP_CustomData1);
+		PushAttribute(MP_AmbientOcclusion);
+		PushAttribute(MP_Refraction);
+		PushAttribute(MP_PixelDepthOffset);
+		PushAttribute(MP_ShadingModel);
+		PushAttribute(MP_Displacement);
+
+		// Bridge legacy material attributes to Substrate's inputs last (when required)
+		if (Substrate::IsSubstrateEnabled())
+		{			
+			PushAttribute(MP_FrontMaterial);
+			PushAttribute(MP_SurfaceThickness);
+		}
+	}
+
+	void PushAttribute(EMaterialProperty Property)
+	{
+		IndexToProperty[NumAttributes] = Property;
+		PropertyToIndex[Property] = NumAttributes++;
+	}
+
+	bool IsValidIndex(int32 Index) const
+	{
+		return Index >= 0 && Index < NumAttributes;
+	}
 };
+
+const TConstArrayView<EMaterialProperty> UMaterialAggregate::GetMaterialAttributesProperties()
+{
+	return { FMaterialAttributePropertyIndexMap::Get().IndexToProperty, FMaterialAttributePropertyIndexMap::Get().NumAttributes};
+}
 
 const UMaterialAggregate* UMaterialAggregate::GetMaterialAttributes()
 {
@@ -175,55 +225,35 @@ const UMaterialAggregate* UMaterialAggregate::GetMaterialAttributes()
 		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
 		MA->Rename(TEXT("MaterialAttributes"));
 		MA->AddToRoot();
-		for (EMaterialProperty Property : MaterialAttributesProperties)
+		for (EMaterialProperty Property : GetMaterialAttributesProperties())
 		{
-			MA->Attributes.Add(MaterialPropertyToAttribute(Property));
+			MA->Attributes.Add(MakeAttributeFromMaterialProperty(Property));
 		}
 		return MA;
 	}();
 	return Instance.Get();
 }
 
+const FMaterialAggregateAttribute* UMaterialAggregate::GetMaterialAttribute(EMaterialProperty Property)
+{
+	int32 PropertyIndex = MaterialPropertyToAttributeIndex(Property);
+	if (FMaterialAttributePropertyIndexMap::Get().IsValidIndex(PropertyIndex))
+	{
+		return &GetMaterialAttributes()->Attributes[PropertyIndex];
+	}
+	return nullptr;
+}
+
 int32 UMaterialAggregate::MaterialPropertyToAttributeIndex(EMaterialProperty Property)
 {
-	switch (Property)
-	{
-		case MP_BaseColor: return 0;
-		case MP_Metallic: return 1;
-		case MP_Specular: return 2;
-		case MP_Roughness: return 3;
-		case MP_Anisotropy: return 4;
-		case MP_EmissiveColor: return 5;
-		case MP_Opacity: return 6;
-		case MP_OpacityMask: return 7;
-		case MP_Normal: return 8;
-		case MP_Tangent: return 9;
-		case MP_WorldPositionOffset: return 10;
-		case MP_SubsurfaceColor: return 11;
-		case MP_CustomData0: return 12;
-		case MP_CustomData1: return 13;
-		case MP_AmbientOcclusion: return 14;
-		case MP_Refraction: return 15;
-		case MP_CustomizedUVs0: return 16;
-		case MP_CustomizedUVs1: return 17;
-		case MP_CustomizedUVs2: return 18;
-		case MP_CustomizedUVs3: return 19;
-		case MP_CustomizedUVs4: return 20;
-		case MP_CustomizedUVs5: return 21;
-		case MP_CustomizedUVs6: return 22;
-		case MP_CustomizedUVs7: return 23;
-		case MP_PixelDepthOffset: return 24;
-		case MP_ShadingModel: return 25;
-		case MP_Displacement: return 26;
-		default: return INDEX_NONE;
-	}
+	check(Property < MP_MAX);
+	return (Property < MP_MAX) ? FMaterialAttributePropertyIndexMap::Get().PropertyToIndex[Property] : INDEX_NONE;
 }
 
 EMaterialProperty UMaterialAggregate::AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
 {
-	return MaterialAttributeIndex < UE_ARRAY_COUNT(MaterialAttributesProperties)
-		? MaterialAttributesProperties[MaterialAttributeIndex]
-		: MP_MAX;
+	ensure(FMaterialAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
+	return FMaterialAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
 }
 
 int32 UMaterialAggregate::FindAttributeIndexByName(FName Name) const

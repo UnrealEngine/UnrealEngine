@@ -11,6 +11,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIREmitter.h"
 #include "Materials/MaterialIRInternal.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -92,6 +93,7 @@ struct FMaterialIRModuleBuilderImpl
 	MIR::FEmitter* Emitter;
 	TArray<FAnalysisContext> AnalysisContextStack;
 	FMaterialIRValueAnalyzer ValueAnalyzer;
+	MIR::FValue* DefaultMaterialAggregate;
 	FColorMaterialInput PreviewInput;
 
 	void Step_Initialize()
@@ -104,43 +106,45 @@ struct FMaterialIRModuleBuilderImpl
 		Emitter->Initialize();
 		AnalysisContextStack.Emplace();
 
+		DefaultMaterialAggregate = Emitter->Aggregate(UMaterialAggregate::GetMaterialAttributes());
+
 		PreviewInput.Expression = Builder->PreviewExpression;
 	}
 
 	void Step_GenerateOutputInstructions()
 	{
-		// Helper local function to process a single material attribute output.
-		auto PrepareSingleMaterialAttribute = [this](EMaterialProperty Property)
+		//If we are processing from the Material Attributes output node, push the dependency here.
+		const bool bUseMaterialAttributes = Builder->Material->bUseMaterialAttributes;
+		if (bUseMaterialAttributes)
 		{
-			// Read the material input associated to this property
 			FMaterialInputDescription Input;
-			GetExpressionInputDescription(Property, Input);
-
-			// Push the connected expression to this material attribute input as a dependency, if any.
+			GetExpressionInputDescription(MP_MaterialAttributes, Input);
 			PushDependency(Input.Input->Expression);
-
-			// Create the set material output instruction (leave it unset for now; it is set in Step_FlowValuesIntoMaterialOutputs)
-			Emitter->SetMaterialOutput(Property, nullptr);
-		};
-		
-		// The normal input is read back from the value set in the material attribute.
-		// For this reason, the normal attribute is evaluated and set first, ensuring that
-		// other inputs can read its value.
-		PrepareSingleMaterialAttribute(MP_Normal);
-
-		// Then prepare all the other material attributes.
-		for (int32 Index = 0; MIR::Internal::NextMaterialAttributeInput(Builder->Material, Index); ++Index)
-		{
-			if (Index != MP_Normal)
-			{
-				PrepareSingleMaterialAttribute((EMaterialProperty)Index);
-			}
 		}
 
-		if (Substrate::IsSubstrateEnabled())
+		// Helper local function to process a single material attribute output.
+		auto PrepareSingleMaterialAttribute = [&](EMaterialProperty Property)
 		{
-			// Bridge legacy material attributes to Substrate's "FrontMaterial" input last
-			PrepareSingleMaterialAttribute(MP_FrontMaterial);
+			//If we are not using the Material Attributes output node, then process the properties as normal
+			if (!bUseMaterialAttributes)
+			{
+				// Read the material input associated to this property
+				FMaterialInputDescription Input;
+				GetExpressionInputDescription(Property, Input);
+
+				// Push the connected expression to this material attribute input as a dependency, if any.
+				PushDependency(Input.Input->Expression);
+			}
+
+			// Create the set material output instruction (leave it unset for now; it is set in Step_FlowValuesIntoMaterialOutputs)
+			// Note: Material Attributes need to still map the output correctly at the end so this is always set.
+			Emitter->SetMaterialOutput(Property, nullptr);
+		};
+
+		// Prepare the material attributes.
+		for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
+		{
+			PrepareSingleMaterialAttribute(Property);
 		}
 	}
 
@@ -342,12 +346,6 @@ struct FMaterialIRModuleBuilderImpl
 			// Get the value flowing into the function output inside the function in the current context.
 			MIR::FValue* Value = Emitter->Input(FunctionOutput.ExpressionOutput->GetInput(0));
 
-			// Get the function output type.
-			MIR::FType OutputType = MIR::FType::FromMaterialValueType(FunctionOutput.ExpressionOutput->GetOutputValueType(0));
-
-			// Cast the value to the expected output type. This may fail (value will be poison). 
-			Value = Emitter->Cast(Value, OutputType);
-
 			// And flow it to the relative function *call* output in the parent context.
 			ParentContext.SetOutputValue(Call->GetOutput(i), Value);
 		}
@@ -361,23 +359,47 @@ struct FMaterialIRModuleBuilderImpl
 
 	void Step_FlowValuesIntoMaterialOutputs()
 	{
+		// Get the material attribute input info.
+		const bool bUseMaterialAttributes = Builder->Material->bUseMaterialAttributes;
+		FMaterialInputDescription MaterialAttributesInput;
+		MIR::FValue* MaterialAttributesValue{};
+		if (bUseMaterialAttributes)
+		{
+			ensure(GetExpressionInputDescription(MP_MaterialAttributes, MaterialAttributesInput));
+
+			FlowValueThroughConnection(MaterialAttributesInput.Input);
+
+			// Fetch the value from the material attributes input.
+			MaterialAttributesValue = MIR::Internal::FetchValueFromExpressionInput(this, MaterialAttributesInput.Input);
+			if (!MaterialAttributesValue)
+			{
+				// If none there, use the default aggregate
+				MaterialAttributesValue = DefaultMaterialAggregate;
+			}
+
+			// Make sure a valid value is present and it is of the correct type.
+			check(!MaterialAttributesValue->IsPoison() && MaterialAttributesValue->Type.AsAggregate() == UMaterialAggregate::GetMaterialAttributes());
+		}
+
 		for (uint32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
 		{
 			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
-				// Get the material attribute input info.
 				FMaterialInputDescription Input;
 				ensure(GetExpressionInputDescription(Output->Property, Input));
+
+				if (bUseMaterialAttributes)
+				{
+					// If material is in material attributes mode, extract this property's attribute from the material attributes aggregate value
+					// and manually flow it into the this property's material expression input pin.
+					MIR::FValue* PropertyValue = Emitter->Subscript(MaterialAttributesValue, UMaterialAggregate::MaterialPropertyToAttributeIndex(Output->Property));
+					MIR::Internal::BindValueToExpressionInput(this, Input.Input, PropertyValue);
+				}
 
 				// Flow, if any, the value coming in through the connection to the material attribute pin.
 				FlowValueThroughConnection(Input.Input);
 
-				if (Input.bUseConstant)
-				{
-					// If input is marked to use constant, assign this output to the specified constant value.
-					Output->Arg = Emitter->ConstantFromShaderValue(Input.ConstantValue);
-				}
-				else if (MIR::FValue* Value = MIR::Internal::FetchValueFromExpressionInput(this, Input.Input))
+				if (MIR::FValue* Value = MIR::Internal::FetchValueFromExpressionInput(this, Input.Input))
 				{
 					// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 					if (Output->Property == MP_EmissiveColor && PreviewInput.IsConnected())
@@ -402,10 +424,15 @@ struct FMaterialIRModuleBuilderImpl
 						Output->Arg = Emitter->Cast(Value, OutputArgType);
 					}
 				}
+				else if (Input.bUseConstant)
+				{
+					// If input is marked to use constant, assign this output to the specified constant value.
+					Output->Arg = Emitter->ConstantFromShaderValue(Input.ConstantValue);
+				}
 				else
 				{
 					// Otherwise, fallback to assigning this material output to its default value.
-					Output->Arg = MIR::Internal::CreateMaterialAttributeDefaultValue(*Emitter, Builder->Material, Output->Property);
+					Output->Arg = Emitter->Subscript(DefaultMaterialAggregate, UMaterialAggregate::MaterialPropertyToAttributeIndex(Output->Property));
 				}
 
 				// The value being set to this material output is now valid.
@@ -453,7 +480,22 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		else
 		{
-			return Builder->Material->GetExpressionInputDescription(Property, Input);
+			bool bResult = Builder->Material->GetExpressionInputDescription(Property, Input);
+			/**
+			* MP_SubsurfaceColor is currently hacked in the old translator to float4, 
+			* but we rely on default types (i.e.float3) for default values in the material editor output.
+			* 
+			* This hack resolves the default value to use float4 rather than float3 until we can 
+			* implement a permanent float4 alternative method in the new translator 
+			* (i.e. work towards deprecating the MP_SubsurfaceColor hacks scattered throughout UE).
+			*/
+			if (Property == MP_SubsurfaceColor)
+			{
+				Input.Type = UE::Shader::EValueType::Float4;
+				Input.ConstantValue = UE::Shader::FValue(Input.ConstantValue.AsLinearColor());
+			}
+
+			return bResult;
 		}
 	}
 

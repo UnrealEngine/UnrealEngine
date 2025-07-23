@@ -7,15 +7,6 @@
 #if WITH_EDITOR
 
 namespace MIR::Internal {
-
-//
-bool IsMaterialPropertyEnabled(EMaterialProperty InProperty);
-
-//
-bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex);
-
-//
-FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMaterial* Material, EMaterialProperty Property);
  
 //
 EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type);
