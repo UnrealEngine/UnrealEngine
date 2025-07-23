@@ -5266,6 +5266,19 @@ void STimingView::QuickFind_Execute()
 		});
 		NewFilterConfigurator->Add(RegionNameFilter);
 
+		TSharedRef<FFilterWithSuggestions> RegionCategoryFilter = MakeShared<FFilterWithSuggestions>(
+			static_cast<int32>(EFilterField::RegionCategory),
+			LOCTEXT("RegionCategory", "Region Category"),
+			LOCTEXT("RegionCategory", "Region Category"),
+			EFilterDataType::String,
+			nullptr,
+			FFilterService::Get()->GetStringOperators());
+		RegionCategoryFilter->SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
+		{
+			this->PopulateRegionCategorySuggestionList(Text, OutSuggestions);
+		});
+		NewFilterConfigurator->Add(RegionCategoryFilter);
+
 		for (Timing::ITimingViewExtender* Extender : GetExtenders())
 		{
 			Extender->AddQuickFindFilters(NewFilterConfigurator);
@@ -5742,6 +5755,26 @@ void STimingView::PopulateRegionNameSuggestionList(const FString& Text, TArray<F
 				}
 				return true;
 			});
+		});
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions)
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
+		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
+		
+		RegionProvider.EnumerateTimelinesByCategory([&Text, &OutSuggestions](const TraceServices::IRegionTimeline& Timeline, const TCHAR* Category)
+		{
+			if (FCString::Stristr(Category, *Text) || Text.IsEmpty())
+			{
+				OutSuggestions.Add(Category);
+			}
 		});
 	}
 }

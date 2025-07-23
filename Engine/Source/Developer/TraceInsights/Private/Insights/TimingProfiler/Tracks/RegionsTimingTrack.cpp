@@ -190,6 +190,7 @@ void FTimingRegionsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
 		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
 		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionName), "");
+		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), "");
 
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 
@@ -211,6 +212,7 @@ void FTimingRegionsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 							FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), Region.EndTime);
 							FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), Region.EndTime - Region.BeginTime);
 							FilterContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionName), Region.Text);
+							FilterContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), Region.Category);
 
 							RegionHadEvents = true;
 							if (FilterConfigurator->ApplyFilters(FilterContext))
@@ -264,6 +266,7 @@ bool FTimingRegionsTrack::FindRegionEvent(const FTimingEventSearchParameters& In
 	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
 	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
 	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionName), "");
+	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), "");
 
 	return TTimingEventSearch<TraceServices::FTimeRegion>::Search(
 	InParameters,
@@ -303,6 +306,7 @@ bool FTimingRegionsTrack::FindRegionEvent(const FTimingEventSearchParameters& In
 			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EventEndTime);
 			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EventEndTime - EventStartTime);
 			FilterConfiguratorContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionName), Region.Text);
+			FilterConfiguratorContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), Region.Category);
 			return InParameters.FilterExecutor->ApplyFilters(FilterConfiguratorContext);
 		}
 

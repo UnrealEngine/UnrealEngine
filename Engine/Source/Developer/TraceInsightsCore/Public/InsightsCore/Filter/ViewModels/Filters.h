@@ -61,7 +61,8 @@ enum class EFilterField : int32
 	TimerName = 5,
 	CoreEventName = 6,
 	RegionName = 7,
-	Metadata = 8,
+	RegionCategory = 8,
+	Metadata = 9,
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

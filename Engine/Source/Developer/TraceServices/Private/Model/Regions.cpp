@@ -355,19 +355,16 @@ TArray<FTimeRegion*> FRegionProvider::InsertNewRegion(double BeginTime, const TC
                                                       const TCHAR* Category)
 {
 	const TCHAR* StoredName = Session.StoreString(Name);
-	const TCHAR* StoredCategory = Category ? Session.StoreString(Category) : nullptr;
+	const TCHAR* StoredCategory = Category ? Session.StoreString(Category) : UncategorizedName;
 	
 	TArray<FTimeRegion*> Regions;
 	Regions.Add(AllRegions.InsertNewRegion(BeginTime, StoredName, Id, StoredCategory));
-
-	// skip per category timeline if no category is set
-	const TCHAR* Key = !StoredCategory ? UncategorizedName : StoredCategory;
 	
-	FRegionTimeline* Timeline = RegionsPerCategory.Find(Key);
+	FRegionTimeline* Timeline = RegionsPerCategory.Find(StoredCategory);
 	if (!Timeline)
 	{
-		FRegionTimeline NewTimeline{*this, Session, Key};
-		Timeline = &RegionsPerCategory.Emplace(Key, NewTimeline);
+		FRegionTimeline NewTimeline{*this, Session, StoredCategory};
+		Timeline = &RegionsPerCategory.Emplace(StoredCategory, NewTimeline);
 	}
 	Regions.Add(Timeline->InsertNewRegion(BeginTime, StoredName, Id, StoredCategory));
 	return Regions;
