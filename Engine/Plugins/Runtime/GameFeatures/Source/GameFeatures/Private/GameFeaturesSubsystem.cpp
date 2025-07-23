@@ -270,6 +270,8 @@ namespace UE::GameFeatures
 			UE_LOG(LogGameFeatures, Display, TEXT("%s"), Buf.ToString());
 		}
 	};
+#else
+	class FPackageLoadTracker {};
 #endif
 }
 
@@ -3603,8 +3605,13 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindOrCreateGameFeatureP
 
 	UE_LOG(LogGameFeatures, Verbose, TEXT("Creating GameFeaturePlugin StateMachine using Identifier:%.*s from PluginURL:%s"), PluginIdentifier.GetIdentifyingString().Len(), PluginIdentifier.GetIdentifyingString().GetData(), *PluginURL);
 
-	FName PluginName = FName(PluginIdentifier.GetPluginName());
-	PackageLoadTracker->AddRoot(PluginName);
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	if (PackageLoadTracker)
+	{
+		FName PluginName = FName(PluginIdentifier.GetPluginName());
+		PackageLoadTracker->AddRoot(PluginName);
+	}
+#endif
 
 	UGameFeaturePluginStateMachine* NewStateMachine = NewObject<UGameFeaturePluginStateMachine>(this);
 	GameFeaturePluginStateMachines.Add(FString(PluginIdentifier.GetIdentifyingString()), NewStateMachine);

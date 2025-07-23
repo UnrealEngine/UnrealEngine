@@ -8,6 +8,7 @@
 #include "IPlatformFileSandboxWrapper.h"
 #include "Misc/App.h"
 #include "Misc/CString.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "String/Find.h"
 
