@@ -204,10 +204,6 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 						OldBagData.InstanceDataObject->GetClass(), OldBagData.InstanceDataObject,
 						NewBagData->InstanceDataObject->GetClass(), NewBagData->InstanceDataObject);
 				}
-				else
-				{
-					UE_LOG(LogPropertyBagRepository, Log, TEXT("No associated data entry found for replaced object: %s"), *Pair.Value->GetPathName());
-				}
 			}
 			OldBagData.Destroy();
 		}
