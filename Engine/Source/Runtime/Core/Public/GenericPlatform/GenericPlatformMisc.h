@@ -616,12 +616,21 @@ struct FGenericPlatformMisc
 	static CORE_API void SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value);
 
 	/**
-	 * Returns the maximum length of a path
+	 * Returns the maximum length of a path.
+	 * Note that some platforms such as Windows make this a per-process configuration.
 	 */
 	FORCEINLINE static int32 GetMaxPathLength()
 	{
 		return 128;
 	}
+
+	/**
+	 * Returns the maximum length of a path which applies to all processes on the host platform.
+	 * Since some platforms such as Windows make the maximum path length a per-process configuration,
+	 * this function returns the least commmon limit that can be supported by all processes.
+	 * Default implementation returns GetMaxPathLength().
+	 */
+	static CORE_API int32 GetExternalAppMaxPathLength();
 
 	/**
 	 * return the delimiter between paths in the PATH environment variable.

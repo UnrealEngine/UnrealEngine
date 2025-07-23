@@ -104,6 +104,7 @@ struct FWindowsPlatformMisc
 	static CORE_API ECrashHandlingType GetCrashHandlingType();
 	static CORE_API ECrashHandlingType SetCrashHandlingType(ECrashHandlingType);
 	static CORE_API int32 GetMaxPathLength();
+	static CORE_API int32 GetExternalAppMaxPathLength();
 
 	UE_DEPRECATED(4.21, "void FPlatformMisc::GetEnvironmentVariable(Name, Result, Length) is deprecated. Use FString FPlatformMisc::GetEnvironmentVariable(Name) instead.")
 	static CORE_API void GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength);

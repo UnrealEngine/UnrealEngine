@@ -1648,6 +1648,11 @@ int32 FGenericPlatformMisc::NumberOfCoresIncludingHyperthreads()
 	return FPlatformMisc::NumberOfCores();
 }
 
+int32 FGenericPlatformMisc::GetExternalAppMaxPathLength()
+{
+	return FPlatformMisc::GetMaxPathLength();
+}
+
 void FGenericPlatformMisc::GetConfiguredCoreLimits(int32 PlatformNumPhysicalCores, int32 PlatformNumLogicalCores,
 	bool& bOutFullyInitialized, int32& OutPhysicalCoreLimit, int32& OutLogicalCoreLimit,
 	bool& bOutSetPhysicalCountToLogicalCount)

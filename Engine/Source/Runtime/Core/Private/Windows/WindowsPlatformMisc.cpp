@@ -1139,6 +1139,12 @@ int32 FWindowsPlatformMisc::GetMaxPathLength()
 	return LongPathsEnabled.bValue? 32767 : MAX_PATH;
 }
 
+int32 FWindowsPlatformMisc::GetExternalAppMaxPathLength()
+{
+	// On Windows, return the minimum path limit regardless of long-path configuration, since external processes could still be not long-path aware.
+	return MAX_PATH;
+}
+
 void FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
 {
 	uint32 Error = ::GetEnvironmentVariableW(VariableName, Result, ResultLength);
