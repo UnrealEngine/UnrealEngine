@@ -234,6 +234,7 @@ namespace UnrealBuildTool
 		/// Number of desired connections when connecting to cache
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheDesiredConnectionCount")]
+		[CommandLine("-UBAHordeCacheDesiredConnectionCount=")]
 		public int CacheDesiredConnectionCount { get; set; } = 1;
 	}
 
