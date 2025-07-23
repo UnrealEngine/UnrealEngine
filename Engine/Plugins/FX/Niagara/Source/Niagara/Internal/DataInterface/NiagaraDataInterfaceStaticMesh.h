@@ -49,7 +49,7 @@ struct FNDIStaticMeshSectionFilter
 };
 
 /** Data Interface allowing sampling of static meshes. */
-UCLASS(EditInlineNew, Category = "Meshes", meta = (DisplayName = "Static Mesh"), MinimalAPI)
+UCLASS(EditInlineNew, Category = "Meshes", meta = (DisplayName = "Static Mesh Reader"), MinimalAPI)
 class UNiagaraDataInterfaceStaticMesh : public UNiagaraDataInterface
 {
 	GENERATED_UCLASS_BODY()

@@ -684,7 +684,7 @@ struct FNDISkeletalMesh_InstanceData
 };
 
 /** Data Interface allowing sampling of skeletal meshes. */
-UCLASS(EditInlineNew, Category = "Meshes", meta = (DisplayName = "Skeletal Mesh"), MinimalAPI)
+UCLASS(EditInlineNew, Category = "Meshes", meta = (DisplayName = "Skeletal Mesh Reader"), MinimalAPI)
 class UNiagaraDataInterfaceSkeletalMesh : public UNiagaraDataInterface
 {
 	GENERATED_UCLASS_BODY()
