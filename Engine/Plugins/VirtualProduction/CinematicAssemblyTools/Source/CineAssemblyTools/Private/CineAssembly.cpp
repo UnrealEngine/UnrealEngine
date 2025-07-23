@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "MovieSceneMetaData.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
@@ -382,6 +383,41 @@ void UCineAssembly::SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent)
 {
 	ParentAssembly = InParent.ToSoftObjectPath();
 }
+
+#if WITH_EDITOR
+
+FString UCineAssembly::GetAuthor() const
+{
+	UMovieSceneMetaData* MetaData = FindMetaData<UMovieSceneMetaData>();
+	return MetaData != nullptr ? MetaData->GetAuthor() : FString();
+}
+
+void UCineAssembly::SetAuthor(const FString& InAuthor)
+{
+	UMovieSceneMetaData* MetaData = FindOrAddMetaData<UMovieSceneMetaData>();
+	MetaData->Modify();
+	MetaData->SetAuthor(InAuthor);
+}
+
+FString UCineAssembly::GetCreatedIso8601String() const
+{
+	UMovieSceneMetaData* MetaData = FindMetaData<UMovieSceneMetaData>();
+	return MetaData != nullptr ? MetaData->GetCreated().ToIso8601() : FString();
+}
+
+FString UCineAssembly::GetDateCreatedString() const
+{
+	UMovieSceneMetaData* MetaData = FindMetaData<UMovieSceneMetaData>();
+	return MetaData != nullptr ? MetaData->GetCreated().ToFormattedString(TEXT("%Y-%m-%d")) : FString();
+}
+
+FString UCineAssembly::GetTimeCreatedString() const
+{
+	UMovieSceneMetaData* MetaData = FindMetaData<UMovieSceneMetaData>();
+	return MetaData != nullptr ? MetaData->GetCreated().ToFormattedString(TEXT("%H:%M:%S")) : FString();
+}
+
+#endif // WITH_EDITOR
 
 FString UCineAssembly::GetFullMetadataString() const
 {

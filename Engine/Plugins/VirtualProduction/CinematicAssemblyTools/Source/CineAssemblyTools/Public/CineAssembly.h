@@ -93,6 +93,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent);
 
+#if WITH_EDITOR
+	/** Gets the author of this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetAuthor() const;
+
+	/** Set the author of this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetAuthor(const FString& InAuthor);
+
+	/** Gets the created date-time of this assembly as an Iso 8601 format string. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetCreatedIso8601String() const;
+
+	/** Gets the date this assembly was created as a YYYY-MM-DD string. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetDateCreatedString() const;
+
+	/** Gets the 24-hour time of day this assembly was created as a HH:MM:SS string. */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetTimeCreatedString() const;
+#endif // WITH_EDITOR
+
 	/** Get all of the metadata for this assembly as a formatted JSON string */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API FString GetFullMetadataString() const;
