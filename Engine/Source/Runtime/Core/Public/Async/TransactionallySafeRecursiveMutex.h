@@ -99,6 +99,20 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 		}
 	}
 
+	bool TryLock()
+	{
+		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		{
+			// TODO: implement transactional TryLock. #jira SOL-8303
+			return false;
+		}
+		else
+		{
+			ensure(0 == State->TransactionalLockCount);
+			return State->Mutex.TryLock();
+		}
+	}
+
 private:
 	UE_NONCOPYABLE(FTransactionallySafeRecursiveMutexDefinition)
 

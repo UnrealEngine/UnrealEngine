@@ -13,6 +13,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Timespan.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -178,7 +179,7 @@ private:
 	}
 
 private:
-	mutable FCriticalSection StoreLock;
+	mutable FTransactionallySafeCriticalSection StoreLock;
 	TArray<uint8> StorageBuf;
 	FMemoryWriter StorageWriter;
 	mutable FMemoryReader StorageReader;
