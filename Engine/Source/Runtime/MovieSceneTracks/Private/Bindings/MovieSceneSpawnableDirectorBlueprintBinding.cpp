@@ -75,7 +75,7 @@ FName UMovieSceneSpawnableDirectorBlueprintBinding::GetSpawnName(const FGuid& Bi
 
 #if WITH_EDITOR
 	UClass* ObjectClass = GetBoundObjectClass();
-	if (ensure(WorldContext && WorldContext->PersistentLevel))
+	if (ensure(WorldContext != nullptr && WorldContext->PersistentLevel))
 	{
 		return MakeUniqueObjectName(WorldContext->PersistentLevel.Get(), ObjectClass ? ObjectClass : UObject::StaticClass(), *DesiredBindingName);
 	}
