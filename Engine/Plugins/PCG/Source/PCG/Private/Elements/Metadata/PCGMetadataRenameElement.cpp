@@ -3,6 +3,7 @@
 #include "Elements/Metadata/PCGMetadataRenameElement.h"
 
 #include "PCGContext.h"
+#include "PCGCustomVersion.h"
 #include "PCGPin.h"
 #include "PCGParamData.h"
 #include "Data/PCGSpatialData.h"
@@ -11,6 +12,24 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataRenameElement)
 
 #define LOCTEXT_NAMESPACE "PCGMetadataRenameElement"
+
+UPCGMetadataRenameSettings::UPCGMetadataRenameSettings(const FObjectInitializer& ObjectInitializer)
+{
+	AttributeToRename.SetAttributeName(NAME_None);
+}
+
+void UPCGMetadataRenameSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (DataVersion < FPCGCustomVersion::AttributeRenameSupportToSelectors && AttributeToRename.GetAttributeName() == NAME_None)
+	{
+		// Previous behavior was that None -> Last created.
+		AttributeToRename.SetAttributeName(PCGMetadataAttributeConstants::LastCreatedAttributeName);
+	}
+#endif // WITH_EDITOR
+}
 
 FString UPCGMetadataRenameSettings::GetAdditionalTitleInformation() const
 {
@@ -49,52 +68,48 @@ bool FPCGMetadataRenameElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 	
-	const FName AttributeToRename = Settings->AttributeToRename;
 	const FName NewAttributeName = Settings->NewAttributeName;
-
-	if (NewAttributeName == NAME_None)
-	{
-		PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("InvalidTargetAttributeName", "Invalid target attribute name '{0}'"), FText::FromName(NewAttributeName)));
-		// Bypass
-		Context->OutputData = Context->InputData;
-		return true;
-	}
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
-
-		const UPCGMetadata* Metadata = nullptr;
-
-		if (const UPCGSpatialData* SpatialInput = Cast<const UPCGSpatialData>(Input.Data))
-		{
-			Metadata = SpatialInput->Metadata;
-			Output.Data = SpatialInput;
-		}
-		else if (const UPCGParamData* ParamInput = Cast<UPCGParamData>(Input.Data))
-		{
-			Metadata = ParamInput->Metadata;
-			Output.Data = ParamInput;
-		}
-
+		
+		const UPCGMetadata* Metadata = Input.Data ? Input.Data->ConstMetadata() : nullptr;
+		
 		if (!Metadata)
 		{
-			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("InvalidInputType", "Input data type is not supported, only supports Spatial and Attribute Set"));
-			Output.Data = nullptr;
+			PCGLog::Metadata::LogInvalidMetadata(Context);
+			continue;
+		}
+		
+		const FPCGAttributePropertyInputSelector Selector = Settings->AttributeToRename.CopyAndFixLast(Input.Data);
+
+		if (!Selector.IsBasicAttribute())
+		{
+			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("InvalidInputName", "Attribute to rename '{0}' is not an attribute."), Selector.GetDisplayText()));
+			continue;
+		}
+		
+		const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomainFromSelector(Selector);
+		
+		if (!MetadataDomain)
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(Selector, Context);
 			continue;
 		}
 
-		const FName LocalAttributeToRename = ((AttributeToRename != NAME_None) ? AttributeToRename : Metadata->GetLatestAttributeNameOrNone());
+		const FName LocalAttributeToRename = Selector.GetAttributeName();
 
-		if (!Metadata->HasAttribute(LocalAttributeToRename))
+		if (!MetadataDomain->HasAttribute(LocalAttributeToRename))
 		{
 			continue;
 		}
 
 		UPCGMetadata* NewMetadata = nullptr;
 		PCGMetadataElementCommon::DuplicateTaggedData(Context, Input, Output, NewMetadata);
+		FPCGMetadataDomain* NewMetadataDomain = NewMetadata ? NewMetadata->GetMetadataDomainFromSelector(Selector) : nullptr;
 
-		if (!NewMetadata || !NewMetadata->RenameAttribute(LocalAttributeToRename, NewAttributeName))
+		if (!NewMetadataDomain || !NewMetadataDomain->RenameAttribute(LocalAttributeToRename, NewAttributeName))
 		{
 			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("AttributeRenamedFailed", "Failed to rename attribute from '{0}' to '{1}'"),
 				FText::FromName(LocalAttributeToRename), FText::FromName(NewAttributeName)));

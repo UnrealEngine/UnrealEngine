@@ -86,6 +86,9 @@ struct FPCGCustomVersion
 		// Refactor of the Attribute Property selector to deprecate point properties and support any property.
 		AttributePropertySelectorDeprecatePointProperties = 25,
 
+		// Changed Attribute rename to support selectors
+		AttributeRenameSupportToSelectors = 26,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

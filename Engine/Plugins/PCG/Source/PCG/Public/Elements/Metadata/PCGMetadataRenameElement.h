@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 
 #include "PCGMetadataRenameElement.generated.h"
 
@@ -12,6 +13,12 @@ class UPCGMetadataRenameSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGMetadataRenameSettings(const FObjectInitializer& ObjectInitializer);
+	
+	//~Begin UObject interface
+	void PostLoad() override;
+	//~End UObject interface
+	
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AttributeRename")); }
@@ -28,9 +35,11 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FName AttributeToRename = NAME_None;
+	/** Selector to the attribute to rename. Can also specify a metadata domain. Can't be a property or contains extractors. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
+	FPCGAttributePropertyInputSelector AttributeToRename;
 
+	/** Name of the new attribute, rename is in place. It will be on the same domain specified by the AttributeToRename selector. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName NewAttributeName = NAME_None;
 };
