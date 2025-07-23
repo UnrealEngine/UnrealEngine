@@ -3,8 +3,10 @@
 #include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
 
 #include "ChaosVDCharacterGroundConstraintDataProviderInterface.h"
+#include "ChaosVDMiscSceneObjectTypeNamesForTesting.h"
 #include "Components/ChaosVDParticleDataComponent.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "ChaosVDSettingsManager.h"
 #include "Selection.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
@@ -68,6 +70,14 @@ void UChaosVDSolverCharacterGroundConstraintDataComponent::BeginDestroy()
 	}
 	
 	ScenePtr->OnSceneUpdated().RemoveAll(this);
+}
+
+void UChaosVDSolverCharacterGroundConstraintDataComponent::AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData)
+{
+	Super::AppendSceneCompositionTestData(OutStateTestData);
+
+	int32& CurrentCount = OutStateTestData.ObjectsCountByType.FindOrAdd(Chaos::VD::Test::SceneObjectTypes::CharacterGroundConstraint);
+	CurrentCount+= AllConstraints.Num();
 }
 
 void UChaosVDSolverCharacterGroundConstraintDataComponent::SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr)

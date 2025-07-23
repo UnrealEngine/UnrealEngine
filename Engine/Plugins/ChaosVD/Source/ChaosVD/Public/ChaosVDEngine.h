@@ -40,13 +40,14 @@ public:
 		InstanceGUID = FGuid::NewGuid();
 	}
 
-	void Initialize();
-	void CloseActiveTraceSessions();
+	CHAOSVD_API void Initialize();
+	CHAOSVD_API void CloseActiveTraceSessions();
+
 	void StopActiveTraceSessions();
 
-	void DeInitialize();
+	CHAOSVD_API void DeInitialize();
 
-	virtual bool Tick(float DeltaTime) override;
+	CHAOSVD_API virtual bool Tick(float DeltaTime) override;
 
 	const FGuid& GetInstanceGuid() const
 	{
@@ -70,7 +71,7 @@ public:
 
 	bool HasAnyLiveSessionActive() const;
 
-	void LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+	CHAOSVD_API void LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 	void LoadCombinedMultiRecording(const FString& FilePath);
 
 	bool ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);

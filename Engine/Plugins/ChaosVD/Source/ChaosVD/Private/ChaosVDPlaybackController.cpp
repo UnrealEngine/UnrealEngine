@@ -7,11 +7,13 @@
 #include "ChaosVDRecording.h"
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
 #include "Trace/ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Widgets/SChaosVDTimelineWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDPlaybackController)
 
@@ -1389,6 +1391,41 @@ void FChaosVDPlaybackController::TrySetActiveTrack(const TSharedRef<const FChaos
 
 		return true;
 	});
+}
+
+FChaosVDPlaybackEngineSnapshot FChaosVDPlaybackController::GeneratePlaybackEngineSnapshot()
+{
+	FChaosVDPlaybackEngineSnapshot PlaybackEngineState;
+
+	PlaybackEngineState.TimelineSyncMode = GetTimelineSyncMode();
+
+	if (const TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID))
+	{
+		PlaybackEngineState.FrameIndexDataByTrackID.Add(GameTrackID, { GameTrackInfo->CurrentFrame, GameTrackInfo->CurrentStage });
+		TArray<TSharedPtr<const FChaosVDTrackInfo>> TrackInfoArray;
+		GetAvailableTrackInfosAtTrackFrame(EChaosVDTrackType::Solver, GameTrackInfo.ToSharedRef(), TrackInfoArray);
+
+		for (const TSharedPtr<const FChaosVDTrackInfo>& SolversTrackInfo : TrackInfoArray)
+		{
+			if (SolversTrackInfo)
+			{
+				PlaybackEngineState.FrameIndexDataByTrackID.Add(SolversTrackInfo->TrackID, { SolversTrackInfo->CurrentFrame, SolversTrackInfo->CurrentStage });
+			}
+		}
+	}
+
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([&PlaybackEngineState](const TSharedRef<FChaosVDExtension>& Extension)
+	{
+		PlaybackEngineState.InstalledExtensionsNames.Add(Extension->GetExtensionType());
+		return true;
+	});
+
+	if (TSharedPtr<FChaosVDScene> CVDScenePtr = SceneToControl.Pin())
+	{
+		CVDScenePtr->AppendSceneCompositionTestData(PlaybackEngineState);
+	}
+
+	return PlaybackEngineState;
 }
 
 void FChaosVDPlaybackController::UpdateSolverTracksData()

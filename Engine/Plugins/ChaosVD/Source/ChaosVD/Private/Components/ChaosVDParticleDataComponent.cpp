@@ -4,6 +4,7 @@
 
 #include "ChaosVDRecording.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "ChaosVDSceneParticle.h"
 #include "ChaosVDSettingsManager.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
@@ -38,6 +39,11 @@ namespace Chaos::VisualDebugger::Cvars
 		TEXT("p.Chaos.VD.Tool.UnloadParticleDataUsingKeyFrameDiff"),
 		bUnloadParticleDataUsingKeyFrameDiff,
 		TEXT("If false, CVD will only rely on the particle destroyed events to figure out what needs to be removed from the visualization, instead of doing a diff based on keyframe data"));
+}
+
+namespace Chaos::VD::Test::SceneObjectTypes
+{
+	FName ActiveParticles = FName("ActiveParticles");
 }
 
 UChaosVDParticleDataComponent::UChaosVDParticleDataComponent()
@@ -139,6 +145,22 @@ FChaosVDSceneParticle* UChaosVDParticleDataComponent::GetSelectedParticle() cons
 void UChaosVDParticleDataComponent::HandleWorldStreamingLocationUpdated(const FVector& InLocation)
 {
 	StreamingSystem.UpdateStreamingSourceLocation(InLocation);
+}
+
+void UChaosVDParticleDataComponent::AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData)
+{
+	Super::AppendSceneCompositionTestData(OutStateTestData);
+
+	int32& CurrentCount = OutStateTestData.ObjectsCountByType.FindOrAdd(Chaos::VD::Test::SceneObjectTypes::ActiveParticles);
+
+	for (const TPair<int32, TSharedRef<FChaosVDSceneParticle>>& ParticleWithID : SolverParticlesByID)
+	{
+		// Only take into account active particles because inactive particles are destroyed ones we keep instantiated as part of a pseudo pool. 
+		if (ParticleWithID.Value->IsActive())
+		{
+			CurrentCount++;
+		}
+	}
 }
 
 int32 UChaosVDParticleDataComponent::GetMaxElementCountForBatchTEDSUpdate_AssumesLocked() const

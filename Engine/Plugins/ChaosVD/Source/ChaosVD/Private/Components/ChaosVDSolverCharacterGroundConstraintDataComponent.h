@@ -19,6 +19,8 @@ public:
 	UE_API void HandleSceneUpdated();
 
 	UE_API virtual void BeginDestroy() override;
+
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
 };
 
 #undef UE_API

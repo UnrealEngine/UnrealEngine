@@ -8,6 +8,7 @@
 #include "ChaosVDSceneParticle.h"
 #include "Chaos/ImplicitObject.h"
 #include "ChaosVDRecording.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "ChaosVDSelectionCustomization.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDSkySphereInterface.h"
@@ -645,6 +646,17 @@ void FChaosVDScene::UpdateWorldStreamingLocation(const FVector& InLocation)
 		if (DataContainerActor)
 		{
 			DataContainerActor->HandleWorldStreamingLocationUpdated(WorldStreamingLocation);
+		}
+	}
+}
+
+void FChaosVDScene::AppendSceneCompositionTestData(FChaosVDPlaybackEngineSnapshot& OutStateTestData)
+{
+	for (TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : AvailableDataContainerActors)
+	{
+		if (DataContainerActor)
+		{
+			DataContainerActor->AppendSceneCompositionTestData(OutStateTestData.SceneComposition);
 		}
 	}
 }

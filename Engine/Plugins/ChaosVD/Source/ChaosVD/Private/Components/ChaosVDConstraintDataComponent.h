@@ -28,6 +28,8 @@ public:
 
 	virtual void ClearData() override;
 
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
+
 protected:
 
 	TSharedPtr<FChaosVDConstraintDataWrapperBase> GetConstraintByIndex(int32 ConstraintIndex);

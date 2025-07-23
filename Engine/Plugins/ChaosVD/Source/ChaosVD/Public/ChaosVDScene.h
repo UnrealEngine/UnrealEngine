@@ -16,6 +16,7 @@
 #include "UObject/ObjectPtr.h"
 #include "ChaosVDScene.generated.h"
 
+struct FChaosVDPlaybackEngineSnapshot;
 class AChaosVDDataContainerBaseActor;
 class AChaosVDGeometryContainer;
 class IChaosVDGeometryOwnerInterface;
@@ -225,7 +226,7 @@ public:
 
 	void RequestUpdate();
 
-	virtual bool Tick(float DeltaTime) override;
+	CHAOSVD_API virtual bool Tick(float DeltaTime) override;
 
 	void UpdateWorldStreamingLocation(const FVector& InLocation);
 
@@ -233,6 +234,14 @@ public:
 	{
 		return WorldStreamingLocation;
 	}
+
+	/**
+	 * Appends Scene Data relevant for functional tests
+	 * @param OutStateTestData Structure instance where to add the data
+	 * @note If you change the data being added here, you need to re-generate the snapshots used by the
+	 * scene integrity playback tests in the Simulation Tests Plugin
+	 */
+	void AppendSceneCompositionTestData(FChaosVDPlaybackEngineSnapshot& OutStateTestData);
 
 private:
 

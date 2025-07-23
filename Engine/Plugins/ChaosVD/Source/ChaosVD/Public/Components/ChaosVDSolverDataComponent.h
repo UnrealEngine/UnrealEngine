@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "ChaosVDSolverDataComponent.generated.h"
 
+struct FChaosVDSceneCompositionTestData;
 struct FChaosVDFrameStageData;
 struct FChaosVDSolverFrameData;
 class FChaosVDScene;
@@ -37,6 +38,14 @@ public:
 	{
 		SolverID = InSolverID;
 	}
+
+	/**
+	 * Appends Scene Data relevant for functional tests
+	 * @param OutStateTestData Structure instance where to add the data
+	 * @note If you change the data being added here, you need to re-generate the snapshots used by the
+	 * scene integrity playback tests in the Simulation Tests Plugin
+	 */
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) {}
 
 protected:
 

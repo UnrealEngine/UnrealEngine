@@ -41,6 +41,8 @@ public:
 	/** Re-instantiates CVD's widgets without restarting the underlying CVD engine instance */
 	void ReloadInstanceUI(FGuid InstanceGUID);
 
+	void TakePlaybackEngineStateSnapshot();
+
 private:
 
 	TSharedRef<SDockTab> SpawnMainTab(const FSpawnTabArgs& Args);

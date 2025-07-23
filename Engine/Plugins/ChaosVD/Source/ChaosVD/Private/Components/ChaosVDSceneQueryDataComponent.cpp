@@ -2,8 +2,10 @@
 
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 
+#include "ChaosVDMiscSceneObjectTypeNamesForTesting.h"
 #include "ChaosVDRecording.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSceneQueryDataComponent)
@@ -103,4 +105,12 @@ void UChaosVDSceneQueryDataComponent::ClearData()
 	RecordedQueriesByType.Reset();
 	RecordedQueriesByID.Reset();
 	RecordedQueries.Reset();
+}
+
+void UChaosVDSceneQueryDataComponent::AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData)
+{
+	Super::AppendSceneCompositionTestData(OutStateTestData);
+
+	int32& CurrentCount = OutStateTestData.ObjectsCountByType.FindOrAdd(Chaos::VD::Test::SceneObjectTypes::SceneQuery);
+	CurrentCount+= RecordedQueries.Num();
 }

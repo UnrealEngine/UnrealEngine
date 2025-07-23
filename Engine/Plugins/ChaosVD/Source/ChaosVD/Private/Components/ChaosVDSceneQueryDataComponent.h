@@ -28,6 +28,8 @@ public:
 
 	virtual void ClearData() override;
 
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
+
 protected:
 
 	void ProccessSQData(const TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>* RecordedQueriesByQueryID);

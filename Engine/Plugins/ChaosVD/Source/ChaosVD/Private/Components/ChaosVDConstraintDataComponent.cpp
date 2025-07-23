@@ -3,6 +3,8 @@
 #include "ChaosVDConstraintDataComponent.h"
 
 #include "ChaosVDConstraintDataHelpers.h"
+#include "ChaosVDMiscSceneObjectTypeNamesForTesting.h"
+#include "ChaosVDSceneCompositionReport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDConstraintDataComponent)
 
@@ -34,5 +36,13 @@ void UChaosVDConstraintDataComponent::ClearData()
 	ConstraintByParticle0.Empty();
 	ConstraintByParticle1.Empty();
 	ConstraintByConstraintIndex.Empty();
+}
+
+void UChaosVDConstraintDataComponent::AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData)
+{
+	Super::AppendSceneCompositionTestData(OutStateTestData);
+
+	int32& CurrentCount = OutStateTestData.ObjectsCountByType.FindOrAdd(Chaos::VD::Test::SceneObjectTypes::CollisionConstraint);
+	CurrentCount+= AllConstraints.Num();
 }
 

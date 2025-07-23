@@ -5,12 +5,18 @@
 #include "GameFramework/Actor.h"
 #include "ChaosVDDataContainerBaseActor.generated.h"
 
+struct FChaosVDSceneCompositionTestData;
 struct FChaosVDFrameStageData;
 class FChaosVDExtension;
 class FChaosVDScene;
 
 struct FChaosVDSolverFrameData;
 struct FChaosVDGameFrameData;
+
+namespace Chaos::VD::Test::SceneObjectTypes
+{
+	extern FName SolverID;
+}
 
 /** Base class for any CVD actor that will contain frame related data (either solver frame or game frame) */
 UCLASS(MinimalAPI, Abstract, NotBlueprintable, NotPlaceable)
@@ -90,6 +96,14 @@ public:
 #if WITH_EDITOR
 	CHAOSVD_API void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 #endif
+
+	/**
+	 * Appends Scene Data relevant for functional tests
+	 * @param OutStateTestData Structure instance where to add the data
+	 * @note If you change the data being added here, you need to re-generate the snapshots used by the
+	 * scene integrity playback tests in the Simulation Tests Plugin
+	 */
+	CHAOSVD_API virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData);
 	
 protected:
 

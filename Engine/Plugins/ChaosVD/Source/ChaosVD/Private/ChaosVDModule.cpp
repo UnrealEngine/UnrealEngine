@@ -4,10 +4,14 @@
 
 #include "ChaosVDCommands.h"
 #include "ChaosVDEngine.h"
+#include "ChaosVDPlaybackController.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "ChaosVDSceneParticleCustomization.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
+#include "DesktopPlatformModule.h"
+#include "IDesktopPlatform.h"
 #include "Misc/App.h"
 #include "Misc/Guid.h"
 #include "Trace/ChaosVDTraceManager.h"
@@ -17,10 +21,21 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "DetailsCustomizations/ChaosVDShapeDataCustomization.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 DEFINE_LOG_CATEGORY(LogChaosVDEditor);
+
+FAutoConsoleCommand ChaosVDTakePlaybackEngineSnapshot(
+	TEXT("p.Chaos.VD.TakePlaybackEngineSnapshot"),
+	TEXT("Take a snapshot of CVD's playback engine at the current frame to be used in functional tests"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		FChaosVDModule::Get().TakePlaybackEngineStateSnapshot();
+	})
+);
 
 FString FChaosVDModule::ChaosVisualDebuggerProgramName = TEXT("ChaosVisualDebugger");
 
@@ -222,6 +237,67 @@ void FChaosVDModule::ReloadInstanceUI(FGuid InstanceGUID)
 	else
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Failed to find CVD tab instance with ID [%s]. The UI was not reloaded."), __func__, *InstanceGUID.ToString());
+	}
+}
+
+
+void FChaosVDModule::TakePlaybackEngineStateSnapshot()
+{
+	if (ActiveChaosVDInstances.IsEmpty())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: There are no active CVD Instances."), __func__);
+		return;
+	}
+
+	if (ActiveChaosVDInstances.Num() > 1)
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Snapshots can only be taken when only one CVD instance is active."), __func__);
+		return;
+	}
+	
+	TSharedPtr<FChaosVDEngine> CVDEngineInstance;
+	for (const TPair<FGuid, TSharedPtr<FChaosVDEngine>>& EngineInstanceWithID : ActiveChaosVDInstances)
+	{
+		if (EngineInstanceWithID.Value)
+		{
+			CVDEngineInstance = EngineInstanceWithID.Value;
+			break;
+		}
+	}
+	
+	FChaosVDPlaybackEngineSnapshot StateData = CVDEngineInstance->GetPlaybackController()->GeneratePlaybackEngineSnapshot();
+
+	TArray<FString> OutSelectedFilenames;
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		FString ExtensionStr;
+		ExtensionStr += TEXT("CVD Playback Engine State|*.cvdplaystate");
+		
+		DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			LOCTEXT("SaveDialogTitle", "Dump Playback Engine Sate").ToString(),
+			*FPaths::ProfilingDir(),
+			TEXT(""),
+			*ExtensionStr,
+			EFileDialogFlags::None,
+			OutSelectedFilenames
+		);
+	}
+
+	if (!OutSelectedFilenames.IsEmpty())
+	{
+		const FString& TargetFilePath = OutSelectedFilenames[0];
+
+		IFileManager& FileManager = IFileManager::Get();
+		FArchive* FileWriter = FileManager.CreateFileWriter(*TargetFilePath);
+
+		TArray<uint8> RawData;
+		FMemoryWriter MemWriter(RawData);
+		FChaosVDPlaybackEngineSnapshot::StaticStruct()->SerializeTaggedProperties(MemWriter, reinterpret_cast<uint8*>(&StateData),FChaosVDPlaybackEngineSnapshot::StaticStruct(), nullptr);
+
+		FileWriter->Serialize(RawData.GetData(), RawData.Num());
+		FileWriter->Close();
+		FPlatformProcess::ExploreFolder(*TargetFilePath);
 	}
 }
 

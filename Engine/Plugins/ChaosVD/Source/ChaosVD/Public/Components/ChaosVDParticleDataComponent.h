@@ -16,6 +16,11 @@ class FChaosVDSceneStreaming;
 struct FChaosVDParticleDataWrapper;
 struct FChaosVDSceneParticle;
 
+namespace Chaos::VD::Test::SceneObjectTypes
+{
+	extern FName ActiveParticles;
+}
+
 /**
  * Component that references all particle data for a specific solver for the current frame, and handles how the visualization
  * is updated based on that data
@@ -77,6 +82,8 @@ public:
 		return ParticleSceneObjectsLock;
 	}
 	// END IChaosVDStreamingDataSource
+
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
 
 protected:
 

@@ -8,9 +8,9 @@
 #include "Templates/SharedPointer.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
-#include "Widgets/SChaosVDTimelineWidget.h"
 #include "ChaosVDPlaybackController.generated.h"
 
+struct FChaosVDPlaybackEngineSnapshot;
 class IChaosVDPlaybackControllerInstigator;
 class UChaosVDCoreSettings;
 struct FChaosVDTraceSessionDescriptor;
@@ -19,6 +19,8 @@ class FChaosVDScene;
 struct FChaosVDRecording;
 class FChaosVDPlaybackController;
 class FString;
+
+enum class EChaosVDPlaybackButtonsID : uint8;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDPlaybackControllerUpdated, TWeakPtr<FChaosVDPlaybackController>)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDPlaybackControllerFrameUpdated, TWeakPtr<FChaosVDPlaybackController>, TWeakPtr<const FChaosVDTrackInfo>, FGuid);
@@ -145,7 +147,7 @@ public:
 	 * @param FrameNumber Frame number to go to
 	 * @param StageNumber Stage number to go to
 	 */
-	void GoToTrackFrame(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
+	CHAOSVD_API void GoToTrackFrame(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
 	void GoToTrackFrame_AssumesLocked(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
 
 	/**
@@ -156,7 +158,7 @@ public:
 	 * @param FrameNumber Frame number to go to
 	 * @param StageNumber Stage number to go to
 	 */
-	void GoToTrackFrameAndSync(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
+	CHAOSVD_API void GoToTrackFrameAndSync(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
 	void GoToTrackFrame_AssumesLockedAndSync(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber);
 
 	/**
@@ -285,7 +287,7 @@ public:
 		return ControllerFrameUpdatedDelegate;
 	}
 	
-	virtual bool Tick(float DeltaTime) override;
+	CHAOSVD_API virtual bool Tick(float DeltaTime) override;
 
 	/** Returns true if we are playing a live debugging session */
 	bool IsPlayingLiveSession() const;
@@ -425,7 +427,7 @@ public:
 	bool IsCompatibleWithSyncMode(const TSharedRef<const FChaosVDTrackInfo>& InTrackRef, EChaosVDSyncTimelinesMode SyncMode);
 
 	/** Sets a new sync mode to be used between tracks */
-	void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode);
+	CHAOSVD_API void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode);
 
 	/** Attempts to set the track on the specified slot as active.
 	 * An active track is the track to all key shortcuts will be applied
@@ -438,6 +440,15 @@ public:
 	 * @param NewActiveTrack Slot of the track we want to make active
 	 */
 	void TrySetActiveTrack(const TSharedRef<const FChaosVDTrackInfo>& NewActiveTrack);
+
+	/**
+	 * Creates and populates an object containing information about the state of the playback engine and scene.
+	 * This is used by functional tests to compare a known good state agains ones generated in future versions
+	 * @return Playback engine state data
+	 * @note If you change the data being added here, you need to re-generate the snapshots used by the
+	 * scene integrity playback tests in the Simulation Tests Plugin
+	 */
+	CHAOSVD_API FChaosVDPlaybackEngineSnapshot GeneratePlaybackEngineSnapshot();
 
 protected:
 	/** Updates (or adds) solvers data from the loaded recording to the solver tracks */

@@ -3,10 +3,16 @@
 #include "Actors/ChaosVDDataContainerBaseActor.h"
 
 #include "ChaosVDModule.h"
+#include "ChaosVDSceneCompositionReport.h"
 #include "Components/ChaosVDSolverDataComponent.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDDataContainerBaseActor)
+
+namespace Chaos::VD::Test::SceneObjectTypes
+{
+	FName SolverID = FName("SolverID");
+}
 
 AChaosVDDataContainerBaseActor::AChaosVDDataContainerBaseActor()
 {
@@ -94,6 +100,21 @@ void AChaosVDDataContainerBaseActor::SetIsTemporarilyHiddenInEditor(bool bIsHidd
 	}
 
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
+}
+
+void AChaosVDDataContainerBaseActor::AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData)
+{
+	int32& CurrentCount = OutStateTestData.ObjectsCountByType.FindOrAdd(Chaos::VD::Test::SceneObjectTypes::SolverID);
+	CurrentCount++;
+
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->AppendSceneCompositionTestData(OutStateTestData);
+		}
+	}
 }
 
 void AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension)

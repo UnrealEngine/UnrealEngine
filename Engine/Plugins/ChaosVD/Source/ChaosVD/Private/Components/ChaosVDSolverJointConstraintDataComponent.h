@@ -14,6 +14,8 @@ class UChaosVDSolverJointConstraintDataComponent : public UChaosVDConstraintData
 	GENERATED_BODY()
 
 	UE_API virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
+
+	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
 };
 
 #undef UE_API
