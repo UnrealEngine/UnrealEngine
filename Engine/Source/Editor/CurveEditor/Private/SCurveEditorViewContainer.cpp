@@ -45,6 +45,13 @@ class FWidgetStyle;
 
 #define LOCTEXT_NAMESPACE "SCurveEditorViewContainer"
 
+#if WITH_EDITOR
+#include "Editor/EditorEngine.h"
+#include "EngineUtils.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
+#endif // WITH_EDITOR
+
 void SCurveEditorViewContainer::Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor)
 {
 	SetCanTick(true);
@@ -393,6 +400,23 @@ FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, c
 	return Reply.ReleaseMouseCapture();
 }
 
+void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+#if WITH_EDITOR
+	if (!DragOperation.IsSet())
+	{
+		return;
+	}
+	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+		{
+			if (!HasMouseCapture())
+			{
+				DragOperation->DragImpl->CancelDrag();
+				DragOperation.Reset();
+			}
+		});
+#endif
+}
 FCursorReply SCurveEditorViewContainer::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	// Override the cursor while the Marquee select is happening. Ideally we'd be able to do a "+" and "-" while holding
