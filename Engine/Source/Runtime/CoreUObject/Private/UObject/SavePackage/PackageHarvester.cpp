@@ -6,6 +6,7 @@
 #include "Cooker/CookDependency.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/SavePackage/SaveContext.h"
@@ -759,7 +760,7 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 		return;
 	}
 
-	HarvestExport(InObject);
+	HarvestExport(InObject, ObjectStatus);
 
 	// @todo: Remove this code once we know that the SubObjectsShadowSerialization works with SceneGraph and it is tested correctly.
 	// Objects that has overridable serialization enabled, needs to separately export their subobject independently of the property serializing it.
@@ -852,7 +853,7 @@ void FPackageHarvester::TryHarvestImport(TObjectPtr<UObject> InObject, UE::SaveP
 		return;
 	}
 
-	HarvestImport(InObject);
+	HarvestImport(InObject, ObjectStatus);
 	ProcessImport(InObject, ObjectStatus);
 }
 
@@ -1307,31 +1308,60 @@ void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FN
 		});
 }
 
-void FPackageHarvester::HarvestExport(UObject* InObject)
+void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
 	bool bFromOptionalRef = CurrentExportDependencies.CurrentExport &&
 		CurrentExportDependencies.CurrentExport->GetClass()->HasAnyClassFlags(CLASS_Optional);
 	FTaggedExport TaggedExport(InObject, !DoesObjectNeedLoadForEditorGame(InObject), bFromOptionalRef);
 
-	ForEachExportHarvestingRealm([this, &TaggedExport, InObject](ESaveRealm HarvestingRealm)
+	ForEachExportHarvestingRealm([this, &TaggedExport, InObject, &ObjectStatus](ESaveRealm HarvestingRealm)
 		{
 			FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
 			RealmData.AddExport(TaggedExport);
 			RealmData.GetNamesReferencedFromPackageHeader().Add(InObject->GetFName().GetDisplayIndex());
+			SetInstigatorFromProcessingStack(ObjectStatus, HarvestingRealm);
 		});
 	ExportsToProcess.Enqueue({ InObject, nullptr, CurrentExportHarvestingRealms });
 }
 
-void FPackageHarvester::HarvestImport(TObjectPtr<UObject> InObject)
+void FPackageHarvester::HarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
-	ForEachExportHarvestingRealm([this, InObject](ESaveRealm HarvestingRealm)
+	ForEachExportHarvestingRealm([this, InObject, &ObjectStatus](ESaveRealm HarvestingRealm)
 		{
 			SaveContext.GetHarvestedRealm(HarvestingRealm).AddImport(InObject);
 			if (CurrentExportDependencies.ProcessImportDepth == 0)
 			{
 				SaveContext.GetHarvestedRealm(HarvestingRealm).AddDirectImport(InObject);
 			}
+			SetInstigatorFromProcessingStack(ObjectStatus, HarvestingRealm);
 		});
+}
+
+void FPackageHarvester::SetInstigatorFromProcessingStack(UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+	ESaveRealm HarvestingRealm)
+{
+	using namespace UE::SavePackageUtilities;
+
+	FRealmInstigator& Instigator = ObjectStatus.RealmInstigator[(uint32)HarvestingRealm];
+	if (Instigator.Object)
+	{
+		return;
+	}
+
+	Instigator.Property = nullptr;
+	if (CurrentExportDependencies.CurrentExport)
+	{
+		Instigator.Object = CurrentExportDependencies.CurrentExport;
+		const FArchiveSerializedPropertyChain* PropertyChain = GetSerializedPropertyChain();
+		if (PropertyChain && PropertyChain->GetNumProperties() > 0)
+		{
+			Instigator.Property = PropertyChain->GetPropertyFromRoot(0);
+		}
+	}
+	else
+	{
+		Instigator.Object = SaveContext.GetPackage();
+	}
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

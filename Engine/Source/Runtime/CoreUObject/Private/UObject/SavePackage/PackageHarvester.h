@@ -151,11 +151,13 @@ private:
 	void ResolveOverrides();
 
 	void TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
-	void HarvestExport(UObject* InObject);
+	void HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	void TryHarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
-	void HarvestImport(TObjectPtr<UObject> InObject);
+	void HarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	/** Add objects/names/others that are referenced even when an object is just being imported */
 	void ProcessImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+	void SetInstigatorFromProcessingStack(UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+		ESaveRealm HarvestingRealm);
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void HarvestCellExport(Verse::VCell* InCell);

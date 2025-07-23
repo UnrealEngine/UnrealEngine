@@ -780,7 +780,8 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 }
 
 ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<UObject*>& PrivateObjects,
-	TArray<UObject*>& PrivateContentObjects, TArray<UObject*>& ObjectsInOtherMaps)
+	TArray<UObject*>& PrivateContentObjects, TArray<UObject*>& ObjectsInOtherMaps,
+	ESaveRealm HarvestedRealm)
 {
 	FFormatNamedArguments Args;
 
@@ -810,17 +811,13 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 
 	if (ObjectsToCheck)
 	{
-		// Override GIsSavingPackage because we're no longer saving packages at this point and some serialization code can trigger a
-		// a StaticFindObject during referencing finding, which is disallowed during package saving.
-		// 
-		// This will temporarily override the value of GIsSavingPackage by FScopedSavingFlag in InnerSave.
-		TGuardValue<bool> IsSavingPackageGuard(GIsSavingPackage, false);
-
 		UObject* MostLikelyCulprit = nullptr;
 		UObject* Referencer = nullptr;
 		const FProperty* ReferencerProperty = nullptr;
 		bool IsCulpritArchetype;
-		UE::SavePackageUtilities::FindMostLikelyCulprit(*ObjectsToCheck, MostLikelyCulprit, Referencer, ReferencerProperty, IsCulpritArchetype, &SaveContext);
+		FString CulpritDiagnostics;
+		UE::SavePackageUtilities::FindMostLikelyCulprit(*ObjectsToCheck, SaveContext, HarvestedRealm, MostLikelyCulprit,
+			Referencer, ReferencerProperty, IsCulpritArchetype, CulpritDiagnostics);
 
 		UObject* ReferencerOuter = Referencer ? Referencer->GetOuter() : nullptr;
 
@@ -843,6 +840,7 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 
 		FString ErrorMessage = FString::Printf(TEXT("%s%s%s"), *ErrorPrologue, *ReferenceDescription, *ErrorEpilogue);
 
+		UE_LOG(LogSavePackage, Warning, TEXT("%s"), *CulpritDiagnostics);
 		if (SaveContext.IsGenerateSaveError())
 		{
 			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
@@ -956,6 +954,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 	TArray<UObject*> PrivateContentObjects;
 	TArray<UObject*> ObjectsInOtherMaps;
 	const TSet<TObjectPtr<UObject>>& Imports = SaveContext.GetImports();
+	ESaveRealm HarvestedRealm = SaveContext.GetCurrentHarvestingRealm();
 	const TSet<TObjectPtr<UObject>>& DirectImports = SaveContext.GetDirectImports();
 	UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 	for (const TObjectPtr<UObject>& Import : Imports)
@@ -1049,7 +1048,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 	}
 	if (PrivateObjects.Num() > 0 || PrivateContentObjects.Num() > 0 || ObjectsInOtherMaps.Num() > 0)
 	{
-		return ValidateIllegalReferences(SaveContext, PrivateObjects, PrivateContentObjects, ObjectsInOtherMaps);
+		return ValidateIllegalReferences(SaveContext, PrivateObjects, PrivateContentObjects, ObjectsInOtherMaps, HarvestedRealm);
 	}
 
 	// Validate External Import Rules

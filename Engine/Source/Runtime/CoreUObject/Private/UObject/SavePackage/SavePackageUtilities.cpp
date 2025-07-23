@@ -329,15 +329,16 @@ EObjectMark GetExcludedObjectMarksForTargetPlatform(const class ITargetPlatform*
  * Find the most likely culprit that caused the objects in the passed in array to be considered illegal for saving.
  *
  * @param	BadObjects				Array of objects that are considered "bad" (e.g. non- RF_Public, in different map package, ...)
+ * @param	SaveContext				SaveContext for the SavePackage call.
+ * @param	HarvestedRealm				Which realm encountered the BadObjects.
  * @param	OutMostLikelyCulprit	UObject that is considered the most likely culprit causing the "bad" objects to be referenced or NULL
  * @param	OutReferencer			UObject referencing the most likely culprit
  * @param	OutReferencerProperty	Property (belonging to referencer) storing the offending reference
  * @param	OutIsCulpritArchetype	Is the most likely culprit an archetype object
- * @param	InOptionalSaveContext	Optional save context
  */
-void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, 
-						   UObject*& OutMostLikelyCulprit, UObject*& OutReferencer, const FProperty*& OutReferencerProperty, bool& OutIsCulpritArchetype,
-						   FSaveContext* InOptionalSaveContext)
+void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,
+	ESaveRealm HarvestedRealm, UObject*& OutMostLikelyCulprit, UObject*& OutReferencer,
+	const FProperty*& OutReferencerProperty, bool& OutIsCulpritArchetype, FString& OutDiagnosticText)
 {
 	UObject* ArchetypeCulprit = nullptr;
 	UObject* ReferencedCulprit = nullptr;
@@ -349,15 +350,8 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects,
 	OutReferencerProperty = nullptr;
 	OutIsCulpritArchetype = false;
 
-	auto IsObjectIncluded = [InOptionalSaveContext](UObject* InObject)
-	{
-		// if we passed in a SaveContext use that to validate if the object is an import or an export instead of marks
-		if (InOptionalSaveContext)
-		{
-			return InOptionalSaveContext->IsIncluded(InObject);
-		}
-		return InObject->HasAnyMarks(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
-	};
+	TStringBuilder<1024> DiagnosticText;
+	DiagnosticText << TEXT("SavePackage Invalid Reference Diagnostics:");
 
 	// Iterate over all objects that are marked as unserializable/ bad and print out their referencers.
 	for (int32 BadObjIndex = 0; BadObjIndex < BadObjects.Num(); BadObjIndex++)
@@ -368,7 +362,7 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects,
 		// for that reason rather than checking references. Class archetypes must be public since instances of their class in other packages can refer to them
 		if (Obj->HasAnyFlags(RF_ArchetypeObject | RF_DefaultSubObject | RF_ClassDefaultObject))
 		{
-			UE_LOG(LogSavePackage, Warning, TEXT("%s is a private Archetype object"), *Obj->GetFullName());
+			DiagnosticText.Appendf(TEXT("\n\t%s is a private Archetype object"), *Obj->GetFullName());
 			TArray<const TCHAR*> Flags;
 			auto AddFlagIfPresent = [&Flags, Obj](EObjectFlags InFlag, const TCHAR* Descriptor)
 			{
@@ -380,7 +374,7 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects,
 			AddFlagIfPresent(RF_ArchetypeObject, TEXT("RF_ArchetypeObject"));
 			AddFlagIfPresent(RF_ClassDefaultObject, TEXT("RF_ClassDefaultObject"));
 			AddFlagIfPresent(RF_DefaultSubObject, TEXT("RF_DefaultSubObject"));
-			UE_LOG(LogSavePackage, Warning, TEXT("\tThis object is an archetype (flags include %s) but is private. This is a code error from the generator of the object. All archetype objects must be public."),
+			DiagnosticText.Appendf(TEXT("\n\t\tThis object is an archetype (flags include %s) but is private. This is a code error from the generator of the object. All archetype objects must be public."),
 				*FString::Join(Flags, TEXT("|")));
 
 			if (ArchetypeCulprit == nullptr)
@@ -390,40 +384,25 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects,
 			continue;
 		}
 
-		// Do not run more than a certain number of ref gather if there's a lot of illegal references
-		const int32 MaxNumberOfRefGather = 5;
-		if (BadObjIndex < MaxNumberOfRefGather)
+		FObjectStatus* ObjectStatus = SaveContext.FindCachedObjectStatus(Obj);
+		FRealmInstigator* Instigator = ObjectStatus ? &ObjectStatus->RealmInstigator[(uint32)HarvestedRealm] : nullptr;
+		DiagnosticText.Appendf(TEXT("\n\tInstigator of %s:"), *Obj->GetFullName());
+		if (!Instigator || !Instigator->Object)
 		{
-			UE_LOG(LogSavePackage, Warning, TEXT("\r\nReferencers of %s:"), *Obj->GetFullName());
-			FReferencerInformationList Refs;
-			if (IsReferenced(Obj, RF_Public, EInternalObjectFlags::Native, true, &Refs))
-			{
-				for (int32 i = 0; i < Refs.ExternalReferences.Num(); i++)
-				{
-					UObject* RefObj = Refs.ExternalReferences[i].Referencer;
-					if (IsObjectIncluded(RefObj))
-					{
-						if (RefObj->GetFName() == NAME_PersistentLevel || RefObj->GetClass()->GetFName() == NAME_World)
-						{
-							// these types of references should be ignored
-							continue;
-						}
+			DiagnosticText << TEXT("\n\t\tObject: <unknown>");
+			DiagnosticText << TEXT("\n\t\tProperty: <unknown>");
+		}
+		else
+		{
+			CulpritReferencer = Instigator->Object;
+			CulpritReferencerProperty = Instigator->Property;
+			DiagnosticText.Appendf(TEXT("\n\t\tObject: %s"), *Instigator->Object->GetFullName());
+			DiagnosticText.Appendf(TEXT("\n\t\tProperty: %s"),
+				Instigator->Property ? *Instigator->Property->GetPathName() : TEXT("<unknown>"));
 
-						CulpritReferencer = RefObj;
-
-						UE_LOG(LogSavePackage, Warning, TEXT("\t%s (%i refs)"), *RefObj->GetFullName(), Refs.ExternalReferences[i].TotalReferences);
-						for (int32 j = 0; j < Refs.ExternalReferences[i].ReferencingProperties.Num(); j++)
-						{
-							const FProperty* Prop = Refs.ExternalReferences[i].ReferencingProperties[j];
-							UE_LOG(LogSavePackage, Warning, TEXT("\t\t%i) %s"), j, *Prop->GetFullName());
-							CulpritReferencerProperty = Prop;
-						}
-
-						// Later ReferencedCulprits are higher priority than earlier culprits. TODO: Not sure if this is an intentional behavior or if they choice was arbitrary.
-						ReferencedCulprit = Obj;
-					}
-				}
-			}
+			// Later ReferencedCulprits are higher priority than earlier culprits.
+			// TODO: Not sure if this is an intentional behavior or if they choice was arbitrary.
+			ReferencedCulprit = Obj;
 		}
 	}
 
@@ -452,6 +431,7 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects,
 			}
 		}
 	}
+	OutDiagnosticText = DiagnosticText;
 }
 
 ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, const FSavePackageOutputFileArray& OutputFiles, const FDateTime& FinalTimeStamp)

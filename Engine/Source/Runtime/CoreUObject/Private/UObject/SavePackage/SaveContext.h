@@ -125,6 +125,13 @@ enum class ESaveableStatus
 namespace UE::SavePackageUtilities
 {
 
+/** Information about the instigator that caused an object to be added as import or export to a SaveRealm. */
+struct FRealmInstigator
+{
+	UObject* Object = nullptr;
+	FProperty* Property = nullptr;
+};
+
 /** Calculated flags about saveable status and other state for UObjects encountered during save. */
 struct FObjectStatus
 {
@@ -168,6 +175,7 @@ struct FObjectStatus
 		return bIsInSavePackage;
 	}
 
+	FRealmInstigator RealmInstigator[(uint32)ESaveRealm::RealmCount];
 	UObject* SaveableStatusCulprit = nullptr;
 	ESaveableStatus SaveableStatus = ESaveableStatus::Success;
 	ESaveableStatus SaveableStatusCulpritStatus = ESaveableStatus::Success;
