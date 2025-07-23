@@ -200,6 +200,7 @@ namespace Gauntlet
 	public interface ICsvImporter
 	{
 		public void Import(IEnumerable<ICsvImport> Imports);
+		public void Import(IEnumerable<ICsvImport> Imports, out string URLLink);
 	}
 
 	/// <summary>

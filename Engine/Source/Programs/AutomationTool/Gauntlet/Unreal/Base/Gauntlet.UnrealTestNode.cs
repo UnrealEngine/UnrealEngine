@@ -831,6 +831,52 @@ namespace Gauntlet
 			return true;
 		}
 
+		/// <summary>
+		/// Used to Add a URL to a Horde Child Report.
+		/// </summary>
+		/// <param name="Result">The current TestResult.</param>
+		/// <param name="Report">The curret ITestReport.</param>
+		/// <param name="ReportName">The name you want to show up on the Horde Child Report.</param>
+		/// <param name="URLLink">The URL Link you want to populate on the Horde Child Report.</param>
+		public void AddLinkToReport(TestResult Result, ITestReport Report, string ReportName, string URLLink)
+		{
+			if (CreateSimpleReportForHorde(Result) is not HordeReport.SimpleTestReport ChildReport)
+			{
+				return;
+			}
+
+			if(!string.IsNullOrEmpty(ReportName) && !string.IsNullOrEmpty(URLLink))
+			{
+				Log.Info($"Adding a Horde Child Report URL Link for Report Name: {ReportName}, URLLink: {URLLink}.");
+				ChildReport.TestName = ReportName;
+				ChildReport.URLLink = URLLink;
+				AttachHordeReport(Report, ChildReport);
+
+				return;
+			}
+
+			Log.Warning("A Horde Child Report URL Link for Report Name: {ReportName}, URLLink: {URLLink} was requested but could not be generated.");
+
+		}
+
+		/// <summary>
+		/// Used to Attach a Horde Report to a report whether it's a base report, child, or another type.
+		/// </summary>
+		/// <param name="Report">The base report to attach the child report to.</param>
+		/// <param name="ChildReport">The child report to attach to the base report.</param>
+		public void AttachHordeReport(ITestReport Report, HordeReport.SimpleTestReport ChildReport)
+		{
+			switch (Report)
+			{
+				case HordeReport.BaseHordeReport BaseReport:
+					BaseReport.AttachDependencyReport(ChildReport, ChildReport.TestName);
+					break;
+				default:
+					Report = ChildReport;
+					break;
+			}
+		}
+
 		public virtual void PopulateCommandlineInfo()
 		{
 			SupportedParameters.Add(new GauntletParamDescription()

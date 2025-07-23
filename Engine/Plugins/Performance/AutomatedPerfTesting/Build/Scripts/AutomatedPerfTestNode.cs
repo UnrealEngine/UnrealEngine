@@ -334,6 +334,8 @@ namespace AutomatedPerfTest
 			TConfigClass Config = GetCachedConfiguration();
 			string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
 			HordeJobLink = Globals.Params.ParseValue("JobDetails", "");
+			string DataSourceName = GetConfiguration().DataSourceName;
+			string PRSReportLink = "";
 
 			// Always render reshape reports, failed tests may contain validation of interest
 			if (Config.DoGPUReshape)
@@ -377,7 +379,7 @@ namespace AutomatedPerfTest
 						};
 						
 						Log.Info("Creating perf server importer with build name {BuildName}", OriginalBuildName);
-						string DataSourceName = GetConfiguration().DataSourceName;
+						
 						string ImportDirOverride = Globals.Params.ParseValue("PerfReportServerImportDir", null);
 						Log.Info("Creating PRS Importer for data source '{0}' and import dir override (if any) '{1}'.",
 							DataSourceName, ImportDirOverride);
@@ -440,7 +442,8 @@ namespace AutomatedPerfTest
 							}
 
 							// Create the import batch
-							Importer.Import(CsvImportEntries);
+							Importer.Import(CsvImportEntries, out PRSReportLink);
+
 							// trust blindly for now...
 							bGeneratedPRSReport = true;
 						}
@@ -474,16 +477,18 @@ namespace AutomatedPerfTest
 				string ReportName = $"GPU Reshape - {Config.GPUReshapeWorkspace}";
 				string FileFilter = "*GRS.Report.html";
 
-				Report = AddTestReportArtificats(Result, Report, ReportName, OutputPath, FileFilter);
+				AddTestReportArtifacts(Result, Report, ReportName, OutputPath, FileFilter);
 			}
 
 			if (Config.DoInsightsTrace)
 			{
 				string UtraceLocation = Path.Combine(OutputPath, "Traces");
 				string FileFilter = "*.utrace";
-				string ArtifactReportName = "Trace Insights";
+				string ArtifactReportName = "Trace Insights Report";
+				string PRSReportName = "PRS Report Upload";
 
-				Report = AddTestReportArtificats(Result, Report, ArtifactReportName, UtraceLocation, FileFilter);
+				AddTestReportArtifacts(Result, Report, ArtifactReportName, UtraceLocation, FileFilter);
+				AddLinkToReport(Result, Report, PRSReportName, PRSReportLink);
 			}
 
 			return Report;
@@ -916,7 +921,7 @@ namespace AutomatedPerfTest
 			}
 		}
 
-		private ITestReport AddTestReportArtificats(TestResult Result, ITestReport Report, string TestName, string OutputPath, string FileFilter)
+		private void AddTestReportArtifacts(TestResult Result, ITestReport Report, string TestName, string OutputPath, string FileFilter)
 		{
 			foreach (string AbsoluteFilePath in FindFiles(FileFilter, true, OutputPath))
 			{
@@ -932,24 +937,13 @@ namespace AutomatedPerfTest
 				ChildReport.AttachArtifact(AbsoluteFilePath, BaseFileName);
 				ChildReport.TestName = TestName;
 
-				// TODO: The general artifact linking is a work in progress, pending the V2 format
-				ChildReport.URLLink = $"/api/v2/artifacts/{Context.WorkerJobID}/file?path={BaseFileName}&inline=true";
+				// TODO: UE-305553
+				ChildReport.URLLink = $"/api/v2/artifacts/{Context.WorkerJobID}/file?path={BaseFileName}&inline=true";				
 
-				// Add Test Report Artificats to Report
-				switch (Report)
-				{
-					case HordeReport.BaseHordeReport BaseReport:
-						BaseReport.AttachDependencyReport(ChildReport, ChildReport.TestName);
-						break;
-					default:
-						Report = ChildReport;
-						break;
-				}
+				AttachHordeReport(Report, ChildReport);
 			}
-
-			return Report;
 		}
-		
+
 		public void CopyInsightsTraceToOutput(string FromArtifactPath, string ToOutputPath, out string OutTraceName)
 		{
 			OutTraceName = string.Empty;
