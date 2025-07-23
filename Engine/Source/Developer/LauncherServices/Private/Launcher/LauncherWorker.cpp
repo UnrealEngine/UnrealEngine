@@ -771,6 +771,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			if (InProfile->IsPackingWithUnrealPak())
 			{
 				UATCommand += TEXT(" -pak");
+				UATCommand += TEXT(" -stage");
 				if (InProfile->IsUsingIoStore())
 				{
 					UATCommand += TEXT(" -iostore");
