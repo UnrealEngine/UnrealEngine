@@ -1877,6 +1877,14 @@ public:
 	ENGINE_API virtual bool GetSquaredDistanceToCollision(const FVector& Point, float& OutSquaredDistance, FVector& OutClosestPointOnCollision) const override;
 
 	/**
+	 *	Enables or disables per poly collision. This will recreate the physics state.
+	 *
+	 *	@param bEnablePerPolyCollision	Whether per poly collision should be enabled or disabled.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Physics")
+	ENGINE_API void SetEnablePerPolyCollision(bool bInEnablePerPolyCollision);
+
+	/**
 	 *	Enables or disables gravity for the given bone.
 	 *	NAME_None indicates the root body will be edited.
 	 *	If the bone name given is otherwise invalid, nothing happens.

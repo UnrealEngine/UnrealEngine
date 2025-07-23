@@ -2467,6 +2467,21 @@ void USkeletalMeshComponent::ComputeSkinnedTangentBasis(USkeletalMeshComponent* 
 	}
 }
 
+void USkeletalMeshComponent::SetEnablePerPolyCollision(bool bInEnablePerPolyCollision)
+{
+	if(bInEnablePerPolyCollision != bEnablePerPolyCollision)
+	{
+		DestroyPhysicsState();
+
+		bEnablePerPolyCollision = bInEnablePerPolyCollision;
+
+		if (IsRegistered())
+		{
+			CreatePhysicsState();
+		}
+	}
+}
+
 void USkeletalMeshComponent::SetEnableBodyGravity(bool bEnableGravity, FName BoneName)
 {
 	if (FBodyInstance* BI = GetBodyInstance(BoneName))
