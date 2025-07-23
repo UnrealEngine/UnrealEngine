@@ -3757,7 +3757,6 @@ namespace UnrealBuildTool
 							Logger.LogInformation("Profile: {ProfileCompiler} ({ProfileVersion}) Optimize: {OptimizeCompiler} ({OptimizeVersion})", ProfileCompiler, ProfileVersion, EnvVars.Compiler, CompilerVersion);
 							GlobalCompileEnvironment.bPGOOptimize = false;
 							GlobalLinkEnvironment.bPGOOptimize = false;
-							throw new BuildException("test");
 						}
 					}
 				}
