@@ -831,7 +831,9 @@ private:
 	static ENGINE_API FTraceDelegate ActiveSoundTraceDelegate;
 
 	/** Cached index to the closest listener. So we don't have to do the work to find it twice. */
-	int32 ClosestListenerIndex = INDEX_NONE;
+	mutable int32 ClosestListenerIndex = INDEX_NONE;
+
+	void CacheClosestListener() const;
 
 	/** This is a friend so the audio device can call Stop() on the active sound. */
 	friend class FAudioDevice;

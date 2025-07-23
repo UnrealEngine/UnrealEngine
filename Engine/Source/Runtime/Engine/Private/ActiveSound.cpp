@@ -14,7 +14,6 @@
 #include "IAudioParameterTransmitter.h"
 #include "SubtitleManager.h"
 
-
 static int32 AudioOcclusionDisabledCvar = 0;
 FAutoConsoleVariableRef CVarAudioOcclusionEnabled(
 	TEXT("au.DisableOcclusion"),
@@ -934,13 +933,24 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 
 int32 FActiveSound::GetClosestListenerIndex() const
 {
-	// If we haven't cached the cloest listener index, just directly query it from the audio device.
-	// This is cached in UpdateWaveInstances.
+	// If we haven't cached the closest listener index, just directly query it from the audio device.
 	if (ClosestListenerIndex == INDEX_NONE && AudioDevice)
 	{
-		return AudioDevice->FindClosestListenerIndex(Transform);
+		CacheClosestListener();
 	}
 	return ClosestListenerIndex;
+}
+
+void FActiveSound::CacheClosestListener() const
+{
+	// Early outs.
+	if (!AudioDevice || Sound == nullptr || !Sound->IsPlayable())
+	{
+		return;
+	}
+
+	SCOPE_CYCLE_COUNTER(STAT_AudioFindNearestLocation);
+	ClosestListenerIndex = AudioDevice->FindClosestListenerIndex(Transform);
 }
 
 void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, const float DeltaTime)
@@ -955,11 +965,6 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 	if (!AudioDevice || Sound == nullptr || !Sound->IsPlayable())
 	{
 		return;
-	}
-
-	{
-		SCOPE_CYCLE_COUNTER(STAT_AudioFindNearestLocation);
-		ClosestListenerIndex = AudioDevice->FindClosestListenerIndex(Transform);
 	}
 
 	FocusData.PriorityHighest = 1.0f;
