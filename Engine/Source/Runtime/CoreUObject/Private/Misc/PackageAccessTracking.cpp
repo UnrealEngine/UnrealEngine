@@ -4,6 +4,9 @@
 
 #include "Cooker/CookDependency.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "Misc/PackageName.h"
+#include "UObject/Object.h"
+#include "UObject/Package.h"
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 thread_local PackageAccessTracking_Private::FPackageAccessRefScope* PackageAccessTracking_Private::FPackageAccessRefScope::CurrentThreadScope = nullptr;
@@ -41,8 +44,8 @@ FTrackedData::FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumula
 	if (OuterAccumulatedData)
 	{
 		// NOTE: The accumulated PackageName is used as the referencer
-		// The referencer is always the PackageName from the latest scope with a PackageName, NOT the PackageName from the latest scope with a BuildOpName. 
-		// Consider a situation where the in the process of loading package A,
+		// The referencer is always the PackageName from the latest scope with a PackageName, NOT the PackageName from the latest scope with a BuildOpName.
+		// Consider a situation where in the process of loading package A,
 		// we call PostLoad on an object on package B which references an object in package C.  The SearchThreadScope with OpName == Load is for package A,
 		// but we want to record that B depends on C, not that A depends on C.  The InnermostThreadScope will have a package name of B and an OpName of PostLoad
 		// and so we want the package name from the InnermostThreadScope while having searched upwards for a scope with an OpName == Load.

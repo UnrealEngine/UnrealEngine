@@ -111,6 +111,13 @@ namespace UE::GameFeatures
 		TEXT("When call LoadBuiltInGameFeaturePlugins should only the plugins that were built by this target exe be considered built in."),
 		ECVF_Default);
 
+	static FAutoConsoleVariable CVarTrackLoadStats(
+		TEXT("GameFeaturePlugin.TrackLoadStats"),
+		false,
+		TEXT("Track all packages loaded by each GFP. If a package is loaded by multiple GFPs, it will only be ")
+		TEXT("attributed to the first one that actually causes the load. Stats can be output with ")
+		TEXT("GameFeaturePlugin.PrintLoadStats."));
+
 	TOptional<FString> GetPluginUrlForConsoleCommand(const TArray<FString>& Args, FOutputDevice& Ar)
 	{
 		TOptional<FString> PluginURL;
@@ -142,6 +149,128 @@ namespace UE::GameFeatures
 
 		return PluginURL;
 	}
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	class FPackageLoadTracker final : public FUObjectArray::FUObjectCreateListener
+	{
+		struct FStat
+		{
+			FName Package;
+			FName Op;
+		};
+
+		/**
+		 * Store which packages caused other packages to be loaded. Only tracks loads that occur due to a GFP (direct
+		 * and indirect, sync and async). Keys are a package name and values are a list of package names directly loaded
+		 * by said package. Indirect loads are gathered by walking the list of loaded packages and querying the map
+		 * recursively.
+		 */
+		TArray<FName> Roots;
+		TMap<FName, TArray<FStat>> Stats;
+		TArray<FName> UntrackedLoads;
+
+	public:
+
+		FPackageLoadTracker()
+		{
+			GUObjectArray.AddUObjectCreateListener(this);
+		}
+
+		~FPackageLoadTracker()
+		{
+			GUObjectArray.RemoveUObjectCreateListener(this);
+		}
+
+		virtual void OnUObjectArrayShutdown() override
+		{
+			GUObjectArray.RemoveUObjectCreateListener(this);
+		}
+
+		virtual void NotifyUObjectCreated(const UObjectBase* Object, int32 Index) override
+		{
+			if (Object->GetClass() == UPackage::StaticClass())
+			{
+				using namespace PackageAccessTracking_Private;
+
+				const UPackage* Package = Cast<UPackage>(Object);
+				FString Path = Package->GetPathName();
+
+				// Async loading will cache tracking data when a load is requested and restore it when processing the
+				// load later. This means we have tracking for async loads, but it only caches the PackageName and
+				// OpName from FTrackedData so we can only rely on those two fields.
+				const FTrackedData* Data = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+				if (Data && !Data->PackageName.IsNone())
+				{
+					FName LoaderName = Data->PackageName;
+					if (TArray<FStat>* LoadedPackages = Stats.Find(LoaderName))
+					{
+						FName LoadeeName = Object->GetFName();
+						LoadedPackages->Add({ LoadeeName, Data->OpName });
+						Stats.Add(LoadeeName);
+					}
+				}
+				else
+				{
+					FName LoadeeName = Object->GetFName();
+					UntrackedLoads.Add(LoadeeName);
+				}
+			}
+		}
+
+		void AddRoot(FName PackageName)
+		{
+			Roots.Add(PackageName);
+			Stats.Add(PackageName);
+		}
+
+		void PrintLoadStats(bool bShowUntracked) const
+		{
+			struct Local
+			{
+				static void VisitPackage(FStringBuilderBase& Buf, const TMap<FName, TArray<FStat>>& Stats, FName Package)
+				{
+					if (const TArray<FStat>* LoadedList = Stats.Find(Package))
+					{
+						for (const FStat& Loaded : *LoadedList)
+						{
+							Buf << TEXT("\n\t\t") << Loaded.Op << TEXT(",");
+							int32 Pad = FMath::Max(0, int32(23 - Loaded.Op.GetStringLength()));
+							Buf.Appendf(TEXT("%*s"), Pad, TEXT(""));
+							Buf << Loaded.Package;
+							VisitPackage(Buf, Stats, Loaded.Package);
+						}
+					}
+				}
+			};
+
+			TStringBuilder<1024> Buf;
+			Buf << TEXT("GameFeaturePlugin Package Load Stats");
+			
+			for (FName Root : Roots)
+			{
+				Buf << TEXT("\n\t") << Root << TEXT(": {");
+				Local::VisitPackage(Buf, Stats, Root);
+				Buf << TEXT("\n\t}");
+			}
+
+			if (bShowUntracked)
+			{
+				Buf << TEXT("\n\tUntracked: {");
+				for (FName Untracked : UntrackedLoads)
+				{
+					Buf << TEXT("\n\t\t") << Untracked;
+				}
+				Buf << TEXT("\n\t}");
+			}
+			else
+			{
+				Buf << TEXT("\n\tUntracked: ") << UntrackedLoads.Num();
+			}
+
+			UE_LOG(LogGameFeatures, Display, TEXT("%s"), Buf.ToString());
+		}
+	};
+#endif
 }
 
 const FString LexToString(const EBuiltInAutoState BuiltInAutoState)
@@ -490,7 +619,7 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("DisableDebugGameFeatureState"),
-		TEXT("Tuen off triggering a debug breakpoint if when the state of the gameplay feature changes"),
+		TEXT("Turn off triggering a debug breakpoint if when the state of the gameplay feature changes"),
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
 			{
 				if (TOptional<FString> PluginURL = UE::GameFeatures::GetPluginUrlForConsoleCommand(Args, Ar))
@@ -499,6 +628,25 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 				}
 			}),
 		ECVF_Cheat);
+#endif
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	if (UE::GameFeatures::CVarTrackLoadStats->GetBool())
+	{
+		PackageLoadTracker = MakeUnique<UE::GameFeatures::FPackageLoadTracker>();
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("GameFeaturePlugin.PrintLoadStats"),
+			TEXT("Print a list of all packages loaded by each GFP. If a package is loaded by multiple GFPs, it will only be")
+			TEXT("attributed to the first one that actually causes the load")
+			TEXT("\nUsage: GameFeaturePlugin.PrintLoadStats [-ShowUntracked]")
+			TEXT("\n-ShowUntracked - Print a list of packages that were loaded, but don't have tracking to know why"),
+			FConsoleCommandWithArgsDelegate::CreateLambda([&Tracker = PackageLoadTracker](const TArray<FString>& Args)
+			{
+				bool bShowUntracked = Args.Contains(TEXT("-ShowUntracked"));
+				Tracker->PrintLoadStats(bShowUntracked);
+			})
+		);
+	}
 #endif
 
 	GetExplanationForUnavailablePackageDelegateHandle = IPluginManager::Get().GetExplanationForUnavailablePackageWithPluginInfoDelegate().AddUObject(this, &UGameFeaturesSubsystem::GetExplanationForUnavailablePackage);
@@ -2223,7 +2371,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 				BehaviorOptions.AutoStateOverride : PluginDetails.BuiltInAutoState;
 			if (InitialAutoState < EBuiltInAutoState::Registered && IsRunningCookCommandlet())
 			{
-				UE_LOG(LogGameFeatures, Display, TEXT("%s will be set to Registerd for cooking"), *Plugin->GetName());
+				UE_LOG(LogGameFeatures, Display, TEXT("%s will be set to Registered for cooking"), *Plugin->GetName());
 				InitialAutoState = EBuiltInAutoState::Registered;
 			}
 			const EGameFeaturePluginState DestinationState = ConvertInitialFeatureStateToTargetState(InitialAutoState);
@@ -3455,6 +3603,9 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindOrCreateGameFeatureP
 
 	UE_LOG(LogGameFeatures, Verbose, TEXT("Creating GameFeaturePlugin StateMachine using Identifier:%.*s from PluginURL:%s"), PluginIdentifier.GetIdentifyingString().Len(), PluginIdentifier.GetIdentifyingString().GetData(), *PluginURL);
 
+	FName PluginName = FName(PluginIdentifier.GetPluginName());
+	PackageLoadTracker->AddRoot(PluginName);
+
 	UGameFeaturePluginStateMachine* NewStateMachine = NewObject<UGameFeaturePluginStateMachine>(this);
 	GameFeaturePluginStateMachines.Add(FString(PluginIdentifier.GetIdentifyingString()), NewStateMachine);
 	NewStateMachine->InitStateMachine(MoveTemp(PluginIdentifier), ProtocolOptions);
@@ -3495,11 +3646,11 @@ void UGameFeaturesSubsystem::ChangeGameFeatureDestination(UGameFeaturePluginStat
 	}
 	else
 	{
-		FGameFeaturePluginStateRange CurrDesitination = Machine->GetDestination();
+		FGameFeaturePluginStateRange CurrDestination = Machine->GetDestination();
 		UE_LOG(LogGameFeatures, Display, TEXT("ChangeGameFeatureDestination: Attempting to cancel transition for Game Feature %s. Desired [%s, %s]. Current [%s, %s]"), 
 			*Machine->GetGameFeatureName(), 
 			*UE::GameFeatures::ToString(StateRange.MinState), *UE::GameFeatures::ToString(StateRange.MaxState),
-			*UE::GameFeatures::ToString(CurrDesitination.MinState), *UE::GameFeatures::ToString(CurrDesitination.MaxState));
+			*UE::GameFeatures::ToString(CurrDestination.MinState), *UE::GameFeatures::ToString(CurrDestination.MaxState));
 
 		// Try canceling any current transition, then retry
 		auto OnCanceled = [this, InProtocolOptions, StateRange, CompleteDelegate](UGameFeaturePluginStateMachine* Machine) mutable

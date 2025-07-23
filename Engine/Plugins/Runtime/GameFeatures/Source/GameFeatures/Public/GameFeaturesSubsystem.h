@@ -11,7 +11,11 @@
 
 #define UE_API GAMEFEATURES_API
 
-namespace UE::GameFeatures { struct FResult; }
+namespace UE::GameFeatures
+{
+	class FPackageLoadTracker;
+	struct FResult;
+}
 
 class UGameFeaturePluginStateMachine;
 class IGameFeatureStateChangeObserver;
@@ -911,6 +915,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGameFeaturesProjectPolicies> GameSpecificPolicies;
+
+	TUniquePtr<class UE::GameFeatures::FPackageLoadTracker> PackageLoadTracker;
 
 #if WITH_EDITOR
 	// When we decide not to mount a plugin, we can store an explanation here so that if we later attempt to load an asset from it we can tell the user why it's not available

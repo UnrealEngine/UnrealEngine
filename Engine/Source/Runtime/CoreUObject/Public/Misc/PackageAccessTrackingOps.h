@@ -15,11 +15,13 @@ namespace PackageAccessTrackingOps
 	extern COREUOBJECT_API FName NAME_Save;
 	extern COREUOBJECT_API FName NAME_CreateDefaultObject;
 	extern COREUOBJECT_API FName NAME_CookerBuildObject;
+
 	/**
-	 * A global-scope operation suck as AssetRegistry tick is occurring on the current thread inside of another scope,
-	 * and the references made during this operation should not be associated with the previous scope.
+	 * A global-scope operation started as AssetRegistry tick is occurring on the current thread inside of another
+	 * scope, and the references made during this operation should not be associated with the previous scope.
 	 */
 	extern COREUOBJECT_API FName NAME_ResetContext;
+
 	/**
 	 * A debug-only scope that is used to find global-scope operations. Any accesses made when a NoAccessExpected
 	 * scope is on top of the context stack will log a warning. To resolve the warning either the NoAccessExpected

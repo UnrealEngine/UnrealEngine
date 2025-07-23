@@ -4,13 +4,10 @@
 
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
-#include "Misc/PackageName.h"
 #include "UObject/NameTypes.h"
-#include "UObject/ObjectHandle.h"
-#include "UObject/Package.h"
+#include "UObject/ObjectHandleDefines.h"
 
 class ITargetPlatform;
-class UPackage;
 
 #define UE_WITH_PACKAGE_ACCESS_TRACKING UE_WITH_OBJECT_HANDLE_TRACKING
 
@@ -39,8 +36,8 @@ class UPackage;
 /**
  * Specify that within the current scope, dereferenced TObjectPtrs cause a dependency on the specified
  * ResultProjection of the dereferenced object and package, instead of the outer scope's projection or the default
- * projection of UE::CooK::ResultProjection::All. ProjectionName must be either one of the generic terms provided
- * in UE::Cook::ResultProjection or it must be a name declared as a resultprojection by one of the objects in
+ * projection of UE::Cook::ResultProjection::All. ProjectionName must be either one of the generic terms provided
+ * in UE::Cook::ResultProjection or it must be a name declared as a result projection by one of the objects in
  * the target package.
  */
 #define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName) \
@@ -60,6 +57,7 @@ namespace PackageAccessTracking_Private
 		/** Standard constructor; sets variables from DirectData passed to a FPackageAccessRefScope. */
 		COREUOBJECT_API FTrackedData(FName PackageNameIn, FName InOpName, FName InCookResultProjection,
 			const ITargetPlatform* InTargetPlatform, const UObject* InObject);
+
 		/** Accumulating constructor; sets new AccumulatedData by combining DirectData with Outer's AccumulatedData. */
 		COREUOBJECT_API FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumulatedData);
 
@@ -106,3 +104,9 @@ namespace PackageAccessTracking_Private
 	};
 };
 #endif // UE_WITH_PACKAGE_ACCESS_TRACKING
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Misc/PackageName.h"
+#include "UObject/ObjectHandle.h"
+#include "UObject/Package.h"
+#endif

@@ -526,6 +526,25 @@ namespace UE::GameFeatures
 
 	using FBroadcastingOnDestinationStateReached = TBroadcastingCallback<FDestinationGameFeaturePluginState::FOnDestinationStateReached>;
 	using FBroadcastingOnTransitionCanceled = TBroadcastingCallback<FGameFeaturePluginStateMachineProperties::FOnTransitionCanceled>;
+
+	static FName GetStateName(EGameFeaturePluginState State)
+	{
+		switch (State)
+		{
+			#define X(inEnum, inText) \
+				case EGameFeaturePluginState::inEnum: \
+				{ \
+					static const FName Name_##inEnum = FName(TEXT("GFP_") #inEnum); \
+					return Name_##inEnum; \
+				}
+
+			GAME_FEATURE_PLUGIN_STATE_LIST(X)
+
+			#undef X
+		}
+
+		return FName(TEXT("Unknown"));
+	};
 }
 
 void FGameFeaturePluginStateStatus::SetTransition(EGameFeaturePluginState InTransitionToState)
@@ -693,7 +712,7 @@ bool FGameFeaturePluginState::AllowIniLoading() const
 	{
 	case (EGameFeaturePluginProtocol::InstallBundle):
 	{
-		//InstallBundleProtocol's have a MetaData that controlls if INI loading is allowed
+		//InstallBundleProtocol's have a MetaData that controls if INI loading is allowed
 		//The protocol default is not to allow INI loading since the source is likely untrusted
 		return StateProperties.ProtocolOptions.GetSubtype<FInstallBundlePluginProtocolOptions>().bAllowIniLoading;
 	}
@@ -4432,6 +4451,10 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 
 		FGameFeaturePluginStateStatus StateStatus;
 		{
+			const FGameFeaturePluginStateMachineProperties& Props = AllStates[CurrentState]->StateProperties;
+			FName LoaderName = Props.GameFeatureData ? Props.GameFeatureData->GetPackage()->GetFName() : FName(Props.PluginName);
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(LoaderName, UE::GameFeatures::GetStateName(CurrentState));
+
 			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_UpdateState);
 			AllStates[CurrentState]->UpdateState(StateStatus);
 		}
@@ -4452,6 +4475,11 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 			CurrentStateInfo = FGameFeaturePluginStateInfo(StateStatus.TransitionToState);
 			CurrentState = StateStatus.TransitionToState;
 			check(CurrentState != EGameFeaturePluginState::MAX);
+
+			const FGameFeaturePluginStateMachineProperties& Props = AllStates[CurrentState]->StateProperties;
+			FName LoaderName = Props.GameFeatureData ? Props.GameFeatureData->GetPackage()->GetFName() : FName(Props.PluginName);
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(LoaderName, UE::GameFeatures::GetStateName(CurrentState));
+
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_BeginState);
 				CheckAddBatchingRequestForCurrentState();
