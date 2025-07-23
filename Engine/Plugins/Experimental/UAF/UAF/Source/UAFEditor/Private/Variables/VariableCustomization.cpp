@@ -20,6 +20,10 @@
 namespace UE::UAF::Editor
 {
 
+FVariableCustomization::FVariableCustomization() : DefaultCategoryName(LOCTEXT("DefaultCategoryLabel", "Default").ToString())
+{
+}
+
 void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {	
 	TArray<TWeakObjectPtr<UObject>> Objects;
@@ -233,6 +237,11 @@ bool FVariableCustomization::OnVerifyCategoryName(const FText& InText, FText& Ou
 		OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
 		return false;
 	}
+	else if (InText.ToString() == DefaultCategoryName)
+	{
+		OutErrorMessage = LOCTEXT("CategoryDefault", "Cannot add a category with name 'Default'.");
+		return false;
+	}
 	return true;
 }
 
@@ -261,6 +270,8 @@ void FVariableCustomization::PopulateCategories()
 			return MakeShared<FText>(FText::FromString(InCategory));
 		});
 	}
+	
+	Categories.Add(MakeShared<FText>(FText::FromString(DefaultCategoryName)));
 }
 
 void FVariableCustomization::SetCategory(const FString& CategoryName)
@@ -269,7 +280,8 @@ void FVariableCustomization::SetCategory(const FString& CategoryName)
 	{
 		if(UAnimNextVariableEntry* PinnedVariable = Cast<UAnimNextVariableEntry>(WeakVariable.Get()))
 		{
-			PinnedVariable->SetVariableCategory(CategoryName);
+			const FString NewCategoryName = CategoryName == DefaultCategoryName ? TEXT("") : CategoryName;
+			PinnedVariable->SetVariableCategory(NewCategoryName);
 		}
 	}
 	

@@ -17,6 +17,8 @@ struct FVariablesOutlinerCategoryItem : ISceneOutlinerTreeItem
 	{
 		UAnimNextRigVMAsset* InOwner;
 		FStringView InCategoryName;
+		FStringView InParentCategoryName;
+		FStringView InCategoryPath;
 	};
 
 	FVariablesOutlinerCategoryItem(const FItemData& InItemData);
@@ -38,6 +40,8 @@ struct FVariablesOutlinerCategoryItem : ISceneOutlinerTreeItem
 	
 	TWeakObjectPtr<UAnimNextRigVMAsset> WeakOwner;
 	FString CategoryName;
+	FString ParentCategoryName;
+	FString CategoryPath;
 	int32 SortValue = 0;
 };
 

@@ -15,6 +15,9 @@ namespace UE::UAF::Editor
 
 class FVariableCustomization : public IDetailCustomization
 {
+public:	
+	FVariableCustomization();
+
 private:
 	/** Called when details should be customized */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
@@ -42,6 +45,8 @@ private:
 
 	TArray<TWeakObjectPtr<UAnimNextVariableEntry>> Variables;
 	TWeakObjectPtr<UAnimNextRigVMAsset> OuterRigVMAsset;
+
+	FString DefaultCategoryName;
 };
 
 }

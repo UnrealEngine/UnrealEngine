@@ -118,9 +118,9 @@ class SVariablesOutlinerCategoryLabel : FSceneOutlinerCommonLabelData, public SC
 						check(NewVariableEntry);
 						
 						// Only add if not already part of category
-						if (NewVariableEntry->GetVariableCategory() != CategoryItem->CategoryName)
+						if (NewVariableEntry->GetVariableCategory() != CategoryItem->CategoryPath)
 						{
-							NewVariableEntry->SetVariableCategory(CategoryItem->CategoryName);							
+							NewVariableEntry->SetVariableCategory(CategoryItem->CategoryPath);
 						}
 					}
 				}
@@ -251,7 +251,7 @@ class SVariablesOutlinerCategoryLabel : FSceneOutlinerCommonLabelData, public SC
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
 };
 
-FVariablesOutlinerCategoryItem::FVariablesOutlinerCategoryItem(const FItemData& InItemData) : ISceneOutlinerTreeItem(FVariablesOutlinerCategoryItem::Type), WeakOwner(InItemData.InOwner), CategoryName(InItemData.InCategoryName)
+FVariablesOutlinerCategoryItem::FVariablesOutlinerCategoryItem(const FItemData& InItemData) : ISceneOutlinerTreeItem(FVariablesOutlinerCategoryItem::Type), WeakOwner(InItemData.InOwner), CategoryName(InItemData.InCategoryName), ParentCategoryName(InItemData.InParentCategoryName), CategoryPath(InItemData.InCategoryPath)
 {
 }
 
@@ -264,7 +264,7 @@ FSceneOutlinerTreeItemID FVariablesOutlinerCategoryItem::GetID() const
 {
 	UAnimNextRigVMAsset* Owner = WeakOwner.Get();
 	const FSoftObjectPath OwnerPath = Owner;
-	return HashCombine(GetTypeHash(OwnerPath), GetTypeHash(CategoryName));	
+	return HashCombine(GetTypeHash(OwnerPath), GetTypeHash(CategoryPath));	
 }
 
 FString FVariablesOutlinerCategoryItem::GetDisplayString() const
