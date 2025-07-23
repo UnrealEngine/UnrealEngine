@@ -9,7 +9,7 @@
 #if defined(__clang__)
 
 // Code analysis features
-#if defined( __clang_analyzer__ )
+#if defined( __clang_analyzer__ ) || defined( PVS_STUDIO )
 	#define USING_CODE_ANALYSIS 1
 #else
 	#define USING_CODE_ANALYSIS 0
@@ -39,6 +39,9 @@
 //
 
 #if USING_CODE_ANALYSIS
+
+	// If enabled, add in settings for PVS-Studio Analysis
+	#include "Analysis/PvsStudioCodeAnalysis.h"
 
 	// A fake function marked with noreturn that acts as a marker for CA_ASSUME to ensure the
 	// static analyzer doesn't take an analysis path that is assumed not to be navigable.
