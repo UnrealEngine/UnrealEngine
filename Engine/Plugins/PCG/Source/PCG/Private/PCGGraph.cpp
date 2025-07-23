@@ -2293,6 +2293,12 @@ FString UPCGGraph::GetGraphDescriptionJson() const
 			// - Type
 			JsonObject->SetStringField(TEXT("Type"), StaticEnum<EPropertyBagPropertyType>()->GetDisplayValueAsText(PropertyDesc.ValueType).ToString());
 
+			// - Description
+			if (PropertyDesc.CachedProperty->HasMetaData(TEXT("ToolTip")))
+			{
+				JsonObject->SetStringField(TEXT("Description"), PropertyDesc.CachedProperty->GetMetaData(TEXT("ToolTip")));
+			}
+
 			// - Value
 			auto SetJson = [&JsonObject]<typename T>(const T& Value) -> bool
 			{
