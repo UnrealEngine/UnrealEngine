@@ -354,7 +354,7 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 	LatticeDeformerState->bHasRequestedRefresh = true;
 }
 
-void FCurveEditorLatticeTool::OnUndoCommandAppended(const CurveEditor::FCurveEditorCommandChange& InCommand)
+void FCurveEditorLatticeTool::OnUndoCommandAppended()
 {
 	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{

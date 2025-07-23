@@ -200,7 +200,7 @@ private:
 	/** Regenerates the lattice. */
 	void OnCurvePanelRebuilt() { RecomputeLatticeGrid(ELatticeUpdateFlags::NoTransaction); }
 	/** Handles selection transactional changes: updates the lattice shape change in the same transaction. */
-	void OnUndoCommandAppended(const CurveEditor::FCurveEditorCommandChange& InCommand);
+	void OnUndoCommandAppended();
 	/**  */
 	void OnTransactionStateChanged(const FTransactionContext& TransactionContext, ETransactionStateEventType TransactionStateEvent);
 	

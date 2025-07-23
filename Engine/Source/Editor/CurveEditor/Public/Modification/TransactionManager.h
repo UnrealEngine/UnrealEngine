@@ -33,7 +33,7 @@ public:
 	 */
 	UE_API void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommandAppended, const FCurveEditorCommandChange&);
+	DECLARE_MULTICAST_DELEGATE(FOnCommandAppended);
 	/** Invoked after a command has been appended to the undo stack. */
 	FOnCommandAppended& OnCommandAppended() { return OnCommandAppendedDelegate; }
 
