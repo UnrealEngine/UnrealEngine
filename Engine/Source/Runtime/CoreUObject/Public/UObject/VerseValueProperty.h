@@ -178,7 +178,7 @@ private:
 	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) override;
 };
 
-COREUOBJECT_API inline bool IsVerseProperty(const FProperty* Property)
+inline bool IsVerseProperty(const FProperty* Property)
 {
 	return Property->IsA<FVRestValueProperty>() || Property->IsA<FVValueProperty>() || Property->IsA<FVCellProperty>();
 }

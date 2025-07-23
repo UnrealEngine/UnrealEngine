@@ -394,27 +394,27 @@ namespace UE
 			 * Class to get/set an attribute of the storage.
 			 */
 			template<typename T>
-			class INTERCHANGECORE_API TAttributeHandle<T, std::enable_if_t<TIsNonEnumType<T>>>
+			class TAttributeHandle<T, std::enable_if_t<TIsNonEnumType<T>>>
 			{
 			public:
-				TAttributeHandle();
+				INTERCHANGECORE_API TAttributeHandle();
 
 				/**
 				* Return true if the storage contains a valid attribute key, or false otherwise. 
 				*/
-				bool IsValid() const;
+				INTERCHANGECORE_API bool IsValid() const;
 			
-				EAttributeStorageResult Get(T& Value) const;
+				INTERCHANGECORE_API EAttributeStorageResult Get(T& Value) const;
 
-				EAttributeStorageResult Set(const T& Value);
+				INTERCHANGECORE_API EAttributeStorageResult Set(const T& Value);
 
-				const FAttributeKey& GetKey() const;
+				INTERCHANGECORE_API const FAttributeKey& GetKey() const;
 
 			protected:
 				class FAttributeStorage* AttributeStorage;
 				FAttributeKey Key;
 			
-				TAttributeHandle(const FAttributeKey& InKey, const FAttributeStorage* InAttributeStorage);
+				INTERCHANGECORE_API TAttributeHandle(const FAttributeKey& InKey, const FAttributeStorage* InAttributeStorage);
 
 				friend FAttributeStorage;
 			};
@@ -481,7 +481,7 @@ namespace UE
 				friend FAttributeStorage;
 			};
 
-			INTERCHANGECORE_API FAttributeStorage() = default;
+			FAttributeStorage() = default;
 
 			INTERCHANGECORE_API FAttributeStorage(const FAttributeStorage& Other);
 
