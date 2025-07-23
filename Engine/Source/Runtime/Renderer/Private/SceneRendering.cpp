@@ -3017,6 +3017,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		ViewInfo->bDisableQuerySubmissions = true;
 		ViewInfo->bIgnoreExistingQueries = true;
 		ViewInfo->CustomRenderPass = CustomRenderPass;
+		ViewInfo->ViewRect = ViewInfo->UnscaledViewRect;
+		ViewInfo->ViewRectWithSecondaryViews = ViewInfo->UnscaledViewRect;
 		CustomRenderPass->Views.Add(ViewInfo);
 
 		NumAdditionalViews++;
