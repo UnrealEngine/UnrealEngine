@@ -239,9 +239,8 @@ uint32 FRigVMRegistry_NoLock::GetHashForProperty_NoLock(const FProperty* InPrope
 {
 	uint32 Hash = GetTypeHash(InProperty->GetName());
 
-	FString ExtendedCPPType;
-	const FString CPPType = InProperty->GetCPPType(&ExtendedCPPType);
-	Hash = HashCombine(Hash, GetTypeHash(CPPType + ExtendedCPPType));
+	const FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
+	Hash = HashCombine(Hash, GetTypeHash(CPPType));
 	
 	if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
 	{
