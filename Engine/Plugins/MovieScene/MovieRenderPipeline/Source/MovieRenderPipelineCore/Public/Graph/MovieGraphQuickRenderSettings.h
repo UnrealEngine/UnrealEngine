@@ -157,9 +157,9 @@ public:
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
 	
 	/**
-	 * For sequence-centric modes (like "Current Sequence"), if this override is set, this sequence will be used instead of the level sequence that's
-	 * active in Sequencer. In UI-based Quick Render, this property is never set directly because Sequencer is always used. However, for scripting
-	 * purposes, there may be cases where Sequencer is not open, and a specific level sequence needs to be used.
+	 * If this override is set, this sequence will be used instead of the level sequence that's active in Sequencer. In UI-based Quick Render, this
+	 * property is never set directly because Sequencer is always used. However, for scripting purposes, there may be cases where Sequencer is not
+	 * open, and a specific level sequence needs to be used.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
 	TSoftObjectPtr<class ULevelSequence> LevelSequenceOverride = nullptr;
