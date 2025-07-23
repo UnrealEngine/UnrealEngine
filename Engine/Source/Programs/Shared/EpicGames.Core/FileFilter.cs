@@ -301,7 +301,7 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="path">Path to process</param>
 		/// <returns>Normalized path</returns>
-		static string NormalizePath(string path)
+		public static string NormalizePath(string path)
 		{
 			Match match = Regex.Match(path, @"^\\\\[^\\/]+\\[^\\/]+");
 			if (match.Success)
