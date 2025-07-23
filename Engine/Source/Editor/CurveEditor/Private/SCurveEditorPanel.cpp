@@ -67,7 +67,7 @@
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
 #include "Misc/ResizeParamUtils.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -1047,7 +1047,7 @@ EVisibility SCurveEditorPanel::GetSplitterVisibility() const
 void SCurveEditorPanel::SetKeyAttributes(FKeyAttributes KeyAttributes, FText Description)
 {
 	using namespace UE::CurveEditor;
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(GetCurveEditor(), ECurveChangeFlags::KeyAttributes).TrackSelectedCurves(),
 		Description
 		);
@@ -1064,7 +1064,7 @@ void SCurveEditorPanel::SetKeyAttributes(FKeyAttributes KeyAttributes, FText Des
 void SCurveEditorPanel::SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description)
 {
 	using namespace UE::CurveEditor;
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::CurveAttributes).TrackSelectedCurves(),
 		Description
 		);
@@ -1082,7 +1082,7 @@ void SCurveEditorPanel::ToggleWeightedTangents()
 {
 	using namespace UE::CurveEditor;
 	const TMap<FCurveModelID, FKeyHandleSet>& Selection = CurveEditor->GetSelection().GetAll();
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(CurveEditor, Selection, ECurveChangeFlags::KeyAttributes),
 		LOCTEXT("ToggleWeightedTangents_Transaction", "Toggle Weighted Tangents")
 		);

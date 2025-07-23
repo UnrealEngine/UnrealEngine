@@ -8,7 +8,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/UniquePtr.h"
 
 #include <type_traits>
@@ -55,7 +55,7 @@ private:
 	const TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr;
 	
 	/** Active during a blend operation. */
-	TOptional<CurveEditor::FScopedKeyChange> InProgressTransaction;
+	TOptional<CurveEditor::FScopedCurveChange> InProgressTransaction;
 };
 }
 

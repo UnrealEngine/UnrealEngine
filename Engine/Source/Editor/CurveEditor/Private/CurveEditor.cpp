@@ -60,7 +60,7 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -1289,7 +1289,7 @@ void FCurveEditor::FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArr
 void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 {
 	using namespace UE::CurveEditor;
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes),
 		LOCTEXT("FlipCurve", "Flip Curve")
 		);
@@ -1549,7 +1549,7 @@ void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
 {
 	using namespace UE::CurveEditor;
 	// FScopedKeyChange won't generate any transaction if no tangents are changed
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
 		LOCTEXT("MatchTangents", "Match Tangents")
 		);
@@ -1850,7 +1850,7 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 	const FScopedTransaction Transaction(LOCTEXT("PasteKeys", "Paste Keys")); // Selection and key change should be part of same undo / redo op.
 	const FScopedSelectionChange SelectionChange(SharedThis(this));
 	constexpr ECurveChangeFlags Flags = ECurveChangeFlags::AddKeys | ECurveChangeFlags::RemoveKeys | ECurveChangeFlags::KeyAttributes;
-	const FScopedKeyChange KeyChange(FCurvesSnapshotBuilder(SharedThis(this), TargetCurves, Flags));
+	const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(SharedThis(this), TargetCurves, Flags));
 	Selection.Clear();
 
 	// Two simple cases, 1 to 1 and 1 to many.
@@ -1984,7 +1984,7 @@ void FCurveEditor::DeleteSelection()
 	
 	const FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys"));
 	const FScopedSelectionChange SelectionChange(SharedThis(this));
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::RemoveKeys).TrackSelectedCurves()
 		);
 	
@@ -2010,7 +2010,7 @@ void FCurveEditor::FlattenSelection()
 {
 	using namespace UE::CurveEditor;
 	// FScopedKeyChange won't generate any transaction if no tangents are changed
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
 		LOCTEXT("FlattenTangents", "Flatten Tangents")
 		);
@@ -2093,7 +2093,7 @@ void FCurveEditor::StraightenSelection()
 {
 	using namespace UE::CurveEditor;
 	// FScopedKeyChange won't generate any transaction if no tangents are changed
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), CurveData, ECurveChangeFlags::KeyAttributes),
 		LOCTEXT("StraightenTangents", "Straighten Tangents")
 		);
@@ -2148,7 +2148,7 @@ void FCurveEditor::SmartSnapSelection()
 	using namespace UE::CurveEditor;
 	const FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap")); // Selection and key change should be part of same undo / redo op.
 	const FScopedSelectionChange SelectionChange(SharedThis(this));
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), ECurveChangeFlags::MoveKeys | ECurveChangeFlags::RemoveKeys).TrackSelectedCurves()
 		);
 	
@@ -2359,7 +2359,7 @@ bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToAppl
 {
 	using namespace UE::CurveEditor;
 	// Fyi, FScopedKeyChange won't make any entry in the Undo/Redo buffer if nothing was changed.
-	const FScopedKeyChange KeyChange(
+	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), InCurvesToApplyTo),
 		bSwapBufferCurves ? LOCTEXT("SwapBufferedCurves", "Swap Buffered Curves") : LOCTEXT("ApplyBufferedCurves", "Apply Buffered Curves")
 		);

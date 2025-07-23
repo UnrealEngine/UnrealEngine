@@ -10,7 +10,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 
 class FCurveEditor;
 struct FCurveEditorScreenSpace;
@@ -140,5 +140,5 @@ private:
 	TArray<FKeyData> KeysByCurve;
 	
 	/** Transacts the keys' tangents. */
-	TOptional<UE::CurveEditor::FScopedKeyChange> ScopedKeyChange;
+	TOptional<UE::CurveEditor::FScopedCurveChange> ScopedKeyChange;
 };

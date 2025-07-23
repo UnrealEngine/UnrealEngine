@@ -1626,7 +1626,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 			{
 				FScopedTransaction Transaction(LOCTEXT("InsertKey", "Insert Key")); // Selection and key change should be part of same undo / redo op.
 				const FScopedSelectionChange SelectionChange(CurveEditor);
-				const FScopedKeyChange KeyChange(
+				const FScopedCurveChange KeyChange(
 					FCurvesSnapshotBuilder(CurveEditor, *HoveredCurve, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::AddKeys)
 					);
 
@@ -2121,7 +2121,7 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 
 	FScopedTransaction Transaction(LOCTEXT("AddKeyAtTime", "Add Key")); // Selection and key change should be part of same undo / redo op.
 	FScopedSelectionChange SelectionChange(WeakCurveEditor);
-	FScopedKeyChange KeyChange(
+	FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(WeakCurveEditor, ToCurves, ECurveChangeFlags::AddKeys)
 		);
 	

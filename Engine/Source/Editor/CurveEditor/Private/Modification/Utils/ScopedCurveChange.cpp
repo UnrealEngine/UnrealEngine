@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 
 #include "CurveEditor.h"
 #include "CurveModel.h"
@@ -23,7 +23,7 @@ static TAutoConsoleVariable<bool> CVarLogUndoKeyChangeSize(
 	TEXT("Whenever a key change is made, whether to log debug info (time spent diffing, bytes used for the diff, the final bytes on undo stack size).")
 	);
 
-FScopedKeyChange::FScopedKeyChange(
+FScopedCurveChange::FScopedCurveChange(
 	TWeakPtr<FCurveEditor> InCurveEditor, FCurveChangeDiff InKeyChangeDiff, const FText& InDescription, EScopedKeyChangeFlags InFlags
 	)
 	: FScopedChangeBase(MoveTemp(InCurveEditor), InDescription.IsEmpty() ? NSLOCTEXT("CurveEditor", "ChangeKeys", "Change Keys") : InDescription)
@@ -31,17 +31,17 @@ FScopedKeyChange::FScopedKeyChange(
 	, Flags(InFlags)
 {}
 
-FScopedKeyChange::FScopedKeyChange(
+FScopedCurveChange::FScopedCurveChange(
 	FCurvesSnapshotBuilder InDataToDiff, const FText& InDescription, EScopedKeyChangeFlags InFlags
 	)
-	: FScopedKeyChange(
+	: FScopedCurveChange(
 		InDataToDiff.WeakCurveEditor,
 		FCurveChangeDiff(InDataToDiff.WeakCurveEditor, MoveTemp(InDataToDiff.Snapshot), InDataToDiff.CapturedDataFlags),
 		InDescription, InFlags
 		)
 {}
 
-FScopedKeyChange::~FScopedKeyChange()
+FScopedCurveChange::~FScopedCurveChange()
 {
 	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
 	if (!CurveEditorPin)

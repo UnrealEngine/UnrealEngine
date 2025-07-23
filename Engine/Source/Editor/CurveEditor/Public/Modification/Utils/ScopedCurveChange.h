@@ -26,8 +26,8 @@ ENUM_CLASS_FLAGS(EScopedKeyChangeFlags);
 enum class ETrackedCurves : uint8 { All, Selected };
 	
 /**
- * Starts a transaction: When the scope ends, checks whether keys were added, removed, moved, or its key attributes edited.
- * The changes are added as an undo-able action.
+ * Detects changes made to the curves specified on construction and adds it as an undo-able action.
+ * When the scope ends, checks whether keys were added, removed, moved, or its attributes (FKeyAttributes or FCurveAttributes) were edited.
  *
  * ========== Performance ==========
  * This class exists for convenience, faster iteration times, and more concise code but introduces overhead by temporarily buffering the curves.
@@ -69,7 +69,7 @@ enum class ETrackedCurves : uint8 { All, Selected };
  * Redo would no longer work: as FSelectionChangeCommand would add the FKeyHandle to the selection first, the selection code would defensively check
  * that a key exists first and reject the function call as the key has not yet been added to the curve model.
  */
-class FScopedKeyChange : public FScopedChangeBase
+class FScopedCurveChange : public FScopedChangeBase
 {
 public:
 	
@@ -79,15 +79,15 @@ public:
 	 * @param InDescription Optional description that will be used for the transaction title. This title does not matter if you have a surrounding FScopedTransaction.
 	 * @param InFlags Extra flags to affect the behaviour of the change
 	 */
-	[[nodiscard]] CURVEEDITOR_API explicit FScopedKeyChange(
+	[[nodiscard]] CURVEEDITOR_API explicit FScopedCurveChange(
 		TWeakPtr<FCurveEditor> InCurveEditor, FCurveChangeDiff InKeyChangeDiff, const FText& InDescription, EScopedKeyChangeFlags InFlags
 		);
 	
-	[[nodiscard]] CURVEEDITOR_API explicit FScopedKeyChange(
+	[[nodiscard]] CURVEEDITOR_API explicit FScopedCurveChange(
 		FCurvesSnapshotBuilder InDataToDiff, const FText& InDescription = FText::GetEmpty(), EScopedKeyChangeFlags InFlags = EScopedKeyChangeFlags::Default
 		);
 
-	CURVEEDITOR_API ~FScopedKeyChange();
+	CURVEEDITOR_API ~FScopedCurveChange();
 
 private:
 	

@@ -16,7 +16,7 @@
 #include "Misc/LatticeDrawUtils.h"
 #include "PerCurveLatticeData.h"
 #include "ScopedTransaction.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealType.h"
 
@@ -141,7 +141,7 @@ private:
 		/** This transaction is active for the duration of the drag. */
 		TUniquePtr<FScopedTransaction> Transaction;
 		/** Transactions the key changes */
-		TUniquePtr<CurveEditor::FScopedKeyChange> KeyChange;
+		TUniquePtr<CurveEditor::FScopedCurveChange> KeyChange;
 		
 		/** Adjust tangents while dragging on an edge.*/
 		TMap<FCurveModelID, FLatticeEdgeTangentsMirrorOp> EdgeTangentMirroringOps;
@@ -157,7 +157,7 @@ private:
 			, KeyChange([InCurveEditor]
 			{
 				using namespace UE::CurveEditor;
-				return MakeUnique<FScopedKeyChange>(
+				return MakeUnique<FScopedCurveChange>(
 					FCurvesSnapshotBuilder(InCurveEditor, ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes).TrackSelectedCurves()
 					);
 			}())

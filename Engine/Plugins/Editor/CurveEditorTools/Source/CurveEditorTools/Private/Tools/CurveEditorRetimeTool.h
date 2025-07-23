@@ -6,7 +6,7 @@
 #include "Framework/DelayedDrag.h"
 #include "CurveDataAbstraction.h"
 #include "CurveEditorSelection.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "ScopedTransaction.h"
 #include "CurveEditorRetimeTool.generated.h"
 
@@ -109,7 +109,7 @@ private:
 	struct FTransaction
 	{
 		FScopedTransaction Transaction;
-		UE::CurveEditor::FScopedKeyChange KeyChange;
+		UE::CurveEditor::FScopedCurveChange KeyChange;
 
 		explicit FTransaction(TWeakPtr<FCurveEditor> InCurveEditor, const FText& Description)
 			: Transaction(Description)

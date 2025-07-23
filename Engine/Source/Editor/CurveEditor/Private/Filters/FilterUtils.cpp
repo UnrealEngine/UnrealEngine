@@ -6,7 +6,7 @@
 #include "Modification/Utils/ScopedSelectionChange.h"
 
 #include "Containers/Map.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::CurveEditor::FilterUtils
@@ -26,7 +26,7 @@ namespace UE::CurveEditor::FilterUtils
 		
 		TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
 		{
-			const FScopedKeyChange KeyChange(FCurvesSnapshotBuilder(InCurveEditor, InSelectedKeys));
+			const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(InCurveEditor, InSelectedKeys));
 			InFilter.ApplyFilter(InCurveEditor, InSelectedKeys, OutKeysToSelect);
 		}
 		

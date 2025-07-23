@@ -11,7 +11,7 @@
 #include "Algo/MaxElement.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
 #include "Modification/Keys/CurvesSnapshotBuilder.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorMultiScaleTool)
 
@@ -387,7 +387,7 @@ void FCurveEditorMultiScaleTool::OnDragStart()
 	}
 
 	using namespace UE::CurveEditor;
-	ActiveTransaction = MakeUnique<FScopedKeyChange>(
+	ActiveTransaction = MakeUnique<FScopedCurveChange>(
 		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves(),
 		LOCTEXT("CurveEditorMultiScaleToolTransaction", "Multi Scale Key(s)")
 		);

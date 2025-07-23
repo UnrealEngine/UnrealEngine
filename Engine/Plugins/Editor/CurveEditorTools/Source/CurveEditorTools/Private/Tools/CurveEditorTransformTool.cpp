@@ -787,7 +787,7 @@ void FCurveEditorTransformTool::OnDragStart()
 	}
 
 	using namespace UE::CurveEditor;
-	ActiveTransaction = MakeUnique<FScopedKeyChange>(
+	ActiveTransaction = MakeUnique<FScopedCurveChange>(
 		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves(),
 		LOCTEXT("CurveEditorTransformToolTransaction", "Transform Key(s)")
 		);

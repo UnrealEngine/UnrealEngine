@@ -121,7 +121,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 			if (HoverState.HoveredCell)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlipCurves", "Flip curves"));
-				const FScopedKeyChange KeyChange(
+				const FScopedCurveChange KeyChange(
 					FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
 					);
 				UndoObject->Modify();
@@ -133,7 +133,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 			if (HoverState.HoveredEdge)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlattenCurves", "Flatten curves"));
-				const FScopedKeyChange KeyChange(
+				const FScopedCurveChange KeyChange(
 					FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
 					);
 				UndoObject->Modify();

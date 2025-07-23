@@ -17,7 +17,7 @@
 #include "Misc/AssertionMacros.h"
 #include "SCurveEditorView.h"
 #include "ScopedTransaction.h"
-#include "Modification/Utils/ScopedKeyChange.h"
+#include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
