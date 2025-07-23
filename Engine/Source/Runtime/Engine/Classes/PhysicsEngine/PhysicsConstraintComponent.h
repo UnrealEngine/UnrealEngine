@@ -8,6 +8,10 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsConstraintComponent.generated.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 class AActor;
 class UPrimitiveComponent;
 struct FBodyInstance;
@@ -74,7 +78,7 @@ public:
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #endif
 	//End UObject interface
@@ -88,6 +92,15 @@ public:
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void InitializeComponent() override;
 	//End ActorComponent interface
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+	ENGINE_API void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr);
+	ENGINE_API bool HasValidPhysicsState() const;
+#endif
+
+	UFUNCTION()
+	ENGINE_API void ReInitConstraintAndApplyPhysicsState(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
 
 	//~ Begin SceneComponent Interface
 #if WITH_EDITOR
@@ -423,5 +436,14 @@ private:
 
 	/** Wrapper that calls our constraint plasticity delegate */
 	ENGINE_API void OnPlasticDeformationWrapper(int32 ConstraintIndex);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool CanReInitConstraintAndApplyPhysicsState() const;
+
+	void MigratePhysicsState(FArchive& Ar);
+	
+	ENGINE_API bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
+
+	void CheckAndUnbindPhysicsStateDelegates();
+#endif
 };
 

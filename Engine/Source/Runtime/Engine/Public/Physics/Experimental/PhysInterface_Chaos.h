@@ -29,6 +29,7 @@ struct FAngularDriveConstraint;
 
 
 class AWorldSettings;
+class UPhysicsConstraintComponent;
 
 class FPhysInterface_Chaos : public FGenericPhysicsInterface, public FChaosEngineInterface
 {
@@ -47,7 +48,7 @@ public:
 
 	// Actor interface functions
 
-	static ENGINE_API FPhysScene* GetCurrentSceneForComponent(UPrimitiveComponent* InComponent);
+	static ENGINE_API FPhysScene* GetCurrentSceneForComponent(USceneComponent* InComponent);
 
 	static ENGINE_API void FlushScene(FPhysScene* InScene);
 	static ENGINE_API bool IsInScene(const FPhysicsActorHandle& InActorReference);
