@@ -102,7 +102,7 @@ struct FBaseAttenuationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
 	float ConeSphereFalloffDistance;
 
-	/* The custom volume attenuation curve to use. */
+	/* The custom volume attenuation curve to use. Value clamped at 1.0. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= AttenuationDistance)
 	FRuntimeFloatCurve CustomAttenuationCurve;
 
