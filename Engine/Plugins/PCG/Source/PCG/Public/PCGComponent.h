@@ -829,7 +829,7 @@ struct FDynamicTrackedKeyInstanceData
 	TSoftObjectPtr<const UPCGSettings> Settings;
 
 	UPROPERTY()
-	bool bValue;
+	bool bValue = false;
 };
 
 /** Used to store generated resources data during RerunConstructionScripts */
