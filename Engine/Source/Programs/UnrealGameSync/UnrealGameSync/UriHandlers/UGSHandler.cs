@@ -68,5 +68,21 @@ namespace UnrealGameSync
 				return new UriResult() { Success = true, Request = new AutomationRequest(input) };
 			}
 		}
+
+		[UriHandler]
+		public static UriResult RunCustomTool(string toolName, string args)
+		{
+			using (MemoryStream inputDataStream = new MemoryStream())
+			{
+				using (BinaryWriter writer = new BinaryWriter(inputDataStream))
+				{
+					writer.Write(toolName);
+					writer.Write(args);
+				}
+				AutomationRequestInput input = new AutomationRequestInput(AutomationRequestType.RunCustomTool, inputDataStream.GetBuffer());
+
+				return new UriResult() { Success = true, Request = new AutomationRequest(input) };
+			}
+		}
 	}
 }

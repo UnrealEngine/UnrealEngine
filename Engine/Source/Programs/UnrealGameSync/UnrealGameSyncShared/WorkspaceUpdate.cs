@@ -15,10 +15,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.OIDC;
 using EpicGames.Perforce;
 using EpicGames.ProjectStore;
-using Google.Protobuf.WellKnownTypes;
 using Microsoft.Build.Evaluation;
 using Microsoft.Extensions.Logging;
 

@@ -461,7 +461,7 @@ namespace UnrealGameSync
 			return tool;
 		}
 
-		async Task RunCommandAsync(string toolName, string command, CancellationToken cancellationToken)
+		public async Task RunCommandAsync(string toolName, string command, CancellationToken cancellationToken)
 		{
 			DirectoryReference toolPath = GetToolPathInternal(toolName);
 

@@ -21,6 +21,7 @@ namespace UnrealGameSync
 		OpenProject = 2,
 		ExecCommand = 3,
 		OpenIssue = 4,
+		RunCustomTool = 5,
 	}
 
 	class AutomationRequestInput
