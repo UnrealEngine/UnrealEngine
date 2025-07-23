@@ -120,7 +120,7 @@ void FShaderDiagnosticRemapper::Remap(FShaderCompilerError& Diagnostic) const
 		// Parse the line number from the message and record start and end indices
 		// Code assumes that the next integral number found in the message string after the filename is always line number
 		int32 LineNumberStart = FilenameIndex + GetPreprocessConstants().FilenameSentinel.Len();
-		while (!FChar::IsDigit(OriginalMessage[LineNumberStart]))
+		while (LineNumberStart < OriginalMessage.Len() && !FChar::IsDigit(OriginalMessage[LineNumberStart]))
 		{
 			++LineNumberStart;
 		}
