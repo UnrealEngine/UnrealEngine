@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
 
@@ -23,6 +24,35 @@ THIRD_PARTY_INCLUDES_START
 
 #ifndef RAPIDJSON_ERROR_STRING
 #define RAPIDJSON_ERROR_STRING(x) TEXT(x)
+#endif
+
+// TODO: these cannot be enabled without all includes of rapidjson/document.h being re-directed to RapidJsonIncludes.h
+// which will require fixup in uLangJSON
+
+#if 0 
+#ifndef RAPIDJSON_MALLOC
+#define RAPIDJSON_MALLOC FMemory::Malloc
+#endif
+
+#ifndef RAPIDJSON_REALLOC
+#define RAPIDJSON_REALLOC FMemory::Realloc
+#endif
+
+#ifndef RAPIDJSON_FREE
+#define RAPIDJSON_FREE FMemory::Free
+#endif
+#endif
+
+#if PLATFORM_LITTLE_ENDIAN
+#define RAPIDJSON_ENDIAN RAPIDJSON_LITTLEENDIAN
+#else
+#define RAPIDJSON_ENDIAN RAPIDJSON_BIGENDIAN
+#endif
+
+#if PLATFORM_CPU_ARM_FAMILY
+#define RAPIDJSON_NEON
+#elif PLATFORM_CPU_X86_FAMILY
+#define RAPIDJSON_SSE42
 #endif
 
 #include "rapidjson/rapidjson.h"
