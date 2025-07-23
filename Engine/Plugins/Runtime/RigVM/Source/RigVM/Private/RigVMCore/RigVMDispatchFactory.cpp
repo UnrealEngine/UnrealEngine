@@ -10,6 +10,26 @@
 
 FCriticalSection FRigVMDispatchFactory::GetTemplateMutex;
 
+FName FRigVMDispatchFactory::GetFactoryName() const
+{
+#if WITH_EDITOR
+	// for unit testing we create factories temporarily and they don't
+	// have the factory name / nor factoryname string set
+	if (FactoryName.IsNone())
+	{
+		FactoryName = GetFactoryName(GetScriptStruct());
+	}
+#endif
+	return FactoryName;
+}
+
+FName FRigVMDispatchFactory::GetFactoryName(const UScriptStruct* InFactoryStruct)
+{
+	check(InFactoryStruct);
+	check(InFactoryStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()));
+	return *(DispatchPrefix + InFactoryStruct->GetName());
+}
+
 #if WITH_EDITOR
 
 FName FRigVMDispatchFactory::GetNextAggregateName(const FName& InLastAggregatePinName) const
@@ -34,26 +54,6 @@ FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, 
 		return TrueString;
 	}
 	return FString();
-}
-
-FName FRigVMDispatchFactory::GetFactoryName() const
-{
-#if WITH_EDITOR
-	// for unit testing we create factories temporarily and they don't
-	// have the factory name / nor factoryname string set
-	if (FactoryName.IsNone())
-	{
-		FactoryName = GetFactoryName(GetScriptStruct());
-	}
-#endif
-	return FactoryName;
-}
-
-FName FRigVMDispatchFactory::GetFactoryName(const UScriptStruct* InFactoryStruct)
-{
-	check(InFactoryStruct);
-	check(InFactoryStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()));
-	return *(DispatchPrefix + InFactoryStruct->GetName());
 }
 
 FLinearColor FRigVMDispatchFactory::GetNodeColor() const
