@@ -95,6 +95,8 @@ struct FViewCameraState
 	bool bIsOrthographic = false;
 	/** Is current view a VR view */
 	bool bIsVR = false;
+	/** DPI scale */
+	double DPIScale = 1.0;
 
 	/** @return "right"/horizontal direction in camera plane */
 	FVector Right() const { return Orientation.GetAxisY(); }

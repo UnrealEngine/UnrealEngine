@@ -64,6 +64,8 @@ public:
 	const FMatrix& GetProjectionMatrix() const override { return ViewMatrices.GetProjectionMatrix(); }
 	const FMatrix& GetViewMatrix() const override { return ViewMatrices.GetViewMatrix(); }
 	bool IsPerspectiveProjection() const override { return bIsPerspectiveProjection; }
+	virtual double GetDPIScale() const override { return DPIScale; }
+	void SetDPIScale(const double InDPIScale) { DPIScale = InDPIScale; }
 
 	FVector4 WorldToScreen(const FVector& WorldPoint) const override
 	{
@@ -109,4 +111,5 @@ public:
 
 protected:
 	bool bIsPerspectiveProjection;
+	double DPIScale = 1.0; // Usually set from ViewportClient
 };

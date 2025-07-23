@@ -51,7 +51,7 @@ public:
 		// Note: non-uniform scale is not supported and the X scale element will be used for uniform scaling.
 		FTransform LocalToWorldTransform;
 
-		// Pixel to world scale
+		// Pixel to world scale. To account for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
 		double PixelToWorldScale = 1.0;
 
 		// Interact state, if not equal to none, overrides the element's interact state 
@@ -64,10 +64,10 @@ public:
 		FGizmoElementLineRenderStateAttributes LineRenderState;
 
 		// Initialize state 
-		void Initialize(const FSceneView* InSceneView, FTransform InTransform)
+		void Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale = 1.0)
 		{
 			LocalToWorldTransform = InTransform;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InSceneView, InTransform.GetLocation());
+			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InSceneView, InTransform.GetLocation(), InDPIScale);
 		}
 
 		// Returns the mesh material based on the current interaction state.

@@ -112,7 +112,8 @@ UViewAdjustedStaticMeshGizmoComponent* UE::GizmoRenderingUtil::CreateDefaultMate
 
 float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	const FSceneView* View,
-	const FVector& Location)
+	const FVector& Location,
+	const double InDPIScale)
 {
 	using namespace GizmoRenderingUtilLocals;
 
@@ -122,12 +123,14 @@ float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	}
 
 	UE::GizmoRenderingUtil::FSceneViewWrapper Wrapper(*View);
-	return CalculateLocalPixelToWorldScale(&Wrapper, Location);
+	return CalculateLocalPixelToWorldScale(&Wrapper, Location, true, InDPIScale);
 }
 
 float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	const UE::GizmoRenderingUtil::ISceneViewInterface* View, 
-	const FVector& Location)
+	const FVector& Location,
+	const bool bInWithDPIScale,
+	const TOptional<double>& InDPIScale)
 {
 	using namespace GizmoRenderingUtilLocals;
 
@@ -144,9 +147,19 @@ float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	FVector OffsetPointWorld = Location + OffsetDelta * View->GetViewRight() + OffsetDelta * View->GetViewUp();
 	FVector2D PixelB = WorldToPixelDouble(View, OffsetPointWorld);
 
+	constexpr double MinPixelToWorldScale = UE_SMALL_NUMBER;
+	constexpr double MaxPixelToWorldScale = 100.0; // Arbitrary large value to prevent division by zero or very small scale
+
 	double PixelDeltaSqr = VectorDifferenceSqr(PixelA, PixelB);
 	double WorldDeltaSqr = VectorDifferenceSqr(Location, OffsetPointWorld);
-	return (float)(sqrt(WorldDeltaSqr / PixelDeltaSqr));
+
+	double Result = FMath::Clamp(FMath::Sqrt(WorldDeltaSqr / PixelDeltaSqr), MinPixelToWorldScale, MaxPixelToWorldScale);
+	if (bInWithDPIScale)
+	{
+		Result *= InDPIScale.Get(View->GetDPIScale());
+	}
+
+	return static_cast<float>(Result);
 }
 
 float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(

@@ -542,6 +542,7 @@ public:
 		ViewCameraState.Position = ViewTransform.GetLocation();
 		ViewCameraState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
+		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)
@@ -608,6 +609,7 @@ void UEditorInteractiveToolsContext::Render(const FSceneView* View, FViewport* V
 	if (GizmoViewContext && ViewportClient == EditorModeManager->GetHoveredViewportClient())
 	{
 		GizmoViewContext->ResetFromSceneView(*View);
+		GizmoViewContext->SetDPIScale(ViewportClient->GetDPIScale());
 	}
 
 	// Render Tool and Gizmos

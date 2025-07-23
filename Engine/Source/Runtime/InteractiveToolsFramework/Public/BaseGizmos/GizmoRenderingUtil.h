@@ -33,6 +33,7 @@ namespace UE::GizmoRenderingUtil
 		virtual const FMatrix& GetProjectionMatrix() const = 0;
 		virtual const FMatrix& GetViewMatrix() const = 0;
 		virtual bool IsPerspectiveProjection() const = 0;
+		virtual double GetDPIScale() const = 0;
 	};
 
 	// Wrapper around FSceneView to access it through ISceneViewInterface
@@ -53,6 +54,7 @@ namespace UE::GizmoRenderingUtil
 		virtual const FMatrix& GetProjectionMatrix() const { return View->ViewMatrices.GetProjectionMatrix(); }
 		virtual const FMatrix& GetViewMatrix() const { return View->ViewMatrices.GetViewMatrix(); }
 		virtual bool IsPerspectiveProjection() const { return View->IsPerspectiveProjection(); }
+		virtual double GetDPIScale() const { return 1.0; }
 
 	private:
 		const FSceneView* View;
@@ -109,10 +111,15 @@ namespace UE::GizmoRenderingUtil
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API float CalculateLocalPixelToWorldScale(
 		const FSceneView* View,
-		const FVector& Location);
+		const FVector& Location,
+		const double InDPIScale = 1.0);
+
+	/** @note: if bInWithDPIScale is true, we use ISceneViewInterface::DPIScale or the provided InDPIScale when set.  */
 	INTERACTIVETOOLSFRAMEWORK_API float CalculateLocalPixelToWorldScale(
 		const UE::GizmoRenderingUtil::ISceneViewInterface* View,
-		const FVector& Location);
+		const FVector& Location,
+		const bool bInWithDPIScale = false,
+		const TOptional<double>& InDPIScale = TOptional<double>());
 
 	/**
 	 * @return Legacy view dependent conversion factor.
