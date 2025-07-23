@@ -2871,7 +2871,7 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 	Hierarchy->IncrementTopologyVersion();
 
 	FRigName DesiredName = InDesiredName;
-	URigHierarchy::SanitizeName(DesiredName);
+	URigHierarchy::SanitizeName(DesiredName,true, Hierarchy->GetMaxNameLength());
 
 	const FRigHierarchyModulePath ModulePath(InDesiredName.ToString());
 	if(ModulePath.IsValid())

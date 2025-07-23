@@ -117,6 +117,7 @@ URigHierarchy::URigHierarchy()
 , ElementIndexLookup()
 , TransformStackIndex(0)
 , bTransactingForTransformChange(false)
+, MaxNameLength(GetDefaultMaxNameLength())
 , bIsInteracting(false)
 , LastInteractedKey()
 , bSuspendNotifications(false)
@@ -760,6 +761,9 @@ void URigHierarchy::Load(FArchive& Ar)
 		IncrementTopologyVersion();
 	}
 
+	// set the max name length but respect the length of elements + components
+	SetMaxNameLength(GetDefaultMaxNameLength());
+	
 	(void)SortElementStorage();
 }
 
@@ -868,6 +872,8 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 	{
 		HierarchyForCacheValidation->Reset();
 	}
+
+	SetMaxNameLength(GetDefaultMaxNameLength());
 }
 
 #if WITH_EDITOR
@@ -2500,7 +2506,32 @@ bool URigHierarchy::SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, 
 	return false;
 }
 
-void URigHierarchy::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces)
+int32 URigHierarchy::SetMaxNameLength(int32 InMaxNameLength)
+{
+	MaxNameLength = InMaxNameLength + UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN;
+
+	// ensure the new setting suffices current element names
+	for(const FRigBaseElement* Element : Elements)
+	{
+		MaxNameLength = FMath::Max<int32>(MaxNameLength, Element->GetName().Len());
+	}
+	
+	// ensure the new setting suffices current component names
+	for(FInstancedStruct& InstancedStruct : ElementComponents)
+	{
+		if(!InstancedStruct.IsValid())
+		{
+			continue;
+		}
+
+		FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+		MaxNameLength = FMath::Max<int32>(MaxNameLength, Component->GetName().Len());
+	}
+
+	return MaxNameLength;
+}
+
+void URigHierarchy::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces, int32 InMaxNameLength)
 {
 	// Sanitize the name
 	FString SanitizedNameString = InOutName.GetName();
@@ -2526,9 +2557,9 @@ void URigHierarchy::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces)
 		}
 	}
 
-	if (SanitizedNameString.Len() > GetMaxNameLength())
+	if (SanitizedNameString.Len() > InMaxNameLength)
 	{
-		SanitizedNameString.LeftChopInline(SanitizedNameString.Len() - GetMaxNameLength());
+		SanitizedNameString.LeftChopInline(SanitizedNameString.Len() - InMaxNameLength);
 		bChangedSomething = true;
 	}
 
@@ -2538,10 +2569,10 @@ void URigHierarchy::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces)
 	}
 }
 
-FRigName URigHierarchy::GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces)
+FRigName URigHierarchy::GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces, int32 InMaxNameLength)
 {
 	FRigName Name = InName;
-	SanitizeName(Name, bAllowNameSpaces);
+	SanitizeName(Name, bAllowNameSpaces, InMaxNameLength);
 	return Name;
 }
 
@@ -2612,7 +2643,7 @@ bool URigHierarchy::IsNameAvailable(const FRigName& InPotentialNewName, ERigElem
 	}
 
 	FRigName SanitizedName = UnsanitizedName;
-	SanitizeName(SanitizedName, bAllowNameSpaces);
+	SanitizeName(SanitizedName, bAllowNameSpaces, GetMaxNameLength());
 
 	if (SanitizedName != UnsanitizedName)
 	{
@@ -2672,7 +2703,7 @@ bool URigHierarchy::IsDisplayNameAvailable(const FRigElementKey& InParentElement
 	}
 
 	FRigName SanitizedName = UnsanitizedName;
-	SanitizeName(SanitizedName, true);
+	SanitizeName(SanitizedName, true, GetMaxNameLength());
 
 	if (SanitizedName != UnsanitizedName)
 	{
@@ -2702,7 +2733,7 @@ bool URigHierarchy::IsComponentNameAvailable(const FRigElementKey& InElementKey,
 FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigElementType InType, bool bAllowNameSpace) const
 {
 	FRigName SanitizedName = InPotentialNewName;
-	SanitizeName(SanitizedName, bAllowNameSpace);
+	SanitizeName(SanitizedName, bAllowNameSpace, GetMaxNameLength());
 
 	bAllowNameSpaceWhenSanitizingName = bAllowNameSpace;
 	if(ExecuteContext)
@@ -2721,9 +2752,9 @@ FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigE
 		}
 	}
 
-	if (SanitizedName.Len() > GetMaxNameLength() - 4)
+	if (SanitizedName.Len() > GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)
 	{
-		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - 4)));
+		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN)));
 	}
 
 	const FName UniqueName = FRigName(GetUniqueName(*SanitizedName.GetName(), [this, InType](const FName& InName) -> bool
@@ -2745,7 +2776,7 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 	static const int32 ControlElementIndex = RigElementTypeToFlatIndex(ERigElementType::Control); 
 
 	FRigName SanitizedName = InPotentialNewDisplayName;
-	SanitizeName(SanitizedName);
+	SanitizeName(SanitizedName, true, GetMaxNameLength());
 
 	// this can be nullptr - and that's ok.
 	const FRigBaseElement* ParentElement = Find(InParentElement);
@@ -2836,7 +2867,7 @@ FRigName URigHierarchy::GetSafeNewComponentName(const FRigElementKey& InElementK
 	}
 
 	FRigName SanitizedName = InPotentialNewName;
-	SanitizeName(SanitizedName);
+	SanitizeName(SanitizedName, true, GetMaxNameLength());
 
 	if (SanitizedName.Len() > GetMaxNameLength() - 4)
 	{

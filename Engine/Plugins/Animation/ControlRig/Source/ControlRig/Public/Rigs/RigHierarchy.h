@@ -37,6 +37,9 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigHierarchyMetadataTagChangedDelegate, 
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableRotationOrder;
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableModules;
 
+#define UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH 100 
+#define UE_RIGHIERARCHY_NUMERIC_SUFFIX_LEN 4 
+
 UENUM()
 enum ERigTransformStackEntryType : int
 {
@@ -2009,20 +2012,33 @@ public:
 	 * Returns the max allowed length for a name within the hierarchy.
 	 * @return Returns the max allowed length for a name within the hierarchy.
 	 */
-	static int32 GetMaxNameLength() { return 200; }
+	static int32 GetDefaultMaxNameLength() { return UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH; }
+
+	/**
+	 * Returns the max allowed length for a name within the hierarchy.
+	 * @return Returns the max allowed length for a name within the hierarchy.
+	 */
+	int32 GetMaxNameLength() const { return MaxNameLength; }
+
+	/**
+	 * Sets the maximum allowed length for a name within the hierarchy.
+	 * This value is corrected to the upperbound between desired max and current max.
+	 * @return Returns the max allowed length for a name within the hierarchy.
+	 */
+	CONTROLRIG_API int32 SetMaxNameLength(int32 InMaxNameLength);
 
 	/**
 	 * Sanitizes a name by removing invalid characters.
 	 * @param InOutName The name to sanitize in place.
 	 */
-	static CONTROLRIG_API void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces = true);
+	static CONTROLRIG_API void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces = true, int32 InMaxNameLength = UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH);
 
 	/**
 	 * Sanitizes a name by removing invalid characters.
 	 * @param InName The name to sanitize.
 	 * @return The sanitized name.
  	 */
-	static CONTROLRIG_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces = true);
+	static CONTROLRIG_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces = true, int32 InMaxNameLength = UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH);
 
 	/**
 	 * Returns true if a given name is available.
@@ -4856,6 +4872,12 @@ private:
 	void NotifyPostUndoSelectionChanges();
 #endif
 
+	/**
+	 * The max length for an element / component name within this hierarchy.
+	 * Defaults to GetDefaultMaxNameLength().
+	 */
+	int32 MaxNameLength;
+	
 	/**
 	 * Manages merging transform actions into one during an interaction
 	 */
