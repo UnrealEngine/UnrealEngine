@@ -131,6 +131,15 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_CancelAll(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern uint SessionServer_TaskBegin(nint server, string description, string details);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void SessionServer_TaskHint(nint server, uint taskId, string hint);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void SessionServer_TaskEnd(nint server, uint taskId, bool success);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_Destroy(nint server);
 		#endregion
 
@@ -236,6 +245,13 @@ namespace EpicGames.UBA.Impl
 		public void PrintSummary() => SessionServer_PrintSummary(_handle);
 
 		public void CancelAll() => SessionServer_CancelAll(_handle);
+
+		public uint TaskBegin(string description, string details) => SessionServer_TaskBegin(_handle, description, details);
+
+		public void TaskHint(uint taskId, string hint) => SessionServer_TaskHint(_handle, taskId, hint);
+
+		public void TaskEnd(uint taskId) => SessionServer_TaskEnd(_handle, taskId, true);
+
 		#endregion
 
 		void RaiseRemoteProcessSlotAvailable(nint userData, byte isCrossArchitecture)
