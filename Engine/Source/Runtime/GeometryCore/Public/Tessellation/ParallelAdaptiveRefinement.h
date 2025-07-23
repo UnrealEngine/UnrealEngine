@@ -88,6 +88,11 @@ private:
 		void Resize(const int32 NumTris, const int32 NumEdges)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("TParallelAdaptiveRefinement.FConcurrencyState.Resize");
+
+			for (FTriSplitRecord& Record : TriSplitRecords)
+			{
+				Record.Reset();
+			}
 			if (NumTris > TriSplitRecords.Num())
 			{
 				TriSplitRecords.AddDefaulted(NumTris - TriSplitRecords.Num());
@@ -110,19 +115,30 @@ public:
 	using RealType = typename MeshType::RealType; // the field related to the vector-space
 	using VecType  = typename MeshType::VecType;  // for positions and normals
 
-	// Initialize and run adaptive aptive tesselation
+	struct FOptions
+	{
+		int32 ParallelForBatchSize  { 1024 };
+
+		//< pre-reserve enough space for growing up to this many vertices
+		int32 ReserveVertices = 2'000'000;
+
+		bool bApplyNeighborhoodRefinement { true };
+	};
+
+	// Initialize and run adaptive refinement
 	TParallelAdaptiveRefinement(
 		MeshType& InMesh,                               //< mesh interface
 		RefinementPolicyType& InRefinementPolicy,       //< displacement and error interface
-		const int32 ParallelForBatchSize = 1024,        //<
-		const int32 ReserveVertices = 2'000'000 )       //< pre-reserve enough space for growing up to this many vertices
+		const FOptions& InOptions)  
 		: Mesh(InMesh)
 		, RefinementPolicy(InRefinementPolicy)
+		, Options(InOptions)
 	{
+		const int ParallelForBatchSize = Options.ParallelForBatchSize;
 		const EParallelForFlags ParallelForFlags = ParallelForBatchSize > 0 ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 
-		const int32 ReserveTriangles = 2 * ReserveVertices;
-		const int32 ReserveEdges     = 3 * ReserveVertices;
+		const int32 ReserveTriangles = 2 * Options.ReserveVertices;
+		const int32 ReserveEdges     = 3 * Options.ReserveVertices;
 
 		FConcurrencyState ConcurrencyState;
 		TArray<int32> RefinementCand;      //< list of triangles to inspect for refinement
@@ -136,7 +152,7 @@ public:
 		ConcurrencyState.TriSplitRecords.Reserve(ReserveTriangles);
 		ConcurrencyState.EdgeSplitRecords.Reserve(ReserveEdges);
 
-		Mesh.ReserveVertices(ReserveVertices);
+		Mesh.ReserveVertices(Options.ReserveVertices);
 		Mesh.ReserveTriangles(ReserveTriangles);
 
 		RefinementCand.Init(0, Mesh.MaxTriID());
@@ -175,11 +191,6 @@ public:
 					return;
 				}
 
-				if (ConcurrencyState.TriSplitRecords[TriIndex].bClaimed.test())
-				{
-					return; // early out
-				}
-
 				if (ShouldRefine(TriIndex, Level))
 				{
 					if (!ConcurrencyState.TriSplitRecords[TriIndex].bClaimed.test_and_set())
@@ -198,7 +209,10 @@ public:
 								EdgeSplitRequests[ NumEdgesToSplit.fetch_add(1, std::memory_order_relaxed) ] = EdgeIdx;
 							}
 						}
+					}
 
+					if (Options.bApplyNeighborhoodRefinement)
+					{
 						// now the same for all the neighors
 						for (int NbIdx=0; NbIdx<3; ++NbIdx)
 						{
@@ -293,7 +307,6 @@ public:
 				}
 			}, ParallelForFlags );
 
-			
 			// for each green refined triangles, store the edge mask for each neighboring triangle that is marked for refinement
 			ParallelFor( TEXT("TParallelAdaptiveRefinement.IdentifyGreenNeighbors.PF"), TriSplitQueueSize.load(), ParallelForBatchSize, [&](int32 Idx)
 			{
@@ -312,7 +325,7 @@ public:
 						}
 					}
 				}
-			});
+			}, ParallelForFlags);
 
 			// grow the arrays for edges and vertices
 			int32 PrevEdgeCount, PrevVtxCount;
@@ -686,6 +699,7 @@ private:
 
 	MeshType&               Mesh;
 	RefinementPolicyType&   RefinementPolicy;
+	const FOptions&         Options;
 };
 
 } // namespace Geometry

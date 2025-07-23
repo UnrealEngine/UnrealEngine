@@ -520,6 +520,17 @@ namespace VectorUtil
 		return AngleD(A, B);
 	}
 
+	/** 
+	 * @return oriented dihedral angle of two triangles sharing an oriented edge
+	 * 
+	 * @note Provided normals and Edge should be unit length, and Edge be perpendicular to both normals 
+	 * (see Keenan Crane, Discrete Differential Geometry: An Applied Introduction, Appendix 1.5) 
+	 */
+	template <typename RealType>
+	inline RealType OrientedDihedralAngle(const TVector<RealType>& Normal0, const TVector<RealType>& Normal1, const TVector<RealType>& Edge)
+	{
+		return FMath::Atan2( Edge | (Normal0 ^ Normal1), Normal0 | Normal1 );
+	}
 
 	/**
 	 * @return circumcenter of triangle ABC
@@ -545,6 +556,25 @@ namespace VectorUtil
 			A.Y + (AB.X * ACLenSq - AC.X * ABLenSq) / Denom
 			);
 		return Center;
+	}
+
+
+	/*
+	 * @return incircle / circumcircle radii ratio of triangle ABC
+	 */
+	template <typename RealType>
+	RealType TriangleRegularity(const TVector<RealType>& A, const TVector<RealType>& B, const TVector<RealType>& C)
+	{
+		const RealType EAB = (A - B).Length();
+		const RealType EBC = (B - C).Length();
+		const RealType ECA = (C - A).Length();
+
+		const RealType SP = RealType(0.5) * (EAB + EBC + ECA); // Semiperimeter
+		const RealType Area = FMath::Sqrt(FMath::Max(RealType(0.), SP * (SP - EAB) * (SP - EBC) * (SP - ECA))); // Heron
+		const RealType IncircleRadius = Area / SP;
+		const RealType CircumcircleRadius = EAB * EBC * ECA / (RealType(4.) * Area);
+
+		return IncircleRadius / CircumcircleRadius;
 	}
 
 	/**
@@ -615,7 +645,6 @@ namespace VectorUtil
 	{
 		return Normalized(Transform.GetScale3D() * Transform.InverseTransformVectorNoScale(Normal));
 	}
-
 
 }; // namespace VectorUtil
 
