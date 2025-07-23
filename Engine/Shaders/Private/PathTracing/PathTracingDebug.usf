@@ -36,6 +36,11 @@
 #endif
 
 RWTexture2D<float4> RWSceneColor;
+RWTexture2D<float4> RWSceneDiffuseColor;
+RWTexture2D<float4> RWSceneSpecularColor;
+RWTexture2D<float4> RWSceneNormal;
+RWTexture2D<float>  RWSceneRoughness;
+RWTexture2D<float>  RWSceneLinearDepth;
 RWTexture2D<float>  RWSceneDepth;
 RaytracingAccelerationStructure TLAS;
 
@@ -95,6 +100,11 @@ float3 TraceShadowRay(FRayDesc Ray, float PathRoughness, float PreviousPathRough
 
 struct FPathTracingResult {
 	float4 Radiance;
+	float3 DiffuseColor;
+	float3 SpecularColor;
+	float3 WorldNormal;
+	float Roughness;
+	float LinearDepth;
 	float Z;
 };
 
@@ -218,6 +228,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 	const float AlphaMin = 1.0 / 100.0; // Allow blending over 100 frames, higher than original publication because the chains get reset during BSDF sampling
 	const float MaterialProb = 0.15f; 	// Chance of BSDF sampling (TODO: adapt this as a function of roughness)
 
+	LOOP
 	for (int Bounce = 0; Bounce <= MaxBounces; Bounce++)
 	{
 		// Trace Ray
@@ -287,8 +298,16 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 		if (bCameraRay)
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			Result.Z = ConvertToDeviceZ(dot(TranslatedWorldPos, ViewZ));
+			const float LinearZ = dot(TranslatedWorldPos, ViewZ);
+			Result.Z = ConvertToDeviceZ(LinearZ);
 			Result.Radiance.a = 0; // opaque alpha (we aren't handling translucency right now)
+			// G-Buffer like data for denoisers
+			Result.WorldNormal = PackedPayload.UnpackWorldNormal();
+			Result.Roughness = PackedPayload.UnpackRoughness();
+
+			Result.DiffuseColor = PackedPayload.UnpackBaseColor() * (1 - PackedPayload.UnpackMetallic());
+			Result.SpecularColor = lerp(0.08 * PackedPayload.UnpackSpecular(), PackedPayload.UnpackBaseColor(), PackedPayload.UnpackMetallic());
+			Result.LinearDepth = LinearZ;
 		}
 
 		// Add radiance (emissive surfaces)
@@ -778,19 +797,40 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 #if PATH_TRACER_PRIMARY_RAYS
 	FPathTracingResult Result = (FPathTracingResult) 0;
 	
-	// TODO: launch separate kernels and accumulate instead
+	// TODO: launch separate kernels and accumulate instead?
+	LOOP
 	for (int SampleIndex = 0; SampleIndex < SamplesPerPixel; SampleIndex++)
 	{
 		FPathTracingResult SampleResult = PathTracingDebugCore(CameraRay, LaunchIndex, SampleIndex);
 
 		Result.Radiance += SampleResult.Radiance;
 		Result.Z = max(SampleResult.Z, Result.Z); // inverted Z so larger numbers are closer
+
+		// G-Buffer like data for denoisers
+		Result.LinearDepth += SampleResult.LinearDepth;
+		Result.DiffuseColor += SampleResult.DiffuseColor;
+		Result.SpecularColor += SampleResult.SpecularColor;
+		Result.WorldNormal += SampleResult.WorldNormal;
+		Result.Roughness += SampleResult.Roughness;
 	}
-	Result.Radiance *= 1.0 / SamplesPerPixel;
+	const float NormalizationFactor = 1.0 / SamplesPerPixel;
+	Result.Radiance *= NormalizationFactor;
+	Result.LinearDepth *= NormalizationFactor;
+	Result.DiffuseColor *= NormalizationFactor;
+	Result.SpecularColor *= NormalizationFactor;
+	Result.WorldNormal = normalize(Result.WorldNormal); // averaged roughness better?
+	Result.Roughness *= NormalizationFactor;
+
 #else
 	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 #endif
 
-	RWSceneColor[DispatchIdx] = Result.Radiance;
+	// Write to output textures
+	RWSceneColor[DispatchIdx] = Result.Radiance;	
 	RWSceneDepth[DispatchIdx] = Result.Z;
+	RWSceneDiffuseColor[DispatchIdx] = float4(Result.DiffuseColor.xyz, 1.0f);
+	RWSceneSpecularColor[DispatchIdx] = float4(Result.SpecularColor.xyz, 1.0f);
+	RWSceneNormal[DispatchIdx] = float4(Result.WorldNormal, Result.Roughness); // TODO: which copy of roughness is actually used?
+	RWSceneRoughness[DispatchIdx] = Result.Roughness;
+	RWSceneLinearDepth[DispatchIdx] = Result.LinearDepth;
 }

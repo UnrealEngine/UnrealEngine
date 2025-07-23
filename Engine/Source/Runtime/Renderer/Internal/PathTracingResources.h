@@ -14,3 +14,12 @@ struct FPathTracingResources
 	
 	bool bPostProcessEnabled = false;
 };
+
+struct FPathTracingRealtimeDenoiserResources
+{
+	FRDGTexture* DiffuseColor = nullptr;
+	FRDGTexture* SpecularColor = nullptr;
+	FRDGTexture* Roughness = nullptr;
+	FRDGTexture* Normal = nullptr;
+	FRDGTexture* LinearDepth = nullptr;
+};
