@@ -178,15 +178,15 @@ namespace Audio
 		return bIsInitialized;
 	}
 
-	void FAudioMixerWasapiRenderStream::InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InFormat)
+	void FAudioMixerWasapiRenderStream::InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InAudioOutputFormat)
 	{
 		UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRenderStream: Initializing mono downmix buffer"));
 
 		// The downmixing code assumes float audio buffers
-		check(InFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
+		check(InAudioOutputFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
 
 		DownmixScratchBuffer.Reset();
-		DownmixScratchBuffer.AddUninitialized(InNumFrames);
+		DownmixScratchBuffer.AddUninitialized(InNumFrames * InAudioOutputFormat.GetNumChannels());
 
 		MixdownGainsMap.Reset();
 

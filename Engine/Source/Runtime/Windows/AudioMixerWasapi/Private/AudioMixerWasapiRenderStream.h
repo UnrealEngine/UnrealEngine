@@ -89,6 +89,6 @@ namespace Audio
 	private:
 		
 		/** Initializes the necessary data structures needed for downmixing audio buffers. */
-		void InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InFormat);
+		void InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InAudioOutputFormat);
 	};
 }
