@@ -2728,6 +2728,24 @@ bool UCustomizableObjectInstance::ContainsFloatParameter(const FString& Paramete
 }
 
 
+bool UCustomizableObjectInstance::ContainsTextureParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Texture) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsSkeletalMeshParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::SkeletalMesh) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsMaterialParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Material) != INDEX_NONE;
+}
+
+
 bool UCustomizableObjectInstance::ContainsBoolParameter(const FString& ParameterName) const
 {
 	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Bool) != INDEX_NONE;
