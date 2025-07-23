@@ -1845,7 +1845,11 @@ namespace HordeServer.Jobs
 
 					if (!JobStepExtensions.IsPendingState(step.State) && !NodesMatch(oldGraph, oldNode, newGraph, newNode))
 					{
-						throw new InvalidOperationException($"Definition for node '{oldNode.Name}' has changed.");
+						// Modified skipped steps are ignored to allow other non-dependent subtrees to still be run
+						if (step.State != JobStepState.Skipped)
+						{
+							throw new InvalidOperationException($"Definition for node '{oldNode.Name}' has changed.");
+						}
 					}
 
 					step.NodeIdx = newNodeIdx;
