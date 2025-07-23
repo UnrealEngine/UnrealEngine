@@ -12,6 +12,7 @@
 class FDataLinkExecutorArguments;
 class UDataLinkGraph;
 class UDataLinkNode;
+class UDataLinkProcessor;
 struct FDataLinkPinReference;
 
 /**
@@ -145,6 +146,9 @@ private:
 
 	/** Sink where all the data for this execution is queried and stored */
 	TSharedPtr<FDataLinkSink> Sink;
+
+	/** Container for all the output processors in this execution */
+	TArray<TObjectPtr<UDataLinkProcessor>> OutputProcessors;
 
 	/** Delegate to call when the data link outputs data */
 	FOnDataLinkOutputData OnOutputData;

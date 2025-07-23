@@ -24,3 +24,10 @@ void AAvaDataLinkActor::StopDataLinkInstances()
 		}
 	}
 }
+
+#if WITH_EDITOR
+FString AAvaDataLinkActor::GetDefaultActorLabel() const
+{
+	return TEXT("Motion Design Data Link Actor");
+}
+#endif

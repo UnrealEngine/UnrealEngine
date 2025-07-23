@@ -7,6 +7,7 @@
 #include "DataLinkLog.h"
 #include "DataLinkNode.h"
 #include "DataLinkPinReference.h"
+#include "DataLinkProcessor.h"
 #include "DataLinkSink.h"
 #include "HAL/IConsoleManager.h"
 #include "Templates/SubclassOf.h"
@@ -29,8 +30,16 @@ TSharedPtr<FDataLinkExecutor> FDataLinkExecutor::Create(FDataLinkExecutorArgumen
 	Executor->ContextObject = MoveTemp(InArgs.ContextObject);
 	Executor->Instance = MoveTemp(InArgs.Instance);
 	Executor->Sink = MoveTemp(InArgs.Sink);
+	Executor->OutputProcessors = MoveTemp(InArgs.OutputProcessors);
 	Executor->OnOutputData = MoveTemp(InArgs.OnOutputData);
 	Executor->OnExecutionFinished = MoveTemp(InArgs.OnExecutionFinished);
+
+	// Remove invalid entries
+	Executor->OutputProcessors.RemoveAll(
+		[](UDataLinkProcessor* InProcessor)
+		{
+			return !InProcessor;
+		});
 
 	return Executor;
 }
@@ -87,6 +96,8 @@ void FDataLinkExecutor::AddReferencedObjects(FReferenceCollector& InCollector)
 	{
 		Pair.Value.AddReferencedObjects(InCollector);
 	}
+
+	InCollector.AddReferencedObjects(OutputProcessors);
 }
 
 void FDataLinkExecutor::Run()
@@ -485,6 +496,14 @@ void FDataLinkExecutor::BroadcastOutputData(FConstStructView InOutputData)
 	if (!bRunning)
 	{
 		return;
+	}
+
+	{
+		FDataLinkProcessorContext ProcessorContext(*this);
+		for (UDataLinkProcessor* OutputProcessor : OutputProcessors)
+		{
+			OutputProcessor->ProcessOutput(ProcessorContext, InOutputData);
+		}
 	}
 
 	OnOutputData.ExecuteIfBound(*this, InOutputData);

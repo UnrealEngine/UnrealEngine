@@ -39,6 +39,12 @@ FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetSink(const TSharedPt
 	return MoveTemp(*this);
 }
 
+FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetOutputProcessors(TConstArrayView<UDataLinkProcessor*> InOutputProcessors)
+{
+	OutputProcessors = InOutputProcessors;
+	return MoveTemp(*this);
+}
+
 FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetOnOutputData(FOnDataLinkOutputData&& InDelegate)
 {
 	OnOutputData = MoveTemp(InDelegate);

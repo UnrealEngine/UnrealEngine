@@ -8,6 +8,7 @@
 #include "StructUtils/StructView.h"
 
 class UDataLinkGraph;
+class UDataLinkProcessor;
 struct FDataLinkSink;
 
 class FDataLinkExecutorArguments
@@ -32,6 +33,9 @@ public:
 	/** Sets the Sink to use. If unset, the Executor will create its own temporary sink */
 	DATALINK_API FDataLinkExecutorArguments&& SetSink(const TSharedPtr<FDataLinkSink>& InSink);
 
+	/** Sets the output processors */
+	DATALINK_API FDataLinkExecutorArguments&& SetOutputProcessors(TConstArrayView<UDataLinkProcessor*> InOutputProcessors);
+
 	/** The delegate to call when the execution outputs data */
 	DATALINK_API FDataLinkExecutorArguments&& SetOnOutputData(FOnDataLinkOutputData&& InDelegate);
 
@@ -48,6 +52,9 @@ private:
 	TObjectPtr<UObject> ContextObject;
 
 	TSharedPtr<FDataLinkSink> Sink;
+
+	/** The output processors to use for the execution */
+	TArray<TObjectPtr<UDataLinkProcessor>> OutputProcessors;
 
 	/** Delegate called when data link execution has output data ready */
 	FOnDataLinkOutputData OnOutputData;

@@ -19,6 +19,12 @@ public:
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Motion Design Data Link")
 	void StopDataLinkInstances();
 
+	//~ Begin AActor
+#if WITH_EDITOR
+	virtual FString GetDefaultActorLabel() const override;
+#endif
+	//~ End AActor
+
 	UPROPERTY(EditAnywhere, Instanced, Category="Motion Design Data Link")
 	TArray<TObjectPtr<UAvaDataLinkInstance>> DataLinkInstances;
 };
