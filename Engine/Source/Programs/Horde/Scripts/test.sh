@@ -29,7 +29,7 @@ for csProj in "${testProjects[@]}"; do
 	filename="${csProj##*/}"
 	args=("test")
 	if [ "$code_coverage" = "true" ]; then
-		args=(dotcover test --dcOutput=/tmp/${filename}.dcvr --dcFilters="+:EpicGames*;+:Horde*;-:*.Tests")
+		args=(dotcover cover-dotnet --output=/tmp/${filename}.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- test)
 	fi
 	dotnet "${args[@]}" "$csProj" --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
 done
