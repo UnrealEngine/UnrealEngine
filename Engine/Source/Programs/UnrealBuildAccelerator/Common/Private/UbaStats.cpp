@@ -466,8 +466,6 @@ namespace uba
 		#define UBA_CACHE_STAT(type, var, ver) LogStat(logger, #var, var, frequency);
 		UBA_CACHE_SEND_STATS
 		#undef UBA_CACHE_STAT
-		if (sendBytesComp)
-			logger.Info(TC("   Bytes   Raw/Comp %9s %9s"), BytesToText(sendBytesRaw).str, BytesToText(sendBytesComp).str);
 	}
 
 	bool CacheSendStats::IsEmpty()

@@ -1313,7 +1313,7 @@ namespace uba
 			CacheSendStats stats;
 			const u8* dataStart = reader.GetPositionData();
 			if (out.version < 45)
-				stats.sendBytesComp = reader.Read7BitEncoded();
+				stats.sendFile.bytes = reader.Read7BitEncoded();
 			else
 				stats.Read(reader, out.version);
 

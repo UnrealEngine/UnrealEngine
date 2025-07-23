@@ -160,10 +160,8 @@ namespace uba
 		UBA_CACHE_STAT(Timer, sendTableWait, 0) \
 		UBA_CACHE_STAT(Timer, sendEntry, 0) \
 		UBA_CACHE_STAT(Timer, createCas, 0) \
-		UBA_CACHE_STAT(Timer, sendFile, 0) \
-		UBA_CACHE_STAT(Timer, sendNormalizedFile, 0) \
-		UBA_CACHE_STAT(AtomicU64, sendBytesRaw, 0) \
-		UBA_CACHE_STAT(AtomicU64, sendBytesComp, 0) \
+		UBA_CACHE_STAT(TimeAndBytes, sendFile, 0) \
+		UBA_CACHE_STAT(TimeAndBytes, sendNormalizedFile, 0) \
 
     struct CacheSendStats
 	{

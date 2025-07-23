@@ -1247,7 +1247,7 @@ namespace uba
 				if (!SendFile(logger, m_client, &m_storage.m_workManager, casKey, fileData, fileSize, path.data))
 					return false;
 
-				stats.sendBytesComp += fileSize;
+				stats.sendFile.bytes += fileSize;
 			}
 			else // If we don't have the cas key it should be one of the normalized files.... otherwise there is a bug
 			{
@@ -1303,7 +1303,7 @@ namespace uba
 				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, path.data))
 					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
 
-				stats.sendBytesComp += sender.m_bytesSent;
+				stats.sendNormalizedFile.bytes += sender.m_bytesSent;
 			}
 
 		}
