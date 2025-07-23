@@ -3256,22 +3256,6 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		DynamicResolutionFractions = ViewFamily.ScreenPercentageInterface->GetResolutionFractions_RenderThread();
 	}
 
-	// If not supporting screen percentage, bypass all computation.
-	if (!ViewFamily.EngineShowFlags.ScreenPercentage)
-	{
-		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
-
-		// The base pass have to respect FSceneView::UnscaledViewRect.
-		for (FViewInfo& View : Views)
-		{
-			View.ViewRect = View.UnscaledViewRect;
-		}
-
-		ComputeFamilySize();
-
-		return;
-	}
-
 	// Checks that view rects were still not initialized.
 	for (FViewInfo& View : Views)
 	{
@@ -3291,8 +3275,25 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 			{
 				// Disable anti-aliasing if we are not going to be able to apply final post process effects
 				View.AntiAliasingMethod = AAM_None;
+				View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
 			}
 		}
+	}
+
+	// If not supporting screen percentage, bypass all computation.
+	if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+	{
+		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
+
+		// The base pass have to respect FSceneView::UnscaledViewRect.
+		for (FViewInfo& View : Views)
+		{
+			View.ViewRect = View.UnscaledViewRect;
+		}
+
+		ComputeFamilySize();
+
+		return;
 	}
 
 	float PrimaryResolutionFraction = DynamicResolutionFractions[GDynamicPrimaryResolutionFraction];
