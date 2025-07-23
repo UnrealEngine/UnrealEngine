@@ -23,5 +23,10 @@ namespace HordeServer.Secrets
 		/// Configuration for HCP Vault
 		/// </summary>
 		public HcpVaultConfig? HcpVault { get; set; }
+
+		/// <summary>
+		/// Configuration for Azure Key Vault
+		/// </summary>
+		public AzureKeyVaultConfig? AzureKeyVault { get; set; }
 	}
 }

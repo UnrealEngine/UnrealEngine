@@ -93,7 +93,7 @@ features for this provider.
 
 ### HashiCorp Vault
 
-For HashiCorp Vault to set the endpoint and credentials, will use a `providerConfig` property instead of `name` property to provide the data.
+To set the endpoint and credentials for HashiCorp Vault use the `providerConfig` property instead of the `provider` property.
 For example to fetch three secrets from HashiCorp Vault using different authentication methods:
 
    * Use an AWS ARN to pass to AWS Security Token Service AssumeRole
@@ -181,6 +181,41 @@ For example to fetch three secrets from HashiCorp Vault using different authenti
         }
     }
  ```
+
+### Azure
+
+> The Azure Key Vault Secrets Provider is provided as experimental and an example of how to implement a secret provider from another cloud provider.
+
+To set the URI of the Azure Key Vault use the `providerConfig` property instead of the `provider` property.
+For authenication to Azure the implementation uses [DefaultAzureCredential](https://learn.microsoft.com/en-us/dotnet/api/azure.identity.defaultazurecredential?view=azure-dotnet).
+
+   ```json
+    "secrets": [
+        {
+            "id": "secret-from-key-vault",
+ 
+            "sources": [
+                {
+                    "providerConfig": "azure-key-vault",
+                    "path": "name-of-the-secret"
+                }
+            ]
+        }
+    ],
+    "plugins": {
+        "secrets": {
+            "providerConfigs": [
+                {
+                    "name": "azure-key-vault",
+                    "provider": "AzureKeyVault",
+                    "azureKeyVault": {
+                        "vaultUri": "https://vault-name.vault.azure.net/"
+                    }
+                }
+            ]
+        }
+    }
+   ```
 
 ## Using secrets
 

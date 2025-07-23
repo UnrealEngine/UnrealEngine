@@ -49,7 +49,8 @@ namespace HordeServer.Tests.Secrets
 		{
 			SecretCollectionInternal secretCollectionInternal = new([
 				new InMemoryProvider(),
-				new HcpVaultSecretProvider(new StubHttpClientFactory(), NullLogger<HcpVaultSecretProvider>.Instance)
+				new HcpVaultSecretProvider(new StubHttpClientFactory(), NullLogger<HcpVaultSecretProvider>.Instance),
+				new AzureKeyVaultSecretProvider()
 			]);
 			string json = """
 				{
@@ -127,6 +128,16 @@ namespace HordeServer.Tests.Secrets
 							]
 						},
 						{
+							"id": "secretUsingAzureKeyVault",
+							"sources": [
+								{
+									"providerConfig": "azure-key-vault",
+									"path": "test",
+									"key": "secret"
+								}
+							]
+						},
+						{
 							"id": "emptySecret",
 							"sources": [
 							]
@@ -177,6 +188,13 @@ namespace HordeServer.Tests.Secrets
 								"awsIamServerId": "vault.example.com",
 								"awsArnRole": "arn:aws:iam::1234567890:role/vault-example-role",
 								"role": "vault-example"
+							}
+						},
+						{
+							"name": "azure-key-vault",
+							"provider": "AzureKeyVault",
+							"azureKeyVault": {
+								"vaultUri": "https://example.vault.azure.net/"
 							}
 						}
 					]
@@ -260,6 +278,20 @@ namespace HordeServer.Tests.Secrets
 			SecretCollection secretCollection = CreateSecretCollection(); 
 			ISecret? secret = await secretCollection.GetAsync(new SecretId("SecretUsingHcpVaultAwsAuth"), CancellationToken.None);
 			Assert.AreEqual(secret?.Data["test"], "test");
+		}
+
+		[Ignore("Requires access to a Key Vault in Azure and an authorized Entra ID")]
+		[TestMethod]
+		public async Task GetSecretFromAzureKeyVaultAsync()
+		{
+			// To run this test from Visual Studio
+			// 1. add your Azure Entra account to Visual Studio
+			// 2. select that account in Azure Authentication settings
+			// 3. update Vault URI in the SecretProviderConfig options for the SecretId used in this test 
+			// 4. grant permissions for the Entra account to access the key vault and secret
+			SecretCollection secretCollection = CreateSecretCollection(); 
+			ISecret? secret = await secretCollection.GetAsync(new SecretId("SecretUsingAzureKeyVault"), CancellationToken.None);
+			Assert.AreEqual(secret?.Data["secret"], "test");
 		}
 
 		[TestMethod]

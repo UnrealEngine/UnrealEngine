@@ -48,6 +48,7 @@ namespace HordeServer
 			}
 
 			services.AddSingleton<ISecretProvider, HcpVaultSecretProvider>();
+			services.AddSingleton<ISecretProvider, AzureKeyVaultSecretProvider>();
 		}
 	}
 
