@@ -468,7 +468,10 @@ TRigVMTypeIndex FRigVMTemplateArgument::GetTypeIndex_NoLock(const int32 InIndex,
 {
 	if (!bUseCategories)
 	{
-		check(!TypeIndices.IsEmpty())
+		if (TypeIndices.IsEmpty())
+		{
+			return INDEX_NONE;
+		}
 		return TypeIndices.IsValidIndex(InIndex) ? TypeIndices[InIndex] : TypeIndices[0];		
 	}
 
