@@ -16,6 +16,10 @@
 
 namespace uba
 {
+	#if PLATFORM_WINDOWS
+	extern bool g_isInAssertMessageBox;
+	#endif
+
 	enum
 	{
 		Popup_CopySessionInfo = 3,
@@ -905,7 +909,12 @@ namespace uba
 		}
 		HGDIOBJ oldBmp = SelectObject(memDC, m_cachedBitmap);
 		
-		paintFunc(hdc, memDC, rect);
+		if (!m_isInPaint)
+		{
+			m_isInPaint = true;
+			paintFunc(hdc, memDC, rect);
+			m_isInPaint = false;
+		}
 
 		SelectObject(memDC, oldBmp);
 		DeleteDC(memDC);

@@ -261,6 +261,8 @@ namespace uba
 		bool m_paused = false;
 		u64 m_pauseStart = 0;
 
+		bool m_isInPaint = false;
+
 		static constexpr int BitmapCacheHeight = 1024*1024;
 		HBITMAP m_lastBitmap = 0;
 		int m_lastBitmapOffset = BitmapCacheHeight;
