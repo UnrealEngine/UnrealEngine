@@ -373,6 +373,23 @@ namespace UE::Mass::Debug
 } // namespace UE::Mass::Debug
 
 #else // WITH_MASSENTITY_DEBUG
+namespace UE::Mass::Debug
+{
+	struct FBreakpointHandle
+	{
+	};
+
+	struct FBreakpoint
+	{
+		enum class ETriggerType : uint8
+		{
+		};
+		enum class EFilterType : uint8
+		{
+		};
+	};
+}
+
 #define MASS_BREAKPOINT(...)	\
 		do { } while (0)
 

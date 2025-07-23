@@ -232,6 +232,7 @@ void SMassBreakpointsView::SBreakpointTableRow::Construct(const FArguments& InAr
 
 TSharedRef<SWidget> SMassBreakpointsView::SBreakpointTableRow::GenerateWidgetForColumn(const FName& ColumnId)
 {
+#if WITH_MASSENTITY_DEBUG
 	TSharedPtr<FMassDebuggerBreakpointData> Data = BreakpointData.Pin();
 	TSharedPtr<SMassBreakpointsView> View = ParentView.Pin();
 
@@ -597,7 +598,7 @@ TSharedRef<SWidget> SMassBreakpointsView::SBreakpointTableRow::GenerateWidgetFor
 			return FText::AsNumber(0);
 		});
 	}
-
+#endif //WITH_MASSENTITY_DEBUG
     return SNullWidget::NullWidget;
 }
 

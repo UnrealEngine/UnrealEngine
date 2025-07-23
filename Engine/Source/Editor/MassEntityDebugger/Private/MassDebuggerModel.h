@@ -222,6 +222,7 @@ struct FMassDebuggerFragmentData
 	int32 NumEntities = 0;
 };
 
+
 struct FMassDebuggerBreakpointData
 {
 	FMassDebuggerBreakpointData() = default;
