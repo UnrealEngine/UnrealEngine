@@ -13829,11 +13829,11 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 	Modify();
 
 	FLandscapeLayer NewLayer(InOtherLayer);
-	NewLayer.EditLayer->SetGuid(FGuid::NewGuid(), /*bInModify =*/true);
 
 	// Duplicate the internal edit layer object by hand : 
 	check(InOtherLayer.EditLayer != nullptr);
 	NewLayer.EditLayer = DuplicateObject(InOtherLayer.EditLayer, this, MakeUniqueObjectName(this, InOtherLayer.EditLayer->GetClass(), InOtherLayer.EditLayer->GetFName()));
+	NewLayer.EditLayer->SetGuid(FGuid::NewGuid(), /*bInModify =*/true);
 
 	// Update owning landscape and reparent to landscape's level if necessary
 	for (FLandscapeLayerBrush& Brush : NewLayer.Brushes)
