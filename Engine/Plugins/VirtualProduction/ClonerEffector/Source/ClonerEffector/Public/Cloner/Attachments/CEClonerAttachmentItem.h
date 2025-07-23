@@ -34,7 +34,7 @@ struct FCEClonerAttachmentItem
 	TObjectPtr<UDynamicMesh> BakedMesh;
 
 	/** Actual baked materials for the current actor item */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TWeakObjectPtr<UMaterialInterface>> BakedMaterials;
 
 	/** Status of the baked mesh, does it needs to be updated */
@@ -86,8 +86,8 @@ struct FCEClonerAttachmentItem
 
 	/** Get local attachment bounds */
 	FBox GetAttachmentBounds() const;
+#endif
 
 	/** Check this item materials to ensure they are supported */
 	bool CheckMaterialsChanged(bool bInUpdate, TArray<TWeakObjectPtr<UMaterialInterface>>* OutInvalidMaterials = nullptr);
-#endif
 };

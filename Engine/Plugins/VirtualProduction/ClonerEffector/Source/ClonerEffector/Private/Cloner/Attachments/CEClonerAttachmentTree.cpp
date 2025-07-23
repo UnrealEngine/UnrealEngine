@@ -124,6 +124,16 @@ AActor* FCEClonerAttachmentTree::FindRootActor(AActor* InActor)
 	return nullptr;
 }
 
+FCEClonerAttachmentRootItem* FCEClonerAttachmentTree::FindRootItem(AActor* InActor)
+{
+	if (AActor* RootActor = FindRootActor(InActor))
+	{
+		return RootItemAttachments.FindByKey(RootActor);
+	}
+
+	return nullptr;
+}
+
 TArray<AActor*> FCEClonerAttachmentTree::GetRootActors() const
 {
 	TArray<AActor*> Actors;

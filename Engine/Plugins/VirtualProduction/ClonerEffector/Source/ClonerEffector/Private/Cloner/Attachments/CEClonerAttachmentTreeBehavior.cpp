@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
+#include "Misc/EnumerateRange.h"
 #include "Subsystems/CEClonerSubsystem.h"
 #include "Utilities/CEClonerEffectorUtilities.h"
 
@@ -32,12 +33,16 @@ void FCEClonerAttachmentGroupBehavior::OnActivation(FCEClonerAttachmentTree& InT
 		}
 	}
 
-#if WITH_EDITOR
 	USceneComponent::MarkRenderStateDirtyEvent.AddSPLambda(this, [this, &InTree](UActorComponent& InComponent)
 	{
+		OnCheckMaterialChanged(InTree, InComponent.GetOwner());
+
+#if WITH_EDITOR
 		OnRenderStateDirty(InTree, InComponent);
+#endif
 	});
 
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSPLambda(this, [this, &InTree](UObject* InObject, FPropertyChangedEvent& InEvent)
 	{
 		OnCheckMaterialChanged(InTree, InObject);
@@ -87,9 +92,9 @@ void FCEClonerAttachmentGroupBehavior::OnDeactivation(FCEClonerAttachmentTree& I
 		}
 	}
 
-#if WITH_EDITOR
 	USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
 
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
@@ -490,6 +495,20 @@ void FCEClonerAttachmentGroupBehavior::OnRenderStateDirty(FCEClonerAttachmentTre
 	InTree.MarkAttachmentOutdated();
 }
 
+void FCEClonerAttachmentGroupBehavior::OnLevelHierarchyChanged(FCEClonerAttachmentTree& InTree, AActor* InActor)
+{
+	if (IsValid(InActor))
+	{
+		const AActor* AttachmentRoot = InTree.GetAttachmentRoot();
+
+		if (InTree.ItemAttachmentMap.Contains(InActor) || InActor->IsAttachedTo(AttachmentRoot))
+		{
+			InTree.MarkAttachmentOutdated();
+		}
+	}
+}
+#endif
+
 void FCEClonerAttachmentGroupBehavior::OnCheckMaterialChanged(FCEClonerAttachmentTree& InTree, UObject* InObject)
 {
 	if (!IsValid(InObject))
@@ -532,23 +551,62 @@ void FCEClonerAttachmentGroupBehavior::OnCheckMaterialChanged(FCEClonerAttachmen
 		}
 
 		UE_LOG(LogCECloner, Log, TEXT("%s : Detected material change for %s"), *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
-		InvalidateMesh(InTree, ActorChanged);
-		InTree.MarkAttachmentOutdated();
-	}
-}
 
-void FCEClonerAttachmentGroupBehavior::OnLevelHierarchyChanged(FCEClonerAttachmentTree& InTree, AActor* InActor)
-{
-	if (IsValid(InActor))
-	{
-		const AActor* AttachmentRoot = InTree.GetAttachmentRoot();
-
-		if (InTree.ItemAttachmentMap.Contains(InActor) || InActor->IsAttachedTo(AttachmentRoot))
+		if (AttachmentItem->MeshStatus == ECEClonerAttachmentStatus::Outdated)
 		{
+			InvalidateMesh(InTree, ActorChanged);
 			InTree.MarkAttachmentOutdated();
+		}
+		else
+		{
+			RefreshBakedMeshRootMaterials(InTree, ActorChanged);
 		}
 	}
 }
-#endif
+
+void FCEClonerAttachmentGroupBehavior::RefreshBakedMeshRootMaterials(FCEClonerAttachmentTree& InTree, AActor* InActor)
+{
+	FCEClonerAttachmentRootItem* RootItem = InTree.FindRootItem(InActor);
+	if (!RootItem || !RootItem->MergedBakedMesh)
+	{
+		return;
+	}
+
+	TArray<const FCEClonerAttachmentItem*> AttachmentItems;
+	InTree.GetAttachments(RootItem->RootActor.Get(), AttachmentItems, /** Recurse */true);
+	if (AttachmentItems.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<TWeakObjectPtr<UMaterialInterface>> RootMaterials;
+	TArray<FStaticMaterial>& StaticMaterials = RootItem->MergedBakedMesh->GetStaticMaterials();
+
+	int32 MaterialIndexOffset = 0;
+	for (const FCEClonerAttachmentItem* AttachmentItem : AttachmentItems)
+	{
+		if (!AttachmentItem)
+		{
+			continue;
+		}
+
+		for (TConstEnumerateRef<TWeakObjectPtr<UMaterialInterface>> BakedMaterialWeak : EnumerateRange(AttachmentItem->BakedMaterials))
+		{
+			if (UMaterialInterface* Material = BakedMaterialWeak->Get())
+			{
+				const int32 MaterialSlotIndex = MaterialIndexOffset + BakedMaterialWeak.GetIndex();
+
+				if (StaticMaterials.IsValidIndex(MaterialSlotIndex))
+				{
+					StaticMaterials[MaterialSlotIndex].MaterialInterface = Material;
+				}
+			}
+
+			MaterialIndexOffset++;
+		}
+	}
+
+	InTree.bItemAttachmentsDirty = true;
+}
 
 #undef LOCTEXT_NAMESPACE

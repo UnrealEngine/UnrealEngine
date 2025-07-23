@@ -65,12 +65,15 @@ protected:
 	/** Called when the render state of a cloned component changes */
 	void OnRenderStateDirty(FCEClonerAttachmentTree& InTree, UActorComponent& InComponent);
 
-	/** Called when material is done compiling and when property is changed to test whether material have changed */
-	void OnCheckMaterialChanged(FCEClonerAttachmentTree& InTree, UObject* InObject);
-
 	/** Called when a level actor hierarchy changes */
 	void OnLevelHierarchyChanged(FCEClonerAttachmentTree& InTree, AActor* InActor);
 #endif
+
+	/** Called when material is done compiling and when property is changed to test whether material have changed */
+	void OnCheckMaterialChanged(FCEClonerAttachmentTree& InTree, UObject* InObject);
+
+	/** Called to update all materials of a root actor baked mesh */
+	void RefreshBakedMeshRootMaterials(FCEClonerAttachmentTree& InTree, AActor* InActor);
 
 	FDelegateHandle WorldActorDestroyedDelegate;
 };

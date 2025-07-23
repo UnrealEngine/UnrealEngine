@@ -68,6 +68,7 @@ FBox FCEClonerAttachmentItem::GetAttachmentBounds() const
 	}
 	return Bounds;
 }
+#endif
 
 bool FCEClonerAttachmentItem::CheckMaterialsChanged(bool bInUpdate, TArray<TWeakObjectPtr<UMaterialInterface>>* OutInvalidMaterials)
 {
@@ -131,4 +132,3 @@ bool FCEClonerAttachmentItem::CheckMaterialsChanged(bool bInUpdate, TArray<TWeak
 
 	return bMaterialChanged;
 }
-#endif

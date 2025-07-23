@@ -98,8 +98,11 @@ namespace UE::AvaMask::Internal
 			// Rerun construction scripts
 			InActor->RerunConstructionScripts();
 #endif
+
+			// Broadcast component creation to let other systems know about it
+			USceneComponent::MarkRenderStateDirtyEvent.Broadcast(*Component);
 		}
-		
+
 		return Component;
 	}
 

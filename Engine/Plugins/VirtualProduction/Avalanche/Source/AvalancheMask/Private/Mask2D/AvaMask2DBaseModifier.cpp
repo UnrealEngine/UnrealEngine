@@ -5,6 +5,7 @@
 #include "AvaMaskLog.h"
 #include "AvaMaskSubsystem.h"
 #include "AvaMaskUtilities.h"
+#include "Components/BillboardComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
@@ -23,6 +24,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Text3DComponent.h"
 
@@ -599,8 +601,27 @@ bool UAvaMask2DBaseModifier::ActorSupportsMaskReadWrite(const AActor* InActor)
 {
 	// Only supports primitives and Text3D component.
 	// Note: Actors holding Text3D Components do eventually get Text Mesh Subobjects; but this should still return true even if these components are not yet built (the build is queued)
-	return InActor->FindComponentByClass<UText3DComponent>()
-		|| InActor->FindComponentByClass<UPrimitiveComponent>();
+	if (InActor->FindComponentByClass<UText3DComponent>())
+	{
+		return true;
+	}
+
+	TArray<UPrimitiveComponent*> PrimitiveComponents;
+	InActor->GetComponents(PrimitiveComponents);
+
+	// Skip components that are editor only (visualizations) and FX/Billboard
+	for (const UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+	{
+		if (PrimitiveComponent
+			&& !PrimitiveComponent->IsEditorOnly()
+			&& !PrimitiveComponent->IsA<UFXSystemComponent>()
+			&& !PrimitiveComponent->IsA<UBillboardComponent>())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UAvaMask2DBaseModifier::TryResolveParentChannel()

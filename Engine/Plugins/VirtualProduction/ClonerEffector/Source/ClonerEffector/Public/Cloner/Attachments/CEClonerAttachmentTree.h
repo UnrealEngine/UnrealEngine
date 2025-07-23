@@ -66,6 +66,9 @@ struct FCEClonerAttachmentTree
 	/** Finds root actor of an actor based on this tree hierarchy by climbing up */
 	AActor* FindRootActor(AActor* InActor);
 
+	/** Finds root item of an actor based on this tree hierarchy by climbing up */
+	FCEClonerAttachmentRootItem* FindRootItem(AActor* InActor);
+
 	/** Retrieves all root actors from this tree hierarchy */
 	TArray<AActor*> GetRootActors() const;
 
