@@ -539,6 +539,13 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 
 	if (Channel && Section && !IsReadOnly())
 	{
+		//Dominik should we put this into a function to replace Modify()? 
+		{
+			Section->MarkAsChanged();
+			LastSignature.Invalidate();
+		}
+		//
+
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();		
 		double CurrentValue = 0.0;
 		Evaluate(InCurrentTime, CurrentValue);
