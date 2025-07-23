@@ -8,7 +8,6 @@
 #include "MassDebuggerModel.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
-#include "Widgets/Input/SEditableTextBox.h"
 
 class SSearchableComboBox;
 

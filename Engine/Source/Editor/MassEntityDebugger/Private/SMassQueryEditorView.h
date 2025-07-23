@@ -11,29 +11,6 @@ class FJsonObject;
 
 namespace UE::MassDebugger
 {
-	struct FFragmentEntry
-	{
-		TSharedPtr<FJsonObject> SerializeToJson() const;
-		bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
-		bool DeserializeFromJsonString(const FString& JsonString);
-		TWeakObjectPtr<const UScriptStruct> StructType = nullptr;
-		EMassFragmentAccess AccessMode = EMassFragmentAccess::ReadOnly;
-		EMassFragmentPresence Presence = EMassFragmentPresence::All;
-		bool bShowAccessMode = true;
-	};
-
-	struct FEditableQuery
-	{
-		TSharedPtr<FJsonObject> SerializeToJson() const;	
-		bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
-		bool DeserializeFromJsonString(const FString& JsonString);
-		void InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel);
-		FString Name;
-		TArray<TSharedPtr<FFragmentEntry>> FragmentRequirements;
-		TArray<TSharedPtr<FFragmentEntry>> TagRequirements;
-		FMassEntityQuery BuildEntityQuery(const TSharedRef<FMassEntityManager> EntityManager);
-	};
-
 	class SQueryEditorView : public SMassDebuggerViewBase
 	{
 	public:
@@ -55,11 +32,9 @@ namespace UE::MassDebugger
 		FReply OnSaveAllQueries();
 		FReply OnCopyQuery();
 		FReply OnPasteQuery();
-		void LoadQueriesFromDisk();
 
 	protected:
 
-		TArray<TSharedPtr<FEditableQuery>> QueryList;
 		TSharedPtr<SListView<TSharedPtr<FEditableQuery>>> QueryListView;
 		TSharedPtr<SQueryEditor> QueryEditor;
 		TSharedPtr<FEditableQuery> SelectedQuery;
@@ -72,6 +47,7 @@ namespace UE::MassDebugger
 		FReply OnEditQuery(TSharedPtr<FEditableQuery> InItem);
 		FReply OnViewEntities(TSharedPtr<FEditableQuery> InItem);
 		void OnRequirementsChanged(TSharedPtr<FEditableQuery>& Query);
+		void OnQueriesChanged();
 	};
 
 } // namespace UE::MassDebugger

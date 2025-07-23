@@ -52,6 +52,13 @@ namespace UE::Mass::Debugger::Private
 	}
 }
 
+static TAutoConsoleVariable<bool> CVarMassDebuggerAutoSwitchToNewEnvironments(
+	TEXT("MassDebugger.AutoSwitchToNewEnvironments"),
+	false,
+	TEXT("If enabled, the Mass Debugger will automatically switch to newly registered environments."),
+	ECVF_Default
+);
+
 //----------------------------------------------------------------------//
 // SMassDebugger
 //----------------------------------------------------------------------//
@@ -68,6 +75,11 @@ SMassDebugger::~SMassDebugger()
 	FMassDebugger::OnEntityManagerDeinitialized.Remove(OnEntityManagerDeinitializedHandle);
 	FMassDebugger::OnProcessorProviderRegistered.Remove(OnProcessorProviderRegisteredHandle);
 #endif // WITH_MASSENTITY_DEBUG
+}
+
+bool SMassDebugger::IsAutoSwitchEnvironmentsEnabled()
+{
+	return CVarMassDebuggerAutoSwitchToNewEnvironments.GetValueOnAnyThread();
 }
 
 void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
@@ -226,6 +238,27 @@ TSharedRef<SDockTab> SMassDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 		[
 			ToolBarBuilder.MakeWidget()
 		]
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.Padding(2.f)
+		.AutoWidth()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this]()
+			{
+				return CVarMassDebuggerAutoSwitchToNewEnvironments.GetValueOnAnyThread()
+					? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				CVarMassDebuggerAutoSwitchToNewEnvironments->Set(NewState == ECheckBoxState::Checked, ECVF_SetByConsole);
+			})
+			.ToolTipText(LOCTEXT("AutoSwitchEnvironments_Tooltip", "Automatically switch to new environments as they are registered"))
+			[
+				SNew(STextBlock).Text(LOCTEXT("AutoSwitchEnvironments_Label", "Auto-Switch"))
+			]
+		]
 		+SHorizontalBox::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
@@ -283,10 +316,15 @@ void SMassDebugger::OnEntityManagerInitialized(const FMassEntityManager& EntityM
 	const UWorld* World = EntityManager.GetWorld();
 	if (World && UE::Mass::Debugger::Private::IsSupportedWorldType(World->WorldType))
 	{
-		EnvironmentsList.Add(MakeShareable(new FMassDebuggerEnvironment(EntityManager.AsShared())));
+		const int32 Index = EnvironmentsList.Add(MakeShareable(new FMassDebuggerEnvironment(EntityManager.AsShared())));
 		if (EnvironmentComboBox.IsValid())
 		{
 			EnvironmentComboBox->RefreshOptions();
+			if (IsAutoSwitchEnvironmentsEnabled())
+			{
+				EnvironmentComboBox->SetSelectedItem(EnvironmentsList[Index]);
+				HandleEnvironmentChanged(EnvironmentsList[Index], ESelectInfo::Type::Direct);
+			}
 		}
 	}
 }

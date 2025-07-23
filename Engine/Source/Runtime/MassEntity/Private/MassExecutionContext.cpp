@@ -233,44 +233,47 @@ void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 {
 	FMassEntityManager& EntityManagerRef = ExecutionContext.GetEntityManagerChecked();
 	FMassEntityHandle Entity = ExecutionContext.GetEntity(EntityIndex);
-	if (QueryRuntime.bCheckProcessorBreaks && FMassDebugger::ShouldProcessorBreak(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity))
+	if (QueryRuntime.bCheckProcessorBreaks)
 	{
-		bool bDisableThisBreakpoint = false;
-		//====================================================================
-		//= A breakpoint for this entity set in the MassDebugger has triggered
-		//= Step out of this function to debug the actual code being run for the entity
-		//=
-		//= To disable this specific breakpoint use the Watch window do set
-		//= bDisableThisBreakpoint to `true` or 1
-		//====================================================================
-		UE_DEBUG_BREAK();
-
-		if (bDisableThisBreakpoint)
-		{
-			FMassDebugger::ClearProcessorBreakpoint(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity);
-		}
-
-		// bailing out, no point to hit multiple breakpoints for the given entity/processor pair
-		return;
-	}
-
-	for (const UScriptStruct* Fragment : QueryRuntime.FragmentTypesToBreakOn)
-	{
-		if (FMassDebugger::ShouldBreakOnFragmentWrite(EntityManagerRef, Fragment, Entity))
+		if (UE::Mass::Debug::FBreakpointHandle BreakHandle = FMassDebugger::ShouldProcessorBreak(EntityManagerRef, ExecutionContext.DebugGetProcessor(), Entity))
 		{
 			bool bDisableThisBreakpoint = false;
 			//====================================================================
 			//= A breakpoint for this entity set in the MassDebugger has triggered
 			//= Step out of this function to debug the actual code being run for the entity
-			// 
-			//= To disable this specific breakpoint use the Watch window do set
+			//=
+			//= To disable this specific breakpoint use the Watch window to set
 			//= bDisableThisBreakpoint to `true` or 1
 			//====================================================================
 			UE_DEBUG_BREAK();
 
 			if (bDisableThisBreakpoint)
 			{
-				FMassDebugger::ClearFragmentWriteBreak(EntityManagerRef, Fragment, Entity);
+				FMassDebugger::SetBreakpointEnabled(BreakHandle, false);
+			}
+
+			// bailing out, no point to hit multiple breakpoints for the given entity/processor pair
+			return;
+		}
+	}
+
+	for (const UScriptStruct* Fragment : QueryRuntime.FragmentTypesToBreakOn)
+	{
+		if (UE::Mass::Debug::FBreakpointHandle BreakHandle = FMassDebugger::ShouldBreakOnFragmentWrite(EntityManagerRef, Fragment, Entity))
+		{
+			bool bDisableThisBreakpoint = false;
+			//====================================================================
+			//= A breakpoint for this entity set in the MassDebugger has triggered
+			//= Step out of this function to debug the actual code being run for the entity
+			// 
+			//= To disable this specific breakpoint use the Watch window to set
+			//= bDisableThisBreakpoint to `true` or 1
+			//====================================================================
+			UE_DEBUG_BREAK();
+
+			if (bDisableThisBreakpoint)
+			{
+				FMassDebugger::SetBreakpointEnabled(BreakHandle, false);
 			}
 
 			// bailing out, no point to hit multiple breakpoints for the given entity/processor pair

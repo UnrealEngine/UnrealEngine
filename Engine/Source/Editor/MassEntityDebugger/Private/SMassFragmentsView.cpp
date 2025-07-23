@@ -25,7 +25,6 @@ namespace UE::MassDebugger::FragmentsView
 	namespace Private
 	{
 		static const FLazyName ColumnName = TEXT("Name");
-		static const FLazyName ColumnDebugControls = TEXT("DebugControls");
 		static const FLazyName ColumnNumArchetypes = TEXT("Archetypes");
 		static const FLazyName ColumnNumEntities = TEXT("Entities");
 	}
@@ -41,13 +40,6 @@ void SFragmentsView::Construct(const FArguments& InArgs, TSharedRef<FMassDebugge
 		.FillWidth(0.5f)
 		.SortMode(this, &SFragmentsView::GetColumnSortMode, Private::ColumnName.Resolve())
 		.OnSort(this, &SFragmentsView::OnColumnSortModeChanged)
-		+ SHeaderRow::Column(Private::ColumnDebugControls)
-		.DefaultLabel(LOCTEXT("FragmentColumnDebugControls", "Debug Controls"))
-		.FixedWidth(30.f)
-		.HAlignHeader(HAlign_Center)
-		.HAlignCell(HAlign_Center)
-		.VAlignCell(VAlign_Center)
-		.SortMode(EColumnSortMode::None)
 		+ SHeaderRow::Column(Private::ColumnNumArchetypes)
 		.DefaultLabel(LOCTEXT("FragmentColumnArchetypes", "Archetypes"))
 		.FillWidth(0.25f)
@@ -98,11 +90,6 @@ EColumnSortMode::Type SFragmentsView::GetColumnSortMode(FName ColumnId) const
 
 void SFragmentsView::OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode)
 {
-	if (ColumnId == Private::ColumnDebugControls)
-	{
-		return;
-	}
-
 	if (SortPriority == EColumnSortPriority::Primary)
 	{
 		SortByColumnId = ColumnId;
@@ -218,41 +205,6 @@ TSharedRef<SWidget> SFragmentsTableRow::GenerateWidgetForColumn(const FName& InC
 			.Text(FText::AsNumber(FragmentDataPtr->NumEntities))
 			.Justification(ETextJustify::Right);
 	}
-	else if (InColumnName == Private::ColumnDebugControls)
-	{
-		SAssignNew(CellWidget, SButton)
-			.ToolTipText(LOCTEXT("BreakpointTooltip", "Break on writes for selected entity."))
-			.ButtonStyle(FAppStyle::Get(), "NoBorder")
-			.ContentPadding(0)
-			.OnClicked_Lambda([WeakEntityManager = FragmentDataPtr->EntityManager, Fragment = FragmentDataPtr->Fragment]()
-			{
-				TSharedPtr<const FMassEntityManager> StrongEntityManager = WeakEntityManager.Pin();
-				TStrongObjectPtr<const UScriptStruct> StrongFragment = Fragment.Pin();
-				if (StrongEntityManager && StrongFragment)
-				{
-					FMassDebugger::ToggleFragmentWriteBreakForSelectedEntity(*StrongEntityManager, StrongFragment.Get());
-				}
-				return FReply::Handled();
-			})
-			[
-				SNew(SImage)
-				.ColorAndOpacity_Lambda([WeakEntityManager = FragmentDataPtr->EntityManager, Fragment = FragmentDataPtr->Fragment]()
-				{
-					TSharedPtr<const FMassEntityManager> StrongEntityManager = WeakEntityManager.Pin();
-					TStrongObjectPtr<const UScriptStruct> StrongFragment = Fragment.Pin();
-					if (StrongEntityManager && StrongFragment)
-					{
-						if(FMassDebugger::IsFragmentWriteBreakForSelectedEntitySet(*StrongEntityManager, StrongFragment.Get()))
-						{
-							return FSlateColor(FLinearColor(1.f, 0.f, 0.f, 1.f));
-						}
-					}
-					return FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8f));
-				})
-				.Image(FAppStyle::GetBrush("Icons.FilledCircle"))
-			];
-	}
-
 
 #endif //WITH_MASSENTITY_DEBUG
 

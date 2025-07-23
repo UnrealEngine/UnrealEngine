@@ -6,6 +6,7 @@
 #include "MassEntityTrace.h"
 #if WITH_MASSENTITY_DEBUG
 #include "Containers/ContainersFwd.h"
+#include "MassDebuggerBreakpoints.h"
 #include "MassEntityQuery.h"
 #include "MassProcessor.h"
 #include "Async/TransactionallySafeMutex.h"
@@ -149,9 +150,13 @@ struct FMassDebugger
 
 		bool bHasBreakpoint = false;
 
-		TMultiMap<TObjectKey<const UMassProcessor>, FMassEntityHandle> ProcessorBreakpoints;
-		TMultiMap<TObjectKey<const UScriptStruct>, FMassEntityHandle> FragmentWriteBreakpoints;
-		TSet<TObjectKey<const UScriptStruct>> SelectedEntityFragmentWriteBreakpoints;
+		TArray<UE::Mass::Debug::FBreakpoint> Breakpoints;
+
+		MASSENTITY_API UE::Mass::Debug::FBreakpoint* FindBreakpointByHandle(UE::Mass::Debug::FBreakpointHandle Handle);
+
+		/** quick lookup to skip processors and fragments with no breakpoints set */
+		TSet<TObjectKey<const UMassProcessor>> ProcessorsWithBreakpoints;
+		TSet<TObjectKey<const UScriptStruct>> FragmentsWithBreakpoints;
 
 #if UE_MASS_TRACE_ENABLED
 		FDelegateHandle TraceStartedDelegateHandle;
@@ -268,9 +273,9 @@ struct FMassDebugger
 	static MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle, const FMassFragmentRequirements& Requirements, FOutputDevice& OutputDevice);
 
 	/**
-	 * Checks if a processor should break on execute for a given entity.
+	 * Checks if a processor should break on execute for a given entity. Returns the Id for the breakpoint if one is found, or 0.
 	 */
-	static MASSENTITY_API bool ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
+	static MASSENTITY_API UE::Mass::Debug::FBreakpointHandle ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
 
 	/**
 	 * Checks if a processor has any breakpoints set for any entity.
@@ -278,15 +283,35 @@ struct FMassDebugger
 	static MASSENTITY_API bool HasAnyProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
 
 	/**
-	 * Checks if a break should be triggered for a processor that's about to write a given fragment on an entity.
+	 * Checks if a break should be triggered for a processor that's about to write a given fragment on an entity. Returns the Id for the breakpoint if one is found (Invalid otherwise).
 	 */
-	static MASSENTITY_API bool ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API UE::Mass::Debug::FBreakpointHandle ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+
+	/**
+	 * Find a breakpoint by Handle. Returns the pointer to the Breakpoint, or nullptr if none found.
+	 */
+	static MASSENTITY_API UE::Mass::Debug::FBreakpoint* FindBreakpoint(const FMassEntityManager& EntityManager, UE::Mass::Debug::FBreakpointHandle Handle);
+
+	/**
+	 * Get all the breakpoints for a given environment.
+	 */
+	static MASSENTITY_API TArray<UE::Mass::Debug::FBreakpoint>& GetBreakpoints(const FMassEntityManager& EntityManager);
+
+	/**
+	 * Refresh breakpoint flags after changes to breakpoint instances.
+	 */
+	static MASSENTITY_API void RefreshBreakpoints();
 
 	/**
 	 * Checks if there are any breakpoints set for writing a fragment for any entity
 	 * Use FragmentType = nullptr (default) to check for ANY fragment types.
 	 */
 	static MASSENTITY_API bool HasAnyFragmentWriteBreakpoints(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType = nullptr);
+
+	/**
+	 * Create a default-constructed breakpoint
+	 */
+	static MASSENTITY_API UE::Mass::Debug::FBreakpoint& CreateBreakpoint(const FMassEntityManager& EntityManager);
 
 	/**
 	 * Sets a break to be triggered on processor execute for an entity.
@@ -301,12 +326,12 @@ struct FMassDebugger
 	/**
 	 * Sets or removes a break before a write to a given fragment on whichever entity is selected at the time.
 	 */
-	static MASSENTITY_API void ToggleFragmentWriteBreakForSelectedEntity(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
+	static MASSENTITY_API void SetFragmentWriteBreakForSelectedEntity(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
 
 	/**
-	 * Returns if a break fragment write break is set for the selected entity.
+	 * Enable or Disable a breakpoint with a given Id.
 	 */
-	static MASSENTITY_API bool IsFragmentWriteBreakForSelectedEntitySet(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
+	static MASSENTITY_API void SetBreakpointEnabled(UE::Mass::Debug::FBreakpointHandle Handle, bool bEnable);
 
 	/**
 	 * Clears a breakpoint triggered on processor execute for an entity.
@@ -385,6 +410,11 @@ struct FMassDebugger
 	static MASSENTITY_API void ClearAllBreakpoints();
 
 	/**
+	 * Remove a single breakpoint by Id
+	 */
+	static MASSENTITY_API void RemoveBreakpoint(UE::Mass::Debug::FBreakpointHandle Handle);
+
+	/**
 	 * Destroy all debug environments and shutdown cleanly.
 	 */
 	static void ShutdownDebugger();
@@ -393,10 +423,9 @@ private:
 	// @todo: contain static data in an instanced struct and setup/teardown in startup/shutdown module
 	static MASSENTITY_API TArray<FEnvironment> ActiveEnvironments;
 	static MASSENTITY_API UE::FTransactionallySafeMutex EntityManagerRegistrationLock;
-	static MASSENTITY_API bool bHasBreakpoint;
 	static MASSENTITY_API TMap<FName, const UScriptStruct*> FragmentsByName;
+	static MASSENTITY_API TArray<FName> CommandNames;
 
-	static MASSENTITY_API void UpdateHasBreakpoint();
 	static MASSENTITY_API FEnvironment& GetActiveEnvironmentChecked(const FMassEntityManager& EntityManager);
 	static MASSENTITY_API FEnvironment* GetActiveEnvironment(const FMassEntityManager& EntityManager);
 };

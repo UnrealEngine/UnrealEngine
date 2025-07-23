@@ -66,6 +66,8 @@ public:
 	void ShowSelectedView() const;
 	void ShowQueryEditorView() const;
 
+	static bool IsAutoSwitchEnvironmentsEnabled();
+
 protected:
 	TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessorsTab(const FSpawnTabArgs& Args);

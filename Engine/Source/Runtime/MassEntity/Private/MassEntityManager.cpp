@@ -233,13 +233,14 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 			}
 		}
 	}
+
+	InitializationState = EInitializationState::Initialized;
+	bFirstCommandFlush = true;
+
 #if WITH_MASSENTITY_DEBUG
 	RequirementAccessDetector.Initialize();
 	FMassDebugger::RegisterEntityManager(*this);
 #endif // WITH_MASSENTITY_DEBUG
-
-	InitializationState = EInitializationState::Initialized;
-	bFirstCommandFlush = true;
 }
 
 void FMassEntityManager::PostInitialize()
@@ -583,6 +584,8 @@ FMassEntityHandle FMassEntityManager::CreateEntity(const FMassArchetypeHandle& A
 {
 	CHECK_SYNC_API_RETURN({});
 	check(ArchetypeHandle.IsValid());
+	
+	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
 	const FMassEntityHandle Entity = ReserveEntity();
 	InternalBuildEntity(Entity
@@ -780,6 +783,8 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchCreateEntities);
 
+	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
+
 	TConstArrayView<FMassEntityHandle> ReservedEntities = BatchReserveEntities(Count, InOutEntities);
 	
 	return InternalBatchCreateReservedEntities(
@@ -793,6 +798,8 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Inter
 	// Functions calling into this one are required to verify that the archetype handle is valid
 	FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle);
 	checkf(ArchetypeData, TEXT("Functions calling into this one are required to verify that the archetype handle is valid"));
+
+	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
 	for (FMassEntityHandle Entity : ReservedEntities)
 	{
@@ -819,6 +826,8 @@ void FMassEntityManager::DestroyEntity(FMassEntityHandle Entity)
 
 	FMassArchetypeData* Archetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 
+	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Entity));
+
 	if (Archetype)
 	{
 		ObserverManager.OnPreEntityDestroyed(Archetype->GetCompositionDescriptor(), Entity);
@@ -836,6 +845,8 @@ void FMassEntityManager::BatchDestroyEntities(TConstArrayView<FMassEntityHandle>
 	checkf(ObserverManager.IsLocked() == false, TEXT("%hs: Trying to destroy entities while observers are locked - remove-observers won't get triggered in time to read fragments being removed."), __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchDestroyEntities);
+
+	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(InEntities));
 
 	for (const FMassEntityHandle Entity : InEntities)
 	{

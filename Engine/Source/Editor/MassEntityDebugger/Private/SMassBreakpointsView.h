@@ -3,14 +3,16 @@
 
 #include "SMassDebuggerViewBase.h"
 #include "Widgets/Views/SListView.h"
-#include "MassEntityHandle.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "SSearchableComboBox.h"
+#include "MassDebugger.h"
 
+class SSearchableComboBox;
 struct FMassDebuggerModel;
-struct FMassDebuggerArchetypeData;
 struct FMassDebuggerProcessorData;
-class ITableRow;
-class STableViewBase;
-class UMassProcessor;
+struct FMassDebuggerFragmentData;
+struct FMassDebuggerBreakpointData;
 
 class SMassBreakpointsView : public SMassDebuggerViewBase
 {
@@ -20,38 +22,59 @@ public:
 	}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FMassDebuggerModel> InDebuggerModel);
+	void Construct(const FArguments& InArgs, TSharedRef<FMassDebuggerModel> InModel);
 
 protected:
+	// SMassDebuggerViewBase overrides
+	virtual void OnRefresh() override
+	{
+		RefreshBreakpoints();
+	}
 
-	/** Unused pure virtual function */
-	virtual void OnRefresh() override;
-
-	/** Unused pure virtual function */
-	virtual void OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors, ESelectInfo::Type SelectInfo) override
+	virtual void OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors, ESelectInfo::Type SelectInfo)
 	{
 	}
 
-	/** Unused pure virtual function */
-	virtual void OnArchetypesSelected(TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>> SelectedArchetypes, ESelectInfo::Type SelectInfo) override
+	virtual void OnArchetypesSelected(TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>> SelectedArchetypes, ESelectInfo::Type SelectInfo)
 	{
 	}
 
 private:
-	FReply HandleAddWriteBreakpointClicked();
-	FReply ClearBreakpointsClicked();
-
-	struct FBreakpointDisplay
+	friend class SBreakpointTableRow;
+	class SBreakpointTableRow : public SMultiColumnTableRow<TSharedPtr<FMassDebuggerBreakpointData>>
 	{
-		TWeakObjectPtr<const UMassProcessor> Processor;
-		TWeakObjectPtr<const UScriptStruct> WriteFragment;
-		/** Specifies that this breakpoint is not for a specific entity, but will trigger for any entity selected in the mass or gameplay debugger*/
-		bool bBreakForSelectedEntity = false;
-		FMassEntityHandle Entity;
+	public:
+		SLATE_BEGIN_ARGS(SBreakpointTableRow)
+		{
+		}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedRef<SMassBreakpointsView> InParentView, TSharedRef<FMassDebuggerBreakpointData> InBreakpointData, TSharedRef<FMassDebuggerModel> InModel);
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
+		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	private:
+		TSharedPtr<STextBlock> HitCount;
+
+		TWeakPtr<FMassDebuggerBreakpointData> BreakpointData;
+		TWeakPtr<FMassDebuggerModel> DebuggerModel;
+		TWeakPtr<SMassBreakpointsView> ParentView;
 	};
-	TArray<TSharedPtr<FBreakpointDisplay>> WriteBreakpoints;
-	TSharedRef<ITableRow> OnGenerateBreakpointRow(TSharedPtr<FBreakpointDisplay> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedPtr<SListView<TSharedPtr<FBreakpointDisplay>>> WriteBreakpointsListView;
 
 	void RefreshBreakpoints();
+	FReply ClearBreakpointsClicked();
+	FReply SaveBreakpointsClicked();
+	FReply PasteBreakpointClicked();
+	FReply NewBreakpointClicked();
+
+	TSharedRef<ITableRow> OnGenerateBreakpointRow(
+		TSharedPtr<FMassDebuggerBreakpointData> InItem,
+		const TSharedRef<STableViewBase>& OwnerTable);
+
+	TSharedPtr<SListView<TSharedPtr<FMassDebuggerBreakpointData>>> BreakpointsListView;
+
+	TArray<TSharedPtr<FString>> TriggerTypeOptions;
+	TMap<UE::Mass::Debug::FBreakpoint::ETriggerType, TSharedPtr<FString>> TriggerMap;
+	TArray<TSharedPtr<FString>> FilterTypeOptions;
+	TMap<UE::Mass::Debug::FBreakpoint::EFilterType, TSharedPtr<FString>> FilterMap;
 };

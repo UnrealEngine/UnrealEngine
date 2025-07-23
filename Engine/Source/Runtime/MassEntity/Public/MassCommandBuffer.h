@@ -9,9 +9,11 @@
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "MassEntityUtils.h"
+#include "MassDebuggerBreakpoints.h"
 #include "MassCommands.h"
 // required for UE::Mass::Deprecation
 #include <type_traits>
+#include "Concepts/ConvertibleTo.h"
 
 struct FMassEntityManager;
 
@@ -46,6 +48,52 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #define ASSERT_EXECUTE_DEPRECATION(CommandType) \
 		static_assert(!UE::Mass::Deprecation::TOverridesExecute<CommandType>::value, "Mass Commands: CONST Execute function is deprecated in 5.7 and will be removed by 5.9. Use Run instead.");
 
+namespace UE::Mass::Debug
+{
+
+	template<typename TCommand, typename... Args>
+	concept HasCheckBreakpoints =
+		requires(Args&&... args) {
+			{ TCommand::CheckBreakpoints(Forward<Args>(args)...) }
+			-> CConvertibleTo<bool>;
+	};
+
+	template<typename TCommand, typename... Args>
+	concept HasCheckBreakpointsWithEntity =
+		requires(const FMassEntityHandle Entity, Args&&... args) {
+			{ TCommand::CheckBreakpoints(Entity, Forward<Args>(args)...) }
+			-> CConvertibleTo<bool>;
+	};
+
+	template<typename TCommand, typename... TArgs>
+	void CallCheckBreakpoints(TArgs&&... InArgs)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if constexpr (HasCheckBreakpoints<TCommand, TArgs...>)
+		{
+			if (TCommand::CheckBreakpoints(Forward<TArgs>(InArgs)...))
+			{
+				UE::Mass::Debug::FBreakpoint::DebugBreak();
+			}
+		}
+#endif //WITH_MASSENTITY_DEBUG
+	}
+
+	template<typename TCommand, typename... TArgs >
+	void CallCheckBreakpointsByInstance(TArgs&&... InArgs)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if constexpr (HasCheckBreakpointsWithEntity<TCommand, TArgs...>)
+		{
+			if (TCommand::CheckBreakpointsByInstance(Forward<TArgs>(InArgs)...))
+			{
+				UE::Mass::Debug::FBreakpoint::DebugBreak();
+			}
+		}
+#endif //WITH_MASSENTITY_DEBUG
+	}
+} // namespace UE::Mass::Debug
+
 
 struct FMassCommandBuffer
 {
@@ -57,6 +105,7 @@ struct FMassCommandBuffer
 	void PushCommand(const FMassEntityHandle Entity, TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
+		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand<TArgs...>>(Entity, Forward<TArgs>(InArgs)...);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand<TArgs...>& Instance = CreateOrAddCommand<TCommand<TArgs...>>();
@@ -68,6 +117,7 @@ struct FMassCommandBuffer
 	void PushCommand(TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
+		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand>(Forward<TArgs>(InArgs)...);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand& Instance = CreateOrAddCommand<TCommand>();
@@ -80,6 +130,7 @@ struct FMassCommandBuffer
 	void PushCommand(const FMassEntityHandle Entity)
 	{
 		COMMAND_PUSHING_CHECK();
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entity);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entity);
@@ -90,6 +141,7 @@ struct FMassCommandBuffer
 	void PushCommand(TConstArrayView<FMassEntityHandle> Entities)
 	{
 		COMMAND_PUSHING_CHECK();
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entities);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entities);

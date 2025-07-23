@@ -22,6 +22,7 @@ namespace UE::MassDebugger
 	{
 		DebuggerModel = InDebuggerModel;
 		InDebuggerModel->OnRefreshDelegate.AddSP(this, &SQueryEditorView::OnRefresh);
+		InDebuggerModel->OnQueriesChangedDelegate.AddSP(this, &SQueryEditorView::OnRefresh);
 
 		ChildSlot
 		[
@@ -40,7 +41,7 @@ namespace UE::MassDebugger
 					[
 						SNew(SButton)
 						.OnClicked(this, &SQueryEditorView::OnSaveQuery)
-						.ToolTipText(LOCTEXT("SaveQuery_Tooltip", "Save selected query to disk"))
+						.ToolTipText(LOCTEXT("SaveQuery_Tooltip", "Save selected query"))
 						.Content()
 						[
 							SNew(SImage)
@@ -51,7 +52,7 @@ namespace UE::MassDebugger
 					[
 						SNew(SButton)
 						.OnClicked(this, &SQueryEditorView::OnSaveAllQueries)
-						.ToolTipText(LOCTEXT("SaveAllQueries_Tooltip", "Save all queries to disk"))
+						.ToolTipText(LOCTEXT("SaveAllQueries_Tooltip", "Save all queries"))
 						.Content()
 						[
 							SNew(SImage)
@@ -66,7 +67,7 @@ namespace UE::MassDebugger
 						.Content()
 						[
 							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.Clipboard"))
+							.Image(FAppStyle::Get().GetBrush("GenericCommands.Copy"))
 						]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().Padding(2)
@@ -100,27 +101,30 @@ namespace UE::MassDebugger
 				.Padding(2)
 				[
 					SAssignNew(QueryListView, SListView<TSharedPtr<FEditableQuery>>)
-					.ListItemsSource(&QueryList)
+					.ListItemsSource(&InDebuggerModel->QueryList)
 					.SelectionMode(ESelectionMode::Single)
 					.OnGenerateRow(this, &SQueryEditorView::OnGenerateQueryRow)
-					.OnSelectionChanged_Lambda([this](TSharedPtr<FEditableQuery> InQuery, ESelectInfo::Type InSelectType)
+					.OnSelectionChanged_Lambda([this, WeakModel = InDebuggerModel.ToWeakPtr()](TSharedPtr<FEditableQuery> InQuery, ESelectInfo::Type InSelectType)
 					{
-						if (!InQuery.IsValid())
+						if(TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
 						{
-							if (SelectedQuery.IsValid() && QueryList.Contains(SelectedQuery))
+							if (!InQuery.IsValid())
 							{
-								QueryListView->SetSelection(SelectedQuery);
+								if (SelectedQuery.IsValid() && Model->QueryList.Contains(SelectedQuery))
+								{
+									QueryListView->SetSelection(SelectedQuery);
+								}
+								else
+								{
+									SelectedQuery = Model->QueryList.Num() > 0 ? Model->QueryList[0] : InQuery;
+									QueryEditor->SetQuery(SelectedQuery);
+								}
 							}
 							else
 							{
-								SelectedQuery = QueryList.Num() > 0 ? QueryList[0] : InQuery;
+								SelectedQuery = InQuery;
 								QueryEditor->SetQuery(SelectedQuery);
 							}
-						}
-						else
-						{
-							SelectedQuery = InQuery;
-							QueryEditor->SetQuery(SelectedQuery);
 						}
 					})
 				]
@@ -136,7 +140,6 @@ namespace UE::MassDebugger
 			]
 		];
 
-		LoadQueriesFromDisk();
 		InDebuggerModel->RegisterQueryEditor(SharedThis(this));
 	}
 
@@ -194,28 +197,36 @@ namespace UE::MassDebugger
 		TSharedPtr<FEditableQuery> NewQuery = MakeShared<FEditableQuery>();
 		NewQuery->Name = TEXT("NewQuery");
 
-		QueryList.Add(NewQuery);
-		if (QueryListView.IsValid())
+		if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
 		{
-			QueryListView->RequestListRefresh();
-			QueryListView->SetSelection(NewQuery);
-			QueryListView->RequestScrollIntoView(NewQuery);
+			Model->QueryList.Add(NewQuery);
+			if (QueryListView.IsValid())
+			{
+				QueryListView->RequestListRefresh();
+				QueryListView->SetSelection(NewQuery);
+				QueryListView->RequestScrollIntoView(NewQuery);
+			}
+			Model->RefreshQueries();
 		}
 		return FReply::Handled();
 	}
 
 	FReply SQueryEditorView::OnDeleteQuery(TSharedPtr<FEditableQuery> InItem)
 	{
-		QueryList.Remove(InItem);
-		if (QueryListView.IsValid())
+		if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
 		{
-			QueryListView->RequestListRefresh();
-		}
+			Model->QueryList.Remove(InItem);
+			if (QueryListView.IsValid())
+			{
+				QueryListView->RequestListRefresh();
+			}
 
-		if (SelectedQuery == InItem && QueryEditor.IsValid())
-		{
-			SelectedQuery.Reset();
-			QueryEditor->SetQuery(SelectedQuery);
+			if (SelectedQuery == InItem && QueryEditor.IsValid())
+			{
+				SelectedQuery.Reset();
+				QueryEditor->SetQuery(SelectedQuery);
+			}
+			Model->RefreshQueries();
 		}
 		return FReply::Handled();
 	}
@@ -248,243 +259,21 @@ namespace UE::MassDebugger
 	{
 	}
 
-	void FEditableQuery::InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel)
-	{
-		FragmentRequirements.Reset();
-
-		for (const FMassFragmentRequirementDescription& Desc : InQuery.GetFragmentRequirements())
-		{
-			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-			Entry->StructType = Desc.StructType;
-			Entry->AccessMode = Desc.AccessMode;
-			Entry->Presence = Desc.Presence;
-			FragmentRequirements.Add(Entry);
-		}
-
-		const FMassTagBitSet& AllTags = InQuery.GetRequiredAllTags();
-		const FMassTagBitSet& AnyTags = InQuery.GetRequiredAnyTags();
-		const FMassTagBitSet& OptionalTags = InQuery.GetRequiredOptionalTags();
-		const FMassTagBitSet& NoneTags = InQuery.GetRequiredNoneTags();
-
-		for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : DebuggerModel.CachedTagData)
-		{
-			const UScriptStruct& StructType = *TagData->Fragment.Get();
-			EMassFragmentPresence Presence = EMassFragmentPresence::All;
-
-			if (AllTags.Contains(StructType))
-			{
-				Presence = EMassFragmentPresence::All;
-			}
-			else if (AnyTags.Contains(StructType))
-			{
-				Presence = EMassFragmentPresence::Any;
-			}
-			else if (OptionalTags.Contains(StructType))
-			{
-				Presence = EMassFragmentPresence::Optional;
-			}
-			else if (NoneTags.Contains(StructType))
-			{
-				Presence = EMassFragmentPresence::None;
-			}
-			else
-			{
-				continue;
-			}
-
-			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-			Entry->StructType = &StructType;
-			Entry->Presence = Presence;
-			TagRequirements.Add(Entry);
-		}
-	}
-
-	FMassEntityQuery FEditableQuery::BuildEntityQuery(const TSharedRef<FMassEntityManager> EntityManager)
-	{
-		FMassEntityQuery Query;
-
-		Query.Initialize(EntityManager);
-
-		for (TSharedPtr<FFragmentEntry>& Fragment : FragmentRequirements)
-		{
-			if (ensure(Fragment->StructType.IsValid()))
-			{
-				Query.AddRequirement(Fragment->StructType.Get(), Fragment->AccessMode, Fragment->Presence);
-			}
-		}
-
-		for (TSharedPtr<FFragmentEntry>& TagEntry : TagRequirements)
-		{
-			if (ensure(TagEntry->StructType.IsValid()))
-			{
-				Query.AddTagRequirement(*TagEntry->StructType, TagEntry->Presence);
-			}
-		}
-		return Query;
-	}
-
-	TSharedPtr<FJsonObject> FFragmentEntry::SerializeToJson() const
-	{
-		if (!StructType.IsValid())
-		{
-			return nullptr;
-		}
-		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-
-		JsonObject->SetStringField(TEXT("StructType"), StructType->GetPathName());
-		JsonObject->SetStringField(TEXT("AccessMode"), StaticEnum<EMassFragmentAccess>()->GetNameStringByValue((int64)AccessMode));
-		JsonObject->SetStringField(TEXT("Presence"), StaticEnum<EMassFragmentPresence>()->GetNameStringByValue((int64)Presence));
-
-		return JsonObject;
-	}
-
-	bool FFragmentEntry::DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject)
-	{
-		if (!JsonObject.IsValid())
-		{
-			return false;
-		}
-		const FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
-		if (!StructPath.IsEmpty())
-		{
-			UScriptStruct* Found = FindObject<UScriptStruct>(nullptr, *StructPath);
-			StructType = Found;
-		}
-		else
-		{
-			StructType = nullptr;
-		}
-
-		const FString AccessStr = JsonObject->GetStringField(TEXT("AccessMode"));
-		UEnum* AccessEnum = StaticEnum<EMassFragmentAccess>();
-		int64 AccessVal = AccessEnum->GetValueByNameString(AccessStr);
-		AccessMode = (EMassFragmentAccess)AccessVal;
-
-		const FString PresenceStr = JsonObject->GetStringField(TEXT("Presence"));
-		UEnum* PresenceEnum = StaticEnum<EMassFragmentPresence>();
-		int64 PresenceVal = PresenceEnum->GetValueByNameString(PresenceStr);
-		Presence = (EMassFragmentPresence)PresenceVal;
-
-		return true;
-	}
-
-	bool FFragmentEntry::DeserializeFromJsonString(const FString& JsonString)
-	{
-		TSharedPtr<FJsonObject> JsonObject;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
-
-		if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
-		{
-			return false;
-		}
-
-		return DeserializeFromJson(JsonObject);
-	}
-
-	TSharedPtr<FJsonObject> FEditableQuery::SerializeToJson() const
-	{
-		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-		JsonObject->SetStringField(TEXT("Name"), Name);
-
-		TArray<TSharedPtr<FJsonValue>> JsonFragments;
-		JsonFragments.Reserve(FragmentRequirements.Num());
-		for (auto& Entry : FragmentRequirements)
-		{
-			JsonFragments.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
-		}
-		JsonObject->SetArrayField(TEXT("FragmentRequirements"), MoveTemp(JsonFragments));
-
-		TArray<TSharedPtr<FJsonValue>> JsonTags;
-		JsonTags.Reserve(TagRequirements.Num());
-		for (auto& Entry : TagRequirements)
-		{
-			JsonTags.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
-		}
-		JsonObject->SetArrayField(TEXT("TagRequirements"), MoveTemp(JsonTags));
-
-		return JsonObject;
-	}
-
-	bool FEditableQuery::DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject)
-	{
-		if (!JsonObject.IsValid())
-		{
-			return false;
-		}
-
-		if (JsonObject->HasField(TEXT("Name")))
-		{
-			Name = JsonObject->GetStringField(TEXT("Name"));
-		}
-
-		FragmentRequirements.Reset();
-		const TArray<TSharedPtr<FJsonValue>>* JsonFragments = nullptr;
-		if (JsonObject->TryGetArrayField(TEXT("FragmentRequirements"), JsonFragments))
-		{
-			for (const TSharedPtr<FJsonValue>& Val : *JsonFragments)
-			{
-				if (TSharedPtr<FJsonObject> Obj = Val->AsObject())
-				{
-					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-					if (!Entry->DeserializeFromJson(Obj))
-					{
-						return false;
-					}
-					Entry->bShowAccessMode = true;
-					FragmentRequirements.Add(MoveTemp(Entry));
-				}
-			}
-		}
-
-		TagRequirements.Reset();
-		const TArray<TSharedPtr<FJsonValue>>* JsonTags = nullptr;
-		if (JsonObject->TryGetArrayField(TEXT("TagRequirements"), JsonTags))
-		{
-			for (const TSharedPtr<FJsonValue>& Val : *JsonTags)
-			{
-				if (TSharedPtr<FJsonObject> Obj = Val->AsObject())
-				{
-					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-					if (!Entry->DeserializeFromJson(Obj))
-					{
-						return false;
-					}
-					Entry->bShowAccessMode = false;
-					TagRequirements.Add(MoveTemp(Entry));
-				}
-			}
-		}
-
-		return true;
-	}
-
-	bool FEditableQuery::DeserializeFromJsonString(const FString& JsonString)
-	{
-		TSharedPtr<FJsonObject> JsonObject;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
-
-		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
-		{
-			return DeserializeFromJson(JsonObject);
-		}
-
-		return false;
-	}
-
 	void SQueryEditorView::ShowQuery(const FMassEntityQuery& InQuery, const FString& InQueryName)
 	{
-		if (TSharedPtr<FMassDebuggerModel> SharedModel = DebuggerModel.Pin())
+		if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
 		{
 			TSharedPtr<FEditableQuery> NewQuery = MakeShared<FEditableQuery>();
 			NewQuery->Name = InQueryName;
-			NewQuery->InitFromEntityQuery(InQuery, *SharedModel);
-			QueryList.Add(NewQuery);
+			NewQuery->InitFromEntityQuery(InQuery, *Model);
+			Model->QueryList.Add(NewQuery);
 			if (QueryListView.IsValid())
 			{
 				QueryListView->RequestListRefresh();
 				QueryListView->SetSelection(NewQuery);
 				QueryListView->RequestScrollIntoView(NewQuery);
 			}
+			Model->RefreshQueries();
 		}
 	}
 
@@ -543,24 +332,26 @@ namespace UE::MassDebugger
 
 	FReply SQueryEditorView::OnSaveAllQueries()
 	{
-		const FString FileName = TEXT("Queries.json");
-		const FString SavedDir = FPaths::ProjectSavedDir() / TEXT("MassDebugger");
-		IFileManager::Get().MakeDirectory(*SavedDir, /*Tree=*/true);
-		const FString FullPath = SavedDir / FileName;
-
-		TSharedPtr<FJsonObject> RootObject = MakeShared<FJsonObject>();
-		TArray<TSharedPtr<FJsonValue>> QueriesArray;
-		for (auto& Q : QueryList)
+		if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
 		{
-			QueriesArray.Add(MakeShared<FJsonValueObject>(Q->SerializeToJson()));
+			const FString FileName = TEXT("Queries.json");
+			const FString SavedDir = FPaths::ProjectSavedDir() / TEXT("MassDebugger");
+			IFileManager::Get().MakeDirectory(*SavedDir, /*Tree=*/true);
+			const FString FullPath = SavedDir / FileName;
+
+			TSharedPtr<FJsonObject> RootObject = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> QueriesArray;
+			for (TSharedPtr<FEditableQuery>& Query : Model->QueryList)
+			{
+				QueriesArray.Add(MakeShared<FJsonValueObject>(Query->SerializeToJson()));
+			}
+			RootObject->SetArrayField(TEXT("Queries"), MoveTemp(QueriesArray));
+
+			FString OutString;
+			const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutString);
+			FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer);
+			FFileHelper::SaveStringToFile(OutString, *FullPath);
 		}
-		RootObject->SetArrayField(TEXT("Queries"), MoveTemp(QueriesArray));
-
-		FString OutString;
-		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutString);
-		FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer);
-		FFileHelper::SaveStringToFile(OutString, *FullPath);
-
 		return FReply::Handled();
 	}
 
@@ -581,56 +372,32 @@ namespace UE::MassDebugger
 
 	FReply SQueryEditorView::OnPasteQuery()
 	{
+		TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin();
+
 		FString ClipboardText;
 		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
 		TSharedPtr<FEditableQuery> NewQuery = MakeShared<FEditableQuery>();
-		if (NewQuery->DeserializeFromJsonString(ClipboardText))
+		if (Model && NewQuery->DeserializeFromJsonString(ClipboardText))
 		{
-			QueryList.Add(NewQuery);
+			Model->QueryList.Add(NewQuery);
 			if (QueryListView.IsValid())
 			{
 				QueryListView->RequestListRefresh();
 				QueryListView->SetSelection(NewQuery);
 				QueryListView->RequestScrollIntoView(NewQuery);
 			}
+			Model->RefreshQueries();
 		}
 		return FReply::Handled();
 	}
 
-	void SQueryEditorView::LoadQueriesFromDisk()
+	void SQueryEditorView::OnQueriesChanged()
 	{
-		const FString SavedDir = FPaths::ProjectSavedDir() / TEXT("MassDebugger");
-		const FString FullPath = SavedDir / TEXT("Queries.json");
-
-		QueryList.Empty();
-
-		if (FPaths::FileExists(FullPath))
+		TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin();
+		if (!Model)
 		{
-			FString FileContent;
-			if (FFileHelper::LoadFileToString(FileContent, *FullPath))
-			{
-				TSharedPtr<FJsonObject> RootObj;
-				TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContent);
-				if (FJsonSerializer::Deserialize(Reader, RootObj) && RootObj.IsValid())
-				{
-					const TArray<TSharedPtr<FJsonValue>>* JsonQueries = nullptr;
-					if (RootObj->TryGetArrayField(TEXT("Queries"), JsonQueries))
-					{
-						for (const auto& Val : *JsonQueries)
-						{
-							if (TSharedPtr<FJsonObject> Obj = Val->AsObject())
-							{
-								TSharedPtr<FEditableQuery> NewQ = MakeShared<FEditableQuery>();
-								if (NewQ->DeserializeFromJson(Obj))
-								{
-									QueryList.Add(MoveTemp(NewQ));
-								}
-							}
-						}
-					}
-				}
-			}
+			return;
 		}
 
 		if (QueryListView.IsValid())
@@ -638,9 +405,9 @@ namespace UE::MassDebugger
 			QueryListView->RequestListRefresh();
 		}
 
-		if (QueryList.Num() > 0)
+		if (Model->QueryList.Num() > 0)
 		{
-			SelectedQuery = QueryList[0];
+			SelectedQuery = Model->QueryList[0];
 			QueryListView->SetSelection(SelectedQuery);
 		}
 		else

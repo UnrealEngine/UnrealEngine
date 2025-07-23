@@ -196,6 +196,10 @@ namespace UE::MassDebugger
 		{
 			Query->Name = InText.ToString();
 			NotifyRequirementsChanged();
+			if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
+			{
+				Model->RefreshQueries();
+			}
 		}
 	}
 

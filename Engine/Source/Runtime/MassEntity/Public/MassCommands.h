@@ -8,6 +8,7 @@
 #include "MassEntityTypes.h"
 #include "MassEntityUtils.h"
 #include "MassEntityManager.h"
+#include "MassDebuggerBreakpoints.h"
 #include "MassCommands.generated.h"
 
 /**
@@ -216,6 +217,14 @@ struct FMassCommandDestroyEntities : public FMassBatchedEntityCommand
 	{
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Entity);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
 	{
@@ -239,6 +248,14 @@ struct FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
 		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
 	{}
 
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
 	{
@@ -261,6 +278,14 @@ struct FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
 		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveFragments"))
 		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
 	{}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
@@ -341,6 +366,14 @@ struct FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
 			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TTypes...>()
 			DEBUG_NAME("RemoveTags"))
 	{}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 };
 
 template<typename T>
@@ -383,6 +416,13 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 		Super::Add(Entity);
 		Fragments.Add(InFragments...);
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	static bool CheckBreakpoints(const FMassEntityHandle Entity, TOthers... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TOthers>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	virtual void Reset() override
@@ -457,6 +497,13 @@ struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers
 	{
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	static bool CheckBreakpoints(TOthers... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(Forward<TOthers>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 protected:
 
 	virtual void Run(FMassEntityManager& EntityManager) override
@@ -508,6 +555,14 @@ struct FMassCommandBuildEntityWithSharedFragments : public FMassBatchedCommand
 
 		bHasWork = true;
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	static bool CheckBreakpoints(TOthers... InFragments)
+	{
+		// debugger doesn't currently support shared fragment filtering, so just send the others
+		return UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(Forward<TOthers>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	virtual SIZE_T GetAllocatedSize() const override

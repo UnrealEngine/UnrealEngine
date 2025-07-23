@@ -1,195 +1,615 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassBreakpointsView.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Views/SListView.h"
-#include "Widgets/SBoxPanel.h"
 #include "MassDebugger.h"
 #include "MassDebuggerModel.h"
+#include "MassProcessor.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
+#include "SSearchableComboBox.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonWriter.h"
+#include "Dom/JsonObject.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
-
-//----------------------------------------------------------------------//
-// SMassBreakpointsView
-//----------------------------------------------------------------------//
-void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassDebuggerModel> InDebuggerModel)
+void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassDebuggerModel> InModel)
 {
+	Initialize(InModel);
+
 #if WITH_MASSENTITY_DEBUG
-	Initialize(InDebuggerModel);
+	InModel->OnEditorBreakpointsChangedDelegate.AddSP(this, &SMassBreakpointsView::RefreshBreakpoints);
+	InModel->OnQueriesChangedDelegate.AddSP(this, &SMassBreakpointsView::RefreshBreakpoints);
 
-	FMassDebugger::OnBreakpointsChangedDelegate.AddSP(this, &SMassBreakpointsView::RefreshBreakpoints);
+	TriggerTypeOptions = {
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::None)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::ProcessorExecute)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentWrite)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::EntityCreate)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::EntityDestroy)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentAdd)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentRemove)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::TagAdd)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(
+			UE::Mass::Debug::FBreakpoint::ETriggerType::TagRemove))
+	};
 
-	WriteBreakpointsListView = SNew(SListView<TSharedPtr<FBreakpointDisplay>>)
-		.ListItemsSource(&WriteBreakpoints)
-		.OnGenerateRow(this, &SMassBreakpointsView::OnGenerateBreakpointRow);
+	check(TriggerTypeOptions.Num() == static_cast<int32>(UE::Mass::Debug::FBreakpoint::ETriggerType::MAX));
+
+	for (TSharedPtr<FString>& TypeStringPtr : TriggerTypeOptions)
+	{
+		UE::Mass::Debug::FBreakpoint::ETriggerType Trigger;
+		if (TypeStringPtr && UE::Mass::Debug::FBreakpoint::StringToTriggerType(*TypeStringPtr, Trigger))
+		{
+			TriggerMap.Add(Trigger, TypeStringPtr);
+		}
+	}
+
+	FilterTypeOptions = {
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::FilterTypeToString(
+			UE::Mass::Debug::FBreakpoint::EFilterType::None)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::FilterTypeToString(
+			UE::Mass::Debug::FBreakpoint::EFilterType::SpecificEntity)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::FilterTypeToString(
+			UE::Mass::Debug::FBreakpoint::EFilterType::SelectedEntity)),
+		MakeShared<FString>(UE::Mass::Debug::FBreakpoint::FilterTypeToString(
+			UE::Mass::Debug::FBreakpoint::EFilterType::Query))
+	};
+
+	for (TSharedPtr<FString>& TypeStringPtr : FilterTypeOptions)
+	{
+		UE::Mass::Debug::FBreakpoint::EFilterType Filter;
+		if (TypeStringPtr && UE::Mass::Debug::FBreakpoint::StringToFilterType(*TypeStringPtr, Filter))
+		{
+			FilterMap.Add(Filter, TypeStringPtr);
+		}
+	}
+	
+	BreakpointsListView = SNew(SListView<TSharedPtr<FMassDebuggerBreakpointData>>)
+	.ListItemsSource(&InModel->CachedBreakpoints)
+	.OnGenerateRow(this, &SMassBreakpointsView::OnGenerateBreakpointRow)
+	.HeaderRow(
+		SNew(SHeaderRow)
+		+ SHeaderRow::Column("Enabled")
+		.DefaultLabel(FText::GetEmpty())
+		.FixedWidth(128)
+		+ SHeaderRow::Column("TriggerType")
+		.DefaultLabel(LOCTEXT("TriggerTypeColumn", "Trigger Type"))
+		.FillWidth(0.2f)
+		+ SHeaderRow::Column("Trigger")
+		.DefaultLabel(LOCTEXT("TriggerColumn", "Trigger"))
+		.FillWidth(0.2f)
+		+ SHeaderRow::Column("FilterType")
+		.DefaultLabel(LOCTEXT("FilterTypeColumn", "Filter Type"))
+		.FillWidth(0.2f)
+		+ SHeaderRow::Column("Filter")
+		.DefaultLabel(LOCTEXT("FilterColumn", "Filter"))
+		.FillWidth(0.2f)
+		+ SHeaderRow::Column(TEXT("HitCount"))
+		.DefaultLabel(LOCTEXT("HitCount", "Hit Count"))
+		.FillWidth(0.2f)
+	);
 
 	ChildSlot
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5)
+    
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
-			SNew(SButton)
-			.Text(LOCTEXT("ClearAllBreakpoints", "Clear All Breakpoints"))
-			.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SButton)
+				.ToolTipText(LOCTEXT("NewBreakpointTooltip", "New Breakpoint"))
+				.OnClicked(this, &SMassBreakpointsView::NewBreakpointClicked)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.PlusCircle"))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SButton)
+				.ToolTipText(LOCTEXT("PasteBreakpointTooltip", "Paste Breakpoint"))
+				.OnClicked(this, &SMassBreakpointsView::PasteBreakpointClicked)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("GenericCommands.Paste"))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,4,0)
+			[
+				SNew(SButton)
+				.ToolTipText(LOCTEXT("SaveBreakpointsTooltip", "Save Breakpoints"))
+				.OnClicked(this, &SMassBreakpointsView::SaveBreakpointsClicked)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.SaveModified"))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,4,0)
+			[
+				SNew(SButton)
+				.ToolTipText(LOCTEXT("ClearAllBreakpoints", "Clear All Breakpoints"))
+				.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.Delete"))
+				]
+			]
 		]
-		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
-		.Padding(5)
+		+ SVerticalBox::Slot().FillHeight(1.f).Padding(4)
 		[
-			WriteBreakpointsListView.ToSharedRef()
+			BreakpointsListView.ToSharedRef()
 		]
 	];
 #else
 	ChildSlot
-	[
-		SNew(STextBlock)
-			.Text(LOCTEXT("MassEntityDebuggingNotEnabled", "Mass Entity Debugging Not Enabled for this configuration"))
-	];
+		[
+			SNew(STextBlock).Text(LOCTEXT("DebugNotEnabled", "Mass Entity Debugging Not Enabled"))
+		];
 #endif
-}
-
-void SMassBreakpointsView::OnRefresh()
-{
-	RefreshBreakpoints();
 }
 
 void SMassBreakpointsView::RefreshBreakpoints()
 {
 #if WITH_MASSENTITY_DEBUG
-	WriteBreakpoints.Reset();
-	if (DebuggerModel && DebuggerModel->Environment && DebuggerModel->Environment->EntityManager.IsValid())
+	if (BreakpointsListView.IsValid())
 	{
-		FMassDebugger::FEnvironment* Env = FMassDebugger::FindEnvironmentForEntityManager(DebuggerModel->Environment->EntityManager.Pin().ToSharedRef().Get());
-		if (Env == nullptr)
-		{
-			return;
-		}
-
-		TMultiMap<TObjectKey<const UScriptStruct>, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();
-		for (; FragmentIterator; ++FragmentIterator)
-		{
-			TSharedPtr<FBreakpointDisplay> NewDisplay = MakeShared<FBreakpointDisplay>();
-			NewDisplay->WriteFragment = FragmentIterator.Key().ResolveObjectPtr();
-			NewDisplay->Entity = FragmentIterator.Value();
-			if (NewDisplay->WriteFragment.IsValid())
-			{
-				WriteBreakpoints.Add(NewDisplay);
-			}
-		}
-		for (TObjectKey<const UScriptStruct>& FragmentTypeKey : Env->SelectedEntityFragmentWriteBreakpoints)
-		{
-			TSharedPtr<FBreakpointDisplay> NewDisplay = MakeShared<FBreakpointDisplay>();
-			NewDisplay->WriteFragment = FragmentTypeKey.ResolveObjectPtr();
-			NewDisplay->bBreakForSelectedEntity = true;
-			if (NewDisplay->WriteFragment.IsValid())
-			{
-				WriteBreakpoints.Add(NewDisplay);
-			}
-		}
-	}
-	if (WriteBreakpointsListView)
-	{
-		WriteBreakpointsListView->RebuildList();
+		BreakpointsListView->RebuildList();
 	}
 #endif
-}
-
-FReply SMassBreakpointsView::HandleAddWriteBreakpointClicked()
-{
-#if WITH_MASSENTITY_DEBUG
-	FMassDebugger::BreakOnFragmentWriteForSelectedEntity(DebuggerModel->GetSelectedFragment()); 
-#endif
-	return FReply::Handled();
 }
 
 FReply SMassBreakpointsView::ClearBreakpointsClicked()
 {
 #if WITH_MASSENTITY_DEBUG
-	FMassDebugger::ClearAllBreakpoints();
+	if (DebuggerModel)
+	{
+		DebuggerModel->RemoveAllBreakpoints();
+	}
 #endif
 	return FReply::Handled();
 }
 
-TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<FBreakpointDisplay> InItem, const TSharedRef<STableViewBase>& OwnerTable)
+FReply SMassBreakpointsView::SaveBreakpointsClicked()
 {
-	return SNew(STableRow<TSharedPtr<FMassEntityHandle>>, OwnerTable)
-		.Content()
-		[
 #if WITH_MASSENTITY_DEBUG
-            SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-            .AutoWidth()
-            .Padding(5.0f, 2.0f)
-            [
-                // Add a button to remove the breakpoint
-                SNew(SButton)
-                .OnClicked_Lambda([this, InItem]()
-                {
-					if (DebuggerModel.IsValid() && DebuggerModel->Environment.IsValid())
+	if (DebuggerModel)
+	{
+		DebuggerModel->SaveBreakpointsToDisk();
+	}
+#endif
+	return FReply::Handled();
+}
+
+FReply SMassBreakpointsView::PasteBreakpointClicked()
+{
+#if WITH_MASSENTITY_DEBUG
+	if (DebuggerModel)
+	{
+		FString ClipboardText;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+		DebuggerModel->CreateBreakpointFromString(ClipboardText);
+	}
+#endif
+	return FReply::Handled();
+}
+
+FReply SMassBreakpointsView::NewBreakpointClicked()
+{
+#if WITH_MASSENTITY_DEBUG
+	if (DebuggerModel)
+	{
+		DebuggerModel->CreateBreakpoint();
+	}
+#endif
+	return FReply::Handled();
+}
+
+TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(
+    TSharedPtr<FMassDebuggerBreakpointData> InItem,
+    const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(SMassBreakpointsView::SBreakpointTableRow, OwnerTable, SharedThis(this), InItem.ToSharedRef(), DebuggerModel.ToSharedRef());
+}
+
+void SMassBreakpointsView::SBreakpointTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedRef<SMassBreakpointsView> InParentView, TSharedRef<FMassDebuggerBreakpointData> InBreakpointData, TSharedRef<FMassDebuggerModel> InModel)
+{
+	BreakpointData = InBreakpointData;
+	DebuggerModel = InModel;
+	ParentView = InParentView;
+	SMultiColumnTableRow<TSharedPtr<FMassDebuggerBreakpointData>>::Construct(SMultiColumnTableRow<TSharedPtr<FMassDebuggerBreakpointData>>::FArguments(), InOwnerTableView);
+}
+
+TSharedRef<SWidget> SMassBreakpointsView::SBreakpointTableRow::GenerateWidgetForColumn(const FName& ColumnId)
+{
+	TSharedPtr<FMassDebuggerBreakpointData> Data = BreakpointData.Pin();
+	TSharedPtr<SMassBreakpointsView> View = ParentView.Pin();
+
+	if (!Data || !View)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	if (ColumnId == "Enabled")
+	{
+		return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2)
+		[
+			SNew(SCheckBox)
+				.IsChecked_Lambda([WeakItem = BreakpointData]()
+				{
+					if (TSharedPtr<FMassDebuggerBreakpointData> Item = WeakItem.Pin())
 					{
-						const FMassEntityManager* EntityManager = DebuggerModel->Environment->EntityManager.Pin().Get();
-						if (EntityManager)
+						return Item->BreakpointInstance.bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([WeakItem = BreakpointData, WeakModel = DebuggerModel](ECheckBoxState NewState)
+				{
+					if (TSharedPtr<FMassDebuggerBreakpointData> Item = WeakItem.Pin())
+					{
+						Item->BreakpointInstance.bEnabled = (NewState == ECheckBoxState::Checked);
+						if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
 						{
-							if (InItem->Processor.IsValid())
-							{
-								FMassDebugger::ClearProcessorBreakpoint(*EntityManager, InItem->Processor.Get(), InItem->Entity);
-							}
-							else if (InItem->WriteFragment.IsValid())
-							{
-								if (InItem->bBreakForSelectedEntity)
-								{
-									FMassDebugger::ToggleFragmentWriteBreakForSelectedEntity(*EntityManager, InItem->WriteFragment.Get());
-								}
-								else
-								{
-									FMassDebugger::ClearFragmentWriteBreak(*EntityManager, InItem->WriteFragment.Get(), InItem->Entity);
-								}
-							}
+							Model->ApplyBreakpointsToCurrentEnvironment();
 						}
 					}
-                    return FReply::Handled();
-                })
-				[
-					SNew(SImage)
-						.Image(FCoreStyle::Get().GetBrush("Icons.Delete"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-            ]
-            + SHorizontalBox::Slot()
-            .AutoWidth()
-            .Padding(5.0f, 2.0f)
-            [
-                // Display WriteFragment or Processor name
-                SNew(STextBlock)
-                .Text(InItem->WriteFragment.Get()
-                    ? FText::FromString(InItem->WriteFragment->GetName()) 
-                    : (InItem->Processor.Get()
-                        ? FText::FromString(InItem->Processor->GetName()) 
-                        : LOCTEXT("UnknownBreakpoint", "Unknown")))
-            ]
-            + SHorizontalBox::Slot()
-            .AutoWidth()
-            .Padding(5.0f, 2.0f)
-            [
-                // Display Entity handle or "Selected Entity"
-                SNew(STextBlock)
-				.Text(InItem->bBreakForSelectedEntity
-					? LOCTEXT("SelectedEntity", "Selected Entity")
-					: FText::FromString(InItem->Entity.DebugGetDescription()))
-				.ToolTip(FSlateApplicationBase::Get().MakeToolTip(InItem->bBreakForSelectedEntity
-					? LOCTEXT("SelectedEntityGameplayDebugger", "Selected Entity (Gameplay Debugger)")
-					: FText::FromString(InItem->Entity.DebugGetDescription())))
-            ]
-#else
-			SNew(STextBlock)
-				.Text(LOCTEXT("MassEntityDebuggingNotEnabled", "Mass Entity Debugging Not Enabled for this configuration"))
-#endif
+				})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2)
+		[
+			SNew(SButton)
+				.ToolTipText(LOCTEXT("DeleteBreakpointTooltip", "Delete Breakpoint"))
+				.OnClicked_Lambda([WeakItem = BreakpointData, WeakModel = DebuggerModel]()
+				{
+					if (TSharedPtr<FMassDebuggerBreakpointData> Item = WeakItem.Pin())
+					{
+						if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
+						{
+							Model->RemoveBreakpoint(Item->BreakpointInstance.Handle);
+						}
+					}
+					return FReply::Handled();
+				})
+			[
+				SNew(SImage).Image(FAppStyle::GetBrush("Icons.Delete"))
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2)
+		[
+			SNew(SButton)
+			.ToolTipText(LOCTEXT("CopyBreakpointTooltip", "Copy Breakpoint"))
+			.OnClicked_Lambda([WeakItem = BreakpointData]()
+			{
+				if (TSharedPtr<FMassDebuggerBreakpointData> Item = WeakItem.Pin())
+				{
+					FString JsonString;
+					const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
+					FJsonSerializer::Serialize(Item->SerializeToJson().ToSharedRef(), Writer);
+
+					FPlatformApplicationMisc::ClipboardCopy(*JsonString);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("GenericCommands.Copy"))
+			]
 		];
+	}
+    else if (ColumnId == "TriggerType")
+    {
+        return SNew(SComboBox<TSharedPtr<FString>>)
+        .OptionsSource(&View->TriggerTypeOptions)
+        .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+		{
+			return SNew(STextBlock).Text(FText::FromString(*Str));
+		})
+        .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+        {
+            UE::Mass::Debug::FBreakpoint::ETriggerType NewType;
+			TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin();
+            if (Data && Str && UE::Mass::Debug::FBreakpoint::StringToTriggerType(*Str, NewType))
+            {
+				Data->BreakpointInstance.TriggerType = NewType;
+				if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
+				{
+					Model->ApplyBreakpointsToCurrentEnvironment();
+				}
+            }
+        })
+        .InitiallySelectedItem(View->TriggerMap[Data->BreakpointInstance.TriggerType])
+        [
+            SNew(STextBlock)
+			.Text_Lambda([WeakData = BreakpointData]()
+			{
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					return FText::FromString(UE::Mass::Debug::FBreakpoint::TriggerTypeToString(Data->BreakpointInstance.TriggerType));
+				}
+				return LOCTEXT("BreakpointInvalid", "Invalid Breakpoint");
+			})
+        ];
+    }
+    else if (ColumnId == "Trigger")
+    {
+        if (Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::ProcessorExecute)
+        {
+            return SNew(SSearchableComboBox)
+            .OptionsSource(&DebuggerModel.Pin()->ProcessorNames)
+            .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+			{
+				if (Str)
+				{
+					return SNew(STextBlock)
+						.Text(FText::FromString(*Str));
+				}
+				return SNew(STextBlock)
+					.Text(LOCTEXT("ProcessorNone", "None"));
+			})
+            .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+            {
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					if (Str)
+					{
+						Data->TriggerName = *Str;
+					}
+					else
+					{
+						Data->TriggerName.Empty();
+					}
+
+					if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
+					{
+						Data->ReconcileDataFromNames(*Model);
+						Model->ApplyBreakpointsToCurrentEnvironment();
+					}
+				}
+            })
+            [
+                SNew(STextBlock).Text_Lambda([WeakData = BreakpointData]()
+                {
+					if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+					{
+						return FText::FromString(Data->TriggerName);
+					}
+                    return LOCTEXT("SelectProcessor","Select Processor");
+                })
+            ];
+        }
+        else if (Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentWrite
+			|| Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentAdd
+			|| Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentRemove)
+        {
+            return SNew(SSearchableComboBox)
+            .OptionsSource(&DebuggerModel.Pin()->FragmentNames)
+            .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+			{
+				if (Str)
+				{
+					return SNew(STextBlock)
+						.Text(FText::FromString(*Str));
+				}
+				return SNew(STextBlock)
+					.Text(LOCTEXT("FragmentNone", "None"));
+			})
+            .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+            {
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					if (Str)
+					{
+						Data->TriggerName = *Str;
+					}
+					else
+					{
+						Data->TriggerName.Empty();
+					}
+
+					if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin(); !Model->IsStale())
+					{
+						Data->ReconcileDataFromNames(*Model);
+						Data->ApplyToEngine(*Model);
+					}
+				}
+            })
+            [
+				SNew(STextBlock).Text_Lambda([WeakData = BreakpointData]()
+				{
+					if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+					{
+						return FText::FromString(Data->TriggerName);
+					}
+					return LOCTEXT("SelectFragment", "Select Fragment");
+				})
+            ];
+        }
+		else if (Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::TagAdd
+			|| Data->BreakpointInstance.TriggerType == UE::Mass::Debug::FBreakpoint::ETriggerType::TagRemove)
+        {
+            return SNew(SSearchableComboBox)
+            .OptionsSource(&DebuggerModel.Pin()->TagNames)
+            .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+			{
+				if (Str)
+				{
+					return SNew(STextBlock)
+						.Text(FText::FromString(*Str));
+				}
+				return SNew(STextBlock)
+					.Text(LOCTEXT("TagNone", "None"));
+			})
+            .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+            {
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					if (Str)
+					{
+						Data->TriggerName = *Str;
+					}
+					else
+					{
+						Data->TriggerName.Empty();
+					}
+
+					if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin(); !Model->IsStale())
+					{
+						Data->ReconcileDataFromNames(*Model);
+						Data->ApplyToEngine(*Model);
+					}
+				}
+            })
+            [
+				SNew(STextBlock).Text_Lambda([WeakData = BreakpointData]()
+				{
+					if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+					{
+						return FText::FromString(Data->TriggerName);
+					}
+					return LOCTEXT("SelectTag", "Select Tag");
+				})
+            ];
+        }
+        return SNullWidget::NullWidget;
+    }
+    else if (ColumnId == "FilterType")
+	{
+        return SNew(SComboBox<TSharedPtr<FString>>)
+        .OptionsSource(&View->FilterTypeOptions)
+        .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+		{
+			return SNew(STextBlock).Text(FText::FromString(*Str));
+		})
+        .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+        {
+            
+			if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+			{
+				UE::Mass::Debug::FBreakpoint::EFilterType NewType;
+				if (UE::Mass::Debug::FBreakpoint::StringToFilterType(*Str, NewType))
+				{
+					Data->BreakpointInstance.FilterType = NewType;
+					if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
+					{
+						Model->ApplyBreakpointsToCurrentEnvironment();
+					}
+				}
+			}
+        })
+        .InitiallySelectedItem(View->FilterMap[Data->BreakpointInstance.FilterType])
+        [
+            SNew(STextBlock)
+			.Text_Lambda([WeakData = BreakpointData]()
+			{
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					return FText::FromString(UE::Mass::Debug::FBreakpoint::FilterTypeToString(Data->BreakpointInstance.FilterType));
+				}
+				return LOCTEXT("BreakpointInvalid", "Invalid Breakpoint");
+			})
+        ];
+    }
+    else if (ColumnId == "Filter")
+    {
+		if (Data->BreakpointInstance.FilterType == UE::Mass::Debug::FBreakpoint::EFilterType::Query)
+		{
+			return SNew(SSearchableComboBox)
+            .OptionsSource(&DebuggerModel.Pin()->QueryNames)
+            .OnGenerateWidget_Lambda([](TSharedPtr<FString> Str)
+			{
+				if (Str)
+				{
+					return SNew(STextBlock)
+						.Text(FText::FromString(*Str));
+				}
+				return SNew(STextBlock)
+					.Text(LOCTEXT("QueryNone", "None"));
+			})
+            .OnSelectionChanged_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel](TSharedPtr<FString> Str, ESelectInfo::Type)
+            {
+				if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+				{
+					if (Str)
+					{
+						Data->FilterName = *Str;
+					}
+					else
+					{
+						Data->FilterName.Empty();
+					}
+
+					if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin())
+					{
+						Data->ReconcileDataFromNames(*Model);
+						Model->ApplyBreakpointsToCurrentEnvironment();
+					}
+				}
+            })
+            [
+                SNew(STextBlock)
+				.Text_Lambda([WeakData = BreakpointData]()
+                {
+					if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+					{
+						if (!Data->FilterName.IsEmpty())
+						{
+							return FText::FromString(Data->FilterName);
+						}
+					}
+                    return LOCTEXT("SelectQuery","Select Query");
+                })
+            ];
+		}
+    }
+	else if (ColumnId == "HitCount")
+	{
+		return SAssignNew(HitCount, STextBlock)
+		.Text_Lambda([WeakData = BreakpointData, WeakModel = DebuggerModel]()
+		{
+			if (TSharedPtr<FMassDebuggerBreakpointData> Data = WeakData.Pin())
+			{
+				if (TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin(); !Model->IsStale())
+				{
+					UE::Mass::Debug::FBreakpoint* EngineBreak = FMassDebugger::FindBreakpoint(*Model->Environment->GetEntityManager(), Data->BreakpointInstance.Handle);
+					if (EngineBreak)
+					{
+						return FText::AsNumber(EngineBreak->HitCount);
+					}
+				}
+			}
+			return FText::AsNumber(0);
+		});
+	}
+
+    return SNullWidget::NullWidget;
+}
+
+
+void SMassBreakpointsView::SBreakpointTableRow::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SMultiColumnTableRow<TSharedPtr<FMassDebuggerBreakpointData>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (HitCount.IsValid())
+	{
+		HitCount->Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
-

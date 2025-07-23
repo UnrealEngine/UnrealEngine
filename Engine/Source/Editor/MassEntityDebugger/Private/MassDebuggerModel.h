@@ -10,6 +10,7 @@
 #include "MassDebugger.h"
 
 
+class FJsonObject;
 class UMassProcessor;
 struct FMassArchetypeHandle;
 struct FMassDebuggerModel;
@@ -23,7 +24,75 @@ class SMassDebugger;
 namespace UE::MassDebugger
 {
 	class SQueryEditorView;
-}
+
+	/** A serializable wrapper for a fragment type and access method used for editable queries */
+	struct FFragmentEntry
+	{
+		/** Convert this struct to a Json object */
+		TSharedPtr<FJsonObject> SerializeToJson() const;
+
+		/** Populate this struct from a Json object created with the above Serialize method */
+		bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
+
+		/** Parse Json string then serialize from that (paste) */
+		bool DeserializeFromJsonString(const FString& JsonString);
+
+		/** The current struct type (selected in the editor combo box) */
+		TWeakObjectPtr<const UScriptStruct> StructType;
+
+		/** Access mode for this fragment entry in a query (not used for tags) */
+		EMassFragmentAccess AccessMode = EMassFragmentAccess::ReadOnly;
+
+		/** Presense requred for this fragment in a query */
+		EMassFragmentPresence Presence = EMassFragmentPresence::All;
+
+		/** Used to hide access mode when unused (e.g. with tags) */
+		bool bShowAccessMode = true;
+	};
+
+	/** A serializable and editable representation of a FMassEntityQuery */
+	struct FEditableQuery
+	{
+		/**
+		 * Convert this entire object and it FragmentEntry arrays to Json
+		 * Used to save user queries created in the debugger UI
+		 */
+		TSharedPtr<FJsonObject> SerializeToJson() const;
+
+		/** 
+		 * Deserialize Json object hierarchy and populate this struct
+		 * Used to load saved user queries when opening the debugger
+		 */
+		bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
+
+		/**
+		 * Parse the Json string then deserialize
+		 * Used to paste queries in the debugger
+		 */
+		bool DeserializeFromJsonString(const FString& JsonString);
+
+		/**
+		 * Create an editable query from a runtime query struct
+		 * Used to view/edit and use runtime queries (e.g. on a Processor) in the editor
+		 */
+		void InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel);
+
+		/** The visible/editable name of the query */
+		FString Name;
+
+		/** Editable representation of the fragment requirements for the query */
+		TArray<TSharedPtr<FFragmentEntry>> FragmentRequirements;
+
+		/** Editable representation of the tag requirements for the query */
+		TArray<TSharedPtr<FFragmentEntry>> TagRequirements;
+
+		/**
+		 * Create a usable runtime query from this editable query
+		 * Used by the debugger to manually run entity queries or for breakpoints
+		 */
+		FMassEntityQuery BuildEntityQuery(const TSharedRef<FMassEntityManager> EntityManager);
+	};
+} // namespace UE::MassDebugger
 
 enum class EMassDebuggerSelectionMode : uint8
 {
@@ -153,6 +222,26 @@ struct FMassDebuggerFragmentData
 	int32 NumEntities = 0;
 };
 
+struct FMassDebuggerBreakpointData
+{
+	FMassDebuggerBreakpointData() = default;
+	FMassDebuggerBreakpointData(const UE::Mass::Debug::FBreakpoint& InBreakpoint, FMassDebuggerModel& Model);
+	void ReconcileDataFromNames(FMassDebuggerModel& Model);
+	void ReconcileDataFromEngineBreakpoint(FMassDebuggerModel& Model);
+	void ApplyToEngine(FMassDebuggerModel& Model, bool bRefreshEngineBreakpoints = true);
+
+	TSharedPtr<FJsonObject> SerializeToJson() const;
+	bool DeserializeFromJson(const TSharedPtr<FJsonObject>& JsonObject);
+	bool DeserializeFromJsonString(const FString& JsonString);
+
+	UE::Mass::Debug::FBreakpoint BreakpointInstance;
+	FString TriggerName;
+	FString FilterName;
+	TSharedPtr<FMassDebuggerFragmentData> TriggerFragment;
+	TSharedPtr<FMassDebuggerProcessorData> TriggerProcessor;
+	TSharedPtr<UE::MassDebugger::FEditableQuery> FilterQuery;
+};
+
 struct FMassDebuggerProcessingGraphNode
 {
 	explicit FMassDebuggerProcessingGraphNode(const TSharedPtr<FMassDebuggerProcessorData>& InProcessorData, const UMassCompositeProcessor::FDependencyNode& InProcessorNode = UMassCompositeProcessor::FDependencyNode());
@@ -200,6 +289,8 @@ struct FMassDebuggerModel
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnProcessorsSelected, TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>>, ESelectInfo::Type);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnArchetypesSelected, TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>>, ESelectInfo::Type);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFragmentSelected, FName FragmentName);
+	DECLARE_MULTICAST_DELEGATE(FOnQueriesChanged);
+	DECLARE_MULTICAST_DELEGATE(FOnBreakpointsChanged);
 
 	FMassDebuggerModel();
 	~FMassDebuggerModel();
@@ -207,6 +298,8 @@ struct FMassDebuggerModel
 	void SetEnvironment(const TSharedPtr<FMassDebuggerEnvironment>& Item);
 
 	void RefreshAll();
+
+	void LoadQueriesFromDisk();
 
 	void SelectProcessor(TSharedPtr<FMassDebuggerProcessorData>& Processor);
 	void SelectProcessors(TArrayView<TSharedPtr<FMassDebuggerProcessorData>> Processors, ESelectInfo::Type SelectInfo);
@@ -228,7 +321,18 @@ struct FMassDebuggerModel
 		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes
 	);
 	void CacheFragmentData();
+	TSharedPtr<FMassDebuggerFragmentData> FindFragmentData(const UScriptStruct* FragmentType);
+
 	void CacheTagData();
+	
+	void LoadBreakpointsFromDisk();
+	void SaveBreakpointsToDisk();
+	void CreateBreakpoint();
+	void CreateBreakpointFromString(const FString& InString);
+	void ApplyBreakpointsToCurrentEnvironment();
+	void ReconcileAllBreakpoints();
+	void RemoveAllBreakpoints();
+	void RemoveBreakpoint(UE::Mass::Debug::FBreakpointHandle Handle);
 
 	float MinDistanceToSelectedArchetypes(const TSharedPtr<FMassDebuggerArchetypeData>& InArchetypeData) const;
 
@@ -251,6 +355,7 @@ struct FMassDebuggerModel
 
 	void RegisterQueryEditor(TSharedRef<UE::MassDebugger::SQueryEditorView> InQueryEditorView);
 	void ShowQueryInEditor(const FMassEntityQuery& InQuery, const FString& InQueryName);
+	void RefreshQueries();
 
 protected:
 	void StoreArchetypes(const FMassEntityManager& EntityManager, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);
@@ -259,6 +364,7 @@ protected:
 	void ResetSelectedProcessors();
 
 	void OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+	void OnBreakpointsChanged();
 
 public:
 	TWeakPtr<SMassDebugger> DebuggerWindow;
@@ -267,6 +373,8 @@ public:
 	FOnProcessorsSelected OnProcessorsSelectedDelegate;
 	FOnArchetypesSelected OnArchetypesSelectedDelegate;
 	FOnFragmentSelected OnFragmentSelectedDelegate;
+	FOnBreakpointsChanged OnEditorBreakpointsChangedDelegate;
+	FOnQueriesChanged OnQueriesChangedDelegate;
 
 	EMassDebuggerSelectionMode SelectionMode = EMassDebuggerSelectionMode::None;
 
@@ -281,6 +389,7 @@ public:
 		TArray<TSharedPtr<FMassDebuggerProcessorData>> Container;
 	};
 
+	TArray<TSharedPtr<UE::MassDebugger::FEditableQuery>> QueryList;
 	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedTagData;
 	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedFragmentData;
 	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
@@ -289,6 +398,17 @@ public:
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedArchetypeRepresentatives;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> SelectedArchetypes;
 	TArray<TSharedPtr<FMassDebuggerProcessingGraph>> CachedProcessingGraphs;
+	TArray<TSharedPtr<FMassDebuggerBreakpointData>> CachedBreakpoints;
+
+	/** Name lists and maps for easy lookup from widgets */
+	TArray<TSharedPtr<FString>> ProcessorNames;
+	TMap<FString, TWeakPtr<FMassDebuggerProcessorData>> ProcessorMap;
+	TArray<TSharedPtr<FString>> FragmentNames;
+	TMap<FString, TWeakPtr<FMassDebuggerFragmentData>> FragmentMap;
+	TArray<TSharedPtr<FString>> TagNames;
+	TMap<FString, TWeakPtr<FMassDebuggerFragmentData>> TagMap;
+	TArray<TSharedPtr<FString>> QueryNames;
+	TMap<FString, TWeakPtr<UE::MassDebugger::FEditableQuery>> QueryMap;
 
 	TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>> HandleToArchetypeMap;
 
@@ -297,6 +417,7 @@ public:
 	FString EnvironmentDisplayName;
 
 	FDelegateHandle OnEntitySelectedHandle;
+	FDelegateHandle OnBreakpointsChangedHandle;
 
 	void SelectFragment(FName InFragementName);
 	FName GetSelectedFragment();
