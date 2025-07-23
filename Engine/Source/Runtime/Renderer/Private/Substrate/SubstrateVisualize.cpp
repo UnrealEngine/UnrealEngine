@@ -609,6 +609,10 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - LegacyClearCoat"), Orange);
 							PrintFBool(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].HazeSimpleClearCoatMode);
 							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - HasBottomNormal"), Orange);
+							PrintFBool(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].HasBottomNormal);
+							NewLine();
 						}
 
 						if (Closure.SSSType != SSS_TYPE_NONE || Closure.bIsThin)

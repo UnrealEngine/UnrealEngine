@@ -51,6 +51,7 @@ struct FSubsterateDebugClosure
 	float HazeRoughness;
 	float HazeWeight;
 	int HazeSimpleClearCoatMode;
+	int HasBottomNormal;
 
 	float  SSSOpacity;
 	float SSSMFPR, SSSMFPG, SSSMFPB;
@@ -212,6 +213,7 @@ void SerializeSubstratePixelDebugData(FSubstrateDebugDataSerializer& S, FSubstra
 		S.Serialize(D.Closures[i].HazeRoughness);
 		S.Serialize(D.Closures[i].HazeWeight);
 		S.Serialize(D.Closures[i].HazeSimpleClearCoatMode);
+		S.Serialize(D.Closures[i].HasBottomNormal);
 
 		S.Serialize(D.Closures[i].SSSOpacity);
 		S.Serialize(D.Closures[i].SSSMFPR);
@@ -387,6 +389,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 				Data.Closures[i].HazeRoughness = Haziness.Roughness;
 				Data.Closures[i].HazeWeight = Haziness.Weight;
 				Data.Closures[i].HazeSimpleClearCoatMode = Haziness.bSimpleClearCoat ? 1u : 0u;
+				Data.Closures[i].HasBottomNormal = Haziness.HasBottomNormal() ? 1u : 0u;
 			}
 
 			if (Data.Closures[i].SSSType != SSS_TYPE_NONE || Data.Closures[i].bIsThin)
