@@ -331,10 +331,12 @@ namespace AutomationTool
 			else
 			{
 				string originalProjectName = ParseParamValue("project", "");
-				if (string.IsNullOrEmpty(originalProjectName))
-				{
-					originalProjectName = ParseSetPropertyValue("projectName", "");
-				}
+				// -set:projectName values can be different for some projects than the shortname used for -project and
+				// -set:projectFile, so do not report -set:projectName as the project.
+				//if (string.IsNullOrEmpty(originalProjectName))
+				//{
+				//	originalProjectName = ParseSetPropertyValue("projectName", "");
+				//}
 				if (string.IsNullOrEmpty(originalProjectName))
 				{
 					originalProjectName = ParseSetPropertyValue("projectFile", "");
