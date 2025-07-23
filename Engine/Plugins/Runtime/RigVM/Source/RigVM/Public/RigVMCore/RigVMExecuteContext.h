@@ -753,7 +753,9 @@ struct FRigVMExtendedExecuteContext
 
 		if(InOutIndex < 0 || InOutIndex >= InArraySize)
 		{
-			GetPublicData<>().Logf(EMessageSeverity::Error, TEXT("Array Index (%d) out of bounds (count %d)."), InOriginalIndex, InArraySize);
+			const int32 InstructionIndex = GetInstructionIndex();
+			const FString ObjectPath = GetVMPathName();
+			GetPublicData<>().Logf(EMessageSeverity::Error, TEXT("Array Index (%d) out of bounds (count %d).\n('%s', instruction %d)"), InOriginalIndex, InArraySize, *ObjectPath, InstructionIndex);
 			return false;
 		}
 		return true;
@@ -763,10 +765,14 @@ struct FRigVMExtendedExecuteContext
 	{
 		if(InSize < 0 || InSize > GetPublicData<>().RuntimeSettings.MaximumArraySize)
 		{
+			const int32 InstructionIndex = GetInstructionIndex();
+			const FString ObjectPath = GetVMPathName();
 			GetPublicData<>().Logf(EMessageSeverity::Error,
-														 TEXT("Array Size (%d) larger than allowed maximum (%d).\nCheck VMRuntimeSettings in class settings."),
+														 TEXT("Array Size (%d) larger than allowed maximum (%d).\nCheck VMRuntimeSettings in class settings.\n('%s', Instruction %d)."),
 														 InSize,
-														 GetPublicData<>().RuntimeSettings.MaximumArraySize);
+														 GetPublicData<>().RuntimeSettings.MaximumArraySize,
+														 *ObjectPath,
+														 InstructionIndex);
 			return false;
 		}
 		return true;
@@ -813,6 +819,9 @@ struct FRigVMExtendedExecuteContext
 		}
 		return 0;
 	}
+
+	RIGVM_API int32 GetInstructionIndex() const;
+	RIGVM_API FString GetVMPathName() const;
 
 	uint32 VMHash = 0;
 

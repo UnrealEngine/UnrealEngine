@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMExecuteContext.h"
-#include "RigVMObjectVersion.h"
+#include "RigVMCore/RigVM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExecuteContext)
 
@@ -187,4 +187,14 @@ void FRigVMExtendedExecuteContext::Initialize(const UScriptStruct* InScriptStruc
 	PublicDataScope = FStructOnScope(InScriptStruct);
 	((FRigVMExecuteContext*)PublicDataScope.GetStructMemory())->ExtendedExecuteContext = this;
 	SetDefaultNameCache();
+}
+
+int32 FRigVMExtendedExecuteContext::GetInstructionIndex() const
+{
+	return GetPublicData<>().InstructionIndex;
+}
+
+FString FRigVMExtendedExecuteContext::GetVMPathName() const
+{
+	return VM ? VM->GetPathName() : TEXT("Unknown VM");
 }
