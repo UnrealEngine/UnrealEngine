@@ -1748,7 +1748,6 @@ UObject* CreateInstanceDataObject(UObject* Owner)
 	TArray<uint8> OwnerData;
 
 	FObjectWriter Writer(OwnerData);
-	Writer.ArNoDelta = true;
 	Owner->SerializeScriptProperties(Writer);
 
 	FObjectReader Reader(OwnerData);
