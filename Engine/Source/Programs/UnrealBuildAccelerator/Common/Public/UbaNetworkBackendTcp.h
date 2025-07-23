@@ -21,8 +21,8 @@ namespace uba
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0; // Iocp is turned off by default
 
-		u32 recvBufferSize = 4*1024*1024;
-		u32 sendBufferSize = 2*1024*1024;
+		u32 recvBufferSize = 0; // 0 means default
+		u32 sendBufferSize = 0; // 0 means default
 
 		void Apply(const Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
@@ -48,6 +48,9 @@ namespace uba
 		virtual bool Connect(Logger& logger, const tchar* ip, const ConnectedFunc& connectedFunc, u16 port = DefaultPort, bool* timedOut = nullptr) override;
 		virtual bool Connect(Logger& logger, const sockaddr& remoteSocketAddr, const ConnectedFunc& connectedFunc, bool* timedOut = nullptr, const tchar* nameHint = nullptr) override;
 		virtual void DeleteConnection(void* connection) override;
+
+		virtual void SetSendBufferSize(void* connection, u32 bytes) override;
+		virtual void SetRecvBufferSize(void* connection, u32 bytes) override;
 
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) override;
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;

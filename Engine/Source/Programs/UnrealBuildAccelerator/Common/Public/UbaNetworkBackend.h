@@ -70,6 +70,10 @@ namespace uba
 		// Remove connection (user guarantee connection is not referenced anywhere)
 		virtual void DeleteConnection(void* connection) = 0;
 
+		// Set internal buffer sizes for send and recv
+		virtual void SetSendBufferSize(void* connection, u32 bytes) = 0;
+		virtual void SetRecvBufferSize(void* connection, u32 bytes) = 0;
+
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) = 0;
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) = 0;
 	};

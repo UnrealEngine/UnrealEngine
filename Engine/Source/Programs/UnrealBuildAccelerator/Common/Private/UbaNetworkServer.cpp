@@ -10,6 +10,12 @@ namespace uba
 {
 	void NetworkServerCreateInfo::Apply(Config& config, const tchar* tableName)
 	{
+		const ConfigTable* tablePtr = config.GetTable(tableName);
+		if (!tablePtr)
+			return;
+		const ConfigTable& table = *tablePtr;
+		table.GetValueAsU32(recvBufferSize, TC("RecvBufferSize"));
+		table.GetValueAsU32(sendBufferSize, TC("SendBufferSize"));
 	}
 
 	struct NetworkServer::Client
@@ -782,6 +788,9 @@ namespace uba
 		m_useKeepAlive = info.useKeepAlive;
 		m_useMessagePriority = info.useMessagePriority;
 
+		m_recvBufferSize = info.recvBufferSize;
+		m_sendBufferSize = info.sendBufferSize;
+
 		#if PLATFORM_MAC
 		m_useKeepAlive = true; // Always run keep alive on mac since the built-in one has a probe interval of 1 minute or something like that... so timeout is always 10 minutes
 		#endif
@@ -1544,6 +1553,14 @@ namespace uba
 			backend.SetDisconnectCallback(backendConnection, nullptr, [](void*, const Guid&, void*) {});
 			backend.SetRecvCallbacks(backendConnection, nullptr, 0, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return false; }, nullptr, TC("Disconnecting"));
 			return false;
+		}
+
+		if (IsWindows && !IsRunningWine())
+		{
+			if (m_recvBufferSize)
+				backend.SetRecvBufferSize(backendConnection, m_recvBufferSize);
+			if (m_sendBufferSize)
+				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
 		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);

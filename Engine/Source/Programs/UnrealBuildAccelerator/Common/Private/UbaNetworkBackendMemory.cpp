@@ -195,6 +195,14 @@ namespace uba
 		//delete m_connection;
 	}
 
+	void NetworkBackendMemory::SetSendBufferSize(void* connection, u32 bytes)
+	{
+	}
+
+	void NetworkBackendMemory::SetRecvBufferSize(void* connection, u32 bytes)
+	{
+	}
+
 	void NetworkBackendMemory::GetTotalSendAndRecv(u64& outSend, u64& outRecv)
 	{
 		outSend = 0;

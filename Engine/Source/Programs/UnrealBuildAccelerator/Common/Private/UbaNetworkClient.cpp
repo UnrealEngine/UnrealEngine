@@ -17,7 +17,8 @@ namespace uba
 		if (!tablePtr)
 			return;
 		const ConfigTable& table = *tablePtr;
-		(void)table;
+		table.GetValueAsU32(recvBufferSize, TC("RecvBufferSize"));
+		table.GetValueAsU32(sendBufferSize, TC("SendBufferSize"));
 	}
 
 	struct NetworkClient::Connection
@@ -53,6 +54,8 @@ namespace uba
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
 		m_useMessagePriority = info.useMessagePriority;
+		m_recvBufferSize = info.recvBufferSize;
+		m_sendBufferSize = info.sendBufferSize;
 
 		m_connectionsIt = m_connections.end();
 
@@ -116,6 +119,14 @@ namespace uba
 		};
 
 		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr); // 10 seconds timeout during adding connection. RecvContext set it to right time in ctor
+
+		if (IsWindows && !IsRunningWine())
+		{
+			if (m_recvBufferSize)
+				backend.SetRecvBufferSize(backendConnection, m_recvBufferSize);
+			if (m_sendBufferSize)
+				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
+		}
 
 		RecvContext rc(*this, backend, backendConnection);
 

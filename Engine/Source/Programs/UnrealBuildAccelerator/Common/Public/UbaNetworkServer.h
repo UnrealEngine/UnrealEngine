@@ -40,6 +40,9 @@ namespace uba
 		bool logConnections = true;
 		bool useKeepAlive = false;
 		bool useMessagePriority = false;
+
+		u32 recvBufferSize = 0;
+		u32 sendBufferSize = 0;
 	};
 
 	struct MessageInfo
@@ -173,6 +176,8 @@ namespace uba
 		u32 m_receiveTimeoutMs = 0;
 		u32 m_createdWorkerCount = 0;
 		u32 m_maxCreatedWorkerCount = 0;
+		u32 m_recvBufferSize;
+		u32 m_sendBufferSize;
 		bool m_workersEnabled = true;
 		bool m_logConnections = true;
 		bool m_useKeepAlive = false;

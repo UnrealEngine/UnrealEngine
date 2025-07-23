@@ -571,8 +571,10 @@ namespace uba
 			// For some reason performance gets destroyed on wine when changing these
 			if (IsWindows && !IsRunningWine())
 			{
-				SetRecvBuf(logger, clientSocket, m_recvBufferSize);
-				SetSendBuf(logger, clientSocket, m_sendBufferSize);
+				if (m_recvBufferSize)
+					SetRecvBuf(logger, clientSocket, m_recvBufferSize);
+				if (m_sendBufferSize)
+					SetSendBuf(logger, clientSocket, m_sendBufferSize);
 			}
 
 			SCOPED_FUTEX(m_connectionsLock, lock);
@@ -885,6 +887,20 @@ namespace uba
 			it = m_connections.erase(it);
 			break;
 		}
+	}
+
+	void NetworkBackendTcp::SetSendBufferSize(void* connection, u32 bytes)
+	{
+		auto& conn = *(Connection*)connection;
+		SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock);
+		SetSendBuf(m_logger, conn.socket, bytes);
+	}
+
+	void NetworkBackendTcp::SetRecvBufferSize(void* connection, u32 bytes)
+	{
+		auto& conn = *(Connection*)connection;
+		SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock);
+		SetRecvBuf(m_logger, conn.socket, bytes);
 	}
 
 	void NetworkBackendTcp::GetTotalSendAndRecv(u64& outSend, u64& outRecv)
@@ -1396,11 +1412,12 @@ namespace uba
 
 				if (GetCongestionAlgorithm)
 					GetCongestionAlgorithm(s, alg, sizeof(alg));
+
 				#if PLATFORM_LINUX
 				getsockopt(s, SOL_SOCKET, SO_PRIORITY, (char*)&prio, &optlen);
 				#endif
 
-				m_logger.Info(TC("%i - Send: %s, Recv: %s, Prio %i, Alg: %hs"), (int)s, BytesToText(sendBufSize).str, BytesToText(recvBufSize).str, prio, alg);
+				m_logger.Info(TC("%i - Send: %s, Recv: %s, Prio %i%hs%hs"), (int)s, BytesToText(sendBufSize).str, BytesToText(recvBufSize).str, prio, *alg ? ", Alg: " : "", alg);
 				#endif
 
 			}

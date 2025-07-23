@@ -205,7 +205,6 @@ extern "C"
 		{
 			NetworkBackendTcpCreateInfo info(writer);
 			info.Apply(GetConfig());
-			//info.statusUpdateSeconds = 2;
 			networkBackend = new NetworkBackendTcp(info);
 		}
 

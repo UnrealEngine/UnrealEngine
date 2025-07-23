@@ -28,6 +28,10 @@ namespace uba
 		u32 workerCount = ~0u; // ~0u means logical processor count will be used
 		bool useMessagePriority = false;
 		const u8* cryptoKey128 = nullptr;
+
+		u32 recvBufferSize = 0;
+		u32 sendBufferSize = 0;
+
 		void Apply(Config& config, const tchar* tableName = TC("NetworkClient"));
 	};
 
@@ -90,6 +94,8 @@ namespace uba
 		TString m_prefix;
 		LoggerWithWriter m_logger;
 		u32 m_sendSize;
+		u32 m_recvBufferSize;
+		u32 m_sendBufferSize;
 		u32 m_receiveTimeoutSeconds;
 		Atomic<u64> m_sendBytes;
 		Atomic<u64> m_recvBytes;
