@@ -143,9 +143,42 @@ static void ConvertDebugNameToFilename(TStringBuilder<1024>& StringBuilder, cons
 	}
 }
 
-static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, const FShaderCompileJob& SingleJob)
+static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, const TArray<FShaderCommonCompileJobPtr>& JobsToSerialize, int32 BasePathLen, int32 PathLimit)
 {
-	ConvertDebugNameToFilename(StringBuilder, SingleJob.Input.DebugGroupName);
+	StringBuilder << TEXT(".");
+
+	if (JobsToSerialize.Num() == 1)
+	{
+		// Decorate filename with single job description
+		if (const FShaderCompileJob* FirstSingleJob = JobsToSerialize[0]->GetSingleShaderJob())
+		{
+			const int32 BaseFilenameLen = BasePathLen + StringBuilder.Len();
+			const int32 TotalFilenameLen = BaseFilenameLen + FirstSingleJob->Input.DebugGroupName.Len();
+			if (TotalFilenameLen > PathLimit)
+			{
+				const int32 RemainingLen = PathLimit - BaseFilenameLen;
+
+				// If even a shortened task filename with just 5 characters were to exceed the path limit,
+				// don't bother trying to construct a descriptive task name, just fall back to default.
+				constexpr int32 kMinFilenameSuffixLen = 5;
+				if (RemainingLen >= kMinFilenameSuffixLen)
+				{
+					const int32 RemainingLenHalfPart = (RemainingLen - 3) / 2;
+					FString ShortenedDebugGroupName = FString::Printf(TEXT("%s---%s"), *FirstSingleJob->Input.DebugGroupName.Left(RemainingLenHalfPart), *FirstSingleJob->Input.DebugGroupName.Right(RemainingLenHalfPart));
+					ConvertDebugNameToFilename(StringBuilder, ShortenedDebugGroupName);
+					return;
+				}
+			}
+			else
+			{
+				ConvertDebugNameToFilename(StringBuilder, FirstSingleJob->Input.DebugGroupName);
+				return;
+			}
+		}
+	}
+
+	// Decorate filename with number of jobs
+	StringBuilder << TEXT("j-") << JobsToSerialize.Num();
 }
 
 void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize)
@@ -153,28 +186,21 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	// Generate unique filename for shader compiler I/O files
 	FString BaseFilePath = CachedController.CreateUniqueFilePath();
 
+	constexpr int32 kMaxFilePathSuffixLenWithNullChar = 5; // for ".out\0"
+	const int32 PathLimit = FPlatformMisc::GetExternalAppMaxPathLength() - kMaxFilePathSuffixLenWithNullChar;
+	if (BaseFilePath.Len() > PathLimit)
+	{
+		UE_LOG(LogShaderCompilers, Error, TEXT("Distributed job batch exceeded path limit: Length=%d, Limit=%d, Path=%s"), BaseFilePath.Len(), PathLimit, *BaseFilePath);
+	}
+
 	TStringBuilder<1024> BaseFilePathBuilder;
-	if (JobsToSerialize.Num() == 1)
-	{
-		// Decorate filename with single job description
-		if (const FShaderCompileJob* FirstSingleJob = JobsToSerialize[0]->GetSingleShaderJob())
-		{
-			BaseFilePathBuilder << TEXT(".");
-			BuildDescriptiveTaskFilename(BaseFilePathBuilder, *FirstSingleJob);
-		}
-	}
-	else
-	{
-		// Decorate filename with number of jobs
-		BaseFilePathBuilder << TEXT(".j-") << JobsToSerialize.Num();
-	}
+	BuildDescriptiveTaskFilename(BaseFilePathBuilder, JobsToSerialize, BaseFilePath.Len(), PathLimit);
 	BaseFilePath += BaseFilePathBuilder.ToView();
 
-	// Ensure input and output files don't exceed platform path limit
-	const int32 MaxBaseFilePathLen = FPlatformMisc::GetMaxPathLength() - 4;
-	if (BaseFilePath.Len() > MaxBaseFilePathLen)
+	// Ensure the constructed input and output filenames don't exceed platform path limit
+	if (BaseFilePath.Len() > PathLimit)
 	{
-		BaseFilePath.LeftChopInline(BaseFilePath.Len() - MaxBaseFilePathLen);
+		BaseFilePath.LeftChopInline(BaseFilePath.Len() - PathLimit);
 	}
 
 	FString InputFilePath = BaseFilePath + TEXT(".in");
