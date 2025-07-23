@@ -105,7 +105,7 @@ void UGizmoElementCircle::Render(IToolsContextRenderAPI* RenderAPI, const FRende
 				if (bDrawLine)
 				{
 					const double MeshViewDepthOffset = GetViewDepthOffset() - CurrentLineThickness;
-					ApplyViewDepthOffset(View->ViewLocation, View->GetViewDirection(), MeshViewDepthOffset, CurrentRenderState.LocalToWorldTransform);
+					ApplyViewDepthOffset(View, MeshViewDepthOffset, CurrentRenderState.LocalToWorldTransform);
 				}
 
 				const FColor VertexColor = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
