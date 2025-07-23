@@ -2605,7 +2605,9 @@ FTextId FTextHistory_StringTableEntry::FStringTableReferenceData::GetTextId()
 
 void FTextHistory_StringTableEntry::FStringTableReferenceData::CollectStringTableAssetReferences(FStructuredArchive::FRecord Record)
 {
-	if (Record.GetUnderlyingArchive().IsObjectReferenceCollector())
+	FArchive& BaseArchive = Record.GetUnderlyingArchive();
+
+	if (BaseArchive.IsObjectReferenceCollector())
 	{
 		UE::TScopeLock ScopeLock(DataCS);
 
@@ -2619,6 +2621,8 @@ void FTextHistory_StringTableEntry::FStringTableReferenceData::CollectStringTabl
 			DisplayString.Reset();
 		}
 	}
+
+	IStringTableEngineBridge::CollectStringTableAssetSearchableName(TableId, Key, BaseArchive);
 }
 
 FStringTableEntryConstPtr FTextHistory_StringTableEntry::FStringTableReferenceData::ResolveStringTableEntry()

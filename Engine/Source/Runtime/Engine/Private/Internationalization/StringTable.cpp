@@ -288,6 +288,20 @@ private:
 		}
 	}
 
+	virtual void CollectStringTableAssetSearchableNameImpl(const FName InTableId, const FTextKey InKey, const FArchive& Ar) override
+	{
+		if (Ar.IsSaving() && !InTableId.IsNone() && !InKey.IsEmpty())
+		{
+			if (UStringTable* StringTableAsset = FStringTableRegistry::Get().FindStringTableAsset(InTableId))
+			{
+				// Note which key we are pointing to for later searching
+				FNameBuilder KeyStr;
+				InKey.ToString(KeyStr);
+				Ar.MarkSearchableName(StringTableAsset, FName(KeyStr));
+			}
+		}
+	}
+
 	virtual bool IsStringTableFromAssetImpl(const FName InTableId) override
 	{
 		const FSoftObjectPath StringTableAssetReference = GetAssetReference(InTableId);

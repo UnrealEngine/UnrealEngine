@@ -289,6 +289,15 @@ public:
 		}
 	}
 
+	/** Collect any searchable name data for a string table asset entry reference */
+	static void CollectStringTableAssetSearchableName(const FName InTableId, const FTextKey InKey, const FArchive& Ar)
+	{
+		if (InstancePtr)
+		{
+			InstancePtr->CollectStringTableAssetSearchableNameImpl(InTableId, InKey, Ar);
+		}
+	}
+
 	/** Is this string table from an asset? */
 	static bool IsStringTableFromAsset(const FName InTableId)
 	{
@@ -309,6 +318,7 @@ protected:
 	virtual void FullyLoadStringTableAssetImpl(FName& InOutTableId) = 0;
 	virtual void RedirectStringTableAssetImpl(FName& InOutTableId) = 0;
 	virtual void CollectStringTableAssetReferencesImpl(FName& InOutTableId, FStructuredArchive::FSlot Slot) = 0;
+	virtual void CollectStringTableAssetSearchableNameImpl(const FName InTableId, const FTextKey InKey, const FArchive& Ar) = 0;
 	virtual bool IsStringTableFromAssetImpl(const FName InTableId) = 0;
 	virtual bool IsStringTableAssetBeingReplacedImpl(const UStringTable* InStringTableAsset) = 0;
 
