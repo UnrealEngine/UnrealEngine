@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
