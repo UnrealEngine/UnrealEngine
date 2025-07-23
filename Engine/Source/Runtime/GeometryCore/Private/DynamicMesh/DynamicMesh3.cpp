@@ -789,6 +789,16 @@ void FDynamicMesh3::EnumerateVertexTriangles(int32 VertexID, TFunctionRef<void(i
 	});
 }
 
+int32 FDynamicMesh3::GetSingleVertexTriangle(int32 VID) const
+{
+	checkSlow(VertexRefCounts.IsValid(VID));
+	if (!IsVertex(VID) || VertexEdgeLists.GetCount(VID) == 0)
+	{
+		return IndexConstants::InvalidID;
+	}
+	return VertexEdgeLists.First(VID);
+}
+
 
 void FDynamicMesh3::EnumerateEdgeTriangles(int32 EdgeID, TFunctionRef<void(int32)> ApplyFunc) const
 {

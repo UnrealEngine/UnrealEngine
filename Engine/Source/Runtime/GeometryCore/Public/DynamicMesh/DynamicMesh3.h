@@ -650,6 +650,9 @@ public:
 	/** Call ApplyFunc for each one-ring triangle of a vertex. Currently this is significantly more efficient than VtxTrianglesItr() in many use cases. */
 	GEOMETRYCORE_API void EnumerateVertexTriangles(int32 VertexID, TFunctionRef<void(int32)> ApplyFunc) const;
 
+	/** @return a single triangle connected to the given vertex, or INDEX_NONE if the vertex has no triangles */
+	GEOMETRYCORE_API int32 GetSingleVertexTriangle(int32 VID) const;
+
 	/** Call ApplyFunc for each triangle connected to an Edge (1 or 2 triangles) */
 	GEOMETRYCORE_API void EnumerateEdgeTriangles(int32 EdgeID, TFunctionRef<void(int32)> ApplyFunc) const;
 
