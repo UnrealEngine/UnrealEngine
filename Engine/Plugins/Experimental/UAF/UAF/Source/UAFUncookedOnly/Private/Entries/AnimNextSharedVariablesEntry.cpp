@@ -132,6 +132,7 @@ void UAnimNextSharedVariablesEntry::HandleAssetModified(UAnimNextRigVMAssetEdito
 	case EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged:
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
+	case EAnimNextEditorDataNotifType::VariableBindingChanged:
 		if(UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 		{
 			EditorData->RequestAutoVMRecompilation();

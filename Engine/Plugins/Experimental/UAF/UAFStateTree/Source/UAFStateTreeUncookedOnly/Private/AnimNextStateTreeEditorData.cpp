@@ -57,6 +57,7 @@ void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UAnimNextRigV
 	case EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged:
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
+	case EAnimNextEditorDataNotifType::VariableBindingChanged:
 		{			
 			const UStateTree* StateTree = GetTypedOuter<UStateTree>();
 			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);	
