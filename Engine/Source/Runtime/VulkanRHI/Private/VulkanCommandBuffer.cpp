@@ -12,6 +12,7 @@
 #include "VulkanMemory.h"
 #include "VulkanRayTracing.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanPipeline.h"
 
 
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
@@ -26,6 +27,12 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 {
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
 	AllocMemory();
+
+	if (InDevice.GetOptionalExtensions().HasAnyExtendedDynamicState())
+	{
+		LastDynamicStateUpdate = new FGfxPipelineDesc();
+		FMemory::Memzero(*LastDynamicStateUpdate);
+	}
 }
 
 void FVulkanCommandBuffer::AllocMemory()
@@ -43,6 +50,7 @@ void FVulkanCommandBuffer::AllocMemory()
 
 	VERIFYVULKANRESULT(VulkanRHI::vkAllocateCommandBuffers(Device.GetHandle(), &CreateCmdBufInfo, &CommandBufferHandle));
 
+	bNeedsFullDynamicStateUpdate = 1;
 	bHasPipeline = 0;
 	bHasViewport = 0;
 	bHasScissor = 0;
@@ -57,6 +65,12 @@ FVulkanCommandBuffer::~FVulkanCommandBuffer()
 	if (State != EState::NotAllocated)
 	{
 		FreeMemory();
+	}
+
+	if (LastDynamicStateUpdate)
+	{
+		delete LastDynamicStateUpdate;
+		LastDynamicStateUpdate = nullptr;
 	}
 }
 
@@ -215,6 +229,8 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 #endif
+
+	bNeedsFullDynamicStateUpdate = true;
 }
 
 void FVulkanCommandBuffer::Reset()
@@ -230,6 +246,7 @@ void FVulkanCommandBuffer::Reset()
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
 	if (State == EState::Submitted)
 	{
+		bNeedsFullDynamicStateUpdate = true;
 		bHasPipeline = false;
 		bHasViewport = false;
 		bHasScissor = false;

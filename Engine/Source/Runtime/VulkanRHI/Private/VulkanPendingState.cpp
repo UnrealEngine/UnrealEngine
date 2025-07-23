@@ -390,6 +390,13 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 	check(Context.GetCommandBuffer().bHasPipeline);
 
+	// Force an update on vertex stream strides
+	if (Context.GetCommandBuffer().bNeedsFullDynamicStateUpdate && 
+		Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+	{
+		bDirtyDynamicStrides = true;
+	}
+
 	if (CurrentPipeline->UsesBindless())
 	{
 		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
@@ -415,7 +422,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		}
 	}
 
-	if (bDirtyVertexStreams)
+	if (bDirtyVertexStreams || bDirtyDynamicStrides)
 	{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanBindVertexStreamsTime);
@@ -426,6 +433,10 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		{
 			// However, we need to verify that there are also no bindings
 			check(VertexInputStateInfo.BindingsNum == 0);
+
+			// Will clear the dynamic strides, be sure to set them on the next pass
+			bDirtyDynamicStrides = true;
+
 			return;
 		}
 
@@ -433,13 +444,17 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		{
 			VkBuffer VertexBuffers[MaxVertexElementCount];
 			VkDeviceSize VertexOffsets[MaxVertexElementCount];
+			VkDeviceSize VertexSizes[MaxVertexElementCount];
+			VkDeviceSize VertexStrides[MaxVertexElementCount];
 			int32 NumUsed = 0;
 
-			void Add(VkBuffer InBuffer, VkDeviceSize InSize)
+			void Add(VkBuffer InBuffer, VkDeviceSize InOffset, VkDeviceSize InStride)
 			{
 				check(NumUsed < MaxVertexElementCount);
 				VertexBuffers[NumUsed] = InBuffer;
-				VertexOffsets[NumUsed] = InSize;
+				VertexOffsets[NumUsed] = InOffset;
+				VertexSizes[NumUsed] = VK_WHOLE_SIZE;
+				VertexStrides[NumUsed] = InStride;
 				++NumUsed;
 			}
 		} TemporaryIA;
@@ -474,7 +489,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 				continue;
 			}
 
-			TemporaryIA.Add(CurrStream.Stream, CurrStream.BufferOffset);
+			TemporaryIA.Add(CurrStream.Stream, CurrStream.BufferOffset, CurrBinding.stride);
 		}
 
 		if (TemporaryIA.NumUsed > 0)
@@ -484,7 +499,19 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 			// Incorrect:	1, 0, 2, 3
 			// Incorrect:	0, 2, 3, 5
 			// Reordering and creation of stream binding index is done in "GenerateVertexInputStateInfo()"
-			VulkanRHI::vkCmdBindVertexBuffers(Context.GetCommandBuffer().GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
+			if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+			{
+				VulkanRHI::vkCmdBindVertexBuffers2EXT(Context.GetCommandBuffer().GetHandle(), 0, 
+					TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets, TemporaryIA.VertexSizes, 
+					CurrentPipeline->GetVulkanShader(SF_Mesh) ? nullptr : TemporaryIA.VertexStrides);
+
+				// Mesh shader will clear the dynamic strides, be sure to set them on the next pass
+				bDirtyDynamicStrides = (CurrentPipeline->GetVulkanShader(SF_Mesh) == nullptr);
+			}
+			else
+			{
+				VulkanRHI::vkCmdBindVertexBuffers(Context.GetCommandBuffer().GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
+			}
 		}
 
 		bDirtyVertexStreams = false;
@@ -508,7 +535,15 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 			FlippedViewport.y += FlippedViewport.height;
 			FlippedViewport.height = -FlippedViewport.height;
 		}
-		VulkanRHI::vkCmdSetViewport(CommandBuffer.GetHandle(), 0, FlippedViewports.Num(), FlippedViewports.GetData());
+
+		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		{
+			VulkanRHI::vkCmdSetViewportWithCountEXT(CommandBuffer.GetHandle(), FlippedViewports.Num(), FlippedViewports.GetData());
+		}
+		else
+		{
+			VulkanRHI::vkCmdSetViewport(CommandBuffer.GetHandle(), 0, FlippedViewports.Num(), FlippedViewports.GetData());
+		}
 
 		CommandBuffer.CurrentViewports = Viewports;
 		CommandBuffer.bHasViewport = true;
@@ -518,7 +553,15 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentScissors.GetData(), (const void*)Scissors.GetData(), Scissors.Num() * sizeof(VkRect2D)) != 0);
 	if (bNeedsUpdateScissor)
 	{
-		VulkanRHI::vkCmdSetScissor(CommandBuffer.GetHandle(), 0, Scissors.Num(), Scissors.GetData());
+		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		{
+			VulkanRHI::vkCmdSetScissorWithCountEXT(CommandBuffer.GetHandle(), Scissors.Num(), Scissors.GetData());
+		}
+		else
+		{
+			VulkanRHI::vkCmdSetScissor(CommandBuffer.GetHandle(), 0, Scissors.Num(), Scissors.GetData());
+		}
+
 		CommandBuffer.CurrentScissors = Scissors;
 		CommandBuffer.bHasScissor = true;
 	}
@@ -530,6 +573,199 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		CommandBuffer.CurrentStencilRef = StencilRef;
 		CommandBuffer.bHasStencilRef = true;
 	}
+
+	const bool bForceUpdate = CommandBuffer.bNeedsFullDynamicStateUpdate;
+	FGfxPipelineDesc* LastDynamicStateUpdate = CommandBuffer.LastDynamicStateUpdate;
+	const FGfxPipelineDesc& NewDynamicState = CurrentPipeline->Desc;
+
+	// Bunch of macros to make dynamic state comparions below easier to read
+#define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
+#define VULKAN_DYNAMIC_STATE_COMPARE1(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name)
+#define VULKAN_DYNAMIC_STATE_COMPARE2(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE1(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_COMPARE3(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE2(__VA_ARGS__))
+
+#define VULKAN_DYNAMIC_STATE_UPDATE(Name) LastDynamicStateUpdate->Name = NewDynamicState.Name; 
+#define VULKAN_DYNAMIC_STATE_UPDATE1(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name)
+#define VULKAN_DYNAMIC_STATE_UPDATE2(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE1(__VA_ARGS__))
+#define VULKAN_DYNAMIC_STATE_UPDATE3(Name, ...) VULKAN_DYNAMIC_STATE_UPDATE(Name) __VA_OPT__( VULKAN_DYNAMIC_STATE_UPDATE2(__VA_ARGS__))
+
+#define VULKAN_DYNAMIC_STATE_BLOCK_START(...) if (bForceUpdate || VULKAN_DYNAMIC_STATE_COMPARE3(__VA_ARGS__)) { VULKAN_DYNAMIC_STATE_UPDATE3(__VA_ARGS__)
+#define VULKAN_DYNAMIC_STATE_BLOCK_END()      }
+
+	// NOTE: All of the different VK_DYNAMIC_STATE_* values being set can be found in VulkanPipeline.cpp
+
+	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+	{
+		check(LastDynamicStateUpdate);
+
+		if (CurrentPipeline->GetVulkanShader(SF_Mesh) == nullptr)
+		{
+			// VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY
+			VULKAN_DYNAMIC_STATE_BLOCK_START(Topology);
+			VulkanRHI::vkCmdSetPrimitiveTopologyEXT(CommandBuffer.GetHandle(), (VkPrimitiveTopology)NewDynamicState.Topology);
+			VULKAN_DYNAMIC_STATE_BLOCK_END();
+		}
+		else
+		{
+			// The state will be invalidated, make sure we set it again
+			LastDynamicStateUpdate->Topology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+		}
+
+		// VK_DYNAMIC_STATE_CULL_MODE
+		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.CullMode);
+		VulkanRHI::vkCmdSetCullModeEXT(CommandBuffer.GetHandle(), (VkCullModeFlags)NewDynamicState.Rasterizer.CullMode);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.bStencilTestEnable);
+		VulkanRHI::vkCmdSetStencilTestEnableEXT(CommandBuffer.GetHandle(), NewDynamicState.DepthStencil.bStencilTestEnable ? VK_TRUE : VK_FALSE);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_STENCIL_OP (front)
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontFailOp, DepthStencil.FrontPassOp, DepthStencil.FrontDepthFailOp, DepthStencil.FrontCompareOp);
+		VulkanRHI::vkCmdSetStencilOpEXT(
+			CommandBuffer.GetHandle(),
+			VK_STENCIL_FACE_FRONT_BIT,
+			(VkStencilOp)NewDynamicState.DepthStencil.FrontFailOp,
+			(VkStencilOp)NewDynamicState.DepthStencil.FrontPassOp,
+			(VkStencilOp)NewDynamicState.DepthStencil.FrontDepthFailOp,
+			(VkCompareOp)NewDynamicState.DepthStencil.FrontCompareOp
+		);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_STENCIL_OP (back)
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackFailOp, DepthStencil.BackPassOp, DepthStencil.BackDepthFailOp, DepthStencil.BackCompareOp);
+		VulkanRHI::vkCmdSetStencilOpEXT(
+			CommandBuffer.GetHandle(),
+			VK_STENCIL_FACE_BACK_BIT,
+			(VkStencilOp)NewDynamicState.DepthStencil.BackFailOp,
+			(VkStencilOp)NewDynamicState.DepthStencil.BackPassOp,
+			(VkStencilOp)NewDynamicState.DepthStencil.BackDepthFailOp,
+			(VkCompareOp)NewDynamicState.DepthStencil.BackCompareOp
+		);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_DEPTH_COMPARE_OP
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.DepthCompareOp);
+		VulkanRHI::vkCmdSetDepthCompareOpEXT(CommandBuffer.GetHandle(), (VkCompareOp)NewDynamicState.DepthStencil.DepthCompareOp);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.bDepthTestEnable);
+		VulkanRHI::vkCmdSetDepthTestEnableEXT(CommandBuffer.GetHandle(), NewDynamicState.DepthStencil.bDepthTestEnable ? VK_TRUE : VK_FALSE);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.bDepthBoundsTestEnable);
+		VulkanRHI::vkCmdSetDepthBoundsTestEnableEXT(CommandBuffer.GetHandle(), NewDynamicState.DepthStencil.bDepthBoundsTestEnable ? VK_TRUE : VK_FALSE);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.bDepthWriteEnable);
+		VulkanRHI::vkCmdSetDepthWriteEnableEXT(CommandBuffer.GetHandle(), NewDynamicState.DepthStencil.bDepthWriteEnable ? VK_TRUE : VK_FALSE);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+	}
+
+	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState2)
+	{
+		// VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE
+		const float OldDepthBiasConstantFactor = NewDynamicState.Rasterizer.DepthBiasConstantFactor;
+		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.DepthBiasConstantFactor);
+		VulkanRHI::vkCmdSetDepthBiasEnableEXT(CommandBuffer.GetHandle(), (NewDynamicState.Rasterizer.DepthBiasConstantFactor != 0.0f) ? VK_TRUE : VK_FALSE);
+		// Put back the old value if VK_DYNAMIC_STATE_DEPTH_BIAS is int use so that it gets updated
+		// Note: this does mean we call enable for each DepthBiasConstantFactor
+		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
+		{
+			LastDynamicStateUpdate->Rasterizer.DepthBiasConstantFactor = OldDepthBiasConstantFactor;
+		}
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+	}
+
+	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
+	{
+		// VK_DYNAMIC_STATE_POLYGON_MODE_EXT
+		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.PolygonMode);
+		VulkanRHI::vkCmdSetPolygonModeEXT(CommandBuffer.GetHandle(), (VkPolygonMode)NewDynamicState.Rasterizer.PolygonMode);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT
+		VULKAN_DYNAMIC_STATE_BLOCK_START(RasterizationSamples);
+		const VkSampleCountFlagBits RasterizationSamples = (VkSampleCountFlagBits)FMath::Max<uint16>(1u, NewDynamicState.RasterizationSamples);
+		VulkanRHI::vkCmdSetRasterizationSamplesEXT(CommandBuffer.GetHandle(), RasterizationSamples);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		//VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT
+		VULKAN_DYNAMIC_STATE_BLOCK_START(UseAlphaToCoverage);
+		VulkanRHI::vkCmdSetAlphaToCoverageEnableEXT(CommandBuffer.GetHandle(), NewDynamicState.UseAlphaToCoverage ? VK_TRUE : VK_FALSE);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		// VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT
+		// VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT
+		// VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT
+		if (bForceUpdate || 
+			(LastDynamicStateUpdate->ShaderKeyShared != NewDynamicState.ShaderKeyShared) ||
+			(LastDynamicStateUpdate->ColorAttachmentStates != NewDynamicState.ColorAttachmentStates))
+		{
+			if (NewDynamicState.ColorAttachmentStates.Num())
+			{
+				check(NewDynamicState.ColorAttachmentStates.Num() <= MaxSimultaneousRenderTargets);
+
+				VkBool32 BlendEnabled[MaxSimultaneousRenderTargets];
+				VkColorBlendEquationEXT ColorBlendEquation[MaxSimultaneousRenderTargets];
+				VkColorComponentFlags ColorWriteMask[MaxSimultaneousRenderTargets];
+				uint32 TargetWriteMask = 0xffffffff;
+				if (const FVulkanShader* PixelShader = CurrentPipeline->GetVulkanShader(SF_Pixel))
+				{
+					TargetWriteMask = PixelShader->GetCodeHeader().InOutMask;
+				}
+				for (int32 Index = 0; Index < NewDynamicState.ColorAttachmentStates.Num(); ++Index)
+				{
+					const FGfxPipelineDesc::FBlendAttachment& BlendAttachment = NewDynamicState.ColorAttachmentStates[Index];
+
+					BlendEnabled[Index] = BlendAttachment.bBlend ? VK_TRUE : VK_FALSE;
+
+					ColorBlendEquation[Index].colorBlendOp = (VkBlendOp)BlendAttachment.ColorBlendOp;
+					ColorBlendEquation[Index].srcColorBlendFactor = (VkBlendFactor)BlendAttachment.SrcColorBlendFactor;
+					ColorBlendEquation[Index].dstColorBlendFactor = (VkBlendFactor)BlendAttachment.DstColorBlendFactor;
+					ColorBlendEquation[Index].alphaBlendOp = (VkBlendOp)BlendAttachment.AlphaBlendOp;
+					ColorBlendEquation[Index].srcAlphaBlendFactor = (VkBlendFactor)BlendAttachment.SrcAlphaBlendFactor;
+					ColorBlendEquation[Index].dstAlphaBlendFactor = (VkBlendFactor)BlendAttachment.DstAlphaBlendFactor;
+
+					ColorWriteMask[Index] = (VkColorComponentFlags)BlendAttachment.ColorWriteMask;
+					if (0 == (TargetWriteMask & 1)) //clear write mask of rendertargets not written by pixelshader.
+					{
+						ColorWriteMask[Index] = 0;
+					}
+					TargetWriteMask >>= 1;
+				}
+
+				VulkanRHI::vkCmdSetColorBlendEnableEXT(
+					CommandBuffer.GetHandle(),
+					0, NewDynamicState.ColorAttachmentStates.Num(),
+					BlendEnabled);
+
+				VulkanRHI::vkCmdSetColorBlendEquationEXT(
+					CommandBuffer.GetHandle(),
+					0, NewDynamicState.ColorAttachmentStates.Num(),
+					ColorBlendEquation);
+
+				VulkanRHI::vkCmdSetColorWriteMaskEXT(
+					CommandBuffer.GetHandle(),
+					0, NewDynamicState.ColorAttachmentStates.Num(),
+					ColorWriteMask);
+			}
+
+			LastDynamicStateUpdate->ShaderKeyShared = NewDynamicState.ShaderKeyShared;
+			LastDynamicStateUpdate->ColorAttachmentStates = NewDynamicState.ColorAttachmentStates;
+		}
+	}
+
+#undef VULKAN_DYNAMIC_STATE_COMPARE
+#undef VULKAN_DYNAMIC_STATE_UPDATE
+#undef VULKAN_DYNAMIC_STATE_BLOCK_START
+#undef VULKAN_DYNAMIC_STATE_BLOCK_END
+
+	CommandBuffer.bNeedsFullDynamicStateUpdate = false;
 }
 
 void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuffer)

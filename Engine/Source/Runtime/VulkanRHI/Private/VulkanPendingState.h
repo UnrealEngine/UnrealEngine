@@ -138,6 +138,7 @@ public:
 		CurrentPipeline = nullptr;
 		CurrentState = nullptr;
 		bDirtyVertexStreams = true;
+		bDirtyDynamicStrides = true;
 
 		PrimitiveType = PT_Num;
 
@@ -328,6 +329,7 @@ protected:
 	};
 	FVertexStream PendingStreams[MaxVertexElementCount];
 	bool bDirtyVertexStreams;
+	bool bDirtyDynamicStrides;
 
 	void UpdateInputAttachments(FVulkanFramebuffer* Framebuffer);
 

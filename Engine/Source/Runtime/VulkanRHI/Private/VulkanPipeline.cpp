@@ -1199,6 +1199,95 @@ static FString GfxShaderHashesToString(FVulkanShader* Shaders[ShaderStage::NumGr
 	return ShaderHashes;
 }
 
+
+static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, const FGfxPipelineDesc& PipelineDesc)
+{
+	TArray<VkDynamicState> DynamicStates;
+
+	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1;
+	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2;
+	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3;
+
+	// Preallocate the array
+	const int32 DynamicStateCount =
+		4 +
+		(bHasEXTExtendedDynamicState1 ? 9 : 0) +
+		(bHasEXTExtendedDynamicState2 ? 1 : 0) +
+		(bHasEXTExtendedDynamicState3 ? 6 : 0);
+	DynamicStates.Reserve(DynamicStateCount);
+
+	// Basic states that are always enabled
+	DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
+	DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BOUNDS);
+
+	if (bHasEXTExtendedDynamicState1)
+	{
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+#if VULKAN_USE_SHADERKEYS
+		if (PipelineDesc.ShaderKeys[ShaderStage::Mesh] == 0)
+#else
+		if (PipelineDesc.ShaderHashes.Stages[ShaderStage::Mesh] == 0)
+#endif
+#endif
+		{
+			DynamicStates.Add(VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY);
+
+			if (PipelineDesc.VertexBindings.Num() > 0)
+			{
+				DynamicStates.Add(VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE);
+			}
+		}
+
+		DynamicStates.Add(VK_DYNAMIC_STATE_CULL_MODE);
+		DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE);
+		DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_OP);
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_COMPARE_OP);
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE);
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE);
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE);
+
+		// VK_DYNAMIC_STATE_FRONT_FACE unused
+
+		DynamicStates.Add(VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT);
+		DynamicStates.Add(VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT);
+	}
+	else
+	{
+		DynamicStates.Add(VK_DYNAMIC_STATE_VIEWPORT);
+		DynamicStates.Add(VK_DYNAMIC_STATE_SCISSOR);
+	}
+
+	if (bHasEXTExtendedDynamicState2)
+	{
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE);
+
+		// VK_DYNAMIC_STATE_LOGIC_OP_EXT not used
+		// VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT not used
+		// VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE not used
+		// VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE not used
+	}
+
+	if (bHasEXTExtendedDynamicState3)
+	{
+		if (PipelineDesc.ColorAttachmentStates.Num() > 0)
+		{
+			DynamicStates.Add(VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT);
+			DynamicStates.Add(VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT);
+			DynamicStates.Add(VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT);
+		}
+		DynamicStates.Add(VK_DYNAMIC_STATE_POLYGON_MODE_EXT);
+		DynamicStates.Add(VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT);
+		DynamicStates.Add(VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT);
+
+		// VK_DYNAMIC_STATE_ALPHA_TO_ONE_ENABLE_EXT not used
+		// VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT not used (:todo-jn: but should be?)
+		// VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT not used
+		// VK_DYNAMIC_STATE_SAMPLE_MASK_EXT not used
+	}
+
+	return DynamicStates;
+}
+
 bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
 	VkPipeline* Pipeline = &PSO->VulkanPipeline;
@@ -1247,8 +1336,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	// Viewport
 	VkPipelineViewportStateCreateInfo VPInfo;
 	ZeroVulkanStruct(VPInfo, VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
-	VPInfo.viewportCount = 1;
-	VPInfo.scissorCount = 1;
+	VPInfo.viewportCount = Device->GetOptionalExtensions().HasEXTExtendedDynamicState1 ? 0: 1;
+	VPInfo.scissorCount = Device->GetOptionalExtensions().HasEXTExtendedDynamicState1 ? 0 : 1;
 
 	// Multisample
 	VkPipelineMultisampleStateCreateInfo MSInfo;
@@ -1384,14 +1473,9 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 
 	VkPipelineDynamicStateCreateInfo DynamicState;
 	ZeroVulkanStruct(DynamicState, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-	TArray<VkDynamicState, TInlineAllocator<4>> DynamicStatesEnabled;
-	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_VIEWPORT);
-	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_SCISSOR);
-	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
-	DynamicStatesEnabled.Add(VK_DYNAMIC_STATE_DEPTH_BOUNDS);
+	TArray<VkDynamicState> DynamicStatesEnabled = FillDynamicStates(*PSO->Device, *GfxEntry);
 	DynamicState.pDynamicStates = DynamicStatesEnabled.GetData();
 	DynamicState.dynamicStateCount = DynamicStatesEnabled.Num();
-
 	PipelineInfo.pDynamicState = &DynamicState;
 
 	const bool bUsingVariableRateShading = (PSO->Desc.ShadingRate != EVRSShadingRate::VRSSR_1x1) || 

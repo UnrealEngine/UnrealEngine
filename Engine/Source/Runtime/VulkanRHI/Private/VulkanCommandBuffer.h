@@ -8,17 +8,15 @@
 
 #include "CoreMinimal.h"
 #include "VulkanConfiguration.h"
-#include "VulkanBarriers.h"
+#include "VulkanThirdParty.h"
 
 class FVulkanDevice;
 class FVulkanCommandBufferPool;
 class FVulkanContextCommon;
-class FVulkanRenderTargetLayout;
 class FVulkanQueue;
-class FVulkanDescriptorPoolSetContainer;
 class FVulkanQueryPool;
 struct FVulkanBeginRenderPassInfo;
-struct FVulkanDynamicRenderingInfo;
+struct FGfxPipelineDesc;
 
 namespace VulkanRHI
 {
@@ -108,6 +106,10 @@ public:
 	TArray<VkRect2D, TInlineAllocator<2>> CurrentScissors;
 	uint32 CurrentStencilRef = 0;
 	EState State = EState::NotAllocated;
+
+	FGfxPipelineDesc* LastDynamicStateUpdate = nullptr;
+
+	uint8 bNeedsFullDynamicStateUpdate	: 1 = 1;
 	uint8 bHasPipeline					: 1 = 0;
 	uint8 bHasViewport					: 1 = 0;
 	uint8 bHasScissor					: 1 = 0;

@@ -116,12 +116,12 @@ struct FOptionalVulkanDeviceExtensions
 		Packed = 0;
 	}
 
-	inline bool HasGPUCrashDumpExtensions() const
+	bool HasGPUCrashDumpExtensions() const
 	{
 		return HasAMDBufferMarker || HasNVDiagnosticCheckpoints;
 	}
 
-	inline bool HasRaytracingExtensions() const
+	bool HasRaytracingExtensions() const
 	{
 		return 
 			HasAccelerationStructure && 
@@ -131,6 +131,11 @@ struct FOptionalVulkanDeviceExtensions
 			HasDeferredHostOperations && 
 			HasSPIRV_14 && 
 			HasShaderFloatControls;
+	}
+
+	bool HasAnyExtendedDynamicState() const
+	{
+		return HasEXTExtendedDynamicState1 || HasEXTExtendedDynamicState2 || HasEXTExtendedDynamicState3;
 	}
 };
 
