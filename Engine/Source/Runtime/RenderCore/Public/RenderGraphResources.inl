@@ -64,6 +64,7 @@ inline FPooledRenderTargetDesc Translate(const FRHITextureDesc& InDesc)
 	OutDesc.bIsArray = InDesc.IsTextureArray();
 	OutDesc.bIsCubemap = InDesc.IsTextureCube();
 	OutDesc.FastVRAMPercentage = InDesc.FastVRAMPercentage;
+	OutDesc.AliasableFormats = InDesc.AliasableFormats;
 
 	check(OutDesc.IsValid());
 	return OutDesc;
@@ -123,6 +124,7 @@ inline FRDGTextureDesc Translate(const FPooledRenderTargetDesc& InDesc)
 	// UE-TODO: UE-188415 fix flags that we force in Render Target Pool
 	//OutDesc.Flags |= ETextureCreateFlags::ForceIntoNonStreamingMemoryTracking;
 	OutDesc.FastVRAMPercentage = InDesc.FastVRAMPercentage;
+	OutDesc.AliasableFormats = InDesc.AliasableFormats;
 	check(OutDesc.IsValid());
 
 	return OutDesc;

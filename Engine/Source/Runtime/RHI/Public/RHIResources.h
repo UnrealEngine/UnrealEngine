@@ -1768,6 +1768,7 @@ struct FRHITextureDesc
 		Hash = HashCombine(Hash, GetTypeHash(Desc.ClearValue));
 		Hash = HashCombine(Hash, GetTypeHash(Desc.ExtData   ));
 		Hash = HashCombine(Hash, GetTypeHash(Desc.GPUMask.GetNative()));
+		Hash = HashCombine(Hash, GetTypeHash(Desc.AliasableFormats));
 		// Add BlockBytes to the hash computation to handle cases where PixelFormat changes at runtime (e.g., PF_SceneDepth).
 		// This ensures the hash correctly reflects changes in block size, preventing potential mismatches or incorrect caching when the pixel format varies dynamically.
 		Hash = HashCombine(Hash, GetTypeHash(GPixelFormats[Desc.Format].BlockBytes));
@@ -1788,7 +1789,8 @@ struct FRHITextureDesc
 			&& FastVRAMPercentage == Other.FastVRAMPercentage
 			&& ClearValue == Other.ClearValue
 			&& ExtData    == Other.ExtData
-			&& GPUMask    == Other.GPUMask;
+			&& GPUMask    == Other.GPUMask
+			&& AliasableFormats	== Other.AliasableFormats;
 	}
 
 	bool operator != (const FRHITextureDesc& Other) const
@@ -1811,6 +1813,7 @@ struct FRHITextureDesc
 		ExtData				= Other.ExtData;
 		FastVRAMPercentage	= Other.FastVRAMPercentage;
 		GPUMask				= Other.GPUMask;
+		AliasableFormats	= Other.AliasableFormats;
 
 		return *this;
 	}
@@ -1858,6 +1861,8 @@ struct FRHITextureDesc
 		// Remove UAV flag for textures that don't need it (some formats are incompatible).
 		Flags |= TexCreate_RenderTargetable;
 		Flags &= ~(TexCreate_UAV | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget | TexCreate_Memoryless);
+
+		AliasableFormats.Empty();
 	}
 
 	/** Returns whether this descriptor conforms to requirements. */
@@ -1904,6 +1909,9 @@ struct FRHITextureDesc
 
 	/** Resource memory percentage which should be allocated onto fast VRAM (hint-only). (encoding into 8bits, 0..255 -> 0%..100%) */
 	uint8 FastVRAMPercentage = 0xFF;
+
+	/** Array of pixel formats that this texture can alias to */
+	TArray<EPixelFormat, TInlineAllocator<1>> AliasableFormats;
 
 	/** Check the validity. */
 	static bool CheckValidity(const FRHITextureDesc& Desc, const TCHAR* Name)
@@ -2103,6 +2111,7 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 	FRHITextureCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)                   { GPUMask = InGPUMask;                      return *this; }
 	FRHITextureCreateDesc& SetClassName(FName InClassName)			           { ClassName = InClassName;				   return *this; }
 	FRHITextureCreateDesc& SetOwnerName(FName InOwnerName)                     { OwnerName = InOwnerName;                  return *this; }
+	FRHITextureCreateDesc& AddAliasbleFormat(EPixelFormat InFormat)            { AliasableFormats.Add(InFormat);           return *this; }
 
 	FRHITextureCreateDesc& SetFastVRAMPercentage(float InFastVRAMPercentage)
 	{

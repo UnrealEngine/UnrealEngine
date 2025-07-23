@@ -286,7 +286,8 @@ public:
 			&& NumMips == rhs.NumMips
 			&& NumSamples == rhs.NumSamples
 			&& PackedBits == rhs.PackedBits
-			&& FastVRAMPercentage == rhs.FastVRAMPercentage;
+			&& FastVRAMPercentage == rhs.FastVRAMPercentage 
+			&& AliasableFormats == rhs.AliasableFormats;
 	}
 
 	bool IsCubemap() const
@@ -427,6 +428,9 @@ public:
 	uint8 NumSamples = 1;
 	/** Resource memory percentage which should be allocated onto fast VRAM (hint-only). (encoding into 8bits, 0..255 -> 0%..100%) */
 	uint8 FastVRAMPercentage = 0xFF;
+	/** Formats this texture is aliasable to */
+	TArray<EPixelFormat, TInlineAllocator<1>> AliasableFormats;
+
 	union
 	{
 		struct

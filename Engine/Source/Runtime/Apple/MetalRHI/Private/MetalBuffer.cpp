@@ -1271,10 +1271,9 @@ MTLTexturePtr FMetalTexturePool::CreateTexture(FMetalDevice& Device, MTL::Textur
 	Descriptor.arrayLength = Desc->arrayLength();
 	Descriptor.resourceOptions = Desc->resourceOptions();
 	Descriptor.usage = Desc->usage();
-	if (Descriptor.usage == MTL::TextureUsageUnknown)
-	{
-		Descriptor.usage = (MTL::TextureUsage)(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite | MTL::TextureUsageRenderTarget | MTL::TextureUsagePixelFormatView);
-	}
+
+	check(Descriptor.usage != MTL::TextureUsageUnknown);
+	
 	Descriptor.freedFrame = 0;
 
 	FScopeLock Lock(&PoolMutex);

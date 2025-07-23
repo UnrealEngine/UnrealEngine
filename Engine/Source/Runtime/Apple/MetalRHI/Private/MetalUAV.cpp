@@ -266,9 +266,6 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 		FMetalSurface* Texture = ResourceCast(GetTexture());
 		auto const Info = ViewDesc.Texture.SRV.GetViewInfo(Texture);
 
-		// Texture must have been created with view support.
-		check(Texture->Texture->usage() & MTL::TextureUsagePixelFormatView);
-
 #if PLATFORM_IOS
 		// Memoryless targets can't have texture views (SRVs or UAVs)
 		check(Texture->Texture->storageMode() != MTL::StorageModeMemoryless);
@@ -481,9 +478,6 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
 	{
 		FMetalSurface* Texture = ResourceCast(GetTexture());
 		auto const Info = ViewDesc.Texture.UAV.GetViewInfo(Texture);
-
-		// Texture must have been created with view support.
-		check(Texture->Texture->usage() & MTL::TextureUsagePixelFormatView);
 
 #if PLATFORM_IOS
 		// Memoryless targets can't have texture views (SRVs or UAVs)

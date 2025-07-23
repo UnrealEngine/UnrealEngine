@@ -75,19 +75,24 @@ static bool IsRenderTarget(ETextureCreateFlags Flags)
 	return EnumHasAnyFlags(Flags, TexCreate_RenderTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilTargetable | TexCreate_DepthStencilResolveTarget);
 }
 
-static MTL::TextureUsage ConvertFlagsToUsage(ETextureCreateFlags Flags)
+static MTL::TextureUsage ConvertDescToUsage(const FRHITextureCreateDesc & InDesc)
 {
+	ETextureCreateFlags Flags = InDesc.Flags;
+
 	NS::UInteger Usage = MTL::TextureUsageUnknown;
-    if (EnumHasAnyFlags(Flags, TexCreate_ShaderResource|TexCreate_ResolveTargetable|TexCreate_DepthStencilTargetable))
+	if (EnumHasAnyFlags(Flags, TexCreate_ShaderResource | TexCreate_ResolveTargetable | TexCreate_DepthStencilTargetable))
 	{
 		Usage |= MTL::TextureUsageShaderRead;
-		Usage |= MTL::TextureUsagePixelFormatView;
 	}
-	
+
 	if (EnumHasAnyFlags(Flags, TexCreate_UAV))
 	{
 		Usage |= MTL::TextureUsageShaderRead;
 		Usage |= MTL::TextureUsageShaderWrite;
+	}
+
+	if (InDesc.AliasableFormats.Num() > 0)
+	{
 		Usage |= MTL::TextureUsagePixelFormatView;
 	}
 	
@@ -114,6 +119,13 @@ static MTL::TextureUsage ConvertFlagsToUsage(ETextureCreateFlags Flags)
 		Usage |= MTL::TextureUsageRenderTarget;
 		Usage |= MTL::TextureUsageShaderRead;
 	}
+	
+	// If we haven't specified any usage then default to read.
+	if(Usage == MTL::TextureUsageUnknown)
+	{
+		Usage |= MTL::TextureUsageShaderRead;
+	}
+	
 	return (MTL::TextureUsage)Usage;
 }
 
@@ -403,7 +415,7 @@ FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextu
 	}
 
 	{
-		Desc->setUsage(ConvertFlagsToUsage(InDesc.Flags));
+		Desc->setUsage(ConvertDescToUsage(InDesc));
 		
 #if WITH_IOS_SIMULATOR
 		const bool bAppleGPU = false;
@@ -640,6 +652,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 				checkf(!EnumHasAllFlags(CreateDesc.Flags, TexCreate_AtomicCompatible), TEXT("Requested buffer backed texture that breaks Metal linear texture limitations: %s"), *NSStringToFString(NewCreateDesc.Desc->description()));
 			}
 
+			NewCreateDesc.Desc->setUsage(ConvertDescToUsage(CreateDesc));
 			Texture = Device.CreateTexture(this, NewCreateDesc.Desc.get());
 		}
 		
@@ -741,14 +754,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	// track memory usage
 	const bool bOnlyStreamableTexturesInTexturePool = false;
 	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), TotalTextureSize, bOnlyStreamableTexturesInTexturePool, true);
-
-	if (Texture && EnumHasAnyFlags(CreateDesc.Flags, TexCreate_ShaderResource | TexCreate_UAV) &&
-		!(Texture->usage() & MTL::TextureUsagePixelFormatView))
-	{
-		// If the texture was created without PixelFormatView delete the resources
-		// unless we definitely use this feature or we are throwing ~4% performance vs. Windows on the floor.
-		check(0);
-	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (IsMetalBindlessEnabled())

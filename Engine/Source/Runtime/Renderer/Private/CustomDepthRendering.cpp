@@ -83,7 +83,8 @@ FCustomDepthTextures FCustomDepthTextures::Create(FRDGBuilder& GraphBuilder, FIn
 		CreateFlags |= TexCreate_NoFastClear;
 	}
 	FRDGTextureDesc CustomDepthDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(CustomDepthExtent, PF_DepthStencil, FClearValueBinding::DepthFar, CreateFlags, bRequireMultiView, MobileMultiViewRenderTargetNumLayers);
-
+	CustomDepthDesc.AliasableFormats.Add(PF_X24_G8);
+	
 	CustomDepthTextures.Depth = GraphBuilder.CreateTexture(CustomDepthDesc, TEXT("CustomDepth"));
 
 	CustomDepthTextures.DepthAction = ERenderTargetLoadAction::EClear;

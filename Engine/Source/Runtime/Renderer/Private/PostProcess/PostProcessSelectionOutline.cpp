@@ -150,6 +150,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 				DepthStencilDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
 				DepthStencilDesc.NumSamples = NumSamples;
 				DepthStencilDesc.Extent = DepthStencilViewport.Extent;
+				DepthStencilDesc.AliasableFormats.Add(PF_X24_G8);
 
 				DepthStencilTexture = GraphBuilder.CreateTexture(DepthStencilDesc, TEXT("Editor.SelectionOutline"));
 			}

@@ -547,12 +547,15 @@ void LumenScene::AllocateCardCaptureAtlas(
 			RenderTargetsInfo.RenderTargetFlags[2]),
 		TEXT("Lumen.CardCaptureEmissiveAtlas"));
 
+	FRDGTextureDesc CardCaptureDepthStencilAtlasDesc = FRDGTextureDesc::Create2D(
+		CardCaptureAtlasSize,
+		PF_DepthStencil,
+		FClearValueBinding::DepthZero,
+		RenderTargetsInfo.DepthStencilTargetFlag);
+	CardCaptureDepthStencilAtlasDesc.AliasableFormats.Add(PF_X24_G8);
+	
 	CardCaptureAtlas.DepthStencil = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			CardCaptureAtlasSize,
-			PF_DepthStencil,
-			FClearValueBinding::DepthZero,
-			RenderTargetsInfo.DepthStencilTargetFlag),
+		CardCaptureDepthStencilAtlasDesc,
 		TEXT("Lumen.CardCaptureDepthStencilAtlas"));
 }
 
