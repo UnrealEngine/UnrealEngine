@@ -156,7 +156,10 @@ namespace uba
 			m_client.SetWorkTracker(&m_session.GetTrace());
 	}
 
-	CacheClient::~CacheClient() = default;
+	CacheClient::~CacheClient()
+	{
+		TraceSummary();
+	}
 
 	bool CacheClient::RegisterPathHash(const tchar* path, const CasKey& hash)
 	{
