@@ -1200,7 +1200,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, UIAManager(new FWindowsUIAManager(*this))
 #endif
 	, bSimulatingHighPrecisionMouseInputForRDP(false)
-	, CachedPreHighPrecisionMousePosForRDP(FIntPoint::ZeroValue)
 	, LastCursorPoint(FIntPoint::ZeroValue)
 	, LastCursorPointPreWrap(FIntPoint::ZeroValue)
 	, NumPreWrapMsgsToRespect(0)
@@ -1469,6 +1468,17 @@ FWindowsApplication::~FWindowsApplication()
 		TextInputMethodSystem->Terminate();
 	}
 
+	if (bAsyncCursorTaskActive)
+	{
+		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
+		if (bAsyncCursorTaskActive)
+		{
+			AsyncCursorEventCount.Wait(Token);
+		}
+	}
+
+	AsyncCursorTask.Wait();
+
 	::CoUninitialize();
 	OleUninitialize();
 }
@@ -1566,20 +1576,29 @@ static TSharedPtr< FWindowsWindow > FindWindowByHWND(const TArray< TSharedRef< F
 
 bool FWindowsApplication::IsCursorDirectlyOverSlateWindow() const
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_STAT_IsCursorDirectlyOverSlateWindow);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_IsCursorDirectlyOverSlateWindow);
 
-	POINT CursorPos;
-	BOOL bGotPoint = ::GetCursorPos(&CursorPos);
-	if (bGotPoint)
+	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
+	if (bAsyncCursorPosValid)
 	{
-		HWND hWnd = ::WindowFromPoint(CursorPos);
-
-		TSharedPtr< FWindowsWindow > SlatWindowUnderCursor = FindWindowByHWND(Windows, hWnd);
-		return SlatWindowUnderCursor.IsValid();
+		TSharedPtr< FWindowsWindow > SlateWindowUnderCursor = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
+		return SlateWindowUnderCursor.IsValid();
 	}
+
 	return false;
 }
 
+bool FWindowsApplication::StaticGetCursorPosition(POINT& OutSursorPos)
+{
+	return WindowsApplication ? WindowsApplication->GetCursorPosition(OutSursorPos) : false;
+}
+
+bool FWindowsApplication::GetCursorPosition(POINT& OutSursorPos)
+{
+	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
+	OutSursorPos = AsyncCursorPos;
+	return bAsyncCursorPosValid;
+}
 
 void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
 {
@@ -1613,17 +1632,14 @@ void FWindowsApplication::SetHighPrecisionMouseMode( const bool Enable, const TS
 			::GetClipCursor(&ClipCursorRect);
 
 			//UE_LOG(LogWindowsDesktop, Log, TEXT("Entering High Precision to Top: %d Bottom: %d Left: %d Right: %d ---- Starting x: %d y: %d"), ClipCursorRect.top, ClipCursorRect.bottom, ClipCursorRect.left, ClipCursorRect.right, CursorPos.x, CursorPos.y);
-		
-			CachedPreHighPrecisionMousePosForRDP = FIntPoint(CursorPos.x, CursorPos.y);
-			
+
 			LastCursorPoint = FIntPoint(CursorPos.x, CursorPos.y);
-			
+
 			LastCursorPointPreWrap = FIntPoint::ZeroValue;
 			NumPreWrapMsgsToRespect = 0;
 		}
 		else
 		{
-			CachedPreHighPrecisionMousePosForRDP = FIntPoint(INT_MAX, INT_MAX);
 			bSimulatingHighPrecisionMouseInputForRDP = false;
 		}
 	}
@@ -4271,6 +4287,7 @@ void FWindowsApplication::PostPumpMessages()
 {
 	WindowsApplication->UpdateHighPrecisionMouseMode();
 	WindowsApplication->ProcessWorkerInputs();
+	WindowsApplication->CacheCursorInfo();
 }
 
 void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult)
@@ -4459,25 +4476,22 @@ void FWindowsApplication::ProcessWorkerInputs()
 			TSharedPtr< FWindowsWindow > Window;
 
 			POINT ButtonCursorPoint;
-			BOOL bGotPoint;
-			{
-				bGotPoint = ::GetCursorPos(&ButtonCursorPoint);
-			}
 
-			if (bGotPoint)
 			{
-				HWND hWnd = ::WindowFromPoint(ButtonCursorPoint);
-
-				if (hWnd)
+				FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
+				if (bAsyncCursorPosValid)
 				{
-					Window = FindWindowByHWND(Windows, hWnd);
+					ButtonCursorPoint = AsyncCursorPos;
+					if (AsyncCursorWindowHandle)
+					{
+						Window = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
+					}
 				}
-			}
-			else
-			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not GetCursorPos for raw input. Error code: %u"), GetLastError());
-				ButtonCursorPoint.x = 0;
-				ButtonCursorPoint.y = 0;
+				else
+				{
+					ButtonCursorPoint.x = 0;
+					ButtonCursorPoint.y = 0;
+				}
 			}
 
 			const FVector2D ButtonCursorPos = FVector2D(ButtonCursorPoint.x, ButtonCursorPoint.y);
@@ -4523,6 +4537,43 @@ void FWindowsApplication::ProcessMouseButton(double CurrentTime, const TSharedPt
 	{
 		MessageHandler->OnMouseUp(MouseButton);
 	}
+}
+
+void FWindowsApplication::CacheCursorInfo()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CacheCursorInfo);
+
+	if (bAsyncCursorTaskActive)
+	{
+		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
+		if (bAsyncCursorTaskActive)
+		{
+			AsyncCursorEventCount.Wait(Token);
+		}
+	}
+
+	bAsyncCursorTaskActive = true;
+
+	AsyncCursorTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[&CursorRWLock = AsyncCursorRWLock,
+		&bCursorPosValid = bAsyncCursorPosValid,
+		&CursorPos = AsyncCursorPos,
+		&CursorWindowHandle = AsyncCursorWindowHandle,
+		&bCursorTaskActive = bAsyncCursorTaskActive,
+		&CursorEventCount = AsyncCursorEventCount]
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AsyncCursorTask);
+
+			{
+				FRWScopeLock Lock(CursorRWLock, SLT_Write);
+				bCursorPosValid = ::GetCursorPos(&CursorPos);
+				CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
+			}
+
+			bCursorTaskActive = false;
+			CursorEventCount.Notify();
+		}
+	);
 }
 
 // Restore the windowsx.h macro for IsMaximized

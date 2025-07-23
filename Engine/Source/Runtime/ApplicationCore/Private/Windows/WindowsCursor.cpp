@@ -7,6 +7,7 @@
 #include "Misc/CoreMisc.h"
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
+#include "Windows/WindowsApplication.h"
 #include "Windows/WindowsWindow.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -229,10 +230,13 @@ void* FWindowsCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Wid
 
 FVector2D FWindowsCursor::GetPosition() const
 {
-	POINT CursorPos;
-	::GetCursorPos(&CursorPos);
+	POINT OutCursorPos;
+	if (!FWindowsApplication::StaticGetCursorPosition(OutCursorPos))
+	{
+		::GetCursorPos(&OutCursorPos);
+	}
 
-	return FVector2D( CursorPos.x, CursorPos.y );
+	return FVector2D(OutCursorPos.x, OutCursorPos.y);
 }
 
 void FWindowsCursor::SetPosition( const int32 X, const int32 Y )

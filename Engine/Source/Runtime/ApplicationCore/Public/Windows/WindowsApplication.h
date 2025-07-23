@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/IInputInterface.h"
+#include "Tasks/Task.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
 	#include <oleidl.h>
@@ -314,6 +315,9 @@ public:
 	/** Process raw mouse inputs gathered from a helper thread/window. */
 	void ProcessWorkerInputs();
 
+	/** Cache Win32 calls that can take a while. */
+	void CacheCursorInfo();
+
 	/** Virtual destructor. */
 	APPLICATIONCORE_API virtual ~FWindowsApplication();
 
@@ -375,6 +379,8 @@ public:
 	APPLICATIONCORE_API virtual bool IsGamepadAttached() const override;
 	APPLICATIONCORE_API virtual FModifierKeysState GetModifierKeys() const override;
 	APPLICATIONCORE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
+	static bool StaticGetCursorPosition(POINT& OutSursorPos);
+	bool GetCursorPosition(POINT& OutSursorPos);
 	APPLICATIONCORE_API virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
 	APPLICATIONCORE_API virtual void GetInitialDisplayMetrics( FDisplayMetrics& OutDisplayMetrics ) const override;
 	APPLICATIONCORE_API virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override;
@@ -530,6 +536,14 @@ private:
 	bool bCachedUseWorkerThreadForRawInput;
 	HWND HighPrecisionMouseInputWindowHandle;
 
+	UE::FEventCount AsyncCursorEventCount;
+	std::atomic<bool> bAsyncCursorTaskActive = false;
+	UE::Tasks::FTask AsyncCursorTask;
+	mutable FRWLock AsyncCursorRWLock;
+	BOOL bAsyncCursorPosValid{};
+	POINT AsyncCursorPos{};
+	HWND AsyncCursorWindowHandle = NULL;
+
 	bool bIsMouseAttached;
 
 	bool bForceActivateByMouse;
@@ -607,7 +621,6 @@ private:
 
 	bool bSimulatingHighPrecisionMouseInputForRDP;
 
-	FIntPoint CachedPreHighPrecisionMousePosForRDP;
 	FIntPoint LastCursorPoint;
 	FIntPoint LastCursorPointPreWrap;
 	int32 NumPreWrapMsgsToRespect;
