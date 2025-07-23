@@ -39,13 +39,14 @@ const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntR
 
 FRDGTextureRef CreateCompositeDepthTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent, uint32 NumMSAASamples)
 {
-	const FRDGTextureDesc DepthDesc = FRDGTextureDesc::Create2D(
+	FRDGTextureDesc DepthDesc = FRDGTextureDesc::Create2D(
 		Extent,
 		PF_DepthStencil,
 		FClearValueBinding::DepthFar,
 		TexCreate_ShaderResource | TexCreate_DepthStencilTargetable,
 		1,
 		NumMSAASamples);
+	DepthDesc.AliasableFormats.Add(PF_X24_G8);
 
 	return GraphBuilder.CreateTexture(DepthDesc, TEXT("Composite.PrimitivesDepth"));
 }
