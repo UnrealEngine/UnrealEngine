@@ -16,5 +16,10 @@ public class ClothingSystemRuntimeInterface : ModuleRules
                 "CoreUObject"
             }
         );
-    }
+
+		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.Add("Slate");  // For editor notifications
+		}
+	}
 }
