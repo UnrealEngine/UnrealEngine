@@ -373,7 +373,10 @@ FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, c
 	FVector2D MousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	FReply Reply = FReply::Unhandled();
-
+	if (DragOperation.IsSet())
+	{
+		DragOperation->DragImpl->MouseButtonUp(MyGeometry, MouseEvent);
+	}
 	if (DragOperation.IsSet() && DragOperation->IsDragging())
 	{
 		FVector2D InitialPosition = DragOperation->GetInitialPosition();

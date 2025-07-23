@@ -475,6 +475,8 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 {
 	using namespace UE::Sequencer;
 
+	FSlateThrottleManager::Get().DisableThrottle(true);
+
 	UpdateCursor(MyGeometry, MouseEvent);
 
 	DelayedDrag.Reset();
@@ -483,6 +485,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 	{
 		if (bIsScrubbingTime && Sequencer.GetSequencerSettings()->GetScrubTimeStartFromCursor())
 		{
+
 			FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen = FSequencerTimeSliderController::FScrubRangeToScreen(Sequencer.GetViewRange(), MyGeometry.Size);
 			FFrameTime FrameTime = ComputeFrameTimeFromMouse(Sequencer, MyGeometry, MouseEvent.GetScreenSpacePosition(), RangeToScreen, true);
 
@@ -563,6 +566,8 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 
 FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	FSlateThrottleManager::Get().DisableThrottle(false);
+
 	UpdateCursor(MyGeometry, MouseEvent);
 
 	DelayedDrag.Reset();

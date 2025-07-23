@@ -18,6 +18,7 @@ FCurveEditorDragOperation_ScrubTime::FCurveEditorDragOperation_ScrubTime(FCurveE
 
 void FCurveEditorDragOperation_ScrubTime::OnMouseButtonDown(FVector2D InitialPosition, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	FSlateThrottleManager::Get().DisableThrottle(true);
 	TSharedPtr<ITimeSliderController> TimeSliderController = CurveEditor->GetTimeSliderController();
 	if (TimeSliderController)
 	{
@@ -41,6 +42,11 @@ void FCurveEditorDragOperation_ScrubTime::OnMouseButtonDown(FVector2D InitialPos
 		}
 
 	}
+}
+
+void FCurveEditorDragOperation_ScrubTime::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	FSlateThrottleManager::Get().DisableThrottle(false);
 }
 
 void FCurveEditorDragOperation_ScrubTime::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
