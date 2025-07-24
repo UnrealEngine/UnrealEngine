@@ -113,7 +113,8 @@ void FPlatformEventsTrace::PostInit()
 	{
 		Enable(FPlatformEventsTrace::EEventType::ContextSwitch);
 	}
-	else if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel))
+
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StackSamplingChannel))
 	{
 		Enable(FPlatformEventsTrace::EEventType::StackSampling);
 	}
