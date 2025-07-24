@@ -8,6 +8,7 @@
 #include "Async/Mutex.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectHandle.h"
+#include "UObject/TopLevelAssetPath.h"
 #endif
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
