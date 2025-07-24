@@ -638,7 +638,7 @@ const LogLineIndicator: React.FC<{ lineIndex: number }> = ({ lineIndex }) => {
 }
 
 
-export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
+const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
    const windowSize = useWindowSize();
    const query = useQuery();

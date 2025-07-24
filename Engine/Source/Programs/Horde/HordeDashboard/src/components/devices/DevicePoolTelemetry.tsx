@@ -217,7 +217,7 @@ const DistributionGraph: React.FC<{ handler: PoolTelemetryHandler, platform?: st
       </Stack>
 }
 
-export const DevicePoolGraph: React.FC<{ handler: PoolTelemetryHandler, pool?: string, platform?: string, onChange: (options: object) => void }> = ({ handler, pool, platform, onChange }) => {
+const DevicePoolGraph: React.FC<{ handler: PoolTelemetryHandler, pool?: string, platform?: string, onChange: (options: object) => void }> = ({ handler, pool, platform, onChange }) => {
 
    const [container, setContainer] = useState<HTMLDivElement | null>(null);
    const graph = useRef<PoolTelemetryGraph>(new PoolTelemetryGraph(handler));
@@ -260,7 +260,7 @@ export const DevicePoolGraph: React.FC<{ handler: PoolTelemetryHandler, pool?: s
       </Stack>
 }
 
-export const TelemetryDropdown: React.FC<{ handler: PoolTelemetryHandler, selectedPool?: string, selectedPlatform?: string, isPoolDisabled?: boolean, isPlatformDisabled?: boolean, onChange: (options: object) => void }> = ({ handler, selectedPool, selectedPlatform, isPoolDisabled, isPlatformDisabled, onChange }) => {
+const TelemetryDropdown: React.FC<{ handler: PoolTelemetryHandler, selectedPool?: string, selectedPlatform?: string, isPoolDisabled?: boolean, isPlatformDisabled?: boolean, onChange: (options: object) => void }> = ({ handler, selectedPool, selectedPlatform, isPoolDisabled, isPlatformDisabled, onChange }) => {
    const pools = Array.from(handler.pools.values()).sort((a, b) => a.name.localeCompare(b.name));
    const platforms = Array.from(handler.platforms.values()).sort((a, b) => a.name.localeCompare(b.name));
 

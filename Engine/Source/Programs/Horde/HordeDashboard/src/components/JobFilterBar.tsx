@@ -22,7 +22,7 @@ const statusItems = ["Running", "Complete", "Succeeded", "Failed", "Waiting", "C
    };
 });
 
-export class JobFilter {
+class JobFilter {
 
    constructor() {
       makeObservable(this);

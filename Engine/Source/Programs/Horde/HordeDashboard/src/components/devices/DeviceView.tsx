@@ -246,7 +246,7 @@ const pivotKeyAutomation = "pivot-key-automation";
 const pivotKeyShared = "pivot-key-shared";
 const localState = new LocalState();
 
-export const SearchUpdate: React.FC = observer(() => {
+const SearchUpdate: React.FC = observer(() => {
 
    const [, setSearchParams] = useSearchParams();
 
@@ -949,7 +949,7 @@ const DevicePanel: React.FC = observer(() => {
    );
 });
 
-export const CheckoutConfirmModal: React.FC<{ check: "in" | "out" | "error", devices: GetDeviceResponse[], onClose: () => void }> = ({ check, devices, onClose }) => {
+const CheckoutConfirmModal: React.FC<{ check: "in" | "out" | "error", devices: GetDeviceResponse[], onClose: () => void }> = ({ check, devices, onClose }) => {
 
    const { hordeClasses } = getHordeStyling();
 

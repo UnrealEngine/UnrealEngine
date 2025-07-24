@@ -157,7 +157,7 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 });
 
 
-export const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }> = observer(({ jobDetails, depStepId }) => {
+const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }> = observer(({ jobDetails, depStepId }) => {
 
    const { jobId } = useParams<{ jobId: string }>();
    const [lastSelectedAgent, setLastSelectedAgent] = useState<string | undefined>(undefined);

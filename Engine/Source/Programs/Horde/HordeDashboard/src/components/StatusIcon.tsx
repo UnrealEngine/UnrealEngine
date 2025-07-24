@@ -14,7 +14,7 @@ const StatusIcon: React.FC<{ iconName: string, style?: CSSProperties }> = ({ ico
    return <Stack className="horde-no-darktheme"><FontIcon style={{ ...style }} iconName={iconName} /></Stack>
 }
 
-export const getLabelIcon = (state: LabelState | undefined, outcome: LabelOutcome | undefined): { icon: string, color: string } => {
+const getLabelIcon = (state: LabelState | undefined, outcome: LabelOutcome | undefined): { icon: string, color: string } => {
 
    const colors = dashboard.getStatusColors();
 

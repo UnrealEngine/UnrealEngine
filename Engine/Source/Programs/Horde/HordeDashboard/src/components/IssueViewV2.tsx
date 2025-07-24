@@ -2990,7 +2990,7 @@ const EditIssueModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 }
 
-export const IssueQuarantineModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+const IssueQuarantineModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
    const issue = details.issue!;
    const issueId = issue.id;
@@ -3072,7 +3072,7 @@ export const IssueQuarantineModal: React.FC<{ onClose: () => void }> = ({ onClos
 };
 
 
-export const IssueForceCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+const IssueForceCloseModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
    const issue = details.issue!;
    const issueId = issue.id;

@@ -24,7 +24,7 @@ type InfoPanelSubItem = {
    value: string;
 }
 
-export class HistoryModalStore {
+class HistoryModalStore {
    constructor() {
       makeObservable(this);
    }

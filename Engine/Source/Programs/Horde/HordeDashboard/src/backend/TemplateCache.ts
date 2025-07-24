@@ -2,7 +2,7 @@
 
 import { GetTemplateRefResponse, StreamData } from './Api';
 
-export class TemplateCache {
+class TemplateCache {
 
 	getStreamTemplates(stream: StreamData): Promise<GetTemplateRefResponse[]> {
 

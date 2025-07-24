@@ -1451,7 +1451,7 @@ const agentContextMenuProps: IContextualMenuItem[] = [
 const agentStatus = ["Active", "Ready", "Disabled", "Ephemeral", "No Pools", "Pending Conform", "Pending Shutdown", "Offline", "Offline (Autoscaler)", "Offline (Manual)", "Offline (Unexpected)"];
 
 
-export const AgentMenuBar: React.FC<{ agentView?: boolean }> = observer(({ agentView }) => {
+const AgentMenuBar: React.FC<{ agentView?: boolean }> = observer(({ agentView }) => {
 
    let selectedButton: any = <div></div>;
    if (localState.agentsSelectedCount !== 0) {
@@ -1532,7 +1532,7 @@ export const AgentMenuBar: React.FC<{ agentView?: boolean }> = observer(({ agent
 });
 
 
-export const AgentPivot: React.FC = () => {
+const AgentPivot: React.FC = () => {
 
    const { hordeClasses, modeColors } = getHordeStyling();
 
@@ -1615,7 +1615,7 @@ const PoolEditorConfirmation: React.FC = observer(() => {
 
 });
 
-export const PoolEditorModal: React.FC = observer(() => {
+const PoolEditorModal: React.FC = observer(() => {
 
    const [state, setState] = useState<{ sortBy: "Agents" | "Name" }>({ sortBy: "Name" });
    const { hordeClasses } = getHordeStyling();
@@ -1859,7 +1859,7 @@ export const PoolEditorModal: React.FC = observer(() => {
    );
 });
 
-export const PoolSelectionModal: React.FC = observer(() => {
+const PoolSelectionModal: React.FC = observer(() => {
 
    const agentStyles = getAgentStyles();
 
@@ -1968,7 +1968,7 @@ export const PoolSelectionModal: React.FC = observer(() => {
    );
 });
 
-export const SearchUpdate: React.FC = observer(() => {
+const SearchUpdate: React.FC = observer(() => {
 
    const [searchParams, setSearchParams] = useSearchParams();
    const [state, setState] = useState<{ search?: string }>({ search: searchParams.toString() });
@@ -1986,7 +1986,7 @@ export const SearchUpdate: React.FC = observer(() => {
    return null;
 });
 
-export const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams?: URLSearchParams, agentView?: boolean }> = observer(({ agentId, poolId, searchParams, agentView }) => {
+const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams?: URLSearchParams, agentView?: boolean }> = observer(({ agentId, poolId, searchParams, agentView }) => {
 
    poolId = poolId?.toLowerCase();
 

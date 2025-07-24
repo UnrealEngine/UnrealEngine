@@ -865,7 +865,7 @@ const SuiteSummaryButton: React.FC<{ suite: GetTestSuiteResponse, handler: TestD
    </Stack>
 }
 
-export const SuiteSummary: React.FC<{ handler: TestDataHandler }> = ({ handler }) => {
+const SuiteSummary: React.FC<{ handler: TestDataHandler }> = ({ handler }) => {
 
    const { hordeClasses } = getHordeStyling();
 

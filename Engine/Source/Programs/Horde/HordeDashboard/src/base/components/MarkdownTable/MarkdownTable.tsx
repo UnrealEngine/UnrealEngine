@@ -6,7 +6,7 @@ import { PropsWithChildren } from 'react';
 
 const getClassNames = classNamesFunction<IMarkdownTableStyleProps, IMarkdownTableStyles>();
 
-export class MarkdownTableBase extends React.PureComponent<PropsWithChildren<IMarkdownTableProps>> {
+class MarkdownTableBase extends React.PureComponent<PropsWithChildren<IMarkdownTableProps>> {
   public render(): JSX.Element {
     const { children, className, styles, theme } = this.props;
 

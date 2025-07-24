@@ -4,7 +4,7 @@ import { action, makeObservable, observable } from 'mobx';
 import backend from '../../backend';
 import { AgentData, CategoryAgents, GetAgentResponse, PoolData } from '../../backend/Api';
 
-export class AgentStore {
+class AgentStore {
 
     constructor() {
         makeObservable(this);

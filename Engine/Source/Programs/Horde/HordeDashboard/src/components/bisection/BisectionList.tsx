@@ -605,7 +605,7 @@ const customStyles = mergeStyleSets({
 });
 
 
-export const CancelBisectionModal: React.FC<{ bisectTaskId: string, onClose: (canceled: boolean) => void }> = ({ bisectTaskId, onClose }) => {
+const CancelBisectionModal: React.FC<{ bisectTaskId: string, onClose: (canceled: boolean) => void }> = ({ bisectTaskId, onClose }) => {
 
    const [state, setState] = useState<{ submitting?: boolean, error?: string }>({});
 

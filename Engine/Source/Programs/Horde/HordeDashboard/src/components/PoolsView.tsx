@@ -106,7 +106,7 @@ const stripeStyles = mergeStyleSets({
 
 });
 
-export const StatusBar = (stack: StatusBarStack[], width: number, height: number, basecolor?: string, style?: any): JSX.Element => {
+const StatusBar = (stack: StatusBarStack[], width: number, height: number, basecolor?: string, style?: any): JSX.Element => {
 
    stack = stack.filter(s => s.value > 0);
 
@@ -472,7 +472,7 @@ const PoolPicker: React.FC = observer(() => {
    </Stack>
 })
 
-export const PoolPivot: React.FC = () => {
+const PoolPivot: React.FC = () => {
 
    const { hordeClasses, modeColors } = getHordeStyling();
 

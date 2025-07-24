@@ -1936,7 +1936,7 @@ export const NewBuild: React.FC<{ streamId: string; show: boolean; onClose: (new
 });
 
 
-export const ValidationErrorModal: React.FC<{ errors: ValidationError[], show: boolean; onClose: () => void }> = ({ errors, show, onClose }) => {
+const ValidationErrorModal: React.FC<{ errors: ValidationError[], show: boolean; onClose: () => void }> = ({ errors, show, onClose }) => {
 
    const { hordeClasses } = getHordeStyling();
 

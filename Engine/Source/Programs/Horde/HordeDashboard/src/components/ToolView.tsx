@@ -317,7 +317,7 @@ const ToolPanel: React.FC<{ selectedKey: string }> = observer(({ selectedKey }) 
    </Stack>
 });
 
-export const ToolViewInner: React.FC = observer(() => {
+const ToolViewInner: React.FC = observer(() => {
 
    const [selectedKey, setSelectedKey] = useState<string>(defaultCategory);
 

@@ -7,7 +7,7 @@ import backend from '.';
 const updateMS = 5000;
 
 // This class is intended for high level, cross job stream issue views, for job specific issues see JobDetails
-export class IssueStore {
+class IssueStore {
 
     constructor() {
         makeObservable(this);

@@ -24,41 +24,6 @@ import { StreamSummary } from './StreamSummary';
 import { TopNav } from './TopNav';
 import { NewBuildV2 } from './build/NewBuildV2';
 
-export const SummaryPage: React.FC = () => {
-
-   return (<Stack tokens={{ padding: 16 }} ><Text variant="mediumPlus">{`Summary Page`}</Text></Stack>);
-};
-
-export const GridView: React.FC = () => {
-
-   return (<Stack tokens={{ padding: 16 }} ><Text variant="mediumPlus">{`Grid View`}</Text></Stack>);
-};
-
-
-export const customClasses = mergeStyleSets({
-   filterBar: {
-      selectors: {
-         '.ms-Button': {
-            paddingLeft: 16,
-            paddingRight: 16,
-            minWidth: 80,
-            height: 32,
-            borderRadius: 2
-         },
-         '.ms-Button-label': {
-            fontFamily: "Horde Open Sans SemiBold !important"
-         }
-      }
-   },
-   raised: {
-      backgroundColor: "#ffffff",
-      boxShadow: "0 0 0 0 rgba(0,0,0,0.132), 0 0 0.9px 0 rgba(0,0,0,0.108)",
-      padding: "25px 12px 25px 30px",
-      margin: 0
-   }
-
-});
-
 type StreamIncemental = {
    streamId: string;
    template: GetTemplateRefResponse;
