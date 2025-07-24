@@ -403,6 +403,7 @@ public:
 					.IsEnabled_Lambda([this]() {return ModelInterface->GetInputEnabled() && Node.Pin()->GetValidatorState() != EValidationStates::Disabled && bIsRelevantToCL; })
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.VAlign(EVerticalAlignment::VAlign_Center)
+					.ToolTipText(FText::FromString(TEXT("Runs this validator. To force run bypassing incremental checks, press down CTRL.")))
 					.OnClicked_Lambda([this]()
 					{
 						if (Node.Pin()->GetIsRunningOrQueued())
@@ -426,7 +427,7 @@ public:
 							}
 							else
 							{
-								if(FSlateApplication::Get().GetModifierKeys().IsLeftAltDown())
+								if(FSlateApplication::Get().GetModifierKeys().IsControlDown())
 								{
 									return FText::FromString("Force Run");
 								}
