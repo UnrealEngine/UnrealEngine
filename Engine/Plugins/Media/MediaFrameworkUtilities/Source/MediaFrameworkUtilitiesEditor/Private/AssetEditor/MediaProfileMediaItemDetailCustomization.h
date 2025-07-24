@@ -9,6 +9,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DummyMediaObject.h"
+#include "EditorCategoryUtils.h"
 #include "IDetailCustomization.h"
 #include "MediaProfileEditor.h"
 #include "ScopedTransaction.h"
@@ -67,9 +68,17 @@ public:
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		
+		// Register any unregistered categories as sections to give it a section pill. Need to do this every time as this details panel can show
+		// any number of different subtypes of UMediaSource or UMediaOutput, which may have its own categories
+		AddSectionsForEachCategory(DetailBuilder, PropertyModule);
+		
 		const FText CategoryLabel = FText::Format(LOCTEXT("MediaItemCategoryName", "{0}"), GetMediaItemTypeText());
-		IDetailCategoryBuilder& MediaTypeCategory = DetailBuilder.EditCategory(TEXT("MediaTypeCategory"), CategoryLabel, ECategoryPriority::Important);
-
+		const FName MediaTypeCategoryName = TEXT("MediaTypeCategory");
+		IDetailCategoryBuilder& MediaTypeCategory = DetailBuilder.EditCategory(MediaTypeCategoryName, CategoryLabel, ECategoryPriority::Important);
+		RegisterMediaTypeSection(PropertyModule, MediaTypeCategoryName);
+		
 		MediaTypeCategory.AddCustomRow(LOCTEXT("LabelFilterText", "Label"))
 			.Visibility(TAttribute<EVisibility>::CreateSP(this, &FMediaProfileMediaItemDetailCustomization::GetValidObjectVisibility))
 			.NameContent()
@@ -132,7 +141,31 @@ public:
 	}
 
 protected:
+	/** Registers sections to the root media item type for each category being displayed in the details panel if one does not yet exist */
+	void AddSectionsForEachCategory(IDetailLayoutBuilder& DetailBuilder, FPropertyEditorModule& PropertyModule)
+	{		
+		TArray<FName> Categories;
+		DetailBuilder.GetCategoryNames(Categories);
+
+		const FName TypeName = TMediaType::StaticClass()->GetFName();
+		for (const FName& CategoryName : Categories)
+		{
+			const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(
+				TypeName,
+				CategoryName,
+				FEditorCategoryUtils::GetCategoryDisplayString(FText::FromName(CategoryName)));
+
+			if (!Section->HasAddedCategory(CategoryName))
+			{
+				Section->AddCategory(CategoryName);
+			}
+		}
+	}
+	
 	virtual FText GetMediaItemTypeText() const = 0;
+
+	/** Registers a section for the custom media type category under the type specific name */
+	virtual void RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory) = 0;
 	
 	EVisibility GetValidObjectVisibility() const
 	{
@@ -305,6 +338,7 @@ public:
 
 private:
 	virtual FText GetMediaItemTypeText() const override;
+	virtual void RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory) override;
 	virtual FText GetMediaObjectLabel(UMediaSource* InMediaObject) const override;
 	virtual void SetMediaObjectLabel(UMediaSource* InMediaObject, const FText& InLabel) override;
 	virtual void SetMediaObject(UMediaSource* InOriginalMediaObject, UMediaSource* InNewMediaObject) override;
@@ -326,9 +360,13 @@ public:
 	
 private:
 	virtual FText GetMediaItemTypeText() const override;
+	virtual void RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory) override;
 	virtual FText GetMediaObjectLabel(UMediaOutput* InMediaObject) const override;
 	virtual void SetMediaObjectLabel(UMediaOutput* InMediaObject, const FText& InLabel) override;
 	virtual void SetMediaObject(UMediaOutput* InOriginalMediaObject, UMediaOutput* InNewMediaObject) override;
+
+	/** Registers a section for the Capture category */
+	void RegisterCaptureSection(FPropertyEditorModule& PropertyModule, const FName& CaptureCategory);
 	
 	void OnCaptureButtonPressed();
 	

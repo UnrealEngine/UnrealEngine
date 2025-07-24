@@ -16,6 +16,21 @@ FText FMediaProfileMediaSourceDetailCustomization::GetMediaItemTypeText() const
 	return LOCTEXT("MediaSourceTypeText", "Media Source");
 }
 
+void FMediaProfileMediaSourceDetailCustomization::RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory)
+{
+	static bool bRegistered = false;
+	if (!bRegistered)
+	{
+		const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(
+			UMediaSource::StaticClass()->GetFName(),
+			TEXT("MediaSourceSection"),
+			GetMediaItemTypeText());
+
+		Section->AddCategory(MediaTypeCategory);
+		bRegistered = true;
+	}
+}
+
 FText FMediaProfileMediaSourceDetailCustomization::GetMediaObjectLabel(UMediaSource* InMediaObject) const
 {
 	if (!MediaProfile.IsValid())
@@ -323,7 +338,7 @@ FMediaProfileMediaOutputDetailCustomization::~FMediaProfileMediaOutputDetailCust
 void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	FMediaProfileMediaItemDetailCustomization::CustomizeDetails(DetailBuilder);
-
+	
 	// Hack to avoid the details builder separating out categories that only have advanced properties in them and putting them at the bottom.
 	// If there is any sort function provided, the builder lumps all categories together and sorts via their sort order. We don't need to manually
 	// adjust the sort order, but we do need the details builder to lump all categories together, hence the empty sort function
@@ -349,10 +364,13 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 		}));
 	
 	// For media outputs, add the corresponding capture info to the details panel
+	const FName CaptureCategoryName = TEXT("MediaCaptureCategory");
 	IDetailCategoryBuilder& MediaCaptureCategory = DetailBuilder.EditCategory(
-		TEXT("MediaCaptureCategory"),
+		CaptureCategoryName,
 		LOCTEXT("MediaCaptureCategoryLabel", "Capture"),
 		ECategoryPriority::Important);
+
+	RegisterCaptureSection(FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor"), CaptureCategoryName);
 
 	MediaCaptureCategory
 		.AddCustomRow(LOCTEXT("MediaCaptureButtonFilter", "Start/Stop Media Capture"))
@@ -471,6 +489,21 @@ FText FMediaProfileMediaOutputDetailCustomization::GetMediaItemTypeText() const
 	return LOCTEXT("MediaOutputTypeText", "Media Output");
 }
 
+void FMediaProfileMediaOutputDetailCustomization::RegisterMediaTypeSection(FPropertyEditorModule& PropertyModule, const FName& MediaTypeCategory)
+{
+	static bool bRegistered = false;
+	if (!bRegistered)
+	{
+		const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(
+			UMediaOutput::StaticClass()->GetFName(),
+			TEXT("MediaOutputSection"),
+			GetMediaItemTypeText());
+
+		Section->AddCategory(MediaTypeCategory);
+		bRegistered = true;
+	}
+}
+
 FText FMediaProfileMediaOutputDetailCustomization::GetMediaObjectLabel(UMediaOutput* InMediaObject) const
 {
 	if (!MediaProfile.IsValid())
@@ -552,6 +585,21 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 		FMediaFrameworkCaptureCameraViewportCameraOutputInfo NewCameraOutputInfo;
 		NewCameraOutputInfo.MediaOutput = InNewMediaObject;
 		CaptureSettings->ViewportCaptures.Add(NewCameraOutputInfo);
+	}
+}
+
+void FMediaProfileMediaOutputDetailCustomization::RegisterCaptureSection(FPropertyEditorModule& PropertyModule, const FName& CaptureCategory)
+{
+	static bool bRegistered = false;
+	if (!bRegistered)
+	{
+		const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(
+			UMediaOutput::StaticClass()->GetFName(),
+			TEXT("CaptureSection"),
+			LOCTEXT("CaptureSection", "Capture"));
+
+		Section->AddCategory(CaptureCategory);
+		bRegistered = true;
 	}
 }
 
