@@ -979,6 +979,25 @@ void UMovieSceneAudioSystem::ResetSharedData()
 	}
 }
 
+void UMovieSceneAudioSystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+#if WITH_EDITOR
+	UMovieSceneAudioSystem* This = CastChecked<UMovieSceneAudioSystem>(InThis);
+	for (auto& ActorPair : This->AudioComponentsByActorKey)
+	{
+		for (auto& SectionPair : ActorPair.Value)
+		{
+			FAudioComponentEvaluationData& EvalData = SectionPair.Value;
+			if (EvalData.ScrubbedSound)
+			{
+				Collector.AddReferencedObject(EvalData.ScrubbedSound);
+			}
+		}
+	}
+#endif
+}
+
 void UMovieSceneAudioSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
 {
 	if (!GEngine || !GEngine->UseSound())
@@ -1207,7 +1226,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		else
 		{
 			ScrubbedSound->SetFlags(RF_Transient);
-			ExistingData->ScrubbedSound = TStrongObjectPtr<UScrubbedSound>(ScrubbedSound);
+			ExistingData->ScrubbedSound = TObjectPtr<UScrubbedSound>(ScrubbedSound);
 		}
 #endif // WITH_EDITOR
 
@@ -1259,7 +1278,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		else
 		{
 			ScrubbedSound->SetFlags(RF_Transient);
-			ExistingData->ScrubbedSound = TStrongObjectPtr<UScrubbedSound>(ScrubbedSound);
+			ExistingData->ScrubbedSound = TObjectPtr<UScrubbedSound>(ScrubbedSound);
 		}
 #endif // WITH_EDITOR
 	}
