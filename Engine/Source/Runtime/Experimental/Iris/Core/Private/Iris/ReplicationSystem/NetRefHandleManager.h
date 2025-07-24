@@ -205,8 +205,8 @@ public:
 
 	inline EIrisAsyncLoadingPriority GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex) const;
 
-	/** Verify a handle against internal handle. A handle is valid if it matches internal storage. */
-	inline bool IsValidNetRefHandle(FNetRefHandle Handle) const;
+	/** Returns true if the handle has been assigned an internal index and it's replicated object has been bound to local storage data. */
+	inline bool IsNetRefHandleAssigned(FNetRefHandle Handle) const;
 
 	/** Returns true if the InternaIndex belongs to a replicated object owned by the local peer. */
 	inline bool IsLocal(FInternalNetRefIndex InternalIndex) const;
@@ -278,6 +278,17 @@ public:
 
 	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint, EDependentFilterTrait FilterTrait = EDependentFilterTrait::None);
 	void RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle);
+
+	// Creation dependency API
+	bool AddCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
+	void RemoveCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
+
+	const FNetBitArrayView GetObjectsWithCreationDependencies() const
+	{
+		return MakeNetBitArrayView(ObjectsWithCreationDependencies);
+	}
+
+	TConstArrayView<const FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
 
 	// Remove DependentHandles from all dependent object tracking
 	// $TODO: This might need a pass ObjectReplicationBridge as well since most likely also must restore filter/polling logic
@@ -485,6 +496,9 @@ private:
 	// Dependent objects that need their parent to be relevant too
 	FNetBitArray DependentObjectsWithParentFilter;
 
+	// Objects that cannot be created until the parents they depend on also exist
+	FNetBitArray ObjectsWithCreationDependencies;
+
 	// Bitset containing all internal indices that have dependentObjects
 	FNetBitArray ObjectsWithDependentObjectsInternalIndices;
 
@@ -530,6 +544,7 @@ private:
 	uint64 NextStaticHandleIndex = 1;
 	uint64 NextDynamicHandleIndex = 1;
 
+	//TODO: Rename this variable its not exclusive to subobjects
 	FNetDependencyData SubObjects;
 
 	FReplicationProtocolManager& ReplicationProtocolManager;
@@ -592,7 +607,7 @@ EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInt
 	return ObjectData.IrisAsyncLoadingPriority;
 }
 
-bool FNetRefHandleManager::IsValidNetRefHandle(FNetRefHandle Handle) const
+bool FNetRefHandleManager::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 {
 	return RefHandleToInternalIndex.Contains(Handle);
 }

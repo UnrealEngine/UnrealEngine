@@ -1264,3 +1264,32 @@ void UReplicationBridge::PostSeamlessTravelGarbageCollect()
 void UReplicationBridge::OnPostSeamlessTravelGarbageCollect()
 {
 }
+
+namespace UE::Net::Private
+{
+
+#if UE_NET_ASYNCLOADING_DEBUG
+void FAsyncLoadingSimulator::AddStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
+{
+	check(Bridge);
+	if (ReplicatedObject.IsValid())
+	{
+		Bridge->DebugObjectsForcedToStall.AddUnique(ReplicatedObject);
+	}
+}
+
+void FAsyncLoadingSimulator::RemoveStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject)
+{
+	check(Bridge);
+	Bridge->DebugObjectsForcedToStall.Remove(ReplicatedObject);
+}
+
+void FAsyncLoadingSimulator::RemoveAllStalledObjects(UReplicationBridge* Bridge)
+{
+	check(Bridge);
+	Bridge->DebugObjectsForcedToStall.Empty();
+}
+
+#endif // UE_NET_ASYNCLOADING_DEBUG
+
+} // namespace UE::Net::Private

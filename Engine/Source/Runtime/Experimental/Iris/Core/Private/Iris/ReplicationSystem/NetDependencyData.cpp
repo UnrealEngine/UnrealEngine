@@ -35,6 +35,11 @@ void FNetDependencyData::FreeStoredDependencyDataForObject(FInternalNetRefIndex 
 			DependentObjectInfosStorage.RemoveAt(Entry->DependentObjectsInfoArrayIndex);
 		}
 
+		if (Entry->CreationDependencyArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			CreationDependencyInfosStorage.RemoveAt(Entry->CreationDependencyArrayIndex);
+		}
+
 		DependencyInfos.Remove(InternalIndex);
 	}
 }
@@ -113,6 +118,38 @@ FNetDependencyData::FInternalNetRefIndexArray& FNetDependencyData::GetOrCreateIn
 	{
 		OutSubObjectConditionals = Entry.SubObjectConditionalArrayIndex != FDependencyInfo::InvalidCacheIndex ? &SubObjectConditionalsStorage[Entry.SubObjectConditionalArrayIndex] : nullptr;
 		return DependentObjectsStorage[Entry.ArrayIndices[ChildSubObjects]];
+	}
+}
+
+
+FNetDependencyData::FCreationDependencyInfoArray& FNetDependencyData::GetOrCreateCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex)
+{
+	FDependencyInfo& Entry = GetOrCreateCacheEntry(ChildIndex);
+	
+	if (Entry.CreationDependencyArrayIndex == FDependencyInfo::InvalidCacheIndex)
+	{
+		FSparseArrayAllocationInfo AllocInfo = CreationDependencyInfosStorage.AddUninitialized();
+		Entry.CreationDependencyArrayIndex = AllocInfo.Index;
+
+		FCreationDependencyInfoArray* InfoArray = new (AllocInfo.Pointer) FCreationDependencyInfoArray();
+		
+		return *InfoArray;
+	}
+	else
+	{
+		return CreationDependencyInfosStorage[Entry.CreationDependencyArrayIndex];
+	}
+}
+
+void FNetDependencyData::FreeCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex)
+{
+	if (FDependencyInfo* Entry = DependencyInfos.Find(ChildIndex))
+	{
+		if (Entry->CreationDependencyArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			CreationDependencyInfosStorage.RemoveAt(Entry->CreationDependencyArrayIndex);
+			Entry->CreationDependencyArrayIndex = FDependencyInfo::InvalidCacheIndex;
+		}
 	}
 }
 

@@ -25,6 +25,10 @@
 
 #include "ReplicationBridge.generated.h"
 
+#ifndef UE_NET_ASYNCLOADING_DEBUG
+	#define UE_NET_ASYNCLOADING_DEBUG !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif
+
 class UObjectReplicationBridge;
 class UReplicationSystem;
 class UNetDriver;
@@ -59,6 +63,7 @@ namespace UE::Net
 		
 		struct FChangeMaskCache;
 		struct FCreateNetObjectParams;
+		struct FAsyncLoadingSimulator;
 	}
 
 	typedef TArray<FNetDependencyInfo, TInlineAllocator<32> > FNetDependencyInfoArray;
@@ -393,7 +398,30 @@ private:
 		EPendingEndReplicationImmediate Immediate;
 	};
 	TArray<FPendingEndReplicationInfo> HandlesPendingEndReplication;
+
+#if UE_NET_ASYNCLOADING_DEBUG
+	friend UE::Net::Private::FAsyncLoadingSimulator;
+	/** 
+	 * Debug array that forces objects to be stalled, as if async loading external references.
+	 * Only enabled when net.Iris.AsyncLoading.ForceObjectsToStall is enabled.
+	 */
+	TArray<FNetRefHandle> DebugObjectsForcedToStall;
+#endif
+
 };
+
+namespace UE::Net::Private
+{
+#if UE_NET_ASYNCLOADING_DEBUG
+	struct FAsyncLoadingSimulator
+	{
+		IRISCORE_API static void AddStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject);
+		IRISCORE_API static void RemoveStalledObject(UReplicationBridge* Bridge, FNetRefHandle ReplicatedObject);
+		IRISCORE_API static void RemoveAllStalledObjects(UReplicationBridge* Bridge);
+	};
+#endif
+
+}
 
 inline FReplicationBridgeSerializationContext::FReplicationBridgeSerializationContext(UE::Net::FNetSerializationContext& InSerialiazationContext, uint32 InConnectionId, bool bInIsDestructionInfo)
 : SerializationContext(InSerialiazationContext)
