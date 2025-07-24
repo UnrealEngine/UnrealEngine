@@ -12,11 +12,13 @@
 #include "InterchangeImportLog.h"
 #include "InterchangeTranslatorHelper.h"
 #include "Mesh/InterchangeMeshPayload.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -67,6 +69,32 @@ namespace UE::Interchange::Private
 		}
 	}
 } //ns UE::Interchange::Private
+
+void UInterchangeFbxTranslatorSettings::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	bUsingLUFCoordinateSystem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+	CoordinateSystemPolicy = bConvertScene ? (bForceFrontXAxis ? EInterchangeCoordinateSystemPolicy::MatchUpForwardAxes : EInterchangeCoordinateSystemPolicy::MatchUpAxis) : EInterchangeCoordinateSystemPolicy::KeepXYZAxes;
+
+	// Temporarily hide the uFBX parser if LUF is used until it is production ready
+	bDisplayUfbxParser = !bUsingLUFCoordinateSystem;
+}
+
+#if WITH_EDITOR
+void UInterchangeFbxTranslatorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UInterchangeFbxTranslatorSettings, CoordinateSystemPolicy))
+	{
+		bConvertScene = CoordinateSystemPolicy != EInterchangeCoordinateSystemPolicy::KeepXYZAxes;
+		bForceFrontXAxis = CoordinateSystemPolicy == EInterchangeCoordinateSystemPolicy::MatchUpForwardAxes;
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
 
 #define INTERCHANGE_FBX_PATH TEXT("Interchange/Fbx")
 UInterchangeFbxTranslator::UInterchangeFbxTranslator()
@@ -196,6 +224,15 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	const bool bKeepFbxNamespace = CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bKeepFbxNamespace : false;
 	const bool bUseUfbxParser = CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bUseUfbxParser : false;
 
+	if(CacheFbxTranslatorSettings)
+	{
+		UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&BaseNodeContainer);
+
+		// Store requested front axis direction in source node. It will be used by the factory.
+		// If neither bConvertScene nor bForceFrontXAxis, the front axis is set by default to EAxis::Y as the actual orientation is unknown.
+		SourceNode->SetCustomSkeletalMeshFrontAxis(int8(CacheFbxTranslatorSettings->bConvertScene ? (CacheFbxTranslatorSettings->bForceFrontXAxis ? EAxis::X : EAxis::Y) : EAxis::Y));
+	}
+
 	StartTime = FPlatformTime::Cycles64();
 
 	if (bUseWorkerImport)
@@ -321,6 +358,7 @@ UInterchangeTranslatorSettings* UInterchangeFbxTranslator::GetSettings() const
 	{
 		CacheFbxTranslatorSettings = DuplicateObject<UInterchangeFbxTranslatorSettings>(UInterchangeFbxTranslatorSettings::StaticClass()->GetDefaultObject<UInterchangeFbxTranslatorSettings>(), GetTransientPackage());
 		CacheFbxTranslatorSettings->LoadSettings();
+		CacheFbxTranslatorSettings->PostDuplicate(false);
 		//Since we duplicate the CDO we want to remove the archetype flag
 		CacheFbxTranslatorSettings->ClearFlags(RF_ArchetypeObject);
 		CacheFbxTranslatorSettings->SetFlags(RF_Standalone);

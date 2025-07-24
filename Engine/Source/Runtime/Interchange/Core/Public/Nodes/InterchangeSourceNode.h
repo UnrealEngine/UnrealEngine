@@ -191,6 +191,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomReimportStrategyFlags(uint8 StrategyFlag);
 
+	/** Get the value of the front axis to be used when importing skeletal meshes. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomSkeletalMeshFrontAxis(uint8& AttributeValue) const;
+
+	/** Set the value of the front axis to be used when importing skeletal meshes. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomSkeletalMeshFrontAxis(uint8 AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
@@ -204,6 +212,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SubPathPrefix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseAssetTypeSubPathSuffix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ReimportStrategyFlags);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletalMeshFrontAxis);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;

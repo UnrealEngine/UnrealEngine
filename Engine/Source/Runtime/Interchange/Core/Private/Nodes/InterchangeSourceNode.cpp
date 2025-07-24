@@ -215,3 +215,13 @@ INTERCHANGECORE_API bool UInterchangeSourceNode::SetCustomReimportStrategyFlags(
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ReimportStrategyFlags, uint8)
 }
 
+bool UInterchangeSourceNode::GetCustomSkeletalMeshFrontAxis(uint8& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletalMeshFrontAxis, uint8);
+}
+
+bool UInterchangeSourceNode::SetCustomSkeletalMeshFrontAxis(uint8 AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletalMeshFrontAxis, uint8);
+}
+

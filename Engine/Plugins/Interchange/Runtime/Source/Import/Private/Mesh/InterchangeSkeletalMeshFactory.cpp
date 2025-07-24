@@ -1969,287 +1969,299 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 
 	const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(Arguments.NodeContainer->GetFactoryNode(Arguments.NodeUniqueID));
 
-	//TODO make sure this work at runtime
-#if WITH_EDITORONLY_DATA
-	if (ensure(Arguments.ImportedObject && Arguments.SourceData))
+	USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Arguments.ImportedObject);
+	if(ensure(SkeletalMesh))
 	{
-		//We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not control
-		USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Arguments.ImportedObject);
+		//TODO make sure this work at runtime
+#if WITH_EDITORONLY_DATA
+		if (ensure(Arguments.SourceData))
+		{
+			//We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not control
 
-		UAssetImportData* ImportDataPtr = SkeletalMesh->GetAssetImportData();
-		UE::Interchange::FFactoryCommon::FUpdateImportAssetDataParameters UpdateImportAssetDataParameters(SkeletalMesh
-																										  , ImportDataPtr
-																										  , Arguments.SourceData
-																										  , Arguments.NodeUniqueID
-																										  , Arguments.NodeContainer
-																										  , Arguments.OriginalPipelines
-																										  , Arguments.Translator);
+			UAssetImportData* ImportDataPtr = SkeletalMesh->GetAssetImportData();
+			UE::Interchange::FFactoryCommon::FUpdateImportAssetDataParameters UpdateImportAssetDataParameters(SkeletalMesh
+				, ImportDataPtr
+				, Arguments.SourceData
+				, Arguments.NodeUniqueID
+				, Arguments.NodeContainer
+				, Arguments.OriginalPipelines
+				, Arguments.Translator);
 
-		ImportDataPtr = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters, [&Arguments, SkeletalMeshFactoryNode, SkeletalMesh](UInterchangeAssetImportData* AssetImportData)
-			{
-				auto GetSourceIndexFromContentType = [](const EInterchangeSkeletalMeshContentType& ImportContentType)->int32
+			ImportDataPtr = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters, [&Arguments, SkeletalMeshFactoryNode, SkeletalMesh](UInterchangeAssetImportData* AssetImportData)
 				{
-					return (ImportContentType == EInterchangeSkeletalMeshContentType::Geometry)
-						? 1
-						: (ImportContentType == EInterchangeSkeletalMeshContentType::SkinningWeights)
-						? 2
-						: 0;
-				};
-
-				auto GetSourceLabelFromSourceIndex = [](const int32 SourceIndex)->FString
-				{
-					return (SourceIndex == 1)
-						? NSSkeletalMeshSourceFileLabels::GeometryText().ToString()
-						: (SourceIndex == 2)
-						? NSSkeletalMeshSourceFileLabels::SkinningText().ToString()
-						: NSSkeletalMeshSourceFileLabels::GeoAndSkinningText().ToString();
-				};
-
-				if (SkeletalMeshFactoryNode)
-				{
-					EInterchangeSkeletalMeshContentType ImportContentType = EInterchangeSkeletalMeshContentType::All;
-					SkeletalMeshFactoryNode->GetCustomImportContentType(ImportContentType);
-					FMD5Hash SourceFileHash = Arguments.SourceData->GetFileContentHash().Get(FMD5Hash());
-					const FString& NewSourceFilename = Arguments.SourceData->GetFilename();
-					const int32 NewSourceIndex = GetSourceIndexFromContentType(ImportContentType);
-					//NewSourceIndex should be 0, 1 or 2 (All, Geo, Skinning)
-					check(NewSourceIndex >= 0 && NewSourceIndex < 3);
-					const TArray<FString> OldFilenames = AssetImportData->ScriptExtractFilenames();
-					const FString DefaultFilename = OldFilenames.Num() > 0 ? OldFilenames[GetSourceIndexFromContentType(EInterchangeSkeletalMeshContentType::All)] : NewSourceFilename;
-					for (int32 SourceIndex = 0; SourceIndex < 3; ++SourceIndex)
-					{
-						FString SourceLabel = GetSourceLabelFromSourceIndex(SourceIndex);
-						if (SourceIndex == NewSourceIndex)
+					auto GetSourceIndexFromContentType = [](const EInterchangeSkeletalMeshContentType& ImportContentType)->int32
 						{
-							if (SourceIndex == GetSourceIndexFromContentType(EInterchangeSkeletalMeshContentType::All))
+							return (ImportContentType == EInterchangeSkeletalMeshContentType::Geometry)
+								? 1
+								: (ImportContentType == EInterchangeSkeletalMeshContentType::SkinningWeights)
+								? 2
+								: 0;
+						};
+
+					auto GetSourceLabelFromSourceIndex = [](const int32 SourceIndex)->FString
+						{
+							return (SourceIndex == 1)
+								? NSSkeletalMeshSourceFileLabels::GeometryText().ToString()
+								: (SourceIndex == 2)
+								? NSSkeletalMeshSourceFileLabels::SkinningText().ToString()
+								: NSSkeletalMeshSourceFileLabels::GeoAndSkinningText().ToString();
+						};
+
+					if (SkeletalMeshFactoryNode)
+					{
+						EInterchangeSkeletalMeshContentType ImportContentType = EInterchangeSkeletalMeshContentType::All;
+						SkeletalMeshFactoryNode->GetCustomImportContentType(ImportContentType);
+						FMD5Hash SourceFileHash = Arguments.SourceData->GetFileContentHash().Get(FMD5Hash());
+						const FString& NewSourceFilename = Arguments.SourceData->GetFilename();
+						const int32 NewSourceIndex = GetSourceIndexFromContentType(ImportContentType);
+						//NewSourceIndex should be 0, 1 or 2 (All, Geo, Skinning)
+						check(NewSourceIndex >= 0 && NewSourceIndex < 3);
+						const TArray<FString> OldFilenames = AssetImportData->ScriptExtractFilenames();
+						const FString DefaultFilename = OldFilenames.Num() > 0 ? OldFilenames[GetSourceIndexFromContentType(EInterchangeSkeletalMeshContentType::All)] : NewSourceFilename;
+						for (int32 SourceIndex = 0; SourceIndex < 3; ++SourceIndex)
+						{
+							FString SourceLabel = GetSourceLabelFromSourceIndex(SourceIndex);
+							if (SourceIndex == NewSourceIndex)
 							{
-								AssetImportData->Update(NewSourceFilename, SourceFileHash);
-								break;
+								if (SourceIndex == GetSourceIndexFromContentType(EInterchangeSkeletalMeshContentType::All))
+								{
+									AssetImportData->Update(NewSourceFilename, SourceFileHash);
+									break;
+								}
+								else
+								{
+									AssetImportData->ScriptedAddFilename(NewSourceFilename, SourceIndex, SourceLabel);
+								}
 							}
 							else
 							{
-								AssetImportData->ScriptedAddFilename(NewSourceFilename, SourceIndex, SourceLabel);
+								//Extract filename create a default path if the FSourceFile::RelativeFilename is empty
+								//We want to fill the entry with the base source file (SourceIndex 0, All) in this case.
+								const bool bValidOldFilename = AssetImportData->SourceData.SourceFiles.IsValidIndex(SourceIndex)
+									&& !AssetImportData->SourceData.SourceFiles[SourceIndex].RelativeFilename.IsEmpty()
+									&& OldFilenames.IsValidIndex(SourceIndex);
+								const FString& OldFilename = bValidOldFilename ? OldFilenames[SourceIndex] : DefaultFilename;
+								AssetImportData->ScriptedAddFilename(OldFilename, SourceIndex, SourceLabel);
+							}
+						}
+					}
+				});
+
+
+			SkeletalMesh->SetAssetImportData(ImportDataPtr);
+
+			//Ensure we have curve meta data for every morph target
+			if (SkeletalMeshFactoryNode)
+			{
+				USkeleton* SkeletonReference = ImportAssetObjectData.SkeletonReference;
+				bool bAddMorphTargetToSkeletonCurveMetadata = false;
+				if (SkeletonReference)
+				{
+					bAddMorphTargetToSkeletonCurveMetadata = true;
+					SkeletalMeshFactoryNode->GetCustomAddCurveMetadataToSkeleton(bAddMorphTargetToSkeletonCurveMetadata);
+				}
+				constexpr bool bInTransactFalse = false;
+				for (int32 LodIndex = 0; LodIndex < ImportAssetObjectData.LodDatas.Num(); ++LodIndex)
+				{
+					// Ensure that we have curve metadata for morph target (either skeleton or mesh)
+					for (const FString& MorphTargetName : ImportAssetObjectData.LodDatas[LodIndex].SkeletonMorphCurveMetadataNames)
+					{
+						FName CurveName = *MorphTargetName;
+						if (bAddMorphTargetToSkeletonCurveMetadata)
+						{
+							//bAddMorphTargetToSkeletonCurveMetadata is true only if the skeleton is not null and the node setting is undefined or true
+							if (ensure(SkeletonReference))
+							{
+								SkeletonReference->AddCurveMetaData(CurveName, bInTransactFalse);
+								// Ensure we have a morph flag set
+								FCurveMetaData* CurveMetaData = SkeletonReference->GetCurveMetaData(CurveName);
+								check(CurveMetaData);
+								CurveMetaData->Type.bMorphtarget = true;
 							}
 						}
 						else
 						{
-							//Extract filename create a default path if the FSourceFile::RelativeFilename is empty
-							//We want to fill the entry with the base source file (SourceIndex 0, All) in this case.
-							const bool bValidOldFilename = AssetImportData->SourceData.SourceFiles.IsValidIndex(SourceIndex)
-								&& !AssetImportData->SourceData.SourceFiles[SourceIndex].RelativeFilename.IsEmpty()
-								&& OldFilenames.IsValidIndex(SourceIndex);
-							const FString& OldFilename = bValidOldFilename ? OldFilenames[SourceIndex] : DefaultFilename;
-							AssetImportData->ScriptedAddFilename(OldFilename, SourceIndex, SourceLabel);
-						}
-					}
-				}
-			});
-
-		
-		SkeletalMesh->SetAssetImportData(ImportDataPtr);
-
-		//Ensure we have curve meta data for every morph target
-		if (SkeletalMeshFactoryNode)
-		{
-			USkeleton* SkeletonReference = ImportAssetObjectData.SkeletonReference;
-			bool bAddMorphTargetToSkeletonCurveMetadata = false;
-			if (SkeletonReference)
-			{
-				bAddMorphTargetToSkeletonCurveMetadata = true;
-				SkeletalMeshFactoryNode->GetCustomAddCurveMetadataToSkeleton(bAddMorphTargetToSkeletonCurveMetadata);
-			}
-			constexpr bool bInTransactFalse = false;
-			for (int32 LodIndex = 0; LodIndex < ImportAssetObjectData.LodDatas.Num(); ++LodIndex)
-			{
-				// Ensure that we have curve metadata for morph target (either skeleton or mesh)
-				for (const FString& MorphTargetName : ImportAssetObjectData.LodDatas[LodIndex].SkeletonMorphCurveMetadataNames)
-				{
-					FName CurveName = *MorphTargetName;
-					if (bAddMorphTargetToSkeletonCurveMetadata)
-					{
-						//bAddMorphTargetToSkeletonCurveMetadata is true only if the skeleton is not null and the node setting is undefined or true
-						if (ensure(SkeletonReference))
-						{
-							SkeletonReference->AddCurveMetaData(CurveName, bInTransactFalse);
+							UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+							if (AnimCurveMetaData == nullptr)
+							{
+								AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
+								SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
+							}
+							AnimCurveMetaData->AddCurveMetaData(CurveName, bInTransactFalse);
 							// Ensure we have a morph flag set
-							FCurveMetaData* CurveMetaData = SkeletonReference->GetCurveMetaData(CurveName);
+							FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(CurveName);
 							check(CurveMetaData);
 							CurveMetaData->Type.bMorphtarget = true;
 						}
 					}
-					else
-					{
-						UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
-						if (AnimCurveMetaData == nullptr)
-						{
-							AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
-							SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
-						}
-						AnimCurveMetaData->AddCurveMetaData(CurveName, bInTransactFalse);
-						// Ensure we have a morph flag set
-						FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(CurveName);
-						check(CurveMetaData);
-						CurveMetaData->Type.bMorphtarget = true;
-					}
 				}
 			}
-		}
 
 #if WITH_EDITOR
-		//Re-apply the alternate skinning data
-		if (ImportAssetObjectData.ExistingSkinWeightProfileInfos.Num() > 0)
-		{
-			//Reimport alternate skin of the reimport lod only by looking at the factory node lod data count.
-			int32 LodCount = SkeletalMesh->GetLODNum();
-			if (SkeletalMeshFactoryNode)
+			//Re-apply the alternate skinning data
+			if (ImportAssetObjectData.ExistingSkinWeightProfileInfos.Num() > 0)
 			{
-				int32 ImportedLodCount = SkeletalMeshFactoryNode->GetLodDataCount();
-				if (ImportedLodCount >  0 && ImportedLodCount <= SkeletalMesh->GetLODNum())
+				//Reimport alternate skin of the reimport lod only by looking at the factory node lod data count.
+				int32 LodCount = SkeletalMesh->GetLODNum();
+				if (SkeletalMeshFactoryNode)
 				{
-					LodCount = ImportedLodCount;
+					int32 ImportedLodCount = SkeletalMeshFactoryNode->GetLodDataCount();
+					if (ImportedLodCount > 0 && ImportedLodCount <= SkeletalMesh->GetLODNum())
+					{
+						LodCount = ImportedLodCount;
+					}
 				}
-			}
 
-			TSharedPtr<FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask> SkeletalMeshPostImportTask = nullptr;
-			TArray<FSkinWeightProfileInfo>& SkinProfiles = SkeletalMesh->GetSkinWeightProfiles();
-			SkinProfiles = ImportAssetObjectData.ExistingSkinWeightProfileInfos;
-			//Since SkeletalMesh->SaveLODImportedData can remove invalid profile we can't use an iterator or a for loop
-			//We store all the name in a TArray and we will search for them
-			TArray<FName> ProfileList;
-			for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
-			{
-				ProfileList.AddUnique(ProfileInfo.Name);
-			}
-			FSkinWeightProfileInfo EmptyProfile = FSkinWeightProfileInfo();
-			EmptyProfile.Name = NAME_None;
-			//Return a profile reference, if it doesn't found any profile, it will return the empty profile
-			auto GetProfileFromName = [&SkinProfiles, &EmptyProfile](const FName ProfileNameToSearch)
+				TSharedPtr<FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask> SkeletalMeshPostImportTask = nullptr;
+				TArray<FSkinWeightProfileInfo>& SkinProfiles = SkeletalMesh->GetSkinWeightProfiles();
+				SkinProfiles = ImportAssetObjectData.ExistingSkinWeightProfileInfos;
+				//Since SkeletalMesh->SaveLODImportedData can remove invalid profile we can't use an iterator or a for loop
+				//We store all the name in a TArray and we will search for them
+				TArray<FName> ProfileList;
+				for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
 				{
-					for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
-					{
-						if (ProfileInfo.Name == ProfileNameToSearch)
-						{
-							return ProfileInfo;
-						}
-					}
-					return EmptyProfile;
-				};
-			
-			TMap<int32, FMeshDescription> MeshDescriptionDestPerLod;
-			TBitArray SaveLodIndexes;
-			SaveLodIndexes.Init(false, LodCount);
-
-			for(const FName& ProfileName : ProfileList)
-			{
-				const FSkinWeightProfileInfo& ProfileInfo = GetProfileFromName(ProfileName);
-				if (ProfileInfo.Name == NAME_None)
-				{
-					continue;
+					ProfileList.AddUnique(ProfileInfo.Name);
 				}
-				for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
-				{
-					if (!SkeletalMesh->IsValidLODIndex(LodIndex)
-						|| !ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD.IsValidIndex(LodIndex)
-						|| !SkeletalMesh->HasMeshDescription(LodIndex))
+				FSkinWeightProfileInfo EmptyProfile = FSkinWeightProfileInfo();
+				EmptyProfile.Name = NAME_None;
+				//Return a profile reference, if it doesn't found any profile, it will return the empty profile
+				auto GetProfileFromName = [&SkinProfiles, &EmptyProfile](const FName ProfileNameToSearch)
 					{
-						continue;
-					}
-					const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
-					if (!LodInfo)
-					{
-						continue;
-					}
-
-					const FMeshDescription& ExistingMeshDescriptionSrc = ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD[LodIndex];
-
-					if(!MeshDescriptionDestPerLod.Contains(LodIndex))
-					{
-						MeshDescriptionDestPerLod.Add(LodIndex, *SkeletalMesh->GetMeshDescription(LodIndex));
-					}
-					FMeshDescription& MeshDescriptionDest = MeshDescriptionDestPerLod.FindChecked(LodIndex);
-
-					int32 PointNumberDest = MeshDescriptionDest.Vertices().Num();
-					int32 VertexNumberDest = PointNumberDest;
-
-					const bool bIsGeneratedByEngine = !ProfileInfo.PerLODSourceFiles.Contains(LodIndex);
-
-					if (ExistingMeshDescriptionSrc.Vertices().Num() == PointNumberDest)
-					{
-						FSkeletalMeshAttributes AttributesDest(MeshDescriptionDest);
-						if (AttributesDest.GetSkinWeightProfileNames().Contains(ProfileName))
+						for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
 						{
-							AttributesDest.UnregisterSkinWeightAttribute(ProfileName);
-						}
-
-						FSkeletalMeshConstAttributes AttributesExistingSrc(ExistingMeshDescriptionSrc);
-						if (AttributesExistingSrc.GetSkinWeightProfileNames().Contains(ProfileName))
-						{
-							AttributesDest.RegisterSkinWeightAttribute(ProfileName);
-							//Fill the SkinWeightsAttribute
-							FSkinWeightsVertexAttributesRef SkinWeightDest = AttributesDest.GetVertexSkinWeights(ProfileName);
-							FSkinWeightsVertexAttributesConstRef SkinWeightsExistingSrc = AttributesExistingSrc.GetVertexSkinWeights(ProfileName);
-							
-							for (FVertexID VertexID : ExistingMeshDescriptionSrc.Vertices().GetElementIDs())
+							if (ProfileInfo.Name == ProfileNameToSearch)
 							{
-								FVertexBoneWeightsConst VertexBoneWeightsExistingSrc = SkinWeightsExistingSrc.Get(VertexID);
-
-								TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
-								for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeightsExistingSrc)
-								{
-									BoneWeights.Add(BoneWeight);
-								}
-								SkinWeightDest.Set(VertexID, BoneWeights);
+								return ProfileInfo;
 							}
 						}
+						return EmptyProfile;
+					};
 
-						SaveLodIndexes[LodIndex] = true;
-					}
-					else if (bIsGeneratedByEngine)
-					{
-						UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
-						Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "SetupObject_GameThread_AlternateProfileLodCannotImport", "While re-importing skeletal mesh, the alternate skin weight profile '{0}' cannot be re-import for LOD {1}, because mesh topology differ.")
-							, FText::FromString(ProfileName.ToString())
-							, FText::AsNumber(LodIndex));
-						Message->AssetFriendlyName = SkeletalMesh->GetName();
-						Message->AssetType = USkeletalMesh::StaticClass();
-						Message->SourceAssetName = Arguments.SourceData->GetFilename();
-					}
-					
-					//We must enqueue a post import task that will re-import all skin weight profile that has some source file. Generated alternate skin cannot be re-imported
-					if(!bIsGeneratedByEngine)
-					{
-						if (!SkeletalMeshPostImportTask.IsValid())
-						{
-							SkeletalMeshPostImportTask = MakeShared<FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask>(SkeletalMesh);
-							SkeletalMeshPostImportTask->ReimportAlternateSkinWeightDelegate.BindLambda([](USkeletalMesh* SkeletalMesh, int32 LodIndex)
-								{
-									return FSkinWeightsUtilities::ReimportAlternateSkinWeight(SkeletalMesh, LodIndex);
-								});
-						}
-						SkeletalMeshPostImportTask->AddLodToReimportAlternate(LodIndex);
-					}
-				}
-			}
+				TMap<int32, FMeshDescription> MeshDescriptionDestPerLod;
+				TBitArray SaveLodIndexes;
+				SaveLodIndexes.Init(false, LodCount);
 
-			//Save every modified lod source data
-			for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
-			{
-				if(SaveLodIndexes[LodIndex] && MeshDescriptionDestPerLod.Contains(LodIndex))
+				for (const FName& ProfileName : ProfileList)
 				{
-					SkeletalMesh->CreateMeshDescription(LodIndex, MoveTemp(MeshDescriptionDestPerLod[LodIndex]));
-					SkeletalMesh->CommitMeshDescription(LodIndex);
+					const FSkinWeightProfileInfo& ProfileInfo = GetProfileFromName(ProfileName);
+					if (ProfileInfo.Name == NAME_None)
+					{
+						continue;
+					}
+					for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
+					{
+						if (!SkeletalMesh->IsValidLODIndex(LodIndex)
+							|| !ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD.IsValidIndex(LodIndex)
+							|| !SkeletalMesh->HasMeshDescription(LodIndex))
+						{
+							continue;
+						}
+						const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
+						if (!LodInfo)
+						{
+							continue;
+						}
+
+						const FMeshDescription& ExistingMeshDescriptionSrc = ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD[LodIndex];
+
+						if (!MeshDescriptionDestPerLod.Contains(LodIndex))
+						{
+							MeshDescriptionDestPerLod.Add(LodIndex, *SkeletalMesh->GetMeshDescription(LodIndex));
+						}
+						FMeshDescription& MeshDescriptionDest = MeshDescriptionDestPerLod.FindChecked(LodIndex);
+
+						int32 PointNumberDest = MeshDescriptionDest.Vertices().Num();
+						int32 VertexNumberDest = PointNumberDest;
+
+						const bool bIsGeneratedByEngine = !ProfileInfo.PerLODSourceFiles.Contains(LodIndex);
+
+						if (ExistingMeshDescriptionSrc.Vertices().Num() == PointNumberDest)
+						{
+							FSkeletalMeshAttributes AttributesDest(MeshDescriptionDest);
+							if (AttributesDest.GetSkinWeightProfileNames().Contains(ProfileName))
+							{
+								AttributesDest.UnregisterSkinWeightAttribute(ProfileName);
+							}
+
+							FSkeletalMeshConstAttributes AttributesExistingSrc(ExistingMeshDescriptionSrc);
+							if (AttributesExistingSrc.GetSkinWeightProfileNames().Contains(ProfileName))
+							{
+								AttributesDest.RegisterSkinWeightAttribute(ProfileName);
+								//Fill the SkinWeightsAttribute
+								FSkinWeightsVertexAttributesRef SkinWeightDest = AttributesDest.GetVertexSkinWeights(ProfileName);
+								FSkinWeightsVertexAttributesConstRef SkinWeightsExistingSrc = AttributesExistingSrc.GetVertexSkinWeights(ProfileName);
+
+								for (FVertexID VertexID : ExistingMeshDescriptionSrc.Vertices().GetElementIDs())
+								{
+									FVertexBoneWeightsConst VertexBoneWeightsExistingSrc = SkinWeightsExistingSrc.Get(VertexID);
+
+									TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
+									for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeightsExistingSrc)
+									{
+										BoneWeights.Add(BoneWeight);
+									}
+									SkinWeightDest.Set(VertexID, BoneWeights);
+								}
+							}
+
+							SaveLodIndexes[LodIndex] = true;
+						}
+						else if (bIsGeneratedByEngine)
+						{
+							UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+							Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "SetupObject_GameThread_AlternateProfileLodCannotImport", "While re-importing skeletal mesh, the alternate skin weight profile '{0}' cannot be re-import for LOD {1}, because mesh topology differ.")
+								, FText::FromString(ProfileName.ToString())
+								, FText::AsNumber(LodIndex));
+							Message->AssetFriendlyName = SkeletalMesh->GetName();
+							Message->AssetType = USkeletalMesh::StaticClass();
+							Message->SourceAssetName = Arguments.SourceData->GetFilename();
+						}
+
+						//We must enqueue a post import task that will re-import all skin weight profile that has some source file. Generated alternate skin cannot be re-imported
+						if (!bIsGeneratedByEngine)
+						{
+							if (!SkeletalMeshPostImportTask.IsValid())
+							{
+								SkeletalMeshPostImportTask = MakeShared<FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask>(SkeletalMesh);
+								SkeletalMeshPostImportTask->ReimportAlternateSkinWeightDelegate.BindLambda([](USkeletalMesh* SkeletalMesh, int32 LodIndex)
+									{
+										return FSkinWeightsUtilities::ReimportAlternateSkinWeight(SkeletalMesh, LodIndex);
+									});
+							}
+							SkeletalMeshPostImportTask->AddLodToReimportAlternate(LodIndex);
+						}
+					}
+				}
+
+				//Save every modified lod source data
+				for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
+				{
+					if (SaveLodIndexes[LodIndex] && MeshDescriptionDestPerLod.Contains(LodIndex))
+					{
+						SkeletalMesh->CreateMeshDescription(LodIndex, MoveTemp(MeshDescriptionDestPerLod[LodIndex]));
+						SkeletalMesh->CommitMeshDescription(LodIndex);
+					}
+				}
+
+				//Enqueue the task if needed
+				if (SkeletalMeshPostImportTask.IsValid())
+				{
+					UInterchangeManager::GetInterchangeManager().EnqueuePostImportTask(SkeletalMeshPostImportTask);
 				}
 			}
-			
-			//Enqueue the task if needed
-			if (SkeletalMeshPostImportTask.IsValid())
+#endif //WITH_EDITOR
+		}
+#endif //WITH_EDITORONLY_DATA
+
+		if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(Arguments.NodeContainer))
+		{
+			uint8 SkeletalMeshFronAxis;
+			if (SourceNode->GetCustomSkeletalMeshFrontAxis(SkeletalMeshFronAxis))
 			{
-				UInterchangeManager::GetInterchangeManager().EnqueuePostImportTask(SkeletalMeshPostImportTask);
+				SkeletalMesh->SetForwardAxis((EAxis::Type)SkeletalMeshFronAxis);
 			}
 		}
-#endif //WITH_EDITOR
 	}
-#endif //WITH_EDITORONLY_DATA
 }
 
 void UInterchangeSkeletalMeshFactory::BuildObject_GameThread(const FSetupObjectParams& Arguments, bool& OutPostEditchangeCalled)
