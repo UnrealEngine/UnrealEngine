@@ -146,7 +146,7 @@ void FSlowTask::Destroy()
 #endif
 
 			FSlowTask* Task = Stack.Last();
-			if (ensureMsgf(Task == this, TEXT("Out-of-order slow task construction/destruction: destroying '%s' but '%s' is at the top of the stack"), *DefaultMessage.ToString(), *Task->DefaultMessage.ToString()))
+			if (!IsEngineExitRequested() && ensureMsgf(Task == this, TEXT("Out-of-order slow task construction/destruction: destroying '%s' but '%s' is at the top of the stack"), *DefaultMessage.ToString(), *Task->DefaultMessage.ToString()))
 			{
 				Stack.Pop(EAllowShrinking::No);
 			}
