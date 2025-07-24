@@ -7,9 +7,9 @@
 
 namespace Metasound
 {
-	FBasicNode::FBasicNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
-	: NodeData(MoveTemp(InNodeData))
-	, ClassMetadata(MoveTemp(InClassMetadata))
+	FBasicNode::FBasicNode(const FNodeData& InNodeData, const TSharedRef<const FNodeClassMetadata>& InClassMetadata)
+	: NodeData(InNodeData)
+	, ClassMetadata(InClassMetadata)
 	{
 	}
 

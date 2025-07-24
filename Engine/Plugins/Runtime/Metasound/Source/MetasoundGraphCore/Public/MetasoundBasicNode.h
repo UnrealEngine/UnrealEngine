@@ -17,7 +17,7 @@ namespace Metasound
 			 * @param InNodeData - Information unique to this node instance. 
 			 * @param InClassMetadata - Shared object representing the node class.
 			 */
-			UE_API FBasicNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+			UE_API FBasicNode(const FNodeData& InNodeData, const TSharedRef<const FNodeClassMetadata>& InClassMetadata);
 
 			virtual ~FBasicNode() = default;
 

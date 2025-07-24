@@ -95,6 +95,7 @@ namespace Metasound
 		class FFactory : public IOperatorFactory
 		{
 			using FCreateOperatorFunction = TFunction<TUniquePtr<IOperator>(const FBuildOperatorParams& InParams, FBuildResults& OutResults)>;
+			friend class FNodeFacade;
 
 			public:
 				UE_API FFactory(FCreateOperatorFunction InCreateFunc);
@@ -120,20 +121,19 @@ namespace Metasound
 		 */
 		template<typename OperatorType>
 		FNodeFacade(const FVertexName& InInstanceName, const FGuid& InInstanceID, TFacadeOperatorClass<OperatorType> OperatorClass)
-		:	FNodeFacade(FNodeData(InInstanceName, InInstanceID, OperatorType::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(OperatorType::GetNodeInfo()), OperatorClass)
+		: FNodeFacade(InInstanceName, InInstanceID, OperatorType::GetNodeInfo(), &OperatorType::CreateOperator)
 		{
 		}
 
 		template<typename OperatorType>
-		FNodeFacade(FNodeInitData InInitData, TFacadeOperatorClass<OperatorType> OperatorClass)
-		:	FNodeFacade(FNodeData(InInitData.InstanceName, InInitData.InstanceID, OperatorType::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(OperatorType::GetNodeInfo()), OperatorClass)
+		FNodeFacade(const FNodeInitData& InInitData, TFacadeOperatorClass<OperatorType> OperatorClass)
+		: FNodeFacade(InInitData.InstanceName, InInitData.InstanceID, OperatorType::GetNodeInfo(), &OperatorType::CreateOperator)
 		{
 		}
 
 		template<typename OperatorType>
-		FNodeFacade(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata, TFacadeOperatorClass<OperatorType> OperatorClass)
-		: FBasicNode(MoveTemp(InNodeData), MoveTemp(InClassMetadata))
-		, Factory(MakeShared<FFactory, ESPMode::ThreadSafe>(&OperatorType::CreateOperator))
+		FNodeFacade(const FNodeData& InNodeData, const TSharedRef<const FNodeClassMetadata>& InClassMetadata, TFacadeOperatorClass<OperatorType> OperatorClass)
+		: FNodeFacade(InNodeData, InClassMetadata, &OperatorType::CreateOperator)
 		{
 		}
 
@@ -143,6 +143,17 @@ namespace Metasound
 		UE_API virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
 
 	private:
+		FORCENOINLINE FNodeFacade(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InNodeInfo, FFactory::FCreateOperatorFunction InCreate)
+		: FBasicNode(FNodeData(InInstanceName, InInstanceID, InNodeInfo.DefaultInterface), MakeShared<FNodeClassMetadata>(InNodeInfo))
+		, Factory(MakeShared<FFactory, ESPMode::ThreadSafe>(InCreate))
+		{
+		}
+
+		FORCENOINLINE FNodeFacade(const FNodeData& InNodeData, const TSharedRef<const FNodeClassMetadata>& InClassMetadata, FFactory::FCreateOperatorFunction InCreate)
+		: FBasicNode(InNodeData, InClassMetadata)
+		, Factory(MakeShared<FFactory, ESPMode::ThreadSafe>(InCreate))
+		{
+		}
 
 		TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> Factory;
 	};
@@ -161,12 +172,12 @@ namespace Metasound
 		}
 
 		TNodeFacade(const FNodeInitData& InInitData)
-			: FNodeFacade(FNodeData(InInitData.InstanceName, InInitData.InstanceID, OperatorType::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(OperatorType::GetNodeInfo()), TFacadeOperatorClass<OperatorType>())
+			: FNodeFacade(InInitData, TFacadeOperatorClass<OperatorType>())
 		{
 		}
 
-		TNodeFacade(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
-			: FNodeFacade(MoveTemp(InNodeData), MoveTemp(InClassMetadata), TFacadeOperatorClass<OperatorType>())
+		TNodeFacade(const FNodeData& InNodeData, const TSharedRef<const FNodeClassMetadata>& InClassMetadata)
+			: FNodeFacade(InNodeData, InClassMetadata, TFacadeOperatorClass<OperatorType>())
 		{
 		}
 
