@@ -686,12 +686,8 @@ void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modificat
 	check(SoundWave);
 	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = GetOrAddMarkerTransformation();
 	check(MarkersTransformation);
-	check(MarkersTransformation->Markers);
 
-	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
-	check(PCMArray.Num() > 0);
-
-	MarkersTransformation->ModifyMarkerLoopRegion(Modification, PCMArray);
+	MarkersTransformation->ModifyMarkerLoopRegion(Modification);
 }
 
 void FWaveformEditor::CycleMarkerLoopRegion(ELoopModificationControls Modification)
@@ -1449,22 +1445,6 @@ bool FWaveformEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.RightBoundsDecrease,
 		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::RightHandleDecrement); }));
-
-	ToolkitCommands->MapAction(
-		Commands.LeftBoundsNextZeroCrossing,
-		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::LeftHandleNextZeroCrossing); }));
-
-	ToolkitCommands->MapAction(
-		Commands.LeftBoundsPreviousZeroCrossing,
-		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::LeftHandlePreviousZeroCrossing); }));
-
-	ToolkitCommands->MapAction(
-		Commands.RightBoundsNextZeroCrossing,
-		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::RightHandleNextZeroCrossing); }));
-
-	ToolkitCommands->MapAction(
-		Commands.RightBoundsPreviousZeroCrossing,
-		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::RightHandlePreviousZeroCrossing); }));
 
 	ToolkitCommands->MapAction(
 		Commands.BoundsIncrementIncrease,

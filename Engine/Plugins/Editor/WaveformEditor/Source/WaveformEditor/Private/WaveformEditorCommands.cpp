@@ -50,11 +50,6 @@ void FWaveformEditorCommands::RegisterCommands()
 	UI_COMMAND(RightBoundsIncrease, "Increase Right Loop Bounds", "Moves the end of the loop region earlier", EUserInterfaceActionType::Button, FInputChord(EKeys::RightBracket));
 	UI_COMMAND(RightBoundsDecrease, "Decrease Right Loop Bounds", "Moves the end of the loop region later", EUserInterfaceActionType::Button, FInputChord(EKeys::LeftBracket));
 
-	UI_COMMAND(LeftBoundsNextZeroCrossing, "Increase Left Loop Bounds To Next Zero Crossing", "Moves the start of the loop region earlier", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::Comma));
-	UI_COMMAND(LeftBoundsPreviousZeroCrossing, "Decrease Left Loop Bounds To Previous Zero Crossing", "Moves the start of the loop region later", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::Period));
-	UI_COMMAND(RightBoundsNextZeroCrossing, "Increase Right Loop Bounds To Next Zero Crossing", "Moves the end of the loop region earlier", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::RightBracket));
-	UI_COMMAND(RightBoundsPreviousZeroCrossing, "Decrease Right Loop Bounds To Previous Zero Crossing", "Moves the end of the loop region later", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::LeftBracket));
-
 	UI_COMMAND(BoundsIncrementIncrease, "Increase Bound Increment", "Increases the increment to shift the loop bounds", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals));
 	UI_COMMAND(BoundsIncrementDecrease, "Decrease Bound Increment", "Increases the increment to shift the loop bounds", EUserInterfaceActionType::Button, FInputChord(EKeys::Hyphen));
 	UI_COMMAND(SelectNextLoop, "Select Next Loop", "Selects the next loop marker", EUserInterfaceActionType::Button, FInputChord(EKeys::F));
