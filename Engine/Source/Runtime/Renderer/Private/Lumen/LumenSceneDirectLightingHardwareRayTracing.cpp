@@ -26,7 +26,7 @@ static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracin
 static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided(
 	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.ForceTwoSided"),
 	0,
-	TEXT("Whether to force two-sided on all meshes. This greatluy speedups ray tracing, but may cause mismatches with rasterization."),
+	TEXT("Whether to force two-sided on all meshes. This greatly speedups ray tracing, but may cause mismatches with rasterization."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
