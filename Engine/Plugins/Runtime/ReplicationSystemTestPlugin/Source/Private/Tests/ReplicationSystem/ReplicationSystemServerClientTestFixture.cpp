@@ -289,7 +289,7 @@ bool FReplicationSystemTestNode::IsResolvableNetRefHandle(FNetRefHandle RefHandl
 
 bool FReplicationSystemTestNode::IsValidNetRefHandle(FNetRefHandle RefHandle)
 {
-	return ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager().IsValidNetRefHandle(RefHandle);
+	return ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager().IsNetRefHandleAssigned(RefHandle);
 }
 
 uint32 FReplicationSystemTestNode::AddConnection()

@@ -1405,7 +1405,7 @@ UReplicationBridge* UReplicationSystem::GetReplicationBridge() const
 	return Impl->ReplicationSystemInternal.GetReplicationBridge();
 }
 
-bool UReplicationSystem::IsValidHandle(FNetRefHandle Handle) const
+bool UReplicationSystem::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 {
 	return Handle.IsValid() && Impl->ReplicationSystemInternal.GetNetRefHandleManager().IsNetRefHandleAssigned(Handle);
 }

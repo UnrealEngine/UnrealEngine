@@ -403,10 +403,11 @@ public:
 
 	/**
 	 * Check whether a FNetRefHandle is still associated with a replicated object.
+	 * An handle can be valid but reference an object that doesn't exist locally.
 	 * @param Handle The handle check.
-	 * @return true if the handle is still valid, false if not. 
+	 * @return true if the handle is assigned, false if not. 
 	 */
-	IRISCORE_API bool IsValidHandle(FNetRefHandle Handle) const;
+	IRISCORE_API bool IsNetRefHandleAssigned(FNetRefHandle Handle) const;
 
 	/**
 	 * Get the ReplicationProtocol for a handle.

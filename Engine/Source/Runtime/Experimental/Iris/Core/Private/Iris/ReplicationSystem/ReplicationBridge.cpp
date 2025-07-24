@@ -1101,7 +1101,7 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 
 bool UReplicationBridge::IsReplicatedHandle(FNetRefHandle Handle) const
 {
-	return Handle.IsValid() && ReplicationSystem->IsValidHandle(Handle);
+	return Handle.IsValid() && NetRefHandleManager->IsNetRefHandleAssigned(Handle);
 }
 
 void UReplicationBridge::SetNetPushIdOnFragments(const TArrayView<const UE::Net::FReplicationFragment*const>& Fragments, const UE::Net::Private::FNetPushObjectHandle& PushHandle)
