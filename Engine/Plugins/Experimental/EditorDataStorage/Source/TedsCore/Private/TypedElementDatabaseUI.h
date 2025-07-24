@@ -5,6 +5,7 @@
 #include <type_traits>
 #include "Containers/Map.h"
 #include "DataStorage/Queries/Conditions.h"
+#include "Elements/Interfaces/DecoratorWidgetConstructor.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Logging/LogMacros.h"
 #include "UObject/ObjectMacros.h"
@@ -46,10 +47,8 @@ public:
 	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, const UScriptStruct* Constructor) override;
 	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, const UScriptStruct* Constructor,
 		UE::Editor::DataStorage::Queries::FConditions Columns) override;
-	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow,
-		TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) override;
-	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
-		UE::Editor::DataStorage::Queries::FConditions Columns) override;
+	UE_API virtual bool RegisterDecoratorWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, const UScriptStruct* Constructor,
+		const UScriptStruct* Column) override;
 	
 	UE_API virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
@@ -58,7 +57,11 @@ public:
 	UE_API virtual void ConstructWidgets(UE::Editor::DataStorage::RowHandle PurposeRow, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 			const WidgetCreatedCallback& ConstructionCallback) override;
 
-	// Deprecated FName overloads
+	// Deprecated functions
+	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow,
+	TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) override;
+	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
+		UE::Editor::DataStorage::Queries::FConditions Columns) override;
 	UE_API void RegisterWidgetPurpose(FName Purpose, EPurposeType Type, FText Description) override;
 	UE_API bool RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor) override;
 	UE_API bool RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor,
@@ -72,11 +75,14 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
 	UE_API void ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 		const WidgetCreatedCallback& ConstructionCallback) override;
-	// ~FName overloads
+	// ~Deprecated functions
 	
 	UE_API TSharedPtr<SWidget> ConstructWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
+	virtual TSharedPtr<SWidget> ConstructInternalWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	
 	UE_API void ListWidgetPurposes(const WidgetPurposeCallback& Callback) const override;
 
 	UE_API bool SupportsExtension(FName Extension) const override;
@@ -108,6 +114,9 @@ public:
 private:
 	UE_API void CreateStandardArchetypes();
 	UE_API void RegisterQueries();
+	void PostDataStorageUpdate();
+
+	using FWidgetConstructionMethod = TFunction<bool(UE::Editor::DataStorage::RowHandle, TArray<TWeakObjectPtr<const UScriptStruct>>)>;
 	
 	UE_API bool CreateSingleWidgetConstructor(
 		UE::Editor::DataStorage::RowHandle FactoryRow,
@@ -127,40 +136,59 @@ private:
 
 	UE_API bool CreateWidgetConstructors_LongestMatch(
 		const TArray<UE::Editor::DataStorage::RowHandle>& WidgetFactories, 
-		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, 
-		const UE::Editor::DataStorage::FMetaDataView& Arguments,
-		const WidgetConstructorCallback& Callback);
+		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
+		FWidgetConstructionMethod ConstructionFunction);
+	
 	UE_API void CreateWidgetConstructors_ExactMatch(
 		const TArray<UE::Editor::DataStorage::RowHandle>& WidgetFactories,
 		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
-		const UE::Editor::DataStorage::FMetaDataView& Arguments,
-		const WidgetConstructorCallback& Callback);
+		FWidgetConstructionMethod ConstructionFunction);
+	
 	UE_API void CreateWidgetConstructors_SingleMatch(
 		const TArray<UE::Editor::DataStorage::RowHandle>& WidgetFactories,
 		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
+		FWidgetConstructionMethod ConstructionFunction);
+
+	UE_API TUniquePtr<FTedsDecoratorWidgetConstructor> CreateSingleDecoratorWidget(
+		UE::Editor::DataStorage::RowHandle FactoryRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments,
-		const WidgetConstructorCallback& Callback);
+		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes);
 
 	// Register a widget factory for the provided purpose
-	UE_API UE::Editor::DataStorage::RowHandle RegisterWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle) const;
+	UE_API UE::Editor::DataStorage::RowHandle RegisterWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle, bool bDecoratorWidgetFactory = false) const;
 
 	// Register a unique factory for the provided purpose, clearing the info if there was any factory previously registered for the purpose
-	UE_API UE::Editor::DataStorage::RowHandle RegisterUniqueWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle) const;
+	UE_API UE::Editor::DataStorage::RowHandle RegisterUniqueWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle, bool bDecoratorWidgetFactory = false) const;
 
-	// Get all factories for the provided purpose
-	UE_API void GetFactories(UE::Editor::DataStorage::RowHandle PurposeRowHandle, TArray<UE::Editor::DataStorage::RowHandle>& OutFactories) const;
+	// Get all (non-decorator) factories for the provided purpose
+	UE_API void GetWidgetFactories(UE::Editor::DataStorage::RowHandle PurposeRowHandle, TArray<UE::Editor::DataStorage::RowHandle>& OutFactories) const;
+
+	// Get all decorator factories for the provided purpose
+	UE_API void GetDecoratorWidgetFactories(UE::Editor::DataStorage::RowHandle PurposeRowHandle, TArray<UE::Editor::DataStorage::RowHandle>& OutFactories) const;
 
 	// The query conditions for the provided factory
 	UE_API const UE::Editor::DataStorage::Queries::FConditions& GetFactoryConditions(UE::Editor::DataStorage::RowHandle FactoryRow) const;
+
+	// Create decorator widgets for the given TEDS UI widget
+	UE_API TSharedPtr<SWidget> CreateDecoratorWidgets(UE::Editor::DataStorage::RowHandle WidgetRowHandle, TSharedPtr<SWidget> InternalWidget, FTypedElementWidgetConstructor& Constructor, const UE::Editor::DataStorage::FMetaDataView& Arguments);
+
+	// Register observers for the given decorator + purpose combo to automatically add/remove the decorator widget when the column is added/removed from widget rows
+	UE_API void RegisterDecoratorWidgetObservers(UE::Editor::DataStorage::RowHandle PurposeRowHandle, const UScriptStruct* DecoratorColumn);
 
 	TMap<const FFieldClass*, PropertySorterConstructorCallback> PropertySorterConstructors;
 
 	UE::Editor::DataStorage::TableHandle WidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetPurposeTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetFactoryTable{ UE::Editor::DataStorage::InvalidTableHandle };
-	
+	UE::Editor::DataStorage::TableHandle DecoratorWidgetFactoryTable{ UE::Editor::DataStorage::InvalidTableHandle };
+
 	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };
 	UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibility{ nullptr };
+
+	TArray<UE::Editor::DataStorage::QueryHandle> DecoratorObservers;
+
+	// Widget rows that need their decorators updated
+	TSet<UE::Editor::DataStorage::RowHandle> WidgetsToUpdateDecorators;
 };
 
 #undef UE_API

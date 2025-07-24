@@ -2,6 +2,7 @@
 
 #include "TedsTableViewerColumn.h"
 
+#include "EditorAnalytics.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -375,11 +376,9 @@ namespace UE::Editor::DataStorage
 			}
 
 			// If a column was added and we are here, we need to re-create the widget
-			// TEDS-Outliner TODO: Do we need to create the widget only if it doesn't exist? Or should we also update it to automatically respond
-			// to column changes even if it was already created
 			if(*bColumnAddedPtr)
 			{
-				if(const TSharedPtr<SWidget> RowWidget = CellWidgetConstructor->Construct(Row, Storage, StorageUi, WidgetMetaData))
+				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, WidgetMetaData))
 				{
 					TedsWidget->SetContent(RowWidget.ToSharedRef());
 				}

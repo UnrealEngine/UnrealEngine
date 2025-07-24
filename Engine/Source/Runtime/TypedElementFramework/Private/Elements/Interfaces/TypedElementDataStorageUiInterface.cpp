@@ -17,30 +17,22 @@
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"
 
 //
-// FTypedElementWidgetConstructor
+// FTedsWidgetConstructorBase
 //
 
-FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStruct* InTypeInfo)
+FTedsWidgetConstructorBase::FTedsWidgetConstructorBase(const UScriptStruct* InTypeInfo)
 	: TypeInfo(InTypeInfo)
 {
 }
 
-bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
-	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes, const UE::Editor::DataStorage::Queries::FConditions& InQueryConditions)
-{
-	
-	QueryConditions = &InQueryConditions;
-	return Initialize_Internal(InArguments, MoveTemp(InMatchedColumnTypes));
-}
-
-bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
+bool FTedsWidgetConstructorBase::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
 	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes, UE::Editor::DataStorage::RowHandle InFactoryRowHandle)
 {
 	WidgetFactoryRow = InFactoryRowHandle;
 	return Initialize_Internal(InArguments, MoveTemp(InMatchedColumnTypes));
 }
 
-bool FTypedElementWidgetConstructor::Initialize_Internal(const UE::Editor::DataStorage::FMetaDataView& InArguments,
+bool FTedsWidgetConstructorBase::Initialize_Internal(const UE::Editor::DataStorage::FMetaDataView& InArguments,
 	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes)
 {
 	MatchedColumnTypes = MoveTemp(InMatchedColumnTypes);
@@ -58,24 +50,17 @@ bool FTypedElementWidgetConstructor::Initialize_Internal(const UE::Editor::DataS
 	return true;
 }
 
-const UScriptStruct* FTypedElementWidgetConstructor::GetTypeInfo() const
+const UScriptStruct* FTedsWidgetConstructorBase::GetTypeInfo() const
 {
 	return TypeInfo;
 }
 
-const TArray<TWeakObjectPtr<const UScriptStruct>>& FTypedElementWidgetConstructor::GetMatchedColumns() const
+const TArray<TWeakObjectPtr<const UScriptStruct>>& FTedsWidgetConstructorBase::GetMatchedColumns() const
 {
 	return MatchedColumnTypes;
 }
 
-const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstructor::GetQueryConditions() const
-{
-	const UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
-
-	return GetQueryConditions(Storage);
-}
-
-const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
+const UE::Editor::DataStorage::Queries::FConditions* FTedsWidgetConstructorBase::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
 {
 	if (const FWidgetFactoryConditionsColumn* ConditionsColumn = Storage->GetColumn<FWidgetFactoryConditionsColumn>(WidgetFactoryRow))
 	{
@@ -85,6 +70,15 @@ const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstruc
 	{
 		return QueryConditions;
 	}
+}
+
+//
+// FTypedElementWidgetConstructor
+//
+
+FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStruct* InTypeInfo)
+	: FTedsWidgetConstructorBase(InTypeInfo)
+{
 }
 
 TConstArrayView<const UScriptStruct*> FTypedElementWidgetConstructor::GetAdditionalColumnsList() const
@@ -182,15 +176,6 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
 		DataStorage->AddColumns(Row, GetAdditionalColumnsList());
 		Widget = Construct(Row, DataStorage, DataStorageUi, Arguments);
 	}
-
-	// Create a container widget to hold the content (even if it doesn't exist yet)
-	if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = DataStorageUi->CreateContainerTedsWidget(Row))
-	{
-		ContainerWidget->SetContent(Widget.ToSharedRef());
-		DataStorage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row)->TedsWidget = ContainerWidget;
-
-		return ContainerWidget->AsWidget();
-	}
 	
 	return Widget;
 }
@@ -285,6 +270,15 @@ void FTypedElementWidgetConstructor::AddDefaultWidgetColumns(UE::Editor::DataSto
 	const FString WidgetLabel(CreateWidgetDisplayNameText(DataStorage, Row).ToString());
 	DataStorage->AddColumn(Row, FTypedElementLabelColumn{.Label = WidgetLabel} );
 
+	UE::Editor::DataStorage::RowHandle FactoryRow = GetWidgetFactoryRow();
+
+	// Add a reference to the widget purpose this widget is being created for
+	if (FWidgetFactoryColumn* FactoryColumn = DataStorage->GetColumn<FWidgetFactoryColumn>(FactoryRow))
+	{
+		UE::Editor::DataStorage::RowHandle PurposeRow = FactoryColumn->PurposeRowHandle;
+		DataStorage->AddColumn(Row, FWidgetPurposeReferenceColumn{.PurposeRowHandle = PurposeRow});
+	}
+
 	// We don't want to display any second level widgets (widgets for widgets and so on...) in UI because they will cause the table viewer to
 	// infinitely grow as you keep scrolling (which creates new widgets)
 	if(DataStorage->HasColumns<FTypedElementSlateWidgetReferenceColumn>(Row))
@@ -313,6 +307,23 @@ UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetTargetRow(
 	return TargetRow;
 }
 
+UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetWidgetFactoryRow() const
+{
+	return WidgetFactoryRow;
+}
+
+bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
+	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes, const UE::Editor::DataStorage::Queries::FConditions& InQueryConditions)
+{
+	QueryConditions = &InQueryConditions;
+	return Initialize_Internal(InArguments, MoveTemp(InMatchedColumnTypes));
+}
+
+const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstructor::GetQueryConditions() const
+{
+	const UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	return FTedsWidgetConstructorBase::GetQueryConditions(Storage);
+}
 
 
 // FSimpleWidgetConstructor

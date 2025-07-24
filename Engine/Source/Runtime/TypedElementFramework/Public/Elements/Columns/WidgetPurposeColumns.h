@@ -45,24 +45,13 @@ struct FWidgetFactoryColumn : public FEditorDataStorageColumn
 	UE::Editor::DataStorage::RowHandle PurposeRowHandle;
 };
 
-/** Column used to store the widget constructor used by a widget factory by its TypeInfo
- *  A factory can either have FWidgetFactoryConstructorTypeInfoColumn or FWidgetFactoryConstructorColumn
- */
+/** Column used to store the widget constructor used by a widget factory by its TypeInfo */
 USTRUCT()
 struct FWidgetFactoryConstructorTypeInfoColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
 	TWeakObjectPtr<const UScriptStruct> Constructor;
-};
-
-/** Column used to store the widget constructor used by a widget factory */
-USTRUCT()
-struct FWidgetFactoryConstructorColumn : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	TUniquePtr<FTypedElementWidgetConstructor> Constructor;
 };
 
 /** Column used to store the name of the widget constructor */
@@ -75,15 +64,6 @@ struct FWidgetConstructorNameColumn : public FEditorDataStorageColumn
 	FName Name;
 };
 
-template<>
-struct TStructOpsTypeTraits<FWidgetFactoryConstructorColumn> : public TStructOpsTypeTraitsBase2<FWidgetFactoryConstructorColumn>
-{
-	enum
-	{
-		WithCopy = false
-	};
-};
-
 /** Column used to store the query conditions used by a widget factory
  *  If the column is not present the factory doesn't match against any conditions (i.e is a general purpose factory)
  */
@@ -94,3 +74,34 @@ struct FWidgetFactoryConditionsColumn : public FEditorDataStorageColumn
 
 	UE::Editor::DataStorage::Queries::FConditions Conditions;
 };
+
+// Deprecated columns
+
+USTRUCT()
+struct UE_DEPRECATED(5.7, "Use of the FWidgetFactoryConstructorColumn has been deprecated, use FWidgetFactoryConstructorTypeInfoColumn to store the constructor by type instead.")
+FWidgetFactoryConstructorColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TUniquePtr<FTypedElementWidgetConstructor> Constructor;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FWidgetFactoryConstructorColumn() = default;
+	~FWidgetFactoryConstructorColumn() = default;
+	FWidgetFactoryConstructorColumn(const FWidgetFactoryConstructorColumn&) = delete;
+	FWidgetFactoryConstructorColumn(FWidgetFactoryConstructorColumn&&) = default;
+	FWidgetFactoryConstructorColumn& operator=(const FWidgetFactoryConstructorColumn&) = delete;
+	FWidgetFactoryConstructorColumn& operator=(FWidgetFactoryConstructorColumn&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+template<>
+struct TStructOpsTypeTraits<FWidgetFactoryConstructorColumn> : public TStructOpsTypeTraitsBase2<FWidgetFactoryConstructorColumn>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

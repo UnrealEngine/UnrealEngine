@@ -38,6 +38,9 @@ public:
 	UE_API FExportedTextWidgetConstructor();
 	virtual ~FExportedTextWidgetConstructor() override = default;
 
+	// To avoid name hiding since we are only overriding one of the GetQueryConditions overload
+	using FTypedElementWidgetConstructor::GetQueryConditions;
+	
 	UE_API virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 	UE_API virtual const UE::Editor::DataStorage::Queries::FConditions* GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const override;
 
@@ -54,6 +57,7 @@ public:
 protected:
 	// The column this exported text widget is operating on
 	UE::Editor::DataStorage::Queries::FConditions MatchedColumn;
+
 };
 
 USTRUCT(meta = (DisplayName = "Exported text widget"))

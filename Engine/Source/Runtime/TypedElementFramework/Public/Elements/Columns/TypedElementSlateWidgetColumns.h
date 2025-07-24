@@ -97,3 +97,14 @@ struct FIsInEditingModeTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+/**
+ * A reference to the widget purpose this widget was created for
+ */
+USTRUCT(meta = (DisplayName = "Widget Purpose Reference"))
+struct FWidgetPurposeReferenceColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UE::Editor::DataStorage::RowHandle PurposeRowHandle;
+};
