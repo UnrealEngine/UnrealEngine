@@ -1230,30 +1230,6 @@ public:
 			return false;			
 		}
 
-		FName CompressOodleTextureVersion;
-
-		if ( InBuildSettings.OodleTextureSdkVersion.IsNone() )
-		{
-			// legacy texture without version, and no remap is set up in prefs
-			// use default:
-			CompressOodleTextureVersion = OodleTextureSdkVersionToUseIfNone;
-		}
-		else
-		{
-			CompressOodleTextureVersion = ValidateOodleTextureSdkVersion(InBuildSettings.OodleTextureSdkVersion);
-		}
-
-		const FOodleTextureVTable * VTable = GetOodleTextureVTable(CompressOodleTextureVersion);
-		if (VTable == nullptr)
-		{
-			UE_LOG(LogTextureFormatOodle,Error,
-				TEXT("Unsupported OodleTextureSdkVersion: %s"),
-				*CompressOodleTextureVersion.ToString()
-				);
-			
-			return false;
-		}
-
 		// InImage usually comes in as F32 in linear light
 		//	(Unreal has just made mips in that format)
 		//	(when no processing is needed, eg for VT tiles, it can come in different formats now)
@@ -1279,11 +1255,45 @@ public:
 				(int)CompressedPixelFormat
 				);
 		}
+		
 		if (CompressedPixelFormat == PF_DXT1)
 		{
 			bHasAlpha = false;
 		}
 		
+		FName CompressOodleTextureVersion;
+
+		if ( InBuildSettings.OodleTextureSdkVersion.IsNone() )
+		{
+			// legacy texture without version, and no remap is set up in prefs
+			// use default:
+			CompressOodleTextureVersion = OodleTextureSdkVersionToUseIfNone;
+		}
+		else
+		{
+			CompressOodleTextureVersion = ValidateOodleTextureSdkVersion(InBuildSettings.OodleTextureSdkVersion);
+		}
+
+		static FName OodleVersion2912("2.9.12");
+		if (OodleBCN == OodleTex_BC6U && CompressOodleTextureVersion == OodleVersion2912 )
+		{
+			// BC6+2.9.12 has a bug, so bump up to 2.9.13
+			//	 .13 has the same output as .12 so no DDC key bump needed
+			static FName OodleVersion2913("2.9.13");
+			CompressOodleTextureVersion = ValidateOodleTextureSdkVersion(OodleVersion2913);
+		}
+		
+		const FOodleTextureVTable * VTable = GetOodleTextureVTable(CompressOodleTextureVersion);
+		if (VTable == nullptr)
+		{
+			UE_LOG(LogTextureFormatOodle,Error,
+				TEXT("Unsupported OodleTextureSdkVersion: %s"),
+				*CompressOodleTextureVersion.ToString()
+				);
+			
+			return false;
+		}
+
 		FName TextureFormatName = InBuildSettings.TextureFormatName;
 		bool bIsVT = InBuildSettings.bVirtualStreamable;
 
@@ -1349,6 +1359,7 @@ public:
 				// FImageCore::SanitizeFloat16AndSetAlphaOpaqueForBC6H is not needed here
 				// Oodle will convert the F32 to F16 and also clamp in [0,F16_max] (no negatives, no +inf)
 				//	-> note this isn't quite true but maintains legacy behavior in this case
+				//  -> Oodle clamp changed/fixed in 2.9.14
 			}
 			else
 			{
