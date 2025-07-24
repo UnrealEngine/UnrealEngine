@@ -510,6 +510,7 @@ private:
 	const bool bDeferredShading; 
 	// Whether this pass uses deferred shading
 	const bool bPassUsesDeferredShading; 
+	EDepthDrawingMode EarlyZPassMode;
 };
 
 ENUM_CLASS_FLAGS(FMobileBasePassMeshProcessor::EFlags);
