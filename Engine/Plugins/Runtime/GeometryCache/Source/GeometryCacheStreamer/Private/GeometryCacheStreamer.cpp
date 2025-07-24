@@ -92,7 +92,7 @@ FGeometryCacheStreamer::~FGeometryCacheStreamer()
 {
 	if (TickHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::RemoveTicker(TickHandle);
 		TickHandle.Reset();
 	}
 }
