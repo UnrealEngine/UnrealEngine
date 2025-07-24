@@ -206,6 +206,7 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 	RouteDesc.ExpectedArguments = InRouteInfo.ExpectedArguments;
 	RouteDesc.RpcCategory = InRouteInfo.RpcCategory;
 	RegisteredRoutes.Add(InRouteInfo.RouteName, RouteDesc);
+	UE_LOG(LogExternalRpcRegistry, Log, TEXT("Route name %s was bound!"), *InRouteInfo.RouteName.ToString());
 #endif
 }
 
