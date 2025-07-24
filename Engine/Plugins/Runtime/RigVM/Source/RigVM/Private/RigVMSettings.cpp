@@ -13,6 +13,7 @@ URigVMEditorSettings::URigVMEditorSettings(const FObjectInitializer& ObjectIniti
 #endif
 {
 #if WITH_EDITORONLY_DATA
+	bHighlightSimilarNodes = true;
 	bAutoLinkMutableNodes = false;
 #endif
 }

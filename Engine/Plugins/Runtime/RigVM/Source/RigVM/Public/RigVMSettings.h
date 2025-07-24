@@ -28,6 +28,11 @@ public:
 	
 #if WITH_EDITORONLY_DATA
 
+	// with this checked similar nodes in the graph will be highlighted.
+	// this highlighting can then also be used to functionize items
+	UPROPERTY(EditAnywhere, config, Category = Interaction)
+	bool bHighlightSimilarNodes;
+
 	// When this is checked mutable nodes (nodes with an execute pin)
 	// will be hooked up automatically.
 	UPROPERTY(EditAnywhere, config, Category = Interaction)

@@ -11,6 +11,10 @@
 #include "RigVMTypeUtils.h"
 #include "RigVMModel/RigVMClient.h"
 
+#if WITH_EDITOR
+#include "RigVMSettings.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraph)
 
 URigVMGraph::URigVMGraph()
@@ -18,6 +22,7 @@ URigVMGraph::URigVMGraph()
 , RuntimeAST(nullptr)
 , bEditable(true)
 , SchemaClass(nullptr)
+, bSectionsEnabled(false)
 {
 	SetExecuteContextStruct(FRigVMExecuteContext::StaticStruct());
 }
@@ -298,6 +303,18 @@ const TArray<FName>& URigVMGraph::GetSelectNodes() const
 	return SelectedNodes;
 }
 
+bool URigVMGraph::IsNodeHighlighted(const FName& InNodeName) const
+{
+	for (const FRigVMGraphSection& MatchingSection : SectionsMatchingTheSelection)
+	{
+		if (MatchingSection.ContainsNode(InNodeName))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool URigVMGraph::IsTopLevelGraph() const
 {
 	if (GetOuter()->IsA<URigVMLibraryNode>())
@@ -450,6 +467,48 @@ UScriptStruct* URigVMGraph::GetExecuteContextStruct() const
 	return nullptr;
 }
 
+TArray<FRigVMGraphSection> URigVMGraph::GetMatchingSections(const FRigVMGraphSection& InSection) const
+{
+	TArray<FRigVMGraphSection> Matches;
+	for (const FRigVMGraphSection& Match : SectionsMatchingTheSelection)
+	{
+		if (Match.Hash == InSection.Hash)
+		{
+			Matches.Add(Match);
+		}
+	}
+	return Matches;
+}
+
+void URigVMGraph::UpdateSections(bool bForce)
+{
+	SelectedSections.Reset();
+	SectionsMatchingTheSelection.Reset();
+
+	if (SelectedNodes.IsEmpty())
+	{
+		return;
+	}
+
+	if (!AreSectionsEnabled() && !bForce)
+	{
+		return;
+	}
+
+	SelectedSections = FRigVMGraphSection::GetSectionsFromSelection(this);
+	
+	TArray<URigVMNode*> AvailableNodes = Nodes;
+	AvailableNodes.RemoveAll([this]( const URigVMNode* Node) -> bool
+	{
+		return SelectedNodes.Contains(Node->GetFName()) || !FRigVMGraphSection::IsValidNode(Node);
+	});
+
+	for (const FRigVMGraphSection& SelectedSection : SelectedSections)
+	{
+		SectionsMatchingTheSelection.Append(SelectedSection.FindMatches(AvailableNodes));
+	}
+}
+
 void URigVMGraph::Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject)
 {
 	ModifiedEvent.Broadcast(InNotifType, this, InSubject);
@@ -526,6 +585,21 @@ void URigVMGraph::PreSave(FObjectPreSaveContext SaveContext)
 
 	// save the structure hash along side this graph
 	LastStructureHash = GetStructureHash();
+}
+
+bool URigVMGraph::AreSectionsEnabled() const
+{
+#if WITH_EDITOR
+	if (const IRigVMClientHost* ClientHost = GetImplementingOuter<IRigVMClientHost>())
+	{
+		const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(ClientHost->GetRigVMEditorSettingsClass());
+		if (Settings && Settings->bHighlightSimilarNodes)
+		{
+			return true;
+		}
+	}
+#endif
+	return bSectionsEnabled;
 }
 
 bool URigVMGraph::IsNameAvailable(const FString& InName) const

@@ -1533,6 +1533,7 @@ protected:
 
 	UE_API IRigVMClientHost* GetClientHost_Internal(const URigVMGraph* InGraph) const;
 	UE_API URigVMPin* CreatePinFromPinInfo(const FRigVMRegistry& InRegistry, const FRigVMPinInfoArray& InPreviousPinInfos, const FRigVMPinInfo& InPinInfo, const FString& InPinPath, UObject* InOuter);
+	void UpdateGraphSectionsIfRequired();
 
 	// backwards compatibility code
 	UE_API FRigVMClientPatchResult PatchRerouteNodesOnLoad();
@@ -1686,6 +1687,8 @@ private:
 
 	bool bEnableSchemaRemoveNodeCheck;
 
+	int32 UpdateGraphSectionsBracket;
+
 	friend class URigVMGraph;
 	friend class URigVMPin;
 	friend class URigVMActionStack;
@@ -1708,6 +1711,7 @@ private:
 	friend struct FRigVMActionWrapper;
 	friend class URigVMSchema;
 	friend class URigVMEdGraphFunctionRefNodeSpawner;
+	friend class FRigVMControllerGraphSectionsScope;
 };
 
 class FRigVMControllerNotifGuard
@@ -1788,6 +1792,31 @@ public:
 	/** The commonly used types for a template node */
 	UPROPERTY()
 	TMap<FName,FRigVMController_CommonTypePerTemplate> TemplateDefaultTypes;
+};
+
+class FRigVMControllerGraphSectionsScope
+{
+public:
+	FRigVMControllerGraphSectionsScope(URigVMController* InController)
+	: Controller(InController)
+	{
+		if (Controller)
+		{
+			Controller->UpdateGraphSectionsBracket++;
+		}
+	}
+
+	~FRigVMControllerGraphSectionsScope()
+	{
+		if (Controller)
+		{
+			Controller->UpdateGraphSectionsBracket--;
+		}
+	}
+
+private:
+
+	URigVMController* Controller;
 };
 
 #undef UE_API

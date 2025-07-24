@@ -734,10 +734,18 @@ void URigVMNode::IncrementVersion()
 
 bool URigVMNode::IsSelected() const
 {
-	URigVMGraph* Graph = GetGraph();
-	if (Graph)
+	if (const URigVMGraph* Graph = GetGraph())
 	{
 		return Graph->IsNodeSelected(GetFName());
+	}
+	return false;
+}
+
+bool URigVMNode::IsHighlighted() const
+{
+	if (const URigVMGraph* Graph = GetGraph())
+	{
+		return Graph->IsNodeHighlighted(GetFName());
 	}
 	return false;
 }

@@ -238,7 +238,6 @@ public:
 
 protected:
 
-	UE_API FLinearColor GetNodeProfilingColor() const;
 	UE_API FLinearColor GetNodeOpacityColor() const;
 
 	/** Helper function for AllocateDefaultPins */
@@ -286,15 +285,18 @@ private:
 
 	UE_API TArray<URigVMPin*>& PinListForPin(const URigVMPin* InModelPin);
 
-#if WITH_EDITOR
-	UE_API void UpdateProfilingSettings();
-#endif
-	
 	FLinearColor CachedTitleColor;
 	FLinearColor CachedNodeColor;
 
 #if WITH_EDITOR
-	bool bEnableProfiling;
+	UE_API void UpdateVisualSettings();
+	
+	TOptional<bool> bIsHighlighted;
+	TOptional<FLinearColor> ProfilingColor;
+	TOptional<FLinearColor> HighlightingColor;
+	TOptional<bool> bEnableProfiling;
+	mutable TOptional<double> MicroSeconds;
+	mutable TArray<double> MicroSecondsFrames;
 #endif
 
 	TArray<URigVMPin*> ExecutePins;
@@ -316,8 +318,6 @@ private:
 
 	mutable const FRigVMTemplate* CachedTemplate;
 	mutable TOptional<bool> DrawAsCompactNodeCache;
-	mutable double MicroSeconds;
-	mutable TArray<double> MicroSecondsFrames;
 	FSimpleDelegate RequestRenameDelegate;
 	mutable bool bRenameIsPending;
 

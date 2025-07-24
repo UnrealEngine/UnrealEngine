@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigVMNode.h"
+#include "RigVMGraphSection.h"
 #include "RigVMLink.h"
 #include "RigVMNotifications.h"
 #include "Nodes/RigVMVariableNode.h"
@@ -17,6 +17,7 @@
 
 class URigVMFunctionLibrary;
 struct FRigVMClient;
+
 
 /**
  * The Graph represents a Function definition
@@ -121,6 +122,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API const TArray<FName>& GetSelectNodes() const;
 
+	// Returns true if a node matches the currently selected subset
+	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
+	UE_API bool IsNodeHighlighted(const FName& InNodeName) const;
+
 	// Returns true if this graph is the top level graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API bool IsTopLevelGraph() const;
@@ -179,6 +184,12 @@ public:
 
 	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
+   	UE_API bool AreSectionsEnabled() const;
+	UE_API const TArray<FRigVMGraphSection>& GetSelectedSections() const { return SelectedSections; }
+	UE_API const TArray<FRigVMGraphSection>& GetSectionsMatchingTheSelection() const { return SectionsMatchingTheSelection; }
+	UE_API TArray<FRigVMGraphSection> GetMatchingSections(const FRigVMGraphSection& InSection) const;
+	UE_API void UpdateSections(bool bForce = false);
+
 private:
 
 	FRigVMGraphModifiedEvent ModifiedEvent;
@@ -221,6 +232,15 @@ private:
 
 	UPROPERTY()
 	TSubclassOf<URigVMSchema> SchemaClass;
+
+	UPROPERTY(transient)
+	bool bSectionsEnabled;
+
+	UPROPERTY(transient)
+	TArray<FRigVMGraphSection> SelectedSections;
+
+	UPROPERTY(transient)
+	TArray<FRigVMGraphSection> SectionsMatchingTheSelection;
 
 	UE_API bool IsNameAvailable(const FString& InName) const;
 

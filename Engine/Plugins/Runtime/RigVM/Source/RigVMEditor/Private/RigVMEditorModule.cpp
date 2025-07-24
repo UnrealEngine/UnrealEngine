@@ -1068,7 +1068,7 @@ void FRigVMEditorModule::GetNodeTemplatesContextMenuActions(IRigVMClientHost* Ri
 void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost* RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const
 {
 	URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(RigVMClientHost);
-	const URigVMGraph* Model = ModelNode->GetGraph();
+	URigVMGraph* Model = ModelNode->GetGraph();
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
 	FToolMenuSection& OrganizationSection = Menu->AddSection("RigVMEditorContextMenuOrganization", LOCTEXT("OrganizationHeader", "Organization"));
@@ -1125,6 +1125,37 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 			}
 		})
 	));
+
+	if (Model->AreSectionsEnabled() && !Model->GetSectionsMatchingTheSelection().IsEmpty())
+	{
+		OrganizationSection.AddMenuEntry(
+			"Collapse to Function (All Matches)",
+			LOCTEXT("CollapseNodesToFunctionAllMatches", "Collapse to Function (All Matches)"),
+			LOCTEXT("CollapseNodesToFunctionAllMatches_Tooltip", "Turns the selected nodes into a new Function while refactoring all matches"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Model, Controller]() {
+				// todo: this is doing the same thing as collapse to function right now
+				TArray<FName> Nodes = Model->GetSelectNodes();
+				Controller->OpenUndoBracket(TEXT("Collapse to Function"));
+				URigVMCollapseNode* CollapseNode = Controller->CollapseNodes(Nodes, TEXT("New Function"), true, true);
+				if(CollapseNode)
+				{
+					if (Controller->PromoteCollapseNodeToFunctionReferenceNode(CollapseNode->GetFName(), true, true).IsNone())
+					{
+						Controller->CancelUndoBracket();
+					}
+					else
+					{
+						Controller->CloseUndoBracket();
+					}
+				}
+				else
+				{
+					Controller->CancelUndoBracket();
+				}
+			})
+		));
+	}
 
 	if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(ModelNode))
 	{
@@ -1196,73 +1227,50 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 		));
 	}
 
+	if (!Model->AreSectionsEnabled())
+	{
+		OrganizationSection.AddMenuEntry(
+			"Highlight Occurrences",
+			LOCTEXT("HighlightOccurrences", "Highlight Occurrences"),
+			LOCTEXT("HighlightOccurrences_Tooltip", "Highlights all occurrences of the selected section in this graph"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Model]() {
+				Model->UpdateSections(true /* force */);
+			})
+		));
+	}
+
 	OrganizationSection.AddMenuEntry(
-		"Select Similar Nodes",
-		LOCTEXT("SelectSimilarNodes", "Select Similar Nodes"),
-		LOCTEXT("SelectSimilarNodes_Tooltip", "Selects all matching nodes to the selection in this graph"),
+		"Select Occurrences",
+		LOCTEXT("SelectOccurrences", "Select Occurrences"),
+		LOCTEXT("SelectOccurrences_Tooltip", "Selects all occurrences of the selected sections in this graph"),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([Model, Controller]() {
-			TArray<FName> Nodes = Model->GetSelectNodes();
 
-			TArray<const FRigVMFunction*> RigVMFunctions;
-			TArray<FRigVMGraphFunctionIdentifier> FunctionIdentifiers;
-
-			for(const FName& NodeName : Nodes)
-			{
-				const URigVMNode* Node = Model->FindNodeByName(NodeName);
-				if(Node == nullptr)
-				{
-					continue;
-				}
-
-				if(const URigVMFunctionReferenceNode* FunctionRefNode = Cast<URigVMFunctionReferenceNode>(Node))
-				{
-					const FRigVMGraphFunctionIdentifier Identifier = FunctionRefNode->GetFunctionIdentifier();
-					if(Identifier.IsValid())
-					{
-						FunctionIdentifiers.AddUnique(Identifier);
-					}
-				}
-				else if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node))
-				{
-					if(const FRigVMFunction* Function = TemplateNode->GetResolvedFunction())
-					{
-						RigVMFunctions.AddUnique(Function);
-					}
-				}
-			}
-
-			if(RigVMFunctions.IsEmpty() && FunctionIdentifiers.IsEmpty())
+			const TArray<FName>& SelectedNodes = Model->GetSelectNodes();
+			if (SelectedNodes.IsEmpty())
 			{
 				return;
 			}
-			
-			TArray<FName> SimilarNodes;
-			SimilarNodes.Append(Nodes);
 
-			for(const URigVMNode* Node : Model->GetNodes())
+			const TArray<FRigVMGraphSection> SelectedSections = FRigVMGraphSection::GetSectionsFromSelection(Model);
+			TArray<FRigVMGraphSection> AllSections = SelectedSections;
+
+			TArray<URigVMNode*> AvailableNodes = Model->GetNodes();
+			AvailableNodes.RemoveAll([SelectedNodes]( const URigVMNode* Node) -> bool
 			{
-				if(const URigVMFunctionReferenceNode* FunctionRefNode = Cast<URigVMFunctionReferenceNode>(Node))
-				{
-					const FRigVMGraphFunctionIdentifier Identifier = FunctionRefNode->GetFunctionIdentifier();
-					if(Identifier.IsValid())
-					{
-						if(FunctionIdentifiers.Contains(Identifier))
-						{
-							SimilarNodes.AddUnique(Node->GetFName());
-						}
-					}
-				}
-				else if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node))
-				{
-					if(const FRigVMFunction* Function = TemplateNode->GetResolvedFunction())
-					{
-						if(RigVMFunctions.Contains(Function))
-						{
-							SimilarNodes.AddUnique(Node->GetFName());
-						}
-					}
-				}
+				return SelectedNodes.Contains(Node->GetFName());
+			});
+
+			for (const FRigVMGraphSection& SelectedSection : SelectedSections)
+			{
+				AllSections.Append(SelectedSection.FindMatches(AvailableNodes));
+			}
+
+			TArray<FName> SimilarNodes;
+			for (const FRigVMGraphSection& Section : AllSections)
+			{
+				SimilarNodes.Append(Section.Nodes);
 			}
 
 			Controller->SetNodeSelection(SimilarNodes, true);
@@ -1322,26 +1330,6 @@ void FRigVMEditorModule::GetNodeVariantContextMenuActions(IRigVMClientHost* RigV
 				FUIAction(FExecuteAction::CreateLambda([Model, Controller]() {
 					TArray<FName> Nodes = Model->GetSelectNodes();
 					Controller->UpgradeNodes(Nodes, true, true);
-				})
-			));
-
-			VariantSection.AddMenuEntry(
-				"Upgrade Nodes All Occurences",
-				LOCTEXT("UpgradeNodesAllOccurences", "Upgrade Nodes (All Occurences)"),
-				LOCTEXT("UpgradeNodesAllOccurences_Tooltip", "Upgrades all occurences of selected outdated nodes to their current implementation"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([RigVMClientHost, Model]() {
-					if(FRigVMClient* Client = RigVMClientHost->GetRigVMClient())
-					{
-						TArray<FName> NodeNames = Model->GetSelectNodes();
-						TArray<URigVMNode*> Nodes;
-						Nodes.Reserve(NodeNames.Num());
-						for(const FName& NodeName : NodeNames)
-						{
-							Nodes.Add(Model->FindNodeByName(NodeName));
-						}
-						Client->UpgradeAllOccurencesOfNodes(Nodes, Model->GetOutermost(), true);
-					}
 				})
 			));
 		}

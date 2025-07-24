@@ -649,9 +649,10 @@ FSlateColor SGraphNode::GetNodeBodyColor() const
 	return ReturnBodyColor;
 }
 
-const FSlateBrush *  SGraphNode::GetNodeBodyBrush() const
+const FSlateBrush* SGraphNode::GetNodeBodyBrush() const
 {
-	return FAppStyle::GetBrush("Graph.Node.Body");
+	static const FSlateBrush* Brush = FAppStyle::GetBrush("Graph.Node.Body");
+	return Brush;
 }
 
 FSlateColor SGraphNode::GetNodeTitleIconColor() const
@@ -1017,7 +1018,7 @@ void SGraphNode::UpdateGraphNode()
 				.Padding(Settings->GetNonPinNodeBodyPadding())
 				[
 					SNew(SImage)
-					.Image(GetNodeBodyBrush())
+					.Image(this, &SGraphNode::GetNodeBodyBrush)
 					.ColorAndOpacity(this, &SGraphNode::GetNodeBodyColor)
 				]
 				+SOverlay::Slot()

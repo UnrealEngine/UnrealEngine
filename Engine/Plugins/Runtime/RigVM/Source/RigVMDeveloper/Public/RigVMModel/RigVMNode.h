@@ -209,6 +209,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API bool IsSelected() const;
 
+	// Returns true if this Node should be highlighted
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	UE_API bool IsHighlighted() const;
+
 	// Returns true if this is an injected node.
 	// Injected nodes are managed by pins are are not visible to the user.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)

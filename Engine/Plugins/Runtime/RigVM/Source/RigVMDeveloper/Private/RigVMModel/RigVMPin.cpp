@@ -647,13 +647,10 @@ void URigVMPin::IncrementVersion(bool bAffectParentPin, bool bAffectSubPins)
 	if(IsRootPin())
 	{
 		// pin changes may affect the event name on a node
-		// so we need to invalidate the node as well.
+		// or the highlight state
 		if(URigVMNode* Node = GetNode())
 		{
-			if(Node->IsEvent())
-			{
-				Node->IncrementVersion();
-			}
+			Node->IncrementVersion();
 		}
 	}
 }

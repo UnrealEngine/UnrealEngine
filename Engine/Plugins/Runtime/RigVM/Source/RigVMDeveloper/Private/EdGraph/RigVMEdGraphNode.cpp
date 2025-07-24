@@ -50,17 +50,15 @@ URigVMEdGraphNode::URigVMEdGraphNode()
 , CachedTitleColor(FLinearColor(0.f, 0.f, 0.f, 0.f))
 , CachedNodeColor(FLinearColor(0.f, 0.f, 0.f, 0.f))
 #if WITH_EDITOR
-, bEnableProfiling(false)
 #endif
 , CachedTemplate(nullptr)
-, MicroSeconds(0)
 , bRenameIsPending(false)
 {
 	bHasCompilerMessage = false;
 	ErrorType = (int32)EMessageSeverity::Info + 1;
 	
 #if WITH_EDITOR
-	UpdateProfilingSettings();
+	UpdateVisualSettings();
 #endif
 }
 
@@ -223,7 +221,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 	}
 
 #if WITH_EDITOR
-	UpdateProfilingSettings();
+	UpdateVisualSettings();
 #endif
 
 	// Clear previously set messages
@@ -1534,59 +1532,6 @@ bool URigVMEdGraphNode::CategoryPinRemoved_Internal(const FString& InCategory)
 	return bResult;
 }
 
-FLinearColor URigVMEdGraphNode::GetNodeProfilingColor() const
-{
-#if WITH_EDITOR
-	if(bEnableProfiling)
-	{
-		if(URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
-		{
-			if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
-			{
-				if(const URigVMNode* ModelNode = GetModelNode())
-				{
-					const double CurrentMicroSeconds = ModelNode->GetInstructionMicroSeconds(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
-					MicroSeconds = Blueprint->RigGraphDisplaySettings.AggregateAverage(MicroSecondsFrames, MicroSeconds, CurrentMicroSeconds);
-					if(MicroSeconds >= 0.0)
-					{
-						if(Blueprint->RigGraphDisplaySettings.bAutoDetermineRange)
-						{
-							if(CurrentMicroSeconds < Blueprint->RigGraphDisplaySettings.MinMicroSeconds)
-							{
-								Blueprint->RigGraphDisplaySettings.MinMicroSeconds = CurrentMicroSeconds;
-							}
-							if(CurrentMicroSeconds > Blueprint->RigGraphDisplaySettings.MaxMicroSeconds)
-							{
-								Blueprint->RigGraphDisplaySettings.MaxMicroSeconds = CurrentMicroSeconds;
-							}
-						}
-							
-						const double MinMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMinMicroSeconds;
-						const double MaxMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMaxMicroSeconds;
-						if(MaxMicroSeconds <= MinMicroSeconds)
-						{
-							return FLinearColor::Black;
-						}
-			
-						const FLinearColor& MinColor = Blueprint->RigGraphDisplaySettings.MinDurationColor;
-						const FLinearColor& MaxColor = Blueprint->RigGraphDisplaySettings.MaxDurationColor;
-
-						const double T = (MicroSeconds - MinMicroSeconds) / (MaxMicroSeconds - MinMicroSeconds);
-						return FMath::Lerp<FLinearColor>(MinColor, MaxColor, (float)T);
-					}
-				}
-			}
-		}
-	}
-	else
-	{
-		MicroSeconds = 0;
-		MicroSecondsFrames.Reset();
-	}
-#endif
-	return FLinearColor::Black;
-}
-
 void URigVMEdGraphNode::UpdatePinLists()
 {
 	ExecutePins.Reset();
@@ -1720,12 +1665,15 @@ FLinearColor URigVMEdGraphNode::GetNodeTitleColor() const
 FLinearColor URigVMEdGraphNode::GetNodeBodyTintColor() const
 {
 #if WITH_EDITOR
-	if(bEnableProfiling)
+	if(ProfilingColor.IsSet())
 	{
-		return GetNodeProfilingColor();
+		return ProfilingColor.GetValue();
+	}
+	if (HighlightingColor.IsSet())
+	{
+		return HighlightingColor.GetValue();
 	}
 #endif
-	
 	return CachedNodeColor * GetNodeOpacityColor();
 }
 
@@ -2319,18 +2267,74 @@ TArray<URigVMPin*>& URigVMEdGraphNode::PinListForPin(const URigVMPin* InModelPin
 }
 
 #if WITH_EDITOR
-void URigVMEdGraphNode::UpdateProfilingSettings()
-{
-	bEnableProfiling = false;
-	MicroSeconds = 0;
-	MicroSecondsFrames.Reset();
 
+void URigVMEdGraphNode::UpdateVisualSettings()
+{
+	bIsHighlighted.Reset();
+	ProfilingColor.Reset();
+	HighlightingColor.Reset();
+	bEnableProfiling.Reset();
+	
 	if(const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
 		if(const URigVMBlueprint* RigBlueprint = RigGraph->GetBlueprint())
 		{
 			bEnableProfiling = RigBlueprint->VMRuntimeSettings.bEnableProfiling;
+			if (bEnableProfiling.Get(false))
+			{
+				if(URigVMBlueprint* Blueprint = GetTypedOuter<URigVMBlueprint>())
+				{
+					if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
+					{
+						if(const URigVMNode* ModelNode = GetModelNode())
+						{
+							const double CurrentMicroSeconds = ModelNode->GetInstructionMicroSeconds(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
+							MicroSeconds = Blueprint->RigGraphDisplaySettings.AggregateAverage(MicroSecondsFrames, MicroSeconds.Get(0), CurrentMicroSeconds);
+							if(MicroSeconds.GetValue() >= 0.0)
+							{
+								if(Blueprint->RigGraphDisplaySettings.bAutoDetermineRange)
+								{
+									if(CurrentMicroSeconds < Blueprint->RigGraphDisplaySettings.MinMicroSeconds)
+									{
+										Blueprint->RigGraphDisplaySettings.MinMicroSeconds = CurrentMicroSeconds;
+									}
+									if(CurrentMicroSeconds > Blueprint->RigGraphDisplaySettings.MaxMicroSeconds)
+									{
+										Blueprint->RigGraphDisplaySettings.MaxMicroSeconds = CurrentMicroSeconds;
+									}
+								}
+							
+								const double MinMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMinMicroSeconds;
+								const double MaxMicroSeconds = Blueprint->RigGraphDisplaySettings.LastMaxMicroSeconds;
+								if(MaxMicroSeconds > MinMicroSeconds)
+								{
+									const FLinearColor& MinColor = Blueprint->RigGraphDisplaySettings.MinDurationColor;
+									const FLinearColor& MaxColor = Blueprint->RigGraphDisplaySettings.MaxDurationColor;
+
+									const double T = (MicroSeconds.GetValue() - MinMicroSeconds) / (MaxMicroSeconds - MinMicroSeconds);
+									ProfilingColor = FMath::Lerp<FLinearColor>(MinColor, MaxColor, (float)T);
+								}
+							}
+						}
+					}
+				}
+			}
 		}
+	}
+
+	if (!bEnableProfiling.Get(false))
+	{
+		MicroSeconds.Reset();
+		MicroSecondsFrames.Reset();
+	}
+
+	if (const URigVMNode* ModelNode = GetModelNode())
+	{
+		bIsHighlighted = ModelNode->IsHighlighted();
+	}
+	if (bIsHighlighted.Get(false))
+	{
+		HighlightingColor = FSlateColor(EStyleColor::Highlight).GetSpecifiedColor();
 	}
 }
 

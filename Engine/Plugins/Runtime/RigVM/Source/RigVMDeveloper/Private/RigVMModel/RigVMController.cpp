@@ -35,6 +35,7 @@
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMBranchNode.h"
 #include "RigVMModel/Nodes/RigVMArrayNode.h"
+#include "RigVMModel/RigVMGraphSection.h"
 #include "RigVMCore/RigVMObjectArchive.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "ScopedTransaction.h"
@@ -106,6 +107,7 @@ URigVMController::URigVMController()
 	, bRegisterTemplateNodeUsage(true)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
+	, UpdateGraphSectionsBracket(0)
 {
 	SetActionStack(URigVMActionStack::GetDisabledActionStack());
 }
@@ -128,6 +130,7 @@ URigVMController::URigVMController(const FObjectInitializer& ObjectInitializer)
 	, bRegisterTemplateNodeUsage(true)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
+	, UpdateGraphSectionsBracket(0)
 {
 	SetActionStack(URigVMActionStack::GetDisabledActionStack());
 }
@@ -7401,6 +7404,8 @@ bool URigVMController::SetNodeSelection(const TArray<FName>& InNodeNames, bool b
 		return false;
 	}
 
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
+
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
@@ -7458,6 +7463,8 @@ bool URigVMController::SetNodeSelection(const TArray<FName>& InNodeNames, bool b
 
 	if (bSelectionChanged)
 	{
+		UpdateGraphSectionsIfRequired();
+		
 		Notify(ERigVMGraphNotifType::NodeSelectionChanged, nullptr);
 	}
 
@@ -12400,6 +12407,8 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 		return false;
 	}
 
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
+
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
@@ -12702,6 +12711,10 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 	Graph->Links.Add(Link);
 	OutputPin->Links.Add(Link);
 	InputPin->Links.Add(Link);
+	OutputPin->IncrementVersion();
+	InputPin->IncrementVersion();
+
+	UpdateGraphSectionsIfRequired();
 
 	if (!bSuspendNotifications)
 	{
@@ -12848,6 +12861,8 @@ bool URigVMController::BreakLink(const FString& InOutputPinPath, const FString& 
 		return false;
 	}
 
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
+
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
@@ -12901,6 +12916,7 @@ bool URigVMController::BreakLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool
 		if (Link->GetSourcePin() == OutputPin && Link->GetTargetPin() == InputPin)
 		{
 			FRigVMControllerCompileBracketScope CompileScope(this);
+			FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
 			FRigVMBreakLinkAction Action;
 			if (bSetupUndoRedo)
 			{
@@ -12950,6 +12966,7 @@ bool URigVMController::BreakAllLinks(const FString& InPinPath, bool bAsInput, bo
 		return false;
 	}
 
+
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
@@ -12991,6 +13008,8 @@ bool URigVMController::BreakAllLinks(URigVMPin* Pin, bool bAsInput, bool bSetupU
 	{
 		return false;
 	}
+
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
 	
 	FRigVMControllerCompileBracketScope CompileScope(this);
 	FRigVMBaseAction Action(this);
@@ -13033,6 +13052,11 @@ bool URigVMController::BreakAllLinks(URigVMPin* Pin, bool bAsInput, bool bSetupU
 		{
 			GetActionStack()->CancelAction(Action);
 		}
+	}
+
+	if (LinksBroken > 0)
+	{
+		UpdateGraphSectionsIfRequired();
 	}
 
 	return LinksBroken > 0;
@@ -19753,6 +19777,21 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 	return Pin;
 }
 
+void URigVMController::UpdateGraphSectionsIfRequired()
+{
+	if (UpdateGraphSectionsBracket > 1)
+	{
+		return;
+	}
+	
+	URigVMGraph* Graph = GetGraph();
+	if (Graph == nullptr)
+	{
+		return;
+	}
+	Graph->UpdateSections();
+}
+
 void URigVMController::ReportInfo(const FString& InMessage) const
 {
 	if (URigVMGraph* Graph = GetGraph())
@@ -20097,6 +20136,8 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 		return true;
 	}
 
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
+
 	FRigVMTemplate* Template = const_cast<FRigVMTemplate*>(InNode->GetTemplate());
 	const FRigVMDispatchFactory* Factory = Template->GetDispatchFactory();
 	
@@ -20376,6 +20417,8 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 		CloseUndoBracket();
 	}
 
+	UpdateGraphSectionsIfRequired();
+
 	return true;
 }
 
@@ -20486,6 +20529,8 @@ bool URigVMController::ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTy
 		return false;
 	}
 
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
+
 	URigVMPin* RootPin = InPin;
 	TRigVMTypeIndex Type = InTypeIndex;	
 	while (RootPin->IsArrayElement())
@@ -20552,6 +20597,8 @@ bool URigVMController::ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTy
 	{
 		GetActionStack()->EndAction(Action);
 	}
+
+	UpdateGraphSectionsIfRequired();
 	
 	return true;
 
@@ -21058,6 +21105,8 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, const FString& InCPPType,
 	{
 		return false;
 	}
+
+	FRigVMControllerGraphSectionsScope GraphSectionsScope(this);
 
 	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InCPPTypeObjectPath.ToString());
 

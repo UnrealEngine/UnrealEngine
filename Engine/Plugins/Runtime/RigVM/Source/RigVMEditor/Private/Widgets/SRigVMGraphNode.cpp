@@ -653,14 +653,18 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 
 const FSlateBrush * SRigVMGraphNode::GetNodeBodyBrush() const
 {
-	if(URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(GetNodeObj()))
+	static const FSlateBrush* Brush = FAppStyle::GetBrush("Graph.Node.Body");
+	static const FSlateBrush* TintedBrush = FAppStyle::GetBrush("Graph.Node.TintedBody");
+	
+	if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(GetNodeObj()))
 	{
-		if(RigNode->bEnableProfiling)
+		if(RigNode->ProfilingColor.IsSet() ||
+			RigNode->HighlightingColor.IsSet())
 		{
-			return FAppStyle::GetBrush("Graph.Node.TintedBody");
+			return TintedBrush;
 		}
 	}
-	return FAppStyle::GetBrush("Graph.Node.Body");
+	return Brush;
 }
 
 FReply SRigVMGraphNode::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -1192,6 +1196,11 @@ void SRigVMGraphNode::Tick(const FGeometry& AllottedGeometry, const double InCur
 			PinToDelete->MarkAsGarbage();
 		}
 		PinsToDelete.Reset();
+
+		if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
+		{
+			RigVMEdGraphNode->UpdateVisualSettings();
+		}
 	}
 
 	if((!UseLowDetailNodeContent()) && (LeftNodeBox != nullptr))
@@ -1413,7 +1422,7 @@ FText SRigVMGraphNode::GetInstructionDurationText() const
 		{
 			if(const URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
 			{
-				const double MicroSeconds = RigGraphNode->MicroSeconds;
+				const double MicroSeconds = RigGraphNode->MicroSeconds.Get(0);
 				if(MicroSeconds >= 0)
 				{
 					if (const SGraphPanel* MyOwnerPanel = GetOwnerPanel().Get())
@@ -1426,7 +1435,7 @@ FText SRigVMGraphNode::GetInstructionDurationText() const
 							{
 								if(const URigVMEdGraphNode* SelectedRigGraphNode = Cast<URigVMEdGraphNode>(SelectedNode))
 								{
-									OverallMicroSeconds += SelectedRigGraphNode->MicroSeconds;
+									OverallMicroSeconds += SelectedRigGraphNode->MicroSeconds.Get(0);
 								}
 							}
 							
