@@ -299,6 +299,20 @@ void FValidatorBase::ValidationFinished(const bool bHasPassed)
 bool FValidatorBase::EvaluateTagSkip()
 {
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	if (Definition->SkipForbiddenFiles.Num() > 0)
+	{
+		for (const FString& File : Definition->SkipForbiddenFiles)
+		{
+			for (const FSourceControlStateRef& SCCFile : ChangelistService->GetFilesInCL())
+			{
+				if (FPaths::GetCleanFilename(SCCFile->GetFilename()).Contains(File))
+				{
+					return false;
+				}
+			}
+		}
+	}
+
 	if(Definition->SkipForbiddenTags.Num() > 0)
 	{
 		for(const FString& Tag : Definition->SkipForbiddenTags)
