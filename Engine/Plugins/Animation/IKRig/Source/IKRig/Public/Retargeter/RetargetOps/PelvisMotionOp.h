@@ -24,6 +24,24 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	/** The Pelvis bone on the target skeleton to copy motion TO. */
 	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
 	FBoneReference TargetPelvisBone;
+
+
+	/** Range 0 to 1. Default is 0. Set to a value of 1 to turn the pelvis floor constraint ON.
+	 * When ON, the floor constraint will adjust the vertical Pelvis motion separately according to the following rules:
+	 * 1. When the source pelvis is LOWER than the ref pose, the target pelvis will be lowered proportional to their relative crotch heights.
+	 * 2. When the source pelvis is HIGHER than the ref pose, the target pelvis will be raised an identical amount while maintaining any vertical offset in the ref pose.*/
+	UPROPERTY(EditAnywhere, Category=FloorConstraint, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double FloorConstraintWeight = 0.0f;
+	
+	/** A negative vertical offset in cm relative to the Pelvis bone of the SOURCE.
+	 * NOTE: Adjust this until the green dot is located roughly at the crotch of the character. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
+	double SourceCrotchOffset = 0.0f;
+
+	/** A negative vertical offset in cm relative to the Pelvis bone of the TARGET.
+	 * NOTE: Adjust this until the green dot is located roughly at the crotch of the character. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
+	double TargetCrotchOffset = 0.0f;
 	
 	/** Range 0 to 1. Default 1. Blends the amount of retargeted pelvis rotation to apply.
 	*  At 0 the pelvis is left at the rotation from the retarget pose.

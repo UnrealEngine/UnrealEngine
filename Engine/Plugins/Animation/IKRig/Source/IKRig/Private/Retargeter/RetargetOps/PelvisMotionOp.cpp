@@ -158,6 +158,7 @@ bool FIKRetargetPelvisMotionOp::InitializeSource(
 	// record initial root data
 	const FTransform InitialTransform = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose()[Source.BoneIndex]; 
 	float InitialHeight = static_cast<float>(InitialTransform.GetTranslation().Z);
+	Source.InitialPosition = InitialTransform.GetLocation();
 	Source.InitialRotation = InitialTransform.GetRotation();
 
 	// ensure root height is not at origin, this happens if user sets root to ACTUAL skeleton root and not pelvis
@@ -276,11 +277,34 @@ void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
 	FVector Position;
 	{
 		// generate basic pelvis position by scaling the normalized position by root height
-		const FVector RetargetedPosition = Source.CurrentPositionNormalized * Target.InitialHeight;
+		FVector RetargetedPosition = Source.CurrentPositionNormalized * Target.InitialHeight;
+		Position = RetargetedPosition;
+
+		// apply crotch-to-floor constraint
+		if (!FMath::IsNearlyZero(Settings.FloorConstraintWeight))
+		{
+			if (Source.CurrentPosition.Z <= Source.InitialPosition.Z)
+			{
+				const float SourceInitialCrotchHeight = Source.InitialPosition.Z - Settings.SourceCrotchOffset;
+				const float SourceCurrentCrotchHeight = Source.CurrentPosition.Z - Settings.SourceCrotchOffset;
+				const float SourceCrotchHeightPercent = SourceCurrentCrotchHeight * (1.0f / FMath::Max(1.0f, SourceInitialCrotchHeight));
+				const float TargetInitialCrotchHeight = Target.InitialPosition.Z - Settings.TargetCrotchOffset;
+				const float TargetCurrentCrotchHeight = TargetInitialCrotchHeight * SourceCrotchHeightPercent;
+				const float ConstrainedHeight = TargetCurrentCrotchHeight + Settings.TargetCrotchOffset; 
+				RetargetedPosition.Z = Position.Z = FMath::Lerp(Position.Z, ConstrainedHeight, Settings.FloorConstraintWeight);
+			}
+			else
+			{
+				const float InitialSourceTargetDelta = Target.InitialPosition.Z - Source.InitialPosition.Z;
+				const float ConstrainedHeight = Source.CurrentPosition.Z + InitialSourceTargetDelta;
+				RetargetedPosition.Z = Position.Z = FMath::Lerp(Position.Z, ConstrainedHeight, Settings.FloorConstraintWeight);
+			}
+			
+		}
 		
 		// blend the pelvis position towards the source pelvis position
 		const FVector PerAxisAlpha = Settings.BlendToSourceTranslation * Settings.BlendToSourceTranslationWeights;
-		Position = FMath::Lerp(RetargetedPosition, Source.CurrentPosition, PerAxisAlpha);
+		Position = FMath::Lerp(Position, Source.CurrentPosition, PerAxisAlpha);
 
 		// apply vertical / horizontal scaling of motion
 		FVector ScaledRetargetedPosition = Position;
@@ -350,21 +374,42 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
-	const FTransform PelvisTransform = CurrentPelvisTransform * InComponentTransform;
-	const FVector PelvisCircleLocation = PelvisTransform.GetLocation() * FVector(1,1,0);
+	const FTransform TargetPelvis = CurrentPelvisTransform * InComponentTransform;
+	const FVector TargetFloor = TargetPelvis.GetLocation() * FVector(1,1,0);
+	const FVector TargetCrotch = TargetPelvis.GetLocation() + FVector(0,0, -Settings.TargetCrotchOffset);
+	const FVector SourceFloor = Source.CurrentPosition * FVector(1,1,0);
+	const FVector SourceCrotch = Source.CurrentPosition + FVector(0,0, -Settings.SourceCrotchOffset);
 	const FLinearColor CircleColor = InEditorState.bIsRootSelected ? InEditorState.MainColor : InEditorState.MainColor * InEditorState.NonSelected;
+	const float Thickness = static_cast<float>(Settings.DebugDrawThickness * InComponentScale);
+	const float Size = static_cast<float>(Settings.DebugDrawSize * InComponentScale);
 
 	InPDI->SetHitProxy(new HIKRetargetEditorRootProxy());
-	DrawCircle(
+
+	// floor coordinate system
+	DrawCoordinateSystem(
 		InPDI,
-		PelvisCircleLocation,
-		FVector(1, 0, 0),
-		FVector(0, 1, 0),
-		CircleColor,
-		Settings.DebugDrawSize * InComponentTransform.GetScale3D().GetMax(),
-		30,
+		TargetFloor,
+		TargetPelvis.GetRotation().Rotator(),
+		Size * 2.0f,
 		SDPG_World,
-		static_cast<float>(Settings.DebugDrawThickness * InComponentScale));
+		Thickness * 0.25f);
+	
+	// draw pelvis locations
+	InPDI->DrawPoint(Source.CurrentPosition, FLinearColor::Black, Size, SDPG_Foreground);
+	InPDI->DrawPoint(TargetPelvis.GetLocation(), FLinearColor::Black, Size, SDPG_Foreground);
+
+	// draw crotch locations
+	InPDI->DrawPoint(SourceCrotch, FLinearColor::Green, Size, SDPG_Foreground);
+	InPDI->DrawPoint(TargetCrotch, FLinearColor::Green, Size, SDPG_Foreground);
+
+	// draw pelvis-to-crotch lines
+	DrawDashedLine(InPDI,Source.CurrentPosition,SourceCrotch, FLinearColor::Black, 1.0f,SDPG_Foreground);
+	DrawDashedLine(InPDI,TargetPelvis.GetLocation(),TargetCrotch, FLinearColor::Black, 1.0f,SDPG_Foreground);
+	
+	// draw crotch-to-floor lines
+	DrawDashedLine(InPDI,SourceCrotch,SourceFloor, CircleColor, 1.0f,SDPG_Foreground);
+	DrawDashedLine(InPDI,TargetCrotch,TargetFloor, CircleColor, 1.0f,SDPG_Foreground);
+	
 	InPDI->SetHitProxy(nullptr);
 }
 #endif
