@@ -495,9 +495,24 @@ void FPCGContext::OverrideSettings()
 	SettingsWithOverride->CacheCrc();
 }
 
-bool FPCGContext::IsValueOverriden(const FName PropertyName)
+bool FPCGContext::IsValueOverriden(const TArrayView<const FName>& PropertyNameChain) const
 {
-	const FPCGSettingsOverridableParam** OverriddenParam = OverriddenParams.FindByPredicate([PropertyName](const FPCGSettingsOverridableParam* ParamToCheck)
+	if (PropertyNameChain.IsEmpty())
+	{
+		return false;
+	}
+
+	const FPCGSettingsOverridableParam* const* OverrideParam = OverriddenParams.FindByPredicate([&PropertyNameChain](const FPCGSettingsOverridableParam* ParamToCheck)
+	{
+		return ParamToCheck && ParamToCheck->PropertiesNames == PropertyNameChain;
+	});
+
+	return OverrideParam != nullptr;
+}
+
+bool FPCGContext::IsValueOverriden(const FName PropertyName) const
+{
+	const FPCGSettingsOverridableParam* const* OverriddenParam = OverriddenParams.FindByPredicate([PropertyName](const FPCGSettingsOverridableParam* ParamToCheck)
 	{
 		return ParamToCheck && !ParamToCheck->PropertiesNames.IsEmpty() && ParamToCheck->PropertiesNames[0] == PropertyName;
 	});

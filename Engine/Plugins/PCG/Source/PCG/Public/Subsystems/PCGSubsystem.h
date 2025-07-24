@@ -309,6 +309,9 @@ public:
 	/** Will gather all the components registered, and ask for cleanup. */
 	UE_API void CleanupAllPCGComponents(bool bPurge) const;
 
+	/** Notification that a Selection key needs refreshing */
+	UE_API void NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
+
 	/** Get graph warnings and errors for all nodes. */
 	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogs instead")
 	UE_API const FPCGNodeVisualLogs& GetNodeVisualLogs() const;

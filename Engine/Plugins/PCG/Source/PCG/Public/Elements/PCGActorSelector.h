@@ -4,6 +4,8 @@
 
 #include "Metadata/PCGAttributePropertySelector.h"
 
+#include "Misc/Guid.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/NameTypes.h"
 
@@ -54,6 +56,69 @@ enum class EPCGActorFilter : uint8
 };
 
 /**
+ * Base struct to extend FPCGSelectionKey to allow more fine grained and custom selection
+ */
+USTRUCT()
+struct FPCGCustomSelectionKey
+{
+public:
+	GENERATED_BODY()
+
+	FPCGCustomSelectionKey() = default;
+	virtual ~FPCGCustomSelectionKey() = default;
+		
+	bool IsMatching(const FPCGCustomSelectionKey& InSelectionKey) const
+	{
+		if (GetScriptStruct() != InSelectionKey.GetScriptStruct())
+		{
+			return false;
+		}
+
+		return IsMatchingInternal(InSelectionKey);
+	}
+
+	bool Equals(const FPCGCustomSelectionKey& InSelectionKey) const
+	{
+		if (GetScriptStruct() != InSelectionKey.GetScriptStruct())
+		{
+			return false;
+		}
+
+		return EqualsInternal(InSelectionKey);
+	}
+
+	template <typename T>
+	T* CastTo()
+	{
+		return GetScriptStruct() == T::StaticStruct() ? StaticCast<T*>(this) : nullptr;
+	}
+	
+	template <typename T>
+	const T* CastTo() const
+	{
+		return GetScriptStruct() == T::StaticStruct() ? StaticCast<const T*>(this) : nullptr;
+	}
+
+	PCG_API friend uint32 GetTypeHash(const FPCGCustomSelectionKey& In);
+	
+	virtual UScriptStruct* GetScriptStruct() const { return nullptr; }
+
+protected:
+	virtual bool IsMatchingInternal(const FPCGCustomSelectionKey&) const PURE_VIRTUAL(FPCGCustomSelectionKey::IsMatchingInternal, return false;)
+	virtual bool EqualsInternal(const FPCGCustomSelectionKey&) const PURE_VIRTUAL(FPCGCustomSelectionKey::EqualsInternal, return false;)
+	virtual uint32 GetTypeHashInternal() const PURE_VIRTUAL(FPCGCustomSelectionKey::GetTypeHashInternal, return 0;)
+};
+
+template<>
+struct TStructOpsTypeTraits<FPCGCustomSelectionKey> : public TStructOpsTypeTraitsBase2<FPCGCustomSelectionKey>
+{
+	enum
+	{
+		WithPureVirtual = true,
+	};
+};
+
+/**
 * Structure to specify a selection criteria for an object/actor
 * Object can be selected using the EPCGActorSelection::ByClass or EPCGActorSelection::ByPath
 * Actors have more options for selection with Self/Parent/Root/Original and also EPCGActorSelection::ByTag
@@ -61,6 +126,8 @@ enum class EPCGActorFilter : uint8
 USTRUCT()
 struct FPCGSelectionKey
 {
+	friend class FPCGActorAndComponentMapping;
+
 	GENERATED_BODY()
 
 	FPCGSelectionKey() = default;
@@ -75,17 +142,20 @@ struct FPCGSelectionKey
 
 	static UE_API FPCGSelectionKey CreateFromPath(const FSoftObjectPath& InObjectPath);
 	static UE_API FPCGSelectionKey CreateFromPath(FSoftObjectPath&& InObjectPath);
+	static UE_API FPCGSelectionKey CreateFromObjectPtr(const UObject* InObject);
 
 	UE_API bool operator==(const FPCGSelectionKey& InOther) const;
 
 	// Friend functions need to be explicitly exported.
 	PCG_API friend uint32 GetTypeHash(const FPCGSelectionKey& In);
 
-	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
-	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 	UE_API void SetExtraDependency(const UClass* InExtraDependency);
 	UE_API void UpdateAfterTagChange();
+
+	UE_API const UObject* GetObjectFromPath() const;
 
 	UPROPERTY()
 	EPCGActorFilter ActorFilter = EPCGActorFilter::AllWorldActors;
@@ -107,7 +177,15 @@ struct FPCGSelectionKey
 	UPROPERTY()
 	TObjectPtr<const UClass> OptionalExtraDependency = nullptr;
 
+	UPROPERTY()
+	TInstancedStruct<FPCGCustomSelectionKey> CustomKey;
+
 	// Deprecated methods
+	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
+	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
+	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
+	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+
 	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
 	UE_API bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
@@ -116,6 +194,7 @@ struct FPCGSelectionKey
 protected:
 	FString CachedTagString;
 	bool bTagContainsWildcard = false;
+	mutable const UObject* CachedObject;
 };
 
 PCG_API FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key);

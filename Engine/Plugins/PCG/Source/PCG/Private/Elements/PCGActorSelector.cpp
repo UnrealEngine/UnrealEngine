@@ -355,6 +355,14 @@ FPCGSelectionKey FPCGSelectionKey::CreateFromPath(FSoftObjectPath&& InObjectPath
 	return Key;
 }
 
+FPCGSelectionKey FPCGSelectionKey::CreateFromObjectPtr(const UObject* InObject)
+{
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(FSoftObjectPath(InObject));
+	Key.CachedObject = InObject;
+
+	return Key;
+}
+
 void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 {
 	OptionalExtraDependency = InExtraDependency;
@@ -363,12 +371,33 @@ void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 // DEPRECATED 5.6
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const
 {
-	return IsMatching(InObject, FSoftObjectPath(InObject), InComponent);
+	// This signature of IsMatching does not support custom keys
+	if (CustomKey.IsValid())
+	{
+		return false;
+	}
+
+	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InComponent);
 }
 
+// DEPRECATED 5.7
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const
 {
-	if (!InObject)
+	// This signature of IsMatching does not support custom keys
+	if (CustomKey.IsValid())
+	{
+		return false;
+	}
+
+	const FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromPath(InObjectPath);
+	SelectionKey.CachedObject = InObject;
+	return IsMatching(SelectionKey, InComponent);
+}
+
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const
+{
+	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
+	if (!SelectionObject)
 	{
 		return false;
 	}
@@ -377,7 +406,7 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	// Re-use the same mechanism than Get Actor Data, which should be cheap since we don't look for all actors in the world.
 	if (ActorFilter != EPCGActorFilter::AllWorldActors)
 	{
-		const AActor* InActor = Cast<const AActor>(InObject);
+		const AActor* InActor = Cast<const AActor>(SelectionObject);
 
 		if (!InActor)
 		{
@@ -397,13 +426,13 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	{
 	case EPCGActorSelection::ByTag:
 	{
-		const AActor* InActor = Cast<const AActor>(InObject);
+		const AActor* InActor = Cast<const AActor>(SelectionObject);
 		return InActor && PCGActorSelector::TagListMatchesTag(InActor->Tags, Tag, bTagContainsWildcard, CachedTagString);
 	}
 	case EPCGActorSelection::ByClass:
-		return InObject && InObject->GetClass()->IsChildOf(SelectionClass);
+		return SelectionObject && SelectionObject->GetClass()->IsChildOf(SelectionClass);
 	case EPCGActorSelection::ByPath:
-		return InObjectPath == ObjectPath;
+		return ObjectPath == InSelectionKey.ObjectPath;
 	default:
 		return false;
 	}
@@ -412,14 +441,50 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 // DEPRECATED 5.6
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
 {
-	return IsMatching(InObject, FSoftObjectPath(InObject), InRemovedTags, InComponents, OptionalMatchedComponents);
-}
-
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
-{
-	if (!InObject)
+	// This signature of IsMatching does not support custom keys
+	if (CustomKey.IsValid())
 	{
 		return false;
+	}
+
+	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InRemovedTags, InComponents, OptionalMatchedComponents);
+}
+
+// DEPRECATED 5.7
+bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+{
+	// This signature of IsMatching does not support custom keys
+	if (CustomKey.IsValid())
+	{
+		return false;
+	}
+
+	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromPath(InObjectPath);
+	SelectionKey.CachedObject = InObject;
+
+	return IsMatching(SelectionKey, InRemovedTags, InComponents, OptionalMatchedComponents);
+}
+
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+{
+	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
+
+	if (!SelectionObject)
+	{
+		return false;
+	}
+
+	// Check custom key first
+	if (CustomKey.IsValid() != InSelectionKey.CustomKey.IsValid())
+	{
+		return false;
+	}
+	else if (CustomKey.IsValid())
+	{
+		if (!CustomKey.Get().IsMatching(InSelectionKey.CustomKey.Get()))
+		{
+			return false;
+		}
 	}
 
 	// If we filter something else than all world actors, matching depends on the component.
@@ -428,7 +493,7 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	{
 		bool bFoundMatch = false;
 
-		const AActor* InActor = Cast<const AActor>(InObject);
+		const AActor* InActor = Cast<const AActor>(SelectionObject);
 
 		if (!InActor)
 		{
@@ -482,16 +547,16 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	{
 	case EPCGActorSelection::ByTag:
 	{
-		const AActor* InActor = Cast<const AActor>(InObject);
+		const AActor* InActor = Cast<const AActor>(SelectionObject);
 		bIsMatched = PCGActorSelector::TagListMatchesTag(InRemovedTags, Tag, bTagContainsWildcard, CachedTagString) ||
 			(InActor && PCGActorSelector::TagListMatchesTag(InActor->Tags, Tag, bTagContainsWildcard, CachedTagString));
 		break;
 	}
 	case EPCGActorSelection::ByClass:
-		bIsMatched = InObject->IsA(SelectionClass);
+		bIsMatched = SelectionObject->IsA(SelectionClass);
 		break;
 	case EPCGActorSelection::ByPath:
-		bIsMatched = InObjectPath == ObjectPath;
+		bIsMatched = InSelectionKey.ObjectPath == ObjectPath;
 		break;
 	default:
 		bIsMatched = false;
@@ -511,6 +576,18 @@ bool FPCGSelectionKey::operator==(const FPCGSelectionKey& InOther) const
 	if (ActorFilter != InOther.ActorFilter || Selection != InOther.Selection || OptionalExtraDependency != InOther.OptionalExtraDependency)
 	{
 		return false;
+	}
+
+	if (CustomKey.IsValid() != InOther.CustomKey.IsValid())
+	{
+		return false;
+	}
+	else if (CustomKey.IsValid())
+	{
+		if (!CustomKey.Get().Equals(InOther.CustomKey.Get()))
+		{
+			return false;
+		}
 	}
 
 	switch (Selection)
@@ -537,6 +614,21 @@ void FPCGSelectionKey::UpdateAfterTagChange()
 	PCGActorSelector::PrepareTag(Selection == EPCGActorSelection::ByTag, Tag, bTagContainsWildcard, CachedTagString);
 }
 
+const UObject* FPCGSelectionKey::GetObjectFromPath() const
+{
+	if (CachedObject)
+	{
+		return CachedObject;
+	}
+
+	if (ObjectPath.IsValid())
+	{
+		CachedObject = ObjectPath.ResolveObject();
+	}
+
+	return CachedObject;
+}
+
 FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key)
 {
 	// Serialize the normal UPROPERTY data
@@ -556,6 +648,11 @@ FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key)
 	return Ar;
 }
 
+uint32 GetTypeHash(const FPCGCustomSelectionKey& In)
+{
+	return In.GetTypeHashInternal();
+}
+
 uint32 GetTypeHash(const FPCGSelectionKey& In)
 {
 	uint32 HashResult = HashCombine(GetTypeHash(In.ActorFilter), GetTypeHash(In.Selection));
@@ -563,6 +660,11 @@ uint32 GetTypeHash(const FPCGSelectionKey& In)
 	HashResult = HashCombine(HashResult, GetTypeHash(In.SelectionClass));
 	HashResult = HashCombine(HashResult, GetTypeHash(In.OptionalExtraDependency));
 	HashResult = HashCombine(HashResult, GetTypeHash(In.ObjectPath));
+
+	if (In.CustomKey.IsValid())
+	{
+		HashResult = HashCombine(HashResult, GetTypeHash(In.CustomKey.Get()));
+	}
 
 	return HashResult;
 }

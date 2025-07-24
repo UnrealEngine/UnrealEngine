@@ -1725,6 +1725,11 @@ void UPCGSubsystem::CleanupAllPCGComponents(bool bPurge) const
 	}
 }
 
+void UPCGSubsystem::NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InChangedBounds)
+{
+	ActorAndComponentMapping->OnSelectionKeyChanged(InSelectionKey, InOriginatingChangeObject, InChangedBounds);
+}
+
 const FPCGNodeVisualLogs& UPCGSubsystem::GetNodeVisualLogs() const
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())

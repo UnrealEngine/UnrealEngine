@@ -142,7 +142,8 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void OverrideSettings();
 
 	// Returns true if the given property has been overriden
-	UE_API bool IsValueOverriden(const FName PropertyName);
+	UE_API bool IsValueOverriden(const FName PropertyName) const;
+	UE_API bool IsValueOverriden(const TArrayView<const FName>& PropertyNameChain) const;
 
 	// Return the seed, possibly overriden by params, and combined with the source component (if any).
 	UE_API int GetSeed() const;
