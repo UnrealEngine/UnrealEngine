@@ -109,8 +109,6 @@ protected:
 	
 	TSharedRef<SWidget> GenerateContextualMenu() const;
 
-	void OnActorAdded(AActor* Actor);
-
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
