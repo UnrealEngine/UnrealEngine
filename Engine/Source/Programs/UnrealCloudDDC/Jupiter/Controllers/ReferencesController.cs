@@ -1236,6 +1236,10 @@ namespace Jupiter.Controllers
 
 					return (cb, HttpStatusCode.OK);
 				}
+				catch (Exception ex) when (ex is TaskCanceledException)
+				{
+					return ToErrorResult(ex, HttpStatusCode.RequestTimeout);
+				}
 				catch (Exception ex) when (ex is RefNotFoundException or PartialReferenceResolveException or ReferenceIsMissingBlobsException)
 				{
 					return ToErrorResult(ex, HttpStatusCode.NotFound);
@@ -1277,6 +1281,10 @@ namespace Jupiter.Controllers
 
 					return (CbObject.Build(writer => writer.WriteBool("exists", true)), HttpStatusCode.OK);
 				}
+				catch (Exception ex) when (ex is TaskCanceledException)
+				{
+					return ToErrorResult(ex, HttpStatusCode.RequestTimeout);
+				}
 				catch (Exception ex) when (ex is RefNotFoundException or PartialReferenceResolveException or ReferenceIsMissingBlobsException)
 				{
 					return (CbObject.Build(writer => writer.WriteBool("exists", false)), HttpStatusCode.NotFound);
@@ -1312,6 +1320,10 @@ namespace Jupiter.Controllers
 					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 
 					return (CbSerializer.Serialize(new PutObjectResponse(missingHashes.ToArray())), HttpStatusCode.OK);
+				}
+				catch (Exception ex) when (ex is TaskCanceledException)
+				{
+					return ToErrorResult(ex, HttpStatusCode.RequestTimeout);
 				}
 				catch (Exception e)
 				{
