@@ -4199,6 +4199,15 @@ void FObjectInitializer::PostConstructInit()
 	UClass* Class = Obj->GetClass();
 	UClass* SuperClass = Class->GetSuperClass();
 
+	// This code disables the config access tracking for CDOs. It should also be disabled for Immutable CDOs. When RF_ImmutableDefaultObject is set, 
+	// RF_ClassDefaultObject is also set so I only check for RF_ClassDefaultObject.
+	const bool bIsAnyKindOfCDO = Obj->HasAnyFlags(RF_ClassDefaultObject);
+	TOptional<UE::ConfigAccessTracking::FIgnoreScope> IgnoreConfigAccessTracking;
+	if (bIsAnyKindOfCDO)
+	{
+		IgnoreConfigAccessTracking.Emplace();
+	}
+
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	if (bIsDeferredInitializer)
 	{
