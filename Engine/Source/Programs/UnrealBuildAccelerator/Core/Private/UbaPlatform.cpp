@@ -719,7 +719,10 @@ namespace uba
 	#if UBA_USE_MIMALLOC
 	void* Oodle_MallocAligned(OO_SINTa bytes, OO_S32 alignment)
 	{
-		return mi_malloc_aligned(bytes, alignment);
+		if (void* mem = mi_malloc_aligned(bytes, alignment))
+			return mem;
+		FatalError(9884, TC("Failed to allocate %llu bytes for oodle"), u64(bytes));
+		return nullptr;
 	}
 
 	void Oodle_Free(void* ptr)

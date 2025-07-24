@@ -980,6 +980,7 @@ void PreInit(const DetoursPayload& payload)
 void Init(const DetoursPayload& payload, u64 startTime)
 {
 	AddExceptionHandler();
+	InitMemory();
 
 	DetourAttachFunctions(g_runningRemote);
 

@@ -83,6 +83,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	g_messageMappingMem = rptr + sizeof(SharedEvent) * 3;
 
 	AddExceptionHandler();
+	InitMemory();
 
 	g_sessionPid = atoi(getenv("UBA_SESSION_PROCESS"));
 
