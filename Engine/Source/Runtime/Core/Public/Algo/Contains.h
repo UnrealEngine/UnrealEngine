@@ -16,7 +16,7 @@ namespace Algo
 	 * @return true if an element was found, false otherwise.
 	 */
 	template <typename RangeType, typename ValueType>
-	[[nodiscard]] UE_REWRITE bool Contains(RangeType&& Range, const ValueType& Value)
+	[[nodiscard]] UE_REWRITE constexpr bool Contains(RangeType&& Range, const ValueType& Value)
 	{
 		return !!Algo::Find(Forward<RangeType>(Range), Value);
 	}
@@ -31,7 +31,7 @@ namespace Algo
 	 * @return true if an element was found, false otherwise.
 	 */
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	[[nodiscard]] UE_REWRITE bool ContainsBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	[[nodiscard]] UE_REWRITE constexpr bool ContainsBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 	{
 		return !!Algo::FindBy(Forward<RangeType>(Range), Value, MoveTemp(Proj));
 	}

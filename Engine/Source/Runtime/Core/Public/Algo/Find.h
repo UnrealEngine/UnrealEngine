@@ -10,7 +10,7 @@
 namespace AlgoImpl
 {
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	constexpr typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 	{
 		for (auto&& Elem : Forward<RangeType>(Range))
 		{
@@ -24,7 +24,7 @@ namespace AlgoImpl
 	}
 
 	template <typename RangeType, typename PredicateType>
-	typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindByPredicate(RangeType&& Range, PredicateType Pred)
+	constexpr typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindByPredicate(RangeType&& Range, PredicateType Pred)
 	{
 		for (auto&& Elem : Forward<RangeType>(Range))
 		{
@@ -49,7 +49,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType>
-	[[nodiscard]] UE_REWRITE auto Find(RangeType&& Range, const ValueType& Value)
+	[[nodiscard]] UE_REWRITE constexpr auto Find(RangeType&& Range, const ValueType& Value)
 		-> decltype(AlgoImpl::FindBy(Forward<RangeType>(Range), Value, FIdentityFunctor()))
 	{
 		return AlgoImpl::FindBy(Forward<RangeType>(Range), Value, FIdentityFunctor());
@@ -65,7 +65,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	[[nodiscard]] UE_REWRITE auto FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	[[nodiscard]] UE_REWRITE constexpr auto FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 		-> decltype(AlgoImpl::FindBy(Forward<RangeType>(Range), Value, MoveTemp(Proj)))
 	{
 		return AlgoImpl::FindBy(Forward<RangeType>(Range), Value, MoveTemp(Proj));
@@ -80,7 +80,7 @@ namespace Algo
 	 * @return A pointer to the first element found, or nullptr if none was found.
 	 */
 	template <typename RangeType, typename PredicateType>
-	[[nodiscard]] UE_REWRITE auto FindByPredicate(RangeType&& Range, PredicateType Pred)
+	[[nodiscard]] UE_REWRITE constexpr auto FindByPredicate(RangeType&& Range, PredicateType Pred)
 		-> decltype(AlgoImpl::FindByPredicate(Forward<RangeType>(Range), MoveTemp(Pred)))
 	{
 		return AlgoImpl::FindByPredicate(Forward<RangeType>(Range), MoveTemp(Pred));

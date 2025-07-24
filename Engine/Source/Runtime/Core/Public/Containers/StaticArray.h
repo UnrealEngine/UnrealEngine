@@ -157,10 +157,12 @@ private:
 		TArrayStorageElementAligned Elements[NumElements];
 	};
 
+public:
+	// Storage is made public so that TStaticArray is a "Structural Type" and therefore can be passed as 
+	// a non-type template parameter like std::array making it a more complete replacement in C++20
+	// It is not intended to be accessed directly. Please use the member functions and operators instead
 	TArrayStorage Storage;
 
-
-public:
 
 	template <typename StorageElementType, bool bReverse = false>
 	struct FRangedForIterator
