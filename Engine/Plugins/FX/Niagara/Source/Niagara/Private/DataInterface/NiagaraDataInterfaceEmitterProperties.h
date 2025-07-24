@@ -22,6 +22,9 @@ class UNiagaraDataInterfaceEmitterProperties : public UNiagaraDataInterface
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
 		SHADER_PARAMETER(uint32,	LocalSpace)
+		SHADER_PARAMETER(uint32,	BoundsValid)
+		SHADER_PARAMETER(FVector3f,	BoundsMin)
+		SHADER_PARAMETER(FVector3f,	BoundsMax)
 		SHADER_PARAMETER(uint32,	FixedBoundsValid)
 		SHADER_PARAMETER(FVector3f,	FixedBoundsMin)
 		SHADER_PARAMETER(FVector3f,	FixedBoundsMax)

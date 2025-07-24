@@ -26,6 +26,7 @@ namespace NDIEmitterPropertiesLocal
 
 	struct FInstanceData_GameToRender
 	{
+		FBox	Bounds;
 		FBox	FixedBounds;
 	};
 
@@ -38,6 +39,7 @@ namespace NDIEmitterPropertiesLocal
 	struct FInstanceData_RenderThread
 	{
 		bool	bLocalSpace = false;
+		FBox	Bounds = FBox(EForceInit::ForceInit);
 		FBox	FixedBounds = FBox(EForceInit::ForceInit);
 	};
 
@@ -48,7 +50,11 @@ namespace NDIEmitterPropertiesLocal
 			FInstanceData_GameToRender* InstanceData_ForRT = new(DataForRenderThread) FInstanceData_GameToRender();
 			FInstanceData_GameThread* InstanceData_GT = reinterpret_cast<FInstanceData_GameThread*>(PerInstanceData);
 
-			InstanceData_ForRT->FixedBounds = InstanceData_GT->EmitterInstance ? InstanceData_GT->EmitterInstance->GetFixedBounds() : FBox(EForceInit::ForceInit);
+			if (InstanceData_GT->EmitterInstance)
+			{
+				InstanceData_ForRT->Bounds = InstanceData_GT->EmitterInstance->GetBounds();
+				InstanceData_ForRT->FixedBounds = InstanceData_GT->EmitterInstance->GetFixedBounds();
+			}
 		}
 
 		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& InstanceID) override
@@ -56,6 +62,7 @@ namespace NDIEmitterPropertiesLocal
 			FInstanceData_GameToRender* InstanceData_FromGT = static_cast<FInstanceData_GameToRender*>(PerInstanceData);
 			if ( FInstanceData_RenderThread* InstanceData_RT = PerInstanceData_RenderThread.Find(InstanceID) )
 			{
+				InstanceData_RT->Bounds = InstanceData_FromGT->Bounds;
 				InstanceData_RT->FixedBounds = InstanceData_FromGT->FixedBounds;
 			}
 			InstanceData_FromGT->~FInstanceData_GameToRender();
@@ -318,6 +325,9 @@ void UNiagaraDataInterfaceEmitterProperties::SetShaderParameters(const FNiagaraD
 
 	FShaderParameters* ShaderParameters	= Context.GetParameterNestedStruct<FShaderParameters>();
 	ShaderParameters->LocalSpace		= InstanceData_RT.bLocalSpace ? 1 : 0;
+	ShaderParameters->BoundsValid		= InstanceData_RT.Bounds.IsValid;
+	ShaderParameters->BoundsMin			= FVector3f(InstanceData_RT.Bounds.Min);
+	ShaderParameters->BoundsMax			= FVector3f(InstanceData_RT.Bounds.Max);
 	ShaderParameters->FixedBoundsValid	= InstanceData_RT.FixedBounds.IsValid;
 	ShaderParameters->FixedBoundsMin	= FVector3f(InstanceData_RT.FixedBounds.Min);
 	ShaderParameters->FixedBoundsMax	= FVector3f(InstanceData_RT.FixedBounds.Max);
