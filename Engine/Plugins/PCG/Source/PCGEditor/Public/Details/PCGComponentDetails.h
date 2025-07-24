@@ -29,6 +29,7 @@ private:
 	EVisibility CancelButtonVisible() const;
 	EVisibility CleanupButtonVisible() const;
 	EVisibility RefreshButtonVisible() const;
+	EVisibility ClearPCGLinkButtonVisible() const;
 	FReply OnGenerateClicked();
 	FReply OnCancelClicked();
 	FReply OnCleanupClicked();
