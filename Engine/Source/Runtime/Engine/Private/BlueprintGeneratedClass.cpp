@@ -1136,8 +1136,22 @@ bool UBlueprintGeneratedClass::BuildCustomArrayPropertyListForPostConstruction(F
 				*CurrentArrayNodePtr = new FCustomPropertyListNode(ArrayProperty, ArrayValueIndex);
 				CustomPropertyListForPostConstruction.Add(*CurrentArrayNodePtr);
 
-				// Recursively gather up all struct fields that differ and assign to the array item value node's sub property list.
-				if (BuildCustomPropertyListForPostConstruction((*CurrentArrayNodePtr)->SubPropertyList, InnerStructProperty->Struct, ArrayPropertyValue, DefaultArrayPropertyValue))
+				UScriptStruct::ICppStructOps* CppStructOps = nullptr;
+				if (InnerStructProperty->Struct)
+				{
+					CppStructOps = InnerStructProperty->Struct->GetCppStructOps();
+				}
+
+				// Check if we should initialize using the full value (e.g. a USTRUCT with one or more non-reflected fields).
+				bool bIsIdentical = false;
+				const uint32 PortFlags = 0;
+				if (!CppStructOps || !CppStructOps->HasIdentical() || !CppStructOps->Identical(ArrayPropertyValue, DefaultArrayPropertyValue, PortFlags, bIsIdentical))
+				{
+					// Recursively gather up all struct fields that differ and assign to the array item value node's sub property list.
+					bIsIdentical = !BuildCustomPropertyListForPostConstruction((*CurrentArrayNodePtr)->SubPropertyList, InnerStructProperty->Struct, ArrayPropertyValue, DefaultArrayPropertyValue);
+				}
+
+				if (!bIsIdentical)
 				{
 					// Advance to the next node in the list.
 					CurrentArrayNodePtr = &(*CurrentArrayNodePtr)->PropertyListNext;
