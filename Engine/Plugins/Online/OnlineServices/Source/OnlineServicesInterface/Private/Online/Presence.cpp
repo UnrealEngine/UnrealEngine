@@ -51,6 +51,33 @@ void LexFromString(EUserPresenceStatus& OutStatus, const TCHAR* InStr)
 	}
 }
 
+FText ToLocText(EUserPresenceStatus EnumVal)
+{
+	static FText OnlineText =  NSLOCTEXT("OnlinePresence", "Online", "Online");
+	static FText OfflineText =  NSLOCTEXT("OnlinePresence", "Offline", "Offline");
+	static FText AwayText =  NSLOCTEXT("OnlinePresence", "Away", "Away");
+	static FText DoNotDisturbText =  NSLOCTEXT("OnlinePresence", "DoNotDisturb", "Do Not Disturb");
+	static FText UnknownText =  NSLOCTEXT("OnlinePresence", "Unknown", "Unknown");
+
+	switch (EnumVal)
+	{
+	case EUserPresenceStatus::Online:
+		return OnlineText;
+	case EUserPresenceStatus::Offline:
+		return OfflineText;
+	case EUserPresenceStatus::ExtendedAway:
+		// falls through to return away text
+	case EUserPresenceStatus::Away:
+		return AwayText;
+	case EUserPresenceStatus::DoNotDisturb:
+		return DoNotDisturbText;
+	case EUserPresenceStatus::Unknown:
+		return UnknownText;
+	}
+
+	return FText::GetEmpty();
+}
+
 const TCHAR* LexToString(EUserPresenceJoinability EnumVal)
 {
 	switch (EnumVal)

@@ -5,6 +5,7 @@
 #include "Online/PresenceCommon.h"
 #include "AuthOSSAdapter.h"
 #include "OnlineSubsystemTypes.h"
+#include "Interfaces/OnlinePresenceInterface.h"
 
 class IOnlinePresence;
 using IOnlinePresencePtr = TSharedPtr<IOnlinePresence>;
@@ -32,11 +33,14 @@ public:
 	FUniqueNetIdRef GetUniqueNetId(FAccountId AccountId) const;
 	int32 GetLocalUserNum(FAccountId AccountId) const;
 
+	ONLINESERVICESOSSADAPTER_API static EUserPresenceStatus StatusV1toV2(EOnlinePresenceState::Type Status);
+	ONLINESERVICESOSSADAPTER_API static EOnlinePresenceState::Type StatusV2toV1(EUserPresenceStatus Status);
+
 protected:
 	const FAuthOSSAdapter* Auth;
 	IOnlinePresencePtr PresenceInt;
 
-	TSharedRef<FUserPresence> PresenceV1toV2(FOnlineUserPresence& Presence);
+	TSharedRef<FUserPresence> PresenceV1toV2(FAccountId Accountid, FOnlineUserPresence& Presence);
 	TSharedRef<FOnlineUserPresence> PresenceV2toV1(FUserPresence& Presence);
 };
 

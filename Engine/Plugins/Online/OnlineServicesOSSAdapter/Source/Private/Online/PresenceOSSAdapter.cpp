@@ -10,12 +10,11 @@
 
 #include "OnlineSubsystem.h"
 #include "Interfaces/OnlineIdentityInterface.h"
-#include "Interfaces/OnlinePresenceInterface.h"
 
 
 namespace UE::Online {
 
-EUserPresenceStatus StatusV1toV2(EOnlinePresenceState::Type Status)
+EUserPresenceStatus FPresenceOSSAdapter::StatusV1toV2(EOnlinePresenceState::Type Status)
 {
 	switch (Status)
 	{
@@ -34,7 +33,7 @@ EUserPresenceStatus StatusV1toV2(EOnlinePresenceState::Type Status)
 	}
 }
 
-EOnlinePresenceState::Type StatusV2toV1(EUserPresenceStatus Status)
+EOnlinePresenceState::Type FPresenceOSSAdapter::StatusV2toV1(EUserPresenceStatus Status)
 {
 	switch (Status)
 	{
@@ -87,11 +86,11 @@ void PropertiesV2toV1(TMap<FString, FPresenceVariant> PropertiesIn, FOnlineKeyVa
 	}
 }
 
-TSharedRef<FUserPresence> FPresenceOSSAdapter::PresenceV1toV2(FOnlineUserPresence& Presence)
+TSharedRef<FUserPresence> FPresenceOSSAdapter::PresenceV1toV2(FAccountId AccountId, FOnlineUserPresence& Presence)
 {
 	TSharedRef<FUserPresence> PresenceV2 = MakeShared<FUserPresence>();
 
-	PresenceV2->AccountId = Auth->GetAccountId(Presence.SessionId.ToSharedRef());
+	PresenceV2->AccountId = AccountId;
 	PresenceV2->Status = StatusV1toV2(Presence.Status.State);
 	PresenceV2->GameStatus = GameStatusV1toV2(Presence);
 	PresenceV2->Joinability = (Presence.bIsJoinable) ? EUserPresenceJoinability::Public : EUserPresenceJoinability::Private;
@@ -106,7 +105,6 @@ TSharedRef<FOnlineUserPresence> FPresenceOSSAdapter::PresenceV2toV1(FUserPresenc
 {
 	TSharedRef<FOnlineUserPresence> PresenceV1 = MakeShared<FOnlineUserPresence>();
 
-	PresenceV1->SessionId = Auth->GetUniqueNetId(Presence.AccountId);
 	PresenceV1->bIsOnline = (Presence.Status == EUserPresenceStatus::Online) ? 1 : 0;
 	PresenceV1->bIsPlaying = (Presence.GameStatus != EUserPresenceGameStatus::Unknown) ? 1 : 0;
 	PresenceV1->bIsPlayingThisGame = (Presence.GameStatus == EUserPresenceGameStatus::PlayingThisGame) ? 1 : 0;
@@ -132,30 +130,40 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceOSSAdapter::QueryPresence(FQueryPr
 {
 	TOnlineAsyncOpRef<FQueryPresence> Op = GetOp<FQueryPresence>(MoveTemp(Params));
 
-	Op->Then([this](TOnlineAsyncOp<FQueryPresence>& Op, TPromise<TOnlineResult<FQueryPresence>>&& Result)
+	Op->Then([this](TOnlineAsyncOp<FQueryPresence>& Op)
 	{
-		const FUniqueNetIdPtr UniqueNetId = Auth->GetUniqueNetId(Op.GetParams().LocalAccountId);
+		TPromise<void> Promise;
+		TFuture<void> Future = Promise.GetFuture();
 
+		const FUniqueNetIdPtr UniqueNetId = Auth->GetUniqueNetId(Op.GetParams().LocalAccountId);
 		if (UniqueNetId)
 		{
-			PresenceInt->QueryPresence(*UniqueNetId, *MakeDelegateAdapter(this, [this, ResultPromise = MoveTemp(Result)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
+			PresenceInt->QueryPresence(*UniqueNetId, *MakeDelegateAdapter(this, [this, WeakOp = Op.AsWeak(), Promise = MoveTemp(Promise)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
 			{
-				if (bWasSuccessful)
+				if (TOnlineAsyncOpPtr<FQueryPresence> StrongOp = WeakOp.Pin())
 				{
-					FQueryPresence::Result Result;
-					ResultPromise.EmplaceValue(MoveTemp(Result));
+					if (bWasSuccessful)
+					{
+						FQueryPresence::Result Result;
+						StrongOp->SetResult(MoveTemp(Result));
+					}
+					else
+					{
+						StrongOp->SetError(Errors::Unknown());
+					}
 				}
-				else
-				{
-					ResultPromise.EmplaceValue(Errors::Unknown());
-				}
+
+				Promise.EmplaceValue();
 			}));
 		}
 		else
 		{
-			Result.EmplaceValue(Errors::InvalidUser());
+			Promise.EmplaceValue();
 		}
-	});
+
+		return Future;
+	})
+	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
 }
@@ -165,13 +173,17 @@ TOnlineAsyncOpHandle<FBatchQueryPresence> FPresenceOSSAdapter::BatchQueryPresenc
 {
 	TOnlineAsyncOpRef<FBatchQueryPresence> Op = GetOp<FBatchQueryPresence>(MoveTemp(Params));
 
-	Op->Then([this](TOnlineAsyncOp<FBatchQueryPresence>& Op, TPromise<TOnlineResult<FBatchQueryPresence>>&& Result)
+	Op->Then([this](TOnlineAsyncOp<FBatchQueryPresence>& Op)
 	{
+		TPromise<void> Promise;
+		TFuture<void> Future = Promise.GetFuture();
+
 		const FUniqueNetIdPtr LocalUserId = Auth->GetUniqueNetId(Op.GetParams().LocalAccountId);
 		if (!LocalUserId)
 		{
 			Op.SetError(Errors::InvalidUser());
-			return;
+			Promise.EmplaceValue();
+			return Future;
 		}
 
 		TArray<FUniqueNetIdRef> NetIds;
@@ -181,25 +193,34 @@ TOnlineAsyncOpHandle<FBatchQueryPresence> FPresenceOSSAdapter::BatchQueryPresenc
 			if (!TargetUserNetId)
 			{
 				Op.SetError(Errors::InvalidParams());
-				return;
+				Promise.EmplaceValue();
+				return Future;
 			}
 
 			NetIds.Add(TargetUserNetId.ToSharedRef());
 		}
 
-		PresenceInt->QueryPresence(*LocalUserId, NetIds, *MakeDelegateAdapter(this, [this, ResultPromise=MoveTemp(Result)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
+		PresenceInt->QueryPresence(*LocalUserId, NetIds, *MakeDelegateAdapter(this, [this, WeakOp = Op.AsWeak(), Promise = MoveTemp(Promise)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
 		{
-			if(bWasSuccessful)
+			if (TOnlineAsyncOpPtr<FBatchQueryPresence> StrongOp = WeakOp.Pin())
 			{
-				FBatchQueryPresence::Result Result;
-				ResultPromise.EmplaceValue(MoveTemp(Result));
+				if (bWasSuccessful)
+				{
+					FBatchQueryPresence::Result Result;
+					StrongOp->SetResult(MoveTemp(Result));
+				}
+				else
+				{
+					StrongOp->SetError(Errors::Unknown());
+				}
 			}
-			else 
-			{
-				ResultPromise.EmplaceValue(Errors::Unknown());
-			}
+
+			Promise.EmplaceValue();
 		}));
-	});
+
+		return Future;
+	})
+	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
 }
@@ -209,9 +230,9 @@ TOnlineResult<FGetCachedPresence> FPresenceOSSAdapter::GetCachedPresence(FGetCac
 	const FUniqueNetId& User = *Auth->GetUniqueNetId(Params.LocalAccountId);
 	TSharedPtr<FOnlineUserPresence> Presence = MakeShared<FOnlineUserPresence>();
 	EOnlineCachedResult::Type Result = PresenceInt->GetCachedPresence(User, Presence);
-	if (Result != EOnlineCachedResult::Success)
+	if (Result == EOnlineCachedResult::Success)
 	{
-		TSharedRef<FUserPresence> V2Presence = PresenceV1toV2(*Presence);
+		TSharedRef<FUserPresence> V2Presence = PresenceV1toV2(Params.TargetAccountId, *Presence);
 		return TOnlineResult<FGetCachedPresence>({V2Presence});
 	}
 	else
@@ -224,22 +245,33 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceOSSAdapter::UpdatePresence(FUpdat
 {
 	TOnlineAsyncOpRef<FUpdatePresence> Op = GetOp<FUpdatePresence>(MoveTemp(Params));
 
-	Op->Then([this](TOnlineAsyncOp<FUpdatePresence>& Op, TPromise<TOnlineResult<FUpdatePresence>>&& Result)
+	Op->Then([this](TOnlineAsyncOp<FUpdatePresence>& Op)
 	{
+		TPromise<void> Promise;
+		TFuture<void> Future = Promise.GetFuture();
+
 		TSharedRef<const FOnlineUserPresence> PresenceV1 = PresenceV2toV1(*Op.GetParams().Presence);
-		PresenceInt->SetPresence(*Auth->GetUniqueNetId(Op.GetParams().LocalAccountId), PresenceV1->Status, *MakeDelegateAdapter(this, [this, ResultPromise = MoveTemp(Result)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
+		PresenceInt->SetPresence(*Auth->GetUniqueNetId(Op.GetParams().LocalAccountId), PresenceV1->Status, *MakeDelegateAdapter(this, [this, WeakOp = Op.AsWeak(), Promise = MoveTemp(Promise)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
 		{
-			if (bWasSuccessful)
+			if (TOnlineAsyncOpPtr<FUpdatePresence> StrongOp = WeakOp.Pin())
 			{
-				FUpdatePresence::Result Result;
-				ResultPromise.EmplaceValue(MoveTemp(Result));
+				if (bWasSuccessful)
+				{
+					FUpdatePresence::Result Result;
+					StrongOp->SetResult(MoveTemp(Result));
+				}
+				else
+				{
+					StrongOp->SetError(Errors::Unknown());
+				}
 			}
-			else
-			{
-				ResultPromise.EmplaceValue(Errors::Unknown());
-			}
+
+			Promise.EmplaceValue();
 		}));
-	});
+
+		return Future;
+	})
+	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
 }
@@ -248,8 +280,11 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceOSSAdapter::PartialUpdateP
 {
 	TOnlineAsyncOpRef<FPartialUpdatePresence> Op = GetOp<FPartialUpdatePresence>(MoveTemp(Params));
 
-	Op->Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& Op, TPromise<TOnlineResult<FPartialUpdatePresence>>&& Result)
+	Op->Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& Op)
 	{
+		TPromise<void> Promise;
+		TFuture<void> Future = Promise.GetFuture();
+
 		const FPartialUpdatePresence::Params::FMutations& Mutations = Op.GetParams().Mutations;
 		FOnlinePresenceSetPresenceParameters Parameters;
 	
@@ -271,19 +306,27 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceOSSAdapter::PartialUpdateP
 			Parameters.Properties = NewProperties;
 		}
 
-		PresenceInt->SetPresence(*Auth->GetUniqueNetId(Op.GetParams().LocalAccountId), MoveTemp(Parameters), *MakeDelegateAdapter(this, [this, ResultPromise = MoveTemp(Result)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
+		PresenceInt->SetPresence(*Auth->GetUniqueNetId(Op.GetParams().LocalAccountId), MoveTemp(Parameters), *MakeDelegateAdapter(this, [this, WeakOp = Op.AsWeak(), Promise = MoveTemp(Promise)](const FUniqueNetId& UserId, const bool bWasSuccessful) mutable
 		{
-			if (bWasSuccessful)
+			if (TOnlineAsyncOpPtr<FPartialUpdatePresence> StrongOp = WeakOp.Pin())
 			{
-				FPartialUpdatePresence::Result Result;
-				ResultPromise.EmplaceValue(MoveTemp(Result));
+				if (bWasSuccessful)
+				{
+					FPartialUpdatePresence::Result Result;
+					StrongOp->SetResult(MoveTemp(Result));
+				}
+				else
+				{
+					StrongOp->SetError(Errors::Unknown());
+				}
 			}
-			else
-			{
-				ResultPromise.EmplaceValue(Errors::Unknown());
-			}
+
+			Promise.EmplaceValue();
 		}));
-	});
+
+		return Future;
+	})
+	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
 }

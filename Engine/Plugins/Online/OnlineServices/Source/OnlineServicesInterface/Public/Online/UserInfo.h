@@ -52,6 +52,8 @@ struct FGetUserInfo
 		FAccountId LocalAccountId;
 		/* User id to get info for*/
 		FAccountId AccountId;
+		/* Preferred platform for DisplayName*/
+		TOptional<FString> DisplayNamePlatform;
 	};
 
 	/**
@@ -199,7 +201,8 @@ END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FGetUserInfo::Params)
 	ONLINE_STRUCT_FIELD(FGetUserInfo::Params, LocalAccountId),
-	ONLINE_STRUCT_FIELD(FGetUserInfo::Params, AccountId)
+	ONLINE_STRUCT_FIELD(FGetUserInfo::Params, AccountId),
+	ONLINE_STRUCT_FIELD(FGetUserInfo::Params, DisplayNamePlatform)
 END_ONLINE_STRUCT_META()
 
 BEGIN_ONLINE_STRUCT_META(FGetUserInfo::Result)

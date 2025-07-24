@@ -49,6 +49,7 @@ enum class EUserPresenceStatus : uint8
 };
 ONLINESERVICESINTERFACE_API const TCHAR* LexToString(EUserPresenceStatus EnumVal);
 ONLINESERVICESINTERFACE_API void LexFromString(EUserPresenceStatus& OutStatus, const TCHAR* InStr);
+ONLINESERVICESINTERFACE_API FText ToLocText(EUserPresenceStatus EnumVal);
 
 enum class EUserPresenceJoinability : uint8
 {

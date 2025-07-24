@@ -554,10 +554,16 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
 				{
 					// Update local presence
+					bool bPresenceHasChanged = false;
 					const FPartialUpdatePresence::Params& Params = InAsyncOp.GetParams();
 					TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(Params.LocalAccountId, Params.LocalAccountId);
 					if (Params.Mutations.Status.IsSet())
 					{
+						if (LocalUserPresence->Status != Params.Mutations.Status.GetValue())
+						{
+							bPresenceHasChanged = true;
+						}
+
 						LocalUserPresence->Status = Params.Mutations.Status.GetValue();
 					}
 					if (Params.Mutations.StatusString.IsSet())
@@ -579,6 +585,12 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					for (const TPair<FString, FPresenceVariant>& UpdatedProperty : Params.Mutations.UpdatedProperties)
 					{
 						LocalUserPresence->Properties.Emplace(UpdatedProperty.Key, UpdatedProperty.Value);
+					}
+
+					if (bPresenceHasChanged)
+					{
+						FPresenceUpdated PresenceUpdatedParams = { Params.LocalAccountId, LocalUserPresence };
+						OnPresenceUpdatedEvent.Broadcast(PresenceUpdatedParams);
 					}
 
 					InAsyncOp.SetResult(FPartialUpdatePresence::Result());

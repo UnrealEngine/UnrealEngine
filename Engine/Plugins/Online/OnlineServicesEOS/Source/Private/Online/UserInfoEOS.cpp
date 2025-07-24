@@ -156,7 +156,23 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 		UE_EOS_CHECK_API_MISMATCH(EOS_USERINFO_COPYBESTDISPLAYNAMEWITHPLATFORM_API_LATEST, 1);
 		WithPlatformOptions.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
 		WithPlatformOptions.TargetUserId = TargetUserEasId;
-		WithPlatformOptions.TargetPlatformType = EOS_OPT_Epic;
+
+		EOS_OnlinePlatformType OnlinePlatformType = EOS_OPT_Epic;
+		if (Params.DisplayNamePlatform.IsSet())
+		{
+			const FString& DisplayNamePlatform = Params.DisplayNamePlatform.GetValue();
+			EOS_OnlinePlatformType NewOnlinePlatformType = EOSOnlinePlatformTypeFromString(DisplayNamePlatform);
+			if (NewOnlinePlatformType != EOS_OPT_Unknown)
+			{
+				OnlinePlatformType = NewOnlinePlatformType;
+			}
+			else
+			{
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("FGetUserInfo::Params::DisplayNamePlatform set to %s. Not a valid Online Platform Type. Epic will be used as default."), *DisplayNamePlatform);
+			}
+		}
+		
+		WithPlatformOptions.TargetPlatformType = OnlinePlatformType;
 
 		EosResult = EOS_UserInfo_CopyBestDisplayNameWithPlatform(UserInfoHandle, &WithPlatformOptions, &EosBestDisplayName);
 	}
