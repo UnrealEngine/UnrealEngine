@@ -172,6 +172,11 @@ struct FBakingConfiguration
 	 */
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = CustomizableObjectInstanceBaker)
 	FBakeOperationCompletedDelegate OnBakeOperationCompletedCallback;
+
+	/**
+	 * The contents of the prefix used to mark resources generated for a bake operation
+	 */
+	const static inline FString BakedResourcePrefix = TEXT("BAKE_");
 };
 
 
