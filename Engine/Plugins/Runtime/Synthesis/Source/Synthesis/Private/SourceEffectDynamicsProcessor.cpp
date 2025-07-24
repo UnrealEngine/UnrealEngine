@@ -68,6 +68,7 @@ void FSourceEffectDynamicsProcessor::OnPresetChanged()
 	DynamicsProcessor.SetInputGain(Settings.InputGainDb);
 	DynamicsProcessor.SetOutputGain(Settings.OutputGainDb);
 	DynamicsProcessor.SetAnalogMode(Settings.bAnalogMode);
+	DynamicsProcessor.SetKeyAudition(Settings.bBypass);
 
 	DynamicsProcessor.SetChannelLinkMode(Settings.bStereoLinked ? Audio::EDynamicsProcessorChannelLinkMode::Average : Audio::EDynamicsProcessorChannelLinkMode::Disabled);
 }
