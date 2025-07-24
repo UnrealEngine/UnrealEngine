@@ -20,6 +20,7 @@ void FMassRequirementAccessDetector::Initialize()
 	AddDetectors(FMassFragmentBitSet::FStructTrackerWrapper::StructTracker);
 	AddDetectors(FMassChunkFragmentBitSet::FStructTrackerWrapper::StructTracker);
 	AddDetectors(FMassSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
+	AddDetectors(FMassConstSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
 	AddDetectors(FMassExternalSubsystemBitSet::FStructTrackerWrapper::StructTracker);
 }
 
