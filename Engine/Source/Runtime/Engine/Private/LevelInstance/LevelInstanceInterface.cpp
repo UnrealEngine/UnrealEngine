@@ -193,6 +193,18 @@ bool ILevelInstanceInterface::IsLevelInstanceHLODRelevant() const
 	return false;
 }
 
+bool ILevelInstanceInterface::HasStandaloneHLOD() const
+{
+	if (ULevel* LoadedLevel = GetLoadedLevel())
+	{
+		if (UWorldPartition* WorldPartition = LoadedLevel->GetWorldPartition())
+		{
+			return WorldPartition->HasStandaloneHLOD();
+		}
+	}
+	return false;
+}
+
 bool ILevelInstanceInterface::IsEditing() const
 {
 	// No need to check LevelInstanceID here since Editing Level Instance is referenced directly:

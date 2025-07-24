@@ -155,6 +155,8 @@ class ILevelInstanceInterface
 
 	// Whether the level instance is HLOD relevant. If not, all it's actors will be excluded from HLOD.
 	ENGINE_API virtual bool IsLevelInstanceHLODRelevant() const;
+	
+	ENGINE_API virtual bool HasStandaloneHLOD() const;
 #endif
 
 	/** Sets the UWorld asset reference when loading a LevelInstance */
