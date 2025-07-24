@@ -25,6 +25,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "Engine/World.h"
 #include "NaniteVertexFactory.h"
+#include "StaticMeshAttributes.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "SplineMeshSceneProxyDesc.h"
 
@@ -811,6 +812,43 @@ FTransform USplineMeshComponent::CalcSliceTransform(const float DistanceAlong) c
 FTransform USplineMeshComponent::CalcSliceTransformAtSplineOffset(const float Alpha, const float MinT, const float MaxT) const
 {
 	return FSplineMeshSceneProxyDesc(this).CalcSliceTransformAtSplineOffset(Alpha, MinT, MaxT);
+}
+
+void USplineMeshComponent::PropagateSplineDeformationToMesh(FMeshDescription& InOutMeshDescription) const
+{
+	FStaticMeshAttributes Attributes(InOutMeshDescription);
+
+	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
+	TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
+
+	// Apply spline deformation for each vertex's tangents
+	int32 WedgeIndex = 0;
+	for (const FTriangleID TriangleID : InOutMeshDescription.Triangles().GetElementIDs())
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner, ++WedgeIndex)
+		{
+			const FVertexInstanceID VertexInstanceID = InOutMeshDescription.GetTriangleVertexInstance(TriangleID, Corner);
+			const FVertexID VertexID = InOutMeshDescription.GetVertexInstanceVertex(VertexInstanceID);
+			const float& AxisValue = USplineMeshComponent::GetAxisValueRef(VertexPositions[VertexID], ForwardAxis);
+			FTransform SliceTransform = CalcSliceTransform(AxisValue);
+			FVector TangentY = FVector::CrossProduct((FVector)VertexInstanceNormals[VertexInstanceID], (FVector)VertexInstanceTangents[VertexInstanceID]).GetSafeNormal() * VertexInstanceBinormalSigns[VertexInstanceID];
+			VertexInstanceTangents[VertexInstanceID] = (FVector3f)SliceTransform.TransformVector((FVector)VertexInstanceTangents[VertexInstanceID]);
+			TangentY = SliceTransform.TransformVector(TangentY);
+			VertexInstanceNormals[VertexInstanceID] = (FVector3f)SliceTransform.TransformVector((FVector)VertexInstanceNormals[VertexInstanceID]);
+			VertexInstanceBinormalSigns[VertexInstanceID] = GetBasisDeterminantSign((FVector)VertexInstanceTangents[VertexInstanceID], TangentY, (FVector)VertexInstanceNormals[VertexInstanceID]);
+		}
+	}
+
+	// Apply spline deformation for each vertex position
+	for (const FVertexID VertexID : InOutMeshDescription.Vertices().GetElementIDs())
+	{
+		float& AxisValue = USplineMeshComponent::GetAxisValueRef(VertexPositions[VertexID], ForwardAxis);
+		FTransform SliceTransform = CalcSliceTransform(AxisValue);
+		AxisValue = 0.0f;
+		VertexPositions[VertexID] = (FVector3f)SliceTransform.TransformPosition((FVector)VertexPositions[VertexID]);
+	}
 }
 
 bool USplineMeshComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* CollisionData, bool InUseAllTriData)

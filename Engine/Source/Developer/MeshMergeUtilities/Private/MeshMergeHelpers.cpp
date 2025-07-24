@@ -239,7 +239,7 @@ static void RetrieveMeshInternal(const UStaticMesh* StaticMesh, const UStaticMes
 	check(StaticMesh);
 
 	// Export the mesh data using static mesh render data
-	FMeshMergeHelpers::ExportStaticMeshLOD(StaticMesh->GetRenderData()->LODResources[LODIndex], OutMeshDescription, StaticMesh->GetStaticMaterials());
+	StaticMesh->ExportStaticMeshLOD(StaticMesh->GetRenderData()->LODResources[LODIndex], OutMeshDescription);
 
 	// Make sure the mesh is not irreparably malformed.
 	if (OutMeshDescription.VertexInstances().Num() <= 0)
@@ -256,7 +256,7 @@ static void RetrieveMeshInternal(const UStaticMesh* StaticMesh, const UStaticMes
 		{
 			const USplineMeshComponent* SplineMeshComponent = Cast<USplineMeshComponent>(StaticMeshComponent);
 			// Deform mesh data according to the Spline Mesh Component's data
-			FMeshMergeHelpers::PropagateSplineDeformationToMesh(SplineMeshComponent, OutMeshDescription);
+			SplineMeshComponent->PropagateSplineDeformationToMesh(OutMeshDescription);
 		}
 
 		// If specified propagate painted vertex colors into our raw mesh
@@ -309,129 +309,6 @@ void FMeshMergeHelpers::RetrieveMesh(const UStaticMeshComponent* StaticMeshCompo
 void FMeshMergeHelpers::RetrieveMesh(const UStaticMesh* StaticMesh, int32 LODIndex, FMeshDescription& OutMeshDescription)
 {
 	RetrieveMeshInternal(StaticMesh, nullptr, LODIndex, OutMeshDescription, /*bPropagateVertexColours*/false, /*bApplyComponentTransform*/false);
-}
-
-void FMeshMergeHelpers::ExportStaticMeshLOD(const FStaticMeshLODResources& StaticMeshLOD, FMeshDescription& OutMeshDescription, const TArray<FStaticMaterial>& Materials)
-{
-	const int32 NumWedges = StaticMeshLOD.IndexBuffer.GetNumIndices();
-	const int32 NumVertexPositions = StaticMeshLOD.VertexBuffers.PositionVertexBuffer.GetNumVertices();
-	const int32 NumFaces = NumWedges / 3;
-
-	OutMeshDescription.Empty();
-
-	if (NumVertexPositions <= 0 || StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() <= 0)
-	{
-		return;
-	}
-
-	FStaticMeshAttributes Attributes(OutMeshDescription);
-	Attributes.Register();
-
-	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-	TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
-	TPolygonGroupAttributesRef<FName> PolygonGroupImportedMaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
-	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
-	TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
-	TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
-	TVertexInstanceAttributesRef<FVector4f> VertexInstanceColors = Attributes.GetVertexInstanceColors();
-	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
-
-	OutMeshDescription.ReserveNewVertices(NumVertexPositions);
-	OutMeshDescription.ReserveNewVertexInstances(NumWedges);
-	OutMeshDescription.ReserveNewPolygons(NumFaces);
-	OutMeshDescription.ReserveNewEdges(NumWedges);
-
-	const int32 NumTexCoords = StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-	VertexInstanceUVs.SetNumChannels(NumTexCoords);
-
-	TMap<int32, FPolygonGroupID> SectionToPolygonGroupMap;
-
-	for (int32 SectionIndex = 0; SectionIndex < StaticMeshLOD.Sections.Num(); ++SectionIndex)
-	{
-		const FStaticMeshSection& Section = StaticMeshLOD.Sections[SectionIndex];
-
-		// Skip empty sections
-		if (Section.NumTriangles == 0)
-		{
-			continue;
-		}
-
-		FPolygonGroupID CurrentPolygonGroupID = OutMeshDescription.CreatePolygonGroup();
-		SectionToPolygonGroupMap.Emplace(SectionIndex, CurrentPolygonGroupID);
-
-		if (Materials.IsValidIndex(Section.MaterialIndex))
-		{
-			PolygonGroupImportedMaterialSlotNames[CurrentPolygonGroupID] = Materials[Section.MaterialIndex].ImportedMaterialSlotName;
-		}
-		else
-		{
-			PolygonGroupImportedMaterialSlotNames[CurrentPolygonGroupID] = FName(*(TEXT("MeshMergeMaterial_") + FString::FromInt(SectionIndex)));
-		}
-	}
-
-	//Create the vertex
-	for (int32 VertexIndex = 0; VertexIndex < NumVertexPositions; ++VertexIndex)
-	{
-		FVertexID VertexID = OutMeshDescription.CreateVertex();
-		VertexPositions[VertexID] = StaticMeshLOD.VertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex);
-	}
-
-	//Create the vertex instances
-	for (int32 TriangleIndex = 0; TriangleIndex < NumFaces; ++TriangleIndex)
-	{
-		FPolygonGroupID CurrentPolygonGroupID = INDEX_NONE;
-		for (int32 SectionIndex = 0; SectionIndex < StaticMeshLOD.Sections.Num(); ++SectionIndex)
-		{
-			const FStaticMeshSection& Section = StaticMeshLOD.Sections[SectionIndex];
-			uint32 BeginTriangle = Section.FirstIndex / 3;
-			uint32 EndTriangle = BeginTriangle + Section.NumTriangles;
-			if ((uint32)TriangleIndex >= BeginTriangle && (uint32)TriangleIndex < EndTriangle)
-			{
-				CurrentPolygonGroupID = SectionToPolygonGroupMap[SectionIndex];
-				break;
-			}
-		}
-		check(CurrentPolygonGroupID != INDEX_NONE);
-
-		FVertexID VertexIDs[3];
-		TArray<FVertexInstanceID> VertexInstanceIDs;
-		VertexInstanceIDs.SetNum(3);
-
-		for (int32 Corner = 0; Corner < 3; ++Corner)
-		{
-			int32 WedgeIndex = StaticMeshLOD.IndexBuffer.GetIndex(TriangleIndex * 3 + Corner);
-			FVertexID VertexID(WedgeIndex);
-			FVertexInstanceID VertexInstanceID = OutMeshDescription.CreateVertexInstance(VertexID);
-			VertexIDs[Corner] = VertexID;
-			VertexInstanceIDs[Corner] = VertexInstanceID;
-
-			//NTBs
-			FVector TangentX = FVector4(StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.VertexTangentX(WedgeIndex));
-			FVector TangentY = FVector(StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.VertexTangentY(WedgeIndex));
-			FVector TangentZ = FVector4(StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(WedgeIndex));
-			VertexInstanceTangents[VertexInstanceID] = (FVector3f)TangentX;
-			VertexInstanceBinormalSigns[VertexInstanceID] = GetBasisDeterminantSign(TangentX, TangentY, TangentZ);
-			VertexInstanceNormals[VertexInstanceID] = (FVector3f)TangentZ;
-
-			// Vertex colors
-			if (StaticMeshLOD.VertexBuffers.ColorVertexBuffer.GetNumVertices() > 0)
-			{
-				VertexInstanceColors[VertexInstanceID] = FLinearColor(StaticMeshLOD.VertexBuffers.ColorVertexBuffer.VertexColor(WedgeIndex));
-			}
-			else
-			{
-				VertexInstanceColors[VertexInstanceID] = FLinearColor::White;
-			}
-
-			//Tex coord
-			for (int32 TexCoodIdx = 0; TexCoodIdx < NumTexCoords; ++TexCoodIdx)
-			{
-				VertexInstanceUVs.Set(VertexInstanceID, TexCoodIdx, StaticMeshLOD.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(WedgeIndex, TexCoodIdx));
-			}
-		}
-		//Create a polygon from this triangle
-		const FPolygonID NewPolygonID = OutMeshDescription.CreatePolygon(CurrentPolygonGroupID, VertexInstanceIDs);
-	}
 }
 
 void FMeshMergeHelpers::RetrieveMesh(const USkeletalMeshComponent* SkeletalMeshComponent, int32 LODIndex, FMeshDescription& OutMeshDescription, bool bPropagateVertexColours, bool bApplyComponentTransform)
@@ -738,43 +615,6 @@ void FMeshMergeHelpers::CullTrianglesFromVolumesAndUnderLandscapes(const UWorld*
 		//The render build need to have compact ID
 		FElementIDRemappings OutRemappings;
 		InOutMeshDescription.Compact(OutRemappings);
-	}
-}
-
-void FMeshMergeHelpers::PropagateSplineDeformationToMesh(const USplineMeshComponent* InSplineMeshComponent, FMeshDescription& InOutMeshDescription)
-{
-	FStaticMeshAttributes Attributes(InOutMeshDescription);
-
-	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
-	TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
-	TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
-
-	// Apply spline deformation for each vertex's tangents
-	int32 WedgeIndex = 0;
-	for (const FTriangleID TriangleID : InOutMeshDescription.Triangles().GetElementIDs())
-	{
-		for (int32 Corner = 0; Corner < 3; ++Corner, ++WedgeIndex)
-		{
-			const FVertexInstanceID VertexInstanceID = InOutMeshDescription.GetTriangleVertexInstance(TriangleID, Corner);
-			const FVertexID VertexID = InOutMeshDescription.GetVertexInstanceVertex(VertexInstanceID);
-			const float& AxisValue = USplineMeshComponent::GetAxisValueRef(VertexPositions[VertexID], InSplineMeshComponent->ForwardAxis);
-			FTransform SliceTransform = InSplineMeshComponent->CalcSliceTransform(AxisValue);
-			FVector TangentY = FVector::CrossProduct((FVector)VertexInstanceNormals[VertexInstanceID], (FVector)VertexInstanceTangents[VertexInstanceID]).GetSafeNormal() * VertexInstanceBinormalSigns[VertexInstanceID];
-			VertexInstanceTangents[VertexInstanceID] = (FVector3f)SliceTransform.TransformVector((FVector)VertexInstanceTangents[VertexInstanceID]);
-			TangentY = SliceTransform.TransformVector(TangentY);
-			VertexInstanceNormals[VertexInstanceID] = (FVector3f)SliceTransform.TransformVector((FVector)VertexInstanceNormals[VertexInstanceID]);
-			VertexInstanceBinormalSigns[VertexInstanceID] = GetBasisDeterminantSign((FVector)VertexInstanceTangents[VertexInstanceID], TangentY, (FVector)VertexInstanceNormals[VertexInstanceID]);
-		}
-	}
-
-	// Apply spline deformation for each vertex position
-	for (const FVertexID VertexID : InOutMeshDescription.Vertices().GetElementIDs())
-	{
-		float& AxisValue = USplineMeshComponent::GetAxisValueRef(VertexPositions[VertexID], InSplineMeshComponent->ForwardAxis);
-		FTransform SliceTransform = InSplineMeshComponent->CalcSliceTransform(AxisValue);
-		AxisValue = 0.0f;
-		VertexPositions[VertexID] = (FVector3f)SliceTransform.TransformPosition((FVector)VertexPositions[VertexID]);
 	}
 }
 

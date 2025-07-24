@@ -15,6 +15,7 @@ class FPrimitiveSceneProxy;
 class ULightComponent;
 struct FNavigableGeometryExport;
 class UBodySetup;
+struct FMeshDescription;
 
 // Helper for packing spline mesh shader parameters into a float4 buffer
 ENGINE_API void PackSplineMeshParams(const FSplineMeshShaderParams& Params, const TArrayView<FVector4f>& Output);
@@ -421,6 +422,9 @@ public:
 	 * @Note:  This is mirrored to Lightmass::CalcSliceTransform() and LocalVertexShader.usf.  If you update one of these, please update them all!
 	 */
 	ENGINE_API FTransform CalcSliceTransformAtSplineOffset(const float Alpha, const float MinT=0.f, const float MaxT=1.0f) const;
+
+	/** Propagates deformation along spline to mesh data */
+	ENGINE_API void PropagateSplineDeformationToMesh(FMeshDescription& InOutMeshDescription) const;
 
 	inline static const double& GetAxisValueRef(const FVector3d& InVector, ESplineMeshAxis::Type InAxis);
 	inline static double& GetAxisValueRef(FVector3d& InVector, ESplineMeshAxis::Type InAxis);

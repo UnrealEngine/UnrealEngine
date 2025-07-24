@@ -1874,6 +1874,9 @@ public:
 	/** Builds a LOD resource from a MeshDescription */
 	ENGINE_API void BuildFromMeshDescription(const FMeshDescription& MeshDescription, FStaticMeshLODResources& LODResources);
 
+	/** Exports static mesh LOD render data to a MeshDescription */
+	ENGINE_API void ExportStaticMeshLOD(const FStaticMeshLODResources& InLODResources, FMeshDescription& OutMeshDescription) const;
+
 	/**
 	 * Returns the number of UV channels for the given LOD of a StaticMesh.
 	 * @param	LODIndex			Index of the StaticMesh LOD.
