@@ -80,7 +80,7 @@ public:
 			if (bIsSelected)
 			{
 				// Reselect content to ensure selection is taken
-				OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::Direct);
+				OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
 				return FReply::Handled();
 			}
 		}
