@@ -1413,6 +1413,8 @@ namespace EpicGames.UHT.Parsers
 				return false;
 			}
 
+			replayReader.Optional("class");
+
 			UhtToken token = replayReader.GetToken();
 
 			UhtSerializerArchiveType archiveType = UhtSerializerArchiveType.None;
