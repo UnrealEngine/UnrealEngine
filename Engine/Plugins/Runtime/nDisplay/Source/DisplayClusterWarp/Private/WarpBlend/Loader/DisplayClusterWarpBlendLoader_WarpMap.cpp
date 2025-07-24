@@ -41,8 +41,10 @@ namespace UE::DisplayClusterWarp::PFMHelpers
 			return 91.44f;
 		case mpcdi::GeometricUnitunknown:
 			return 1.f;
+		case mpcdi::GeometricUnit2D:
+			return 1.f;
 		default:
-			check(false);
+			checkSlow(false);
 			return 1.f;
 		}
 	}
