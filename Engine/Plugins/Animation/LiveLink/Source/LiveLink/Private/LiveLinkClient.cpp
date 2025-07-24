@@ -252,7 +252,7 @@ TSet<FLiveLinkSubjectKey> FLiveLinkClient::BuildThisTicksSubjectSnapshot(const T
 
 				if (bSubjectIsSynchronized)
 				{
-					if (SubjectItem.bEnabled && !VSubject->IsPaused() && SourceItem.Setting->bTransmitEvaluatedData)
+					if (SubjectItem.bEnabled && !VSubject->IsPaused())
 					{
 						for (const FLiveLinkSubjectKey& ReceivedSubject : ReceivedSubjects)
 						{
