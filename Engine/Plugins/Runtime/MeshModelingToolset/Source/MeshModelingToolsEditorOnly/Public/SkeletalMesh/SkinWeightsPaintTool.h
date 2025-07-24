@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Selections/GeometrySelection.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
+#include "ToolMeshSelector.h"
 
 #include "SkinWeightsPaintTool.generated.h"
 
@@ -38,7 +39,6 @@ namespace UE::Geometry
 }
 
 using BoneIndex = int32;
-using VertexIndex = int32;
 
 // weight edit mode
 UENUM()
@@ -47,15 +47,6 @@ enum class EWeightEditMode : uint8
 	Brush,
 	Mesh,
 	Bones,
-};
-
-// component selection mode
-UENUM()
-enum class EComponentSelectionMode : uint8
-{
-	Vertices,
-	Edges,
-	Faces
 };
 
 // weight transfers happen between a source and target
@@ -480,70 +471,10 @@ private:
 // NOTE: at some point we may want to do component selections on multiple meshes in any/all viewports
 // at which time this class should be centralized and renamed to UMeshSelector or something like that.
 // But there will need to be some sort of centralized facility to manage that and make sure it interacts nicely with other tools.
-UCLASS(MinimalAPI)
-class UWeightToolMeshSelector : public UObject
+UCLASS(MinimalAPI, Deprecated)
+class UDEPRECATED_WeightToolMeshSelector : public UToolMeshSelector
 {
 	GENERATED_BODY()
-
-public:
-
-	// must be called during the Setup of the parent tool
-	UE_API void InitialSetup(
-		UWorld* InWorld,
-		UInteractiveTool* InParentTool,
-		FEditorViewportClient* InViewportClient,
-		TFunction<void()> OnSelectionChangedFunc);
-
-	// must be called AFTER InitialSetup, and any time the mesh is changed
-	// passing in a null preview mesh will disable the selector
-	UE_API void SetMesh(
-		UPreviewMesh* InMesh,
-		const FMeshDescription* InMeshDescription,
-		const FTransform3d& InMeshTransform);
-	
-	UE_API void UpdateAfterMeshDeformation();
-	
-	UE_API void Shutdown();
-
-	UE_API void SetIsEnabled(bool bIsEnabled);
-	UE_API void SetComponentSelectionMode(EComponentSelectionMode InMode);
-	UE_API void SetTransform(const FTransform3d& InTargetTransform);
-
-	// viewport 
-	UE_API void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
-	UE_API void Render(IToolsContextRenderAPI* RenderAPI);
-
-	// get a list of currently selected vertices (converting edges and faces to vertices)
-	UE_API const TArray<int32>& GetSelectedVertices();
-	UE_API bool IsAnyComponentSelected() const;
-	UE_API void GetSelectedTriangles(TArray<int32>& OutTriangleIndices) const;
-
-	// edit selection
-	UE_API void GrowSelection() const;
-	UE_API void ShrinkSelection() const;
-	UE_API void FloodSelection() const;
-	UE_API void SelectBorder() const;
-
-	// get access to the selection mechanic
-	UPolygonSelectionMechanic* GetSelectionMechanic() { return PolygonSelectionMechanic; };
-
-private:
-
-	UPROPERTY()
-	TObjectPtr<UInteractiveTool> ParentTool;
-	UPROPERTY()
-	TObjectPtr<UWorld> World;
-	FEditorViewportClient* ViewportClient;
-	UPROPERTY()
-	TObjectPtr<UPreviewMesh> PreviewMesh;
-	FMeshDescription MeshDescription;
-	UPROPERTY()
-	TObjectPtr<UPolygonSelectionMechanic> PolygonSelectionMechanic;
-	
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> MeshSpatial = nullptr;
-	TUniquePtr<UE::Geometry::FTriangleGroupTopology> SelectionTopology = nullptr;
-	
-	TArray<VertexIndex> SelectedVerticesInternal;
 };
 
 // this class wraps a source skeletal mesh used to transfer skin weights to the tool target mesh
@@ -580,7 +511,7 @@ public:
 	UPreviewMesh* GetPreviewMesh() const { return SourcePreviewMesh; };
 	
 	// get the mesh selector for the source mesh
-	UWeightToolMeshSelector* GetMeshSelector() const { return MeshSelector; };
+	UToolMeshSelector* GetMeshSelector() const { return MeshSelector; };
 	
 	// called when tool settings are modified
 	UE_API void OnPropertyModified(const USkinWeightsPaintToolProperties* WeightToolProperties, const FProperty* ModifiedProperty);
@@ -605,7 +536,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UToolTarget> SourceTarget = nullptr;
 	UPROPERTY()
-	TObjectPtr<UWeightToolMeshSelector> MeshSelector;
+	TObjectPtr<UToolMeshSelector> MeshSelector;
 	TWeakObjectPtr<USkinWeightsPaintTool> WeightTool;
 };
 
@@ -784,9 +715,9 @@ public:
 	UE_API void UpdateSelectorState() const;
 	
 	// get access to the mesh selector for the main mesh
-	UE_API UWeightToolMeshSelector* GetMainMeshSelector();
+	UE_API UToolMeshSelector* GetMainMeshSelector();
 	// get access to the currently active mesh selector (may be on the transfer source mesh)
-	UE_API UWeightToolMeshSelector* GetActiveMeshSelector();
+	UE_API UToolMeshSelector* GetActiveMeshSelector();
 	// does the main mesh have an active selection ("active" meaning the selection is currently being rendered in the view and is editable)
 	UE_API bool HasActiveSelectionOnMainMesh();
 	// select all vertices affected by the currently selected bone(s)
@@ -955,7 +886,7 @@ protected:
 
 	// the selection system for the main mesh
 	UPROPERTY()
-	TObjectPtr<UWeightToolMeshSelector> MeshSelector;
+	TObjectPtr<UToolMeshSelector> MeshSelector;
 
 	// skin weight layer
 	UE_API void OnActiveLODChanged();
