@@ -38,19 +38,38 @@ FPoseSearchColumn::FPoseSearchColumn()
 {
 }
 
-#if WITH_EDITOR
-void FPoseSearchColumn::AutoPopulate(int32 RowIndex, UObject* OutputObject)
+
+void FPoseSearchColumn::CheckConsistency() const
 {
-	if (FPoseSearchDatabaseSequence* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(RowIndex))
+#if DO_CHECK && WITH_EDITORONLY_DATA
+
+	check(InternalDatabase);
+	UChooserTable* OuterChooser = Cast<UChooserTable>(InternalDatabase->GetOuter());
+	check(OuterChooser);
+
+	const int32 NumAnimationAssets = InternalDatabase->GetNumAnimationAssets();
+	check(NumAnimationAssets == OuterChooser->ResultsStructs.Num());
+
+	for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 	{
-		UAnimSequence* AnimSequence = Cast<UAnimSequence>(OutputObject);
-		if (Asset->Sequence != AnimSequence)
-		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("AutoPopulate","AutoPopulate FPoseSearchColumn"));
-			InternalDatabase->Modify();
-			Asset->Sequence = AnimSequence;
-		}
+		const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = InternalDatabase->GetDatabaseAnimationAsset(AnimationAssetIndex);
+		check(DatabaseAnimationAsset);
+
+		const UObject* ReferencedObject = OuterChooser->ResultsStructs[AnimationAssetIndex].Get<FObjectChooserBase>().GetReferencedObject();
+		const UObject* AnimationAsset = DatabaseAnimationAsset->GetAnimationAsset();
+		check(AnimationAsset == ReferencedObject);
 	}
+
+#endif // DO_CHECK && WITH_EDITORONLY_DATA
+}
+
+#if WITH_EDITOR
+
+UObject* FPoseSearchColumn::GetReferencedObject(int32 RowIndex) const
+{
+	UChooserTable* OuterChooser = Cast<UChooserTable>(InternalDatabase->GetOuter());
+	check(OuterChooser);
+	return OuterChooser->ResultsStructs[RowIndex].Get<FObjectChooserBase>().GetReferencedObject();
 }
 
 FName FPoseSearchColumn::RowValuesPropertyName()
@@ -60,13 +79,15 @@ FName FPoseSearchColumn::RowValuesPropertyName()
 
 void FPoseSearchColumn::SetNumRows(int32 NumRows)
 {
+	check(InternalDatabase);
+	
 	if (NumRows == InternalDatabase->GetNumAnimationAssets())
 	{
 		// nothing to do
 	}
 	else if (NumRows < InternalDatabase->GetNumAnimationAssets())
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows","SetNumRows FPoseSearchColumn"));
+		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows", "SetNumRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		while (InternalDatabase->GetNumAnimationAssets() > 0 && InternalDatabase->GetNumAnimationAssets() > NumRows)
 		{
@@ -75,67 +96,83 @@ void FPoseSearchColumn::SetNumRows(int32 NumRows)
 	}
 	else
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows","SetNumRows FPoseSearchColumn"));
+		FScopedTransaction ScopedTransaction(LOCTEXT("SetNumRows", "SetNumRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		while (InternalDatabase->GetNumAnimationAssets() < NumRows)
 		{
-			FPoseSearchDatabaseSequence NewAsset;
-			NewAsset.Sequence = nullptr;
-			InternalDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
+			FPoseSearchDatabaseAnimationAsset NewAsset;
+			NewAsset.AnimAsset = GetReferencedObject(InternalDatabase->GetNumAnimationAssets());
+			InternalDatabase->AddAnimationAsset(NewAsset);
 		}
+	}
+
+	// NumRows == 0 has a special meaning of resetting the column and usually make the column inconsistent with the chooser asset, so we don't CheckConsistency
+	if (NumRows != 0)
+	{
+		CheckConsistency();
 	}
 }
 
 void FPoseSearchColumn::InsertRows(int Index, int Count)
 {
+	check(InternalDatabase);
 	if (Count > 0)
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("InsertRows","InsertRows FPoseSearchColumn"));
 		InternalDatabase->Modify();
 		for (int i = 0; i < Count; i++)
 		{
-			FPoseSearchDatabaseSequence NewAsset;
-			NewAsset.Sequence = nullptr;
-			InternalDatabase->InsertAnimationAssetAt(FInstancedStruct::Make(NewAsset), Index);
+			FPoseSearchDatabaseAnimationAsset NewAsset;
+			NewAsset.AnimAsset = GetReferencedObject(Index);
+			InternalDatabase->InsertAnimationAssetAt(NewAsset, Index);
 		}
 	}
+
+	CheckConsistency();
 }
 
 void FPoseSearchColumn::DeleteRows(const TArray<uint32>& RowIndices)
 {
+	check(InternalDatabase);
 	FScopedTransaction ScopedTransaction(LOCTEXT("DeleteRows","DeleteRows FPoseSearchColumn"));
 	InternalDatabase->Modify();
 	for(uint32 Index : RowIndices)
 	{
 		InternalDatabase->RemoveAnimationAssetAt(Index);
 	}
+	
+	CheckConsistency();
 }
 
 void FPoseSearchColumn::MoveRow(int SourceRowIndex, int TargetRowIndex)
 {
-	if (const FPoseSearchDatabaseSequence* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(SourceRowIndex))
+	check(InternalDatabase);
+	if (const FPoseSearchDatabaseAnimationAsset* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset(SourceRowIndex))
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("MoveRow","MoveRow FPoseSearchColumn"));
 		InternalDatabase->Modify();
 
-		FPoseSearchDatabaseSequence CopySourceAsset = *SourceAsset;
+		FPoseSearchDatabaseAnimationAsset CopySourceAsset = *SourceAsset;
 		InternalDatabase->RemoveAnimationAssetAt(SourceRowIndex);
 
 		if (SourceRowIndex < TargetRowIndex)
 		{
 			TargetRowIndex--;
 		}
-		InternalDatabase->InsertAnimationAssetAt(FInstancedStruct::Make(CopySourceAsset), TargetRowIndex);
+		InternalDatabase->InsertAnimationAssetAt(CopySourceAsset, TargetRowIndex);
 	}
+
+	CheckConsistency();
 }
 
 void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex)
 {
+	check(InternalDatabase);
 	if (SourceRowIndex != TargetRowIndex)
 	{
-		if (const FPoseSearchDatabaseSequence* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(SourceRowIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* SourceAsset = InternalDatabase->GetDatabaseAnimationAsset(SourceRowIndex))
 		{
-			if (FPoseSearchDatabaseSequence* TargetAsset = InternalDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(TargetRowIndex))
+			if (FPoseSearchDatabaseAnimationAsset* TargetAsset = InternalDatabase->GetMutableDatabaseAnimationAsset(TargetRowIndex))
 			{
 				FScopedTransaction ScopedTransaction(LOCTEXT("CopyRow","CopyRow FPoseSearchColumn"));
 				InternalDatabase->Modify();
@@ -143,6 +180,8 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 			}
 		}
 	}
+
+	CheckConsistency();
 }
 
 UScriptStruct* FPoseSearchColumn::GetInputBaseType() const
@@ -188,6 +227,8 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 {
 	using namespace UE::PoseSearch;
 
+	CheckConsistency();
+
 	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
 	FPoseHistoryReference PoseHistoryReference;
 	if (const FChooserParameterPoseHistoryBase* PoseHistoryParameter = InputValue.GetPtr<FChooserParameterPoseHistoryBase>())
@@ -222,7 +263,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 		TArray<const UObject*, TInlineAllocator<128>> AssetsToConsider;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
-			if (const FPoseSearchDatabaseSequence* Asset = InternalDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(IndexData.Index))
+			if (const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(IndexData.Index))
 			{
 				AssetsToConsider.Add(Asset->GetAnimationAsset());
 			}
@@ -248,9 +289,9 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 		if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
-			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = SearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+			if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = SearchResult.Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
 			{
-				const UObject* Result = DatabaseAnimationAssetBase->GetAnimationAsset();
+				const UObject* Result = DatabaseAnimationAsset->GetAnimationAsset();
 				int Index;
 				if (AssetsToConsider.Find(Result, Index))
 				{
@@ -303,19 +344,20 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 void FPoseSearchColumn::Initialize(UChooserTable* OuterChooser)
 {
 	FChooserColumnBase::Initialize(OuterChooser);
-
 	InternalDatabase = NewObject<UPoseSearchDatabase>(OuterChooser, OuterChooser->GetFName(), RF_Transactional);
 }
 
 void FPoseSearchColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
 {
+	check(InternalDatabase);
+
 	FText DisplayName = NSLOCTEXT("PoseSearchColumn","Pose Search", "Pose Search");
 	FName PropertyName("RowData", ColumnIndex);
-	FPropertyBagPropertyDesc PropertyDesc(PropertyName,  EPropertyBagPropertyType::Struct, FPoseSearchDatabaseSequence::StaticStruct());
+	FPropertyBagPropertyDesc PropertyDesc(PropertyName,  EPropertyBagPropertyType::Struct, FPoseSearchDatabaseAnimationAsset::StaticStruct());
 	PropertyDesc.MetaData.Add(FPropertyBagPropertyDescMetaData("DisplayName", DisplayName.ToString()));
 	PropertyBag.AddProperties({PropertyDesc});
 		
-	if (FPoseSearchDatabaseSequence* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(RowIndex))
+	if (const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(RowIndex))
 	{
 		PropertyBag.SetValueStruct(PropertyName, *Asset);
 	}
@@ -323,16 +365,20 @@ void FPoseSearchColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 C
 
 void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
 {
+	check(InternalDatabase);
+
 	FName PropertyName("RowData", ColumnIndex);
 		
-   	TValueOrError<FStructView, EPropertyBagResult> Result = PropertyBag.GetValueStruct(PropertyName, FPoseSearchDatabaseSequence::StaticStruct());
+   	TValueOrError<FStructView, EPropertyBagResult> Result = PropertyBag.GetValueStruct(PropertyName, FPoseSearchDatabaseAnimationAsset::StaticStruct());
 	if (FStructView* StructView = Result.TryGetValue())
 	{
-		if (FPoseSearchDatabaseSequence* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(RowIndex))
+		if (FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset(RowIndex))
 		{
-			*Asset = StructView->Get<FPoseSearchDatabaseSequence>();
+			*Asset = StructView->Get<FPoseSearchDatabaseAnimationAsset>();
 		}
 	}
+
+	CheckConsistency();
 }
 #endif
 

@@ -32,137 +32,14 @@ protected:
 	TSharedPtr<UE::PoseSearch::SDatabaseAssetTree> AssetTreeWidget;
 };
 
-USTRUCT()
-struct FPoseSearchDatabaseSequenceEx : public FPoseSearchDatabaseSequence
-{
-	GENERATED_BODY()
-
-	// Is this animation set as looping? If you want to change this you need to change it in the base Anim Sequence.
-	// Changing the sampling range will disable looping
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 10))
-	bool bLooping = false;
-
-	// Does this animation have root motion enabled ? If you want to change this you need to change it in the base Anim Sequence.
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 11))
-	bool bHasRootMotion = false;
-};
-
 UCLASS()
-class UPoseSearchDatabaseSequenceReflection : public UPoseSearchDatabaseReflectionBase
+class UPoseSearchDatabaseAnimationAssetReflection : public UPoseSearchDatabaseReflectionBase
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Selected Sequence")
-	FPoseSearchDatabaseSequenceEx Sequence;
-	
-	virtual bool ApplyChanges() override;
-};
-
-USTRUCT()
-struct FPoseSearchDatabaseBlendSpaceEx : public FPoseSearchDatabaseBlendSpace
-{
-	GENERATED_BODY()
-
-	// Is this animation set as looping? If you want to change this you need to change it in the base Anim Sequence.
-	// Changing the sampling range will disable looping
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 10))
-	bool bLooping = false;
-
-	// Does this animation have root motion enabled ? If you want to change this you need to change it in the base Anim Sequence.
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 11))
-	bool bHasRootMotion = false;
-};
-
-UCLASS()
-class UPoseSearchDatabaseBlendSpaceReflection : public UPoseSearchDatabaseReflectionBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Selected Blend Space")
-	FPoseSearchDatabaseBlendSpaceEx BlendSpace;
-	
-	virtual bool ApplyChanges() override;
-};
-
-USTRUCT()
-struct FPoseSearchDatabaseAnimCompositeEx : public FPoseSearchDatabaseAnimComposite
-{
-	GENERATED_BODY()
-
-	// Is this animation set as looping? If you want to change this you need to change it in the base Anim Sequence.
-	// Changing the sampling range will disable looping
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 10))
-	bool bLooping = false;
-
-	// Does this animation have root motion enabled ? If you want to change this you need to change it in the base Anim Sequence.
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 11))
-	bool bHasRootMotion = false;
-};
-
-UCLASS()
-class UPoseSearchDatabaseAnimCompositeReflection : public UPoseSearchDatabaseReflectionBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Selected Anim Composite")
-	FPoseSearchDatabaseAnimCompositeEx AnimComposite;
-	
-	virtual bool ApplyChanges() override;
-};
-
-USTRUCT()
-struct FPoseSearchDatabaseAnimMontageEx : public FPoseSearchDatabaseAnimMontage
-{
-	GENERATED_BODY()
-
-	// Is this animation set as looping? If you want to change this you need to change it in the base Anim Sequence.
-	// Changing the sampling range will disable looping
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 10))
-	bool bLooping = false;
-
-	// Does this animation have root motion enabled ? If you want to change this you need to change it in the base Anim Sequence.
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 11))
-	bool bHasRootMotion = false;
-};
-
-UCLASS()
-class UPoseSearchDatabaseAnimMontageReflection : public UPoseSearchDatabaseReflectionBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Selected Anim Montage")
-	FPoseSearchDatabaseAnimMontageEx AnimMontage;
-	
-	virtual bool ApplyChanges() override;
-};
-
-USTRUCT()
-struct FPoseSearchDatabaseMultiAnimAssetEx : public FPoseSearchDatabaseMultiAnimAsset
-{
-	GENERATED_BODY()
-
-	// Is this animation set as looping? If you want to change this you need to change it in the base Anim Sequence.
-	// Changing the sampling range will disable looping
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 10))
-	bool bLooping = false;
-
-	// Does this animation have root motion enabled ? If you want to change this you need to change it in the base Anim Sequence.
-	UPROPERTY(VisibleAnywhere, Category="Sequence", meta = (DisplayPriority = 11))
-	bool bHasRootMotion = false;
-};
-
-UCLASS()
-class UPoseSearchDatabaseMultiAnimAssetReflection : public UPoseSearchDatabaseReflectionBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Selected Sequence")
-	FPoseSearchDatabaseMultiAnimAssetEx MultiAnimAsset;
+	UPROPERTY(EditAnywhere, Category = "Selected Animation Asset")
+	FPoseSearchDatabaseAnimationAsset DatabaseAnimationAsset;
 	
 	virtual bool ApplyChanges() override;
 };

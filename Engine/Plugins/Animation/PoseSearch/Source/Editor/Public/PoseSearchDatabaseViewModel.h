@@ -109,12 +109,7 @@ namespace UE::PoseSearch
 		void ToggleDisplayEventData() { bDisplayEventData = !bDisplayEventData; }
 		bool IsDisplayEventDataChecked() const { return bDisplayEventData; }
 
-		void AddSequenceToDatabase(UAnimSequence* AnimSequence);
-		void AddBlendSpaceToDatabase(UBlendSpace* BlendSpace);
-		void AddAnimCompositeToDatabase(UAnimComposite* AnimComposite);
-		void AddAnimMontageToDatabase(UAnimMontage* AnimMontage);
-		void AddMultiAnimAssetToDatabase(UMultiAnimAsset* MultiAnimAsset);
-
+		void AddAnimationAssetToDatabase(UObject* AnimationAsset);
 		bool DeleteFromDatabase(int32 AnimationAssetIndex);
 
 		void SetDisableReselection(int32 AnimationAssetIndex, bool bEnabled);

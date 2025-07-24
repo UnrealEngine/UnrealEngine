@@ -33,7 +33,7 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset() const
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		return Database->GetDatabaseAnimationAsset(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
 	}
 	return nullptr;
 }
@@ -42,7 +42,7 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset(const FR
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
+		return Database->GetDatabaseAnimationAsset(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
 	}
 	return nullptr;
 }
@@ -60,7 +60,7 @@ bool FSearchResult::DebugValidate() const
 	{
 		const FSearchIndex& SearchIndex = Database->GetSearchIndex();
 		const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset))
 		{
 			const float RealAssetTime = AssetTime * SearchIndexAsset.GetToRealTimeFactor();
 			const int32 RecalculatedPoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, Database->Schema->SampleRate);
@@ -91,7 +91,7 @@ void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 		const float RealTime = NormalizedTime * SearchIndexAsset.GetToRealTimeFactor();
 		
 #if WITH_EDITOR && DO_CHECK
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset);
 		check(DatabaseAnimationAssetBase);
 		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
 		{
@@ -136,7 +136,7 @@ void FSearchResult::UpdateWithRealTime(float RealTime)
 		const float NormalizedTime = RealTime / SearchIndexAsset.GetToRealTimeFactor();
 
 #if WITH_EDITOR && DO_CHECK
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset);
 		check(DatabaseAnimationAssetBase);
 		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
 		{
@@ -223,7 +223,7 @@ bool FPoseSearchBlueprintResult::InitFrom(const UE::PoseSearch::FSearchResult& S
 	{
 		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(*SearchIndexAsset);
 		check(DatabaseAsset);
 		
 #if WITH_EDITORONLY_DATA

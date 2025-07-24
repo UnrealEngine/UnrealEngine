@@ -212,7 +212,7 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 			}
 		}
 
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
 		{
 			const FVector BlendParameters = SearchIndexAsset->GetBlendParameters();
 			const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);

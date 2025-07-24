@@ -67,6 +67,86 @@ static FAutoConsoleVariableRef CVarMotionMatchProfileMaxHeapKNNSearch(TEXT("a.Mo
 static int32 GVarMotionMatchDebugWeightGroupID = 0;
 static FAutoConsoleVariableRef CVarMotionMatchDebugWeightGroupID(TEXT("a.MotionMatch.DebugWeightGroupID"), GVarMotionMatchDebugWeightGroupID, TEXT("Only the channels with this or negative DebugWeightGroupID will have non zero weights"));
 
+FPoseSearchDatabaseAnimationAsset UpgradeToDatabaseAnimationAsset(FInstancedStruct& AnimationAsset)
+{
+	FPoseSearchDatabaseAnimationAsset PoseSearchDatabaseAnimationAsset;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (const FPoseSearchDatabaseSequence* DatabaseSequence = AnimationAsset.GetPtr<FPoseSearchDatabaseSequence>())
+	{
+		PoseSearchDatabaseAnimationAsset.AnimAsset = DatabaseSequence->GetAnimationAsset();
+#if WITH_EDITORONLY_DATA
+		PoseSearchDatabaseAnimationAsset.bEnabled = DatabaseSequence->bEnabled;
+		PoseSearchDatabaseAnimationAsset.bDisableReselection = DatabaseSequence->bDisableReselection;
+		PoseSearchDatabaseAnimationAsset.MirrorOption = DatabaseSequence->MirrorOption;
+		PoseSearchDatabaseAnimationAsset.BranchInId = DatabaseSequence->BranchInId;
+
+		PoseSearchDatabaseAnimationAsset.SamplingRange = DatabaseSequence->SamplingRange;
+#endif // WITH_EDITORONLY_DATA
+	}
+	else if (const FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace = AnimationAsset.GetPtr<FPoseSearchDatabaseBlendSpace>())
+	{
+		PoseSearchDatabaseAnimationAsset.AnimAsset = DatabaseBlendSpace->GetAnimationAsset();
+#if WITH_EDITORONLY_DATA
+		PoseSearchDatabaseAnimationAsset.bEnabled = DatabaseBlendSpace->bEnabled;
+		PoseSearchDatabaseAnimationAsset.bDisableReselection = DatabaseBlendSpace->bDisableReselection;
+		PoseSearchDatabaseAnimationAsset.MirrorOption = DatabaseBlendSpace->MirrorOption;
+		PoseSearchDatabaseAnimationAsset.BranchInId = DatabaseBlendSpace->BranchInId;
+
+		PoseSearchDatabaseAnimationAsset.bUseSingleSample = DatabaseBlendSpace->bUseSingleSample;
+		PoseSearchDatabaseAnimationAsset.bUseGridForSampling = DatabaseBlendSpace->bUseGridForSampling;
+		PoseSearchDatabaseAnimationAsset.NumberOfHorizontalSamples = DatabaseBlendSpace->NumberOfHorizontalSamples;
+		PoseSearchDatabaseAnimationAsset.NumberOfVerticalSamples = DatabaseBlendSpace->NumberOfVerticalSamples;
+		PoseSearchDatabaseAnimationAsset.BlendParamX = DatabaseBlendSpace->BlendParamX;
+		PoseSearchDatabaseAnimationAsset.BlendParamY = DatabaseBlendSpace->BlendParamY;
+		PoseSearchDatabaseAnimationAsset.SamplingRange = DatabaseBlendSpace->SamplingRange;
+#endif // WITH_EDITORONLY_DATA
+	}
+	else if (const FPoseSearchDatabaseAnimComposite* DatabaseAnimComposite = AnimationAsset.GetPtr<FPoseSearchDatabaseAnimComposite>())
+	{
+		PoseSearchDatabaseAnimationAsset.AnimAsset = DatabaseAnimComposite->GetAnimationAsset();
+#if WITH_EDITORONLY_DATA
+		PoseSearchDatabaseAnimationAsset.bEnabled = DatabaseAnimComposite->bEnabled;
+		PoseSearchDatabaseAnimationAsset.bDisableReselection = DatabaseAnimComposite->bDisableReselection;
+		PoseSearchDatabaseAnimationAsset.MirrorOption = DatabaseAnimComposite->MirrorOption;
+		PoseSearchDatabaseAnimationAsset.BranchInId = DatabaseAnimComposite->BranchInId;
+
+		PoseSearchDatabaseAnimationAsset.SamplingRange = DatabaseAnimComposite->SamplingRange;
+#endif // WITH_EDITORONLY_DATA
+	}
+	else if (const FPoseSearchDatabaseAnimMontage* DatabaseAnimMontage = AnimationAsset.GetPtr<FPoseSearchDatabaseAnimMontage>())
+	{
+		PoseSearchDatabaseAnimationAsset.AnimAsset = DatabaseAnimMontage->GetAnimationAsset();
+#if WITH_EDITORONLY_DATA
+		PoseSearchDatabaseAnimationAsset.bEnabled = DatabaseAnimMontage->bEnabled;
+		PoseSearchDatabaseAnimationAsset.bDisableReselection = DatabaseAnimMontage->bDisableReselection;
+		PoseSearchDatabaseAnimationAsset.MirrorOption = DatabaseAnimMontage->MirrorOption;
+		PoseSearchDatabaseAnimationAsset.BranchInId = DatabaseAnimMontage->BranchInId;
+
+		PoseSearchDatabaseAnimationAsset.SamplingRange = DatabaseAnimMontage->SamplingRange;
+#endif // WITH_EDITORONLY_DATA
+	}
+	else if (const FPoseSearchDatabaseMultiAnimAsset* DatabaseMultiAnimAsset = AnimationAsset.GetPtr<FPoseSearchDatabaseMultiAnimAsset>())
+	{
+		PoseSearchDatabaseAnimationAsset.AnimAsset = DatabaseMultiAnimAsset->GetAnimationAsset();
+#if WITH_EDITORONLY_DATA
+		PoseSearchDatabaseAnimationAsset.bEnabled = DatabaseMultiAnimAsset->bEnabled;
+		PoseSearchDatabaseAnimationAsset.bDisableReselection = DatabaseMultiAnimAsset->bDisableReselection;
+		PoseSearchDatabaseAnimationAsset.MirrorOption = DatabaseMultiAnimAsset->MirrorOption;
+		PoseSearchDatabaseAnimationAsset.BranchInId = DatabaseMultiAnimAsset->BranchInId;
+
+		PoseSearchDatabaseAnimationAsset.NumberOfHorizontalSamples = DatabaseMultiAnimAsset->NumberOfHorizontalSamples;
+		PoseSearchDatabaseAnimationAsset.NumberOfVerticalSamples = DatabaseMultiAnimAsset->NumberOfVerticalSamples;
+		PoseSearchDatabaseAnimationAsset.SamplingRange = DatabaseMultiAnimAsset->SamplingRange;
+#endif // WITH_EDITORONLY_DATA
+	}
+		
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return PoseSearchDatabaseAnimationAsset;
+}
+
 struct FSearchFilters
 {
 	FSearchFilters(const UPoseSearchSchema* Schema, TConstArrayView<int32> NonSelectableIdx, TConstArrayView<int32> SelectableAssetIdx, bool bAddBlockTransitionFilter)
@@ -442,6 +522,181 @@ FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(
 #endif // WITH_EDITORONLY_DATA
 
 //////////////////////////////////////////////////////////////////////////
+// FPoseSearchDatabaseAnimationAsset
+UObject* FPoseSearchDatabaseAnimationAsset::GetAnimationAsset() const
+{
+	return AnimAsset.Get();
+}
+
+float FPoseSearchDatabaseAnimationAsset::GetPlayLength(const FVector& BlendParameters) const
+{
+	if (!AnimAsset)
+	{
+		return 0.f;
+	}
+
+	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
+	{
+		int32 TriangulationIndex = 0;
+		TArray<FBlendSampleData> BlendSamples;
+		BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+		const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+		return PlayLength;
+	}
+
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetPlayLength(BlendParameters);
+	}
+
+	return FPoseSearchDatabaseAnimationAssetBase::GetPlayLength(BlendParameters);
+}
+
+#if WITH_EDITORONLY_DATA
+// @todo: Fix me!
+UClass* FPoseSearchDatabaseAnimationAsset::GetAnimationAssetStaticClass() const
+{
+	if (!AnimAsset)
+	{
+		return nullptr;
+	}
+
+	return AnimAsset->GetClass();
+}
+
+bool FPoseSearchDatabaseAnimationAsset::IsLooping(const UObject* AnimAsset, const FFloatInterval& SamplingRange)
+{
+	if (!AnimAsset)
+	{
+		return false;
+	}
+
+	if (const UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(AnimAsset))
+	{
+		return AnimSequenceBase->bLoop && SamplingRange.Min == 0.f && SamplingRange.Max == 0.f;
+	}
+
+	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
+	{
+		return BlendSpace->bLoop;
+	}
+
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->IsLooping() && SamplingRange.Min == 0.f && SamplingRange.Max == 0.f;
+	}
+
+	return false;
+}
+
+bool FPoseSearchDatabaseAnimationAsset::IsLooping() const
+{
+	return IsLooping(AnimAsset, SamplingRange);
+}
+
+bool FPoseSearchDatabaseAnimationAsset::IsRootMotionEnabled(const UObject* AnimAsset)
+{
+	if (!AnimAsset)
+	{
+		return false;
+	}
+
+	if (const UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(AnimAsset))
+	{
+		return AnimSequenceBase->HasRootMotion();
+	}
+
+	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
+	{
+		return UE::PoseSearch::IsBlendSpaceRootMotionEnabled(BlendSpace);
+	}
+
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->HasRootMotion();
+	}
+
+	return false;
+}
+
+bool FPoseSearchDatabaseAnimationAsset::IsRootMotionEnabled() const
+{
+	return IsRootMotionEnabled(AnimAsset);
+}
+
+FFloatInterval FPoseSearchDatabaseAnimationAsset::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+{
+	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
+	{
+		const float PlayLength = GetPlayLength(BlendParameters);
+
+		// scaling blend space SamplingRange from the space [0, 1] to [0, PlayLength] with PlayLength calculated from the BlendSamples
+		FFloatInterval ScaledSamplingRange = SamplingRange;
+		ScaledSamplingRange.Min *= PlayLength;
+		ScaledSamplingRange.Max *= PlayLength;
+
+		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange);
+	}
+
+	return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(BlendParameters);
+}
+
+void FPoseSearchDatabaseAnimationAsset::IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const
+{
+	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
+	{
+		UE::PoseSearch::IterateOverBlendSpaceSamplingParameter(BlendSpace, bUseSingleSample, FVector(BlendParamX, BlendParamY, 0.f),
+			bUseGridForSampling, NumberOfHorizontalSamples, NumberOfVerticalSamples, ProcessSamplingParameter);
+	}
+	else if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		const UBlendSpace* MultiAnimAssetBlendSpace = nullptr;
+		for (int32 RoleIndex = 0; RoleIndex < MultiAnimAsset->GetNumRoles(); ++RoleIndex)
+		{
+			if (const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(MultiAnimAsset->GetRole(RoleIndex)))
+			{
+				if (AnimationAsset->GetClass()->IsChildOf(UBlendSpace::StaticClass()))
+				{
+					// @todo: right now we just sample using the first blend space, but we should probably make sure if there're multiple MultiAnimAssetBlendSpace they are consistent with each other
+					MultiAnimAssetBlendSpace = Cast<UBlendSpace>(AnimationAsset);
+					check(MultiAnimAssetBlendSpace);
+					break;
+				}
+			}
+		}
+
+		if (MultiAnimAssetBlendSpace)
+		{
+			UE::PoseSearch::IterateOverBlendSpaceSamplingParameter(MultiAnimAssetBlendSpace, false, FVector::ZeroVector,
+				false, NumberOfHorizontalSamples, NumberOfVerticalSamples, ProcessSamplingParameter);
+		}
+		else
+		{
+			ProcessSamplingParameter(FVector::ZeroVector);
+		}
+	}
+	else
+	{
+		FPoseSearchDatabaseAnimationAssetBase::IterateOverSamplingParameter(ProcessSamplingParameter);
+	}
+}
+
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+USkeletalMesh* FPoseSearchDatabaseAnimationAsset::GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const
+{
+	if (UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset))
+	{
+		return MultiAnimAsset->GetPreviewMesh(Role);
+	}
+
+	return FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(Role);
+}
+#endif // WITH_EDITOR
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//////////////////////////////////////////////////////////////////////////
 // FPoseSearchDatabaseSequence
 UObject* FPoseSearchDatabaseSequence::GetAnimationAsset() const
 {
@@ -483,14 +738,6 @@ float FPoseSearchDatabaseBlendSpace::GetPlayLength(const FVector& BlendParameter
 	const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
 	return PlayLength;
 }
-
-//#if WITH_EDITOR
-//int32 FPoseSearchDatabaseBlendSpace::GetFrameAtTime(float Time) const
-//{
-//	// returning the percentage of time as value to diplay in the pose search debugger (NoTe: BlendSpace->GetPlayLength() is one)
-//	return FMath::RoundToInt(Time * 100.f);
-//}
-//#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 UClass* FPoseSearchDatabaseBlendSpace::GetAnimationAssetStaticClass() const
@@ -575,9 +822,7 @@ FVector FPoseSearchDatabaseBlendSpace::BlendParameterForSampleRanges(int32 Horiz
 	const bool bWrapInputOnVerticalAxis = BlendSpace->GetBlendParameter(1).bWrapInput;
 
 	int32 HorizontalBlendNum, VerticalBlendNum;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	GetBlendSpaceParameterSampleRanges(HorizontalBlendNum, VerticalBlendNum);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (bWrapInputOnHorizontalAxis)
 	{
@@ -756,7 +1001,6 @@ void FPoseSearchDatabaseMultiAnimAsset::IterateOverSamplingParameter(const TFunc
 
 //////////////////////////////////////////////////////////////////////////
 // UPoseSearchDatabase
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPoseSearchDatabase::~UPoseSearchDatabase()
 {
 }
@@ -779,7 +1023,7 @@ void UPoseSearchDatabase::UpdateCachedProperties()
 	{
 		const FSearchIndexAsset& SearchIndexAsset = SearchIndexPrivate.Assets[AssetIdx];
 
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset))
 		{
 			CachedAssetMap.FindOrAdd(DatabaseAnimationAssetBase->GetAnimationAsset()).Add(AssetIdx);
 		}
@@ -803,7 +1047,7 @@ TConstArrayView<int32> UPoseSearchDatabase::GetAssetIndexesForSourceAsset(const 
 		for (int32 AssetIndex : *IndexesForSourceAsset)
 		{
 			const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
-			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
 	
 			// if those checks fail the calling code hasn't been protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex
 			check(DatabaseAnimationAssetBase);
@@ -901,7 +1145,7 @@ int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float Ani
 				{
 					MinSquaredLength = BlendParametersSquaredLength;
 
-					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
 
 					check(DatabaseAnimationAssetBase);
 					check(DatabaseAnimationAssetBase->GetAnimationAsset() == AnimationAsset);
@@ -918,17 +1162,53 @@ int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float Ani
 
 void UPoseSearchDatabase::AddAnimationAsset(FInstancedStruct AnimationAsset)
 {
-	AnimationAssets.Add(AnimationAsset);
+	using namespace UE::PoseSearch;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DatabaseAnimationAssets.Add(UpgradeToDatabaseAnimationAsset(AnimationAsset));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UPoseSearchDatabase::InsertAnimationAssetAt(FInstancedStruct AnimationAsset, int32 AnimationAssetIndex)
+void UPoseSearchDatabase::AddAnimationAsset(const FPoseSearchDatabaseAnimationAsset& AnimationAsset)
 {
-	AnimationAssets.Insert(AnimationAsset, AnimationAssetIndex);
+	DatabaseAnimationAssets.Add(AnimationAsset);
+}
+
+void UPoseSearchDatabase::InsertAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex)
+{
+	DatabaseAnimationAssets.Insert(AnimationAsset, AnimationAssetIndex);
 }
 
 void UPoseSearchDatabase::RemoveAnimationAssetAt(int32 AnimationAssetIndex)
 {
-	AnimationAssets.RemoveAt(AnimationAssetIndex);
+	DatabaseAnimationAssets.RemoveAt(AnimationAssetIndex);
+}
+
+const FPoseSearchDatabaseAnimationAsset* UPoseSearchDatabase::GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAsset>(AnimationAssetIndex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FPoseSearchDatabaseAnimationAsset* UPoseSearchDatabase::GetDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAsset>(SearchIndexAsset);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FPoseSearchDatabaseAnimationAsset* UPoseSearchDatabase::GetMutableDatabaseAnimationAsset(int32 AnimationAssetIndex)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAsset>(AnimationAssetIndex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FPoseSearchDatabaseAnimationAsset* UPoseSearchDatabase::GetMutableDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAsset>(SearchIndexAsset);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
@@ -951,8 +1231,21 @@ bool UPoseSearchDatabase::GetSkipSearchIfPossible() const
 
 void UPoseSearchDatabase::PostLoad()
 {
-#if WITH_EDITOR
 	using namespace UE::PoseSearch;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!AnimationAssets_DEPRECATED.IsEmpty())
+	{
+		DatabaseAnimationAssets.Reserve(AnimationAssets_DEPRECATED.Num());
+		for (FInstancedStruct& AnimationAsset : AnimationAssets_DEPRECATED)
+		{
+			DatabaseAnimationAssets.Add(UpgradeToDatabaseAnimationAsset(AnimationAsset));
+		}
+		AnimationAssets_DEPRECATED.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITOR
 
 	// todo: should we SynchronizeWithExternalDependencies() here?
 	SynchronizeChooser();
@@ -987,17 +1280,14 @@ bool UPoseSearchDatabase::Contains(const UObject* Object) const
 
 int32 UPoseSearchDatabase::GetNumAnimationAssets() const
 {
-	return AnimationAssets.Num();
+	return DatabaseAnimationAssets.Num();
 }
 
 UObject* UPoseSearchDatabase::GetAnimationAsset(int32 Index) const
 {
-	if (AnimationAssets.IsValidIndex(Index))
+	if (DatabaseAnimationAssets.IsValidIndex(Index))
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* AnimationAssetBase = AnimationAssets[Index].GetPtr<FPoseSearchDatabaseAnimationAssetBase>())
-		{
-			return AnimationAssetBase->GetAnimationAsset();
-		}
+		return DatabaseAnimationAssets[Index].GetAnimationAsset();
 	}
 	return nullptr;
 }
@@ -1055,18 +1345,16 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies()
 void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UAnimSequenceBase*> SequencesBase)
 {
 	// cannot use TSet since FInstancedStruct doesn't implement GetTypeHash
-	TArray<FInstancedStruct> NewAnimationAssets;
+	TArray<FPoseSearchDatabaseAnimationAsset> NewDatabaseAnimationAssets;
 
 	// collecting all the database AnimationAsset(s) that don't require synchronization
 	
-	for (FInstancedStruct& AnimationAsset : AnimationAssets)
+	for (FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset : DatabaseAnimationAssets)
 	{
-		FPoseSearchDatabaseAnimationAssetBase& AnimationAssetBase = AnimationAsset.GetMutable<FPoseSearchDatabaseAnimationAssetBase>();
-
-		const bool bRequiresSynchronization = AnimationAssetBase.IsSynchronizedWithExternalDependency() && SequencesBase.Contains(AnimationAssetBase.GetAnimationAsset());
+		const bool bRequiresSynchronization = DatabaseAnimationAsset.IsSynchronizedWithExternalDependency() && SequencesBase.Contains(DatabaseAnimationAsset.GetAnimationAsset());
 		if (!bRequiresSynchronization)
 		{
-			NewAnimationAssets.Add(AnimationAsset);
+			NewDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
 		}
 	}
 
@@ -1091,47 +1379,28 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 							return SamplingRange;
 						};
 
-						if (UAnimSequence* Sequence = Cast<UAnimSequence>(SequenceBase))
-						{
-							FPoseSearchDatabaseSequence DatabaseSequence;
-							DatabaseSequence.Sequence = Sequence;
-							DatabaseSequence.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
-							DatabaseSequence.BranchInId = PoseSearchBranchIn->GetBranchInId();
-							NewAnimationAssets.Add(FInstancedStruct::Make(DatabaseSequence));
-						}
-						else if (UAnimComposite* AnimComposite = Cast<UAnimComposite>(SequenceBase))
-						{
-							FPoseSearchDatabaseAnimComposite DatabaseAnimComposite;
-							DatabaseAnimComposite.AnimComposite = AnimComposite;
-							DatabaseAnimComposite.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
-							DatabaseAnimComposite.BranchInId = PoseSearchBranchIn->GetBranchInId();
-							NewAnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimComposite));
-						}
-						else if (UAnimMontage* AnimMontage = Cast<UAnimMontage>(SequenceBase))
-						{
-							FPoseSearchDatabaseAnimMontage DatabaseAnimMontage;
-							DatabaseAnimMontage.AnimMontage = AnimMontage;
-							DatabaseAnimMontage.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
-							DatabaseAnimMontage.BranchInId = PoseSearchBranchIn->GetBranchInId();
-							NewAnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimMontage));
-						}
+						FPoseSearchDatabaseAnimationAsset DatabaseAnimationAsset;
+						DatabaseAnimationAsset.AnimAsset = SequenceBase;
+						DatabaseAnimationAsset.SamplingRange = GetSamplingRange(NotifyEvent, SequenceBase);
+						DatabaseAnimationAsset.BranchInId = PoseSearchBranchIn->GetBranchInId();
+						NewDatabaseAnimationAssets.Add(DatabaseAnimationAsset);
 					}
 				}
 			}
 		}
 	}
 
-	// updating AnimationAssets from NewAnimationAssets preserving the original sorting
+	// updating DatabaseAnimationAssets from NewDatabaseAnimationAssets preserving the original sorting
 	bool bModified = false;
 	for (int32 AnimationAssetIndex = GetNumAnimationAssets() - 1; AnimationAssetIndex >= 0; --AnimationAssetIndex)
 	{
-		FPoseSearchDatabaseAnimationAssetBase& AnimationAsset = AnimationAssets[AnimationAssetIndex].GetMutable<FPoseSearchDatabaseAnimationAssetBase>();
+		FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = DatabaseAnimationAssets[AnimationAssetIndex];
 		
 		int32 FoundIndex = -1;
-		for(int i=0; i < NewAnimationAssets.Num(); i++)
+		for(int i=0; i < NewDatabaseAnimationAssets.Num(); i++)
 		{
-			const FPoseSearchDatabaseAnimationAssetBase& NewAnimationAsset = NewAnimationAssets[i].Get<FPoseSearchDatabaseAnimationAssetBase>();
-			if (AnimationAsset.UpdateFrom(NewAnimationAsset))
+			const FPoseSearchDatabaseAnimationAssetBase& NewDatabaseAnimationAsset = NewDatabaseAnimationAssets[i];
+			if (DatabaseAnimationAsset.UpdateFrom(NewDatabaseAnimationAsset))
 			{
 				FoundIndex = i;
 				break;
@@ -1141,19 +1410,19 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 		
 		if (FoundIndex >= 0)
 		{
-			NewAnimationAssets.RemoveAt(FoundIndex); 
+			NewDatabaseAnimationAssets.RemoveAt(FoundIndex); 
 		}
 		else
 		{
-			AnimationAssets.RemoveAt(AnimationAssetIndex);
+			DatabaseAnimationAssets.RemoveAt(AnimationAssetIndex);
 			bModified = true;
 		}
 	}
 
-	// adding the remaining AnimationAsset(s) from AnimationAssetsSet
-	for (const FInstancedStruct& AnimationAsset : NewAnimationAssets)
+	// adding the remaining NewDatabaseAnimationAsset(s) from NewDatabaseAnimationAssets
+	for (const FPoseSearchDatabaseAnimationAsset& NewDatabaseAnimationAsset : NewDatabaseAnimationAssets)
 	{
-		AnimationAssets.Add(AnimationAsset);
+		DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
 		bModified = true;
 	}
 
@@ -1191,68 +1460,35 @@ void UPoseSearchDatabase::SynchronizeChooser()
 			}));
 
 		TArray<UObject*, TInlineAllocator<128>> DatabaseAssets;
-		for (FInstancedStruct& AnimationAsset : AnimationAssets)
+		for (FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset : DatabaseAnimationAssets)
 		{
-			if (const FPoseSearchDatabaseAnimationAssetBase* AnimationAssetBase = AnimationAsset.GetPtr<FPoseSearchDatabaseAnimationAssetBase>())
-			{
-				DatabaseAssets.Add(AnimationAssetBase->GetAnimationAsset());
-			}
+			DatabaseAssets.Add(DatabaseAnimationAsset.GetAnimationAsset());
 		}
 
 		if (ChooserAssets != DatabaseAssets)
 		{
-			TArray<FInstancedStruct> AnimationAssetsBackup = MoveTemp(AnimationAssets);
+			TArray<FPoseSearchDatabaseAnimationAsset> DatabaseAnimationAssetsBackup = MoveTemp(DatabaseAnimationAssets);
 		
 			for (UObject* ChooserAsset : ChooserAssets)
 			{
 				// searching ChooserAsset in AnimationAssetsBackup
 				bool bFoundInAnimationAssetsBackup = false;
-				for (int32 AnimationAssetBackupIndex = 0; AnimationAssetBackupIndex < AnimationAssetsBackup.Num(); ++AnimationAssetBackupIndex)
+				for (int32 DatabaseAnimationAssetBackupIndex = 0; DatabaseAnimationAssetBackupIndex < DatabaseAnimationAssetsBackup.Num(); ++DatabaseAnimationAssetBackupIndex)
 				{
-					if (const FPoseSearchDatabaseAnimationAssetBase* AnimationAssetBase = AnimationAssetsBackup[AnimationAssetBackupIndex].GetPtr<FPoseSearchDatabaseAnimationAssetBase>())
+					if (DatabaseAnimationAssetsBackup[DatabaseAnimationAssetBackupIndex].GetAnimationAsset() == ChooserAsset)
 					{
-						if (AnimationAssetBase->GetAnimationAsset() == ChooserAsset)
-						{
-							bFoundInAnimationAssetsBackup = true;
-							AnimationAssets.Add(AnimationAssetsBackup[AnimationAssetBackupIndex]);
-							AnimationAssetsBackup.RemoveAt(AnimationAssetBackupIndex);
-							break;
-						}
+						bFoundInAnimationAssetsBackup = true;
+						DatabaseAnimationAssets.Add(DatabaseAnimationAssetsBackup[DatabaseAnimationAssetBackupIndex]);
+						DatabaseAnimationAssetsBackup.RemoveAt(DatabaseAnimationAssetBackupIndex);
+						break;
 					}
 				}
 
 				if (!bFoundInAnimationAssetsBackup)
 				{
-					if (UAnimSequence* Sequence = Cast<UAnimSequence>(ChooserAsset))
-					{
-						FPoseSearchDatabaseSequence DatabaseSequence;
-						DatabaseSequence.Sequence = Sequence;
-						AnimationAssets.Add(FInstancedStruct::Make(DatabaseSequence));
-					}
-					else if (UAnimComposite* AnimComposite = Cast<UAnimComposite>(ChooserAsset))
-					{
-						FPoseSearchDatabaseAnimComposite DatabaseAnimComposite;
-						DatabaseAnimComposite.AnimComposite = AnimComposite;
-						AnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimComposite));
-					}
-					else if (UAnimMontage* AnimMontage = Cast<UAnimMontage>(ChooserAsset))
-					{
-						FPoseSearchDatabaseAnimMontage DatabaseAnimMontage;
-						DatabaseAnimMontage.AnimMontage = AnimMontage;
-						AnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimMontage));
-					}
-					else if (UBlendSpace* BlendSpace = Cast<UBlendSpace>(ChooserAsset))
-					{
-						FPoseSearchDatabaseBlendSpace DatabaseBlendSpace;
-						DatabaseBlendSpace.BlendSpace = BlendSpace;
-						AnimationAssets.Add(FInstancedStruct::Make(DatabaseBlendSpace));
-					}
-					else if (UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(ChooserAsset))
-					{
-						FPoseSearchDatabaseMultiAnimAsset DatabaseMultiAnimAsset;
-						DatabaseMultiAnimAsset.MultiAnimAsset = MultiAnimAsset;
-						AnimationAssets.Add(FInstancedStruct::Make(DatabaseMultiAnimAsset));
-					}
+					FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset;
+					NewDatabaseAnimationAsset.AnimAsset = ChooserAsset;
+					DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
 				}
 			}
 
@@ -1280,13 +1516,14 @@ bool UPoseSearchDatabase::IsCachedCookedPlatformDataLoaded(const ITargetPlatform
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 void UPoseSearchDatabase::TestSynchronizeWithExternalDependencies()
 {
-	TArray<FInstancedStruct> AnimationAssetsCopy = AnimationAssets;
+	TArray<FPoseSearchDatabaseAnimationAsset> DatabaseAnimationAssetsCopy = DatabaseAnimationAssets;
+	
 	SynchronizeWithExternalDependencies();
 
-	if (AnimationAssetsCopy != AnimationAssets)
+	if (DatabaseAnimationAssetsCopy != DatabaseAnimationAssets)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("TestSynchronizeWithExternalDependencies failed"));
-		AnimationAssets = AnimationAssetsCopy;
+		DatabaseAnimationAssets = DatabaseAnimationAssetsCopy;
 	}
 }
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1456,7 +1693,7 @@ void UPoseSearchDatabase::PopulateNonSelectableIdx(FNonSelectableIdx& NonSelecta
 			if (CurrentIndexAsset->IsDisableReselection())
 			{
 				// excluding all the poses with CurrentIndexAsset->GetSourceAssetIdx()
-				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(CurrentIndexAsset->GetSourceAssetIdx());
+				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(CurrentIndexAsset->GetSourceAssetIdx());
 				check(DatabaseAnimationAssetBase);
 
 				for (int32 AssetIndex : GetAssetIndexesForSourceAsset(DatabaseAnimationAssetBase->GetAnimationAsset()))
@@ -1599,7 +1836,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 	const FSearchIndex& SearchIndex = GetSearchIndex();
 	const int32 ContinuingPoseIdx = SearchContext.GetContinuingPoseSearchResult().PoseIdx;
 	const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(ContinuingPoseIdx);
-	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
 	check(DatabaseAnimationAssetBase);
 
 	float ContinuingPoseCostAddend = ContinuingPoseCostBias;

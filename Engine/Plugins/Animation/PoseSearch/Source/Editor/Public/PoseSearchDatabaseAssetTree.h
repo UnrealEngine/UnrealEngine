@@ -70,7 +70,6 @@ namespace UE::PoseSearch
 			EItemDropZone DropZone,
 			TSharedPtr<FDatabaseAssetTreeNode> TargetItem);
 
-		TSharedRef<SWidget> CreateAddNewMenuWidget();
 		TSharedPtr<SWidget> CreateContextMenu();
 
 		TSharedRef<SWidget> GenerateFilterBoxWidget();
@@ -84,12 +83,7 @@ namespace UE::PoseSearch
 		//String Filter For Database View
 		FString AssetFilterString;
 
-		void OnAddSequence(bool bFinalizeChanges = true);
-		void OnAddBlendSpace(bool bFinalizeChanges = true);
-		void OnAddAnimComposite(bool bFinalizeChanges = true);
-		void OnAddAnimMontage(bool bFinalizeChanges = true);
-		void OnAddMultiAnimAsset(bool bFinalizeChanges = true);
-
+		void OnAddAsset(bool bFinalizeChanges = true);
 		void OnDeleteAsset(TSharedPtr<FDatabaseAssetTreeNode> Node, bool bFinalizeChanges = true);
 		void CreateCommandList();
 

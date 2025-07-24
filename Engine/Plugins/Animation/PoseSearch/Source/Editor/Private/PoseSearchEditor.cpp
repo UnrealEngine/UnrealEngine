@@ -132,7 +132,7 @@ void FEditorModule::RegisterCustomPropertyTypeLayout(FName PropertyTypeName, FOn
 
 void FEditorModule::RegisterPropertyTypeCustomizations()
 {
-	RegisterCustomPropertyTypeLayout("PoseSearchDatabaseSequence", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPoseSearchDatabaseSequenceCustomization::MakeInstance));
+	RegisterCustomPropertyTypeLayout("PoseSearchDatabaseAnimationAsset", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPoseSearchDatabaseAnimationAssetCustomization::MakeInstance));
 }
 
 void FEditorModule::UnregisterCustomizations()

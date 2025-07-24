@@ -78,7 +78,7 @@ namespace UE::PoseSearch
 			TSharedPtr<IDetailsView> DetailView;
 			TArray<TWeakObjectPtr<UObject>> SelectedReflections;
 		};
-		FSelectionWidget& FindOrAddSelectionWidget(const UScriptStruct* ScriptStructType);
+		FSelectionWidget& GetInitializedSelectionWidget();
 		
 		TSharedPtr<SDatabasePreview> PreviewWidget;
 
@@ -91,7 +91,7 @@ namespace UE::PoseSearch
 		TSharedPtr<IDetailsView> EditingAssetWidget;
 
 		TSharedPtr<SVerticalBox> DetailsContainer;
-		TMap<const UScriptStruct*, FSelectionWidget> SelectionWidgets;
+		FSelectionWidget SelectionWidget;
 
 		TSharedPtr<IDetailsView> StatisticsOverviewWidget;
 		

@@ -40,7 +40,7 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 		SNew(STextBlock)
 			.Text_Lambda([Row, PoseSearchColumn]()
 			{
-				if (FPoseSearchDatabaseSequence* Asset = PoseSearchColumn->InternalDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(Row))
+				if (FPoseSearchDatabaseAnimationAsset* Asset = PoseSearchColumn->InternalDatabase->GetMutableDatabaseAnimationAsset(Row))
 				{
 					if (UObject* ResultAsset = Asset->GetAnimationAsset())
 					{

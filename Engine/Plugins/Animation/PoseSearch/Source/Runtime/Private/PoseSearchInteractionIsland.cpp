@@ -1086,7 +1086,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset();
 				check(SearchIndexAsset);
 
-				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
+				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset);
 				check(DatabaseAnimationAssetBase);
 
 				Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();

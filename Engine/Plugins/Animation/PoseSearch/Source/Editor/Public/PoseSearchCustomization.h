@@ -13,18 +13,15 @@
 class IPropertyHandle;
 class IDetailLayoutBuilder;
 
-/**
- * Customizes FPoseSearchDatabaseSequence to show the name of the sequence and the groups in the header
- */
-class FPoseSearchDatabaseSequenceCustomization : public IPropertyTypeCustomization
+class FPoseSearchDatabaseAnimationAssetCustomization : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
 	{
-		return MakeShareable(new FPoseSearchDatabaseSequenceCustomization);
+		return MakeShareable(new FPoseSearchDatabaseAnimationAssetCustomization);
 	}
 
-	/** IPropertyTypeCustomization interface */
+	// IPropertyTypeCustomization interface
 	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 };

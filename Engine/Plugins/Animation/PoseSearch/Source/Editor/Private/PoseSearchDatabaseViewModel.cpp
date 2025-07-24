@@ -48,7 +48,7 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 	check(PoseSearchDatabase && PoseSearchDatabase->Schema);
 	const FSearchIndex& SearchIndex = PoseSearchDatabase->GetSearchIndex();
 	const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIdx];
-	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(IndexAsset.GetSourceAssetIdx());
+	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
 	check(DatabaseAnimationAsset);
 		
 	USkeleton* Skeleton = PoseSearchDatabase->Schema->GetSkeleton(Role);
@@ -189,7 +189,7 @@ void FDatabasePreviewActor::UpdatePreviewActor(const UPoseSearchDatabase* PoseSe
 	}
 
 	const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
-	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(IndexAsset.GetSourceAssetIdx());
+	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
 
 	USkeletalMesh* PreviewMesh = DatabaseAnimationAsset->GetPreviewMeshForRole(ActorRole);
 	if (!PreviewMesh)
@@ -639,63 +639,15 @@ void FDatabaseViewModel::RemovePreviewActors()
 	PreviewActors.Reset();
 }
 
-void FDatabaseViewModel::AddSequenceToDatabase(UAnimSequence* AnimSequence)
+void FDatabaseViewModel::AddAnimationAssetToDatabase(UObject* AnimationAsset)
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
 		Database->Modify();
 		
-		FPoseSearchDatabaseSequence NewAsset;
-		NewAsset.Sequence = AnimSequence;
-		Database->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-	}
-}
-
-void FDatabaseViewModel::AddBlendSpaceToDatabase(UBlendSpace* BlendSpace)
-{
-	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
-	{
-		Database->Modify();
-		
-		FPoseSearchDatabaseBlendSpace NewAsset;
-		NewAsset.BlendSpace = BlendSpace;
-		Database->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-	}
-}
-
-void FDatabaseViewModel::AddAnimCompositeToDatabase(UAnimComposite* AnimComposite)
-{
-	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
-	{
-		Database->Modify();
-
-		FPoseSearchDatabaseAnimComposite NewAsset;
-		NewAsset.AnimComposite = AnimComposite;
-		Database->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-	}
-}
-
-void FDatabaseViewModel::AddAnimMontageToDatabase(UAnimMontage* AnimMontage)
-{
-	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
-	{
-		Database->Modify();
-		
-		FPoseSearchDatabaseAnimMontage NewAsset;
-		NewAsset.AnimMontage = AnimMontage;
-		Database->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-	}
-}
-
-void FDatabaseViewModel::AddMultiAnimAssetToDatabase(UMultiAnimAsset* MultiAnimAsset)
-{
-	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
-	{
-		Database->Modify();
-		
-		FPoseSearchDatabaseMultiAnimAsset NewAsset;
-		NewAsset.MultiAnimAsset = MultiAnimAsset;
-		Database->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
+		FPoseSearchDatabaseAnimationAsset NewAsset;
+		NewAsset.AnimAsset = AnimationAsset;
+		Database->AddAnimationAsset(NewAsset);
 	}
 }
 
@@ -703,7 +655,7 @@ bool FDatabaseViewModel::DeleteFromDatabase(int32 AnimationAssetIndex)
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 			
@@ -757,7 +709,7 @@ void FDatabaseViewModel::SetDisableReselection(int32 AnimationAssetIndex, bool b
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 			
@@ -770,7 +722,7 @@ bool FDatabaseViewModel::IsDisableReselection(int32 AnimationAssetIndex) const
 {
 	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			return DatabaseAnimationAsset->IsDisableReselection();
 		}
@@ -783,7 +735,7 @@ void FDatabaseViewModel::SetIsEnabled(int32 AnimationAssetIndex, bool bEnabled)
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 
@@ -796,7 +748,7 @@ bool FDatabaseViewModel::IsEnabled(int32 AnimationAssetIndex) const
 {
 	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			return DatabaseAnimationAsset->IsEnabled();
 		}
@@ -811,52 +763,11 @@ bool FDatabaseViewModel::SetAnimationAsset(int32 AnimationAssetIndex, UObject* A
 	{
 		if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 		{
-			if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+			if (FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
 			{
-				// Ensure that our target database item matches the input object's class.
-				const UClass* AssetClass = AnimAsset->GetClass();
-				if (AssetClass->IsChildOf(DatabaseAnimationAsset->GetAnimationAssetStaticClass()))
-				{
-					if (AssetClass->IsChildOf( UAnimSequence::StaticClass()))
-					{
-						Database->Modify();
-						FPoseSearchDatabaseSequence* DatabaseSequenceAsset = static_cast<FPoseSearchDatabaseSequence*>(DatabaseAnimationAsset);
-						DatabaseSequenceAsset->Sequence = Cast<UAnimSequence>(AnimAsset);
-						return true;
-					}
-					
-					if (AssetClass->IsChildOf(UAnimComposite::StaticClass()))
-					{
-						Database->Modify();
-						FPoseSearchDatabaseAnimComposite* DatabaseCompositeAsset = static_cast<FPoseSearchDatabaseAnimComposite*>(DatabaseAnimationAsset);
-						DatabaseCompositeAsset->AnimComposite = Cast<UAnimComposite>(AnimAsset);
-						return true;
-					}
-					
-					if (AssetClass->IsChildOf(UAnimMontage::StaticClass()))
-					{
-						Database->Modify();
-						FPoseSearchDatabaseAnimMontage* DatabaseMontageAsset = static_cast<FPoseSearchDatabaseAnimMontage*>(DatabaseAnimationAsset);
-						DatabaseMontageAsset->AnimMontage = Cast<UAnimMontage>(AnimAsset);
-						return true;
-					}
-					
-					if (AssetClass->IsChildOf(UBlendSpace::StaticClass()))
-					{
-						Database->Modify();
-						FPoseSearchDatabaseBlendSpace* DatabaseBlendSpaceAsset = static_cast<FPoseSearchDatabaseBlendSpace*>(DatabaseAnimationAsset);
-						DatabaseBlendSpaceAsset->BlendSpace = Cast<UBlendSpace>(AnimAsset);
-						return true;
-					}
-					
-					if (AssetClass->IsChildOf(UMultiAnimAsset::StaticClass()))
-					{
-						Database->Modify();
-						FPoseSearchDatabaseMultiAnimAsset* DatabaseMultiAnimAssetAsset = static_cast<FPoseSearchDatabaseMultiAnimAsset*>(DatabaseAnimationAsset);
-						DatabaseMultiAnimAssetAsset->MultiAnimAsset = Cast<UMultiAnimAsset>(AnimAsset);
-						return true;
-					}
-				}
+				Database->Modify();
+				DatabaseAnimationAsset->AnimAsset = AnimAsset;
+				return true;
 			}
 		}
 	}
@@ -868,7 +779,7 @@ void FDatabaseViewModel::SetMirrorOption(int32 AnimationAssetIndex, EPoseSearchM
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 
@@ -881,7 +792,7 @@ EPoseSearchMirrorOption FDatabaseViewModel::GetMirrorOption(int32 AnimationAsset
 {
 	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			return DatabaseAnimationAsset->MirrorOption;
 		}
@@ -914,7 +825,7 @@ int32 FDatabaseViewModel::SetSelectedNode(int32 PoseIdx, bool bClearSelection, b
 				if (SearchIndex.Assets.IsValidIndex(IndexAssetIndex))
 				{
 					const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
-					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(IndexAsset.GetSourceAssetIdx());
+					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
 					check(DatabaseAnimationAsset);
 					int32 PreviewActorGroupIndex = INDEX_NONE;
 					for (int32 RoleIndex = 0; RoleIndex < DatabaseAnimationAsset->GetNumRoles(); ++RoleIndex)
@@ -977,7 +888,7 @@ void FDatabaseViewModel::SetSelectedNodes(const TArrayView<TSharedPtr<FDatabaseA
 				const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
 				if (AssociatedAssetIndices.Find(IndexAsset.GetSourceAssetIdx()))
 				{
-					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(IndexAsset.GetSourceAssetIdx());
+					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
 					check(DatabaseAnimationAsset);
 					int32 PreviewActorGroupIndex = INDEX_NONE;
 					for (int32 RoleIndex = 0; RoleIndex < DatabaseAnimationAsset->GetNumRoles(); ++RoleIndex)
@@ -1118,10 +1029,12 @@ bool FDatabaseViewModel::GetAnimationTime(int32 SourceAssetIdx, float& CurrentPl
 					CurrentPlayTime = PlayTime + IndexAsset.GetFirstSampleTime(Database->Schema->SampleRate);
 					BlendParameters = IndexAsset.GetBlendParameters();
 
-					const bool bIsBlendSpace = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(IndexAsset) != nullptr;
-					if (bIsBlendSpace && !FMath::IsNearlyEqual(MaxPreviewPlayLength, MinPreviewPlayLength))
+					if (const UObject* AnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset)->GetAnimationAsset())
 					{
-						CurrentPlayTime = (CurrentPlayTime - MaxPreviewPlayLength) / (MaxPreviewPlayLength - MinPreviewPlayLength);
+						if (AnimationAsset->IsA<UBlendSpace>() && !FMath::IsNearlyEqual(MaxPreviewPlayLength, MinPreviewPlayLength))
+						{
+							CurrentPlayTime = (CurrentPlayTime - MaxPreviewPlayLength) / (MaxPreviewPlayLength - MinPreviewPlayLength);
+						}
 					}
 					return true;
 				}

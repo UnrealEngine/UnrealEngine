@@ -24,28 +24,11 @@ void UPoseSearchDatabaseEditorClipboardContent::CopyDatabaseItem(const FPoseSear
 	
 	UPoseSearchDatabaseItemCopyObject* CopyObj = NewObject<UPoseSearchDatabaseItemCopyObject>((UObject*)GetTransientPackage(), UPoseSearchDatabaseItemCopyObject::StaticClass(), NAME_None, RF_Transient);
 	
-	CopyObj->ClassName = InItem->GetAnimationAssetStaticClass()->GetFName();
-	
-	if (UAnimSequence::StaticClass() == InItem->GetAnimationAssetStaticClass())
-	{
-		FPoseSearchDatabaseSequence::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
-	}
-	else if (UAnimComposite::StaticClass() == InItem->GetAnimationAssetStaticClass())
-	{
-		FPoseSearchDatabaseAnimComposite::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
-	}
-	else if (UAnimMontage::StaticClass() == InItem->GetAnimationAssetStaticClass())
-	{
-		FPoseSearchDatabaseAnimMontage::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
-	}
-	else if (UBlendSpace::StaticClass() == InItem->GetAnimationAssetStaticClass())
-	{
-		FPoseSearchDatabaseBlendSpace::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
-	}
-	else if (UMultiAnimAsset::StaticClass() == InItem->GetAnimationAssetStaticClass())
-	{
-		FPoseSearchDatabaseMultiAnimAsset::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
-	}
+	UClass* AnimationAssetStaticClass = InItem->GetAnimationAssetStaticClass();
+	check(AnimationAssetStaticClass);
+	CopyObj->ClassName = AnimationAssetStaticClass->GetFName();
+	FPoseSearchDatabaseAnimationAsset::StaticStruct()->ExportText(CopyObj->Content, InItem, nullptr, nullptr, PPF_None, nullptr);
+
 
 	DatabaseItems.Add(CopyObj);
 }
@@ -70,41 +53,9 @@ void UPoseSearchDatabaseEditorClipboardContent::PasteToDatabase(UPoseSearchDatab
 	
 	for (TObjectPtr<UPoseSearchDatabaseItemCopyObject> Item : DatabaseItems)
 	{
-		if (Item->ClassName == UAnimSequence::StaticClass()->GetFName())
-		{
-			FPoseSearchDatabaseSequence NewAsset;
-			FPoseSearchDatabaseSequence::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseSequence::StaticStruct()->GetName());
-
-			InTargetDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-		}
-		else if (Item->ClassName == UAnimComposite::StaticClass()->GetFName())
-		{
-			FPoseSearchDatabaseAnimComposite NewAsset;
-			FPoseSearchDatabaseAnimComposite::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseAnimComposite::StaticStruct()->GetName());
-
-			InTargetDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-		}
-		else if (Item->ClassName == UBlendSpace::StaticClass()->GetFName())
-		{
-			FPoseSearchDatabaseBlendSpace NewAsset;
-			FPoseSearchDatabaseBlendSpace::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseBlendSpace::StaticStruct()->GetName());
-
-			InTargetDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-		}
-		else if (Item->ClassName == UAnimMontage::StaticClass()->GetFName())
-		{
-			FPoseSearchDatabaseAnimMontage NewAsset;
-			FPoseSearchDatabaseAnimMontage::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseAnimMontage::StaticStruct()->GetName());
-
-			InTargetDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-		}
-		else if (Item->ClassName == UMultiAnimAsset::StaticClass()->GetFName())
-		{
-			FPoseSearchDatabaseMultiAnimAsset NewAsset;
-			FPoseSearchDatabaseMultiAnimAsset::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseMultiAnimAsset::StaticStruct()->GetName());
-				
-			InTargetDatabase->AddAnimationAsset(FInstancedStruct::Make(NewAsset));
-		}
+		FPoseSearchDatabaseAnimationAsset NewAsset;
+		FPoseSearchDatabaseAnimationAsset::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseAnimationAsset::StaticStruct()->GetName());
+		InTargetDatabase->AddAnimationAsset(NewAsset);
 	}
 }
 

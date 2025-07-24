@@ -205,37 +205,50 @@ namespace UE::PoseSearch
 	{
 		if (const UObject* PlayingAnimationAsset = ContinuingProperties.PlayingAsset.Get())
 		{
-			// checking if any of the AssetsToSearch (databases) or ContinuingProperties.PlayingAssetDatabase contain PlayingAnimationAsset
-			if (ContinuingProperties.PlayingAssetDatabase)
+			// checking if PlayingAnimationAsset can be considered or filtered out
+			bool bCanBeConsidered = true;
+			if (!SearchContext.GetAssetsToConsider().IsEmpty())
 			{
-				if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, ContinuingProperties.PlayingAssetDatabase, false))
+				if (!SearchContext.GetAssetsToConsider().Contains(PlayingAnimationAsset))
 				{
-#if WITH_EDITOR
-					SearchContext.SetAsyncBuildIndexInProgress();
-#endif // WITH_EDITOR
+					bCanBeConsidered = false;
 				}
 			}
 
-			for (const UObject* AssetToSearch : AssetsToSearch)
+			if (bCanBeConsidered)
 			{
-				if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
+				// checking if any of the AssetsToSearch (databases) or ContinuingProperties.PlayingAssetDatabase contain PlayingAnimationAsset
+				if (ContinuingProperties.PlayingAssetDatabase)
 				{
-					// since it cannot be a database we can directly add it to ContinuingPoseAssetsToSearchPerDatabase
-					if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, Database, false))
+					if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, ContinuingProperties.PlayingAssetDatabase, false))
 					{
 #if WITH_EDITOR
 						SearchContext.SetAsyncBuildIndexInProgress();
 #endif // WITH_EDITOR
 					}
 				}
-			}
 
-			// checking if PlayingAnimationAsset has an associated database
-			if (AddToSearch(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, bUsePoseSearchBranchIn))
-			{
+				for (const UObject* AssetToSearch : AssetsToSearch)
+				{
+					if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
+					{
+						// since it cannot be a database we can directly add it to ContinuingPoseAssetsToSearchPerDatabase
+						if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, Database, false))
+						{
 #if WITH_EDITOR
-				SearchContext.SetAsyncBuildIndexInProgress();
+							SearchContext.SetAsyncBuildIndexInProgress();
 #endif // WITH_EDITOR
+						}
+					}
+				}
+
+				// checking if PlayingAnimationAsset has an associated database
+				if (AddToSearch(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, bUsePoseSearchBranchIn))
+				{
+#if WITH_EDITOR
+					SearchContext.SetAsyncBuildIndexInProgress();
+#endif // WITH_EDITOR
+				}
 			}
 		}
 	}
@@ -249,6 +262,43 @@ namespace UE::PoseSearch
 #if WITH_EDITOR
 				SearchContext.SetAsyncBuildIndexInProgress();
 #endif // WITH_EDITOR
+			}
+		}
+
+		// intersecting AssetsToSearchPerDatabase with asset to consider
+		if (!SearchContext.GetAssetsToConsider().IsEmpty())
+		{
+			for (FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
+			{
+				const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
+				check(Database);
+
+				FAssetsToSearch& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
+				if (!AssetsToSearchForDatabase.IsEmpty())
+				{
+					// doing an intersection between AssetsToSearchForDatabase and asset to consider
+					FAssetsToSearch AssetsToSearchForDatabaseIntersection;
+					AssetsToSearchForDatabaseIntersection.Reserve(AssetsToSearchForDatabase.Num());
+					for (const UObject* AssetToSearchForDatabase : AssetsToSearchForDatabase)
+					{
+						if (SearchContext.GetAssetsToConsider().Contains(AssetToSearchForDatabase))
+						{
+							AssetsToSearchForDatabaseIntersection.Add(AssetToSearchForDatabase);
+						}
+					}
+					AssetsToSearchForDatabase = AssetsToSearchForDatabaseIntersection;
+				}
+				else
+				{
+					// since all the database assets can be searched, we need to add only the one we can consider:
+					for (const UObject* AssetToConsider : SearchContext.GetAssetsToConsider())
+					{
+						if (Database->Contains(AssetToConsider))
+						{
+							AssetsToSearchForDatabase.AddUnique(AssetToConsider);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -669,7 +719,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		const UPoseSearchDatabase* CurrentResultDatabase = SearchResult.Database.Get();
 		if (SearchIndexAsset && CurrentResultDatabase)
 		{
-			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
+			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(*SearchIndexAsset);
 			check(DatabaseAsset);
 			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
 			{
@@ -1249,6 +1299,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 	FSearchResult SearchResult;
 
+	TConstArrayView<const UObject*> CurrentAssetToConsider = SearchContext.GetAssetsToConsider();
 	SearchContext.SetIsContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
 
 	// collecting all the databases searches in AssetsToSearchPerDatabase
@@ -1334,9 +1385,6 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 	}
 
-	// clean up the asset to consider array view
-	SearchContext.SetAssetsToConsider(TConstArrayView<const UObject*>());
-
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	if (SearchResult.IsValid())
 	{
@@ -1374,6 +1422,9 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	// @todo: add and handle an interrupt mode input param MotionMatch
 	TraceMotionMatching(SearchContext, SearchResult, 0.f, DeltaSeconds, true, 1.f, EPoseSearchInterruptMode::DoNotInterrupt);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
+
+	// restoring the asset to consider array view
+	SearchContext.SetAssetsToConsider(CurrentAssetToConsider);
 
 	return SearchResult;
 }

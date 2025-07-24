@@ -81,8 +81,6 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 
-	virtual bool AutoPopulates() const override { return true; }
-	UE_API virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
 	virtual FName RowValuesPropertyName() override;
 	virtual void SetNumRows(int32 NumRows) override;
 	virtual void InsertRows(int Index, int Count) override;
@@ -95,6 +93,12 @@ struct FPoseSearchColumn : public FChooserColumnBase
 	
 #endif // WITH_EDITOR
 	virtual FChooserParameterBase* GetInputValue() override;
+
+private:
+#if WITH_EDITOR
+	UObject* GetReferencedObject(int32 RowIndex) const;
+#endif // WITH_EDITOR
+	void CheckConsistency() const;
 };
 
 #undef UE_API

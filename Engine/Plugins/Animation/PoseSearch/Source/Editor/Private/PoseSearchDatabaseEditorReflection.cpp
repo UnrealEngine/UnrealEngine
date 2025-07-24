@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearchDatabaseEditorReflection.h"
-#include "StructUtils/InstancedStruct.h"
+#include "Animation/AnimSequenceBase.h"
+#include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearchDatabaseAssetTree.h"
 #include "PoseSearchDatabaseAssetTreeNode.h"
 #include "PoseSearchDatabaseViewModel.h"
-#include "PoseSearch/PoseSearchDerivedData.h"
-#include "PoseSearch/PoseSearchSchema.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabaseEditorReflection)
 
@@ -50,39 +51,21 @@ void UPoseSearchDatabaseReflectionBase::PostEditChangeProperty(FPropertyChangedE
 	}
 }
 
-bool UPoseSearchDatabaseSequenceReflection::ApplyChanges() 
+bool UPoseSearchDatabaseAnimationAssetReflection::ApplyChanges() 
 {
-	const float PlayLength = Sequence.GetPlayLength(FVector::ZeroVector);
-	const FFloatInterval ClampedSamplingRange(FMath::Clamp(Sequence.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(Sequence.SamplingRange.Max, 0.0f, PlayLength));
-	if (ClampedSamplingRange != Sequence.SamplingRange)
+	if (UObject* AnimationAsset = DatabaseAnimationAsset.GetAnimationAsset())
 	{
-		Sequence.SamplingRange = ClampedSamplingRange;
-	}
-
-	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-	{
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
+		if (AnimationAsset->IsA<UAnimSequenceBase>())
 		{
-			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-			if (IsValid(Database))
+			const float PlayLength = DatabaseAnimationAsset.GetPlayLength(FVector::ZeroVector);
+			const FFloatInterval ClampedSamplingRange(FMath::Clamp(DatabaseAnimationAsset.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(DatabaseAnimationAsset.SamplingRange.Max, 0.0f, PlayLength));
+			if (ClampedSamplingRange != DatabaseAnimationAsset.SamplingRange)
 			{
-				if (FPoseSearchDatabaseSequence* DatabaseSequence = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(AssetTreeNode->SourceAssetIdx))
-				{
-					if (*DatabaseSequence != Sequence)
-					{
-						*DatabaseSequence = Sequence;
-						return true;
-					}
-				}
+				DatabaseAnimationAsset.SamplingRange = ClampedSamplingRange;
 			}
 		}
 	}
 
-	return false;
-}
-
-bool UPoseSearchDatabaseBlendSpaceReflection::ApplyChanges()
-{
 	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
 	{
 		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
@@ -90,97 +73,11 @@ bool UPoseSearchDatabaseBlendSpaceReflection::ApplyChanges()
 			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
 			if (IsValid(Database))
 			{
-				if (FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(AssetTreeNode->SourceAssetIdx))
+				if (FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAssetPtr = Database->GetMutableDatabaseAnimationAsset(AssetTreeNode->SourceAssetIdx))
 				{
-					if (*DatabaseBlendSpace != BlendSpace)
+					if (*DatabaseAnimationAssetPtr != DatabaseAnimationAsset)
 					{
-						*DatabaseBlendSpace = BlendSpace;
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-bool UPoseSearchDatabaseAnimCompositeReflection::ApplyChanges()
-{
-	const float PlayLength = AnimComposite.GetPlayLength(FVector::ZeroVector);
-	const FFloatInterval ClampedSamplingRange(FMath::Clamp(AnimComposite.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(AnimComposite.SamplingRange.Max, 0.0f, PlayLength));
-	if (ClampedSamplingRange != AnimComposite.SamplingRange)
-	{
-		AnimComposite.SamplingRange = ClampedSamplingRange;
-	}
-
-	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-	{
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
-		{
-			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-			if (IsValid(Database))
-			{
-				if (FPoseSearchDatabaseAnimComposite* DatabaseAnimComposite = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimComposite>(AssetTreeNode->SourceAssetIdx))
-				{
-					if (*DatabaseAnimComposite != AnimComposite)
-					{
-						*DatabaseAnimComposite = AnimComposite;
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-bool UPoseSearchDatabaseAnimMontageReflection::ApplyChanges()
-{
-	const float PlayLength = AnimMontage.GetPlayLength(FVector::ZeroVector);
-	const FFloatInterval ClampedSamplingRange(FMath::Clamp(AnimMontage.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(AnimMontage.SamplingRange.Max, 0.0f, PlayLength));
-	if (ClampedSamplingRange != AnimMontage.SamplingRange)
-	{
-		AnimMontage.SamplingRange = ClampedSamplingRange;
-	}
-
-	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-	{
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
-		{
-			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-			if (IsValid(Database))
-			{
-				if (FPoseSearchDatabaseAnimMontage* DatabaseAnimMontage = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimMontage>(AssetTreeNode->SourceAssetIdx))
-				{
-					if (*DatabaseAnimMontage != AnimMontage)
-					{
-						*DatabaseAnimMontage = AnimMontage;
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-bool UPoseSearchDatabaseMultiAnimAssetReflection::ApplyChanges()
-{
-	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-	{
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
-		{
-			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-			if (IsValid(Database))
-			{
-				if (FPoseSearchDatabaseMultiAnimAsset* DatabaseMultiAnimAsset = Database->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseMultiAnimAsset>(AssetTreeNode->SourceAssetIdx))
-				{
-					if (*DatabaseMultiAnimAsset != MultiAnimAsset)
-					{
-						*DatabaseMultiAnimAsset = MultiAnimAsset;
+						*DatabaseAnimationAssetPtr = DatabaseAnimationAsset;
 						return true;
 					}
 				}
@@ -261,7 +158,7 @@ void UPoseSearchDatabaseStatistics::Initialize(const UPoseSearchDatabase* PoseSe
 			Analyzed.Reserve(NumAnimationAssets);
 			for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetDatabaseAnimationAsset(AnimationAssetIndex))
 				{
 					bool bAlreadyAnalyzed = false;
 					Analyzed.Add(DatabaseAnimationAssetBase->GetAnimationAsset(), &bAlreadyAnalyzed);

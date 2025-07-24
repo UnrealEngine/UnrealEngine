@@ -59,8 +59,12 @@ namespace UE::PoseSearch
 					SNew(SPositiveActionButton)
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 					.Text(LOCTEXT("AddNew", "Add"))
-					.ToolTipText(LOCTEXT("AddNewToolTip", "Add a new Sequence, Blend Space, Anim Composite, or Anim Montage"))
-					.OnGetMenuContent(this, &SDatabaseAssetTree::CreateAddNewMenuWidget)
+					.ToolTipText(LOCTEXT("AddNewAssetToolTip", "Add a new asset to the database"))
+					.OnClicked_Lambda([this]()
+					{
+						OnAddAsset(true);
+						return FReply::Handled();
+					})
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -246,13 +250,13 @@ namespace UE::PoseSearch
 
 			IndexArray.Sort([Database](int32 SequenceIdxA, int32 SequenceIdxB)
 			{
-				const FPoseSearchDatabaseAnimationAssetBase* A = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SequenceIdxA);
+				const FPoseSearchDatabaseAnimationAssetBase* A = Database->GetDatabaseAnimationAsset(SequenceIdxA);
 				if (!A)
 				{
 					return false;
 				}
 
-				const FPoseSearchDatabaseAnimationAssetBase* B = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SequenceIdxB);
+				const FPoseSearchDatabaseAnimationAssetBase* B = Database->GetDatabaseAnimationAsset(SequenceIdxB);
 				if (!B)
 				{
 					return true;
@@ -278,7 +282,7 @@ namespace UE::PoseSearch
 			{
 				const int32 MappedId = IndexArray[AnimationAssetIdx];
 
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(MappedId))
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(MappedId))
 				{
 					const bool bFiltered = (DatabaseAnimationAsset->GetAnimationAsset() == nullptr || GetAssetFilterString().IsEmpty()) ? false : !DatabaseAnimationAsset->GetName().Contains(GetAssetFilterString());
 
@@ -413,31 +417,8 @@ namespace UE::PoseSearch
 				UClass* AssetClass = AssetData.GetClass();
 				UObject* Asset = AssetData.GetAsset();
 					
-				if (AssetClass->IsChildOf(UAnimSequence::StaticClass()))
-				{
-					ViewModel->AddSequenceToDatabase(Cast<UAnimSequence>(Asset));
-					++AddedAssets;
-				}
-				if (AssetClass->IsChildOf(UAnimComposite::StaticClass()))
-				{
-					ViewModel->AddAnimCompositeToDatabase(Cast<UAnimComposite>(Asset));
-					++AddedAssets;
-				}
-				else if (AssetClass->IsChildOf(UBlendSpace::StaticClass()))
-				{
-					ViewModel->AddBlendSpaceToDatabase(Cast<UBlendSpace>(Asset));
-					++AddedAssets;
-				}
-				else if (AssetClass->IsChildOf(UAnimMontage::StaticClass()))
-				{
-					ViewModel->AddAnimMontageToDatabase(Cast<UAnimMontage>(Asset));
-					++AddedAssets;
-				}
-				else if (AssetClass->IsChildOf(UMultiAnimAsset::StaticClass()))
-				{
-					ViewModel->AddMultiAnimAssetToDatabase(Cast<UMultiAnimAsset>(Asset));
-					++AddedAssets;
-				}
+				ViewModel->AddAnimationAssetToDatabase(Asset);
+				++AddedAssets;
 			}
 			
 			GWarn->EndSlowTask();
@@ -450,57 +431,6 @@ namespace UE::PoseSearch
 
 		FinalizeTreeChanges(false);
 		return FReply::Handled();
-	}
-
-	TSharedRef<SWidget> SDatabaseAssetTree::CreateAddNewMenuWidget()
-	{
-		FMenuBuilder AddOptions(true, nullptr);
-
-		AddOptions.BeginSection("AddOptions", LOCTEXT("AssetAddOptions", "Assets"));
-		{
-			AddOptions.AddMenuEntry(
-				LOCTEXT("AddSequenceOption", "Sequence"),
-				LOCTEXT("AddSequenceToDatabaseTooltip", "Add new sequence to the database"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddSequence, true)),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-
-			AddOptions.AddMenuEntry(
-				LOCTEXT("AddBlendSpaceOption", "Blend Space"),
-				LOCTEXT("AddBlendSpaceToDatabaseTooltip", "Add new blend space to the database"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddBlendSpace, true)),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-
-			AddOptions.AddMenuEntry(
-				LOCTEXT("AddAnimCompositeOption", "Anim Composite"),
-				LOCTEXT("AddAnimCompositeToDatabaseTooltip", "Add new composite to the database"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddAnimComposite, true)),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-
-			AddOptions.AddMenuEntry(
-				LOCTEXT("AddAnimMontageOption", "Anim Montage"),
-				LOCTEXT("AddAnimMontageToDatabaseTooltip", "Add new montage to the database"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddAnimMontage, true)),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-
-			AddOptions.AddMenuEntry(
-				LOCTEXT("AddMultiAnimAssetOption", "Multi Anim Asset"),
-				LOCTEXT("AddMultiAnimAssetToDatabaseTooltip", "Add new multi anim asset to the database"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddMultiAnimAsset, true)),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-		}
-		AddOptions.EndSection();
-
-		return AddOptions.MakeWidget();
 	}
 
 	TSharedPtr<SWidget> SDatabaseAssetTree::CreateContextMenu()
@@ -672,11 +602,15 @@ namespace UE::PoseSearch
 		{
 			// Asset actions
 			MenuBuilder.BeginSection("Edit", LOCTEXT("EditSection", "Edit"));
-			MenuBuilder.AddWrapperSubMenu(
-				LOCTEXT("AddNewAnimAssetNoNodes", "Add"),
-				LOCTEXT("AddNewAnimAssetNoNodesToolTip", "Add a new Sequence, Blend Space, Anim Composite, or Anim Montage"),
-				FOnGetContent::CreateSP(this, &SDatabaseAssetTree::CreateAddNewMenuWidget),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"));
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("AddAssetOption", "Add New Asset"),
+					LOCTEXT("AddAssetToDatabaseTooltip", "Add new asset to the database"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnAddAsset, true)),
+					NAME_None,
+					EUserInterfaceActionType::Button);
+			}
 			MenuBuilder.EndSection();
 			
 			// Edit / Clipboard actions
@@ -717,65 +651,17 @@ namespace UE::PoseSearch
 	}
 
 
-	void SDatabaseAssetTree::OnAddSequence(bool bFinalizeChanges)
+	void SDatabaseAssetTree::OnAddAsset(bool bFinalizeChanges)
 	{
-		FScopedTransaction Transaction(LOCTEXT("AddSequence", "Add Sequence"));
+		FScopedTransaction Transaction(LOCTEXT("AddAsset", "Add Asset"));
 
-		EditorViewModel.Pin()->AddSequenceToDatabase(nullptr);
+		EditorViewModel.Pin()->AddAnimationAssetToDatabase(nullptr);
 
 		if (bFinalizeChanges)
 		{
 			FinalizeTreeChanges();
 		}
 		
-	}
-
-	void SDatabaseAssetTree::OnAddBlendSpace(bool bFinalizeChanges)
-	{
-		FScopedTransaction Transaction(LOCTEXT("AddBlendSpaceTransaction", "Add Blend Space"));
-		
-		EditorViewModel.Pin()->AddBlendSpaceToDatabase(nullptr);
-
-		if (bFinalizeChanges)
-		{
-			FinalizeTreeChanges();
-		}
-	}
-
-	void SDatabaseAssetTree::OnAddAnimComposite(bool bFinalizeChanges)
-	{
-		FScopedTransaction Transaction(LOCTEXT("AddAnimCompositeTransaction", "Add Anim Composite"));
-
-		EditorViewModel.Pin()->AddAnimCompositeToDatabase(nullptr);
-
-		if (bFinalizeChanges)
-		{
-			FinalizeTreeChanges();
-		}
-	}
-
-	void SDatabaseAssetTree::OnAddAnimMontage(bool bFinalizeChanges)
-	{
-		FScopedTransaction Transaction(LOCTEXT("AddAnimMontageTransaction", "Add Anim Montage"));
-
-		EditorViewModel.Pin()->AddAnimMontageToDatabase(nullptr);
-
-		if (bFinalizeChanges)
-		{
-			FinalizeTreeChanges();
-		}
-	}
-
-	void SDatabaseAssetTree::OnAddMultiAnimAsset(bool bFinalizeChanges)
-	{
-		FScopedTransaction Transaction(LOCTEXT("AddMultiAnimAssetTransaction", "Add Multi Anim Asset"));
-
-		EditorViewModel.Pin()->AddMultiAnimAssetToDatabase(nullptr);
-
-		if (bFinalizeChanges)
-		{
-			FinalizeTreeChanges();
-		}
 	}
 
 	void SDatabaseAssetTree::OnDeleteAsset(TSharedPtr<FDatabaseAssetTreeNode> Node, bool bFinalizeChanges)
@@ -899,7 +785,7 @@ namespace UE::PoseSearch
 					{
 						if (UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase())
 						{
-							if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SelectedNode->SourceAssetIdx))
+							if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
 							{
 								// @todo: Support copying assets added via BranchIn notifies. 
 								if (!DatabaseAnimationAsset->IsSynchronizedWithExternalDependency())
@@ -979,7 +865,7 @@ namespace UE::PoseSearch
 				{
 					if (UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase())
 					{
-						const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SelectedNode->SourceAssetIdx);
+						const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(SelectedNode->SourceAssetIdx);
 						
 						if (DatabaseAnimationAsset && !DatabaseAnimationAsset->IsSynchronizedWithExternalDependency())
 						{
@@ -1080,7 +966,7 @@ namespace UE::PoseSearch
 				
 				for (const TSharedPtr<FDatabaseAssetTreeNode>& SelectedNode : SelectedNodes)
 				{
-					if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SelectedNode->SourceAssetIdx))
+					if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetMutableDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
 					{
 						if (UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(DatabaseAnimationAssetBase->GetAnimationAsset()))
 						{

@@ -547,93 +547,32 @@ namespace UE::PoseSearch
 		const TArrayView<TSharedPtr<FDatabaseAssetTreeNode>>& SelectedItems,
 		ESelectInfo::Type SelectionType)
 	{
-		// Reset selected objects on all selection widgets
-		for (TPair<const UScriptStruct*, FSelectionWidget>& SelectionWidgetPair : SelectionWidgets)
-		{
-			SelectionWidgetPair.Value.SelectedReflections.Reset();
-		}
+		// Reset selected objects on the selection widget
+		SelectionWidget.SelectedReflections.Reset();
 
 		const UPoseSearchDatabase* PoseSearchDatabase = GetPoseSearchDatabase();
 		if (PoseSearchDatabase && SelectedItems.Num() > 0)
 		{
 			for (TSharedPtr<FDatabaseAssetTreeNode>& SelectedItem : SelectedItems)
 			{
-				if (!SelectedItem.IsValid() || !PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SelectedItem->SourceAssetIdx))
+				if (SelectedItem.IsValid())
 				{
-					continue;
-				}
+					if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(SelectedItem->SourceAssetIdx))
+					{
+						UPoseSearchDatabaseAnimationAssetReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseAnimationAssetReflection>();
+						NewSelectionReflection->AddToRoot();
+						NewSelectionReflection->DatabaseAnimationAsset = *DatabaseAnimationAsset;
+						NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
+						NewSelectionReflection->SetFlags(RF_Transactional);
 
-				if (const FPoseSearchDatabaseSequence* DatabaseSequence = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseSequence>(SelectedItem->SourceAssetIdx))
-				{
-					UPoseSearchDatabaseSequenceReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseSequenceReflection>();
-					NewSelectionReflection->AddToRoot();
-					static_cast<FPoseSearchDatabaseSequence&>(NewSelectionReflection->Sequence) = *DatabaseSequence;
-					NewSelectionReflection->Sequence.bLooping = DatabaseSequence->IsLooping();
-					NewSelectionReflection->Sequence.bHasRootMotion = DatabaseSequence->IsRootMotionEnabled();
-					NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
-					NewSelectionReflection->SetFlags(RF_Transactional);
-					
-					FindOrAddSelectionWidget(FPoseSearchDatabaseSequence::StaticStruct()).SelectedReflections.Add(NewSelectionReflection);
-				}
-				else if (const FPoseSearchDatabaseAnimComposite* DatabaseAnimComposite = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimComposite>(SelectedItem->SourceAssetIdx))
-				{
-					UPoseSearchDatabaseAnimCompositeReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseAnimCompositeReflection>();
-					NewSelectionReflection->AddToRoot();
-					static_cast<FPoseSearchDatabaseAnimComposite&>(NewSelectionReflection->AnimComposite) = *DatabaseAnimComposite;
-					NewSelectionReflection->AnimComposite.bLooping = DatabaseAnimComposite->IsLooping();
-					NewSelectionReflection->AnimComposite.bHasRootMotion = DatabaseAnimComposite->IsRootMotionEnabled();
-					NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
-					NewSelectionReflection->SetFlags(RF_Transactional);
-					
-					FindOrAddSelectionWidget(FPoseSearchDatabaseAnimComposite::StaticStruct()).SelectedReflections.Add(NewSelectionReflection);
-				}
-				else if (const FPoseSearchDatabaseBlendSpace* DatabaseBlendSpace = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(SelectedItem->SourceAssetIdx))
-				{
-					UPoseSearchDatabaseBlendSpaceReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseBlendSpaceReflection>();
-					NewSelectionReflection->AddToRoot();
-					static_cast<FPoseSearchDatabaseBlendSpace&>(NewSelectionReflection->BlendSpace) = *DatabaseBlendSpace;
-					NewSelectionReflection->BlendSpace.bLooping = DatabaseBlendSpace->IsLooping();
-					NewSelectionReflection->BlendSpace.bHasRootMotion = DatabaseBlendSpace->IsRootMotionEnabled();
-					NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
-					NewSelectionReflection->SetFlags(RF_Transactional);
-					
-					FindOrAddSelectionWidget(FPoseSearchDatabaseBlendSpace::StaticStruct()).SelectedReflections.Add(NewSelectionReflection);
-				}
-				else if (const FPoseSearchDatabaseAnimMontage* DatabaseAnimMontage = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimMontage>(SelectedItem->SourceAssetIdx))
-				{
-					UPoseSearchDatabaseAnimMontageReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseAnimMontageReflection>();
-					NewSelectionReflection->AddToRoot();
-					static_cast<FPoseSearchDatabaseAnimMontage&>(NewSelectionReflection->AnimMontage) = *DatabaseAnimMontage;
-					NewSelectionReflection->AnimMontage.bLooping = DatabaseAnimMontage->IsLooping();
-					NewSelectionReflection->AnimMontage.bHasRootMotion = DatabaseAnimMontage->IsRootMotionEnabled();
-					NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
-					NewSelectionReflection->SetFlags(RF_Transactional);
-
-					FindOrAddSelectionWidget(FPoseSearchDatabaseAnimMontage::StaticStruct()).SelectedReflections.Add(NewSelectionReflection);
-				}
-				else if (const FPoseSearchDatabaseMultiAnimAsset* DatabaseMultiAnimAsset = PoseSearchDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseMultiAnimAsset>(SelectedItem->SourceAssetIdx))
-				{
-					UPoseSearchDatabaseMultiAnimAssetReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseMultiAnimAssetReflection>();
-					NewSelectionReflection->AddToRoot();
-					static_cast<FPoseSearchDatabaseMultiAnimAsset&>(NewSelectionReflection->MultiAnimAsset) = *DatabaseMultiAnimAsset;
-					NewSelectionReflection->MultiAnimAsset.bLooping = DatabaseMultiAnimAsset->IsLooping();
-					NewSelectionReflection->MultiAnimAsset.bHasRootMotion = DatabaseMultiAnimAsset->IsRootMotionEnabled();
-					NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
-					NewSelectionReflection->SetFlags(RF_Transactional);
-
-					FindOrAddSelectionWidget(FPoseSearchDatabaseMultiAnimAsset::StaticStruct()).SelectedReflections.Add(NewSelectionReflection);
-				}
-				else
-				{
-					checkNoEntry();
+						GetInitializedSelectionWidget().SelectedReflections.Add(NewSelectionReflection);
+					}
 				}
 			}
 		}
 
-		for (TPair<const UScriptStruct*, FSelectionWidget>& SelectionWidgetPair : SelectionWidgets)
+		if (SelectionWidget.DetailView.IsValid())
 		{
-			FSelectionWidget& SelectionWidget = SelectionWidgetPair.Value;
-
 			if (SelectionWidget.SelectedReflections.IsEmpty())
 			{
 				SelectionWidget.DetailView->SetObject(nullptr, true);
@@ -650,14 +589,12 @@ namespace UE::PoseSearch
 		}
 	}
 
-	FDatabaseEditor::FSelectionWidget& FDatabaseEditor::FindOrAddSelectionWidget(const UScriptStruct* ScriptStructType)
+	FDatabaseEditor::FSelectionWidget& FDatabaseEditor::GetInitializedSelectionWidget()
 	{
-		if (SelectionWidgets.Contains(ScriptStructType))
+		if (SelectionWidget.DetailView.IsValid())
 		{
-			return SelectionWidgets[ScriptStructType];
+			return SelectionWidget;
 		}
-
-		FSelectionWidget& SelectionWidget = SelectionWidgets.Add(ScriptStructType);
 
 		FDetailsViewArgs SelectionDetailsArgs;
 		{

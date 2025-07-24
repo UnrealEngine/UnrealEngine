@@ -22,9 +22,15 @@ namespace UE::PoseSearch
 			return false;
 		}
 
+		const UClass* InAssetDataClass = InAssetData.GetClass();
+		if (!InAssetDataClass)
+		{
+			return false;
+		}
+
 		if (RoledSkeletons.Num() == 1)
 		{
-			if (RoledSkeletons[0].Skeleton && InAssetData.GetClass()->IsChildOf(UAnimationAsset::StaticClass()) &&
+			if (RoledSkeletons[0].Skeleton && InAssetDataClass->IsChildOf(UAnimationAsset::StaticClass()) &&
 				RoledSkeletons[0].Skeleton->IsCompatibleForEditor(InAssetData))
 			{
 				// We found a compatible skeleton in the schema.
@@ -34,7 +40,7 @@ namespace UE::PoseSearch
 			return false;
 		}
 				
-		if (!InAssetData.GetClass()->IsChildOf(UMultiAnimAsset::StaticClass()))
+		if (!InAssetDataClass->IsChildOf(UMultiAnimAsset::StaticClass()))
 		{
 			return false;
 		}

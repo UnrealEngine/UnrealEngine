@@ -33,12 +33,7 @@ namespace UE::PoseSearch
 		void ConstructGroupItem(const TSharedRef<STableViewBase>& OwnerTable);
 		void ConstructAssetItem(const TSharedRef<STableViewBase>& OwnerTable);
 
-		void OnAddSequence();
-		void OnAddBlendSpace();
-		void OnAddAnimComposite();
-		void OnAddAnimMontage();
 		virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-
 		
 		EVisibility GetSelectedActorIconVisibility() const;
 
