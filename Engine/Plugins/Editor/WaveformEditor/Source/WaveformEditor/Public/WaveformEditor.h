@@ -54,6 +54,8 @@ public:
 
 	UE_API void ExportWaveform(bool bPromptUserToSave);
 
+	static UE_API const double EndTimeInvalid;
+
 private:
 	UE_API bool InitializeAudioComponent();
 	UE_API bool CreateTransportController();
@@ -107,9 +109,9 @@ private:
 
 	/** Transformation Functions*/
 	UE_API void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
-	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
 	// Relies on there being only one TrimFade Transformation on the soundwave
 	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetTrimFadeTransformation() const;
+	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation(const bool bMarkModify = true);
 
 	UE_API TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
 	// Relies on there being only one Marker Transformation on the soundwave

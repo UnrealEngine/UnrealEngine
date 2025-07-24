@@ -25,7 +25,7 @@ private:
 	int32 DrawTrimHandles(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 	int32 DrawFadeCurves(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 	void GenerateFadeCurves(const FGeometry& AllottedGeometry);
-	void UpdateInteractionRange();
+	void UpdateInteractionRange(const FGeometry& AllottedGeometry);
 
 	bool IsCursorInFadeInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
 	bool IsCursorInFadeOutInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
@@ -44,11 +44,14 @@ private:
 	TArray<FVector2D> FadeOutCurvePoints;
 
 	TRange<float> StartTimeInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
+	TRange<float> StartTimeInteractionYRange = TRange<float>::Inclusive(0.f, 0.f);
 	TRange<float> EndTimeInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
+	TRange<float> EndTimeInteractionYRange = TRange<float>::Inclusive(0.f, 0.f);
 	TRange<float> FadeInInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 	TRange<float> FadeOutInteractionXRange = TRange<float>::Inclusive(0.f, 0.f);
 
 	double PixelsPerFrame = 0.0;
+	const float InteractionHandleWidth = 20.0f;
 
 	enum class ETrimFadeInteractionType : uint8
 	{

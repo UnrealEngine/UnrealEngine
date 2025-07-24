@@ -35,40 +35,30 @@ int32 FWaveformTransformationTrimFadeRenderer::DrawTrimHandles(const FGeometry& 
 	const bool bRenderLowerBound = StartTimeHandleX >= 0.f;
 	const bool bRenderUpperBound = EndTimeHandleX <= AllottedGeometry.Size.X;
 
-	TArray<FVector2D> LinePoints;
-	LinePoints.SetNumUninitialized(2);
+	float HandleWidth = InteractionHandleWidth;
 
-	if (bRenderLowerBound)
-	{
-		LinePoints[0] = FVector2D(StartTimeHandleX, 0.f);
-		LinePoints[1] = FVector2D(StartTimeHandleX, AllottedGeometry.Size.Y);
+	const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::Green, 2);
+	FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleWidth), FSlateLayoutTransform(FVector2f(StartTimeHandleX, AllottedGeometry.Size.Y - HandleWidth)));
 
-		FSlateDrawElement::MakeLines(
-			OutDrawElements,
-			++LayerId,
-			AllottedGeometry.ToPaintGeometry(),
-			LinePoints,
-			ESlateDrawEffect::None,
-			FLinearColor::Green,
-			false
-		);
-	}
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		++LayerId,
+		HandleGeometry,
+		&RoundedBoxBrush,
+		ESlateDrawEffect::None,
+		FLinearColor::Green
+	);
 
-	if (bRenderUpperBound)
-	{
-		LinePoints[0] = FVector2D(EndTimeHandleX, 0.f);
-		LinePoints[1] = FVector2D(EndTimeHandleX, AllottedGeometry.Size.Y);
+	HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleWidth), FSlateLayoutTransform(FVector2f(EndTimeHandleX - HandleWidth, AllottedGeometry.Size.Y - HandleWidth)));
 
-		FSlateDrawElement::MakeLines(
-			OutDrawElements,
-			++LayerId,
-			AllottedGeometry.ToPaintGeometry(),
-			LinePoints,
-			ESlateDrawEffect::None,
-			FLinearColor::Red,
-			false
-		);
-	}
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		++LayerId,
+		HandleGeometry,
+		&RoundedBoxBrush,
+		ESlateDrawEffect::None,
+		FLinearColor::Red
+	);
 
 	return LayerId;
 }
@@ -103,6 +93,19 @@ int32 FWaveformTransformationTrimFadeRenderer::DrawFadeCurves(const FGeometry& A
 			FadeColor
 		);
 	}
+	else
+	{
+		FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleHeight), FSlateLayoutTransform(FVector2f(StartTimeHandleX, 0)));
+
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			++LayerId,
+			HandleGeometry,
+			&RoundedBoxBrush,
+			ESlateDrawEffect::None,
+			FadeColor
+		);
+	}
 
 	if (FadeOutCurvePoints.Num() > 0)
 	{
@@ -117,6 +120,19 @@ int32 FWaveformTransformationTrimFadeRenderer::DrawFadeCurves(const FGeometry& A
 
 		const float	HandleStart = FadeOutCurvePoints[0].X - HandleWidth;
 		const FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleHeight), FSlateLayoutTransform(FVector2f(HandleStart, 0)));
+
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			++LayerId,
+			HandleGeometry,
+			&RoundedBoxBrush,
+			ESlateDrawEffect::None,
+			FadeColor
+		);
+	}
+	else
+	{
+		FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleHeight), FSlateLayoutTransform(FVector2f(EndTimeHandleX - HandleWidth, 0)));
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
@@ -186,7 +202,9 @@ FCursorReply FWaveformTransformationTrimFadeRenderer::OnCursorQuery(const FGeome
 		return FCursorReply::Cursor(EMouseCursor::GrabHand);
 	}
 
-	if (TrimFadeInteractionType == ETrimFadeInteractionType::ScrubbingLeftHandle || TrimFadeInteractionType == ETrimFadeInteractionType::ScrubbingRightHandle || StartTimeInteractionXRange.Contains(LocalCursorPosition.X) || EndTimeInteractionXRange.Contains(LocalCursorPosition.X))
+	if ((TrimFadeInteractionType == ETrimFadeInteractionType::ScrubbingLeftHandle || TrimFadeInteractionType == ETrimFadeInteractionType::ScrubbingRightHandle) 
+		|| (EndTimeInteractionXRange.Contains(LocalCursorPosition.X) && EndTimeInteractionYRange.Contains(LocalCursorPosition.Y))
+		|| (StartTimeInteractionXRange.Contains(LocalCursorPosition.X) && StartTimeInteractionYRange.Contains(LocalCursorPosition.Y)))
 	{
 		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	}
@@ -265,19 +283,25 @@ void FWaveformTransformationTrimFadeRenderer::Tick(const FGeometry& AllottedGeom
 	EndTimeHandleX = EndFrame * PixelsPerFrame;
 
 	GenerateFadeCurves(AllottedGeometry);
-	UpdateInteractionRange();
+	UpdateInteractionRange(AllottedGeometry);
 }
 
-void FWaveformTransformationTrimFadeRenderer::UpdateInteractionRange()
+void FWaveformTransformationTrimFadeRenderer::UpdateInteractionRange(const FGeometry& AllottedGeometry)
 {
-	StartTimeInteractionXRange.SetLowerBoundValue(StartTimeHandleX - InteractionPixelXDelta);
-	StartTimeInteractionXRange.SetUpperBoundValue(StartTimeHandleX + InteractionPixelXDelta);
-	EndTimeInteractionXRange.SetLowerBoundValue(EndTimeHandleX - InteractionPixelXDelta);
-	EndTimeInteractionXRange.SetUpperBoundValue(EndTimeHandleX + InteractionPixelXDelta);
-	FadeInInteractionXRange.SetLowerBoundValue(FadeInEndX - InteractionPixelXDelta);
-	FadeInInteractionXRange.SetUpperBoundValue(FadeInEndX + InteractionPixelXDelta);
-	FadeOutInteractionXRange.SetLowerBoundValue(FadeOutStartX - InteractionPixelXDelta);
-	FadeOutInteractionXRange.SetUpperBoundValue(FadeOutStartX + InteractionPixelXDelta);
+	StartTimeInteractionXRange.SetLowerBoundValue(StartTimeHandleX - InteractionHandleWidth);
+	StartTimeInteractionXRange.SetUpperBoundValue(StartTimeHandleX + InteractionHandleWidth);
+	StartTimeInteractionYRange.SetLowerBoundValue(AllottedGeometry.GetLocalSize().Y - InteractionHandleWidth);
+	StartTimeInteractionYRange.SetUpperBoundValue(AllottedGeometry.GetLocalSize().Y);
+
+	EndTimeInteractionXRange.SetLowerBoundValue(EndTimeHandleX - InteractionHandleWidth);
+	EndTimeInteractionXRange.SetUpperBoundValue(EndTimeHandleX + InteractionHandleWidth);
+	EndTimeInteractionYRange.SetLowerBoundValue(AllottedGeometry.GetLocalSize().Y - InteractionHandleWidth);
+	EndTimeInteractionYRange.SetUpperBoundValue(AllottedGeometry.GetLocalSize().Y);
+
+	FadeInInteractionXRange.SetLowerBoundValue(FadeInEndX - InteractionHandleWidth);
+	FadeInInteractionXRange.SetUpperBoundValue(FadeInEndX + InteractionHandleWidth);
+	FadeOutInteractionXRange.SetLowerBoundValue(FadeOutStartX - InteractionHandleWidth);
+	FadeOutInteractionXRange.SetUpperBoundValue(FadeOutStartX + InteractionHandleWidth);
 }
 
 FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -575,12 +599,12 @@ FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType FWaveformTrans
 			return ETrimFadeInteractionType::ScrubbingFadeOut;
 		}
 
-		if (StartTimeInteractionXRange.Contains(InLocalCursorPosition.X))
+		if (StartTimeInteractionXRange.Contains(InLocalCursorPosition.X) && StartTimeInteractionYRange.Contains(InLocalCursorPosition.Y))
 		{
 			return ETrimFadeInteractionType::ScrubbingLeftHandle;
 		}
 
-		if (EndTimeInteractionXRange.Contains(InLocalCursorPosition.X))
+		if (EndTimeInteractionXRange.Contains(InLocalCursorPosition.X) && EndTimeInteractionYRange.Contains(InLocalCursorPosition.Y))
 		{
 			return ETrimFadeInteractionType::ScrubbingRightHandle;
 		}

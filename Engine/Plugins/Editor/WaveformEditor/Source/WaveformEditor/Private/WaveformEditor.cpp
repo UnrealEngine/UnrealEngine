@@ -41,6 +41,7 @@ const FName FWaveformEditor::TransformationsTabId("WaveformEditor_Transformation
 const FName FWaveformEditor::WaveformDisplayTabId("WaveformEditor_Display");
 const FName FWaveformEditor::EditorName("Waveform Editor");
 const FName FWaveformEditor::ToolkitFName("WaveformEditor");
+const double FWaveformEditor::EndTimeInvalid = -1.0;
 
 bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit)
 {
@@ -63,6 +64,16 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	else
 	{
 		TransformationChainConfig = SoundWave->UpdateTransformations();
+	}
+
+	// Add a trimfade transformation for user to opt to use, but will be removed from transformations on save if values are zero
+	// This does not trigger a modify on the soundwave to avoid marking dirty every time a user opens the waveform, but if they change anything on the trimfade that automatically will modify and mark dirty to save it
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation(false);
+	check(TrimFadeTransformation != nullptr);
+
+	if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
+	{
+		TrimFadeTransformation->EndTime = SoundWave->Duration;
 	}
 
 	bool bIsInitialized = true;
@@ -153,8 +164,6 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			bMarkerTransformationIsActive = false;
 		}
 
-		TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
-
 		if (TrimFadeTransformation != nullptr)
 		{
 			if (!TrimFadeTransformation->OnTransformationChanged.IsBound())
@@ -244,6 +253,22 @@ FWaveformEditor::~FWaveformEditor()
 	{
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	}
+
+	// If the user has not used the trimfade then remove the transformation to avoid unecessary transformations in the chain
+	check(TrimFadeTransformation != nullptr);
+	check(SoundWave != nullptr);
+
+	// Account for a user trimming a single frame by having a 1/2 frame error tolerance
+	uint32 ImportedSampleRate = SoundWave->GetImportedSampleRate();
+	check(ImportedSampleRate > 0);
+
+	const double ErrorTolerance = (1.0f / ImportedSampleRate) * 0.5f;
+
+	if (FMath::IsNearlyEqual(TrimFadeTransformation->StartTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, SoundWave->Duration, ErrorTolerance)
+		&& FMath::IsNearlyEqual(TrimFadeTransformation->StartFadeTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndFadeTime, 0, ErrorTolerance))
+	{
+		SoundWave->Transformations.Remove(TrimFadeTransformation);
+	}
 }
 
 void FWaveformEditor::AddDefaultTransformations()
@@ -307,7 +332,7 @@ void FWaveformEditor::NotifyPostTransformationChange(const EPropertyChangeType::
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 }
 
-TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTransformation()
+TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTransformation(const bool bMarkModify)
 {
 	check(SoundWave);
 
@@ -324,10 +349,16 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 
 		TrimFadeTransformation = NewObject<UWaveformTransformationTrimFade>(SoundWave, UWaveformTransformationTrimFade::StaticClass(), NAME_None, MaskedOuterFlags);
 
-		SoundWave->Modify();
-		SoundWave->Transformations.Add(TrimFadeTransformation);
-
-		NotifyPostTransformationChange();
+		if (bMarkModify)
+		{
+			SoundWave->Modify();
+			SoundWave->Transformations.Add(TrimFadeTransformation);
+			NotifyPostTransformationChange();
+		}
+		else
+		{
+			SoundWave->Transformations.Add(TrimFadeTransformation);
+		}
 	}
 	return TrimFadeTransformation;
 }
