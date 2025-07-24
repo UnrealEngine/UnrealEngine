@@ -1166,8 +1166,8 @@ namespace uba
 			bool success = reader.ReadBool();
 
 			u32 sessionIndex;
-			TraceView::Process& process = *ProcessEnd(out, sessionIndex, id, time);
-			process.exitCode = success ? 0 : -1;
+			if (TraceView::Process* process = ProcessEnd(out, sessionIndex, id, time))
+				process->exitCode = success ? 0 : -1;
 			break;
 		}
 		case TraceType_ProgressUpdate:
