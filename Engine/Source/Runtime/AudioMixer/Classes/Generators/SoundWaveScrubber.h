@@ -164,6 +164,9 @@ private:
 
 	// Whether or not we scrub while the playhead doesn't move
 	bool bIsScrubbingWhileStationary = true;
+
+	// Whether or not we have an error with the decoder
+	bool bHasErrorWithDecoder = false;
 };
 
 
