@@ -2032,7 +2032,7 @@ bool DiaphragmDOF::AddPasses(
 	}
 
 	bool bMatteBoxActive = false;
-	TStaticArray<FUintVector4, FPhysicalCocModel::MaxMatteBoxFlags, SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT> MatteBoxPlanes;
+	TStaticArray<UE::Core::TAlignedElement<FUintVector4, SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT>, FPhysicalCocModel::MaxMatteBoxFlags> MatteBoxPlanes;
 
 	for (int Index = 0; Index < FPhysicalCocModel::MaxMatteBoxFlags; ++Index)
 	{

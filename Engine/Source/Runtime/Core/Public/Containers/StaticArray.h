@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+// Deprecated in 5.7. Only needed for backward compatibility.
+#include "Misc/AlignedElement.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
 #include "Templates/UnrealTemplate.h"
@@ -19,28 +21,30 @@ namespace UE::Core::Private
 }
 
 /** An array with a static number of elements. */
-template <typename InElementType, uint32 NumElements, uint32 Alignment = alignof(InElementType)>
-class alignas(Alignment) TStaticArray
+template <typename InElementType, uint32 NumElements, uint32 Alignment = uint32(-1)>
+class TStaticArray
 {
+	// Deprecated in 5.7. Friend only needed for backward compatibility.
+	template <typename, uint32, uint32> friend class TStaticArray;
+
 public:
 	using ElementType = InElementType;
+
+	InElementType Elements[NumElements];
 
 	[[nodiscard]] constexpr TStaticArray() = default;
 
 	// Constructs each element with Args
 	template <typename... ArgTypes>
 	[[nodiscard]] constexpr explicit TStaticArray(EInPlace, ArgTypes&&... Args)
-		: Storage(InPlace, TMakeIntegerSequence<uint32, NumElements>(), Forward<ArgTypes>(Args)...)
+		: TStaticArray{InPlace, TMakeIntegerSequence<uint32, NumElements>(), [&Args...](uint32) { return InElementType(Args...); }}
 	{
 	}
 
 	// Directly initializes the array with the provided values.
-	template <
-		typename... ArgTypes
-		UE_REQUIRES((sizeof...(ArgTypes) > 0 && sizeof...(ArgTypes) <= NumElements) && UE::Core::Private::TCanBeConvertedToFromAll_V<InElementType, ArgTypes...>)
-	>
+	template <typename... ArgTypes> requires((sizeof...(ArgTypes) > 0 && sizeof...(ArgTypes) <= NumElements) && UE::Core::Private::TCanBeConvertedToFromAll_V<InElementType, ArgTypes...>)
 	[[nodiscard]] constexpr TStaticArray(ArgTypes&&... Args)
-		: Storage(PerElement, Forward<ArgTypes>(Args)...)
+		: TStaticArray{PerElement, [&Args] { return InElementType(Forward<ArgTypes>(Args)); }...}
 	{
 	}
 
@@ -50,42 +54,19 @@ public:
 	constexpr TStaticArray& operator=(const TStaticArray& Other) = default;
 
 	// Accessors.
-	[[nodiscard]] inline constexpr InElementType& operator[](uint32 Index)
+	[[nodiscard]] constexpr InElementType& operator[](uint32 Index)
 	{
 		checkSlow(Index < NumElements);
-		return Storage.Elements[Index].Element;
+		return Elements[Index];
 	}
 
-	[[nodiscard]] inline constexpr const InElementType& operator[](uint32 Index) const
+	[[nodiscard]] constexpr const InElementType& operator[](uint32 Index) const
 	{
 		checkSlow(Index < NumElements);
-		return Storage.Elements[Index].Element;
+		return Elements[Index];
 	}
 
-	// Comparisons.
-	[[nodiscard]] constexpr friend bool operator==(const TStaticArray& A,const TStaticArray& B)
-	{
-		for(uint32 ElementIndex = 0;ElementIndex < NumElements;++ElementIndex)
-		{
-			if(!(A[ElementIndex] == B[ElementIndex]))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	[[nodiscard]] constexpr bool operator!=(const TStaticArray& B) const
-	{
-		for(uint32 ElementIndex = 0;ElementIndex < NumElements;++ElementIndex)
-		{
-			if(!((*this)[ElementIndex] == B[ElementIndex]))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
+	[[nodiscard]] constexpr bool operator==(const TStaticArray&) const = default;
 
 	/**
 	 * Returns true if the array is empty and contains no elements. 
@@ -99,70 +80,100 @@ public:
 	}
 
 	/** The number of elements in the array. */
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr int32 Num() const
+	[[nodiscard]] UE_REWRITE constexpr int32 Num() const
 	{
 		return NumElements;
 	}
 
 	/** A pointer to the first element of the array */
-	[[nodiscard]] inline constexpr InElementType* GetData()
+	[[nodiscard]] UE_REWRITE constexpr InElementType* GetData()
 	{
-		static_assert((alignof(ElementType) % Alignment) == 0, "GetData() cannot be called on a TStaticArray with non-standard alignment");
-		return &Storage.Elements[0].Element;
+		return Elements;
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const InElementType* GetData() const
+	
+	[[nodiscard]] UE_REWRITE constexpr const InElementType* GetData() const
 	{
-		return const_cast<TStaticArray*>(this)->GetData();
+		return Elements;
 	}
 
+	[[nodiscard]] UE_REWRITE constexpr InElementType*                               begin ()       { return Elements; }
+	[[nodiscard]] UE_REWRITE constexpr const InElementType*                         begin () const { return Elements; }
+	[[nodiscard]] UE_REWRITE constexpr InElementType*                               end   ()       { return Elements + NumElements; }
+	[[nodiscard]] UE_REWRITE constexpr const InElementType*                         end   () const { return Elements + NumElements; }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rbegin()       { return TReversePointerIterator<InElementType>(Elements + NumElements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rbegin() const { return TReversePointerIterator<const InElementType>(Elements + NumElements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rend  ()       { return TReversePointerIterator<InElementType>(Elements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rend  () const { return TReversePointerIterator<const InElementType>(Elements); }
+	
 private:
-
-	struct alignas(Alignment) TArrayStorageElementAligned
+	template <uint32... Indices, typename ArgGeneratorType>
+	constexpr explicit TStaticArray(EInPlace, TIntegerSequence<uint32, Indices...>, ArgGeneratorType Generator)
+		: Elements{Generator(Indices)...}
 	{
-		[[nodiscard]] constexpr TArrayStorageElementAligned() = default;
+	}
 
-		// Index is used to achieve pack expansion in TArrayStorage's first constructor, but is unused here
-		template <typename... ArgTypes>
-		[[nodiscard]] constexpr explicit TArrayStorageElementAligned(EInPlace, uint32 /*Index*/, ArgTypes&&... Args)
-			: Element(Forward<ArgTypes>(Args)...)
-		{
-		}
-
-		InElementType Element;
-	};
-
-	struct TArrayStorage
+	template <typename... ArgGeneratorTypes>
+	constexpr explicit TStaticArray(EPerElement, ArgGeneratorTypes... Generator)
+		: Elements{Generator()...}
 	{
-		[[nodiscard]] constexpr TArrayStorage() = default;
+	}
+};
 
-		template<uint32... Indices, typename... ArgTypes>
-		[[nodiscard]] constexpr explicit TArrayStorage(EInPlace, TIntegerSequence<uint32, Indices...>, ArgTypes&&... Args)
-			: Elements{ TArrayStorageElementAligned(InPlace, Indices, Args...)... }
-		{
-			// The arguments are deliberately not forwarded arguments here, because we're initializing multiple elements
-			// and don't want an argument to be mutated by the first element's constructor and then that moved-from state
-			// be used to construct the remaining elements.
-			//
-			// This'll mean that it'll be a compile error to use move-only types like TUniquePtr when in-place constructing
-			// TStaticArray elements, which is a natural expectation because that TUniquePtr can only transfer ownership to
-			// a single element.
-		}
-
-		template<typename... ArgTypes>
-		[[nodiscard]] constexpr explicit TArrayStorage(EPerElement, ArgTypes&&... Args)
-			: Elements{ TArrayStorageElementAligned(InPlace, 0 /* dummy index */, Forward<ArgTypes>(Args))... }
-		{
-		}
-
-		TArrayStorageElementAligned Elements[NumElements];
-	};
-
+template <typename InElementType, uint32 NumElements, uint32 Alignment> requires(Alignment != uint32(-1))
+class TStaticArray<InElementType, NumElements, Alignment>: public TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>
+{
+	UE_STATIC_ASSERT_WARN(false, "TStaticArray's alignment parameter has been deprecated in 5.7 - you can use TAlignedElement to wrap InElementType.");
+	
+	using TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>::Elements;
+ 
 public:
-	// Storage is made public so that TStaticArray is a "Structural Type" and therefore can be passed as 
-	// a non-type template parameter like std::array making it a more complete replacement in C++20
-	// It is not intended to be accessed directly. Please use the member functions and operators instead
-	TArrayStorage Storage;
+	using ElementType = InElementType;
 
+	[[nodiscard]] constexpr TStaticArray() = default;
+
+	// Constructs each element with Args
+	template <typename... ArgTypes>
+	[[nodiscard]] constexpr explicit TStaticArray(EInPlace, ArgTypes&&... Args)
+		: TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>{InPlace, TMakeIntegerSequence<uint32, NumElements>(), [&Args...](uint32) { return InElementType(Args...); }}
+	{
+	}
+
+	// Directly initializes the array with the provided values.
+	template <typename... ArgTypes> requires((sizeof...(ArgTypes) > 0 && sizeof...(ArgTypes) <= NumElements) && UE::Core::Private::TCanBeConvertedToFromAll_V<InElementType, ArgTypes...>)
+	[[nodiscard]] constexpr TStaticArray(ArgTypes&&... Args)
+		: TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>{PerElement, [&Args] { return InElementType(Forward<ArgTypes>(Args)); }...}
+	{
+	}
+
+	[[nodiscard]] constexpr TStaticArray(TStaticArray&& Other) = default;
+	[[nodiscard]] constexpr TStaticArray(const TStaticArray& Other) = default;
+	constexpr TStaticArray& operator=(TStaticArray&& Other) = default;
+	constexpr TStaticArray& operator=(const TStaticArray& Other) = default;
+	
+	constexpr TStaticArray& operator=(TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>&& Other)
+	{
+		TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>::operator=(MoveTemp(Other));
+		return *this;
+	}
+
+	constexpr TStaticArray& operator=(const TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>& Other)
+	{
+		TStaticArray<UE::Core::TAlignedElement<InElementType, Alignment>, NumElements>::operator=(Other);
+		return *this;
+	}
+
+	// Accessors.
+	[[nodiscard]] inline constexpr InElementType& operator[](uint32 Index)
+	{
+		checkSlow(Index < NumElements);
+		return Elements[Index];
+	}
+
+	[[nodiscard]] inline constexpr const InElementType& operator[](uint32 Index) const
+	{
+		checkSlow(Index < NumElements);
+		return Elements[Index];
+	}
 
 	template <typename StorageElementType, bool bReverse = false>
 	struct FRangedForIterator
@@ -172,15 +183,15 @@ public:
 		{
 		}
 
-		[[nodiscard]] constexpr auto& operator*() const
+		[[nodiscard]] constexpr std::conditional_t<std::is_const_v<StorageElementType>, const InElementType, InElementType>& operator*() const
 		{
 			if constexpr (bReverse)
 			{
-				return (Ptr - 1)->Element;
+				return *(Ptr - 1);
 			}
 			else
 			{
-				return Ptr->Element;
+				return *Ptr;
 			}
 		}
 
@@ -206,20 +217,20 @@ public:
 		StorageElementType* Ptr;
 	};
 
-	using RangedForIteratorType             = FRangedForIterator<      TArrayStorageElementAligned>;
-	using RangedForConstIteratorType        = FRangedForIterator<const TArrayStorageElementAligned>;
-	using RangedForReverseIteratorType      = FRangedForIterator<      TArrayStorageElementAligned, true>;
-	using RangedForConstReverseIteratorType = FRangedForIterator<const TArrayStorageElementAligned, true>;
+	using RangedForIteratorType             = FRangedForIterator<      UE::Core::TAlignedElement<InElementType, Alignment>>;
+	using RangedForConstIteratorType        = FRangedForIterator<const UE::Core::TAlignedElement<InElementType, Alignment>>;
+	using RangedForReverseIteratorType      = FRangedForIterator<      UE::Core::TAlignedElement<InElementType, Alignment>, true>;
+	using RangedForConstReverseIteratorType = FRangedForIterator<const UE::Core::TAlignedElement<InElementType, Alignment>, true>;
 
 	/** STL-like iterators to enable range-based for loop support. */
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr begin()        { return RangedForIteratorType(Storage.Elements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr begin()  const { return RangedForConstIteratorType(Storage.Elements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr end()          { return RangedForIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr end()    const { return RangedForConstIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rbegin()       { return RangedForReverseIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rbegin() const { return RangedForConstReverseIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rend()         { return RangedForReverseIteratorType(Storage.Elements); }
-	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rend()   const { return RangedForConstReverseIteratorType(Storage.Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr begin()        { return RangedForIteratorType(Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr begin()  const { return RangedForConstIteratorType(Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr end()          { return RangedForIteratorType(Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr end()    const { return RangedForConstIteratorType(Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rbegin()       { return RangedForReverseIteratorType(Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rbegin() const { return RangedForConstReverseIteratorType(Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rend()         { return RangedForReverseIteratorType(Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rend()   const { return RangedForConstReverseIteratorType(Elements); }
 };
 
 /** Creates a static array filled with the specified value. */
@@ -237,7 +248,7 @@ template <typename InElementType, uint32 NumElements>
 template <typename ElementType, uint32 NumElements, uint32 Alignment>
 struct TIsContiguousContainer<TStaticArray<ElementType, NumElements, Alignment>>
 {
-	enum { Value = (alignof(ElementType) % Alignment) == 0 };
+	enum { Value = Alignment == uint32(-1) };
 };
 
 /** Serializer. */

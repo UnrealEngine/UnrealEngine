@@ -13,6 +13,7 @@
 #include "Algo/Reverse.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
+#include "Misc/AlignedElement.h"
 #include "Misc/AssertionMacros.h"
 #include "RHICommandList.h"
 #include "RenderGraphTextureSubresource.h"
@@ -875,7 +876,7 @@ static_assert(sizeof(FRenderTargetBindingSlots) == 256, "FRenderTargetBindingSlo
 
 /** Static array of shader resource shader that is initialized to nullptr. */
 template<typename TElement, uint32 NumElements>
-class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TShaderResourceParameterArray : public TStaticArray<TElement, NumElements, SHADER_PARAMETER_POINTER_ALIGNMENT>
+class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TShaderResourceParameterArray : public TStaticArray<std::conditional_t<SHADER_PARAMETER_POINTER_ALIGNMENT == alignof(TElement), TElement, UE::Core::TAlignedElement<TElement, SHADER_PARAMETER_POINTER_ALIGNMENT>>, NumElements>
 {
 public:
 	inline TShaderResourceParameterArray()
@@ -1240,7 +1241,7 @@ struct TShaderParameterTypeInfo<T[InNumElements]>
 	static constexpr int32 Alignment = SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT;
 	static constexpr bool bIsStoredInConstantBuffer = TShaderParameterTypeInfo<T>::bIsStoredInConstantBuffer;
 
-	using TAlignedType = TStaticArray<T, InNumElements, Alignment>;
+	using TAlignedType = TStaticArray<std::conditional_t<Alignment == alignof(T), T, UE::Core::TAlignedElement<T, Alignment>>, InNumElements>;
 	using TInstancedType = T;
 
 	static const FShaderParametersMetadata* GetStructMetadata() { return TShaderParameterTypeInfo<T>::GetStructMetadata(); }
@@ -1258,7 +1259,7 @@ struct TShaderParameterTypeInfo<TStaticArray<T,InNumElements,IgnoredAlignment>>
 	static constexpr int32 Alignment = SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT;
 	static constexpr bool bIsStoredInConstantBuffer = TShaderParameterTypeInfo<T>::bIsStoredInConstantBuffer;
 
-	using TAlignedType = TStaticArray<T, InNumElements, Alignment>;
+	using TAlignedType = TStaticArray<std::conditional_t<Alignment == alignof(T), T, UE::Core::TAlignedElement<T, Alignment>>, InNumElements>;
 	using TInstancedType = T;
 
 	static const FShaderParametersMetadata* GetStructMetadata() { return TShaderParameterTypeInfo<T>::GetStructMetadata(); }

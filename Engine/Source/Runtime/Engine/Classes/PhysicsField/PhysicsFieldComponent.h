@@ -25,7 +25,7 @@ enum class EFieldCommandBuffer : uint8
 struct FPhysicsFieldInfos
 {
 	/** Type of targets offsets */
-	using BufferOffsets = TStaticArray<int32, MAX_PHYSICS_FIELD_TARGETS, 16>;
+	using BufferOffsets = TStaticArray<UE::Core::TAlignedElement<int32, 16>, MAX_PHYSICS_FIELD_TARGETS>;
 
 	/** Size of the datas stored on each voxels*/
 	int32 TargetCount = 1;
@@ -49,7 +49,7 @@ struct FPhysicsFieldInfos
 	BufferOffsets ValidTargets;
 
 	/** Physics Targets bounds */
-	TStaticArray<FIntVector4, MAX_PHYSICS_FIELD_TARGETS, 16> PhysicsBounds;
+	TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> PhysicsBounds;
 
 	/** Clipmap  Center */
 	FVector ClipmapCenter = FVector::ZeroVector;
@@ -82,7 +82,7 @@ struct FPhysicsFieldInfos
 	TArray<FIntVector4> CellsMax;
 
 	/** Min Bounds for each target/clipmap */
-	TStaticArray<int32, MAX_PHYSICS_FIELD_TARGETS, 16> BoundsOffsets;
+	TStaticArray<UE::Core::TAlignedElement<int32, 16>, MAX_PHYSICS_FIELD_TARGETS> BoundsOffsets;
 
 	/** Time in seconds for field evaluation */
 	float TimeSeconds;
@@ -135,7 +135,7 @@ public:
 	FPhysicsFieldResource(const int32 TargetCount, const TArray<EFieldPhysicsType>& TargetTypes,
 		const FPhysicsFieldInfos::BufferOffsets& VectorTargets, const FPhysicsFieldInfos::BufferOffsets& ScalarTargets,
 		const FPhysicsFieldInfos::BufferOffsets& IntegerTargets, const FPhysicsFieldInfos::BufferOffsets& PhysicsTargets,
-		const TStaticArray< FIntVector4, MAX_PHYSICS_FIELD_TARGETS, 16>& PhysicsBounds, const bool bBuildClipmap);
+		const TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS>& PhysicsBounds, const bool bBuildClipmap);
 
 	/** Release Field resources. */
 	virtual void ReleaseRHI() override;

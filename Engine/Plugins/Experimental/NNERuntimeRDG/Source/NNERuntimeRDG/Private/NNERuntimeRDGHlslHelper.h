@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/StaticArray.h"
+#include "Misc/AlignedElement.h"
 #include "Templates/Function.h"
 
 namespace UE::NNERuntimeRDG::Private { class FTensor; }
@@ -11,7 +12,7 @@ namespace UE::NNERuntimeRDG::Private { class FTensor; }
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
 {
-	using FTensorInfoParam = TStaticArray<FUintVector4, NXRT_TENSORSTRIDEINFO_MAX_NUM_DIMENSIONS, 16U>;
+	using FTensorInfoParam = TStaticArray<UE::Core::TAlignedElement<FUintVector4, 16>, NXRT_TENSORSTRIDEINFO_MAX_NUM_DIMENSIONS>;
 
 	struct FTensorInfoParamArraySpan 
 	{
