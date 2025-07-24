@@ -121,6 +121,7 @@ public:
 			, _InitialSortMode( EColumnSortMode::Ascending )
 			, _SortMode( EColumnSortMode::None )
 			, _IsSorting( false )
+			, _CanManuallySort(true)
 			, _OnSort()
 			, _OverflowPolicy( ETextOverflowPolicy::Clip)
 			{}
@@ -158,6 +159,7 @@ public:
 			SLATE_ATTRIBUTE( EColumnSortMode::Type, SortMode )
 			SLATE_ATTRIBUTE( EColumnSortPriority::Type, SortPriority )
 			SLATE_ATTRIBUTE( bool, IsSorting )
+			SLATE_ATTRIBUTE( bool, CanManuallySort)
 			SLATE_EVENT( FOnSortModeChanged, OnSort )
 
 			SLATE_ATTRIBUTE(bool, ShouldGenerateWidget)
@@ -188,6 +190,7 @@ public:
 			, SortMode( InArgs._SortMode )
 			, SortPriority( InArgs._SortPriority )
 			, IsSorting( InArgs._IsSorting)
+			, CanManuallySort(InArgs._CanManuallySort)
 			, OnSortModeChanged( InArgs._OnSort )
 			, ShouldGenerateWidget(InArgs._ShouldGenerateWidget)
 			, bIsVisible(true)
@@ -277,6 +280,7 @@ public:
 		TAttribute< EColumnSortMode::Type > SortMode;
 		TAttribute< EColumnSortPriority::Type > SortPriority;
 		TAttribute< bool > IsSorting;
+		TAttribute< bool > CanManuallySort;
 		FOnSortModeChanged OnSortModeChanged;
 
 		TAttribute<bool> ShouldGenerateWidget;
