@@ -18574,6 +18574,14 @@ EMaterialValueType UMaterialExpressionFunctionOutput::GetOutputValueType(int32 O
 	const FExpressionInput& ExpressionInputRef = A.GetTracedInput();
 	if (ExpressionInputRef.Expression)
 	{
+		if (ExpressionInputRef.Expression->IsResultMaterialAttributes(OutputIndex))
+		{
+			return MCT_MaterialAttributes;
+		}
+		if (ExpressionInputRef.Expression->IsResultSubstrateMaterial(OutputIndex))
+		{
+			return MCT_Substrate;
+		}
 		return ExpressionInputRef.Expression->GetOutputValueType(ExpressionInputRef.OutputIndex);
 	}
 	return Super::GetOutputValueType(OutputIndex);
