@@ -542,9 +542,9 @@ public:
 	 *
 	 * @return The delegate.
 	 */
-	TMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnRemoveLoadedObjectsCallback()
+	TMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnModulesUnloaded()
 	{
-		return RemoveLoadedObjectsCallback;
+		return OnModulesUnloadCallback;
 	}
 
 	/**
@@ -753,7 +753,7 @@ private:
 	TMulticastDelegate<void(FName, bool)> ProcessLoadedObjectsCallback;
 
 	/** Multicast delegate called to remove any loaded objects for a list of modules. */
-	TMulticastDelegate<void(TConstArrayView<FName>)> RemoveLoadedObjectsCallback;
+	TMulticastDelegate<void(TConstArrayView<FName>)> OnModulesUnloadCallback;
 
 	/** Delegate called to check whether any module to delay-unload still has live objects. */
 	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;

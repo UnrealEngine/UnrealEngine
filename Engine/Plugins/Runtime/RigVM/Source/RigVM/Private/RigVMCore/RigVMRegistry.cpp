@@ -435,6 +435,7 @@ void FRigVMRegistry_NoLock::InitializeBaseTypes_NoLock()
 
 			IPluginManager::Get().OnNewPluginMounted().RemoveAll(this);
 			IPluginManager::Get().OnPluginUnmounted().RemoveAll(this);
+			FModuleManager::Get().OnModulesUnloaded().RemoveAll(this);
 
 			UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().RemoveAll(this);
 
@@ -868,7 +869,24 @@ bool FRigVMRegistry_NoLock::IsWithinPlugin(const TArray<FString>& InModulePrefix
 bool FRigVMRegistry_NoLock::OnPluginUnloaded_NoLock(IPlugin& InPlugin)
 {
 	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
+	return OnModulesUnloadedInternal(ModulePrefixes);
+}
 
+bool FRigVMRegistry_NoLock::OnModulesUnloaded_NoLock(TConstArrayView<FName> ModuleNames)
+{
+	TArray<FString> ModulePrefixes;
+
+	for (FName ModuleName : ModuleNames)
+	{
+		static constexpr TCHAR Format[] = TEXT("/Script/%s.");
+		ModulePrefixes.Add(FString::Printf(Format, *ModuleName.ToString()));
+	}
+
+	return OnModulesUnloadedInternal(ModulePrefixes);
+}
+
+bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& ModulePrefixes)
+{
 	bool bRegistryChanged = false;
 
 	// remove the dispatch factories defined in the plugin
@@ -1578,6 +1596,20 @@ void FRigVMRegistry_RWLock::OnPluginUnloaded(IPlugin& InPlugin)
 	{
 		FConditionalWriteScopeLock _(*this);
 		bRegistryChanged = Super::OnPluginUnloaded_NoLock(InPlugin);
+	}
+		
+	if (bRegistryChanged)
+	{
+		OnRigVMRegistryChangedDelegate.Broadcast();
+	}
+}
+
+void FRigVMRegistry_RWLock::OnModulesUnloaded(TConstArrayView<FName> ModuleNames)
+{
+	bool bRegistryChanged;
+	{
+		FConditionalWriteScopeLock _(*this);
+		bRegistryChanged = Super::OnModulesUnloaded_NoLock(ModuleNames);
 	}
 		
 	if (bRegistryChanged)
@@ -2870,6 +2902,7 @@ void FRigVMRegistry_RWLock::Initialize_NoLock()
 	{
 		IPluginManager::Get().OnNewPluginMounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginLoaded);
 		IPluginManager::Get().OnPluginUnmounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginUnloaded);
+		FModuleManager::Get().OnModulesUnloaded().AddRaw(this, &FRigVMRegistry_RWLock::OnModulesUnloaded);
 	}
 	
 	UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().AddRaw(this, &FRigVMRegistry_RWLock::OnAnimationAttributeTypesChanged);

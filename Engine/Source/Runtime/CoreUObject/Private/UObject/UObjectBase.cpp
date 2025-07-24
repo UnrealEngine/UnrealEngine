@@ -999,7 +999,7 @@ void RegisterModularObjectsProcessing()
 	UE_CALL_ONCE([]()
 	{
 		FModuleManager::Get().OnProcessLoadedObjectsCallback().AddStatic(ProcessNewlyLoadedUObjects);
-		FModuleManager::Get().OnRemoveLoadedObjectsCallback().AddStatic(RemoveLoadedUObjects);
+		FModuleManager::Get().OnModulesUnloaded().AddStatic(RemoveLoadedUObjects);
 		FModuleManager::Get().OnCheckLiveObjectsInModulesCallback().BindStatic(CheckLiveObjectsInModules);
 
 		FCoreUObjectDelegates::GarbageCollectComplete.AddLambda([]()

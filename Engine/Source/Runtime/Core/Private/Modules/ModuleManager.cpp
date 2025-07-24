@@ -640,7 +640,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 		// If the module to unload has UObjects in it, then the UObject system need be informed.
 		// UObjects should be removed and garbage collection should run.
-		RemoveLoadedObjectsCallback.Broadcast(UnloadedModules);
+		OnModulesUnloadCallback.Broadcast(UnloadedModules);
 	}
 
 	// Identify if any library is now useless

@@ -145,6 +145,9 @@ public:
 
 	// Removes all types associated with a plugin that's being unloaded. 
 	UE_API virtual bool OnPluginUnloaded_NoLock(IPlugin& InPlugin);
+
+	// Removes all types associated with modules that are being unloaded.
+	UE_API virtual bool OnModulesUnloaded_NoLock(TConstArrayView<FName> ModuleNames);
 	
 	// Update the registry when new types are added to the attribute system so that they can be selected
 	// on Attribute Nodes
@@ -405,6 +408,8 @@ protected:
 	{
 		return RF_Public;
 	}
+
+	UE_API bool OnModulesUnloadedInternal(const TArray<FString>& ModulePrefixes);
 
 	UE_API bool IsAllowedType_NoLock(const FProperty* InProperty) const;
 	UE_API bool IsAllowedType_NoLock(const UEnum* InEnum) const;
@@ -766,6 +771,9 @@ public:
 
 	// Removes all types associated with a plugin that's being unloaded. 
 	RIGVM_API void OnPluginUnloaded(IPlugin& InPlugin);
+
+	// Removes all types associated with modules that are being unloaded.
+	RIGVM_API void OnModulesUnloaded(TConstArrayView<FName> ModuleNames);
 
 	// Update the registry when new types are added to the attribute system so that they can be selected
 	// on Attribute Nodes
