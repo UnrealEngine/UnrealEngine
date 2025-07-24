@@ -31,7 +31,7 @@ struct FKBoxElem : public FKShapeElem
 	UPROPERTY(Category=Box, EditAnywhere, meta = (ClampMin = "-360", ClampMax = "360"))
 	FRotator Rotation;
 
-	/** Extent of the box along the y-axis */
+	/** Extent of the box along the x-axis */
 	UPROPERTY(Category= Box, EditAnywhere, meta =(DisplayName = "X Extent"))
 	float X;
 
