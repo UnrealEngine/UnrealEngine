@@ -78,7 +78,7 @@ private:
 // Only for non-ASCII code points an actual function call is made
 ULANG_FORCEINLINE SUniCodePointLength CUnicode::DecodeUTF8(const UTF8Char * Text, size_t TextByteLength)
 {
-    ULANG_ASSERTF(TextByteLength > 0, "Can't decode UFT8 from empty string!");
+    ULANG_ASSERTF(TextByteLength > 0, "Can't decode UTF8 from empty string!");
 
     // If ASCII, deal with it right here
     UniCodePoint FirstByte = *Text;
