@@ -438,6 +438,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
 	static UE_API FGameplayEffectSpecHandle AddGrantedTags(FGameplayEffectSpecHandle SpecHandle, FGameplayTagContainer NewGameplayTags);
 
+	/** Return all tags granted by this GameplayEffectSpec: both from the GE asset and dynamic granted tags. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static UE_API FGameplayTagContainer GetGrantedTags(FGameplayEffectSpecHandle SpecHandle);
+
 	/** Adds NewGameplayTag to this instance of the effect */
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
 	static UE_API FGameplayEffectSpecHandle AddAssetTag(FGameplayEffectSpecHandle SpecHandle, FGameplayTag NewGameplayTag);
@@ -445,6 +449,10 @@ public:
 	/** Adds NewGameplayTags to this instance of the effect */
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
 	static UE_API FGameplayEffectSpecHandle AddAssetTags(FGameplayEffectSpecHandle SpecHandle, FGameplayTagContainer NewGameplayTags);
+
+	/** Return all asset tags of this GameplayEffectSpec: both from the GE asset and dynamic asset tags. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static UE_API FGameplayTagContainer GetAssetTags(FGameplayEffectSpecHandle SpecHandle);
 
 	/** Adds LinkedGameplayEffectSpec to SpecHandles. LinkedGameplayEffectSpec will be applied when/if SpecHandle is applied successfully. LinkedGameplayEffectSpec will not be modified here. Returns the ORIGINAL SpecHandle (legacy decision) */
 	UE_DEPRECATED(5.3, "Linked GameplayEffects aren't replicated.  The new UAdditionalGameplayEffectsComponent renders this functionality obsolete (and since it's configured in the Asset, it is properly synced).")
@@ -481,6 +489,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
 	static UE_API bool RemoveLooseGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, bool bShouldReplicate=false);
 
+	/** Get the GameplayEffect definition from a GameplayEffectSpecHandle. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static UE_API const UGameplayEffect* GetGameplayEffectFromSpecHandle(FGameplayEffectSpecHandle Handle);
+
+	/** Returns whether the GameplayEffectSpecHandle represents a non-instant GameplayEffect. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static UE_API bool IsDurationGameplayEffectSpecHandle(FGameplayEffectSpecHandle Handle);
+
+	/** Returns the Duration Policy of a GameplayEffectSpec. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static UE_API EGameplayEffectDurationType GetDurationPolicyFromGameplayEffectSpecHandle(FGameplayEffectSpecHandle Handle);
+
 	// -------------------------------------------------------------------------------
 	//		GameplayEffectSpec
 	// -------------------------------------------------------------------------------
@@ -495,7 +515,19 @@ public:
 	// -------------------------------------------------------------------------------
 	//		FActiveGameplayEffectHandle
 	// -------------------------------------------------------------------------------
-	
+
+	/** Returns whether the active gameplay effect handle has a valid handle value, regardless of whether the effect expired. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static bool IsActiveGameplayEffectHandleValid(FActiveGameplayEffectHandle Handle);
+
+	/** Returns whether the active gameplay effect handle represents a gameplay effect that is valid and still active. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static bool IsActiveGameplayEffectHandleActive(FActiveGameplayEffectHandle Handle);
+
+	/** Returns AbilitySystemComponent from an ActiveGameplayEffectHandle. */
+	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
+	static class UAbilitySystemComponent* GetAbilitySystemComponentFromActiveGameplayEffectHandle(FActiveGameplayEffectHandle Handle);
+
 	/** Returns current stack count of an active Gameplay Effect. Will return 0 if the GameplayEffect is no longer valid. */
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
 	static UE_API int32 GetActiveGameplayEffectStackCount(FActiveGameplayEffectHandle ActiveHandle);

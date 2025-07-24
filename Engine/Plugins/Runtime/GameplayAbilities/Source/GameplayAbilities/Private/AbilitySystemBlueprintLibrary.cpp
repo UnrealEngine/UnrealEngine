@@ -1061,6 +1061,17 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddGrantedTags(FGamepl
 	return SpecHandle;
 }
 
+FGameplayTagContainer UAbilitySystemBlueprintLibrary::GetGrantedTags(FGameplayEffectSpecHandle SpecHandle)
+{
+	FGameplayTagContainer AllGrantedTags;
+	FGameplayEffectSpec* Spec = SpecHandle.Data.Get();
+	if (Spec)
+	{
+		Spec->GetAllGrantedTags(AllGrantedTags);
+	}
+	return AllGrantedTags;
+}
+
 FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddAssetTag(FGameplayEffectSpecHandle SpecHandle, FGameplayTag NewGameplayTag)
 {
 	FGameplayEffectSpec* Spec = SpecHandle.Data.Get();
@@ -1089,6 +1100,17 @@ FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddAssetTags(FGameplay
 	}
 
 	return SpecHandle;
+}
+
+FGameplayTagContainer UAbilitySystemBlueprintLibrary::GetAssetTags(FGameplayEffectSpecHandle SpecHandle)
+{
+	FGameplayTagContainer AllAssetTags;
+	FGameplayEffectSpec* Spec = SpecHandle.Data.Get();
+	if (Spec)
+	{
+		Spec->GetAllAssetTags(AllAssetTags);
+	}
+	return AllAssetTags;
 }
 	
 FGameplayEffectSpecHandle UAbilitySystemBlueprintLibrary::AddLinkedGameplayEffectSpec(FGameplayEffectSpecHandle SpecHandle, FGameplayEffectSpecHandle LinkedGameplayEffectSpec)
@@ -1189,6 +1211,21 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TArray<FGameplayEffectSpecHandle> Handles;
 	return Handles;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleValid(FActiveGameplayEffectHandle Handle)
+{
+	return Handle.IsValid();
+}
+
+bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleActive(FActiveGameplayEffectHandle Handle)
+{
+	return Handle.IsValid() && Handle.GetOwningAbilitySystemComponent() && Handle.GetOwningAbilitySystemComponent()->GetActiveGameplayEffect(Handle) != nullptr;
+}
+
+UAbilitySystemComponent* UAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActiveGameplayEffectHandle(FActiveGameplayEffectHandle Handle)
+{
+	return Handle.GetOwningAbilitySystemComponent();
 }
 
 int32 UAbilitySystemBlueprintLibrary::GetActiveGameplayEffectStackCount(FActiveGameplayEffectHandle ActiveHandle)
@@ -1339,6 +1376,33 @@ bool UAbilitySystemBlueprintLibrary::RemoveLooseGameplayTags(AActor* Actor, cons
 	}
 
 	return false;
+}
+
+const UGameplayEffect* UAbilitySystemBlueprintLibrary::GetGameplayEffectFromSpecHandle(FGameplayEffectSpecHandle Handle)
+{
+	return Handle.Data ? Handle.Data->Def.Get() : nullptr;
+}
+
+bool UAbilitySystemBlueprintLibrary::IsDurationGameplayEffectSpecHandle(FGameplayEffectSpecHandle Handle)
+{
+	if (Handle.Data && Handle.Data->Def)
+	{
+		return Handle.Data->Def->DurationPolicy != EGameplayEffectDurationType::Instant;
+	}
+
+	ABILITY_LOG(Warning, TEXT("IsDurationGameplayEffectSpecHandle called on invalid handle"));
+	return false;
+}
+
+EGameplayEffectDurationType UAbilitySystemBlueprintLibrary::GetDurationPolicyFromGameplayEffectSpecHandle(FGameplayEffectSpecHandle Handle)
+{
+	if (Handle.Data && Handle.Data->Def)
+	{
+		return Handle.Data->Def->DurationPolicy;
+	}
+
+	ABILITY_LOG(Warning, TEXT("GetDurationPolicyFromGameplayEffectSpecHandle called on invalid handle"));
+	return EGameplayEffectDurationType::Instant;
 }
 
 const UGameplayEffectUIData* UAbilitySystemBlueprintLibrary::GetGameplayEffectUIData(TSubclassOf<UGameplayEffect> EffectClass, TSubclassOf<UGameplayEffectUIData> DataType)
