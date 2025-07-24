@@ -22,7 +22,7 @@ namespace UE::Editor::DataStorage
 {
 	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor,
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor,
-		const FMetaDataView& InWidgetMetaData)
+		const FMetaData& InWidgetMetaData)
 		: ColumnName(InColumnName)
 		, CellWidgetConstructor(InCellWidgetConstructor)
 		, HeaderWidgetConstructor(InHeaderWidgetConstructor)
@@ -43,12 +43,12 @@ namespace UE::Editor::DataStorage
 		// Retrieve sort functors to allow the content of the column to be used for sorting
 		if (HeaderWidgetConstructor)
 		{
-			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, InWidgetMetaData);
+			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
 		}
 		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
 		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
 		{
-			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, InWidgetMetaData);
+			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
 		}
 
 		RegisterQueries();
@@ -88,7 +88,7 @@ namespace UE::Editor::DataStorage
 				WidgetRowSetupDelegate(*Storage, UiRowHandle);
 			}
 
-			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, WidgetMetaData);
+			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData));
 		}
 
 		return RowWidget;
@@ -123,7 +123,7 @@ namespace UE::Editor::DataStorage
 			}
 
 			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor,
-				WidgetMetaData);
+				FGenericMetaDataView(WidgetMetaData));
 		}
 		if (!Widget.IsValid())
 		{
@@ -138,6 +138,24 @@ namespace UE::Editor::DataStorage
 				.Text(DefaultHeaderText);
 		}
 
+		const bool* bAllowSorting;
+		const bool* bColumnInitialSortIsAscending;
+
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bAllowSorting");
+		    bAllowSorting = MetaDataEntryView.TryGetExact<bool>();
+		}
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bColumnInitialSortIsAscending");
+			bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
+		}
+
+		EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+		if (bColumnInitialSortIsAscending)
+		{
+			SortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+		}
+
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
@@ -147,6 +165,8 @@ namespace UE::Editor::DataStorage
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
 			.IsSorting_Raw(this, &FTedsTableViewerColumn::IsSorting)
 			.OnSort_Raw(this, &FTedsTableViewerColumn::OnSortCallback)
+			.InitialSortMode(SortMode)
+			.CanManuallySort(bAllowSorting ? *bAllowSorting : true)
 			.HeaderContent()
 			[
 				SNew(SHorizontalBox)
@@ -378,7 +398,7 @@ namespace UE::Editor::DataStorage
 			// If a column was added and we are here, we need to re-create the widget
 			if(*bColumnAddedPtr)
 			{
-				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, WidgetMetaData))
+				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData)))
 				{
 					TedsWidget->SetContent(RowWidget.ToSharedRef());
 				}

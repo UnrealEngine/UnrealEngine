@@ -34,7 +34,7 @@ namespace UE::Editor::DataStorage
 			const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor, // The widget constructor to use for this column
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns = {}, // An optional list of matched Teds columns 
 			const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
-			const FMetaDataView& InWidgetMetaData = FMetaDataView()); // Optional metadata to use when constructing widgets
+			const FMetaData& MetaData = FMetaData()); // Optional metadata to use when constructing widgets
 
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
@@ -100,7 +100,7 @@ namespace UE::Editor::DataStorage
 		Queries::FConditions MatchedColumnConditions;
 		
 		// The Metadata used to create widgets
-		FMetaDataView WidgetMetaData;
+		const FMetaData WidgetMetaData;
 
 		// TEDS Constructs
 		ICoreProvider* Storage;
