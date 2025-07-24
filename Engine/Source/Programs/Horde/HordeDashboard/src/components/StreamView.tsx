@@ -3,8 +3,8 @@
 import { DefaultButton, FontIcon, HoverCard, HoverCardType, IContextualMenuProps, Pivot, PivotItem, PrimaryButton, Spinner, SpinnerSize, Stack, Text, TextField, mergeStyleSets } from '@fluentui/react';
 import { action, makeObservable, observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import React, { useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import backend, { useBackend } from '../backend';
 import { GetJobsTabResponse, GetLabelStateResponse, GetStreamTabResponse, GetTemplateRefResponse, JobData, JobsTabData, LabelOutcome, LabelState, ProjectData, TabStyle } from '../backend/Api';
 import dashboard, { StatusColor } from '../backend/Dashboard';
@@ -309,6 +309,7 @@ const StreamViewInner: React.FC = observer(() => {
 
    const [shown, setShown] = useState(query.get("newbuild") ? true : false);
    const [searchParams] = useSearchParams();
+   const location = useLocation();
    const searchInURL: boolean = searchParams.has("search");
    const [findJobsShown, setFindJobsShown] = useState(searchInURL);
 
@@ -320,6 +321,12 @@ const StreamViewInner: React.FC = observer(() => {
 
    const stream = projectStore.streamById(streamId);
    const project = stream?.project;
+
+   // Respond to search param even when navigating between search queries within the same route
+   // One consequence being pressing the browser's back button can sometimes close the search modal depending on search state
+   useEffect(() => {
+      setFindJobsShown(searchParams.has("search"));
+   }, [location.search])
 
    //let newBuildVersion: string = query.get("newbuildversion") ? query.get("newbuildversion") : "2";
    const newBuildVersion: string = "2"
