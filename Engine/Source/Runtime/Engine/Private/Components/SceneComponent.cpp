@@ -117,6 +117,10 @@ USceneComponent::USceneComponent(const FObjectInitializer& ObjectInitializer /*=
 	SetVisibleFlag(true);
 	bAutoActivate = false;
 	SetShouldBeAttached(AttachParent != nullptr);
+
+#if WITH_EDITORONLY_DATA
+	bHiddenEdTemporary = false;
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITORONLY_DATA
@@ -3477,7 +3481,7 @@ bool USceneComponent::ShouldRender() const
 	
 	const bool bShowInEditor = 
 #if WITH_EDITOR
-		GIsEditor ? (!Owner || !Owner->IsHiddenEd()) : false;
+		GIsEditor ? !bHiddenEdTemporary && (!Owner || !Owner->IsHiddenEd()) : false;
 #else
 		false;
 #endif
@@ -3504,7 +3508,7 @@ bool USceneComponent::CanEverRender() const
 
 	const bool bShowInEditor =
 #if WITH_EDITOR
-		GIsEditor ? (!Owner || !Owner->IsHiddenEd()) : false;
+		GIsEditor ? !bHiddenEdTemporary && (!Owner || !Owner->IsHiddenEd()) : false;
 #else
 		false;
 #endif
@@ -3648,6 +3652,19 @@ void USceneComponent::SetHiddenInGame(const bool bNewHiddenGame, const USceneCom
 		}
 	}
 }
+
+
+#if WITH_EDITOR
+void USceneComponent::SetIsTemporarilyHiddenInEditor(const bool bInIsHidden)
+{
+	if (bHiddenEdTemporary != bInIsHidden)
+	{
+		bHiddenEdTemporary = bInIsHidden;
+		MarkRenderStateDirty();
+	}
+}
+#endif // WITH_EDITOR
+
 
 void USceneComponent::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift)
 {

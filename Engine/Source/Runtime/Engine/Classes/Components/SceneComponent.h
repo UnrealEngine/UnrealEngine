@@ -187,6 +187,12 @@ private:
 	UPROPERTY(Transient, Replicated)
 	uint8 bShouldSnapScaleWhenAttached : 1;
 
+#if WITH_EDITORONLY_DATA
+	/** Whether this component is temporarily hidden within the editor. */
+	UPROPERTY(Transient)
+	uint8 bHiddenEdTemporary : 1;
+#endif // WITH_EDITORONLY_DATA
+
 	/** Sets bShouldBeAttached, push model aware. */
 	ENGINE_API void SetShouldBeAttached(bool bNewShouldBeAttached);
 
@@ -916,6 +922,19 @@ public:
 	{
 		SetHiddenInGame(NewHidden, bPropagateToChildren ? EVisibilityPropagation::Propagate : EVisibilityPropagation::DirtyOnly);
 	}
+
+#if WITH_EDITOR
+	UE_DEPRECATED(5.7, "Please call GetIsTemporarilyHiddenInEditorFlag()")
+	ENGINE_API bool IsTemporarilyHiddenInEditor(const bool bIncludeParent) const
+	{
+		return bHiddenEdTemporary;
+	}
+	/**
+ 	 * Explicitly sets whether or not this component is hidden in the editor for the duration of the current editor session
+ 	 * @param bIsHidden	True if the component is hidden
+ 	 */
+	ENGINE_API void SetIsTemporarilyHiddenInEditor(const bool bInIsHidden);
+#endif // WITH_EDITOR
 
 	//~ Begin ActorComponent Interface
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
