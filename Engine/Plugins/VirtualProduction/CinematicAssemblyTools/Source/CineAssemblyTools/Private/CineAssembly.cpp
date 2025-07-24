@@ -158,6 +158,12 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 			DefaultFolderNames.Add(NewTemplateName);
 		}
 	}
+
+	// Update the Data Only flag on the assembly
+	if (BaseSchema)
+	{
+		bIsDataOnly = BaseSchema->bIsDataOnly;
+	}
 }
 
 #if WITH_EDITOR

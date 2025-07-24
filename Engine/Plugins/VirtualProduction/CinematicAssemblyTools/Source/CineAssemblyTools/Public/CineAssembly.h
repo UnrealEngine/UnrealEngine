@@ -205,6 +205,10 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
 
+	/** Mark this CineAssembly as Data-Only. When Data-Only, opening a CineAssembly opens only it's details. */
+	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category="Default", AdvancedDisplay, meta=(DisplayName="Data-Only"))
+	bool bIsDataOnly = false;
+
 	/** The asset registry tag that contains the assembly type information */
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
 	static CINEASSEMBLYTOOLS_API const FName AssemblyGuidPropertyName;

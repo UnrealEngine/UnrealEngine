@@ -125,6 +125,10 @@ public:
 	UPROPERTY()
 	TArray<FString> FoldersToCreate;
 
+	/** Mark this Schema as Data-Only. Assemblies made from this Schema will have their Data-Only defaulted to this value. */
+	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Data-Only"))
+	bool bIsDataOnly = false;
+
 	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
 
 private:
