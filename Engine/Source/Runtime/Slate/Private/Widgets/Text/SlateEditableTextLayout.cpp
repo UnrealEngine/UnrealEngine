@@ -1099,7 +1099,7 @@ FReply FSlateEditableTextLayout::HandleKeyDown(const FKeyEvent& InKeyEvent)
 	else if (Key == EKeys::Enter && !OwnerWidget->IsTextReadOnly())
 	{
 		FScopedEditableTextTransaction TextTransaction(*this);
-		HandleCarriageReturn(InKeyEvent.IsRepeat());
+		HandleCarriageReturn(InKeyEvent.IsRepeat(), InKeyEvent.GetUserIndex());
 		Reply = FReply::Handled();
 	}
 	else if (Key == EKeys::Tab && OwnerWidget->CanTypeCharacter(TEXT('\t')))
@@ -1637,7 +1637,7 @@ bool FSlateEditableTextLayout::HandleTypeChar(const TCHAR InChar)
 	return false;
 }
 
-bool FSlateEditableTextLayout::HandleCarriageReturn(bool isRepeat)
+bool FSlateEditableTextLayout::HandleCarriageReturn(bool isRepeat, int32 UserIndex)
 {
 	if (OwnerWidget->IsTextReadOnly())
 	{
@@ -1679,7 +1679,11 @@ bool FSlateEditableTextLayout::HandleCarriageReturn(bool isRepeat)
 		// Release input focus?
 		if (OwnerWidget->ShouldClearKeyboardFocusOnCommit())
 		{
-			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+			TSharedPtr<SWidget> OwnerSlateWidget = OwnerWidget->GetSlateWidgetPtr();
+			if (OwnerSlateWidget && OwnerSlateWidget->HasUserFocus(UserIndex))
+			{
+				FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+			}
 		}
 	}
 

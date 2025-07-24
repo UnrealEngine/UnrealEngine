@@ -206,7 +206,7 @@ public:
 	SLATE_API bool HandleTypeChar(const TCHAR InChar);
 
 	/** Called to handle a carriage return action acting on the current selection or at the cursor position */
-	SLATE_API bool HandleCarriageReturn(bool isRepeat);
+	SLATE_API bool HandleCarriageReturn(bool isRepeat, int32 UserIndex = 0);
 
 	/** Are we able to delete the currently selected text? */
 	SLATE_API bool CanExecuteDelete() const;
