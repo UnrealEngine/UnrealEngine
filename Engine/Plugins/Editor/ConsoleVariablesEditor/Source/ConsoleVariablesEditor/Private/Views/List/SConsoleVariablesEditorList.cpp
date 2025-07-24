@@ -903,7 +903,8 @@ void SConsoleVariablesEditorList::SetupFilters()
 		ECVF_SetByConsoleVariablesIni,
 		ECVF_SetByCommandline,
 		ECVF_SetByCode,
-		ECVF_SetByConsole
+		ECVF_SetByConsole,
+		ECVF_SetByPreview
 	};
 
 	for (const EConsoleVariableFlags Type : SourceFilterTypes)
