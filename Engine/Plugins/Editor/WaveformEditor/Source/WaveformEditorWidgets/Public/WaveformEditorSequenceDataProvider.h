@@ -71,6 +71,8 @@ public:
 
 	UE_API const TRange<double> GetTransformedWaveformBounds() const;
 
+	UE_API const TArray<float> GetTransformedPCMData() const { return TransformedPCMData; };
+
 	/** Called when a new layer chain of transformations UI is created */
 	FOnLayersChainGenerated OnLayersChainGenerated;
 

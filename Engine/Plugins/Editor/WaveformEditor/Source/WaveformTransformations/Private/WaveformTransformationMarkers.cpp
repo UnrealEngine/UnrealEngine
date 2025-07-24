@@ -189,7 +189,7 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
+void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationControls Modification, const TArray<float>& PCMArray)
 {
 	check(Markers != nullptr);
 
@@ -206,8 +206,6 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	check(SizeIncrements.Num() > 0);
 
 	int64 FramesToShift = static_cast<int64>((SizeIncrements[SelectedIncrement] / 1000.0f) * SampleRate);
-	int64 MaxFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
-	check(MaxFrames > 0);
 
 	if (GEditor && GEditor->Trans)
 	{
@@ -257,12 +255,51 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 			--SelectedIncrement;
 		}
 	}
+	case ELoopModificationControls::LeftHandleNextZeroCrossing:
+	{
+		const int64 StartFrame = (LoopRegion->FramePosition) * NumChannels;
+		const int64 MaxFrames = 0;
+
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartFrame, MaxFrames, PCMArray, false);
+
+		LoopRegion->FramePosition -= FramesToMove;
+		LoopRegion->FrameLength += FramesToMove;
+	}
+	break;
+	case ELoopModificationControls::LeftHandlePreviousZeroCrossing:
+	{
+		const int64 StartFrame = (LoopRegion->FramePosition) * NumChannels;
+		const int64 MaxFrames = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
+
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartFrame, MaxFrames, PCMArray, true);
+
+		LoopRegion->FramePosition += FramesToMove;
+		LoopRegion->FrameLength -= FramesToMove;
+	}
+	break;
+	case ELoopModificationControls::RightHandleNextZeroCrossing:
+	{
+		const int64 StartFrame = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
+		const int64 MaxFrames = NumAvailableSamples;
+
+		LoopRegion->FrameLength += GetFramesToNextZeroCrossing(StartFrame, MaxFrames, PCMArray, true);
+	}
+	break;
+	case ELoopModificationControls::RightHandlePreviousZeroCrossing:
+	{
+		const int64 StartFrame = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
+		const int64 MaxFrames = LoopRegion->FramePosition;
+
+		LoopRegion->FrameLength -= GetFramesToNextZeroCrossing(StartFrame, MaxFrames, PCMArray, false);
+	}
 	default:
 		break;
 	}
 
+	int64 MaxTotalFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
+	check(MaxTotalFrames > 0);
 	// Prevent the frame position from exceeding the wave length
-	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, MaxFrames - 1);
+	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, MaxTotalFrames - 1);
 	// FrameLength can exceed MaxFrames because the loop will be cut by ProcessAudio
 	// but length must be >= MinLoopSize or it is no longer a loop
 	LoopRegion->FrameLength = FMath::Max(LoopRegion->FrameLength, Markers->MinLoopSize);
@@ -339,6 +376,82 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 	}
 
 	OnTransformationChanged.ExecuteIfBound();
+}
+
+int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing) const
+{
+	check(NumChannels > 0);
+	int64 FramesMoved = 0;
+
+	bool bAllFramesPositiveLastFrame = false;
+	bool bAllFramesNegativeLastFrame = false;
+
+	if (bCheckIncrementing)
+	{
+		for (int32 i = StartFrame; i < EndFrame; i += NumChannels)
+		{
+			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame))
+			{
+				return FramesMoved;
+			}
+
+			++FramesMoved;
+		}
+	}
+	else
+	{
+		for (int32 i = StartFrame; i >= EndFrame; i -= NumChannels)
+		{
+			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame))
+			{
+				return FramesMoved;
+			}
+
+			++FramesMoved;
+		}
+	}
+
+	return 0;
+}
+
+int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame) const
+{
+	check(NumChannels > 0);
+	check(CurrentFrame < PCMArray.Num());
+
+	int32 PositiveSampleCount = 0;
+	int32 NegativeSampleCount = 0;
+
+	// check if all channels have a zero crossing
+	for (int32 ChannelNum = 0; ChannelNum < NumChannels; ChannelNum++)
+	{
+		const float FrameValue = PCMArray[CurrentFrame + ChannelNum];
+
+		// Treat 0 values as being valid for zero crossings
+		if (FrameValue == 0)
+		{
+			++NegativeSampleCount;
+			++PositiveSampleCount;
+		}
+		else if (FrameValue < 0)
+		{
+			++NegativeSampleCount;
+		}
+		else
+		{
+			++PositiveSampleCount;
+		}
+	}
+
+	bool bAllSamplesPositive = PositiveSampleCount == NumChannels;
+	bool bAllSamplesNegative = NegativeSampleCount == NumChannels;
+
+	// Check if we have crossed the zero crossing on all channels between last frame and this frame
+	bool bZeroCrossingOccurred = (bAllSamplesPositive && bAllFramesNegativeLastFrame) || (bAllSamplesNegative && bAllFramesPositiveLastFrame);
+	bAllFramesPositiveLastFrame = bAllSamplesPositive;
+	bAllFramesNegativeLastFrame = bAllSamplesNegative;
+
+	return bZeroCrossingOccurred;
 }
 
 bool UWaveformTransformationMarkers::IsLoopRegionActive() const

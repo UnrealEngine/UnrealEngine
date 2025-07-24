@@ -22,6 +22,10 @@ enum class ELoopModificationControls : uint8
 	DecreaseIncrement,
 	SelectNextLoop,
 	SelectPreviousLoop,
+	LeftHandleNextZeroCrossing,
+	LeftHandlePreviousZeroCrossing,
+	RightHandleNextZeroCrossing,
+	RightHandlePreviousZeroCrossing,
 };
 
 //Used to make CuePoints work with PropertyHandles
@@ -118,9 +122,12 @@ public:
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
 
 	// Shift marker and loop region bounds with toolkit commands bound in the waveform editor
-	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
+	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification, const TArray<float> &PCMArray);
 	// Set SelectedCue by cycling through cues and loops with toolkit commands bound in the waveform editor
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
+
+	UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing) const;
+	UE_API int64 CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame) const;
 
 	UE_API bool IsLoopRegionActive() const;
 	UE_API void SetLoopPreviewing();
@@ -143,7 +150,7 @@ private:
 	UE_API void SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing);
 	UE_API void SelectLoopRegionByKeyboard(const FKey& PressedKey);
 	
-	int32 SelectedIncrement = 0;
+	int32 SelectedIncrement = 2;
 
 	float SampleRate = 0.f;
 	float AvailableWaveformDuration = -1.f;
