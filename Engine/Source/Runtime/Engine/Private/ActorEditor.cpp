@@ -154,6 +154,7 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	static const FName Name_RelativeLocation = USceneComponent::GetRelativeLocationPropertyName();
 	static const FName Name_RelativeRotation = USceneComponent::GetRelativeRotationPropertyName();
 	static const FName Name_RelativeScale3D = USceneComponent::GetRelativeScale3DPropertyName();
+	static const FName Name_MigratingAsset = GET_MEMBER_NAME_CHECKED(AActor, bMigratingAsset);
 
 	FProperty* MemberPropertyThatChanged = PropertyChangedEvent.MemberProperty;
 	const FName MemberPropertyName = MemberPropertyThatChanged != NULL ? MemberPropertyThatChanged->GetFName() : NAME_None;
@@ -244,6 +245,18 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	if (bTransformationChanged)
 	{
 		GEngine->BroadcastOnActorMoved( this );
+	}
+
+	if (MemberPropertyName == Name_MigratingAsset)
+	{
+		if (bMigratingAsset)
+		{
+			SetFlags(RF_MigratingAsset);
+		}
+		else
+		{
+			ClearFlags(RF_MigratingAsset);
+		}
 	}
 
 	FEditorSupportDelegates::UpdateUI.Broadcast();

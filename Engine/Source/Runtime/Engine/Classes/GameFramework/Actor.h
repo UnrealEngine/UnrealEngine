@@ -249,7 +249,7 @@ struct TIsContiguousContainer<TInlineComponentArray<T, NumElements>>
  * @see https://docs.unrealengine.com/Programming/UnrealArchitecture/Actors/ActorLifecycle
  * @see UActorComponent
  */
-UCLASS(BlueprintType, Blueprintable, MigratingAsset, config=Engine, meta=(ShortTooltip="An Actor is an object that can be placed or spawned in the world."), MinimalAPI)
+UCLASS(BlueprintType, Blueprintable, config=Engine, meta=(ShortTooltip="An Actor is an object that can be placed or spawned in the world."), MinimalAPI)
 class AActor : public UObject
 {
 	GENERATED_BODY()
@@ -562,6 +562,12 @@ protected:
 	/** If true, this actor can be put inside of a GC Cluster to improve Garbage Collection performance */
 	UPROPERTY(Category=Actor, EditAnywhere, AdvancedDisplay)
 	uint8 bCanBeInCluster:1;
+
+#if WITH_EDITORONLY_DATA
+	/** If true, this actor can be migrated to another server even if it's been loaded from disk */
+	UPROPERTY(Category = Actor, EditAnywhere, AdvancedDisplay)
+	uint8 bMigratingAsset : 1;
+#endif
 
 	/**
 	 * If false, the Blueprint ReceiveTick() event will be disabled on dedicated servers.

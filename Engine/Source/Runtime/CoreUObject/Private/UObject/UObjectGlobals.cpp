@@ -390,7 +390,7 @@ FString LexToString(EObjectFlags Flags)
 		TEXT("Dynamic"),
 		TEXT("WillBeLoaded"),
 		TEXT("HasExternalPackage"),
-		TEXT("PendingKill"),
+		TEXT("MigratingAsset"),
 		TEXT("Garbage"),
 		TEXT("AllocatedInSharedPage"),
 	};

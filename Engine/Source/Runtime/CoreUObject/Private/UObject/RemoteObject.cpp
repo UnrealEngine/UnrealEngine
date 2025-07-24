@@ -799,10 +799,10 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 					bIsClassOrArchetypeSubobject = true;
 					break;
 				}
-				if (Class->HasAnyClassFlags(CLASS_MigratingAsset))
+				if (!!(OuterIt->GetFlags() & RF_MigratingAsset))
 				{
 					bIsMigratingAsset = true;
-				}					
+				}
 			}
 
 			bIsAsset = bIsClassOrArchetypeSubobject || !bIsMigratingAsset;
