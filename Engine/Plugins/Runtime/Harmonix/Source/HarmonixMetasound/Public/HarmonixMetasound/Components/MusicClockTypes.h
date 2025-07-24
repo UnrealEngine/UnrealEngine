@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "UObject/NameTypes.h"
@@ -9,7 +9,7 @@ class UAudioComponent;
 class UMidiFile;
 class FMusicClockDriverBase;
 
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FMusicClockSettingsBase
 {
 	GENERATED_BODY()

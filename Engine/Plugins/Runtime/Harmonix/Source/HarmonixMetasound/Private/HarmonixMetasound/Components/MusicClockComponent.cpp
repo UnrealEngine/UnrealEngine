@@ -84,8 +84,7 @@ UMusicClockComponent* UMusicClockComponent::CreateMusicClockWithSettings(UObject
 	}
 	else
 	{
-		NewClock->MusicClockSettings = MusicClockSettings;
-		NewClock->ConnectToCustomClock();	
+		NewClock->ConnectToCustomClockWithSettings(MusicClockSettings);
 	}
 	
 	if (Start)
@@ -108,6 +107,13 @@ void UMusicClockComponent::ConnectToWallClockForMidi(UMidiFile* InTempoMap)
 	DriveMethod = EMusicClockDriveMethod::WallClock;
 	TempoMap = InTempoMap;
 	ConnectToWallClock();
+}
+
+void UMusicClockComponent::ConnectToCustomClockWithSettings(TInstancedStruct<FMusicClockSettingsBase> InMusicClockSettings)
+{
+	DriveMethod = EMusicClockDriveMethod::Custom;
+	MusicClockSettings = InMusicClockSettings;
+	ConnectToCustomClock();
 }
 
 void UMusicClockComponent::SetDefaultTempo(float TempoBpm)

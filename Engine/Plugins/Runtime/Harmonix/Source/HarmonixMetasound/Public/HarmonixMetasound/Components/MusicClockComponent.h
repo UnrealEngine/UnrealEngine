@@ -478,7 +478,7 @@ public:
 	static UE_API UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, TInstancedStruct<FMusicClockSettingsBase> MusicClockSettings, bool Start = true);
 
 	template<typename MusicClockSettingsType = FMusicClockSettingsBase>
-	static UMusicClockComponent* CreateMusicClock(UObject* WorldContextObject, const MusicClockSettingsType& InMusicClockSettings, bool Start = true)
+	static UMusicClockComponent* CreateMusicClockWithSettings(UObject* WorldContextObject, const MusicClockSettingsType& InMusicClockSettings, bool Start = true)
 	{
 		return CreateMusicClockWithSettings(WorldContextObject, TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings), Start);
 	}
@@ -488,7 +488,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void ConnectToWallClockForMidi(UMidiFile* InTempoMap);
+
+	UFUNCTION(BlueprintCallable, Category = "MusicClock")
+	UE_API void ConnectToCustomClockWithSettings(TInstancedStruct<FMusicClockSettingsBase> InMusicClockSettings);
 	
+	template<typename MusicClockSettingsType = FMusicClockSettingsBase>
+	void ConnectToCustomClockWithSettings(const MusicClockSettingsType& InMusicClockSettings)
+	{
+		ConnectToCustomClockWithSettings(TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings));
+	}
+
 	UE_API FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	UE_API const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
