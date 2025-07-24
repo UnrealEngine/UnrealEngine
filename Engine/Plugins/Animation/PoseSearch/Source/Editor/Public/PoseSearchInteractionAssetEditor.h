@@ -39,8 +39,8 @@ public:
 
 private:
 	enum { PreviewActor, DebugActor, NumActors };
-	TStaticArray<TWeakObjectPtr<AActor>, NumActors> ActorPtrs;
-	TStaticArray<UE::PoseSearch::FAnimationAssetSampler, NumActors> Samplers; // used to keep track of the animation position / orientation
+	TArray<TWeakObjectPtr<AActor>> ActorPtrs;
+	TArray<UE::PoseSearch::FAnimationAssetSampler> Samplers; // used to keep track of the animation position / orientation
 
 	float CurrentTime = 0.f;
 	UE::PoseSearch::FRole ActorRole = UE::PoseSearch::DefaultRole;
