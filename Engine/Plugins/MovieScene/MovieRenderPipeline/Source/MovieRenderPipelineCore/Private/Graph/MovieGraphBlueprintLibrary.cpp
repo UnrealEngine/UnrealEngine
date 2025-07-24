@@ -263,12 +263,6 @@ FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FStrin
 		NamedArgs.Add(Argument.Key, Argument.Value);
 	}
 
-	// If no format string is provided, there's nothing left to do.
-	if (InFormatString.IsEmpty())
-	{
-		return FString();
-	}
-
 	// The format string may need to be modified from this point onwards, so make a copy so the source string isn't unintentionally changed.
 	FString FormatStringCopy = InFormatString;
 
@@ -278,6 +272,12 @@ FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FStrin
 	// Now that all format args have been discovered, add them to the merged format args.
 	OutMergedFormatArgs.FileMetadata.Append(GeneratedResolveArgs.FileMetadata);
 	OutMergedFormatArgs.FilenameArguments.Append(GeneratedResolveArgs.FilenameArguments);
+
+	// If no format string is provided, there's nothing left to do.
+	if (InFormatString.IsEmpty())
+	{
+		return FString();
+	}
 
 	// Apply all of our named args to the file and generate a path.
 	FString BaseFilename = FString::Format(*FormatStringCopy, NamedArgs);
