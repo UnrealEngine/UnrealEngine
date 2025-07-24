@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "HAL/UnrealMemory.h"
 
 /**
  * Combined offset and length.
@@ -53,6 +54,12 @@ struct FIoOffsetAndLength
 		OffsetAndLength[7] = uint8(Length >> 16);
 		OffsetAndLength[8] = uint8(Length >> 8);
 		OffsetAndLength[9] = uint8(Length >> 0);
+	}
+
+	/** Returns true if either the length or offset have been set, otherwise false */
+	inline bool IsValid() const
+	{
+		return !FMemory::MemIsZero(OffsetAndLength, 10);
 	}
 
 private:
