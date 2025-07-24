@@ -89,7 +89,7 @@
 
   <ItemGroup>
     <PackageReference Include="AWSSDK.SecurityToken" Version="3.7.300.105" />
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.0.0" />
+    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.7.0" />
     <PackageReference Include="Microsoft.Build" Version="17.11.4" ExcludeAssets="runtime" PrivateAssets="all">
       <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
