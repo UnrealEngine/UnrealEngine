@@ -5,6 +5,7 @@
 #include "ISceneOutliner.h"
 #include "ISceneOutlinerColumn.h"
 #include "SceneOutlinerFwd.h"
+#include "SPinTypeSelector.h"
 #include "Misc/NotifyHook.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -20,9 +21,7 @@ class FVariablesOutlinerTypeColumn : public ISceneOutlinerColumn
 public:
 	static FName GetID();
 
-	FVariablesOutlinerTypeColumn(ISceneOutliner& SceneOutliner)
-		: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
-	{}
+	FVariablesOutlinerTypeColumn(ISceneOutliner& SceneOutliner);
 
 	// ISceneOutlinerColumn interface
 	virtual FName GetColumnID() override { return GetID(); }
@@ -30,8 +29,12 @@ public:
 	virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 	virtual bool SupportsSorting() const override { return false; }
 
+protected:
+	float GetColumnWidth() const;
+	
 private:
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
+	SPinTypeSelector::ESelectorType SelectorType;
 };
 
 class FVariablesOutlinerValueColumn : public ISceneOutlinerColumn

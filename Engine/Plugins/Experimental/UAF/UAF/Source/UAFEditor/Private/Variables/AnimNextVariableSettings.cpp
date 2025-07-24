@@ -27,3 +27,14 @@ void UAnimNextVariableSettings::SetLastVariableName(FName InLastVariableName)
 {
 	LastVariableName = InLastVariableName;
 }
+
+SPinTypeSelector::ESelectorType UAnimNextVariableSettings::GetVariablesViewDefaultPinSelectorType() const
+{
+	return static_cast<SPinTypeSelector::ESelectorType>(VariablesViewPinSelectorType);
+}
+
+void UAnimNextVariableSettings::SetVariablesViewDefaultPinSelectorType(SPinTypeSelector::ESelectorType InLastSelectorType)
+{
+	VariablesViewPinSelectorType = static_cast<uint32>(InLastSelectorType);
+	SaveConfig();
+}

@@ -562,9 +562,11 @@ void SPinTypeSelector::Construct(const FArguments& InArgs, FGetPinTypeTree GetPi
 	this->ChildSlot
 	[
 		SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([this](){return ReadOnly.Get() ? 1 : 0; })
+		// Don't show the read-only widget when in Compact mode
+		.WidgetIndex_Lambda([this](){return ReadOnly.Get() && SelectorType != ESelectorType::Compact ? 1 : 0; })
 		+ SWidgetSwitcher::Slot() // editable version
-		.Padding(SelectorType == ESelectorType::Partial ? FMargin(-6.0f, 0.0f,0.0f,0.0f) : FMargin(0))
+		// Apply additional padding to Partial and Full selector type to prevent padding jumps
+		.Padding(SelectorType == ESelectorType::Partial || SelectorType == ESelectorType::Full ? FMargin(-6.0f, 0.0f,0.0f,0.0f) : FMargin(0))
 		[
 			Widget.ToSharedRef()
 		]

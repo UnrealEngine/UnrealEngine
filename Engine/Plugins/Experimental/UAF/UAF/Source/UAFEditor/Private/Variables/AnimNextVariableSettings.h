@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "UObject/Object.h"
+#include "SPinTypeSelector.h"
+#include "Engine/DeveloperSettings.h"
 #include "Param/ParamType.h"
 #include "AnimNextVariableSettings.generated.h"
 
 UCLASS(Config = EditorPerProjectUserSettings)
-class UAnimNextVariableSettings : public UObject
+class UAnimNextVariableSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -25,10 +26,16 @@ public:
 
 	// Set the name of the last variable that we created
 	void SetLastVariableName(FName InLastVariableName);
+	
+	SPinTypeSelector::ESelectorType GetVariablesViewDefaultPinSelectorType() const;
+	void SetVariablesViewDefaultPinSelectorType(SPinTypeSelector::ESelectorType InLastSelectorType);
 private:
 	UPROPERTY(Transient)
 	FAnimNextParamType LastVariableType = FAnimNextParamType::GetType<bool>();
 
 	UPROPERTY(Transient)
 	FName LastVariableName = FName("NewVariable");
+
+	UPROPERTY(VisibleAnywhere, Category="UAF", Config)
+	uint32 VariablesViewPinSelectorType = static_cast<uint32>(SPinTypeSelector::ESelectorType::Partial);
 };

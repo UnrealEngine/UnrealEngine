@@ -17,6 +17,7 @@
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Images/SImage.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Variables/AnimNextVariableSettings.h"
@@ -35,15 +36,21 @@ FName FVariablesOutlinerTypeColumn::GetID()
 	return VariablesOutlinerType;
 }
 
+FVariablesOutlinerTypeColumn::FVariablesOutlinerTypeColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
+{
+	SelectorType = GetDefault<UAnimNextVariableSettings>()->GetVariablesViewDefaultPinSelectorType();
+}
+
 SHeaderRow::FColumn::FArguments FVariablesOutlinerTypeColumn::ConstructHeaderRowColumn()
 {
 	return SHeaderRow::Column(GetColumnID())
-		.FixedWidth(24.f)
+		.ManualWidth(this, &FVariablesOutlinerTypeColumn::GetColumnWidth)
 		.HAlignHeader(HAlign_Center)
 		.VAlignHeader(VAlign_Center)
-		.HAlignCell(HAlign_Center)
+		.HAlignCell(HAlign_Left)
 		.VAlignCell(VAlign_Center)
 		.SortMode(EColumnSortMode::None)
+		.HeaderComboVisibility(EHeaderComboVisibility::Ghosted)
 		[
 			SNew(SBox)
 			.WidthOverride(16.0f)
@@ -56,7 +63,59 @@ SHeaderRow::FColumn::FArguments FVariablesOutlinerTypeColumn::ConstructHeaderRow
 				.Image(FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon")))
 				.ToolTipText(LOCTEXT("TypeTooltip", "Type of this entry"))
 			]
-		];
+		]
+		.OnGetMenuContent_Lambda([this]()
+		{
+			const bool bCloseAfterSelection = true;
+			FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+			MenuBuilder.BeginSection("", LOCTEXT("VariablesOutlinerTypeColumnContextMenu", "Variable Type Column") );
+			{
+				MenuBuilder.AddMenuEntry(
+						LOCTEXT("CompactView", "Compact"),
+						LOCTEXT("CompactView_ToolTip", "Displays the Variable Type using Compact representation."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([this]()
+						{
+							SelectorType = SPinTypeSelector::ESelectorType::Compact;
+							GetMutableDefault<UAnimNextVariableSettings>()->SetVariablesViewDefaultPinSelectorType(SelectorType);
+							WeakSceneOutliner.Pin()->FullRefresh();
+						}), FCanExecuteAction(), FGetActionCheckState::CreateLambda([this]() {return SelectorType == SPinTypeSelector::ESelectorType::Compact ? ECheckBoxState::Checked : ECheckBoxState::Undetermined;})),
+						NAME_None,
+						EUserInterfaceActionType::Check
+				);
+
+				MenuBuilder.AddMenuEntry(
+						LOCTEXT("PartialView", "Partial"),
+						LOCTEXT("PartialView_ToolTip", "Displays the Variable Type using Partial representation."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([this]()
+						{
+							SelectorType = SPinTypeSelector::ESelectorType::Partial;
+							GetMutableDefault<UAnimNextVariableSettings>()->SetVariablesViewDefaultPinSelectorType(SelectorType);
+							WeakSceneOutliner.Pin()->FullRefresh();					
+						}), FCanExecuteAction(), FGetActionCheckState::CreateLambda([this]() {return SelectorType == SPinTypeSelector::ESelectorType::Partial ? ECheckBoxState::Checked : ECheckBoxState::Undetermined;})),
+						NAME_None,
+						EUserInterfaceActionType::Check
+				);
+
+				MenuBuilder.AddMenuEntry(
+						LOCTEXT("FullView", "Full"),
+						LOCTEXT("FullView_ToolTip", "Displays the Variable Type using Full representation."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([this]()
+						{
+							SelectorType = SPinTypeSelector::ESelectorType::Full;
+							GetMutableDefault<UAnimNextVariableSettings>()->SetVariablesViewDefaultPinSelectorType(SelectorType);
+							WeakSceneOutliner.Pin()->FullRefresh();
+						}), FCanExecuteAction(), FGetActionCheckState::CreateLambda([this]() {return SelectorType == SPinTypeSelector::ESelectorType::Full ? ECheckBoxState::Checked : ECheckBoxState::Undetermined;})),
+						NAME_None,
+						EUserInterfaceActionType::Check
+				);
+			}
+			MenuBuilder.EndSection();
+
+			return MenuBuilder.MakeWidget();
+		});
 }
 
 const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
@@ -72,52 +131,68 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		.IsEnabled(!TreeItem->WeakSharedVariablesEntry.IsValid() || !TreeItem->PropertyPath.IsPathToFieldEmpty())
-		[
-			SNew(SPinTypeSelector, FGetPinTypeTree::CreateStatic(&Editor::FUtils::GetFilteredVariableTypeTree))
-			.TargetPinType_Lambda([WeakItem = TWeakPtr<ISceneOutlinerTreeItem>(Item)]()
-			{
-				TSharedPtr<ISceneOutlinerTreeItem> PinnedItem = WeakItem.Pin();
-				if (!PinnedItem->IsValid())
+			[
+				SNew(SPinTypeSelector, FGetPinTypeTree::CreateStatic(&Editor::FUtils::GetFilteredVariableTypeTree))
+				.TargetPinType_Lambda([WeakItem = TWeakPtr<ISceneOutlinerTreeItem>(Item)]()
 				{
-					return FEdGraphPinType();
-				}
-
-				const FVariablesOutlinerEntryItem* VariablesItem = PinnedItem->CastTo<FVariablesOutlinerEntryItem>();
-				
-				if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
-				{
-					return UncookedOnly::FUtils::GetPinTypeFromParamType(Variable->GetType());
-				}
-				else if (const FProperty* Property = VariablesItem->PropertyPath.Get())
-				{
-					FEdGraphPinType PinType;
-					GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, PinType);
-					return PinType;
-				}
-
-				return FEdGraphPinType();
-			})
-			.OnPinTypeChanged_Lambda([WeakEntry = TreeItem->WeakEntry](const FEdGraphPinType& PinType)
-			{
-				if(IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(WeakEntry.Get()))
-				{
-					const FAnimNextParamType ParamType = UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
-					if(ParamType.IsValid())
+					TSharedPtr<ISceneOutlinerTreeItem> PinnedItem = WeakItem.Pin();
+					if (!PinnedItem->IsValid())
 					{
-						FScopedTransaction Transaction(LOCTEXT("SetTypeTransaction", "Set Variable Type"));
-
-						UncookedOnly::FUtils::SetVariableType(Cast<UAnimNextVariableEntry>(Variable), ParamType, true, true);
-						UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
-						Settings->SetLastVariableType(ParamType);
+						return FEdGraphPinType();
 					}
-				}
-			})
-			.Schema(GetDefault<UPropertyBagSchema>())
-			.bAllowArrays(true)
-			.TypeTreeFilter(ETypeTreeFilter::None)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.SelectorType(SPinTypeSelector::ESelectorType::Compact)
+
+					const FVariablesOutlinerEntryItem* VariablesItem = PinnedItem->CastTo<FVariablesOutlinerEntryItem>();
+					
+					if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
+					{
+						return UncookedOnly::FUtils::GetPinTypeFromParamType(Variable->GetType());
+					}
+					else if (const FProperty* Property = VariablesItem->PropertyPath.Get())
+					{
+						FEdGraphPinType PinType;
+						GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Property, PinType);
+						return PinType;
+					}
+
+					return FEdGraphPinType();
+				})
+				.OnPinTypeChanged_Lambda([WeakEntry = TreeItem->WeakEntry](const FEdGraphPinType& PinType)
+				{
+					if(IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(WeakEntry.Get()))
+					{
+						const FAnimNextParamType ParamType = UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
+						if(ParamType.IsValid())
+						{
+							FScopedTransaction Transaction(LOCTEXT("SetTypeTransaction", "Set Variable Type"));
+
+							UncookedOnly::FUtils::SetVariableType(Cast<UAnimNextVariableEntry>(Variable), ParamType, true, true);
+							UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+							Settings->SetLastVariableType(ParamType);
+						}
+					}
+				})
+				.Schema(GetDefault<UPropertyBagSchema>())
+				.bAllowArrays(true)
+				.TypeTreeFilter(ETypeTreeFilter::None)
+				.ReadOnly_Lambda([&Row, this]() {return !Row.IsHovered(); })
+				.SelectorType(SelectorType)
 		];
+}
+
+float FVariablesOutlinerTypeColumn::GetColumnWidth() const
+{
+	switch (SelectorType)
+	{
+	case SPinTypeSelector::ESelectorType::Partial:
+		return 128.f;
+		
+	case SPinTypeSelector::ESelectorType::Full:
+		return 164.f;
+			
+	case SPinTypeSelector::ESelectorType::Compact:
+	default:
+		return 48.f;
+	}
 }
 
 FLazyName VariablesOutlinerValue("Value");
