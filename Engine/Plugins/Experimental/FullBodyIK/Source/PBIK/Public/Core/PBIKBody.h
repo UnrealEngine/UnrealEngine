@@ -32,6 +32,7 @@ struct FBone
 	bool bIsSolverRoot = false;
 	bool bIsSolved = false;
 	bool bIsSubRoot = false;
+	bool bIsPartOfSolvedBranch = false;
 	float Length = 0.f;
 	// initialized
 
@@ -87,7 +88,6 @@ struct FRigidBody
 	FVector InputPosition;
 	FQuat InitialRotation;
 	FVector BoneLocalPosition;
-	TArray<FVector> ChildLocalPositions;
 
 	float InvMass = 0.f;
 	float Mass = 0.f;

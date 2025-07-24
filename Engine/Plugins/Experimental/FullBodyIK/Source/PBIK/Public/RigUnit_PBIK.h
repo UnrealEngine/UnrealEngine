@@ -41,14 +41,6 @@ struct FPBIKDebug
 
 		const FLinearColor Bright = FLinearColor(0.f, 1.f, 1.f, 1.f);
 		DrawInterface->DrawBox(FTransform::Identity, FTransform(FQuat::Identity, FVector(0, 0, 0), FVector(1.f, 1.f, 1.f) * DrawScale * 0.1f), Bright);
-
-		TArray<FDebugLine> BodyLines;
-		Solver->GetDebugDraw()->GetDebugLinesForBodies(BodyLines);
-		const FLinearColor BodyColor = FLinearColor(0.1f, 0.1f, 1.f, 1.f);
-		for (FDebugLine Line : BodyLines)
-		{
-			DrawInterface->DrawLine(FTransform::Identity, Line.A, Line.B, BodyColor);
-		}
 	}
 };
 

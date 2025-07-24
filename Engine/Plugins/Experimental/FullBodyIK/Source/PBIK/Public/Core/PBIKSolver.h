@@ -74,7 +74,7 @@ struct FEffector
 	FEffectorSettings Settings;
 
 	FBone* Bone;
-	TWeakPtr<FPinConstraint> Pin;
+	FPinConstraint* Pin;
 	FRigidBody* ChainRootBody = nullptr;
 	int32 ChainDepthInitializedWith = -1;
 	float DistToChainRootInInputPose;

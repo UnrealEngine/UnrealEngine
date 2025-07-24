@@ -119,6 +119,8 @@ public:
 
 	void SetGoal(const FVector& InGoalPosition, const FQuat& InGoalRotation, const float InAlpha);
 
+	FVector GetCurrentPinPoint() const;
+
 private:
 
 	FVector GetPositionCorrection(FVector& OutBodyToPinPoint) const;

@@ -32,52 +32,42 @@ void FJointConstraint::Solve(const FPBIKSolverSettings& Settings)
 	{
 		return;
 	}
-	
-	// get pos correction to use for rotation
-	FVector OffsetA;
-	FVector OffsetB;
-	FVector Correction = GetPositionCorrection(OffsetA, OffsetB);
-
-	// apply rotation from correction 
-	// at pin point to both bodies
-	A->ApplyPushToRotateBody(Correction, OffsetA);
-	B->ApplyPushToRotateBody(-Correction, OffsetB);
-
-	// enforce joint limits
-	UpdateJointLimits();
 
 	// calc inv mass of body A and B
-	const float WA = A->InvMass;
-	const float WB = B->InvMass;
-	const float W = WA + WB;
+	const float W = A->InvMass + B->InvMass;
 	if (FMath::IsNearlyZero(W))
 	{
 		return; // no correction can be applied on full locked configuration
 	}
 
-	// apply positional correction to align pin point on both Bodies
-	// NOTE: applying position correction AFTER rotation takes into
-	// consideration change in relative pin locations mid-step after
-	// bodies have been rotated by ApplyPushToRotateBody
-	Correction = GetPositionCorrection(OffsetA, OffsetB);
+	// get pos correction to use for rotation
+	FVector OffsetA;
+	FVector OffsetB;
+	FVector Correction = GetPositionCorrection(OffsetA, OffsetB);
 	FVector N;
 	float C;
 	Correction.ToDirectionAndLength(N, C);
+	const FVector CorrectDir = N * (C * (1.0f / W));
+	const FVector CorrectA = CorrectDir * A->InvMass;
+	const FVector CorrectB = -CorrectDir * B->InvMass;
 
-	const FVector CorrectA = N * (C * (WA / W));
-	const FVector CorrectB = N * (C * (WB / W));
+	// apply rotation from correction at pin point to both bodies
+	A->ApplyPushToRotateBody(CorrectA, OffsetA);
+	B->ApplyPushToRotateBody(CorrectB, OffsetB);
 
+	// enforce joint limits
+	UpdateJointLimits();
+	
+	// apply position correction
 	A->ApplyPositionDelta(CorrectA);
-	B->ApplyPositionDelta(-CorrectB);
+	B->ApplyPositionDelta(CorrectB);
 }
 
 void FJointConstraint::RemoveStretch(const float Percent)
 {
-	// apply position correction, keeping parent body fixed
-	FVector ToA;
-	FVector ToB;
-	const FVector Correction = GetPositionCorrection(ToA, ToB);
-	B->Position -= Correction * Percent;
+	const FVector PinPointOnA = A->Position + A->Rotation * PinPointLocalToA;
+	const FVector PinPointOnB = B->Position + B->Rotation * PinPointLocalToB;
+	B->Position -= (PinPointOnB - PinPointOnA) * Percent;
 }
 
 void FJointConstraint::FinalPass()
@@ -117,7 +107,7 @@ void FJointConstraint::ApplyRotationCorrection(FQuat DeltaQ) const
 void FJointConstraint::UpdateJointLimits()
 {
 	FBoneSettings& J = B->J;
-
+	
 	// no limits at all
 	if (J.X == ELimitType::Free &&
 		J.Y == ELimitType::Free &&
@@ -338,6 +328,11 @@ void FPinConstraint::SetGoal(const FVector& InGoalPosition, const FQuat& InGoalR
 	GoalPosition = InGoalPosition;
 	GoalRotation = InGoalRotation;
 	Alpha = InAlpha;
+}
+
+FVector FPinConstraint::GetCurrentPinPoint() const
+{
+	return Body->Position + (Body->Rotation * PinPointLocalToA);
 }
 
 void FPinConstraint::UpdateFromInputs()
