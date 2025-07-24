@@ -133,8 +133,17 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 
 		// Control tiles using ShadingModelID
 		FGBufferData GBufferData   = GetGBufferData(BufferUV);
-		bContainsSubstrateMaterial = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT; 
-		bContainsSimpleMaterial    = bContainsSubstrateMaterial;
+		bContainsSubstrateMaterial = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
+
+		if (bContainsSubstrateMaterial)
+		{
+			bool bHasAnisotropy = abs(GBufferData.Anisotropy) > 0;
+
+			bContainsComplexMaterial = bHasAnisotropy;
+			bContainsSimpleMaterial = !bContainsComplexMaterial && GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+			bContainsSingleMaterial = !bContainsComplexMaterial && !bContainsSimpleMaterial;
+			bContainsScreenSpaceSubsurfaceScattering = GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE || GBufferData.ShadingModelID == SHADINGMODELID_EYE;
+		}
 
 #else // SUBSTRATE_GBUFFER_FORMAT==0
 

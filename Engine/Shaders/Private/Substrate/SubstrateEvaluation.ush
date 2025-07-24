@@ -536,7 +536,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			//// Note: anisotropy completely disables area integrations. Lights fall back to punctual.
 			////
 
-			// Primary highlight
+			// Primary highlight. For clear coat, this is the bottom layer.
 			float PDF = 0;
 			float DirectionalAlbedo_SpecularTransmission = 1.0f;
 			{
@@ -670,7 +670,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			}
 		#endif
 
-			// Secondary highlight
+			// Secondary highlight. For clear coat, this is the top layer.
 			float HazePDF = 0;
 			#if SUBSTRATE_FASTPATH==0
 			BRANCH
