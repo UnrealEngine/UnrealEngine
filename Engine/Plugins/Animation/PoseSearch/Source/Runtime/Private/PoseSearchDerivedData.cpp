@@ -2291,7 +2291,7 @@ FAsyncPoseSearchDatabasesManagement::~FAsyncPoseSearchDatabasesManagement()
 // given Object it figures out a map of databases to UAnimSequenceBase(s) containing UAnimNotifyState_PoseSearchBranchIn
 void FAsyncPoseSearchDatabasesManagement::CollectDatabasesToSynchronize(UObject* Object)
 {
-	if (!Object)
+	if (!Object || !Object->GetClass())
 	{
 		return;
 	}
