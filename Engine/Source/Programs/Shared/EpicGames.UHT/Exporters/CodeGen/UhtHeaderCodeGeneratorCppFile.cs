@@ -1366,11 +1366,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
 
-			bool isDecides = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
 			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 			bool isNoRollback = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback);
-			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
-			bool isVoidReturn = returnProperty == null;
 
 			// Write _exec_ wrapper that checks for native method implementation
 			if (isNoRollback)
