@@ -87,6 +87,64 @@ extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_recor
 	}
 }
 
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_load(uint32 AddressSpace, void* DestPointer, uint64 Size, uint64 SourceAddress) noexcept
+{
+	ForTheRuntime::RedirectedLoad(AddressSpace, DestPointer, Size, SourceAddress);
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN uint64 autortfm_redirected_load_8(uint32 AddressSpace, uint64 SourceAddress) noexcept
+{
+	uint64 Result = 0;
+	ForTheRuntime::RedirectedLoad(AddressSpace, &Result, 8, SourceAddress);
+	return Result;
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN uint32 autortfm_redirected_load_4(uint32 AddressSpace, uint64 SourceAddress) noexcept
+{
+	uint32 Result = 0;
+	ForTheRuntime::RedirectedLoad(AddressSpace, &Result, 4, SourceAddress);
+	return Result;
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN uint16 autortfm_redirected_load_2(uint32 AddressSpace, uint64 SourceAddress) noexcept
+{
+	uint16 Result = 0;
+	ForTheRuntime::RedirectedLoad(AddressSpace, &Result, 2, SourceAddress);
+	return Result;
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN uint8 autortfm_redirected_load_1(uint32 AddressSpace, uint64 SourceAddress) noexcept
+{
+	uint8 Result = 0;
+	ForTheRuntime::RedirectedLoad(AddressSpace, &Result, 1, SourceAddress);
+	return Result;
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store(uint32 AddressSpace, uint64 DestAddress, uint64 Size, const void* SourcePointer) noexcept
+{
+	ForTheRuntime::RedirectedStore(AddressSpace, DestAddress, Size, SourcePointer);
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_8(uint32 AddressSpace, uint64 DestAddress, uint64 Value) noexcept
+{
+	ForTheRuntime::RedirectedStore(AddressSpace, DestAddress, sizeof(Value), &Value);
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_4(uint32 AddressSpace, uint64 DestAddress, uint32 Value) noexcept
+{
+	ForTheRuntime::RedirectedStore(AddressSpace, DestAddress, sizeof(Value), &Value);
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_2(uint32 AddressSpace, uint64 DestAddress, uint16 Value) noexcept
+{
+	ForTheRuntime::RedirectedStore(AddressSpace, DestAddress, sizeof(Value), &Value);
+}
+
+extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_1(uint32 AddressSpace, uint64 DestAddress, uint8 Value) noexcept
+{
+	ForTheRuntime::RedirectedStore(AddressSpace, DestAddress, sizeof(Value), &Value);
+}
+
 // Note: Internal.aem maps this to itself when called in the closed
 extern "C" void* autortfm_lookup_function(void* OriginalFunction, const char* Where) noexcept
 {

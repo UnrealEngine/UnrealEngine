@@ -46,6 +46,10 @@ namespace
 	// ProcessAllPendingOpenToClosedRegistrations() when autortfm_initialize()
 	// is called.
 	autortfm_open_to_closed_table* GPendingOpenToClosedRegistrations = nullptr;
+
+	constexpr int GMaxRegisteredHeapRedirects = 4;
+	AutoRTFM::FHeapRedirectCallbacks GRegisteredHeapRedirects[GMaxRegisteredHeapRedirects];
+	int GNumRegisteredHeapRedirects = 0;
 }
 #endif  // UE_AUTORTFM
 
@@ -1148,6 +1152,48 @@ UE_AUTORTFM_NOAUTORTFM
 void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()> && Work)
 {
 	RTFM_OnAbortInternal(std::move(Work));
+}
+
+void ForTheRuntime::RedirectedLoad(uint32 AddressSpace, void* DestPointer, uint64 Size, uint64 SourceAddress)
+{
+	for(int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	{
+		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
+
+		if (HeapRedirects->AddressSpace == AddressSpace)
+		{
+			HeapRedirects->RedirectedLoad(DestPointer, Size, SourceAddress);
+			return;
+		}
+	}
+}
+
+void ForTheRuntime::RedirectedStore(uint32 AddressSpace, uint64 DestAddress, uint64 Size, const void* SourcePointer)
+{
+	for(int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	{
+		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
+
+		if (HeapRedirects->AddressSpace == AddressSpace)
+		{
+			HeapRedirects->RedirectedStore(DestAddress, Size, SourcePointer);
+			return;
+		}
+	}
+}
+
+void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks)
+{
+	AUTORTFM_ASSERT(GNumRegisteredHeapRedirects < GMaxRegisteredHeapRedirects);
+
+	// when loads and stores get redirected, it seems useful to not make a closed->open transition
+	// so that the redirect callbacks can abort the transaction, etc. So here in the registration
+	// function we translate the function pointers passed in to be their closed variants
+	FHeapRedirectCallbacks ClosedCallbacks;
+	ClosedCallbacks.AddressSpace = Callbacks.AddressSpace;
+	ClosedCallbacks.RedirectedLoad = reinterpret_cast<void (*)(void*, uint64_t, uint64_t)>(autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedLoad), "RegisterHeapRedirects"));
+	ClosedCallbacks.RedirectedStore = reinterpret_cast<void (*)(uint64_t, uint64_t, const void*)>(autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedStore), "RegisterHeapRedirects"));
+	GRegisteredHeapRedirects[GNumRegisteredHeapRedirects++] = ClosedCallbacks;
 }
 
 extern "C" void autortfm_on_commit(void (*Work)(void*), void* Arg)

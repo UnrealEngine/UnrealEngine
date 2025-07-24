@@ -538,6 +538,8 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
 	UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
 	UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
+	UE_AUTORTFM_API void RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress);
+	UE_AUTORTFM_API void RedirectedStore(uint32_t AddressSpace, uint64_t DestAddress, uint64_t Size, const void* SourcePointer);
 } // namespace ForTheRuntime
 #endif
 
@@ -1023,6 +1025,21 @@ UE_AUTORTFM_CRITICAL_INLINE void PopAllOnAbortHandlers(const void* Key)
 UE_AUTORTFM_CRITICAL_INLINE void PopAllOnAbortHandlers(const void* Key)
 {
 	UE_AUTORTFM_UNUSED(Key);
+}
+#endif
+
+struct FHeapRedirectCallbacks
+{
+	uint32_t AddressSpace;
+	void (*RedirectedLoad)(void* DestPointer, uint64_t Size, uint64_t SourceAddress);
+	void (*RedirectedStore)(uint64_t DestAddress, uint64_t Size, const void* SourcePointer);
+};
+
+#if UE_AUTORTFM
+void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks);
+#else
+UE_AUTORTFM_CRITICAL_INLINE void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks /*Callbacks*/)
+{
 }
 #endif
 
