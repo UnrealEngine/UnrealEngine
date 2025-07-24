@@ -115,11 +115,20 @@ void FNiagaraSystemGpuComputeProxy::RemoveFromRenderThread(FNiagaraGpuComputeDis
 	check(DebugOwnerComputeDispatchInterface == ComputeDispatchInterface);
 	DebugOwnerComputeDispatchInterface = nullptr;
 
+	// If the interface is pending kill we can't use it in the render command
+	if (ComputeDispatchInterface->IsPendingKill())
+	{
+		ComputeDispatchInterface = nullptr;
+	}
+
 	ENQUEUE_RENDER_COMMAND(RemoveFromRenderThread)(
 		[this, ComputeDispatchInterface, bDeleteProxy](FRHICommandListImmediate& RHICmdList)
 		{
-			ComputeDispatchInterface->RemoveGpuComputeProxy(this);
-			ReleaseTicks(ComputeDispatchInterface->GetGPUInstanceCounterManager(), TNumericLimits<int32>::Max(), true);
+			if (ComputeDispatchInterface)
+			{
+				ComputeDispatchInterface->RemoveGpuComputeProxy(this);
+			}
+			ReleaseTicks(TNumericLimits<int32>::Max(), true);
 
 			for (FNiagaraComputeExecutionContext* ComputeContext : ComputeContexts)
 			{
@@ -151,7 +160,7 @@ void FNiagaraSystemGpuComputeProxy::ClearTicksFromRenderThread(FNiagaraGpuComput
 	ENQUEUE_RENDER_COMMAND(ClearTicksFromProxy)(
 		[this, ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList)
 		{
-			ReleaseTicks(ComputeDispatchInterface->GetGPUInstanceCounterManager(), TNumericLimits<int32>::Max(), true);
+			ReleaseTicks(TNumericLimits<int32>::Max(), true);
 		}
 	);
 }
@@ -187,7 +196,7 @@ void FNiagaraSystemGpuComputeProxy::QueueTick(const FNiagaraGPUSystemTick& Tick)
 	}
 }
 
-void FNiagaraSystemGpuComputeProxy::ReleaseTicks(FNiagaraGPUInstanceCountManager& GPUInstanceCountManager, int32 NumTicksToRelease, bool bLastViewFamily)
+void FNiagaraSystemGpuComputeProxy::ReleaseTicks(int32 NumTicksToRelease, bool bLastViewFamily)
 {
 	check(IsInRenderingThread());
 

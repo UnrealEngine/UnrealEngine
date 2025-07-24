@@ -546,7 +546,7 @@ void FNiagaraGpuComputeDispatch::FinishDispatches()
 	{
 		for (FNiagaraSystemGpuComputeProxy* ComputeProxy : ProxiesPerStage[iTickStage])
 		{
-			ComputeProxy->ReleaseTicks(GPUInstanceCounterManager, MaxTicksToFlush, bIsLastViewFamily);
+			ComputeProxy->ReleaseTicks(MaxTicksToFlush, bIsLastViewFamily);
 		}
 	}
 
