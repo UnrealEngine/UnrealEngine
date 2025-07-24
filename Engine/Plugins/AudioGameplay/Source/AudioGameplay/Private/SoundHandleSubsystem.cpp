@@ -4,6 +4,7 @@
 
 #include "ActiveSound.h"
 #include "AudioDevice.h"
+#include "Audio/AudioTraceUtil.h"
 #include "Audio/ISoundHandleOwner.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundHandleSubsystem)
@@ -99,8 +100,14 @@ Audio::EResult USoundHandleSubsystem::Play(const Audio::FSoundHandleID ID)
 
 			Handle->ActiveSound.MaxDistance = MaxDistance;
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestSoundHandle;
+#else
+		const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		
-		AudioDevice->AddNewActiveSound(Handle->ActiveSound);		
+		AudioDevice->AddNewActiveSound(Handle->ActiveSound, nullptr, EventLogID);
 		return Audio::EResult::Success;
 	}
 	
@@ -112,6 +119,13 @@ void USoundHandleSubsystem::Stop(const Audio::FSoundHandleID ID)
 	if(FSoundHandle* Handle = ActiveHandles.Find(ID))
 	{
 		FAudioDevice* AudioDevice = GetAudioDeviceHandle().GetAudioDevice();
-		AudioDevice->StopActiveSound(&Handle->ActiveSound);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Audio::Trace::EventLog::ID::StopRequestedSoundHandle;
+#else
+		const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+		AudioDevice->StopActiveSound(&Handle->ActiveSound, EventLogID);
 	}
 }

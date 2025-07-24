@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "AudioDevice.h"
+#include "Audio/AudioTraceUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundConcurrency)
 
@@ -1074,6 +1075,10 @@ void FSoundConcurrencyManager::StopDueToVoiceStealing(FActiveSound& ActiveSound)
 	}
 	else
 	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Audio::Trace::EventLog::SendActiveSoundEvent(*ActiveSound.AudioDevice, ActiveSound, Audio::Trace::EventLog::ID::StopRequestConcurrency);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		ActiveSound.AudioDevice->AddSoundToStop(&ActiveSound);
 	}
 

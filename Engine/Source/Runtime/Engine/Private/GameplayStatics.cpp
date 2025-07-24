@@ -51,6 +51,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Sound/SoundCue.h"
 #include "Audio/ActorSoundParameterInterface.h"
+#include "Audio/AudioTraceUtil.h"
 #include "Engine/DamageEvents.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayStatics)
@@ -1635,7 +1636,13 @@ void UGameplayStatics::PlaySound2D(const UObject* WorldContextObject, USoundBase
 		TArray<FAudioParameter> Params;
 		UActorSoundParameterInterface::Fill(ActiveSoundOwner, Params);
 
-		AudioDevice->AddNewActiveSound(NewActiveSound, &Params);
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestSound2D;
+#else
+		const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+		AudioDevice->AddNewActiveSound(NewActiveSound, &Params, EventLogID);
 	}
 }
 

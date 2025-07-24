@@ -5105,7 +5105,7 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 			<< SoundStart.Timestamp(FPlatformTime::Cycles64())
 			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
 			<< SoundStart.AssetPath(*SoundObjectPtr->GetPathName())
-			<< SoundStart.EventLogName(*Audio::Trace::EventLog::GetStartEventName())
+			<< SoundStart.EventLogName(*Audio::Trace::EventLog::ID::SoundStart)
 			<< SoundStart.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
 			<< SoundStart.ActorName(*Audio::Trace::Util::GetOwnerActorName(InActiveSound))
 			<< SoundStart.ActorLabel(*Audio::Trace::Util::GetOwnerActorLabel(InActiveSound))
@@ -5215,6 +5215,10 @@ void FAudioDevice::StopAllSounds(bool bShouldStopUISounds)
 		return;
 	}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	Audio::Trace::EventLog::SendEvent(DeviceID, Audio::Trace::EventLog::ID::StopAllRequested);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	for (int32 SoundIndex=ActiveSounds.Num() - 1; SoundIndex >= 0; --SoundIndex)
 	{
 		FActiveSound* ActiveSound = ActiveSounds[SoundIndex];
@@ -5275,7 +5279,7 @@ void FAudioDevice::NotifyPluginListenersWorldChanged(UWorld* World)
 	}
 }
 
-void FAudioDevice::AddNewActiveSound(const FActiveSound& ActiveSound, const TArray<FAudioParameter>* InDefaultParams)
+void FAudioDevice::AddNewActiveSound(const FActiveSound& ActiveSound, const TArray<FAudioParameter>* InDefaultParams, const FString* EventLogID)
 {
 	TArray<FAudioParameter> Params;
 	if (InDefaultParams)
@@ -5285,11 +5289,18 @@ void FAudioDevice::AddNewActiveSound(const FActiveSound& ActiveSound, const TArr
 	//Previously the copy was done in AddNewActiveSoundInternal when creating the Lamba function. 
 	TSharedRef<FActiveSound> NewUniqueActiveSound = MakeShared<FActiveSound>(ActiveSound);
 
-	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(Params));
+	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(Params), EventLogID);
 }
 
-void FAudioDevice::AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams)
+void FAudioDevice::AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams, const FString* EventLogID)
 {
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	if (EventLogID)
+	{
+		Audio::Trace::EventLog::SendActiveSoundEvent(*this, ActiveSound.Get(), *EventLogID);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	if (USoundBase* Sound = ActiveSound.Get().GetSound())
 	{
 		Sound->InitResources();
@@ -5483,6 +5494,10 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		FActiveSound& VirtualActiveSound = InVirtualLoopToRetrigger->GetActiveSound();
 		AddSoundToStop(&VirtualActiveSound);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Audio::Trace::EventLog::SendActiveSoundEvent(*this, VirtualActiveSound, Audio::Trace::EventLog::ID::SoundRealized);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		// Clear must be called after AddSoundToStop to ensure AudioComponent is properly removed from AudioComponentIDToActiveSoundMap
 		VirtualActiveSound.ClearAudioComponent();
 
@@ -5656,6 +5671,10 @@ void FAudioDevice::AddVirtualLoop(const FAudioVirtualLoop& InVirtualLoop)
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 	VirtualLoops.Add(&ActiveSound, MoveTemp(VirtualLoop));
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	Audio::Trace::EventLog::SendActiveSoundEvent(*this, ActiveSound, Audio::Trace::EventLog::ID::SoundVirtualized);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	NotifySubsystemsVirtualizedSoundCreated(ActiveSound);
 }
@@ -5880,16 +5899,16 @@ bool FAudioDevice::IsPendingStop(FActiveSound* ActiveSound)
 	return PendingSoundsToStop.Contains(ActiveSound) || PendingSoundsToDelete.Contains(ActiveSound);
 }
 
-void FAudioDevice::StopActiveSound(const uint64 AudioComponentID)
+void FAudioDevice::StopActiveSound(const uint64 AudioComponentID, const FString* EventLogID)
 {
 	if (!IsInAudioThread())
 	{
 		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.StopActiveSound"), STAT_AudioStopActiveSound, STATGROUP_AudioThreadCommands);
 
 		FAudioDevice* AudioDevice = this;
-		FAudioThread::RunCommandOnAudioThread([AudioDevice, AudioComponentID]()
+		FAudioThread::RunCommandOnAudioThread([AudioDevice, AudioComponentID, EventLogID]()
 		{
-			AudioDevice->StopActiveSound(AudioComponentID);
+			AudioDevice->StopActiveSound(AudioComponentID, EventLogID);
 		}, GET_STATID(STAT_AudioStopActiveSound));
 
 		return;
@@ -5897,7 +5916,7 @@ void FAudioDevice::StopActiveSound(const uint64 AudioComponentID)
 
 	const Audio::FDeviceId AudioDeviceID = DeviceID;
 
-	SendCommandToActiveSounds(AudioComponentID, [AudioDeviceID](FActiveSound& ActiveSound)
+	SendCommandToActiveSounds(AudioComponentID, [AudioDeviceID, EventLogID](FActiveSound& ActiveSound)
 	{
 		FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
 			
@@ -5906,15 +5925,30 @@ void FAudioDevice::StopActiveSound(const uint64 AudioComponentID)
 			FAudioDeviceHandle AudioDevice = AudioDeviceManager->GetAudioDevice(AudioDeviceID);
 			if (AudioDevice.IsValid())
 			{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				if (EventLogID)
+				{
+					Audio::Trace::EventLog::SendActiveSoundEvent(*AudioDevice, ActiveSound, *EventLogID);
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				AudioDevice->AddSoundToStop(&ActiveSound);
 			}
 		}
 	});
 }
 
-void FAudioDevice::StopActiveSound(FActiveSound* ActiveSound)
+void FAudioDevice::StopActiveSound(FActiveSound* ActiveSound, const FString* EventLogID)
 {
 	check(IsInAudioThread());
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	if (ActiveSound && EventLogID)
+	{
+		Audio::Trace::EventLog::SendActiveSoundEvent(*this, *ActiveSound, *EventLogID);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	AddSoundToStop(ActiveSound);
 }
 
@@ -5922,9 +5956,27 @@ void FAudioDevice::PauseActiveSound(const uint64 AudioComponentID, const bool bI
 {
 	check(IsInAudioThread());
 	
-	SendCommandToActiveSounds(AudioComponentID, [bInIsPaused](FActiveSound& ActiveSound)
+	const Audio::FDeviceId AudioDeviceID = DeviceID;
+
+	SendCommandToActiveSounds(AudioComponentID, [bInIsPaused, AudioDeviceID](FActiveSound& ActiveSound)
 	{
 		ActiveSound.bIsPaused = bInIsPaused;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		if (GEngine)
+		{
+			FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
+
+			if (AudioDeviceManager)
+			{
+				FAudioDeviceHandle AudioDevice = AudioDeviceManager->GetAudioDevice(AudioDeviceID);
+				if (AudioDevice.IsValid())
+				{
+					Audio::Trace::EventLog::SendActiveSoundEvent(*AudioDevice, ActiveSound, bInIsPaused ? Audio::Trace::EventLog::ID::PauseSoundRequested : Audio::Trace::EventLog::ID::ResumeSoundRequested);
+				}
+			}
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	});
 }
 
@@ -6029,7 +6081,7 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 				<< SoundStop.Timestamp(FPlatformTime::Cycles64())
 				<< SoundStop.PlayOrder(ActiveSound->PlayOrder)
 				<< SoundStop.AssetPath(*SoundObjectPtr->GetPathName())
-				<< SoundStop.EventLogName(*Audio::Trace::EventLog::GetStopEventName())
+				<< SoundStop.EventLogName(*Audio::Trace::EventLog::ID::SoundStop)
 				<< SoundStop.SoundClassName(*Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
 				<< SoundStop.ActorName(*Audio::Trace::Util::GetOwnerActorName(*ActiveSound))
 				<< SoundStop.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString());
@@ -6747,7 +6799,14 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 		{
 			NotifySubsystemsSetOwner(NewActiveSound, OwningActor);
 		}
-		AddNewActiveSound(MoveTemp(NewSharedActiveSound), MoveTemp(Params));
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestSoundAtLocation;
+#else
+		const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+		AddNewActiveSound(MoveTemp(NewSharedActiveSound), MoveTemp(Params), EventLogID);
 	}
 	else
 	{
@@ -6807,6 +6866,10 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 	{
 		FadeOut();
 	}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	Audio::Trace::EventLog::SendEvent(DeviceID, Audio::Trace::EventLog::ID::FlushAudioDeviceRequested);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	// Stop all audio components attached to the scene
 	bool bFoundIgnoredComponent = false;
@@ -7274,6 +7337,11 @@ void FAudioDevice::StopSoundsUsingResource(USoundWave* SoundWave, TArray<UAudioC
 						StoppedComponents->Add(AudioComponent);
 					}
 				}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				Audio::Trace::EventLog::SendActiveSoundEvent(*this, *ActiveSound, Audio::Trace::EventLog::ID::StopRequestSoundsUsingResource);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				AddSoundToStop(ActiveSound);
 				bStoppedSounds = true;
 				break;

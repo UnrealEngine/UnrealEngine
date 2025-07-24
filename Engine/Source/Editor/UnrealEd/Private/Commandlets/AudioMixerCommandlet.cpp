@@ -8,6 +8,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "Audio.h"
+#include "Audio/AudioTraceUtil.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Package.h"
 #include "ActiveSound.h"
@@ -173,8 +174,14 @@ static void PlayOneShotSound(FAudioDevice* InAudioDevice, const TArray<USoundWav
 	NewActiveSound.bAllowSpatialization = false;
 	NewActiveSound.Priority = 1.0f;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestOneShot;
+#else
+	const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	// Add it to the audio device
-	InAudioDevice->AddNewActiveSound(NewActiveSound);
+	InAudioDevice->AddNewActiveSound(NewActiveSound, nullptr, EventLogID);
 }
 
 static UAudioComponent* SpawnLoopingSound(FAudioDevice* InAudioDevice, UWorld* World, const TArray<USoundWave*>& InSounds, bool bAllowSpatialization = false, USoundAttenuation* SoundAttenuation = nullptr, float StartTime = 0.0f)

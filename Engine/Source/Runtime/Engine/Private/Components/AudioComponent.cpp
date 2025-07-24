@@ -2,6 +2,7 @@
 
 #include "Components/AudioComponent.h"
 #include "Audio/ActorSoundParameterInterface.h"
+#include "Audio/AudioTraceUtil.h"
 #include "AudioDevice.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/Engine.h"
@@ -874,7 +875,13 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	TArray<FAudioParameter> InstanceParamsCopy = InstanceParameters;
 	FAudioParameter::Merge(MoveTemp(InstanceParamsCopy), SoundParams);
 
-	AudioDevice->AddNewActiveSound(NewSharedActiveSound, MoveTemp(SoundParams));
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestAudioComponent;
+#else
+	const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+	AudioDevice->AddNewActiveSound(NewSharedActiveSound, MoveTemp(SoundParams), EventLogID);
 
 	LastSoundPlayOrder = NewActiveSound.GetPlayOrder();
 
@@ -1047,7 +1054,13 @@ void UAudioComponent::Stop()
 
 	UE_LOG(LogAudio, Verbose, TEXT("%g: Stopping AudioComponent : '%s' with Sound: '%s'"), GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
 
-	AudioDevice->StopActiveSound(AudioComponentID);
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const FString* EventLogID = &Audio::Trace::EventLog::ID::StopRequestAudioComponent;
+#else
+	const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+	AudioDevice->StopActiveSound(AudioComponentID, EventLogID);
 
 	BroadcastPlayState();
 }

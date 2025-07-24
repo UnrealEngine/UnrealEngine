@@ -3,6 +3,7 @@
 #include "Slate/SlateSoundDevice.h"
 #include "Sound/SlateSound.h"
 #include "AudioDevice.h"
+#include "Audio/AudioTraceUtil.h"
 #include "Engine/Engine.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSlateSoundDevice, Log, All);
@@ -24,7 +25,13 @@ void FSlateSoundDevice::PlaySound(const FSlateSound& Sound, int32 UserIndex) con
 				NewActiveSound.UserIndex = UserIndex;
 				NewActiveSound.Priority = SoundResource->Priority;
 
-				AudioDevice->AddNewActiveSound(NewActiveSound);
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				const FString* EventLogID = &Audio::Trace::EventLog::ID::PlayRequestSlateSound;
+#else
+				const FString* EventLogID = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+				AudioDevice->AddNewActiveSound(NewActiveSound, nullptr, EventLogID);
 			}
 			else if(Object)
 			{

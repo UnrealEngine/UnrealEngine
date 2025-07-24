@@ -156,7 +156,16 @@ namespace UE::Audio::Insights
 					PlayOrderColumnID,
 					{
 						LOCTEXT("AudioEventLog_PlayOrderColumnDisplayName", "Play Order"),
-						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(AudioEventLogPrivate::CastEntry(InData).PlayOrder); },
+						[](const IDashboardDataViewEntry& InData)
+						{ 
+							const uint32 PlayOrder = AudioEventLogPrivate::CastEntry(InData).PlayOrder;
+							if (PlayOrder == INDEX_NONE)
+							{
+								return FText::GetEmpty();
+							}
+
+							return FText::AsNumber(AudioEventLogPrivate::CastEntry(InData).PlayOrder);
+						},
 						nullptr /* GetIconName */,
 						false /* bDefaultHidden */,
 						0.15f /* FillWidth */
@@ -281,15 +290,21 @@ namespace UE::Audio::Insights
 		}
 
 		const FAudioEventLogDashboardEntry& SelectedEventLogEntry = CastEntry(*SelectedItem);
-
-		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
+		if (SelectedEventLogEntry.PlayOrder == INDEX_NONE)
 		{
-			if (!Entry.IsValid())
+			FilteredEntriesListView->ClearHighlightedItems();
+		}
+		else
+		{
+			for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
 			{
-				continue;
-			}
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
 
-			FilteredEntriesListView->SetItemHighlighted(Entry, CastEntry(*Entry).PlayOrder == SelectedEventLogEntry.PlayOrder);
+				FilteredEntriesListView->SetItemHighlighted(Entry, CastEntry(*Entry).PlayOrder == SelectedEventLogEntry.PlayOrder);
+			}
 		}
 
 		if (SelectInfo != ESelectInfo::Type::Direct)

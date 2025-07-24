@@ -2,6 +2,7 @@
 #include "ActiveSound.h"
 
 #include "Audio/AudioDebug.h"
+#include "Audio/AudioTraceUtil.h"
 #include "Misc/App.h"
 #include "AudioDevice.h"
 #include "AudioLinkSettingsAbstract.h"
@@ -688,6 +689,10 @@ void FActiveSound::Stop()
 {
 	if (AudioDevice)
 	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Audio::Trace::EventLog::SendActiveSoundEvent(*AudioDevice, *this, Audio::Trace::EventLog::ID::StopRequestActiveSound);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		AudioDevice->AddSoundToStop(this);
 	}
 }

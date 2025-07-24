@@ -769,12 +769,12 @@ public:
 	/**
 	 * Adds an active sound to the audio device
 	 */
-	ENGINE_API void AddNewActiveSound(const FActiveSound& ActiveSound, const TArray<FAudioParameter>* InDefaultParams = nullptr);
+	ENGINE_API void AddNewActiveSound(const FActiveSound& ActiveSound, const TArray<FAudioParameter>* InDefaultParams = nullptr, const FString* EventLogID = nullptr);
 
 	/**
 	 * Adds an active sound to the audio device
 	*/
-	ENGINE_API void AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams);
+	ENGINE_API void AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArray<FAudioParameter>&& InDefaultParams, const FString* EventLogID = nullptr);
 
 	/**
 	 * Adds an active sound to the audio device
@@ -790,12 +790,12 @@ public:
 	/**
 	 * Removes the active sound for the specified audio component
 	 */
-	ENGINE_API void StopActiveSound(uint64 AudioComponentID);
+	ENGINE_API void StopActiveSound(uint64 AudioComponentID, const FString* EventLogID = nullptr);
 
 	/**
 	* (Deprecated in favor of AddSoundToStop). Stops the active sound
 	*/
-	ENGINE_API void StopActiveSound(FActiveSound* ActiveSound);
+	ENGINE_API void StopActiveSound(FActiveSound* ActiveSound, const FString* EventLogID = nullptr);
 
 	/**
 	* Pauses the active sound for the specified audio component
