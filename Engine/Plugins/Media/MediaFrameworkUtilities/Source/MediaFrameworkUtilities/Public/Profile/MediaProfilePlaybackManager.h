@@ -71,6 +71,13 @@ private:
 	 */
 	UMediaPlayer* FindOrCreateMediaPlayerForIndex(int32 InMediaSourceIndex);
 
+	/**
+	 * Processes a change to a media source's slot index, moving any existing media players around to the correct media textures
+	 * @param InOriginalMediaSourceIndex The original index of the media source, or INDEX_NONE if we are processing an insert
+	 * @param InNewMediaSourceIndex The new index of the media source, or INDEX_NONE if we are processing a delete
+	 */
+	void ChangeMediaSourceIndex(int32 InOriginalMediaSourceIndex, int32 InNewMediaSourceIndex);
+	
 	/** Gets the media profile that owns this playback manager */
 	UMediaProfile* GetOwningMediaProfile() const;
 	
@@ -82,4 +89,6 @@ private:
 	/** A list of media textures to use to output the corresponding media sources */
 	UPROPERTY(Transient)
 	TArray<TSoftObjectPtr<UMediaTexture>> MediaSourceTextures;
+
+	friend class UMediaProfile;
 };

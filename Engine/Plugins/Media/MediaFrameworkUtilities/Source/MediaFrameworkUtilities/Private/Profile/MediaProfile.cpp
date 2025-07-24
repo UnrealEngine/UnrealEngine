@@ -117,6 +117,7 @@ bool UMediaProfile::RemoveMediaSource(int32 Index)
 		return false;
 	}
 	
+	PlaybackManager->ChangeMediaSourceIndex(Index, INDEX_NONE);
 	MediaSources.RemoveAt(Index, EAllowShrinking::No);
 
 #if WITH_EDITOR
@@ -136,6 +137,7 @@ bool UMediaProfile::MoveMediaSource(int32 CurrentIndex, int32 DestIndex)
 		return false;
 	}
 
+	PlaybackManager->ChangeMediaSourceIndex(CurrentIndex, DestIndex);
 	TObjectPtr<UMediaSource> MediaSource = MediaSources[CurrentIndex];
 	MediaSources.RemoveAt(CurrentIndex, EAllowShrinking::No);
 	MediaSources.Insert(MediaSource, DestIndex);

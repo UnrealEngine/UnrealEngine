@@ -83,15 +83,24 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	{
 		return nullptr;
 	}
-
+		
+	UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex);
+	if (!MediaTexture)
+	{
+		return nullptr;
+	}
+	
 	UMediaSource* MediaSource = MediaProfile->GetMediaSource(InMediaSourceIndex);
-	UMediaPlayer* MediaSourcePlayer = FindOrCreateMediaPlayerForIndex(InMediaSourceIndex);	
+	UMediaPlayer* MediaSourcePlayer = FindOrCreateMediaPlayerForIndex(InMediaSourceIndex);
+
+	MediaTexture->SetMediaPlayer(MediaSourcePlayer);
+	
 	if (MediaSourcePlayer->IsPlaying())
 	{
 		// If the media source is already being played, simply return the media texture
 		if (MediaSourcePlayer->GetUrl() == MediaSource->GetUrl())
 		{
-			return MediaSourceTextures[InMediaSourceIndex].LoadSynchronous();
+			return MediaTexture;
 		}
 	}
 
@@ -101,7 +110,7 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	
 	if (MediaSourcePlayer->OpenSourceWithOptions(MediaSource, Options))
 	{
-		return MediaSourceTextures[InMediaSourceIndex].LoadSynchronous();
+		return MediaTexture;
 	}
 	
 	// If the media player was unable to open the source, return nullptr to indicate that the media texture will not be displaying the media source
@@ -128,7 +137,11 @@ void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex
 	}
 
 	MediaSourcePlayers[InMediaSourceIndex]->Close();
-
+	if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex))
+	{
+		MediaTexture->SetMediaPlayer(nullptr);
+	}
+	
 	if (bDestroyMediaPlayer)
 	{
 		MediaSourcePlayers.Remove(InMediaSourceIndex);
@@ -163,15 +176,78 @@ UMediaPlayer* UMediaProfilePlaybackManager::FindOrCreateMediaPlayerForIndex(int3
 	if (!MediaSourcePlayers.Contains(InMediaSourceIndex))
 	{
 		UMediaPlayer* NewMediaPlayer = NewObject<UMediaPlayer>(this);
-		if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex))
-		{
-			MediaTexture->SetMediaPlayer(NewMediaPlayer);
-		}
-		
 		MediaSourcePlayers.Add(InMediaSourceIndex, NewMediaPlayer);
 	}
 
 	return MediaSourcePlayers[InMediaSourceIndex];
+}
+
+void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaSourceIndex, int32 InNewMediaSourceIndex)
+{
+	UMediaProfile* MediaProfile = GetOwningMediaProfile();
+	if (!MediaProfile)
+	{
+		return;
+	}
+
+	if (InOriginalMediaSourceIndex == InNewMediaSourceIndex)
+	{
+		return;
+	}
+	
+	// First, remove the existing media player from the list of media players and shift all slots below it up one
+	UMediaPlayer* MediaPlayer = nullptr;
+	if (InOriginalMediaSourceIndex != INDEX_NONE)
+	{
+		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex] : nullptr;
+		int32 LastIndex = INDEX_NONE;
+		for (int32 Index = InOriginalMediaSourceIndex + 1; Index < MediaProfile->NumMediaSources(); ++Index)
+		{
+			if (MediaSourcePlayers.Contains(Index))
+			{
+				MediaSourcePlayers.Add(Index - 1, MediaSourcePlayers[Index]);
+				LastIndex = Index;
+			}
+		}
+
+		if (LastIndex != INDEX_NONE)
+		{
+			MediaSourcePlayers.Remove(LastIndex);
+		}
+	}
+
+	// Second, insert the media player back into the list, shifting all slots at or below that index down one
+	if (InNewMediaSourceIndex != INDEX_NONE)
+	{
+		for (int32 Index = MediaProfile->NumMediaSources() - 1; Index >= InNewMediaSourceIndex; --Index)
+		{
+			if (MediaSourcePlayers.Contains(Index))
+			{
+				MediaSourcePlayers.Add(Index + 1, MediaSourcePlayers[Index]);
+			}
+		}
+
+		if (MediaPlayer)
+		{
+			MediaSourcePlayers.Add(InNewMediaSourceIndex, MediaPlayer);
+		}
+	}
+
+	// Finally, refresh all media textures to have the correct media player attached
+	for (int32 Index = 0; Index < MediaSourceTextures.Num(); ++Index)
+	{
+		if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(Index))
+		{
+			if (MediaSourcePlayers.Contains(Index))
+			{
+				MediaTexture->SetMediaPlayer(MediaSourcePlayers[Index]);
+			}
+			else
+			{
+				MediaTexture->SetMediaPlayer(nullptr);
+			}
+		}
+	}
 }
 
 UMediaProfile* UMediaProfilePlaybackManager::GetOwningMediaProfile() const

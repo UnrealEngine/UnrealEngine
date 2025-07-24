@@ -63,6 +63,9 @@ public:
 
 	/** Gets the media profile being edited */
 	UMediaProfile* GetMediaProfile() const { return MediaProfileBeingEdited; }
+
+	/** Closes all open media sources in the media profile */
+	void CloseAllMediaSources();
 	
 	/**
 	 * Attempts to find an existing viewport capture for the specified media output, or creates one if one does not exist

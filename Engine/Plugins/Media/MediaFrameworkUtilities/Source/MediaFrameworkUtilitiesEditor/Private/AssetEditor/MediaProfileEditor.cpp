@@ -237,7 +237,8 @@ FMediaProfileEditor::~FMediaProfileEditor()
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::PrePIEEnded.RemoveAll(this);
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	
+
+	CloseAllMediaSources();
 	StopCapturingAllMediaOutputs();
 }
 
@@ -304,6 +305,14 @@ FString FMediaProfileEditor::GetWorldCentricTabPrefix() const
 FLinearColor FMediaProfileEditor::GetWorldCentricTabColorScale() const
 {
 	return FLinearColor::White;
+}
+
+void FMediaProfileEditor::CloseAllMediaSources()
+{
+	for (int32 Index = 0; Index < MediaProfileBeingEdited->NumMediaSources(); ++Index)
+	{
+		MediaProfileBeingEdited->GetPlaybackManager()->CloseSourceFromIndex(Index);
+	}
 }
 
 TSharedPtr<FMediaProfileEditor::FViewportCapture> FMediaProfileEditor::FindOrCreateViewportCapture(UMediaOutput* InMediaOutput)
