@@ -35,6 +35,8 @@ public:
 		
 		SLATE_ARGUMENT(TSharedPtr<SWaveformTransformationsOverlay>, TransformationsOverlay)
 
+		SLATE_ARGUMENT(TSharedPtr<FWaveformEditorZoomController>, ZoomController)
+
 		SLATE_ARGUMENT(FPointerEventHandler, OnPlayheadOverlayMouseButtonUp)
 
 		SLATE_ARGUMENT(FPointerEventHandler, OnTimeRulerMouseButtonUp)
@@ -88,6 +90,7 @@ private:
 	TSharedPtr<SPlayheadOverlay> PlayheadOverlay;
 	TSharedPtr<SSampledSequenceValueGridOverlay> ValueGridOverlay;
 	TSharedPtr<SBorder> BackgroundBorder;
+	TSharedPtr<FWaveformEditorZoomController> ZoomController;
 
 	float CachedPixelWidth = 0.f;
 

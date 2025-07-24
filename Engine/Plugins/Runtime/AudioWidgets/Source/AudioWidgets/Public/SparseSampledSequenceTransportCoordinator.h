@@ -38,6 +38,8 @@ public:
 	UE_API void UpdatePlaybackRange(const TRange<double>& NewRange);
 	UE_API void Stop();
 
+	UE_API void MoveWaveformView(float MoveAmount);
+
 private:
 	inline void MoveFocusPoint(const double InFocusPoint);
 	UE_API void UpdateZoomRatioAndDisplayRange(const float NewZoomRatio);

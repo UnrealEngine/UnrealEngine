@@ -839,7 +839,7 @@ bool FWaveformEditor::CreateTransportController()
 
 bool FWaveformEditor::InitializeZoom()
 {
-	ZoomManager = MakeShared<FWaveformEditorZoomController>();
+	ZoomManager = MakeShared<FWaveformEditorZoomController>(TransportCoordinator);
 
 	check(TransportCoordinator)
 	ZoomManager->OnZoomRatioChanged.AddSP(TransportCoordinator.ToSharedRef(), &FSparseSampledSequenceTransportCoordinator::SetZoomRatio);

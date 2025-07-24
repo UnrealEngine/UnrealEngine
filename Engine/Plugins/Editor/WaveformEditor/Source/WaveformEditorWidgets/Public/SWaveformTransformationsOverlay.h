@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "WaveformEditorZoomController.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
@@ -29,7 +30,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs, TArrayView< const FTransformationLayerRenderInfo> InTransformationRenderers);
+	UE_API void Construct(const FArguments& InArgs, TArrayView< const FTransformationLayerRenderInfo> InTransformationRenderers, TSharedPtr<FWaveformEditorZoomController> InZoomController);
 	UE_API void OnLayerChainGenerated(FTransformationLayerRenderInfo* FirstLayerPtr, const int32 NLayers);
 	UE_API void UpdateLayerConstraints();
 
@@ -48,6 +49,7 @@ private:
 	TArray<SConstraintCanvas::FSlot*> LayersSlots;
 	TArrayView<const FTransformationLayerRenderInfo> TransformationRenderers;
 	TFunction<float(const float)> AnchorsRatioConverter;
+	TSharedPtr<FWaveformEditorZoomController> ZoomController;
 };
 
 #undef UE_API

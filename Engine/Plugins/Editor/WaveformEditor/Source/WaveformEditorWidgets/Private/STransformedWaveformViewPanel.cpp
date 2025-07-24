@@ -10,6 +10,7 @@
 #include "SSampledSequenceValueGridOverlay.h"
 #include "SWaveformEditorInputRoutingOverlay.h"
 #include "SWaveformTransformationsOverlay.h"
+#include "WaveformEditorZoomController.h"
 #include "WaveformEditorGridData.h"
 #include "WaveformEditorStyle.h"
 #include "WaveformEditorWidgetsSettings.h"
@@ -36,6 +37,11 @@ void STransformedWaveformViewPanel::Construct(const FArguments& InArgs, const FF
 	if (InArgs._TransformationsOverlay)
 	{
 		WaveformTransformationsOverlay = InArgs._TransformationsOverlay;
+	}
+
+	if (InArgs._ZoomController)
+	{
+		ZoomController = InArgs._ZoomController;
 	}
 
 	SetupPlayheadOverlay();
@@ -72,8 +78,6 @@ void STransformedWaveformViewPanel::CreateLayout()
 	[
 		WaveformViewer.ToSharedRef()
 	];
-
-
 
 	if (WaveformTransformationsOverlay)
 	{
@@ -251,6 +255,10 @@ void STransformedWaveformViewPanel::Tick(const FGeometry& AllottedGeometry, cons
 
 	UpdatePlayheadPosition(PaintedWidth);
 
+	if (ZoomController)
+	{
+		ZoomController->CheckBounds(AllottedGeometry);
+	}
 }
 
 void STransformedWaveformViewPanel::UpdatePlayheadPosition(const float PaintedWidth)
