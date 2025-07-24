@@ -2,9 +2,14 @@
 
 #pragma once
 
+#include "Async/Future.h"
+#include "Online/OnlineResult.h"
+#include "Online/Presence.h"
+#include "Online/UserInfo.h"
 #include "OnlineSubsystemTypes.h"
 #include "Party/PartyTypes.h"
 #include "SocialTypes.h"
+#include "Templates/ValueOrError.h"
 
 #include "SocialUser.generated.h"
 
@@ -53,6 +58,7 @@ public:
 	UE_API bool HasNetId(const FUniqueNetIdRepl& UniqueId) const;
 	UE_API USocialToolkit& GetOwningToolkit() const;
 	UE_API EOnlinePresenceState::Type GetOnlineStatus() const;
+	UE_API UE::Online::EUserPresenceStatus GetOnlineStatusV2() const;
 
 	UE_API FUniqueNetIdRepl GetUserId(ESocialSubsystem SubsystemType) const;
 	UE_API FString GetDisplayName() const;
@@ -66,6 +72,7 @@ public:
 	UE_API bool IsFriendshipPending(ESocialSubsystem SubsystemType) const;
 	UE_API bool IsAnyInboundFriendshipPending() const;
 	UE_API const FOnlineUserPresence* GetFriendPresenceInfo(ESocialSubsystem SubsystemType) const;
+	UE_API UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> GetFriendPresenceInfoV2(ESocialSubsystem SubsystemType) const;
 	UE_API FDateTime GetFriendshipCreationDate() const;
 	UE_API virtual FDateTime GetLastOnlineDate() const;
 	UE_API FText GetSocialName() const;
@@ -192,6 +199,7 @@ protected:
 	UE_API void Debug_RandomizePresence();
 	bool bDebug_IsPresenceArtificial = false;
 	EOnlinePresenceState::Type Debug_RandomPresence;
+	UE::Online::EUserPresenceStatus Debug_RandomPresenceV2;
 #endif
 
 protected:
@@ -240,12 +248,21 @@ protected:
 
 	UE_API void SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<FOnlineUser>& UserInfo);
 
+	// This method should be extended in derived classes to asynchronously set up the correct CommonAccount state for the given social user.
+	UE_API virtual TFuture<void> SetupCommonAccount();
+
+	UPROPERTY(Config)
+	FName PresenceFrameworkInstance;
+
 private:
 	UE_API void HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo);
+	UE_API void HandleQueryUserInfoV2Complete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TValueOrError<TSharedRef<UE::Online::FUserInfo>, UE::Online::FOnlineError>& Result);
 
 	UE_API virtual FString SanitizePresenceString(FString InString) const;
 
 private:
+	bool IsOnlineServicesPresenceEnabled() const;
+
 	UE_API FSubsystemUserInfo& FindOrCreateSubsystemInfo(const FUniqueNetIdRepl& SubsystemId, ESocialSubsystem SubsystemType);
 
 	bool bIsInitialized = false;

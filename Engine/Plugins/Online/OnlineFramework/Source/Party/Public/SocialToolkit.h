@@ -6,6 +6,8 @@
 #include "Interfaces/OnlinePresenceInterface.h"
 #include "Containers/Ticker.h"
 
+#include "Online/Presence.h"
+#include "Online/OnlineAsyncOpHandle.h"
 #include "PartyModule.h"
 #include "Templates/SubclassOf.h"
 #include "User/SocialUser.h"
@@ -77,7 +79,9 @@ public:
 	UE_API int32 GetLocalUserNum() const;
 
 	UE_API const FOnlineUserPresence* GetPresenceInfo(ESocialSubsystem SubsystemType) const;
+	UE_API const UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> GetPresenceInfoV2(ESocialSubsystem SubsystemType) const;
 	UE_API void SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineState);
+	UE_API void SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus OnlineState);
 
 	UE_DEPRECATED(5.6, "AddLocalUserOnlineProperties is deprecated, please use IOnlinePresence::SetPresence instead.")
 	UE_API void AddLocalUserOnlineProperties(FPresenceProperties OnlineProperties);
@@ -163,6 +167,11 @@ public:
 	bool Debug_IsRandomlyChangingPresence() const { return bDebug_IsRandomlyChangingUserPresence; }
 #endif
 
+	UE_API FName GetPresenceFrameworkInstance() const
+	{
+		return PresenceFrameworkInstance;
+	}
+
 protected:
 	UE_API void NotifySubsystemIdEstablished(USocialUser& SocialUser, ESocialSubsystem SubsystemType, const FUniqueNetIdRepl& SubsystemId);
 	TSubclassOf<USocialChatManager> GetChatManagerClass() { return ChatManagerClass; }
@@ -198,6 +207,7 @@ protected:
 protected:
 	/** Called when a Friend's presence did change */
 	virtual void OnFriendPresenceDidChange(const USocialUser& FriendSocialUser, const TSharedRef<FOnlineUserPresence>& NewPresence, ESocialSubsystem SubsystemType) {}
+	virtual void OnFriendPresenceDidChangeV2(const USocialUser& FriendSocialUser, const TSharedRef<const UE::Online::FUserPresence>& NewPresence, ESocialSubsystem SubsystemType) {}
 
 	UE_API void QueryFriendsLists();
 	UE_API void QueryBlockedPlayers();
@@ -267,6 +277,7 @@ private:	// Handlers
 
 	UE_API void HandleMapExternalIdComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const FUniqueNetIdRepl& MappedPrimaryId, FUniqueNetIdRepl ExternalId, TFunction<void(USocialUser&)> UserActionFunc, bool bExecutePostInit);
 	UE_API void HandlePresenceReceived(const FUniqueNetId& UserId, const TSharedRef<FOnlineUserPresence>& NewPresence, ESocialSubsystem SubsystemType);
+	UE_API void HandleServicesPresenceUpdated(const UE::Online::FPresenceUpdated& Event, ESocialSubsystem SubsystemType);
 
 	UE_API void HandleFriendInviteReceived(const FUniqueNetId& LocalUserId, const FUniqueNetId& SenderId, ESocialSubsystem SubsystemType);
 	UE_API void HandleFriendInviteAccepted(const FUniqueNetId& LocalUserId, const FUniqueNetId& NewFriendId, ESocialSubsystem SubsystemType);
@@ -306,11 +317,21 @@ private:	// Handlers
 	FTSTicker::FDelegateHandle Debug_PresenceTickerHandle;
 #endif
 
+	UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle;
+
 protected:
 	UPROPERTY()
 	TObjectPtr<USocialChatManager> SocialChatManager;
 
 private:
+	bool IsOnlineServicesPresenceEnabled() const;
+
+	UPROPERTY(Config)
+	FName PresenceFrameworkInstance;
+
+	UPROPERTY(Config)
+	FName PresenceFrameworkAdapterInstance;
+
 	static UE_API USocialToolkit* GetToolkitForPlayerInternal(const ULocalPlayer* LocalPlayer);
 	static UE_API TMap<TWeakObjectPtr<const ULocalPlayer>, TWeakObjectPtr<USocialToolkit>> AllToolkitsByOwningPlayer;
 

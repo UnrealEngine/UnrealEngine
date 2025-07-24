@@ -25,6 +25,9 @@ public class Party : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"OnlineFrameworkCommon",
+				"OnlineServicesInterface",
+				"OnlineServicesOSSAdapter"
 			}
 			);
 	}

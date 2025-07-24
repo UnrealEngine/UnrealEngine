@@ -10,6 +10,12 @@
 #include "OnlineSubsystemUtils.h"
 #include "Engine/LocalPlayer.h"
 
+#include "Online/OnlineServices.h"
+#include "Online/PresenceOSSAdapter.h"
+#include "OnlineFramework/CommonAccount.h"
+#include "OnlineFramework/CommonAccountUtils.h"
+#include "OnlineFramework/CommonConfig.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SocialToolkit)
 
 #if WITH_EDITOR
@@ -279,6 +285,34 @@ const FOnlineUserPresence* USocialToolkit::GetPresenceInfo(ESocialSubsystem Subs
 	return nullptr;
 }
 
+const UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> USocialToolkit::GetPresenceInfoV2(ESocialSubsystem SubsystemType) const
+{
+	using namespace UE::Online;
+	using namespace UE::OnlineFramework;
+
+	TOnlineResult<FGetCachedPresence> Result(Errors::NotFound());
+
+	FCommonConfig CommonConfig(this);
+	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+	{
+		FUniqueNetIdRepl LocalUserNetId = GetLocalUserNetId(SubsystemType);
+		if(LocalUserNetId.IsValid())
+		{
+			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+			{
+				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+				if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+				{
+					Result = Presence->GetCachedPresence({ LocalUserAccountId, LocalUserAccountId });
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
 void USocialToolkit::SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineState)
 {
 	if (IOnlineSubsystem* PrimaryOss = GetSocialOss(ESocialSubsystem::Primary))
@@ -287,13 +321,41 @@ void USocialToolkit::SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineSt
 		 FUniqueNetIdRepl LocalUserId = GetLocalUserNetId(ESocialSubsystem::Primary);
 		 if (PresenceInterface.IsValid() && LocalUserId.IsValid())
 		 {
-			 TSharedPtr<FOnlineUserPresence> CurrentPresence;
-			 PresenceInterface->GetCachedPresence(*LocalUserId, CurrentPresence);
-
 			 FOnlinePresenceSetPresenceParameters NewStatus;
 			 NewStatus.State = OnlineState;
 			 PresenceInterface->SetPresence(*LocalUserId, MoveTemp(NewStatus));
 		 }
+	}
+}
+
+void USocialToolkit::SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus OnlineState)
+{
+	using namespace UE::Online;
+	using namespace UE::OnlineFramework;
+	
+	FCommonConfig CommonConfig(this);
+	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+	{
+		FUniqueNetIdRepl LocalUserNetId = GetLocalUserNetId(ESocialSubsystem::Primary);
+		if(LocalUserNetId.IsValid())
+		{
+			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+			{
+				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+				if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+				{
+					FPartialUpdatePresence::Params::FMutations Mutations;
+					Mutations.Status = OnlineState;
+
+					FPartialUpdatePresence::Params Params = { LocalUserAccountId, Mutations };
+
+					UE_LOG(LogParty, Verbose, TEXT("Updating rich presence with OnlineServices"));
+
+					Presence->PartialUpdatePresence(MoveTemp(Params));
+				}
+			}
+		}
 	}
 }
 
@@ -589,6 +651,16 @@ bool USocialToolkit::IsFriendshipRestricted(const USocialUser& SocialUser, ESoci
 	return false;
 }
 
+bool USocialToolkit::IsOnlineServicesPresenceEnabled() const
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.isonlineservicespresenceenabled")))
+	{
+		return CVar->GetBool();
+	}
+
+	return false;
+}
+
 //@todo DanH: Rename this in a way that keeps the intent but relates that more than just the primary login has completed (i.e. the game has also completed whatever specific stuff it wants to for login as well)
 void USocialToolkit::OnOwnerLoggedIn()
 {
@@ -632,6 +704,18 @@ void USocialToolkit::OnOwnerLoggedIn()
 			if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
 			{
 				PresenceInterface->AddOnPresenceReceivedDelegate_Handle(FOnPresenceReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePresenceReceived, SubsystemType));
+			}
+
+			if (IsOnlineServicesPresenceEnabled())
+			{
+				UE::OnlineFramework::FCommonConfig CommonConfig(this);
+				if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+				{
+					if (UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+					{
+						OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
+					}
+				}
 			}
 		}
 	}
@@ -696,6 +780,8 @@ void USocialToolkit::OnOwnerLoggedOut()
 			{
 				PresenceInterface->ClearOnPresenceReceivedDelegates(this);
 			}
+
+			OnPresenceUpdatedHandle.Unbind();
 		}
 	}
 
@@ -910,6 +996,42 @@ void USocialToolkit::HandleMapExternalIdComplete(ESocialSubsystem SubsystemType,
 			}
 			//@todo DanH: Since we're relying on the primary UserInfo as the authority here, platform ID-based queued actions always execute post-init. Revisit this #future
 			/*, bExecutePostInit*/);
+	}
+}
+
+void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUpdated& Event, ESocialSubsystem SubsystemType)
+{
+	using namespace UE::Online;
+	using namespace UE::OnlineFramework;
+
+	TSharedRef<const FUserPresence> UpdatedPresence = Event.UpdatedPresence;
+
+	FCommonConfig CommonConfig(this);
+	
+	// We need a services instance with an Auth adapter to make this conversion
+	if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, PresenceFrameworkAdapterInstance))
+	{
+		if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), PresenceFrameworkAdapterInstance))
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
+			if (USocialUser* UpdatedUser = FindUser(UserId.ToSharedRef()))
+			{
+				UpdatedUser->NotifyPresenceChanged(SubsystemType);
+
+				if (UpdatedUser->IsFriend())
+				{
+					QueueUserDependentActionInternal(UserId.ToSharedRef(), ESocialSubsystem::Primary,
+						[this, UpdatedPresence](USocialUser& SocialUser)
+						{
+							OnFriendPresenceDidChangeV2(SocialUser, UpdatedPresence, ESocialSubsystem::Primary);
+						});
+				}
+			}
+			else if (SubsystemType == ESocialSubsystem::Platform)
+			{
+				UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId->ToDebugString());
+			}
+		}
 	}
 }
 

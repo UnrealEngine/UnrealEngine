@@ -41,7 +41,7 @@
 		},
 		{
 			"Name": "LoginFlow",
-			"Type":  "ClientOnly",
+			"Type": "ClientOnly",
 			"PlatformDenyList": [
 				"Mac"
 			]
@@ -55,11 +55,19 @@
 	],
 	"Plugins": [
 		{
+			"Name": "OnlineFrameworkCommon",
+			"Enabled": true
+		},
+		{
 			"Name": "OnlineSubsystem",
 			"Enabled": true
 		},
 		{
 			"Name": "OnlineSubsystemUtils",
+			"Enabled": true
+		},
+		{
+			"Name": "OnlineServicesOSSAdapter",
 			"Enabled": true
 		}
 	]

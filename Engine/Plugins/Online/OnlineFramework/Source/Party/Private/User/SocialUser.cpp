@@ -3,15 +3,19 @@
 #include "User/SocialUser.h"
 
 #include "Interactions/SocialInteractionHandle.h"
-#include "SocialQuery.h"
-#include "SocialManager.h"
-#include "Party/SocialParty.h"
-#include "Party/PartyMember.h"
-
+#include "Interfaces/OnlineUserInterface.h"
 #include "Misc/CommandLine.h"
 
+#include "Online/OnlineErrorDefinitions.h"
+#include "Online/OnlineServices.h"
+#include "OnlineFramework/CommonAccount.h"
+#include "OnlineFramework/CommonAccountUtils.h"
+#include "OnlineFramework/CommonConfig.h"
 #include "OnlineSubsystemUtils.h"
-#include "Interfaces/OnlineUserInterface.h"
+#include "Party/PartyMember.h"
+#include "Party/SocialParty.h"
+#include "SocialManager.h"
+#include "SocialQuery.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SocialUser)
 
@@ -112,6 +116,82 @@ TArray<TWeakObjectPtr<USocialUser>> USocialUser::FDebugInitializer::PausedSocial
 //////////////////////////////////////////////////////////////////////////
 // FSocialQuery_UserInfo
 //////////////////////////////////////////////////////////////////////////
+
+class FSocialQuery_UserInfoV2 : public TSocialQuery<UE::Online::FAccountId, const TValueOrError<TSharedRef<UE::Online::FUserInfo>, UE::Online::FOnlineError>&>
+{
+public:
+	friend class USocialToolkit;
+
+	static FName GetQueryId() { return TEXT("UserInfoV2"); }
+
+	virtual void ExecuteQuery() override
+	{
+		using namespace UE::Online;
+		using namespace UE::OnlineFramework;
+
+		if (const USocialToolkit* StrongToolkit = Toolkit.Get())
+		{
+			FCommonConfig CommonConfig(StrongToolkit);
+			if (IOnlineServicesPtr Services = CommonConfig.GetServices(StrongToolkit->GetPresenceFrameworkInstance()))
+			{
+				if (IUserInfoPtr UserInfo = Services->GetUserInfoInterface())
+				{
+					bHasExecuted = true;
+
+					const FUniqueNetIdRepl& LocalUserNetId = Toolkit->GetLocalUserNetId(SubsystemType);
+					if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+					{
+						FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(StrongToolkit->GetPresenceFrameworkInstance());
+
+						TArray<FAccountId> SocialUserAccountIds;
+						CompletionCallbacksByUserId.GenerateKeyArray(SocialUserAccountIds);
+						UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 executing for [%d] users on subsystem [%s]"), SocialUserAccountIds.Num(), ToString(SubsystemType));
+
+						UserInfo->QueryUserInfo({ LocalUserAccountId, SocialUserAccountIds })
+							.OnComplete([this, LocalUserAccountId, SocialUserAccountIds, UserInfoWeakPtr = UserInfo.ToWeakPtr()](const TOnlineResult<FQueryUserInfo>& Result)
+							{
+								if (Result.IsOk())
+								{
+									UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 completed query on services [%s]"), ToString(SubsystemType));
+											
+									using namespace UE::Online;
+
+									if (IUserInfoPtr UserInfo = UserInfoWeakPtr.Pin())
+									{
+										// Notify users of the query completion
+										for (const FAccountId& UserAccountId : SocialUserAccountIds)
+										{
+											TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, UserAccountId });
+											if (GetUserInfoResult.IsOk())
+											{
+												if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+												{
+													CompletionCallback->ExecuteIfBound(SubsystemType, true, MakeValue(GetUserInfoResult.GetOkValue().UserInfo));
+												}
+											}
+											else
+											{
+												if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+												{
+													CompletionCallback->ExecuteIfBound(SubsystemType, false, MakeError(GetUserInfoResult.GetErrorValue()));
+												}
+											}
+										}
+									}
+
+									OnQueryCompleted.ExecuteIfBound(GetQueryId(), AsShared());
+								}
+								else
+								{
+									UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 failed query on services [%s] with error [%s]"), ToString(SubsystemType), *Result.GetErrorValue().GetLogString());
+								}
+							});
+					}
+				}
+			}
+		}
+	}
+};
 
 class FSocialQuery_UserInfo : public TSocialQuery<FUniqueNetIdRef, const TSharedPtr<FOnlineUser>&>
 {
@@ -422,6 +502,76 @@ EOnlinePresenceState::Type USocialUser::GetOnlineStatus() const
 	return OnlineStatus;
 }
 
+UE::Online::EUserPresenceStatus USocialUser::GetOnlineStatusV2() const
+{
+	using namespace UE::Online;
+	using namespace UE::OnlineFramework;
+
+	EUserPresenceStatus Result = EUserPresenceStatus::Unknown;
+
+	if (IsLocalUser())
+	{
+		TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = GetOwningToolkit().GetPresenceInfoV2(ESocialSubsystem::Primary);
+		if (GetCachedPresenceResult.IsOk())
+		{
+			Result = GetCachedPresenceResult.GetOkValue().Presence->Status;
+		}
+
+		return Result;
+	}
+
+#if WITH_EDITOR
+	if (bDebug_IsPresenceArtificial && !IsBlocked())
+	{
+		return Debug_RandomPresenceV2;
+	}
+#endif
+
+	Result = EUserPresenceStatus::Offline;
+
+	FCommonConfig CommonConfig(this);
+	if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+	{
+		if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+		{
+			// Get the most "present" status available on any of the associated platforms
+			for (const TPair<ESocialSubsystem, FSubsystemUserInfo>& SubsystemInfoPair : SubsystemInfoByType)
+			{
+				const FUniqueNetIdRepl& LocalUserNetId = GetOwningToolkit().GetLocalUserNetId(SubsystemInfoPair.Key);
+				if(LocalUserNetId.IsValid())
+				{
+					if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+					{
+						FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+						const FUniqueNetIdRepl& UserId = SubsystemInfoPair.Value.GetUserId();
+
+						if (const FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV1(CommonConfig, UserId->AsShared(), GetFirstFrameworkInstanceName(UserId)))
+						{
+							FAccountId AccountId = CommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+							TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, AccountId });
+							if (GetCachedPresenceResult.IsOk())
+							{
+								EUserPresenceStatus CachedPresenceStatus = GetCachedPresenceResult.GetOkValue().Presence->Status;
+
+								if (Result == EUserPresenceStatus::Offline || CachedPresenceStatus == EUserPresenceStatus::Online ||
+								(CachedPresenceStatus == EUserPresenceStatus::Away && Result != EUserPresenceStatus::Online))
+								{
+									// Either the best we have is offline, or the new one is either online or away (if necessary we can get into the weeds of prioritizing the other states)
+									Result = CachedPresenceStatus;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
 void USocialUser::TryBroadcastInitializationComplete()
 {
 	if (!bIsInitialized && NumPendingQueries == 0)
@@ -489,21 +639,86 @@ USocialUser::FSubsystemUserInfo& USocialUser::FindOrCreateSubsystemInfo(const FU
 	return *SubsystemInfo;
 }
 
+bool USocialUser::IsOnlineServicesPresenceEnabled() const
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.isonlineservicespresenceenabled")))
+	{
+		return CVar->GetBool();
+	}
+
+	return false;
+}
+
 FString USocialUser::GetDisplayName() const
 {
 	FString DisplayName;
 
-	const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(ESocialSubsystem::Primary);
-	if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo ? SubsystemInfo->UserInfo.Pin() : nullptr)
+	if(const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(ESocialSubsystem::Primary))
 	{
-		// The primary user info has knowledge of display names on all linked accounts
-		const FUserPlatform& UserCurrentPlatform = GetCurrentPlatform();
-		DisplayName = PrimaryUserInfo->GetDisplayName(UserCurrentPlatform.ToString());
-	}
-	else
-	{
-		// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
-		DisplayName = GetDisplayName(ESocialSubsystem::Platform);
+		// Temporary redundancy check
+		FString DisplayNameV1, DisplayNameV2;
+
+		// We always retrieve the V1 name during the transition period, for the redundancy check
+		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
+		{
+			// The primary user info has knowledge of display names on all linked accounts
+			const FUserPlatform& UserCurrentPlatform = GetCurrentPlatform();
+			DisplayNameV1 = PrimaryUserInfo->GetDisplayName(UserCurrentPlatform.ToString());
+		}
+		else
+		{
+			// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
+			DisplayNameV1 = GetDisplayName(ESocialSubsystem::Platform);
+		}
+
+		DisplayName = DisplayNameV1;
+
+		if (IsOnlineServicesPresenceEnabled())
+		{
+			using namespace UE::Online;
+			using namespace UE::OnlineFramework;
+
+			FCommonConfig CommonConfig(this);
+
+			const FUniqueNetIdRepl& LocalUserNetId = GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary);
+			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+			{
+				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+				const FUniqueNetIdRepl& SocialUserId = SubsystemInfo->GetUserId();
+
+				if (const FCommonAccountPtr SocialUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, SocialUserId->AsShared(), GetFirstFrameworkInstanceName(SocialUserId)))
+				{
+					FAccountId SocialUserAccountId = SocialUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+					if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+					{
+						if (IUserInfoPtr UserInfo = OnlineServices->GetUserInfoInterface())
+						{
+							TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId }); //, GetCurrentPlatform().ToString()}); // TODO: We probably need a translator from GetCurrentPlatform to what EOS understands
+							if (GetUserInfoResult.IsOk())
+							{
+								DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+							}
+							else
+							{
+								// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
+								DisplayNameV2 = GetDisplayName(ESocialSubsystem::Platform);
+							}
+
+#if !UE_BUILD_SHIPPING
+							if (DisplayNameV1 != DisplayNameV2)
+							{
+								UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayNameV1, *DisplayNameV2);
+							}
+#endif
+
+							DisplayName = DisplayNameV2;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	return DisplayName;
@@ -513,7 +728,45 @@ FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 {
 	if (const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(SubsystemType))
 	{
-		return SubsystemInfo->GetDisplayName();
+		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
+		{
+			if (IsOnlineServicesPresenceEnabled() && SubsystemType == ESocialSubsystem::Primary) // We don't want V2 functionality in Platform for now
+			{
+				using namespace UE::Online;
+				using namespace UE::OnlineFramework;
+
+				FCommonConfig CommonConfig(this);
+
+				const FUniqueNetIdRepl& LocalUserNetId = GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary);
+				if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+				{
+					FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+					const FUniqueNetIdRepl& SocialUserId = SubsystemInfo->GetUserId();
+
+					if (const FCommonAccountPtr SocialUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, SocialUserId->AsShared(), GetFirstFrameworkInstanceName(SocialUserId)))
+					{
+						FAccountId SocialUserAccountId = SocialUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+
+						if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+						{
+							if (IUserInfoPtr UserInfo = OnlineServices->GetUserInfoInterface())
+							{
+								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId });
+								if (GetUserInfoResult.IsOk())
+								{
+									return GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+								}
+							}
+						}
+					}
+				}
+			}
+			else
+			{
+				return PrimaryUserInfo->GetDisplayName();
+			}
+		}
 	}
 	return FString();
 }
@@ -653,6 +906,48 @@ const FOnlineUserPresence* USocialUser::GetFriendPresenceInfo(ESocialSubsystem S
 		}
 	}
 	return nullptr;
+}
+
+UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> USocialUser::GetFriendPresenceInfoV2(ESocialSubsystem SubsystemType) const
+{	
+	using namespace UE::Online;
+	using namespace UE::OnlineFramework;
+
+	TOnlineResult<FGetCachedPresence> Result(Errors::NotFound());
+
+	FAccountId LocalUserAccountId, FriendAccountId;
+
+	FCommonConfig CommonConfig(this);
+	FUniqueNetIdRepl LocalUserNetId = GetOwningToolkit().GetLocalUserNetId(SubsystemType);
+	if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+	{
+		LocalUserAccountId = LocalUserCommonAccountPtr->GetId(PresenceFrameworkInstance);
+	}
+
+	if(const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(SubsystemType))
+	{
+		FUniqueNetIdRepl FriendUserId = SubsystemInfo->GetUserId();
+
+		if (const FCommonAccountPtr FriendCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, FriendUserId->AsShared(), GetFirstFrameworkInstanceName(FriendUserId)))
+		{
+			FriendAccountId = FriendCommonAccountPtr->GetId(PresenceFrameworkInstance);
+		}
+	}
+
+	if(LocalUserAccountId.IsValid() && FriendAccountId.IsValid())
+	{
+		if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
+		{
+			if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+			{
+				FGetCachedPresence::Params Params = { LocalUserAccountId, FriendAccountId };
+
+				Result = Presence->GetCachedPresence(MoveTemp(Params));
+			}
+		}
+	}
+
+	return Result;
 }
 
 FDateTime USocialUser::GetFriendshipCreationDate() const
@@ -1435,6 +1730,7 @@ void USocialUser::Debug_RandomizePresence()
 {
 	bDebug_IsPresenceArtificial = true;
 	Debug_RandomPresence = static_cast<EOnlinePresenceState::Type>(FMath::RandRange((int32)EOnlinePresenceState::Online, (int32)EOnlinePresenceState::Away));
+	Debug_RandomPresenceV2 = static_cast<UE::Online::EUserPresenceStatus>(FMath::RandRange((int32)UE::Online::EUserPresenceStatus::Offline, (int32)UE::Online::EUserPresenceStatus::Unknown));
 }
 #endif
 
@@ -1546,6 +1842,11 @@ void USocialUser::SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<F
 	}
 }
 
+TFuture<void> USocialUser::SetupCommonAccount()
+{
+	return MakeFulfilledPromise<void>().GetFuture();
+}
+
 void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo)
 {
 	--NumPendingQueries;
@@ -1555,7 +1856,50 @@ void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bo
 		SetUserInfo(SubsystemType, UserInfo.ToSharedRef());
 	}
 
+	if (IsOnlineServicesPresenceEnabled())
+	{
+		SetupCommonAccount()
+		.Then([WeakThis = TWeakObjectPtr<USocialUser>(this), SubsystemType](TFuture<void> Result)
+		{
+			if (USocialUser* StrongThis = WeakThis.Get())
+			{
+				using namespace UE::OnlineFramework;
+
+				UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] querying user info on services [%s]"), *StrongThis->ToDebugString(), ToString(SubsystemType));
+
+				const FUniqueNetIdRepl UserId = StrongThis->GetUserId(SubsystemType);
+
+				FCommonConfig CommonConfig(StrongThis);
+				if (const FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV1(CommonConfig, UserId->AsShared(), GetFirstFrameworkInstanceName(UserId)))
+				{
+					UE::Online::FAccountId AccountId = CommonAccountPtr->GetId(StrongThis->PresenceFrameworkInstance);
+					if (AccountId.IsValid())
+					{
+						// No valid user info exists on this subsystem, so queue up a query for it
+						FSocialQuery_UserInfoV2::FOnQueryComplete QueryCompleteHandler = FSocialQuery_UserInfoV2::FOnQueryComplete::CreateUObject(StrongThis, &USocialUser::HandleQueryUserInfoV2Complete);
+						FSocialQueryManager::AddUserId<FSocialQuery_UserInfoV2>(StrongThis->GetOwningToolkit(), SubsystemType, AccountId, QueryCompleteHandler);
+						StrongThis->NumPendingQueries++;
+
+						return;
+					}
+				}
+
+				StrongThis->TryBroadcastInitializationComplete();
+			}
+		});
+		
+		return;	
+	}
+
 	UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on subsystem [%s] with result [%d]. [%d] queries still pending."), *ToDebugString(), ToString(SubsystemType), UserInfo.IsValid(), NumPendingQueries);
+	TryBroadcastInitializationComplete();
+}
+
+void USocialUser::HandleQueryUserInfoV2Complete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TValueOrError<TSharedRef<UE::Online::FUserInfo>, UE::Online::FOnlineError>& Result)
+{
+	--NumPendingQueries;
+
+	UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on subsystem [%s] with result [%d]. [%d] queries still pending."), *ToDebugString(), ToString(SubsystemType), bWasSuccessful, NumPendingQueries);
 	TryBroadcastInitializationComplete();
 }
 
