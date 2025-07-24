@@ -156,7 +156,8 @@ namespace Jupiter.Controllers
 			ConcurrentBag<ContentId> partialContentIds = new ConcurrentBag<ContentId>();
 			ConcurrentBag<ContentId> invalidContentIds = new ConcurrentBag<ContentId>();
 
-			await Parallel.ForEachAsync(id, async (blob, token) =>
+			// we limit the concurrency to see if this helps reduce broken pipe / connection resets from nginx when this method is used
+			await Parallel.ForEachAsync(id, new ParallelOptions {MaxDegreeOfParallelism = 4},async (blob, token) =>
 			{
 				BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, blob, mustBeContentId: false, cancellationToken: token);
 
