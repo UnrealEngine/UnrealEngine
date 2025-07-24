@@ -2593,7 +2593,15 @@ namespace UnrealBuildTool
 			// Prepare cached data for UHT header generation
 			using (GlobalTracer.Instance.BuildSpan("ExternalExecution.SetupUObjectModules()").StartActive())
 			{
-				ExternalExecution.SetupUObjectModules(ModulesToGenerateHeadersFor, Rules.Platform, ProjectDescriptor, Makefile.UObjectModules, Makefile.UObjectModuleHeaders, Rules.GeneratedCodeVersion, MetadataCache, Logger);
+				ExternalExecution.SetupUObjectModules(
+					ModulesToGenerateHeadersFor, 
+					Rules.Platform,
+					ProjectDescriptor, 
+					Makefile.UObjectModules, 
+					Makefile.UObjectModuleHeaders, 
+					Makefile.ExecutableFile.Directory, 
+					Rules.GeneratedCodeVersion, 
+					MetadataCache);
 			}
 
 			if (Rules.NativePointerMemberBehaviorOverride != null)
@@ -2623,7 +2631,7 @@ namespace UnrealBuildTool
 			// files that are injected as top level prerequisites.  If UHT only emitted included header files, we wouldn't need to run it during the Gather phase at all.
 			if (Makefile.UObjectModules.Count > 0)
 			{
-				await ExternalExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, WorkingSet, Logger);
+				await ExternalExecution.ExecuteHeaderToolIfNecessaryAsync(BuildConfiguration, ProjectFile, Makefile, TargetName, Logger);
 			}
 			
 			GatherExtraGeneratedCPPFileTypes(Makefile, TargetName, ref GlobalCompileEnvironment);
