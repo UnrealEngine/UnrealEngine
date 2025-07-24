@@ -524,10 +524,9 @@ namespace EpicGames.UHT.Types
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
 			if (addForwardDeclarations && !TemplateArgumentStruct.IsCoreType)
 			{
-				if (RootProperty.Outer is UhtField outerField)
+				if (RootProperty.Outer is UhtField)
 				{
 					collector.AddForwardDeclaration(TemplateArgumentStruct);
-					collector.AddForwardDeclaration(outerField.Namespace, $"template struct {TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>;");
 				}
 			}
 		}
