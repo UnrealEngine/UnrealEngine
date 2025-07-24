@@ -310,7 +310,6 @@ TWeakPtr<FPinValueInspectorTooltip> FPinValueInspectorTooltip::SummonTooltip(FEd
 			}
 
 			TooltipWindow->ShowWindow();
-			TooltipWindow->SetAllowFastUpdate(true);
 			return Instance;
 		}
 	}
@@ -355,7 +354,6 @@ void FPinValueInspectorTooltip::DismissTooltip()
 	ValueInspectorWidget->SetPinRef(FEdGraphPinReference());
 
 	TooltipWindow->HideWindow();
-	TooltipWindow->SetAllowFastUpdate(false);
 	if (TooltipWidget->GetContentWidget() != ValueInspectorWidget)
 	{
 		TooltipWidget->SetContentWidget(ValueInspectorWidget->AsShared());
