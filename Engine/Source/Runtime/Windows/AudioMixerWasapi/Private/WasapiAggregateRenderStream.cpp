@@ -64,7 +64,8 @@ namespace Audio
 	{
 		SCOPED_NAMED_EVENT(FWasapiAggregateRenderStream_DeviceRenderCallback, FColor::Blue);
 
-		if (bIsInitialized)
+		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
+		if (CurrStreamState == EAudioOutputStreamState::Running)
 		{
 			uint32 NumFramesPadding = 0;
 			AudioClient->GetCurrentPadding(&NumFramesPadding);

@@ -40,7 +40,8 @@ namespace Audio
 	{
 		SCOPED_NAMED_EVENT(FWasapiDefaultRenderStream_DeviceRenderCallback, FColor::Blue);
 
-		if (bIsInitialized)
+		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
+		if (CurrStreamState == EAudioOutputStreamState::Running)
 		{
 			uint32 NumFramesPadding = 0;
 			AudioClient->GetCurrentPadding(&NumFramesPadding);
@@ -89,7 +90,8 @@ namespace Audio
 
 	void FWasapiDefaultRenderStream::SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames)
 	{
-		if (InBuffer && RenderBufferView.Num() >= InNumFrames)
+		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
+		if (CurrStreamState == EAudioOutputStreamState::Running && InBuffer && RenderBufferView.Num() >= InNumFrames)
 		{
 			checkf(InNumFrames == RenderStreamParams.NumFrames, TEXT("InNumFrames = %d, RenderStreamParams.NumFrames = %d"), InNumFrames, RenderStreamParams.NumFrames);
 			const SIZE_T NumBytes = InNumFrames * AudioFormat.GetFrameSizeInBytes();

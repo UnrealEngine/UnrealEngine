@@ -6,6 +6,8 @@
 #include "IAudioMixerWasapiDeviceManager.h"
 #include "WasapiAudioFormat.h"
 
+#include <atomic>
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/AllowWindowsPlatformAtomics.h"
 
@@ -62,10 +64,10 @@ namespace Audio
 		FWasapiAudioFormat AudioFormat;
 
 		/** Indicates if this object has been successfully initialized. */
-		bool bIsInitialized = false;
+		std::atomic<bool> bIsInitialized = false;
 
 		/** The state of the output audio stream. */
-		EAudioOutputStreamState::Type StreamState = EAudioOutputStreamState::Closed;
+		std::atomic<EAudioOutputStreamState::Type> StreamState = EAudioOutputStreamState::Closed;
 
 		/** Render output device info. */
 		FWasapiRenderStreamParams RenderStreamParams;
