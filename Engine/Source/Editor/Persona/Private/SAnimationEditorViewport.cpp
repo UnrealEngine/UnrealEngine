@@ -1904,7 +1904,8 @@ void SAnimationEditorViewportTabBody::ToggleShowNaniteFallback()
 
 bool SAnimationEditorViewportTabBody::CanShowNaniteFallback() const
 {
-	return GetPreviewScene()->GetPreviewMesh()->IsNaniteEnabled();
+	const USkeletalMesh* PreviewMesh = GetPreviewScene()->GetPreviewMesh();
+	return PreviewMesh && PreviewMesh->IsNaniteEnabled();
 }
 
 bool SAnimationEditorViewportTabBody::IsShowNaniteFallbackEnabled() const
