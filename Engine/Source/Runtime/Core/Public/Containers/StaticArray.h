@@ -66,7 +66,7 @@ public:
 		return Elements[Index];
 	}
 
-	[[nodiscard]] constexpr bool operator==(const TStaticArray&) const = default;
+	[[nodiscard]] bool operator==(const TStaticArray&) const = default;
 
 	/**
 	 * Returns true if the array is empty and contains no elements. 
