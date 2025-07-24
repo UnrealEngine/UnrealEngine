@@ -740,7 +740,47 @@ void CollapseRelativeDirectoriesImplTemplate(WritableStringType& InOutPath,
 		int32 PreviousSeparatorIndex = -1;
 		int32 RemovalStart = 0;
 		FStringView PreviousText = Path.Left(Index);
-		if (PreviousText.FindLastChar('/', PreviousSeparatorIndex))
+
+		bool bFoundPreviousSeparator = PreviousText.FindLastChar('/', PreviousSeparatorIndex);
+
+		if (bFoundPreviousSeparator)
+		{
+			// Handle a special case in unnormalized paths.
+			// CollapseRelativeDirectories can be called on unnormalized paths with spurious duplicate separators,
+			// such as "d:/root/Engine///////../..". We are not required to fixup all duplicate separators, but we
+			// are expected to handle the collapse of .. as if the duplicate separators were removed. If
+			// PreviousSeparatorIndex is a duplicate separator (and not the special case of allowed duplicate
+			// separator at beginning of path), then ignore it and remove it and keep searching for the earlier
+			// duplicate separator before it.
+			if (PreviousSeparatorIndex == Index - 1)
+			{
+				// Move PreviousSeparatorIndex to the beginning of the slashes in the sequence foo////..
+				while (PreviousSeparatorIndex > 0 && PreviousText[PreviousSeparatorIndex - 1] == '/')
+				{
+					--PreviousSeparatorIndex;
+				} 
+
+				// Note that we should be prevented from collpasing the valid occurrence of // at beginning of string
+				// by StartOfCollapsibleDirs being set to point beyond that, but due to legacy behavior we 
+				// allow the collapse of the initial / or //. When we stop allowing that, we need to set
+				// bFoundPreviousSeparator to false here instead of true.
+				if (PreviousSeparatorIndex == 0)
+				{
+					bFoundPreviousSeparator = true;
+				}
+				else
+				{
+					// Now mark for removal all of those slashes, AND the directory foo which comes before them.
+					// To remove the directory foo, find the last / before the new PreviousSeparatorIndex
+					PreviousText = Path.Left(PreviousSeparatorIndex);
+					bFoundPreviousSeparator = PreviousText.FindLastChar('/', PreviousSeparatorIndex);
+					// There is no need to recursively test for new PreviousSeparator == PreviousSeparatorIndex - 1,
+					// because we know it does not. We moved to the start of the sequence of /// and we now have a
+					// non-slash in PreviousSeparatorIndex[-1].
+				}
+			}
+		}
+		if (bFoundPreviousSeparator)
 		{
 			RemovalStart = PreviousSeparatorIndex;
 		}

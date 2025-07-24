@@ -19,7 +19,7 @@ void TestCreateStandardFilename();
 
 const FStringView PathTest::BaseDir = TEXTVIEW("/root");
 
-const PathTest::FTestPair PathTest::ExpectedRelativeToAbsolutePaths[10] =
+static PathTest::FTestPair StaticExpectedRelativeToAbsolutePaths[] =
 {
 	{ TEXTVIEW(""),					TEXTVIEW("/root/") },
 	{ TEXTVIEW("dir"),				TEXTVIEW("/root/dir") },
@@ -31,7 +31,10 @@ const PathTest::FTestPair PathTest::ExpectedRelativeToAbsolutePaths[10] =
 	{ TEXTVIEW("C:\\A\\B"),			TEXTVIEW("C:/A/B") },
 	{ TEXTVIEW("a/b/../c"),			TEXTVIEW("/root/a/c") },
 	{ TEXTVIEW("/a/b/../c"),		TEXTVIEW("/a/c") },
+	{ TEXTVIEW("D:/Root/Engine//../.."), TEXTVIEW("D:") }, // removing the leading slash is incorrect but legacy behavior, we should fix eventually
+	{ TEXTVIEW("D:/Root/Engine//../../"), TEXTVIEW("D:/") },
 };
+TConstArrayView<PathTest::FTestPair> PathTest::ExpectedRelativeToAbsolutePaths = StaticExpectedRelativeToAbsolutePaths;
 
 TEST_CASE_NAMED(FPathTests, "System::Core::Misc::Paths", "[ApplicationContextMask][SmokeFilter]")
 {

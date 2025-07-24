@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
@@ -72,13 +73,13 @@ void TestCollapseRelativeDirectories()
 	Run(TEXT("Folder"),                                               true,  TEXT("Folder"));
 	Run(TEXT("/Folder"),                                              true,  TEXT("/Folder"));
 	Run(TEXT("C:/Folder"),                                            true,  TEXT("C:/Folder"));
-	Run(TEXT("C:/Folder/.."),                                         true,  TEXT("C:"));
+	Run(TEXT("C:/Folder/.."),                                         true,  TEXT("C:")); // removing the leading slash is incorrect but legacy behavior, we should fix eventually
 	Run(TEXT("C:/Folder/../"),                                        true,  TEXT("C:/"));
 	Run(TEXT("C:/Folder/../file.txt"),                                true,  TEXT("C:/file.txt"));
 	Run(TEXT("Folder/.."),                                            true,  TEXT(""));
 	Run(TEXT("Folder/../"),                                           true,  TEXT(""));
 	Run(TEXT("Folder/../file.txt"),                                   true,  TEXT("file.txt"));
-	Run(TEXT("/Folder/.."),                                           true,  TEXT(""));
+	Run(TEXT("/Folder/.."),                                           true,  TEXT("")); // removing the leading slash is incorrect but legacy behavior, we should fix eventually
 	Run(TEXT("/Folder/../"),                                          true,  TEXT("/"));
 	Run(TEXT("/Folder/../file.txt"),                                  true,  TEXT("/file.txt"));
 	Run(TEXT("Folder/../.."),                                         false, TEXT(".."));
@@ -120,6 +121,16 @@ void TestCollapseRelativeDirectories()
 	Run(TEXT("C:/Folder1/./Folder2/..Folder3/..Folder4"),             true,  TEXT("C:/Folder1/Folder2/..Folder3/..Folder4"));
 	Run(TEXT("C:/Folder1/./Folder2/..Folder3/Folder4/../Folder5"),    true,  TEXT("C:/Folder1/Folder2/..Folder3/Folder5"));
 	Run(TEXT("C:/Folder1/..Folder2/Folder3/..Folder4/../Folder5"),    true,  TEXT("C:/Folder1/..Folder2/Folder3/Folder5"));
+	// Handle .. that need to collapse through duplicate separators
+	Run(TEXT("D:/Root/Engine//../.."),                                true,  TEXT("D:")); // removing the leading slash is incorrect but legacy behavior, we should fix eventually
+	Run(TEXT("D:/Root/Engine////////../.."),                          true,  TEXT("D:")); // removing the leading slash is incorrect but legacy behavior, we should fix eventually
+	Run(TEXT("D:/Root/Engine//../../"),                               true,  TEXT("D:/"));
+	Run(TEXT("D:/Root/Engine////////../../"),                         true,  TEXT("D:/"));
+	Run(TEXT("D:/Root//../.."),										  false, TEXT("D:/.."));
+	Run(TEXT("D:/Root////////../.."),                                 false, TEXT("D:/.."));
+	// But don't remove a leading // for network share when collapsing
+	Run(TEXT("//.."),                                                 true, TEXT("")); // removing the leading network path is incorrect but legacy behavior, we should fix eventually
+	Run(TEXT("//Root/../.."),                                         true, TEXT("")); // removing the leading network path is incorrect but legacy behavior, we should fix eventually
 }
 
 template<class PathType, class StringType>
@@ -157,7 +168,7 @@ struct FTestPair
 
 extern const FStringView BaseDir;
 
-extern const FTestPair ExpectedRelativeToAbsolutePaths[10];
+extern TConstArrayView<FTestPair> ExpectedRelativeToAbsolutePaths;
 
 }
 
