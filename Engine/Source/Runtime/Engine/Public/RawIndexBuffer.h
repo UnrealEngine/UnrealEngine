@@ -429,13 +429,7 @@ public:
 			return {};
 		}
 		
-		const bool bHadIndexData = Num() > 0;
-		if (!bHadIndexData)
-		{
-			return {};
-		}
-		
-		if ((IndexBufferRHI->GetUsage() & EBufferUsageFlags::ShaderResource) != EBufferUsageFlags::ShaderResource)
+		if (!IsShaderResource(Indices.GetAllowCPUAccess()))
 		{
 			return {};
 		}
