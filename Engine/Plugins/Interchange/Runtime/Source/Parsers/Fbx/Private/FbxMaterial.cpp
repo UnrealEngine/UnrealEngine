@@ -3,14 +3,13 @@
 #include "FbxMaterial.h"
 
 #include "FbxAPI.h"
-#include "FbxConvert.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeMaterialDefinitions.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSceneNode.h"
-#include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureNode.h"
 #include "Misc/Paths.h"
@@ -26,12 +25,14 @@ namespace UE
 	{
 		namespace Private
 		{
-			UInterchangeShaderGraphNode* FFbxMaterial::CreateShaderGraphNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUid, const FString& NodeName)
+			UInterchangeMaterialInstanceNode* FFbxMaterial::CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
 			{
-				UInterchangeShaderGraphNode* ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-				NodeContainer.SetupNode(ShaderGraphNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+				UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
+				// By default we create a Phong material, depending later of the different input hooked we'll change it
+				MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceMaterial.PhongSurfaceMaterial"));
+				NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
-				return ShaderGraphNode;
+				return MaterialInstanceNode;
 			}
 
 			const UInterchangeTexture2DNode* FFbxMaterial::CreateTexture2DNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& TextureFilePath)
@@ -63,10 +64,8 @@ namespace UE
 				return NewTextureNode;
 			}
 
-			const UInterchangeShaderNode* FFbxMaterial::CreateTextureSampler(FbxFileTexture* FbxTexture, UInterchangeBaseNodeContainer& NodeContainer, const FString& ShaderUniqueID, const FString& InputName)
+			const UInterchangeTexture2DNode* FFbxMaterial::CreateTexture2DNode(FbxFileTexture* FbxTexture, UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
 			{
-				using namespace Materials::Standard::Nodes;
-
 				if (!FbxTexture)
 				{
 					return nullptr;
@@ -75,18 +74,18 @@ namespace UE
 				const FString TextureFilename = [this, FbxTexture]
 				{
 					// try opening from absolute path
-					FString AbsolueTextureFilepath = UTF8_TO_TCHAR(FbxTexture->GetFileName());
-					FPaths::NormalizeFilename(AbsolueTextureFilepath);
-					if( FPaths::FileExists(AbsolueTextureFilepath) )
+					FString AbsoluteTextureFilepath = UTF8_TO_TCHAR(FbxTexture->GetFileName());
+					FPaths::NormalizeFilename(AbsoluteTextureFilepath);
+					if (FPaths::FileExists(AbsoluteTextureFilepath))
 					{
-						return AbsolueTextureFilepath;
+						return AbsoluteTextureFilepath;
 					}
 
 					FString FileBasePath = FPaths::GetPath(Parser.GetSourceFilename());
 					// try fbx file base path + relative path
 					FString RelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetRelativeFileName());
 					FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
-					if( FPaths::FileExists(RelativeToFBXTextureFilepath) )
+					if (FPaths::FileExists(RelativeToFBXTextureFilepath))
 					{
 						return RelativeToFBXTextureFilepath;
 					}
@@ -94,7 +93,7 @@ namespace UE
 					// Some fbx files do not store the actual absolute filename as absolute and it is actually relative.  Try to get it relative to the FBX file we are importing
 					FString AbosluteAsRelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetFileName());
 					FPaths::NormalizeFilename(AbosluteAsRelativeToFBXTextureFilepath);
-					if( FPaths::FileExists(AbosluteAsRelativeToFBXTextureFilepath) )
+					if (FPaths::FileExists(AbosluteAsRelativeToFBXTextureFilepath))
 					{
 						return AbosluteAsRelativeToFBXTextureFilepath;
 					}
@@ -102,53 +101,24 @@ namespace UE
 					return FString();
 				}();
 
-				const FString NodeName = TEXT("Sampler_") + InputName;
-
-				// Return already created node if applicable.
-				const FString SamplerNodeUid = UInterchangeShaderNode::MakeNodeUid(NodeName, ShaderUniqueID);
-				if (const UInterchangeShaderNode* SamplerNode = Cast<UInterchangeShaderNode>(NodeContainer.GetNode(SamplerNodeUid)))
-				{
-					return SamplerNode;
-				}
-
-				UInterchangeShaderNode* TextureSampleShader = UInterchangeShaderNode::Create(&NodeContainer, NodeName, ShaderUniqueID);
-				TextureSampleShader->SetDisplayLabel(InputName);
-				TextureSampleShader->SetCustomShaderType(TextureSample::Name.ToString());
-
 				// Return incomplete texture sampler if texture file does not exist
 				if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
 				{
-					const UInterchangeBaseNode* ShaderGraphNode = NodeContainer.GetNode(ShaderUniqueID);
-					if(!GIsAutomationTesting)
+					if (!GIsAutomationTesting)
 					{
 						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
 						Message->TextureName = TextureFilename;
-						Message->MaterialName = ShaderGraphNode ? ShaderGraphNode->GetDisplayLabel() : TEXT("Unknown");
+						Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
 					}
 
-					return TextureSampleShader;
+					return nullptr;
 				}
 
 				const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(NodeContainer, TextureFilename);
-
-				TextureSampleShader->AddStringAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureSample::Inputs::Texture.ToString()), TextureNode->GetUniqueID());
-
-				if (!FMath::IsNearlyEqual(FbxTexture->GetScaleU(), 1.0) || !FMath::IsNearlyEqual(FbxTexture->GetScaleV(), 1.0))
-				{
-					UInterchangeShaderNode* TextureCoordinateShader = UInterchangeShaderNode::Create(&NodeContainer, InputName + TEXT("_Coordinate"), ShaderUniqueID);
-					TextureCoordinateShader->SetCustomShaderType(TextureCoordinate::Name.ToString());
-
-					TextureCoordinateShader->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureCoordinate::Inputs::UTiling.ToString()), (float)FbxTexture->GetScaleU());
-					TextureCoordinateShader->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureCoordinate::Inputs::VTiling.ToString()), (float)FbxTexture->GetScaleV());
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(TextureSampleShader, TextureSample::Inputs::Coordinates.ToString(), TextureCoordinateShader->GetUniqueID());
-				}
-
-				return TextureSampleShader;
+				return TextureNode;
 			}
 
-			bool FFbxMaterial::ConvertPropertyToShaderNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, FbxProperty& Property, float Factor, FName InputName,
-														   const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
+			bool FFbxMaterial::ConvertPropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
 			{
 				using namespace Materials::Standard::Nodes;
 
@@ -158,12 +128,12 @@ namespace UE
 
 				if (TextureCount == 0)
 				{
-					const FString InputAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(InputName.ToString());
+					const FString InputAttributeKey = InputName.ToString();
 
 					if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
 					{
 						const float PropertyValue = Property.Get<float>() * Factor;
-						ShaderGraphNode->AddFloatAttribute(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+						MaterialInstanceNode->AddFloatAttribute(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
 					}
 					else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
 					{
@@ -173,65 +143,23 @@ namespace UE
 
 						if (DefaultValue.IsType<FLinearColor>())
 						{
-							ShaderGraphNode->AddLinearColorAttribute(InputAttributeKey, PropertyValue);
+							MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
 						}
 						else if (DefaultValue.IsType<float>())
 						{
 							// We're connecting a linear color to a float input. Ideally, we'd go through a desaturate, but for now we'll just take the red channel and ignore the rest.
-							ShaderGraphNode->AddFloatAttribute(InputAttributeKey, PropertyValue.R);
+							MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue.R);
 						}
 					}
 
 					return true;
 				}
 
-				UInterchangeShaderNode* NodeToConnectTo = ShaderGraphNode;
-
-				if (bInverse)
-				{
-					const FString OneMinusNodeName = InputName.ToString() + TEXT("OneMinus");
-					UInterchangeShaderNode* OneMinusNode = UInterchangeShaderNode::Create(&NodeContainer, OneMinusNodeName, ShaderGraphNode->GetUniqueID());
-					OneMinusNode->SetCustomShaderType(OneMinus::Name.ToString());
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, InputName.ToString(), OneMinusNode->GetUniqueID());
-
-					NodeToConnectTo = OneMinusNode;
-					InputToConnectTo = OneMinus::Inputs::Input.ToString();
-				}
-
-				{
-					FString LerpNodeName = InputName.ToString() + TEXT("Lerp");
-					UInterchangeShaderNode* LerpNode = UInterchangeShaderNode::Create(&NodeContainer, LerpNodeName, ShaderGraphNode->GetUniqueID());
-					LerpNode->SetCustomShaderType(Lerp::Name.ToString());
-
-					if (DefaultValue.IsType<float>())
-					{
-						LerpNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(Lerp::Inputs::A.ToString()), DefaultValue.Get<float>());
-					}
-					else if (DefaultValue.IsType<FLinearColor>())
-					{
-						LerpNode->AddLinearColorAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(Lerp::Inputs::A.ToString()), DefaultValue.Get<FLinearColor>());
-					}
-					
-					const FString WeightNodeName = InputName.ToString() + TEXT("MapWeight");
-					UInterchangeShaderNode* WeightNode = UInterchangeShaderNode::Create(&NodeContainer, WeightNodeName, LerpNode->GetUniqueID());
-					WeightNode->SetCustomShaderType(ScalarParameter::Name.ToString());
-										
-					WeightNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), Factor);
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(LerpNode, Lerp::Inputs::Factor.ToString() , WeightNode->GetUniqueID());
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(NodeToConnectTo, InputToConnectTo, LerpNode->GetUniqueID());
-
-					NodeToConnectTo = LerpNode;
-					InputToConnectTo = Lerp::Inputs::B.ToString();
-				}
-
 				// Handles max one texture per property.
 				FbxFileTexture* FbxTexture = Property.GetSrcObject<FbxFileTexture>(0);
-				if (const UInterchangeShaderNode* TextureSampleShader = CreateTextureSampler(FbxTexture, NodeContainer, ShaderGraphNode->GetUniqueID(), InputName.ToString() + TEXT("Map")))
+				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
 				{
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(NodeToConnectTo, InputToConnectTo, TextureSampleShader->GetUniqueID());
+					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
 				}
 				else
 				{
@@ -239,7 +167,7 @@ namespace UE
 					{
 						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
 						Message->TextureName = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("Undefined");
-						Message->MaterialName = ShaderGraphNode->GetDisplayLabel();
+						Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
 					}
 
 					return false;
@@ -248,48 +176,7 @@ namespace UE
 				return true;
 			}
 
-			void FFbxMaterial::ConvertShininessToShaderNode(FbxSurfaceMaterial& SurfaceMaterial, UInterchangeBaseNodeContainer& NodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode)
-			{
-				using namespace UE::Interchange::Materials;
-				using namespace UE::Interchange::Materials::Standard::Nodes;
-
-				FBXSDK_NAMESPACE::FbxProperty MaterialProperty = SurfaceMaterial.FindProperty(FbxSurfaceMaterial::sShininess);
-
-				if (!MaterialProperty.IsValid())
-				{
-					return;
-				}
-
-				const FString InputName = Phong::Parameters::Shininess.ToString();
-
-				if (MaterialProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0)
-				{
-					FbxFileTexture* FbxTexture = MaterialProperty.GetSrcObject<FbxFileTexture>(0);
-					if (const UInterchangeShaderNode* TextureSampleShader = CreateTextureSampler(FbxTexture, NodeContainer, ShaderGraphNode->GetUniqueID(), TEXT("ShininessMap")))
-					{
-						FString MultiplyNodeName = Phong::Parameters::Shininess.ToString() + TEXT("_Multiply");
-						UInterchangeShaderNode* MultiplyNode = UInterchangeShaderNode::Create(&NodeContainer, MultiplyNodeName, ShaderGraphNode->GetUniqueID());
-						MultiplyNode->SetCustomShaderType(Multiply::Name.ToString());
-						
-						UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, InputName, MultiplyNode->GetUniqueID());
-
-						UInterchangeShaderNode* WeightNode = UInterchangeShaderNode::Create(&NodeContainer, TEXT("ShininessMapWeight"), MultiplyNode->GetUniqueID());
-						WeightNode->SetCustomShaderType(ScalarParameter::Name.ToString());
-						WeightNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), 1.f);
-
-						UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplyNode, Multiply::Inputs::B.ToString(), WeightNode->GetUniqueID());
-
-						UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplyNode, Multiply::Inputs::A.ToString(), TextureSampleShader->GetUniqueID());
-					}
-				}
-				else if (!FBXSDK_NAMESPACE::FbxProperty::HasDefaultValue(MaterialProperty))
-				{
-					const FString InputValueKey = UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
-					ShaderGraphNode->AddFloatAttribute(InputValueKey, MaterialProperty.Get<float>());
-				}
-			}
-
-			const UInterchangeShaderGraphNode* FFbxMaterial::AddShaderGraphNode(FbxSurfaceMaterial* SurfaceMaterial, UInterchangeBaseNodeContainer& NodeContainer)
+			const UInterchangeMaterialInstanceNode* FFbxMaterial::AddMaterialInstanceNode(FbxSurfaceMaterial* SurfaceMaterial, UInterchangeBaseNodeContainer& NodeContainer)
 			{
 				using namespace UE::Interchange::Materials;
 
@@ -301,15 +188,15 @@ namespace UE
 				//Create a material node
 				FString MaterialName = Parser.GetFbxHelper()->GetFbxObjectName(SurfaceMaterial);
 				FString NodeUid = TEXT("\\Material\\") + MaterialName;
-				const UInterchangeShaderGraphNode* ExistingShaderGraphNode = Cast<const UInterchangeShaderGraphNode>(NodeContainer.GetNode(NodeUid));
-				if (ExistingShaderGraphNode)
+				const UInterchangeMaterialInstanceNode* ExistingMaterialInstanceNode = Cast<const UInterchangeMaterialInstanceNode>(NodeContainer.GetNode(NodeUid));
+				if (ExistingMaterialInstanceNode)
 				{
-					return ExistingShaderGraphNode;
+					return ExistingMaterialInstanceNode;
 				}
 
 
-				UInterchangeShaderGraphNode* ShaderGraphNode = CreateShaderGraphNode(NodeContainer, NodeUid, MaterialName);
-				if (ShaderGraphNode == nullptr)
+				UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, NodeUid, MaterialName);
+				if (MaterialInstanceNode == nullptr)
 				{
 					FFormatNamedArguments Args
 					{
@@ -320,46 +207,47 @@ namespace UE
 					return nullptr;
 				}
 
-				ProcessCustomAttributes(Parser, SurfaceMaterial, ShaderGraphNode);
+				ProcessCustomAttributes(Parser, SurfaceMaterial, MaterialInstanceNode);
 
-				TFunction<bool(FBXSDK_NAMESPACE::FbxProperty&)> ShouldConvertProperty = [&](FBXSDK_NAMESPACE::FbxProperty& MaterialProperty) -> bool
-				{
-					bool bShouldConvertProperty = false;
-
-					if (MaterialProperty.IsValid())
+				auto ShouldConvertProperty = [](FBXSDK_NAMESPACE::FbxProperty& MaterialProperty) -> bool
 					{
-						// FbxProperty::HasDefaultValue(..) can return true while the property has textures attached to it.
-						bShouldConvertProperty = MaterialProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0
-							|| !FBXSDK_NAMESPACE::FbxProperty::HasDefaultValue(MaterialProperty);
-					}
+						bool bShouldConvertProperty = false;
 
-					return bShouldConvertProperty;
-				};
+						if (MaterialProperty.IsValid())
+						{
+							// FbxProperty::HasDefaultValue(..) can return true while the property has textures attached to it.
+							bShouldConvertProperty = MaterialProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0
+								|| !FBXSDK_NAMESPACE::FbxProperty::HasDefaultValue(MaterialProperty);
+						}
 
-				TFunction<float(const char*)> GetFactor = [&](const char* FactorName)
-				{
-					FBXSDK_NAMESPACE::FbxProperty Property = SurfaceMaterial->FindProperty(FactorName);
-					return Property.IsValid() ? (float)Property.Get<FbxDouble>() : 1.;
-				};
+						return bShouldConvertProperty;
+					};
 
-				TFunction<bool(FName, const char*, float , TVariant<FLinearColor, float>&, bool)>  ConnectInput;
-				ConnectInput = [&](FName InputName, const char* FbxPropertyName, float Factor, TVariant<FLinearColor, float>& DefaultValue, bool bInverse) -> bool
-				{
-					FBXSDK_NAMESPACE::FbxProperty MaterialProperty = SurfaceMaterial->FindProperty(FbxPropertyName);
-					if (ShouldConvertProperty(MaterialProperty))
+				auto GetFactor = [&SurfaceMaterial](const char* FactorName)
 					{
-						return ConvertPropertyToShaderNode(NodeContainer, ShaderGraphNode, MaterialProperty, Factor, InputName, DefaultValue, bInverse);
-					}
+						FBXSDK_NAMESPACE::FbxProperty Property = SurfaceMaterial->FindProperty(FactorName);
+						return Property.IsValid() ? (float)Property.Get<FbxDouble>() : 1.;
+					};
 
-					return false;
-				};
+				auto ConnectInput = [&](FName InputName, const char* FbxPropertyName, float Factor, TVariant<FLinearColor, float>& DefaultValue, bool bInverse) -> bool
+					{
+						FBXSDK_NAMESPACE::FbxProperty MaterialProperty = SurfaceMaterial->FindProperty(FbxPropertyName);
+						if (ShouldConvertProperty(MaterialProperty))
+						{
+							return ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, bInverse);
+						}
+
+						return false;
+					};
+
+				bool bHasInput = false;
 
 				// Diffuse
 				{
 					const float Factor = GetFactor(FbxSurfaceMaterial::sDiffuseFactor);
 					TVariant<FLinearColor, float> DefaultValue;
 					DefaultValue.Set<FLinearColor>(FLinearColor::Black);
-					ConnectInput(Phong::Parameters::DiffuseColor, FbxSurfaceMaterial::sDiffuse, Factor, DefaultValue, false);
+					bHasInput |= ConnectInput(Phong::Parameters::DiffuseColor, FbxSurfaceMaterial::sDiffuse, Factor, DefaultValue, false);
 				}
 
 				// Ambient
@@ -367,7 +255,7 @@ namespace UE
 					const float Factor = GetFactor(FbxSurfaceMaterial::sAmbientFactor);
 					TVariant<FLinearColor, float> DefaultValue;
 					DefaultValue.Set<FLinearColor>(FLinearColor::Black);
-					ConnectInput(Phong::Parameters::AmbientColor, FbxSurfaceMaterial::sAmbient, Factor, DefaultValue, false);
+					bHasInput |= ConnectInput(Phong::Parameters::AmbientColor, FbxSurfaceMaterial::sAmbient, Factor, DefaultValue, false);
 				}
 
 				// Emissive
@@ -375,53 +263,21 @@ namespace UE
 					const float Factor = GetFactor(FbxSurfaceMaterial::sEmissiveFactor);
 					TVariant<FLinearColor, float> DefaultValue;
 					DefaultValue.Set<FLinearColor>(FLinearColor::Black);
-					ConnectInput(Phong::Parameters::EmissiveColor, FbxSurfaceMaterial::sEmissive, Factor, DefaultValue, false);
+					bHasInput |= ConnectInput(Phong::Parameters::EmissiveColor, FbxSurfaceMaterial::sEmissive, Factor, DefaultValue, false);
 				}
 
 				// Normal
 				{
-					// FbxSurfaceMaterial can have either a normal map or a bump map, check for both
-					FBXSDK_NAMESPACE::FbxProperty MaterialProperty = SurfaceMaterial->FindProperty(FbxSurfaceMaterial::sNormalMap);
-					if (MaterialProperty.IsValid() && MaterialProperty.GetSrcObjectCount<FbxTexture>() > 0)
+					const float FactorNormal = GetFactor(FbxSurfaceMaterial::sNormalMap);
+					TVariant<FLinearColor, float> DefaultValue;
+					DefaultValue.Set<FLinearColor>(FLinearColor{ FVector::UpVector });
+					bool bHasNormal = ConnectInput(Phong::Parameters::Normal, FbxSurfaceMaterial::sNormalMap, FactorNormal, DefaultValue, false);
+					bHasInput |= bHasNormal;
+					if (!bHasNormal)
 					{
-						TVariant<FLinearColor, float> DefaultValue;
-						DefaultValue.Set<FLinearColor>(FLinearColor(FVector::UpVector));
-						ConvertPropertyToShaderNode(NodeContainer, ShaderGraphNode, MaterialProperty, 1.f, Phong::Parameters::Normal, DefaultValue);
-					}
-					else
-					{
-						const float Factor = GetFactor(FbxSurfaceMaterial::sBumpFactor);
-						MaterialProperty = SurfaceMaterial->FindProperty(FbxSurfaceMaterial::sBump);
-						if (MaterialProperty.IsValid() && MaterialProperty.GetSrcObjectCount<FbxTexture>() > 0)
-						{
-							using namespace Materials::Standard::Nodes;
-
-							if (FbxFileTexture* FbxTexture = MaterialProperty.GetSrcObject<FbxFileTexture>(0))
-							{
-								const FString TexturePath = FbxTexture->GetFileName();
-								if (!TexturePath.IsEmpty() && FPaths::FileExists(TexturePath))
-								{
-									if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(NodeContainer, TexturePath))
-									{
-										const FString TextureName = FPaths::GetBaseFilename(TexturePath);
-
-										// NormalFromHeightmap needs TextureObject(not just a sample as it takes multiple samples from it)
-										UInterchangeShaderNode* TextureObjectNode = UInterchangeShaderNode::Create(&NodeContainer, TEXT("NormalMap"), ShaderGraphNode->GetUniqueID());
-										TextureObjectNode->SetDisplayLabel(TEXT("NormalMap"));
-										TextureObjectNode->SetCustomShaderType(TextureObject::Name.ToString());
-										TextureObjectNode->AddStringAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureObject::Inputs::Texture.ToString()), TextureNode->GetUniqueID());
-
-										UInterchangeShaderNode* HeightMapNode = UInterchangeShaderNode::Create(&NodeContainer, NormalFromHeightMap::Name.ToString(), ShaderGraphNode->GetUniqueID());
-										HeightMapNode->SetCustomShaderType(NormalFromHeightMap::Name.ToString());
-
-										UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightMapNode, NormalFromHeightMap::Inputs::HeightMap.ToString(), TextureObjectNode->GetUniqueID());
-										HeightMapNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(NormalFromHeightMap::Inputs::Intensity.ToString()), Factor);
-
-										UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, Materials::Common::Parameters::Normal.ToString(), HeightMapNode->GetUniqueID());
-									}
-								}
-							}
-						}
+						const float FactorBump = GetFactor(FbxSurfaceMaterial::sBumpFactor);
+						DefaultValue.Set<float>(0.f);
+						bHasInput |= ConnectInput(Phong::Parameters::Normal, FbxSurfaceMaterial::sBump, FactorBump, DefaultValue, false);
 					}
 				}
 
@@ -435,6 +291,7 @@ namespace UE
 
 						if (MaterialProperty.GetSrcObjectCount<FbxFileTexture>() > 0)
 						{
+							MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceTransparentMaterial.PhongSurfaceTransparentMaterial"));
 							TVariant<FLinearColor, float> DefaultValue;
 							DefaultValue.Set<float>(0.f); // Opaque
 							FName InputName = Phong::Parameters::Opacity;
@@ -442,49 +299,62 @@ namespace UE
 							if (MaterialProperty.Get<FbxDouble>() == 0.)
 							{
 								InputName = Phong::Parameters::OpacityMask;
-								ShaderGraphNode->SetCustomOpacityMaskClipValue(0.333f);
+								MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceMaskMaterial.PhongSurfaceMaskMaterial"));
 							}
-							ConvertPropertyToShaderNode(NodeContainer, ShaderGraphNode, MaterialProperty, Factor, InputName, DefaultValue, true);
+							bHasInput |= ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
 						}
 						else
 						{
 							const float OpacityScalar = 1.f - (MaterialProperty.Get<float>() * Factor);
 							if (OpacityScalar < 1.f)
 							{
-								const FString InputName = UInterchangeShaderPortsAPI::MakeInputValueKey(Phong::Parameters::Opacity.ToString());
-								ShaderGraphNode->AddFloatAttribute(InputName, OpacityScalar);
+								MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceTransparentMaterial.PhongSurfaceTransparentMaterial"));
+								MaterialInstanceNode->AddScalarParameterValue(Phong::Parameters::Opacity.ToString(), OpacityScalar);
 							}
 						}
 					}
 				}
+
+				// if it has no specular no shininess then just take a Lambert material
+				bool bIsPhong = false;
 
 				// Specular
 				{
 					const float Factor = GetFactor(FbxSurfaceMaterial::sSpecularFactor);
 					TVariant<FLinearColor, float> DefaultValue;
 					DefaultValue.Set<FLinearColor>(FLinearColor::Black);
-					ConnectInput(Phong::Parameters::SpecularColor, FbxSurfaceMaterial::sSpecular, Factor, DefaultValue, false);
+					bIsPhong |= ConnectInput(Phong::Parameters::SpecularColor, FbxSurfaceMaterial::sSpecular, Factor, DefaultValue, false);
+					bHasInput |= bIsPhong;
 				}
 
-				// Shininess
-				ConvertShininessToShaderNode(*SurfaceMaterial, NodeContainer, ShaderGraphNode);
+				//Shininess
+				{
+					const float Factor = GetFactor(FbxSurfaceMaterial::sShininess);
+					TVariant<FLinearColor, float> DefaultValue;
+					DefaultValue.Set<float>(20.f);
+					bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, Factor, DefaultValue, false);
+					bHasInput |= bIsPhong;
+				}
+
+				if (!bIsPhong)
+				{
+					MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/LambertSurfaceMaterial.LambertSurfaceMaterial"));
+				}
 
 				// If no valid property found, create a material anyway
-				// Use random color because there may be multiple materials, then they can be different
 				TArray<FString> InputNames;
-				UInterchangeShaderPortsAPI::GatherInputs(ShaderGraphNode, InputNames);
-				if (InputNames.Num() == 0)
+				if (!bHasInput)
 				{
 					FLinearColor BaseColor;
 					BaseColor.R = 0.7f;
 					BaseColor.G = 0.7f;
 					BaseColor.B = 0.7f;
 
-					const FString InputValueKey = UInterchangeShaderPortsAPI::MakeInputValueKey(Phong::Parameters::DiffuseColor.ToString());
-					ShaderGraphNode->AddLinearColorAttribute(InputValueKey, BaseColor);
+					const FString InputValueKey = Phong::Parameters::DiffuseColor.ToString();
+					MaterialInstanceNode->AddVectorParameterValue(InputValueKey, BaseColor);
 				}
 
-				return ShaderGraphNode;
+				return MaterialInstanceNode;
 			}
 
 			void FFbxMaterial::AddAllTextures(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer)
@@ -524,7 +394,7 @@ namespace UE
 				{
 					if (FbxSurfaceMaterial* SurfaceMaterial = ParentFbxNode->GetMaterial(MaterialIndex))
 					{
-						const UInterchangeShaderGraphNode* ShaderGraphNode = AddShaderGraphNode(SurfaceMaterial, NodeContainer);
+						const UInterchangeMaterialInstanceNode* MaterialInstanceNode = AddMaterialInstanceNode(SurfaceMaterial, NodeContainer);
 						
 						int32& SlotMaterialCount = UniqueSlotNames.FindOrAdd(SurfaceMaterial);
 						FString MaterialSlotName = Parser.GetFbxHelper()->GetFbxObjectName(SurfaceMaterial);
@@ -532,7 +402,7 @@ namespace UE
 						{
 							MaterialSlotName += TEXT("_Section") + FString::FromInt(SlotMaterialCount);
 						}
-						SceneNode->SetSlotMaterialDependencyUid(MaterialSlotName, ShaderGraphNode->GetUniqueID());
+						SceneNode->SetSlotMaterialDependencyUid(MaterialSlotName, MaterialInstanceNode->GetUniqueID());
 						SlotMaterialCount++;
 					}
 				}
@@ -545,7 +415,7 @@ namespace UE
 				{
 					if (FbxSurfaceMaterial* SurfaceMaterial = SDKScene->GetMaterial(MaterialIndex))
 					{
-						AddShaderGraphNode(SurfaceMaterial, NodeContainer);
+						AddMaterialInstanceNode(SurfaceMaterial, NodeContainer);
 					}
 				}
 			}

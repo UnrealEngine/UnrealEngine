@@ -13,7 +13,6 @@
 
 #define UE_API INTERCHANGEIMPORT_API
 
-class UInterchangeShaderGraphNode;
 struct FObjData;
 
 

@@ -4,28 +4,21 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Find.h"
-#include "Async/Async.h"
-#include "Async/Future.h"
-#include "InterchangeImportLog.h"
-#include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeShaderGraphNode.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureNode.h"
 #include "InterchangeTranslatorHelper.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopedSlowTask.h"
-#include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
-#include "UObject/GCObjectScopeGuard.h"
 #include "UVMapSettings.h"
 #include "Material/InterchangeMaterialNodesHelper.h"
 
@@ -1033,7 +1026,7 @@ namespace ObjTranslatorUtils
 	 * Build and return a UID name for a shader graph node.
 	 * @todo: move this to be a static method on the ShaderGraphNode class itself?
 	 */
-	static FString MakeShaderGraphNodeName(const FString& Name)
+	static FString MakeMaterialInstanceNodeName(const FString& Name)
 	{
 		return TEXT("MAT_") + (Name.IsEmpty() ? FString(TEXT("Null")) : Name);
 	}
@@ -1049,7 +1042,7 @@ namespace ObjTranslatorUtils
 	}
 
 
-	static const UInterchangeTexture2DNode* CreateTexture2DNode(UInterchangeBaseNodeContainer& BaseNodeContainer, FString TexturePath, FString& InOutTextureName) 
+	static const UInterchangeTexture2DNode* CreateTexture2DNode(UInterchangeBaseNodeContainer& BaseNodeContainer, const FString& TexturePath, FString& InOutTextureName) 
 	{
 		FString TextureName = InOutTextureName;
 		for (int32 Index = 0;;Index ++)
@@ -1081,154 +1074,87 @@ namespace ObjTranslatorUtils
 		}
 	}
 
-	static UInterchangeShaderNode* CreateMaterialTextureSampleNode(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, const FObjData::FTextureParameter& TextureParameter) 
+	static const UInterchangeTexture2DNode* CreateTexture2DNode(UInterchangeBaseNodeContainer& BaseNodeContainer, const FObjData::FTextureParameter& TextureParameter)
 	{
+		const UInterchangeTexture2DNode* TextureNode = nullptr;
 		if (!TextureParameter.IsEmpty())
 		{
-			// @todo: better way to handle textures than implementing the TexturePayload interface in the OBJTranslator
-			// and creating a temporary texture translator there.
-
-			using namespace UE::Interchange::Materials::Standard::Nodes;
-
 			FString TextureName = MakeTextureNodeName(FPaths::GetBaseFilename(TextureParameter.Path));
-
-			if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TextureParameter.Path, TextureName))
-			{
-				UInterchangeShaderNode* TextureSampleShaderNode = UInterchangeShaderNode::Create(&BaseNodeContainer, TextureName, ShaderGraphNode->GetUniqueID());
-				TextureSampleShaderNode->SetCustomShaderType(TextureSample::Name.ToString());
-				TextureSampleShaderNode->AddStringInput(TextureSample::Inputs::Texture.ToString(), TextureNode->GetUniqueID(), /*bIsAParameter =*/ true);
-				return TextureSampleShaderNode;
-			}
+			TextureNode = CreateTexture2DNode(BaseNodeContainer, TextureParameter.Path, TextureName);
 		}
-		return nullptr;
+		return TextureNode;
 	}
 
 	// multiply texture by color, handling cases when any of the arguments is missing
-	static bool AddTexturedColoredInput(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, const FString& InputName, const FVector3f& Color, const FObjData::FTextureParameter& TexturePath)
+	static bool AddTexturedColoredInput(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, const FString& InputName, const FVector3f& Color, const FObjData::FTextureParameter& TexturePath)
 	{
-		UInterchangeShaderNode* TextureSampleShaderNode = CreateMaterialTextureSampleNode(BaseNodeContainer, ShaderGraphNode, TexturePath);
-
-		if (TextureSampleShaderNode)
+		if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath))
 		{
-			using namespace UE::Interchange::Materials::Standard::Nodes;
-
-			const FString MultiplierNodeName = InputName + TEXT("Multiply");
-			UInterchangeShaderNode* MultiplierNode = UInterchangeShaderNode::Create(&BaseNodeContainer, MultiplierNodeName, ShaderGraphNode->GetUniqueID());
-			MultiplierNode->SetCustomShaderType(Multiply::Name.ToString());
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::A.ToString(), TextureSampleShaderNode->GetUniqueID());
-
-			const FString WeightNodeName = InputName + TEXT("MapWeight");
-			UInterchangeShaderNode* WeightNode = UInterchangeShaderNode::Create(&BaseNodeContainer, WeightNodeName, MultiplierNode->GetUniqueID());
-			WeightNode->SetCustomShaderType(ScalarParameter::Name.ToString());
-
-			const float WeightValue = 1.0f;
-			WeightNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), WeightValue);
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::B.ToString(), WeightNode->GetUniqueID());
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::A.ToString(), TextureSampleShaderNode->GetUniqueID());
-
 			const FString InputNameLabel = InputName + TEXT("Map");
-			TextureSampleShaderNode->SetDisplayLabel(InputNameLabel);
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, InputName, MultiplierNode->GetUniqueID());
+			return MaterialInstanceNode->AddTextureParameterValue(InputNameLabel, TextureNode->GetUniqueID());
 		}
 		else if (IsColorInitialized(Color))
 		{
-			UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupVectorParameter(BaseNodeContainer, ShaderGraphNode, InputName, FLinearColor(Color));
-		}
-		else
-		{
-			return false;
-		}
-		return true;
-	}
-
-	static UInterchangeShaderNode* MakeTexturedWeighted(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, FString MapName, const float& Weight, UInterchangeShaderNode* TextureSampleShaderNode) 
-	{
-		if (!TextureSampleShaderNode)
-		{
-			return nullptr;
+			return MaterialInstanceNode->AddVectorParameterValue(InputName, Color);
 		}
 
-		using namespace UE::Interchange::Materials::Standard::Nodes;
-
-		const FString MultiplierNodeName = MapName + TEXT("Multiply");
-		UInterchangeShaderNode* MultiplierNode = UInterchangeShaderNode::Create(&BaseNodeContainer, MultiplierNodeName, ShaderGraphNode->GetUniqueID());
-		MultiplierNode->SetCustomShaderType(Multiply::Name.ToString());
-
-		UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::A.ToString(), TextureSampleShaderNode->GetUniqueID());
-
-		const FString WeightNodeName = MapName + TEXT("MapWeight");
-		UInterchangeShaderNode* WeightNode = UInterchangeShaderNode::Create(&BaseNodeContainer, WeightNodeName, MultiplierNode->GetUniqueID());
-		WeightNode->SetCustomShaderType(ScalarParameter::Name.ToString());
-
-		const float WeightValue = IsScalarInitialized(Weight) ? Weight : 1.0f;
-		WeightNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(ScalarParameter::Attributes::DefaultValue.ToString()), WeightValue);
-
-		UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::B.ToString(), WeightNode->GetUniqueID());
-
-		return MultiplierNode;
-	}
-
-	static bool AddTexturedWeightedInput(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, const FString& InputName, const float& Weight, UInterchangeShaderNode* TextureSampleShader) 
-	{
-		if (UInterchangeShaderNode* TextureSampleWeighted = MakeTexturedWeighted(BaseNodeContainer, ShaderGraphNode, InputName, Weight, TextureSampleShader))
-		{
-			TextureSampleWeighted->SetDisplayLabel(InputName);
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, InputName, TextureSampleWeighted->GetUniqueID());
-		}
-		else if (IsScalarInitialized(Weight))
-		{
-			UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, InputName, Weight);
-		}
-		else
-		{
-			return false;
-		}
-		return true;
+		return false;
 	}
 
 	// multiply texture by scalar, handling cases when any of the arguments is missing
-	static bool AddTexturedWeightedInput(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeShaderGraphNode* ShaderGraphNode, const FString& InputType, const float& Weight, const FObjData::FTextureParameter& TexturePath) 
+	static bool AddTexturedWeightedInput(UInterchangeBaseNodeContainer& BaseNodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, const FString& InputName, const float& Weight, const FObjData::FTextureParameter& TexturePath) 
 	{
-		UInterchangeShaderNode* TextureSampleShaderNode = CreateMaterialTextureSampleNode(BaseNodeContainer, ShaderGraphNode, TexturePath);
-		
-		return AddTexturedWeightedInput(BaseNodeContainer, ShaderGraphNode, InputType, Weight, TextureSampleShaderNode);
+		bool bResult = false;
+		if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath))
+		{
+			const FString InputNameLabel = InputName + TEXT("MapWeight");
+			bResult |= MaterialInstanceNode->AddTextureParameterValue(InputNameLabel, TextureNode->GetUniqueID());
+
+			const float WeightValue = IsScalarInitialized(Weight) ? Weight : 1.0f;
+            bResult |= MaterialInstanceNode->AddScalarParameterValue(InputName, Weight);
+		}
+		else if (IsScalarInitialized(Weight))
+		{
+			bResult |= MaterialInstanceNode->AddScalarParameterValue(InputName, Weight);
+		}
+
+		return bResult;
 	}
 
-	static bool HandlePbrAttributes(UInterchangeBaseNodeContainer& BaseNodeContainer, const FObjData::FMaterialData& MaterialData, UInterchangeShaderGraphNode* ShaderGraphNode)
+	static bool HandlePbrAttributes(UInterchangeBaseNodeContainer& BaseNodeContainer, const FObjData::FMaterialData& MaterialData, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
 	{
 		bool bPbr = !MaterialData.RoughnessTexture.IsEmpty() || IsScalarInitialized(MaterialData.Roughness)
-		         || !MaterialData.MetallicTexture.IsEmpty()  || IsScalarInitialized(MaterialData.Metallic);
+		         || !MaterialData.MetallicTexture.IsEmpty()  || IsScalarInitialized(MaterialData.Metallic)
+				 || IsScalarInitialized(MaterialData.ClearCoatThickness)
+			     || IsScalarInitialized(MaterialData.Anisotropy);
 
 		if (!bPbr)
 		{
 			return false;
 		}
 
-		AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, Materials::PBRMR::Parameters::BaseColor.ToString(), MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
-		AddTexturedWeightedInput(BaseNodeContainer, ShaderGraphNode, Materials::PBRMR::Parameters::Metallic.ToString(), MaterialData.Metallic, MaterialData.MetallicTexture);
+		AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, Materials::PBRMR::Parameters::BaseColor.ToString(), MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
+		AddTexturedWeightedInput(BaseNodeContainer, MaterialInstanceNode, Materials::PBRMR::Parameters::Metallic.ToString(), MaterialData.Metallic, MaterialData.MetallicTexture);
 
 		const float SpecularValue = (MaterialData.SpecularColor.X + MaterialData.SpecularColor.Y + MaterialData.SpecularColor.Z) / 3;
-		AddTexturedWeightedInput(BaseNodeContainer, ShaderGraphNode, Materials::PBRMR::Parameters::Specular.ToString(), SpecularValue, MaterialData.SpecularTexture);
+		AddTexturedWeightedInput(BaseNodeContainer, MaterialInstanceNode, Materials::PBRMR::Parameters::Specular.ToString(), SpecularValue, MaterialData.SpecularTexture);
 
 		// Roughness (Glossiness, Shininess, Specular Power/Exponent in non-PBR terms)
-		AddTexturedWeightedInput(BaseNodeContainer, ShaderGraphNode, Materials::PBRMR::Parameters::Roughness.ToString(), MaterialData.Roughness, MaterialData.RoughnessTexture);
+		AddTexturedWeightedInput(BaseNodeContainer, MaterialInstanceNode, Materials::PBRMR::Parameters::Roughness.ToString(), MaterialData.Roughness, MaterialData.RoughnessTexture);
 
 		if (IsScalarInitialized(MaterialData.ClearCoatThickness) && !FMath::IsNearlyZero(MaterialData.ClearCoatThickness))
 		{
-			UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, Materials::ClearCoat::Parameters::ClearCoat.ToString(), MaterialData.ClearCoatThickness);
+			MaterialInstanceNode->AddScalarParameterValue(Materials::ClearCoat::Parameters::ClearCoat.ToString(), MaterialData.ClearCoatThickness);
 
 			if (IsScalarInitialized(MaterialData.ClearCoatRoughness))
 			{
-				UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, Materials::ClearCoat::Parameters::ClearCoatRoughness.ToString(), MaterialData.ClearCoatRoughness);
+				MaterialInstanceNode->AddScalarParameterValue(Materials::ClearCoat::Parameters::ClearCoatRoughness.ToString(), MaterialData.ClearCoatRoughness);
 			}
 		}
 
 		if (IsScalarInitialized(MaterialData.Anisotropy)  && !FMath::IsNearlyZero(MaterialData.Anisotropy))
 		{
-			UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, Materials::PBRMR::Parameters::Anisotropy.ToString(), MaterialData.Anisotropy);
+			MaterialInstanceNode->AddScalarParameterValue(Materials::PBRMR::Parameters::Anisotropy.ToString(), MaterialData.Anisotropy);
 		}
 
 		return true;
@@ -1347,8 +1273,8 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			for (const FObjData::FFaceGroupData& FaceGroup : Group.Value.FaceGroups)
 			{
 				if (!FaceGroup.MaterialName.IsEmpty())
-				{
-					const FString MaterialDependencyUid = UInterchangeShaderGraphNode::MakeNodeUid(MakeShaderGraphNodeName(FaceGroup.MaterialName));
+				{					
+					const FString MaterialDependencyUid = UInterchangeMaterialInstanceNode::MakeNodeUid(MakeMaterialInstanceNodeName(FaceGroup.MaterialName), TEXT(""));
 					MeshNode->SetSlotMaterialDependencyUid(FaceGroup.MaterialName, MaterialDependencyUid);
 				}
 			}
@@ -1359,10 +1285,14 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 		{
 			const FString& MaterialName = Material.Key;
 			const FObjData::FMaterialData& MaterialData = Material.Value;
-			FString NodeUid = UInterchangeShaderGraphNode::MakeNodeUid(MakeShaderGraphNodeName(MaterialName));
+			FString NodeUid = UInterchangeMaterialInstanceNode::MakeNodeUid(MakeMaterialInstanceNodeName(MaterialName), TEXT(""));
 
-			UInterchangeShaderGraphNode * ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&BaseNodeContainer);
-			BaseNodeContainer.SetupNode(ShaderGraphNode, NodeUid, MaterialName, EInterchangeNodeContainerType::TranslatedAsset);
+			UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&BaseNodeContainer);
+			MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PBRSurfaceMaterial_MR.PBRSurfaceMaterial_MR"));
+			BaseNodeContainer.SetupNode(MaterialInstanceNode, NodeUid, MaterialName, EInterchangeNodeContainerType::TranslatedAsset);
+
+			bool bPBR = true;
+			bool bOpacity = false;
 
 			bool bUnlit = false;
 			bool bSpecular = true;
@@ -1371,8 +1301,9 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			bool bTransmission = false;
 			bool bRefraction = false;
 
-			if (!HandlePbrAttributes(BaseNodeContainer, MaterialData, ShaderGraphNode))
+			if (!HandlePbrAttributes(BaseNodeContainer, MaterialData, MaterialInstanceNode))
 			{
+				bPBR = false;
 				// It's not a Pbr material - in this case parse the illumination model
 
 				// What is relevant to us about the illumination model in OBJ spec
@@ -1444,50 +1375,40 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 
 				if(bUnlit)
 				{
-					AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, Materials::Unlit::Parameters::UnlitColor.ToString(), MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
+					MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/UnlitMaterial.UnlitMaterial"));
+					AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, Materials::Unlit::Parameters::UnlitColor.ToString(), MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
 				}
 				else
 				{
-					AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, Materials::Phong::Parameters::DiffuseColor.ToString(), (MaterialData.DiffuseColor.GetMin() < 0) ? FVector3f(0.8f, 0.8f, 0.8f) : MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
+					MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceMaterial.PhongSurfaceMaterial"));
+					AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, Materials::Phong::Parameters::DiffuseColor.ToString(), (MaterialData.DiffuseColor.GetMin() < 0) ? FVector3f(0.8f, 0.8f, 0.8f) : MaterialData.DiffuseColor, MaterialData.DiffuseTexture);
 
 					if (bSpecular)
 					{
-						AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, Materials::Phong::Parameters::SpecularColor.ToString(), MaterialData.SpecularColor, MaterialData.SpecularTexture);
+						AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, Materials::Phong::Parameters::SpecularColor.ToString(), MaterialData.SpecularColor, MaterialData.SpecularTexture);
 
 						// OBJ Specular Exponent('Ns') is in range 0 to 1000(for sharpest highlight) and Interchange Shininess is up to 100
 						const float SpecularExponentToShininessFactor = 0.1f;
 						const FString ShininessParameterName = Materials::Phong::Parameters::Shininess.ToString();
-						if (UInterchangeShaderNode* SpecularExponentTextureSampleShader = CreateMaterialTextureSampleNode(BaseNodeContainer, ShaderGraphNode, MaterialData.SpecularExponentTexture))
+						if (const UInterchangeTexture2DNode* SpecularExponentTextureNode= CreateTexture2DNode(BaseNodeContainer, MaterialData.SpecularExponentTexture))
 						{
 							using namespace UE::Interchange::Materials::Standard::Nodes;
 
 							float SpecularExponentScale = (IsScalarInitialized(MaterialData.SpecularExponent) ? MaterialData.SpecularExponent : 1.0f) * SpecularExponentToShininessFactor;
-
-							const FString MultiplierNodeName = ShininessParameterName + TEXT("_Multiply");
-							UInterchangeShaderNode* MultiplierNode = UInterchangeShaderNode::Create(&BaseNodeContainer, MultiplierNodeName, ShaderGraphNode->GetUniqueID());
-							MultiplierNode->SetCustomShaderType(Multiply::Name.ToString());
-
-							UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(MultiplierNode, Multiply::Inputs::A.ToString(), SpecularExponentTextureSampleShader->GetUniqueID());
-							MultiplierNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey( Multiply::Inputs::B.ToString() ), SpecularExponentScale);
-
-							UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, ShininessParameterName, MultiplierNode->GetUniqueID());
+							MaterialInstanceNode->AddTextureParameterValue(ShininessParameterName + TEXT("Map"), SpecularExponentTextureNode->GetUniqueID());
+							MaterialInstanceNode->AddScalarParameterValue(ShininessParameterName, SpecularExponentScale);
 						}
 						else if (IsScalarInitialized(MaterialData.SpecularExponent))
 						{
-							UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, ShininessParameterName, MaterialData.SpecularExponent);
+							MaterialInstanceNode->AddScalarParameterValue(ShininessParameterName, MaterialData.SpecularExponent);
 						}
 					}
 
 					const FString AmbientColorPropertyName = Materials::Phong::Parameters::AmbientColor.ToString();
-					if (bReflectionMetal)
-					{
-						// Set ambient to white as it drives the metallic parameter of UE Pbr material.
-						UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupVectorParameter(BaseNodeContainer, ShaderGraphNode, AmbientColorPropertyName, FLinearColor::White);
-					}
-					else
+					if (!bReflectionMetal)
 					{
 						const FVector3f AmbientColor = MaterialData.AmbientColor.GetMin() < 0.f ? FVector3f(0.8f, 0.8f, 0.8f) : MaterialData.AmbientColor;
-						AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, AmbientColorPropertyName, AmbientColor, MaterialData.AmbientTexture);
+						AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, AmbientColorPropertyName, AmbientColor, MaterialData.AmbientTexture);
 					}
 				}
 			}
@@ -1499,24 +1420,33 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 				const FString OpacityInputName = Materials::Common::Parameters::Opacity.ToString();
 
 				// Transparency texture replaces Transparency scalar
-				if (UInterchangeShaderNode* TransparencySample = CreateMaterialTextureSampleNode(BaseNodeContainer, ShaderGraphNode, MaterialData.TransparencyTexture))
+                if (const UInterchangeTexture2DNode* TransparencyTextureNode = CreateTexture2DNode(BaseNodeContainer, MaterialData.TransparencyTexture))
 				{
-					// Invert transparency to get Opacity
-					const FString OneMinusNodeName = OpacityInputName + TEXT("OneMinus");
-					UInterchangeShaderNode* OneMinusNode = UInterchangeShaderNode::Create( &BaseNodeContainer, OneMinusNodeName, ShaderGraphNode->GetUniqueID() );
-					OneMinusNode->SetCustomShaderType(Materials::Standard::Nodes::OneMinus::Name.ToString());
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(OneMinusNode, Materials::Standard::Nodes::OneMinus::Inputs::Input.ToString(), TransparencySample->GetUniqueID());
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, OpacityInputName, OneMinusNode->GetUniqueID());
+					bOpacity = true;
+                    MaterialInstanceNode->AddTextureParameterValue(OpacityInputName + TEXT("Map"), TransparencyTextureNode->GetUniqueID());
 				}
 				// Opacity texture is weighted by scalar opacity("d")
-				else if (!AddTexturedWeightedInput(BaseNodeContainer, ShaderGraphNode, OpacityInputName, MaterialData.Opacity, MaterialData.OpacityTexture))
+				else if (!AddTexturedWeightedInput(BaseNodeContainer, MaterialInstanceNode, OpacityInputName, MaterialData.Opacity, MaterialData.OpacityTexture))
 				{
 					// When no textures are present compute opacity value depending on which is defined - opacity or transparency
 					// OBJ has two ways to define Opacity/Transparency - "d"(for opacity) and "Tr"(for "inverse opacity" - transparency)
 					float OpacityScalar = IsScalarInitialized(MaterialData.Opacity) ? MaterialData.Opacity : (IsScalarInitialized(MaterialData.Transparency) ? 1.f - MaterialData.Transparency : -1.f);
 					if (IsScalarInitialized(OpacityScalar))
 					{
-						UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, OpacityInputName, OpacityScalar);
+						bOpacity = true;
+						MaterialInstanceNode->AddScalarParameterValue(OpacityInputName, OpacityScalar);
+					}
+				}
+
+				if (bOpacity)
+				{
+					if (bPBR)
+					{
+						MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/ThinTranslucentMaterial_MR.ThinTranslucentMaterial_MR"));
+					}
+					else
+					{
+						MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/PhongSurfaceTranslucentMaterial.PhongSurfaceTranslucentMaterial"));
 					}
 				}
 			}
@@ -1527,7 +1457,7 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			}
 
 			// Emissive
-			AddTexturedColoredInput(BaseNodeContainer, ShaderGraphNode, Materials::Common::Parameters::EmissiveColor.ToString(), MaterialData.EmissiveColor, MaterialData.EmissiveTexture);
+			AddTexturedColoredInput(BaseNodeContainer, MaterialInstanceNode, Materials::Common::Parameters::EmissiveColor.ToString(), MaterialData.EmissiveColor, MaterialData.EmissiveTexture);
 				
 			// Ior
 			if (IsScalarInitialized(MaterialData.IndexOfRefraction) || bRefraction)
@@ -1535,42 +1465,33 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 				const float DefaultIndexOfRefraction = 1.52f;  // Use glass index of refraction by default
 				const float IndexOfRefraction = IsScalarInitialized(MaterialData.IndexOfRefraction) ? MaterialData.IndexOfRefraction : DefaultIndexOfRefraction;
 				const FString ParameterName = Materials::Common::Parameters::IndexOfRefraction.ToString();
-				UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupScalarParameter(BaseNodeContainer, ShaderGraphNode, ParameterName, IndexOfRefraction);
+				MaterialInstanceNode->AddScalarParameterValue(ParameterName, IndexOfRefraction);
 			}
 
 			if ((IsColorInitialized(MaterialData.TransmissionFilter) && !(MaterialData.TransmissionFilter - FVector3f::One()).IsNearlyZero()) || bTransmission)
 			{
 				FLinearColor TransmissionColor = IsColorInitialized(MaterialData.TransmissionFilter) ? MaterialData.TransmissionFilter : FLinearColor::White;
 				const FString ParameterName = Materials::ThinTranslucent::Parameters::TransmissionColor.ToString();
-				UE::Interchange::Materials::Private::FMaterialNodesHelper::SetupVectorParameter(BaseNodeContainer, ShaderGraphNode, ParameterName, TransmissionColor);
+				MaterialInstanceNode->AddVectorParameterValue(ParameterName, TransmissionColor);
 			}
 
 			// Normal/bump
-			if (UInterchangeShaderNode* NormalmapTextureSampleShader = CreateMaterialTextureSampleNode(BaseNodeContainer, ShaderGraphNode, MaterialData.NormalmapTexture))
+			if (const UInterchangeTexture2DNode* NormalmapTextureNode = CreateTexture2DNode(BaseNodeContainer, MaterialData.NormalmapTexture))
 			{
-				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, Materials::Common::Parameters::Normal.ToString(), NormalmapTextureSampleShader->GetUniqueID());
+				MaterialInstanceNode->AddTextureParameterValue(Materials::Common::Parameters::Normal.ToString() + TEXT("Map"), NormalmapTextureNode->GetUniqueID());
 			}
-			if (!MaterialData.BumpmapTexture.IsEmpty())
+			else if (!MaterialData.BumpmapTexture.IsEmpty())
 			{
 				using namespace Materials::Standard::Nodes;
 
 				FString TexturePath = MaterialData.BumpmapTexture.Path;
 				FString TextureName = MakeTextureNodeName(FPaths::GetBaseFilename(TexturePath));
 
-				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath, TextureName))
+				if (const UInterchangeTexture2DNode* BumpmapTextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath, TextureName))
 				{
-					// NormalFromHeightmap needs TextureObject(not just a sample as it takes multiple samples from it)
-					UInterchangeShaderNode* TextureObjectNode = UInterchangeShaderNode::Create(&BaseNodeContainer, TextureName, ShaderGraphNode->GetUniqueID());
-					TextureObjectNode->SetCustomShaderType(TextureObject::Name.ToString());
-					TextureObjectNode->AddStringAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureObject::Inputs::Texture.ToString()), TextureNode->GetUniqueID());
-
-					UInterchangeShaderNode* HeightMapNode = UInterchangeShaderNode::Create( &BaseNodeContainer, NormalFromHeightMap::Name.ToString(), ShaderGraphNode->GetUniqueID() );
-					HeightMapNode->SetCustomShaderType(NormalFromHeightMap::Name.ToString());
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightMapNode, NormalFromHeightMap::Inputs::HeightMap.ToString(), TextureObjectNode->GetUniqueID());
-					HeightMapNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(NormalFromHeightMap::Inputs::Intensity.ToString()), MaterialData.BumpmapTexture.BumpMultiplier);
-
-					UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, Materials::Common::Parameters::Normal.ToString(), HeightMapNode->GetUniqueID());
+					MaterialInstanceNode->AddTextureParameterValue(Materials::Common::Parameters::Normal.ToString() + TEXT("Map"), BumpmapTextureNode->GetUniqueID());
+					MaterialInstanceNode->AddScalarParameterValue(TEXT("NormalMapWeight"), MaterialData.BumpmapTexture.BumpMultiplier);
+					MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasBump"), true);
 				}
 			}
 		}
