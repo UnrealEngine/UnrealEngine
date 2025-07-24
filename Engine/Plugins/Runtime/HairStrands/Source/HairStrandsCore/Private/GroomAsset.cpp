@@ -2486,7 +2486,7 @@ void UGroomAsset::CommitHairDescription(FHairDescription&& InHairDescription, EH
 	HairDescriptionBulkData[HairDescriptionType]->SaveHairDescription(*CachedHairDescription[HairDescriptionType]);
 }
 
-const FHairDescriptionGroups& UGroomAsset::GetHairDescriptionGroups()
+const FHairDescriptionGroups& UGroomAsset::GetHairDescriptionGroups() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGroomAsset::GetHairDescriptionGroups);
 
@@ -3832,7 +3832,7 @@ bool UGroomAsset::IsMaterialUsed(int32 MaterialIndex) const
 bool UGroomAsset::GetHairStrandsDatas(
 	const int32 GroupIndex,
 	FHairStrandsDatas& OutStrandsData,
-	FHairStrandsDatas& OutGuidesData)
+	FHairStrandsDatas& OutGuidesData) const
 {
 	if (!CanRebuildFromDescription())
 	{
