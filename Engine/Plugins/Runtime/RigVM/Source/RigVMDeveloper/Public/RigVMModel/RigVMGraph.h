@@ -185,8 +185,8 @@ public:
 	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
    	UE_API bool AreSectionsEnabled() const;
-	UE_API const TArray<FRigVMGraphSection>& GetSelectedSections() const { return SelectedSections; }
-	UE_API const TArray<FRigVMGraphSection>& GetSectionsMatchingTheSelection() const { return SectionsMatchingTheSelection; }
+	const TArray<FRigVMGraphSection>& GetSelectedSections() const { return SelectedSections; }
+	const TArray<FRigVMGraphSection>& GetSectionsMatchingTheSelection() const { return SectionsMatchingTheSelection; }
 	UE_API TArray<FRigVMGraphSection> GetMatchingSections(const FRigVMGraphSection& InSection) const;
 	UE_API void UpdateSections(bool bForce = false);
 
