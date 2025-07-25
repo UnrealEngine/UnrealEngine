@@ -427,6 +427,10 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 		Reset();
 	}
 
+	// FStoreBuilder is a serialized tag builder which will allow us to store the asset tags much more efficiently.
+	TArray<TPair<FAssetData*, FixedTagPrivate::FPartialMapHandle>> AssetsToUpdate;
+	FixedTagPrivate::FStoreBuilder Builder(FAssetRegistryWriterOptions(Options).Tags);
+	
 	for (const FAssetData* AssetDataPtr : AssetDataMap)
 	{
 		if (AssetDataPtr == nullptr)
@@ -490,11 +494,19 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 			{
 				OutAppendResult->AddedAssets.Add(NewData);
 			}
+
+			AssetsToUpdate.Add(TPair<FAssetData*, FixedTagPrivate::FPartialMapHandle>(NewData, Builder.AddTagMap(NewData->TagsAndValues)));
 		}
+	}
+	// Construct the optimized tag data then set the handle map back to the assets we need to update
+	TRefCountPtr<const FixedTagPrivate::FStore> FixedStore = FixedTagPrivate::InitializeFromBuilder(Builder);
+	for (TPair<FAssetData*, FixedTagPrivate::FPartialMapHandle>& AssetToHandle : AssetsToUpdate)
+	{
+		FixedTagPrivate::FMapHandle FixedMapHandle = AssetToHandle.Value.MakeFullHandle(FixedStore->Index);
+		AssetToHandle.Key->TagsAndValues = FAssetDataTagMapSharedView(FixedMapHandle);
 	}
 
 	TSet<FAssetIdentifier> ScriptPackages;
-
 	if (InInitializationMode != EInitializationMode::OnlyUpdateExisting)
 	{
 		for (const TPair<FName, FAssetPackageData*>& Pair : AssetPackageDataMap)

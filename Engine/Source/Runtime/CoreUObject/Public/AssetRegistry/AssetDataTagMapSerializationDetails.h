@@ -285,4 +285,7 @@ namespace FixedTagPrivate
 		TOptional<ELoadOrder> Order;
 	};
 
+	// Initializes a managed FStore from an unfinalized builder.
+	COREUOBJECT_API TRefCountPtr<const FStore> InitializeFromBuilder(FStoreBuilder& InBuilder);
+
 } // end namespace FixedTagPrivate

@@ -11,6 +11,7 @@
 #include "Misc/ScopeLock.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include <limits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAssetDataTags, Log, All);
@@ -1384,6 +1385,18 @@ namespace FixedTagPrivate
 		}
 
 		return TRefCountPtr<const FStore>();
+	}
+
+	TRefCountPtr<const FStore> InitializeFromBuilder(FStoreBuilder& InBuilder)
+	{
+		TArray<uint8> Data;
+		FMemoryWriter MemoryWriter(Data, true);
+		FStoreData StoreData = InBuilder.Finalize();
+
+		SaveStore(StoreData, MemoryWriter);
+
+		FMemoryReader MemoryReader(Data, true);
+		return LoadStore(MemoryReader);
 	}
 
 } // end namespace FixedTagPrivate
