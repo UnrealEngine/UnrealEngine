@@ -286,10 +286,9 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		}
 
 		// Spatially loaded
-		const bool bIsSpatiallyLoadedHLOD = !RuntimeGrid.IsNone();
-		if (HLODActor->GetIsSpatiallyLoaded() != bIsSpatiallyLoadedHLOD)
+		if (HLODActor->GetIsSpatiallyLoaded() != HLODLayer->IsSpatiallyLoaded())
 		{
-			HLODActor->SetIsSpatiallyLoaded(bIsSpatiallyLoadedHLOD);
+			HLODActor->SetIsSpatiallyLoaded(HLODLayer->IsSpatiallyLoaded());
 			DirtyReason = TEXT("SpatiallyLoaded");
 		}
 
@@ -308,7 +307,7 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		}
 
 		// Parent HLOD layer
-		UHLODLayer* ParentHLODLayer = bIsSpatiallyLoadedHLOD ? HLODLayer->GetParentLayer() : nullptr;
+		UHLODLayer* ParentHLODLayer = HLODLayer->GetParentLayer();
 		if (HLODActor->GetHLODLayer() != ParentHLODLayer)
 		{
 			HLODActor->SetHLODLayer(ParentHLODLayer);
@@ -860,7 +859,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 						if (StaticMesh->GetPackage() == HLODBuildContext.AssetsOuter)
 						{
 							// Set up ray tracing far fields for always loaded HLODs
-							if (!InHLODActor->GetIsSpatiallyLoaded() && StaticMesh->bSupportRayTracing)
+							if (!HLODLayer->IsSpatiallyLoaded() && StaticMesh->bSupportRayTracing)
 							{
 								StaticMeshComponent->bRayTracingFarField = true;
 							}

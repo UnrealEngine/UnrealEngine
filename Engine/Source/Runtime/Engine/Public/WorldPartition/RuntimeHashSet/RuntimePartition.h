@@ -16,7 +16,7 @@ enum class ERuntimePartitionCellBoundsMethod : uint8
 	UseMinContentCellBounds
 };
 
-UCLASS(MinimalAPI, Abstract, EditInlineNew, CollapseCategories)
+UCLASS(MinimalAPI, Abstract, CollapseCategories)
 class URuntimePartition : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -86,22 +86,22 @@ public:
 	UPROPERTY()
 	FName Name;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 3, EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
 	bool bBlockOnSlowStreaming = false;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 3, EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
 	bool bClientOnlyVisible;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 3, EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
 	int32 Priority;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 3, EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "HLODIndex == INDEX_NONE", EditConditionHides, HideEditConditionToggle))
 	ERuntimePartitionCellBoundsMethod BoundsMethod;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 0))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	int32 LoadingRange;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayPriority = 10, DisplayName="Debug - Grid Color"))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	FLinearColor DebugColor;
 
 	UPROPERTY()

@@ -21,10 +21,6 @@ namespace UE::EditorOptional
 
 	COREUOBJECT_API UObject* CreateEditorOptionalObject(TNotNull<UObject*> MainObject, TNotNull<const UClass*> EditorOptionalClass, const TCHAR* OverrideName = nullptr);
 
-	// Deletes any invalid EditorOnlyData object with specified name that isn't the one assigned to specified interface.
-	// Returns whether the MI's EditorOnlyData was renamed.
-	COREUOBJECT_API bool SafeRenameEditorOnlyData(TNotNull<UObject*> MainObject, UObject* EditorOnlyCurrent, TNotNull<const UClass*> EditorOptionalClass, const FString& EditorOnlyDataName, bool bLogMessageIfRenamed);
-
 	template<typename EditorOptionalClass>
 	EditorOptionalClass* CreateEditorOptionalObject(TNotNull<UObject*> MainObject)
 	{

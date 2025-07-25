@@ -48,21 +48,10 @@ UWorldPartitionRuntimeHashSet* UWorldPartitionRuntimeHashSet::CreateFrom(const U
 					while (HLODLayer)
 					{
 						const FName GridName = ActorDescView.GetRuntimeGrid().IsNone() ? SpatialHash->Grids[0].GridName : ActorDescView.GetRuntimeGrid();
-
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						const FName HLODGridName = HLODLayer->GetRuntimeGrid(HLODIndex);
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-						if (!HLODGridName.IsNone())
-						{
-							GridHLODLayersMap.FindOrAdd(GridName).FindOrAdd(HLODGridName).Add(HLODLayer);
-							HLODLayer = HLODLayer->GetParentLayer();
-							HLODIndex++;
-						}
-						else
-						{
-							HLODLayer = nullptr;
-						}
+						GridHLODLayersMap.FindOrAdd(GridName).FindOrAdd(HLODGridName).Add(HLODLayer);
+						HLODLayer = HLODLayer->GetParentLayer();
+						HLODIndex++;
 					}
 				}
 			});
@@ -95,18 +84,23 @@ UWorldPartitionRuntimeHashSet* UWorldPartitionRuntimeHashSet::CreateFrom(const U
 					FRuntimePartitionHLODSetup& HLODSetup = RuntimePartitionDesc.HLODSetups.AddDefaulted_GetRef();
 
 					HLODSetup.Name = HLODGridName;
+					HLODSetup.bIsSpatiallyLoaded = !HLODGridName.IsNone();
 					HLODSetup.HLODLayers = HLODLayers.Array();
 
-					URuntimePartitionLHGrid* HLODLHGrid = NewObject<URuntimePartitionLHGrid>(HashSet, NAME_None);
-
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					HLODLHGrid->CellSize = HLODSetup.HLODLayers[0]->GetCellSize();
-					HLODLHGrid->LoadingRange = HLODSetup.HLODLayers[0]->GetLoadingRange();
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-					HLODLHGrid->Origin = bUseAlignedGridLevels ? FVector::ZeroVector : FVector(HLODLHGrid->CellSize * -0.5f);
-					HLODLHGrid->bIs2D = true;
-					HLODSetup.PartitionLayer = HLODLHGrid;
+					if (HLODSetup.bIsSpatiallyLoaded)
+					{
+						URuntimePartitionLHGrid* HLODLHGrid = NewObject<URuntimePartitionLHGrid>(HashSet, NAME_None);
+						HLODLHGrid->CellSize = HLODSetup.HLODLayers[0]->GetCellSize();
+						HLODLHGrid->Origin = bUseAlignedGridLevels ? FVector::ZeroVector : FVector(HLODLHGrid->CellSize * -0.5f);
+						HLODLHGrid->bIs2D = true;
+						HLODLHGrid->LoadingRange = HLODSetup.HLODLayers[0]->GetLoadingRange();
+						HLODSetup.PartitionLayer = HLODLHGrid;
+					}
+					else
+					{
+						HLODSetup.PartitionLayer = NewObject<URuntimePartitionPersistent>(HashSet, NAME_None);
+						HLODSetup.PartitionLayer->LoadingRange = 0;
+					}
 
 					HLODSetup.PartitionLayer->Name = HLODSetup.Name;
 					HLODSetup.PartitionLayer->bBlockOnSlowStreaming = false;

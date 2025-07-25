@@ -1476,11 +1476,6 @@ UWorldPartitionRuntimeSpatialHash* UWorldPartitionRuntimeSpatialHash::CreateFrom
 	return SpatialHash;
 }
 
-FString UWorldPartitionRuntimeSpatialHash::GetHLODGridName(uint32 InLODLevel, int32 InCellSize, double InLoadingRange)
-{
-	return FString::Format(TEXT("HLOD{0}_{1}m_{2}m"), { InLODLevel, int32(InCellSize * 0.01f), int32(InLoadingRange * 0.01f) });
-}
-
 FString UWorldPartitionRuntimeSpatialHash::GetCellNameString(UWorld* InOuterWorld, FName InGridName, const FGridCellCoord& InCellGlobalCoord, const FDataLayersID& InDataLayerID, const FGuid& InContentBundleID, FString* OutInstanceSuffix)
 {
 	FString WorldName = FPackageName::GetShortName(InOuterWorld->GetPackage());

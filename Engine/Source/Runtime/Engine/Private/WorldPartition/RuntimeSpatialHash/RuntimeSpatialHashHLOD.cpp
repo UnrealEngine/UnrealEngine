@@ -215,16 +215,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				CreationParams.CellGuid = CellGuid;
 				CreationParams.CellName = CellName;
 				CreationParams.CellBounds = CellBounds;
-				CreationParams.GetRuntimeGrid = [HLODLevel](const UHLODLayer* HLODLayer) 
-				{ 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					bool bIsSpatiallyLoaded = HLODLayer->IsSpatiallyLoaded();
-					int32 CellSize = HLODLayer->GetCellSize();
-					double LoadingRange = HLODLayer->GetLoadingRange();
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-					return !bIsSpatiallyLoaded ? NAME_None : FName(UWorldPartitionRuntimeSpatialHash::GetHLODGridName(HLODLevel, CellSize, LoadingRange));
-				};
+				CreationParams.GetRuntimeGrid = [HLODLevel](const UHLODLayer* HLODLayer) { return HLODLayer->GetRuntimeGrid(HLODLevel); };
 				CreationParams.HLODLevel = HLODLevel;
 				CreationParams.MinVisibleDistance = RuntimeGrid.LoadingRange;
 				CreationParams.ContentBundleGuid = GridCellDataChunk.GetContentBundleID();
@@ -334,23 +325,18 @@ static TMap<FName, FSpatialHashRuntimeGrid> CreateHLODGrids(TMap<UHLODLayer*, in
 	for (const TPair<UHLODLayer*, int32>& HLODLayerLevel : InHLODLayersLevel)
 	{
 		UHLODLayer* HLODLayer = HLODLayerLevel.Key;
-		const int32 HLODLevel = HLODLayerLevel.Value;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const bool bIsSpatiallyLoaded = HLODLayer->IsSpatiallyLoaded();
-		const FName GridName = HLODLayer->GetRuntimeGrid(HLODLayerLevel.Value);
-		const int32 CellSize = HLODLayer->GetCellSize();
-		const double LoadingRange = HLODLayer->GetLoadingRange();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// No need to create a runtime grid if the HLOD layer is set to be non spatially loaded
-		if (bIsSpatiallyLoaded)
+		if (HLODLayer->IsSpatiallyLoaded())
 		{
+			int32 HLODLevel = HLODLayerLevel.Value;
+			FName GridName = HLODLayer->GetRuntimeGrid(HLODLevel);
+
 			FSpatialHashRuntimeGrid& HLODGrid = HLODGrids.FindOrAdd(GridName);
 			if (HLODGrid.GridName.IsNone())
 			{
-				HLODGrid.CellSize = CellSize;
-				HLODGrid.LoadingRange = LoadingRange;
+				HLODGrid.CellSize = HLODLayer->GetCellSize();
+				HLODGrid.LoadingRange = HLODLayer->GetLoadingRange();
 				HLODGrid.GridName = GridName;
 				HLODGrid.HLODLayer = HLODLayer;
 				HLODGrid.bClientOnlyVisible = true;

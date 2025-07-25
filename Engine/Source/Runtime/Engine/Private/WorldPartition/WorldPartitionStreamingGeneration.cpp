@@ -1703,8 +1703,7 @@ class FWorldPartitionStreamingGenerator
 			{
 				FContainerCollectionInstanceDescriptor::FPerInstanceData& PerInstanceData = ContainerCollectionInstanceDescriptor.GetPerInstanceData(ActorDescView.GetGuid());
 
-				// Report invalid grid usage by spatially loaded actors
-				if (PerInstanceData.bIsSpatiallyLoaded && !IsValidGrid(PerInstanceData.RuntimeGrid, ActorDescView.GetActorNativeClass()))
+				if (!IsValidGrid(PerInstanceData.RuntimeGrid, ActorDescView.GetActorNativeClass()))
 				{
 					if (PassType == EPassType::ErrorReporting)
 					{
@@ -1718,23 +1717,18 @@ class FWorldPartitionStreamingGenerator
 					NbErrorsDetected++;
 				}
 
-				// If project wants to enforce explicit HLOD Layer Partition assignation
-				// Validate that the HLOD layer + runtime grid combination is expected.
-				if (IWorldPartitionEditorModule::Get().GetRequireExplicitHLODLayerPartitionAssignation())
+				if (ActorDescView.GetIsSpatiallyLoaded() && ActorDescView.GetHLODLayer().IsValid() && !IsValidHLODLayer(PerInstanceData.RuntimeGrid, ActorDescView.GetHLODLayer()))
 				{
-				    if (ActorDescView.GetIsSpatiallyLoaded() && ActorDescView.GetHLODLayer().IsValid() && !IsValidHLODLayer(PerInstanceData.RuntimeGrid, ActorDescView.GetHLODLayer()))
-				    {
-					    if (PassType == EPassType::ErrorReporting)
-					    {
-						    ErrorHandler->OnInvalidHLODLayer(ActorDescView);
-					    }
-					    else
-					    {
-						    ActorDescView.SetForcedNoHLODLayer();
-					    }
+					if (PassType == EPassType::ErrorReporting)
+					{
+						ErrorHandler->OnInvalidHLODLayer(ActorDescView);
+					}
+					else
+					{
+						ActorDescView.SetForcedNoHLODLayer();
+					}
 
-					    NbErrorsDetected++;
-				    }
+					NbErrorsDetected++;
 				}
 
 				if (TSet<FGuid>* FilteredActors = ContainerFilteredActors.Find(ContainerCollectionInstanceDescriptor.ID))

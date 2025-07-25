@@ -50,16 +50,16 @@ public:
 
 private:
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, meta=(DisplayPriority = 0))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	uint32 CellSize = 25600;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, meta=(DisplayPriority = 1, EditCondition="HLODIndex == INDEX_NONE", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, meta=(EditCondition="HLODIndex == INDEX_NONE", EditConditionHides))
 	FVector Origin = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, meta=(DisplayPriority = 1, EditCondition="HLODIndex == INDEX_NONE", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, meta=(EditCondition="HLODIndex == INDEX_NONE", EditConditionHides))
 	bool bIs2D = false;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Transient, SkipSerialization, meta=(DisplayPriority=10, DisplayName = "Debug - Show Grid Preview"))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Transient, SkipSerialization)
 	bool bShowGridPreview = false;
 #endif
 

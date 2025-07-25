@@ -18,7 +18,7 @@ ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODBuilder, Log, All);
 /**
  * Base class for all HLOD Builder settings
  */
-UCLASS(MinimalAPI, DefaultToInstanced)
+UCLASS(MinimalAPI)
 class UHLODBuilderSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
