@@ -542,7 +542,6 @@ namespace UE::NNE::RuntimeBasic
 			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, ((InputHeight + 2 * Padding - KernelSize) / Stride + 1) * ((InputWidth + 2 * Padding - KernelSize) / Stride + 1) * OutChannels, InputHeight * InputWidth * InChannels);
 
 			check(PaddingMode == FModelBuilder::EPaddingMode::Zeros);
-			check((InputHeight + 2 * Padding - KernelSize) % Stride == 0);
 
 #if NNE_RUNTIME_BASIC_ENABLE_ISPC
 			ispc::NNERuntimeBasicCPUOperatorConv2d(

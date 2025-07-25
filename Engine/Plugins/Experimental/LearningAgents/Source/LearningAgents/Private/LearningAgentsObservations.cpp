@@ -1239,7 +1239,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyBool
 	return SpecifyContinuousObservation(Schema, 1, 1.0f, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const FConv1dObservationParams& Conv1dParams, const FName Tag)
 {
 	if (!Schema)
 	{
@@ -1251,52 +1251,52 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv
 		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Object."));
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (InputLength < 1)
+	if (Conv1dParams.InputLength < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InputLength '%i' - must be greater than zero."), InputLength);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InputLength '%i' - must be greater than zero."), Conv1dParams.InputLength);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (InChannels < 1)
+	if (Conv1dParams.InChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), InChannels);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), Conv1dParams.InChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (OutChannels < 1)
+	if (Conv1dParams.OutChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), OutChannels);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), Conv1dParams.OutChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (KernelSize < 1)
+	if (Conv1dParams.KernelSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), KernelSize);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), Conv1dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (Padding < 1)
+	if (Conv1dParams.Padding < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Padding);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Conv1dParams.Padding);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (KernelSize > InputLength + 2 * Padding)
+	if (Conv1dParams.KernelSize > Conv1dParams.InputLength + 2 * Conv1dParams.Padding)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid KernelSize '%i' - Kernel size is too large."), KernelSize);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid KernelSize '%i' - Kernel size is too large."), Conv1dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	return { Schema->ObservationSchema.CreateConv1d(
 	{
 		Element.SchemaElement,
-		InputLength,
-		InChannels,
-		OutChannels,
-		KernelSize,
-		Padding,
-		UE::Learning::Agents::Observation::Private::GetPaddingMode(PaddingMode),
-		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(ActivationFunction)
+		Conv1dParams.InputLength,
+		Conv1dParams.InChannels,
+		Conv1dParams.OutChannels,
+		Conv1dParams.KernelSize,
+		Conv1dParams.Padding,
+		UE::Learning::Agents::Observation::Private::GetPaddingMode(Conv1dParams.PaddingMode),
+		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(Conv1dParams.ActivationFunction)
 	},
 	Tag) };
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputHeight, const int32 InputWidth, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Stride, const int32 Padding, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const FConv2dObservationParams& Conv2dParams, const FName Tag)
 {
 	if (!Schema)
 	{
@@ -1308,54 +1308,54 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv
 		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Object."));
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (InputHeight < 1)
+	if (Conv2dParams.InputHeight < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputHeight '%i' - must be greater than zero."), InputHeight);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputHeight '%i' - must be greater than zero."), Conv2dParams.InputHeight);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (InputWidth < 1)
+	if (Conv2dParams.InputWidth < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputWidth '%i' - must be greater than zero."), InputWidth);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputWidth '%i' - must be greater than zero."), Conv2dParams.InputWidth);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (InChannels < 1)
+	if (Conv2dParams.InChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), InChannels);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), Conv2dParams.InChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (OutChannels < 1)
+	if (Conv2dParams.OutChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), OutChannels);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), Conv2dParams.OutChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (KernelSize < 1)
+	if (Conv2dParams.KernelSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), KernelSize);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), Conv2dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (Stride < 1)
+	if (Conv2dParams.Stride < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Stride '%i' - must be greater than zero."), Stride);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Stride '%i' - must be greater than zero."), Conv2dParams.Stride);
 		return FLearningAgentsObservationSchemaElement();
 	}
-	if (Padding < 0)
+	if (Conv2dParams.Padding < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Padding);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Conv2dParams.Padding);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	return { Schema->ObservationSchema.CreateConv2d(
 	{
 		Element.SchemaElement,
-		InputHeight,
-		InputWidth,
-		InChannels,
-		OutChannels,
-		KernelSize,
-		Stride,
-		Padding,
+		Conv2dParams.InputHeight,
+		Conv2dParams.InputWidth,
+		Conv2dParams.InChannels,
+		Conv2dParams.OutChannels,
+		Conv2dParams.KernelSize,
+		Conv2dParams.Stride,
+		Conv2dParams.Padding,
 		UE::Learning::Agents::Observation::Private::GetPaddingMode(ELearningAgentsPaddingMode::Zeros),
-		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(ActivationFunction)
+		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(Conv2dParams.ActivationFunction)
 	},
 	Tag) };
 }

@@ -122,6 +122,122 @@ enum class ELearningAgentsPaddingMode : uint8
 	Circular = 1	UMETA(DisplayName = "Circular"),
 };
 
+/** A wrapper of Conv1d observation parameters */
+USTRUCT(BlueprintType)
+struct FConv1dObservationParams
+{
+    GENERATED_BODY()
+
+    /** Length of the 1D input. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 InputLength = 0;
+
+    /** Number of input channels. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 InChannels = 0;
+
+    /** Number of output channels. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 OutChannels = 0;
+
+    /** Size of the convolution kernel. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 KernelSize = 0;
+
+    /** Amount of padding to add. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 Padding = 0;
+
+    /** The padding mode. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    ELearningAgentsPaddingMode PaddingMode = ELearningAgentsPaddingMode::Circular;
+
+    /** Activation applied after the convolution. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU;
+
+	FConv1dObservationParams() = default;
+
+	FConv1dObservationParams(
+		int32 InInputLength,
+		int32 InInChannels,
+		int32 InOutChannels,
+		int32 InKernelSize,
+		int32 InPadding,
+		ELearningAgentsPaddingMode InPaddingMode,
+		ELearningAgentsActivationFunction InActivationFunction = ELearningAgentsActivationFunction::ReLU
+	):
+		InputLength(InInputLength),
+		InChannels(InInChannels),
+		OutChannels(InOutChannels),
+		KernelSize(InKernelSize),
+		Padding(InPadding),
+		PaddingMode(InPaddingMode),
+		ActivationFunction(InActivationFunction)
+	{}
+};
+
+/** A wrapper of Conv2d observation parameters */
+USTRUCT(BlueprintType)
+struct FConv2dObservationParams
+{
+    GENERATED_BODY()
+
+    /** Height of the 2D input. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 InputHeight = 0;
+
+    /** Width of the 2D input. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 InputWidth = 0;
+
+    /** Number of input channels. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 InChannels = 0;
+
+    /** Number of output channels. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 OutChannels = 0;
+
+    /** Size of the convolution kernel. (3 -> (3x3), 5 -> (5x5) etc) */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 KernelSize = 0;
+
+    /** Stride of the convolution. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 Stride = 0;
+
+    /** Amount of zero‑padding on each side. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    int32 Padding = 0;
+
+    /** Activation applied after the convolution. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="LearningAgents")
+    ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU;
+
+	FConv2dObservationParams() = default;
+
+	FConv2dObservationParams(
+		int32 InInputHeight,
+		int32 InInputWidth,
+		int32 InInChannels,
+		int32 InOutChannels,
+		int32 InKernelSize,
+		int32 InStride,
+		int32 InPadding,
+		ELearningAgentsActivationFunction InActivationFunction = ELearningAgentsActivationFunction::ReLU
+	):
+		InputHeight(InInputHeight),
+		InputWidth(InInputWidth),
+		InChannels(InInChannels),
+		OutChannels(InOutChannels),
+		KernelSize(InKernelSize),
+		Stride(InStride),
+		Padding(InPadding),
+		ActivationFunction(InActivationFunction)
+	{}
+};
+
 UCLASS(MinimalAPI)
 class ULearningAgentsObservations : public UBlueprintFunctionLibrary
 {
@@ -537,35 +653,24 @@ public:
 	 *
 	 * @param Schema The Observation Schema
 	 * @param Element The sub-observation to be convolved.
-	 * @param InputLength The length of the convolution input.
-	 * @param InChannels The Number of channels in the input.
-	 * @param OutChannels The Number of channels produced by the convolution.
-	 * @param KernelSize The size of the convolving kernel.
-	 * @param Padding The Amount of padding applied to the input.
-	 * @param PaddingMode 'Zeros' or 'Circular'
+	 * @param FConv1dObservationParams The convolution parameters.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 9))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode = ELearningAgentsPaddingMode::Circular, const ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU, const FName Tag = TEXT("Conv1dObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const FConv1dObservationParams& Conv1dParams, const FName Tag = TEXT("Conv1dObservation"));
 
 	/**
 	 * Specifies a new 2d convolution observation of another observation (Flat buffer input, Channels x Input Height x Input Width), Zeros Padding.
 	 *
 	 * @param Schema The Observation Schema
 	 * @param Element The sub-observation to be convolved.
-	 * @param InputHeight The height of the convolution input.
-	 * @param InputWidth The width of the convolution input.
-	 * @param InChannels The Number of channels in the input.
-	 * @param OutChannels The Number of channels produced by the convolution.
-	 * @param KernelSize The size of the convolving kernel (3 -> (3x3), 5 -> (5x5) etc).
-	 * @param Stride The stride of the convolution.
-	 * @param Padding The amount of padding applied to the input.
+	 * @param FConv2dObservationParams The convolution parameters.
 	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
 	 * @return The newly created observation schema element.
 	 */
 	 UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 10))
-	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputHeight, const int32 InputWidth, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Stride = 1, const int32 Padding = 0, const ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ReLU, const FName Tag = TEXT("Conv2dObservation"));
+	static UE_API FLearningAgentsObservationSchemaElement SpecifyConv2dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const FConv2dObservationParams& Conv2dParams, const FName Tag = TEXT("Conv2dObservation"));
 
 	/**
 	 * Specifies a new float observation. A simple observation which can be used as a catch-all for situations where a
