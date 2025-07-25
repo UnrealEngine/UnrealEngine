@@ -108,7 +108,6 @@ public:
 	* Listener will be called from the same thread as the event happens, so make sure listener is threadsafe.
 	*/
 	static CORE_API void RegisterEventListener(TUniqueFunction<void(EEvent Event, const FInfo& Info)>&& Func, uint32 MaxDepth = ~0u);
-	static CORE_API void UnregisterEventListener();
 
 
 private:

@@ -31,6 +31,10 @@ class ITargetPlatform;
 class UTextureLODSettings;
 enum class ETargetPlatformFeatures;
 
+template< typename InElementType, typename KeyFuncs, typename Allocator > class TSet;
+template<typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs > class TMap;
+template<typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs > class TMultiMap;
+
 /**
  * FAndroidTargetPlatformControls, abstraction for cooking Android platforms
  */

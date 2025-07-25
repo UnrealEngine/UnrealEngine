@@ -103,8 +103,6 @@ public:
 
 	~FConsoleWindow()
 	{
-		FTrackedActivity::UnregisterEventListener();
-
 		bExiting = true;
 		PostMessageW(MainHwnd, WM_CLOSE, 0, 0);
 		WaitForSingleObject(Thread, 3000);

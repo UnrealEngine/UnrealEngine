@@ -1521,36 +1521,54 @@ void FStreamableManager::OnPreGarbageCollect()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamableManager::OnPreGarbageCollect);
 
-	TSet<FSoftObjectPath, DefaultKeyFuncs<FSoftObjectPath>, TInlineSetAllocator<256>> RedirectsToRemove;
-
-	const bool bRemoveRedirects = !StreamableRedirects.IsEmpty();
-
-	// Delete and remove inactive streamables
-	for (TStreamableMap::TIterator It(StreamableItems); It; ++It)
+	// Find streamables without active handles
+	TBitArray<> InactiveStreamables;
+	InactiveStreamables.SetNumUninitialized(StreamableItems.Num());
+	int32 Idx = 0;
+	for (const TPair<FSoftObjectPath, FStreamable*>& Pair : StreamableItems)
 	{
-		FStreamable* Value = It.Value();
-		if (Value->ActiveHandles.IsEmpty())
-		{
-			if (bRemoveRedirects)
-			{
-				RedirectsToRemove.Add(It.Key());
-			}
+		InactiveStreamables[Idx++] = Pair.Value->ActiveHandles.IsEmpty();
+	}
 
-			Value->FreeHandles();
-			delete Value;
-			It.RemoveCurrent();
-		}
+	int32 NumInactive = InactiveStreamables.CountSetBits();
+	if (NumInactive == 0)
+	{
+		return;
 	}
 
 	// Remove redirects
-	if (!RedirectsToRemove.IsEmpty())
+	if (StreamableRedirects.Num() > 0)
 	{
+		TSet<FSoftObjectPath> RedirectsToRemove;
+		RedirectsToRemove.Reserve(NumInactive);
+
+		Idx = 0;
+		for (const TPair<FSoftObjectPath, FStreamable*>& Pair : StreamableItems)
+		{
+			if (InactiveStreamables[Idx++])
+			{
+				RedirectsToRemove.Add(Pair.Key);
+			}
+		}
+
 		for (TStreamableRedirects::TIterator It(StreamableRedirects); It; ++It)
 		{
 			if (RedirectsToRemove.Contains(It.Value().NewPath))
 			{
 				It.RemoveCurrent();
 			}
+		}
+	}
+
+	// Delete and remove inactive streamables
+	Idx = 0;
+	for (TStreamableMap::TIterator It(StreamableItems); It; ++It)
+	{
+		if (InactiveStreamables[Idx++])
+		{
+			It->Value->FreeHandles();
+			delete It->Value;
+			It.RemoveCurrent();
 		}
 	}
 }
