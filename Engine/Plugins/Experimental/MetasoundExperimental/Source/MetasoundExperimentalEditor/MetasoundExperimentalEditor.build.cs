@@ -38,6 +38,7 @@ public class MetasoundExperimentalEditor : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"MetasoundExperimentalRuntime",
+				"MetasoundExperimentalEngineRuntime",
 				"PropertyEditor",
 				"UnrealEd",
 				"Slate",

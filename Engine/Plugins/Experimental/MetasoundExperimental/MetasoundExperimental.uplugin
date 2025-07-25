@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MetasoundExperimentalEngineRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "MetasoundExperimentalEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
