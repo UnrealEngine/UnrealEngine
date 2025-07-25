@@ -97,12 +97,14 @@ FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode)
 {
 }
 
-FIoStatusBuilder::FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, const UE::FSourceLocation& SourceLoc)
+FIoStatusBuilder::FIoStatusBuilder(
+	const TCHAR* NamespaceStr, EIoErrorCode StatusCode,
+	const uint_least32_t Line, const uint_least32_t Column)
 	: FIoStatusBuilder(StatusCode)
 {
 	Message
 		<< TEXT('<') << NamespaceStr << TEXT('-')
-		<< SourceLoc.GetLine() << TEXT(',') << SourceLoc.GetColumn() << TEXT("> ");
+		<< Line << TEXT(',') << Column << TEXT(">");
 }
 
 FIoStatusBuilder::~FIoStatusBuilder()
