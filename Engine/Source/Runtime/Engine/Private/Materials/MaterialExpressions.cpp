@@ -6532,10 +6532,19 @@ uint64 UMaterialExpressionSetMaterialAttributes::GetConnectedInputs() const
 {
 	uint64 Out = 0ull;
 	const int32 NumInputPins = AttributeSetTypes.Num();
-	for (int32 i = 0; i < NumInputPins; ++i)
+	for (int32 PinIndex = 0; PinIndex < NumInputPins; ++PinIndex)
 	{
-		const uint64 Bitmask = FMaterialAttributeDefinitionMap::GetBitmask(AttributeSetTypes[i]);
-		Out |= Bitmask;
+		const uint64 Bitmask = FMaterialAttributeDefinitionMap::GetBitmask(AttributeSetTypes[PinIndex]);
+		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetTypes[PinIndex]);
+		const FExpressionInput& AttributeInput = Inputs[PinIndex + 1];
+
+		// If Anisotropy has been added to the SetMaterialAttributes list of attributes, but not connected, its input will be set to 0. 
+		// This means that the material won't have any anisotropy effect. For this reason we by pass input marking.
+		const bool bMarkInputAsConnected = Property != EMaterialProperty::MP_Anisotropy || (Property == EMaterialProperty::MP_Anisotropy && AttributeInput.GetTracedInput().Expression);
+		if (bMarkInputAsConnected)
+		{
+			Out |= Bitmask;
+		}
 	}
 	return Out;
 }
