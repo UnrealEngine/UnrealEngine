@@ -83,6 +83,8 @@ protected:
 	bool CanSaveAsset() const;
 	bool IsAsset() const;
 
+	void CreateSharedVariablesAssets() const;
+	bool CanCreateSharedVariablesAssets() const;
 private:
 	friend class FVariablesOutlinerHierarchy;
 

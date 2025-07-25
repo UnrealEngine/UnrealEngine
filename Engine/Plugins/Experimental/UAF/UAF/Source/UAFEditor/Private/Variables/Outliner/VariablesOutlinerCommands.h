@@ -24,6 +24,7 @@ public:
 	TSharedPtr<FUICommandInfo> FindReferencesInAsset;
 	TSharedPtr<FUICommandInfo> SaveAsset;	
 	TSharedPtr<FUICommandInfo> ToggleVariableExport;
+	TSharedPtr<FUICommandInfo> CreateSharedVariablesAssets;
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -11,6 +11,7 @@ class UAnimNextSharedVariablesFactory : public UFactory
 {
 	GENERATED_BODY()
 
+public:
 	UAnimNextSharedVariablesFactory();
 	
 	virtual bool ConfigureProperties() override;
