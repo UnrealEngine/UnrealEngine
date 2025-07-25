@@ -3219,18 +3219,14 @@ namespace impl
 		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
 		// its own loads on exit (maybe it should?)
 
-		// Do not update the CachedTextures during a bake as we do not want the instance update to use cached textures
-		if (!OperationData->bBake)
-		{
-			FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
+		FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
 		
-			for (const FInstanceUpdateData::FImage& Image : OperationData->InstanceUpdateData.Images)
+		for (const FInstanceUpdateData::FImage& Image : OperationData->InstanceUpdateData.Images)
+		{
+			if (const UTexture2D* Texture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip)))
 			{
-				if (const UTexture2D* Texture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip)))
-				{
-					OperationData->Objects.Add(TStrongObjectPtr(Texture));
-					OperationData->CachedTextures.Add(Image.ImageID);
-				}
+				OperationData->Objects.Add(TStrongObjectPtr(Texture));
+				OperationData->CachedTextures.Add(Image.ImageID);
 			}
 		}
 
@@ -3425,8 +3421,8 @@ namespace impl
 		}
 
 		Operation->bReuseInstanceTextures = false;
-		
-		if (!Operation->bBake && SystemPrivate->EnableReuseInstanceTextures)
+
+		if (SystemPrivate->EnableReuseInstanceTextures)
 		{
 			Operation->bReuseInstanceTextures = StateData ? StateData->bReuseInstanceTextures : false;
 			Operation->bReuseInstanceTextures |= InstancePrivate->HasCOInstanceFlags(ReuseTextures);
@@ -3501,7 +3497,7 @@ namespace impl
 		//-------------------------------------------------------------
 		Operation->InstanceID = Operation->bLiveUpdateMode ? InstancePrivate->LiveUpdateModeInstanceID : 0;
 		Operation->bUseMeshCache = Object->bEnableMeshCache && !Operation->bBake && !Operation->bLiveUpdateMode && UCustomizableObjectSystem::IsMeshCacheEnabled(true);
-		
+
 		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object);
 
 #if WITH_EDITOR

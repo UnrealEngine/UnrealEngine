@@ -205,38 +205,6 @@ enum class ESkeletalMeshStatus : uint8
 };
 
 
-USTRUCT()
-struct FTextureReuseCacheKey
-{
-	GENERATED_BODY()
-	
-	FTextureReuseCacheKey() = default;
-	FTextureReuseCacheKey(int32 InLODIndex, int32 InComponentIndex, uint32 InSurfaceIndex, int32 InImageIndex)
-	{
-		LODIndex = InLODIndex;
-		ComponentIndex = InComponentIndex;
-		SurfaceIndex = InSurfaceIndex;
-		ImageIndex = InImageIndex;
-	}
-
-	friend uint32 GetTypeHash(FTextureReuseCacheKey In)
-	{
-		return HashCombine(GetTypeHash(In.LODIndex), GetTypeHash(In.ComponentIndex), GetTypeHash(In.SurfaceIndex), GetTypeHash(In.ImageIndex));
-	}
-	
-	bool operator==(const FTextureReuseCacheKey& Other) const
-	{
-		return	LODIndex == Other.LODIndex && ComponentIndex == Other.ComponentIndex &&
-				SurfaceIndex == Other.SurfaceIndex && ImageIndex == Other.ImageIndex;
-	}
-
-	uint32 SurfaceIndex = 0;
-	int32 LODIndex = -1;
-	int32 ComponentIndex = -1;
-	int32 ImageIndex = -1;
-};
-
-
 UCLASS(MinimalAPI)
 class UCustomizableInstancePrivate : public UObject
 {
@@ -258,8 +226,9 @@ public:
 	TArray<int> RelevantParameters;
 
 	// If Texture reuse is enabled, stores which texture is being used in a particular <LODIndex, ComponentIndex, MeshSurfaceIndex, image>
+	// \TODO: Create a key based on a struct instead of generating strings dynamically.
 	UPROPERTY(Transient)
-	TMap<FTextureReuseCacheKey, TWeakObjectPtr<UTexture2D>> TextureReuseCache;
+	TMap<FString, TWeakObjectPtr<UTexture2D>> TextureReuseCache;
 	
 	// Only used in LiveUpdateMode to reuse core instances between updates and their temp data to speed up updates, but spend way more memory
 	mu::FInstance::FID LiveUpdateModeInstanceID = 0;
