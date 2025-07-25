@@ -66,12 +66,25 @@ struct FServiceAutoLaunchSettings
 	} InstallMode = EInstallMode::Copy;
 };
 
+struct FSystemServiceSettings
+{
+	FString InstallPath;
+	FString DataPath;
+	FString ExtraArgs;
+	uint16 DesiredPort = 8558;
+	bool bSendUnattendedBugReports = false;
+	bool bAllowRemoteNetworkService = false;
+};
+
 struct FServiceSettings
 {
+	bool bSystemService = false;
+	FSystemServiceSettings SystemServiceSettings;
 	TVariant<FServiceAutoLaunchSettings, FServiceConnectSettings> SettingsVariant;
 
-	inline bool IsAutoLaunch() const { return SettingsVariant.IsType<FServiceAutoLaunchSettings>(); }
-	inline bool IsConnectExisting() const { return SettingsVariant.IsType<FServiceConnectSettings>(); }
+	inline bool IsSystemService() const { return bSystemService; }
+	inline bool IsAutoLaunch() const { return IsSystemService() || SettingsVariant.IsType<FServiceAutoLaunchSettings>(); }
+	inline bool IsConnectExisting() const { return !IsSystemService() && SettingsVariant.IsType<FServiceConnectSettings>(); }
 	inline bool IsRequirePlugins() const { return IsAutoLaunch() && !SettingsVariant.Get<FServiceAutoLaunchSettings>().Plugins.IsEmpty(); }
 
 	UE_API bool ReadFromConfig();
@@ -315,6 +328,7 @@ private:
 	bool ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::EInstallMode InstallMode);
 	bool WriteLocalPluginsConfig();
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FZenServiceEndpoint& OutEndpoint);
+	bool ConditionalUpdateSystemServiceInstall(const FSystemServiceSettings& InSettings);
 	bool PingService(uint32_t AttemptCount);
 
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
@@ -339,6 +353,7 @@ private:
 	static uint16 AutoLaunchedPort;
 	static uint32 AutoLaunchedPid;
 	bool bHasLaunchedLocal = false;
+	bool bHasLaunchedSystemService = false;
 	bool bIsRunningLocally = true;
 };
 

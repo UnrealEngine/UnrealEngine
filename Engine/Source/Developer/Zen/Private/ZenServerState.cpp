@@ -111,7 +111,7 @@ bool ZenServerState::IsProcessRunning(uint32 Pid)
 		}
 		else if (Error == ERROR_ACCESS_DENIED)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("No access to open running process %d: %d, assuming it is running"), Pid, Error);
+			// This occurs when running as a system service, as we're not the user that started the process.
 			return true;
 		}
 		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to open running process %d: %d, assuming it is not running"), Pid, Error);

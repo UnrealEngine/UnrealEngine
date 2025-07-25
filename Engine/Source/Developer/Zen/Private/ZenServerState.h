@@ -23,7 +23,8 @@ public:
 		uint8				SessionId[12];
 		std::atomic<uint32> SponsorPids[8];
 		std::atomic<uint16> EffectiveListenPort;
-		uint8				Padding[10];
+		std::atomic<bool>   ActiveSponsors;
+		uint8				Padding[9];
 
 		enum class FlagsEnum : uint16
 		{
