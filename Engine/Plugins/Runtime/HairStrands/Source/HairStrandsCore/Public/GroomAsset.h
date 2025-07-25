@@ -464,6 +464,7 @@ class UGroomAsset : public UObject, public IInterface_AssetUserData, public IDat
 	DECLARE_MULTICAST_DELEGATE(FOnGroomAssetChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnGroomAssetResourcesChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnGroomAsyncLoadFinished);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCreateGroomDataflow, UGroomAsset*);
 #endif
 
 private:
@@ -478,6 +479,18 @@ private:
 	FGroomDataflowSettings DataflowSettings;
 
 public:
+	/** Return the builder category name for layout */
+	static FName GetDataflowBuilderCategoryName() { return FName("HairDataflow"); }
+
+	/** Create the dataflow from the groom asset */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "HairDataflow")
+	void CreateGroomDataflow() 
+	{ 
+#if WITH_EDITOR
+		OnCreateGroomDataflow.Broadcast(this); 
+#endif
+	}
+	
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
 	UPROPERTY(EditAnywhere, EditFixedSize, EditFixedSize, Category = "HairInfo", meta = (DisplayName = "Group", TitleProperty = "{GroupName}"))
 	TArray<FHairGroupInfoWithVisibility> HairGroupsInfo;
@@ -690,6 +703,7 @@ public:
 	FOnGroomAssetChanged& GetOnGroomAssetChanged() { return OnGroomAssetChanged;  }
 	FOnGroomAssetResourcesChanged& GetOnGroomAssetResourcesChanged() { return OnGroomAssetResourcesChanged; }
 	FOnGroomAsyncLoadFinished& GetOnGroomAsyncLoadFinished() { return OnGroomAsyncLoadFinished; }
+	FOnCreateGroomDataflow& GetOnCreateGroomDataflow() { return OnCreateGroomDataflow; }
 
 	/**  Part of Uobject interface  */
 	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
@@ -790,6 +804,7 @@ public:
 	FOnGroomAssetChanged OnGroomAssetChanged;
 	FOnGroomAssetResourcesChanged OnGroomAssetResourcesChanged;
 	FOnGroomAsyncLoadFinished OnGroomAsyncLoadFinished;
+	FOnCreateGroomDataflow OnCreateGroomDataflow;
 
 	UE_API void MarkMaterialsHasChanged();
 

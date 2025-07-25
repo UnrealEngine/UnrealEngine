@@ -37,6 +37,7 @@
 
 #include "AssetToolsModule.h"
 #include "ContentBrowserMenuContexts.h"
+#include "HairStrandsFactory.h"
 #include "ToolMenus.h"
 #include "Dataflow/DataflowEditor.h"
 
@@ -63,6 +64,22 @@ EAssetCommandResult UAssetDefinition_GroomAsset::OpenAssets(const FAssetOpenArgs
 	{
 		if (GroomAsset != nullptr)
 		{
+			if(!GroomAsset->GetOnCreateGroomDataflow().IsBound())
+			{
+				GroomAsset->GetOnCreateGroomDataflow().AddLambda(
+					[](UGroomAsset* GroomAsset)
+					{
+						UE::Groom::BuildGroomDataflowAsset(GroomAsset);
+						if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+						{
+							// Close all the opened editors
+							AssetEditorSubsystem->CloseAllEditorsForAsset(GroomAsset);
+							
+							// Open a new editor to be able to edit the groom asset with dataflow
+							AssetEditorSubsystem->OpenEditorForAsset(GroomAsset);
+						}
+					} );
+			}
 			if(!GroomAsset->GetDataflowSettings().GetDataflowAsset())
 			{
 				TSharedRef<FGroomCustomAssetEditorToolkit> NewCustomAssetEditor(new FGroomCustomAssetEditorToolkit());
