@@ -2,7 +2,7 @@ import { Checkbox, ContextualMenuItemType, DatePicker, DefaultButton, DetailsLis
 import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import backend from "../backend";
 import { GetJobResponse, GetJobsTabResponse, GetJobStepRefResponse, JobData, JobQuery, TabType, GetTemplateRefResponse, GetJobsTabLabelColumnResponse, GetLabelStateResponse, LabelOutcome, LabelState, GetJobsTabColumnResponse, JobStepOutcome } from "../backend/Api";
 import dashboard from "../backend/Dashboard";
@@ -19,6 +19,7 @@ import { getLabelColor } from "horde/styles/colors";
 import { CalloutController, JobLabelCallout } from "./JobLabelCallout";
 import LZString from "lz-string"
 import { errorBarStore } from "./error/ErrorStore";
+import { useQuery } from "horde/base/utilities/hooks";
 
 type SearchState = {
    templates: Set<string>, 
@@ -52,7 +53,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
 
    const [searchState, setSearchState] = useState<SearchState>({ preflights: false, minCL: changeListIn, maxCL: changeListIn, templates: new Set(jobTab?.templates ?? []), statuses: allStatuses });
    const [searchResults, setSearchResults] = useState<{items: JobItem[], groups?: IGroup[], querying: boolean}>({items: [], querying: false});
-   const [searchParams, setSearchParams] = useSearchParams();
+   const query = useQuery();
    const [templateData, setTemplateData] = useState<{ streamId: string; templates: GetTemplateRefResponse[] } | undefined>(undefined);
    const [controller] = useState(new CalloutController());
    const location = useLocation();
@@ -77,25 +78,18 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
 
    // Update the search params in the url for sharing and bookmarking queires
    const updateSearch = (state: SearchState) => {
-      // Preserve current tab
-      const tab = searchParams.get("tab")!;
-      setSearchParams("");
+      const tab = query.get("tab");
+      query.clear();
+      if(tab) query.set("tab", tab);
 
-      const search = new URLSearchParams();
-      if(tab) search.append("tab", tab);
-      
-      // Compress current state to prevent 414s
-      // JSON.stringify doesn't handle Sets
+      // JSON.stringify doesn't support Sets
       const stringyState = {
          ...state,
          templates: Array.from(state.templates),
          statuses: Array.from(state.statuses)
       };
-      const compressedStateString = LZString.compressToEncodedURIComponent(JSON.stringify(stringyState));
-
-      search.append("search", compressedStateString);
-
-      setSearchParams(search);
+      // Compress current state to prevent 414
+      query.setCompressed("search", JSON.stringify(stringyState));
    }
 
    const queryJobs = async (state: SearchState) => {
@@ -282,32 +276,15 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
       }
 
    }
-   
-   // Clear search parameters from the URL
-   const clearSearchParams = (removeFromURL: boolean = true) => {
-      if(removeFromURL) {
-         const tab = searchParams.get("tab")!;
-         setSearchParams("");
-         
-         const search = new URLSearchParams();
-         if(tab) search.append("tab", tab);
-         setSearchParams(search);
-      }
-      else {
-         const search = new URLSearchParams(searchParams);
-         search.set("search", "");
-         setSearchParams(search);
-      }
-   }
 
    // Sets state from search params and autoloads jobs
    useEffect(() => {
       // StreamView's param detection + the 'get' check below allow linking to an empty search modal "https://...?tab=...&search="
-      if(!searchParams.has("search") || !searchParams.get("search") || !isFirstRender || !templateData) return;
+      if(!query.has("search") || !query.get("search") || !isFirstRender || !templateData) return;
 
       setIsFirstRender(false);
       
-      const searchValue = searchParams.get("search")!;
+      const searchValue = query.get("search")!;
       try {
          // Decompress URL data
          const stringyState = JSON.parse(LZString.decompressFromEncodedURIComponent(searchValue));
@@ -339,7 +316,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
             console.error("Bad search param value:\n\n" + searchValue + "\n\n");
          }
 
-         clearSearchParams();
+         query.clear(["tab"]);
       }
    }, [templateData, location.search])
 
@@ -844,7 +821,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
    }
 
    // Can auto load normally (e.g., clicking "related jobs") if not already a search link
-   if(autoloadIn && isFirstRender && !searchParams.has("search")){
+   if(autoloadIn && isFirstRender && !query.has("search")){
       queryJobs(searchState);
       setIsFirstRender(false);
       return null;
@@ -856,7 +833,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
       topOffsetFixed={true} 
       styles={{ main: { padding: 8, width: 1400, height: '820px', backgroundColor: hordeTheme.horde.contentBackground, hasBeenOpened: false, top: "80px", position: "absolute" } }} 
       className={hordeClasses.modal} 
-      onDismiss={() => { clearSearchParams(); onClose(); }}
+      onDismiss={() => { query.clear(["tab"]); onClose(); }}
    >
       {searchResults.querying && <StatusModal text={"Finding Jobs"} />}
       <JobLabelCallout controller={controller} />
@@ -869,7 +846,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
                <Stack grow horizontalAlign="end">
                   <IconButton
                      iconProps={{ iconName: 'Cancel' }}
-                     onClick={() => { clearSearchParams(); onClose(); }}
+                     onClick={() => { query.clear(["tab"]); onClose(); }}
                   />
                </Stack>
             </Stack>
@@ -989,7 +966,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
                            <DefaultButton disabled={searchResults.querying} text="Clear" onClick={() => { 
                                  setSearchState({ preflights: false, userId: undefined, templates: new Set(), statuses: new Set()}) 
                                  setSearchResults({items: [], groups: [], querying: false});
-                                 clearSearchParams(false);
+                                 query.set("search", "");
                               }} />
                         </Stack>
                      </Stack>

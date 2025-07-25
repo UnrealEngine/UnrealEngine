@@ -10,7 +10,7 @@ import { GetExternalIssueResponse, GetIssueResponse, IssueData } from '../../bac
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getElapsedString, getShortNiceTime } from '../../base/utilities/timeUtils';
 import { IssueModalV2 } from '../IssueViewV2';
-import { useQuery } from '../JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { IssueStatusIcon } from '../StatusIcon';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { getHordeStyling } from '../../styles/Styles';

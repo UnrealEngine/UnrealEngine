@@ -14,7 +14,7 @@ import { useWindowSize } from '../base/utilities/hooks';
 import { getHordeStyling } from '../styles/Styles';
 import { getHordeTheme } from '../styles/theme';
 import { BreadcrumbItem, Breadcrumbs } from './Breadcrumbs';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { JobSearchSimpleModal } from './JobSearchSimple';
 import { JobView } from './JobView';
 import { JobViewAll } from './JobViewAll';

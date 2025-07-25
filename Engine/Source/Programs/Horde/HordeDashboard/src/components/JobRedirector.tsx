@@ -3,9 +3,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import backend from '../backend';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import {errorDialogStore} from "./error/ErrorStore";
-import { JobStepState } from 'horde/backend/Api';
+
 
 function setError(message: string) {
 
@@ -30,7 +30,7 @@ export const JobRedirector: React.FC = () => {
    const query = useQuery();
 
    const streamId = !query.get("streamId") ? "" : query.get("streamId")!;
-   const templateId = query.getAll("templateId")
+   const templateId = query.getAll("templateId");
    const nodeName = !query.get("nodeName") ? "" : query.get("nodeName")!;
 
    const complete = query.get("complete") !== null;

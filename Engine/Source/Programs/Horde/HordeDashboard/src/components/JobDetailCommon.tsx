@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { useLocation } from 'react-router-dom';
 import { BatchData, GetJobStepRefResponse, JobStepBatchError, JobStepBatchState, JobStepOutcome, JobStepState, StepData } from '../backend/Api';
 
 type StepItem = {
@@ -11,10 +10,6 @@ type StepItem = {
    agentType?: string;
    agentPool?: string;
 };
-
-export function useQuery() {
-   return new URLSearchParams(useLocation().search);
-}
 
 export const getStepStatusMessage = (step: StepData) => {
 

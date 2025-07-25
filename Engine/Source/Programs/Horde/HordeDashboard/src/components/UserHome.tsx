@@ -19,7 +19,7 @@ import { BisectionList } from './bisection/BisectionList';
 import { Breadcrumbs } from './Breadcrumbs';
 import { ChangeButton } from "./ChangeButton";
 import { IssueModalV2 } from './IssueViewV2';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { JobOperationsContextMenu } from "./JobOperationsContextMenu";
 import { PreflightConfigModal } from './preflights/PreflightConfigCheck';
 import { IssueStatusIcon, StepStatusIcon } from "./StatusIcon";

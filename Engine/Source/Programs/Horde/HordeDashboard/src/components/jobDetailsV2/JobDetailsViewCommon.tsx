@@ -11,7 +11,7 @@ import { PollBase } from "../../backend/PollBase";
 import { projectStore } from "../../backend/ProjectStore";
 import TemplateCache from "../../backend/TemplateCache";
 import { ISideRailLink } from "../../base/components/SideRail";
-import { useQuery } from "../JobDetailCommon";
+import { useQuery } from "horde/base/utilities/hooks";
 import { LabelStatusIcon, StepStatusIcon } from "../StatusIcon";
 import { getHordeStyling } from "../../styles/Styles";
 

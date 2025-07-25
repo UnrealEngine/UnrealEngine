@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import dashboard, { StatusColor } from "../../../backend/Dashboard";
 import { msecToElapsed } from '../../../base/utilities/timeUtils';
 import { BreadcrumbItem, Breadcrumbs } from '../../../components/Breadcrumbs';
-import { useQuery } from '../../../components/JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { getProjectName, getStreamData, testDataHandler } from '../../../components/TestReportView';
 import { TopNav } from '../../../components/TopNav';
 import { getHordeStyling } from '../../../styles/Styles';

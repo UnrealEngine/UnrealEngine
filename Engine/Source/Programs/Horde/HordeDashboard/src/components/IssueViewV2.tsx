@@ -15,7 +15,7 @@ import { displayTimeZone, getHumanTime, getShortNiceTime } from "../base/utiliti
 import { getHordeStyling } from "../styles/Styles";
 import { getHordeTheme } from "../styles/theme";
 import { errorDialogStore } from "./error/ErrorStore";
-import { useQuery } from "./JobDetailCommon";
+import { useQuery } from "horde/base/utilities/hooks";
 import { renderLine } from "./LogRender";
 import { UserSelect } from "./UserSelect";
 

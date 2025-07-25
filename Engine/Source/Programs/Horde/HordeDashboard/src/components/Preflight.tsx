@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import backend, { useBackend } from '../backend';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import {errorDialogStore} from './error/ErrorStore';
 import { GetJobsTabResponse, JobsTabData, TabType } from '../backend/Api';
 
@@ -41,7 +41,7 @@ export const PreflightRedirector: React.FC = () => {
 
    const parameters: string[] = [];
 
-   query.forEach((value, key) => {
+   query.raw.searchParams.forEach((value, key) => {
       if (key.startsWith("id")) {
          parameters.push(`${key}=${value}`);
       }

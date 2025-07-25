@@ -10,7 +10,7 @@ import { getActiveStreamId } from "../../base/utilities/streamUtils";
 import { getHordeStyling } from "../../styles/Styles";
 import { StreamChooser, streamIdAll } from "../projects/StreamChooser";
 import { JobArtifactsModal } from "./ArtifactsModal";
-import { useQuery } from "../JobDetailCommon";
+import { useQuery } from "horde/base/utilities/hooks";
 import { ArtifactButton } from "./ArtifactButton";
 
 type ArtifactSearchState = {

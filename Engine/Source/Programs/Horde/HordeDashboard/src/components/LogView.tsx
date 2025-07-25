@@ -22,7 +22,7 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
 import { HistoryModal } from './agents/HistoryModal';
 import { IssueModalV2 } from './IssueViewV2';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { LogItem, renderLine } from './LogRender';
 import { JobLogSource, LogSource } from './LogSource';
 import { getLogStyles, logMetricNormal, logMetricSmall } from "./LogStyle";
@@ -761,7 +761,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    }
 
    if (!handler) {
-      LogSource.create(logId, query).then(async (source) => {
+      LogSource.create(logId, query.raw.searchParams).then(async (source) => {
          await source.init();
 
          const handler = new LogHandler();

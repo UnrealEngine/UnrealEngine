@@ -7,7 +7,7 @@ import backend from "../backend";
 import { CreateSubscriptionRequest, GetNotificationResponse, GetSubscriptionResponse, JobState, JobStepState, LabelCompleteEventRecord, LabelState, StepCompleteEventRecord, SubscriptonNotificationType, UpdateNotificationsRequest } from "../backend/Api";
 import { action, makeObservable, observable } from "mobx";
 import { JobDetailsV2 } from './jobDetailsV2/JobDetailsViewCommon';
-import { useQuery } from "./JobDetailCommon";
+import { useQuery } from "horde/base/utilities/hooks";
 import { getHordeStyling } from "../styles/Styles";
 
 

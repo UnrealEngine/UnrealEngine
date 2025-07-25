@@ -9,7 +9,7 @@ import hordePlugins from  '../legacyPlugins';
 import { projectStore } from '../backend/ProjectStore';
 import { useParams } from 'react-router-dom';
 import { TestDataCollection, TestDataWrapper } from '../backend/TestDataHandler'
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { getHordeStyling } from '../styles/Styles';
 
 const getFirstComponentFromPlugin = (mount: PluginMount, id: string): React.FC<any> | undefined => {

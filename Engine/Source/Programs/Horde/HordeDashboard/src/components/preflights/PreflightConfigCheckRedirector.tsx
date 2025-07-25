@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { useQuery } from '../JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { errorDialogStore } from '../error/ErrorStore';
 
 function setError(message: string) {

@@ -10,7 +10,7 @@ import backend from '../backend';
 import { GetUtilizationTelemetryResponse } from '../backend/Api';
 import { useWindowSize } from '../base/utilities/hooks';
 import { Breadcrumbs } from './Breadcrumbs';
-import { useQuery } from './JobDetailCommon';
+import { useQuery } from "horde/base/utilities/hooks";
 import { TopNav } from './TopNav';
 import { getHordeStyling } from '../styles/Styles';
 
