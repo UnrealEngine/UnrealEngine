@@ -819,6 +819,8 @@ namespace HordeServer.Issues
 					AcknowledgedAt = issue.AcknowledgedAt,
 					CreatedAt = issue.CreatedAt,
 					OwnerId = issue.OwnerId,
+					ExternalIssueKey = issue.ExternalIssueKey,
+					Fingerprints = issue.Fingerprints.Select(x=> new {Type = x.Type, Keys = x.Keys}).ToArray(),
 					FixChange = issue.FixCommitId,
 					FixedSystemic = issue.FixSystemic,
 					LastSeenAt = issue.LastSeenAt,

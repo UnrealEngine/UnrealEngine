@@ -36,9 +36,9 @@ using Moq;
 namespace HordeServer.Tests.Issues
 {
 	[TestClass]
-	public class IssueServiceTests : BuildTestSetup
+	public abstract class AbstractIssueServiceTests : BuildTestSetup
 	{
-		class TestJsonLogger : ILogger, IAsyncDisposable
+		protected class TestJsonLogger : ILogger, IAsyncDisposable
 		{
 			readonly ILog _log;
 			readonly LogBuilder _builder;
@@ -108,21 +108,32 @@ namespace HordeServer.Tests.Issues
 			}
 		}
 
-		const string MainStreamName = "//UE4/Main";
-		readonly StreamId _mainStreamId = new StreamId("ue4-main");
+		protected const string MainStreamName = "//UE4/Main";
+		protected readonly StreamId _mainStreamId = new StreamId("ue4-main");
 
-		const string ReleaseStreamName = "//UE4/Release";
-		readonly StreamId _releaseStreamId = new StreamId("ue4-release");
+		protected const string ReleaseStreamName = "//UE4/Release";
+		protected readonly StreamId _releaseStreamId = new StreamId("ue4-release");
 
-		const string DevStreamName = "//UE4/Dev";
-		readonly StreamId _devStreamId = new StreamId("ue4-dev");
-		IGraph _graph = default!;
-		PerforceServiceStub _perforce = default!;
-		UserId _jerryId;
-		UserId _bobId;
-		UserId _chrisId;
-		DirectoryReference _autoSdkDir = default!;
-		DirectoryReference _workspaceDir = default!;
+		protected const string DevStreamName = "//UE4/Dev";
+		protected readonly StreamId _devStreamId = new StreamId("ue4-dev");
+		protected IGraph _graph = default!;
+		internal PerforceServiceStub _perforce = default!;
+		protected UserId _jerryId;
+		protected UserId _bobId;
+		protected UserId _chrisId;
+		protected DirectoryReference _autoSdkDir = default!;
+		protected DirectoryReference _workspaceDir = default!;
+
+		public static INode MockNode(string name, IReadOnlyNodeAnnotations annotations)
+		{
+			Mock<INode> node = new Mock<INode>(MockBehavior.Strict);
+			node.SetupGet(x => x.Name).Returns(name);
+			node.SetupGet(x => x.Annotations).Returns(annotations);
+			return node.Object;
+		}
+
+		delegate void TryGetBatchDelegate(JobStepBatchId id, out IJobStepBatch? batch);
+		delegate void TryGetStepDelegate(JobStepId id, out IJobStep? step);
 
 		[TestInitialize]
 		public async Task SetupAsync()
@@ -229,17 +240,6 @@ namespace HordeServer.Tests.Issues
 			_graph = graphMock.Object;
 		}
 
-		public static INode MockNode(string name, IReadOnlyNodeAnnotations annotations)
-		{
-			Mock<INode> node = new Mock<INode>(MockBehavior.Strict);
-			node.SetupGet(x => x.Name).Returns(name);
-			node.SetupGet(x => x.Annotations).Returns(annotations);
-			return node.Object;
-		}
-
-		delegate void TryGetBatchDelegate(JobStepBatchId id, out IJobStepBatch? batch);
-		delegate void TryGetStepDelegate(JobStepId id, out IJobStep? step);
-
 		public IJob CreateJob(StreamId streamId, int change, string name, IGraph graph, TimeSpan time = default, bool promoteByDefault = true, bool updateIssues = true)
 		{
 			JobId jobId = JobIdUtils.GenerateNewId();
@@ -312,7 +312,7 @@ namespace HordeServer.Tests.Issues
 			return job.Object;
 		}
 
-		async Task UpdateCompleteStepAsync(IJob job, int batchIdx, int stepIdx, JobStepOutcome outcome)
+		protected async Task UpdateCompleteStepAsync(IJob job, int batchIdx, int stepIdx, JobStepOutcome outcome)
 		{
 			IJobStepBatch batch = job.Batches[batchIdx];
 			IJobStep step = batch.Steps[stepIdx];
@@ -327,7 +327,7 @@ namespace HordeServer.Tests.Issues
 			}
 		}
 
-		async Task AddEventAsync(IJob job, int batchIdx, int stepIdx, LogLevel logLevel, string? message = null, EventId? id = null)
+		protected async Task AddEventAsync(IJob job, int batchIdx, int stepIdx, LogLevel logLevel, string? message = null, EventId? id = null)
 		{
 			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
 			using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
@@ -349,7 +349,7 @@ namespace HordeServer.Tests.Issues
 			await AddEventAsync(job, batchIdx, stepIdx, severity, buffer.WrittenMemory.ToArray());
 		}
 
-		async Task AddEventAsync(IJob job, int batchIdx, int stepIdx, LogEventSeverity severity, byte[] data)
+		protected async Task AddEventAsync(IJob job, int batchIdx, int stepIdx, LogEventSeverity severity, byte[] data)
 		{
 			LogId logId = job.Batches[batchIdx].Steps[stepIdx].LogId!.Value;
 
@@ -368,7 +368,7 @@ namespace HordeServer.Tests.Issues
 			await log.AddEventsAsync(new List<NewLogEventData> { new NewLogEventData { LineIndex = 0, LineCount = 1, Severity = severity } }, CancellationToken.None);
 		}
 
-		private async Task<TestJsonLogger> CreateLoggerAsync(IJob job, int batchIdx, int stepIdx)
+		protected async Task<TestJsonLogger> CreateLoggerAsync(IJob job, int batchIdx, int stepIdx)
 		{
 			LogId logId = job.Batches[batchIdx].Steps[stepIdx].LogId!.Value;
 			IStorageNamespace storageNamespace = StorageService.GetNamespace(Namespace.Logs);
@@ -377,7 +377,7 @@ namespace HordeServer.Tests.Issues
 			return new TestJsonLogger(log, storageNamespace);
 		}
 
-		private async Task ParseEventsAsync(IJob job, int batchIdx, int stepIdx, string[] lines)
+		protected async Task ParseEventsAsync(IJob job, int batchIdx, int stepIdx, string[] lines)
 		{
 			void WriteLinesToLogger(ILogger logger)
 			{
@@ -393,7 +393,7 @@ namespace HordeServer.Tests.Issues
 			await WriteEventsAsync(job, batchIdx, stepIdx, WriteLinesToLogger);
 		}
 
-		private async Task WriteEventsAsync(IJob job, int batchIdx, int stepIdx, Action<ILogger> writeEvents)
+		protected async Task WriteEventsAsync(IJob job, int batchIdx, int stepIdx, Action<ILogger> writeEvents)
 		{
 			LogId logId = job.Batches[batchIdx].Steps[stepIdx].LogId!.Value;
 			ILog log = (await LogCollection.GetAsync(logId))!;
@@ -408,6 +408,11 @@ namespace HordeServer.Tests.Issues
 				writeEvents(perforceLogger);
 			}
 		}
+	}
+
+	[TestClass]
+	public class IssueServiceTests : AbstractIssueServiceTests
+	{
 
 		[TestMethod]
 		public async Task DeleteStreamTestAsync()

@@ -5,4 +5,5 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("HordeServer.Tests")]
 [assembly: InternalsVisibleTo("HordeServer.Build.Tests")]
+[assembly: InternalsVisibleTo("HordeServer.Analytics.Integration.Tests")]
 [assembly: NeutralResourcesLanguage("en-US")]
