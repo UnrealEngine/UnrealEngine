@@ -205,9 +205,9 @@ private:
 	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) override;
 
 	// TraceServices::IEditableTimingProfilerProvider
+	virtual uint32 AddTimer(TraceServices::ETimingProfilerTimerType Type) override;
 	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) override;
 	virtual void SetTimerName(uint32 TimerId, FStringView Name) override;
-	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
 	virtual uint32 AddMetadata(uint32 MasterTimerId, TArray<uint8>&& Metadata) override;
 	virtual TArrayView<uint8> GetEditableMetadata(uint32 TimerId) override;
 	virtual TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) override;
@@ -221,6 +221,8 @@ private:
 
 	// Resolve a ScopeId to string
 	const FString* LookupScopeName(uint32 ScopeId);
+
+	uint32 AddCpuTimerInternal(FStringView Name);
 
 private:
 	// The state at any moment of the threads

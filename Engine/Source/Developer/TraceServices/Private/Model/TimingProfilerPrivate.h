@@ -45,9 +45,9 @@ public:
 
 	// Metadata
 
-	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override;
-	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override;
-	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const;
+	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerTimerReader
+	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerTimerReader
+	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const override;
 
 	// GPU
 
@@ -83,18 +83,26 @@ public:
 	//////////////////////////////////////////////////
 	// ITimingProfilerTimerReader
 
-	virtual const FTimingProfilerTimer* GetTimer(uint32 TimerId) const override;
 	virtual uint32 GetTimerCount() const override;
-	//virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override;
-	//virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override;
+
+	// The returned FTimingProfilerTimer* is only valid under the current read lock.
+	virtual const FTimingProfilerTimer* GetTimer(uint32 TimerId) const override;
+
+	//virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerProvider
+	//virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override; // also in ITimingProfilerProvider
 
 	//////////////////////////////////////////////////
 	// IEditableTimingProfilerProvider
 
 	// Timers
 
+	virtual uint32 AddTimer(ETimingProfilerTimerType Type) override;
+	virtual uint32 AddTimer(ETimingProfilerTimerType Type, FStringView Name) override;
+	virtual uint32 AddTimer(ETimingProfilerTimerType Type, FStringView Name, const TCHAR* File, uint32 Line) override;
+
 	virtual void SetTimerName(uint32 TimerId, FStringView Name) override;
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
+	virtual void SetTimerLocation(uint32 TimerId, const TCHAR* File, uint32 Line) override;
 
 	// Metadata
 
@@ -107,7 +115,6 @@ public:
 
 	// GPU
 
-	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
 	virtual void AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name) override;
 	virtual void AddGpuSignalFence(uint32 QueueId, const FGpuSignalFence& SignalFence) override;
 	virtual void AddGpuWaitFence(uint32 QueueId, const FGpuWaitFence& WaitFence) override;
@@ -116,12 +123,10 @@ public:
 
 	// Verse
 
-	virtual uint32 AddVerseTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() override;
 
 	// CPU
 
-	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
 	virtual IEditableTimeline<FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) override;
 
 	// Misc
@@ -135,7 +140,7 @@ public:
 	TimelineInternal& EditGpu2Timeline();
 
 private:
-	FTimingProfilerTimer& AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, ETimingProfilerTimerType TimerType);
+	FTimingProfilerTimer& AddTimerInternal(ETimingProfilerTimerType TimerType, FStringView Name, const TCHAR* File, uint32 Line);
 
 	struct FMetadata
 	{
@@ -151,9 +156,7 @@ private:
 	TTableLayout<FTimingProfilerAggregatedStats> AggregatedStatsTableLayout;
 	double RatioOfThreadsToUse = 0.75;
 
-	bool bHasGpuTiming = false;
-	bool bHasVerseTiming = false;
-	bool bHasCpuTiming = false;
+	bool bHasData[uint32(ETimingProfilerTimerType::Count)];
 
 	// GPU
 

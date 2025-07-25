@@ -15,6 +15,11 @@ namespace TraceServices
 FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 	: Session(InSession)
 {
+	for (uint32 Index = 0; Index < uint32(ETimingProfilerTimerType::Count); ++Index)
+	{
+		bHasData[Index] = false;
+	}
+
 	// Adds the old GPU timelines.
 	Timelines.Add(MakeShared<TimelineInternal>(Session.GetLinearAllocator())); // GPU Index 0
 	Timelines.Add(MakeShared<TimelineInternal>(Session.GetLinearAllocator())); // GPU Index 1
@@ -40,6 +45,12 @@ FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 		AddColumn(&FTimingProfilerAggregatedStats::MaxExclusiveTime, TEXT("E.Max")).
 		AddColumn(&FTimingProfilerAggregatedStats::AverageExclusiveTime, TEXT("E.Avg")).
 		AddColumn(&FTimingProfilerAggregatedStats::MedianExclusiveTime, TEXT("E.Med"));
+
+	// Add a default timer.
+	FTimingProfilerTimer& Timer = Timers.AddDefaulted_GetRef();
+	Timer.Id = 0;
+	Timer.Name = TEXT("<default>");
+	Timer.Type = ETimingProfilerTimerType::CpuScope;
 }
 
 FTimingProfilerProvider::~FTimingProfilerProvider()
@@ -50,14 +61,14 @@ bool FTimingProfilerProvider::HasCpuTiming() const
 {
 	Session.ReadAccessCheck();
 
-	return bHasCpuTiming;
+	return bHasData[uint32(ETimingProfilerTimerType::CpuScope)];
 }
 
 bool FTimingProfilerProvider::HasGpuTiming() const
 {
 	Session.ReadAccessCheck();
 
-	return bHasGpuTiming ||
+	return bHasData[uint32(ETimingProfilerTimerType::GpuScope)] ||
 		Timelines[GpuTimelineIndex]->GetEventCount() > 0 ||
 		Timelines[Gpu2TimelineIndex]->GetEventCount() > 0;
 }
@@ -66,72 +77,119 @@ bool FTimingProfilerProvider::HasVerseTiming() const
 {
 	Session.ReadAccessCheck();
 
-	return bHasVerseTiming ||
+	return bHasData[uint32(ETimingProfilerTimerType::VerseSampling)] ||
 		Timelines[VerseTimelineIndex]->GetEventCount() > 0;
 }
 
-uint32 FTimingProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line)
+void FTimingProfilerProvider::ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const
+{
+	Session.ReadAccessCheck();
+	Callback(*this);
+}
+
+uint32 FTimingProfilerProvider::GetTimerCount() const
+{
+	return Timers.Num();
+}
+
+const FTimingProfilerTimer* FTimingProfilerProvider::GetTimer(uint32 TimerId) const
+{
+	if (int32(TimerId) < 0)
+	{
+		TimerId = ~TimerId;
+		TimerId = Metadatas[TimerId].TimerId;
+	}
+	return (TimerId < uint32(Timers.Num())) ? Timers.GetData() + TimerId : nullptr;
+}
+
+uint32 FTimingProfilerProvider::AddTimer(ETimingProfilerTimerType TimerType)
 {
 	Session.WriteAccessCheck();
 
-	bHasCpuTiming = true;
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::CPU);
-	return Timer.Id;
-}
+	check(uint32(TimerType) < uint32(ETimingProfilerTimerType::Count));
+	bHasData[uint32(TimerType)] = true;
 
-uint32 FTimingProfilerProvider::AddGpuTimer(FStringView Name, const TCHAR* File, uint32 Line)
-{
-	Session.WriteAccessCheck();
-
-	bHasGpuTiming = true;
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::GPU);
-	return Timer.Id;
-}
-
-uint32 FTimingProfilerProvider::AddVerseTimer(FStringView Name, const TCHAR* File, uint32 Line)
-{
-	Session.WriteAccessCheck();
-
-	bHasVerseTiming = true;
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Verse);
-	return Timer.Id;
-}
-
-FTimingProfilerTimer& FTimingProfilerProvider::AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, ETimingProfilerTimerType TimerType)
-{
 	FTimingProfilerTimer& Timer = Timers.AddDefaulted_GetRef();
 	Timer.Id = Timers.Num() - 1;
-	Timer.Name = Session.StoreString(Name);
+	Timer.Type = TimerType;
+	return Timer.Id;
+}
+
+uint32 FTimingProfilerProvider::AddTimer(ETimingProfilerTimerType TimerType, FStringView TimerName)
+{
+	Session.WriteAccessCheck();
+
+	check(uint32(TimerType) < uint32(ETimingProfilerTimerType::Count));
+	bHasData[uint32(TimerType)] = true;
+
+	FTimingProfilerTimer& Timer = Timers.AddDefaulted_GetRef();
+	Timer.Id = Timers.Num() - 1;
+	Timer.Name = Session.StoreString(TimerName);
+	Timer.Type = TimerType;
+	return Timer.Id;
+}
+
+uint32 FTimingProfilerProvider::AddTimer(ETimingProfilerTimerType TimerType, FStringView TimerName, const TCHAR* File, uint32 Line)
+{
+	Session.WriteAccessCheck();
+
+	check(uint32(TimerType) < uint32(ETimingProfilerTimerType::Count));
+	bHasData[uint32(TimerType)] = true;
+
+	FTimingProfilerTimer& Timer = Timers.AddDefaulted_GetRef();
+	Timer.Id = Timers.Num() - 1;
+	Timer.Name = Session.StoreString(TimerName);
 	Timer.File = File ? Session.StoreString(File) : nullptr;
 	Timer.Line = Line;
 	Timer.Type = TimerType;
-	return Timer;
+	return Timer.Id;
 }
 
 void FTimingProfilerProvider::SetTimerName(uint32 TimerId, FStringView Name)
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = Timers[TimerId];
-	Timer.Name = Session.StoreString(Name);
+	if (ensure(TimerId < uint32(Timers.Num())))
+	{
+		FTimingProfilerTimer& Timer = Timers[TimerId];
+		Timer.Name = Session.StoreString(Name);
+	}
 }
 
 void FTimingProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line)
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = Timers[TimerId];
-	Timer.Name = Session.StoreString(Name);
-	Timer.File = File ? Session.StoreString(File) : nullptr;
-	Timer.Line = Line;
+	if (ensure(TimerId < uint32(Timers.Num())))
+	{
+		FTimingProfilerTimer& Timer = Timers[TimerId];
+		Timer.Name = Session.StoreString(Name);
+		Timer.File = File ? Session.StoreString(File) : nullptr;
+		Timer.Line = Line;
+	}
+}
+
+void FTimingProfilerProvider::SetTimerLocation(uint32 TimerId, const TCHAR* File, uint32 Line)
+{
+	Session.WriteAccessCheck();
+
+	if (ensure(TimerId < uint32(Timers.Num())))
+	{
+		FTimingProfilerTimer& Timer = Timers[TimerId];
+		Timer.File = File ? Session.StoreString(File) : nullptr;
+		Timer.Line = Line;
+	}
 }
 
 void FTimingProfilerProvider::SetMetadataSpec(uint32 TimerId, uint32 MetadataSpecId)
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = Timers[TimerId];
-	Timer.MetadataSpecId = MetadataSpecId;
+	if (ensure(TimerId < uint32(Timers.Num())))
+	{
+		FTimingProfilerTimer& Timer = Timers[TimerId];
+		Timer.MetadataSpecId = MetadataSpecId;
+	}
 }
 
 uint32 FTimingProfilerProvider::AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata)
@@ -273,7 +331,7 @@ IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEd
 		uint32 TimelineIndex = Timelines.Num();
 		CpuThreadTimelineIndexMap.Add(ThreadId, TimelineIndex);
 		Timelines.Add(Timeline);
-		bHasCpuTiming = true;
+		bHasData[uint32(ETimingProfilerTimerType::CpuScope)] = true;
 		return Timeline.Get();
 	}
 	else
@@ -286,6 +344,7 @@ FTimingProfilerProvider::TimelineInternal& FTimingProfilerProvider::EditGpuTimel
 {
 	Session.WriteAccessCheck();
 
+	bHasData[uint32(ETimingProfilerTimerType::GpuScope)] = true;
 	return Timelines[GpuTimelineIndex].Get();
 }
 
@@ -293,6 +352,7 @@ FTimingProfilerProvider::TimelineInternal& FTimingProfilerProvider::EditGpu2Time
 {
 	Session.WriteAccessCheck();
 
+	bHasData[uint32(ETimingProfilerTimerType::GpuScope)] = true;
 	return Timelines[Gpu2TimelineIndex].Get();
 }
 
@@ -321,7 +381,8 @@ void FTimingProfilerProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index
 		GpuQueue.WorkTimelineIndex = Timelines.Num();
 		TSharedRef<TimelineInternal> WorkTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
 		Timelines.Add(WorkTimeline);
-		bHasGpuTiming = true;
+
+		bHasData[uint32(ETimingProfilerTimerType::GpuScope)] = true;
 	}
 }
 
@@ -342,7 +403,6 @@ void FTimingProfilerProvider::AddGpuSignalFence(uint32 QueueId, const FGpuSignal
 		}
 
 		Data.SignalFenceArray.Add(Fence);
-		bHasGpuTiming = true;
 	}
 }
 
@@ -363,7 +423,6 @@ void FTimingProfilerProvider::AddGpuWaitFence(uint32 QueueId, const FGpuWaitFenc
 		}
 
 		Data.WaitFenceArray.Add(Fence);
-		bHasGpuTiming = true;
 	}
 }
 
@@ -542,7 +601,7 @@ void FTimingProfilerProvider::EnumerateResolvedGpuFences(uint32 QueueId, double 
 		}
 		++SignalFenceIndex;
 	}
-	
+
 	const TArray<FGpuWaitFence>& WaitFenceArray = QueueData.WaitFenceArray;
 
 	int32 WaitFenceIndex = Algo::LowerBoundBy(WaitFenceArray, StartTime,
@@ -696,27 +755,6 @@ void FTimingProfilerProvider::EnumerateTimelines(TFunctionRef<void(const Timelin
 	{
 		Callback(*Timeline);
 	}
-}
-
-const FTimingProfilerTimer* FTimingProfilerProvider::GetTimer(uint32 TimerId) const
-{
-	if (int32(TimerId) < 0)
-	{
-		TimerId = ~TimerId;
-		TimerId = Metadatas[TimerId].TimerId;
-	}
-	return (TimerId < uint32(Timers.Num())) ? Timers.GetData() + TimerId : nullptr;
-}
-
-uint32 FTimingProfilerProvider::GetTimerCount() const
-{
-	return Timers.Num();
-}
-
-void FTimingProfilerProvider::ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const
-{
-	Session.ReadAccessCheck();
-	Callback(*this);
 }
 
 ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregation(const FCreateAggregationParams& Params) const

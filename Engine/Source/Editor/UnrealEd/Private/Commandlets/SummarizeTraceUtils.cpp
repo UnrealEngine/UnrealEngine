@@ -303,7 +303,21 @@ void FSummarizeCpuProfilerProvider::AddThread(uint32 Id, const TCHAR* Name, EThr
 	}
 }
 
+uint32 FSummarizeCpuProfilerProvider::AddTimer(TraceServices::ETimingProfilerTimerType Type)
+{
+	if (Type == TraceServices::ETimingProfilerTimerType::CPU)
+	{
+		return AddCpuTimerInternal(FStringView());
+	}
+	return 0;
+}
+
 uint32 FSummarizeCpuProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line)
+{
+	return AddCpuTimerInternal(Name);
+}
+
+uint32 FSummarizeCpuProfilerProvider::AddCpuTimerInternal(FStringView Name)
 {
 	TOptional<FString> ScopeName;
 
@@ -340,11 +354,6 @@ void FSummarizeCpuProfilerProvider::SetTimerName(uint32 TimerId, FStringView Nam
 	{
 		Analyzer->OnCpuScopeName(TimerId, Name);
 	}
-}
-
-void FSummarizeCpuProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line)
-{
-	SetTimerName(TimerId, Name);
 }
 
 uint32 FSummarizeCpuProfilerProvider::AddMetadata(uint32 MasterTimerId, TArray<uint8>&& Metadata)
