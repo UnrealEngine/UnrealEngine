@@ -3,11 +3,11 @@
 #pragma once
 
 #include "Sculpting/MeshBrushOpBase.h"
+#include "DataflowEditorTools/DataflowEditorToolEnums.h"
 
 #include "DataflowEditorWeightMapPaintBrushOps.generated.h"
 
-
-
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FDataflowMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
 {
@@ -36,7 +36,7 @@ public:
 };
 
 
-
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // Erase Brush
 // 
@@ -70,7 +70,7 @@ public:
 
 };
 
-
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // Paint Brush
 // 
@@ -116,6 +116,7 @@ public:
 
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // Smooth Brush
 // 
@@ -152,4 +153,48 @@ public:
 		const TArray<int32>& Vertices,
 		TArray<double>& NewAttributesOut) override;
 
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// this brush leverage EDataflowEditorToolEditOperation to decide how to paint the vertex attribute 
+UCLASS(MinimalAPI)
+class UDataflowVertexAttributePaintBrushOpProps : public UMeshSculptBrushOpProps
+{
+	GENERATED_BODY()
+
+public:
+	/** The Attribute that will be assigned to triangles within the brush region */
+	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (DisplayName = "Value", UIMin = 0))
+	double AttributeValue = 1;
+
+	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10."))
+	float Strength = 1.0;
+
+	virtual double GetAttribute() { return AttributeValue; }
+	virtual float GetStrength() override { return Strength; }
+	virtual void SetStrength(float NewStrength) override { Strength = NewStrength; }
+	virtual float GetFalloff() override { return 0.0f; }
+
+	EDataflowEditorToolEditOperation EditOperation = EDataflowEditorToolEditOperation::Add;
+};
+
+class FDataflowVertexAttributePaintBrushOp : public FDataflowMeshVertexWeightMapEditBrushOp
+{
+public:
+
+	virtual bool IgnoreZeroMovements() const override
+	{
+		return false;
+	}
+
+	virtual void ApplyStampByVertices(
+		const FDynamicMesh3* Mesh,
+		const FSculptBrushStamp& Stamp,
+		const TArray<int32>& Vertices,
+		TArray<double>& NewAttributesOut) override;
+
+private:
+	// share the code with SmoothBrush when EditOperation is Relax
+	FDataflowWeightMapSmoothBrushOp SmoothBrush;
 };

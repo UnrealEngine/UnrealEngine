@@ -8,6 +8,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
+#include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "Dataflow/DataflowComponentToolTarget.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
 #include "Dataflow/DataflowConstructionViewportClient.h"
@@ -309,6 +310,10 @@ void UDataflowEditorMode::RegisterTools()
 			if (UDataflowEditorWeightMapPaintToolBuilder* WeightMapPaintToolBuilder = Cast<UDataflowEditorWeightMapPaintToolBuilder>(Builder))
 			{
 				WeightMapPaintToolBuilder->SetEditorMode(this);
+			}
+			else if (UDataflowEditorVertexAttributePaintToolBuilder* VertexAttributePaintToolBuilder = Cast<UDataflowEditorVertexAttributePaintToolBuilder>(Builder))
+			{
+				VertexAttributePaintToolBuilder->SetEditorMode(this);
 			}
 
 			RegisterDataflowTool(CommandInfo, RegisteredNodeName.ToString() + FString(TEXT("Tool")), Builder, ConstructionViewportToolsContext);

@@ -148,3 +148,63 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
+	const FDynamicMesh3* Mesh,
+	const FSculptBrushStamp& Stamp,
+	const TArray<int32>& Vertices,
+	TArray<double>& OutValues)
+{
+	check(OutValues.Num() == Vertices.Num());
+
+	if (UDataflowVertexAttributePaintBrushOpProps* Props = GetPropertySetAs<UDataflowVertexAttributePaintBrushOpProps>())
+	{
+		// special case for Relax option 
+		if (Props->EditOperation == EDataflowEditorToolEditOperation::Relax)
+		{
+			SmoothBrush.ApplyStampByVertices(Mesh, Stamp, Vertices, OutValues);
+			return;
+		}
+
+		// other operations
+		for (int32 VtxIdx = 0; VtxIdx < Vertices.Num(); ++VtxIdx)
+		{
+			if (bApplyRadiusLimit)
+			{
+				const FVector3d& StampPos = Stamp.LocalFrame.Origin;
+				const int32 MeshVertIdx = Vertices[VtxIdx];
+				const FVector3d VertexPos = Mesh->GetVertex(MeshVertIdx);
+				const double DistanceSquared = (VertexPos - StampPos).SquaredLength();
+				if (DistanceSquared >= Stamp.Radius * Stamp.Radius)
+				{
+					continue;
+				}
+			}
+			
+			const double ToolValue = Props->GetAttribute();
+			const double CurrentValue = OutValues[VtxIdx];
+			double NewValue = CurrentValue;
+
+			switch (Props->EditOperation)
+			{
+			case EDataflowEditorToolEditOperation::Add:
+				NewValue = CurrentValue + ToolValue;
+				break;
+			case EDataflowEditorToolEditOperation::Replace:
+				NewValue = ToolValue;
+				break;
+			case EDataflowEditorToolEditOperation::Multiply:
+				NewValue = CurrentValue * ToolValue;
+				break;
+			case EDataflowEditorToolEditOperation::Invert:
+				NewValue = 1.0 - CurrentValue;
+				break;
+			case EDataflowEditorToolEditOperation::Relax:
+				ensure(false); // already handled by SmoothBrush.ApplyStampByVertices
+			}
+
+			OutValues[VtxIdx] = FMath::Clamp(NewValue, 0.0, 1.0);
+		}
+	}
+}
