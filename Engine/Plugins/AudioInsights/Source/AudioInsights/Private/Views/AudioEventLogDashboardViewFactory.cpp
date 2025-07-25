@@ -3,10 +3,11 @@
 
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "AudioMixerTrace.h"
 #include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
 
-#define LOCTEXT_NAMESPACE "AudioInsights"
+#define LOCTEXT_NAMESPACE "AudioInsightsEventLog"
 
 namespace UE::Audio::Insights
 {
@@ -18,6 +19,76 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FAudioEventLogDashboardEntry&>(InData);
 		};
+
+		const FString CategorySoundActivity = LOCTEXT("EventLogCategory_SoundActivity", "Sound Activity").ToString();
+		const FString CategoryVirtualization = LOCTEXT("EventLogCategory_Virtualization", "Virtualization").ToString();
+		const FString CategoryPlayRequests = LOCTEXT("EventLogCategory_PlayRequests", "Play Requests").ToString();
+		const FString CategoryStopRequests = LOCTEXT("EventLogCategory_StopRequests", "Stop Requests").ToString();
+		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
+		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
+
+		const TMap<FString, TArray<FString>> GetInitEventTypeFilters()
+		{
+			using namespace ::Audio::Trace::EventLog;
+			return 
+			{
+				{ 
+					CategorySoundActivity,
+					{
+						ID::SoundStart,
+						ID::SoundStop,
+						ID::PauseSoundRequested,
+						ID::ResumeSoundRequested
+					}
+				},
+				
+				{
+					CategoryVirtualization,
+					{
+						ID::SoundVirtualized,
+						ID::SoundRealized
+					}
+				},
+				
+				{
+					CategoryPlayRequests,
+					{
+						ID::PlayRequestSoundHandle,
+						ID::PlayRequestAudioComponent,
+						ID::PlayRequestOneShot,
+						ID::PlayRequestSoundAtLocation,
+						ID::PlayRequestSound2D,
+						ID::PlayRequestSlateSound
+					}
+				},
+
+				{
+					CategoryStopRequests,
+					{
+						ID::StopAllRequested,
+						ID::StopRequestedSoundHandle,
+						ID::StopRequestAudioComponent,
+						ID::StopRequestActiveSound,
+						ID::StopRequestSoundsUsingResource,
+						ID::StopRequestConcurrency
+					}
+				},
+
+				{
+					CategoryMessages,
+					{
+						ID::FlushAudioDeviceRequested
+					}
+				},
+
+				{
+					CategoryCustom,
+					{
+						// Auto-populates with custom events from users which haven't been categorized 
+					}
+				}
+			};
+		}
 
 		const FName MessageIDColumnID = "MessageID";
 		const FName TimestampColumnID = "Timestamp";
@@ -112,12 +183,22 @@ namespace UE::Audio::Insights
 	void FAudioEventLogDashboardViewFactory::ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason)
 	{
 		const FString FilterString = GetSearchFilterText().ToString();
-		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([&FilterString](const IDashboardDataViewEntry& Entry)
+		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([this, &FilterString](const IDashboardDataViewEntry& Entry)
 		{
+			UpdateCustomEventLogFilters(Entry);
+
 			const FAudioEventLogDashboardEntry& EventLogEntry = static_cast<const FAudioEventLogDashboardEntry&>(Entry);
-			if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorName.Contains(FilterString))
+
+			const FEventLogFilterID* FilterID = EventFilterTypes.Find(EventLogEntry.EventName);
+
+			const bool bPassesEventTypeFilter = FilterID ? PassesEventTypeFilter(*FilterID) : true;
+
+			if (bPassesEventTypeFilter)
 			{
-				return false;
+				if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorName.Contains(FilterString))
+				{
+					return false;
+				}
 			}
 
 			return true;
@@ -274,6 +355,48 @@ namespace UE::Audio::Insights
 		return ColumnId == TimestampColumnID;
 	}
 
+	TSharedPtr<SWidget> FAudioEventLogDashboardViewFactory::CreateFilterBarButtonWidget()
+	{
+		if (!FilterBarButton.IsValid())
+		{
+			CreateFilterBarWidget();
+			FilterBarButton = SBasicFilterBar<FEventLogFilterID>::MakeAddFilterButton(StaticCastSharedPtr<SAudioFilterBar<FEventLogFilterID>>(FilterBar).ToSharedRef()).ToSharedPtr();
+		}
+
+		return FilterBarButton;
+	}
+
+	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::CreateFilterBarWidget()
+	{
+		using namespace AudioEventLogPrivate;
+
+		if (!FilterBar.IsValid())
+		{
+			const TMap<FString, TArray<FString>> InitEventTypeFilters = GetInitEventTypeFilters();
+
+			TArray<TSharedRef<FFilterBase<FEventLogFilterID>>> Filters;
+
+			for (const auto& [Category, EventTypes] : InitEventTypeFilters)
+			{
+				const TSharedPtr<FFilterCategory>& FilterCategory = FilterCategories.FindOrAdd(Category, MakeShared<FFilterCategory>(FText::FromString(Category), FText::GetEmpty()));
+				for (const FString& EventType : EventTypes)
+				{
+					Filters.Add(CreateNewEventFilterType(FilterCategory, EventType));
+				}
+			}
+			
+			SAssignNew(FilterBar, SAudioFilterBar<FEventLogFilterID>)
+			.CustomFilters(Filters)
+			.UseSectionsForCategories(false)
+			.OnFilterChanged_Lambda([this, Filters]()
+			{
+				UpdateFilterReason = EProcessReason::FilterUpdated;
+			});
+		}
+
+		return FilterBar.ToSharedRef();
+	}
+
 	void FAudioEventLogDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
 		using namespace AudioEventLogPrivate;
@@ -321,6 +444,61 @@ namespace UE::Audio::Insights
 	const FTableRowStyle* FAudioEventLogDashboardViewFactory::GetRowStyle() const
 	{
 		return &FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow");
+	}
+
+	void FAudioEventLogDashboardViewFactory::UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry)
+	{
+		using namespace AudioEventLogPrivate;
+
+		const FAudioEventLogDashboardEntry& EventLogEntry = CastEntry(Entry);
+
+		if (!EventFilterTypes.Contains(EventLogEntry.EventName))
+		{
+			CreateFilterBarWidget();
+
+			const TSharedPtr<FFilterCategory>& CustomCategory = FilterCategories.FindOrAdd(CategoryCustom, MakeShared<FFilterCategory>(FText::FromString(CategoryCustom), FText::GetEmpty()));
+			FilterBar->AddFilter(CreateNewEventFilterType(CustomCategory, EventLogEntry.EventName));
+		}
+	}
+
+	TSharedRef<FAudioEventLogFilter> FAudioEventLogDashboardViewFactory::CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType)
+	{
+		static FEventLogFilterID FilterID = 0;
+
+		TSharedPtr<FAudioEventLogFilter> Filter = MakeShared<FAudioEventLogFilter>(FilterID,
+																				   EventType,
+																				   FText::FromString(EventType),
+																				   NAME_None,
+																				   FText::GetEmpty(),
+																				   FLinearColor::MakeRandomColor(),
+																				   FilterCategory);
+		EventFilterTypes.Add(EventType, FilterID++);
+		return Filter.ToSharedRef();
+	}
+
+	bool FAudioEventLogDashboardViewFactory::PassesEventTypeFilter(const FEventLogFilterID EventLogID) const
+	{
+		if (!FilterBar.IsValid())
+		{
+			return true;
+		}
+
+		TSharedPtr<TFilterCollection<FEventLogFilterID>> ActiveFilters = FilterBar->GetAllActiveFilters();
+		
+		if (!ActiveFilters.IsValid() || ActiveFilters->Num() == 0)
+		{
+			return true;
+		}
+		
+		for (int32 FilterIndex = 0; FilterIndex < ActiveFilters->Num(); ++FilterIndex)
+		{
+			if (ActiveFilters->GetFilterAtIndex(FilterIndex)->PassesFilter(EventLogID))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	void FAudioEventLogDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FAudioEventLogDashboardEntry&, const FAudioEventLogDashboardEntry&)> Predicate)

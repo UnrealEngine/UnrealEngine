@@ -13,8 +13,11 @@ namespace UE::Audio::Insights
 	public:
 		using FOnFilterChanged = typename SBasicFilterBar<EnumType>::FOnFilterChanged;
 
-		SLATE_BEGIN_ARGS(SAudioFilterBar){}
+		SLATE_BEGIN_ARGS(SAudioFilterBar)
+			: _UseSectionsForCategories(true)
+		{}
 			SLATE_ARGUMENT(TArray<TSharedRef<FFilterBase<EnumType>>>, CustomFilters)
+			SLATE_ARGUMENT(bool, UseSectionsForCategories)
 			SLATE_EVENT(SAudioFilterBar<EnumType>::FOnFilterChanged, OnFilterChanged)
 		SLATE_END_ARGS()
 
@@ -27,7 +30,7 @@ namespace UE::Audio::Insights
 			SBasicFilterBar<EnumType>::Construct(Args
 				.CanChangeOrientation(false)
 				.FilterBarLayout(EFilterBarLayout::Horizontal)
-				.UseSectionsForCategories(true)
+				.UseSectionsForCategories(InArgs._UseSectionsForCategories)
 			);
 		}
 
@@ -78,38 +81,41 @@ namespace UE::Audio::Insights
 
 		void PopulateCustomFilters(UToolMenu* InMenu)
 		{
-			if (!SBasicFilterBar<EnumType>::bUseSectionsForCategories)
+			if (SBasicFilterBar<EnumType>::bUseSectionsForCategories)
 			{
-				return;
-			}
-
-			for (const TSharedPtr<FFilterCategory>& Category : SBasicFilterBar<EnumType>::AllFilterCategories)
-			{
-				if (!Category.IsValid())
+				for (const TSharedPtr<FFilterCategory>& Category : SBasicFilterBar<EnumType>::AllFilterCategories)
 				{
-					continue;
-				}
-
-				FToolMenuSection& Section = InMenu->AddSection(*Category->Title.ToString(), Category->Title);
-
-				for (const TSharedRef<FFilterBase<EnumType>>& FrontendFilter : SBasicFilterBar<EnumType>::AllFrontendFilters)
-				{
-					if (FrontendFilter->GetCategory() == Category)
+					if (!Category.IsValid())
 					{
-						Section.AddMenuEntry(
-							NAME_None,
-							FrontendFilter->GetDisplayName(),
-							FrontendFilter->GetToolTipText(),
-							FSlateStyle::Get().CreateIcon(FrontendFilter->GetIconName()),
-							FUIAction(
-								FExecuteAction::CreateSP(const_cast<SAudioFilterBar*>(this), &SAudioFilterBar::FrontendFilterClicked, FrontendFilter),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(this, &SAudioFilterBar::IsFrontendFilterInUse, FrontendFilter)),
-							EUserInterfaceActionType::ToggleButton
-						);
+						continue;
+					}
+
+					FToolMenuSection& Section = InMenu->AddSection(*Category->Title.ToString(), Category->Title);
+
+					for (const TSharedRef<FFilterBase<EnumType>>& FrontendFilter : SBasicFilterBar<EnumType>::AllFrontendFilters)
+					{
+						if (FrontendFilter->GetCategory() == Category)
+						{
+							Section.AddMenuEntry(
+								NAME_None,
+								FrontendFilter->GetDisplayName(),
+								FrontendFilter->GetToolTipText(),
+								FSlateStyle::Get().CreateIcon(FrontendFilter->GetIconName()),
+								FUIAction(
+									FExecuteAction::CreateSP(const_cast<SAudioFilterBar*>(this), &SAudioFilterBar::FrontendFilterClicked, FrontendFilter),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(this, &SAudioFilterBar::IsFrontendFilterInUse, FrontendFilter)),
+								EUserInterfaceActionType::ToggleButton
+							);
+						}
 					}
 				}
 			}
+			else
+			{
+				SBasicFilterBar<EnumType>::PopulateCustomFilters(InMenu);
+			}
+			
 		}
 	};
 } // namespace UE::Audio::Insights

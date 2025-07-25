@@ -92,7 +92,7 @@ namespace UE::Audio::Insights
 						return StaticCastSharedPtr<IDashboardDataViewEntry>(Pair.Value);
 					};
 
-					if (SearchBoxFilterText.IsEmpty())
+					if (SearchBoxFilterText.IsEmpty() && !FilterBarButton.IsValid())
 					{
 						Algo::Transform(*DeviceData, DataViewEntries, TransformEntry);
 					}
@@ -146,6 +146,10 @@ namespace UE::Audio::Insights
 		UE_API virtual void SortTable() = 0;
 		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
+
+		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
+		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
+
 		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu();
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
 		UE_API virtual bool ClearSelectionOnClick() const { return false; }
@@ -164,6 +168,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
 		TSharedPtr<SListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
+		TSharedPtr<SWidget> FilterBarButton;
 
 		FName SortByColumn;
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;

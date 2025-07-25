@@ -1,13 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Filters/GenericFilter.h"
 #include "Templates/SharedPointer.h"
+#include "Views/SAudioFilterBar.h"
 #include "Views/TableDashboardViewFactory.h"
 
 #define UE_API AUDIOINSIGHTS_API
 
 namespace UE::Audio::Insights
 {
+	using FEventLogFilterID = int32;
+
+	class FAudioEventLogFilter : public FGenericFilter<FEventLogFilterID>
+	{
+	public:
+		FAudioEventLogFilter
+		(
+			const FEventLogFilterID InFilterID,
+			const FString& InName,
+			const FText& InDisplayName,
+			const FName& InIconName,
+			const FText& InToolTipText,
+			FLinearColor InColor,
+			TSharedPtr<FFilterCategory> InCategory
+		)
+		: FGenericFilter<FEventLogFilterID>(InCategory, InName, InDisplayName, FGenericFilter<FEventLogFilterID>::FOnItemFiltered())
+		, FilterID(InFilterID)
+		{
+			ToolTip = InToolTipText;
+			Color = InColor;
+			IconName = InIconName;
+		}
+
+		bool IsActive() const { return bIsActive; }
+		FEventLogFilterID GetFilterID() const { return FilterID; }
+
+	private:
+		virtual void ActiveStateChanged(bool bActive) override { bIsActive = bActive; }
+		virtual bool PassesFilter(FEventLogFilterID InItem) const override { return FilterID == InItem; }
+
+		const FEventLogFilterID FilterID;
+		bool bIsActive = false;
+	};
+
 	class FAudioEventLogDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
 	{
 	public:
@@ -29,6 +65,9 @@ namespace UE::Audio::Insights
 		UE_API virtual void SortTable() override;
 		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const override;
 
+		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() override;
+		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() override;
+
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		UE_API virtual bool ClearSelectionOnClick() const override { return true; }
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
@@ -38,6 +77,10 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 	private:
+		void UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry);
+		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
+		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
+
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
 #if !WITH_EDITOR
@@ -45,6 +88,10 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		TSharedPtr<SWidget> DashboardWidget;
+		TSharedPtr<SAudioFilterBar<FEventLogFilterID>> FilterBar;
+
+		TMap<FString, TSharedPtr<FFilterCategory>> FilterCategories;
+		TMap<FString, FEventLogFilterID> EventFilterTypes;
 	};
 } // namespace UE::Audio::Insights
 

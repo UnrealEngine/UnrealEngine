@@ -169,6 +169,8 @@ namespace UE::Audio::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
+			FilterBarButton = CreateFilterBarButtonWidget();
+
 			FilteredEntriesListView = SNew(SListView<TSharedPtr<IDashboardDataViewEntry>>)
 			.ListItemsSource(&DataViewEntries)
 			.OnContextMenuOpening(this, &FTraceTableDashboardViewFactory::OnConstructContextMenu)
@@ -196,6 +198,22 @@ namespace UE::Audio::Insights
 			.Padding(0, 2)
 			[
 				SNew(SHorizontalBox)
+
+				// Optional : Filters menu
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FilterBarButton.IsValid() ? 3.0f : 0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SVerticalBox)
+						
+					+ SVerticalBox::Slot()
+					.MaxHeight(30.0f)
+					[
+						FilterBarButton.IsValid() ? FilterBarButton.ToSharedRef() : SNullWidget::NullWidget
+					]
+				]
+
+				// Search box
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
@@ -204,6 +222,12 @@ namespace UE::Audio::Insights
 					.HintText(LOCTEXT("TableDashboardView_SearchBoxHintText", "Filter"))
 					.MinDesiredWidth(100)
 					.OnTextChanged(this, &FTraceTableDashboardViewFactory::SetSearchBoxFilterText)
+				]
+
+				// Optional : Active filters area
+				+ SHorizontalBox::Slot()
+				[
+					CreateFilterBarWidget()
 				]
 			]
 			+ SVerticalBox::Slot()
