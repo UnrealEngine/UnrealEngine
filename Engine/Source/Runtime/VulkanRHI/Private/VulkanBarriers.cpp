@@ -1596,6 +1596,10 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 {
 	if (Device.SupportsParallelRendering())
 	{
+#if VULKAN_ENABLE_AGGRESSIVE_STATS
+		SCOPE_CYCLE_COUNTER(STAT_VulkanBarrierTime);
+#endif
+
 		constexpr bool bIsBeginTransition = true;
 
 		ProcessTransitionSync2(*this, Transitions, bIsBeginTransition);
@@ -1612,6 +1616,10 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 
 void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
+#if VULKAN_ENABLE_AGGRESSIVE_STATS
+	SCOPE_CYCLE_COUNTER(STAT_VulkanBarrierTime);
+#endif
+
 	if (Device.SupportsParallelRendering())
 	{
 		constexpr bool bIsBeginTransition = false;
