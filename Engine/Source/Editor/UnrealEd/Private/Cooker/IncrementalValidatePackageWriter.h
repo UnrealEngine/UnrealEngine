@@ -51,6 +51,9 @@ public:
 	virtual void UpdateSaveArguments(FSavePackageArgs& SaveArgs) override;
 	virtual bool IsAnotherSaveNeeded(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs) override;
 
+	// FIncrementalValidatePackageWriter-specific public functions
+	bool IsReadOnly() const;
+
 protected:
 	enum class ESaveAction : uint8
 	{

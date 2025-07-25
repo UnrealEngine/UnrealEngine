@@ -341,6 +341,22 @@ FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter(UCookOnTheF
 
 	LoggingSoftMaximum = -1;
 	GConfig->GetValue(TEXT("IncrementalValidate"), TEXT("LoggingSoftMaximum"), LoggingSoftMaximum, GEditorIni);
+
+	switch (Phase)
+	{
+	case EPhase::AllInOnePhase:
+		bReadOnly = !FParse::Param(FCommandLine::Get(), TEXT("IncrementalValidateAllowWrite"));
+		break;
+	case EPhase::Phase1:
+		bReadOnly = false;
+		break;
+	case EPhase::Phase2:
+		bReadOnly = false;
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
 }
 
 void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info)
@@ -592,11 +608,7 @@ void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
 				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved as in a normal cook."));
-			bReadOnly = false;
-		}
-		else
-		{
-			bReadOnly = !FParse::Param(FCommandLine::Get(), TEXT("IncrementalValidateAllowWrite"));
+			check(!bReadOnly); // We should have set this due to incrementalvalidateallowwrite, or aborted the cook earlier
 		}
 		break;
 	case EPhase::Phase1:
@@ -606,7 +618,6 @@ void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 				LogIncrementalValidate, Display,
 				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved during the final IncrementalValidate phase."));
 		}
-		bReadOnly = false;
 		break;
 	case EPhase::Phase2:
 		if (CookInfo.bFullBuild)
@@ -615,7 +626,6 @@ void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 				LogIncrementalValidate, Display,
 				TEXT("The cook is running non-incrementally. Packages that were incrementally skipped and found valid will be resaved anyway."));
 		}
-		bReadOnly = false;
 		break;
 	default:
 		checkNoEntry();
@@ -1079,6 +1089,11 @@ bool FIncrementalValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackage
 		checkNoEntry();
 		return false;
 	}
+}
+
+bool FIncrementalValidatePackageWriter::IsReadOnly() const
+{
+	return bReadOnly;
 }
 
 void FIncrementalValidatePackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)

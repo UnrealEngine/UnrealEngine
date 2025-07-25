@@ -5698,9 +5698,11 @@ public:
 		Initialize();
 		if (DiffMode == EDiffMode::None)
 		{
+			bAllowWrite.Emplace(true);
 			return;
 		}
 
+		bool bCurrentWriterAllowWrite = true;
 		ICookedPackageWriter::FCookCapabilities Capabilities = CookedPackageWriter->GetCookCapabilities();
 		if (!Capabilities.bDiffModeSupported)
 		{
@@ -5710,30 +5712,42 @@ public:
 		}
 
 		// Wrap the incoming writer inside the feature-specific-functionality writer
+		FIncrementalValidatePackageWriter* IncrementalValidatePackageWriter = nullptr;
 		switch (DiffMode)
 		{
 		case EDiffMode::DiffOnly:
 			CookedPackageWriter = new FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>(CookedPackageWriter),
 				InDeterminismManager);
+			bCurrentWriterAllowWrite = false;
 			break;
 		case EDiffMode::IncrementalValidate:
-			CookedPackageWriter = new FIncrementalValidatePackageWriter(COTFS,
+			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::AllInOnePhase,
 				ResolvedMetadataPath, InDeterminismManager);
 			break;
 		case EDiffMode::IncrementalValidatePhase1:
-			CookedPackageWriter = new FIncrementalValidatePackageWriter(COTFS,
+			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::Phase1,
 				ResolvedMetadataPath, InDeterminismManager);
 			break;
 		case EDiffMode::IncrementalValidatePhase2:
-			CookedPackageWriter = new FIncrementalValidatePackageWriter(COTFS,
+			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::Phase2,
 				ResolvedMetadataPath, InDeterminismManager);
 			break;
 		default:
 			checkNoEntry();
 			break;
+		}
+
+		if (IncrementalValidatePackageWriter)
+		{
+			CookedPackageWriter = IncrementalValidatePackageWriter;
+			bCurrentWriterAllowWrite = !IncrementalValidatePackageWriter->IsReadOnly();
+		}
+		if (!bAllowWrite.IsSet())
+		{
+			bAllowWrite.Emplace(bCurrentWriterAllowWrite);
 		}
 	}
 
@@ -5750,6 +5764,14 @@ public:
 			checkNoEntry();
 			return false;
 		}
+	}
+
+	bool IsFullBuildAllowed() const
+	{
+		// We require that bAllowWrite has been set - which is done during FindOrCreatePackageWriter - before
+		// IsFullBuildAllowed is read.
+		check(bAllowWrite.IsSet());
+		return *bAllowWrite;
 	}
 
 	void Initialize()
@@ -5815,6 +5837,7 @@ public:
 private:
 	bool bInitialized = false;
 	EDiffMode DiffMode = EDiffMode::None;
+	TOptional<bool> bAllowWrite;
 };
 
 bool UCookOnTheFlyServer::IsDebugRecordUnsolicited() const
@@ -10676,6 +10699,11 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 {
 	const TCHAR* CommandLine = FCommandLine::Get();
 	const bool bIsDiffOnly = FParse::Param(CommandLine, TEXT("DIFFONLY"));
+	// When running with incrementalvalidate without allowwrite, we have a contract with our user that
+	// we will not wipe their state, even if we find that an incremental build is not normally allowed.
+	// Abort the cook in that case instead.
+	const bool bFullBuildAllowed = DiffModeHelper->IsFullBuildAllowed();
+
 	bool bDefaultIncremental = true;
 	if (bCookIncremental)
 	{
@@ -10845,6 +10873,13 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		PlatformData->bAllowIncrementalResults = PlatformContext.bAllowIncrementalResults;
 		PlatformData->bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 		PlatformData->bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+
+		if (PlatformData->bFullBuild && !bFullBuildAllowed)
+		{
+			UE_LOG(LogCook, Fatal,
+				TEXT("INCREMENTAL COOK: A diffonly cook mode was specified (-diffonly or -incrementalvalidate), ")
+				TEXT("and we guarantee state will not be wiped. But an incremental cook was found to not be possible (see logs above). Aborting the cook."));
+		}
 	}
 }
 
