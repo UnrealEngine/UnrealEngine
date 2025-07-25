@@ -11,8 +11,6 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
-#include "Chooser/Internal/Chooser.h"
-#include "IObjectChooser.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchContext.h"
@@ -1247,8 +1245,6 @@ void UPoseSearchDatabase::PostLoad()
 
 #if WITH_EDITOR
 
-	// todo: should we SynchronizeWithExternalDependencies() here?
-	SynchronizeChooser();
 
 	// Delay indexing until BeginCacheForCookedPlatformData when running a CookCommandlet
 	if (!IsRunningCookCommandlet())
@@ -1433,71 +1429,6 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 	}
 }
 
-const UChooserTable* UPoseSearchDatabase::GetChooser() const
-{
-	return Chooser;
-}
-
-void UPoseSearchDatabase::SynchronizeChooser()
-{
-	if (Chooser)
-	{
-		TArray<UObject*, TInlineAllocator<128>> ChooserAssets;
-		UChooserTable::IterateChooser(Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&ChooserAssets](UObject* Object)
-			{
-				if (Object)
-				{
-					if (Object->GetClass()->IsChildOf(UAnimSequence::StaticClass()) ||
-						Object->GetClass()->IsChildOf(UAnimComposite::StaticClass()) ||
-						Object->GetClass()->IsChildOf(UAnimMontage::StaticClass()) ||
-						Object->GetClass()->IsChildOf(UBlendSpace::StaticClass()) ||
-						Object->GetClass()->IsChildOf(UMultiAnimAsset::StaticClass()))
-					{
-						ChooserAssets.Add(Object);
-					}
-				}
-				return FObjectChooserBase::EIteratorStatus::Continue;
-			}));
-
-		TArray<UObject*, TInlineAllocator<128>> DatabaseAssets;
-		for (FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset : DatabaseAnimationAssets)
-		{
-			DatabaseAssets.Add(DatabaseAnimationAsset.GetAnimationAsset());
-		}
-
-		if (ChooserAssets != DatabaseAssets)
-		{
-			TArray<FPoseSearchDatabaseAnimationAsset> DatabaseAnimationAssetsBackup = MoveTemp(DatabaseAnimationAssets);
-		
-			for (UObject* ChooserAsset : ChooserAssets)
-			{
-				// searching ChooserAsset in AnimationAssetsBackup
-				bool bFoundInAnimationAssetsBackup = false;
-				for (int32 DatabaseAnimationAssetBackupIndex = 0; DatabaseAnimationAssetBackupIndex < DatabaseAnimationAssetsBackup.Num(); ++DatabaseAnimationAssetBackupIndex)
-				{
-					if (DatabaseAnimationAssetsBackup[DatabaseAnimationAssetBackupIndex].GetAnimationAsset() == ChooserAsset)
-					{
-						bFoundInAnimationAssetsBackup = true;
-						DatabaseAnimationAssets.Add(DatabaseAnimationAssetsBackup[DatabaseAnimationAssetBackupIndex]);
-						DatabaseAnimationAssetsBackup.RemoveAt(DatabaseAnimationAssetBackupIndex);
-						break;
-					}
-				}
-
-				if (!bFoundInAnimationAssetsBackup)
-				{
-					FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset;
-					NewDatabaseAnimationAsset.AnimAsset = ChooserAsset;
-					DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
-				}
-			}
-
-			Modify();
-			NotifySynchronizeWithExternalDependencies();
-		}
-	}
-}
-
 void UPoseSearchDatabase::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	using namespace UE::PoseSearch;
@@ -1604,27 +1535,6 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 	}
 #endif // WITH_EDITOR
 
-	// updating the SearchContext::AssetsToConsider from the UPoseSearchDatabase::Chooser evaluation 
-	// (and restore them with the original one CurrentAssetToConsider at the end of the method)
-	TConstArrayView<const UObject*> CurrentAssetToConsider = SearchContext.GetAssetsToConsider();
-	TArray<const UObject*, TInlineAllocator<128>> ChooserAssetToConsider;
-	if (Chooser && !SearchContext.GetContexts().IsEmpty())
-	{
-		if (!CurrentAssetToConsider.IsEmpty())
-		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchDatabase::Search - database (%s) has an associated Chooser filtering the search down, so previous SearchContext.GetAssetsToConsider() context will be skipped"), *GetName());
-		}
-
-		// @todo: add MM interaction support. Maybe iterate over all the SearchContext.GetAnimContexts and use the union of the ChosenAssets?
-		UChooserTable::EvaluateChooser(*SearchContext.GetContexts()[0], Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([this, &ChooserAssetToConsider](UObject* InResult)
-			{
-				ChooserAssetToConsider.Add(InResult);
-				return FObjectChooserBase::EIteratorStatus::Continue;
-			}));
-
-		SearchContext.SetAssetsToConsider(ChooserAssetToConsider);
-	}
-
 	if (SearchContext.GetEventToSearch().IsValid())
 	{
 		Result = SearchEvent(SearchContext);
@@ -1665,8 +1575,6 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 	// in case we skipped the search, or we didn't find any candidates we still have to track we requested to evaluate this database, so we keep track of this
 	SearchContext.Track(this);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
-
-	SearchContext.SetAssetsToConsider(CurrentAssetToConsider);
 
 	return Result;
 }
