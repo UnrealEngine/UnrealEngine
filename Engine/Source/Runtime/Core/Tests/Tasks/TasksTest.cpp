@@ -815,6 +815,21 @@ namespace UE { namespace TasksTests
 		Wait(BranchTasks);
 	}
 
+	TEST_CASE_NAMED(FTasksEventTest, "System::Core::Tasks::TriggerTaskEventConcurrently", "[ApplicationContextMask][EngineFilter]")
+	{
+		// Regression test to ensure we do not assert when triggering an event from more than one thread at a time.
+		for (int i = 0; i < 100000; ++i)
+		{
+			FTaskEvent Event{ UE_SOURCE_LOCATION };
+			FTask DeferredTask{ Launch(UE_SOURCE_LOCATION, [] {}, Event) };
+			ParallelFor(64, [Event, DeferredTask] (int32) mutable
+			{
+				Event.Trigger();
+				DeferredTask.Wait();
+			});
+		}
+	}
+
 	TEST_CASE_NAMED(FTasksDependenciesTest, "System::Core::Tasks::Dependencies", "[ApplicationContextMask][EngineFilter]")
 	{
 		{	// a task is not executed until its prerequisite (FTaskEvent) is completed

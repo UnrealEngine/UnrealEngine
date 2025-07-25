@@ -385,6 +385,25 @@ public:
 				return Pipe;
 			}
 
+			// Tries to schedule task execution but has additional tracking to ensure a task is not scheduled more than once. 
+			// This method should only be used when scheduling more than once is allowed/practical (e.g. FTaskEvent).
+			// Returns false if the task has been triggered before or has incomplete dependencies (prerequisites or is blocked by a pipe). 
+			// In the latter case, the task will be automatically scheduled when all dependencies are completed.
+			bool Trigger(uint64 TaskSize)
+			{
+				if (TaskTriggered.exchange(true, std::memory_order_relaxed))
+				{
+					// Task is already launched
+					return false;
+				}
+
+				// Now that we know we have triggered the task (it might not yet be launched/running based on dependencies) it's now in the
+				// task system and can outlive external references, so we need to keep it alive by holding an internal reference. 
+				// It will be released when completed.
+				AddRef();
+				return TryLaunch(TaskSize);
+			}
+
 			// Tries to schedule task execution. Returns false if the task has incomplete dependencies (prerequisites or is blocked by a pipe). 
 			// In this case the task will be automatically scheduled when all dependencies are completed.
 			bool TryLaunch(uint64 TaskSize)
@@ -698,6 +717,9 @@ public:
 			FEventCount StateChangeEvent;
 
 			EExtendedTaskPriority ExtendedPriority; // internal priorities, if any
+
+			// Note: Only ever set when the task is launched from Trigger()
+			std::atomic<bool> TaskTriggered = false;
 
 			std::atomic<uint32> ExecutingThreadId = FThread::InvalidThreadId;
 

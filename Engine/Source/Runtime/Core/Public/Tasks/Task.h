@@ -251,10 +251,7 @@ namespace UE::Tasks
 		{
 			if (!IsCompleted()) // event can be triggered multiple times
 			{
-				// An event is not "in the system" until it's triggered, and should be kept alive only by external references. Once it's triggered it's in the system 
-				// and can outlive external references, so we need to keep it alive by holding an internal reference. It will be released when the event is signalled
-				Pimpl->AddRef();
-				Pimpl->TryLaunch(sizeof(*Pimpl));
+				Pimpl->Trigger(sizeof(*Pimpl));
 			}
 		}
 	};
