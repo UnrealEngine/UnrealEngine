@@ -56,6 +56,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"SkeletalMeshDescription",
 					"ApplicationCore",
+					"PythonScriptPlugin",
 					"EditorInteractiveToolsFramework",
 					"InteractiveToolsFramework",
 					"MeshModelingTools",
