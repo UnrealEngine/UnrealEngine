@@ -122,15 +122,20 @@ TEST_CASE("Algo::ParallelSort")
 		CHECK(Algo::IsSorted(TestCase, CompareKeyAndValueFull));
 	}
 	{
-		// Verify that the sort works in the non-power-of-two length case
-		TArray<int32> TestCase;
-		TestCase.SetNum(999);
-		for (int32 n = 0; n < TestCase.Num(); ++n)
+		// Verify that the sort works on every possible size up to and including the second-smallest power
+		// of two that uses parallel sort rather than falling back to single-threaded sort.
+		for (int32 Size = 0; Size <= 512; ++Size)
 		{
-			TestCase[n] = n % 5;
+			TArray<int32> TestCase;
+			TestCase.SetNum(Size);
+			// Use a reverse sorted list so that every merge level has work to do and can't early exit.
+			for (int32 n = 0; n < TestCase.Num(); ++n)
+			{
+				TestCase[n] = -n;
+			}
+			Algo::ParallelSort(TestCase);
+			CHECK(Algo::IsSorted(TestCase));
 		}
-		Algo::ParallelSort(TestCase);
-		CHECK(Algo::IsSorted(TestCase));
 	}
 
 
