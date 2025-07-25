@@ -258,6 +258,9 @@ public:
 	COREUOBJECT_API static const FName InitCDOFunctionName;
 	COREUOBJECT_API static const FName StructPaddingDummyName;
 
+	// This is the asset path that all `UVerseClass` get when generated (we use it to identify assets as Verse classes)
+	COREUOBJECT_API static const FTopLevelAssetPath VerseClassTopLevelAssetPath;
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;

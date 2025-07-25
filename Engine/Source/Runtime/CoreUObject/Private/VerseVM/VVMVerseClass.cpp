@@ -54,6 +54,7 @@ const FName UVerseClass::PackageVersePathTagName("PackageVersePath");
 const FName UVerseClass::PackageRelativeVersePathTagName("PackageRelativeVersePath");
 const FName UVerseClass::InitCDOFunctionName(TEXT("$InitCDO"));
 const FName UVerseClass::StructPaddingDummyName(TEXT("$StructPaddingDummy"));
+const FTopLevelAssetPath UVerseClass::VerseClassTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseClass"));
 UVerseClass::FOnPropertyRemoved UVerseClass::OnPropertyRemoved;
 
 UVerseClass::UVerseClass(
