@@ -2203,6 +2203,10 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 					Material->GameThreadCompilingShaderMapId = 0u;
 					Material->GameThreadPendingCompilerEnvironment.SafeRelease();
 					MaterialDependencies.RemoveAt(MaterialIndex);
+					if (MaterialDependencies.Num() == 0 && CompilingShaderMap->CompilingMaterialNumExternalDependencies == 0)
+					{
+						CompilingShaderMap->ReleaseCompilingId();
+					}
 					MaterialsToReleaseCompilingId.Add(Material);
 				}
 				else
