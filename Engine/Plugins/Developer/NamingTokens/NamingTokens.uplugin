@@ -23,6 +23,11 @@
 			"Name": "NamingTokensUncookedOnly",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NamingTokensUI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
