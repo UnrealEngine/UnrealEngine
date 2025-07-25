@@ -319,7 +319,8 @@ struct FMassDebuggerModel
 
 	void CacheFragmentData(
 		TArray<TSharedPtr<FMassDebuggerFragmentData>>& OutData,
-		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes
+		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes,
+		bool bAppend
 	);
 	void CacheFragmentData();
 	TSharedPtr<FMassDebuggerFragmentData> FindFragmentData(const UScriptStruct* FragmentType);
