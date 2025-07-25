@@ -5,6 +5,7 @@
 #include "GeometryTypes.h"
 #include "IndexTypes.h"
 #include "Clustering/FaceNormalClustering.h"
+#include "MeshAdapter.h"
 
 class FProgressCancel;
 
@@ -36,7 +37,8 @@ struct FSimplifyOptions
 	// If > 0, boundary vertices w/ incident boundary edge angle greater than this (in degrees) will be kept in the output
 	double FixBoundaryAngleTolerance = 45;
 
-	// Constraint options control what simplifications are allowed
+	// Constraint levels control what simplifications are allowed
+	// Ordered from most-constrained to least-constrained
 	enum class EConstraintLevel : uint8
 	{
 		// Fixed vertices/edges will generally be preserved in the output, as they will each be given their own cluster
@@ -45,7 +47,9 @@ struct FSimplifyOptions
 		// A vertex at an intersection of more than two constrained edges will be automatically preserved as 'Fixed'
 		Constrained,
 		// No constraints / ok to simplify as much as possible
-		Free
+		Free,
+		// The count of total constraint levels, used for iterating over the levels. (Not itself a valid constraint level)
+		MAX
 	};
 
 	struct FPreserveFeatures
@@ -105,6 +109,64 @@ struct FSimplifyOptions
  * @return true on success
  */
 bool DYNAMICMESH_API Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& OutSimplifiedMesh, const FSimplifyOptions& SimplifyOptions);
+
+/**
+ * Adapter for producing an output simplified triangle mesh in any target triangle mesh structure
+ */
+struct FResultMeshAdapter
+{
+	// Add a vertex to the result mesh, and return its ID
+	TFunction<int32(FVector3d)> AppendVertex;
+
+	// Add a triangle to the result mesh, and return its ID
+	// Note this method should follow the same error conventions as FDynamicMesh3, so
+	//  if it refuses to add a non-manifold triangle, it should return FDynamicMesh3::NonManifoldID
+	TFunction<int32(FIndex3i)> AppendTriangle;
+
+	// Clear the current mesh from the results
+	TFunction<void()> Clear;
+
+	// Accessor for vertices
+	TFunction<FVector3d(int32)> GetVertex;
+	// Accessor for triangles
+	TFunction<FIndex3i(int32)> GetTriangle;
+
+	// Initialize the adapter from a mesh type that has the same basic interface
+	// Note that for attributes to transfer, the optional attribute transfer methods must be implemented separately
+	template<typename MeshType>
+	void Init(MeshType* Mesh)
+	{
+		AppendVertex = [Mesh](FVector3d V) -> int32
+			{
+				return Mesh->AppendVertex(V);
+			};
+		AppendTriangle = [Mesh](FIndex3i T) -> int32
+			{
+				return Mesh->AppendTriangle(T);
+			};
+		Clear = [Mesh]() -> void
+			{
+				Mesh->Clear();
+			};
+		GetVertex = [Mesh](int32 VID) -> FVector3d
+			{
+				return Mesh->GetVertex(VID);
+			};
+		GetTriangle = [Mesh](int32 TID) -> FIndex3i
+			{
+				return Mesh->GetTriangle(TID);
+			};
+	}
+
+	// Attribute transfer methods; if not provided, attributes will not be transferred
+	TFunction<void(TConstArrayView<int32> ResultToSourceVertexID)> TransferPerVertexAttributes;
+	TFunction<void(TConstArrayView<int32> ResultToSourceTriangleID)> TransferPerTriangleAttributes;
+	// TODO: also provide a generic transfer method for attributes that may have seams (such as UVs)
+};
+
+// Simplify an input mesh provided by the general triangle mesh adapter, placing the result in an output mesh via a similar adapter interface
+// Note: The output mesh must not be aliased with input mesh data
+bool DYNAMICMESH_API Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimplifiedMesh, const FSimplifyOptions& SimplifyOptions);
 
 } // end namespace UE::Geometry
 } // end namespace UE
