@@ -11,6 +11,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
+#include "MovieSceneMetaData.h"
 #include "ProductionSettings.h"
 #include "UObject/Package.h"
 #include "Settings/ContentBrowserSettings.h"
@@ -28,6 +29,12 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 
 	// Create a new transient CineAssembly to configure in the UI.
 	CineAssemblyToConfigure = TStrongObjectPtr<UCineAssembly>(NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient));
+	if (UMovieSceneMetaData* MetaDataToConfigure = CineAssemblyToConfigure->FindOrAddMetaData<UMovieSceneMetaData>())
+	{
+		// Default the MetaData for the CineAssembly being configured.
+		MetaDataToConfigure->SetCreated(FDateTime::UtcNow());
+		MetaDataToConfigure->SetAuthor(FApp::GetSessionOwner());
+	}
 
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);

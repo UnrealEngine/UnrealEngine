@@ -122,7 +122,11 @@ void ULevelSequence::Initialize()
 #if WITH_EDITOR
 	UMovieSceneMetaData* MetaData = FindOrAddMetaData<UMovieSceneMetaData>();
 	MetaData->SetCreated(FDateTime::UtcNow());
-	MetaData->SetAuthor(FApp::GetSessionOwner());
+	// Only set Author if it has not been set already, potentially by a creation wizard.
+	if (MetaData->GetAuthor().IsEmpty())
+	{
+		MetaData->SetAuthor(FApp::GetSessionOwner());
+	}
 #endif
 }
 

@@ -10,6 +10,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "MovieSceneMetaData.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "STemplateStringEditableTextBox.h"
@@ -58,6 +59,9 @@ void FCineAssemblyCustomization::CustomizeDefaultCategory(IDetailLayoutBuilder& 
 
 	TSharedRef<IPropertyHandle> ProdctionPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssembly, Production));
 	IDetailPropertyRow& ProductionPropertyRow = DefaultCategory.AddProperty(ProdctionPropertyHandle);
+
+	UMovieSceneMetaData* MetaData = CustomizedCineAssembly->FindOrAddMetaData<UMovieSceneMetaData>();
+	DefaultCategory.AddExternalObjectProperty({ MetaData }, FName("Author"));
 
 	const UCineAssemblySchema* BaseSchema = CustomizedCineAssembly->GetSchema();
 	const FSoftObjectPath ParentSchema = BaseSchema ? BaseSchema->ParentSchema : FSoftObjectPath();
