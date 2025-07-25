@@ -3,12 +3,22 @@
 
 #include "HairStrandsPack.ush"
 
+#if defined(NEED_HAIR_MESH_BASIS_PADDING) && NEED_HAIR_MESH_BASIS_PADDING
+#define HAIR_MESH_BASIS_PAD(x) x
+#else
+#define HAIR_MESH_BASIS_PAD(x)
+#endif
+
 struct FHairMeshBasis
 {
 	float3 BaseO;
+	HAIR_MESH_BASIS_PAD(float _Pad0;)
 	float3 BaseT;
+	HAIR_MESH_BASIS_PAD(float _Pad1;)
 	float3 BaseB;
+	HAIR_MESH_BASIS_PAD(float _Pad2;)
 	float3 BaseN;
+	HAIR_MESH_BASIS_PAD(float _Pad3;) 
 };
 
 struct FHairMeshTriangle

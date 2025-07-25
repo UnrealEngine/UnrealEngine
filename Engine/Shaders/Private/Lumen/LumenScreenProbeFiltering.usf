@@ -1,5 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if defined(DXC_GROUPSHARED_ALIGNMENT_WORKAROUND) && DXC_GROUPSHARED_ALIGNMENT_WORKAROUND
+// Workaround for shader compiler bug affecting certain platforms
+// Align groupshared SH data if the shader compiler requires it
+#define NEED_SH_VECTOR_PADDING 1
+#endif
 #include "../Common.ush"
 #include "../DeferredShadingCommon.ush"
 #include "../BRDF.ush"
