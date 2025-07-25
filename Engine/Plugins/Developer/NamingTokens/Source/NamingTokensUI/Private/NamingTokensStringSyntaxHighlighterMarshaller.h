@@ -21,8 +21,8 @@ public:
 	struct FSyntaxTextStyle
 	{
 		FSyntaxTextStyle()
-			: NormalTextStyle(FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("NormalText")))
-			, ArgumentTextStyle(FAppStyle::GetWidgetStyle<FTextBlockStyle>("RichTextBlock.BoldHighlight"))
+			: NormalTextStyle(GetDefaultNormalStyle())
+			, ArgumentTextStyle(GetDefaultArgumentStyle())
 		{
 		}
 		
@@ -51,6 +51,12 @@ public:
 	{
 		SyntaxTextStyle.ArgumentTextStyle = InStyle;
 	}
+
+	/** Retrieve the default normal style used. */
+	static const FTextBlockStyle& GetDefaultNormalStyle();
+	
+	/** Retrieve the default argument style used. */
+	static const FTextBlockStyle& GetDefaultArgumentStyle();
 	
 protected:
 	// Allows MakeShared with private constructor

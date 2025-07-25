@@ -39,8 +39,9 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	}
 	
 	Marshaller = FNamingTokensStringSyntaxHighlighterMarshaller::Create(
-		FNamingTokensStringSyntaxHighlighterMarshaller::FSyntaxTextStyle(TextBoxStyle->TextStyle,\
-			*InArgs._ArgumentStyle));
+		FNamingTokensStringSyntaxHighlighterMarshaller::FSyntaxTextStyle(TextBoxStyle->TextStyle,
+			InArgs._ArgumentStyle ? *InArgs._ArgumentStyle
+			: FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultArgumentStyle()));
 	
 	static const FVector2D ScrollBarThickness(9.0f, 9.0f);
 	static const FMargin ErrorWidgetPadding(3, 0); 

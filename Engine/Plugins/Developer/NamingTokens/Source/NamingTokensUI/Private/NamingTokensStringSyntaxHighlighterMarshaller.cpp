@@ -30,6 +30,18 @@ TSharedRef<FNamingTokensStringSyntaxHighlighterMarshaller> FNamingTokensStringSy
 	return MakeShared<FNamingTokensStringSyntaxHighlighterMarshaller>(FSyntaxTokenizer::Create(TokenizerRules), InSyntaxTextStyle);
 }
 
+const FTextBlockStyle& FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultNormalStyle()
+{
+	static FTextBlockStyle DefaultNormalStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("NormalText"));
+	return DefaultNormalStyle;
+}
+
+const FTextBlockStyle& FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultArgumentStyle()
+{
+	static FTextBlockStyle DefaultArgumentStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("RichTextBlock.BoldHighlight"));
+	return DefaultArgumentStyle;
+}
+
 void FNamingTokensStringSyntaxHighlighterMarshaller::ParseTokens(const FString& SourceString, FTextLayout& TargetTextLayout, TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines)
 {
 	enum class EParseState : uint8
