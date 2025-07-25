@@ -12,7 +12,9 @@
 void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
                                                    FProposedMove& OutProposedMove) const
 {
-	if (CommonLegacySettings.Get() == nullptr)
+	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+
+	if (CommonLegacySettings.Get() == nullptr || !StartingSyncState)
 	{
 		return;
 	}
@@ -23,16 +25,30 @@ void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		return;
 	}
 	
-	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-
-	// Get input
-	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 
 	// Need to hack around the fact that GenerateMove is const, but we want to mutate state data here for our spring
 	FMoverTickStartData* MutableStartData = const_cast<FMoverTickStartData*>(&StartState);
 	FMoverSpringState& SpringState = MutableStartData->SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverSpringState>();
 	
-	FVector DesiredVelocity = CharacterInputs->GetMoveInput_WorldSpace();
+	// Get input
+	FVector DesiredVelocity;
+	EMoveInputType MoveInputType;
+	FVector DesiredFacingDir;
+	 
+	if (const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
+	{
+		DesiredVelocity = CharacterInputs->GetMoveInput_WorldSpace();
+		MoveInputType = CharacterInputs->GetMoveInputType();
+		DesiredFacingDir = CharacterInputs->GetOrientationIntentDir_WorldSpace();
+	}
+	else
+	{
+		DesiredVelocity = FVector::ZeroVector;
+		MoveInputType = EMoveInputType::DirectionalIntent;
+		DesiredFacingDir = FVector::ZeroVector;
+	}
+	
+	
 	float MaxMoveSpeed = CommonLegacySettings->MaxSpeed;
 
 	// Subtract vertical component but keep same magnitude
@@ -44,10 +60,11 @@ void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		DesiredVelocity *= DesiredVelMag / FMath::Sqrt(DesiredVel2DSquaredLength); 
 	}
 
-	switch (CharacterInputs->GetMoveInputType())
+	switch (MoveInputType)
 	{
 	case EMoveInputType::DirectionalIntent:
 		{
+			OutProposedMove.DirectionIntent = DesiredVelocity;	// here, DesiredVelocity is already in "intent space" (unit length for "max intent") so we can use it directly
 			DesiredVelocity *= MaxMoveSpeed;
 		}
 		break;
@@ -55,17 +72,20 @@ void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		{
 			// Clamp to max move speed
 			DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed);
+			OutProposedMove.DirectionIntent = DesiredVelocity / MaxMoveSpeed; // here, DesiredVelocity is converted to "intent space"
 		}
 		break;
 	case EMoveInputType::None:
 	case EMoveInputType::Invalid:
 	default:
 		{
-			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USpringWalkingMode"), CharacterInputs->GetMoveInputType());
+			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USpringWalkingMode"), MoveInputType);
 			DesiredVelocity = FVector::ZeroVector;
 		}
 	break;
 	}
+
+	OutProposedMove.bHasDirIntent = !OutProposedMove.DirectionIntent.IsNearlyZero();
 
 	// Linear //
 	FVector CurrentPosition = StartingSyncState->GetLocation_WorldSpace();
@@ -76,7 +96,6 @@ void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	OutProposedMove.LinearVelocity = (CurrentPosition - PrevPosition) / DeltaSeconds;
 
 	// Angular //
-	FVector DesiredFacingDir = CharacterInputs->GetOrientationIntentDir_WorldSpace();
 	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(GetMoverComponent()->GetUpDirection());
 	if (DesiredFacingDir.IsNearlyZero())
 	{

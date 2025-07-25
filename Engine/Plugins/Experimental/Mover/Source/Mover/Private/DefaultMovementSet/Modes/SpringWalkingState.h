@@ -15,8 +15,13 @@ struct FMoverSpringState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 	
-	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-	virtual FMoverDataStructBase* Clone() const override { return new FMoverSpringState(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+
 
 	// Velocity of internal spring model. Not necessarily the velocity of the character
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
