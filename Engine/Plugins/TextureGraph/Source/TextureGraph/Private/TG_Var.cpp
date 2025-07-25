@@ -643,7 +643,7 @@ void FTG_Var::CopyFrom(FTG_Var* InVar)
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-#define VAR_ARCHIVE_SERIALIZER(name, function)	{ TEXT(name), std::bind(&function, std::placeholders::_1) }
+#define VAR_ARCHIVE_SERIALIZER(name, function)	{ TEXT(name), &function }
 #define VAR_ARCHIVE_SERIALIZER_DEF(name)		VAR_ARCHIVE_SERIALIZER(#name, VarArchiveSerializer_##name)
 
 template <typename T_ValueType>

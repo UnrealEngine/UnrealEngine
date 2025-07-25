@@ -61,7 +61,7 @@ struct FTG_Var
 		FTG_Var* Var = nullptr;
 		FArchive& Ar;
 	};
-	typedef std::function<void(VarArchiveSerialInfo&)>	VarArchiveSerializer;
+	typedef TFunctionRef<void(VarArchiveSerialInfo&)>	VarArchiveSerializer;
 	typedef TMap<FName, VarArchiveSerializer>			VarArchiveSerializerMap;
 	static UE_API VarArchiveSerializerMap						DefaultArchiveSerializers;
 

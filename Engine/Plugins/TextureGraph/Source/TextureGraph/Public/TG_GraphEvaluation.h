@@ -177,7 +177,7 @@ struct FTG_Evaluation
 		int Index = -1;
 		FTG_EvaluationContext* Context = nullptr;
 	};
-	typedef std::function<void(VarConverterInfo& Info)> VarConverter;
+	typedef TFunction<void(VarConverterInfo& Info)> VarConverter;
 
 	typedef TMap				<FName, VarConverter> ConverterMap;
 	static UE_API ConverterMap			DefaultConverters;
@@ -192,7 +192,7 @@ struct FTG_Evaluation
 		int Index = -1;
 		FTG_EvaluationContext* Context = nullptr;
     };
-    typedef std::function<bool(VarConformerInfo& Info)> VarConformer;
+    typedef TFunction<bool(VarConformerInfo& Info)> VarConformer;
 	
 	static UE_API bool AreArgumentsCompatible(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo, FName& ConverterKey);
 
