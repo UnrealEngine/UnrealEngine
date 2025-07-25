@@ -924,7 +924,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.7, "Please call GetIsTemporarilyHiddenInEditorFlag()")
+	UE_DEPRECATED(5.7, "IsTemporarilyHiddenInEditor is now deprecated.")
 	ENGINE_API bool IsTemporarilyHiddenInEditor(const bool bIncludeParent) const
 	{
 		return bHiddenEdTemporary;
