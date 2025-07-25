@@ -20,6 +20,7 @@ public:
 	void StopDataLinkInstances();
 
 	//~ Begin AActor
+	virtual void BeginPlay() override;
 #if WITH_EDITOR
 	virtual FString GetDefaultActorLabel() const override;
 #endif
@@ -27,4 +28,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Instanced, Category="Motion Design Data Link")
 	TArray<TObjectPtr<UAvaDataLinkInstance>> DataLinkInstances;
+
+	/** Whether to automatically execute the data link instances on Begin Play */
+	UPROPERTY(EditAnywhere, Category="Motion Design Data Link")
+	bool bExecuteOnBeginPlay = false;
 };

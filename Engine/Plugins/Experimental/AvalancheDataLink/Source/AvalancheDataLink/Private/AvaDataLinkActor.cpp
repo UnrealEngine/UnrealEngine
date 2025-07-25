@@ -25,6 +25,16 @@ void AAvaDataLinkActor::StopDataLinkInstances()
 	}
 }
 
+void AAvaDataLinkActor::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (bExecuteOnBeginPlay)
+	{
+		ExecuteDataLinkInstances();
+	}
+}
+
 #if WITH_EDITOR
 FString AAvaDataLinkActor::GetDefaultActorLabel() const
 {
