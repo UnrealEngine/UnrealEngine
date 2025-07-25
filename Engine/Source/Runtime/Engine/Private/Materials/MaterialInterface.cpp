@@ -103,41 +103,6 @@ static EMaterialGetParameterValueFlags MakeParameterValueFlags(bool bOveriddenOn
 	return Result;
 }
 
-#if WITH_EDITORONLY_DATA
-
-// Deletes any invalid EditorOnlyData object with specified name that isn't the one assigned to specified interface.
-// Returns whether the MI's EditorOnlyData was renamed.
-static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, const FString& EditorOnlyDataName, bool bLogMessageIfRenamed)
-{
-	UObject* EditorOnlyCurrent = MaterialInterface->GetEditorOnlyData();
-	UObject* EditorOnlyWithIncorrectName = StaticFindObject(/*Class=*/ nullptr, MaterialInterface, *EditorOnlyDataName, EFindObjectFlags::ExactClass);
-	if (EditorOnlyWithIncorrectName && EditorOnlyWithIncorrectName != EditorOnlyCurrent)
-	{
-		if (EditorOnlyWithIncorrectName->IsRooted())
-		{
-			UE_LOG(LogMaterial, Warning, TEXT("MaterialInterface '%s' editor only data ('%s') could not be marked for garbage bacause it was rooted. Please resave this material."), *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
-			return false;
-		}
-		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInterfaceEditorOnlyData::StaticClass());
-		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors);
-		EditorOnlyWithIncorrectName->MarkAsGarbage();
-	}
-
-	if (EditorOnlyCurrent && EditorOnlyCurrent->GetName() != EditorOnlyDataName)
-	{
-		if (bLogMessageIfRenamed)
-		{
-			UE_LOG(LogMaterial, Display, TEXT("MaterialInterface %s has a incorrectly name EditorOnlyData '%s'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%s'."), *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
-		}
-
-		return EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
-	}
-
-	return true;
-}
-
-#endif
-
 //////////////////////////////////////////////////////////////////////////
 
 /** Copies the material's relevance flags to a primitive's view relevance flags. */
@@ -786,7 +751,7 @@ void UMaterialInterface::PostDuplicate(bool bDuplicateForPIE)
 	// If this MI references its editor only data, make sure it has the correct name, or the editor
 	// won't run properly when running on cooked data.
 	FString EditorOnlyDataName = UE::MaterialInterface::GetEditorOnlyDataName(*GetName());
-	SafeRenameEditorOnlyData(this, EditorOnlyDataName, false);
+	UE::EditorOptional::SafeRenameEditorOnlyData(this, GetEditorOnlyData(), GetEditorOnlyDataClass(), EditorOnlyDataName, false);
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -1999,7 +1964,7 @@ void UMaterialInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	FString EditorOnlyDataName = UE::MaterialInterface::GetEditorOnlyDataName(*GetName());
 	if (!ObjectSaveContext.IsProceduralSave())
 	{
-		SafeRenameEditorOnlyData(this, EditorOnlyDataName, true);
+		UE::EditorOptional::SafeRenameEditorOnlyData(this, GetEditorOnlyData(), GetEditorOnlyDataClass(), EditorOnlyDataName, true);
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -2118,7 +2083,7 @@ bool UMaterialInterface::Rename(const TCHAR* NewName, UObject* NewOuter, ERename
 	if (bRenamed && NewName && EditorOnlyData)
 	{
 		FString EditorOnlyDataName = UE::MaterialInterface::GetEditorOnlyDataName(NewName);
-		bRenamed = SafeRenameEditorOnlyData(this, EditorOnlyDataName, true);
+		bRenamed = UE::EditorOptional::SafeRenameEditorOnlyData(this, GetEditorOnlyData(), GetEditorOnlyDataClass(), EditorOnlyDataName, true);
 	}
 #endif
 	return bRenamed;

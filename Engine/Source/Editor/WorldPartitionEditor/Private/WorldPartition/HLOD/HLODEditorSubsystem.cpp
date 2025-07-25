@@ -80,7 +80,7 @@ UWorldPartitionHLODEditorSubsystem::UWorldPartitionHLODEditorSubsystem()
 
 	if (IsTemplate())
 	{
-		HLOD_ADD_CLASS_SETTING_FILTER_NAME(BasicSettings, UHLODLayer, UHLODLayer::GetHLODBuilderSettingsPropertyName());
+		HLOD_ADD_CLASS_SETTING_FILTER_NAME(BasicSettings, UHLODLayerEditorOnlyData, UHLODLayerEditorOnlyData::GetHLODBuilderSettingsPropertyName());
 	}
 }
 

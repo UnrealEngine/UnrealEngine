@@ -78,6 +78,9 @@ public:
 	virtual bool GetAdvancedMode() const override;
 	virtual void SetAdvancedMode(bool bInAdvancedMode) override;
 
+	virtual bool GetRequireExplicitHLODLayerPartitionAssignation() const override;
+	virtual void SetRequireExplicitHLODLayerPartitionAssignation(bool bInRequireExplicitHLODLayerPartitionAssignation) override;
+
 	virtual bool GetShowHLODsInEditor() const override;
 	virtual void SetShowHLODsInEditor(bool bInShowHLODsInEditor) override;
  
@@ -183,4 +186,6 @@ private:
 	FOnPreExecuteCommandlet OnPreExecuteCommandletEvent;
 	FOnExecuteCommandlet OnExecuteCommandletEvent;
 	FOnPostExecuteCommandlet OnPostExecuteCommandletEvent;
+
+	bool bRequireExplicitHLODLayerPartitionAssignation;
 };

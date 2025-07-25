@@ -1021,11 +1021,11 @@ public:
 	ENGINE_API int32 GetRayTracingGroupId() const;
 
 private:
-#if WITH_EDITORONLY_DATA
 	/** The UHLODLayer in which this actor should be included. */
 	UPROPERTY(EditAnywhere, Category = HLOD, meta = (DisplayName = "HLOD Layer"))
 	TObjectPtr<class UHLODLayer> HLODLayer;
 
+#if WITH_EDITORONLY_DATA
 	/** Temporary list of objects that were outered to this actor's external package. Used when detaching/attaching external actor packages during cook. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> ObjectsDetachedFromExternalPackage;

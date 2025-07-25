@@ -2,11 +2,14 @@
 
 #include "UObject/ObjectEditorOptionalSupport.h"
 #include "CoreMinimal.h"
-#include "UObject/UObjectThreadContext.h"
 #include "Serialization/CustomVersion.h"
-#include "UObject/UObjectSerializeContext.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectSerializeContext.h"
+#include "UObject/UObjectThreadContext.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogEditorOptional, Log, All);
 
 #if WITH_EDITORONLY_DATA
 
@@ -70,6 +73,36 @@ UObject* CreateEditorOptionalObject(TNotNull<UObject*> MainObject, TNotNull<cons
 	
 	// create the EO object inside the main object
 	return NewObject<UObject>(MainObject, EditorOptionalClass, EditorOptionalName, EditorOptionalFlags);
+}
+
+// Deletes any invalid EditorOnlyData object with specified name that isn't the one assigned to specified interface.
+// Returns whether the object's EditorOnlyData was renamed.
+bool SafeRenameEditorOnlyData(TNotNull<UObject*> MainObject, UObject* EditorOnlyCurrent, TNotNull<const UClass*> EditorOptionalClass, const FString& EditorOnlyDataName, bool bLogMessageIfRenamed)
+{
+	UObject* EditorOnlyWithIncorrectName = StaticFindObject(/*Class=*/ nullptr, MainObject, *EditorOnlyDataName, EFindObjectFlags::ExactClass);
+	if (EditorOnlyWithIncorrectName && EditorOnlyWithIncorrectName != EditorOnlyCurrent)
+	{
+		if (EditorOnlyWithIncorrectName->IsRooted())
+		{
+			UE_LOG(LogEditorOptional, Warning, TEXT("Object '%s' editor only data ('%s') could not be marked for garbage bacause it was rooted. Please resave it."), *MainObject->GetName(), *EditorOnlyWithIncorrectName->GetName());
+			return false;
+		}
+		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), EditorOptionalClass);
+		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors);
+		EditorOnlyWithIncorrectName->MarkAsGarbage();
+	}
+
+	if (EditorOnlyCurrent && EditorOnlyCurrent->GetName() != EditorOnlyDataName)
+	{
+		if (bLogMessageIfRenamed)
+		{
+			UE_LOG(LogEditorOptional, Display, TEXT("Object %s has a incorrectly name EditorOnlyData '%s'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%s'."), *MainObject->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
+		}
+
+		return EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
+	}
+
+	return true;
 }
 
 }

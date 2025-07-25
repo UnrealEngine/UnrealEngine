@@ -52,6 +52,9 @@ public:
 	virtual bool GetAdvancedMode() const = 0;
 	virtual void SetAdvancedMode(bool bInAdvancedMode) = 0;
 
+	virtual bool GetRequireExplicitHLODLayerPartitionAssignation() const = 0;
+	virtual void SetRequireExplicitHLODLayerPartitionAssignation(bool bInRequireExplicitHLODLayerPartitionAssignation) = 0;
+
 	virtual bool IsEditingContentBundle() const = 0;
 	virtual bool IsEditingContentBundle(const FGuid& ContentBundleGuid) const = 0;
 

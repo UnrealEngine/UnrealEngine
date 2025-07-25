@@ -12,7 +12,9 @@
 #include "WorldPartition/Customizations/ExternalDataLayerUIDStructCustomization.h"
 #include "WorldPartition/Customizations/WorldPartitionDetailsCustomization.h"
 #include "WorldPartition/Customizations/WorldPartitionHLODDetailsCustomization.h"
+#include "WorldPartition/Customizations/WorldPartitionHLODLayerDetailsCustomization.h"
 #include "WorldPartition/Customizations/WorldPartitionRuntimeSpatialHashDetailsCustomization.h"
+#include "WorldPartition/Customizations/WorldPartitionRuntimeHashSetDetailsCustomization.h"
 #include "WorldPartition/Customizations/WorldDataLayersActorDetails.h"
 #include "WorldPartition/Customizations/WorldPartitionEditorPerProjectUserSettingsDetails.h"
 #include "WorldPartition/SWorldPartitionConvertDialog.h"
@@ -222,7 +224,9 @@ void FWorldPartitionEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditor.RegisterCustomClassLayout("WorldPartition", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionDetails::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout("WorldPartitionRuntimeSpatialHash", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionRuntimeSpatialHashDetails::MakeInstance));
+	PropertyEditor.RegisterCustomPropertyTypeLayout("RuntimePartitionHLODSetup", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRuntimePartitionHLODSetupDetails::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout("WorldPartitionHLOD", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionHLODDetailsCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomClassLayout("HLODLayer", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionHLODLayerDetailsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout("WorldDataLayers", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldDataLayersActorDetails::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout("WorldPartitionEditorPerProjectUserSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldPartitionEditorPerProjectUserSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout("ExternalDataLayerUID", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FExternalDataLayerUIDStructCustomization::MakeInstance));
@@ -268,6 +272,8 @@ void FWorldPartitionEditorModule::StartupModule()
 	});		
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().BindRaw(this, &FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed);
+
+	bRequireExplicitHLODLayerPartitionAssignation = true;
 }
 
 void FWorldPartitionEditorModule::ShutdownModule()
@@ -457,6 +463,16 @@ bool FWorldPartitionEditorModule::GetAdvancedMode() const
 void FWorldPartitionEditorModule::SetAdvancedMode(bool bInAdvancedMode)
 {
 	GetMutableDefault<UWorldPartitionEditorSettings>()->SetAdvancedMode(bInAdvancedMode);
+}
+
+bool FWorldPartitionEditorModule::GetRequireExplicitHLODLayerPartitionAssignation() const
+{
+	return bRequireExplicitHLODLayerPartitionAssignation;
+}
+
+void FWorldPartitionEditorModule::SetRequireExplicitHLODLayerPartitionAssignation(bool bInRequireExplicitHLODLayerPartitionAssignation)
+{
+	bRequireExplicitHLODLayerPartitionAssignation = bInRequireExplicitHLODLayerPartitionAssignation;
 }
 
 bool FWorldPartitionEditorModule::GetShowHLODsInEditor() const
