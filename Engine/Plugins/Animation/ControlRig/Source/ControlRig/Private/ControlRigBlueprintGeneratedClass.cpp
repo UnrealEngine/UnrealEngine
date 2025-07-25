@@ -41,6 +41,7 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	{
 		if (Ar.IsSaving() && CDO->VM)
 		{
+			VM->CreateLocalizedRegistryIfRequired();
 			VM->CopyDataForSerialization(CDO->VM);
 		}
 	}

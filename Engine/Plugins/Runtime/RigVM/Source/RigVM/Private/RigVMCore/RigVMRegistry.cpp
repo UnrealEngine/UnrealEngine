@@ -39,6 +39,45 @@ TSharedRef<FRigVMRegistry_NoLock> FRigVMRegistry_NoLock::CreateLocalizedRegistry
 	return LocalizedRegistry;
 }
 
+TSharedRef<FRigVMRegistry_NoLock> FRigVMRegistry_NoLock::CloneLocalizedRegistry(FRigVMRegistry_NoLock* InRegistry)
+{
+	TSharedRef<FRigVMRegistry_NoLock> ClonedRegistry = MakeShareable(new FRigVMRegistry_NoLock(false));
+	ClonedRegistry->Types = InRegistry->Types;
+	ClonedRegistry->TypeToIndex = InRegistry->TypeToIndex;
+
+	ClonedRegistry->Factories.Reserve(InRegistry->Factories.Num());
+	ClonedRegistry->FactoryNameToFactory.Reserve(InRegistry->Factories.Num());
+	ClonedRegistry->FactoryStructToFactory.Reserve(InRegistry->Factories.Num());
+	
+	for (const FRigVMDispatchFactory* Factory : InRegistry->Factories)
+	{
+		const FRigVMTemplate* Template = Factory->GetTemplate_NoLock(InRegistry->GetHandle_NoLock());
+		const TArray<FRigVMTemplateArgumentInfo> FlattenedArguments = Template->GetFlattenedArgumentInfos_NoLock(InRegistry->GetHandle_NoLock());
+
+		const FRigVMDispatchFactory* ClonedFactory = ClonedRegistry->RegisterFactory_NoLock(Factory->GetScriptStruct(), FlattenedArguments);
+		const FRigVMTemplate* ClonedTemplate = ClonedFactory->GetTemplate_NoLock(ClonedRegistry->GetHandle_NoLock());
+		const_cast<FRigVMTemplate*>(ClonedTemplate)->Permutations = Template->Permutations;
+	}
+
+	for (FRigVMFunction& Function : InRegistry->Functions)
+	{
+		if(Function.Struct)
+		{
+			ClonedRegistry->Register_NoLock(*Function.Name, Function.FunctionPtr, Function.Struct, Function.Arguments);
+		}
+		else if(Function.Factory)
+		{
+			// finding function will pull on the factory to create it
+			(void)ClonedRegistry->FindFunction_NoLock(*Function.Name);
+		}
+	}
+
+	ClonedRegistry->AllowedClasses = InRegistry->AllowedClasses;
+	ClonedRegistry->AllowedStructs = InRegistry->AllowedStructs;
+
+	return ClonedRegistry;
+}
+
 FRigVMRegistry_NoLock::~FRigVMRegistry_NoLock()
 {
 	FRigVMRegistry_NoLock::Reset_NoLock();

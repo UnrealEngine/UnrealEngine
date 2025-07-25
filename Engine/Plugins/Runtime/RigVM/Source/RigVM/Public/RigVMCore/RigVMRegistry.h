@@ -62,7 +62,10 @@ public:
 	UE_API FRigVMRegistryHandle& GetHandle_NoLock();
 
 	// Constructor for a localized, independent registry
-	UE_API static TSharedRef<FRigVMRegistry_NoLock> CreateLocalizedRegistry(); 
+	UE_API static TSharedRef<FRigVMRegistry_NoLock> CreateLocalizedRegistry();
+
+	// Constructor for a localized, independent registry based on an existing registry
+	UE_API static TSharedRef<FRigVMRegistry_NoLock> CloneLocalizedRegistry(FRigVMRegistry_NoLock* InRegistry);
 
 	DECLARE_MULTICAST_DELEGATE(FOnRigVMRegistryChanged);
 

@@ -365,7 +365,11 @@ void URigVM::CopyDataForSerialization(URigVM* InVM)
 	DefaultWorkMemoryStorage = InVM->DefaultWorkMemoryStorage;
 	DefaultDebugMemoryStorage = InVM->DefaultDebugMemoryStorage;
 
-	LocalizedRegistry = InVM->LocalizedRegistry;
+	LocalizedRegistry.Reset();
+	if (InVM->LocalizedRegistry.IsValid())
+	{
+		LocalizedRegistry = FRigVMRegistry_NoLock::CloneLocalizedRegistry(InVM->LocalizedRegistry.Get());
+	}
 }
 
 void URigVM::PostLoad()
@@ -1140,6 +1144,21 @@ bool URigVM::ResolveFunctionsIfRequired()
 			{
 				// We cannot recover from missing functions.
 				UE_LOG(LogRigVM, Error, TEXT("No handler found for function '%s' for VM '%s'"), *FunctionNameString, *GetPathName());
+
+				// Print more information to help with debugging
+				if (LocalizedRegistry.IsValid())
+				{
+					for (int32 FactoryIndex = 0; FactoryIndex < LocalizedRegistry->GetFactories_NoLock().Num(); FactoryIndex++)
+					{
+						const FRigVMDispatchFactory* AvailableFactory = LocalizedRegistry->GetFactories_NoLock()[FactoryIndex];
+						UE_LOG(LogRigVM, Error, TEXT("Available factory [%03d] '%s' for VM '%s'"), FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
+					}
+					for (const FRigVMFunction& AvailableFunction : LocalizedRegistry->GetFunctions_NoLock())
+					{
+						UE_LOG(LogRigVM, Error, TEXT("Available function [%03d] '%s' for VM '%s'"), AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
+					}
+				}
+				
 				bSuccess = false;
 			}
 		}
@@ -2525,7 +2544,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 	// create a new registry
 	TSharedPtr<FRigVMRegistry_NoLock> TemporaryRegistryPtr = FRigVMRegistry_NoLock::CreateLocalizedRegistry();
 	FRigVMRegistry_NoLock& TemporaryRegistry = *TemporaryRegistryPtr.Get();
-	FRigVMRegistryHandle TemporaryContext(&TemporaryRegistry);
+	FRigVMRegistryHandle TemporaryHandle(&TemporaryRegistry);
 
 	RefreshInstructionsIfRequired();
 	if(ExternalPropertyPaths.IsEmpty())
@@ -2598,7 +2617,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 			}
 
 			// just creating the argument will register the type as needed
-			FRigVMTemplateArgument::Make_NoLock(const_cast<FProperty*>(Property), TemporaryContext);
+			FRigVMTemplateArgument::Make_NoLock(const_cast<FProperty*>(Property), TemporaryHandle);
 		}
 	}
 
@@ -2661,14 +2680,26 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 		// register the factory
 		FRigVMDispatchFactory* TemporaryFactory = const_cast<FRigVMDispatchFactory*>(TemporaryRegistry.RegisterFactory_NoLock(FactoryStruct, TemporaryArgumentInfos));
 
-		// update all of the argument name caches
-		if(const FRigVMTemplate* Template = TemporaryFactory->GetTemplate_NoLock(TemporaryContext))
+		// update all argument name caches,
+		// force create all function pointers
+		if(FRigVMTemplate* Template = const_cast<FRigVMTemplate*>(TemporaryFactory->GetTemplate_NoLock(TemporaryHandle)))
 		{
-			(void)TemporaryFactory->UpdateArgumentNameCache_NoLock(Template->NumArguments(), TemporaryContext);
+			(void)TemporaryFactory->UpdateArgumentNameCache_NoLock(Template->NumArguments(), TemporaryHandle);
+
+			for (int32 PermutationIndex = 0; PermutationIndex < Template->NumPermutations_NoLock(TemporaryHandle); PermutationIndex++)
+			{
+				if (!Template->GetOrCreatePermutation_NoLock(PermutationIndex, TemporaryHandle))
+				{
+					FRigVMTemplateTypeMap Types = Template->GetTypesForPermutation_NoLock(PermutationIndex, TemporaryHandle);
+					const FString TypesString = Template->GetStringFromArgumentTypes(Types, TemporaryHandle);
+					UE_LOG(LogRigVM, Error, TEXT("Cannot create permutation [%03d] of template '%s' types '%s' for VM '%s'\nCannot localize registry."), PermutationIndex, *Template->GetNotation().ToString(), *TypesString, *GetPathName());
+					return false;
+				}
+			}
 		}
 	}
 
-	// register all struct based functions
+	// register all functions
 	for(const FRigVMFunction* Function : FunctionsStorage)
 	{
 		if(Function == nullptr)
@@ -2678,7 +2709,22 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 		
 		if(Function->Factory)
 		{
-			continue;
+			// pulling on the function makes sure the permutation exists
+			if (!TemporaryRegistry.FindFunction_NoLock(*Function->Name))
+			{
+				for (int32 FactoryIndex = 0; FactoryIndex < LocalizedRegistry->GetFactories_NoLock().Num(); FactoryIndex++)
+				{
+					const FRigVMDispatchFactory* AvailableFactory = LocalizedRegistry->GetFactories_NoLock()[FactoryIndex];
+					UE_LOG(LogRigVM, Error, TEXT("Available factory [%03d] '%s' for VM '%s'"), FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
+				}
+				for (const FRigVMFunction& AvailableFunction : LocalizedRegistry->GetFunctions_NoLock())
+				{
+					UE_LOG(LogRigVM, Error, TEXT("Available function [%03d] '%s' for VM '%s'"), AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
+				}
+
+				UE_LOG(LogRigVM, Error, TEXT("Cannot find expected permutation '%s' for VM '%s'\nCannot localize registry."), *Function->Name, *GetPathName());
+				return false;
+			}
 		}
 		else
 		{
