@@ -146,16 +146,10 @@ namespace uba
 		if (lastError == ERROR_SHARING_VIOLATION)
 			GetProcessHoldingFile(additionalInfo, fileName);
 		#endif
-
-		// HACK HACK HACK... want callstack from this error
-		#if PLATFORM_WINDOWS
-		UBA_SHIPPING_ASSERTF(!Contains(fileName, TC("<PathHash>")), TC("ERROR opening file for read"));
-		#endif
-
 		return logger.Error(TC("ERROR opening file %s for read (%s%s)"), fileName, LastErrorToText(lastError).data, additionalInfo.data);
 	}
 
-	bool OpenFileSequentialRead(Logger& logger, const tchar* fileName, FileHandle& outHandle, bool fileNotFoundIsError, bool overlapped)
+	bool OpenFileSequentialRead(Logger& logger, const tchar* fileName, FileHandle& outHandle, bool fileNotFoundIsError, bool overlapped, bool showErrors)
 	{
 		u32 dwFlagsAndAttributes = DefaultAttributes();
 		#if PLATFORM_WINDOWS
@@ -177,6 +171,10 @@ namespace uba
 				if (IsDirectory(attr))
 					return false;
 		}
+
+		if (!showErrors)
+			return false;
+
 		return ReportOpenFileError(logger, fileName, lastError);
 	}
 

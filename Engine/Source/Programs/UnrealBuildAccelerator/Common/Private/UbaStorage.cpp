@@ -1758,7 +1758,7 @@ namespace uba
 		return StoreCasKey(out, fileNameKey, fileName, casKeyOverride);
 	}
 
-	bool StorageImpl::StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride)
+	bool StorageImpl::StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride, bool showErrors)
 	{
 		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
 
@@ -1773,12 +1773,20 @@ namespace uba
 
 		// Use OpenFile+GetFileInformationByHandle+close instead of Getting file attributes because it is actually faster on cloud setups (weirdly enough)
 		FileHandle fileHandle;
-		if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
+		if (!OpenFileSequentialRead(m_logger, fileName, fileHandle, false, false, showErrors))
+		{
+			fileEntry.casKey = CasKeyZero;
+			out = CasKeyZero;
+			return false;
+		}
+
+		if (fileHandle == InvalidFileHandle)
 		{
 			fileEntry.casKey = CasKeyZero;
 			out = CasKeyZero;
 			return true;
 		}
+
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, fileHandle); });
 
 		FileBasicInformation info;
