@@ -331,9 +331,11 @@ private:
 		/** The time since last update */
 		double LastUpdateTime = 0.0;
 		/** Width of the thumbnail */
-		uint32 Width = 0;
+		const uint32 Width;
 		/** Height of the thumbnail */
-		uint32 Height = 0;
+		const uint32 Height;
+
+		FThumbnailInfo(uint32 InWidth, uint32 InHeight) : Width(InWidth), Height(InHeight) {}
 		~FThumbnailInfo();
 	};
 	/**

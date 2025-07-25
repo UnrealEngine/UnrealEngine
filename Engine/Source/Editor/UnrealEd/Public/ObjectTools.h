@@ -750,7 +750,7 @@ namespace ThumbnailTools
 	 * @param	InImageWidth			the maximum width of the thumbnail. It may be smaller when supplying a OutThumbnail.
 	 * @param	InImageHeight			the maximum height of the thumbnail. It may be smaller when supplying a OutThumbnail.
 	 * @param	InRenderTargetResource	if non-NULL, the render target that will receive the thumbnail.
-	 * @param	OutThumbnail			if non-NULL, the FObjectThumbnail that will receive the thumbnail data.
+	 * @param	OutThumbnail			if non-NULL, the FObjectThumbnail that will receive the thumbnail data. This would also force a synchronization with the RenderThread
 	 */
 	UNREALED_API void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InRenderTargetResource = NULL, FObjectThumbnail* OutThumbnail = NULL );
 
