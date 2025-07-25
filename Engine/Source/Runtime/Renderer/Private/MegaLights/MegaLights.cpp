@@ -738,8 +738,8 @@ namespace MegaLights
 		}
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{
-			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
-			bDownsampleCheckboard = false;
+			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleModeHairStrands.GetValueOnAnyThread(), 1, 2);
+			bDownsampleCheckboard = CVarMegaLightsDownsampleModeHairStrands.GetValueOnAnyThread() == 2;
 		}
 		else
 		{
