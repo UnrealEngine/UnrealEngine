@@ -649,7 +649,7 @@ struct FStructMemberStats
 		{ 
 			case EMemberType::StructArray:			VisitArray(*(const FScriptArray*)Container, Visitor);
 			break;
-			case EMemberType::SparseStructArray:	VisitSparseArray(*(const FScriptSparseArray*)Container, Visitor);
+			case EMemberType::SparseStructArray:	VisitSparseSet(*(const FScriptSet*)Container, Visitor);
 			break;
 			case EMemberType::FreezableStructArray:	VisitArray(*(const FFreezableScriptArray*)Container, Visitor);
 			break;
@@ -678,7 +678,7 @@ private:
 	}
 
 	template<typename Fn>
-	void VisitSparseArray(const FScriptSparseArray& Array, Fn Visitor) const
+	void VisitSparseSet(const FScriptSet& Array, Fn Visitor) const
 	{
 		const uint8* Data = Private::GetSparseData(Array);
 		const uint32 Stride = Schema.GetStructStride();

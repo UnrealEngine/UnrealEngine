@@ -4008,9 +4008,9 @@ void UNiagaraComponent::SetOverrideParameterStoreValue(const FNiagaraVariableBas
 			checkf(false, TEXT("Invalid number of bytes for position data: %i"), InValue.GetNumBytes());
 		}
 	}
-	else
+	else if (const uint8* Bytes = InValue.GetBytes())
 	{
-		OverrideParameters.SetParameterData(InValue.GetBytes(), InKey, true);
+		OverrideParameters.SetParameterData(Bytes, InKey, true);
 	}
 }
 

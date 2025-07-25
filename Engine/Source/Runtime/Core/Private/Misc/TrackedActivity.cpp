@@ -158,6 +158,14 @@ public:
 		EventFuncMaxDepth = MaxDepth;
 	}
 
+	void UnregisterEventListener()
+	{
+		checkf(EventFunc, TEXT("TrackedActivity system is not currently registered"));
+		UE::TScopeLock _(ActivitiesCs);
+
+		EventFunc = {};
+	}
+
 	void SendEvent(FTrackedActivity::EEvent Event, FActivity& Activity)
 	{
 		if (!EventFunc)
@@ -225,6 +233,11 @@ FTrackedActivity& FTrackedActivity::GetIOActivity()
 void FTrackedActivity::RegisterEventListener(TUniqueFunction<void(EEvent Event, const FInfo& Info)>&& Func, uint32 MaxDepth)
 {
 	FTrackedActivityManager::Get().RegisterEventListener(MoveTemp(Func), MaxDepth);
+}
+
+void FTrackedActivity::UnregisterEventListener()
+{
+	FTrackedActivityManager::Get().UnregisterEventListener();
 }
 
 void FTrackedActivity::TraverseActivities(const TFunction<void(const FInfo& Info)>& Func)
