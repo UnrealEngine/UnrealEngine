@@ -14,6 +14,13 @@ DEFINE_LOG_CATEGORY(LogInsightsEditor)
 
 #define LOCTEXT_NAMESPACE "FInsightsEditorModule"
 
+static bool GEnableInsightsUEFNMode = false;
+static FAutoConsoleVariableRef CVAREnableTimingInsights(
+	TEXT("Insights.EnableUEFNMode"),
+	GEnableInsightsUEFNMode,
+	TEXT("Enables the Insights UEFN features."),
+	ECVF_Default);
+
 namespace UE::InsightsEditor
 {
 
@@ -98,13 +105,17 @@ void FInsightsEditorModule::StartupModule()
 	// Create store and start analysis session - should only be done after engine has init and all plugins are loaded
 	FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]
 		{
-			LLM_SCOPE_BYNAME(TEXT("Insights/InsightsEditor"));
-			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-			if (!UnrealInsightsModule.GetStoreClient())
+			IConsoleVariable* CVarEnableUEFNMode = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode"));
+			if (CVarEnableUEFNMode && CVarEnableUEFNMode->GetBool() == false)
 			{
-				UE_LOG(LogCore, Display, TEXT("InsightsEditor module auto-connecting to local trace server..."));
-				UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
-				UnrealInsightsModule.CreateSessionViewer(false);
+				LLM_SCOPE_BYNAME(TEXT("Insights/InsightsEditor"));
+				IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+				if (!UnrealInsightsModule.GetStoreClient())
+				{
+					UE_LOG(LogCore, Display, TEXT("InsightsEditor module auto-connecting to local trace server..."));
+					UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
+					UnrealInsightsModule.CreateSessionViewer(false);
+				}
 			}
 		});
 }
