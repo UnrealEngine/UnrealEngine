@@ -240,7 +240,17 @@ FUIActionBindingHandle UCommonUIActionRouterBase::RegisterUIActionBinding(const 
 
 		if (OwnerNode)
 		{
-			OwnerNode->AddBinding(*FUIActionBinding::FindBinding(BindingHandle));
+			if (const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(BindingHandle))
+			{
+				if (Binding->bIsPersistent)
+				{
+					PersistentActions->AddBinding(*Binding);
+				}
+				else
+				{
+					OwnerNode->AddBinding(*Binding);
+				}
+			}
 			
 			if (UCommonActivatableWidget* ActivatableWidget = OwnerNode->GetWidget())
 			{
