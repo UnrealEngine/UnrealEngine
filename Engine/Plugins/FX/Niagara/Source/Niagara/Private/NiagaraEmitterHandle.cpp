@@ -340,6 +340,10 @@ void FNiagaraEmitterHandle::ConditionalPostLoad(int32 NiagaraCustomVersion)
 			}
 		}
 	}
+	if (StatelessEmitter != nullptr)
+	{
+		StatelessEmitter->ConditionalPostLoad();
+	}
 }
 
 bool FNiagaraEmitterHandle::UsesEmitter(const FVersionedNiagaraEmitter& InEmitter) const

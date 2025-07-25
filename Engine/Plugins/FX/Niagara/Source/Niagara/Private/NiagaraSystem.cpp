@@ -1322,7 +1322,7 @@ void UNiagaraSystem::PostLoad()
 		GetObjectsWithPackage(PackageOuter, ObjectsInPackage);
 		for (UObject* ObjectInPackage : ObjectsInPackage)
 		{
-			UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(ObjectInPackage);
+			UNiagaraEmitterBase* Emitter = Cast<UNiagaraEmitterBase>(ObjectInPackage);
 			if (Emitter != nullptr)
 			{
 				Emitter->ConditionalPostLoad();
@@ -1364,7 +1364,7 @@ void UNiagaraSystem::PostLoad()
 #if WITH_EDITORONLY_DATA
 		EmitterHandle.ConditionalPostLoad(NiagaraVer);
 #else
-		if (UNiagaraEmitter* NiagaraEmitter = EmitterHandle.GetInstance().Emitter)
+		if (UNiagaraEmitterBase* NiagaraEmitter = EmitterHandle.GetEmitterBase())
 		{
 			NiagaraEmitter->ConditionalPostLoad();
 		}
