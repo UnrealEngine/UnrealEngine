@@ -66,6 +66,11 @@ namespace UE::Net::Private
 static bool bIrisAllowAsyncLoading = true;
 FAutoConsoleVariableRef CVarIrisAllowAsyncLoading(TEXT("net.iris.AllowAsyncLoading"), bIrisAllowAsyncLoading, TEXT("Flag to allow or disallow async loading when using iris replication. Note: net.allowAsyncLoading must also be enabled."), ECVF_Default);
 
+#if UE_NET_ASYNCLOADING_DEBUG
+static bool bForceAsyncLoading = false;
+FAutoConsoleVariableRef CVarIrisForceAsyncLoading(TEXT("net.Iris.AsyncLoading.ForceEnable"), bForceAsyncLoading, TEXT("Force the async loading path even in Editor/PIE."), ECVF_Default);
+#endif
+
 #if UE_NET_OBJECTREFERENCECACHE_ASYNCLOAD_DEBUG
 static FString IrisAsyncLoadingFailPackageName;
 FAutoConsoleVariableRef CVarIrisAsyncLoadingFailPackageName(TEXT("net.Iris.AsyncLoading.FailPackageName"), IrisAsyncLoadingFailPackageName, TEXT("Always fail loading the specified package name. For debugging purposes."), ECVF_Default);
@@ -2190,6 +2195,13 @@ void FObjectReferenceCache::SetAsyncLoadMode(const EAsyncLoadMode NewMode)
 
 bool FObjectReferenceCache::ShouldAsyncLoad() const
 {
+#if UE_NET_ASYNCLOADING_DEBUG
+	if (bForceAsyncLoading)
+	{
+		return true;
+	}
+#endif
+
 	if (!bIrisAllowAsyncLoading)
 	{
 		return false;

@@ -77,7 +77,6 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&AssignedInternalIndices);
 		InitNetBitArray(&SubObjectInternalIndices);
 		InitNetBitArray(&DependentObjectInternalIndices);
-		InitNetBitArray(&DependentObjectsWithParentFilter);
 		InitNetBitArray(&ObjectsWithCreationDependencies);
 		InitNetBitArray(&ObjectsWithDependentObjectsInternalIndices);
 		InitNetBitArray(&DestroyedStartupObjectInternalIndices);
@@ -460,7 +459,7 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 	}
 
 	// Remove from all dependent object relationships and clear data
-	InternalRemoveDependentObject(InternalIndex);
+	InternalRemoveAllDependencies(InternalIndex);
 
 	// Free all stored data for object
 	SubObjects.FreeStoredDependencyDataForObject(InternalIndex);
@@ -810,7 +809,7 @@ FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject
 	return SubObjectIndex != InvalidInternalIndex ? ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex : InvalidInternalIndex;
 }
 
-bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint, EDependentFilterTrait FilterTrait)
+bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint)
 {
 	if (ParentRefHandle == DependentObjectRefHandle)
 	{
@@ -866,7 +865,6 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	FDependentObjectInfo DependentObjectInfo;
 	DependentObjectInfo.NetRefIndex = DependentObjectInternalIndex;
 	DependentObjectInfo.SchedulingHint = SchedulingHint;
-	DependentObjectInfo.ParentFilterTrait = FilterTrait;
 	ParentDependentObjectsArray.Add(DependentObjectInfo);
 
 	// Add parent to dependent's list
@@ -877,7 +875,6 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	ParentObjectData.bHasDependentObjects = true;
 	ObjectsWithDependentObjectsInternalIndices.SetBit(ParentInternalIndex);
 	DependentObjectInternalIndices.SetBit(DependentObjectInternalIndex);
-	DependentObjectsWithParentFilter.SetBitValue(DependentObjectInternalIndex, FilterTrait == EDependentFilterTrait::ParentMustBeRelevant);
 
 	return true;
 }
@@ -888,7 +885,7 @@ void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle DependentHandle)
 
 	if (DependentInternalIndex != InvalidInternalIndex)
 	{
-		InternalRemoveDependentObject(DependentInternalIndex);
+		InternalRemoveAllDependencies(DependentInternalIndex);
 	}
 }
 
@@ -955,7 +952,7 @@ void FNetRefHandleManager::RemoveCreationDependency(FNetRefHandle Parent, FNetRe
 	{
 		ObjectsWithCreationDependencies.ClearBit(ChildIndex);
 		
-		//TODO: Could free the creation info when empty to leave some memory. But if most operations are Remove -> Add then it's faster to keep the array assigned. To meditate on.
+		//We don't free the array because we usually add a new dependency right after or the object will stop replicating soon and the array will be freed there.
 	}
 }
 
@@ -988,7 +985,6 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 				FReplicatedObjectData& DependentObjectData = GetReplicatedObjectDataNoCheck(DependentInternalIndex);
 				DependentObjectData.bIsDependentObject = false;
 				DependentObjectInternalIndices.ClearBit(DependentInternalIndex);
-				DependentObjectsWithParentFilter.ClearBit(DependentInternalIndex);
 			}
 		}
 	}
@@ -1014,7 +1010,7 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 	}
 }
 
-void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex DependentInternalIndex)
+void FNetRefHandleManager::InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex)
 {
 	// Remove from all parents
 	if (FNetDependencyData::FInternalNetRefIndexArray* ParentObjectArray = SubObjects.GetInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentInternalIndex))
@@ -1038,6 +1034,14 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex De
 		DependentObjectArray->Reset();		
 	}
 
+	if (FNetDependencyData::FCreationDependencyInfoArray* CreationDependenciesArray = SubObjects.GetCreationDependencyInfoArray(DependentInternalIndex))
+	{
+		// TODO: This code currently assumes that the parent cannot be destroyed while the children depending on him are still replicating.
+		
+		// Need to add a parent->child link and decide if it's legal for us to remove the dependency automatically or not.
+		CreationDependenciesArray->Reset();
+	}
+
 	FReplicatedObjectData& DependentObjectData = GetReplicatedObjectDataNoCheck(DependentInternalIndex);
 
 	// Clear out flags on this object	
@@ -1045,7 +1049,6 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex De
 	DependentObjectData.bHasDependentObjects = false;
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(DependentInternalIndex);
 	DependentObjectInternalIndices.ClearBit(DependentInternalIndex);
-	DependentObjectsWithParentFilter.ClearBit(DependentInternalIndex);
 	ObjectsWithCreationDependencies.ClearBit(DependentInternalIndex);
 }
 

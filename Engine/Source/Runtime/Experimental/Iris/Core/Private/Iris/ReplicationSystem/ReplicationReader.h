@@ -219,7 +219,13 @@ private:
 	void DeserializeObjectStateDelta(FNetSerializationContext& Context, uint32 InternalIndex, FDispatchObjectInfo& Info, FReplicatedObjectInfo& ObjectInfo, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, uint32& OutNewBaselineIndex);
 
 	// If async loading is enabled this function will verify if we can resolve all PendingMustBeMappedReferences
-	FPendingBatchData* UpdateUnresolvedMustBeMappedReferences(FNetRefHandle Handle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority AsyncLoadingPriority);
+	FPendingBatchData* UpdateUnresolvedMustBeMappedReferences(FNetRefHandle OwnerHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority InIrisAsyncLoadingPriority);
+
+	FPendingBatchData* CreatePendingBatch(FNetRefHandle Owner);
+	FPendingBatchData* FindOrCreatePendingBatch(FNetRefHandle Owner);
+
+	// Returns true if the object assigned to this handle has been instantiated locally
+	bool DoesParentExist(FNetRefHandle ObjectHandle) const;
 
 	// If we are queuing data for a batch we must also defer calls to EndReplication
 	// This method writes this method in the form of a QueuedChunk
@@ -256,7 +262,7 @@ private:
 
 	// Temporary buffers used by ResolveAndDispatchUnresolvedReferences().
 	TSet<FNetRefHandle> VisitedUnresolvedHandles;
-	TSet<uint32> InternalObjectsToResolve;
+	TSet<FInternalNetRefIndex> InternalObjectsToResolve;
 
 	// We track some data about incoming objects
 	// Stored in a map for now
@@ -270,7 +276,7 @@ private:
 	TArray<uint32> ObjectsWithAttachmentPendingResolve;
 
 	// Track all objects waiting for this handle to be resolvable
-	TMultiMap<FNetRefHandle, uint32> UnresolvedHandleToDependents;
+	TMultiMap<FNetRefHandle, FInternalNetRefIndex /*OwnerInternalIndex*/> UnresolvedHandleToDependents;
 	
 	// Track all objects with a dynamic handle in case it becomes unresolvable
 	TMultiMap<FNetRefHandle, uint32> ResolvedDynamicHandleToDependents;

@@ -20,6 +20,8 @@ enum class EIrisAsyncLoadingPriority : uint8
 	VeryHigh,
 	/** Maximum possible value to the calculate minimum bits needed to serialize the enum */
 	Max = VeryHigh,
+	/** Don't use this in the config. Used in code to tell if a value was read and set. */
+	Invalid,
 };
 
 static uint32 GetIrisAsyncLoadingPriorityBits()
@@ -46,6 +48,11 @@ static const TCHAR* LexToString(EIrisAsyncLoadingPriority Priority)
 		case EIrisAsyncLoadingPriority::VeryHigh:
 		{
 			return TEXT("VeryHigh");
+		} break;
+
+		case EIrisAsyncLoadingPriority::Invalid:
+		{
+			return TEXT("Invalid");
 		} break;
 
 		default:

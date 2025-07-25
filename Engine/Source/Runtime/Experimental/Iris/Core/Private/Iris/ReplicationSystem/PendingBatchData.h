@@ -41,16 +41,19 @@ struct FPendingBatchData
 	TArray<uint32, TInlineAllocator<32>> DataChunkStorage;		
 	TArray<FQueuedDataChunk, TInlineAllocator<4>> QueuedDataChunks;
 
-	// Must be mapped references pending resolve
+	// The MustBeMapped references that are still not resolved
 	TArray<FNetRefHandle, TInlineAllocator<4>> PendingMustBeMappedReferences;
 
 	// Resolved references for which we have are holding on to references to avoid GC
 	TArray<FNetRefHandle, TInlineAllocator<4>> ResolvedReferences;
 
-	// Batch owner with queued data chunks
-	FNetRefHandle Handle;
+	// Owner of the queued data chunks
+	FNetRefHandle Owner;
 
-	// When we started to accumulate pending batch data for this object
+	// The list of parents that must exist before the owner can be created
+	TArray<FNetRefHandle, TInlineAllocator<4>> CreationDependentParents;
+
+	// Time when we started to accumulate data for this object
 	uint64 PendingBatchStartCycles = 0;
 
 	// At what time should we warn about being blocked too long
@@ -59,14 +62,14 @@ struct FPendingBatchData
 	// Incremented every time we try to process queued batches, reset each time we output warning.
 	int32 PendingBatchTryProcessCount = 0;
 
-	// The async loading priority of the object stored in the queued batch
-	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+	// The async loading priority of the Owner
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Invalid;
 };
 
 struct FPendingBatches
 {
-	FPendingBatchData* Find(FNetRefHandle NetRefHandle) { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Handle == NetRefHandle; });}
-	const FPendingBatchData* Find(FNetRefHandle NetRefHandle) const { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Handle == NetRefHandle; });}
+	FPendingBatchData* Find(FNetRefHandle NetRefHandle) { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Owner == NetRefHandle; });}
+	const FPendingBatchData* Find(FNetRefHandle NetRefHandle) const { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Owner == NetRefHandle; });}
 	bool GetHasPendingBatches() const { return !PendingBatches.IsEmpty(); }
 
 	TArray<FPendingBatchData> PendingBatches;

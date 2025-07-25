@@ -777,7 +777,7 @@ void UObjectReplicationBridge::RemoveDependentObject(FNetRefHandle ParentHandle,
 	}
 }
 
-void UObjectReplicationBridge::AddDependentObjectWithParentRelevancy(FNetRefHandle Parent, FNetRefHandle DependentObject)
+void UObjectReplicationBridge::AddCreationDependencyLink(FNetRefHandle Parent, FNetRefHandle Child)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -785,18 +785,21 @@ void UObjectReplicationBridge::AddDependentObjectWithParentRelevancy(FNetRefHand
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 	FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
 
-	if (LocalNetRefHandleManager.AddDependentObject(Parent, DependentObject, EDependentObjectSchedulingHint::Default, EDependentFilterTrait::ParentMustBeRelevant))
+    const bool bSuccess = LocalNetRefHandleManager.AddCreationDependency(Parent, Child);
+    
+    if (bSuccess)
 	{
-		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		const FInternalNetRefIndex DependentInternalIndex = LocalNetRefHandleManager.GetInternalIndex(DependentObject);
-		Filtering.NotifyAddedDependentObject(DependentInternalIndex);
-
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("AddDependentObjectWithParentRelevancy Added dependent object %s to parent %s"), *PrintObjectFromNetRefHandle(DependentObject), *PrintObjectFromNetRefHandle(Parent));
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("AddCreationDependencyLink Added creation dependency between child: %s and parent: %s"), *PrintObjectFromNetRefHandle(Child), *PrintObjectFromNetRefHandle(Parent));
 	}
 	else
 	{
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning , TEXT("AddDependentObjectWithParentRelevancy Failed to add dependent object %s to parent %s"), *PrintObjectFromNetRefHandle(DependentObject), *PrintObjectFromNetRefHandle(Parent));
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning , TEXT("AddCreationDependencyLink Failed to add creation dependent between child: %s and parent: %s"), *PrintObjectFromNetRefHandle(Child), *PrintObjectFromNetRefHandle(Parent));
 	}
+}
+
+void UObjectReplicationBridge::RemoveCreationDependencyLink(FNetRefHandle Parent, FNetRefHandle Child)
+{
+	GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().RemoveCreationDependency(Parent, Child);
 }
 
 bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)

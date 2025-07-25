@@ -147,8 +147,11 @@ public:
 	/** Remove dependent object from parent. The dependent object will function as a standard standalone replicated object. */
 	IRISCORE_API void RemoveDependentObject(FNetRefHandle Parent, FNetRefHandle DependentObject);
 
-	/** Make an object dependent but it can only be relevant if it's parent is also relevant to the connection.  */
-	IRISCORE_API void AddDependentObjectWithParentRelevancy(FNetRefHandle Parent, FNetRefHandle DependentObject);
+	/** Force the child to only be created after the parent exists on a client. This also forces the child to never be relevant if their parents are not also relevant at the same time. */
+	IRISCORE_API void AddCreationDependencyLink(FNetRefHandle Parent, FNetRefHandle Child);
+
+	/** Remove a creation dependency link on the child */
+	IRISCORE_API void RemoveCreationDependencyLink(FNetRefHandle Parent, FNetRefHandle Child);
 
 	// Dormancy support
 

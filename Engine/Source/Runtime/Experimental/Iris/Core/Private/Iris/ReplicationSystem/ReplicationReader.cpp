@@ -12,7 +12,7 @@
 
 #include "Iris/DataStream/DataStream.h"
 
-#include "Iris/IrisConfigInternal.h"
+#include "Iris/IrisConfig.h"
 
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
 #include "Iris/ReplicationSystem/DequantizeAndApplyHelper.h"
@@ -30,6 +30,7 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializer.h"
+#include "Iris/Serialization/ObjectNetSerializer.h"
 
 #include "Misc/CoreMisc.h"
 #include "Misc/ScopeExit.h"
@@ -148,6 +149,14 @@ static FAutoConsoleVariableRef CvarGracefullyHandleReachingEndOfBitstream(
 		TEXT("net.Iris.ReplicationReader.GracefullyHandleReachingEndOfBitstream"),
 		bGracefullyHandleReachingEndOfBitstream,
 		TEXT("Gracefully handle reaching end of the ReplicationReader bitstream prior to reading as many object batches as expected. Default is true."));
+
+#if UE_NET_ASYNCLOADING_DEBUG
+static bool bForceObjectsToStall = false;
+static FAutoConsoleVariableRef CVarForceObjectsToStall(
+	TEXT("net.Iris.AsyncLoading.ForceObjectsToStall"),
+	bForceObjectsToStall,
+	TEXT("Force objects in the DebugObjectsForcedToStall list to never resolve their reference and simulate long async loading delays."));
+#endif
 
 static const FName NetError_FailedToFindAttachmentQueue("Failed to find attachment queue");
 
@@ -386,7 +395,7 @@ void FReplicationReader::Deinit()
 {
 	for (FPendingBatchData& PendingBatchData : PendingBatches.PendingBatches)
 	{
-		UE_LOG(LogIris, Warning, TEXT("FReplicationReader::Deinit NetHandle %s has %d unprocessed data batches"), *PendingBatchData.Handle.ToString(), PendingBatchData.QueuedDataChunks.Num());
+		UE_LOG(LogIris, Warning, TEXT("FReplicationReader::Deinit NetHandle %s has %d unprocessed data batches"), *PendingBatchData.Owner.ToString(), PendingBatchData.QueuedDataChunks.Num());
 
 		// Make sure to release all references that we are holding on to
 		if (ObjectReferenceCache)
@@ -748,27 +757,36 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 	}
 }
 
-FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FNetRefHandle InHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority IrisAsyncLoadingPriority)
+FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FNetRefHandle OwnerHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority InIrisAsyncLoadingPriority)
 {
-	FPendingBatchData* PendingBatch = PendingBatches.Find(InHandle);
-	// If we already have a pending batch we append any new must be mapped references to it.
+	FPendingBatchData* PendingBatch = PendingBatches.Find(OwnerHandle);
+
+	// Take the priority if it was sent with the MustBeMapped reference list
+	EIrisAsyncLoadingPriority OwnerAsyncLoadingPriority = InIrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid ? InIrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Default;
+
+	// If we already have a pending batch, let's append the previous references to this new list.
 	if (PendingBatch)
 	{
-		for (const FNetRefHandle Ref : PendingBatch->PendingMustBeMappedReferences)
+		for (const FNetRefHandle PreviousRef : PendingBatch->PendingMustBeMappedReferences)
 		{
-			MustBeMappedReferences.AddUnique(Ref);
+			MustBeMappedReferences.AddUnique(PreviousRef);
+		}
+
+		if (PendingBatch->IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid)
+		{
+			OwnerAsyncLoadingPriority = PendingBatch->IrisAsyncLoadingPriority;
 		}
 	}
 
 	// Resolve
 	TArray<FNetRefHandle, TInlineAllocator<4>> Unresolved;
-	TArray<TPair<FNetRefHandle, UObject*>, TInlineAllocator<4>> QueuedObjectsToTrack;
+	TArray<TPair<FNetRefHandle, UObject*>, TInlineAllocator<4>> ResolvedReferencesToTrack;
 
 	Unresolved.Reserve(MustBeMappedReferences.Num());
-	QueuedObjectsToTrack.SetNum(MustBeMappedReferences.Num());
+	ResolvedReferencesToTrack.Reserve(MustBeMappedReferences.Num());
 
 	// Assign the priority of the current object
-	ResolveContext.AsyncLoadingPriority = ConvertAsyncLoadingPriority(IrisAsyncLoadingPriority);
+	ResolveContext.AsyncLoadingPriority = ConvertAsyncLoadingPriority(OwnerAsyncLoadingPriority);
 	ON_SCOPE_EXIT
 	{
 		// Revert to an invalid priority to detect paths that are not setting the priority
@@ -778,51 +796,52 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 	for (FNetRefHandle Handle : MustBeMappedReferences)
 	{
 		UObject* ResolvedObject = nullptr;
+
 		// TODO: Report broken status in same call to avoid map lookup
 		ENetObjectReferenceResolveResult ResolveResult = ObjectReferenceCache->ResolveObjectReference(FObjectReferenceCache::MakeNetObjectReference(Handle), ResolveContext, ResolvedObject);
+
+#if UE_NET_ASYNCLOADING_DEBUG
+		if (bForceObjectsToStall && ReplicationBridge->DebugObjectsForcedToStall.Contains(OwnerHandle))
+		{
+			Unresolved.Add(Handle);
+			continue;
+		}
+#endif
+
 		if (EnumHasAnyFlags(ResolveResult, ENetObjectReferenceResolveResult::HasUnresolvedMustBeMappedReferences) && !ObjectReferenceCache->IsNetRefHandleBroken(Handle, true))
 		{
+			// The MustBeMapped reference does not exist yet
 			Unresolved.Add(Handle);
 		}
 		else if (ResolveResult == ENetObjectReferenceResolveResult::None)
 		{
-			QueuedObjectsToTrack.Emplace(Handle, ResolvedObject);
+			// The reference exists
+			ResolvedReferencesToTrack.Emplace(Handle, ResolvedObject);
 		}
 	}
 
+	// We still have references that are not loaded
 	if (Unresolved.Num())
 	{
-		FPendingBatchData* Batch = PendingBatch;
 		// We must create a new batch
-		if (!Batch)
+		if (PendingBatch == nullptr)
 		{
-			Batch = &PendingBatches.PendingBatches.AddDefaulted_GetRef();
-			Batch->Handle = InHandle;
-			Batch->PendingBatchStartCycles = FPlatformTime::Cycles64();
-			Batch->NextWarningTimeout = FPlatformTime::ToSeconds64(Batch->PendingBatchStartCycles) + QueuedBatchTimeoutSeconds;
+			PendingBatch = CreatePendingBatch(OwnerHandle);
 		}
 
-		// Update
-		Batch->PendingMustBeMappedReferences = MoveTemp(Unresolved);
-	
-		// If we resolved more references, add them to tracking list
-		for (TPair<FNetRefHandle, UObject*>& NetRefHandleObjectPair : QueuedObjectsToTrack)
-		{
-			if (!Batch->ResolvedReferences.Contains(NetRefHandleObjectPair.Key))
-			{
-				Batch->ResolvedReferences.Add(NetRefHandleObjectPair.Key);
-				ObjectReferenceCache->AddTrackedQueuedBatchObjectReference(NetRefHandleObjectPair.Key, NetRefHandleObjectPair.Value);
-			}
-		}
-
-		return Batch;
+		// Update the list of references we are waiting on
+		PendingBatch->PendingMustBeMappedReferences = MoveTemp(Unresolved);
 	}
 	else if (PendingBatch)
 	{
+		// Clear all references as they are all resolved now
 		PendingBatch->PendingMustBeMappedReferences.Reset();
+	}
 
-		// If we resolved more references, add them to tracking list
-		for (TPair<FNetRefHandle, UObject*>& NetRefHandleObjectPair : QueuedObjectsToTrack)
+	// If we resolved more references, add them to tracking list
+	if (PendingBatch)
+	{
+		for (TPair<FNetRefHandle, UObject*>& NetRefHandleObjectPair : ResolvedReferencesToTrack)
 		{
 			if (!PendingBatch->ResolvedReferences.Contains(NetRefHandleObjectPair.Key))
 			{
@@ -830,11 +849,37 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 				ObjectReferenceCache->AddTrackedQueuedBatchObjectReference(NetRefHandleObjectPair.Key, NetRefHandleObjectPair.Value);
 			}
 		}
-		
-		return PendingBatch;
 	}
+
+	return PendingBatch;
+}
+
+FPendingBatchData* FReplicationReader::CreatePendingBatch(FNetRefHandle Owner)
+{
+	FPendingBatchData* NewPendingBatch = &PendingBatches.PendingBatches.AddDefaulted_GetRef();
 	
-	return nullptr;
+	NewPendingBatch->Owner = Owner;
+	NewPendingBatch->PendingBatchStartCycles = FPlatformTime::Cycles64();
+	NewPendingBatch->NextWarningTimeout = FPlatformTime::ToSeconds64(NewPendingBatch->PendingBatchStartCycles) + QueuedBatchTimeoutSeconds;
+	
+	return NewPendingBatch;
+}
+
+FPendingBatchData* FReplicationReader::FindOrCreatePendingBatch(FNetRefHandle Owner)
+{
+	FPendingBatchData* PendingBatch = PendingBatches.Find(Owner);
+	return PendingBatch ? PendingBatch : CreatePendingBatch(Owner);
+}
+
+bool FReplicationReader::DoesParentExist(FNetRefHandle ParentHandle) const
+{
+	if (!ParentHandle.IsValid())
+	{
+		// If the handle we received is somehow invalid, consider it as existing to prevent objects from being blocked infinitely.
+		return true;
+	}
+
+	return NetRefHandleManager->IsNetRefHandleAssigned(ParentHandle);
 }
 
 uint32 FReplicationReader::ReadObjectsInBatchWithoutSizes(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
@@ -996,7 +1041,8 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 	uint32 ObjectsReadInBatch = 0U;
 	
-	// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports)
+	// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports | bHasCreationDependencyHandles | ?CreationParentHandleList)
+
 	// If the batch has exports we must to seek to the end of the batch to read and process exports before reading/processing batch data
 	const FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
 
@@ -1026,14 +1072,28 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 	// Do we have exports or not?
 	const bool bHasExports = Reader.ReadBool();
-	
+
+	// Read the optional creation dependency handles
+	TArray<FNetRefHandle, TInlineAllocator<4>> CreationDependentParents;
+	{
+		bool bHasCreationDependencyHandles = Reader.ReadBool();
+		while (bHasCreationDependencyHandles)
+		{
+			CreationDependentParents.Emplace(ReadNetRefHandle(Context));
+			bHasCreationDependencyHandles = Reader.ReadBool();
+
+			//UE_LOG(LogIris, Verbose, TEXT("Reading CreationDependency for child: %s. Dependent Parent: %s %s"), *IncompleteHandle.ToString(), *CreationDependentParents.Last().ToString(), DoesParentExist(CreationDependentParents.Last())?TEXT("Exists"):TEXT("NotFound"));
+		}
+	}
+
 	uint32 ReadObjectCount = 0U;
 
 	// First we need to read exports, they are stored at the end of the batch
 	uint32 BatchEndPos = BatchEndOrStartOfExportsPos;
 
 	TempMustBeMappedReferences.Reset();
-	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Invalid;
+
 	if (bHasExports)
 	{
 		const uint32 ReturnPos = Reader.GetPosBits();
@@ -1057,7 +1117,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	}
 
 	// Skip over broken objects
-	const bool bIsBroken = BrokenObjects.FindByPredicate([IncompleteHandle](const FNetRefHandle& Entry) { return Entry.GetId() == IncompleteHandle.GetId(); } ) != nullptr;
+	const bool bIsBroken = BrokenObjects.FindByKey(IncompleteHandle) != nullptr;
 	if (bIsBroken)
 	{
 		UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
@@ -1067,15 +1127,63 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		return 0U;
 	}
 
-	FPendingBatchData* PendingBatch = PendingBatches.Find(IncompleteHandle);
+	// False if the object has a creation dependency and one of it's parent does not exist yet
+	bool bDoAllParentsExist = true;
 
-	// This object has pending must be mapped references that must be resolved before we can process the data.
-	FPendingBatchData* PendingBatchData = ObjectReferenceCache->ShouldAsyncLoad() ? UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences, IrisAsyncLoadingPriority) : nullptr;
+	if (CreationDependentParents.Num() > 0)
+	{
+		for (FNetRefHandle ParentHandle : CreationDependentParents)
+		{
+			const bool bParentExists = DoesParentExist(ParentHandle);
+
+			// Check if its a broken handle
+			if (!bParentExists && BrokenObjects.FindByKey(ParentHandle))
+			{
+				// The parent will never resolve so the object can never resolve also. Mark it broken so we don't queue up it's data indefinitely.
+
+				//TODO: Test and support an object removing a broken dependency and becoming resolveable again.
+
+				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject RootObject: %s has a creation dependency on a broken parent: %s. RootObject will be marked broken too"), *IncompleteHandle.ToString(), *ParentHandle.ToString());
+					
+				BrokenObjects.AddUnique(IncompleteHandle);
+					
+				UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+				UE_NET_TRACE_SCOPE(SkippedData, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+				Reader.Seek(BatchEndPos);
+				return 0U;
+			}
+
+			bDoAllParentsExist = bDoAllParentsExist && bParentExists;
+		}
+	}
+
+	FPendingBatchData* PendingBatchData = nullptr; 
+	
+	if (ObjectReferenceCache->ShouldAsyncLoad())
+	{
+		// Check if this object has pending must be mapped references that must be resolved before we can process the data.
+		PendingBatchData = UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences, IrisAsyncLoadingPriority);
+	}
+	
+	// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
+	if (!bDoAllParentsExist)
+	{
+		if (!PendingBatchData)
+		{
+			PendingBatchData = FindOrCreatePendingBatch(IncompleteHandle);
+		}
+
+		PendingBatchData->CreationDependentParents = CreationDependentParents;
+	}
+
+	// If the object's data cannot be processed and must be queued for later
 	if (PendingBatchData)
 	{
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has %d unresolved must be mapped references"), *IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num());
+		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has %d unresolved references and/or %d dependent parents not yet created."), 
+			*IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num(), PendingBatchData->CreationDependentParents.Num());
 
-		PendingBatchData->IrisAsyncLoadingPriority = IrisAsyncLoadingPriority;
+		PendingBatchData->IrisAsyncLoadingPriority = IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid ? IrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Default;
 
 		UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 		UE_NET_TRACE_SCOPE(QueuedBatch, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
@@ -1108,6 +1216,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 		PendingBatchData->QueuedDataChunks.Add(MoveTemp(DataChunk));
 	}
+	// Everything is good let's process the received data
 	else
 	{
 		ReadObjectCount = ReadObjectsInBatch(Context, IncompleteHandle, bHasBatchOwnerData, BatchEndOrStartOfExportsPos);
@@ -2393,8 +2502,22 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferences()
 	InternalObjectsToResolve.Append(ObjectsWithAttachmentPendingResolve);
 
 	// Try to resolve objects with updated references
-	for (uint32 InternalIndex : InternalObjectsToResolve)
+	for (FInternalNetRefIndex InternalIndex : InternalObjectsToResolve)
 	{
+
+#if UE_NET_ASYNCLOADING_DEBUG
+		// If we want to fake async loading, test if the owner can resolve objects here
+		if (bForceObjectsToStall && !ReplicationBridge->DebugObjectsForcedToStall.IsEmpty())
+		{
+			const FInternalNetRefIndex OwnerIndex = InternalIndex;
+			const FNetRefHandle OwnerHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerIndex);
+			if (ReplicationBridge->DebugObjectsForcedToStall.Contains(OwnerHandle))
+			{
+				continue;
+			}
+		}
+#endif
+
 		ResolveAndDispatchUnresolvedReferencesForObject(Context, InternalIndex);
 	}
 
@@ -2609,7 +2732,7 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 
 bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, bool bShouldProcessHierarchy, FNetRefHandle NetRefHandleToEndReplication)
 {
-	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Handle.ToString());
+	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString());
 		
 	const uint32 MaxNumDataBits = 66U;
 	const uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
@@ -2684,23 +2807,41 @@ void FReplicationReader::ProcessQueuedBatches()
 	Context.SetInternalContext(&InternalContext);
 	Context.SetNetBlobReceiver(&ReplicationSystemInternal->GetNetBlobHandlerManager());
 
+	//TODO: Add a system to retry pending batches waiting on entities resolved this frame.
+
 	for (int BatchIt = 0; BatchIt < PendingBatches.PendingBatches.Num(); )
 	{
 		FPendingBatchData& PendingBatchData = PendingBatches.PendingBatches[BatchIt];
 
 		// Try to resolve remaining must be mapped references
 		TempMustBeMappedReferences.Reset();
-		UpdateUnresolvedMustBeMappedReferences(PendingBatchData.Handle, TempMustBeMappedReferences, PendingBatchData.IrisAsyncLoadingPriority);
+		UpdateUnresolvedMustBeMappedReferences(PendingBatchData.Owner, TempMustBeMappedReferences, PendingBatchData.IrisAsyncLoadingPriority);
 
-		// If we have no more pending must be references we can apply the received state
-		if (PendingBatchData.PendingMustBeMappedReferences.IsEmpty())		
+		int32 NumUnknownParents = 0;
+		
+		for (const FNetRefHandle CreationDependentParent : PendingBatchData.CreationDependentParents)
 		{
-			UE_LOG(LogIris, Verbose, TEXT("ProcessQueuedBatches processing %d queued batches for Handle %s "), PendingBatchData.QueuedDataChunks.Num(), *PendingBatchData.Handle.ToString());
+			if (!DoesParentExist(CreationDependentParent))
+			{
+				++NumUnknownParents;
+			}
+		}
+		
+		const bool bAllParentsExist = NumUnknownParents == 0;
+		const bool bAllReferencesResolved = PendingBatchData.PendingMustBeMappedReferences.IsEmpty();
+
+		//UE_LOG(LogIris, Display, TEXT("ProcessQueuedBatches found %s to have %d unresolved references and %d non-existing parent"), 
+		//	*PendingBatchData.Owner.ToString(), PendingBatchData.PendingMustBeMappedReferences.Num(), NumUnknownParents);
+
+		// If we no longer waiting on references or the parent, let's process the data!
+		if (bAllParentsExist && bAllReferencesResolved)
+		{
+			UE_LOG(LogIris, Verbose, TEXT("ProcessQueuedBatches processing %d queued batches for Handle %s "), PendingBatchData.QueuedDataChunks.Num(), *PendingBatchData.Owner.ToString());
 
 			// Reset for batch
 			Reader = FNetBitStreamReader();
 			Context.ResetErrorContext();
-			Context.SetErrorHandleContext(PendingBatchData.Handle);
+			Context.SetErrorHandleContext(PendingBatchData.Owner);
 			UE_RESET_READ_JOURNAL(Context);
 			UE_ADD_READ_JOURNAL_ENTRY(Context, TEXT("ProcessQueuedBatches"));
 
@@ -2748,12 +2889,12 @@ void FReplicationReader::ProcessQueuedBatches()
 						return Handle.GetId() == NetRefHandleToEndReplication.GetId();
 					}));
 
-					UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ProcessQueuedBatches EndReplication for %s while processing queued batches for %s"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData.Handle.ToString());
+					UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ProcessQueuedBatches EndReplication for %s while processing queued batches for %s"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData.Owner.ToString());
 					continue;
 				}
 
 				// Skip over broken objects, we still process remaining chunk if the object has been destroyed.
-				const bool bIsBroken = (BrokenObjects.FindByPredicate([&PendingBatchData](const FNetRefHandle& Entry) { return Entry.GetId() == PendingBatchData.Handle.GetId(); }) != nullptr);
+				const bool bIsBroken = (BrokenObjects.FindByPredicate([&PendingBatchData](const FNetRefHandle& Entry) { return Entry.GetId() == PendingBatchData.Owner.GetId(); }) != nullptr);
 				if (bIsBroken)
 				{
 					continue;
@@ -2772,18 +2913,18 @@ void FReplicationReader::ProcessQueuedBatches()
 				StreamDebugFeatures = CurrentChunk.StreamDebugFeatures;
 
 				// $IRIS: $TODO: Implement special dispatch to defer RepNotifies if we are processing multiple batches for the same object.
-				ReadObjectsInBatch(Context, PendingBatchData.Handle, CurrentChunk.bHasBatchOwnerData, CurrentChunk.NumBits);
+				ReadObjectsInBatch(Context, PendingBatchData.Owner, CurrentChunk.bHasBatchOwnerData, CurrentChunk.NumBits);
 
 				if (Context.HasErrorOrOverflow())
 				{
-					BrokenObjects.AddUnique(PendingBatchData.Handle);
+					BrokenObjects.AddUnique(PendingBatchData.Owner);
 
 					// Log error  if get more incoming data for an object in the broken state we will skip it.
-					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(PendingBatchData.Handle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
+					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(PendingBatchData.Owner.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
 
 					if (Context.GetError() == GNetError_BrokenNetHandle)
 					{
-						ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, PendingBatchData.Handle, Parameters.ConnectionId);
+						ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, PendingBatchData.Owner, Parameters.ConnectionId);
 
 						Context.ResetErrorContext();
 					}
@@ -2826,50 +2967,75 @@ void FReplicationReader::ProcessQueuedBatches()
 				{
 					const double BlockedTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - PendingBatchData.PendingBatchStartCycles);
 
-					TArray<FNetRefHandle> PendingMustBeMapped;
-					PendingMustBeMapped.Reserve(MaxMustBeMappedHandleArray);
-
-					for (const FNetRefHandle& AsyncLoadingRef : PendingBatchData.PendingMustBeMappedReferences)
+					if (!bAllParentsExist)
 					{
-						if (PendingMustBeMapped.Num() >= MaxMustBeMappedHandleArray)
-						{
-							// Waiting on too many assets already, ignore the rest
-							break;
-						}
+						UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal (%f secs) for %s, Waiting on %d/%d parents to be created.")
+							   , BlockedTime
+							   , *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Owner)
+							   , NumUnknownParents
+							   , PendingBatchData.CreationDependentParents.Num());
 
-						// Ignore this asset if we recently warned about it
-						const double LastWarningTime = BlockedMustBeMappedLastWarningTime.FindOrAdd(AsyncLoadingRef, 0.0);
-						if (LastWarningTime == 0.0 || (CurrentTime - LastWarningTime) > QueuedBatchWarningRepeatTime)
+						for (const FNetRefHandle CreationDependentParent : PendingBatchData.CreationDependentParents)
 						{
-							PendingMustBeMapped.Emplace(AsyncLoadingRef);
-
-							BlockedMustBeMappedLastWarningTime[AsyncLoadingRef] = CurrentTime;
+							if (DoesParentExist(CreationDependentParent))
+							{
+								UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: (valid) CreationDependent parent: %s exists."), *NetRefHandleManager->PrintObjectFromNetRefHandle(CreationDependentParent));
+							}
+							else
+							{
+								UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: (wrong) CreationDependent parent: %s does not exist yet."), *NetRefHandleManager->PrintObjectFromNetRefHandle(CreationDependentParent));
+							}
 						}
 					}
 
-					// Warn and tell server about the blockage
-					if (!PendingMustBeMapped.IsEmpty())
+					if (!bAllReferencesResolved)
 					{
-						const FString BlockedObjectName = *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Handle);
+						TArray<FNetRefHandle> PendingMustBeMapped;
+						PendingMustBeMapped.Reserve(MaxMustBeMappedHandleArray);
 
-						UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal for: %s, QueuedBunches: %i, PendingNetRefHandleResolves: %i, BlockedTime: %f")
-							, *BlockedObjectName
-							, PendingBatchData.QueuedDataChunks.Num()
-							, PendingBatchData.PendingMustBeMappedReferences.Num()
-							, BlockedTime);
-
-						for (const FNetRefHandle& NetRefHandle : PendingBatchData.PendingMustBeMappedReferences)
+						for (const FNetRefHandle& AsyncLoadingRef : PendingBatchData.PendingMustBeMappedReferences)
 						{
-							UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+							if (PendingMustBeMapped.Num() >= MaxMustBeMappedHandleArray)
+							{
+								// Waiting on too many assets already, ignore the rest
+								break;
+							}
+
+							// Ignore this asset if we recently warned about it
+							const double LastWarningTime = BlockedMustBeMappedLastWarningTime.FindOrAdd(AsyncLoadingRef, 0.0);
+							if (LastWarningTime == 0.0 || (CurrentTime - LastWarningTime) > QueuedBatchWarningRepeatTime)
+							{
+								PendingMustBeMapped.Emplace(AsyncLoadingRef);
+
+								BlockedMustBeMappedLastWarningTime[AsyncLoadingRef] = CurrentTime;
+							}
 						}
 
-#if IRIS_CLIENT_PROFILER_ENABLE
-						FClientProfiler::RecordBlockedReplication(*BlockedObjectName, PendingBatchData.PendingMustBeMappedReferences.Num(), (float)BlockedTime);
-#endif
+						// Warn and tell server about the blockage
+						if (!PendingMustBeMapped.IsEmpty())
+						{
+							const FString BlockedObjectName = *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Owner);
 
-						ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::BlockedByMustBeMapped, PendingBatchData.Handle, Parameters.ConnectionId, PendingMustBeMapped);
+							UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal for: %s, QueuedBunches: %i, PendingNetRefHandleResolves: %i, BlockedTime: %f")
+								   , *BlockedObjectName
+								   , PendingBatchData.QueuedDataChunks.Num()
+								   , PendingBatchData.PendingMustBeMappedReferences.Num()
+								   , BlockedTime);
+
+							for (const FNetRefHandle& NetRefHandle : PendingBatchData.PendingMustBeMappedReferences)
+							{
+								UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+							}
+
+							#if IRIS_CLIENT_PROFILER_ENABLE
+							FClientProfiler::RecordBlockedReplication(*BlockedObjectName, PendingBatchData.PendingMustBeMappedReferences.Num(), (float)BlockedTime);
+							#endif
+
+							ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::BlockedByMustBeMapped, PendingBatchData.Owner, Parameters.ConnectionId, PendingMustBeMapped);
 						
+						}
 					}
+					
 
 					PendingBatchData.NextWarningTimeout = CurrentTime + QueuedBatchWarningRepeatTime;
 				}

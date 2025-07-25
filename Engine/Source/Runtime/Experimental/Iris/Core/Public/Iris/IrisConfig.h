@@ -39,3 +39,8 @@ IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 #ifndef UE_NET_THREAD_SAFETY_CHECK
 #	define UE_NET_THREAD_SAFETY_CHECK DO_CHECK
 #endif
+
+/** Enables code to simulate async loading stalls on specific objects on the client */
+#ifndef UE_NET_ASYNCLOADING_DEBUG
+#	define UE_NET_ASYNCLOADING_DEBUG !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif

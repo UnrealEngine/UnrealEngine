@@ -9,6 +9,8 @@
 
 #include "Iris/Core/NetObjectReference.h"
 
+#include "Iris/IrisConfig.h"
+
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
@@ -24,10 +26,6 @@
 #include "UObject/ObjectMacros.h"
 
 #include "ReplicationBridge.generated.h"
-
-#ifndef UE_NET_ASYNCLOADING_DEBUG
-	#define UE_NET_ASYNCLOADING_DEBUG !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-#endif
 
 class UObjectReplicationBridge;
 class UReplicationSystem;

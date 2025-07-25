@@ -1,32 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+
 #include "Containers/Array.h"
-#include "Iris/IrisConfigInternal.h"
+
+#include "HAL/IConsoleManager.h"
+
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
-#include "Misc/ScopeExit.h"
-#include "Net/Core/Trace/NetTrace.h"
-#include "Net/Core/Trace/NetDebugName.h"
+
+#include "Iris/IrisConfigInternal.h"
+
 #include "Iris/PacketControl/PacketNotification.h"
-#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
+#include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
+#include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
-#include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
-#include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
-#include "Iris/Serialization/NetReferenceCollector.h"
+#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
-#include "Iris/Serialization/NetSerializer.h"
 #include "Iris/Serialization/NetExportContext.h"
+#include "Iris/Serialization/NetReferenceCollector.h"
+#include "Iris/Serialization/NetSerializer.h"
+#include "Iris/Serialization/ObjectNetSerializer.h"
+
 #include "Iris/Stats/NetStatsContext.h"
-#include "HAL/IConsoleManager.h"
+
+#include "Misc/ScopeExit.h"
+
+#include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTrace.h"
+
 #include "ProfilingDebugging/CsvProfiler.h"
+
 #include <algorithm>
 #include <cmath> // std::nextafter
 
@@ -2052,7 +2065,7 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		// We do not support destroying an object that is currently being sent as a huge object.
 		if (IsObjectPartOfActiveHugeObject(InternalIndex))
 		{
-			UE_LOG(LogIris, Verbose, TEXT("Skipping writing destroy for object ( InternalIndex: %u ) which is part of active huge object."), InternalIndex);
+			UE_LOG(LogIris, Verbose, TEXT("Skipping writing destroy for object %s which is part of active huge object."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 			bWroteAllDestroyedObjects = false;
 			continue;
 		}
@@ -2216,7 +2229,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				// if we cannot send the initial dependent object we must wait until we can.
 				if (!CanSendObject(DependentInternalIndex))
 				{
-					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send internal index (%u) due to waiting on init dependency internal index (%d)"), InternalIndex, DependentInternalIndex);
+					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send: %s due to waiting on init dependency of: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on init dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
@@ -2225,7 +2238,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				// if the dependent object are scheduled before parent and did not fit in this packet, we cannot write the parent either and have to wait until creation is confirmed
 				if ((DependentObjectInfo.SchedulingHint == EDependentObjectSchedulingHint::ScheduleBeforeParent) && ObjectsWithDirtyChanges.GetBit(DependentInternalIndex))
 				{
-					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send internal index (%u) due to waiting on ScheduleBefore dependency internal index (%d)"), InternalIndex, DependentInternalIndex);
+					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send: %s due to waiting on ScheduleBefore dependency of: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on ScheduleBefore dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
@@ -2303,13 +2316,13 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	UE_NET_TRACE_NAMED_OBJECT_SCOPE(ObjectTraceScope, NetRefHandleForTraceScope, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 #endif
 
-	// We only need to write batch info for root objects
-	const bool bWriteBatchInfo = !Info.IsSubObject;
+	// We only need to write batch header for the root object
+	const bool bWriteBatchHeader = !Info.IsSubObject;
 	uint32 InitialStateHeaderPos = 0U;
 	const uint32 NumBitsUsedForBatchSize = (WriteObjectFlags & EWriteObjectFlag::WriteObjectFlag_IsWritingHugeObjectBatch) == 0U ? Parameters.NumBitsUsedForBatchSize : Parameters.NumBitsUsedForHugeObjectBatchSize;
 
 	// This is the beginning of what we treat as a batch on the receiving end
-	if (bWriteBatchInfo)
+	if (bWriteBatchHeader)
 	{
 		// Write bit indicating that we are not a destruction info.
 		constexpr bool bIsDestructionInfo = false;
@@ -2317,7 +2330,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 
 		WriteSentinel(&Writer, TEXT("RootObjectBatchInfo"));
 
-		// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports)
+		// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports | bHasCreationDependencyHandles | ?CreationParentHandleList)
 		// We write the header up front, and then we seek back and update relevant info is the object + subobjects is successfully serialized along with necessary exports
 
 		// We send the Index of the handle to the remote end
@@ -2331,11 +2344,48 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		}
 
 		// Did we write serialize any data related to batch owner
-		Writer.WriteBool(false);
+		constexpr bool bHasBatchOwnerData = false;
+		Writer.WriteBool(bHasBatchOwnerData);
 
 		// If the batch has exports, they are at the end of the batch
 		// We handle this on the reading side to avoid rewriting the entire object to insert exports up front.	
-		Writer.WriteBool(false);
+		constexpr bool bHasExports = false;
+		Writer.WriteBool(bHasExports);
+
+		// Write the object creation dependencies
+		//TODO: Only send the CreationDependency data when it's an InitState creation data payload
+
+		TConstArrayView<const FInternalNetRefIndex> CreationDependencies = NetRefHandleManager->GetCreationDependencies(InternalIndex);
+
+		if (CreationDependencies.IsEmpty())
+		{
+			constexpr bool bHasCreationDependencyHandles = false;
+			Writer.WriteBool(bHasCreationDependencyHandles);
+		}
+		else
+		{
+			for (FInternalNetRefIndex ParentInternalIndex : CreationDependencies)
+			{
+				constexpr bool bHasCreationDependencyHandles = true;
+				Writer.WriteBool(bHasCreationDependencyHandles);
+
+				const FNetRefHandle ParentHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(ParentInternalIndex);
+				ensureMsgf(ParentHandle.IsValid(), TEXT("Invalid parent found in CreationDependency of child: %s. Stored parent was:  (InternalIndex: %u)"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), ParentInternalIndex);
+
+				//UE_LOG(LogIris, Verbose, TEXT("Writing CreationDependency to child: %s | Parent: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(ParentInternalIndex));
+				
+				WriteNetRefHandle(Context, ParentHandle);
+			}
+
+			// Flag that this was the last handle
+			constexpr bool bHasCreationDependencyHandles = false;
+			Writer.WriteBool(bHasCreationDependencyHandles);
+		}
+
+		if (Writer.IsOverflown())
+		{
+			return EWriteObjectStatus::BitStreamOverflow;
+		}
 	}
 	
 	// Create a temporary batch entry. We don't want to push it to the batch info unless we're successful.
@@ -2630,7 +2680,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 						UE_LOG(LogIris, Verbose, TEXT("Failed to write huge attachment for object %s ( InternalIndex: %u ), forcing fallback on hugeobject for attachments"), *NetRefHandle.ToString(), InternalIndex);
 						Writer.DoOverflow();
 					}
-					else if (!(BatchEntry.bSentState || bSentTearOff || Info.SubObjectPendingDestroy || Info.HasDirtySubObjects || bWriteBatchInfo))
+					else if (!(BatchEntry.bSentState || bSentTearOff || Info.SubObjectPendingDestroy || Info.HasDirtySubObjects || bWriteBatchHeader))
 					{
 						// If we didn't send state and didn't send any attachments let's rollback
 						ObjectRollbackScope.Rollback();
@@ -2685,7 +2735,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 				FNetBitStreamWriteScope WriteScope(Writer, ReplicatedDestroyHeaderBitPos);
 				Writer.WriteBits(ReplicatedDestroyHeaderFlags, ReplicatedDestroyHeaderFlags_BitCount);
 			}
-			else if (bWriteBatchInfo && !(BatchEntry.bSentState || BatchEntry.bSentAttachments))
+			else if (bWriteBatchHeader && !(BatchEntry.bSentState || BatchEntry.bSentAttachments))
 			{
 				// No need for the destroy header as we did not write any data at all for the batch.
 				Writer.Seek(ReplicatedDestroyHeaderBitPos);
@@ -2805,7 +2855,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			const bool bWroteExports = WriteExportResult == FObjectReferenceCache::EWriteExportsResult::WroteExports;
 
 			// Update header
-			if (ensure(bWriteBatchInfo))
+			if (ensure(bWriteBatchHeader))
 			{
 				FNetBitStreamWriteScope SizeScope(Writer, InitialStateHeaderPos);
 				Writer.WriteBits(WrittenBitsInBatch, NumBitsUsedForBatchSize);
@@ -3370,10 +3420,13 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 				checkSlow(InternalIndex != ObjectIndexForOOBAttachment);
 				ensureMsgf(GetReplicationInfo(InternalIndex).GetState() != EReplicatedObjectState::Invalid, TEXT("DependentObject with InternalIndex %u is not in scope"), InternalIndex);
 
+				//UE_LOG(LogIris, Verbose, TEXT("Writing DependentObjectsPendingSend: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+
 				const EWriteStatus Status = SendObjectFunction(InternalIndex);
 
 				if (Status == EWriteStatus::Abort)
 				{
+					//UE_LOG(LogIris, Verbose, TEXT("Aborted writing of DependentObjectsPendingSend: %s. Added back to the list."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 					// If we fail, we put the object back on the pending send stack and try again in the next packet of the batch
 					// The reason for pop before using the index is that the SendObjectFunction will push new dependent objects on the stack
 					WriteContext.DependentObjectsPendingSend.Push(InternalIndex);
@@ -3384,6 +3437,7 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 				// If we overflown and could not fit the object in the packet
 				if (Status == EWriteStatus::Skipped)
 				{
+					//UE_LOG(LogIris, Verbose, TEXT("Skipping over DependentObjectsPendingSend: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 					// TODO: We need to ensure it's ok to skip dependant objects and wait for the next frame to resend them if want want Dependent objects to be truly atomic
 				}
 			}
@@ -3395,10 +3449,13 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 
 				checkSlow(InternalIndex != ObjectIndexForOOBAttachment);
 
+				//UE_LOG(LogIris, Verbose, TEXT("Writing regular object: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+
 				const EWriteStatus Status = SendObjectFunction(InternalIndex);
 				
 				if (Status == EWriteStatus::Abort)
 				{
+					//UE_LOG(LogIris, Verbose, TEXT("Aborted writing of regular object: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 					bContinue = false;
 					break;
 				}
@@ -3407,6 +3464,7 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 				{
 					// Continue trying to send objects as we might find an object with a smaller footprint that fits in the available buffer space.
 					// Note that skipped objects won't be reserialized again even if the more packets are available after this batch.
+					//UE_LOG(LogIris, Verbose, TEXT("Skipped writing of regular object: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 				}
 
 				++ObjectListIt;
@@ -3930,6 +3988,8 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 		// Trigger rollback as we did not write any data
 		Writer.DoOverflow();
 		WriteResult = UDataStream::EWriteResult::NoData;
+
+		UE_CLOG(WrittenObjectCount > 0, LogIris, Verbose, TEXT("Packet overflow when writing"));
 	}
 
 	// Report packet stats

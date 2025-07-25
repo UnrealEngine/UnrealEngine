@@ -271,12 +271,8 @@ public:
 	// DependentObjects
 	const FNetBitArrayView GetDependentObjectInternalIndices() const { return MakeNetBitArrayView(DependentObjectInternalIndices); }
 	const FNetBitArrayView GetObjectsWithDependentObjectsInternalIndices() const { return MakeNetBitArrayView(ObjectsWithDependentObjectsInternalIndices); }
-	const FNetBitArrayView GetDependentObjectsWithParentFilter() const
-	{
-		return MakeNetBitArrayView(DependentObjectsWithParentFilter);
-	}
-
-	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint, EDependentFilterTrait FilterTrait = EDependentFilterTrait::None);
+	
+	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint);
 	void RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle);
 
 	// Creation dependency API
@@ -419,7 +415,7 @@ private:
 	void InternalRemoveSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, bool bRemoveFromSubObjectArray = true);
 
 	void InternalRemoveDependentObject(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex, ERemoveDependentObjectFlags Flags = ERemoveDependentObjectFlags::All);
-	void InternalRemoveDependentObject(FInternalNetRefIndex DependentInternalIndex);
+	void InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex);
 
 	/**
 	 * Grow the NetObjectLists to fit more internal indexes.
@@ -494,7 +490,6 @@ private:
 	FNetBitArray DependentObjectInternalIndices;
 
 	// Dependent objects that need their parent to be relevant too
-	FNetBitArray DependentObjectsWithParentFilter;
 
 	// Objects that cannot be created until the parents they depend on also exist
 	FNetBitArray ObjectsWithCreationDependencies;
