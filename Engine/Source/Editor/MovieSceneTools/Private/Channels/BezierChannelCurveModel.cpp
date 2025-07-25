@@ -503,9 +503,8 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttribu
 		{
 			Channel->AutoSetTangents();
 		}
-
-		SignedOwner->MarkAsChanged();
-		this->CurveModifiedDelegate.Broadcast();
+		
+		OnPostOwnerChanged(SignedOwner);
 	}
 }
 
@@ -538,9 +537,17 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetCurveAttri
 			Channel->PostInfinityExtrap = InCurveAttributes.GetPostExtrapolation();
 		}
 
-		SignedOwner->MarkAsChanged();
-		this->CurveModifiedDelegate.Broadcast();
+		OnPostOwnerChanged(SignedOwner);
 	}
+}
+
+template <typename ChannelType, typename ChannelValue, typename KeyType>
+void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnPostOwnerChanged(TNotNull<UMovieSceneSignedObject*> InSignedOwner)
+{
+	InSignedOwner->MarkAsChanged();
+	InSignedOwner->MarkPackageDirty();
+	
+	this->CurveModifiedDelegate.Broadcast();
 }
 
 /*	 Finds min/max for cubic curves:

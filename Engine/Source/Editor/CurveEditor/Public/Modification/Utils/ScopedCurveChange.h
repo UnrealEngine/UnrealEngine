@@ -5,6 +5,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Modification/Keys/CurveChangeDiff.h"
 #include "ScopedChangeBase.h"
+#include "ScopedTransaction.h"
 #include "Templates/SharedPointer.h"
 
 struct FCurveModelID;
@@ -26,7 +27,7 @@ ENUM_CLASS_FLAGS(EScopedKeyChangeFlags);
 enum class ETrackedCurves : uint8 { All, Selected };
 	
 /**
- * Detects changes made to the curves specified on construction and adds it as an undo-able action.
+ * Starts a transaction. Detects changes made to the curves specified on construction and adds it as an undo-able action.
  * When the scope ends, checks whether keys were added, removed, moved, or its attributes (FKeyAttributes or FCurveAttributes) were edited.
  *
  * ========== Performance ==========
@@ -90,6 +91,14 @@ public:
 	CURVEEDITOR_API ~FScopedCurveChange();
 
 private:
+
+	/**
+	 * The transaction active during the change.
+	 * 
+	 * This is required because FCurveModel implementations mark the owning package dirty when keys are modified.
+	 * This achieves that undoing the change will unmark the package as dirty, if it was not dirty before the change.
+	 * */
+	FScopedTransaction Transaction;
 	
 	/** Checks for changes. */
 	const FCurveChangeDiff ChangeDiff;

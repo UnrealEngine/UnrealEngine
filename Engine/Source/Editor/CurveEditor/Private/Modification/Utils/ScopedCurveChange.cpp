@@ -27,6 +27,7 @@ FScopedCurveChange::FScopedCurveChange(
 	TWeakPtr<FCurveEditor> InCurveEditor, FCurveChangeDiff InKeyChangeDiff, const FText& InDescription, EScopedKeyChangeFlags InFlags
 	)
 	: FScopedChangeBase(MoveTemp(InCurveEditor), InDescription.IsEmpty() ? NSLOCTEXT("CurveEditor", "ChangeKeys", "Change Keys") : InDescription)
+	, Transaction(Description)
 	, ChangeDiff(MoveTemp(InKeyChangeDiff))
 	, Flags(InFlags)
 {}
@@ -49,9 +50,13 @@ FScopedCurveChange::~FScopedCurveChange()
 		return;
 	}
 
-	// Early out without expensive call to ComputeDiff.
 	const bool bRevertOnCancelled = EnumHasAnyFlags(Flags, EScopedKeyChangeFlags::RevertOnCancel);
 	const bool bHasBeenCancelled = IsCancelled();
+	if (bHasBeenCancelled)
+	{
+		Transaction.Cancel();
+	}
+	// Early out without expensive call to ComputeDiff.
 	if (bHasBeenCancelled && !bRevertOnCancelled)
 	{
 		return;
@@ -74,14 +79,13 @@ FScopedCurveChange::~FScopedCurveChange()
 		return;
 	}
 	
+	LogPerfData(); // Important to do this before MoveTemp
 	if (!bHasBeenCancelled)
 	{
-		LogPerfData(); // Important to do this before MoveTemp
 		TryAppendCommand(MakeUnique<FGenericCurveChangeCommand>(MoveTemp(DeltaChange)));
 	}
 	else
 	{
-		LogPerfData();
 		GenericCurveChange::RevertChange(*CurveEditorPin, DeltaChange);
 	}
 }

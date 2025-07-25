@@ -13,6 +13,7 @@
 #include "CurveEditorTypes.h"
 #include "Curves/KeyHandle.h"
 #include "IBufferedCurveModel.h"
+#include "Misc/NotNull.h"
 #include "MovieSceneSection.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
@@ -84,6 +85,12 @@ protected:
 	virtual void SetKeyValue(int32 Index, double KeyValue) const override;
 
 	TSharedPtr<UE::MovieSceneTools::FMovieSceneCachedCurve<ChannelType>> CachedCurve;
+
+	/**
+	 * Updates all dependent systems after a change has been made to owning object.
+	 * Calls MarkAsChanged, dirties the package, and FCurveModel::OnCurvesModified.
+	 */
+	void OnPostOwnerChanged(TNotNull<UMovieSceneSignedObject*> InSignedOwner);
 
 private:
 	void FeaturePointMethod(double StartTime, double EndTime, double StartValue, double Mu, int Depth, int MaxDepth, double& MaxV, double& MinVal) const;

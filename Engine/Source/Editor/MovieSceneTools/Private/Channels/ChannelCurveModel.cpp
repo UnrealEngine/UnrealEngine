@@ -272,12 +272,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 	UMovieSceneSection* Section = WeakSection.Get();
 	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 
-	UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(WeakOwningObject.Get());
-	if (!SignedOwner)
-	{
-		SignedOwner = WeakSection.Get();
-	}
-
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
@@ -286,8 +280,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 		{
 			return;
 		}
-
-		Section->MarkAsChanged();
 
 		FFrameRate   TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 		FFrameNumber KeyOffset      = 0;
@@ -333,8 +325,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 			}
 		}
 		
-		InvokePostChangeCallbacks(Channel, Section);
-		SignedOwner->MarkAsChanged();
+		OnPostChannelChanged(Channel, Section);
 	}
 }
 
@@ -474,12 +465,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 	UMovieSceneSection* Section = WeakSection.Get();
 	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 
-	UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(WeakOwningObject.Get());
-	if (!SignedOwner)
-	{
-		SignedOwner = WeakSection.Get();
-	}
-
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
@@ -521,7 +506,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 		// We reuse SetKeyAttributes here as there is complex logic determining which parts of the attributes are valid to set.
 		// For now we need to duplicate the new key handle array due to API mismatch. This will auto calculate tangents if needed.
 		SetKeyAttributes(NewKeyHandles, InKeyAttributes);
-		InvokePostChangeCallbacks(Channel, Section);
+		OnPostChannelChanged(Channel, Section);
 	}
 }
 
@@ -530,22 +515,8 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 {
 	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
-	UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(WeakOwningObject.Get());
-	if (!SignedOwner)
-	{
-		SignedOwner = WeakSection.Get();
-	}
-
-
 	if (Channel && Section && !IsReadOnly())
 	{
-		//Dominik should we put this into a function to replace Modify()? 
-		{
-			Section->MarkAsChanged();
-			LastSignature.Invalidate();
-		}
-		//
-
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();		
 		double CurrentValue = 0.0;
 		Evaluate(InCurrentTime, CurrentValue);
@@ -565,7 +536,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 			Channel->SetDefault(ValueAsCurveValue);
 		}
 
-		InvokePostChangeCallbacks(Channel, Section);
+		OnPostChannelChanged(Channel, Section);
 	}
 }
 
@@ -598,7 +569,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
 			}
 
 			ChannelData.ReplaceKeyHandle(KeyIndex, InNewHandles[Index]);
-			InvokePostChangeCallbacks(Channel, Section);
+			OnPostChannelChanged(Channel, Section);
 		}
 	}
 }
@@ -661,10 +632,11 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveColorObject
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
-void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChangeCallbacks(ChannelType* Channel, UMovieSceneSection* Section)
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnPostChannelChanged(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section)
 {
 	LastSignature.Invalidate();
 	
+	// Allow channel to make any follow up changes to the keys before executing any other delegates
 	Channel->PostEditChange();
 	
 	if (WeakSequencer.IsValid())
@@ -672,10 +644,18 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChangeCal
 		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 		WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
 	}
+
+	Section->MarkAsChanged();
+	Section->MarkPackageDirty();
+	
+	if (UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(WeakOwningObject.Get()))
+	{
+		SignedOwner->MarkAsChanged();
+		SignedOwner->MarkPackageDirty();
+	}
 	
 	CurveModifiedDelegate.Broadcast();
 }
-
 
 // Explicit template instantiation
 template class FChannelCurveModel<FMovieSceneDoubleChannel, FMovieSceneDoubleValue, double>;
