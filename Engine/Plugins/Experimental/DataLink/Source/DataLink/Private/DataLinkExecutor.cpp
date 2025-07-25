@@ -123,6 +123,11 @@ void FDataLinkExecutor::Run()
 	// Hold onto an extra shared reference in case the execution finishes immediately
 	TSharedRef<FDataLinkExecutor> This = SharedThis(this);
 
+	for (UDataLinkProcessor* OutputProcessor : OutputProcessors)
+	{
+		OutputProcessor->Initialize(*this);
+	}
+
 	if (!ExecuteEntryNodes())
 	{
 		BroadcastFailure();
@@ -142,6 +147,12 @@ void FDataLinkExecutor::Stop(EDataLinkExecutionResult InExecutionResult)
 	// Hold onto an extra shared reference to allow implementers to reset their held shared reference in the finish delegate
 	// without destroying this
 	const TSharedRef<FDataLinkExecutor> This = SharedThis(this);
+
+	for (UDataLinkProcessor* OutputProcessor : OutputProcessors)
+	{
+		OutputProcessor->Finalize(*this, InExecutionResult);
+	}
+
 	OnExecutionFinished.ExecuteIfBound(*this, InExecutionResult);
 }
 
@@ -498,12 +509,9 @@ void FDataLinkExecutor::BroadcastOutputData(FConstStructView InOutputData)
 		return;
 	}
 
+	for (UDataLinkProcessor* OutputProcessor : OutputProcessors)
 	{
-		FDataLinkProcessorContext ProcessorContext(*this);
-		for (UDataLinkProcessor* OutputProcessor : OutputProcessors)
-		{
-			OutputProcessor->ProcessOutput(ProcessorContext, InOutputData);
-		}
+		OutputProcessor->ProcessOutput(*this, InOutputData);
 	}
 
 	OnOutputData.ExecuteIfBound(*this, InOutputData);

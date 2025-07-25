@@ -18,7 +18,7 @@ class UAvaDataLinkRCProcessor : public UAvaDataLinkProcessor
 
 protected:
 	//~ Begin UDataLinkProcessor
-	virtual void OnProcessOutput(FDataLinkProcessorContext& InContext, FConstStructView InOutputDataView) override;
+	virtual void OnProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView) override;
 	//~ End UDataLinkProcessor
 
 	URemoteControlPreset* GetRemoteControlPreset() const;
@@ -32,7 +32,7 @@ protected:
 	};
 
 	/** Iterates each controller resolved from the controller mappings */
-	void ForEachResolvedController(FDataLinkProcessorContext& InContext, URemoteControlPreset* InPreset, FStructView InTargetDataView, TFunctionRef<void(const FResolvedController&)> InFunction);
+	void ForEachResolvedController(const FDataLinkExecutor& InExecutor, URemoteControlPreset* InPreset, FStructView InTargetDataView, TFunctionRef<void(const FResolvedController&)> InFunction);
 
 private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Motion Design Data Link", DisplayName="Output Field to Controller Mappings", meta=(AllowPrivateAccess="true"))

@@ -3,6 +3,7 @@
 #include "AvaDataLinkRCProcessor.h"
 #include "AvaDataLinkLog.h"
 #include "Controller/RCController.h"
+#include "DataLinkExecutor.h"
 #include "DataLinkJsonUtils.h"
 #include "DataLinkUtils.h"
 #include "Dom/JsonValue.h"
@@ -78,7 +79,7 @@ namespace UE::AvaDataLink::Private
 
 } // UE::AvaDataLink::Private
 
-void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InContext, FConstStructView InOutputDataView)
+void UAvaDataLinkRCProcessor::OnProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView)
 {
 	if (!InOutputDataView.IsValid())
 	{
@@ -89,8 +90,8 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 	if (!Preset)
 	{
 		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control is invalid!")
-			, InContext.GetContextName().Len()
-			, InContext.GetContextName().GetData());
+			, InExecutor.GetContextName().Len()
+			, InExecutor.GetContextName().GetData());
 		return;
 	}
 
@@ -98,8 +99,8 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 	if (!ControllerContainer)
 	{
 		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control '%s' has invalid Controller Container!")
-			, InContext.GetContextName().Len()
-			, InContext.GetContextName().GetData()
+			, InExecutor.GetContextName().Len()
+			, InExecutor.GetContextName().GetData()
 			, *Preset->GetName());
 		return;
 	}
@@ -108,8 +109,8 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 	if (!TargetDataView.IsValid())
 	{
 		UE_LOG(LogAvaDataLink, Error, TEXT("[%.*s] Data Link execution finished, but Remote Control '%s' has invalid Controller Container Data View!")
-			, InContext.GetContextName().Len()
-			, InContext.GetContextName().GetData()
+			, InExecutor.GetContextName().Len()
+			, InExecutor.GetContextName().GetData()
 			, *Preset->GetName());
 		return;
 	}
@@ -122,14 +123,14 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 		if (!OutputJson->JsonObject.IsValid())
 		{
 			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output could not be applied to controllers. Json Object was not valid!")
-				, InContext.GetContextName().Len()
-				, InContext.GetContextName().GetData());
+				, InExecutor.GetContextName().Len()
+				, InExecutor.GetContextName().GetData());
 			return;
 		}
 
 		TSharedRef<FJsonObject> JsonObject = OutputJson->JsonObject.ToSharedRef();
 
-		ForEachResolvedController(InContext, Preset, TargetDataView,
+		ForEachResolvedController(InExecutor, Preset, TargetDataView,
 			[&JsonObject, &ModifiedControllers](const FResolvedController& InResolvedController)
 			{
 				TSharedPtr<FJsonValue> SourceJsonValue = UE::DataLinkJson::FindJsonValue(JsonObject, InResolvedController.Mapping->OutputFieldName);
@@ -143,16 +144,16 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 	}
 	else
 	{
-		ForEachResolvedController(InContext, Preset, TargetDataView,
-			[&InOutputDataView, &ModifiedControllers, &InContext](const FResolvedController& InResolvedController)
+		ForEachResolvedController(InExecutor, Preset, TargetDataView,
+			[&InOutputDataView, &ModifiedControllers, &InExecutor](const FResolvedController& InResolvedController)
 			{
 				FString ErrorMessage;
 				const UE::DataLink::FConstPropertyView SourceView = UE::DataLink::ResolveConstPropertyView(InOutputDataView, InResolvedController.Mapping->OutputFieldName, &ErrorMessage);
 				if (!SourceView.Property)
 				{
 					UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output field name '%s' could not be applied: %s")
-						, InContext.GetContextName().Len()
-						, InContext.GetContextName().GetData()
+						, InExecutor.GetContextName().Len()
+						, InExecutor.GetContextName().GetData()
 						, *InResolvedController.Mapping->OutputFieldName
 						, *ErrorMessage);
 					return;
@@ -162,8 +163,8 @@ void UAvaDataLinkRCProcessor::OnProcessOutput(FDataLinkProcessorContext& InConte
 				if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Incompatible)
 				{
 					UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s' as types are incompatible")
-						, InContext.GetContextName().Len()
-						, InContext.GetContextName().GetData()
+						, InExecutor.GetContextName().Len()
+						, InExecutor.GetContextName().GetData()
 						, *InResolvedController.Mapping->OutputFieldName
 						, *InResolvedController.Mapping->TargetController.Name.ToString());
 					return;
@@ -210,7 +211,7 @@ URemoteControlPreset* UAvaDataLinkRCProcessor::GetRemoteControlPreset() const
 	return nullptr;
 }
 
-void UAvaDataLinkRCProcessor::ForEachResolvedController(FDataLinkProcessorContext& InContext, URemoteControlPreset* InPreset, FStructView InTargetDataView, TFunctionRef<void(const FResolvedController&)> InFunction)
+void UAvaDataLinkRCProcessor::ForEachResolvedController(const FDataLinkExecutor& InExecutor, URemoteControlPreset* InPreset, FStructView InTargetDataView, TFunctionRef<void(const FResolvedController&)> InFunction)
 {
 	for (const FAvaDataLinkControllerMapping& Mapping : ControllerMappings)
 	{
@@ -222,8 +223,8 @@ void UAvaDataLinkRCProcessor::ForEachResolvedController(FDataLinkProcessorContex
 		if (!ResolvedMapping.Controller)
 		{
 			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s'. Controller was not found in preset '%s'!")
-				, InContext.GetContextName().Len()
-				, InContext.GetContextName().GetData()
+				, InExecutor.GetContextName().Len()
+				, InExecutor.GetContextName().GetData()
 				, *Mapping.OutputFieldName
 				, *Mapping.TargetController.Name.ToString()
 				, *InPreset->GetName());
@@ -234,8 +235,8 @@ void UAvaDataLinkRCProcessor::ForEachResolvedController(FDataLinkProcessorContex
 		if (!TargetPropertyView.Property)
 		{
 			UE_LOG(LogAvaDataLink, Warning, TEXT("[%.*s] Data Link output '%s' could not be applied to controller '%s'. Controller property '%s' in preset '%s' was not found!")
-				, InContext.GetContextName().Len()
-				, InContext.GetContextName().GetData()
+				, InExecutor.GetContextName().Len()
+				, InExecutor.GetContextName().GetData()
 				, *Mapping.OutputFieldName
 				, *Mapping.TargetController.Name.ToString()
 				, *ResolvedMapping.Controller->PropertyName.ToString()

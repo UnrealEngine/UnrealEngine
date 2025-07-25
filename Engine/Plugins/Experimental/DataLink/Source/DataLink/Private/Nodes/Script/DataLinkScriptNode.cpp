@@ -14,7 +14,12 @@ void UDataLinkScriptNode::Execute(const UDataLinkNode* InNode, FDataLinkExecutor
 	OnExecute();
 }
 
-bool UDataLinkScriptNode::Succeed(const FInstancedStruct& OutputData)
+void UDataLinkScriptNode::Stop()
+{
+	OnStop();
+}
+
+bool UDataLinkScriptNode::Succeed(const FInstancedStruct& OutputData, bool bPersistExecution)
 {
 	const TSharedPtr<FDataLinkExecutor> Executor = ExecutorWeak.Pin();
 	if (!Executor.IsValid())
@@ -41,7 +46,15 @@ bool UDataLinkScriptNode::Succeed(const FInstancedStruct& OutputData)
 	}
 
 	OutputDataStruct->CopyScriptStruct(OutputDataView.GetMemory(), OutputData.GetMemory());
-	Executor->Next(Node);
+
+	if (bPersistExecution)
+	{
+		Executor->NextPersist(Node);
+	}
+	else
+	{
+		Executor->Next(Node);
+	}
 	return true;
 }
 
@@ -96,6 +109,8 @@ DEFINE_FUNCTION(UDataLinkScriptNode::execSucceedWildcard)
 	const FStructProperty* OutputStructProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
 	void* OutputStructAddress = Stack.MostRecentPropertyAddress;
 
+	P_GET_UBOOL(bPersistExecution);
+
 	P_FINISH;
 
 	*(bool*)RESULT_PARAM = false;
@@ -127,7 +142,16 @@ DEFINE_FUNCTION(UDataLinkScriptNode::execSucceedWildcard)
 		if (OutputDataView.IsValid())
 		{
 			OutputStructProperty->Struct->CopyScriptStruct(OutputDataView.GetMemory(), OutputStructAddress);
-			Executor->Next(P_THIS->Node);
+
+			if (bPersistExecution)
+			{
+				Executor->NextPersist(P_THIS->Node);
+			}
+			else
+			{
+				Executor->Next(P_THIS->Node);
+			}
+
 			*(bool*)RESULT_PARAM = true;
 		}
 		else

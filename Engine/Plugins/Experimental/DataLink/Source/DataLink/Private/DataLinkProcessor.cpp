@@ -3,22 +3,17 @@
 #include "DataLinkProcessor.h"
 #include "DataLinkExecutor.h"
 
-FDataLinkProcessorContext::FDataLinkProcessorContext(const FDataLinkExecutor& InExecutor)
-	: Executor(InExecutor)
+void UDataLinkProcessor::Initialize(const FDataLinkExecutor& InExecutor)
 {
+	OnInitialize(InExecutor);
 }
 
-FStringView FDataLinkProcessorContext::GetContextName() const
+void UDataLinkProcessor::ProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView)
 {
-	return Executor.GetContextName();
+	OnProcessOutput(InExecutor, InOutputDataView);
 }
 
-UObject* FDataLinkProcessorContext::GetContextObject() const
+void UDataLinkProcessor::Finalize(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult)
 {
-	return Executor.GetContextObject();
-}
-
-void UDataLinkProcessor::ProcessOutput(FDataLinkProcessorContext& InContext, FConstStructView InOutputDataView)
-{
-	OnProcessOutput(InContext, InOutputDataView);
+	OnFinalize(InExecutor, InExecutionResult);
 }

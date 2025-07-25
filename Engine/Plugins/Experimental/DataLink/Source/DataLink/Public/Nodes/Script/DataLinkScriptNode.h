@@ -5,6 +5,8 @@
 #include "DataLinkNode.h"
 #include "DataLinkScriptNode.generated.h"
 
+struct FInstancedStruct;
+
 USTRUCT()
 struct FDataLinkScriptPin
 {
@@ -35,16 +37,24 @@ class UDataLinkScriptNode : public UObject
 public:
 	void Execute(const UDataLinkNode* InNode, FDataLinkExecutor& InExecutor);
 
+	void Stop();
+
 	UFUNCTION(BlueprintImplementableEvent)
 	void OnExecute();
 
-	/** Called to move to the next node to execute (or finish if last node) providing the output data as an instanced struct */
+	UFUNCTION(BlueprintImplementableEvent)
+	void OnStop();
+
+	/**
+	 * Called to move to the next node to execute (or finish if last node) providing the output data as an instanced struct
+	 * Set Persist Execution to true so that the graph does not finish, but keeps pushing data.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Data Link", DisplayName="Succeed")
-	bool Succeed(const FInstancedStruct& OutputData);
+	bool Succeed(const FInstancedStruct& OutputData, bool bPersistExecution);
 
 	/** Called to move to the next node to execute (or finish if last node) and providing the output data as a wildcard */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category="Data Link", DisplayName="Succeed (Wildcard)", meta=(CustomStructureParam="OutputData"))
-	bool SucceedWildcard(int32 OutputData);
+	bool SucceedWildcard(int32 OutputData, bool bPersistExecution);
 
 	/** Called to fail execution */
 	UFUNCTION(BlueprintCallable, Category="Data Link")

@@ -75,6 +75,22 @@ EDataLinkExecutionReply UDataLinkScriptNodeWrapper::OnExecute(FDataLinkExecutor&
 	return EDataLinkExecutionReply::Handled;
 }
 
+void UDataLinkScriptNodeWrapper::OnStop(const FDataLinkExecutor& InExecutor) const
+{
+	if (!NodeClass)
+	{
+		return;
+	}
+
+	const FDataLinkNodeInstance& NodeInstance = InExecutor.GetNodeInstance(this);
+
+	const FDataLinkScriptNodeInstance& Instance = NodeInstance.GetInstanceData().Get<const FDataLinkScriptNodeInstance>();
+	if (Instance.Node)
+	{
+		Instance.Node->Stop();
+	}
+}
+
 UDataLinkScriptNode* UDataLinkScriptNodeWrapper::GetDefaultNode() const
 {
 	if (NodeClass)

@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "DataLinkScriptNodeWrapper.generated.h"
 
+#define UE_API DATALINK_API
+
 class UDataLinkScriptNode;
 
 /** Wrapper struct for the Node Instance containing the actual blueprint implementation of the data link logic */
@@ -30,22 +32,23 @@ class UDataLinkScriptNodeWrapper : public UDataLinkNode
 	GENERATED_BODY()
 
 public:
-	DATALINK_API UDataLinkScriptNodeWrapper();
+	UE_API UDataLinkScriptNodeWrapper();
 
 	static FName GetNodeClassPropertyName()
 	{
 		return GET_MEMBER_NAME_CHECKED(UDataLinkScriptNodeWrapper, NodeClass);
 	}
 
-	DATALINK_API void SetNodeClass(TSubclassOf<UDataLinkScriptNode> InNodeClass);
+	UE_API void SetNodeClass(TSubclassOf<UDataLinkScriptNode> InNodeClass);
 
 protected:
 	//~ Begin UDataLinkNode
 #if WITH_EDITOR
-	DATALINK_API virtual void OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const override;
+	UE_API virtual void OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const override;
 #endif
-	DATALINK_API virtual void OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const override;
-	DATALINK_API virtual EDataLinkExecutionReply OnExecute(FDataLinkExecutor& InExecutor) const override;
+	UE_API virtual void OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const override;
+	UE_API virtual EDataLinkExecutionReply OnExecute(FDataLinkExecutor& InExecutor) const override;
+	UE_API virtual void OnStop(const FDataLinkExecutor& InExecutor) const override;
 	//~ End UDataLinkNode
 
 private:
@@ -62,3 +65,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Data Link")
 	TObjectPtr<UDataLinkScriptNode> TemplateNode;
 };
+
+#undef UE_API

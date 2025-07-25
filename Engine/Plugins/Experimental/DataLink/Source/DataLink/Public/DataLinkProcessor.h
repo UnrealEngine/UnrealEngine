@@ -7,26 +7,7 @@
 #include "DataLinkProcessor.generated.h"
 
 class FDataLinkExecutor;
-
-/** Short-lived object wrapping its owning executor for processors to call */
-struct FDataLinkProcessorContext
-{
-	explicit FDataLinkProcessorContext(const FDataLinkExecutor& InExecutor);
-
-	/**
-	 * Gets a brief description of the context for debugging purposes.
-	 * Returns a valid context name when WITH_DATALINK_CONTEXT is true.
-	 * Note: WITH_DATALINK_CONTEXT is true in builds with logging enabled.
-	 */
-	DATALINK_API FStringView GetContextName() const;
-
-	/** Gets the object that is responsible for this execution */
-	DATALINK_API UObject* GetContextObject() const;
-
-private:
-	/** Executor that owns this context */
-	const FDataLinkExecutor& Executor;
-};
+enum class EDataLinkExecutionResult : uint8;
 
 /** Processors execute logic on the output data of a data link graph execution */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
@@ -35,11 +16,25 @@ class UDataLinkProcessor : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Called at the start of the data link graph execution, prior to running any data link node */
+	void Initialize(const FDataLinkExecutor& InExecutor);
+
 	/** Called when the data link graph execution has output data */
-	void ProcessOutput(FDataLinkProcessorContext& InContext, FConstStructView InOutputDataView);
+	void ProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView);
+
+	/** Called at the end of the data link graph execution */
+	void Finalize(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult);
 
 protected:
-	virtual void OnProcessOutput(FDataLinkProcessorContext& InContext, FConstStructView InOutputDataView)
+	virtual void OnInitialize(const FDataLinkExecutor& InExecutor)
+	{
+	}
+
+	virtual void OnProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView)
+	{
+	}
+
+	virtual void OnFinalize(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult)
 	{
 	}
 };
