@@ -176,8 +176,13 @@ bool UMetaSoundEditorSubsystem::BindMemberMetadata(
 	{
 		if (UMetaSoundFrontendMemberMetadata* Literal = Builder.FindMemberMetadata(MemberID))
 		{
-			InMember.Literal = CastChecked<UMetasoundEditorGraphMemberDefaultLiteral>(Literal);
-			return false;
+			const UClass* ExistingClass = Literal->GetClass();
+			check(ExistingClass);
+			if (ExistingClass->IsChildOf(LiteralClass))
+			{
+				InMember.Literal = CastChecked<UMetasoundEditorGraphMemberDefaultLiteral>(Literal);
+				return false;
+			}
 		}
 
 		NewLiteral = CreateMemberMetadata(Builder, InMember.GetMemberName(), LiteralClass);
