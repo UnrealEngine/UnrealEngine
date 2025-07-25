@@ -1123,9 +1123,13 @@ private:
 		if (OverlayInfo.IsValidIndex(StatusIndex))
 		{
 			const FAssetDisplayInfo& AssetStatus = OverlayInfo[StatusIndex];
-			if (AssetStatus.IsVisible.IsSet() && AssetStatus.IsVisible.Get() == EVisibility::Visible)
+			if (AssetStatus.IsVisible.IsSet())
 			{
-				return GetStatusVisibilityBasedOnGeometry(StatusIndex);
+				const EVisibility StatusVisibility = AssetStatus.IsVisible.Get();
+				if (StatusVisibility != EVisibility::Hidden && StatusVisibility != EVisibility::Collapsed)
+				{
+					return GetStatusVisibilityBasedOnGeometry(StatusIndex);
+				}
 			}
 		}
 		return EVisibility::Collapsed;

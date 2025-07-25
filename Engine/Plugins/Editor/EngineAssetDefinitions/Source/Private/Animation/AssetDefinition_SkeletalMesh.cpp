@@ -83,6 +83,12 @@ void UAssetDefinition_SkeletalMesh::GetAssetStatusInfo(const TSharedPtr<IAssetSt
 {
 	Super::GetAssetStatusInfo(InAssetStatusInfoProvider, OutStatusInfo);
 
+	const FAssetData AssetData = InAssetStatusInfoProvider->TryGetAssetData();
+	if (AssetData.IsValid())
+	{
+		ThumbnailSkinningOverlayAssetNames.AddUnique(AssetData.GetFullName());
+	}
+
 	FAssetDisplayInfo SkinningStatus;
 	SkinningStatus.StatusIcon = FAppStyle::GetBrush("ClassThumbnailOverlays.SkeletalMesh_NeedSkinning");
 	SkinningStatus.Priority = FAssetStatusPriority(EStatusSeverity::Warning, 1);
