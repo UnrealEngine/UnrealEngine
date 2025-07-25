@@ -252,10 +252,14 @@ void ShadeLightSamplesCS(
 					float4 NormalWeights = 1.0f;
 					if (!bCopyPixel)
 					{
-						NormalWeights.x = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[0]);
-						NormalWeights.y = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[1]);
-						NormalWeights.z = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[2]);
-						NormalWeights.w = GetNormalWeight(Material.WorldNormal, DownsampledScreenCoord00 + SampleOffsets[3]);
+						// The downsample normals for hair shading are WorldNormalForPositionBias (i.e., a 'reconstructed normal' from hair tangent and the view vector). 
+						// In order to have valid normal weights, we use the same WorldNormalForPositionBias  normal from the material data
+						const float3 SceneWorldNormal = Material.bIsHair ? Material.WorldNormalForPositionBias : Material.WorldNormal;
+
+						NormalWeights.x = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[0]);
+						NormalWeights.y = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[1]);
+						NormalWeights.z = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[2]);
+						NormalWeights.w = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[3]);
 					}
 					DownsampledScreenWeights *= NormalWeights;
 
