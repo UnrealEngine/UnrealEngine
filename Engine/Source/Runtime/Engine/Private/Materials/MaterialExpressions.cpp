@@ -9277,6 +9277,21 @@ int32 UMaterialExpressionQualitySwitch::Compile(class FMaterialCompiler* Compile
 		return Compiler->Errorf(TEXT("Quality switch missing default input"));
 	}
 
+	// Evaluate all inputs during validation to minimize validation permutations.
+	if (Compiler->IsValidating())
+	{
+		Default.Compile(Compiler);
+		for (uint32 QualityLevelToCompile = 0; QualityLevelToCompile < EMaterialQualityLevel::Num; ++QualityLevelToCompile)
+		{
+			check(QualityLevelToCompile < UE_ARRAY_COUNT(Inputs));
+			FExpressionInput QualityInputTraced = Inputs[QualityLevelToCompile].GetTracedInput();
+			if (QualityInputTraced.Expression && QualityInputTraced.Expression != DefaultTraced.Expression)
+			{
+				Inputs[QualityLevelToCompile].Compile(Compiler);
+			}
+		}
+	}
+
 	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler);
 	check(EffectiveInput);
 	return EffectiveInput->Compile(Compiler);

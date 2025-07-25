@@ -796,6 +796,10 @@ public:
 	virtual bool IsCurrentlyCompilingForPreviousFrame() const { return false; }
 	virtual bool IsDevelopmentFeatureEnabled(const FName& FeatureName) const { return true; }
 
+	// Validation mode to allow different handling of material expressions during translation.
+	void EnableValidationMode(bool bEnable) { bIsValidating = bEnable; }
+	bool IsValidating() const { return bIsValidating; }
+
 protected:
 	FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode)
 	{
@@ -811,6 +815,7 @@ private:
 	ESubstrateMaterialExport SubstrateMaterialExport = SME_None;
 	ESubstrateMaterialExportContext SubstrateMaterialExportContext = SMEC_Opaque;
 	uint8 SubstrateMaterialExportLegacyBlendMode = 0;
+	bool bIsValidating = false;
 };
 
 /** 

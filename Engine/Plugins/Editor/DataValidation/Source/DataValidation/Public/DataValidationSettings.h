@@ -34,6 +34,9 @@ public:
 
 	UPROPERTY(Config)
 	bool bMaterialValidationAllowCompilingShaders = true;
+	
+	UPROPERTY(Config)
+	bool bMaterialValidationShowWarningsWhenNotCompilingShaders = true;
 
 	UPROPERTY(EditAnywhere, Config, Category="Data Validation", meta=(EditCondition="bEnableMaterialValidation"))
 	TArray<FMaterialEditorValidationPlatform> MaterialValidationPlatforms;

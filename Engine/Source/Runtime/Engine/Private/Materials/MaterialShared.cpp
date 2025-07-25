@@ -5073,12 +5073,18 @@ void UMaterialInterface::AnalyzeMaterialCompilationInCallback(TFunctionRef<void 
 
 void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, FMaterialAnalysisResult& OutResult)
 {
+	UMaterialInterface::AnalyzeMaterialTranslationOutput(MaterialResource, ShaderPlatform, false, OutResult);
+}
+
+void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, bool ValidationMode, FMaterialAnalysisResult& OutResult)
+{
 #if WITH_EDITORONLY_DATA
 	FStaticParameterSet StaticParamSet;
 	MaterialResource->GetStaticParameterSet(StaticParamSet);
 
 	FMaterialCompilationOutput TempOutput;
 	FHLSLMaterialTranslator MaterialTranslator(MaterialResource, TempOutput, StaticParamSet, ShaderPlatform, MaterialResource->GetQualityLevel(), MaterialResource->GetFeatureLevel());
+	MaterialTranslator.EnableValidationMode(ValidationMode);
 
 	const EHLSLMaterialTranslatorResult TranslationResult = MaterialTranslator.Translate(true);
 

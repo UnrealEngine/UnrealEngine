@@ -130,6 +130,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	}
 
 	const bool bAllowCompilingShaders = GetDefault<UDataValidationSettings>()->bMaterialValidationAllowCompilingShaders;
+	const bool bShowWarningsWhenNotCompilingShaders = GetDefault<UDataValidationSettings>()->bMaterialValidationShowWarningsWhenNotCompilingShaders;
 
 	bool bTranslationFailed = false;
 	TArray<int32> RetryWithCompilation;
@@ -142,7 +143,9 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 		FMaterialResource* MaterialResource = FindOrCreateMaterialResource(TranslationResources, OriginalMaterial, OriginalMaterialInstance, ValidationPlatform.ShaderPlatform, ValidationPlatform.MaterialQualityLevel);
 
 		FMaterialAnalysisResult Result;
-		OriginalMaterial->AnalyzeMaterialTranslationOutput(MaterialResource, ValidationPlatform.ShaderPlatform, Result);
+		// Translate in validation mode only when not allowing compiling shaders, otherwise the estimates can be higher and trigger unnecessary compilations.
+		const bool bValidationMode = !bAllowCompilingShaders;
+		OriginalMaterial->AnalyzeMaterialTranslationOutput(MaterialResource, ValidationPlatform.ShaderPlatform, bValidationMode, Result);
 
 		if (!Result.bTranslationSuccess) // translation failed, report errors and early out
 		{
@@ -171,7 +174,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 			{
 				RetryWithCompilation.Add(ValidationPlatformIndex);
 			}
-			else
+			else if (bShowWarningsWhenNotCompilingShaders)
 			{
 				// We want to show these to users only as warnings. Because they are based on estimated numbers and can generate false positive errors.
 
