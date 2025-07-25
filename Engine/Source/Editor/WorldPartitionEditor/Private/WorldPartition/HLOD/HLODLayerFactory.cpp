@@ -28,6 +28,9 @@ UObject* UHLODLayerFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 		HLODLayer = DuplicateObject<UHLODLayer>(HLODLayerTemplate, InParent, Name);
 		HLODLayer->ClearFlags(RF_AllFlags);
 		HLODLayer->SetFlags(Flags);
+
+		// Make sure to never assign a parent HLOD layer to a newly created asset, even if the default template has one
+		HLODLayer->SetParentLayer(nullptr);
 	}
 	
 	if (!HLODLayer)
