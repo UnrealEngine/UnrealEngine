@@ -390,13 +390,6 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 	check(Context.GetCommandBuffer().bHasPipeline);
 
-	// Force an update on vertex stream strides
-	if (Context.GetCommandBuffer().bNeedsFullDynamicStateUpdate && 
-		Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
-	{
-		bDirtyDynamicStrides = true;
-	}
-
 	if (CurrentPipeline->UsesBindless())
 	{
 		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
@@ -422,7 +415,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		}
 	}
 
-	if (bDirtyVertexStreams || bDirtyDynamicStrides)
+	if (bDirtyVertexStreams)
 	{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanBindVertexStreamsTime);
@@ -433,10 +426,6 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		{
 			// However, we need to verify that there are also no bindings
 			check(VertexInputStateInfo.BindingsNum == 0);
-
-			// Will clear the dynamic strides, be sure to set them on the next pass
-			bDirtyDynamicStrides = true;
-
 			return;
 		}
 
@@ -499,19 +488,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 			// Incorrect:	1, 0, 2, 3
 			// Incorrect:	0, 2, 3, 5
 			// Reordering and creation of stream binding index is done in "GenerateVertexInputStateInfo()"
-			if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
-			{
-				VulkanRHI::vkCmdBindVertexBuffers2EXT(Context.GetCommandBuffer().GetHandle(), 0, 
-					TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets, TemporaryIA.VertexSizes, 
-					CurrentPipeline->GetVulkanShader(SF_Mesh) ? nullptr : TemporaryIA.VertexStrides);
-
-				// Mesh shader will clear the dynamic strides, be sure to set them on the next pass
-				bDirtyDynamicStrides = (CurrentPipeline->GetVulkanShader(SF_Mesh) == nullptr);
-			}
-			else
-			{
-				VulkanRHI::vkCmdBindVertexBuffers(Context.GetCommandBuffer().GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
-			}
+			VulkanRHI::vkCmdBindVertexBuffers(Context.GetCommandBuffer().GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
 		}
 
 		bDirtyVertexStreams = false;
@@ -577,6 +554,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	const bool bForceUpdate = CommandBuffer.bNeedsFullDynamicStateUpdate;
 	FGfxPipelineDesc* LastDynamicStateUpdate = CommandBuffer.LastDynamicStateUpdate;
 	const FGfxPipelineDesc& NewDynamicState = CurrentPipeline->Desc;
+	const bool bHasMeshShader = (CurrentPipeline->GetVulkanShader(SF_Mesh) != nullptr);
 
 	// Bunch of macros to make dynamic state comparions below easier to read
 #define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
@@ -598,7 +576,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	{
 		check(LastDynamicStateUpdate);
 
-		if (CurrentPipeline->GetVulkanShader(SF_Mesh) == nullptr)
+		if (!bHasMeshShader)
 		{
 			// VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY
 			VULKAN_DYNAMIC_STATE_BLOCK_START(Topology);
@@ -757,6 +735,43 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 
 			LastDynamicStateUpdate->ShaderKeyShared = NewDynamicState.ShaderKeyShared;
 			LastDynamicStateUpdate->ColorAttachmentStates = NewDynamicState.ColorAttachmentStates;
+		}
+	}
+
+	if (Device.GetOptionalExtensions().HasEXTVertexInputDynamicState)
+	{
+		bDirtyDynamicVertexInput = bDirtyDynamicVertexInput || bForceUpdate;
+
+		if (bDirtyDynamicVertexInput ||
+			(LastDynamicStateUpdate->VertexAttributes != NewDynamicState.VertexAttributes) ||
+			(LastDynamicStateUpdate->VertexBindings != NewDynamicState.VertexBindings))
+		{
+			if (!bHasMeshShader)
+			{
+				TArray<VkVertexInputBindingDescription2EXT, TInlineAllocator<32>> BindingDescription;
+				for (const FGfxPipelineDesc::FVertexBinding& SourceBinding : NewDynamicState.VertexBindings)
+				{
+					VkVertexInputBindingDescription2EXT& Binding = BindingDescription.AddZeroed_GetRef();
+					Binding.sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT;
+					SourceBinding.WriteInto(Binding);
+				}
+
+				TArray<VkVertexInputAttributeDescription2EXT, TInlineAllocator<32>> AttributeDescription;
+				for (const FGfxPipelineDesc::FVertexAttribute& SourceAttr : NewDynamicState.VertexAttributes)
+				{
+					VkVertexInputAttributeDescription2EXT& Attr = AttributeDescription.AddZeroed_GetRef();
+					Attr.sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT;
+					SourceAttr.WriteInto(Attr);
+				}
+
+				VulkanRHI::vkCmdSetVertexInputEXT(CommandBuffer.GetHandle(),
+					BindingDescription.Num(), BindingDescription.GetData(),
+					AttributeDescription.Num(), AttributeDescription.GetData());
+
+				LastDynamicStateUpdate->VertexAttributes = NewDynamicState.VertexAttributes;
+				LastDynamicStateUpdate->VertexBindings = NewDynamicState.VertexBindings;
+				bDirtyDynamicVertexInput = false;
+			}
 		}
 	}
 

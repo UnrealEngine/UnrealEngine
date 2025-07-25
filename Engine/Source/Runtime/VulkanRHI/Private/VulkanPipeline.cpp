@@ -755,6 +755,14 @@ void FGfxPipelineDesc::FVertexBinding::WriteInto(VkVertexInputBindingDescription
 	Out.stride =	Stride;
 }
 
+void FGfxPipelineDesc::FVertexBinding::WriteInto(VkVertexInputBindingDescription2EXT& Out) const
+{
+	Out.binding =	Binding;
+	Out.inputRate =	(VkVertexInputRate)InputRate;
+	Out.stride =	Stride;
+	Out.divisor =	1;
+}
+
 FArchive& operator << (FArchive& Ar, FGfxPipelineDesc::FVertexBinding& Binding)
 {
 	// Modify VERSION if serialization changes
@@ -778,6 +786,14 @@ void FGfxPipelineDesc::FVertexAttribute::WriteInto(VkVertexInputAttributeDescrip
 	Out.format =	(VkFormat)Format;
 	Out.location =	Location;
 	Out.offset =	Offset;
+}
+
+void FGfxPipelineDesc::FVertexAttribute::WriteInto(VkVertexInputAttributeDescription2EXT& Out) const
+{
+	Out.binding = Binding;
+	Out.format = (VkFormat)Format;
+	Out.location = Location;
+	Out.offset = Offset;
 }
 
 FArchive& operator << (FArchive& Ar, FGfxPipelineDesc::FVertexAttribute& Attribute)
@@ -1207,13 +1223,25 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1;
 	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2;
 	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3;
+	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState;
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+#if VULKAN_USE_SHADERKEYS
+	const bool bHasMeshShader = (PipelineDesc.ShaderKeys[ShaderStage::Mesh] != 0);
+#else
+	const bool bHasMeshShader = (PipelineDesc.ShaderHashes.Stages[ShaderStage::Mesh] != 0);
+#endif
+#else
+	constexpr bool bHasMeshShader = false;
+#endif
 
 	// Preallocate the array
 	const int32 DynamicStateCount =
 		4 +
-		(bHasEXTExtendedDynamicState1 ? 9 : 0) +
+		(bHasEXTExtendedDynamicState1 ? 8 : 0) +
 		(bHasEXTExtendedDynamicState2 ? 1 : 0) +
-		(bHasEXTExtendedDynamicState3 ? 6 : 0);
+		(bHasEXTExtendedDynamicState3 ? 6 : 0) +
+		(bHasEXTVertexInputDynamicState ? 1 : 0);
 	DynamicStates.Reserve(DynamicStateCount);
 
 	// Basic states that are always enabled
@@ -1222,20 +1250,9 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 
 	if (bHasEXTExtendedDynamicState1)
 	{
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-#if VULKAN_USE_SHADERKEYS
-		if (PipelineDesc.ShaderKeys[ShaderStage::Mesh] == 0)
-#else
-		if (PipelineDesc.ShaderHashes.Stages[ShaderStage::Mesh] == 0)
-#endif
-#endif
+		if (!bHasMeshShader)
 		{
 			DynamicStates.Add(VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY);
-
-			if (PipelineDesc.VertexBindings.Num() > 0)
-			{
-				DynamicStates.Add(VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE);
-			}
 		}
 
 		DynamicStates.Add(VK_DYNAMIC_STATE_CULL_MODE);
@@ -1247,6 +1264,7 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE);
 
 		// VK_DYNAMIC_STATE_FRONT_FACE unused
+		// VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE not used, using VK_DYNAMIC_STATE_VERTEX_INPUT_EXT instead
 
 		DynamicStates.Add(VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT);
 		DynamicStates.Add(VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT);
@@ -1285,6 +1303,14 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 		// VK_DYNAMIC_STATE_SAMPLE_MASK_EXT not used
 	}
 
+	if (bHasEXTVertexInputDynamicState)
+	{
+		if (!bHasMeshShader)
+		{
+			DynamicStates.Add(VK_DYNAMIC_STATE_VERTEX_INPUT_EXT);
+		}
+	}
+
 	return DynamicStates;
 }
 
@@ -1298,7 +1324,6 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	}
 
 	TRefCountPtr<FVulkanShaderModule> ShaderModules[ShaderStage::NumGraphicsStages];
-
 	PSO->GetOrCreateShaderModules(ShaderModules, Shaders);
 
 	// Pipeline

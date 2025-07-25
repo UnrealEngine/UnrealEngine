@@ -100,6 +100,15 @@ TAutoConsoleVariable<int32> GVulkanAllowShaderObjectCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
+	TEXT("r.Vulkan.AllowGraphicPipelineLibrary"),
+	0,
+	TEXT("Enables the use of VK_EXT_graphics_pipeline_library to replace graphic pipelines. \n")
+	TEXT("0: Do not enable support for graphic pipeline library (default)\n")
+	TEXT("1: Enable graphic pipeline library"),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
 	TEXT("r.Vulkan.VRSFormat"),
 	0,
@@ -1757,14 +1766,15 @@ private:
 	VkPhysicalDeviceImageCompressionControlFeaturesEXT PhysicalDeviceImageCompressionControlFeatures;
 };
 
-// ***** VK_KHR_graphics_pipeline_library
-class FVulkanKHRGraphicsPipelineLibraryExtension : public FVulkanDeviceExtension
+// ***** VK_EXT_graphics_pipeline_library
+class FVulkanEXTGraphicsPipelineLibraryExtension : public FVulkanDeviceExtension
 {
 public:
 
-	FVulkanKHRGraphicsPipelineLibraryExtension(FVulkanDevice* InDevice)
+	FVulkanEXTGraphicsPipelineLibraryExtension(FVulkanDevice* InDevice)
 		: FVulkanDeviceExtension(InDevice, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
+		bEnabledInCode = bEnabledInCode && (GVulkanAllowGraphicPipelineLibraryCVar.GetValueOnAnyThread() != 0);
 	}
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
@@ -1776,6 +1786,7 @@ public:
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		bRequirementsPassed = (GraphicsPipelineLibraryFeatures.graphicsPipelineLibrary == VK_TRUE);
+		ExtensionFlags.HasEXTGraphicsPipelineLibrary = bRequirementsPassed;
 	}
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
@@ -2045,7 +2056,8 @@ public:
 			(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEnable == VK_TRUE) &&
 			(ExtendedDynamicState3Features.extendedDynamicState3ColorBlendEquation == VK_TRUE) &&
 			(ExtendedDynamicState3Features.extendedDynamicState3ColorWriteMask == VK_TRUE) &&
-			(ExtendedDynamicState3Features.extendedDynamicState3RasterizationSamples == VK_TRUE);
+			(ExtendedDynamicState3Features.extendedDynamicState3RasterizationSamples == VK_TRUE) &&
+			(ExtendedDynamicState3Features.extendedDynamicState3AlphaToCoverageEnable == VK_TRUE);
 		ExtensionFlags.HasEXTExtendedDynamicState3 = bRequirementsPassed;
 	}
 
@@ -2058,6 +2070,40 @@ public:
 	}
 
 	VkPhysicalDeviceExtendedDynamicState3FeaturesEXT ExtendedDynamicState3Features;
+};
+
+// ***** VK_EXT_vertex_input_dynamic_state
+class FVulkanEXTVertexInputDynamicStateExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTVertexInputDynamicStateExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && (GVulkanAllowDynamicStatesCVar.GetValueOnAnyThread() != 0);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(VertexInputDynamicStateFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, VertexInputDynamicStateFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (VertexInputDynamicStateFeatures.vertexInputDynamicState == VK_TRUE);
+		ExtensionFlags.HasEXTVertexInputDynamicState = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, VertexInputDynamicStateFeatures);
+		}
+	}
+
+	VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT VertexInputDynamicStateFeatures;
 };
 
 // ***** VK_EXT_shader_object
@@ -2191,15 +2237,15 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanKHRTimelineSemaphoreExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMeshShaderExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTImageCompressionControlExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHRGraphicsPipelineLibraryExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTGraphicsPipelineLibraryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMutableDescriptorTypeExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingExtension);			// must be kept BEFORE DynamicRenderingLocalRead!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingLocalReadExtension);	// must be kept AFTER DynamicRendering!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingUnusedAttachmentsExtension);	// must be kept AFTER DynamicRendering!
-	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingUnusedAttachmentsExtension);	// must be kept AFTER DynamicRendering!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicStateExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTVertexInputDynamicStateExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);
 
 	// Needed for Raytracing

@@ -64,6 +64,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTMutableDescriptorType : 1;
 			uint64 HasKHRMaintenance7 : 1;
 			uint64 HasEXTShaderObject : 1;
+			uint64 HasEXTGraphicsPipelineLibrary : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -103,6 +104,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTExtendedDynamicState1 : 1;
 			uint64 HasEXTExtendedDynamicState2 : 1;
 			uint64 HasEXTExtendedDynamicState3 : 1;
+			uint64 HasEXTVertexInputDynamicState : 1;
 
 			// Promoted to 1.4
 			uint64 HasEXTLoadStoreOpNone : 1;
@@ -135,7 +137,10 @@ struct FOptionalVulkanDeviceExtensions
 
 	bool HasAnyExtendedDynamicState() const
 	{
-		return HasEXTExtendedDynamicState1 || HasEXTExtendedDynamicState2 || HasEXTExtendedDynamicState3;
+		return HasEXTExtendedDynamicState1 || 
+			HasEXTExtendedDynamicState2 || 
+			HasEXTExtendedDynamicState3 || 
+			HasEXTVertexInputDynamicState;
 	}
 };
 
@@ -538,14 +543,31 @@ public:
 		return OptionalDeviceExtensionProperties;
 	}
 
-	inline bool NeedsAllPlanes() const
+	bool NeedsAllPlanes() const
 	{
 		return !SupportsParallelRendering();
 	}
 
-	inline bool SupportsParallelRendering() const
+	bool SupportsParallelRendering() const
 	{
 		return OptionalDeviceExtensions.HasSeparateDepthStencilLayouts && OptionalDeviceExtensions.HasKHRSynchronization2 && OptionalDeviceExtensions.HasKHRRenderPass2;
+	}
+
+	bool SupportsGraphicPipelineLibraries() const
+	{
+		return OptionalDeviceExtensions.HasEXTGraphicsPipelineLibrary &&
+			// Extended dynamic states make it possible to create the pipeline library at shader creation,
+			// and they allow for a single library for vertex_input and fragment_output_state
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState1 &&
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState2 &&
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState3 &&
+			// use a single vertex input stage for all pipelines
+			OptionalDeviceExtensions.HasEXTVertexInputDynamicState &&
+			// dynamic rendering removes need for renderpass at pipeline creation
+			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
+			// in bindless a single pipeline layout is needed
+			SupportsBindless();
+
 	}
 
 	void SetupPresentQueue(VkSurfaceKHR Surface);

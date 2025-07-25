@@ -168,6 +168,7 @@ struct FGfxPipelineDesc
 
 		void ReadFrom(const VkVertexInputBindingDescription& InState);
 		void WriteInto(VkVertexInputBindingDescription& OutState) const;
+		void WriteInto(VkVertexInputBindingDescription2EXT& OutState) const;
 
 		bool operator==(const FVertexBinding& In) const
 		{
@@ -186,6 +187,7 @@ struct FGfxPipelineDesc
 
 		void ReadFrom(const VkVertexInputAttributeDescription& InState);
 		void WriteInto(VkVertexInputAttributeDescription& OutState) const;
+		void WriteInto(VkVertexInputAttributeDescription2EXT& OutState) const;
 
 		bool operator==(const FVertexAttribute& In) const
 		{
@@ -594,7 +596,7 @@ private:
 	FCriticalSection GraphicsPSOLockedCS;
 	TMap<FVulkanPSOKey, FVulkanGraphicsPipelineState*> GraphicsPSOLockedMap;
 
-		
+	
 	FCriticalSection LRUCS;
 	FVulkanGraphicsPipelineStateLRU LRU;
 	uint32 LRUUsedPipelineSize = 0;
