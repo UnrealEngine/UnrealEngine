@@ -763,8 +763,10 @@ extern "C" bool autortfm_is_transactional() noexcept
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		FContext* Context = FContext::Get();
-		return Context && Context->IsTransactional();
+		if (FContext* Context = FContext::Get())
+		{
+			return Context->IsTransactional();
+		}
 	}
 
 	return false;
@@ -774,8 +776,23 @@ extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_committing_or_aborting() noe
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		FContext* Context = FContext::Get();
-		return Context && Context->IsCommittingOrAborting();
+		if (FContext* Context = FContext::Get())
+		{
+			return Context->IsCommittingOrAborting();
+		}
+	}
+
+	return false;
+}
+
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_retrying() noexcept
+{
+	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+	{
+		if (FContext* Context = FContext::Get())
+		{
+			return Context->IsRetrying();
+		}
 	}
 
 	return false;

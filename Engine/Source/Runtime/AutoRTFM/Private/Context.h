@@ -47,6 +47,7 @@ public:
 	bool IsAborting() const;
 	bool IsTransactional() const;
 	bool IsCommittingOrAborting() const;
+	bool IsRetrying() const;
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
     void RecordWrite(void* LogicalAddress, size_t Size);

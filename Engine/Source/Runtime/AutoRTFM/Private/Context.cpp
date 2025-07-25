@@ -66,6 +66,11 @@ bool FContext::IsCommittingOrAborting() const
 	}
 }
 
+bool FContext::IsRetrying() const
+{
+	return GetStatus() == EContextStatus::AbortedByCascadingRetry;
+}
+
 void FContext::MaterializeDeferredTransactions()
 {
 	uint64_t NumToAllocate = GetNumDeferredTransactions();
