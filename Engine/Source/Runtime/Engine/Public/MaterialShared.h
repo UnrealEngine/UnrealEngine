@@ -708,7 +708,10 @@ public:
 	/// Returns the offset of specified parameter given with AddNumericParameterEvaluation.
 	uint32 GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const;
 	
-	uint32 AllocateFromUniformBuffer(uint32 SizeInBytes);
+	/// Allocates the specified number of float4s in the uniform buffer and returns the index
+	/// of the first newly allocated float4 in the buffer.
+	/// Note: multiply returned value by sizeof(float4) to know the byte offset in the buffer.
+	uint32 AllocateFromUniformBuffer(uint32 NumOfFloat4s);
 	
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }
 	const FMaterialVirtualTextureStack& GetVTStack(int32 Index) const { return VTStacks[Index]; }

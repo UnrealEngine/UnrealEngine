@@ -563,8 +563,8 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	if (UsedNumComponents >= 4)
 	{
 		check(UsedNumComponents == 4); 
-		const uint32 SizeInBytes = PrimitiveType.IsDouble() ? 32 : 16;
-		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(SizeInBytes) / 4;
+		const uint32 SizeInBytes = PrimitiveType.IsDouble() ? 2 : 1;
+		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(SizeInBytes) * 4;
 	}
 
 	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
