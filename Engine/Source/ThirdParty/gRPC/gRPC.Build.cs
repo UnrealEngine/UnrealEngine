@@ -8,18 +8,7 @@ using UnrealBuildTool;
 [SupportedPlatforms("Win64", "Mac", "Linux", "LinuxArm64")]
 public class gRPC : ModuleRules
 {
-	protected string Version
-	{
-		get
-		{
-			// TODO(jamal.fanaian): build update for mac
-			if (Target.Platform == UnrealTargetPlatform.Mac)
-			{
-				return "1.72.0";
-			}
-			return "1.72.1";
-		}
-	}
+	protected string Version = "1.72.1";
 
 	protected string LibraryPath
 	{
@@ -98,5 +87,12 @@ public class gRPC : ModuleRules
 		{
 			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, LibraryPath, GetFullLibraryName(Library)));
 		}
+
+		// Our build requires OpenSSL and zlib, so ensure they're linked in
+		AddEngineThirdPartyPrivateStaticDependencies(Target, new string[]
+		{
+			"OpenSSL",
+			"zlib"
+		});
 	}
 }
