@@ -51,6 +51,11 @@ void UAnimNextRigVMAssetEntry::PostEditUndo()
 
 void UAnimNextRigVMAssetEntry::BroadcastModified(EAnimNextEditorDataNotifType InType)
 {
+	if (!IsValid(this))
+	{
+		return;
+	}
+	
 	if(UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(GetOuter()))
 	{
 		EditorData->BroadcastModified(InType, this);
