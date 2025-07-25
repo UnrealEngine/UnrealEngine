@@ -1401,7 +1401,7 @@ namespace GLTF
 						{
 							//Scenario is that the a Skin is instantiated at the end of another skin
 							//(Prime example is the RecursiveSkeleton gltf sample file.)
-							ParentGlobalInverseBindMatrix = ParentNode.SkinIndexToGlobalInverseBindMatrix.begin().Value();
+							ParentGlobalInverseBindMatrix = ParentNode.SkinIndexToGlobalInverseBindMatrix.FindArbitraryElement()->Value;
 						}
 
 						FTransform LocalBindTransform = FTransform::Identity;
@@ -1451,7 +1451,7 @@ namespace GLTF
 
 		for (const FNode& CurrentNode : Asset->Nodes)
 		{
-			TMap<int, FTransform>::TRangedForConstIterator Iter(CurrentNode.SkinIndexToLocalBindTransform.begin());
+			TMap<int, FTransform>::TConstIterator Iter(CurrentNode.SkinIndexToLocalBindTransform.CreateConstIterator());
 			FTransform ToCompareAgainst = Iter ? Iter.Value() : FTransform();
 			++Iter;
 			for (; Iter; ++Iter)

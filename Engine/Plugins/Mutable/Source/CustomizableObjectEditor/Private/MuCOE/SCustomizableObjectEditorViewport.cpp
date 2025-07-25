@@ -700,7 +700,7 @@ void SCustomizableObjectEditorViewportTabBody::OnTakeHighResScreenshot()
 	TMap<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Comps = LevelViewportClient->GetPreviewMeshComponents();
 	if (!Comps.IsEmpty())
 	{
-		CustomizableObjectHighresScreenshot = SCustomizableObjectHighresScreenshot::OpenDialog(ViewportWidget->GetSceneViewport(), LevelViewportClient, Comps.begin().Value().Get(), PreviewScenePtr);
+		CustomizableObjectHighresScreenshot = SCustomizableObjectHighresScreenshot::OpenDialog(ViewportWidget->GetSceneViewport(), LevelViewportClient, Comps.FindArbitraryElement()->Value.Get(), PreviewScenePtr);
 	}
 }
 

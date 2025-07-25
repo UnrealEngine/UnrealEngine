@@ -1683,9 +1683,9 @@ namespace HeterogeneousVolumes
 				ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
 				DestroyAdaptiveVolumetricShadowMapUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBuffer);
 
-				for (auto Itr = ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.begin(); Itr != ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.end(); ++Itr)
+				for (TPair<int32, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : ViewState->AdaptiveVolumetricShadowMapUniformBufferMap)
 				{
-					DestroyAdaptiveVolumetricShadowMapUniformBuffer(Itr->Value);
+					DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
 				}
 				ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.Empty();
 			}

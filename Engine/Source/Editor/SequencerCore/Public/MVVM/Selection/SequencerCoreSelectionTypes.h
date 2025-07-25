@@ -292,8 +292,8 @@ public:
 public:
 
 	/** Ranged-for iteration support. Do not use directly */
-	FORCEINLINE TSelectionSetIteratorState<KeyType> begin() const { return TSelectionSetIteratorState<KeyType>(SelectionSet.begin()); }
-	FORCEINLINE TSelectionSetIteratorState<KeyType> end() const   { return TSelectionSetIteratorState<KeyType>(SelectionSet.end());   }
+	FORCEINLINE TSelectionSetIteratorState<KeyType> begin() const { return TSelectionSetIteratorState<KeyType>(SelectionSet.begin(), SelectionSet.end()); }
+	FORCEINLINE TSelectionSetIteratorState<KeyType> end() const   { return TSelectionSetIteratorState<KeyType>(SelectionSet.end(), SelectionSet.end());   }
 
 	/** Fallback functions for use when derived classes do not implement them. Should be completely compiled out */
 	FORCEINLINE static constexpr bool OnSelectItem(const KeyType&){ return true; }

@@ -1855,9 +1855,9 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 	{
 		TStringBuilder<256> Builder;
 		int32 BodyIndex = 0;
-		for (TMap<FPhysicsShapeHandle, FWeldInfo>::TRangedForIterator It = ShapeToBodiesMap->begin(); It; ++It)
+		for (const TPair<FPhysicsShapeHandle, FWeldInfo>& It : *ShapeToBodiesMap)
 		{
-			const FBodyInstance* ChildBody = It->Value.ChildBI;
+			const FBodyInstance* ChildBody = It.Value.ChildBI;
 			const FString Name = ChildBody != nullptr ? ChildBody->GetBodyDebugName() : FString("null");
 			Builder.Appendf(TEXT("\tBody[%d]: \'%s'\n"), BodyIndex, *Name);
 			++BodyIndex;

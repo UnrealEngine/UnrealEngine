@@ -158,7 +158,7 @@ namespace mu
             return nullptr;
         }
 
-		TMap< TArray<int32>, FParameterValue >::TRangedForIterator it = m_pD->MultiValues[ParamIndex].begin();
+		TMap< TArray<int32>, FParameterValue >::TIterator it = m_pD->MultiValues[ParamIndex].CreateIterator();
         for ( int32 i=0; i< ValueIndex; ++i )
         {
             ++it;

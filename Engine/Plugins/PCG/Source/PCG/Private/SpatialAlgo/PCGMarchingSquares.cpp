@@ -407,8 +407,8 @@ TArray<PCGSpatialAlgo::FPCGMarchingSquareResult> PCGSpatialAlgo::MarchingSquares
 	TArray<FPCGMarchingSquareResult> FinalResult;
 	while (!Candidates.IsEmpty())
 	{
-		int32 StartingIndex = Candidates.begin()->Key;
-		Edge StartingEdgeMask = Candidates.begin()->Value;
+		int32 StartingIndex = Candidates.FindArbitraryElement()->Key;
+		Edge StartingEdgeMask = Candidates.FindArbitraryElement()->Value;
 		check(!!StartingEdgeMask);
 
 		TArray<FVector2D> Head;

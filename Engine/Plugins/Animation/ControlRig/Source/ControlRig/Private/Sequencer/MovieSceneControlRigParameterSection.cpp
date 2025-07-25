@@ -1805,13 +1805,12 @@ const FName& UMovieSceneControlRigParameterSection::FindControlNameFromConstrain
 		const int32 Index = Entry - ConstraintsChannels.GetData();
 
 		// look for info referencing that constraint index
-		using NameInfoIterator = TMap<FName, FChannelMapInfo>::TRangedForConstIterator;
-		for (NameInfoIterator It = ControlChannelMap.begin(); It; ++It)
+		for (const TPair<FName, FChannelMapInfo>& It : ControlChannelMap)
 		{
-			const FChannelMapInfo& Info = It->Value;
+			const FChannelMapInfo& Info = It.Value;
 			if (Info.ConstraintsIndex.Contains(Index))
 			{
-				return It->Key;
+				return It.Key;
 			}
 		}
 	}

@@ -32,13 +32,13 @@ struct TSelectionSetIteratorImpl
 	 */
 	const T& operator*() const
 	{
-		return *Iterator;
+		return *IteratorBegin;
 	}
 
 protected:
 
-	explicit TSelectionSetIteratorImpl(typename TSet<T>::TRangedForConstIterator InIterator)
-		: Iterator(InIterator)
+	explicit TSelectionSetIteratorImpl(typename TSet<T>::TRangedForConstIterator InIteratorBegin, typename TSet<T>::TRangedForConstIterator InIteratorEnd)
+	: IteratorBegin(InIteratorBegin), IteratorEnd(InIteratorEnd)
 	{}
 
 	/**
@@ -47,7 +47,8 @@ protected:
 	constexpr void SkipInvalid()
 	{}
 
-	typename TSet<T>::TRangedForConstIterator Iterator;
+	typename TSet<T>::TRangedForConstIterator IteratorBegin;
+	typename TSet<T>::TRangedForConstIterator IteratorEnd;
 };
 
 /**
@@ -56,26 +57,21 @@ protected:
 template<typename T, typename ImplType = TSelectionSetIteratorImpl<T>>
 struct TSelectionSetIteratorState : ImplType
 {
-	explicit TSelectionSetIteratorState(typename TSet<T>::TRangedForConstIterator InIterator)
-		: ImplType(InIterator)
+	explicit TSelectionSetIteratorState(typename TSet<T>::TRangedForConstIterator InIteratorBegin, typename TSet<T>::TRangedForConstIterator InIteratorEnd)
+		: ImplType(InIteratorBegin, InIteratorEnd)
 	{
 		this->SkipInvalid();
 	}
 
 	void operator++()
 	{
-		++this->Iterator;
+		++this->IteratorBegin;
 		this->SkipInvalid();
-	}
-
-	explicit operator bool() const
-	{
-		return static_cast<bool>(this->Iterator);
 	}
 
 	friend bool operator!=(const TSelectionSetIteratorState<T, ImplType>& A, const TSelectionSetIteratorState<T, ImplType>& B)
 	{
-		return A.Iterator != B.Iterator;
+		return A.IteratorBegin != B.IteratorBegin && ensure(A.IteratorEnd == B.IteratorEnd);
 	}
 };
 
@@ -93,25 +89,26 @@ struct TFilteredSelectionSetIteratorImpl
 
 protected:
 
-	explicit TFilteredSelectionSetIteratorImpl(typename TSet<KeyType>::TRangedForConstIterator InIterator)
-		: Iterator(InIterator)
+	explicit TFilteredSelectionSetIteratorImpl(typename TSet<KeyType>::TRangedForConstIterator InIteratorBegin, typename TSet<KeyType>::TRangedForConstIterator InIteratorEnd)
+		: IteratorBegin(InIteratorBegin), IteratorEnd(InIteratorEnd)
 	{}
 
 	void SkipInvalid()
 	{
 		CurrentValue = nullptr;
-		while (Iterator)
+		while (IteratorBegin != IteratorEnd)
 		{
-			CurrentValue = CastViewModel<FilterType>(Iterator->Pin());
+			CurrentValue = CastViewModel<FilterType>(IteratorBegin->Pin());
 			if (CurrentValue)
 			{
 				break;
 			}
-			++Iterator;
+			++IteratorBegin;
 		}
 	}
 
-	typename TSet<KeyType>::TRangedForConstIterator Iterator;
+	typename TSet<KeyType>::TRangedForConstIterator IteratorBegin;
+	typename TSet<KeyType>::TRangedForConstIterator IteratorEnd;
 	TViewModelPtr<FilterType> CurrentValue;
 };
 
@@ -130,11 +127,6 @@ struct TUniqueFragmentSelectionSetIterator
 	void operator++()
 	{
 		++Iterator;
-	}
-
-	explicit operator bool() const
-	{
-		return static_cast<bool>(Iterator);
 	}
 
 	operator KeyType() const
@@ -169,8 +161,8 @@ struct TFilteredViewModelSelectionIterator
 {
 	const TSet<StorageKeyType>* SelectionSet;
 
-	FORCEINLINE TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType> begin() const { return TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType>(SelectionSet->begin()); }
-	FORCEINLINE TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType> end() const   { return TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType>(SelectionSet->end());   }
+	FORCEINLINE TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType> begin() const { return TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType>(SelectionSet->begin(), SelectionSet->end()); }
+	FORCEINLINE TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType> end() const   { return TFilteredViewModelSelectionIteratorState<StorageKeyType, FilterType>(SelectionSet->begin(), SelectionSet->end());   }
 };
 
 
@@ -182,24 +174,25 @@ struct TSelectionSetIteratorImpl<TWeakPtr<T>>
 {
 	TSharedPtr<T> operator*() const
 	{
-		return Iterator->Pin();
+		return IteratorBegin->Pin();
 	}
 
 protected:
 
-	explicit TSelectionSetIteratorImpl(typename TSet<TWeakPtr<T>>::TRangedForConstIterator InIterator)
-		: Iterator(InIterator)
+	explicit TSelectionSetIteratorImpl(typename TSet<TWeakPtr<T>>::TRangedForConstIterator InIteratorBegin, typename TSet<TWeakPtr<T>>::TRangedForConstIterator InIteratorEnd)
+		: IteratorBegin(InIteratorBegin), IteratorEnd(InIteratorEnd)
 	{}
 
 	void SkipInvalid()
 	{
-		while (Iterator && !Iterator->Pin())
+		while (IteratorBegin != IteratorEnd && !IteratorBegin->Pin())
 		{
-			++Iterator;
+			++IteratorBegin;
 		}
 	}
 
-	typename TSet<TWeakPtr<T>>::TRangedForConstIterator Iterator;
+	typename TSet<TWeakPtr<T>>::TRangedForConstIterator IteratorBegin;
+	typename TSet<TWeakPtr<T>>::TRangedForConstIterator IteratorEnd;
 };
 
 
@@ -211,24 +204,25 @@ struct TSelectionSetIteratorImpl<TWeakViewModelPtr<T>>
 {
 	TViewModelPtr<T> operator*() const
 	{
-		return Iterator->Pin();
+		return IteratorBegin->Pin();
 	}
 
 protected:
 
-	explicit TSelectionSetIteratorImpl(typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator InIterator)
-		: Iterator(InIterator)
+	explicit TSelectionSetIteratorImpl(typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator InIteratorBegin, typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator InIteratorEnd)
+		: IteratorBegin(InIteratorBegin), IteratorEnd(InIteratorEnd)
 	{}
 
 	void SkipInvalid()
 	{
-		while (Iterator && !Iterator->Pin())
+		while (IteratorBegin != IteratorEnd && IteratorBegin->Pin())
 		{
-			++Iterator;
+			++IteratorBegin;
 		}
 	}
 
-	typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator Iterator;
+	typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator IteratorBegin;
+	typename TSet<TWeakViewModelPtr<T>>::TRangedForConstIterator IteratorEnd;
 };
 
 

@@ -818,10 +818,10 @@ namespace UE::LevelSnapshots::Private::Tests
 			
 				ASnapshotTestActor* ActorB_Snapshot = Cast<ASnapshotTestActor>(OptionalActorB_Snapshot->Get());
 				TestTrue(TEXT("ObjectArray contains null"), ActorB_Snapshot->ObjectArray.Num() == 1 && ActorB_Snapshot->ObjectArray[0] == nullptr);
-				TestTrue(TEXT("ObjectSet contains null"), ActorB_Snapshot->ObjectSet.Num() == 1 && ActorB_Snapshot->ObjectSet.begin().ElementIt->Value == nullptr);
+				TestTrue(TEXT("ObjectSet contains null"), ActorB_Snapshot->ObjectSet.Num() == 1 && *ActorB_Snapshot->ObjectSet.FindArbitraryElement() == nullptr);
 				TestTrue(TEXT("ObjectMap contains null"), ActorB_Snapshot->ObjectMap.Num() == 1 && ActorB_Snapshot->ObjectMap.Find("MapKey") && ActorB_Snapshot->ObjectMap["MapKey"] == nullptr);
 				TestTrue(TEXT("WeakObjectPtrArray contains null"), ActorB_Snapshot->WeakObjectPtrArray.Num() == 1 && ActorB_Snapshot->WeakObjectPtrArray[0] == nullptr);
-				TestTrue(TEXT("WeakObjectPtrSet contains null"), ActorB_Snapshot->WeakObjectPtrSet.Num() == 1 && ActorB_Snapshot->WeakObjectPtrSet.begin().ElementIt->Value == nullptr);
+				TestTrue(TEXT("WeakObjectPtrSet contains null"), ActorB_Snapshot->WeakObjectPtrSet.Num() == 1 && *ActorB_Snapshot->WeakObjectPtrSet.FindArbitraryElement() == nullptr);
 				TestTrue(TEXT("WeakObjectPtrMap contains null"), ActorB_Snapshot->WeakObjectPtrMap.Num() == 1 && ActorB_Snapshot->WeakObjectPtrMap.Find("MapKey") && ActorB_Snapshot->WeakObjectPtrMap["MapKey"] == nullptr);
 			})
 

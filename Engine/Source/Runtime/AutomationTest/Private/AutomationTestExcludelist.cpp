@@ -264,7 +264,7 @@ FString UAutomationTestExcludelist::GetConfigFilenameForEntry(const FAutomationT
 	}
 
 	// Otherwise take the first item from the entry platform list
-	FName FirstItem = Entry.Platforms[Entry.Platforms.begin().GetId()];
+	FName FirstItem = *Entry.Platforms.FindArbitraryElement();
 	if (const TObjectPtr<UAutomationTestExcludelistConfig>* ConfigPtr = PlatformConfigs.Find(FirstItem))
 	{
 		return (*ConfigPtr)->GetConfigFilename();

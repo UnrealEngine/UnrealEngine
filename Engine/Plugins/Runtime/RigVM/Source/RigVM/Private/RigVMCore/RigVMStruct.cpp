@@ -115,7 +115,7 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 		if(Types.Num() == 1 && Infos.Num() == 1)
 		{
 			FRigVMTemplateTypeMap NewTypes;
-			NewTypes.Add(Infos[0].Name, Types.begin().Value());
+			NewTypes.Add(Infos[0].Name, Types.FindArbitraryElement()->Value);
 			Swap(NewTypes, Types);
 		}
 

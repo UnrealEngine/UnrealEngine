@@ -1166,7 +1166,7 @@ void UEnhancedInputUserSettings::MapPlayerKey(const FMapPlayerKeyArgs& InArgs, F
 		const int32 NumMappings = MappingRow->Mappings.Num();
 		if (InArgs.bCreateMatchingSlotIfNeeded && NumMappings > 0)
 		{
-			const auto ExistingMapping = MappingRow->Mappings.begin();
+			const FPlayerKeyMapping* ExistingMapping = MappingRow->Mappings.FindArbitraryElement();
 			
 			// Add a default mapping to this row
 			FPlayerKeyMapping PlayerMappingData = {};

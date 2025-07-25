@@ -3661,13 +3661,12 @@ namespace
 			// get constraint name
 			auto GetControlName = [InSection, Index]()
 			{
-				using NameInfoIterator = TMap<FName, FChannelMapInfo>::TRangedForConstIterator;
-				for (NameInfoIterator It = InSection->ControlChannelMap.begin(); It; ++It)
+				for (const TPair<FName, FChannelMapInfo>& It : InSection->ControlChannelMap)
 				{
-					const FChannelMapInfo& Info = It->Value;
+					const FChannelMapInfo& Info = It.Value;
 					if (Info.ConstraintsIndex.Contains(Index))
 					{
-						return It->Key;
+						return It.Key;
 					}
 				}
 
