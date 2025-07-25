@@ -41,7 +41,6 @@ namespace Audio
 
 namespace Metasound
 {
-	struct FMetasoundGeneratorInitParams;
 	class FMetasoundGenerator;
 
 	namespace DynamicGraph
