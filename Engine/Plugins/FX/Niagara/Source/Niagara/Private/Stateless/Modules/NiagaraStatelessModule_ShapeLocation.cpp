@@ -15,6 +15,7 @@ namespace NSMShapeLocationPrivate
 		ENSM_ShapePrimitive				ShapePrimitive = ENSM_ShapePrimitive::Max;
 		ENiagaraCoordinateSpace			CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
 		FNiagaraStatelessRangeRotator	ShapeRotation;
+		FNiagaraStatelessRangeVector3	ShapeScale;
 		int32							PositionVariableOffset = INDEX_NONE;
 		int32							PreviousPositionVariableOffset = INDEX_NONE;
 	};
@@ -32,6 +33,10 @@ namespace NSMShapeLocationPrivate
 		FNiagaraStatelessRangeFloat	Height;
 		FNiagaraStatelessRangeFloat	Radius;
 		FNiagaraStatelessRangeFloat	MidPoint;
+		bool						bDoSurfaceOnly = false;
+		bool						bDoSurfaceOnlyIncludeEndCaps = true;
+		ENSM_SurfaceExpansionMode	SurfaceExpansionMode = ENSM_SurfaceExpansionMode::Centered;
+		FNiagaraStatelessRangeFloat	SurfaceThickness;
 	};
 
 	struct FModuleBuiltDataPlane
@@ -62,6 +67,19 @@ namespace NSMShapeLocationPrivate
 			case ENSM_SurfaceExpansionMode::Inner:		return MakeTuple(-HThickness, Thickness);
 			case ENSM_SurfaceExpansionMode::Centered:	return MakeTuple(0.0f, Thickness);
 			case ENSM_SurfaceExpansionMode::Outside:	return MakeTuple(HThickness, Thickness);
+		}
+		checkNoEntry();
+		return MakeTuple(0.0f, 0.0f);
+	}
+
+	TTuple<float, float> CalculateCylinderThicknessParameters(ENSM_SurfaceExpansionMode ExpansionMode, float Thickness)
+	{
+		const float HThickness = Thickness * 0.5f;
+		switch (ExpansionMode)
+		{
+			case ENSM_SurfaceExpansionMode::Inner:		return MakeTuple(Thickness, -Thickness);
+			case ENSM_SurfaceExpansionMode::Centered:	return MakeTuple(Thickness, -HThickness);
+			case ENSM_SurfaceExpansionMode::Outside:	return MakeTuple(Thickness,	0.0f);
 		}
 		checkNoEntry();
 		return MakeTuple(0.0f, 0.0f);
@@ -112,13 +130,28 @@ namespace NSMShapeLocationPrivate
 			const FVector3f AxisY	= FVector3f(ShaderParameters->ShapeLocation_Parameters1.X, ShaderParameters->ShapeLocation_Parameters1.Y, ShaderParameters->ShapeLocation_Parameters1.Z);
 			const FVector3f AxisZ	= FVector3f(ShaderParameters->ShapeLocation_Parameters2.X, ShaderParameters->ShapeLocation_Parameters2.Y, ShaderParameters->ShapeLocation_Parameters2.Z);
 
+			const bool bOnSurface = (ShaderParameters->ShapeLocation_Mode.Y & 0x1) != 0;
 			const FVector4f Random = ParticleSimulationContext.RandomFloat4(iInstance, 0);
-			const FVector2f XYLocation = ParticleSimulationContext.SafeNormalize(FVector2f(Random.X - 0.5f, Random.Y - 0.5f)) * Radius * Random.Z;
+
+			float XYOffset = Radius * Random.Z;
+			float ZOffset = Random.W * HeightScale + HeightBias;
+			if (bOnSurface)
+			{
+				const bool bOnSurfaceIncludeEndCaps = (ShaderParameters->ShapeLocation_Mode.Y & 0x2) != 0;
+				const float ThicknessScale = reinterpret_cast<const float&>(ShaderParameters->ShapeLocation_Mode.Z);
+				const float ThicknessBias = reinterpret_cast<const float&>(ShaderParameters->ShapeLocation_Mode.W);
+
+				const uint32 Edge = (ParticleSimulationContext.RandomUInt(iInstance, 1) & 0x3) + (bOnSurfaceIncludeEndCaps ? 0 : 2);
+				ZOffset = Edge == 0 ? HeightBias - ThicknessBias - (ThicknessScale * Random.W) : ZOffset;
+				ZOffset = Edge == 1 ? HeightBias + HeightScale + ThicknessBias + (ThicknessScale * Random.W) : ZOffset;
+				XYOffset = Edge >= 2 ? Radius + ThicknessBias + (ThicknessScale * Random.Z) : (Radius + ThicknessBias + ThicknessScale) * Random.Z;
+			}
+			const FVector2f XYLocation = ParticleSimulationContext.SafeNormalize(FVector2f(Random.X - 0.5f, Random.Y - 0.5f)) * XYOffset;
 
 			FVector3f Location;
 			Location  = AxisX * XYLocation.X;
 			Location += AxisY * XYLocation.Y;
-			Location += AxisZ * (Random.W * HeightScale + HeightBias);
+			Location += AxisZ * ZOffset;
 			return Location;
 		}
 	
@@ -142,11 +175,15 @@ namespace NSMShapeLocationPrivate
 	
 		// ENSM_ShapePrimitive::Sphere:
 		{
-			const float SphereScale	= ShaderParameters->ShapeLocation_Parameters0.X;
-			const float SphereBias	= ShaderParameters->ShapeLocation_Parameters0.Y;
-	
+			const float SphereScale	= ShaderParameters->ShapeLocation_Parameters0.W;
+			const float SphereBias	= ShaderParameters->ShapeLocation_Parameters1.W;
+			const FVector3f AxisX = FVector3f(ShaderParameters->ShapeLocation_Parameters0.X, ShaderParameters->ShapeLocation_Parameters0.Y, ShaderParameters->ShapeLocation_Parameters0.Z);
+			const FVector3f AxisY = FVector3f(ShaderParameters->ShapeLocation_Parameters1.X, ShaderParameters->ShapeLocation_Parameters1.Y, ShaderParameters->ShapeLocation_Parameters1.Z);
+			const FVector3f AxisZ = FVector3f(ShaderParameters->ShapeLocation_Parameters2.X, ShaderParameters->ShapeLocation_Parameters2.Y, ShaderParameters->ShapeLocation_Parameters2.Z);
+
 			const FVector3f Vector = ParticleSimulationContext.RandomUnitFloat3(iInstance, 0);
-			return Vector * ParticleSimulationContext.RandomScaleBiasFloat(iInstance, 1, SphereScale, SphereBias);
+			const FVector3f Location = Vector * ParticleSimulationContext.RandomScaleBiasFloat(iInstance, 1, SphereScale, SphereBias);
+			return (Location.X * AxisX) + (Location.Y * AxisY) + (Location.Z * AxisZ);
 		}
 	}
 
@@ -190,6 +227,7 @@ void UNiagaraStatelessModule_ShapeLocation::BuildEmitterData(const FNiagaraState
 	BuiltData->ShapePrimitive	= ShapePrimitive;
 	BuiltData->CoordinateSpace	= CoordinateSpace;
 	BuiltData->ShapeRotation	= BuildContext.ConvertDistributionToRange(ShapeRotation, FRotator3f::ZeroRotator);
+	BuiltData->ShapeScale		= BuildContext.ConvertDistributionToRange(ShapeScale, FVector3f::OneVector);
 
 	switch (ShapePrimitive)
 	{
@@ -208,6 +246,11 @@ void UNiagaraStatelessModule_ShapeLocation::BuildEmitterData(const FNiagaraState
 			BuiltDataCylinder->Height	= BuildContext.ConvertDistributionToRange(CylinderHeight, 0.0f);
 			BuiltDataCylinder->Radius	= BuildContext.ConvertDistributionToRange(CylinderRadius, 0.0f);
 			BuiltDataCylinder->MidPoint	= BuildContext.ConvertDistributionToRange(CylinderHeightMidpoint, 0.0f);
+
+			BuiltDataCylinder->bDoSurfaceOnly				= bCylinderSurfaceOnly;
+			BuiltDataCylinder->bDoSurfaceOnlyIncludeEndCaps	= bCylinderSurfaceOnlyIncludeEndCaps;
+			BuiltDataCylinder->SurfaceExpansionMode			= CylinderSurfaceExpansion;
+			BuiltDataCylinder->SurfaceThickness				= BuildContext.ConvertDistributionToRange(CylinderSurfaceThickness, 0.0f);
 			break;
 		}
 		case ENSM_ShapePrimitive::Plane:
@@ -256,6 +299,8 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 	const FQuat4f ResolvedShapeRotation = SetShaderParameterContext.GetRendererParameterValue(ModuleBuiltData->ShapeRotation.ParameterOffset, ModuleBuiltData->ShapeRotation.Min.Quaternion());
 	const FQuat4f Rotation = SetShaderParameterContext.GetSpaceTransforms().TransformRotation(ModuleBuiltData->CoordinateSpace, ResolvedShapeRotation);
 
+	const FVector3f Scale = SetShaderParameterContext.ConvertRangeToValue(ModuleBuiltData->ShapeScale);
+
 	Parameters->ShapeLocation_Mode			= FUintVector4::ZeroValue;
 	Parameters->ShapeLocation_Parameters0	= FVector4f::Zero();
 	Parameters->ShapeLocation_Parameters1	= FVector4f::Zero();
@@ -266,7 +311,7 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 		case ENSM_ShapePrimitive::Box:
 		{
 			const FModuleBuiltDataBox* BuiltDataBox = SetShaderParameterContext.ReadBuiltData<FModuleBuiltDataBox>();
-			const FVector3f Size	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataBox->Size);
+			const FVector3f Size	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataBox->Size) * Scale;
 			const float Thickness	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataBox->SurfaceThickness);
 			const TTuple<float, float> ThicknessParameters = CalculateThicknessParameters(BuiltDataBox->SurfaceExpansionMode, Thickness);
 
@@ -285,17 +330,23 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 			const float Height		= SetShaderParameterContext.ConvertRangeToValue(BuiltDataCylinder->Height);
 			const float Radius		= SetShaderParameterContext.ConvertRangeToValue(BuiltDataCylinder->Radius);
 			const float MidPoint	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataCylinder->MidPoint);
+			const float Thickness	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataCylinder->SurfaceThickness);
+			const TTuple<float, float> ThicknessParameters = CalculateCylinderThicknessParameters(BuiltDataCylinder->SurfaceExpansionMode, Thickness);
 
 			Parameters->ShapeLocation_Mode.X		= 1;
-			Parameters->ShapeLocation_Parameters0	= FVector4f(Rotation.GetAxisX(), Height);
-			Parameters->ShapeLocation_Parameters1	= FVector4f(Rotation.GetAxisY(), Height * -MidPoint);
-			Parameters->ShapeLocation_Parameters2	= FVector4f(Rotation.GetAxisZ(), Radius);
+			Parameters->ShapeLocation_Mode.Y		= (bCylinderSurfaceOnly ? 1 : 0) | (bCylinderSurfaceOnlyIncludeEndCaps ? 2 : 0);
+			reinterpret_cast<float&>(Parameters->ShapeLocation_Mode.Z) = ThicknessParameters.Key;
+			reinterpret_cast<float&>(Parameters->ShapeLocation_Mode.W) = ThicknessParameters.Value;
+
+			Parameters->ShapeLocation_Parameters0	= FVector4f(Rotation.GetAxisX() * Scale.X, Height);
+			Parameters->ShapeLocation_Parameters1	= FVector4f(Rotation.GetAxisY() * Scale.Y, Height * -MidPoint);
+			Parameters->ShapeLocation_Parameters2	= FVector4f(Rotation.GetAxisZ() * Scale.Z, Radius);
 			break;
 		}
 		case ENSM_ShapePrimitive::Plane:
 		{
 			const FModuleBuiltDataPlane* BuiltDataPlane = SetShaderParameterContext.ReadBuiltData<FModuleBuiltDataPlane>();
-			const FVector2f Size	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataPlane->Size);
+			const FVector2f Size	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataPlane->Size) * FVector2f(Scale.X, Scale.Y);
 			const float Thickness	= SetShaderParameterContext.ConvertRangeToValue(BuiltDataPlane->EdgeThickness);
 			const TTuple<float, float> ThicknessParameters = CalculateThicknessParameters(BuiltDataPlane->EdgeExpansionMode, Thickness);
 
@@ -304,6 +355,7 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 			Parameters->ShapeLocation_Mode.Z		= 4;
 			Parameters->ShapeLocation_Parameters0	= FVector4f(Size.X + ThicknessParameters.Key, Size.Y + ThicknessParameters.Key, 0.0f, 0.0f);
 			Parameters->ShapeLocation_Parameters1	= FVector4f(ThicknessParameters.Value, ThicknessParameters.Value, 0.0f, 0.0f);
+			Parameters->ShapeLocation_Parameters2	= FVector4f(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W);
 			break;
 		}
 		case ENSM_ShapePrimitive::Ring:
@@ -321,8 +373,8 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 			Parameters->ShapeLocation_Parameters0.Y = Radius * SDC;
 			Parameters->ShapeLocation_Parameters0.Z = -UE_TWO_PI * (1.0f - Distribution);
 			Parameters->ShapeLocation_Parameters0.W = 0.0f;
-			Parameters->ShapeLocation_Parameters1 = FVector4f(Rotation.GetAxisX());
-			Parameters->ShapeLocation_Parameters2 = FVector4f(Rotation.GetAxisY());
+			Parameters->ShapeLocation_Parameters1 = FVector4f(Rotation.GetAxisX() * Scale.X);
+			Parameters->ShapeLocation_Parameters2 = FVector4f(Rotation.GetAxisY() * Scale.Y);
 			break;
 		}
 		case ENSM_ShapePrimitive::Sphere:
@@ -333,8 +385,9 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 			SetShaderParameterContext.ConvertRangeToScaleBias(BuiltDataSphere->Radius, SphereScale, SphereBias);
 
 			Parameters->ShapeLocation_Mode.X		= 3;
-			Parameters->ShapeLocation_Parameters0.X = SphereScale;
-			Parameters->ShapeLocation_Parameters0.Y = SphereBias;
+			Parameters->ShapeLocation_Parameters0	= FVector4f(Rotation.GetAxisX() * Scale.X, SphereScale);
+			Parameters->ShapeLocation_Parameters1	= FVector4f(Rotation.GetAxisY() * Scale.Y, SphereBias);
+			Parameters->ShapeLocation_Parameters2	= FVector4f(Rotation.GetAxisZ() * Scale.Z, 0.0f);
 			break;
 		}
 		default:
@@ -345,7 +398,7 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 #if WITH_EDITOR
 void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const
 {
-	if (ShapeRotation.IsBinding())
+	if (ShapeRotation.IsBinding() || ShapeScale.IsBinding())
 	{
 		return;
 	}
@@ -353,13 +406,15 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 	const FQuat4f ResolvedRotation = ShapeRotation.CalculateRange().Min.Quaternion();
 	const FVector DrawPosition = DrawDebugContext.TransformPosition(FVector3f::ZeroVector);
 	const FQuat DrawRotation = DrawDebugContext.TransformRotation(CoordinateSpace, ResolvedRotation);
+	const FVector DrawScale = FVector(ShapeScale.CalculateRange().Min);
+
 	switch (ShapePrimitive)
 	{
 		case ENSM_ShapePrimitive::Box:
 		{
 			if (BoxSize.IsBinding() == false)
 			{
-				DrawDebugContext.DrawBox(DrawPosition, DrawRotation, FVector(BoxSize.Min * 0.5f));
+				DrawDebugContext.DrawBox(DrawPosition, DrawRotation, FVector(BoxSize.Min * 0.5f) * DrawScale);
 			}
 			break;
 		}
@@ -367,7 +422,7 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 		{
 			if (PlaneSize.IsBinding() == false)
 			{
-				DrawDebugContext.DrawBox(DrawPosition, DrawRotation, FVector(PlaneSize.Min.X * 0.5f, PlaneSize.Min.Y * 0.5f, 0.0f));
+				DrawDebugContext.DrawBox(DrawPosition, DrawRotation, FVector(PlaneSize.Min.X * 0.5f, PlaneSize.Min.Y * 0.5f, 0.0f) * DrawScale);
 			}
 			break;
 		}
@@ -375,7 +430,7 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 		{
 			if (CylinderHeight.IsBinding() == false && CylinderRadius.IsBinding() == false && CylinderHeightMidpoint.IsBinding() == false)
 			{
-				DrawDebugContext.DrawCylinder(DrawPosition, DrawRotation, CylinderHeight.Min, CylinderRadius.Min, CylinderHeightMidpoint.Min);
+				DrawDebugContext.DrawCylinder(DrawPosition, DrawRotation, DrawScale, CylinderHeight.Min, CylinderRadius.Min, CylinderHeightMidpoint.Min);
 			}
 			break;
 		}
@@ -385,7 +440,7 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 			{
 				const float DC = FMath::Clamp(1.0f - DiscCoverage.Min, 0.0f, 1.0f);
 				const float SDC = DC > 0.0f ? FMath::Sqrt(DC) : 0.0f;
-				DrawDebugContext.DrawRing(DrawPosition, DrawRotation, RingRadius.Min * SDC, RingRadius.Min, RingUDistribution.Min);
+				DrawDebugContext.DrawRing(DrawPosition, DrawRotation, DrawScale, RingRadius.Min * SDC, RingRadius.Min, RingUDistribution.Min);
 			}
 			break;
 		}
@@ -393,10 +448,10 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 		{
 			if (SphereRadius.IsBinding() == false)
 			{
-				DrawDebugContext.DrawSphere(DrawPosition, SphereRadius.Min);
+				DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Min);
 				if (SphereRadius.IsRange())
 				{
-					DrawDebugContext.DrawSphere(DrawPosition, SphereRadius.Max);
+					DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Max);
 				}
 			}
 			break;

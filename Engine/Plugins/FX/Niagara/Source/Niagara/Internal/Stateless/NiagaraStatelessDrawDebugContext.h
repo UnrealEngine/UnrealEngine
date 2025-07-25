@@ -15,10 +15,30 @@ public:
 	NIAGARA_API void DrawArrow(const FVector& Origin, const FVector& DirectionWithLength, const FColor& Color = FColor::White) const;
 	NIAGARA_API void DrawBox(const FVector& Center, const FQuat& Rotation, const FVector& Extent, const FColor& Color = FColor::White) const;
 	NIAGARA_API void DrawCone(const FVector& Origin, const FQuat& Rotation, float Angle, float Length, const FColor& Color = FColor::White) const;
-	NIAGARA_API void DrawCylinder(const FVector& Center, const FQuat& Rotation, float CylinderHeight, float CylinderRadius, float CylinderHeightMidpoint, const FColor& Color = FColor::White) const;
-	NIAGARA_API void DrawCircle(const FVector& Center, const FQuat& Rotation, const float Radius, const FColor& Color = FColor::White) const;
-	NIAGARA_API void DrawRing(const FVector& Center, const FQuat& Rotation, const float InnerRadius, const float OuterRadius, float Distribution, const FColor& Color = FColor::White) const;
-	NIAGARA_API void DrawSphere(const FVector& Center, const float Radius, const FColor& Color = FColor::White) const;
+	NIAGARA_API void DrawCylinder(const FVector& Center, const FQuat& Rotation, const FVector& Scale, float CylinderHeight, float CylinderRadius, float CylinderHeightMidpoint, const FColor& Color = FColor::White) const;
+	NIAGARA_API void DrawCircle(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color = FColor::White) const;
+	NIAGARA_API void DrawRing(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float InnerRadius, const float OuterRadius, float Distribution, const FColor& Color = FColor::White) const;
+	NIAGARA_API void DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color = FColor::White) const;
+
+	void DrawCylinder(const FVector& Center, const FQuat& Rotation, float CylinderHeight, float CylinderRadius, float CylinderHeightMidpoint, const FColor& Color = FColor::White) const
+	{
+		DrawCylinder(Center, Rotation, FVector::OneVector, CylinderHeight, CylinderRadius, CylinderHeightMidpoint, Color);
+	}
+
+	void DrawCircle(const FVector& Center, const FQuat& Rotation, const float Radius, const FColor& Color = FColor::White) const
+	{
+		DrawCircle(Center, Rotation, FVector::OneVector, Radius, Color);
+	}
+
+	void DrawRing(const FVector& Center, const FQuat& Rotation, const float InnerRadius, const float OuterRadius, float Distribution, const FColor& Color = FColor::White) const
+	{
+		DrawRing(Center, Rotation, FVector::OneVector, InnerRadius, OuterRadius, Distribution, Color);
+	}
+
+	void DrawSphere(const FVector& Center, const float Radius, const FColor& Color = FColor::White) const
+	{
+		DrawSphere(Center, FQuat::Identity, FVector::OneVector, Radius, Color);
+	}
 
 	// Helper functions to transform into World space for debug rendering
 	NIAGARA_API FQuat   TransformRotation(ENiagaraCoordinateSpace SourceSpace, const FQuat4f& Rotation) const;

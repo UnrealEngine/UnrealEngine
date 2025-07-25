@@ -49,13 +49,29 @@ float3 ShapeLocation_GetLocation()
 		const float3 AxisY		= ShapeLocation_Parameters1.xyz;
 		const float3 AxisZ		= ShapeLocation_Parameters2.xyz;
 
+		const bool bOnSurface	= (ShapeLocation_Mode.y & 0x1) != 0;
 		const float4 Random = RandomFloat4(0);
-		const float2 XYLocation = SafeNormalize(Random.xy - 0.5f) * Radius * Random.z;
+
+		float XYOffset = Radius * Random.z;
+		float ZOffset = Random.w * HeightScale + HeightBias;
+		if (bOnSurface)
+		{
+			const bool bOnSurfaceIncludeEndCaps = (ShapeLocation_Mode.y & 0x2) != 0;
+			const float ThicknessScale = asfloat(ShapeLocation_Mode.z);
+			const float ThicknessBias = asfloat(ShapeLocation_Mode.w);
+
+			const uint Edge = (RandomUInt(1) & 0x3) + (bOnSurfaceIncludeEndCaps ? 0 : 2);
+			ZOffset  = Edge == 0 ? HeightBias - ThicknessBias - (ThicknessScale * Random.w) : ZOffset;
+			ZOffset  = Edge == 1 ? HeightBias + HeightScale + ThicknessBias + (ThicknessScale * Random.w) : ZOffset;
+			XYOffset = Edge >= 2 ? Radius + ThicknessBias + (ThicknessScale * Random.z) : (Radius + ThicknessBias + ThicknessScale) * Random.z;
+		}
+
+		const float2 XYLocation = SafeNormalize(Random.xy - 0.5f) * XYOffset;
 
 		float3 Location;
 		Location  = AxisX * XYLocation.x;
 		Location += AxisY * XYLocation.y;
-		Location += AxisZ * (Random.w * HeightScale + HeightBias);
+		Location += AxisZ * ZOffset;
 		return Location;
 	}
 
@@ -78,11 +94,15 @@ float3 ShapeLocation_GetLocation()
 
 	// ENSM_ShapePrimitive::Sphere:
 	{
-		const float SphereScale	= ShapeLocation_Parameters0.x;
-		const float SphereBias	= ShapeLocation_Parameters0.y;
+		const float SphereScale	= ShapeLocation_Parameters0.w;
+		const float SphereBias	= ShapeLocation_Parameters1.w;
+		const float3 AxisX		= ShapeLocation_Parameters0.xyz;
+		const float3 AxisY		= ShapeLocation_Parameters1.xyz;
+		const float3 AxisZ		= ShapeLocation_Parameters2.xyz;
 
 		const float3 Vector = RandomUnitFloat3(0);
-		return Vector * RandomScaleBiasFloat(1, SphereScale, SphereBias);
+		const float3 Location = Vector * RandomScaleBiasFloat(1, SphereScale, SphereBias);
+		return (Location.x * AxisX) + (Location.y * AxisY) + (Location.z * AxisZ);
 	}
 }
 

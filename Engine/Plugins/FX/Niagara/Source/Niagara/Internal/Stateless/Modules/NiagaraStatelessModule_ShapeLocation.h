@@ -62,6 +62,14 @@ public:
 	FNiagaraDistributionRangeFloat CylinderRadius = FNiagaraDistributionRangeFloat(100.0f);
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Cylinder"))
 	FNiagaraDistributionRangeFloat CylinderHeightMidpoint = FNiagaraDistributionRangeFloat(0.5f);
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Cylinder"))
+	bool bCylinderSurfaceOnly = false;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Cylinder && bCylinderSurfaceOnly"))
+	bool bCylinderSurfaceOnlyIncludeEndCaps = true;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Cylinder && bCylinderSurfaceOnly"))
+	ENSM_SurfaceExpansionMode CylinderSurfaceExpansion = ENSM_SurfaceExpansionMode::Centered;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Cylinder && bCylinderSurfaceOnly"))
+	FNiagaraDistributionRangeFloat CylinderSurfaceThickness = FNiagaraDistributionRangeFloat(0.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Ring"))
 	FNiagaraDistributionRangeFloat RingRadius = FNiagaraDistributionRangeFloat(100.0f);
@@ -78,6 +86,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableUniformDistribution))
 	FNiagaraDistributionRangeRotator ShapeRotation;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableUniformDistribution))
+	FNiagaraDistributionRangeVector3 ShapeScale = FNiagaraDistributionRangeVector3(FVector3f::OneVector);
 
 private:
 #if WITH_EDITORONLY_DATA
