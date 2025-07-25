@@ -212,7 +212,8 @@ void FSequencerSelection::PreBroadcastChangeEvent()
 		bool bFound = false;
 		bool bAnyIndirectSelection = false;
 
-		TSharedPtr<IObjectBindingExtension> ObjectBindingItem = OutlinerItem.AsModel()->FindAncestorOfType<IObjectBindingExtension>(true);
+		const TSet<TViewModelPtr<IObjectBindingExtension>> ObjectBindingAncestors = OutlinerItem.AsModel()->GetAncestorsOfType<IObjectBindingExtension>(true).Populate<TSet>();
+
 
 		for (TViewModelPtr<IOutlinerExtension> IndirectItem : IterateIndirectOutlinerSelection())
 		{
@@ -224,9 +225,9 @@ void FSequencerSelection::PreBroadcastChangeEvent()
 				break;
 			}
 
-			for (TSharedPtr<IObjectBindingExtension> IndirectObjectBindingItem : IndirectItem.AsModel()->GetAncestorsOfType<IObjectBindingExtension>(true))
+			for (TViewModelPtr<IObjectBindingExtension> IndirectObjectBindingItem : IndirectItem.AsModel()->GetAncestorsOfType<IObjectBindingExtension>(true))
 			{
-				if (IndirectObjectBindingItem == ObjectBindingItem)
+				if (ObjectBindingAncestors.Contains(IndirectObjectBindingItem))
 				{
 					bFound = true;
 					break;
