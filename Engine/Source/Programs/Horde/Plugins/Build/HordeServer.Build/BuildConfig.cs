@@ -515,7 +515,7 @@ namespace HordeServer
 		/// <summary>
 		/// Whether to use partitioned workspaces on this server
 		/// </summary>
-		public bool SupportsPartitionedWorkspaces { get; set; } = false;
+		public bool SupportsPartitionedWorkspaces { get; set; } = true;
 
 		/// <summary>
 		/// List of servers
