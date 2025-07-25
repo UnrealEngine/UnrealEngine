@@ -59,6 +59,11 @@ EMetasoundFrontendLiteralType UMetasoundFrontendLiteralBlueprintAccess::GetType(
 	return Literal.GetType();
 }
 
+bool UMetasoundFrontendLiteralBlueprintAccess::EqualEqual_MetaSoundLiteral(const FMetasoundFrontendLiteral& LiteralA, const FMetasoundFrontendLiteral& LiteralB)
+{
+	return LiteralA.IsEqual(LiteralB);
+}
+
 FMetasoundFrontendLiteral UMetasoundFrontendLiteralBlueprintAccess::CreateBoolMetaSoundLiteral(bool Value)
 {
 	return MetasoundFrontendLiteralBlueprintAccessPrivate::CreatePODMetaSoundLiteral(Value);
