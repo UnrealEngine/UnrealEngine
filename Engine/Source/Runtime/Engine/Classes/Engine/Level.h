@@ -717,8 +717,8 @@ public:
 	UPROPERTY()
 	FLinearColor LevelColor;
 
-	std::atomic<uint64> FixupOverrideVertexColorsTimeMS;
-	std::atomic<uint32> FixupOverrideVertexColorsCount;
+	std::atomic<uint64> FixupOverrideVertexColorsTimeMS = 0;
+	std::atomic<uint32> FixupOverrideVertexColorsCount = 0;
 
 	UPROPERTY(transient)
 	bool bPromptWhenAddingToLevelBeforeCheckout;

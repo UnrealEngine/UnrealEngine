@@ -430,8 +430,6 @@ ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 {
 #if WITH_EDITORONLY_DATA
 	LevelColor = FLinearColor::White;
-	FixupOverrideVertexColorsTimeMS = 0;
-	FixupOverrideVertexColorsCount = 0;
 	bUseExternalActors = false;
 	bContainsStableActorGUIDs = true;
 	PlayFromHereActor = nullptr;
