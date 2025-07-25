@@ -89,10 +89,6 @@ private:
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))
 	TSet<FName> GeneratedNotifyTracks;
 
-	/** Keep track of tracks modified during modifier application */
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))
-	TSet<FName> ProcessedNotifyTracks;
-
 	UPhysicsAsset* GetPhysicsAsset() const;
 	
 	void CacheBodyDataForSourceMesh(FRelativeBodySourceData& OutSourceData);
