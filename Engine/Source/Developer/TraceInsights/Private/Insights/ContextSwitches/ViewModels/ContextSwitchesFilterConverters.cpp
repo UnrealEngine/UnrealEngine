@@ -3,6 +3,7 @@
 #include "ContextSwitchesFilterConverters.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/ContextSwitches.h"
 #include "TraceServices/Model/Threads.h"
 
@@ -28,9 +29,10 @@ bool FCoreEventNameFilterValueConverter::Convert(const FString& Input, int64& Ou
 			{
 				if (!bFound && FCString::Stricmp(*Input, ThreadInfo.Name) == 0)
 				{
-					const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-					if (ContextSwitchesProvider)
+					if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 					{
+						TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+
 						uint32 SystemThreadId;
 						if (ContextSwitchesProvider->GetSystemThreadId(ThreadInfo.Id, SystemThreadId))
 						{

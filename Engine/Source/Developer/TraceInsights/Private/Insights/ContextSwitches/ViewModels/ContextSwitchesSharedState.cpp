@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/Threads.h"
 #include "TraceServices/Model/ContextSwitches.h"
 
@@ -304,7 +305,7 @@ void FContextSwitchesSharedState::AddCommands()
 	FContextSwitchesStateCommands::Register();
 
 	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	
+
 	if (!TimingView.IsValid())
 	{
 		return;
@@ -387,37 +388,35 @@ void FContextSwitchesSharedState::AddCoreTracks()
 		return;
 	}
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-	const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-	if (ContextSwitchesProvider == nullptr)
+	if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 	{
-		return;
-	}
+		TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
 
-	const uint64 NewCpuCoresSerial = ContextSwitchesProvider->GetCpuCoresSerial();
-	if (NewCpuCoresSerial == CpuCoresSerial)
-	{
-		return;
-	}
-
-	CpuCoresSerial = NewCpuCoresSerial;
-
-	ContextSwitchesProvider->EnumerateCpuCores([this, TimingView](const TraceServices::FCpuCoreInfo& CpuCoreInfo)
+		const uint64 NewCpuCoresSerial = ContextSwitchesProvider->GetCpuCoresSerial();
+		if (NewCpuCoresSerial != CpuCoresSerial)
 		{
-			TSharedPtr<FCpuCoreTimingTrack>* TrackPtrPtr = CpuCoreTimingTracks.Find(CpuCoreInfo.CoreNumber);
-			if (TrackPtrPtr == nullptr)
-			{
-				const FString TrackName = FString::Printf(TEXT("Core %u"), CpuCoreInfo.CoreNumber);
-				TSharedPtr<FCpuCoreTimingTrack> Track = MakeShared<FCpuCoreTimingTrack>(*this, TrackName, CpuCoreInfo.CoreNumber);
+			CpuCoresSerial = NewCpuCoresSerial;
 
-				const int32 Order = FTimingTrackOrder::Cpu - 1024 + CpuCoreInfo.CoreNumber;
-				Track->SetOrder(Order);
+			ContextSwitchesProvider->EnumerateCpuCores(
+				[this, TimingView]
+				(const TraceServices::FCpuCoreInfo& CpuCoreInfo)
+				{
+					TSharedPtr<FCpuCoreTimingTrack>* TrackPtrPtr = CpuCoreTimingTracks.Find(CpuCoreInfo.CoreNumber);
+					if (TrackPtrPtr == nullptr)
+					{
+						const FString TrackName = FString::Printf(TEXT("Core %u"), CpuCoreInfo.CoreNumber);
+						TSharedPtr<FCpuCoreTimingTrack> Track = MakeShared<FCpuCoreTimingTrack>(*this, TrackName, CpuCoreInfo.CoreNumber);
 
-				CpuCoreTimingTracks.Add(CpuCoreInfo.CoreNumber, Track);
-				TimingView->AddScrollableTrack(Track);
-			}
-		});
+						const int32 Order = FTimingTrackOrder::Cpu - 1024 + CpuCoreInfo.CoreNumber;
+						Track->SetOrder(Order);
+
+						CpuCoreTimingTracks.Add(CpuCoreInfo.CoreNumber, Track);
+						TimingView->AddScrollableTrack(Track);
+					}
+				}
+			);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -442,32 +441,7 @@ void FContextSwitchesSharedState::RemoveCoreTracks()
 
 void FContextSwitchesSharedState::AddContextSwitchesChildTracks()
 {
-#if 0
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (!Session.IsValid())
-	{
-		return;
-	}
-
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-	const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-
-	if (ContextSwitchesProvider == nullptr)
-	{
-		return;
-	}
-
-	const uint64 NewThreadsSerial = ContextSwitchesProvider->GetThreadsSerial();
-	if (NewThreadsSerial == ThreadsSerial)
-	{
-		return;
-	}
-
-	ThreadsSerial = NewThreadsSerial;
-
 	//TODO: Create "CPU Thread" timing tracks also for threads without CPU timing events (i.e. only with context switch events).
-#endif
 
 	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 	if (!TimingView.IsValid())
@@ -501,7 +475,7 @@ void FContextSwitchesSharedState::AddContextSwitchesChildTracks()
 void FContextSwitchesSharedState::RemoveContextSwitchesChildTracks()
 {
 	ThreadsSerial = 0;
-	
+
 	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 	if (!TimingView.IsValid())
 	{
@@ -600,7 +574,7 @@ void FContextSwitchesSharedState::SetNonTargetProcessEventsVisible(bool bOnOff)
 				}
 			}
 		}
-		
+
 		bAreNonTargetProcessEventsVisible = bOnOff;
 	}
 }
@@ -682,7 +656,7 @@ void FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_Execute()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_CanExecute() const
-{ 
+{
 	if (!AreContextSwitchesAvailable() || !AreContextSwitchesVisible() || !IsValidCpuCoreEventSelected())
 	{
 		return false;
@@ -833,15 +807,19 @@ void FContextSwitchesSharedState::GetThreadInfo(uint32 InSystemThreadId, uint32&
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-		if (ContextSwitchesProvider)
+		uint32 ThreadId = 0;
+		bool bIsValidThreadId = false;
+		if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 		{
-			if (ContextSwitchesProvider->GetThreadId(InSystemThreadId, OutThreadId))
-			{
-				const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
-				OutThreadName = ThreadProvider.GetThreadName(OutThreadId);
-			}
+			TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+			bIsValidThreadId = ContextSwitchesProvider->GetThreadId(InSystemThreadId, ThreadId);
+		}
+		if (bIsValidThreadId)
+		{
+			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			OutThreadId = ThreadId;
+			OutThreadName = ThreadProvider.GetThreadName(ThreadId);
 		}
 	}
 }

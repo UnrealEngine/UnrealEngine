@@ -5,6 +5,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/ContextSwitches.h"
 
 // TraceInsightsCore
@@ -35,23 +36,21 @@ void FContextSwitchesTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuil
 	{
 		return;
 	}
-	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-	const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-
-	if (ContextSwitchesProvider == nullptr)
+	if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 	{
-		return;
+		TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+
+		const FTimingTrackViewport& Viewport = Context.GetViewport();
+
+		ContextSwitchesProvider->EnumerateContextSwitches(ThreadId, Viewport.GetStartTime(), Viewport.GetEndTime(),
+			[&Builder]
+			(const TraceServices::FContextSwitch& ContextSwitch)
+			{
+				Builder.AddEvent(ContextSwitch.Start, ContextSwitch.End, 0, *FString::Printf(TEXT("Core %d"), ContextSwitch.CoreNumber), 0, 0);
+				return TraceServices::EContextSwitchEnumerationResult::Continue;
+			});
 	}
-
-	const FTimingTrackViewport& Viewport = Context.GetViewport();
-
-	ContextSwitchesProvider->EnumerateContextSwitches(ThreadId, Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder](const TraceServices::FContextSwitch& ContextSwitch)
-		{
-			Builder.AddEvent(ContextSwitch.Start, ContextSwitch.End, 0, *FString::Printf(TEXT("Core %d"), ContextSwitch.CoreNumber), 0, 0);
-			return TraceServices::EContextSwitchEnumerationResult::Continue;
-		});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -182,43 +181,45 @@ const TSharedPtr<const ITimingEvent> FContextSwitchesTimingTrack::GetEvent(doubl
 		return nullptr;
 	}
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-	const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-	if (ContextSwitchesProvider == nullptr)
-	{
-		return nullptr;
-	}
-
 	TraceServices::FContextSwitch BestMatchContextSwitch;
 	double Delta = 2 * SecondsPerPixel;
 
-	ContextSwitchesProvider->EnumerateContextSwitches(ThreadId, InTime - Delta, InTime + Delta,
-		[InTime, &BestMatchContextSwitch, &Delta](const TraceServices::FContextSwitch& ContextSwitch)
-		{
-			if (ContextSwitch.Start <= InTime && ContextSwitch.End >= InTime)
-			{
-				BestMatchContextSwitch = ContextSwitch;
-				Delta = 0.0f;
-				return TraceServices::EContextSwitchEnumerationResult::Stop;
-			}
+	if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
+	{
+		TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
 
-			double DeltaLeft = InTime - ContextSwitch.End;
-			if (DeltaLeft >= 0 && DeltaLeft < Delta)
+		ContextSwitchesProvider->EnumerateContextSwitches(ThreadId, InTime - Delta, InTime + Delta,
+			[InTime, &BestMatchContextSwitch, &Delta]
+			(const TraceServices::FContextSwitch& ContextSwitch)
 			{
-				Delta = DeltaLeft;
-				BestMatchContextSwitch = ContextSwitch;
-			}
+				if (ContextSwitch.Start <= InTime && ContextSwitch.End >= InTime)
+				{
+					BestMatchContextSwitch = ContextSwitch;
+					Delta = 0.0f;
+					return TraceServices::EContextSwitchEnumerationResult::Stop;
+				}
 
-			double DeltaRight = ContextSwitch.Start - InTime;
-			if (DeltaRight >= 0 && DeltaRight < Delta)
-			{
-				Delta = DeltaRight;
-				BestMatchContextSwitch = ContextSwitch;
-			}
+				double DeltaLeft = InTime - ContextSwitch.End;
+				if (DeltaLeft >= 0 && DeltaLeft < Delta)
+				{
+					Delta = DeltaLeft;
+					BestMatchContextSwitch = ContextSwitch;
+				}
 
-			return TraceServices::EContextSwitchEnumerationResult::Continue;
-		});
+				double DeltaRight = ContextSwitch.Start - InTime;
+				if (DeltaRight >= 0 && DeltaRight < Delta)
+				{
+					Delta = DeltaRight;
+					BestMatchContextSwitch = ContextSwitch;
+				}
+
+				return TraceServices::EContextSwitchEnumerationResult::Continue;
+			});
+	}
+	else
+	{
+		return nullptr;
+	}
 
 	if (Delta < 2 * SecondsPerPixel)
 	{
@@ -282,45 +283,46 @@ const TSharedPtr<const ITimingEvent> FContextSwitchesTimingTrack::SearchEvent(co
 	TSharedPtr<const ITimingEvent> FoundEvent;
 
 	TTimingEventSearch<TraceServices::FContextSwitch>::Search(
+
 		InSearchParameters,
 
-		[this, &InSearchParameters](TTimingEventSearch<TraceServices::FContextSwitch>::FContext& InContext)
+		// Search Predicate
+		[this, &InSearchParameters]
+		(TTimingEventSearch<TraceServices::FContextSwitch>::FContext& InContext)
 		{
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 			if (Session.IsValid())
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-				if (Session.IsValid() && TraceServices::ReadContextSwitchesProvider(*Session.Get()))
+				if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 				{
-					const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-
-					auto Callback = [&InContext](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FContextSwitch& Event)
-					{
-						InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
-						return InContext.ShouldContinueSearching() ? TraceServices::EContextSwitchEnumerationResult::Continue : TraceServices::EContextSwitchEnumerationResult::Stop;
-					};
-
+					TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
 					ContextSwitchesProvider->EnumerateContextSwitches(ThreadId, InSearchParameters.StartTime, InSearchParameters.EndTime,
-						[ContextSwitchesProvider, Callback](const TraceServices::FContextSwitch& ContextSwitchEvent)
+						[&InContext]
+						(const TraceServices::FContextSwitch& ContextSwitchEvent)
 						{
-							return Callback(ContextSwitchEvent.Start, ContextSwitchEvent.End, 0, ContextSwitchEvent);
+							InContext.Check(ContextSwitchEvent.Start, ContextSwitchEvent.End, 0, ContextSwitchEvent);
+							return InContext.ShouldContinueSearching() ?
+								TraceServices::EContextSwitchEnumerationResult::Continue :
+								TraceServices::EContextSwitchEnumerationResult::Stop;
 						});
 				}
 			}
 		},
 
-		[](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FContextSwitch& Event)
-		{
-			return true;
-		},
+		// Filter Predicate
+		TTimingEventSearch<TraceServices::FContextSwitch>::NoFilter,
 
-		[&FoundEvent, this](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FContextSwitch& InEvent)
+		// Found Predicate
+		[this, &FoundEvent]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FContextSwitch& InEvent)
 		{
 			FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent.CoreNumber);
 		},
 
+		// Payload Matched Predicate
 		TTimingEventSearch<TraceServices::FContextSwitch>::NoMatch
-	);
+
+	); // Search
 
 	return FoundEvent;
 }

@@ -32,27 +32,31 @@ bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FO
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FPlatformEventTraceAnalyzer"));
 
-	FAnalysisSessionEditScope _(Session);
-
-	const auto& EventData = Context.EventData;
 	switch (RouteId)
 	{
 
 	case RouteId_ContextSwitch:
 	{
+		const auto& EventData = Context.EventData;
 		double Start = Context.EventTime.AsSeconds(EventData.GetValue<uint64>("StartTime"));
 		double End = Context.EventTime.AsSeconds(EventData.GetValue<uint64>("EndTime"));
 		uint32 ThreadId = EventData.GetValue<uint32>("ThreadId");
 		uint32 CoreNumber = EventData.GetValue<uint8>("CoreNumber");
-		ContextSwitchesProvider.Add(ThreadId, Start, End, CoreNumber);
-
-		Session.UpdateDurationSeconds(End);
-
+		{
+			TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
+			ContextSwitchesProvider.AddTimingEvent(ThreadId, Start, End, CoreNumber);
+		}
+		{
+			FAnalysisSessionEditScope _(Session);
+			Session.UpdateDurationSeconds(End);
+		}
 		break;
 	}
 
 	case RouteId_StackSample:
 	{
+		FAnalysisSessionEditScope _(Session);
+		const auto& EventData = Context.EventData;
 		double Time = Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Time"));
 		uint32 ThreadId = EventData.GetValue<uint32>("ThreadId");
 		const TArrayReader<uint64>& Addresses = EventData.GetArray<uint64>("Addresses");
@@ -65,17 +69,19 @@ bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FO
 
 	case RouteId_ThreadName:
 	{
+		const auto& EventData = Context.EventData;
 		uint32 ThreadId = EventData.GetValue<uint32>("ThreadId");
 		uint32 ProcessId = EventData.GetValue<uint32>("ProcessId");
 		FStringView Name;
 		if (EventData.GetString("Name", Name))
 		{
+			TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
 			ContextSwitchesProvider.AddThreadName(ThreadId, ProcessId, Name);
 		}
 		break;
 	}
 
-	}
+	} // switch (RouteId)
 
 	return true;
 }
@@ -84,7 +90,7 @@ void FPlatformEventTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FPlatformEventTraceAnalyzer"));
 
-	FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
 	ContextSwitchesProvider.AddThreadInfo(ThreadInfo.GetId(), ThreadInfo.GetSystemId());
 }
 

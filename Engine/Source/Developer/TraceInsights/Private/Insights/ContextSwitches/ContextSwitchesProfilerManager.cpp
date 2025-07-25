@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/ContextSwitches.h"
 
 // TraceInsights
@@ -134,10 +135,13 @@ bool FContextSwitchesProfilerManager::Tick(float DeltaTime)
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		if (Session.IsValid())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-			const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get());
-			if (ContextSwitchesProvider && ContextSwitchesProvider->HasData())
+			bool bHasData = false;
+			if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
+			{
+				TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+				bHasData = ContextSwitchesProvider->HasData();
+			}
+			if (bHasData)
 			{
 				using namespace UE::Insights::TimingProfiler;
 

@@ -4,10 +4,14 @@
 #include "Model/ContextSwitchesPrivate.h"
 
 #include "Algo/Sort.h"
+
+// TraceServices
 #include "AnalysisServicePrivate.h"
 
 namespace TraceServices
 {
+
+thread_local FProviderLock::FThreadLocalState GContextSwitchesProviderLockState;
 
 FContextSwitchesProvider::FContextSwitchesProvider(IAnalysisSession& InSession)
 	: Session(InSession)
@@ -35,14 +39,14 @@ FContextSwitchesProvider::~FContextSwitchesProvider()
 
 bool FContextSwitchesProvider::HasData() const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	return Threads.Num() > 0;
 }
 
 bool FContextSwitchesProvider::GetSystemThreadId(uint32 ThreadId, uint32& OutSystemThreadId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* SystemThreadIdPtr = TraceToSystemThreadIdMap.Find(ThreadId);
 	if (SystemThreadIdPtr)
@@ -55,7 +59,7 @@ bool FContextSwitchesProvider::GetSystemThreadId(uint32 ThreadId, uint32& OutSys
 
 bool FContextSwitchesProvider::GetThreadId(uint32 SystemThreadId, uint32& OutThreadId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32* ThreadIdPtr = SystemToTraceThreadIdMap.Find(SystemThreadId);
 	if (ThreadIdPtr)
@@ -68,7 +72,7 @@ bool FContextSwitchesProvider::GetThreadId(uint32 SystemThreadId, uint32& OutThr
 
 bool FContextSwitchesProvider::GetSystemThreadId(uint32 CoreNumber, double Time, uint32& OutSystemThreadId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (CoreNumber >= (uint32)CpuCores.Num())
 	{
@@ -110,7 +114,7 @@ bool FContextSwitchesProvider::GetSystemThreadId(uint32 CoreNumber, double Time,
 
 bool FContextSwitchesProvider::GetThreadId(uint32 CoreNumber, double Time, uint32& OutThreadId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	uint32 SystemThreadId;
 	if (GetSystemThreadId(CoreNumber, Time, SystemThreadId))
@@ -123,7 +127,7 @@ bool FContextSwitchesProvider::GetThreadId(uint32 CoreNumber, double Time, uint3
 
 bool FContextSwitchesProvider::GetCoreNumber(uint32 ThreadId, double Time, uint32& OutCoreNumber) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const TPagedArray<FContextSwitch>* ContextSwitches = GetContextSwitches(ThreadId);
 	if (!ContextSwitches)
@@ -160,7 +164,7 @@ bool FContextSwitchesProvider::GetCoreNumber(uint32 ThreadId, double Time, uint3
 
 void FContextSwitchesProvider::EnumerateCpuCores(CpuCoreCallback Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const uint32 CoreCount = (uint32)CpuCores.Num();
 	for (uint32 CoreNumber = 0; CoreNumber < CoreCount; ++CoreNumber)
@@ -176,7 +180,7 @@ void FContextSwitchesProvider::EnumerateCpuCores(CpuCoreCallback Callback) const
 
 void FContextSwitchesProvider::EnumerateCpuCoreEvents(uint32 CoreNumber, double StartTime, double EndTime, CpuCoreEventCallback Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (CoreNumber >= (uint32)CpuCores.Num())
 	{
@@ -217,7 +221,7 @@ void FContextSwitchesProvider::EnumerateCpuCoreEvents(uint32 CoreNumber, double 
 
 void FContextSwitchesProvider::EnumerateCpuCoreEventsBackwards(uint32 CoreNumber, double EndTime, double StartTime, CpuCoreEventCallback Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (CoreNumber >= (uint32)CpuCores.Num())
 	{
@@ -260,7 +264,7 @@ void FContextSwitchesProvider::EnumerateCpuCoreEventsBackwards(uint32 CoreNumber
 
 const TPagedArray<FContextSwitch>* FContextSwitchesProvider::GetContextSwitches(uint32 ThreadId) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	if (TraceToSystemThreadIdMap.Contains(ThreadId))
 	{
@@ -273,7 +277,7 @@ const TPagedArray<FContextSwitch>* FContextSwitchesProvider::GetContextSwitches(
 
 void FContextSwitchesProvider::EnumerateContextSwitches(uint32 ThreadId, double StartTime, double EndTime, ContextSwitchCallback Callback) const
 {
-	Session.ReadAccessCheck();
+	ReadAccessCheck();
 
 	const TPagedArray<FContextSwitch>* ContextSwitches = GetContextSwitches(ThreadId);
 	if (ContextSwitches == nullptr)
@@ -307,9 +311,9 @@ void FContextSwitchesProvider::EnumerateContextSwitches(uint32 ThreadId, double 
 	}
 }
 
-void FContextSwitchesProvider::Add(uint32 SystemThreadId, double Start, double End, uint32 CoreNumber)
+void FContextSwitchesProvider::AddTimingEvent(uint32 SystemThreadId, double Start, double End, uint32 CoreNumber)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	//////////////////////////////////////////////////
 	// Context Switch events
@@ -360,7 +364,7 @@ void FContextSwitchesProvider::Add(uint32 SystemThreadId, double Start, double E
 
 void FContextSwitchesProvider::AddThreadInfo(uint32 ThreadId, uint32 SystemThreadId)
 {
-	Session.WriteAccessCheck();
+	EditAccessCheck();
 
 	if (SystemThreadId == 0)
 	{
@@ -386,7 +390,7 @@ void FContextSwitchesProvider::AddThreadInfo(uint32 ThreadId, uint32 SystemThrea
 	SystemToTraceThreadIdMap.Add(SystemThreadId, ThreadId);
 }
 
-void FContextSwitchesProvider::AddThreadName(uint32 SystemTreadId, uint32 SystemProcessId, FStringView Name)
+void FContextSwitchesProvider::AddThreadName(uint32 SystemThreadId, uint32 SystemProcessId, FStringView Name)
 {
 	//TODO
 }
