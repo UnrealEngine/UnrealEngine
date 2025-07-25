@@ -340,8 +340,8 @@ private:
 	bool bSearchRequested;
 	/** If true, the entity list will have its in use flag updated next frame. */
 	bool bUpdateEntityUsage;
-	/** Temporary list of the currently bound entity ids. */
-	TSet<FGuid> BoundEntityIds;
+	/** Transient list of the currently bound entity ids and the number of times they are bound. */
+	TMap<FGuid, int32> BoundEntityIds;
 	/** Panel Style reference. */
 	const FRCPanelStyle* RCPanelStyle;
 	/** Holds the header row of entities list. */

@@ -110,6 +110,8 @@ private:
 	/** Handles committing a property id label. */
 	void OnPropertyIdTextCommitted(const FText& InText, ETextCommit::Type InCommitInfo);
 
+	TSharedRef<SWidget> CreateInUseWidget();
+
 private:
 	/** Weak pointer to the underlying RC Field. */
 	TWeakPtr<FRemoteControlField> WeakField;

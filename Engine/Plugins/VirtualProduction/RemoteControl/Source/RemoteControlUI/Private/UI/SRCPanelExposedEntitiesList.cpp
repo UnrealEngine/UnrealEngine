@@ -97,16 +97,6 @@ public:
 		FSuperRowType::Construct(SuperArgs, OwnerTableView);
 	}
 
-	virtual const FSlateBrush* GetBorder() const override
-	{
-		if (Entity.IsValid() && Entity->IsFieldInUse() && !IsHovered())
-		{
-			return FRemoteControlPanelStyle::Get()->GetBrush("RemoteControlPanel.EntityInUseBorder");
-		}
-
-		return SMultiColumnTableRow<TSharedPtr<SRCPanelTreeNode>>::GetBorder();
-	}
-
 	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
 		if (Entity.IsValid())
@@ -909,7 +899,7 @@ void SRCPanelExposedEntitiesList::RunUpdateEntityUsage()
 	TArray<UObject*> Subobjects;
 	GetObjectsWithOuter(Preset.Get(), Subobjects);
 
-	BoundEntityIds.Empty();
+	TMap<FGuid, TSet<URCBehaviour*>> EntityToBehaviour;
 	TSet<UObject*> ValidContainers;
 	TSet<UObject*> InvalidContainers;
 
@@ -958,7 +948,15 @@ void SRCPanelExposedEntitiesList::RunUpdateEntityUsage()
 			}
 		}
 
-		BoundEntityIds.Add(Action->ExposedFieldId);
+		//BoundEntityIds.FindOrAdd(Action->ExposedFieldId) += 1;
+		EntityToBehaviour.FindOrAdd(Action->ExposedFieldId).Add(Behaviour);
+	}
+
+	BoundEntityIds.Empty(EntityToBehaviour.Num());
+
+	for (const TPair<FGuid, TSet<URCBehaviour*>>& EntityPair : EntityToBehaviour)
+	{
+		BoundEntityIds.Add(EntityPair.Key, EntityPair.Value.Num());
 	}
 
 	for (const TPair <FGuid, TSharedPtr<SRCPanelTreeNode>>& Node : FieldWidgetMap)
@@ -969,11 +967,11 @@ void SRCPanelExposedEntitiesList::RunUpdateEntityUsage()
 		{
 			if (NodeWidget->GetRCType() == SRCPanelTreeNode::ENodeType::Field && NodeWidget->GetRCId().IsValid())
 			{
-				NodeWidget->SetFieldInUse(BoundEntityIds.Contains(NodeWidget->GetRCId()));
+				NodeWidget->SetFieldInUseCount(BoundEntityIds.FindRef(NodeWidget->GetRCId()));
 			}
 			else
 			{
-				NodeWidget->SetFieldInUse(false);
+				NodeWidget->SetFieldInUseCount(0);
 			}
 		}
 	}
@@ -1265,11 +1263,11 @@ TSharedRef<ITableRow> SRCPanelExposedEntitiesList::OnGenerateRow(TSharedPtr<SRCP
 	{
 		if (Node->GetRCType() == SRCPanelTreeNode::ENodeType::Field && Node->GetRCId().IsValid())
 		{
-			Node->SetFieldInUse(BoundEntityIds.Contains(Node->GetRCId()));
+			Node->SetFieldInUseCount(BoundEntityIds.FindRef(Node->GetRCId()));
 		}
 		else
 		{
-			Node->SetFieldInUse(false);
+			Node->SetFieldInUseCount(0);
 		}
 
 		constexpr float LeftPadding = 3.f;

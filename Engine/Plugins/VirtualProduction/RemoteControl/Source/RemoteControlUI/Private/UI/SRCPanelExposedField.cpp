@@ -434,6 +434,24 @@ TSharedRef<SWidget> SRCPanelExposedField::GetWidget(const FName ForColumnName, c
 		}
 	}
 
+	if (ForColumnName == RemoteControlPresetColumns::Reset)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			[
+				SRCPanelTreeNode::GetWidget(ForColumnName, InActiveProtocol)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			[
+				CreateInUseWidget()
+			];
+	}
+
 	return SRCPanelTreeNode::GetWidget(ForColumnName, InActiveProtocol);
 }
 
@@ -911,6 +929,59 @@ void SRCPanelExposedField::OnPropertyIdTextCommitted(const FText& InText, ETextC
 			}
 		}
 	}
+}
+
+TSharedRef<SWidget> SRCPanelExposedField::CreateInUseWidget()
+{
+	if (const TSharedPtr<FRemoteControlField> RCField = WeakField.Pin())
+	{
+		return SNew(SImage)
+			.DesiredSizeOverride(FVector2D(12.f))
+			.Image_Lambda(
+				[ThisWeak = AsWeak()]
+				{
+					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
+					{
+						if (This->GetFieldInUseCount() > 1)
+						{
+							return FAppStyle::Get().GetBrush("Icons.WarningWithColor");
+						}
+					}
+
+					return FAppStyle::Get().GetBrush("Icons.Link");
+				}
+			)
+			.ToolTipText_Lambda(
+				[ThisWeak = AsWeak()]
+				{
+					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
+					{
+						if (This->GetFieldInUseCount() > 1)
+						{
+							return LOCTEXT("PropertyBoundMultiple", "WARNING: Property is bound to multiple behaviours!");
+						}
+					}
+
+					return LOCTEXT("PropertyBound", "Property is bound to a controller.");
+				}
+			)
+			.Visibility_Lambda(
+				[ThisWeak = AsWeak()]
+				{
+					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
+					{
+						if (This->GetFieldInUseCount() > 0)
+						{
+							return EVisibility::Visible;
+						}
+					}
+
+					return EVisibility::Hidden;
+				}
+			);
+	}
+
+	return SNullWidget::NullWidget;
 }
 
 void SRCPanelFieldChildNode::Construct(const FArguments& InArgs, const TSharedRef<IDetailTreeNode>& InNode, FRCColumnSizeData InColumnSizeData)

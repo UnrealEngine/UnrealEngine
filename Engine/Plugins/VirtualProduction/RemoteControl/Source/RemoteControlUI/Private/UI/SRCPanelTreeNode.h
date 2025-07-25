@@ -117,14 +117,14 @@ struct SRCPanelTreeNode : public SCompoundWidget, public IHasProtocolExtensibili
 	/** Executed when the PropertyId of the node is changed. */
 	FOnPropertyIdRenamed& OnPropertyIdRenamed() { return OnPropertyIdRenamedDelegate; }
 
-	bool IsFieldInUse() const 
+	int32 GetFieldInUseCount() const
 	{ 
-		return bIsFieldInUse; 
+		return FieldUseCount;
 	}
 
-	void SetFieldInUse(bool bInFieldInUse) 
+	void SetFieldInUseCount(int32 InUseCount)
 	{ 
-		bIsFieldInUse = bInFieldInUse; 
+		FieldUseCount = InUseCount;
 	}
 
 protected:
@@ -166,7 +166,7 @@ protected:
 	FRCColumnSizeData ColumnSizeData;
 
 	/** If true, an action is bound to this node's entity. */
-	bool bIsFieldInUse = false;
+	int32 FieldUseCount = 0;
 
 private:
 
