@@ -49,6 +49,10 @@ public:
 	TSharedPtr<FUICommandInfo> LeftBoundsDecrease;
 	TSharedPtr<FUICommandInfo> RightBoundsIncrease;
 	TSharedPtr<FUICommandInfo> RightBoundsDecrease;
+	TSharedPtr<FUICommandInfo> LeftBoundsNextZeroCrossing;
+	TSharedPtr<FUICommandInfo> LeftBoundsPreviousZeroCrossing;
+	TSharedPtr<FUICommandInfo> RightBoundsNextZeroCrossing;
+	TSharedPtr<FUICommandInfo> RightBoundsPreviousZeroCrossing;
 	TSharedPtr<FUICommandInfo> BoundsIncrementIncrease;
 	TSharedPtr<FUICommandInfo> BoundsIncrementDecrease;
 	TSharedPtr<FUICommandInfo> SelectNextLoop;
