@@ -19,6 +19,7 @@ struct FDataflowTriangleSetMeshBatchData
 	int32 MinVertexIndex = INDEX_NONE;
 	int32 MaxVertexIndex = INDEX_NONE;
 	int32 GeomIndex = INDEX_NONE;
+	FTransform MeshTransform = FTransform::Identity;
 };
 
 struct FDataflowVertexBatchData

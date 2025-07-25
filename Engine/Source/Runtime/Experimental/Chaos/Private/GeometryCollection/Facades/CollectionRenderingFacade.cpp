@@ -6,6 +6,7 @@
 
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "Generators/CapsuleGenerator.h"
 
 namespace GeometryCollection::Facades
 {
@@ -25,6 +26,7 @@ namespace GeometryCollection::Facades
 		, TriangleSectionAttribute(InCollection, "Sections", FGeometryCollection::MaterialGroup)
 		, MaterialPathAttribute(InCollection, "MaterialPath", FGeometryCollection::MaterialGroup)
 		, GeometryNameAttribute(InCollection, "Name", FGeometryCollection::GeometryGroup)
+		, GeometryTransformAttribute(InCollection, "Transform", FGeometryCollection::GeometryGroup)
 		, GeometryHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::GeometryGroup)
 		, VertexStartAttribute(InCollection, "VertexStart", FGeometryCollection::GeometryGroup)
 		, VertexCountAttribute(InCollection, "VertexCount", FGeometryCollection::GeometryGroup)
@@ -51,6 +53,7 @@ namespace GeometryCollection::Facades
 		, TriangleSectionAttribute(InCollection, "Sections", FGeometryCollection::MaterialGroup)
 		, MaterialPathAttribute(InCollection, "MaterialPath", FGeometryCollection::MaterialGroup)
 		, GeometryNameAttribute(InCollection, "Name", FGeometryCollection::GeometryGroup)
+		, GeometryTransformAttribute(InCollection, "Transform", FGeometryCollection::GeometryGroup)
 		, GeometryHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::GeometryGroup)
 		, VertexStartAttribute(InCollection, "VertexStart", FGeometryCollection::GeometryGroup, FGeometryCollection::VerticesGroup)
 		, VertexCountAttribute(InCollection, "VertexCount", FGeometryCollection::GeometryGroup)
@@ -80,6 +83,7 @@ namespace GeometryCollection::Facades
 		TriangleSectionAttribute.Add();
 		MaterialPathAttribute.Add();
 		GeometryNameAttribute.Add();
+		GeometryTransformAttribute.Add();
 		GeometryHitProxyIndexAttribute.Add();
 		VertexStartAttribute.Add();
 		VertexCountAttribute.Add();
@@ -503,7 +507,7 @@ namespace GeometryCollection::Facades
 	}
 
 
-	int32 FRenderingFacade::StartGeometryGroup(FString InName)
+	int32 FRenderingFacade::StartGeometryGroup(FString InName, const FTransform& InTm)
 	{
 		check(!IsConst());
 
@@ -512,7 +516,7 @@ namespace GeometryCollection::Facades
 		{
 			GeomIndex = GeometryNameAttribute.AddElements(1);
 			GeometryNameAttribute.Modify()[GeomIndex] = InName;
-
+			GeometryTransformAttribute.Modify()[GeomIndex] = InTm;
 			VertexStartAttribute.Modify()[GeomIndex] = VertexAttribute.Num();
 			VertexCountAttribute.Modify()[GeomIndex] = 0;
 			IndicesStartAttribute.Modify()[GeomIndex] = IndicesAttribute.Num();
@@ -566,6 +570,18 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	void FRenderingFacade::SetGroupTransform(int32 InGeometryGroupIndex, const FTransform& InTm)
+	{
+		check(!IsConst());
+		if(IsValid())
+		{
+			// Only support changing the currently open group
+			checkf(GeometryNameAttribute.Num() - 1 == InGeometryGroupIndex, TEXT("Attempted to modify a previously closed geometry group transform"));
+
+			GeometryTransformAttribute.Modify()[InGeometryGroupIndex] = InTm;
+		}
+	}
+
 	FRenderingFacade::FStringIntMap FRenderingFacade::GetGeometryNameToIndexMap() const
 	{
 		FStringIntMap Map;
@@ -588,6 +604,33 @@ namespace GeometryCollection::Facades
 		return RetCount;
 	}
 
+	void FRenderingFacade::AddCapsule(const float Length, const float Radius)
+	{
+		UE::Geometry::FCapsuleGenerator Generator;
+		Generator.Radius = Radius;
+		Generator.SegmentLength = Length;
+		Generator.Generate();
+
+		TArray<FVector3f> NarrowVerts;
+		TArray<FIntVector> Triangles;
+		TArray<FLinearColor> Colours;
+		NarrowVerts.Reserve(Generator.Vertices.Num());
+		NarrowVerts.Reserve(Generator.Vertices.Num());
+		Triangles.Reserve(Generator.Triangles.Num());
+
+		for(const FVector3d& WideVertex : Generator.Vertices)
+		{
+			NarrowVerts.Add((FVector3f)WideVertex);
+			Colours.Add(FLinearColor::White);
+		}
+
+		for(const UE::Geometry::FIndex3i& TriIndices : Generator.Triangles)
+		{
+			Triangles.Add({TriIndices.A, TriIndices.B, TriIndices.C});
+		}
+
+		AddSurface(MoveTemp(NarrowVerts), MoveTemp(Triangles), MoveTemp(Generator.Normals), MoveTemp(Colours));
+	}
 
 }; // GeometryCollection::Facades
 

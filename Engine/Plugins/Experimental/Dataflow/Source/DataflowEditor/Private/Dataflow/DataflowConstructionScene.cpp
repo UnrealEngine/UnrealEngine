@@ -210,6 +210,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 							if (DynamicMesh.VertexCount())
 							{
 								const FString MeshName = RenderingFacade.GetGeometryName()[MeshIndex];
+								const FTransform& MeshTransform = RenderingFacade.GetGeometryTransform()[MeshIndex];
 
 								const TManagedArray<FString>& MaterialPaths = RenderingFacade.GetMaterialPaths();
 								const int32 MaterialStart = RenderingFacade.GetMaterialStart()[MeshIndex];
@@ -223,7 +224,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 									Materials.Add(Material);
 								}
 
-								AddDynamicMeshComponent({Target, MeshIndex}, MeshName, MoveTemp(DynamicMesh), Materials);
+								AddDynamicMeshComponent({Target, MeshIndex}, MeshName, MoveTemp(DynamicMesh), Materials, MeshTransform);
 
 
 								for (int32 Idx = 0; Idx < VertexCount[MeshIndex]; ++Idx)
@@ -299,8 +300,9 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 								if (DynamicMesh.VertexCount())
 								{
 									const FString MeshName = RenderingFacade.GetGeometryName()[MeshIndex];
+									const FTransform& MeshTransform = RenderingFacade.GetGeometryTransform()[MeshIndex];
 									const FString UniqueObjectName = MakeUniqueObjectName(RootSceneActor, UDataflowEditorCollectionComponent::StaticClass(), FName(MeshName)).ToString();
-									UDynamicMeshComponent* const NewDynamicMeshComponent = AddDynamicMeshComponent(WireframeDynamicMeshKey, UniqueObjectName, MoveTemp(DynamicMesh), {});
+									UDynamicMeshComponent* const NewDynamicMeshComponent = AddDynamicMeshComponent(WireframeDynamicMeshKey, UniqueObjectName, MoveTemp(DynamicMesh), {}, MeshTransform);
 									NewDynamicMeshComponent->SetVisibility(false);
 									MeshComponentsForWireframeRendering.Add(NewDynamicMeshComponent);
 								}
@@ -403,7 +405,7 @@ void FDataflowConstructionScene::ResetSceneComponents()
 	RemoveSceneObject(RootSceneActor);
 }
 
-TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshComponent(FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh, const TArray<UMaterialInterface*>& MaterialSet)
+TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshComponent(FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh, const TArray<UMaterialInterface*>& MaterialSet, const FTransform& InMeshTransform)
 {
 	// Don't use the MakeUniqueObjectName for the component, we need to keep the name aligned with the collection so selection will work in 
 	// other editors. 
@@ -452,7 +454,7 @@ TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshCom
 		}
 	}
 
-	AddComponent(DynamicMeshComponent, DynamicMeshComponent->GetRelativeTransform());	
+	AddComponent(DynamicMeshComponent, InMeshTransform);	
 	DynamicMeshComponents.Emplace(InKey, DynamicMeshComponent);
 	AddSceneObject(DynamicMeshComponent, true);
 	return DynamicMeshComponents[InKey];
@@ -470,7 +472,7 @@ void FDataflowConstructionScene::AddWireframeMeshElementsVisualizer()
 			TObjectPtr<UMeshElementsVisualizer> WireframeDraw = NewObject<UMeshElementsVisualizer>(RootSceneActor);
 			WireframeElements.Add(DynamicMeshComponent, WireframeDraw);
 
-			WireframeDraw->CreateInWorld(GetWorld(), FTransform::Identity);
+			WireframeDraw->CreateInWorld(GetWorld(), DynamicMeshComponent->GetComponentToWorld());
 			checkf(WireframeDraw->Settings, TEXT("Expected UMeshElementsVisualizer::Settings to exist after CreateInWorld"));
 
 			WireframeDraw->Settings->DepthBias = 2.0;

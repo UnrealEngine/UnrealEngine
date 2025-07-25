@@ -72,6 +72,9 @@ namespace GeometryCollection::Facades
 		/**Add spheres to the rendering view.*/
 		CHAOS_API void AddSpheres(const TArray<FSphere>& InSpheres, const FLinearColor& InColor);
 
+		/** Add a capsule to the rendering view */
+		CHAOS_API void AddCapsule(const float Length, const float Radius);
+
 		/** Add a surface to the rendering view.*/
 		CHAOS_API void AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors);
 
@@ -137,15 +140,21 @@ namespace GeometryCollection::Facades
 		//
 
 		/** Geometry Group Start : */
-		CHAOS_API int32 StartGeometryGroup(FString InName);
+		CHAOS_API int32 StartGeometryGroup(FString InName, const FTransform& InTm = FTransform::Identity);
 
 		/** Geometry Group End : */
 		CHAOS_API void EndGeometryGroup(int32 InGeometryGroupIndex);
+
+		/** Modify the transform of a pre-declared group */
+		CHAOS_API void SetGroupTransform(int32 InGeometryGroupIndex, const FTransform& InTm);
 
 		int32 NumGeometry() const { return GeometryNameAttribute.Num(); }
 
 		/** GeometryNameAttribute */
 		const TManagedArray< FString >& GetGeometryName() const { return GeometryNameAttribute.Get(); }
+
+		/** GeometryTransformAttribute */
+		const TManagedArray<FTransform>& GetGeometryTransform() const { return GeometryTransformAttribute.Get(); }
 
 		/** HitProxyIDAttribute */
 		const TManagedArray< int32 >& GetGeometryHitProxyIndex() const { return GeometryHitProxyIndexAttribute.Get(); }
@@ -204,6 +213,7 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<FString> MaterialPathAttribute;
 
 		TManagedArrayAccessor<FString> GeometryNameAttribute;
+		TManagedArrayAccessor<FTransform> GeometryTransformAttribute;
 		TManagedArrayAccessor<int32> GeometryHitProxyIndexAttribute;
 		TManagedArrayAccessor<int32> VertexStartAttribute;
 		TManagedArrayAccessor<int32> VertexCountAttribute;

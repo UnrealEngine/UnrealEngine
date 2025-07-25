@@ -99,7 +99,7 @@ private:
 	
 	/** Add a dynamic mesh component to the scene */
 	UE_API TObjectPtr<UDynamicMeshComponent>& AddDynamicMeshComponent(
-		FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh,  const TArray<UMaterialInterface*>& MaterialSet);
+		FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh,  const TArray<UMaterialInterface*>& MaterialSet, const FTransform& InMeshTransform = FTransform::Identity);
 
 	/** Remove the scene component from selection and destroy it */
 	UE_API void RemoveSceneComponent(USelection* SelectedComponents, UPrimitiveComponent* PrimitiveComponent);
