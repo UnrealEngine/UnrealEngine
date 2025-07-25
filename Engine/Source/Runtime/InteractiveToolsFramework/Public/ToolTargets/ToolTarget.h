@@ -93,8 +93,37 @@ class UToolTargetFactory : public UObject
 	GENERATED_BODY()
 
 public:
-
 	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const PURE_VIRTUAL(UToolTargetFactory::CanBuildTarget, return false;);
-
 	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) PURE_VIRTUAL(UToolTargetFactory::BuildTarget, return nullptr;);
+
+
+	// The following methods are used when building from multiple input objects. If not overriden, they will
+	//  call BuildTarget/CanBuildTarget on each object in sequence, but they can be overriden to create
+	//  combined tool targets out of multiple inputs.
+	
+	/**
+	 * Called to see if a factory could make one or more targets out of the given array of input objects, 
+	 *  if multiple are provided.
+	 * 
+	 * @param WouldBeUsedOut Set to be 1:1 with InputObjects, with each entry set to true if that input object
+	 *   would be used in the creation of a tool target
+	 * @return Number of targets that would be returned by the equivalent BuildTargets call.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual int32 CanBuildTargets(const TArray<UObject*>& InputObjects, const FToolTargetTypeRequirements& TargetTypeInfo, TArray<bool>& WouldBeUsedOut);
+	
+	/**
+	 * Called to build one or more targets out of the given array of input objects, if multiple are provided.
+	 * 
+	 * @param WouldBeUsedOut Set to be 1:1 with InputObjects, with each entry set to true if that input object
+	 *   was used in the creation of a tool target
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual TArray<UToolTarget*> BuildTargets(const TArray<UObject*>& InputObjects, const FToolTargetTypeRequirements& TargetTypeInfo, TArray<bool>& WasUsedOut);
+
+	/**
+	 * Called by BuildFirstSelectedTargetable, intended to create just one target out of the given input.
+	 * 
+	 * @param WouldBeUsedOut Set to be 1:1 with InputObjects, with each entry set to true if that input object
+	 *   was used in the creation of a tool target
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual UToolTarget* BuildFirstTarget(const TArray<UObject*>& InputObjects, const FToolTargetTypeRequirements& TargetTypeInfo, TArray<bool>& WasUsedOut);
 };
