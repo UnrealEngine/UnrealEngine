@@ -54,6 +54,8 @@ public:
 	/** Initialization routine. Called after the parent container has setup data for this property */
 	virtual void Init() {}
 
+	virtual void InitPropertyBagPropertyDescription(FPropertyBagPropertyDesc& InOutPropertyDesc) {}
+
 	/**
 	 * @brief Called internally when entity Ids are renewed.
 	 * @param InEntityIdMap Map of old Id to new Id.

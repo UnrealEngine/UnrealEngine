@@ -43,7 +43,8 @@ public class RemoteControlUI : ModuleRules
 				"ToolWidgets",
 				"TypedElementFramework",
 				"TypedElementRuntime",
-				"UnrealEd"
+				"UnrealEd",
+				"WidgetRegistration"
 			}
 		);
     }

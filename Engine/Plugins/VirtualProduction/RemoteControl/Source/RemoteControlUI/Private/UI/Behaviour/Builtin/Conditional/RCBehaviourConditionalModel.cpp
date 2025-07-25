@@ -105,6 +105,20 @@ TSharedRef<SWidget> FRCBehaviourConditionalModel::GetComparandFieldWidget() cons
 {
 	if (const TSharedPtr<IDetailTreeNode> DetailTreeNode = DetailTreeNodeWeakPtr.Pin())
 	{
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = DetailTreeNode->CreatePropertyHandle())
+		{
+			if (URCBehaviour* Behaviour = GetBehaviour())
+			{
+				if (URCVirtualPropertyBase* Controller = Behaviour->ControllerWeakPtr.Get())
+				{
+					if (const TSharedPtr<SWidget>& CustomControllerWidget = IRemoteControlUIModule::Get().CreateCustomControllerWidget(Controller, PropertyHandle.ToSharedRef()))
+					{
+						return CustomControllerWidget.ToSharedRef();
+					}
+				}
+			}
+		}
+
 		return UE::RCUIHelpers::GetGenericFieldWidget(DetailTreeNode);
 	}
 

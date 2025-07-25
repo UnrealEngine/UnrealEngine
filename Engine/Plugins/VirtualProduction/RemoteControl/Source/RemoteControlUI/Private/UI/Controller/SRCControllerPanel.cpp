@@ -495,6 +495,36 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 
 	if (const FPropertyBagPropertyDesc* EnumBagPropertyDesc = EnumBag.FindPropertyDescByName(DefaultEnumName))
 	{
+		{
+			TSharedRef<SWidget> MenuItemWidget =
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Fill)
+				[
+					UE::RCUIHelpers::GetTypeColorWidget(EnumBagPropertyDesc->CachedProperty)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(6.f, 0.f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromName(DefaultEnumName))
+				];
+
+			FNewMenuDelegate Delegate = FNewMenuDelegate::CreateSP(this, &SRCControllerPanel::GetControllerMenuEnumContentWidget);
+			MenuBuilder.AddSubMenu(MenuItemWidget, Delegate);
+		}
+	}
+
+	// String List
+	const FName DefaultStringName = TEXT("Strings");
+	FInstancedPropertyBag StringBag;
+	StringBag.AddProperty(DefaultStringName, EPropertyBagPropertyType::String);
+
+	if (const FPropertyBagPropertyDesc* StringBagPropertyDesc = StringBag.FindPropertyDescByName(DefaultStringName))
+	{
 		TSharedRef<SWidget> MenuItemWidget =
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -502,18 +532,25 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Fill)
 			[
-				UE::RCUIHelpers::GetTypeColorWidget(EnumBagPropertyDesc->CachedProperty)
+				UE::RCUIHelpers::GetTypeColorWidget(StringBagPropertyDesc->CachedProperty)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(FMargin(6.f, 0.f))
 			[
 				SNew(STextBlock)
-				.Text(FText::FromName(DefaultEnumName))
+				.Text(LOCTEXT("StringList", "String List"))
 			];
 
-		FNewMenuDelegate Delegate = FNewMenuDelegate::CreateSP(this, &SRCControllerPanel::GetControllerMenuEnumContentWidget);
-		MenuBuilder.AddSubMenu(MenuItemWidget, Delegate);
+		using namespace UE::RCCustomControllers;
+
+		FRCControllerPropertyInfo PropertyInfo;
+		PropertyInfo.Type = EPropertyBagPropertyType::String;
+		PropertyInfo.CustomMetaData.Add(CustomControllerNameKey, CustomStringListControllerName);
+		PropertyInfo.CustomMetaData.Add(StringListControllerEntriesName, "New Entry");
+
+		FUIAction Action(FExecuteAction::CreateSP(this, &SRCControllerPanel::OnAddControllerClicked, PropertyInfo.Type, PropertyInfo));
+		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -663,13 +700,18 @@ TSharedRef<SWidget> SRCControllerPanel::GetMultiControllerSwitchWidget()
 
 void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType InValueType, const UE::RemoteControl::UI::Private::FRCControllerPropertyInfo InControllerPropertyInfo) const
 {
+	OnAddControllerClicked(InValueType, InControllerPropertyInfo, URCController::StaticClass());
+}
+
+void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType InValueType, const UE::RemoteControl::UI::Private::FRCControllerPropertyInfo InControllerPropertyInfo, TSubclassOf<URCController> InControllerClass) const
+{
 	// Add to the asset
 	if (URemoteControlPreset* Preset = GetPreset())
 	{
 		FScopedTransaction Transaction(LOCTEXT("AddController", "Add Controller"));
 		Preset->Modify();
 
-		URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(URCController::StaticClass(), InValueType, InControllerPropertyInfo.ValueTypeObject);
+		URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(InControllerClass, InValueType, InControllerPropertyInfo.ValueTypeObject);
 
 		// Copy over the custom metadata of this property
 		for (const TPair<FName, FString>& Pair : InControllerPropertyInfo.CustomMetaData)

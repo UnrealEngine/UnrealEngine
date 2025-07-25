@@ -39,6 +39,7 @@
 #include "UI/Behaviour/Builtin/Conditional/SRCBehaviourConditional.h"
 #include "UI/Behaviour/SRCBehaviourPanel.h"
 #include "UI/Controller/CustomControllers/SCustomTextureControllerWidget.h"
+#include "UI/Controller/CustomControllers/SCustomStringListControllerWidget.h"
 #include "UI/Customizations/FPassphraseCustomization.h"
 #include "UI/Customizations/NetworkAddressCustomization.h"
 #include "UI/Customizations/RCAssetPathElementCustomization.h"
@@ -1215,7 +1216,11 @@ TSharedPtr<SWidget> FRemoteControlUIModule::CreateCustomControllerWidget(URCVirt
 	const FString& CustomName = UE::RCCustomControllers::GetCustomControllerTypeName(InController);
 	if (CustomName == UE::RCCustomControllers::CustomTextureControllerName)
 	{
-		CustomControllerWidget = SNew(SCustomTextureControllerWidget, InOriginalPropertyHandle);
+		CustomControllerWidget = SNew(SCustomTextureControllerWidget, InController, InOriginalPropertyHandle);
+	}
+	else if (CustomName == UE::RCCustomControllers::CustomStringListControllerName)
+	{
+		CustomControllerWidget = SNew(SCustomStringListControllerWidget, InController, InOriginalPropertyHandle);
 	}
 
 	return CustomControllerWidget;

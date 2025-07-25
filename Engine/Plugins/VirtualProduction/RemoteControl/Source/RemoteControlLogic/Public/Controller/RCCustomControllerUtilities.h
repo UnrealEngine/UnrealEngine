@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "StructUtils/PropertyBag.h"
@@ -41,4 +41,7 @@ namespace UE::RCCustomControllers
 	inline static FName CustomControllerExecuteOnLoadNameKey = "CustomControllerExecuteOnLoad";
 
 	inline static FString CustomTextureControllerName = TEXT("Texture");
+	inline static FString CustomStringListControllerName = TEXT("StringList");
+
+	inline static FName StringListControllerEntriesName = "StringOptions";
 };

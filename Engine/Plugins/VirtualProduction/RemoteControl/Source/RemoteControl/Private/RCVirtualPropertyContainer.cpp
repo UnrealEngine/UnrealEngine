@@ -93,6 +93,16 @@ URCVirtualPropertyInContainer* URCVirtualPropertyContainerBase::AddProperty(cons
 	PropertyBagDesc.MetaData = MetaData;
 #endif
 
+	// Create Property in Container
+	URCVirtualPropertyInContainer* VirtualPropertyInContainer = NewObject<URCVirtualPropertyInContainer>(this, InPropertyClass.Get(), NAME_None, RF_Transactional);
+	VirtualPropertyInContainer->PropertyName = PropertyName;
+	VirtualPropertyInContainer->DisplayName = PropertyName;
+	VirtualPropertyInContainer->PresetWeakPtr = PresetWeakPtr;
+	VirtualPropertyInContainer->ContainerWeakPtr = this;
+	VirtualPropertyInContainer->Id = FGuid::NewGuid();
+
+	VirtualPropertyInContainer->InitPropertyBagPropertyDescription(PropertyBagDesc);
+
 	Bag.AddProperties({ PropertyBagDesc });
 
 	// Ensure that the property has been successfully added to the Bag
@@ -102,14 +112,6 @@ URCVirtualPropertyInContainer* URCVirtualPropertyContainerBase::AddProperty(cons
 		return nullptr;
 	}
 	
-	// Create Property in Container
-	URCVirtualPropertyInContainer* VirtualPropertyInContainer = NewObject<URCVirtualPropertyInContainer>(this, InPropertyClass.Get(), NAME_None, RF_Transactional);
-	VirtualPropertyInContainer->PropertyName = PropertyName;
-	VirtualPropertyInContainer->DisplayName = PropertyName;
-	VirtualPropertyInContainer->PresetWeakPtr = PresetWeakPtr;
-	VirtualPropertyInContainer->ContainerWeakPtr = this;
-	VirtualPropertyInContainer->Id = FGuid::NewGuid();
-
 	ControllerLabelToIdCache.Add(PropertyName, VirtualPropertyInContainer->Id);
 	AddVirtualProperty(VirtualPropertyInContainer);
 
