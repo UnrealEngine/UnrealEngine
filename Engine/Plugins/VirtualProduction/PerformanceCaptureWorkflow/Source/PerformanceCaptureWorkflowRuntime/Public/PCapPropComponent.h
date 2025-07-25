@@ -13,7 +13,7 @@
 * A component for use in Motion Capture props. Accepts data as either a LiveLink Transform Role or an Animation Role. If the Live Link data is in the Animation role, this component will take the root bone transform and apply that transform to the owning actor's root component. Can be applied to Static Meshes, Skeletal Meshes and Blueprint constructions. Transform data can be offset in the component's local space. If this component is driving a Skeletal Mesh component and is receiving Live Link Animation data the full bone hierarchy will be applied. 
 */
 UCLASS(Blueprintable, ClassGroup=("Performance Capture"), meta=(BlueprintSpawnableComponent, DisplayName="Prop Component"))
-class PERFORMANCECAPTUREWORKFLOW_API UPCapPropComponent : public UActorComponent
+class PERFORMANCECAPTUREWORKFLOWRUNTIME_API UPCapPropComponent : public UActorComponent
 {
 	GENERATED_BODY()
 

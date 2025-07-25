@@ -37,7 +37,7 @@ public:
  * 
  */
 UCLASS(transient, NotBlueprintable)
-class PERFORMANCECAPTUREWORKFLOW_API UPCapPropLiveLinkAnimInstance : public UAnimInstance
+class PERFORMANCECAPTUREWORKFLOWRUNTIME_API UPCapPropLiveLinkAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
 

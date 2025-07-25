@@ -51,7 +51,8 @@ public class PerformanceCaptureWorkflow : ModuleRules
 				"TakeRecorderSources", 
 				"TakesCore",
 				"SubobjectDataInterface",
-				"NamingTokens"
+				"NamingTokens",
+				"PerformanceCaptureWorkflowRuntime"
 			}
 			);
 	}
