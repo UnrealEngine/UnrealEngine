@@ -2,7 +2,9 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "AudioPropertiesSheetAssetBase.h"
+#include "FileHelpers.h"
 #include "IAssetTools.h"
+#include "ISourceControlModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
@@ -104,6 +106,17 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 				{
 					SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(NewMetaSound), *TemplateSoundWave);
 				}
+			}
+
+			// Save happened in Create/Duplicate asset calls above but
+			// need to save again after building (which can apply preset transform)
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				constexpr bool bCheckDirty = false;
+				constexpr bool bPromptToSave = false;
+				TArray<UPackage*> OutermostPackagesToSave;
+				OutermostPackagesToSave.Add(NewMetaSound->GetOutermost());
+				FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToSave, bCheckDirty, bPromptToSave);
 			}
 
 			if (!bWasRooted)
