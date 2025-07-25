@@ -997,6 +997,10 @@ public:
 	 */
 	ENGINE_API void ForEachNodeDirectlyConnectedToOutputs(TFunctionRef<void(UEdGraphNode*)> Func);
 	
+	// snapping
+	ENGINE_API bool IsSnappedToAny(const TSet<TObjectPtr<UObject>>& NodeSet ) const;
+	ENGINE_API UEdGraphNode* GetRootSnappedParent(const TSet<TObjectPtr<UObject>>& NodeSet) const;
+	// snapping
 protected:
 #if WITH_EDITORONLY_DATA
 	/** Internal function used to gather pins from a graph node for localization */

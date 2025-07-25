@@ -13,6 +13,7 @@
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/ICursor.h"
 #include "GraphEditorSettings.h"
+#include "GraphEditorSnapping/NodeSnappingManager.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
@@ -536,6 +537,16 @@ void SNodePanel::OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag)
 	InNodeToDrag->EndUserInteraction();
 }
 
+FNodeSnappingManager* SNodePanel::GetSnappingManager()
+{
+	return nullptr;
+}
+
+const FNodeSnappingManager* SNodePanel::GetSnappingManager() const
+{
+	return const_cast<SNodePanel*>(this)->GetSnappingManager();
+}
+
 EActiveTimerReturnType SNodePanel::HandleZoomToFit(double InCurrentTime, float InDeltaTime)
 {
 	const FVector2f DesiredViewCenter = ( ZoomTargetTopLeft + ZoomTargetBottomRight ) * 0.5f;
@@ -740,24 +751,34 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 	else if ( bIsLeftMouseButtonEffecting )
 	{
 		// LEFT BUTTON is for selecting nodes and manipulating pins.
-		FArrangedChildren ArrangedChildren(EVisibility::Visible);
-		ArrangeChildNodes(MyGeometry, ArrangedChildren);
-
-		const int32 NodeUnderMouseIndex = SWidget::FindChildUnderMouse( ArrangedChildren, MouseEvent );
-		if ( NodeUnderMouseIndex != INDEX_NONE )
+		if(FNodeSnappingManager* SnapManager = GetSnappingManager())
 		{
-			// PRESSING ON A NODE!
-
-			// This changes selection and starts dragging it.
-			const FArrangedWidget& NodeGeometry = ArrangedChildren[NodeUnderMouseIndex];
-			const FVector2f MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-			TSharedRef<SNode> NodeWidgetUnderMouse = StaticCastSharedRef<SNode>( NodeGeometry.Widget );
-
-			if( NodeWidgetUnderMouse->CanBeSelected(MousePositionInNode) )
+			if(SnapManager->BeginDragWithSnap(MyGeometry, MouseEvent))
 			{
-				// Track the node that we're dragging; we will move it in OnMouseMove.
-				this->OnBeginNodeInteraction(NodeWidgetUnderMouse, MousePositionInNode);
 				return FReply::Handled().CaptureMouse( SharedThis(this) );
+			}
+		}
+		else
+		{
+			FArrangedChildren ArrangedChildren(EVisibility::Visible);
+			ArrangeChildNodes(MyGeometry, ArrangedChildren);
+		
+			const int32 NodeUnderMouseIndex = SWidget::FindChildUnderMouse( ArrangedChildren, MouseEvent );
+			if ( NodeUnderMouseIndex != INDEX_NONE )
+			{
+				// PRESSING ON A NODE!
+
+				// This changes selection and starts dragging it.
+				const FArrangedWidget& NodeGeometry = ArrangedChildren[NodeUnderMouseIndex];
+				const FVector2f MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				TSharedRef<SNode> NodeWidgetUnderMouse = StaticCastSharedRef<SNode>( NodeGeometry.Widget );
+
+				if( NodeWidgetUnderMouse->CanBeSelected(MousePositionInNode) )
+				{
+					// Track the node that we're dragging; we will move it in OnMouseMove.
+					this->OnBeginNodeInteraction(NodeWidgetUnderMouse, MousePositionInNode);
+					return FReply::Handled().CaptureMouse( SharedThis(this) );
+				}
 			}
 		}
 
@@ -1207,10 +1228,8 @@ void SNodePanel::FindNodesAffectedByMarquee( FGraphPanelSelectionSet& OutAffecte
 	OutAffectedNodes.Empty();
 
 	FSlateRect MarqueeSlateRect = Marquee.Rect.ToSlateRect();
-
-	for ( int32 NodeIndex=0; NodeIndex < Children.Num(); ++NodeIndex )
+	const auto FindNodeAffectedByMarquee = [&OutAffectedNodes, &MarqueeSlateRect = std::as_const(MarqueeSlateRect)](const TSharedRef<SNode>& SomeNodeWidget)
 	{
-		const TSharedRef<SNode>& SomeNodeWidget = Children[NodeIndex];
 		const FVector2f NodePosition = SomeNodeWidget->GetPosition2f();
 		const FVector2f NodeSize = SomeNodeWidget->GetDesiredSizeForMarquee2f();
 
@@ -1224,6 +1243,20 @@ void SNodePanel::FindNodesAffectedByMarquee( FGraphPanelSelectionSet& OutAffecte
 				OutAffectedNodes.Add(SomeNodeWidget->GetObjectBeingDisplayed());
 			}
 		}
+	};
+
+	if(const FNodeSnappingManager* SnapManager = GetSnappingManager())
+	{
+		SnapManager->ForEachNode([&FindNodeAffectedByMarquee](const TSharedRef<SNode>& Node)
+		{
+			FindNodeAffectedByMarquee(Node);
+		});
+		return;
+	}
+
+	for ( int32 NodeIndex=0; NodeIndex < Children.Num(); ++NodeIndex )
+	{
+		FindNodeAffectedByMarquee(Children[NodeIndex]);
 	}	
 }
 
@@ -1871,6 +1904,14 @@ bool SNodePanel::HasDeferredZoomDestination() const
 
 void SNodePanel::FinalizeNodeMovements()
 {
+	if(FNodeSnappingManager* SnapManager = GetSnappingManager())
+	{
+		if(SnapManager->FinalizeNodeMovements())
+		{
+			return;
+		}
+	}
+
 	// Process moved nodes on focus lost
 	if (OriginalNodePositions.Num() > 0)
 	{

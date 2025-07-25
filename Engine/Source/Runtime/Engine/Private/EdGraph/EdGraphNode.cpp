@@ -1066,6 +1066,52 @@ void UEdGraphNode::ForEachNodeDirectlyConnectedToOutputs(TFunctionRef<void(UEdGr
 	);
 }
 
+bool UEdGraphNode::IsSnappedToAny(const TSet<TObjectPtr<UObject>>& NodeSet ) const
+{
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		for (UEdGraphPin* Connection : Pin->LinkedTo)
+		{
+			if(Connection->IsSnappedParentOf(this))
+			{
+				if( NodeSet.Contains(Connection->GetOwningNode()))
+				{
+					return true;
+				}
+				else if(Connection->GetOwningNode()->IsSnappedToAny(NodeSet))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+UEdGraphNode* UEdGraphNode::GetRootSnappedParent(const TSet<TObjectPtr<UObject>>& NodeSet) const
+{
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		for (UEdGraphPin* Connection : Pin->LinkedTo)
+		{
+			if(Connection->IsSnappedParentOf(this))
+			{
+				UEdGraphNode* OwningNode = Connection->GetOwningNode();
+				if( NodeSet.Contains(OwningNode))
+				{
+					return OwningNode;
+				}
+				OwningNode = OwningNode->GetRootSnappedParent(NodeSet);
+				if(OwningNode)
+				{
+					return OwningNode;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
 #endif	//#if WITH_EDITOR
 
 bool UEdGraphNode::IsInDevelopmentMode() const

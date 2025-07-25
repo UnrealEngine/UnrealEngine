@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SGraphPin.h"
+#include "SGraphNode.h"
+
+struct FNodeSnappingManager
+{
+	FNodeSnappingManager(TWeakPtr<SGraphPanel> InOwningPanel);
+	bool IsDragging() const;
+	bool BeginDragWithSnap(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent);
+	bool FinalizeNodeMovements();
+	void UpdateDrag(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	void HandleGraphChanged();
+	void ForEachNode(TFunctionRef<void(const TSharedRef<SNodePanel::SNode>&)> Ftor) const;
+
+	static bool IsNodeSnappingEnabled();
+private:
+	struct FPendingSnap
+	{
+		TSharedPtr<SGraphNode> NodeBeingDragged;
+		TSharedPtr<SGraphPin> PinSnappedTo;
+
+		bool operator==(const FPendingSnap& RHS) const = default;
+	};
+
+	void CommitDrag();
+	void ResetDragManager();
+	const UEdGraphSchema* GetSchema() const;
+	bool TryToSnapDataflow(FPendingSnap& PendingSnap);
+	bool TryToSnapControlflow(FPendingSnap& PendingSnap);
+	bool TrySnapTo(TSharedRef<SGraphPin> PinToSnapTo, FPendingSnap& SnapState, UEdGraphPin* PinOnMovingNode);
+	void SnapControlFlowPeer(FPendingSnap& SnapState, TSharedRef<SGraphPin> PinToSnapTo, UEdGraphPin* PinOnMovingNode);
+	
+	void ClearAllSnaps(TSharedRef<SGraphNode> OnNode);
+	void ClearControlFlowSnap(TSharedRef<SGraphNode> OnNode);
+	void ClearDataSnap(TSharedRef<SGraphNode> OnNode);
+	void UpdateSnapsFromModel(TSharedRef<SGraphNode> OnNode);
+	static TArray<TSharedRef<SGraphNode>> GetControlFlowInputNodes(TSharedRef<SGraphNode> ForNode);
+	static TArray<TSharedRef<SGraphNode>> GetControlFlowOutputNodes(TSharedRef<SGraphNode> ForNode);
+	
+	TSharedPtr<SGraphNode> FindNodeForMouseInteraction( const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, FVector2f& OutPositionInNode ) const;
+	TSharedPtr<SGraphNode> FindNodeForSnap(TSharedPtr<SGraphNode> NodeBeingMoved);
+	TSharedPtr<SGraphPin> FindBestControlFlowForSnap(TSharedPtr<SGraphNode> NodeBeingMoved, UEdGraphPin* Pin);
+	TSharedPtr<SGraphPin> GetPreferredControlFlowSnapTarget(TSharedPtr<SGraphPin> A, TSharedPtr<SGraphPin> B) const;
+	static TSharedRef<SGraphNode> GetSGraphNode(TSharedRef<SGraphPanel> FromPanel, const UEdGraphNode* Node);
+	void ModifySafe(UEdGraphPin* Pin);
+
+	TWeakPtr<SGraphPanel> OwningPanel; // must be weak, otherwise we'll have a cycle, never meant to be null
+
+	TUniquePtr<FScopedTransaction> MoveNodeTransaction;
+	// @todo: rename
+	TArray<FPendingSnap> PendingSnaps;
+	TSharedPtr<SGraphNode> RootDragNode; // actual node that is being dragged, used to calculate deltas
+	TSet<UEdGraphNode*> MovingNodes;
+	TSet<UEdGraphNode*> ModifiedNodes; // track modification to make sure we don't modify after mutating
+
+	float TotalMouseDelta;
+
+	bool bIsActivelyDragging;
+};

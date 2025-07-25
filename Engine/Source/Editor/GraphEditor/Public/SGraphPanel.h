@@ -54,6 +54,7 @@ struct FAssetData;
 struct FDiffSingleResult;
 struct FEdGraphEditAction;
 struct FGuid;
+struct FNodeSnappingManager;
 
 DECLARE_DELEGATE( FOnUpdateGraphPanel )
 
@@ -281,6 +282,7 @@ public:
 	/** Sets the current widget factory. */
 	UE_API void SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewNodeFactory);
 
+	static bool IsSnappingEnabled();
 protected:
 
 	UE_API void NotifyGraphChanged ( const struct FEdGraphEditAction& InAction);
@@ -450,6 +452,11 @@ private:
 
 	/** Begins a drag operation that disconnects the pin at ClosestPin, but only from the ConnectedPin, rather than all connections */
 	UE_API FReply OnMouseDownDisconnectClosestPinFromWire(TSharedRef<class SGraphPin> ClosestPin, TSharedRef<class SGraphPin> ConnectedPin);
+
+	/** Node snapping extension */
+	virtual struct FNodeSnappingManager* GetSnappingManager() override;
+	friend struct FNodeSnappingManager;
+	TPimplPtr<FNodeSnappingManager> NodeSnappingManager;
 
 	/** Handle to timer callback that allows the UI to refresh it's arrangement each tick, allows animations to occur within the UI */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandleInvalidatePerTick;

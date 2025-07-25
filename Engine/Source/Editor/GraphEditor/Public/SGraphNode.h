@@ -144,6 +144,7 @@ public:
 	// SNodePanel::SNode interface
 	UE_API virtual void MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
 	UE_API virtual FVector2f GetPosition2f() const override;
+	UE_API virtual FVector2f GetDesiredSizeForMarquee2f() const override;
 	UE_API virtual FString GetNodeComment() const override;
 	UE_API virtual UObject* GetObjectBeingDisplayed() const override;
 	// End of SNodePanel::SNode interface
@@ -293,6 +294,19 @@ public:
 	/** Allows the node to override the pin text color */
 	virtual TOptional<FSlateColor> GetPinTextColor(const SGraphPin* InGraphPin) const { return TOptional<FSlateColor>(); }
 
+	// snapping:
+	TArray<FArrangedWidget> GetArrangedSnappedChildNodes(const FGeometry& Geometry);
+	TSharedPtr<SGraphNode> GetSnappedChildForPosition(const FGeometry& Geometry, const FVector2f& Position, FVector2f& OutPositionInNode);
+	FGeometry GetNodeGeometry(const FGeometry& Geometry) const;
+	void DrawChildrenNodeShadow( const FGraphPanelSelectionSet& SelectionSet, FSlateWindowElementList& OutDrawElements, int32 NodeShadowsLayerId, const FGeometry& Geometry, FLinearColor Color);
+	/** Returns the set of pins that should have their connections drawn, including nested pins */
+	void GetPinsToDraw( TSet< TSharedRef<SWidget> >& AllPins ) const;
+	/** Returns all of the pins, including those nested within this node */
+	void GetPinsIncludingSnappedChildren( TSet< TSharedRef<SWidget> >& AllPins ) const;
+	void ForEachNodeIncludingChildren(TFunctionRef<void(const TSharedRef<SGraphNode>&)> Ftor);
+	void ForEachPinOnSnappedChild(TFunctionRef<void(const TSharedRef<SGraphPin>&)> Ftor) const;
+	void ForEachNodeSnappedToControlFlowPin(TFunctionRef<void(const TSharedRef<SGraphNode>&)> Ftor) const;
+	void ForEachNodeSnappedToDataPin(TFunctionRef<void(const TSharedRef<SGraphNode>&)> Ftor) const;
 protected:
 	UE_API SGraphNode();
 
@@ -502,6 +516,9 @@ protected:
 
 private:
 	TSharedPtr<SLevelOfDetailBranchNode> TitleLODBranchNode;
+	friend struct FNodeSnappingManager; // want access to ControlFlowSequence, can reconsider design if snapping is successful
+	TSharedPtr<SVerticalBox> ControlFlowSequence; // ref?
+	TWeakPtr<SGraphNode> SnapParent; // dag so technically we can keep an owning reference.. but do we trust ourselves?
 };
 
 #undef UE_API

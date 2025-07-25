@@ -1188,6 +1188,9 @@ protected:
 	SGraphEditor::FOnNodeSingleClicked OnNodeSingleClicked;
 
 private:
+	UE_API virtual struct FNodeSnappingManager* GetSnappingManager();
+	const struct FNodeSnappingManager* GetSnappingManager() const;
+	
 	/** Active timer that handles deferred zooming until the target zoom is reached */
 	UE_API EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
 

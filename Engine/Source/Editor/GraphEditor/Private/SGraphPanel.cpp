@@ -30,6 +30,7 @@
 #include "GraphEditorActions.h"
 #include "GraphEditorDragDropAction.h"
 #include "GraphEditorSettings.h"
+#include "GraphEditorSnapping/NodeSnappingManager.h"
 #include "HAL/PlatformCrt.h"
 #include "Input/DragAndDrop.h"
 #include "InputCoreTypes.h"
@@ -138,6 +139,11 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	
 	bHasCustomPrepass = true;
 	bCheckNodeGraphObjValidity = false;
+
+	if(FNodeSnappingManager::IsNodeSnappingEnabled())
+	{
+		NodeSnappingManager = MakePimpl<FNodeSnappingManager>(StaticCastSharedRef<SGraphPanel>(AsShared()));
+	}
 }
 
 SGraphPanel::~SGraphPanel()
@@ -353,15 +359,14 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 				// Draw the node's shadow.
 				if (bDrawShadowsThisFrame || bSelected)
 				{
-					const FSlateBrush* ShadowBrush = ChildNode->GetShadowBrush(bSelected);
-					FSlateDrawElement::MakeBox(
-						OutDrawElements,
-						ShadowLayerId,
-						CurWidget.Geometry.ToInflatedPaintGeometry(NodeShadowSize),
-						ShadowBrush,
-						ESlateDrawEffect::None,
+					// draw drop shadow on connected pins:
+					ChildNode->DrawChildrenNodeShadow(
+						*SelectionToVisualize,
+						/*FSlateWindowElementList& */OutDrawElements, 
+						NodeShadowsLayerId,
+						CurWidget.Geometry,
 						FLinearColor(1.0f, 1.0f, 1.0f, Alpha)
-						);
+					);
 				}
 
 				// Draw the comments and information popups for this node, if it has any.
@@ -540,7 +545,9 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			}
 			else
 			{
-				ChildNode->GetPins(VisiblePins);
+				// if node snapping is enabled only unspapped pins will have their connections 
+				// drawn, else this will be all visible pins:
+				ChildNode->GetPinsToDraw(VisiblePins);
 			}
 		}
 
@@ -1224,6 +1231,12 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 		// Our frame-latent approximation is going to be totally junk if the mouse is moving quickly
 		OnSplineHoverStateChanged(FGraphSplineOverlapResult());
 	}
+	
+	if(NodeSnappingManager && NodeSnappingManager->IsDragging())
+	{
+		NodeSnappingManager->UpdateDrag(MyGeometry, MouseEvent);
+		return FReply::Handled();
+	}
 
 	return SNodePanel::OnMouseMove(MyGeometry, MouseEvent);
 }
@@ -1640,6 +1653,11 @@ FReply SGraphPanel::OnMouseDownDisconnectClosestPinFromWire(TSharedRef<SGraphPin
 	Schema->BreakSinglePinLink(ClosestPin->GetPinObj(), ConnectedPin->GetPinObj());
 	ClosestPin->bIsMovingLinks = true;
 	return FReply::Handled().BeginDragDrop(DragEvent.ToSharedRef());
+}
+
+FNodeSnappingManager* SGraphPanel::GetSnappingManager()
+{
+	return NodeSnappingManager.Get();
 }
 
 void SGraphPanel::OnBeginMakingConnection(UEdGraphPin* InOriginatingPin)
@@ -2343,6 +2361,11 @@ void SGraphPanel::Update()
 		RemoveAllNodes();
 	}
 
+	if(NodeSnappingManager)
+	{
+		NodeSnappingManager->HandleGraphChanged();
+	}
+
 	// Clean out set of added nodes
 	UserAddedNodes.Reset();
 	UserSelectedNodes.Reset();
@@ -2678,4 +2701,9 @@ EActiveTimerReturnType SGraphPanel::InvalidatePerTick(double InCurrentTime, floa
 void SGraphPanel::SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewNodeFactory)
 {
 	NodeFactory = NewNodeFactory;
+}
+
+bool SGraphPanel::IsSnappingEnabled()
+{
+	return FNodeSnappingManager::IsNodeSnappingEnabled();
 }

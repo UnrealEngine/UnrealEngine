@@ -26,6 +26,7 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SWidget.h"
 
@@ -272,6 +273,12 @@ public:
 	/** Enables or disables drag and drop on the pin */
 	void EnableDragAndDrop(bool bEnable) { bDragAndDropEnabled = bEnable; }
 
+	bool SnapSGraphNode(TSharedRef<SGraphNode> Node);
+	void ClearSnappedSGraphNode();
+	bool IsSnapped() const;
+	TSharedPtr<SGraphNode> GetSnappedChildForPosition(const FGeometry& MyGeometry, const FVector2f& Position, FVector2f& OutPositionInNode) const;
+	TOptional<FArrangedWidget> GetArrangedSnappedChildNode(const FGeometry& MyGeometry) const;
+	TSharedPtr<SGraphNode> GetSnappedNode() const;
 protected:
 
 	/** If true the graph pin subclass is responsible for setting the IsEnabled delegates for the aspects it cares about. If false, the default value widget enabling is done by the base class */
@@ -347,11 +354,14 @@ public:
 	UE_API void SetPinImageWidget(TSharedRef<SWidget> NewWidget);
 
 protected:
+	friend struct FNodeSnappingManager; // want access to owner, can reconsider design if snapping is successful
 	/** The GraphNode that owns this pin */
 	TWeakPtr<SGraphNode> OwnerNodePtr;
 
 	/** Image of pin */
 	TSharedPtr<SWidget> PinImage;
+	TSharedPtr<SBox> ValueWidgetWrapper;
+	TWeakPtr<SGraphNode> SnappedNode;
 
 	/** Label and value */
 	TSharedPtr<SWrapBox> LabelAndValue;
@@ -431,6 +441,9 @@ protected:
 	bool bFadeConnections;
 
 private:
+	/** Cached value of snapping feature flag */
+	bool bIsSnappingEnabled;
+
 	TSharedPtr<SLevelOfDetailBranchNode> PinNameLODBranchNode;
 	friend class SGraphPanel;
 };
