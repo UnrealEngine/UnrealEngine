@@ -4,6 +4,8 @@
 
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
+#include "Misc/SourceLocation.h"
 
 template <typename CharType> class TStringBuilderBase;
 
@@ -82,27 +84,6 @@ private:
 	friend class FIoStatusBuilder;
 };
 
-///////////////////////////////////////////////////////////////////////////////
-
-/**
- * Helper to make it easier to generate meaningful error messages.
- */
-class FIoStatusBuilder
-{
-	EIoErrorCode		StatusCode;
-	FString				Message;
-public:
-	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode);
-	CORE_API			FIoStatusBuilder(const FIoStatus& InStatus, FStringView String);
-	CORE_API			~FIoStatusBuilder();
-
-	CORE_API			operator FIoStatus();
-
-	CORE_API FIoStatusBuilder& operator<<(FStringView String);
-};
-
-CORE_API FIoStatusBuilder operator<<(const FIoStatus& Status, FStringView String);
-
 /**
  * Optional I/O result or error status.
  */
@@ -112,7 +93,7 @@ class TIoStatusOr
 	template<typename U> friend class TIoStatusOr;
 
 public:
-	TIoStatusOr() : StatusValue(FIoStatus::Unknown) { }
+	TIoStatusOr() : StatusValue(FIoStatus::Unknown) {}
 	TIoStatusOr(const TIoStatusOr& Other);
 	TIoStatusOr(TIoStatusOr&& Other);
 
@@ -137,10 +118,10 @@ public:
 	template<typename U>
 	TIoStatusOr<T>& operator=(const TIoStatusOr<U>& Other);
 
-	const FIoStatus&	Status() const;
+	const FIoStatus& Status() const;
 	bool				IsOk() const;
 
-	const T&			ValueOrDie();
+	const T& ValueOrDie();
 	T					ConsumeValueOrDie();
 
 	void				Reset();
@@ -148,6 +129,53 @@ public:
 private:
 	FIoStatus				StatusValue;
 	TTypeCompatibleBytes<T>	Value;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Helper to make it easier to generate meaningful error messages.
+ */
+class FIoStatusBuilder
+{
+protected:
+	EIoErrorCode		StatusCode;
+	TStringBuilder<FIoStatus::MaxErrorMessageLength> Message;
+public:
+	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode);
+
+	CORE_API			FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, const UE::FSourceLocation& SourceLoc = UE::FSourceLocation::Current());
+
+	CORE_API			~FIoStatusBuilder();
+
+	CORE_API			operator FIoStatus();
+
+	template<typename T>
+	operator TIoStatusOr<T>()
+	{
+		return FIoStatus(StatusCode, Message);
+	}
+
+	CORE_API FIoStatusBuilder& operator<<(FStringView String);
+};
+
+/**
+ * Creates an FIoStatusBuilder that generates unique messages by prepending a namespace and source location.
+ * Yes, this is in fact a builder builder - deal with it!
+ */
+class FNamespacedIoStatusBuilderBuilder
+{
+private:
+	const TCHAR* NamespaceStr = nullptr;
+public:
+	FNamespacedIoStatusBuilderBuilder(const TCHAR* InNamespaceStr) : NamespaceStr(InNamespaceStr)
+	{
+	}
+
+	FIoStatusBuilder operator()(EIoErrorCode StatusCode, const UE::FSourceLocation& SourceLoc = UE::FSourceLocation::Current()) const
+	{
+		return FIoStatusBuilder(NamespaceStr, StatusCode, SourceLoc);
+	}
 };
 
 CORE_API void StatusOrCrash(const FIoStatus& Status);

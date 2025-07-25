@@ -103,6 +103,34 @@ static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 	}
 }
 
+static FString GetAnalyticErrorCode(const FIoStatus& Status)
+{
+	FString RetCode;
+
+	FStringView ErrorId = Status.GetErrorMessage();
+	if (Status.GetErrorCode() != EIoErrorCode::Ok && ErrorId.StartsWith(TEXT('<')))
+	{
+		ErrorId.RightChopInline(1);
+
+		int32 Idx;
+		if (ErrorId.FindChar(TEXT('>'), Idx))
+		{
+			ErrorId.LeftInline(Idx);
+
+			RetCode = FString::Format(TEXT("{0}:{1}"), { GetIoErrorText(Status.GetErrorCode()), ErrorId });
+		}
+	}
+
+	if (RetCode.IsEmpty())
+	{
+		RetCode = GetIoErrorText(Status.GetErrorCode());
+	}
+
+	RetCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+
+	return RetCode;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 static int32 BytesToApproxMB(uint64 Bytes) { return int32(Bytes >> 20); }
 static int32 BytesToApproxKB(uint64 Bytes) { return int32(Bytes >> 10); }
@@ -1446,7 +1474,7 @@ void FOnDemandInstallCacheStats::OnPurge(
 		TEXT("IadCachePurge"),
 		MakeAnalyticsEventAttributeArray(
 			TEXT("Success"), Status.IsOk(),
-			TEXT("ErrorCode"), Status.ToString(),
+			TEXT("ErrorCode"), GetAnalyticErrorCode(Status),
 			TEXT("PurgedBytes"), PurgedBytes
 		)
 	});
@@ -1474,7 +1502,7 @@ void FOnDemandInstallCacheStats::OnDefrag(const FIoStatus& Status, uint64 Fragme
 		TEXT("IadCacheDefrag"),
 		MakeAnalyticsEventAttributeArray(
 			TEXT("Success"), Status.IsOk(),
-			TEXT("ErrorCode"), Status.ToString(),
+			TEXT("ErrorCode"), GetAnalyticErrorCode(Status),
 			TEXT("FragmentedBytes"), FragmentedBytes
 		)
 	});

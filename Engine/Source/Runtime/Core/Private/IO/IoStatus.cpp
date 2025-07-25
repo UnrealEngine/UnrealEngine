@@ -97,10 +97,12 @@ FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode)
 {
 }
 
-FIoStatusBuilder::FIoStatusBuilder(const FIoStatus& InStatus, FStringView String)
-:	StatusCode(InStatus.ErrorCode)
+FIoStatusBuilder::FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, const UE::FSourceLocation& SourceLoc)
+	: FIoStatusBuilder(StatusCode)
 {
-	Message.Append(String.GetData(), String.Len());
+	Message
+		<< TEXT('<') << NamespaceStr << TEXT('-')
+		<< SourceLoc.GetLine() << TEXT(',') << SourceLoc.GetColumn() << TEXT("> ");
 }
 
 FIoStatusBuilder::~FIoStatusBuilder()
@@ -114,13 +116,7 @@ FIoStatusBuilder::operator FIoStatus()
 
 FIoStatusBuilder& FIoStatusBuilder::operator<<(FStringView String)
 {
-	Message.Append(String.GetData(), String.Len());
+	Message.Append(String);
 
 	return *this;
 }
-
-FIoStatusBuilder operator<<(const FIoStatus& Status, FStringView String)
-{ 
-	return FIoStatusBuilder(Status, String);
-}
-
