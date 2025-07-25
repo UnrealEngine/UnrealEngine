@@ -349,6 +349,39 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Searches for project's .uproject filepath, user-friendly name, and directory of .uproject filepath, from
+		/// commandline arguments (including -project= and -set:Project???= parameters). Caller should handle
+		/// possiblity that some fields are valid and others are null.
+		/// </summary>
+		public void ParseProjectIdParams(out FileReference? projectFile, out string? projectName,
+			out DirectoryReference? projectDir)
+		{
+			FileReference? projectFullPath = ParseProjectParam();
+			if (projectFullPath != null)
+			{
+				projectFile = projectFullPath;
+				projectName = projectFullPath.GetFileNameWithoutExtension();
+				projectDir = projectFullPath.Directory;
+			}
+			else
+			{
+				projectFile = null;
+				projectName = ParseSetPropertyValue("projectName", null);
+				projectDir = null;
+
+				string? projectFileString = ParseSetPropertyValue("projectFile", null);
+				if (projectFileString != null)
+				{
+					projectFile = ParseProjectString(projectFileString);
+					if (projectFile != null)
+					{
+						projectDir = projectFile.Directory;
+					}
+				}
+			}
+		}
+
+		/// <summary>
 		/// Checks that all of the required params are present, throws an exception if not
 		/// </summary>
 		/// <param name="args"></param>

@@ -364,12 +364,19 @@ namespace AutomationTool
 			}
 
 			// If the -project flag is given, pass useful information into the graph
-			FileReference? projectFile = ParseProjectParam();
+			ParseProjectIdParams(out FileReference? projectFile, out string? projectName,
+				out DirectoryReference? projectDir);
 			if (projectFile != null)
 			{
-				defaultProperties["ProjectName"] = projectFile.GetFileNameWithoutExtension();
 				defaultProperties["ProjectFile"] = projectFile.FullName;
-				defaultProperties["ProjectDir"] = projectFile.Directory.FullName;
+			}
+			if (projectName != null)
+			{
+				defaultProperties["ProjectName"] = projectName;
+			}
+			if (projectDir != null)
+			{ 
+				defaultProperties["ProjectDir"] = projectDir.FullName;
 			}
 
 			// Add any additional custom arguments from the command line (of the form -Set:X=Y)
