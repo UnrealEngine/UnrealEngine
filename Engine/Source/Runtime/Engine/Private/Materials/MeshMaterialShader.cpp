@@ -30,6 +30,7 @@ static void PrepareMeshMaterialShaderCompileJob(EShaderPlatform Platform,
 	ShaderEnvironment.TargetPlatform = MaterialEnvironment->TargetPlatform;
 	NewJob->bIsDefaultMaterial = Material->IsDefaultMaterial();
 	NewJob->bIsGlobalShader = false;
+	NewJob->bBypassCache = Material->IsPreview() || !Material->IsPersistent();
 
 	if (IsShaderDevelopmentModeEnabled())
 	{

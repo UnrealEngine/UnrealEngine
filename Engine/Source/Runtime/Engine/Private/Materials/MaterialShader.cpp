@@ -1826,6 +1826,7 @@ static void PrepareMaterialShaderCompileJob(EShaderPlatform Platform,
 	const FShaderCompileJobKey& Key = NewJob->Key;
 	const FMaterialShaderType* ShaderType = Key.ShaderType->AsMaterialShaderType();
 
+	NewJob->bBypassCache = Material->IsPreview() || !Material->IsPersistent();
 	NewJob->Input.SharedEnvironment = MaterialEnvironment;
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
