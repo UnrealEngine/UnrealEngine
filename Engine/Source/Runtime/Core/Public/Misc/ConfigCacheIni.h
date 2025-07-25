@@ -1185,6 +1185,11 @@ public:
 	 * @return true if the layer was found, or false if the layer name was not found (which means all static layers will be combined and returned)
 	 */
 	CORE_API bool MergeStaticLayersUpTo(const FString& LayerNameSubstring, FConfigFile& OutFile) const;
+	
+	/**
+	 * Same as MergeStaticLayersUpTo, but includes the passed in layer
+	 */
+	CORE_API bool MergeStaticLayersUpToAndIncluding(const FString& LayerNameSubstring, FConfigFile& OutFile) const;
 
 	/**
 	 * Find the static layer that first matches the substring (or full) name of the layer filename
