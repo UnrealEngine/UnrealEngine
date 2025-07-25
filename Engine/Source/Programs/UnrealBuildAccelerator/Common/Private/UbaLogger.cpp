@@ -627,7 +627,14 @@ namespace uba
 				auto res = SymLoadModuleExW(processHandle, NULL, mod.name.c_str(), NULL, mod.start, (DWORD)mod.size, NULL, 0);
 				if (res != 0 || GetLastError() == ERROR_SUCCESS)
 				{
-					mod.handled = true;
+					// This is very annoying but it can actually succeed in loading symbols even though pdb is not available.
+					// .. and use internal symbols or something? those symbols are just wrong and messed up and we rather
+					// have have the relative addresses printed out!
+					IMAGEHLP_MODULEW64 moduleInfo = {0};
+					moduleInfo.SizeOfStruct = sizeof(moduleInfo);
+					if (SymGetModuleInfoW64(processHandle, res, &moduleInfo))
+						if (*moduleInfo.LoadedPdbName)
+							mod.handled = true;
 					continue;
 				}
 
