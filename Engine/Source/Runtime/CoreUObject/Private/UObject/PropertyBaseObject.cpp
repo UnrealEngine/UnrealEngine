@@ -426,7 +426,7 @@ const TCHAR* FObjectPropertyBase::ImportText_Internal( const TCHAR* InBuffer, vo
 
 	bool bOk = ParseObjectPropertyValue(this, Parent, PropertyClass, PortFlags, Buffer, Result, FUObjectThreadContext::Get().GetSerializeContext());
 
-	if (Result && (PortFlags & PPF_InstanceSubobjects) != 0 && HasAnyPropertyFlags(CPF_InstancedReference))
+	if (Result && (PortFlags & PPF_InstanceSubobjects) != 0 && (HasAnyPropertyFlags(CPF_InstancedReference) || (Parent && Parent->GetClass()->ShouldUseDynamicSubobjectInstancing())))
 	{
 		FName DesiredName = Result->GetFName();
 

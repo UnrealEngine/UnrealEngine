@@ -4435,6 +4435,14 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 			{
 				QualifiedClass = QualifiedObject->GetClass();
 			}
+			
+			// Only instance new objects if required/directed
+			if ((Flags & EPropertyValueSetFlags::InstanceObjects) != 0
+				&& !NodeProperty->HasAnyPropertyFlags(CPF_InstancedReference)
+				&& !PropertyNodePin->HasNodeFlags(EPropertyNodeFlags::EditInlineNew))
+			{
+				Flags &= ~EPropertyValueSetFlags::InstanceObjects;
+			}
 
 			const FString& AllowedClassesString = NodeProperty->GetMetaData("AllowedClasses");
 			TArray<FString> AllowedClassNames;
