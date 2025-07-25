@@ -151,9 +151,10 @@ struct FPreAnimatedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 			{
 				//the skeleton may have changed so need to recalc required bones as needed.
 				Component->AnimScriptInstance->CurrentSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
-				//Need at least RecalcRequiredbones and UpdateMorphTargetrs
-				Component->InitializeAnimScriptInstance(true);
 			}
+			// When Changing skeletons RecalcRequiredBones and UpdateMorphTargets need to be called, and InitializeAnimation needs to be called regardless, when changing script instances
+			// Playing montages does not work on uninitialized anim script instances with the EarlyOutMontageWhenUninitialized cvar enabled.
+			Component->InitializeAnimScriptInstance(true);
 		}
 
 		// Restore pose after unbinding to force the restored pose
