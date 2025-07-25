@@ -508,9 +508,12 @@ bool FFrameTimingTrack::FindFrame(const FTimingEvent& InTimingEvent, TFunctionRe
 bool FFrameTimingTrack::FindFrame(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FFrame&)> InFoundPredicate) const
 {
 	return TTimingEventSearch<TraceServices::FFrame>::Search(
+
 		InParameters,
 
-		[this](TTimingEventSearch<TraceServices::FFrame>::FContext& InContext)
+		// Search Predicate
+		[this]
+		(TTimingEventSearch<TraceServices::FFrame>::FContext& InContext)
 		{
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 			if (Session.IsValid())
@@ -538,12 +541,17 @@ bool FFrameTimingTrack::FindFrame(const FTimingEventSearchParameters& InParamete
 			}
 		},
 
-		[&InFoundPredicate](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FFrame& InEvent)
-		{
-			InFoundPredicate(InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent);
-		},
+		// No Filter Predicate
 
-		SearchCache);
+		// Found Predicate
+		InFoundPredicate,
+
+		// No Payload Matched Predicate
+
+		// Cache
+		SearchCache
+
+	); // Search
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

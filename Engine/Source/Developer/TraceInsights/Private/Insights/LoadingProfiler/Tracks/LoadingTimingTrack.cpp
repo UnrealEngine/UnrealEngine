@@ -205,33 +205,39 @@ bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchP
 	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
 
 	return TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::Search(
+
 		InParameters,
 
-		[this](TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::FContext& InContext)
+		// Search Predicate
+		[this]
+		(TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::FContext& InContext)
 		{
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 			if (Session.IsValid())
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
 				if (TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
 				{
 					const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
+					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 					LoadTimeProfilerProvider.ReadTimeline(TimelineIndex, [&InContext](const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
 					{
-						auto Callback = [&InContext](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
-						{
-							if (Event.Package)
+						auto Callback =
+							[&InContext]
+							(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
 							{
-								InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
-								return InContext.ShouldContinueSearching() ? TraceServices::EEventEnumerate::Continue : TraceServices::EEventEnumerate::Stop;
-							}
-							else
-							{
-								return TraceServices::EEventEnumerate::Continue;
-							}
-						};
+								if (Event.Package)
+								{
+									InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
+									return InContext.ShouldContinueSearching() ?
+										TraceServices::EEventEnumerate::Continue :
+										TraceServices::EEventEnumerate::Stop;
+								}
+								else
+								{
+									return TraceServices::EEventEnumerate::Continue;
+								}
+							};
 
 						if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
 						{
@@ -246,7 +252,9 @@ bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchP
 			}
 		},
 
-		[&FilterConfiguratorContext, &InParameters](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+		// Filter Predicate
+		[&FilterConfiguratorContext, &InParameters]
+		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
 		{
 			if (!InParameters.FilterExecutor.IsValid())
 			{
@@ -271,12 +279,13 @@ bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchP
 			return false;
 		},
 
-		[&InFoundPredicate](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FLoadTimeProfilerCpuEvent& InEvent)
-		{
-			InFoundPredicate(InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent);
-		},
+		// Found Predicate
+		InFoundPredicate,
 
-		TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::NoMatch);
+		// Payload Matched Predicate
+		TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::NoMatch
+
+	); // Search
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

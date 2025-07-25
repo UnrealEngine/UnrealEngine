@@ -167,10 +167,12 @@ void FFileActivityTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, cons
 bool FFileActivityTimingTrack::FindIoTimingEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const FIoTimingEvent&)> InFoundPredicate) const
 {
 	return TTimingEventSearch<FIoTimingEvent>::Search(
+
 		InParameters,
 
-		// Search...
-		[this](TTimingEventSearch<FIoTimingEvent>::FContext& InContext)
+		// Search Predicate
+		[this]
+		(TTimingEventSearch<FIoTimingEvent>::FContext& InContext)
 		{
 			const TArray<FIoTimingEvent>& Events = SharedState.GetAllEvents();
 
@@ -238,11 +240,14 @@ bool FFileActivityTimingTrack::FindIoTimingEvent(const FTimingEventSearchParamet
 			}
 		},
 
-		// Found!
-		[&InFoundPredicate](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const FIoTimingEvent& InEvent)
-		{
-			InFoundPredicate(InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent);
-		});
+		// No Filter Predicate
+
+		// Found Predicate
+		InFoundPredicate
+
+		// No Payload Matched Predicate
+
+	); // Search
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
