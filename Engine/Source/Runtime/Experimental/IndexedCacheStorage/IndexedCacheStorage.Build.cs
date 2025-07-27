@@ -8,7 +8,6 @@ public class IndexedCacheStorage : ModuleRules
 	{
 		PublicDependencyModuleNames.Add("Core");
 
-		bAllowConfidentialPlatformDefines = true;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
 	}
 }

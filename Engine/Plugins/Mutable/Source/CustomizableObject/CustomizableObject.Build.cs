@@ -10,7 +10,6 @@ public class CustomizableObject : ModuleRules
 
 		DefaultBuildSettings = BuildSettingsVersion.V2;
 
-		bAllowConfidentialPlatformDefines = true;
 		//bUseUnity = false;
 
 		PrivateDependencyModuleNames.AddRange([

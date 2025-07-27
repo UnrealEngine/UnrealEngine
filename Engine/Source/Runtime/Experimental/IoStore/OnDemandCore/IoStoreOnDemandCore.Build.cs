@@ -14,7 +14,6 @@ public class IoStoreOnDemandCore : ModuleRules
 			}
 		);
 
-		bAllowConfidentialPlatformDefines = true;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
 	}
 }

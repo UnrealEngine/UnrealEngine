@@ -19,7 +19,6 @@ public class IoStoreOnDemand : ModuleRules
 			}
 		);
 
-		bAllowConfidentialPlatformDefines = true;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) &&

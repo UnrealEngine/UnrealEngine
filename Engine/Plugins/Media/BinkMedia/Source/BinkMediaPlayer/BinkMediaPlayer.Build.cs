@@ -9,8 +9,6 @@ public class BinkMediaPlayer : ModuleRules
 {
 	public BinkMediaPlayer(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bAllowConfidentialPlatformDefines = true;
-		
 		PublicDependencyModuleNames.Add("Core");
 		PublicDependencyModuleNames.Add("CoreUObject");
 		PublicDependencyModuleNames.Add("Engine");

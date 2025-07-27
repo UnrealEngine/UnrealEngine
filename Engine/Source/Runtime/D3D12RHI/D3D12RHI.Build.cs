@@ -8,6 +8,8 @@ public class D3D12RHI : ModuleRules
 {
 	public D3D12RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bAllowConfidentialPlatformDefines = true;
+
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
 			"Engine",
