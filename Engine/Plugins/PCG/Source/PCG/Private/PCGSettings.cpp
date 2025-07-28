@@ -72,6 +72,12 @@ public:
 #if WITH_EDITOR
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 	{
+		// @todo_pcg: convert FPCGSettingsObjectCrc to use the new hashing framework (FPCGSettingsHashContext) which skips transient properties by default.
+		if (InProperty && InProperty->HasAnyPropertyFlags(CPF_Transient))
+		{
+			return true;
+		}
+
 		static FPCGSettingsHashPolicy Policy;
 		return !Policy.ShouldHashProperty(PCGSettings, InProperty);
 	}
