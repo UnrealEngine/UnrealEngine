@@ -45,8 +45,10 @@ void FAnimNextEdGraphNodeCustomization::PendingDelete()
 
 void FAnimNextEdGraphNodeCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	TArray<TWeakObjectPtr<UObject>> Objects;
-	DetailBuilder.GetObjectsBeingCustomized(Objects);
+	TArray<TWeakObjectPtr<UObject>> WeakObjects;
+	DetailBuilder.GetObjectsBeingCustomized(WeakObjects);
+	TArray<UObject*> Objects;
+	Algo::TransformIf(WeakObjects, Objects, [](TWeakObjectPtr<UObject> InObject){ return InObject.Get() != nullptr; }, [](TWeakObjectPtr<UObject> InObject){ return InObject.Get(); });
 
 	RigVMGraphDetailCustomizationImpl.Reset();
 
@@ -58,12 +60,12 @@ void FAnimNextEdGraphNodeCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	CustomizeObjects(DetailBuilder, Objects);
 }
 
-void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& DetailBuilder, const TArray<TWeakObjectPtr<UObject>>& Objects)
+void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& DetailBuilder, const TArray<UObject*>& Objects)
 {
 	const int32 NumNodes = Objects.Num();
 	for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
 	{
-		UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(Objects[NodeIndex].Get());
+		UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(Objects[NodeIndex]);
 		if(EdGraphNode == nullptr)
 		{
 			continue;
@@ -126,15 +128,42 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 		}
 	}
 
+	// Create a header widget to edit the trait stack
+	bool bAreAllNodesTraitStacks = true;
+	URigVMController* Controller = nullptr;
+	for (TWeakObjectPtr<UObject> WeakObject : Objects)
+	{
+		if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(WeakObject.Get()))
+		{
+			if (EdGraphNode->GetModelNode())
+			{
+				bAreAllNodesTraitStacks &= EdGraphNode->GetModelNode()->GetClass()->GetClassPathName() == FTopLevelAssetPath(TEXT("/Script/UAFAnimGraphUncookedOnly"), TEXT("AnimNextTraitStackUnitNode"));
+				Controller = EdGraphNode->GetController();
+			}
+		}
+	}
+
+	if(bAreAllNodesTraitStacks && Controller && IModularFeatures::Get().IsModularFeatureAvailable(ITraitStackEditor::ModularFeatureName))
+	{
+		IDetailCategoryBuilder& HeaderCategory = DetailBuilder.EditCategory(TEXT("TraitStack"), FText::GetEmpty(), ECategoryPriority::Important);
+		HeaderCategory.AddCustomRow(FText::GetEmpty());
+		HeaderCategory.SetIsEmpty(true);
+
+		ITraitStackEditor& TraitStackEditor = IModularFeatures::Get().GetModularFeature<ITraitStackEditor>(ITraitStackEditor::ModularFeatureName);
+		HeaderCategory.HeaderContent(
+			TraitStackEditor.CreateTraitStackHeaderWidget(HeaderCategory, Controller),
+			true);
+	}
+	
 	for (TSharedPtr<FCategoryDetailsData>& DetailsData : CategoryDetailsData)
 	{
 		PopulateCategory(DetailBuilder, DetailsData);
 	}
-	
+
 	// Pass the TraitStack EdGraphNode to the TraitEditor (or nullptr if we select other node type, like RigVM)
-	if (Objects.Num() == 1)
+	if (Objects.Num() == 1 && bAreAllNodesTraitStacks)
 	{
-		if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(Objects[0].Get()))
+		if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(Objects[0]))
 		{
 			WeakModelNode = EdGraphNode->GetModelNode();
 			if (WeakModelNode.Get())
@@ -169,8 +198,26 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 						}
 					}));
 
-					FDetailWidgetRow& Row = CustomizationCategory.AddCustomRow(LOCTEXT("LayoutSearchString", "Node Layout"));
+					// Widget that prevents RigVM compilation as long as it is alive (used to prevent popup from closing for each layout operation)
+					class SRigVMCompileLock : public SBox
+					{
+						SLATE_BEGIN_ARGS(SRigVMCompileLock) {}
+						SLATE_DEFAULT_SLOT(FArguments, Content)
+						SLATE_END_ARGS()
 
+						void Construct(const FArguments& InArgs, URigVMController* InController)
+						{
+							Scope = MakeShared<FRigVMControllerCompileBracketScope>(InController);
+							SBox::Construct(SBox::FArguments()
+								.WidthOverride(300.0f)
+								.HeightOverride(300.0f)
+								.Content()[InArgs._Content.Widget]);
+						}
+
+						TSharedPtr<FRigVMControllerCompileBracketScope> Scope;
+					};
+					
+					FDetailWidgetRow& Row = CustomizationCategory.AddCustomRow(LOCTEXT("LayoutSearchString", "Node Layout"));
 					Row
 					.NameContent()
 					[
@@ -192,12 +239,16 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 								.Font(IDetailLayoutBuilder::GetDetailFont())
 							]
 							.HasDownArrow(true)
-							.OnGetMenuContent_Lambda([this]()
+							.OnGetMenuContent_Lambda([this, WeakEdGraphNode = TWeakObjectPtr<UAnimNextEdGraphNode>(EdGraphNode)]() -> TSharedRef<SWidget>
 							{
+								UAnimNextEdGraphNode* EdGraphNode = WeakEdGraphNode.Get();
+								if (EdGraphNode == nullptr)
+								{
+									return SNullWidget::NullWidget;
+								}
+								
 								return
-									SNew(SBox)
-									.WidthOverride(300.0f)
-									.HeightOverride(300.0f)
+									SNew(SRigVMCompileLock, EdGraphNode->GetController())
 									[
 										SNew(SRigVMNodeLayoutWidget)
 										.OnGetUncategorizedPins(this, &FAnimNextEdGraphNodeCustomization::GetUncategorizedPins)
@@ -233,6 +284,13 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 			}
 		}
 	}
+
+	// hide color editor fo non-trait stacks
+	if (!bAreAllNodesTraitStacks)
+	{
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextEdGraphNode, NodeColor))
+		->MarkHiddenByCustomization();
+	}
 }
 
 void FAnimNextEdGraphNodeCustomization::GenerateTraitData(UAnimNextEdGraphNode* EdGraphNode, TArray<TSharedPtr<FCategoryDetailsData>>& CategoryDetailsData)
@@ -243,6 +301,8 @@ void FAnimNextEdGraphNodeCustomization::GenerateTraitData(UAnimNextEdGraphNode* 
 		const TArray<URigVMPin*> TraitPins = ModelNode->GetTraitPins();
 		if (TraitPins.Num() > 0)
 		{
+			TMap<const UScriptStruct*, int32> TypeCounts; 
+
 			// For each Trait (represented as a pin in the node)
 			for (const URigVMPin* TraitPin : TraitPins)
 			{
@@ -270,10 +330,12 @@ void FAnimNextEdGraphNodeCustomization::GenerateTraitData(UAnimNextEdGraphNode* 
 
 						if (TraitDataPtr == nullptr)
 						{
-							TraitDataPtr = &CategoryDetailsData.Add_GetRef(MakeShared<FTraitStackDetailsData>(TraitPin->GetFName()));
+							TraitDataPtr = &CategoryDetailsData.Add_GetRef(MakeShared<FTraitStackDetailsData>(TraitPin->GetFName(), TypeCounts.FindRef(TraitSharedInstanceData)));
 						}
 
 						TraitData = static_cast<FTraitStackDetailsData*>(TraitDataPtr->Get());
+
+						TypeCounts.FindOrAdd(TraitSharedInstanceData)++;
 
 						// Store EdGraphNode and ScopedTraitData, as we will need that later to transfer data if the user makes modifications to the Traits in the details panel
 						TraitData->EdGraphNodes.Add(EdGraphNode);
@@ -385,9 +447,9 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 
 	// Create a category with the DisplayName of the Trait Shared Data
 	const FString TraitDisplayName = *TraitData->ScopedSharedDataInstances[0]->GetStruct()->GetDisplayNameText().ToString();
-	const FName CategoryName = (TraitData->EdGraphNodes.Num() == 1)
+	const FName CategoryName = (TraitData->InstanceIndex == 0)
 		? *TraitDisplayName
-		: *FString::Printf(TEXT("%s (%d)"), *TraitDisplayName, TraitData->EdGraphNodes.Num());
+		: *FString::Printf(TEXT("%s %d"), *TraitDisplayName, TraitData->InstanceIndex);
 
 	IDetailCategoryBuilder& ParameterCategory = DetailBuilder.EditCategory(CategoryName, FText::GetEmpty(), ECategoryPriority::Important);
 	bool bHasProperties = false;
@@ -401,6 +463,16 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 	if (!PropertyHandle.IsValid())
 	{
 		return;
+	}
+
+	if(IModularFeatures::Get().IsModularFeatureAvailable(ITraitStackEditor::ModularFeatureName))
+	{
+		URigVMController* Controller = TraitData->EdGraphNodes[0]->GetController();
+		
+		ITraitStackEditor& TraitStackEditor = IModularFeatures::Get().GetModularFeature<ITraitStackEditor>(ITraitStackEditor::ModularFeatureName);
+		ParameterCategory.HeaderContent(
+			TraitStackEditor.CreateTraitHeaderWidget(ParameterCategory, *DetailPropertyRow, Controller),
+			true);
 	}
 
 	TraitData->RootPropertyHandle = PropertyHandle;
@@ -624,26 +696,38 @@ TArray<FString> FAnimNextEdGraphNodeCustomization::GetUncategorizedPins() const
 {
 	if(const URigVMNode* Node = GetNodeForLayout())
 	{
-		TArray<FString> PinPaths;
-		const TArray<URigVMPin*> AllPins = Node->GetAllPinsRecursively();
-		PinPaths.Reserve(AllPins.Num());
-		for(const URigVMPin* Pin : AllPins)
+		struct Local
 		{
-			if(Pin->IsExecuteContext())
+			static void VisitPinRecursively(URigVMPin* InPin, TArray<FString>& OutPinPaths)
 			{
-				continue;
+				if(InPin->IsExecuteContext())
+				{
+					return;
+				}
+				if(InPin->GetDirection() != ERigVMPinDirection::Input &&
+					InPin->GetDirection() != ERigVMPinDirection::Visible)
+				{
+					return;
+				}
+				if(!InPin->GetCategory().IsEmpty())
+				{
+					return;
+				}
+
+				OutPinPaths.Add(InPin->GetSegmentPath(true));
+				for (URigVMPin* SubPin : InPin->GetSubPins())
+				{
+				    VisitPinRecursively(SubPin, OutPinPaths);
+				}
 			}
-			if(Pin->GetDirection() != ERigVMPinDirection::Input &&
-				Pin->GetDirection() != ERigVMPinDirection::Visible)
-			{
-				continue;
-			}
-			if(!Pin->GetCategory().IsEmpty())
-			{
-				continue;
-			}
-			PinPaths.Add(Pin->GetSegmentPath(true));
+		};
+
+		TArray<FString> PinPaths;
+		for (URigVMPin* Pin : Node->GetPins())
+		{
+			Local::VisitPinRecursively(Pin, PinPaths);
 		}
+
 		return PinPaths;
 	}
 	return TArray<FString>();

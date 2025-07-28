@@ -7,6 +7,10 @@
 #include "UObject/WeakObjectPtr.h"
 
 class UAnimNextEdGraphNode;
+class SWidget;
+class IDetailPropertyRow;
+class IDetailCategoryBuilder;
+class URigVMController;
 
 namespace UE::Workspace
 {
@@ -37,6 +41,12 @@ public:
 
 	// Sets the trait data to be displayed for the specified workspace editor instance
 	virtual void SetTraitData(const TSharedRef<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditor, const FTraitStackData& InTraitStackData) = 0;
+
+	// Create a header widget for the trait in a trait stack node corresponding to InPropertyRow
+	virtual TSharedRef<SWidget> CreateTraitHeaderWidget(IDetailCategoryBuilder& InCategory, IDetailPropertyRow& InPropertyRow, URigVMController* InController) = 0;
+
+	// Create a header widget for the stack in a trait stack node 
+	virtual TSharedRef<SWidget> CreateTraitStackHeaderWidget(IDetailCategoryBuilder& InCategory, URigVMController* InController) = 0;
 };
 
 }

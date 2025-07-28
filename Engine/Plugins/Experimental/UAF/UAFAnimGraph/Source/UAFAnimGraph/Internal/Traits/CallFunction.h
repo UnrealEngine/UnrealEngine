@@ -21,7 +21,8 @@ enum class EAnimNextCallFunctionCallSite : uint8
 	PostUpdate,
 };
 
-USTRUCT(meta = (DisplayName = "Call Function"))
+/** A trait that calls a function at the specified update point */
+USTRUCT(meta = (DisplayName = "Call Function", AllowDuplicates = "true"))
 struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -40,7 +41,7 @@ struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 	FName FunctionEvent;
 
 	/** The call site to use */
-	UPROPERTY(EditAnywhere, Category = "Call Function")
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta=(PinHiddenByDefault))
 	EAnimNextCallFunctionCallSite CallSite = EAnimNextCallFunctionCallSite::BecomeRelevant;
 
 	// Latent pin support boilerplate

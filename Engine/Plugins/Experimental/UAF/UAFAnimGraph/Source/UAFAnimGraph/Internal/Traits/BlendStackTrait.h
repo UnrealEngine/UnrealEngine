@@ -18,7 +18,8 @@
 
 #include "BlendStackTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Stack Core"))
+/** Used as base trait in state machine-like setups where state machine is the additive trait that pushes graphs and blend settings to the blend stack. */
+USTRUCT(meta = (DisplayName = "Blend Stack Core", ShowTooltip=true))
 struct FAnimNextBlendStackCoreTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -32,7 +33,11 @@ namespace UE::UAF
 	using FBlendStackCoreTraitData = FAnimNextBlendStackCoreTraitSharedData; 
 }
 
-USTRUCT(meta = (DisplayName = "Blend Stack"))
+/**
+ * Standalone blend stack that exposes desired object and blend time as pins.
+ * A new graph will be pushed every time the newest object does not match the pin (or bForceBlend is true).
+ */	
+USTRUCT(meta = (DisplayName = "Blend Stack", ShowTooltip=true))
 struct FAnimNextBlendStackTraitSharedData : public FAnimNextBlendStackCoreTraitSharedData
 {
 	GENERATED_BODY()
@@ -59,7 +64,11 @@ struct FAnimNextBlendStackTraitSharedData : public FAnimNextBlendStackCoreTraitS
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-USTRUCT(meta = (DisplayName = "Blend Stack Requester"))
+/**
+ * Example additive trait used to push graphs to a Blend Stack base trait.
+ * Same behavior as FBlendStackTrait, but as additive (i.e. FBlendStackCoreTrait base + FBlendStackRequesterTrait as additive).
+ */	
+USTRUCT(meta = (DisplayName = "Blend Stack Requester", ShowTooltip=true))
 struct FAnimNextBlendStackRequesterTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

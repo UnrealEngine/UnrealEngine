@@ -99,69 +99,6 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 		{
 			UAnimNextTraitStackUnitNode* TraitStackNode = CastChecked<UAnimNextTraitStackUnitNode>(ModelNode);
 			{
-				FToolMenuSection& Section = InMenu->AddSection("AnimNextTraitNodeActions", LOCTEXT("AnimNextTraitNodeActionsMenuHeader", "Traits"));
-
-				auto BuildAddTraitContextMenu = [AnimNextEdGraphNode, ModelNode](UToolMenu* InSubMenu)
-				{
-					const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
-					TArray<const FTrait*> Traits = TraitRegistry.GetTraits();
-
-					URigVMController* VMController = AnimNextEdGraphNode->GetController();
-
-					const UScriptStruct* CppDecoratorStruct = FRigDecorator_AnimNextCppDecorator::StaticStruct();
-
-					for (const FTrait* Trait : Traits)
-					{
-						UScriptStruct* ScriptStruct = Trait->GetTraitSharedDataStruct();
-				
-						FString DefaultValue;
-						{
-							const FRigDecorator_AnimNextCppDecorator DefaultCppDecoratorStructInstance;
-							FRigDecorator_AnimNextCppDecorator CppDecoratorStructInstance;
-							CppDecoratorStructInstance.DecoratorSharedDataStruct = ScriptStruct;
-				
-							if (!CppDecoratorStructInstance.CanBeAddedToNode(ModelNode, nullptr))
-							{
-								continue;	// This trait isn't supported on this node
-							}
-
-							FRigDecorator_AnimNextCppDecorator::StaticStruct()->ExportText(DefaultValue, &CppDecoratorStructInstance, &DefaultCppDecoratorStructInstance, nullptr, PPF_SerializedAsImportText, nullptr);
-						}
-				
-						FString DisplayNameMetadata;
-						ScriptStruct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &DisplayNameMetadata);
-						const FString DisplayName = DisplayNameMetadata.IsEmpty() ? Trait->GetTraitName() : DisplayNameMetadata;
-						const FText ToolTip = ScriptStruct->GetToolTipText();
-				
-						FToolMenuEntry TraitEntry = FToolMenuEntry::InitMenuEntry(
-							*Trait->GetTraitName(),
-							FText::FromString(DisplayName),
-							ToolTip,
-							FSlateIcon(),
-							FUIAction(FExecuteAction::CreateLambda(
-								[Trait, VMController, ModelNode, CppDecoratorStruct, DefaultValue, DisplayName]()
-								{
-									VMController->AddTrait(
-										ModelNode->GetFName(),
-										*CppDecoratorStruct->GetPathName(),
-										*DisplayName,
-										DefaultValue, INDEX_NONE, true, true);
-								})
-							)
-						);
-
-						InSubMenu->AddMenuEntry(NAME_None, TraitEntry);
-					}
-				};
-				
-				Section.AddSubMenu(
-					TEXT("AddTraitMenu"),
-					LOCTEXT("AddTraitMenu", "Add Trait"),
-					LOCTEXT("AddTraitMenuTooltip", "Add the chosen trait to currently selected node"),
-					FNewToolMenuDelegate::CreateLambda(BuildAddTraitContextMenu));
-			}
-
-			{
 				FToolMenuSection& Section = InMenu->AddSection("AnimNextTemplateNodeActions", LOCTEXT("AnimNextTemplateNodeActionsMenuHeader", "Template"));
 
 				auto CreateNewTemplate = [TraitStackNode, Model]() -> UClass*

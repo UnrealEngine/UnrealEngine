@@ -9,7 +9,8 @@
 
 #include "BlendSpacePlayerTraitData.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Space Player"))
+/** A trait that can play a blend space */
+USTRUCT(meta = (DisplayName = "Blend Space Player", ShowTooltip=true))
 struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

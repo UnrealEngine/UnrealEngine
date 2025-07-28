@@ -74,14 +74,17 @@ protected:
 			: FCategoryDetailsData(FCategoryDetailsData::EType::TraitStack)
 		{
 		}
-		explicit FTraitStackDetailsData(const FName InName)
+		explicit FTraitStackDetailsData(const FName InName, int32 InInstanceIndex)
 			: FCategoryDetailsData(FCategoryDetailsData::EType::TraitStack, InName)
+			, InstanceIndex(InInstanceIndex)
 		{
 		}
 
 		TArray<TSharedPtr<FStructOnScope>> ScopedSharedDataInstances;
 		TSharedPtr<IPropertyHandle> RootPropertyHandle;
 		TArray<TSharedRef<IPropertyHandle>> PropertyHandles;
+		// For traits that appear more than once, this allows us to disambiguate
+		int32 InstanceIndex;
 	};
 
 	struct FRigVMNodeDetailsData : FCategoryDetailsData
@@ -100,7 +103,7 @@ protected:
 		TArray <TSharedPtr<FRigVMMemoryStorageStruct>> MemoryStorages;
 	};
 
-	void CustomizeObjects(IDetailLayoutBuilder& DetailBuilder, const TArray<TWeakObjectPtr<UObject>>& InObjects);
+	void CustomizeObjects(IDetailLayoutBuilder& DetailBuilder, const TArray<UObject*>& InObjects);
 
 	static void GenerateTraitData(UAnimNextEdGraphNode* EdGraphNode, TArray<TSharedPtr<FCategoryDetailsData>>& CategoryDetailsData);
 	static void GenerateRigVMData(UAnimNextEdGraphNode* EdGraphNode, TArray<TSharedPtr<FCategoryDetailsData>>& CategoryDetailsData);

@@ -7,7 +7,8 @@
 #include "Animation/AnimSequence.h"
 #include "SequencePlayerTraitData.generated.h"
 
-USTRUCT(meta = (DisplayName = "Sequence Player"))
+/** A trait that can play an animation sequence. */
+USTRUCT(meta = (DisplayName = "Sequence Player", ShowTooltip=true))
 struct FAnimNextSequencePlayerTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

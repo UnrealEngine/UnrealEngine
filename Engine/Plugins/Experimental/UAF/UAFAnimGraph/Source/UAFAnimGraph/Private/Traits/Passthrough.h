@@ -10,7 +10,8 @@
 
 #include "Passthrough.generated.h"
 
-USTRUCT(meta = (DisplayName = "Passthough"))
+/** A trait that passes through the input without modification. */
+USTRUCT(meta = (DisplayName = "Passthrough", ShowTooltip=true))
 struct FAnimNextPassthroughSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

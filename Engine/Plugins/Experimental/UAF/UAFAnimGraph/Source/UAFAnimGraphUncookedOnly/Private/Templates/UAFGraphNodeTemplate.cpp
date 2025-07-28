@@ -78,23 +78,38 @@ void UUAFGraphNodeTemplate::HandleAssetDropped_Implementation(UAnimNextControlle
 FRigVMNodeLayout UUAFGraphNodeTemplate::GetDefaultCategoryLayout() const
 {
 	FRigVMNodeLayout Layout;
-	FRigVMPinCategory& NewCategory = Layout.Categories.AddDefaulted_GetRef();
+	TMap<FString, FString> DisplayNames;
+	TMap<FString, int32> PinIndexInCategory;
+	FRigVMPinCategory NewCategory;
 	NewCategory.Path = FRigVMPinCategory::GetDefaultCategoryName();
 	for (const TInstancedStruct<FAnimNextTraitSharedData>& Trait : Traits)
 	{
 		if (const UScriptStruct* Struct = Trait.GetScriptStruct())
 		{
-			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			int32 PinIndex = 0;
+			for (TFieldIterator<FProperty> It(Struct); It; ++It, ++PinIndex)
 			{
-				TStringBuilder<128> PinPathBuilder;
-				PinPathBuilder.Append(Struct->GetName());
-				PinPathBuilder.AppendChar(TEXT('.'));
-				PinPathBuilder.Append(It->GetName());
-				FString PinPath = PinPathBuilder.ToString();
-				NewCategory.Elements.Add(PinPath);
-				Layout.DisplayNames.Add(PinPath, It->GetDisplayNameText().ToString());
+				if (!It->HasMetaData("PinHiddenByDefault") &&
+					!It->HasMetaData("Hidden"))
+				{
+					TStringBuilder<128> PinPathBuilder;
+					PinPathBuilder.Append(Struct->GetName());
+					PinPathBuilder.AppendChar(TEXT('.'));
+					PinPathBuilder.Append(It->GetName());
+					FString PinPath = PinPathBuilder.ToString();
+					NewCategory.Elements.Add(PinPath);
+					DisplayNames.Add(PinPath, It->GetDisplayNameText().ToString());
+					PinIndexInCategory.Add(PinPath, PinIndex);
+				}
 			}
 		}
+	}
+
+	if (NewCategory.Elements.Num() > 0)
+	{
+		Layout.Categories.Add(MoveTemp(NewCategory));
+		Layout.PinIndexInCategory = MoveTemp(PinIndexInCategory);
+		Layout.DisplayNames = MoveTemp(DisplayNames);
 	}
 
 	return Layout;
@@ -108,22 +123,75 @@ FRigVMNodeLayout UUAFGraphNodeTemplate::GetPerTraitCategoriesLayout() const
 	{
 		if (const UScriptStruct* Struct = Trait.GetScriptStruct())
 		{
-			FRigVMPinCategory& NewCategory = Layout.Categories.AddDefaulted_GetRef();
+			TMap<FString, FString> DisplayNames;
+			TMap<FString, int32> PinIndexInCategory;
+			FRigVMPinCategory NewCategory;
 			NewCategory.Path = Struct->GetDisplayNameText().ToString();
-			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+
+			int32 PinIndex = 0;
+			for (TFieldIterator<FProperty> It(Struct); It; ++It, ++PinIndex)
 			{
-				TStringBuilder<128> PinPathBuilder;
-				PinPathBuilder.Append(Struct->GetName());
-				PinPathBuilder.AppendChar(TEXT('.'));
-				PinPathBuilder.Append(It->GetName());
-				FString PinPath = PinPathBuilder.ToString();
-				NewCategory.Elements.Add(PinPath);
-				Layout.DisplayNames.Add(PinPath, It->GetDisplayNameText().ToString());
+				if (!It->HasMetaData("PinHiddenByDefault") &&
+					!It->HasMetaData("Hidden"))
+				{
+					TStringBuilder<128> PinPathBuilder;
+					PinPathBuilder.Append(Struct->GetName());
+					PinPathBuilder.AppendChar(TEXT('.'));
+					PinPathBuilder.Append(It->GetName());
+					FString PinPath = PinPathBuilder.ToString();
+					NewCategory.Elements.Add(PinPath);
+					DisplayNames.Add(PinPath, It->GetDisplayNameText().ToString());
+					PinIndexInCategory.Add(PinPath, PinIndex);
+				}
+			}
+
+			if (NewCategory.Elements.Num() > 0)
+			{
+				Layout.Categories.Add(MoveTemp(NewCategory));
+				Layout.PinIndexInCategory = MoveTemp(PinIndexInCategory);
+				Layout.DisplayNames = MoveTemp(DisplayNames);
 			}
 		}
 	}
 
 	return Layout;
+}
+
+void UUAFGraphNodeTemplate::AddDefaultTraitPinsToLayout(const UScriptStruct* InStruct, FRigVMNodeLayout& InOutLayout)
+{
+	if (!InStruct->IsChildOf<FAnimNextTraitSharedData>())
+	{
+		return;
+	}
+
+	TMap<FString, FString> DisplayNames;
+	TMap<FString, int32> PinIndexInCategory;
+	FRigVMPinCategory NewCategory;
+	NewCategory.Path = InStruct->GetDisplayNameText().ToString();
+
+	int32 PinIndex = 0;
+	for (TFieldIterator<FProperty> It(InStruct); It; ++It, ++PinIndex)
+	{
+		if (!It->HasMetaData("PinHiddenByDefault") &&
+			!It->HasMetaData("Hidden"))
+		{
+			TStringBuilder<128> PinPathBuilder;
+			PinPathBuilder.Append(InStruct->GetName());
+			PinPathBuilder.AppendChar(TEXT('.'));
+			PinPathBuilder.Append(It->GetName());
+			FString PinPath = PinPathBuilder.ToString();
+			NewCategory.Elements.Add(PinPath);
+			DisplayNames.Add(PinPath, It->GetDisplayNameText().ToString());
+			PinIndexInCategory.Add(PinPath, PinIndex);
+		}
+	}
+
+	if (NewCategory.Elements.Num() > 0)
+	{
+		InOutLayout.Categories.Add(MoveTemp(NewCategory));
+		InOutLayout.PinIndexInCategory.Append(PinIndexInCategory);
+		InOutLayout.DisplayNames.Append(DisplayNames);
+	}
 }
 
 void UUAFGraphNodeTemplate::SetDisplayNameForPinInLayout(FString PinPath, FString PinDisplayName, FRigVMNodeLayout& Layout)

@@ -16,7 +16,8 @@
 
 class UCurveFloat;
 
-USTRUCT(meta = (DisplayName = "Dead Blending"))
+/** A trait that inertializes animation by extrapolating from the point of transition. */
+USTRUCT(meta = (DisplayName = "Dead Blending", ShowTooltip=true))
 struct FAnimNextInertializationDeadBlendTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

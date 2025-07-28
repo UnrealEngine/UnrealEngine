@@ -154,6 +154,9 @@ public:
 	// Utility function used to refresh an existing node from this templates
 	UE_API void RefreshNodeFromTemplate(UAnimNextController* InController, UAnimNextTraitStackUnitNode* InNode) const;
 
+	// Utility function used to add all of a trait's pins to a category, named according to their display name
+	UE_API static void AddDefaultTraitPinsToLayout(const UScriptStruct* Struct, FRigVMNodeLayout& InOutLayout);
+
 protected:
 	friend UE::UAF::FGraphNodeTemplateRegistry;
 	friend UE::UAF::Editor::FGraphNodeTemplateDetails;

@@ -21,7 +21,8 @@ enum class EAnimNextReferencePoseType : int32
 	AdditiveIdentity,
 };
 
-USTRUCT(meta = (DisplayName = "Reference Pose"))
+/** A trait that outputs a reference pose. */
+USTRUCT(meta = (DisplayName = "Reference Pose", ShowTooltip=true))
 struct FAnimNextReferencePoseTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

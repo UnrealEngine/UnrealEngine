@@ -39,7 +39,8 @@ struct FModifyCurveParameters
 	
 };
 
-USTRUCT(meta = (DisplayName = "Modify Curve"))
+/** A trait that can write to a specific float curve value */
+USTRUCT(meta = (DisplayName = "Modify Curve", ShowTooltip=true, AllowDuplicates = "true"))
 struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

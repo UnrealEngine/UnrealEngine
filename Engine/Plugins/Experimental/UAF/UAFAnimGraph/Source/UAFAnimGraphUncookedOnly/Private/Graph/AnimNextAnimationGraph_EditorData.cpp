@@ -32,6 +32,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
+#include "TraitCore/TraitInterfaceRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph_EditorData)
 
@@ -325,10 +326,127 @@ namespace UE::UAF::UncookedOnly::Private
 		}
 	}
 
+	bool ValidateTraitStack(const FRigVMCompileSettings& InSettings, const FTraitStackMapping& InMapping, URigVMUnitNode* InVMUnitNode)
+	{
+		bool bResult = true; 
+		for (int32 TraitIndex = 0; TraitIndex < InMapping.TraitEntries.Num(); ++TraitIndex)
+		{
+			const FTraitEntryMapping& Entry = InMapping.TraitEntries[TraitIndex];
+			switch (Entry.Trait->GetTraitMode())
+			{
+			case ETraitMode::Base:
+				{
+					if (Entry.Trait->GetTraitUID() == FTraitUID())
+					{
+						InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, LOCTEXT("TraitStatusInStack_InvalidBaseTrait", "@@: Base trait is invalid. Please select a new base trait.").ToString());
+						bResult = false;
+					}
+					if (Entry.Trait->GetTraitUID() != InMapping.TraitEntries[0].Trait->GetTraitUID())
+					{
+						InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, LOCTEXT("TraitStatusInStack_BaseNotAtTop", "@@: Base traits should be the first trait in the stack.").ToString());
+						bResult = false;
+					}
+					break;
+				}
+			case ETraitMode::Additive:
+				{
+					if (Entry.Trait->GetTraitUID() == FTraitUID())
+					{
+						InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, LOCTEXT("TraitStatusInStack_InvalidAdditiveTrait", "@@: Additive trait is invalid. Please fix the stack.").ToString());
+						bResult = false;
+					}
+					if (Entry.Trait->GetTraitUID() == InMapping.TraitEntries[0].Trait->GetTraitUID())
+					{
+						InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, LOCTEXT("TraitStatusInStack_AdditiveAtTop", "@@: Additive traits cannot be at the top of the stack.").ToString());
+						bResult = false;
+					}
+					break;
+				}
+			default:
+				{
+					InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, LOCTEXT("TraitStatusInStack_InvalidTraitData", "@@: Trait is invalid, please correct the stack.").ToString());
+					bResult = false;
+					break;
+				}
+			}
+
+			const TConstArrayView<FTraitInterfaceUID> RequiredInterfaces = Entry.Trait->GetTraitRequiredInterfaces();
+			const int32 NumRequired = RequiredInterfaces.Num();
+			if (NumRequired > 0)
+			{
+				for (int32 RequiredIndex = 0; RequiredIndex < NumRequired; RequiredIndex++)
+				{
+					const FTraitInterfaceUID& RequiredInterface = RequiredInterfaces[RequiredIndex];
+
+					bool bFound = false;
+					const int32 StartIndex = (Entry.Trait->GetTraitMode() == ETraitMode::Base) 
+						? InMapping.TraitEntries.Num() - 1 // Base traits scan all stack to find a valid interface
+						: TraitIndex; // Additive traits start search from current trait to enable traits that inherit from a trait with a required interface that is implemented in the derived class
+					
+					for (int32 SearchStartIndex = StartIndex; SearchStartIndex >= 0 && !bFound; SearchStartIndex--)
+					{
+						const FTraitEntryMapping& ParentEntry = InMapping.TraitEntries[SearchStartIndex];
+
+						const TConstArrayView<FTraitInterfaceUID> ParentImplementedInterfaces = ParentEntry.Trait->GetTraitInterfaces();
+						for (const FTraitInterfaceUID& ParentImplementedInterface : ParentImplementedInterfaces)
+						{
+							if (ParentImplementedInterface == RequiredInterface)
+							{
+								bFound = true;
+								break;
+							}
+						}
+					}
+					if (!bFound)
+					{
+						if (const ITraitInterface* TraitInterface = FTraitInterfaceRegistry::Get().Find(RequiredInterface))
+						{
+							const FText InterfaceName(TraitInterface->GetDisplayName());
+							const FText MissingError = FText::Format(LOCTEXT("TraitStatusInStack_MissingInterface", "@@: Trait '{0}' requires a parent implementing interface '{1}'"), Entry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText(), InterfaceName);
+							InSettings.ASTSettings.Report(EMessageSeverity::Warning, InVMUnitNode, MissingError.ToString());
+						}
+						else
+						{
+							const FText UID = FText::FromString(FString::Printf(TEXT("0x%x"), RequiredInterface.GetUID()));
+							const FText UnknownError = FText::Format(LOCTEXT("TraitStatusInStack_UnknownInterface", "@@: Trait '{0}' requires a parent implementing unknown interface with ID '{1}'"), Entry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText(), UID);
+							InSettings.ASTSettings.Report(EMessageSeverity::Warning, InVMUnitNode, UnknownError.ToString());
+						}
+					}
+				}
+			}
+		}
+		return bResult;
+	}
+
 	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UAnimNextAnimationGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
 	{
 		const TArray<URigVMNode*>& VMNodes = VMGraph->GetNodes();
 		URigVMUnitNode* VMRootNode = FindRootNode(VMNodes);
+
+		// Pre-validate all nodes, connected or otherwise, to discover invalid trait stacks
+		TMap<URigVMNode*, FTraitStackMapping> ValidNodeMappings;
+		ValidNodeMappings.Reserve(VMNodes.Num());
+		for (URigVMNode* VMNode : VMNodes)
+		{
+			if (const URigVMUnitNode* VMUnitNode = Cast<URigVMUnitNode>(VMNode))
+			{
+				const UScriptStruct* ScriptStruct = VMUnitNode->GetScriptStruct();
+				if (ScriptStruct == FRigUnit_AnimNextTraitStack::StaticStruct())
+				{
+					FTraitStackMapping Mapping(VMNode);
+					ForEachTraitInStack(VMNode,
+						[&Mapping](const URigVMNode* DecoratorStackNode, const URigVMPin* DecoratorPin, const FTrait* Trait)
+						{
+							Mapping.TraitEntries.Add(FTraitEntryMapping(DecoratorStackNode, DecoratorPin, Trait));
+						});
+
+					if(ValidateTraitStack(InSettings, Mapping, const_cast<URigVMUnitNode*>(VMUnitNode)))
+					{
+						ValidNodeMappings.Add(VMNode, MoveTemp(Mapping));
+					}
+				}
+			}
+		}
 
 		if (VMRootNode == nullptr)
 		{
@@ -349,31 +467,9 @@ namespace UE::UAF::UncookedOnly::Private
 			const URigVMNode* VMNode = NodesToVisit[0];
 			NodesToVisit.RemoveAt(0);
 
-			if (const URigVMUnitNode* VMUnitNode = Cast<URigVMUnitNode>(VMNode))
+			if (FTraitStackMapping* MappingPtr = ValidNodeMappings.Find(VMNode))
 			{
-				const UScriptStruct* ScriptStruct = VMUnitNode->GetScriptStruct();
-				if (ScriptStruct == FRigUnit_AnimNextTraitStack::StaticStruct())
-				{
-					FTraitStackMapping Mapping(VMNode);
-
-					bool bHasBaseTrait = false;
-					ForEachTraitInStack(VMNode,
-						[&Mapping, &bHasBaseTrait](const URigVMNode* DecoratorStackNode, const URigVMPin* DecoratorPin, const FTrait* Trait)
-						{
-							bHasBaseTrait |= Trait->GetTraitMode() == ETraitMode::Base;
-							Mapping.TraitEntries.Add(FTraitEntryMapping(DecoratorStackNode, DecoratorPin, Trait));
-						});
-
-					if(!bHasBaseTrait)
-					{
-						// Must have at least one base trait
-						InSettings.ASTSettings.Reportf(EMessageSeverity::Error, const_cast<URigVMUnitNode*>(VMUnitNode), TEXT("No base trait supplied for @@"));
-					}
-					else
-					{
-						TraitGraph.TraitStackNodes.Add(MoveTemp(Mapping));
-					}
-				}
+				TraitGraph.TraitStackNodes.Add(MoveTemp(*MappingPtr));
 			}
 
 			const TArray<URigVMNode*> SourceNodes = VMNode->GetLinkedSourceNodes();

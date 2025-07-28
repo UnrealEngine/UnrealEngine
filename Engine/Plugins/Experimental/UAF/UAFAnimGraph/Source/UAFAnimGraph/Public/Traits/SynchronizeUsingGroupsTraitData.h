@@ -8,6 +8,7 @@
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "SynchronizeUsingGroupsTraitData.generated.h"
 
+/** A trait that synchronizes animation sequence playback using named groups. */
 USTRUCT(meta = (DisplayName = "Synchronize Using Groups"))
 struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSharedData
 {

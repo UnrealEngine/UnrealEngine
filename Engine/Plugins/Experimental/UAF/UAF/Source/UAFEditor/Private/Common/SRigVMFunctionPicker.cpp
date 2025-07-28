@@ -201,8 +201,6 @@ void SRigVMFunctionPicker::Construct(const FArguments& InArgs)
 			]
 		]
 	];
-
-	RequestRefreshEntries();
 }
 
 void SRigVMFunctionPicker::RequestRefreshEntries()

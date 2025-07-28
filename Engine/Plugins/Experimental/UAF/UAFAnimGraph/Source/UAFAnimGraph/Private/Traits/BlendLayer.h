@@ -14,7 +14,8 @@
 
 #include "BlendLayer.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Layer"))
+/** A trait that can blend a layer into an input. */
+USTRUCT(meta = (DisplayName = "Blend Layer", ShowTooltip=true))
 struct FAnimNextBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

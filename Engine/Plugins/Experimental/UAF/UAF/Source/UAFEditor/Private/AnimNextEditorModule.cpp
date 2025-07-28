@@ -987,6 +987,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		}
 		Controller->RemoveNodes(NodesToRemove, true, true);
 		Controller->CloseUndoBracket();
+		InContext.WorkspaceEditor->SetDetailsObjects({});
 	});
 	GraphArgs.OnCanCopySelectedNodes = Workspace::FOnCanPerformActionOnSelectedNodes::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& InSelectedNodes)
 	{
@@ -1094,6 +1095,8 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				Controller->OpenUndoBracket(TEXT("Cut Nodes."));
 				OnDeleteSelectedNodes.Execute(InContext, InSelectedNodes);
 				Controller->CloseUndoBracket();
+
+				InContext.WorkspaceEditor->SetDetailsObjects({});
 			}
 		});
 	UE::Workspace::FOnCanPasteNodes& OnCanPasteNodes = GraphArgs.OnCanPasteNodes;

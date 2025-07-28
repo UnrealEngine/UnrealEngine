@@ -17,7 +17,8 @@
 
 #include "BlendSmootherPerBone.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Smoother Per Bone Core"))
+/** An additive trait that smoothly blends with per-bone weights. */
+USTRUCT(meta = (DisplayName = "Blend Smoother Per Bone Core", ShowTooltip=true))
 struct FAnimNextBlendSmootherPerBoneCoreTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -33,7 +34,11 @@ struct FAnimNextBlendProfilePerChildProviderTraitSharedData : public FAnimNextBl
 	TArray<TObjectPtr<UHierarchyTable>> BlendProfiles;
 };
 
-USTRUCT(meta = (DisplayName = "Blend Profile Provider"))
+/**
+ * Serves firstly as a passthrough node that propagates blend profiles of child traits.
+ * If no child trait provides a blend profile then uses the held blend profile.
+ */
+USTRUCT(meta = (DisplayName = "Blend Profile Provider", ShowTooltip=true))
 struct FAnimNextBlendProfileProviderTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

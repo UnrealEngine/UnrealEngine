@@ -8505,7 +8505,7 @@ bool URigVMController::AddEmptyPinCategory(const URigVMNode* InNode, const FStri
 			// apply this to all pins - it's going to filter invalid pins anyway
 			for(URigVMPin* RootPin : InNode->Pins)
 			{
-				(void)SetPinCategory(RootPin, PinCategoryNameString, bSetupUndoRedo);
+				(void)SetPinCategory(RootPin, PinCategoryNameString, INDEX_NONE, bSetupUndoRedo);
 			}
 		}
 	}
@@ -8548,7 +8548,7 @@ bool URigVMController::SetPinCategory(const FString& InPinPath, const FString& I
 		return false;
 	}
 
-	const bool bSuccess = SetPinCategory(Pin, InCategory, bSetupUndoRedo);
+	const bool bSuccess = SetPinCategory(Pin, InCategory, INDEX_NONE, bSetupUndoRedo);
 	if (bSuccess && bPrintPythonCommand)
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
@@ -8568,7 +8568,7 @@ bool URigVMController::ClearPinCategory(const FString& InPinPath, bool bSetupUnd
 	return SetPinCategory(InPinPath, FString(), bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategory, bool bSetupUndoRedo)
+bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategory, int32 InIndexInCategory, bool bSetupUndoRedo)
 {
 	if(!IsValidPinForGraph(InPin))
 	{
@@ -8620,7 +8620,7 @@ bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategor
 
 	if(NewCategory.Equals(InPin->UserDefinedCategory, ESearchCase::CaseSensitive))
 	{
-		return false;
+		return true;
 	}
 
 	// we only allow one category per pin path - so we need to check all parents and children for set categories
@@ -8719,14 +8719,28 @@ bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategor
 		}
 	}
 
-	int32 IndexInCategory = 0;
-	if(NewCategory.IsEmpty())
-	{
-		IndexInCategory = INDEX_NONE;
-	}
-	else
+	int32 IndexInCategory = INDEX_NONE;
+	if(InIndexInCategory == INDEX_NONE)
 	{
 		IndexInCategory = InPin->GetNode()->GetPinsForCategory(NewCategory).Num();
+	}
+	else if (!NewCategory.IsEmpty())
+	{
+		const TArray<URigVMPin*> PinsInNewCategory = InPin->GetNode()->GetPinsForCategory(NewCategory);
+		IndexInCategory = FMath::Min(InIndexInCategory, PinsInNewCategory.Num());
+
+		// move all pins in the new category unless we are adding to the end
+		if (IndexInCategory != PinsInNewCategory.Num())
+		{
+			for(URigVMPin* OtherPin : PinsInNewCategory)
+			{
+				if(OtherPin != InPin && OtherPin->IndexInCategory != INDEX_NONE && OtherPin->IndexInCategory >= IndexInCategory)
+				{
+					OtherPin->IndexInCategory++;
+					Notify(ERigVMGraphNotifType::PinCategoryChanged, OtherPin);
+				}
+			}
+		}
 	}
 
 	InPin->UserDefinedCategory = NewCategory;
@@ -8886,7 +8900,7 @@ bool URigVMController::RemovePinCategory(const URigVMNode* InNode, const FString
 	for(URigVMPin* PinInCategory : PinsForCategory)
 	{
 		const TGuardValue<bool> GuardRefreshFunctions(bSuspendRefreshingFunctionReferences, true); 
-		if(SetPinCategory(PinInCategory, FString(), bSetupUndoRedo))
+		if(SetPinCategory(PinInCategory, FString(), INDEX_NONE, bSetupUndoRedo))
 		{
 			NumPinsAffected++;
 		}
@@ -9062,7 +9076,7 @@ bool URigVMController::RenamePinCategory(const URigVMNode* InNode, const FString
 			// store the original pin category name as it will be needed later at the final set
 			PinsCategoriesToRename.Add(CategoryToRename);
 
-			(void)SetPinCategory(PinToUpdate, FString(), bSetupUndoRedo);
+			(void)SetPinCategory(PinToUpdate, FString(), INDEX_NONE, bSetupUndoRedo);
 		}
 	}
 
@@ -9096,12 +9110,12 @@ bool URigVMController::RenamePinCategory(const URigVMNode* InNode, const FString
 			const FString& CategoryToRename = PinsCategoriesToRename[PinIndex];
 			if(CategoryToRename.Equals(InOldPinCategory, ESearchCase::CaseSensitive))
 			{
-				(void)SetPinCategory(PinToUpdate, InNewPinCategory, bSetupUndoRedo);
+				(void)SetPinCategory(PinToUpdate, InNewPinCategory, INDEX_NONE, bSetupUndoRedo);
 			}
 			else if(CategoryToRename.StartsWith(OldPrefix, ESearchCase::CaseSensitive))
 			{
 				const FString NewCategory = NewPrefix + CategoryToRename.RightChop(OldPrefix.Len());
-				(void)SetPinCategory(PinToUpdate, NewCategory, bSetupUndoRedo);
+				(void)SetPinCategory(PinToUpdate, NewCategory, INDEX_NONE, bSetupUndoRedo);
 			}
 		}
 	}
@@ -9412,7 +9426,7 @@ bool URigVMController::SetPinIndexInCategory(URigVMPin* InPin, int32 InIndexInCa
 
 	if(InPin->GetIndexInCategory() == InIndexInCategory)
 	{
-		return false;
+		return true;
 	}
 
 	FRigVMControllerCompileBracketScope CompileScope(this);

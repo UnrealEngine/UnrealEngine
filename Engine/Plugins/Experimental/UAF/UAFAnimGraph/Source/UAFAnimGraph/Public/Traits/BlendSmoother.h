@@ -15,7 +15,11 @@
 
 class UCurveFloat;
 
-USTRUCT(meta = (DisplayName = "Blend Smoother Core"))
+/**
+ * A trait that smoothly blends between discrete states over time.
+ * It only implements the smoothing logic, it queries its required arguments using the ISmoothBlend interface.
+ */
+USTRUCT(meta = (DisplayName = "Blend Smoother Core", ShowTooltip=true))
 struct FAnimNextBlendSmootherCoreTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -29,6 +33,10 @@ namespace UE::UAF
 	using FBlendSmootherCoreData = FAnimNextBlendSmootherCoreTraitSharedData; 
 }
 
+/**
+ * A trait that smoothly blends between discrete states over time.
+ * This trait implements both the logic and contains the arguments necessary.
+ */
 USTRUCT(meta = (DisplayName = "Blend Smoother"))
 struct FAnimNextBlendSmootherTraitSharedData : public FAnimNextBlendSmootherCoreTraitSharedData
 {

@@ -1425,6 +1425,12 @@ void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InN
 			RequestAutoVMRecompilation(); // can not check if it is a trait pin, as it has been already removed
 			break;
 		}
+	case ERigVMGraphNotifType::PinCategoryChanged:
+	case ERigVMGraphNotifType::PinCategoriesChanged:
+		{
+			RequestAutoVMRecompilation();
+			break;
+		}
 	}
 	
 	// if the notification still has to be sent...

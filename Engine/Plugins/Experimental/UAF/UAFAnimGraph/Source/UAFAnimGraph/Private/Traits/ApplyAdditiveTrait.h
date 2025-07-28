@@ -13,7 +13,11 @@
 
 #include "ApplyAdditiveTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "Apply Additive"))
+/**
+ * A trait that can apply a mesh or local space additive to this trait stack.
+ * Ex: LookAt's, minor hit reactions, up-down floating, etc.
+ */
+USTRUCT(meta = (DisplayName = "Apply Additive", ShowTooltip=true))
 struct FAnimNextApplyAdditiveTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

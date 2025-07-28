@@ -155,7 +155,8 @@ FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitType
 	// Avoid multiple VM recompilations for internal operations
 	FRigVMControllerCompileBracketScope CompileScope(this);
 
-	const FName TraitName = InNewTraitTypeName;
+	// Must use struct name for name to allow for consistent pathing in node layouts
+	const FName TraitName = ScriptStruct->GetFName();
 
 	return AddTrait(InNodeName, *CppDecoratorStruct->GetPathName(), TraitName, DefaultValue, InPinIndex, bSetupUndoRedo, bPrintPythonCommand);
 }

@@ -330,6 +330,15 @@ void SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::Construct(const FArguments& InA
 		.AutoWidth()
 		[
 			SNew(SButton)
+			.ToolTipText_Lambda([this]()
+			{
+				if(NodeLayoutRow->IsCategory())
+				{
+					return LOCTEXT("RemoveCategory", "Remove category");
+				}
+
+				return LOCTEXT("RemoveFromCategory", "Remove from category");
+			})
 			.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
 			.Visibility_Lambda([this]()
 			{

@@ -57,7 +57,7 @@ const FSlateBrush* UAnimNextTraitStackUnitNode::GetDefaultNodeIconBrush() const
 		return Template->GetDefaultObject<UUAFGraphNodeTemplate>()->GetIconBrush();
 	}
 
-	return FStyleDefaults::GetNoBrush();
+	return FSlateIcon("UAFAnimGraphUncookedOnlyStyle", "NodeTemplate.DefaultIcon").GetIcon();
 }
 
 void UAnimNextTraitStackUnitNode::HandlePinDefaultValueChanged(UAnimNextController* InController, URigVMPin* InPin)

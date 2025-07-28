@@ -10,7 +10,7 @@
 
 #include "InputPoseTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "Input Pose"))
+USTRUCT(meta = (DisplayName = "Input Pose", ShowTooltip=true))
 struct FAnimNextInputPoseTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

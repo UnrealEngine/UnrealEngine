@@ -26,7 +26,7 @@ public:
 	// Adds a new Trait to the Stack, with default struct values
 	// Returns Trait Instance Name (or NAME_None on failure)
 	UFUNCTION(BlueprintCallable, Category = "UAF|Controller")
-	FName AddTraitStruct(URigVMUnitNode* InNode, const TInstancedStruct<FAnimNextTraitSharedData>& InTraitDefaults, int32 InTraitIndex, bool bSetupUndoRedo, bool bPrintPythonCommand);
+	UAFANIMGRAPHUNCOOKEDONLY_API FName AddTraitStruct(URigVMUnitNode* InNode, const TInstancedStruct<FAnimNextTraitSharedData>& InTraitDefaults, int32 InTraitIndex, bool bSetupUndoRedo, bool bPrintPythonCommand);
 
 	// Adds a new Trait to the Stack, with default struct values
 	// Returns Trait Instance Name (or NAME_None on failure)

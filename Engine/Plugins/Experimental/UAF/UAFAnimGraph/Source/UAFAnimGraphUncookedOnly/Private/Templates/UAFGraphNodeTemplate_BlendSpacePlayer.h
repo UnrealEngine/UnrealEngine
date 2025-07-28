@@ -27,8 +27,7 @@ class UUAFGraphNodeTemplate_BlendSpacePlayer : public UUAFGraphNodeTemplate
 		Icon = *FSlateIconFinder::FindIconForClass(UBlendSpace::StaticClass()).GetIcon();
 		Traits =
 		{
-			TInstancedStruct<UE::UAF::FBlendSpacePlayerData>::Make(),
-			TInstancedStruct<UE::UAF::FNotifyDispatcherData>::Make()
+			TInstancedStruct<UE::UAF::FBlendSpacePlayerData>::Make()
 		};
 		DragDropAssetTypes.Add(UBlendSpace::StaticClass());
 		SetCategoryForPinsInLayout(

@@ -17,7 +17,7 @@
 
 #include "PlayAnimSlotTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "PlayAnim Slot"))
+USTRUCT(meta = (DisplayName = "PlayAnim Slot", Hidden))
 struct FAnimNextPlayAnimSlotTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

@@ -12,7 +12,8 @@
 
 #include "BlendTwoWay.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Two Way"))
+/** A trait that can blend two inputs. */
+USTRUCT(meta = (DisplayName = "Blend Two Way", ShowTooltip=true))
 struct FAnimNextBlendTwoWayTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

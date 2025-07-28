@@ -11,7 +11,8 @@
 
 #include "BlendByBool.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend By Bool"))
+/** A trait that can blend two discrete inputs through a boolean. */
+USTRUCT(meta = (DisplayName = "Blend By Bool", ShowTooltip=true))
 struct FAnimNextBlendByBoolTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

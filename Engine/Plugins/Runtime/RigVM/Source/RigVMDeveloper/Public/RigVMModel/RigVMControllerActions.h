@@ -930,6 +930,9 @@ public:
 	FString OldCategory;
 
 	UPROPERTY()
+	int32 OldPinIndex;
+
+	UPROPERTY()
 	FString NewCategory;
 };
 
@@ -975,7 +978,7 @@ public:
 	FRigVMSetPinCategoryExpansionAction();
 	FRigVMSetPinCategoryExpansionAction(URigVMController* InController, const URigVMNode* InNode, const FString& InPinCategory);
 	virtual ~FRigVMSetPinCategoryExpansionAction() {};
-	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinCategoryAction::StaticStruct(); }
+	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinCategoryExpansionAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 

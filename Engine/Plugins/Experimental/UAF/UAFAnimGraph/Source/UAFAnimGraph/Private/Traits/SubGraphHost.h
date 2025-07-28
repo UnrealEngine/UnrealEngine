@@ -14,7 +14,8 @@
 
 #include "SubGraphHost.generated.h"
 
-USTRUCT(meta = (DisplayName = "SubGraph"))
+/** A trait that hosts and manages a sub-graph instance. */
+USTRUCT(meta = (DisplayName = "SubGraph", ShowTooltip=true))
 struct FAnimNextSubGraphHostTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

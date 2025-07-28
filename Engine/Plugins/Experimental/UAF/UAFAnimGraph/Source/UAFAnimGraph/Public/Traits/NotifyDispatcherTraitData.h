@@ -7,7 +7,8 @@
 #include "TraitCore/TraitBinding.h"
 #include "NotifyDispatcherTraitData.generated.h"
 
-USTRUCT(meta = (DisplayName = "Notify Dispatcher"))
+/** A trait that dispatches notifies according to a timeline advancing */
+USTRUCT(meta = (DisplayName = "Notify Dispatcher", ShowTooltip=true))
 struct FAnimNextNotifyDispatcherTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()

@@ -11,7 +11,11 @@
 
 #include "BlendInertializer.generated.h"
 
-USTRUCT(meta = (DisplayName = "Blend Inertializer Core"))
+/**
+ * A trait that converts a normal smooth blend into an inertializing blend.
+ * It only implements the inertializing logic, it queries its required arguments using the IInertializerBlend interface.
+ */
+USTRUCT(meta = (DisplayName = "Blend Inertializer Core", ShowTooltip=true))
 struct FAnimNextBlendInertializerCoreTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -19,7 +23,11 @@ struct FAnimNextBlendInertializerCoreTraitSharedData : public FAnimNextTraitShar
 	// This struct is empty but required so that we can give a nice display name to the trait
 };
 
-USTRUCT(meta = (DisplayName = "Blend Inertializer", Category = "Default"))
+/**
+ * A trait that converts a normal smooth blend into an inertializing blend.
+ * This trait implements both the logic and contains the arguments necessary.
+ */
+USTRUCT(meta = (DisplayName = "Blend Inertializer", ShowTooltip=true))
 struct FAnimNextBlendInertializerTraitSharedData : public FAnimNextBlendInertializerCoreTraitSharedData
 {
 	GENERATED_BODY()

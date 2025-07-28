@@ -1150,6 +1150,7 @@ FRigVMSetPinCategoryAction::FRigVMSetPinCategoryAction()
 : FRigVMBaseAction(nullptr)
 , PinPath()
 , OldCategory()
+, OldPinIndex(INDEX_NONE)
 , NewCategory()
 {
 }
@@ -1158,6 +1159,7 @@ FRigVMSetPinCategoryAction::FRigVMSetPinCategoryAction(URigVMController* InContr
 : FRigVMBaseAction(InController)
 , PinPath(InPin->GetPinPath())
 , OldCategory(InPin->UserDefinedCategory)
+, OldPinIndex(InPin->GetIndexInCategory())
 , NewCategory(InNewCategory)
 {
 }
@@ -1168,7 +1170,14 @@ bool FRigVMSetPinCategoryAction::Undo()
 	{
 		return false;
 	}
-	return GetController()->SetPinCategory(PinPath, OldCategory, false);
+	if(const URigVMGraph* Graph = GetController()->GetGraph())
+	{
+		if(URigVMPin* Pin = Graph->FindPin(PinPath))
+		{
+			return GetController()->SetPinCategory(Pin, OldCategory, OldPinIndex, false);
+		}
+	}
+	return false;
 }
 
 bool FRigVMSetPinCategoryAction::Redo()
