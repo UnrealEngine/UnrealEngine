@@ -1862,6 +1862,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateFormatStrings = ModuleCompileEnvironment.bValidateFormatStrings;
 			CompileEnvironment.bValidateInternalApi = ModuleCompileEnvironment.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = ModuleCompileEnvironment.bValidateExperimentalApi;
+			CompileEnvironment.bUseUnity = ModuleCompileEnvironment.bUseUnity; // Used by cache bucket. We want shared pch in same bucket
 		}
 
 		/// <summary>
