@@ -20,6 +20,18 @@
   #endif
 #endif
 
+//#define SceneTexturesStruct SceneTextures 
+
+#if SUBSTRATE_GBUFFER_FORMAT==0
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MAterialBuffer.
+#define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
+#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1		// Need for SSS dither.
+#define SUBSTRATE_OPAQUE_MATERIAL 1				// Needed for SSS to end up in alpha. 
+#include "Substrate/SubstrateRead.ush"
+#else 
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 1
+#endif
+
 #include "Common.ush" 
 #include "DeferredShadingCommon.ush"  
 #include "BRDF.ush"
@@ -296,7 +308,8 @@ float GetCloudVolumetricAOShadow(in float3 TranslatedWorldPosition)
 	return 1.0f;
 }
 
-#if SUBSTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_ENABLED==1
+
 struct FSSRContribution
 {
 	float3 SSRTopLayerEnvBRDF;
@@ -387,8 +400,7 @@ FLumenReflectionOnlyOutput GetLumenReflectionOnly(
 	return Out;
 }
 
-#endif // SUBSTRATE_GBUFFER_FORMAT==1
-
+#endif // SUBSTRATE_ENABLED==1
 
 void ReflectionEnvironmentSkyLighting(
 	in float4 SvPosition : SV_Position,
@@ -411,12 +423,22 @@ void ReflectionEnvironmentSkyLighting(
 	OutSubSurfaceSceneColor = 0.0f;
 #endif
 
-#if SUBSTRATE_GBUFFER_FORMAT==1 
+#if SUBSTRATE_ENABLED==1
 
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+	const bool bMaterialIsLit = SubstratePixelHeader.ClosureCount > 0;	// This test is also enough to exclude sky pixels
+	#else
+	FScreenSpaceData ScreenSpaceData;
+	const FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV);
+	ScreenSpaceData.GBuffer = GBuffer;
+	ScreenSpaceData.AmbientOcclusion = 1.0f; // Used, fetched from AmbientOcclusionTexture.
+	const bool bMaterialIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+	#endif
+
 	BRANCH
-	if (SubstratePixelHeader.ClosureCount > 0) // This test is also enough to exclude sky pixels
+	if (bMaterialIsLit) // This test is also enough to exclude sky pixels
 	{
 		float DeviceZ = SampleDeviceZFromSceneTextures(BufferUV);
 		float SceneDepth = ConvertFromDeviceZ(DeviceZ);
@@ -460,8 +482,6 @@ void ReflectionEnvironmentSkyLighting(
 		FUpsampleDFAOOutput UpsampleDFAOOutput = UpsampleDFAO(BentNormalUV, SceneDepth);
 	#endif
 	
-		float CombinedScreenAndMaterialAO = SubstrateGetAO(SubstratePixelHeader) * AmbientOcclusion;
-	
 		
 	#if USE_DEFAULT_ENV_LIGHTING_INPUT && FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 		float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
@@ -478,12 +498,43 @@ void ReflectionEnvironmentSkyLighting(
 
 		const bool bPixelMayHaveSSR = REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE || TopLayerSpecularContributionFactor < 1.0f;
 		const bool bEnableSpecular = ReflectionStruct.SkyLightParameters.y > 0.0f || NumCulledReflectionCaptures > 0 || bPixelMayHaveSSR;
-	
+
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 		Substrate_for (uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
+	#else
+		uint ClosureIndex = 0;
+	#endif
 		{
+		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 			FSubstrateBSDF BSDF = UnpackSubstrateBSDF(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 			FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
-			const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, BSDF); // Use the reflected direction
+			float CombinedScreenAndMaterialAO = SubstrateGetAO(SubstratePixelHeader) * AmbientOcclusion;
+			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(SubstratePixelHeader);
+		#else
+
+			FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+			float CombinedScreenAndMaterialAO = 1.0; // AmbientOcclusion;
+			
+			FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(GBufferBSDF.BSDFTangentBasis, GBufferBSDF.BSDF, V, V/*L*/, false/*bHasValidL*/);
+
+			// Similar to SubstrateUnpackIrradianceAndOcclusion
+			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = InitIrradianceAndOcclusion();
+		#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
+			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = GBuffer.DiffuseIndirectSampleOcclusion;
+			SubstrateIrradianceAndOcclusion.MaterialAO = saturate(1.0 - float(countbits(Out.DiffuseIndirectSampleOcclusion)) * rcp(float(INDIRECT_SAMPLE_COUNT)));
+			SubstrateIrradianceAndOcclusion.IndirectIrradiance = 1.f;
+		#elif ALLOW_STATIC_LIGHTING
+			SubstrateIrradianceAndOcclusion.MaterialAO = 1.f;
+			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = 0x0u;
+			SubstrateIrradianceAndOcclusion.IndirectIrradiance = GBuffer.IndirectIrradiance;
+		#else
+			SubstrateIrradianceAndOcclusion.MaterialAO = GBuffer.GBufferAO;
+			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = 0x0u;
+			SubstrateIrradianceAndOcclusion.IndirectIrradiance = 1.f;
+		#endif
+
+		#endif
+			const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, SubstrateBSDFContext.BSDF); // Use the reflected direction
 	
 			// Evaluate environment lighting
 			FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, bEnableSpecular, Settings);
@@ -498,9 +549,9 @@ void ReflectionEnvironmentSkyLighting(
 			float3 SpecularLighting = 0;
 			SubstrateEnvLightingCommon(
 				SubstrateEnvLight,
-				SubstratePixelHeader,
+				SubstrateIrradianceAndOcclusion,
 				SubstrateBSDFContext,
-				BSDF,
+				SubstrateBSDFContext.BSDF,
 				BentNormal,
 				BSDFThroughput,
 				CaptureDataStartIndex,
@@ -515,7 +566,7 @@ void ReflectionEnvironmentSkyLighting(
 	
 		#if REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE
 			{
-				const FLumenReflectionOnlyOutput LumenReflections = GetLumenReflectionOnly(SubstrateEnvLight, BSDF, BSDFThroughput, Texture2DArraySample(LumenReflectionTexture, LumenReflectionTextureSampler, float3(BufferUV, ClosureIndex)));
+				const FLumenReflectionOnlyOutput LumenReflections = GetLumenReflectionOnly(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, Texture2DArraySample(LumenReflectionTexture, LumenReflectionTextureSampler, float3(BufferUV, ClosureIndex)));
 
 				SpecularLighting *= min(LumenReflections.LightingLobe0.a, LumenReflections.LightingLobe1.a);
 
@@ -533,15 +584,15 @@ void ReflectionEnvironmentSkyLighting(
 				#endif 
 			}
 		#else
-			if (BSDF_GETISTOPLAYER(BSDF))
+			if (BSDF_GETISTOPLAYER(SubstrateBSDFContext.BSDF))
 			{
-				GetSSSRContribution(SubstrateEnvLight, BSDF, BSDFThroughput, SSRContribution);
+				GetSSSRContribution(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, SSRContribution);
 			}
 		#endif
 			
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLighting, SpecularLighting, DiffuseLighting, 1.f /*CommonMultiplier*/, SubstrateEnvLight.bPostProcessSubsurface);
-			AccumulateSubstrateDeferredLighting(SubstrateLighting, Out, SubstrateEnvLight.bPostProcessSubsurface, BSDF_GETISTOPLAYER(BSDF));
+			AccumulateSubstrateDeferredLighting(SubstrateLighting, Out, SubstrateEnvLight.bPostProcessSubsurface, BSDF_GETISTOPLAYER(SubstrateBSDFContext.BSDF));
 		}
 
 		OutColor = SubstrateLighting.SceneColor * (REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE ? 1.0f : View.PreExposure);
@@ -558,7 +609,7 @@ void ReflectionEnvironmentSkyLighting(
 		#endif
 	}
 
-#else // SUBSTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_ENABLED==1
 
 	// Sample scene textures.
 	FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV);
@@ -605,6 +656,6 @@ void ReflectionEnvironmentSkyLighting(
 		OutColor.xyz += ReflectionEnvironment(GBuffer, AmbientOcclusion, BufferUV, ScreenPosition, SvPosition, BentNormal, SpecularColor, ShadingModelID);
 	}
 
-#endif // SUBSTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_ENABLED==1
 }
 

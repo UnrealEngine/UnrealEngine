@@ -99,12 +99,13 @@ void MainPS(
 
 			// Evaluate environment lighting
 			FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, true /*bEnableSpecular*/, Settings);
+			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(SubstratePixelHeader);
 
 			float3 DiffuseLighting = 0;
 			float3 SpecularLighting = 0;
 			SubstrateEnvLightingCommon(
 				SubstrateEnvLight,
-				SubstratePixelHeader,
+				SubstrateIrradianceAndOcclusion,
 				SubstrateBSDFContext,
 				BSDF,
 				SubstrateEnvLight.DiffuseNormal,

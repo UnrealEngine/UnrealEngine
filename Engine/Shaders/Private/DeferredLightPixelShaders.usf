@@ -31,6 +31,9 @@
 #define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1		// Need for SSS dither.
 #define SUBSTRATE_OPAQUE_MATERIAL 1				// Needed for SSS to end up in alpha. 
+#include "Substrate/SubstrateRead.ush"
+#else 
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 1
 #endif
 
 //#include "HeterogeneousVolumes/HeterogeneousVolumesVoxelGridTypes.ush"
@@ -325,167 +328,7 @@ void DeferredLightPixelMain(
 			
 		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER==0
 
-			float3x3 BSDFTangentBasis;
-			if (GBuffer.Anisotropy != 0)
-			{
-				BSDFTangentBasis[0] = GBuffer.WorldTangent; 
-				BSDFTangentBasis[1] = cross(GBuffer.WorldNormal, GBuffer.WorldTangent);
-				BSDFTangentBasis[2] = GBuffer.WorldNormal;
-			}
-			else
-			{
-				BSDFTangentBasis = GetTangentBasis(GBuffer.WorldNormal);
-			}
-
-			float BSDFAO = ScreenSpaceData.AmbientOcclusion; // is this the equivalent to SubstrateGetAO(SubstratePixelHeader); ?
-
-			FSubstrateBSDF BSDF = (FSubstrateBSDF)0;
-			{
-				FSubstratePixelFootprint Footprint = SubstrateGetPixelFootprint(1.0f, 1.0f, GBuffer.Curvature);
-
-				const float3 Emissive							= 0.0f;
-				const float  SpecularProfileId					= 0.0f;
-
-				const float  GlintValue							= 1.0f;
-				const float2 GlintUV							= 0.0f;
-				const float2 GlintUVdx							= 0.0f;
-				const float2 GlintUVdy							= 0.0f;
-
-				float3		SSSMFP								= 0.0f;
-				float		SSSMFPScale							= 1.0f;
-				float		SSSPhaseAnisotropy					= 0.0f;
-
-				float		SecondRoughness						= 0.0f;
-				float		SecondRoughnessWeight				= 0.0f;
-				float		SecondRoughnessAsSimpleClearCoat	= 0.0f;
-
-				float		FuzzAmount							= 0.0f;
-				float3		FuzzColor							= 0.0f;
-				float		FuzzRoughness						= 0.0f;
-
-				float		SSSProfileID						= SSS_PROFILE_ID_INVALID;
-				uint		SSSType								= SSS_TYPE_NONE;
-				float		ThicknessCm							= 1.0f;
-				bool		bIsThinSurface						= false;
-
-				float3 DiffuseAlbedo = ComputeDiffuseAlbedo(GBuffer.BaseColor, GBuffer.Metallic);
-				float3 F0 = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
-				float3 F90 = 1.0f;
-
-				float ClearCoatUseSecondNormal					= 0.0f;
-				float3 ClearCoatBottomNormal					= GBuffer.WorldNormal;
-
-				bool   bIsAtTheBottomOfTopology = true;
-				uint   SharedLocalBasisIndex = 0;
-				uint   SharedLocalBasisTypes = 0;
-
-				if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
-				{
-					const float Scatter = GBuffer.Metallic;
-					const float BackLit = GBuffer.CustomData.b;
-					BSDF = GetSubstrateHairBSDF(GBuffer.BaseColor, Scatter, GBuffer.Specular, GBuffer.Roughness, BackLit, Emissive, SharedLocalBasisIndex).InlinedBSDF;
-				
-				}
-				else if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)
-				{
-					SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer.CustomData.x);
-					const float IrisMask = 1.0f - GBuffer.CustomData.w;
-					float IrisDistance = 0.0;
-					float3 IrisNormal = GBuffer.WorldNormal;
-					float3 IrisPlaneNormal = GBuffer.WorldNormal;
-
-				#if IRIS_NORMAL
-					const float2 IrisNormalDelta = float2(GBuffer.CustomData.y, GBuffer.CustomData.z) * 2 - (256.0 / 255.0);
-					const float2 WorldNormalOct = UnitVectorToOctahedron(GBuffer.WorldNormal);
-					IrisNormal = OctahedronToUnitVector(WorldNormalOct + IrisNormalDelta);
-				#else
-					IrisNormal = OctahedronToUnitVector(GBuffer.CustomData.yz * 2 - 1);
-					IrisDistance = GBuffer.StoredMetallic;
-				#endif
-					BSDF = GetSubstrateEyeBSDF(GBuffer.StoredBaseColor, GBuffer.Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
-				}
-				else
-				{
-					if (GBuffer.ShadingModelID == SHADINGMODELID_CLOTH)
-					{
-						FuzzColor = ExtractSubsurfaceColor(GBuffer);
-						FuzzAmount = GBuffer.CustomData.a;
-						FuzzRoughness = GBuffer.Roughness;
-					}
-					else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
-					{
-						SSSType = SSS_TYPE_DIFFUSION;	//  SSS_TYPE_DIFFUSION_PROFILE will be selected in InternalGetSubstrateSlabBSDF based on SSSProfileID and SSSMFPScale.
-						SSSMFP = 0;
-						SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer.CustomData.x);
-						SSSMFPScale = GBuffer.CustomData.a;
-						SSSPhaseAnisotropy = 0.93f;
-					}
-					else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE)
-					{
-						SSSType = SSS_TYPE_WRAP;
-						{
-							// See SubstrateGetBSDFSubSurfaceColor
-							float3 Extinction = TransmittanceToExtinction(ExtractSubsurfaceColor(GBuffer), SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
-							SSSMFP = (1.0f / max(SUBSTRATE_EPSILON, Extinction));
-						}
-						SSSPhaseAnisotropy = GBuffer.CustomData.a;		// TODO test, should be one minus opacity
-						SSSMFPScale = 1.0f;
-					}
-					else if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
-					{
-						SSSType = SSS_TYPE_TWO_SIDED_WRAP;
-						{
-							// See SubstrateGetBSDFSubSurfaceColor
-							float3 Extinction = TransmittanceToExtinction(ExtractSubsurfaceColor(GBuffer), SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
-							SSSMFP = (1.0f / max(SUBSTRATE_EPSILON, Extinction));
-						}
-						SSSPhaseAnisotropy = GBuffer.CustomData.a;		// TODO test, should be one minus opacity
-						SSSMFPScale = 1.0f;
-					}
-					else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
-					{
-					#if SUBSTRATE_FASTPATH==0 && CLEAR_COAT_BOTTOM_NORMAL 
-						ClearCoatUseSecondNormal = 1.0f;
-						const float2 oct1 = ((float2(GBuffer.CustomData.a, GBuffer.CustomData.z) * 4) - (512.0 / 255.0)) + UnitVectorToOctahedron(GBuffer.WorldNormal);
-						ClearCoatBottomNormal = OctahedronToUnitVector(oct1);
-					#endif
-
-						SecondRoughnessWeight = GBuffer.CustomData.x;
-						SecondRoughness = GBuffer.CustomData.y;
-						SecondRoughnessAsSimpleClearCoat = (SecondRoughnessWeight > 0.0f || any(GBuffer.WorldNormal != ClearCoatBottomNormal)) ? 1.0f : 0.0f;
-					}
-
-					BSDF = InternalGetSubstrateSlabBSDF(
-						Footprint,
-						GBuffer.WorldNormal,
-						DiffuseAlbedo, F0, F90,
-						GBuffer.Roughness, GBuffer.Anisotropy,
-						SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
-						Emissive,
-						SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
-						ClearCoatUseSecondNormal, ClearCoatBottomNormal,
-						FuzzAmount, FuzzColor, FuzzRoughness,
-						GlintValue, GlintUV, GlintUVdx, GlintUVdy,
-						SpecularProfileId,
-						ThicknessCm,
-						bIsThinSurface,
-						bIsAtTheBottomOfTopology,
-						SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;
-				}
-
-				BSDF.Coverage = 1;
-				BSDF.Emissive = 0;
-				BSDF.ThicknessCm = SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM;
-				BSDF.TmpMFP = SSSMFP;
-				BSDF.TopLayerDataWeight = 1;
-
-				BSDF.OperatorIndex = 0;
-				BSDF.LuminanceWeightV = 1.0f;
-				BSDF.CoverageAboveAlongN = 0.0f;
-				BSDF.TransmittanceAboveAlongN = 1.0f;
-				BSDF.bIsBottom = true;
-				BSDF.bIsTop = true;
-			}
+			FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
 
 		#endif
 
@@ -501,9 +344,9 @@ void DeferredLightPixelMain(
 				SubstrateAddressing,
 				SubstratePixelHeader
 			#else
-				BSDF,
-				BSDFTangentBasis,
-				BSDFAO
+				GBufferBSDF.BSDF,
+				GBufferBSDF.BSDFTangentBasis,
+				GBufferBSDF.BSDFAO
 			#endif
 			);
 

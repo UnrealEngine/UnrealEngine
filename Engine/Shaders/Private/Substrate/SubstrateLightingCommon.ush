@@ -203,7 +203,7 @@ float3 GetEnvSpecularLighting(
 
 void SubstrateEnvLightingCommon(
 	in FSubstrateEnvLightResult SubstrateEnvLight,
-	in FSubstratePixelHeader SubstratePixelHeader,
+	in FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion,
 	in FSubstrateBSDFContext SubstrateBSDFContext,
 	in FSubstrateBSDF BSDF,
 	in float3 BentNormal,
@@ -218,7 +218,6 @@ void SubstrateEnvLightingCommon(
 	inout float3 DiffuseLighting,
 	inout float3 SpecularLighting)
 {
-	FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(SubstratePixelHeader);
 
 	// Diffuse component
 	DiffuseLighting = 0;
@@ -292,7 +291,7 @@ void SubstrateEnvLightingCommon(
 	#endif
 
 		float RoughnessSquared = SubstrateEnvLight.SpecularSafeRoughness * SubstrateEnvLight.SpecularSafeRoughness;
-		float SpecularOcclusion = IndirectSpecularOcclusion * GetSpecularOcclusion(SubstrateBSDFContext.SatNoV, RoughnessSquared, CombinedScreenAndMaterialAO);
+		float SpecularOcclusion = GetSpecularOcclusion(SubstrateBSDFContext.SatNoV, RoughnessSquared, CombinedScreenAndMaterialAO); // Do not mul with IndirectSpecularOcclusion here otherwise BentNormalAO will be applied twice.
 
 		// When using bHazeAsSimpleClearCoat, the main specular lobe represents the bottom layer's specular, on which 
 		// the TopLayerSpecularContribution (i.e. SSR) shouldn't be applied to

@@ -1917,6 +1917,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 				SubstrateEnvLightResult.SpecularSafeRoughness	= SafeRoughness;
 				SubstrateEnvLightResult.SpecularColor			= F0;
 			}
+			SubstrateEnvLightResult.SSRSpecularWeight = SubstrateEnvLightResult.SpecularWeight;
 
 			break;
 		}
