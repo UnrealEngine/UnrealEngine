@@ -101,6 +101,9 @@ public:
 	*/
 	static FPlatformInputSupportOverrideDelegate& GetOnPlatformInputSupportOverride() { return OnPlatformInputSupportOverride; }
 
+	/** Returns true if the input method changed in the last thrashing window. See UCommonInputSettings::GetInputMethodThrashingWindowInSeconds */
+	UE_API bool HadAnyChangeOfInputMethodInTheLastThrashingWindow() const;
+
 protected:
 	UE_API virtual TSharedPtr<FCommonInputPreprocessor> MakeInputProcessor();
 

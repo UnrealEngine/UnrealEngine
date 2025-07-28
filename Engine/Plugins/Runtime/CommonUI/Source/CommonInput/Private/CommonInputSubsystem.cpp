@@ -164,6 +164,13 @@ bool UCommonInputSubsystem::IsInputMethodActive(ECommonInputType InputMethod) co
 	return GetCurrentInputType() == InputMethod;
 }
 
+bool UCommonInputSubsystem::HadAnyChangeOfInputMethodInTheLastThrashingWindow() const
+{
+	const UCommonInputSettings& InputSettings = ICommonInputModule::GetSettings();
+	const double ChangeDelta = (FPlatformTime::Seconds() - LastInputMethodChangeTime);
+	return ChangeDelta < InputSettings.GetInputMethodThrashingWindowInSeconds();
+}
+
 TSharedPtr<FCommonInputPreprocessor> UCommonInputSubsystem::MakeInputProcessor()
 {
 	return MakeShared<FCommonInputPreprocessor>(*this);
@@ -227,8 +234,7 @@ bool UCommonInputSubsystem::CheckForInputMethodThrashing(ECommonInputType NewInp
 			return false;
 		}
 
-		const double ChangeDelta = (Now - LastInputMethodChangeTime);
-		if (ChangeDelta < InputSettings.GetInputMethodThrashingWindowInSeconds())
+		if (HadAnyChangeOfInputMethodInTheLastThrashingWindow())
 		{
 			NumberOfInputMethodChangesRecently++;
 			if (NumberOfInputMethodChangesRecently > InputSettings.GetInputMethodThrashingLimit())
