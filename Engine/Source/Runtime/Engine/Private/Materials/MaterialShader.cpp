@@ -2140,7 +2140,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 			{
 				FCacheGetRequest Request;
 				Request.Name = GetMaterialShaderMapName(Material->GetFullPath(), ShaderMapId, InPlatform);
-				Request.Key = GetMaterialShaderMapKey(Result->DataKey);
+				Request.Key = CacheKey;
 				Result->Material = Material;
 				Result->Platform = InPlatform;
 
