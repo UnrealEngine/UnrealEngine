@@ -1076,7 +1076,7 @@ bool FPluginUtils::UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plug
 
 		for (const TSharedRef<IPlugin>& Plugin : Plugins)
 		{
-			if (Plugin->IsEnabled())
+			if (Plugin->IsMounted())
 			{
 				bPluginUnmounted = true;
 
@@ -1136,7 +1136,10 @@ bool FPluginUtils::UnloadPluginsAssets(const TConstArrayView<TSharedRef<IPlugin>
 	PluginNames.Reserve(Plugins.Num());
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
-		PluginNames.Add(Plugin->GetName());
+		if (Plugin->IsMounted())
+		{
+			PluginNames.Add(Plugin->GetName());
+		}
 	}
 
 	return UnloadPluginsAssets(PluginNames, OutFailReason);
