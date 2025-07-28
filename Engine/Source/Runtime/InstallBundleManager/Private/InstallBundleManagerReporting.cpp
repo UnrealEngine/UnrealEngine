@@ -412,6 +412,7 @@ void FInstallManagerBundleReportCache::Load(FInstallManagerBundleReportCacheDone
 					UE_LOG(LogInstallBundleManager, Display, TEXT("Reading InstallManagerBundleReportCache: %s"), *ReportFilename);
 					const bool bSuccess = NewReport->FromJson(JSONStringOnDisk);
 					ensureAlwaysMsgf(bSuccess, TEXT("Invalid JSON found while parsing InstallManagerBundleReportCache: %s"), *ReportFilename);
+					++NewReport->LoadedCount;
 				}
 				else
 				{
