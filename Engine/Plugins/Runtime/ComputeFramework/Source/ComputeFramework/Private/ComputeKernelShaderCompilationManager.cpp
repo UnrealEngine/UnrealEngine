@@ -96,7 +96,7 @@ void FComputeKernelShaderCompilationManager::ProcessAsyncResults()
 		if (Results.FinishedJobs.Num() == Results.NumJobsQueued)
 		{
 			PendingFinalizeComputeKernelShaderMaps.Add(It.Key(), FComputeKernelShaderMapCompileResults(Results));
-			It.RemoveCurrent();
+			ComputeKernelShaderMapJobs.Remove(It.Key());
 		}
 	}
 
@@ -363,7 +363,7 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 				// Cleanup shader jobs and compile tracking structures
 				ResultArray.Empty();
-				ProcessIt.RemoveCurrent();
+				CompiledShaderMaps.Remove(ShaderMap->GetCompilingId());
 			}
 
 			if (TimeBudget < 0)

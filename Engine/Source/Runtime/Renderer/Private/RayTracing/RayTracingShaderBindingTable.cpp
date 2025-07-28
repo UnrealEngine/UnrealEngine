@@ -477,8 +477,8 @@ void FRayTracingShaderBindingTable::FreeStaticRange(const FRayTracingSBTAllocati
 			StaticRangeAllocator.Free(RefAllocation->Allocation->BaseRecordIndex, RefAllocation->Allocation->NumRecords);
 			AllocatedStaticSegmentCount -= (RefAllocation->Allocation->NumRecords / NumShaderSlotsPerGeometrySegment);
 		
-			PersistentAllocationsToClear.Add(RefAllocation->Allocation);
 			TrackedAllocationMap.Remove(Key);
+			PersistentAllocationsToClear.Add(RefAllocation->Allocation);
 		}
 	}
 	else

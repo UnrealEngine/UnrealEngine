@@ -196,25 +196,19 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 		for (TMap< FWeakObjectPtr, TMap<FName, FString> >::TIterator ObjectIt(ObjectMetaDataMap); ObjectIt; ++ObjectIt)
 		{
 			TMap<FName, FString>& CurrentMap = ObjectIt.Value();
-
-			TArray<TPair<FName, FString>, TInlineAllocator<32>> RemappedKeys;
-
 			for (TMap<FName, FString>::TIterator PairIt(CurrentMap); PairIt; ++PairIt)
 			{
-				const FName OldKey = PairIt->Key;
+				const FName OldKey = PairIt.Key();
 				const FName NewKey = KeyRedirectMap.FindRef(OldKey);
 				if (NewKey != NAME_None)
 				{
-					RemappedKeys.Add( { NewKey, MoveTemp(PairIt->Value) });
+					const FString Value = PairIt.Value();
+
 					PairIt.RemoveCurrent();
+					CurrentMap.Add(NewKey, Value);
 
 					UE_LOG(LogMetaData, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on object '%s'."), *OldKey.ToString(), *NewKey.ToString(), *ObjectIt.Key().Get()->GetPathName());
 				}
-			}
-
-			for (const TPair<FName, FString>& RemappedKey : RemappedKeys)
-			{
-				CurrentMap.Emplace(RemappedKey.Key, RemappedKey.Value);
 			}
 		}
 

@@ -272,10 +272,6 @@ private:
 	TSet<FString> PropertyGenerationAllowListPaths;
 	/** Nodes that require ticking */
 	TSet<FDetailTreeNode*> TickableNodes;
-	/** Nodes to add to being ticked, only used while iterating */
-	TSet<FDetailTreeNode*> TickableNodesToAdd;
-	/** Nodes to remove from being ticked, only used while iterating */
-	TSet<FDetailTreeNode*> TickableNodesToRemove;
 	/** Current filter applied to the view */
 	FDetailFilter CurrentFilter;
 	/** All RootTreeNodes */
@@ -294,8 +290,6 @@ private:
 	UStruct* CurrentCustomizationClass;
 	/** True if the layout is for an external root property node and not in the main set of objects the details panel is observing */
 	bool bLayoutForExternalRoot;
-	/** True if the layout is for an external root property node and not in the main set of objects the details panel is observing */
-	bool bIsIteratingTickableNodes = false;
 	/** A delegate which is called whenever a node owned by this layout builder has it's visibility forcibly changed. */
 	FSimpleMulticastDelegate OnNodeVisibilityChanged;
 

@@ -4,10 +4,9 @@
 
 FMessageLogModel::~FMessageLogModel()
 {
-	if (!NameToModelMap.IsEmpty())
+	for( auto It = NameToModelMap.CreateIterator(); It; ++It )
 	{
-		NameToModelMap.Empty();
-		Notify();
+		UnregisterLogListingModel( It.Key() );
 	}
 }
 

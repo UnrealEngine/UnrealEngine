@@ -7,9 +7,14 @@ namespace UE::PixelStreaming
 {
 	FAudioSink::~FAudioSink()
 	{
-		for (IPixelStreamingAudioConsumer* AudioConsumer : AudioConsumers)
+		for (auto Iter = AudioConsumers.CreateIterator(); Iter; ++Iter)
 		{
-			AudioConsumer->OnConsumerRemoved();
+			IPixelStreamingAudioConsumer* AudioConsumer = Iter.ElementIt->Value;
+			Iter.RemoveCurrent();
+			if (AudioConsumer != nullptr)
+			{
+				AudioConsumer->OnConsumerRemoved();
+			}
 		}
 	}
 
@@ -47,8 +52,9 @@ namespace UE::PixelStreaming
 
 	void FAudioSink::RemoveAudioConsumer(IPixelStreamingAudioConsumer* AudioConsumer)
 	{
-		if (AudioConsumers.Remove(AudioConsumer) > 0)
+		if (AudioConsumers.Contains(AudioConsumer))
 		{
+			AudioConsumers.Remove(AudioConsumer);
 			AudioConsumer->OnConsumerRemoved();
 		}
 	}

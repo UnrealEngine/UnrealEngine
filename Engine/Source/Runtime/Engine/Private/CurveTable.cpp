@@ -619,11 +619,15 @@ void UCurveTable::RenameRow(FName& CurveName, FName& NewCurveName)
 
 void UCurveTable::DeleteRow(FName& CurveName)
 {
-	FRealCurve* CurveToDelete = nullptr;
-	if (RowMap.RemoveAndCopyValue(CurveName, CurveToDelete))
+	if (RowMap.Contains(CurveName))
 	{
-		delete CurveToDelete;
-	}
+		FRealCurve** Curve = RowMap.Find(CurveName);
+		RowMap.Remove(CurveName);
+		if (Curve != nullptr && *Curve != nullptr)
+		{
+			delete *Curve;
+		}
+	}	
 }
 
 /** */

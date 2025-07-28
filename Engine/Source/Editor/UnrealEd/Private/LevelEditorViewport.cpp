@@ -4798,7 +4798,7 @@ void FLevelEditorViewportClient::UpdateHoveredObjects( const TSet<FViewportHover
 				{
 					// Remove hover effect from object that no longer needs it
 					RemoveHoverEffect( OldHoverTarget );
-					It.RemoveCurrent();
+					HoveredObjects.Remove( OldHoverTarget );
 
 					bAnyHoverChanges = true;
 				}

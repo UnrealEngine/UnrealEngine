@@ -459,10 +459,9 @@ void UAssetEditorSubsystem::NotifyEditorClosed(IAssetEditorInstance* InInstance)
 bool UAssetEditorSubsystem::CloseAllAssetEditors()
 {
 	bool bAllEditorsClosed = true;
-	TArray<IAssetEditorInstance*> OpenedEditorInstances;
-	OpenedEditors.GetKeys(OpenedEditorInstances);
-	for (IAssetEditorInstance* Editor : OpenedEditorInstances) // operate on copy since closing will remove from map
+	for (TMultiMap<IAssetEditorInstance*, FAssetEntry>::TIterator It(OpenedEditors); It; ++It)
 	{
+		IAssetEditorInstance* Editor = It.Key();
 		if (Editor != nullptr)
 		{
 			if (!Editor->CloseWindow(EAssetEditorCloseReason::CloseAllAssetEditors))

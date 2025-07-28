@@ -199,7 +199,7 @@ void FCameraShakePreviewerModule::OnLevelViewportClientListChanged()
 	{
 		if (!LevelViewportClients.Contains(It.Key()))
 		{
-			It.RemoveCurrent();
+			ViewportInfos.Remove(It.Key());
 		}
 	}
 	// Add recently added viewports that we don't know about yet.
