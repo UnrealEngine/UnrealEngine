@@ -422,7 +422,7 @@ ODTParams init_ODTParams(
         XYZ_w_limit,
 
         // Output
-        LIMIT_RGB_TO_XYZ,
+        OUTPUT_RGB_TO_XYZ,
         OUTPUT_XYZ_TO_RGB,
         XYZ_w_output,
 
