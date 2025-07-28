@@ -136,6 +136,8 @@ void Main(
 #endif
 
 #if TRANSLUCENCY_PERVERTEX_LIGHTING_VOLUME
+	float4 VolumeLighting;
+	float3 InterpolatedLighting = 0;
 
 	float3 InnerVolumeUVs;
 	float3 OuterVolumeUVs;
@@ -155,51 +157,31 @@ void Main(
 		Output.BasePassInterpolants.AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor).xyz;
 
 	#endif
-
 #elif TRANSLUCENCY_PERVERTEX_FORWARD_SHADING
 
-	float3 InnerVolumeUVs;
-	float3 OuterVolumeUVs;
-	float FinalLerpFactor;
+	float4 VertexLightingClipSpacePosition = mul(float4(WorldPositionForVertexLightingTranslated, 1), ResolvedView.TranslatedWorldToClip);
+	float2 SvPosition = (VertexLightingClipSpacePosition.xy / VertexLightingClipSpacePosition.w * float2(.5f, -.5f) + .5f) * ResolvedView.ViewSizeAndInvSize.xy;
+	uint GridIndex = ComputeLightGridCellIndex((uint2)(SvPosition* View.LightProbeSizeRatioAndInvSizeRatio.zw - ResolvedView.ViewRectMin.xy), VertexLightingClipSpacePosition.w, EyeIndex);
 
-	//@todo - get from VF
-	float3 LightingPositionOffset = 0;
-	ComputeVolumeUVs(WorldPositionForVertexLightingTranslated, LightingPositionOffset, InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+	float DirectionalLightCloudShadow = 1.0f;
+	#if SUPPORT_CLOUD_SHADOW_ON_FORWARD_LIT_TRANSLUCENT
+		float OutOpticalDepth = 0.0f;
+		if (TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapStrength > 0.0f)
+		{
+			DirectionalLightCloudShadow = lerp(
+				1.0f,
+				GetCloudVolumetricShadow(
+					WorldPositionForVertexLightingTranslated,
+					TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapTranslatedWorldToLightClipMatrix,
+					TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapFarDepthKm,
+					TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapTexture,
+					TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapSampler,
+					OutOpticalDepth),
+				TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapStrength);
+		}
+	#endif
 
-	if (TranslucencyLightingForwardUsingVolume)
-	{
-		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
-
-		Output.BasePassInterpolants.VertexDiffuseLighting = GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, VertexParameters.TangentToWorld[2], GetMaterialTranslucencyDirectionalLightingIntensity()).rgb;
-	}
-	else
-	{
-		float4 VertexLightingClipSpacePosition = mul(float4(WorldPositionForVertexLightingTranslated, 1), ResolvedView.TranslatedWorldToClip);
-		float2 SvPosition = (VertexLightingClipSpacePosition.xy / VertexLightingClipSpacePosition.w * float2(.5f, -.5f) + .5f) * ResolvedView.ViewSizeAndInvSize.xy;
-		uint GridIndex = ComputeLightGridCellIndex((uint2)(SvPosition* View.LightProbeSizeRatioAndInvSizeRatio.zw - ResolvedView.ViewRectMin.xy), VertexLightingClipSpacePosition.w, EyeIndex);
-
-		float DirectionalLightCloudShadow = 1.0f;
-		#if SUPPORT_CLOUD_SHADOW_ON_FORWARD_LIT_TRANSLUCENT
-			float OutOpticalDepth = 0.0f;
-			if (TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapStrength > 0.0f)
-			{
-				DirectionalLightCloudShadow = lerp(
-					1.0f,
-					GetCloudVolumetricShadow(
-						WorldPositionForVertexLightingTranslated,
-						TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapTranslatedWorldToLightClipMatrix,
-						TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapFarDepthKm,
-						TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapTexture,
-						TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapSampler,
-						OutOpticalDepth),
-					TranslucentBasePass.ForwardDirLightCloudShadow.CloudShadowmapStrength);
-			}
-		#endif
-
-		Output.BasePassInterpolants.VertexDiffuseLighting = GetForwardDirectLightingForVertexLighting(GridIndex, WorldPositionForVertexLightingTranslated, Output.Position.w, VertexParameters.TangentToWorld[2], EyeIndex, DirectionalLightCloudShadow);
-	}
+	Output.BasePassInterpolants.VertexDiffuseLighting = GetForwardDirectLightingForVertexLighting(GridIndex, WorldPositionForVertexLightingTranslated, Output.Position.w, VertexParameters.TangentToWorld[2], EyeIndex, DirectionalLightCloudShadow);
 
 #elif NEEDS_BASEPASS_CLOUD_SHADOW_INTERPOLATOR
 

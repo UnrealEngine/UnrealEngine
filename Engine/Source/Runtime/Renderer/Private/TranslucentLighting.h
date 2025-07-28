@@ -54,7 +54,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyLightingVolumeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalOuter)
 	SHADER_PARAMETER_SAMPLER(SamplerState, TranslucencyLightingVolumeSampler)
 	SHADER_PARAMETER(float, TranslucencyLightingRandomPositionOffsetRadius)
-	SHADER_PARAMETER(float, TranslucencyLightingForwardUsingVolume)
 END_SHADER_PARAMETER_STRUCT()
 
 /** Utility for batching together multiple lighting injections */

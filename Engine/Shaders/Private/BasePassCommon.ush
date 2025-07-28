@@ -122,7 +122,6 @@ struct FSharedBasePassInterpolants
 #define TranslucencyLightingVolumeSampler TranslucentBasePass.TranslucencyLightingVolumeSampler
 
 #define TranslucencyLightingRandomPositionOffsetRadius TranslucentBasePass.TranslucencyLightingRandomPositionOffsetRadius
-#define TranslucencyLightingForwardUsingVolume TranslucentBasePass.TranslucencyLightingForwardUsingVolume
 
 #include "TranslucencyVolumeCommon.ush"
 
