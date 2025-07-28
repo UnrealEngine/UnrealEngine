@@ -219,6 +219,9 @@ private:
 	/** Whether this user is currently drawing the cursor onscreen each frame */
 	bool bCanDrawCursor = true;
 
+	/** Whether we need to call QueryCursor because bCanDrawCursor was enabled */
+	bool bNeedQueryForVisibleCursor = true;
+
 	/** The OS or actions taken by the user may require we refresh the current state of the cursor. */
 	bool bQueryCursorRequested = false;
 

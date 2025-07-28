@@ -384,10 +384,15 @@ void FSlateUser::SetCursorVisibility(bool bDrawCursor)
 	
 	if (bCanDrawCursor)
 	{
-		RequestCursorQuery();
+		if (bNeedQueryForVisibleCursor)
+		{
+			RequestCursorQuery();
+			bNeedQueryForVisibleCursor = false;
+		}
 	}
 	else
 	{
+		bNeedQueryForVisibleCursor = true;
 		ProcessCursorReply(FCursorReply::Cursor(EMouseCursor::None));
 	}
 }
