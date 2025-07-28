@@ -148,6 +148,15 @@ public:
 		UReplicationSystem* IrisRepSystem = nullptr;
 		UObjectReplicationBridge* IrisRepBridge = nullptr;
 #endif
+
+		bool IsValid() const
+		{
+			return World && NetDriver
+#if UE_WITH_IRIS
+				&& IrisRepSystem && IrisRepBridge
+#endif
+				;
+		}
 	};
 
 public:
