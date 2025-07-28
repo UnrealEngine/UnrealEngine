@@ -555,6 +555,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	FGfxPipelineDesc* LastDynamicStateUpdate = CommandBuffer.LastDynamicStateUpdate;
 	const FGfxPipelineDesc& NewDynamicState = CurrentPipeline->Desc;
 	const bool bHasMeshShader = (CurrentPipeline->GetVulkanShader(SF_Mesh) != nullptr);
+	const bool bHasGeometryShader = (CurrentPipeline->GetVulkanShader(SF_Geometry) != nullptr);
 
 	// Bunch of macros to make dynamic state comparions below easier to read
 #define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
@@ -772,6 +773,12 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 				LastDynamicStateUpdate->VertexBindings = NewDynamicState.VertexBindings;
 				bDirtyDynamicVertexInput = false;
 			}
+		}
+
+		// Pipelines with mesh or geometry shaders invalidate the dynamic state
+		if (bHasMeshShader || bHasGeometryShader)
+		{
+			bDirtyDynamicVertexInput = true;
 		}
 	}
 
