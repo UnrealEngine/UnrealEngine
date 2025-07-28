@@ -595,11 +595,18 @@ void UActorComponent::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	UEngineElementsLibrary::CreateEditorComponentElement(this);
-	using namespace UE::Editor::DataStorage;
-	if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	if (IsInGameThread())
 	{
-		Storage->AddCompatibleObject(this);
+		UEngineElementsLibrary::CreateEditorComponentElement(this);
+		using namespace UE::Editor::DataStorage;
+		if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+		{
+			Storage->AddCompatibleObject(this);
+		}
+	}
+	else
+	{
+		check(IsInAsyncLoadingThread());
 	}
 #endif	// WITH_EDITOR
 

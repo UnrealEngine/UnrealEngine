@@ -182,9 +182,10 @@ private:
 		int32 Num() const;
 		
 		void ForEachAddress(const TFunctionRef<void(AddressType&)>& Callback);
+		// Processes the entries and return the entries remaining in the list. They will be at the back of the list
+		// Once this returns, the list will contain only entries that were not processed
 		void ProcessEntries(UE::Editor::DataStorage::ICoreProvider& Storage, UEditorDataStorageCompatibility& Compatibility,
 			const TFunctionRef<void(UE::Editor::DataStorage::RowHandle, const AddressType&)>& SetupRowCallback);
-		void Reset();
 	};
 
 	UE::Editor::DataStorage::CompatibilityCommandBuffer QueuedCommands;

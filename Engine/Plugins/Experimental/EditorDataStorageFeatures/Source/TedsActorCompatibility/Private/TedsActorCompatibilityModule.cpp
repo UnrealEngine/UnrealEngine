@@ -76,7 +76,6 @@ namespace UE::Editor::DataStorage
 
 				// 1. For actors that need syncing, add any components they have to the compatibility layer
 				// This solves a lot of issues around trying to intercept all the places components are added and removed
-				// In a perfect world, this may not be required
 				struct FRegisterActorComponentsWithCompatibility
 				{
 					TWeakObjectPtr<AActor> WkActor;
@@ -149,12 +148,9 @@ namespace UE::Editor::DataStorage
 						{
 							if (UActorComponent* ActorComponent = Cast<UActorComponent>(ObjectColumn.Object.Get()))
 							{
-								// Confusingly, an ActorComponent could indicate that it has an owner while its
-								// owner does not consider it owned.
-								// Defer to the owner's source of truth for this
 								const AActor* OwnerActor = ActorComponent->GetOwner();
 								RowHandle ActorRow;
-								if (OwnerActor && OwnerActor->GetComponents().Contains(ActorComponent))
+								if (OwnerActor)
 								{
 									ActorRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(static_cast<const UObject*>(OwnerActor)));
 								}

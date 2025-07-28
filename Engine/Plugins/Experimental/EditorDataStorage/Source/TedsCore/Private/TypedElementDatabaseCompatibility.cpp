@@ -61,6 +61,36 @@ namespace UE::Editor::DataStorage::Private
 			"1 - summarize number of nops\n"
 			"2 - include nops"));
 
+	enum class EAsyncUObjectLoadStrategy : int32
+	{
+		// assert if object that is being asynchronously loaded is added
+		// This strategy will cause assertions to occur with -asyncloadingthread enabled
+		// as UObjects are added from the GameThread but are set with the AsyncLoading flags
+		// indicating that the object is not supposed to be visible for use
+		// Strategy has been provided to make it possible to better understand these situations
+		Assert = 0,
+		// defer registration of async loaded objects into TEDS
+		// This strategy will check UObjects for the presence of the AsyncLoading flags
+		// and will only make the UObject visible to TEDS if these flags are not present.
+		// Registration will be attempted at the next Compatibility tick
+		DeferRegistration = 1,
+		END
+	};
+	
+	int AsyncLoadedUObjectStrategy = 1;
+	FAutoConsoleVariableRef CVarAsyncLoadedObjectStrategy(
+		TEXT("TEDS.Feature.AsyncLoadedUObjectStrategy"),
+		AsyncLoadedUObjectStrategy,
+		TEXT("Strategy used to handle asynchronously loaded objects.\n"
+			 "0 - assert if object that is being asynchronously loaded is added\n"
+			 "1 - defer registration of async loaded objects into TEDS\n"));
+
+	static EAsyncUObjectLoadStrategy GetAsyncLoadStrategy()
+	{
+		checkf(AsyncLoadedUObjectStrategy >= 0 && AsyncLoadedUObjectStrategy < static_cast<int32>(EAsyncUObjectLoadStrategy::END), TEXT("Invalid value for TEDS.Feature.AsyncLoadedUObjectStrategy [%d]"), AsyncLoadedUObjectStrategy);
+		return static_cast<EAsyncUObjectLoadStrategy>(AsyncLoadedUObjectStrategy);
+	}
+
 	static const FName IntegrateWithGCName(TEXT("IntegrateWithGC"));
 	static const FName CompatibilityUsesCommandBufferExtensionName(TEXT("CompatiblityUsesCommandBuffer"));
 } // namespace UE::Editor::DataStorage::Private
@@ -427,6 +457,15 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 	RowHandle Result = FindRowWithCompatibleObjectExplicit(Object);
 	if (!Storage->IsRowAvailable(Result))
 	{
+		if (Private::GetAsyncLoadStrategy() == Private::EAsyncUObjectLoadStrategy::Assert)
+		{
+			EInternalObjectFlags Flags = Object->GetInternalFlags();
+			ensureMsgf(
+				!(Flags & EInternalObjectFlags_AsyncLoading),
+				TEXT("Cannot add object that is being asynchronously loaded to TEDS"));
+			return InvalidRowHandle;
+		}
+		
 		Result = Storage->ReserveRow();
 		Storage->MapRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object), Result);
 		if (Private::bUseCommandBuffer)
@@ -725,6 +764,15 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 		if constexpr (std::is_same_v<AddressType, TWeakObjectPtr<UObject>>)
 		{
 			bIsValid = bIsValid && It->Address.IsValid();
+			if (bIsValid && Private::GetAsyncLoadStrategy() == Private::EAsyncUObjectLoadStrategy::Assert)
+			{
+				// Technically should never ensure due to this check being made when objects are added to the list
+				// but left here for completeness
+				ensureMsgf(
+					!It->Address->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading),
+					TEXT("UObject that is currently being asynchronously loaded has been queued to be registered with TEDS. Cannot process this entry"));
+				bIsValid = false;
+			}
 		}
 		else if constexpr (std::is_same_v<AddressType, ExternalObjectRegistration>)
 		{
@@ -750,12 +798,39 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 		{
 			if constexpr (std::is_same_v<AddressType, TWeakObjectPtr<UObject>>)
 			{
-				Entry.Table = Compatibility.FindBestMatchingTable(Entry.Address->GetClass());
-				checkf(Entry.Table != InvalidTableHandle, 
-					TEXT("The data storage could not find any matching tables for object of type '%s'. "
-					"This can mean that the object doesn't derive from UObject or that a table for UObject is no longer registered."), 
-					*Entry.Address->GetClass()->GetFName().ToString());
-
+				switch (Private::GetAsyncLoadStrategy())
+				{
+					case Private::EAsyncUObjectLoadStrategy::Assert:
+					{
+						Entry.Table = Compatibility.FindBestMatchingTable(Entry.Address->GetClass());
+						checkf(Entry.Table != InvalidTableHandle, 
+							TEXT("The data storage could not find any matching tables for object of type '%s'. "
+							"This can mean that the object doesn't derive from UObject or that a table for UObject is no longer registered."), 
+							*Entry.Address->GetClass()->GetFName().ToString());
+						break;
+					}
+					case Private::EAsyncUObjectLoadStrategy::DeferRegistration:
+					{
+						if (Entry.Address->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+						{
+							// Do nothing, we will check the entry again next frame
+							Entry.Table = InvalidTableHandle;
+						}
+						else
+						{
+							Entry.Table = Compatibility.FindBestMatchingTable(Entry.Address->GetClass());
+							checkf(Entry.Table != InvalidTableHandle, 
+								TEXT("The data storage could not find any matching tables for object of type '%s'. "
+								"This can mean that the object doesn't derive from UObject or that a table for UObject is no longer registered."), 
+								*Entry.Address->GetClass()->GetFName().ToString());
+						}
+						break;
+					}
+					default:
+					{
+						checkf(false, TEXT("Unhandled async uobject load strategy"));
+					}
+				}
 			}
 			else if constexpr (std::is_same_v<AddressType, ExternalObjectRegistration>)
 			{
@@ -791,12 +866,27 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 		FEntry* End = Current + Entries.Num();
 		
 		FEntry* TableFront = Current;
+
+		// It is expected that InvalidTableHandle should always be sorted at the end
+		// This assertion ensures that we catch a change in this behaviour should the constant
+		// be modified. 
+		static_assert(InvalidTableHandle == TNumericLimits<TableHandle>::Max()); 
+		if (Entries[0].Table == InvalidTableHandle)
+		{
+			return;
+		}
 		TableHandle CurrentTable = Entries[0].Table;
+
+		Compatibility.RowScratchBuffer.Reset();
 		
 		for (; Current != End; ++Current)
 		{
 			if (Current->Table != CurrentTable)
 			{
+				if (CurrentTable == InvalidTableHandle)
+				{
+					break;
+				}
 				StorageInterface.BatchAddRow(CurrentTable, Compatibility.RowScratchBuffer,
 					[&SetupRowCallback, &TableFront](RowHandle Row)
 					{
@@ -809,21 +899,34 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessE
 			}
 			Compatibility.RowScratchBuffer.Add(Current->Row);
 		}
-		StorageInterface.BatchAddRow(CurrentTable, Compatibility.RowScratchBuffer,
-			[&SetupRowCallback, &TableFront](RowHandle Row)
+		if (CurrentTable != InvalidTableHandle)
+		{
+			StorageInterface.BatchAddRow(CurrentTable, Compatibility.RowScratchBuffer,
+				[&SetupRowCallback, &TableFront](RowHandle Row)
+				{
+					SetupRowCallback(Row, TableFront->Address);
+					++TableFront;
+				});
+			// The last entry was able to be added to TEDS
+			// therefore none remain in the list.
+			Entries.Reset();
+		}
+		else
+		{
+			// There are some objects that couldn't be added this frame
+			// Return how many remain in the list, we will try again next frame
+			const int32 RemainingEntries = static_cast<int32>(End - Current);
+			// Shuffle all the remaining entries to the front of the list and then
+			// truncate the list
+			const int32 ProcessedEntries = Entries.Num() - RemainingEntries;
+			for (int32 Index = 0; Index < RemainingEntries; ++Index)
 			{
-				SetupRowCallback(Row, TableFront->Address);
-				++TableFront;
-			});
+				Entries[Index] = Entries[ProcessedEntries + Index];
+			}
+			Entries.SetNum(RemainingEntries, EAllowShrinking::No);
+		}
 		Compatibility.RowScratchBuffer.Reset();
 	}
-}
-
-template<typename AddressType>
-void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::Reset()
-{
-	// Thread-safe as it's only called from functions that already lock using.
-	Entries.Reset();
 }
 
 void UEditorDataStorageCompatibility::TickPendingCommands()
@@ -897,8 +1000,6 @@ void UEditorDataStorageCompatibility::TickPendingUObjectRegistration()
 				Interface->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 				TriggerOnObjectAdded(Object.Get(), Object->GetClass(), Row);
 			});
-
-		UObjectsPendingRegistration.Reset();
 	}
 }
 
@@ -918,8 +1019,6 @@ void UEditorDataStorageCompatibility::TickPendingExternalObjectRegistration()
 				Interface->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 				TriggerOnObjectAdded(Object.Object, Object.TypeInfo.Get(), Row);
 			});
-
-		ExternalObjectsPendingRegistration.Reset();
 	}
 }
 

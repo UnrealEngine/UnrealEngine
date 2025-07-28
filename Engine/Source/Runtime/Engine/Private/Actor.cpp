@@ -534,19 +534,6 @@ void AActor::ResetOwnedComponents()
 			}
 		}
 	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-#if WITH_EDITOR
-	{
-		using namespace UE::Editor::DataStorage;
-		if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			for (UActorComponent* Component : OwnedComponents)
-			{
-				Storage->AddCompatibleObject(const_cast<UActorComponent*>(Component));
-			}
-		}
-	}
-#endif
 }
 
 void AActor::PostInitProperties()
@@ -3812,7 +3799,6 @@ void AActor::AddOwnedComponent(UActorComponent* Component)
 
 			AddComponentForReplication(Component);
 		}
-		
 
 		if (Component->IsCreatedByConstructionScript())
 		{
@@ -3847,19 +3833,6 @@ void AActor::RemoveOwnedComponent(UActorComponent* Component)
 		}
 
 		
-#if WITH_EDITOR
-		{
-			using namespace UE::Editor::DataStorage;
-			if (!HasAnyFlags(RF_BeginDestroyed)) // No need to sync if this component is being destroyed
-			{
-				if (ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-				{
-					RowHandle ComponentRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
-					Storage->AddColumns<FTypedElementSyncFromWorldTag>(ComponentRow);
-				}
-			}
-		}
-#endif
 	}
 }
 
