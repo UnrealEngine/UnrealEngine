@@ -681,6 +681,11 @@ static bool BuildIntermediateResources(
 		}
 	}
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	if( Settings.KeepPercentTriangles < 1.0f || Settings.TrimRelativeError > 0.0f )
 	{
 		int32 TargetNumTris = int32((float)Resources.NumInputTriangles * Settings.KeepPercentTriangles);
