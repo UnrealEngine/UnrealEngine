@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/ContainersFwd.h"
 #include "Misc/Attribute.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
@@ -26,6 +26,7 @@ class URCVirtualPropertyBase;
 class URemoteControlPreset;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FRemoteControlEntity;
+struct FRemoteControlProperty;
 struct SRCPanelTreeNode;
 
 struct FRCColumnSizeData
@@ -170,6 +171,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGenerateControllerExtensionsWidgets, FRCC
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddControllerExtensionColumn, TArray<FName>& /*OutColumnNames*/);
 
 /**
+ * Callback for custom resolution of exposed property sources.
+ * Returns true if the property is resolved / dealt with.
+ * When successfully resolving, bound objects can be replaced.
+ */
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRCPropertyResolver, const TSharedRef<FRemoteControlProperty>& /* In Property */, TArray<UObject*>& /* In/Out Bound Objects */, TSharedPtr<FPropertyPath>& /* Out Property Path */)
+
+/**
  * A Remote Control module that allows exposing objects and properties from the editor.
  */
 class IRemoteControlUIModule : public IModuleInterface
@@ -309,6 +317,16 @@ public:
 	 * Unregister a previously registered widget factory.
 	 */
 	virtual void UnregisterWidgetFactoryForType(UScriptStruct* RemoteControlEntityType) = 0;
+
+	/**
+	 * Registers a property source resolution callback.
+	 */
+	virtual void RegisterPropertyResolver(FName InResolverId, const FRCPropertyResolver& InResolver) = 0;
+
+	/**
+	 * Unregisters a property source resolution callback.
+	 */
+	virtual void UnregisterPropertyResolver(FName InResolverId) = 0;
 
 	/** The section of EditorPerProjectUserSettings in which to save filter settings */
 	static const FString SettingsIniSection;

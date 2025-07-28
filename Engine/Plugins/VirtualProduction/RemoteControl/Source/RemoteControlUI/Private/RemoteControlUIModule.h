@@ -73,6 +73,8 @@ public:
 	virtual void HighlightPropertyInDetailsPanel(const FPropertyPath& Path) const override;
 	virtual void SelectObjects(const TArray<UObject*>& Objects) const override;
 	virtual TSharedPtr<SWidget> CreateCustomControllerWidget(URCVirtualPropertyBase* InController, TSharedPtr<IPropertyHandle> InOriginalPropertyHandle) const override;
+	virtual void RegisterPropertyResolver(FName InResolverId, const FRCPropertyResolver& InResolver) override;
+	virtual void UnregisterPropertyResolver(FName InResolverId) override;
 	//~ End IRemoteControlUIModule interface
 
 	void SelectSource(TSharedPtr<FRemoteControlEntity> InEntity);
@@ -264,6 +266,13 @@ private:
 	bool HasChildPropertiesExposed(const FRCExposesPropertyArgs& InPropertyArgs) const;
 
 	void GetAllExposableSubPropertyFromStruct(const FRCExposesPropertyArgs InPropertyArgs, TArray<FRCExposesAllPropertiesArgs>& OutAllProperty) const;
+
+	void RegisterDefaultPropertyResolvers();
+
+	static bool ResolveDisplayClusterConfigurationDataProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects, TSharedPtr<FPropertyPath>& OutPropertyPath);
+
+	TSharedPtr<FPropertyPath> ResolveProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects);
+
 private:
 	/** The custom actions added to the actor context menu. */
 	TSharedPtr<class FRemoteControlPresetActions> RemoteControlPresetActions;
@@ -322,4 +331,7 @@ private:
 	EAssetTypeCategories::Type RemoteControlAssetCategoryBit;
 
 	TArray<TWeakPtr<SRemoteControlPanel>> RegisteredRemoteControlPanels;
+
+	/** List of property sources resolvers. */
+	TMap<FName, FRCPropertyResolver> PropertyResolvers;
 };

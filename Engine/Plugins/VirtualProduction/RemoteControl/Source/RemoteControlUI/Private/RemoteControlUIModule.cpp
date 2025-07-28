@@ -69,6 +69,11 @@ static const FName DetailsTabIdentifiers_LevelEditor[] = {
 
 static const int32 DetailsTabIdentifiers_LevelEditor_Count = 4;
 
+namespace UE::RemoteControlUI::Private
+{
+	static const FLazyName DisplayClusterConfigDataClassName = "DisplayClusterConfigurationData";
+}
+
 FRCExposesPropertyArgs::FRCExposesPropertyArgs()
 	: Id(FGuid::NewGuid())
 {
@@ -281,6 +286,7 @@ void FRemoteControlUIModule::StartupModule()
 	RegisterStructCustomizations();
 	RegisterSettings();
 	RegisterWidgetFactories();
+	RegisterDefaultPropertyResolvers();
 }
 
 void FRemoteControlUIModule::ShutdownModule()
@@ -1226,6 +1232,116 @@ TSharedPtr<SWidget> FRemoteControlUIModule::CreateCustomControllerWidget(URCVirt
 	return CustomControllerWidget;
 }
 
+void FRemoteControlUIModule::RegisterPropertyResolver(FName InResolverId, const FRCPropertyResolver& InResolver)
+{
+	PropertyResolvers.FindOrAdd(InResolverId, InResolver);
+}
+
+void FRemoteControlUIModule::UnregisterPropertyResolver(FName InResolverId)
+{
+	PropertyResolvers.Remove(InResolverId);
+}
+
+void FRemoteControlUIModule::RegisterDefaultPropertyResolvers()
+{
+	using namespace UE::RemoteControlUI::Private;
+
+	PropertyResolvers.Add(
+		DisplayClusterConfigDataClassName,
+		FRCPropertyResolver::CreateStatic(&FRemoteControlUIModule::ResolveDisplayClusterConfigurationDataProperty)
+	);
+}
+
+bool FRemoteControlUIModule::ResolveDisplayClusterConfigurationDataProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects, TSharedPtr<FPropertyPath>& OutPropertyPath)
+{
+	for (auto It = InOutBoundObjects.CreateIterator(); It; ++It)
+	{
+		const UObject* BindingObject = *It;
+
+		AActor* OwnerActor = BindingObject->GetTypedOuter<AActor>();
+
+		if (!OwnerActor)
+		{
+			continue;
+		}
+
+		// --- Special NDisplay handling because of their customization ---
+		// Since display cluster config data is not created as a default subobject, therefore we have no way of retrieving the CurrentConfigData property from the config object itself.
+		using namespace UE::RemoteControlUI::Private;
+
+		if (BindingObject->GetClass()->GetFName() != DisplayClusterConfigDataClassName)
+		{
+			continue;
+		}
+
+		FProperty* Property = OwnerActor->GetClass()->FindPropertyByName("CurrentConfigData");
+
+		if (!Property)
+		{
+			continue;
+		}
+
+		// Append "CurrentConfigData" to the beginning of the path.
+		TSharedRef<FPropertyPath> CurrentPropertyPath = InProperty->FieldPathInfo.ToPropertyPath();
+		OutPropertyPath = FPropertyPath::Create(Property);
+
+		for (int32 Index = 0; Index < CurrentPropertyPath->GetNumProperties(); Index++)
+		{
+			OutPropertyPath->AddProperty(CurrentPropertyPath->GetPropertyInfo(Index));
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+TSharedPtr<FPropertyPath> FRemoteControlUIModule::ResolveProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects)
+{
+	// Resolve it to ensure the property path.
+	InProperty->FieldPathInfo.Resolve(InProperty->GetBoundObject());
+
+	if (!InProperty->FieldPathInfo.IsResolved())
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FPropertyPath> ResolvedPath;
+
+	for (const TPair<FName, FRCPropertyResolver>& ResolverPair : PropertyResolvers)
+	{
+		const bool bIsResolved = ResolverPair.Value.Execute(InProperty, InOutBoundObjects, ResolvedPath);
+
+		if (bIsResolved)
+		{
+			break;
+		}
+	}
+
+	// By default, convert non-actor/actor components to the owning actors.
+	for (auto It = InOutBoundObjects.CreateIterator(); It; ++It)
+	{
+		const UObject* BindingObject = *It;
+
+		AActor* OwnerActor = BindingObject->GetTypedOuter<AActor>();
+
+		if (!OwnerActor)
+		{
+			continue;
+		}
+
+		// When we encounter a non-component object, 
+		if (!BindingObject->IsA<UActorComponent>())
+		{
+			InOutBoundObjects.Add(OwnerActor);
+			It.RemoveCurrent();
+		}
+	}
+
+	// And then return the default path resolution
+	return InProperty->FieldPathInfo.ToPropertyPath();
+}
+
 void FRemoteControlUIModule::SelectSource(TSharedPtr<FRemoteControlEntity> InEntity)
 {
 	const TSharedPtr<FRemoteControlField> RCField = StaticCastSharedPtr<FRemoteControlField>(InEntity);
@@ -1237,51 +1353,15 @@ void FRemoteControlUIModule::SelectSource(TSharedPtr<FRemoteControlEntity> InEnt
 
 	const TSharedPtr<FRemoteControlProperty> RCProp = StaticCastSharedPtr<FRemoteControlProperty>(RCField);
 
-	// Resolve it to get the property path.
-	RCProp->FieldPathInfo.Resolve(RCProp->GetBoundObject());
+	TArray<UObject*> BoundObjects = RCProp->GetBoundObjects();
+	TSharedPtr<FPropertyPath> PropertyPath = ResolveProperty(RCProp.ToSharedRef(), BoundObjects);
 
-	if (!RCProp->FieldPathInfo.IsResolved())
+	SelectObjects(BoundObjects);
+
+	if (!PropertyPath.IsValid())
 	{
 		return;
 	}
-
-	TSharedRef<FPropertyPath> PropertyPath = RCProp->FieldPathInfo.ToPropertyPath();
-	TArray<UObject*> BoundObjects = RCField->GetBoundObjects();
-
-	for (auto It = BoundObjects.CreateIterator(); It; ++It)
-	{
-		if (AActor* OwnerActor = (*It)->GetTypedOuter<AActor>())
-		{
-			const UObject* BindingObject = *It;
-
-			// When we encounter a non-component object, 
-			if (!BindingObject->IsA<UActorComponent>())
-			{
-				BoundObjects.Add(OwnerActor);
-				It.RemoveCurrent();
-			}
-
-			// --- Special NDisplay handling because of their customization ---
-			// Since display cluster config data is not created as a default subobject, therefore we have no way of retrieving the CurrentConfigData property from the config object itself.
-			static FName DisplayClusterConfigDataClassName = "DisplayClusterConfigurationData";
-			if (BindingObject->GetClass()->GetFName() == DisplayClusterConfigDataClassName)
-			{
-				if (FProperty* Property = OwnerActor->GetClass()->FindPropertyByName("CurrentConfigData"))
-				{
-					// Append "CurrentConfigData" to the beginning of the path.
-					TSharedRef<FPropertyPath> NewPropertyPath = FPropertyPath::Create(Property);
-					for (int32 Index = 0; Index < PropertyPath->GetNumProperties(); Index++)
-					{
-						NewPropertyPath->AddProperty(PropertyPath->GetPropertyInfo(Index));
-					}
-
-					PropertyPath = NewPropertyPath;
-				}
-			}
-		}
-	}
-
-	SelectObjects(BoundObjects);
 
 	FTimerHandle Handle;
 	const FTimerDelegate Delegate = FTimerDelegate::CreateLambda(([PropertyPath]()
