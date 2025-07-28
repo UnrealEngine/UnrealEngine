@@ -6961,11 +6961,11 @@ EPropertyKeyedStatus FDetailKeyFrameCacheAndHandler::GetPropertyKeyedStatus(cons
 		{
 			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(Object))
 			{
-				KeyedStatus = Proxy->GetPropertyKeyedStatus(PropertyHandle);
+				KeyedStatus = FMath::Max(KeyedStatus, Proxy->GetPropertyKeyedStatus(PropertyHandle));
 			}
 			else if (UAnimLayer* AnimLayer = (Object->GetTypedOuter<UAnimLayer>()))
 			{
-				KeyedStatus = AnimLayer->GetPropertyKeyedStatus(SequencerPtr, PropertyHandle);
+				KeyedStatus = FMath::Max(KeyedStatus, AnimLayer->GetPropertyKeyedStatus(SequencerPtr, PropertyHandle));
 			}
 		}
 		//else check to see if it's in sequencer
