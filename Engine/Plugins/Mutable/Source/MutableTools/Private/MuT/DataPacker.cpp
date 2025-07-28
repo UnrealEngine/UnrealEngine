@@ -28,6 +28,7 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
+#include "MuT/ASTOpMeshMerge.h"
 #include "MuT/ASTOpMeshProject.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
@@ -395,6 +396,21 @@ namespace mu
                 RecurseWithState( op->Source.child(), NewState );
                 break;
             }
+
+			case EOpType::ME_MERGE:
+			{
+				bRecurse = false;
+
+				const ASTOpMeshMerge* op = static_cast<const ASTOpMeshMerge*>(node.get());
+
+				// ME_MERGE will need VertexIds if the mesh has converted them from implicit to explicit. 
+				uint64 NewState = CurrentSemantics;
+				NewState |= (UINT64_C(1) << uint32(EMeshBufferSemantic::VertexIndex));
+
+				RecurseWithState(op->Base.child(), NewState);
+				RecurseWithState(op->Added.child(), NewState);
+				break;
+			}
 
 			case EOpType::LA_FROMMESH:
 			{
