@@ -1274,6 +1274,7 @@ FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FR
 		: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	Parameters.TranslucencyLightingRandomPositionOffsetRadius = GetTranslucencyLightingVolumePositionOffsetRadius();
+	Parameters.TranslucencyLightingForwardUsingVolume = MegaLights::IsEnabled(*View.Family) && MegaLights::UseTranslucencyVolume();
 
 	return Parameters;
 }
