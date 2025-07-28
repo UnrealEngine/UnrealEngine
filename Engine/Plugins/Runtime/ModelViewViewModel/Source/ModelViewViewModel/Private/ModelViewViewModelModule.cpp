@@ -33,6 +33,7 @@ void FModelViewViewModelModule::OnPostEngineInit()
 	if (GEditor != nullptr)
 	{
 		OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintCompiled);
+		OnBlueprintPreCompileHandle = GEditor->OnBlueprintPreCompile().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintPreCompile);
 	}
 #endif
 }
@@ -43,6 +44,14 @@ void FModelViewViewModelModule::HandleBlueprintCompiled()
 	OnBlueprintCompiled.Broadcast();
 #endif
 }
+
+void FModelViewViewModelModule::HandleBlueprintPreCompile(UBlueprint* Blueprint)
+{
+#if WITH_EDITOR
+	OnBlueprintPreCompile.Broadcast(Blueprint);
+#endif
+}
+
 
 void FModelViewViewModelModule::ShutdownModule()
 {
@@ -56,9 +65,16 @@ void FModelViewViewModelModule::ShutdownModule()
 
 #if WITH_EDITOR
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-	if (GEditor != nullptr && OnBlueprintCompiledHandle.IsValid())
+	if (GEditor != nullptr)
 	{
-		GEditor->OnBlueprintCompiled().Remove(OnBlueprintCompiledHandle);
+		if (OnBlueprintCompiledHandle.IsValid())
+		{
+			GEditor->OnBlueprintCompiled().Remove(OnBlueprintCompiledHandle);
+		}
+		if (OnBlueprintPreCompileHandle.IsValid())
+		{
+			GEditor->OnBlueprintPreCompile().Remove(OnBlueprintPreCompileHandle);
+		}
 	}
 #endif
 }

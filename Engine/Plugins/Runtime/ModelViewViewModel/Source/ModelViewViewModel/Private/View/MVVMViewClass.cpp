@@ -752,17 +752,23 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
 		Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
 	}
+	bConstructed = true;
 #endif
 }
 
 
 void UMVVMViewClass::Destruct(UUserWidget* UserWidget)
 {
-	--ViewCounter;
-	ensure(ViewCounter >= 0);
-	if (ViewCounter == 0)
+#if WITH_EDITOR
+	if (bConstructed)
+#endif
 	{
-		BindingLibrary.Unload();
+		--ViewCounter;
+		ensure(ViewCounter >= 0);
+		if (ViewCounter == 0)
+		{
+			BindingLibrary.Unload();
+		}
 	}
 
 #if WITH_EDITOR

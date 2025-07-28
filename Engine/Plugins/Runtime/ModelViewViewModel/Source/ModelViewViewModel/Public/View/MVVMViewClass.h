@@ -798,6 +798,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle BlueprintCompiledHandle;
+	bool bConstructed = false;
 #endif
 };
 

@@ -217,6 +217,9 @@ private:
 	UE_API void BindEvent(const FMVVMViewClass_Event& ClassItem, FMVVMViewClass_EventKey KeyForLog);
 	UE_API void UnbindEvent(int32 BoundEventIndex);
 	UE_API void ReinitializeEvents(FMVVMViewClass_SourceKey SourceKey, UObject* PreviousValue, UObject* NewValue);
+#if WITH_EDITOR
+	void HandleBlueprintPreCompile(UBlueprint* Blueprint);
+#endif
 
 private:
 	UPROPERTY(Transient)
@@ -268,6 +271,10 @@ private:
 	/** Is the view is registered to the binding subsystem for tick. */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "View")
 	bool bHasDefaultTickBinding = false;
+
+#if WITH_EDITORONLY_DATA
+	FDelegateHandle BlueprintPreCompileHandle;
+#endif
 };
 
 #undef UE_API
