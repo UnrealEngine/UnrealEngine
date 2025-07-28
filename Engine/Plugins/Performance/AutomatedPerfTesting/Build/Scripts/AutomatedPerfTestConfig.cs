@@ -161,6 +161,12 @@ namespace AutomatedPerfTest
 		[AutoParamWithNames("", "AutomatedPerfTest.TestConfigName")]
 		public string TestConfigName = "";
 
+		/// <summary>
+		/// Overrides test build version. If empty, default build version will be used. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.TestBuildVersion")]
+		public string TestBuildVersion = "";
+
 		public string DataSourceName;
 
 		/// <summary>

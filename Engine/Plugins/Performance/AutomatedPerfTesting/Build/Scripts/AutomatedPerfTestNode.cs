@@ -1012,6 +1012,21 @@ namespace AutomatedPerfTest
 			ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoCSVProfiler");
 			ClientRole.CommandLineParams.Add("csvGpuStats");
 
+			if(string.IsNullOrEmpty(Config.TestBuildVersion))
+			{
+				Config.TestBuildVersion = OriginalBuildName;
+			}
+			else
+			{
+				// If build version has been overridden for any reason,
+				// this ensures that the CSV metadata matches the test
+				// build version since this var is used while instantiating
+				// perf report importer. 
+				OriginalBuildName = Config.TestBuildVersion;
+			}
+
+			Log.Info($"Using Test Build Version {Config.TestBuildVersion}");
+
 			// Add CSV metadata
 			List<string> CsvMetadata =
 			[
@@ -1019,7 +1034,7 @@ namespace AutomatedPerfTest
 				"gauntletTestType=AutomatedPerfTest",
 				$"gauntletSubTest={GetSubtestName(Config)}",
 				"testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"),
-				$"testBuildVersion={OriginalBuildName}",
+				$"testBuildVersion={Config.TestBuildVersion}",
 				"testconfigname=" + Config.TestConfigName,
 			];
 
