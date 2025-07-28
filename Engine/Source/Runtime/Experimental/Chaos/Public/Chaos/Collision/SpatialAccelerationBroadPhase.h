@@ -238,11 +238,21 @@ namespace Chaos
 		 */
 		struct FSimOverlapVisitor
 		{
-			FSimOverlapVisitor(FGeometryParticleHandle* ParticleHandle, const FCollisionFilterData& InSimFilterData, Private::FBroadPhaseContext& InContext)
+			FSimOverlapVisitor(FGeometryParticleHandle* ParticleHandle, Private::FBroadPhaseContext& InContext)
 				: Context(InContext)
-				, SimFilterData(InSimFilterData)
 				, ParticleUniqueIdx(ParticleHandle ? ParticleHandle->UniqueIdx() : FUniqueIdx(0))
 				, AccelerationHandle(ParticleHandle)
+			{
+				// Should never be null. Also suppresses a warning about possible null ptr.
+				check(ParticleHandle != nullptr);
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				FAccelerationStructureHandle::ComputeParticleSimFilterDataFromShapes(*ParticleHandle, SimFilterData);
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+			}
+
+			UE_DEPRECATED(5.7, "Use the constructor that does not take the sim filter.")
+			FSimOverlapVisitor(FGeometryParticleHandle* ParticleHandle, const FCollisionFilterData& InSimFilterData, Private::FBroadPhaseContext& InContext)
+				: FSimOverlapVisitor(ParticleHandle, InContext)
 			{
 			}
 
@@ -287,14 +297,34 @@ namespace Chaos
 				return false;
 			}
 
+			UE_INTERNAL bool PrePreFilter(const FAccelerationStructureHandle& Payload) const
+			{
+				if (ShouldIgnore(Payload))
+				{
+					return true;
+				}
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				return Payload.PrePreSimFilter(SimFilterData);
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+			}
+
 		private:
 			Private::FBroadPhaseContext& Context;
+			// @todo(chaos): cache this on the particle?
 			FCollisionFilterData SimFilterData;
 			FUniqueIdx ParticleUniqueIdx; // unique id of the particle visiting, used to skip self intersection as early as possible
 
 			/** Handle to be stored to retrieve the payload on which we are querying the acceleration structure*/
 			FAccelerationStructureHandle AccelerationHandle;
 		};
+	}
+
+	template <>
+	inline bool PrePreFilterHelper(const FAccelerationStructureHandle& Payload, const Private::FSimOverlapVisitor& Visitor)
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		return Visitor.PrePreFilter(Payload);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
 
 	/**
@@ -802,15 +832,11 @@ namespace Chaos
 			const bool bBody1Bounded = Particle1->HasBounds();
 			if (bBody1Bounded)
 			{
-				// @todo(chaos): cache this on the particle?
-				FCollisionFilterData ParticleSimData;
-				FAccelerationStructureHandle::ComputeParticleSimFilterDataFromShapes(*Particle1, ParticleSimData);
-
 				const FAABB3 Box1 = Particle1->WorldSpaceInflatedBounds();
 
 				{
 					PHYSICS_CSV_SCOPED_EXPENSIVE(PhysicsVerbose, DetectCollisions_BroadPhase);
-					Private::FSimOverlapVisitor OverlapVisitor(Particle1, ParticleSimData, Context);
+					Private::FSimOverlapVisitor OverlapVisitor(Particle1, Context);
 					InSpatialAcceleration.Overlap(Box1, OverlapVisitor);
 				}
 			}
