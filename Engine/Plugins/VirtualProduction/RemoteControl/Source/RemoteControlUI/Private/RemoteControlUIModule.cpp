@@ -1318,6 +1318,8 @@ TSharedPtr<FPropertyPath> FRemoteControlUIModule::ResolveProperty(const TSharedR
 		}
 	}
 
+	TArray<UObject*> AdditionalObjects;
+
 	// By default, convert non-actor/actor components to the owning actors.
 	for (auto It = InOutBoundObjects.CreateIterator(); It; ++It)
 	{
@@ -1333,10 +1335,12 @@ TSharedPtr<FPropertyPath> FRemoteControlUIModule::ResolveProperty(const TSharedR
 		// When we encounter a non-component object, 
 		if (!BindingObject->IsA<UActorComponent>())
 		{
-			InOutBoundObjects.Add(OwnerActor);
+			AdditionalObjects.Add(OwnerActor);
 			It.RemoveCurrent();
 		}
 	}
+
+	InOutBoundObjects.Append(AdditionalObjects);
 
 	// And then return the default path resolution
 	return InProperty->FieldPathInfo.ToPropertyPath();
