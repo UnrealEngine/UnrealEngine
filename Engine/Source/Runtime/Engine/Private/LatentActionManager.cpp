@@ -283,26 +283,31 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 
 void FLatentActionManager::TickLatentActionForObject(float DeltaTime, FActionList& ObjectActionList, UObject* InObject)
 {
-	typedef TPair<int32, FPendingLatentAction*> FActionListPair;
-	TArray<FActionListPair, TInlineAllocator<4>> ItemsToRemove;
-	
-	FLatentResponse Response(DeltaTime);
-	for (TMultiMap<int32, FPendingLatentAction*>::TConstIterator It(ObjectActionList); It; ++It)
+	// Operator on a copy of the action list since it might be modified while processing it
+	using FActionElementArray = TArray<TPair<int32, class FPendingLatentAction*>, TInlineAllocator<32>>;
+	FActionElementArray ItemsToRemove;
+	for (const TPair<int32, class FPendingLatentAction*>& Element : ObjectActionList)
 	{
-		FPendingLatentAction* Action = It.Value();
+		ItemsToRemove.Add(Element);
+	}
+
+	FLatentResponse Response(DeltaTime);
+	for (FActionElementArray::TIterator It = ItemsToRemove.CreateIterator(); It; ++It)
+	{
+		FPendingLatentAction* Action = It->Value;
 
 		Response.bRemoveAction = false;
 
 		Action->UpdateOperation(Response);
 
-		if (Response.bRemoveAction)
+		if (!Response.bRemoveAction)
 		{
-			ItemsToRemove.Emplace(It.Key(), Action);
+			It.RemoveCurrent();
 		}
 	}
 
 	// Remove any items that were deleted
-	for (const FActionListPair& ItemPair : ItemsToRemove)
+	for (const TPair<int32, class FPendingLatentAction*>& ItemPair : ItemsToRemove)
 	{
 		const int32 ItemIndex = ItemPair.Key;
 		FPendingLatentAction* DyingAction = ItemPair.Value;

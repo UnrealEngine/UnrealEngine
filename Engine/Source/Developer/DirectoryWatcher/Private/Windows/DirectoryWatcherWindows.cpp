@@ -81,23 +81,24 @@ bool FDirectoryWatcherWindows::RegisterDirectoryChangedCallback_Handle( const FS
 
 bool FDirectoryWatcherWindows::UnregisterDirectoryChangedCallback_Handle( const FString& Directory, FDelegateHandle InHandle )
 {
-	for (const auto& RequestPair : RequestMap)
+	for (TMap<FDirectoryWithFlags, FDirectoryWatchRequestWindows*>::TIterator RequestIt(RequestMap); RequestIt; ++RequestIt)
 	{
-		if (RequestPair.Key.Key == Directory)
+		if (RequestIt->Key.Key == Directory)
 		{
 			// There should be no NULL entries in the map
-			check(RequestPair.Value);
+			FDirectoryWatchRequestWindows* Watch = RequestIt->Value;
+			check(Watch);
 
-			if (RequestPair.Value->RemoveDelegate(InHandle))
+			if (Watch->RemoveDelegate(InHandle))
 			{
-				if (!RequestPair.Value->HasDelegates())
+				if (!Watch->HasDelegates())
 				{
 					// Remove from the active map and add to the pending delete list
-					RequestMap.Remove(RequestPair.Key);
-					RequestsPendingDelete.AddUnique(RequestPair.Value);
+					RequestIt.RemoveCurrent();
+					RequestsPendingDelete.AddUnique(Watch);
 
 					// Signal to end the watch which will mark this request for deletion
-					RequestPair.Value->EndWatchRequest();
+					Watch->EndWatchRequest();
 				}
 
 				return true;

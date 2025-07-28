@@ -3258,9 +3258,11 @@ void FAudioDevice::UpdateSoundClassProperties(float DeltaTime)
 	// Remove SoundMix modifications and propagate the properties down the hierarchy
 	ParseSoundClasses(DeltaTime);
 
-	for (decltype(SoundMixModifiers)::TIterator It(SoundMixModifiers); It; ++It)
+	TArray<TObjectPtr<USoundMix>, TInlineAllocator<32>> SoundMixesToClear;
+
+	for (TPair<TObjectPtr<USoundMix>, FSoundMixState>& SoundMix :SoundMixModifiers)
 	{
-		FSoundMixState* SoundMixState = &(It.Value());
+		FSoundMixState* SoundMixState = &SoundMix.Value;
 
 		// Initial delay before mix is applied
 		const double AudioTime = GetAudioClock();
@@ -3294,7 +3296,7 @@ void FAudioDevice::UpdateSoundClassProperties(float DeltaTime)
 			{
 				// Start fading EQ at same time
 				SoundMixState->CurrentState = ESoundMixState::FadingOut;
-				TryClearingEQSoundMix(It.Key());
+				TryClearingEQSoundMix(SoundMix.Key);
 			}
 		}
 		else
@@ -3304,12 +3306,17 @@ void FAudioDevice::UpdateSoundClassProperties(float DeltaTime)
 			SoundMixState->CurrentState = ESoundMixState::AwaitingRemoval;
 		}
 
-		ApplyClassAdjusters(It.Key(), SoundMixState->InterpValue, DeltaTime);
+		ApplyClassAdjusters(SoundMix.Key, SoundMixState->InterpValue, DeltaTime);
 
 		if (SoundMixState->CurrentState == ESoundMixState::AwaitingRemoval && SoundMixState->PassiveRefCount == 0)
 		{
-			ClearSoundMix(It.Key());
+			SoundMixesToClear.Add(SoundMix.Key);
 		}
+	}
+
+	for (USoundMix* SoundMix : SoundMixesToClear)
+	{
+		ClearSoundMix(SoundMix);
 	}
 }
 
@@ -4097,10 +4104,14 @@ void FAudioDevice::ClearSoundMixModifiers()
 		return;
 	}
 
+	// Work on local data since ClearSoundMixModifier might modify SoundMixModifiers
+	TArray<TObjectPtr<USoundMix>, TInlineAllocator<32>> Keys;
+	SoundMixModifiers.GenerateKeyArray(Keys);
+
 	// Clear all sound mix modifiers
-	for (decltype(SoundMixModifiers)::TIterator It(SoundMixModifiers); It; ++It)
+	for (USoundMix* Key : Keys)
 	{
-		ClearSoundMixModifier(It.Key());
+		ClearSoundMixModifier(Key);
 	}
 }
 
