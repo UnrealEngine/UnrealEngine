@@ -227,6 +227,18 @@ FCookDependency FCookDependency::AssetRegistryQuery(FARFilter Filter)
 {
 	FCookDependency Result(ECookDependency::AssetRegistryQuery);
 	Filter.SortForSaving();
+	if (!Filter.bIncludeOnlyOnDiskAssets)
+	{
+		// TODO: Bump this log severity up to warning and enable DumpStackTraceToLog once we have fixed all engine classes.
+		UE_LOG(LogCore, Verbose,
+			TEXT("An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. ")
+			TEXT("This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. ")
+			TEXT("For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: ")
+		);
+		//FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+		Filter.bIncludeOnlyOnDiskAssets = true;
+	}
+
 	Result.ARFilter = MakeUnique<FARFilter>(MoveTemp(Filter));
 	return Result;
 }
@@ -575,6 +587,13 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 			if (AssetRegistry)
 			{
 				TArray<FName> PackageNames;
+				if (!ARFilter->bIncludeOnlyOnDiskAssets)
+				{
+					UE_LOG(LogCore, Error,
+						TEXT("An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. ")
+						TEXT("This is supposed to be prevented on construction of FCookDependency::AssetRegistryQuery."));
+					ARFilter->bIncludeOnlyOnDiskAssets = true;
+				}
 				AssetRegistry->EnumerateAssets(*ARFilter, [&Context, &PackageNames](const FAssetData& AssetData)
 					{
 						PackageNames.Add(AssetData.PackageName);

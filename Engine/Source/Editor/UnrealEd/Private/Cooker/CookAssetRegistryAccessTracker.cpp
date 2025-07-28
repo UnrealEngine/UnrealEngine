@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Cooker/CookAssetRegistryAccessTracker_AddPackageDep.h"
+#include "CookOnTheSide/CookLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
 
@@ -163,6 +164,17 @@ namespace UE::CookAssetRegistryAccessTracker
 			NewRecord.Platform = AccumulatedScopeData->TargetPlatform;
 			NewRecord.bAddPackageDependencies = FAddPackageDependenciesScope::GetAddPackageDependenciesEnabled();
 			NewRecord.Filter = UE::AssetRegistry::ConvertToNonCompiledFilter(CompiledFilter);
+			if (!NewRecord.Filter.bIncludeOnlyOnDiskAssets)
+			{
+				// TODO: Bump this log severity up to warning and enable DumpStackTraceToLog once we have fixed all engine classes.
+				UE_LOG(LogCook, Verbose,
+					TEXT("An AssetRegistry query is executing during a package load or save, and it uses an ARFilter with bIncludeOnlyOnDiskAssets=false. ")
+					TEXT("This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. ")
+					TEXT("For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: ")
+				);
+				//FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+				NewRecord.Filter.bIncludeOnlyOnDiskAssets = true;
+			}
 			NewRecord.Filter.SortForSaving();
 
 			Records.Add(NewRecord);
