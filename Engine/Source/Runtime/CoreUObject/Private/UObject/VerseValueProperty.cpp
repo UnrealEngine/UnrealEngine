@@ -358,7 +358,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 
 					Verse::VValueObject* DefaultStruct = DefaultValue.DynamicCast<Verse::VValueObject>();
 
-					auto InstanceStruct = [Context, &InstanceValue, bMutable, DefaultStruct](Verse::VValueObject* Struct) {
+					auto InstanceStruct = [Context, &InstanceValue, DefaultStruct](Verse::VValueObject* Struct) {
 						Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
 						for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
 						{
@@ -373,7 +373,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 								DefaultField = DefaultResult.Value;
 							}
 
-							Verse::VValue Field = InstanceValue(InstanceValue, bMutable, LoadResult.Value, DefaultField);
+							Verse::VValue Field = InstanceValue(InstanceValue, true, LoadResult.Value, DefaultField);
 
 							Verse::FOpResult StoreResult = Struct->SetField(Context, *It->Key, Field);
 							V_DIE_UNLESS(StoreResult.IsReturn());

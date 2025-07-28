@@ -357,7 +357,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			return SetImpl<bTransactional, BaseType, EVerseTrue>(Context, Base, Container, EnumProperty, Value);
 		}
 
+		V_REQUIRE_CONCRETE(Value);
 		V_DIE_UNLESS(Value.IsCellOfType<VEnumerator>() && EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
+
 		VEnumerator& Enumerator = Value.StaticCast<VEnumerator>();
 		uint8 NativeValue = static_cast<uint8>(Enumerator.GetIntValue());
 		if (NativeValue != Enumerator.GetIntValue())
@@ -395,7 +397,16 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
-		return SetImpl<bTransactional, BaseType, TNonNullPtr<UObject>>(Context, Base, Container, ClassProperty, Value);
+		// Convert as TNonNullPtr<UObject> but write as TNonNullPtr<TObjectPtr<UObject>> for the write barrier.
+
+		TFromVValue<TNonNullPtr<UObject>> NativeValue;
+		FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
+		OP_RESULT_HELPER(Result);
+
+		return WriteImpl<bTransactional>(Context, Base, [ClassProperty, Container, &NativeValue] {
+			TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
+			*ValuePtr = NativeValue.GetValue().Get();
+		});
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
