@@ -2,11 +2,12 @@
 
 #include "NamingTokensEditableText.h"
 
+#include "NamingTokensStringSyntaxHighlighterMarshaller.h"
 #include "SNamingTokensEditableTextBox.h"
 
 UNamingTokensEditableText::UNamingTokensEditableText()
 {
-	ArgumentStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>("RichTextBlock.BoldHighlight");
+	ArgumentStyle = FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultArgumentStyle();
 }
 
 const FText& UNamingTokensEditableText::GetResolvedText() const
