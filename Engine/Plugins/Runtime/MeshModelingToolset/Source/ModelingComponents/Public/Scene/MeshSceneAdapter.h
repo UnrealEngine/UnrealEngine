@@ -197,6 +197,7 @@ enum class EActorMeshComponentType
 	StaticMesh,
 	InstancedStaticMesh,
 	HierarchicalInstancedStaticMesh,
+	SplineStaticMesh,
 
 	InternallyGeneratedComponent,
 
@@ -439,7 +440,12 @@ protected:
 	// Unique set of spatial data structure query interfaces, one for each Mesh object, which is identified by void* pointer
 	TMap<void*, TSharedPtr<FSpatialWrapperInfo>> SpatialAdapters;
 
+	// Spatial data structure query interfaces for spline meshes
+	TArray<TSharedPtr<FSpatialWrapperInfo>> SplineMeshSpatialAdapters;
+
 	UE_API void InitializeSpatialWrappers(const TArray<FActorAdapter*>& NewItemsToProcess);
+
+	UE_API void ForEachSpatialWrapper(TFunctionRef<void(TSharedPtr<FSpatialWrapperInfo>)> Func) const;
 
 	bool bSceneIsAllSolids = false;
 
