@@ -1026,7 +1026,7 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 			PublicWidget = SafeGCWidget;
 		}
 	}
-	if(bWrappedByComponent)
+	if (bWrappedByComponent)
 	{
 		// Now, if the Widget instance is wrapped by a component, add it to the hierarchy
 		const UWidgetTree* WidgetTree = Cast<UWidgetTree>(GetOuter());
@@ -1038,7 +1038,7 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 				{
 					if (bNewlyCreated)
 					{
-						TSharedPtr<SWidget> SafeComponentWidget = Component->RebuildWidgetWithContent(PublicWidget.ToSharedRef());
+						TSharedRef<SWidget> SafeComponentWidget = Component->RebuildWidgetWithContent(PublicWidget.ToSharedRef());
 						// If the Widget is the same of null, we do nothing 
 						if (SafeComponentWidget != PublicWidget)
 						{
@@ -1060,7 +1060,7 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 	{
 		if (bNewlyCreated)
 		{
-			TSharedPtr<SWidget> SafeDesignWidget = RebuildDesignWidget(PublicWidget.ToSharedRef());
+			TSharedRef<SWidget> SafeDesignWidget = RebuildDesignWidget(PublicWidget.ToSharedRef());
 			if (SafeDesignWidget != PublicWidget)
 			{
 				DesignWrapperWidget = SafeDesignWidget;
