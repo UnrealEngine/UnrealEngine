@@ -1627,7 +1627,7 @@ void FAnimNode_RigidBody::CollectClothColliderObjects(const USkeletalMeshCompone
 			if (SourceComponent && PhysicsAsset)
 			{
 				TArray<FBodyInstance*> BodyInstances;
-				SourceComponent->InstantiatePhysicsAssetBodies(*PhysicsAsset, BodyInstances);
+				SourceComponent->InstantiatePhysicsAssetBodiesRefPose(*PhysicsAsset, BodyInstances);
 
 				for (uint32 BodyInstanceIndex = 0, BodyInstanceMax = BodyInstances.Num(); BodyInstanceIndex < BodyInstanceMax; ++BodyInstanceIndex)
 				{
