@@ -19,18 +19,51 @@ namespace UE::Insights::TimingProfiler
 
 INSIGHTS_IMPLEMENT_RTTI(FTimerNode)
 
-const FName FTimerNode::GpuGroup(TEXT("GPU"));
-const FName FTimerNode::VerseGroup(TEXT("Verse"));
-const FName FTimerNode::CpuGroup(TEXT("CPU"));
+static FName GetGpuScopeGroup()
+{
+	static FName Group(TEXT("GPU"));
+	return Group;
+}
+
+static FName GetVerseSamplingGroup()
+{
+	static FName Group(TEXT("Verse"));
+	return Group;
+}
+
+static FName GetCpuScopeGroup()
+{
+	static FName Group(TEXT("CPU"));
+	return Group;
+}
+
+static FName GetCpuSamplingGroup()
+{
+	static FName Group(TEXT("CPU Sampling"));
+	return Group;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FName MakeSafeFName(const TCHAR* InName)
+{
+	int32 Len = FCString::Strlen(InName);
+	if (Len >= NAME_SIZE)
+	{
+		return FName(NAME_SIZE - 1, InName + (Len - NAME_SIZE + 1));
+	}
+	return FName(Len, InName);
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup)
-	: FBaseTreeNode(FName(InName), bInIsGroup)
+	: FBaseTreeNode(MakeSafeFName(InName), bInIsGroup)
 	, TimerId(InTimerId)
-	, MetaGroupName(InType == ETimerNodeType::GpuScope ? GpuGroup :
-					InType == ETimerNodeType::VerseScope ? VerseGroup :
-					InType == ETimerNodeType::CpuScope ? CpuGroup :
+	, MetaGroupName(InType == ETimerNodeType::GpuScope ? GetGpuScopeGroup() :
+					InType == ETimerNodeType::VerseSampling ? GetVerseSamplingGroup() :
+					InType == ETimerNodeType::CpuScope ? GetCpuScopeGroup() :
+					InType == ETimerNodeType::CpuSampling ? GetCpuSamplingGroup() :
 					NAME_None)
 	, Type(InType)
 {

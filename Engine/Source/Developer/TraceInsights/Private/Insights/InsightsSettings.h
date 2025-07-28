@@ -460,17 +460,21 @@ public:
 	void SetTimersViewGroupingMode(int32 InValue) { TimersViewGroupingMode = InValue; }
 	void SetAndSaveTimersViewGroupingMode(int32 InValue) { SET_AND_SAVE(TimersViewGroupingMode, InValue); }
 
-	bool GetTimersViewShowGpuEvents() const { return bTimersViewShowGpuTimers; }
-	void SetTimersViewShowGpuEvents(bool InValue) { bTimersViewShowGpuTimers = InValue; }
-	void SetAndSaveTimersViewShowGpuEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowGpuTimers, InValue); }
+	bool GetTimersViewShowGpuTimers() const { return bTimersViewShowGpuTimers; }
+	void SetTimersViewShowGpuTimers(bool InValue) { bTimersViewShowGpuTimers = InValue; }
+	void SetAndSaveTimersViewShowGpuTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowGpuTimers, InValue); }
 
-	bool GetTimersViewShowVerseEvents() const { return bTimersViewShowVerseTimers; }
-	void SetTimersViewShowVerseEvents(bool InValue) { bTimersViewShowVerseTimers = InValue; }
-	void SetAndSaveTimersViewShowVerseEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowVerseTimers, InValue); }
+	bool GetTimersViewShowVerseSamplingTimers() const { return bTimersViewShowVerseSamplingTimers; }
+	void SetTimersViewShowVerseSamplingTimers(bool InValue) { bTimersViewShowVerseSamplingTimers = InValue; }
+	void SetAndSaveTimersViewShowVerseSamplingTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowVerseSamplingTimers, InValue); }
 
-	bool GetTimersViewShowCpuEvents() const { return bTimersViewShowCpuTimers; }
-	void SetTimersViewShowCpuEvents(bool InValue) { bTimersViewShowCpuTimers = InValue; }
-	void SetAndSaveTimersViewShowCpuEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowCpuTimers, InValue); }
+	bool GetTimersViewShowCpuTimers() const { return bTimersViewShowCpuTimers; }
+	void SetTimersViewShowCpuTimers(bool InValue) { bTimersViewShowCpuTimers = InValue; }
+	void SetAndSaveTimersViewShowCpuTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowCpuTimers, InValue); }
+
+	bool GetTimersViewShowCpuSamplingTimers() const { return bTimersViewShowCpuSamplingTimers; }
+	void SetTimersViewShowCpuSamplingTimers(bool InValue) { bTimersViewShowCpuSamplingTimers = InValue; }
+	void SetAndSaveTimersViewShowCpuSamplingTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowCpuSamplingTimers, InValue); }
 
 	bool GetTimersViewShowZeroCountTimers() const { return bTimersViewShowZeroCountTimers; }
 	void SetTimersViewShowZeroCountTimers(bool InValue) { bTimersViewShowZeroCountTimers = InValue; }
@@ -614,14 +618,17 @@ private:
 	/** The grouping mode for the timers panel. */
 	int32 TimersViewGroupingMode = 3; // ByType
 
-	/** If enabled, GPU timers will be displayed in the Timing View. */
+	/** If enabled, GPU Scope timers will be displayed in the Timing View. */
 	bool bTimersViewShowGpuTimers = true;
 
-	/** If enabled, Verse timers will be displayed in the Timing View. */
-	bool bTimersViewShowVerseTimers = true;
+	/** If enabled, Verse Sampling timers will be displayed in the Timing View. */
+	bool bTimersViewShowVerseSamplingTimers = true;
 
-	/** If enabled, CPU timers will be displayed in the Timing View. */
+	/** If enabled, CPU Scope timers will be displayed in the Timing View. */
 	bool bTimersViewShowCpuTimers = true;
+
+	/** If enabled, CPU Sampling timers will be displayed in the Timing View. */
+	bool bTimersViewShowCpuSamplingTimers = true;
 
 	/** If enabled, timers with no instances in the selected interval will still be displayed in the Timers View. */
 	bool bTimersViewShowZeroCountTimers = true;

@@ -8,8 +8,10 @@
 #include "HAL/LowLevelMemTracker.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
+#include "TraceServices/Model/StackSamples.h"
 #include "TraceServices/Model/TimingProfiler.h"
 #include "TraceServices/Model/Threads.h"
 
@@ -20,6 +22,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/ITimingViewSession.h"
+#include "Insights/TimingProfiler/Tracks/CpuStackSampleTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/VerseTimingTrack.h"
@@ -403,6 +406,8 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 		return;
 	}
 
+	bool bTracksOrderChanged = false;
+
 	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(InAnalysisSession);
 	const TraceServices::ILoadTimeProfilerProvider* LoadTimeProfilerProvider = TraceServices::ReadLoadTimeProfilerProvider(InAnalysisSession);
 
@@ -410,8 +415,8 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
 
-		const uint64 CurrentTimingProfilerTimelineCount = TimingProfilerProvider->GetTimelineCount();
-		const uint64 CurrentLoadTimeProfilerTimelineCount = (LoadTimeProfilerProvider) ? LoadTimeProfilerProvider->GetTimelineCount() : 0;
+		const uint32 CurrentTimingProfilerTimelineCount = TimingProfilerProvider->GetTimelineCount();
+		const uint32 CurrentLoadTimeProfilerTimelineCount = (LoadTimeProfilerProvider) ? LoadTimeProfilerProvider->GetTimelineCount() : 0;
 
 		if (CurrentTimingProfilerTimelineCount != TimingProfilerTimelineCount ||
 			CurrentLoadTimeProfilerTimelineCount != LoadTimeProfilerTimelineCount)
@@ -447,7 +452,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				}
 			}
 
-			bool bTracksOrderChanged = false;
 			int32 GpuTrackOrder = FTimingTrackOrder::Gpu + 100;
 			int32 CpuTrackOrder = FTimingTrackOrder::Cpu;
 
@@ -512,7 +516,9 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 
 			// Iterate through threads.
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(InAnalysisSession);
-			ThreadProvider.EnumerateThreads([this, &InSession, &bTracksOrderChanged, &CpuTrackOrder, TimingProfilerProvider, LoadTimeProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
+			ThreadProvider.EnumerateThreads(
+				[this, &InSession, &bTracksOrderChanged, &CpuTrackOrder, TimingProfilerProvider, LoadTimeProfilerProvider]
+				(const TraceServices::FThreadInfo& ThreadInfo)
 			{
 				// Check if this thread is part of a group?
 				const TCHAR* GroupName = ThreadInfo.GroupName;
@@ -592,12 +598,57 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				static_assert(OrderIncrement >= 1, "Order group range too small");
 				CpuTrackOrder += OrderIncrement;
 			});
-
-			if (bTracksOrderChanged)
-			{
-				InSession.InvalidateScrollableTracksOrder();
-			}
 		}
+	}
+
+	if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(InAnalysisSession))
+	{
+		TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+
+		const uint32 CurrentTimelineCount = StackSamplesProvider->GetTimelineCount();
+
+		if (CurrentTimelineCount != CpuStackSamplingTimelineCount)
+		{
+			CpuStackSamplingTimelineCount = CurrentTimelineCount;
+
+			LLM_SCOPE_BYTAG(Insights);
+
+			int32 CpuStackSampleTrackOrder = FTimingTrackOrder::Cpu + FTimingTrackOrder::GroupRange;
+
+			StackSamplesProvider->EnumerateTimelines(
+				[this, &InSession, &bTracksOrderChanged, &CpuStackSampleTrackOrder]
+				(const TraceServices::FStackSampleTimeline& Timeline, const TraceServices::FStackSampleThread& Thread)
+				{
+					TSharedPtr<FCpuStackSampleTimingTrack>* TrackPtrPtr = CpuStackSampleTracks.Find(Thread.SystemThreadId);
+					if (TrackPtrPtr == nullptr)
+					{
+						FString TrackName(Thread.Name && *Thread.Name ? Thread.Name : FString::Printf(TEXT("Sampling Thread 0x%X"), Thread.SystemThreadId));
+						TSharedPtr<FCpuStackSampleTimingTrack> Track = MakeShared<FCpuStackSampleTimingTrack>(*this, TrackName, Thread.SystemThreadId);
+						Track->SetOrder(CpuStackSampleTrackOrder);
+						CpuStackSampleTracks.Add(Thread.SystemThreadId, Track);
+						Track->SetVisibilityFlag(true);
+						InSession.AddScrollableTrack(Track);
+					}
+					else
+					{
+						TSharedPtr<FCpuStackSampleTimingTrack> Track = *TrackPtrPtr;
+						if (Track->GetOrder() != CpuStackSampleTrackOrder)
+						{
+							Track->SetOrder(CpuStackSampleTrackOrder);
+							bTracksOrderChanged = true;
+						}
+					}
+
+					constexpr int32 OrderIncrement = FTimingTrackOrder::GroupRange / 1000; // distribute max 1000 tracks in the order group range
+					static_assert(OrderIncrement >= 1, "Order group range too small");
+					CpuStackSampleTrackOrder += OrderIncrement;
+				});
+		}
+	}
+
+	if (bTracksOrderChanged)
+	{
+		InSession.InvalidateScrollableTracksOrder();
 	}
 }
 

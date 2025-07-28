@@ -23,6 +23,7 @@ namespace UE::Insights::TimingProfiler
 {
 
 class FCpuTimingTrack;
+class FCpuStackSampleTimingTrack;
 class FGpuTimingTrack;
 class FGpuQueueTimingTrack;
 class FGpuQueueWorkTimingTrack;
@@ -266,19 +267,23 @@ private:
 	TSharedPtr<FGpuTimingTrack> OldGpu1Track;
 	TSharedPtr<FGpuTimingTrack> OldGpu2Track;
 
-	/** Maps GPU queue id to track pointer. */
+	/** Maps GPU queue id to track pointer (GPU Queue timing tracks). */
 	TMap<uint32, TSharedPtr<FGpuQueueTimingTrack>> GpuTracks;
 
 	TSharedPtr<FVerseTimingTrack> VerseSamplingTrack;
 
-	/** Maps CPU thread id to track pointer. */
+	/** Maps CPU thread id to track pointer (CPU timing tracks). */
 	TMap<uint32, TSharedPtr<FCpuTimingTrack>> CpuTracks;
 
-	/** Maps thread group name to thread group info. */
+	/** Maps CPU thread group name to thread group info. */
 	TMap<const TCHAR*, FThreadGroup, FDefaultSetAllocator, TStringPointerMapKeyFuncs_DEPRECATED<const TCHAR*, FThreadGroup>> ThreadGroups;
 
-	uint64 TimingProfilerTimelineCount = 0;
-	uint64 LoadTimeProfilerTimelineCount = 0;
+	/** Maps system thread id to track pointer (CPU Stack Sample timing tracks). */
+	TMap<uint32, TSharedPtr<FCpuStackSampleTimingTrack>> CpuStackSampleTracks;
+
+	uint32 TimingProfilerTimelineCount = 0;
+	uint32 LoadTimeProfilerTimelineCount = 0;
+	uint32 CpuStackSamplingTimelineCount = 0;
 
 	TSharedRef<ITimingViewSettings> TimingViewSettings;
 };

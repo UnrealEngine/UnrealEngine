@@ -27,8 +27,10 @@
 #include "Widgets/Views/STableViewBase.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/Threads.h"
 #include "TraceServices/Model/TimingProfiler.h"
+#include "TraceServices/Model/StackSamples.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
@@ -183,7 +185,7 @@ public:
 			"Navigates to and selects the timing event instance with the minimum duration, for the selected timer.",
 			EUserInterfaceActionType::Button,
 			FInputChord());
-		
+
 		UI_COMMAND(Command_FindFirstInstanceInSelection,
 			"First Instance in Selection",
 			"Navigates to and selects the first timing event instance for the selected timer, in the selected time range.",
@@ -347,7 +349,7 @@ void STimersView::Construct(const FArguments& InArgs)
 					.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search timer or group."))
 				]
 
-				// Filter by type (GPU)
+				// Filter by type (GPU Scope)
 				+ SHorizontalBox::Slot()
 				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 				.AutoWidth()
@@ -356,22 +358,31 @@ void STimersView::Construct(const FArguments& InArgs)
 					GetToggleButtonForTimerType(ETimerNodeType::GpuScope)
 				]
 
-				// Filter by type (Verse)
+				// Filter by type (Verse Sampling)
 				+ SHorizontalBox::Slot()
 				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					GetToggleButtonForTimerType(ETimerNodeType::VerseScope)
+					GetToggleButtonForTimerType(ETimerNodeType::VerseSampling)
 				]
 
-				// Filter by type (CPU)
+				// Filter by type (CPU Scope)
 				+ SHorizontalBox::Slot()
 				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
 					GetToggleButtonForTimerType(ETimerNodeType::CpuScope)
+				]
+
+				// Filter by type (CPU Sampling)
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					GetToggleButtonForTimerType(ETimerNodeType::CpuSampling)
 				]
 
 				// Filter out timers with zero instance count
@@ -1283,7 +1294,7 @@ void STimersView::TreeView_FindMenu(FMenuBuilder& MenuBuilder)
 		TAttribute<FText>(),
 		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindLast")
 	);
-	
+
 	MenuBuilder.AddMenuEntry
 	(
 		FTimersViewCommands::Get().Command_FindMaxInstanceInSelection,
@@ -2718,20 +2729,40 @@ void STimersView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	Aggregator->Tick(Session, InCurrentTime, InDeltaTime, [this]() { FinishAggregation(); });
 
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = TimingProfilerProvider.HasGpuTiming();
-		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseScope)] = TimingProfilerProvider.HasVerseTiming();
-		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = TimingProfilerProvider.HasCpuTiming();
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = TimingProfilerProvider->HasGpuTiming();
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseSampling)] = TimingProfilerProvider->HasVerseTiming();
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = TimingProfilerProvider->HasCpuTiming();
+		}
+		else
+		{
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = false;
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseSampling)] = false;
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = false;
+		}
+
+		if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get()))
+		{
+			TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuSampling)] = (StackSamplesProvider->GetTimelineCount() > 0);
+		}
+		else
+		{
+			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuSampling)] = false;
+		}
 	}
 	else
 	{
 		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = false;
-		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseScope)] = false;
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseSampling)] = false;
 		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = false;
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuSampling)] = false;
 	}
 }
 
@@ -2776,9 +2807,10 @@ void STimersView::RebuildTree(bool bResync)
 				const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
 				ensure(Timer.Id == TimerIndex);
 				const ETimerNodeType Type =
-					Timer.Type == TraceServices::ETimingProfilerTimerType::GPU ? ETimerNodeType::GpuScope :
-					Timer.Type == TraceServices::ETimingProfilerTimerType::Verse ? ETimerNodeType::VerseScope :
-					Timer.Type == TraceServices::ETimingProfilerTimerType::CPU ? ETimerNodeType::CpuScope :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::GpuScope ? ETimerNodeType::GpuScope :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::VerseSampling ? ETimerNodeType::VerseSampling :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuScope ? ETimerNodeType::CpuScope :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuSampling ? ETimerNodeType::CpuSampling :
 					ETimerNodeType::InvalidOrMax;
 				FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, Timer.Name, Type, false);
 				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
@@ -3951,9 +3983,10 @@ void STimersView::SaveSettings()
 
 	Settings.SetTimersViewMode(static_cast<int32>(ModeFrameType));
 	Settings.SetTimersViewGroupingMode(static_cast<int32>(GroupingMode));
-	Settings.SetTimersViewShowGpuEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)]));
-	Settings.SetTimersViewShowVerseEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseScope)]));
-	Settings.SetTimersViewShowCpuEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)]));
+	Settings.SetTimersViewShowGpuTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)]));
+	Settings.SetTimersViewShowVerseSamplingTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)]));
+	Settings.SetTimersViewShowCpuTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)]));
+	Settings.SetTimersViewShowCpuSamplingTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuSampling)]));
 	Settings.SetTimersViewShowZeroCountTimers(!bFilterOutZeroCountTimers);
 
 	Settings.SaveToConfig();
@@ -4007,9 +4040,10 @@ void STimersView::LoadSettings()
 
 	ModeFrameType = static_cast<ETraceFrameType>(Settings.GetTimersViewMode());
 	GroupingMode = static_cast<ETimerGroupingMode>(Settings.GetTimersViewGroupingMode());
-	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)] = Settings.GetTimersViewShowGpuEvents();
-	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseScope)] = Settings.GetTimersViewShowVerseEvents();
-	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)] = Settings.GetTimersViewShowCpuEvents();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)] = Settings.GetTimersViewShowGpuTimers();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)] = Settings.GetTimersViewShowVerseSamplingTimers();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)] = Settings.GetTimersViewShowCpuTimers();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuSampling)] = Settings.GetTimersViewShowCpuSamplingTimers();
 	bFilterOutZeroCountTimers = !Settings.GetTimersViewShowZeroCountTimers();
 
 	LoadVisibleColumnsSettings();

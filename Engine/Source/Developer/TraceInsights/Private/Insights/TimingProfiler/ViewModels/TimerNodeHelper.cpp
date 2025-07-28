@@ -16,12 +16,13 @@ namespace UE::Insights::TimingProfiler
 
 FText TimerNodeTypeHelper::ToText(const ETimerNodeType NodeType)
 {
-	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 4, "Not all cases are handled in switch below!?");
+	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 5, "Not all cases are handled in switch below!?");
 	switch (NodeType)
 	{
-		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Name_Gpu", "GPU");
-		case ETimerNodeType::VerseScope:	return LOCTEXT("Timer_Name_Verse", "Verse");
-		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Name_Cpu", "CPU");
+		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Name_GpuScope", "GPU");
+		case ETimerNodeType::VerseSampling:	return LOCTEXT("Timer_Name_VerseSampling", "Verse");
+		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Name_CpuScope", "CPU");
+		case ETimerNodeType::CpuSampling:	return LOCTEXT("Timer_Name_CpuSampling", "Sampling");
 		case ETimerNodeType::Group:			return LOCTEXT("Timer_Name_Group", "Group");
 		default:							return LOCTEXT("InvalidOrMax", "InvalidOrMax");
 	}
@@ -31,12 +32,13 @@ FText TimerNodeTypeHelper::ToText(const ETimerNodeType NodeType)
 
 FText TimerNodeTypeHelper::ToDescription(const ETimerNodeType NodeType)
 {
-	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 4, "Not all cases are handled in switch below!?");
+	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 5, "Not all cases are handled in switch below!?");
 	switch (NodeType)
 	{
-		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Desc_Gpu", "GPU scope timer");
-		case ETimerNodeType::VerseScope:	return LOCTEXT("Timer_Desc_Verse", "Verse scope timer");
-		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Desc_Cpu", "CPU scope timer");
+		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Desc_GpuScope", "GPU Scope timer");
+		case ETimerNodeType::VerseSampling:	return LOCTEXT("Timer_Desc_VerseSampling", "Verse Sampling timer");
+		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Desc_CpuScope", "CPU Scope timer");
+		case ETimerNodeType::CpuSampling:	return LOCTEXT("Timer_Desc_CpuSampling", "CPU Sampling timer");
 		case ETimerNodeType::Group:			return LOCTEXT("Timer_Desc_Group", "Group timer node");
 		default:							return LOCTEXT("InvalidOrMax", "InvalidOrMax");
 	}
@@ -53,12 +55,13 @@ const FSlateBrush* TimerNodeTypeHelper::GetIconForGroup()
 
 const FSlateBrush* TimerNodeTypeHelper::GetIconForTimerNodeType(const ETimerNodeType NodeType)
 {
-	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 4, "Not all cases are handled in switch below!?");
+	static_assert(static_cast<int>(ETimerNodeType::InvalidOrMax) == 5, "Not all cases are handled in switch below!?");
 	switch (NodeType)
 	{
 		case ETimerNodeType::GpuScope:		return FInsightsStyle::GetBrush("Icons.GpuTimer.TreeItem");
-		case ETimerNodeType::VerseScope:	return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
+		case ETimerNodeType::VerseSampling:	return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
 		case ETimerNodeType::CpuScope:		return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
+		case ETimerNodeType::CpuSampling:	return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
 		case ETimerNodeType::Group:			return FInsightsStyle::GetBrush("Icons.Group.TreeItem");
 		default:							return nullptr;
 	}

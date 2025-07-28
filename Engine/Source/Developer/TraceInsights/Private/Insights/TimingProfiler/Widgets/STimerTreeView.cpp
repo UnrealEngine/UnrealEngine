@@ -1524,9 +1524,10 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 	}
 
 	const ETimerNodeType Type =
-		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::GPU ? ETimerNodeType::GpuScope :
-		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::Verse ? ETimerNodeType::VerseScope :
-		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::CPU ? ETimerNodeType::CpuScope :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::GpuScope ? ETimerNodeType::GpuScope :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::VerseSampling ? ETimerNodeType::VerseSampling :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::CpuScope ? ETimerNodeType::CpuScope :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::CpuSampling ? ETimerNodeType::CpuSampling :
 		ETimerNodeType::InvalidOrMax;
 
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
@@ -1538,7 +1539,7 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 	{
 		TimerNodePtr->SetColor(ColorOverride);
 	}
-	
+
 	TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
 
 	TraceServices::FTimingProfilerAggregatedStats AggregatedStats;
