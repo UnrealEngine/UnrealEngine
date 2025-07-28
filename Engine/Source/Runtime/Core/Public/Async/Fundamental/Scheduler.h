@@ -123,6 +123,9 @@ namespace LowLevelTasks
 		//number of instantiated workers
 		inline uint32 GetNumWorkers() const;
 
+		//maximum number of workers, including standby workers (Oversubscription)
+		inline uint32 GetMaxNumWorkers() const;
+
 		//get the worker priority set when workers were started
 		inline EThreadPriority GetWorkerPriority() const { return WorkerPriority; }
 
@@ -196,6 +199,12 @@ namespace LowLevelTasks
 	inline uint32 FScheduler::GetNumWorkers() const
 	{
 		return ActiveWorkers.load(std::memory_order_relaxed);
+	}
+	
+	// Return the maximum number of worker threads, including Standby Workers
+	inline uint32 FScheduler::GetMaxNumWorkers() const
+	{
+		return WorkerLocalQueues.Num();
 	}
 
 	inline bool FScheduler::WakeUpWorker(bool bBackgroundWorker)

@@ -7,7 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "Async/TaskGraphInterfaces.h"
+#include "Async/Fundamental/Scheduler.h"
 
 DEFINE_LOG_CATEGORY(LogNetStats);
 
@@ -133,10 +133,10 @@ void FNetTypeStats::Init(FInitParams& InitParams)
 void FNetTypeStats::PreUpdateSetup()
 {
 	//Create child contexts if needed
-	FTaskGraphInterface& TaskGraphInterface = FTaskGraphInterface::Get();
-	const int32 MaxParallelThreads = TaskGraphInterface.GetNumWorkerThreads() + 1;//Include GameThread as TaskGraph can also run there in addition to Worker Threads
+	LowLevelTasks::FScheduler& Scheduler = LowLevelTasks::FScheduler::Get();
+	const int32 MaxParallelThreads = Scheduler.GetMaxNumWorkers() + 1;//Include GameThread as Tasks can also run there in addition to Worker Threads
 	const int32 NewChildCount = MaxParallelThreads - ChildStatsContext.Num();
-	UE_CLOG(NewChildCount > 0, LogNetStats, Log, TEXT("FNetTypeStats Creating %i CreateChildNetStatsContexts"), NewChildCount);
+	UE_CLOG(NewChildCount > 0, LogNetStats, Log, TEXT("FNetTypeStats Creating %i CreateChildNetStatsContexts. Total: %i"), NewChildCount, MaxParallelThreads);
 	for (int32 i = 0; i < NewChildCount; ++i)
 	{
 		CreateChildNetStatsContext();
