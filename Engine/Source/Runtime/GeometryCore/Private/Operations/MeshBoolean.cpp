@@ -208,9 +208,9 @@ using namespace UE::Geometry;
 bool FMeshBoolean::Compute()
 {
 	FCustomInsideMeshTest WindingTest(
-		[Threshold = WindingThreshold](FVector3d Pt, const FDynamicMeshAABBTree3& Spatial, const TFastWindingTree<FDynamicMesh3>* WindingTree) -> bool
+		[Threshold = WindingThreshold](FVector3d Pt, const FCustomInsideTestContext& Context) -> bool
 		{
-			return WindingTree->IsInside(Pt, Threshold);
+			return Context.OptionalWindingTree->IsInside(Pt, Threshold);
 		}, true);
 	return ComputeWithCustomInside(WindingTest, WindingTest);
 }
@@ -382,6 +382,11 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 			}
 			TFastWindingTree<FDynamicMesh3> LocalWinding(&OtherSpatial, UseInsideTest.bRequiresWinding);
 			TFastWindingTree<FDynamicMesh3>* UseWinding = UseInsideTest.bRequiresWinding ? &LocalWinding : nullptr;
+			FCustomInsideTestContext InsideTestContext
+			{
+				.Spatial = &OtherSpatial,
+				.OptionalWindingTree = UseWinding
+			};
 			
 			FDynamicMesh3& ProcessMesh = *CutMesh[MeshIdx];
 			int MaxTriID = ProcessMesh.MaxTriangleID();
@@ -467,7 +472,7 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 					}
 
 					// didn't already return a coplanar result; use the winding number
-					KeepTri[MeshIdx][TID] = (UseInsideTest.IsPointInsideFn(Centroid, OtherSpatial, UseWinding)) != bRemoveInside;
+					KeepTri[MeshIdx][TID] = (UseInsideTest.IsPointInsideFn(Centroid, InsideTestContext)) != bRemoveInside;
 				});
 		}
 

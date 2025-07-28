@@ -185,9 +185,18 @@ public:
 	 */
 	GEOMETRYCORE_API bool Compute();
 
+	// Data passed to the FCustomInsideMeshTest::IsPointInsideFn
+	struct FCustomInsideTestContext
+	{
+		// AABB Tree for the test mesh; always non-null
+		FDynamicMeshAABBTree3* Spatial;
+		// Note: OptionalWindingTree will be null when FCustomInsideMeshTest has bRequiresWinding == false
+		TFastWindingTree<FDynamicMesh3>* OptionalWindingTree;
+	};
+
 	// Function type for custom inside/outside query functions
-	// Note: If implementing a custom function that needs to access the underlying mesh, it is accessible via Spatial.GetMesh()
-	using TestInsideFunctionType = TFunction<bool(const FVector3d& TestPosition, const FDynamicMeshAABBTree3& Spatial, const TFastWindingTree<FDynamicMesh3>* OptionalWindingTree)>;
+	// Note: If implementing a custom function that needs to access the underlying mesh, it is accessible via Context.Spatial->GetMesh()
+	using TestInsideFunctionType = TFunction<bool(const FVector3d& TestPosition, const FCustomInsideTestContext& Context)>;
 	struct FCustomInsideMeshTest
 	{
 		TestInsideFunctionType IsPointInsideFn;
