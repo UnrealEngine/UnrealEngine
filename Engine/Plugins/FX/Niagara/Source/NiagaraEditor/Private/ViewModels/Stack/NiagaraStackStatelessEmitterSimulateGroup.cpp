@@ -356,6 +356,9 @@ void UNiagaraStackStatelessModuleItem::Delete()
 		CopyParams.bDoDelta = false;
 		UEngine::CopyPropertiesForUnrelatedObjects(StatelessModule->GetClass()->GetDefaultObject(), StatelessModule, CopyParams);
 
+		// we want to reset the module to a valid initial state which may require any changes done in PostInitProperties()
+		StatelessModule->PostInitProperties();
+
 		StatelessModule->SetIsModuleEnabled(false);
 		StatelessModule->PostEditChange();
 		OnDataObjectModified().Broadcast({ StatelessModule }, ENiagaraDataObjectChange::Changed);
