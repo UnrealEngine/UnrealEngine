@@ -20,7 +20,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCoreTechLibTest, Verbose, All)
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTestMetaHumanCharacterIdentityTest, "MetaHuman.Creator.MetaHumanCharacterIdentityTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTestMetaHumanCharacterIdentityTest, "MetaHumanCreator.CoreTech.MetaHumanCharacterIdentityTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FTestMetaHumanCharacterIdentityTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
@@ -558,7 +558,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 	return bResult;
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTestMetaHumanCharacterBodyIdentityTest, "MetaHuman.Creator.MetaHumanCharacterBodyIdentityTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTestMetaHumanCharacterBodyIdentityTest, "MetaHumanCreator.CoreTech.MetaHumanCharacterBodyIdentityTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FTestMetaHumanCharacterBodyIdentityTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {

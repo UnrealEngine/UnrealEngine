@@ -368,7 +368,7 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 }
 
 // This test reproduces the crash from UE-289477, where RemoveObjectToEdit can be called from within TryAddObjectToEdit
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetHumanCharacterOpenAndClose, "MetaHumanCreator.Character.OpenAndClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetHumanCharacterOpenAndClose, "MetaHumanCreator.Regression.OpenAndClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 {
@@ -433,7 +433,7 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHumanCreator.Properties.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHumanCreator.Character.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 
 bool FMetaHumanCharacterEditorSkinPropertiesTest::RunTest(const FString& InParams)
@@ -476,7 +476,7 @@ bool FMetaHumanCharacterEditorSkinPropertiesTest::RunTest(const FString& InParam
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorMakeupPropertiesTest, "MetaHumanCreator.Properties.Makeup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorMakeupPropertiesTest, "MetaHumanCreator.Character.Makeup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorMakeupPropertiesTest::RunTest(const FString& InParams)
 {
@@ -606,7 +606,7 @@ bool FMetaHumanCharacterEditorMakeupPropertiesTest::RunTest(const FString& InPar
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorViewportPropertiesTest, "MetaHumanCreator.Properties.Viewport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorViewportPropertiesTest, "MetaHumanCreator.Character.Viewport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InParams)
 {
@@ -636,7 +636,7 @@ bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InP
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorEyesPropertiesTest, "MetaHumanCreator.Properties.Eyes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorEyesPropertiesTest, "MetaHumanCreator.Character.Eyes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorEyesPropertiesTest::RunTest(const FString& InParams)
 {
@@ -689,7 +689,7 @@ bool FMetaHumanCharacterEditorEyesPropertiesTest::RunTest(const FString& InParam
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTeethEyelashesPropertiesTest, "MetaHumanCreator.Properties.Teeth&Eyelashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTeethEyelashesPropertiesTest, "MetaHumanCreator.Character.Teeth&Eyelashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterEditorTeethEyelashesPropertiesTest::RunTest(const FString& InParams)
 {
@@ -997,7 +997,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHumanCreator.Body.UpdateBodyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHumanCreator.Character.UpdateBodyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 {
