@@ -16,7 +16,8 @@ RWStructuredBuffer<FNiagaraAsyncGpuTraceResult>	CollisionOutput;
 uint											CollisionOutputOffset;
 
 #if NIAGARA_RAYTRACE_FAKE_INDIRECT || COMPUTESHADER
-Buffer<uint>                                  RayTraceCounts;
+Buffer<uint> RayTraceCounts;
+uint RayTraceCountsOffset;
 #endif
 
 Buffer<uint> HashToCollisionGroups;
@@ -48,7 +49,7 @@ RAY_TRACING_ENTRY_RAYGEN(NiagaraCollisionRayTraceRG)
 #endif
 
 #if NIAGARA_RAYTRACE_FAKE_INDIRECT || COMPUTESHADER
-	if (RayIndex >= RayTraceCounts[0]) 
+	if (RayIndex >= RayTraceCounts[RayTraceCountsOffset]) 
 	{
 		return;
 	}

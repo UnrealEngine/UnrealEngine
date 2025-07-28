@@ -77,6 +77,7 @@ public:
 		SHADER_PARAMETER_UAV(Buffer<FNiagaraAsyncGpuTraceResult>, CollisionOutput)
 		SHADER_PARAMETER(uint32, CollisionOutputOffset)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, RayTraceCounts)
+		SHADER_PARAMETER(uint32, RayTraceCountsOffset)
 		SHADER_PARAMETER(uint32, MaxRetraces)
 		END_SHADER_PARAMETER_STRUCT()
 };
@@ -437,6 +438,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 	Params.CollisionOutput = Request.ResultsBuffer->UAV;
 	Params.CollisionOutputOffset = Request.ResultsOffset;
 	Params.MaxRetraces = Request.MaxRetraceCount;
+	Params.RayTraceCountsOffset = Request.TraceCountsOffset;
 
 	if (SupportsNiagaraAsyncGpuTraceHwrtInline())
 	{
