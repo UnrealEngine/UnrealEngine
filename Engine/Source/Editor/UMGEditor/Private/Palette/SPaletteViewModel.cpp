@@ -22,6 +22,7 @@
 #include "Templates/WidgetTemplateBlueprintClass.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "Misc/NamePermissionList.h"
 
@@ -226,15 +227,19 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 	}
 
 	// Locate all UWidget classes from code and loaded widget BPs
-	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	TArray<UClass*> Widgets;
+	GetDerivedClasses(UWidget::StaticClass(), Widgets);
+	TSet<FName> ProcessedPackages;
+	for (UClass* WidgetClass : Widgets)
 	{
-		UClass* WidgetClass = *ClassIt;
 		const bool bIsSameClass = WidgetClass->GetFName() == ActiveWidgetBlueprintClassName;
 		if (bIsSameClass)
 		{
 			continue;
 		}
-
+		
+		// even if we reject the widget, consider its package processed:
+		ProcessedPackages.Add(WidgetClass->GetPackage()->GetFName());
 		if (!FWidgetBlueprintEditorUtils::IsUsableWidgetClass(WidgetClass, PinnedBPEditor.ToSharedRef()))
 		{
 			continue;
@@ -258,13 +263,24 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 
 	// Locate all UWidget BP assets, include loaded and unloaded. Only parsed the unloaded.
 	const FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	TArray<FAssetData> AllBPsAssetData;
-	if (AssetRegistryModule)
+	if (!AssetRegistryModule)
 	{
-		AssetRegistryModule->Get().GetAssetsByClass(UBlueprint::StaticClass()->GetClassPathName(), AllBPsAssetData, true);
+		return;
 	}
-
-	for (const FAssetData& BPAssetData : AllBPsAssetData)
+	
+	TArray<FAssetData> AllWidgetClassAssetData;
+	UAssetRegistryHelpers::GetDerivedClassAssetData(
+		{
+			UWidget::StaticClass()->GetClassPathName()
+		},
+		AllWidgetClassAssetData
+	);
+	
+	// for a large working set with thousands of entries in AllWidgetClassAssetData
+	// this loop costs us 100ms - acceptable for editor performance. Much of the
+	// time is spent finding the native parent class, which we could probably do
+	// more efficiently.
+	for (const FAssetData& BPAssetData : AllWidgetClassAssetData)
 	{
 		const bool bIsSameClass = BPAssetData.AssetName == ActiveWidgetBlueprintClassName;
 		if (bIsSameClass)
@@ -272,12 +288,13 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 			continue;
 		}
 
-		// Was already parsed by the TObjectIterator<UClass>
-		if (BPAssetData.IsAssetLoaded())
+		// Was already parsed by the GetDerivedClasses(UWidget::StaticClass())
+		if (ProcessedPackages.Contains(BPAssetData.PackageName))
 		{
 			continue;
 		}
 
+		ProcessedPackages.Add(BPAssetData.PackageName);
 		TValueOrError<FWidgetBlueprintEditorUtils::FUsableWidgetClassResult, void> Usable = FWidgetBlueprintEditorUtils::IsUsableWidgetClass(BPAssetData, PinnedBPEditor.ToSharedRef());
 		if (Usable.HasError())
 		{
@@ -299,12 +316,16 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 		}
 	}
 
-
 	TArray<FAssetData> AllGeneratedBPsAssetData; // if it's a widget already compiled
 
-	if (AssetRegistryModule && FWidgetBlueprintEditorUtils::GetRelevantSettings(BlueprintEditor)->bUseEditorConfigPaletteFiltering)
+	// this logic will take >500ms in a large project, but only if bUseEditorConfigPaletteFiltering is enabled
+	// It likely can be replaced with a call to UAssetRegistryHelpers::GetDerivedClassAssetData
+	// unfortunately at least for loose cooked classes that function does not work, so i'm leaving 
+	// this in place for users relying on bUseEditorConfigPaletteFiltering
+	if (FWidgetBlueprintEditorUtils::GetRelevantSettings(BlueprintEditor)->bUseEditorConfigPaletteFiltering)
 	{
-		AssetRegistryModule->Get().GetAssetsByClass(UBlueprintGeneratedClass::StaticClass()->GetClassPathName(), AllGeneratedBPsAssetData, true);
+		const IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
+		AssetRegistry.GetAssetsByClass(UBlueprintGeneratedClass::StaticClass()->GetClassPathName(), AllGeneratedBPsAssetData, true);
 	}
 
 	for (const FAssetData& BPAssetData : AllGeneratedBPsAssetData)
@@ -315,8 +336,8 @@ void FWidgetCatalogViewModel::BuildClassWidgetList()
 			continue;
 		}
 
-		// Was already parsed by the TObjectIterator<UClass>
-		if (BPAssetData.IsAssetLoaded())
+		// Was already processed above:
+		if (ProcessedPackages.Contains(BPAssetData.PackageName))
 		{
 			continue;
 		}

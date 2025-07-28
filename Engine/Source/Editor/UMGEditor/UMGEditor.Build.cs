@@ -19,6 +19,7 @@ public class UMGEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AssetDefinition",
+				"AssetRegistry",
 				"ClassViewer",
 				"Core",
 				"CoreUObject",

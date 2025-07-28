@@ -119,6 +119,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Asset Registry", meta=(ScriptMethod))
 	static ASSETREGISTRY_API void GetBlueprintAssets(const FARFilter& InFilter, TArray<FAssetData>& OutAssetData);
 
+	/** 
+	 * Gets a list of FAssetData for all child classes, loaded or unloaded, if you have a native UClass* convert it
+	 * to a FTopLevelAssetPath using UClass::GetClassPathName. The list of derived types can be quite large, but
+	 * this function attempts to be as efficient as possible for large asset sets.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Asset Registry")
+	static ASSETREGISTRY_API void GetDerivedClassAssetData(const TArray<FTopLevelAssetPath>& InBaseClasses, TArray<FAssetData>& OutDerivedClassAssetData);
+
 	/**
 	 * Returns the first native class of the asset type that can be found.  Normally this is just the FAssetData::GetClass(),
 	 * however if the class is a blueprint generated class it may not be loaded.  In which case GetAncestorClassNames will
