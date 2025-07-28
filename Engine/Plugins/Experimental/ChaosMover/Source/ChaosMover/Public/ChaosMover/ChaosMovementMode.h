@@ -41,6 +41,19 @@ public:
 
 	UE_API void SetSimulation(UChaosMoverSimulation* InSimulation);
 
+	// Whether this movement mode is relative to a basis transform
+	virtual bool UsesMovementBasisTransform() const
+	{
+		return false;
+	}
+
+	// Whether the mode allows teleportation to the target transform
+	// This is for mode specific teleportation tests, in addition to those already done prior to this check
+	virtual bool CanTeleport(const FTransform& TargetTransform, const FMoverSyncState& CurrentSyncState) const
+	{
+		return true;
+	}
+
 	virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 	{
 	}

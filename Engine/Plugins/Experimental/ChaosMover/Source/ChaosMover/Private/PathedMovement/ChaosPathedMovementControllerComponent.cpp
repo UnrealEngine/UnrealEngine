@@ -4,12 +4,12 @@
 #include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
-#include "ChaosMover/ChaosMoverSettings.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "MoverComponent.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+#include "Physics/NetworkPhysicsComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPathedMovementControllerComponent)
 
@@ -67,6 +67,14 @@ void UChaosPathedMovementControllerComponent::BeginPlay()
 			MoverComponent->OnPostFinalize.AddDynamic(this, &UChaosPathedMovementControllerComponent::OnPostFinalize);
 			MoverComponent->OnPostSimEventReceived.AddUObject(this, &UChaosPathedMovementControllerComponent::OnPostSimEventReceived);
 		}
+	}
+
+	// The event scheduling falls back to using MaxSupportedLatencyPrediction, but this is usually quite high (e.g. 1 second by default, 0.6 seconds on Fortnite)
+	// We may want to have a different default value if this is too high when a network physics settings component is not present
+	EventSchedulingMinDelaySeconds = UPhysicsSettings::Get()->PhysicsPrediction.MaxSupportedLatencyPrediction;
+	if (UNetworkPhysicsSettingsComponent* NetworkPhysicsSettingsComponent = GetOwner()->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+	{
+		EventSchedulingMinDelaySeconds = NetworkPhysicsSettingsComponent->GetSettings().GeneralSettings.EventSchedulingMinDelaySeconds;
 	}
 
 	const UWorld* World = GetWorld();
@@ -284,30 +292,9 @@ bool UChaosPathedMovementControllerComponent::IsOneWayPlayback() const
 
 Chaos::FPhysicsSolver* UChaosPathedMovementControllerComponent::GetPhysicsSolver() const
 {
-	if (UWorld* World = GetWorld())
-	{
-		if (FPhysScene* Scene = World->GetPhysicsScene())
-		{
-			return Scene->GetSolver();
-		}
-	}
-	return nullptr;
-}
-
-int32 UChaosPathedMovementControllerComponent::GetEarliestFrameForChange() const
-{
-	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver(); ensure(Solver))
-	{
-		// The delay needs to be large enough to cover the largest round trip time but for a consistent
-		// gameplay experience it is better this delay be a constant. If we want to ensure the same gameplay
-		// between a standalone and server game it should be maintained when in standalone as well
-		const float AsyncDeltaTime = Solver->GetAsyncDeltaTime();
-		const float MinDelaySeconds = GetDefault<UChaosMoverSettings>()->PathedMovementSchedulingDelaySeconds;
-		const int32 DelayFrames = FMath::CeilToInt32(MinDelaySeconds / AsyncDeltaTime);
-		return Solver->GetCurrentFrame() + DelayFrames;
-	}
-
-	return 0;
+	UWorld* World = GetWorld();
+	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
+	return Scene ? Scene->GetSolver() : nullptr;
 }
 
 void UChaosPathedMovementControllerComponent::ExecuteOrScheduleChange(const FChaosMutablePathedMovementProperties& NewProperties, bool bIsScheduled, bool bIsStart)
@@ -333,8 +320,15 @@ void UChaosPathedMovementControllerComponent::ExecuteOrScheduleChange(const FCha
 	};
 
 	if (Solver->IsUsingAsyncResults())
-	{ 
-		LambdaChangeMutableProperties(NewProperties, bIsScheduled ? GetEarliestFrameForChange() : Solver->GetCurrentFrame(), bIsStart);
+	{
+		int32 ExecutionServerFrame = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(GetWorld());
+		if (bIsScheduled)
+		{
+			const double AsyncDeltaTime = Solver->GetAsyncDeltaTime();
+			const int32 DelayFrames = (AsyncDeltaTime > UE_SMALL_NUMBER) ? FMath::CeilToInt32(EventSchedulingMinDelaySeconds / AsyncDeltaTime) : 0;
+			ExecutionServerFrame += DelayFrames;
+		}
+		LambdaChangeMutableProperties(NewProperties, ExecutionServerFrame, bIsStart);
 	}
 	else if (const UWorld* World = GetWorld())
 	{
@@ -347,11 +341,13 @@ void UChaosPathedMovementControllerComponent::ExecuteOrScheduleChange(const FCha
 			TimerManager.ClearTimer(PathedMovementDelayedStartTimerHandle);
 		}
 
-		const float MinDelaySeconds = GetDefault<UChaosMoverSettings>()->PathedMovementSchedulingDelaySeconds;
-		TimerManager.SetTimer(PathedMovementDelayedStartTimerHandle, FTimerDelegate::CreateWeakLambda(this, [&]()
+		TimerManager.SetTimer(PathedMovementDelayedStartTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this, NewProperties, bIsStart, LambdaChangeMutableProperties]()
 		{
-			LambdaChangeMutableProperties(NewProperties, Solver->GetCurrentFrame(), bIsStart);
-		}), MinDelaySeconds, false);
+			if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+			{
+				LambdaChangeMutableProperties(NewProperties, Solver->GetCurrentFrame(), bIsStart);
+			}
+		}), EventSchedulingMinDelaySeconds, false);
 	}
 }
 

@@ -57,12 +57,17 @@ namespace UE::ChaosMover
 
 		CHAOSMOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
-		CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
+		CHAOSMOVER_API void QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
 
 		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
 		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
+
+		const TArray<FChaosScheduledInstantMovementEffect>& GetQueuedInstantEffects() const
+		{
+			return QueuedInstantEffects;
+		}
 
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
@@ -87,7 +92,7 @@ namespace UE::ChaosMover
 		TArray<TSharedPtr<FLayeredMoveBase>> QueuedLayeredMoves;
 
 		/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick */
-		TArray<TSharedPtr<FInstantMovementEffect>> QueuedInstantEffects;
+		TArray<FChaosScheduledInstantMovementEffect> QueuedInstantEffects;
 
 		/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. */
 		TArray<TSharedPtr<FMovementModifierBase>> QueuedMovementModifiers;
@@ -107,9 +112,23 @@ namespace UE::ChaosMover
 		void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
 		void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
 		void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
-		bool HasAnyInstantEffectsQueued() const;
+		bool HasAnyInstantEffectsQueued(const FMoverTimeStep& TimeStep) const;
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
+		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
 	
-		double InternalSimTimeMs = 0.0;
+		double InternalSimTimeMs = 0.0f;
+		int32 InternalServerFrame = 0;
+
+		struct FIDHistory
+		{
+			void AddID(int32 Frame, uint8 ID);
+			void CullOldFrames(int32 CurrentFrame, int32 MaxAge = 30);
+			void Rollback(int32 RollbackToFrameInclusive);
+			bool WasIDAlreadySeen(uint8 ID) const;
+
+			TMap<int32, TSet<uint8>> IDsByFrame;
+		};
+
+		FIDHistory InstantMovementEffectsIDHistory;
 	};
 }

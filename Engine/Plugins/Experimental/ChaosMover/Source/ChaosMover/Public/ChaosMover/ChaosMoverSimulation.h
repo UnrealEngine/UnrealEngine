@@ -52,9 +52,12 @@ public:
 	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
 
-	// Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
-	CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
+	// Queue an Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
+	CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack = true);
+	// Queue a scheduled instant movement effect
+	CHAOSMOVER_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack = true);
 
+public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
 	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);
@@ -107,11 +110,11 @@ public:
 	CHAOSMOVER_API void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
 	CHAOSMOVER_API void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
 
-	// Pathed Movement Simulation API
-	// Returns the reference frame of the pathed movement
-	CHAOSMOVER_API virtual const FTransform& GetPathedMovementBasis() const;
-	// Sets the reference frame of the pathed movement
-	CHAOSMOVER_API virtual void SetPathedMovementBasis(const FTransform& InPathedMovementBasis);
+	// Movement modes can be relative to a basis transform, which can change at runtime
+	// Returns the movement basis transform, for movement relative to it
+	CHAOSMOVER_API virtual const FTransform& GetMovementBasisTransform() const;
+	// Sets the movement basis transform, for movement relative to it
+	CHAOSMOVER_API virtual void SetMovementBasisTransform(const FTransform& InMovementBasisTransform);
 
 	//~ Debugging Util functions
 	// Collection for holding extra debug data, that will be sent to the Chaos Visual Debugger for debugging
@@ -141,6 +144,16 @@ protected:
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData);
 	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
 
+	// Teleportation (internal functions)
+public:
+	// Attempt to teleport. This will first check CanTeleport and broadcast simulation events to indicate success or failure.
+	CHAOSMOVER_API virtual void AttemptTeleport(const FMoverTimeStep& TimeStep, const FTransform& TargetTransform, bool bUseActorRotation, FMoverSyncState& OutputState) override;
+protected:
+	// Whether the teleport can happen (does the movement mode allow it? Do we fit at the target transform?)
+	virtual bool CanTeleport(const FTransform& TargetTransform, bool bUseActorRotation, const FMoverSyncState& SyncState);
+	// Actually perform the teleport
+	virtual void Teleport(const FTransform& TargetTransform, const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState);
+
 	// Object State.
 	// In kinematic mode, the updated primitive component needs both its SimulatePhysics and UpdateKinematicFromSimulation options checked
 	CHAOSMOVER_API void SetControlledParticleDynamic();
@@ -151,14 +164,16 @@ protected:
 	// Character ground constraint
 	CHAOSMOVER_API void EnableCharacterConstraint();
 	CHAOSMOVER_API void DisableCharacterConstraint();
+	CHAOSMOVER_API bool IsCharacterConstraintEnabled() const;
 
 	// General purpose actuation joint constraint
 	CHAOSMOVER_API void EnableActuationConstraint();
 	CHAOSMOVER_API void DisableActuationConstraint();
+	CHAOSMOVER_API bool IsActuationConstraintEnabled() const;
 	CHAOSMOVER_API void SetActuationTargetTransform(const FTransform& TargetTransform);
 	CHAOSMOVER_API void TeleportActuationTarget(const FTransform& TargetTransform, bool AlsoTeleportControlledParticle = false);
 	
-	CHAOSMOVER_API void TraceMoverData(const UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API void TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	// State structs
 	FMoverSyncState CurrentSyncState;
@@ -185,8 +200,8 @@ protected:
 	Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
 	Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;
 	
-	// Basis transform for pathed movement
-	FTransform PathBasis;
+	// Some movement modes are relative to a movement basis transform, stored here
+	FTransform MovementBasisTransform = FTransform::Identity;
 
 	Chaos::FPhysicsSolver* Solver = nullptr;
 	UWorld* World = nullptr;
@@ -198,4 +213,6 @@ private:
 
 	bool bInputCmdOverridden = false;
 	bool bSyncStateOverridden = false;
+
+	int32 InternalServerFrame = 0;
 };

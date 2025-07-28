@@ -59,13 +59,6 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	if (FChaosVisualDebuggerTrace::IsTracing())
-	{
-		DebugData.Advance();
-	}
-#endif // WITH_CHAOS_VISUAL_DEBUGGER
-
 	// We retrieve the previous properties so we can compare with the new. If there are none we default to FChaosPathedMovementState()
 	const FChaosPathedMovementState* FoundPreviousMoveState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FChaosPathedMovementState>();
 	const FChaosPathedMovementState PreviousMoveState = FoundPreviousMoveState ? *FoundPreviousMoveState : FChaosPathedMovementState();	
@@ -102,10 +95,6 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		&& ((PreviousProperties != PathedMovementInputs->Props)
 			|| (PathedMovementInputs->MovementStartFrame > OutputPathedMovemenState.LatestMovementStartFrame)))
 	{
-		bReceivedNewStartRequest = PathedMovementInputs->Props.bWantsToPlay
-			&& (!PreviousProperties.bWantsToPlay
-			    || PathedMovementInputs->MovementStartFrame > OutputPathedMovemenState.LatestMovementStartFrame);
-
 		// ... then the input properties enter into effect
 		OutputPathedMovemenState.PropertiesInEffect = PathedMovementInputs->Props;
 
@@ -114,13 +103,17 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		// From now on all frame differences should be using these values and not the ones in PreviousMoveState
 		OutputPathedMovemenState.LastChangePathProgress = CurrentPathProgress;
 		OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+
+		bReceivedNewStartRequest = OutputPathedMovemenState.PropertiesInEffect.bWantsToPlay
+			&& (!PreviousProperties.bWantsToPlay
+			    || PathedMovementInputs->MovementStartFrame > OutputPathedMovemenState.LatestMovementStartFrame);
 	}
 
 	// PropertiesInEffect is const here, to indicate it is a bad idea to modify those, since they are used to detect external changes in mutable properties,
 	// which would become confusing if modified internally.
 	const FChaosMutablePathedMovementProperties& CurrentProperties = OutputPathedMovemenState.PropertiesInEffect;
 
-	// These booleans will determine whether events get fired at the end of this 
+	// These booleans will determine whether events get fired at the end of this function
 	bool bHasJustFinished = false;
 	bool bHasJustBounced = false;
 	bool bJustRestarted = false;
@@ -288,9 +281,9 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 
 	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	
-	const FTransform& PathBasis = Simulation->GetPathedMovementBasis();
-	FVector WorldTranslation(PathBasis.TransformPosition(TargetRelativeTransform.GetTranslation()));
-	FRotator WorldRotation(PathBasis.TransformRotation(TargetRelativeTransform.GetRotation()));
+	const FTransform& MovementBasisTransform = Simulation->GetMovementBasisTransform();
+	FVector WorldTranslation(MovementBasisTransform.TransformPosition(TargetRelativeTransform.GetTranslation()));
+	FRotator WorldRotation(MovementBasisTransform.TransformRotation(TargetRelativeTransform.GetRotation()));
 	OutputDefaultSyncState.SetTransforms_WorldSpace( WorldTranslation, WorldRotation,
 											  FVector::ZeroVector, // Fix this eventually to return the velocity tangential to the path, including due to a change in path basis since last update
 											  nullptr ); // no movement base
@@ -310,8 +303,15 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		DebugData.NewWorldRotation = WorldRotation;
 		// Record state for debugging
 		UE::ChaosMover::GetDebugSimData(Simulation).FindOrAddMutableDataByType<FChaosPathedMovementModeDebugData>() = DebugData;
+		// Advance the debug data. We do this immediately to avoid stomping anything happening between now and next time we trace
+		DebugData.Advance();
 	}
 #endif
+}
+
+bool UChaosPathedMovementMode::UsesMovementBasisTransform() const
+{
+	return true;
 }
 
 void UChaosPathedMovementMode::OnPlaybackStarting(double BaseSimTimeMs)

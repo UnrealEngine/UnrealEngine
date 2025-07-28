@@ -4,7 +4,7 @@
 #include "ChaosMover/ChaosMoverStateMachine.h"
 
 #include "Backends/ChaosMoverSubsystem.h"
-#include "ChaosMover/ChaosMoverDeveloperSettings.h"
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
@@ -15,6 +15,7 @@
 #include "MoverLog.h"
 #include "Templates/SubclassOf.h"
 #include "Framework/Threading.h"
+#include "Engine/World.h"
 
 namespace UE::ChaosMover
 {
@@ -250,15 +251,64 @@ namespace UE::ChaosMover
 		ModifiersToCancel.Empty();
 	}
 
-	bool FMoverStateMachine::HasAnyInstantEffectsQueued() const
+	bool FMoverStateMachine::HasAnyInstantEffectsQueued(const FMoverTimeStep& TimeStep) const
 	{
-		return !QueuedInstantEffects.IsEmpty();
+		if (!QueuedInstantEffects.IsEmpty())
+		{
+			for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num(); EffectIndex++)
+			{
+				const FChaosScheduledInstantMovementEffect& QueuedEffect = QueuedInstantEffects[EffectIndex];
+				if (QueuedEffect.ScheduledEffect.ShouldExecuteAtFrame(TimeStep.ServerFrame))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	void FMoverStateMachine::ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue)
+	{
+		InstantMovementEffectsIDHistory.CullOldFrames(TimeStep.ServerFrame, CVars::InstantMovementEffectIDHistorySize);
+
+		// Copy queued instant movement effects from the input to the state machine
+		// After this, the state machine works on its own queue, into which it can enqueue instant movement effects while stepping
+		for (const FChaosNetInstantMovementEffect& NetInstantMovementEffect : InstantMovementEffectsQueue->Effects)
+		{
+			if (ensure(NetInstantMovementEffect.Effect.IsValid()))
+			{
+				if (!InstantMovementEffectsIDHistory.WasIDAlreadySeen(NetInstantMovementEffect.UniqueID))
+				{
+					QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ NetInstantMovementEffect.IssuanceServerFrame, NetInstantMovementEffect.bShouldRollBack, NetInstantMovementEffect.AsScheduledInstantMovementEffect() });
+
+					InstantMovementEffectsIDHistory.AddID(TimeStep.ServerFrame, NetInstantMovementEffect.UniqueID);
+
+#if !BUILD_SHIPPING
+					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+					{
+						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Received Instant Effect (ID=%d), issued at frame %d scheduled for frame %d: %s"),
+							*ToString(SimInputs->OwningActor->GetNetMode()), SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"), TimeStep.ServerFrame,
+							NetInstantMovementEffect.UniqueID, NetInstantMovementEffect.IssuanceServerFrame, NetInstantMovementEffect.ExecutionServerFrame, NetInstantMovementEffect.Effect.IsValid() ? *NetInstantMovementEffect.Effect.Get().ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+					}
+#endif // !BUILD_SHIPPING
+				}
+				else
+				{
+#if !BUILD_SHIPPING
+					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+					{
+						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Skipping Instant Effect (ID=%d), ID already seen!"),
+							*ToString(SimInputs->OwningActor->GetNetMode()), SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"), TimeStep.ServerFrame,
+							NetInstantMovementEffect.UniqueID);
+					}
+#endif // !BUILD_SHIPPING
+				}
+			}
+		}
 	}
 
 	void FMoverStateMachine::OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState)
 	{
-		//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("Mode Tick: %s  Queued: %s"), *CurrentModeName.ToString(), *NextModeName.ToString()));
-
 		FMoverTimeStep SubTimeStep = TimeStep;
 		WorkingSubstepStartData = StartState;
 		bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
@@ -269,6 +319,14 @@ namespace UE::ChaosMover
 		}
 
 		InternalSimTimeMs = TimeStep.BaseSimTimeMs;
+		InternalServerFrame = TimeStep.ServerFrame;
+
+		// Copy queued instant movement effects from the input to the state machine
+		// After this, the state machine works on its own queue, into which it can enqueue instant movement effects while stepping
+		if (const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue = StartState.InputCmd.InputCollection.FindDataByType<FChaosNetInstantMovementEffectsQueue>())
+		{
+			ReceiveInstantMovementEffects(TimeStep, InstantMovementEffectsQueue);
+		}
 
 		TStrongObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition = QueuedModeTransitionWeakPtr.Pin();
 		if (QueuedModeTransition && !QueuedModeTransition->IsSet())
@@ -533,7 +591,7 @@ namespace UE::ChaosMover
 
 		InternalSimTimeMs = TimeStep.BaseSimTimeMs + TotalUsedMs;
 
-		if (HasAnyInstantEffectsQueued())
+		if (HasAnyInstantEffectsQueued(TimeStep))
 		{
 			if (!bIsWorkingStartStateReady)
 			{
@@ -543,7 +601,7 @@ namespace UE::ChaosMover
 			}
 
 			// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
-			if (ApplyInstantEffects(WorkingSubstepStartData, SubTimeStep, OutputState.SyncState))
+			if (ApplyInstantEffects(WorkingSubstepStartData, TimeStep, OutputState.SyncState))
 			{
 				if (CurrentModeName != OutputState.SyncState.MovementMode)
 				{
@@ -551,10 +609,27 @@ namespace UE::ChaosMover
 				}
 			}
 		}
+
+		// We verify no effects are left that should have been applied
+#if !BUILD_SHIPPING
+		if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+		{
+			for (const FChaosScheduledInstantMovementEffect& QueuedEffect : QueuedInstantEffects)
+			{
+				ensureMsgf(!QueuedEffect.ScheduledEffect.ShouldExecuteAtFrame(TimeStep.ServerFrame),
+					TEXT("(%s) An Instant Movement Effect that should have been applied at ServerFrame %d was still in the queue after the simulation was ticked at ServerFrame %d. Effect: %s"),
+					*ToString(SimInputs->OwningActor->GetNetMode()), QueuedEffect.ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, * QueuedEffect.ScheduledEffect.Effect->ToSimpleString());
+			}
+		}
+#endif // !BUILD_SHIPPING
 	}
 
 	void FMoverStateMachine::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState)
 	{
+		float PreviousInternalSimTimeMs = InternalSimTimeMs;
+		int32 PreviousInternalServerFrame = InternalServerFrame;
+		InternalSimTimeMs = NewTimeStep.BaseSimTimeMs;
+
 		ClearQueuedMode();
 
 		if (CurrentModeName != NewSyncState.MovementMode)
@@ -563,8 +638,31 @@ namespace UE::ChaosMover
 		}
 
 		QueuedLayeredMoves.Empty();
-		QueuedInstantEffects.Empty();
 		QueuedMovementModifiers.Empty();
+		InstantMovementEffectsIDHistory.Rollback(NewTimeStep.ServerFrame);
+
+		for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num();)
+		{
+			const FChaosScheduledInstantMovementEffect& QueuedEffect = QueuedInstantEffects[EffectIndex];
+			// We roll back all effects which were issued after PreviousInternalServerFrame, except those marked as not rolling back
+			// (typically those coming from the game thread that is not being resimulated)
+			if (QueuedEffect.IssuanceServerFrame >= PreviousInternalServerFrame && QueuedEffect.bShouldRollBack)
+			{
+#if !BUILD_SHIPPING
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) Rolling back Instant Effect issued at frame %d scheduled for frame %d at frame %d: %s"),
+						*ToString(SimInputs->OwningActor->GetNetMode()), QueuedEffect.IssuanceServerFrame, QueuedEffect.ScheduledEffect.ExecutionServerFrame, NewTimeStep.ServerFrame, QueuedEffect.ScheduledEffect.Effect.IsValid() ? *QueuedEffect.ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+				}
+#endif // !BUILD_SHIPPING
+
+				QueuedInstantEffects.RemoveAt(EffectIndex);
+			}
+			else
+			{
+				EffectIndex++;
+			}
+		}
 
 		FMovementModifierParams_Async ModifierParams(Simulation.Get(), &NewSyncState, &NewTimeStep);
 
@@ -650,9 +748,9 @@ namespace UE::ChaosMover
 		QueuedLayeredMoves.Add(Move);
 	}
 
-	void FMoverStateMachine::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect)
+	void FMoverStateMachine::QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect)
 	{
-		QueuedInstantEffects.Add(Effect);
+		QueuedInstantEffects.Add(ScheduledEffect);
 	}
 
 	void FMoverStateMachine::ConstructDefaultModes()
@@ -720,23 +818,44 @@ namespace UE::ChaosMover
 		}
 	}
 
-	bool FMoverStateMachine::ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState)
+	bool FMoverStateMachine::ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState)
 	{
 		FApplyMovementEffectParams_Async EffectParams_Async;
 		EffectParams_Async.StartState = &SubstepStartData;
-		EffectParams_Async.TimeStep = &SubTimeStep;
+		EffectParams_Async.TimeStep = &TimeStep;
 		EffectParams_Async.Simulation = Simulation.Get();
 
 		bool bInstantMovementEffectApplied = false;
 
-		if (!QueuedInstantEffects.IsEmpty())
+		for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num(); )
 		{
-			for (TSharedPtr<FInstantMovementEffect>& QueuedEffect : QueuedInstantEffects)
+			const FScheduledInstantMovementEffect& ScheduledEffect = QueuedInstantEffects[EffectIndex].ScheduledEffect;
+			if (ScheduledEffect.ShouldExecuteAtFrame(TimeStep.ServerFrame))
 			{
-				bInstantMovementEffectApplied |= QueuedEffect->ApplyMovementEffect_Async(EffectParams_Async, OutputState);
-			}
+				bInstantMovementEffectApplied |= ScheduledEffect.Effect->ApplyMovementEffect_Async(EffectParams_Async, OutputState);
 
-			QueuedInstantEffects.Empty();
+#if !BUILD_SHIPPING
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) Applying Instant Effect scheduled for frame %d at frame %d: %s"),
+						*ToString(SimInputs->OwningActor->GetNetMode()), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+				}
+#endif // !BUILD_SHIPPING
+
+				// We remove this effect since it has been applied
+				QueuedInstantEffects.RemoveAt(EffectIndex);
+			}
+#if !BUILD_SHIPPING
+			else
+			{
+				EffectIndex++;
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) SKIPPING Instant Effect scheduled for frame %d at frame %d: %s"),
+						*ToString(SimInputs->OwningActor->GetNetMode()), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+				}
+			}
+#endif // !BUILD_SHIPPING
 		}
 
 		return bInstantMovementEffectApplied;
@@ -752,4 +871,45 @@ namespace UE::ChaosMover
 		OwnerActorLocalNetRole = InOwnerActorLocalNetRole;
 	}
 
+	void FMoverStateMachine::FIDHistory::AddID(int32 Frame, uint8 ID)
+	{
+		TSet<uint8>& IDs = IDsByFrame.FindOrAdd(Frame);
+		IDs.Add(ID);
+	}
+
+	void FMoverStateMachine::FIDHistory::CullOldFrames(int32 CurrentFrame, int32 MaxAge)
+	{
+		const int32 OldestFrameToKeep = CurrentFrame - MaxAge;
+
+		for (TMap<int32, TSet<uint8>>::TIterator It = IDsByFrame.CreateIterator(); It; ++It)
+		{
+			if (It.Key() < OldestFrameToKeep)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	
+	void FMoverStateMachine::FIDHistory::Rollback(int32 RollbackToFrameInclusive)
+	{
+		for (TMap<int32, TSet<uint8>>::TIterator It = IDsByFrame.CreateIterator(); It; ++It)
+		{
+			if (It.Key() >= RollbackToFrameInclusive)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	bool FMoverStateMachine::FIDHistory::WasIDAlreadySeen(uint8 ID) const
+	{
+		for (TMap<int32, TSet<uint8>>::TConstIterator It = IDsByFrame.CreateConstIterator(); It; ++It)
+		{
+			if (It.Value().Contains(ID))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 } // End of namespace UE::ChaosMover

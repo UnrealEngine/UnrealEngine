@@ -5,7 +5,7 @@
 #include "ChaosMoverAsyncCallback.h"
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
-#include "ChaosMover/ChaosMoverDeveloperSettings.h"
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "GameFramework/PlayerController.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"

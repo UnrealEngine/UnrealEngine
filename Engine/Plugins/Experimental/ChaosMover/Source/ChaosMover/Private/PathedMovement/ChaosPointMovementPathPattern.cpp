@@ -31,7 +31,7 @@ void UChaosPointMovementPathPattern::AppendDebugDrawElements(UChaosPathedMovemen
 {
 	if (!PathPoints.IsEmpty())
 	{
-		const FTransform& PathOriginTransform = Simulation ? Simulation->GetPathedMovementBasis() : FTransform::Identity;
+		const FTransform& PathOriginTransform = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
 		FVector PrevPointLocation = PathOriginTransform.GetLocation();
 		for (const FChaosPointMovementPathPoint& PathPoint : PathPoints)
 		{
@@ -65,7 +65,7 @@ FTransform UChaosPointMovementPathPattern::CalcUnmaskedTargetRelativeTransform(f
 
 	if (PathPoints.IsValidIndex(DestPointIdx))
 	{
-		const FTransform& PathBasis = Simulation ? Simulation->GetPathedMovementBasis() : FTransform::Identity;
+		const FTransform& PathBasis = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
 		const FChaosPointMovementPathPoint& NextPoint = PathPoints[DestPointIdx];
 		FChaosPointMovementPathPoint PrevPoint;
 		if (DestPointIdx > 0)
@@ -97,7 +97,7 @@ void UChaosPointMovementPathPattern::RefreshAssignedPointProgress(bool bForceRef
 	{
 		TotalPathDistance = 0.f;
 		
-		const FTransform& PathBasis = Simulation ? Simulation->GetPathedMovementBasis() : FTransform::Identity;
+		const FTransform& PathBasis = Simulation ? Simulation->GetMovementBasisTransform() : FTransform::Identity;
 		FVector PrevPointLocation = PathBasis.GetLocation();
 
 		// Run through and establish point locations and distance

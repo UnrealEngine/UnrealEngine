@@ -4,7 +4,7 @@
 
 #include "Chaos/Framework/Parallel.h"
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
-#include "ChaosMover/ChaosMoverDeveloperSettings.h"
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "PBDRigidsSolver.h"
@@ -21,7 +21,7 @@ namespace UE::ChaosMover
 		}
 
 		FMoverTimeStep TimeStep;
-		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
+		GetCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		auto LambdaParallelUpdate = [&TimeStep, &AsyncInput, PhysicsStep](int32 Idx) {
 			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
@@ -44,7 +44,7 @@ namespace UE::ChaosMover
 		}
 
 		FMoverTimeStep TimeStep;
-		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
+		GetCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
 		AsyncOutput.OutputData.SetNum(AsyncInput->InputData.Num());
@@ -73,7 +73,7 @@ namespace UE::ChaosMover
 		}
 
 		FMoverTimeStep TimeStep;
-		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
+		GetCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		const FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
 		for (int Idx = 0; Idx < AsyncInput->Backends.Num(); ++Idx)
@@ -85,7 +85,7 @@ namespace UE::ChaosMover
 		}
 	}
 
-	void FAsyncCallback::GeCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const
+	void FAsyncCallback::GetCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const
 	{
 		OutMoverTimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0;
 		OutMoverTimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;

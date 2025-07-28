@@ -170,11 +170,11 @@ protected:
 	TObjectPtr<UChaosPathedMovementDebugDrawComponent> DebugDrawComp;
 
 private:
-	// This returns the earliest future frame index at which a requested change can occur,
-	// giving enough time for the change to be received on all end points before occurring
-	int32 GetEarliestFrameForChange() const;
-
-	// Schedule NewProperties to take effect at the earliest possible time
+	/* Schedule NewProperties to take effect at the earliest possible time
+	*  @param NewProperties The properties that should take effect
+	*  @param bIsScheduled When true, a delay is added to ensure all end points execute the change on the same frame
+	*  @param bIsStart If true, this indicates that a start is requested as part of the changes. This is to restart if bWantsToPlay was true but the pathed movement stopped by reaching the end of the path.
+	*/
 	void ExecuteOrScheduleChange(const FChaosMutablePathedMovementProperties& NewProperties, bool bIsScheduled, bool bIsStart = false);
 
 	// Util function to get the physics solver
@@ -199,4 +199,7 @@ private:
 	// We use the OnPostMovement delegate to reflect the current state to gameplay (interpolated state in async)
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverComponent> MoverComponent = nullptr;
+
+	// Delay added to changes, when they are scheduled @see ExecuteOrScheduleChange
+	float EventSchedulingMinDelaySeconds = 0.3f;
 };

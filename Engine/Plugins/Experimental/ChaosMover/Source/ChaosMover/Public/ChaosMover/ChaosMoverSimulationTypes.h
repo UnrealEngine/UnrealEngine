@@ -8,6 +8,7 @@
 #include "CollisionQueryParams.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "MoverSimulationTypes.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "ChaosMoverSimulationTypes.generated.h"
 
@@ -79,7 +80,7 @@ struct FChaosMoverCharacterSimState : public FMoverDataStructBase
 	float TargetDeltaFacing = 0.0f;
 };
 
-// Default chaos mover character simulation state, contains state basic for character simulation
+// Mover ground state, holds movement properties relative to the ground
 USTRUCT(BlueprintType)
 struct FChaosMoverGroundSimState : public FMoverDataStructBase
 {
@@ -99,6 +100,28 @@ struct FChaosMoverGroundSimState : public FMoverDataStructBase
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
 	FVector LocalVelocity = FVector::ZeroVector;
+};
+
+// Movement basis state, for any movement that is relative to a basis transform given in world coordinates
+USTRUCT(BlueprintType)
+struct CHAOSMOVER_API FChaosMovementBasis : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	// Implementation of FMoverDataStructBase
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
+	FVector BasisLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
+	FQuat BasisRotation = FQuat::Identity;
 };
 
 // Data block containing all default inputs required by the Chaos Mover simulation
@@ -135,6 +158,14 @@ struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	FVector Gravity;
 
+	// True if inputs are generated locally for this Actor
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
+	bool bIsGeneratingInputsLocally = false;
+
+	// True if the Actor is a pawn, has a controller but that controller is not local
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
+	bool bIsRemotelyControlled = false;
+
 	Chaos::FPhysicsObjectHandle PhysicsObject;
 	AActor* OwningActor;
 	UWorld* World;
@@ -149,6 +180,25 @@ struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 	float PawnCollisionRadius;
 
 	ECollisionChannel CollisionChannel;
+};
+
+// This will be replaced eventually by the Chaos Visual Debugger supporting the display of this information
+USTRUCT()
+struct FChaosMoverTimeStepDebugData : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+
+	void SetTimeStep(const FMoverTimeStep& InTimeStep);
+
+	// This is so CVD can display TimeStep.bIsResimulating properly, which does not exist in FMoverTimeStep in a way that will show up by default
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	bool bIsResimulating = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	FMoverTimeStep TimeStep;
 };
 
 UINTERFACE(BlueprintType, MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
@@ -243,6 +293,83 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 
 	EStanceMode OldStance = EStanceMode::Invalid;
 	EStanceMode NewStance = EStanceMode::Invalid;
+};
+
+// Version of a FScheduledInstantMovementEffect with Issuance Server Frame
+USTRUCT()
+struct FChaosScheduledInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 IssuanceServerFrame;
+
+	// Whether this effect should rollback or not
+	// We do not net serialize this value since any effect received from the network should always be rolled back
+	// Only effects that were issued locally by the game thread should NOT roll back since resimulation does not run 
+	// game thread logic again and will fail to generate them again
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bShouldRollBack = true;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	FScheduledInstantMovementEffect ScheduledEffect;
+};
+
+// Version of a FScheduledInstantMovementEffect with networkable instanced struct instead
+USTRUCT()
+struct FChaosNetInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 IssuanceServerFrame;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	int32 ExecutionServerFrame;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	uint8 UniqueID = 0xFF;
+
+	// Whether this effect should rollback or not
+	// We do not net serialize this value since any effect received from the network should always be rolled back
+	// Only effects that were issued locally by the game thread should NOT roll back since resimulation does not run 
+	// game thread logic again and will fail to generate them again
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bShouldRollBack = true;
+
+	// If properties are added, FChaosNetInstantMovementEffectsQueue::NetSerialize should be updated to serialize them if necessary
+
+	FScheduledInstantMovementEffect AsScheduledInstantMovementEffect() const
+	{
+		return FScheduledInstantMovementEffect(ExecutionServerFrame, /* ExecutionDateSeconds = */ 0.0, /* bIsAsyncMode = */ true, TSharedPtr<FInstantMovementEffect>(Effect.Get().Clone()));
+	}
+
+	// Eventually we want this to be a UPROPERTY so it can be displayed automatically in CVD
+	// However this causes a crash when CVD tries to load this property in SerializeTaggedProperty because
+	// it relies on the serialization of the struct class as a UObject, which is not supported by the type of archives used
+	// to send and receive Mover debug data to CVD
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TInstancedStruct<FInstantMovementEffect> Effect;
+};
+
+USTRUCT()
+struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TArray<FChaosNetInstantMovementEffect> Effects;
+
+	void Add(const FScheduledInstantMovementEffect& Effect, int32 IssuanceServerFrame, uint8 UniqueID);
+
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
+	virtual void Decay(float DecayAmount) override;
 };
 
 #undef UE_API

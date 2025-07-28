@@ -42,7 +42,7 @@ UChaosMoverBackendComponent::UChaosMoverBackendComponent()
 	{
 		SetIsReplicatedByDefault(true);
 
-		// Let's make sure PhysicsReplicationMode is set to Resimulation and that movement is set to replicate
+		// Let's make sure PhysicsReplicationMode is set to Resimulation
 		UWorld* World = GetWorld();
 		AActor* MyActor = GetOwner();
 		if (MyActor && World && World->IsGameWorld() && (World->GetNetMode() != ENetMode::NM_Standalone))
@@ -51,11 +51,6 @@ UChaosMoverBackendComponent::UChaosMoverBackendComponent()
 			{
 				MyActor->SetPhysicsReplicationMode(EPhysicsReplicationMode::Resimulation);
 				UE_LOG(LogChaosMover, Log, TEXT("ChaosMoverBackend: Setting Physics Replication Mode to Resimulation for %s or movement will not replicate correctly"), *GetNameSafe(MyActor));
-			}
-			if (!MyActor->IsReplicatingMovement())
-			{
-				MyActor->SetReplicateMovement(true);
-				UE_LOG(LogChaosMover, Log, TEXT("ChaosMoverBackend: Turning ON Replicate Movement for %s or movement will not replicate correctly"), *GetNameSafe(MyActor));
 			}
 		}
 	}
@@ -377,12 +372,39 @@ void UChaosMoverBackendComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 
 double UChaosMoverBackendComponent::GetCurrentSimTimeMs()
 {
+	// Note: this is implicitly an _External function
+	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+	{
+		return Solver->IsUsingAsyncResults() ? Solver->GetAsyncDeltaTime() * GetCurrentSimFrame() * 1000.0 : Solver->GetSolverTime() * 1000.0;
+	}
 	return 0.0;
 }
 
 int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
 {
+	// Note: this is implicitly an _External function
+	if (UWorld* World = GetWorld())
+	{
+		UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(World);
+	}
 	return 0;
+}
+
+float UChaosMoverBackendComponent::GetEventSchedulingMinDelaySeconds() const
+{
+	// The event scheduling falls back to using MaxSupportedLatencyPrediction, but this is usually quite high (e.g. 1 second by default, 0.6 seconds on Fortnite)
+	// We expect this function to only be called once on init of the mover component, so we can bear the cost of calling FindComponentByClass here.
+	float EventSchedulingMinDelaySeconds = 0.3f;
+	if (UNetworkPhysicsSettingsComponent* NetworkPhysicsSettingsComponent = GetOwner()->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+	{
+		EventSchedulingMinDelaySeconds = NetworkPhysicsSettingsComponent->GetSettings().GeneralSettings.EventSchedulingMinDelaySeconds;
+	}
+	else
+	{
+		EventSchedulingMinDelaySeconds = UPhysicsSettings::Get()->PhysicsPrediction.MaxSupportedLatencyPrediction;
+	}
+
+	return EventSchedulingMinDelaySeconds;
 }
 
 bool UChaosMoverBackendComponent::IsAsync() const
@@ -419,17 +441,32 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		bWantsCreateSim = false;
 	}
 
-	if (!NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled())
+
+	bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	if (bIsGeneratingInputsLocally)
 	{
 		GenerateInput(TimeStep, InputData);
+		// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
+		// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
+		// and will also be networked via NetInputCmd
+		InjectInstantMovementEffectsIntoInput(TimeStep, InputData);
 	}
-
-	UMoverComponent& MoverComp = GetMoverComponent();
+	else
+	{
+		// Transfer queued instant movement effects to the simulation
+		// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
+		InjectInstantMovementEffectsIntoSim(TimeStep);
+	}
 
 	// Add default simulation input data
 	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	UMoverComponent& MoverComp = GetMoverComponent();
+
 	SimInputs.Gravity = MoverComp.GetGravityAcceleration();
 	SimInputs.UpDir = MoverComp.GetUpDirection();
+	SimInputs.bIsGeneratingInputsLocally = bIsGeneratingInputsLocally;
+	APawn* OwnerAsPawn = Cast<APawn>(GetOwner());
+	SimInputs.bIsRemotelyControlled = OwnerAsPawn ? (OwnerAsPawn->GetController() && !OwnerAsPawn->IsLocallyControlled()) : false;
 	SimInputs.OwningActor = GetOwner();
 	SimInputs.World = GetWorld();
 
@@ -467,6 +504,53 @@ void UChaosMoverBackendComponent::GenerateInput(const FMoverTimeStep& TimeStep, 
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 	MoverComp.ProduceInput(TimeStep.StepMs, &InputData.InputCmd);
+}
+
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+{
+	UMoverComponent& MoverComp = GetMoverComponent();
+	// Add all queued instant effects to the input so it can be networked
+	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffect = MoverComp.GetQueuedInstantMovementEffects();
+	FChaosNetInstantMovementEffectsQueue& InstantMovementEffectsQueue = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+	InstantMovementEffectsQueue.Effects.Empty();
+	if (!ScheduledInstantMovementEffect.IsEmpty())
+	{
+		for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
+		{
+			uint8 UniqueID = NextInstantMovementEffectUniqueID++;
+			if (UniqueID == 0xFF)
+			{
+				UniqueID = 0;
+				NextInstantMovementEffectUniqueID = 1;
+			}
+
+			InstantMovementEffectsQueue.Add(ScheduledEffect, TimeStep.ServerFrame, UniqueID);
+
+#if !BUILD_SHIPPING
+			ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
+			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) UChaosMoverBackendComponent::InjectInstantMovementEffects: Transferring Instant Effect Scheduled for frame %d at frame %d (Assigning Net ID %d) from the mover component to the async simulation: %s."),
+				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !BUILD_SHIPPING
+		}
+		MoverComp.ClearQueuedInstantMovementEffects();
+	}
+}
+
+void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(const FMoverTimeStep& TimeStep)
+{
+	UMoverComponent& MoverComp = GetMoverComponent();
+	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
+	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
+	{
+		for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
+		{
+			Simulation->QueueInstantMovementEffect(ScheduledEffect, /*bShouldRollBack =*/ false); // Resims do not rerun gameplay logic so we should not roll back effects issued by the game thread
+
+			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) ProduceInputData: Async simulation received an Instant Movement Effect from the Mover Component, scheduled for frame %d at frame %d: %s"),
+				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+		}
+	}
 }
 
 void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)

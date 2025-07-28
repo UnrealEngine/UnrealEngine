@@ -39,7 +39,7 @@ public:
 
 	// IMoverBackendLiaisonInterface
 	CHAOSMOVER_API virtual bool IsAsync() const override;
-	// Unused IMoverBackendLiaisonInterface API
+	CHAOSMOVER_API virtual float GetEventSchedulingMinDelaySeconds() const override;
 	CHAOSMOVER_API virtual double GetCurrentSimTimeMs();
 	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();
 
@@ -104,4 +104,17 @@ protected:
 	bool bIsUsingAsyncPhysics = false;
 	bool bWantsDestroySim = false;
 	bool bWantsCreateSim = false;
+
+	// Transfers queued instant movement effects from the mover component to the simulation input.
+	// This is used in the input producing case.
+	void InjectInstantMovementEffectsIntoInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
+	
+	// Transfers queued instant movement effects from the mover component to the simulation directly, bypassing the input.
+	// This is used in the non input producing case.
+	void InjectInstantMovementEffectsIntoSim(const FMoverTimeStep& TimeStep);
+
+private:
+	// Unique ID counter for instant movement effects.
+	// Unique IDs need to be generated because input can be repeated and we need to prevent multiple application of a given effect only queued once.
+	uint8 NextInstantMovementEffectUniqueID = 0xFF;
 };

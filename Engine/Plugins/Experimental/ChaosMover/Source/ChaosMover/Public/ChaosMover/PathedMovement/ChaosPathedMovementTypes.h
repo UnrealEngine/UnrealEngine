@@ -77,6 +77,7 @@ struct FChaosPathedMovementInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	FChaosMutablePathedMovementProperties Props;
 
+	// Implementation of FMoverDataStructBase
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 	virtual FMoverDataStructBase* Clone() const override { return new FChaosPathedMovementInputs(*this); }
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }

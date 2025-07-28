@@ -34,6 +34,7 @@ public:
 	virtual void OnRegistered(const FName ModeName) override;
 	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual bool UsesMovementBasisTransform() const override;
 
 	// IChaosConstraintMovementModeInterface
 	virtual bool ShouldUseConstraint() const override;
@@ -139,7 +140,7 @@ private:
 	friend class UChaosPathedMovementDebugDrawComponent;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-	FChaosPathedMovementModeDebugData DebugData;
+	mutable FChaosPathedMovementModeDebugData DebugData;
 #endif // !UE_BUILD_SHIPPING
 };
 
