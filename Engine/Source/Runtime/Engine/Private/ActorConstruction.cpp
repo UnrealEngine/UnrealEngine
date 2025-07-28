@@ -573,6 +573,14 @@ void AActor::RerunConstructionScripts()
 		// Reset random streams
 		ResetPropertiesForConstruction();
 
+		// Cleanup any bindings from this actor to other objects, like bindings to referenced level actors.
+		// This is intended to only cleanup bindings by engine code that correspond to user nodes, like
+		// Event nodes in blueprint graphs for another actor's events dispatchers. If those nodes still exist
+		// the bindings will be rebound on ExecuteConstruction.
+#if WITH_EDITOR
+		UBlueprintGeneratedClass::UnbindDynamicDelegates(GetClass(), this);
+#endif
+
 		// Exchange net roles before running construction scripts
 		UWorld *OwningWorld = GetWorld();
 		if (OwningWorld && OwningWorld->IsNetMode(NM_Client))
