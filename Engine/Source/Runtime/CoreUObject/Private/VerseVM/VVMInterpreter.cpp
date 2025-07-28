@@ -2315,7 +2315,7 @@ class FInterpreter
 		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
 			UObject* Object = ObjectWrapper->WrappedObject().ExtractUObject();
-			if (Object && Object->HasAnyFlags(RF_ClassDefaultObject))
+			if (Object && Object->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
 			{
 				VValue FieldInitialized = GetOperand(Op.FieldInitialized);
 				REQUIRE_CONCRETE(FieldInitialized);
@@ -3162,9 +3162,6 @@ class FInterpreter
 
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
-
-		// Send the token forward after all operands are concrete but before potentially failing.
-		DEF(Op.TokenDest, TokenOperand);
 
 		V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
 		VCell& Cell = ObjectOperand.AsCell();

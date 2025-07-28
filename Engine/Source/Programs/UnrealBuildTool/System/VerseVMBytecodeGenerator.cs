@@ -1062,7 +1062,6 @@ namespace UnrealBuildTool
 			foreach (string Op in CreateFieldOps)
 			{
 				Inst(Op)
-					.Arg("TokenDest", Role.UnifyDef)
 					.Arg("Token", Role.Use)
 					.Arg("Object", Role.Use)
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
