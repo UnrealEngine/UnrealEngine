@@ -32,8 +32,6 @@ public:
 	// returns true if the interface pin is used for anything within the function / collapse graph
 	UE_API virtual bool IsInterfacePinUsed(const FName& InInterfacePinName) const;
 
-protected:
-
 	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
 	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
 

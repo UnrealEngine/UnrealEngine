@@ -24,22 +24,20 @@ class SRigVMGraphPinReorderHandle : public SCompoundWidget
 {
 public:
 
-	DECLARE_DELEGATE_RetVal_ThreeParams(int32, FCanReorderDelegate, int32 /* Source */, int32 /* Target */, EItemDropZone);
-	DECLARE_DELEGATE_ThreeParams(FReorderDelegate, int32 /* Source */, int32 /* Target */, EItemDropZone);
+	DECLARE_DELEGATE_RetVal_ThreeParams(int32, FCanReorderDelegate, const URigVMPin* /* Source */, const URigVMPin* /* Target */, EItemDropZone);
+	DECLARE_DELEGATE_ThreeParams(FReorderDelegate, const URigVMPin* /* Source */, const URigVMPin* /* Target */, EItemDropZone);
 	
 	SLATE_BEGIN_ARGS(SRigVMGraphPinReorderHandle)
 		: _bIsInput(true)
 		, _Width(50.f)
 		, _Height(24.f)
-		, _Index(INDEX_NONE)
 		, _LineExtension(0.f)
 	{}
 		SLATE_ARGUMENT(bool, bIsInput)
 		SLATE_ARGUMENT(float, Width)
 		SLATE_ARGUMENT(float, Height)
-		SLATE_ATTRIBUTE(int32, Index)
+		SLATE_ARGUMENT(TWeakObjectPtr<URigVMPin>, Pin)
 		SLATE_ATTRIBUTE(float, LineExtension)
-		SLATE_ARGUMENT(TWeakObjectPtr<URigVMNode>, ModelNode)
 		SLATE_EVENT(FCanReorderDelegate, CanReorder)
 		SLATE_EVENT(FReorderDelegate, OnReorder)
 		SLATE_ARGUMENT(TWeakInterfacePtr<IRigVMClientHost>, WeakClientHost)
@@ -58,9 +56,8 @@ public:
 private:
 
 	bool bIsInput = true;
-	TAttribute<int32> IndexAttribute;
+	TWeakObjectPtr<URigVMPin> Pin;
 	TAttribute<float> LineExtension;
-	TWeakObjectPtr<URigVMNode> ModelNode;
 	FCanReorderDelegate CanReorderDelegate;
 	FReorderDelegate ReorderDelegate;
 	TOptional<EItemDropZone> DropZone;
@@ -157,8 +154,8 @@ protected:
 	UE_API bool IsCategoryPin(const SGraphPin* InGraphPin) const;
 	UE_API EOverrideWidgetStatus::Type GetOverrideStatus() const;
 
-	int32 CanReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone);
-	void OnReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone);
+	int32 CanReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
+	void OnReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
 
 	/** Cached widget title area */
 	TSharedPtr<SOverlay> TitleAreaWidget;
