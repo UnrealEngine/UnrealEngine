@@ -335,6 +335,28 @@ struct FBlueprintCallableFunctionRedirect
 	FString ClassParamName;
 };
 
+USTRUCT()
+struct FAllowedMutableContainerFunction
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UFunction> Function;
+
+	UPROPERTY()
+	FString ContainerParameterName;
+
+	friend uint32 GetTypeHash(const FAllowedMutableContainerFunction& Input)
+	{
+		return GetTypeHash(Input.Function);
+	}
+
+	bool operator==(const FAllowedMutableContainerFunction& RHS) const
+	{
+		return (Function == RHS.Function);
+	}
+};
+
 enum class EObjectReferenceType : uint8
 {
 	NotAnObject		= 0x00,
@@ -445,6 +467,12 @@ class UEdGraphSchema_K2 : public UEdGraphSchema
 
 	UPROPERTY(globalconfig)
 	TArray<FBlueprintCallableFunctionRedirect> EditoronlyBPFunctionRedirects;
+
+	UPROPERTY(globalconfig)
+	bool bEnableMutableContainerWarnings;
+
+	UPROPERTY(globalconfig)
+	TSet<FAllowedMutableContainerFunction> AllowedMutableContainerFunctions;
 
 public:
 
