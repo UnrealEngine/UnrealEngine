@@ -265,6 +265,8 @@ void FOnlineSubsystemModule::ShutdownOnlineSubsystem()
 		// Unloading the module will do proper cleanup
 		FName ModuleName = GetOnlineModuleName(It.Key().ToString(), ModuleRedirects);
 
+		It.RemoveCurrent(); // Remove safely from map otherwise UnloadModule will do it and kill our iteration
+
 		const bool bIsShutdown = true;
 		ModuleManager.UnloadModule(ModuleName, bIsShutdown);
 	} 

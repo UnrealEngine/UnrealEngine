@@ -1938,6 +1938,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 
 			if (Channel->Actor && Channel->Actor->GetLevel() && Channel->Actor->GetLevel()->GetOutermost()->GetFName() == LevelVisibility.PackageName)
 			{
+				It.RemoveCurrent(); // Remove safely here since Channel->Close will remove unsafely
 				Channel->Close(EChannelCloseReason::LevelUnloaded);
 			}
 		}

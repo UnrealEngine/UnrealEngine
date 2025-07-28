@@ -897,9 +897,12 @@ FCustomPropertyTypeLayoutMap FDetailLayoutBuilderImpl::GetInstancedPropertyTypeL
 
 void FDetailLayoutBuilderImpl::RefreshNodeVisbility()
 {
-	for(TSet<FDetailTreeNode*>::TIterator It = TickableNodes.CreateIterator(); It; ++It)
+	for(FDetailTreeNode* Node : TickableNodes)
 	{
-		(*It)->RefreshVisibility();
+		if (!TickableNodesToRemove.Contains(Node))
+		{
+			Node->RefreshVisibility();
+		}
 	}
 }
 
@@ -1057,36 +1060,76 @@ void FDetailLayoutBuilderImpl::SetCustomProperty( const TSharedPtr<FPropertyNode
 	PropertyNode->SetNodeFlags( EPropertyNodeFlags::IsCustomized, true );
 }
 
-void FDetailLayoutBuilderImpl::Tick( float DeltaTime )
+void FDetailLayoutBuilderImpl::Tick(float DeltaTime)
 {
-	for( auto It = TickableNodes.CreateIterator(); It; ++It )
-	{
-		FDetailTreeNode* Node = *It;
+	TGuardValue Guard(bIsIteratingTickableNodes, true);
 
-		// Skip ticking tree nodes which point to destroyed property nodes.
-		// This can happen when because the update order is this:
-		//	- update property nodes, calling DestroyTree(), and creating new nodes
-		//	- update layout builders (but old ones might still be referenced by the tree view) 
-		//  - tick layout builders, which includes the stale builders
-		//  - refresh tree view, which finally gets rid of the stale builders
-		TSharedPtr<FPropertyNode> PropertyNode = Node->GetPropertyNode();
-		if (PropertyNode.IsValid() && PropertyNode->IsDestroyed())
+	auto TickNode = [this, DeltaTime](FDetailTreeNode* Node)
+	{
+		if (!TickableNodesToRemove.Contains(Node))
 		{
-			continue;
+			// Skip ticking tree nodes which point to destroyed property nodes.
+			// This can happen when because the update order is this:
+			//	- update property nodes, calling DestroyTree(), and creating new nodes
+			//	- update layout builders (but old ones might still be referenced by the tree view) 
+			//  - tick layout builders, which includes the stale builders
+			//  - refresh tree view, which finally gets rid of the stale builders
+			TSharedPtr<FPropertyNode> PropertyNode = Node->GetPropertyNode();
+			if (!(PropertyNode.IsValid() && PropertyNode->IsDestroyed()))
+			{
+				Node->Tick(DeltaTime);
+			}
 		}
-		
-		Node->Tick( DeltaTime );
+	};
+
+	for( FDetailTreeNode* Node : TickableNodes)
+	{
+		TickNode(Node);
 	}
+
+	while (!TickableNodesToAdd.IsEmpty())
+	{
+		// Tick the new nodes, but keep them in a local set so we don't modify TickableNodesToAdd while ticking them
+		TSet<FDetailTreeNode*> NodesToAdd = MoveTemp(TickableNodesToAdd);
+		TickableNodesToAdd.Reset();
+
+		for( FDetailTreeNode* Node : NodesToAdd)
+		{
+			TickNode(Node);
+		}
+
+		TickableNodes.Append(MoveTemp(NodesToAdd));
+	}
+
+	for( FDetailTreeNode* Node : TickableNodesToRemove )
+	{
+		TickableNodes.Remove(Node);
+	}
+	TickableNodesToRemove.Reset();
 }
 
 void FDetailLayoutBuilderImpl::AddTickableNode( FDetailTreeNode& TickableNode )
 {
-	TickableNodes.Add( &TickableNode );
+	if (bIsIteratingTickableNodes)
+	{
+		TickableNodesToAdd.Add(&TickableNode);
+	}
+	else
+	{
+		TickableNodes.Add(&TickableNode);
+	}
 }
 
 void FDetailLayoutBuilderImpl::RemoveTickableNode( FDetailTreeNode& TickableNode )
 {
-	TickableNodes.Remove( &TickableNode );
+	if (bIsIteratingTickableNodes)
+	{
+		TickableNodesToRemove.Add(&TickableNode);
+	}
+	else
+	{
+		TickableNodes.Remove(&TickableNode);
+	}
 }
 
 void FDetailLayoutBuilderImpl::SaveExpansionState( const FString& NodePath, bool bIsExpanded )

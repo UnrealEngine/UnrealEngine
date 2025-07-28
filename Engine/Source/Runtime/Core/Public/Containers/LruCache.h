@@ -587,10 +587,11 @@ public:
 					MostRecent = Entry->LessRecent;
 				}
 
+				It.RemoveCurrent(); // remove before delete so hashkey doesn't change
+
 				Entry->Unlink();
 				delete Entry;
 
-				It.RemoveCurrent();
 				++NumRemoved;
 			}
 		}
