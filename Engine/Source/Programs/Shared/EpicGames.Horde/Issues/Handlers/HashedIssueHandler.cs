@@ -121,6 +121,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			sanitized = Regex.Replace(sanitized, @"0[xX][0-9a-fA-F]+", "H"); // Redact hex strings
 			sanitized = Regex.Replace(sanitized, @"\d[\d.,:]*", "n"); // Redact numbers and timestamp like things
 			sanitized = Regex.Replace(sanitized, @"\\", "/");
+			sanitized = Regex.Replace(sanitized, @"\[CookWorker \d{1,2}\]", "[CookWorker X]");
 
 			if (sanitized.Length > 30)
 			{
