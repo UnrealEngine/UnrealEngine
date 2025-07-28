@@ -12,18 +12,11 @@
 /** Wrapper around Unix pid_t. Should not be copyable as changes in the process state won't be properly propagated to all copies. */
 struct FProcState
 {
-	/** Default constructor. */
-	inline FProcState()
-		:	ProcessId(0)
-		,	bIsRunning(false)
-		,	bHasBeenWaitedFor(false)
-		,	ReturnCode(-1)
-		,	bFireAndForget(false)
-	{
-	}
+	FProcState(const FProcState&) = delete;
+	FProcState& operator=(const FProcState&) = delete;
 
 	/** Initialization constructor. */
-	explicit FProcState(pid_t InProcessId, bool bInFireAndForget);
+	explicit FProcState(pid_t InProcessId);
 
 	/** Destructor. */
 	~FProcState();
@@ -58,42 +51,17 @@ struct FProcState
 
 protected:  // the below is not a public API!
 
-	// FProcState should not be copyable since it breeds problems (e.g. one copy could have wait()ed, but another would not know it)
-
-	/** Copy constructor - should not be publicly accessible */
-	inline FProcState(const FProcState& Other)
-		:	ProcessId(Other.ProcessId)
-		,	bIsRunning(Other.bIsRunning)  // assume it is
-		,	bHasBeenWaitedFor(Other.bHasBeenWaitedFor)
-		,	ReturnCode(Other.ReturnCode)
-		,	bFireAndForget(Other.bFireAndForget)
-	{
-		checkf(false, TEXT("FProcState should not be copied"));
-	}
-
-	/** Assignment operator - should not be publicly accessible */
-	inline FProcState& operator=(const FProcState& Other)
-	{
-		checkf(false, TEXT("FProcState should not be copied"));
-		return *this;
-	}
-
-	// -------------------------
-
 	/** Process id */
 	pid_t	ProcessId;
 
 	/** Whether the process has finished or not (cached) */
-	bool	bIsRunning;
+	bool	bIsRunning = true;
 
 	/** Whether the process's return code has been collected */
-	bool	bHasBeenWaitedFor;
+	bool	bHasBeenWaitedFor = false;
 
 	/** Return code of the process (if negative, means that process did not finish gracefully but was killed/crashed*/
-	int32	ReturnCode;
-
-	/** Whether this child is fire-and-forget */
-	bool	bFireAndForget;
+	int32	ReturnCode = -1;
 };
 
 /** FProcHandle can be copied (and thus passed by value). */
