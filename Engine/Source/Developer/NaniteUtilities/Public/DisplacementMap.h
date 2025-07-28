@@ -39,6 +39,10 @@ public:
 	// but significantly more expensive for large numbers of refinements)
 	NANITEUTILITIES_API FVector2f	SampleHierarchical( FVector2f MinUV, FVector2f MaxUV, uint32 MaxRefinements ) const;
 
+	// hierarchical sample warping for perfect importance sampling according to probability density representated by image (not required to be normalized).
+	// [ Clarberg, et al., "Wavelet importance sampling: efficiently evaluating products of complex functions" ]
+	NANITEUTILITIES_API FVector2f   WarpSample(const FVector2f& UV) const;
+
 	/**
 	 * Filtered with elliptic weighted averaging
 	 * 
@@ -51,7 +55,7 @@ public:
 	FVector2f	Sample( int32 x, int32 y, uint32 Level ) const;
 
 	float		Load( int32 x, int32 y ) const;
-	FVector2f	Load( int32 x, int32 y, uint32 Level) const;
+	FVector2f	Load( int32 x, int32 y, uint32 Level ) const;
 
 	float       LoadFiltered( int32 x, int32 y, uint32 Level ) const;
 

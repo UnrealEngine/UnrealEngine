@@ -296,8 +296,8 @@ float FDisplacementMap::SampleEWA(FVector2f UV, FVector2f Axis0, FVector2f Axis1
 	uint32 LODLeveli = FMath::FloorToInt(LODLevelf);
 	float d = LODLevelf - LODLeveli;
 
-	return (1.f - d) * EWA(LODLeveli    , UV, Axis0, Axis1)
-				+ d  * EWA(LODLeveli + 1, UV, Axis0, Axis1);
+	return ((1.f - d) * EWA(LODLeveli    , UV, Axis0, Axis1)
+				 + d  * EWA(LODLeveli + 1, UV, Axis0, Axis1) - Center) * Magnitude;
 
 }
 
@@ -334,7 +334,7 @@ float FDisplacementMap::EWA(uint32 Level, FVector2f UV, FVector2f Axis0, FVector
 
 	if (!FMath::IsFinite(InvDet))
 	{
-		return Sample(UV);
+		return Sample(UV) / Magnitude + Center;
 	}
 
 	float USqrt = FMath::Sqrt(Det * C);
@@ -391,6 +391,104 @@ float FDisplacementMap::EWA(uint32 Level, FVector2f UV, FVector2f Axis0, FVector
 	}
 
 	return Sum / SumWts;
+}
+
+FVector2f FDisplacementMap::WarpSample(const FVector2f& UV) const
+{
+	float U = UV[0];
+	float V = UV[1];
+
+	{
+		uint32 MipSizeX = ( ( SizeX - 1 ) >> (NumLevels-1) ) + 1;
+		uint32 MipSizeY = ( ( SizeY - 1 ) >> (NumLevels-1) ) + 1;
+		check(MipSizeX == 1 && MipSizeY == 1);
+	}
+
+	uint32 X = 0; 
+	uint32 Y = 0;
+
+	for (uint32 Level = NumLevels-1; Level > 0; --Level )
+	{
+		const int ChildLevel = Level - 1;
+		const uint32 MipSizeX = ((SizeX - 1) >> ChildLevel) + 1;
+		const uint32 MipSizeY = ((SizeY - 1) >> ChildLevel) + 1;
+
+		const uint32 ChildX = X << 1;
+		const uint32 ChildY = Y << 1;
+
+		float Child00 = 0.f, Child01 = 0.f, Child10 = 0.f, Child11 = 0.f;
+		
+		if (ChildLevel == 0)
+		{
+			Child00 = Load(ChildX  , ChildY  );
+
+			if (ChildX+1 < MipSizeX)
+			{
+				Child10 = Load(ChildX+1, ChildY  );
+			}
+			if (ChildY+1 < MipSizeY)
+			{
+				Child01 = Load(ChildX  , ChildY+1);
+			
+				if (ChildX+1 < MipSizeX)
+				{
+					Child11 = Load(ChildX+1, ChildY+1);
+				}
+			}
+		}
+		else
+		{
+			const TArray<float>& ChildMipData = MipDataFiltered[ChildLevel-1];
+			Child00 = ChildMipData[ ChildX   + (ChildY  ) * MipSizeX ];
+			if (ChildX+1 < MipSizeX)
+			{
+				Child10 = ChildMipData[ ChildX+1 + (ChildY  ) * MipSizeX ];
+			}
+			if (ChildY+1 < MipSizeY)
+			{
+				Child01 = ChildMipData[ ChildX   + (ChildY+1) * MipSizeX ];
+				if (ChildX+1 < MipSizeX)
+				{
+					Child11 = ChildMipData[ ChildX+1 + (ChildY+1) * MipSizeX ];
+				}
+			}
+		}
+
+		const float Sum0 = Child00 + Child10;
+		const float Sum1 = Child01 + Child11;
+
+		float ChildLeft, ChildRight;
+		// top-bottom
+		if (V * (Sum0 + Sum1) < Sum0 || ChildY+1 >= MipSizeY)
+		{
+			V *= (Sum0 + Sum1) / Sum0;
+			Y = ChildY;
+			ChildLeft  = Child00;
+			ChildRight = Child10;
+		}
+		else
+		{
+			V = (V * (Sum0 + Sum1) - Sum0) / Sum1;
+			Y = ChildY + 1;
+			ChildLeft  = Child01;
+			ChildRight = Child11;
+		}
+
+		// left-right
+		if (U*(ChildLeft + ChildRight) < ChildLeft || ChildX+1 >= MipSizeX)
+		{
+			U *= (ChildLeft + ChildRight) / ChildLeft;
+			X = ChildX; 
+		}
+		else
+		{
+			U = (U*(ChildLeft + ChildRight) - ChildLeft) / ChildRight;
+			X = ChildX + 1;
+		}
+	}
+
+	return FVector2f( (static_cast<float>(X) + U) / static_cast<float>(SizeX),
+                	  (static_cast<float>(Y) + V) / static_cast<float>(SizeY) );
 }
 
 } // namespace Nanite
