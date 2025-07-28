@@ -1748,7 +1748,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		NormalCodeChunkEnd = SharedPropertyCodeChunks[NormalShaderFrequency].Num();
 	}
 
-	if (!bSubstrateEnabled || !bUseRootNodeToSubstrateHiddenConversion)
+	if (!bSubstrateEnabled || !bUseRootNodeToSubstrateHiddenConversion 
+		|| GetSubstrateMaterialExportType() != ESubstrateMaterialExport::SME_None)	// Needed for material preview on node or any other export.
 	{
 		// Rest of properties
 		Chunk[MP_EmissiveColor]	= Material->CompilePropertyAndSetMaterialProperty(MP_EmissiveColor,	this);
