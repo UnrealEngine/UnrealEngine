@@ -76,13 +76,10 @@ void VTupleType::AddUStruct(FAllocationContext Context, UPackage* Package, UVers
 	AssociatedUStructs.Add({Context, Package}, {Context, Struct});
 }
 
-UVerseStruct* VTupleType::CreateUStruct(FRunningContext Context, VPackage* Scope, bool bIsInstanced)
+UVerseStruct* VTupleType::CreateUStruct(FRunningContext Context, UPackage* Package, bool bIsInstanced)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
-
-	// Create package for the struct
-	UPackage* Package = Scope->GetOrCreateUPackage(Context);
 
 	// Create the UE struct
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(MangledName->AsStringView()), RF_Public /* | RF_Transient*/);
@@ -102,7 +99,7 @@ UVerseStruct* VTupleType::CreateUStruct(FRunningContext Context, VPackage* Scope
 		V_DIE_IF(TypeValue.IsPlaceholder());
 
 		VType& ElementType = TypeValue.StaticCast<VType>();
-		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), FUtf8String::Printf("Elem%d", Index), &ElementType, true, bIsInstanced);
+		FProperty* FieldProperty = Environment->CreateProperty(Context, Package, UeStruct, FUtf8String::Printf("Elem%d", Index), FUtf8String::Printf("Elem%d", Index), ElementType, true, bIsInstanced);
 		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 	}
 

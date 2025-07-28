@@ -550,8 +550,6 @@ VShape* VClass::CreateShapeForUStruct(
 				}
 				else
 				{
-					VValue FieldType = Entry.Type.Follow();
-					V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
 					bool bHasAttributes = AttributeIndices
 									   && 1 + Index + 1 < AttributeIndices->Num()
 									   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
@@ -559,6 +557,8 @@ VShape* VClass::CreateShapeForUStruct(
 					V_DIE_UNLESS(FieldProperty != nullptr);
 					if (Entry.IsNative() || bHasAttributes)
 					{
+						VValue FieldType = Entry.Type.Follow();
+						V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
 						if (FieldType.IsCellOfType<VPointerType>())
 						{
 							ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
@@ -919,11 +919,11 @@ VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
 			{
 				FieldProperty = Environment->CreateProperty(
 					Context,
-					Package.Get(),
+					Package->GetUPackage(),
 					NativeStruct,
 					PropName,
 					CrcPropName,
-					&Entry.Type.Follow().StaticCast<VType>(),
+					Entry.Type.Follow(),
 					Entry.IsNative() || bHasAttributes,
 					Entry.IsInstanced());
 
@@ -950,7 +950,7 @@ VShape* VClass::BindNativeClass(FRunningContext Context, bool bImported)
 				FieldProperty = NativeStruct->FindPropertyByName(UEVerseName);
 				if (FieldProperty != nullptr)
 				{
-					VType* PropertyType = Entry.Type.Get().Follow().DynamicCast<VType>();
+					VType* PropertyType = Entry.Type.Follow().DynamicCast<VType>();
 					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, Entry.IsInstanced()))
 					{
 						V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *PropNameString);

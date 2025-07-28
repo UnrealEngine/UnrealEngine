@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMIntType.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
@@ -41,7 +42,7 @@ FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private:
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: Super(InOwner, InName, InObjectFlags)
 #if WITH_EDITORONLY_DATA
-	, NativeProperty(nullptr)
+	, LegacyProperty(nullptr)
 #endif
 {
 }
@@ -49,7 +50,7 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InN
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
 	: Super(InOwner, Prop)
 #if WITH_EDITORONLY_DATA
-	, NativeProperty(nullptr)
+	, LegacyProperty(nullptr)
 #endif
 {
 }
@@ -57,7 +58,7 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
 	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FClassPropertyParams&>(Prop))
 #if WITH_EDITORONLY_DATA
-	, NativeProperty(nullptr)
+	, LegacyProperty(nullptr)
 #endif
 {
 }
@@ -66,10 +67,10 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_
 
 FVRestValueProperty::~FVRestValueProperty()
 {
-	if (NativeProperty)
+	if (LegacyProperty)
 	{
-		delete NativeProperty;
-		NativeProperty = nullptr;
+		delete LegacyProperty;
+		LegacyProperty = nullptr;
 	}
 }
 
@@ -136,21 +137,47 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	return false;
 }
 
+FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FRunningContext Context)
+{
+	if (LegacyProperty == nullptr)
+	{
+		AutoRTFM::Open([&] {
+			Context.EnterVM([&] {
+				Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+				LegacyProperty = Environment->CreateLegacyProperty(Context, this);
+
+				FArchive Ar;
+				LegacyProperty->Link(Ar);
+			});
+		});
+	}
+
+	return LegacyProperty;
+}
+
 EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
 {
-	// Is this a native tag and do we know how to deserialize it?
-	// Note that this type comparison is shallow and does not verify inner types for compatibility
-	if (Tag.Type != GetID() && NativeProperty && NativeProperty->CanSerializeFromTypeName(Tag.GetType()))
+	if (Tag.Type == GetID())
 	{
-		Verse::FRunningContext Context{ Verse::FRunningContextPromise{} };
+		return EConvertFromTypeResult::UseSerializeItem;
+	}
 
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+
+	// Generate the corresponding BPVM property if necessary.
+	GetOrCreateLegacyProperty(Context);
+
+	// Do we know how to deserialize this tag?
+	// Note that this type comparison is shallow and does not verify inner types for compatibility
+	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
+	{
 		// Deserialize native value
-		V_DIE_UNLESS(NativeProperty->GetElementSize() > 0 && NativeProperty->GetElementSize() <= 1024);
-		void* DeserializedData = FMemory_Alloca_Aligned(NativeProperty->GetElementSize(), NativeProperty->GetMinAlignment());
+		V_DIE_UNLESS(LegacyProperty->GetElementSize() > 0 && LegacyProperty->GetElementSize() <= 1024);
+		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
 
 		if (Defaults
-			&& NativeProperty->IsA<FStructProperty>()
-			&& !static_cast<FStructProperty*>(NativeProperty)->Struct->UseNativeSerialization())
+			&& LegacyProperty->IsA<FStructProperty>()
+			&& !static_cast<FStructProperty*>(LegacyProperty)->Struct->UseNativeSerialization())
 		{
 			// We treat structs differently as not all member fields might be present in the serialized data
 			// So we need to initialize them with defaults before we deserialize
@@ -160,37 +187,38 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 				DefaultValue = DefaultVar->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, NativeProperty, DefaultValue);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, DefaultValue);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 		else
 		{
 			// Non-struct properties are guaranteed to be completely contained in the serialized data, so default initialization suffices
-			NativeProperty->InitializeValue(DeserializedData);
+			LegacyProperty->InitializeValue(DeserializedData);
 		}
 
 		// Now, deserialize
 		if (Tag.Type == NAME_BoolProperty)
 		{
 			// Bool properties are stored directly in the tag and serialize no extra data
-			check(NativeProperty->GetElementSize() == 1);
+			check(LegacyProperty->GetElementSize() == 1);
 			*(bool*)DeserializedData = !!Tag.BoolVal;
 		}
 		else
 		{
-			NativeProperty->SerializeItem(Slot, DeserializedData);
+			LegacyProperty->SerializeItem(Slot, DeserializedData);
 		}
 
 		// Convert native to VValue
-		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, NativeProperty);
+		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
 		V_DIE_UNLESS(Result.IsReturn());
 
 		// Clean up
-		NativeProperty->DestroyValue(DeserializedData);
+		LegacyProperty->DestroyValue(DeserializedData);
 
 		// Store in this property's data value
+		// TODO: This should be controlled by FPropertyVar vs FProperty
 		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
-		if (Type->IsA<Verse::VPointerType>())
+		if (Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
 			if (Verse::VVar* ExistingVar = RestValue.Get(Context).DynamicCast<Verse::VVar>())
 			{
@@ -213,16 +241,6 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
 	return EConvertFromTypeResult::UseSerializeItem;
-}
-
-void FVRestValueProperty::LinkInternal(FArchive& Ar)
-{
-	if (NativeProperty)
-	{
-		NativeProperty->Link(Ar);
-	}
-
-	Super::LinkInternal(Ar);
 }
 
 void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)

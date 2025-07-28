@@ -61,7 +61,10 @@ public:
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
-	virtual FProperty* CreateProperty(FRunningContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
+	virtual FProperty* CreateProperty(FRunningContext Context, UPackage* Package, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VValue Type, bool bIsNative, bool bIsInstanced) = 0;
+#if WITH_EDITORONLY_DATA
+	virtual FProperty* CreateLegacyProperty(FRunningContext Context, FVRestValueProperty* Property) = 0;
+#endif
 
 	// Validate property information during code generation
 	virtual bool ValidateProperty(FRunningContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
