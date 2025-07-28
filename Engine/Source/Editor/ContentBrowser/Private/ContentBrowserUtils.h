@@ -209,13 +209,16 @@ namespace ContentBrowserUtils
 	 */
 	FContentBrowserItem TryGetItemFromUserProvidedPath(FStringView RequestedPathView);
 
+	/** Finds the child paths that are children of the supplied path, while obeying the supplied filters. */
+	TArray<FString> GetChildPathsFromUserProvidedPath(FStringView RequestedPathView, EContentBrowserItemCategoryFilter ItemCategoryFilter, EContentBrowserItemAttributeFilter ItemAttributeFilter, const FName& ConfigInstanceName, const SPathView& PathViewForFiltering);
+
 	FString FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 	
 	/** Updates a navigation bar based on the current state of an asset view and path view */
 	void UpdateNavigationBar(const TSharedPtr<SNavigationBar>& NavigationBar, const TSharedPtr<SAssetView>& AssetView, const TSharedPtr<SPathView>& PathView);
 
 	/** Filter a list of items based on permissions or find a valid alias. */
-	TArray<FContentBrowserItem> FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items);
+	TArray<FContentBrowserItem> FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items, const SPathView& PathViewForFiltering);
 
 	/** Retrieves a named config. */
 	const FContentBrowserInstanceConfig* GetConstInstanceConfig(const FName& ForInstance);

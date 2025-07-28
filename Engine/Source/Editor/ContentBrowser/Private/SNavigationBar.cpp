@@ -31,7 +31,7 @@ enum class ELocationSource
 struct FLocationItem
 {
 	FText DisplayPath;
-	FString VirtualPath;
+	FString Path;
 	ELocationSource Source;
 };
 
@@ -76,7 +76,7 @@ public:
 		Items.Reset(InItems.Num());
 		for (FNavigationBarComboOption& Item : InItems)
 		{
-			Items.Emplace(MakeShared<FLocationItem>(FLocationItem{ MoveTemp(Item.DisplayPath), MoveTemp(Item.VirtualPath), InSource }));
+			Items.Emplace(MakeShared<FLocationItem>(FLocationItem{ MoveTemp(Item.DisplayPath), MoveTemp(Item.Path), InSource }));
 		}
 	}
 	
@@ -104,15 +104,9 @@ protected:
 	TArray<TSharedPtr<FLocationItem>> Items;
 };
 
-FNavigationBarComboOption::FNavigationBarComboOption(FName InVirtualPath)
-{
-	VirtualPath = InVirtualPath.ToString();
-	DisplayPath = FText::FromString(VirtualPath);
-}
-
-FNavigationBarComboOption::FNavigationBarComboOption(const FText& InDisplayPath, const FString& InVirtualPath)
+FNavigationBarComboOption::FNavigationBarComboOption(const FText& InDisplayPath, const FString& InPath)
 	: DisplayPath(InDisplayPath)
-	, VirtualPath(InVirtualPath)
+	, Path(InPath)
 {
 }
 
@@ -341,7 +335,7 @@ FReply SNavigationBar::HandleComboKeyChar(const FGeometry& MyGeometry, const FCh
 	TArray<TSharedPtr<FLocationItem>> SelectedItems = ComboListView->GetSelectedItems();
 	if (SelectedItems.Num() != 0)
 	{
-		FString NewText = SelectedItems[0]->VirtualPath;
+		FString NewText = SelectedItems[0]->Path;
 		NewText += InCharEvent.GetCharacter();
 		EditableText->SetText(FText::FromString(NewText));
 		EditableText->SetSelectAllTextWhenFocused(false);
@@ -387,7 +381,7 @@ FReply SNavigationBar::HandleComboKeyDown(const FGeometry& MyGeometry, const FKe
 		TArray<TSharedPtr<FLocationItem>> SelectedItems = ComboListView->GetSelectedItems();
 		if (SelectedItems.Num() > 0)
 		{
-			FString NewText = SelectedItems[0]->VirtualPath + TEXT("/"); // TODO: Ideally only add slash if this prefix has children itself 
+			FString NewText = SelectedItems[0]->Path + TEXT("/"); // TODO: Ideally only add slash if this prefix has children itself 
 			EditableText->SetText(FText::FromString(NewText));
 			EditableText->SetSelectAllTextWhenFocused(false);
 			return FReply::Handled().SetUserFocus(EditableText.ToSharedRef(), EFocusCause::SetDirectly);
@@ -537,12 +531,12 @@ void SNavigationBar::HandleComboSelectionChanged(TSharedPtr<FLocationItem> Selec
 			// Stop editing/hide popup and navigate to chosen path
 			EditTextVisibility = EVisibility::Hidden;
 			SetIsOpen(false);
-			OnNavigateToPath.ExecuteIfBound(SelectedItem->VirtualPath);
+			OnNavigateToPath.ExecuteIfBound(SelectedItem->Path);
 			break;
 		case ESelectInfo::OnNavigation:
 			// Mirror chosen item into text box without moving focus back or triggering new suggestions
 			TGuardValue<bool> BlockSuggestions{bNoSuggestionsFromTextChange, true};
-			EditableText->SetText(FText::FromString(SelectedItem->VirtualPath));
+			EditableText->SetText(FText::FromString(SelectedItem->Path));
 			break;
 	}
 }

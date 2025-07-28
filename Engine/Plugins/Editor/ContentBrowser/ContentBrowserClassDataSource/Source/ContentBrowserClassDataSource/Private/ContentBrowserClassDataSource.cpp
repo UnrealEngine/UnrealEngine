@@ -379,8 +379,30 @@ void UContentBrowserClassDataSource::EnumerateItemsAtPath(const FName InPath, co
 	{
 		if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(InternalPath, ENativeClassHierarchyNodeType::Class))
 		{
-			FNativeClassHierarchyGetClassPathCache Cache;
-			InCallback(CreateClassFileItem(ClassNode->Class, Cache));
+			InCallback(CreateClassFileItem(InternalPath, ClassNode));
+		}
+	}
+}
+
+void UContentBrowserClassDataSource::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback)
+{
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && InPath.StartsWith(TEXT("/Script/")))
+	{
+		const FTopLevelAssetPath Path(InPath);
+		if (Path.IsValid() && !Path.GetAssetName().IsNone())
+		{
+			if (UClass* Class = FindObject<UClass>(Path))
+			{
+				FString InternalPath;
+				if (NativeClassHierarchy->GetClassPath(Class, InternalPath, NativeClassHierarchyGetClassPathCache.GameModules))
+				{
+					FName ClassPath = FName(InternalPath);
+					if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(ClassPath, ENativeClassHierarchyNodeType::Class))
+					{
+						InCallback(CreateClassFileItem(ClassPath, ClassNode));
+					}
+				}
+			}
 		}
 	}
 }
@@ -398,11 +420,12 @@ bool UContentBrowserClassDataSource::EnumerateItemsForObjects(const TArrayView<U
 			if (NativeClassHierarchy->GetClassPath(InClass, InternalPath, NativeClassHierarchyGetClassPathCache.GameModules))
 			{
 				FName ClassPath = FName(InternalPath);
-				TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(ClassPath, ENativeClassHierarchyNodeType::Class);
-				const FContentBrowserItemPath ContentBrowserItemPath(InternalPath, EContentBrowserPathType::Internal);
-				if (!InCallback(ContentBrowserClassData::CreateClassFileItem(this, ContentBrowserItemPath.GetVirtualPathName(), ClassPath, InClass, ClassNode->LoadedFrom.IsSet())))
+				if (TSharedPtr<const FNativeClassHierarchyNode> ClassNode = NativeClassHierarchy->FindNode(ClassPath, ENativeClassHierarchyNodeType::Class))
 				{
-					return false;
+					if (!InCallback(CreateClassFileItem(ClassPath, ClassNode)))
+					{
+						return false;
+					}
 				}
 			}
 		}

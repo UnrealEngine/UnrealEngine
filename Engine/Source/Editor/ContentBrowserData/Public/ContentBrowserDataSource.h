@@ -247,6 +247,19 @@ public:
 	UE_API virtual bool EnumerateItemsAtPaths(const TArrayView<FContentBrowserItemPath> InPaths, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback);
 
 	/**
+	 * Enumerate items at the given user provided path, optionally filtering by type, and invoking the callback for each matching item.
+	 * The user provided path can be any path format the data source supports other than a virtual path. The data source will deduce the path type.
+	 * @note This function *must not* block waiting on content discovery! It should use the current state as known at this point in time.
+	 *
+	 * @param InPath The user provided path to find items for.
+	 * @param InItemTypeFilter The types of items we want to find.
+	 * @param InCallback The function to invoke for each matching item (return true to continue enumeration).
+	 * @param InSink Parameter provided to receive output as either a callback or an array.
+	 */
+	UE_API virtual void EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback);
+	UE_API virtual void EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, const TGetOrEnumerateSink<FContentBrowserItemData>& InSink);
+
+	/**
 	 * Enumerate the items (files) that exist for the given objects.
 	 * @note Multiple items may have the same virtual path if they are different types, or come from different data sources.
 	 *

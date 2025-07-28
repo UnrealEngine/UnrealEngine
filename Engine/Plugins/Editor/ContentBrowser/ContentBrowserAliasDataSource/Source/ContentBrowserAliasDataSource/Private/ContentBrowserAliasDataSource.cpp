@@ -274,6 +274,72 @@ void UContentBrowserAliasDataSource::EnumerateItemsAtPath(const FName InPath, co
 	}
 }
 
+void UContentBrowserAliasDataSource::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback)
+{
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && !AliasesForObjectPath.IsEmpty())
+	{
+		auto EnumerateItemsAtObjectPath = [this, &InCallback](const FSoftObjectPath& ObjectPath)
+		{
+			if (ObjectPath.IsValid())
+			{
+				if (const TArray<FName>* FoundAliases = AliasesForObjectPath.Find(ObjectPath))
+				{
+					for (const FName Alias : *FoundAliases)
+					{
+						FContentBrowserItemData Item = CreateAssetFileItem(FContentBrowserUniqueAlias(ObjectPath, Alias));
+						if (ensureMsgf(Item.IsValid(), TEXT("Could not find alias data for: %s"), *Alias.ToString()))
+						{
+							InCallback(MoveTemp(Item));
+						}
+					}
+					return true;
+				}
+			}
+			return false;
+		};
+
+		// Could be an object path.
+		{
+			FSoftObjectPath ObjectPath(FPackageName::ExportTextPathToObjectPath(InPath));
+
+			if (EnumerateItemsAtObjectPath(ObjectPath))
+			{
+				return;
+			}
+		}
+
+		// Could be a package name or file name.
+		if (ensure(AssetRegistry))
+		{
+			FName PackageName;
+			if (FPackageName::IsValidLongPackageName(InPath))
+			{
+				PackageName = FName(InPath, FNAME_Find);
+			}
+			else
+			{
+				FNameBuilder PackageNameBuilder;
+				if (FPackageName::TryConvertFilenameToLongPackageName(InPath, PackageNameBuilder))
+				{
+					PackageName = FName(PackageNameBuilder, FNAME_Find);
+				}
+			}
+
+			if (!PackageName.IsNone())
+			{
+				TArray<FAssetData> Assets;
+				if (AssetRegistry->GetAssetsByPackageName(PackageName, Assets))
+				{
+					for (const FAssetData& AssetData : Assets)
+					{
+						EnumerateItemsAtObjectPath(AssetData.GetSoftObjectPath());
+					}
+				}
+			}
+		}
+	}
+}
+
 bool UContentBrowserAliasDataSource::IsFolderVisible(const FName Path, const EContentBrowserIsFolderVisibleFlags Flags, const FContentBrowserFolderContentsFilter& ContentsFilter)
 {
 	FName InternalPath;

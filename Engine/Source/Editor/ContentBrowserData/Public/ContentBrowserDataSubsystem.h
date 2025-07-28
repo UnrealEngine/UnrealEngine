@@ -232,6 +232,14 @@ public:
 	UE_API bool EnumerateItemsAtPaths(const TArrayView<struct FContentBrowserItemPath> InItemPaths, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) const;
 
 	/**
+	 * Enumerate the items (folders and/or files) that exist at the given user provided path.
+	 * The user provided path can be any path format any of the data sources support other than a virtual path. The data sources will deduce the path type.
+	 * @note Multiple items may have the same virtual path if they are different types, or come from different data sources.
+	 */
+	UE_API void EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItem&&)> InCallback) const;
+	UE_API void EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) const;
+
+	/**
 	 * Enumerate the items (files) that exist for the given objects.
 	 * @note Multiple items may have the same virtual path if they are different types, or come from different data sources.
 	 *
@@ -252,6 +260,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="ContentBrowser")
 	UE_API FContentBrowserItem GetItemAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter) const;
+
+	/**
+	 * Get the items (folders and/or files) that exist at the given user provided path.
+	 * The user provided path can be any path format any of the data sources support other than a virtual path. The data sources will deduce the path type.
+	 * @note Multiple items may have the same virtual path if they are different types, or come from different data sources.
+	 */
+	UE_API TArray<FContentBrowserItem> GetItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter) const;
 
 	/**
 	 * Get a list of other paths that the data source may be using to represent a specific path

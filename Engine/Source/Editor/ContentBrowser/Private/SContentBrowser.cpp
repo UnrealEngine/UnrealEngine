@@ -1604,7 +1604,7 @@ void SContentBrowser::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToS
 	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
 	ContentSourcesContainer->ActivateLegacyContentSource();
 
-	TArray<FContentBrowserItem> NewItemsToSync = ContentBrowserUtils::FilterOrAliasItems(ItemsToSync);
+	TArray<FContentBrowserItem> NewItemsToSync = ContentBrowserUtils::FilterOrAliasItems(ItemsToSync, *LegacyContentSourceWidgets->PathViewPtr);
 	ItemsToSync = NewItemsToSync;
 	PrepareToSyncItems(ItemsToSync, bDisableFiltersThatHideAssets);
 
@@ -2631,31 +2631,24 @@ TArray<FNavigationBarComboOption> SContentBrowser::OnCompletePathPrefix(const FS
 {
 	FStringView PrefixView = Prefix;
 	
-	// Strip to last path separator
-	FName Parent;
+	// Strip to last path separator, but keep the very first path separator
 	if (int32 Index = UE::String::FindLastChar(PrefixView, '/'); Index != INDEX_NONE)
 	{	
-		PrefixView.LeftInline(Index);
-		Parent = FName(PrefixView);
+		PrefixView.LeftInline(FMath::Max(1, Index));
 	}
 
 	// Find PrefixView in the available tree of data sources, get its direct children, and filter them by SuffixView 
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-	TArray<FContentBrowserItem> SubItems = ContentBrowserUtils::GetChildItemsFromVirtualPath(
-		Parent,
+	TArray<FString> ChildPaths = ContentBrowserUtils::GetChildPathsFromUserProvidedPath(
+		PrefixView,
 		LegacyContentSourceWidgets->PathViewPtr->GetContentBrowserItemCategoryFilter(),
 		LegacyContentSourceWidgets->PathViewPtr->GetContentBrowserItemAttributeFilter(),
 		InstanceName,
 		*LegacyContentSourceWidgets->PathViewPtr); 
 	TArray<FNavigationBarComboOption> Results;
-	for (const FContentBrowserItem& Item : SubItems)
+	for (const FString& ChildPath : ChildPaths)
 	{
-		FName Path = Item.GetVirtualPath();
-		FNameBuilder PathBuilder(Path);
-		if (PathBuilder.ToView().StartsWith(Prefix))
-		{
-			Results.Emplace(Item.GetVirtualPath());
-		}
+		Results.Emplace(FText::AsCultureInvariant(ChildPath), ChildPath);
 	}
 	return Results;
 }

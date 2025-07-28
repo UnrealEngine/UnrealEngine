@@ -3,6 +3,8 @@
 
 #include "ContentBrowserUtils.h"
 
+#include "Algo/MinElement.h"
+#include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "CollectionManagerModule.h"
@@ -87,6 +89,48 @@ namespace ContentBrowserUtils
 		FName ConvertedPath;
 		IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(FName(VirtualPath), ConvertedPath);
 		return ConvertedPath.ToString();
+	}
+
+	bool VirtualPathPassesBlockLists(const FContentBrowserItem& Item, const SPathView& PathViewForFiltering)
+	{
+		check(Item.GetInternalPath().IsNone());
+
+		bool bPasses = false;
+		// Test if any child internal paths pass for this fully virtual path
+		for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
+		{
+			UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource();
+			if (!ItemDataSource)
+			{
+				continue;
+			}
+
+			auto OnSubPath = [&PathViewForFiltering, &bPasses](FName VirtualSubPath, FName InternalPath)
+			{
+				if (InternalPath.IsNone())
+				{
+					// Keep enumerating, this path only exist virtually e.g. /All/Plugins
+					return true;
+				}
+
+				const FNameBuilder InternalPathBuilder(InternalPath);
+				if (ContentBrowserDataUtils::PathPassesAttributeFilter(InternalPathBuilder, 0, PathViewForFiltering.GetContentBrowserItemAttributeFilter())
+					&& PathViewForFiltering.InternalPathPassesBlockLists(InternalPathBuilder))
+				{
+					bPasses = true;
+					// Stop enumerating
+					return false;
+				}
+				return true;
+			};
+			ItemDataSource->GetRootPathVirtualTree().EnumerateSubPaths(Item.GetVirtualPath(), OnSubPath, /*bRecurse*/ true);
+
+			if (bPasses)
+			{
+				break;
+			}
+		}
+		return bPasses;
 	}
 }
 
@@ -1207,7 +1251,7 @@ EContentBrowserItemAttributeFilter ContentBrowserUtils::GetContentBrowserItemAtt
 FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringView RequestedPathView)
 {
 	// For all types of accepted input we can trim a trailing slash if it exists
-	if (RequestedPathView.EndsWith('/'))
+	while (FPathViews::HasRedundantTerminatingSeparator(RequestedPathView))
 	{
 		RequestedPathView.LeftChopInline(1);
 	}
@@ -1222,26 +1266,17 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 		return Item;
 	}
 
-	// If the path is a non-virtual path like /Game/Maps transform it into a virtual path and try and find an item there
-	FName VirtualPath = ContentBrowserData->ConvertInternalPathToVirtual(RequestedPath);
-	if (!VirtualPath.IsNone())
+	auto ProjectVirtualPath = [](const FContentBrowserItem& Item)
 	{
-		Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeAll);
-		if (Item.IsValid())
-		{
-			return Item;
-		}
-	}
+		return Item.GetVirtualPath();
+	};
 
-	// If the string is a complete object path (with or without class), sync to that asset
-	FStringView ObjectPathView = RequestedPathView;
-	if (FPackageName::IsValidObjectPath(ObjectPathView) || FPackageName::ParseExportTextPath(RequestedPathView, nullptr, &ObjectPathView))
 	{
-		ContentBrowserData->ConvertInternalPathToVirtual(ObjectPathView, VirtualPath);
-		Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFiles);
-		if (Item.IsValid())
+		TArray<FContentBrowserItem> Items = ContentBrowserData->GetItemsAtUserProvidedPath(RequestedPathView, EContentBrowserItemTypeFilter::IncludeAll);
+		
+		if (!Items.IsEmpty())
 		{
-			return Item;
+			return *Algo::MinElementBy(Items, ProjectVirtualPath, FNameLexicalLess());
 		}
 	}
 
@@ -1252,93 +1287,25 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 		UE::Core::FVersePath::TryMake(VersePath, FString(RequestedPathView));
 	}
 
-	// If the string is a complete Verse path to an asset, sync to that asset
 	if (VersePath.IsValid())
 	{
+		// If the string is a complete Verse path to an asset, sync to that asset
 		FAssetData AssetData = AssetTools.FindAssetByVersePath(VersePath);
 		if (AssetData.IsValid())
 		{
 			FNameBuilder NameBuilder;
 			AssetData.GetSoftObjectPath().ToString(NameBuilder);
 
-			ContentBrowserData->ConvertInternalPathToVirtual(NameBuilder, VirtualPath);
-			Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFiles);
-			if (Item.IsValid())
+			TArray<FContentBrowserItem> Items = ContentBrowserData->GetItemsAtUserProvidedPath(NameBuilder, EContentBrowserItemTypeFilter::IncludeFiles);
+
+			if (!Items.IsEmpty())
 			{
-				return Item;
+				return *Algo::MinElementBy(Items, ProjectVirtualPath, FNameLexicalLess());
 			}
 		}
-	}
 
-	auto GetItemFromPackageName = [ContentBrowserData](const FString& PackageName) -> FContentBrowserItem {
-		// Packages like /Game/Characters/Knight do not map to virtual paths in data source, assets like /Game/Characters/Knight.Knight do.
-		// See if there's an item if we duplicate the last part of the path 
-		TStringBuilder<320> InternalPath(InPlace, PackageName, TEXTVIEW("."), FPackageName::GetShortName(PackageName));
-		FName VirtualPath;
-		ContentBrowserData->ConvertInternalPathToVirtual(InternalPath, VirtualPath);
-		FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFiles);
-		if (Item.IsValid())
-		{
-			return Item;
-		}
-
-		// Otherwise go up to the package path and enumerate items to see if there's an asset with the desired package name 
-		FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
-		ContentBrowserData->ConvertInternalPathToVirtual(PackagePath, VirtualPath);
-		FContentBrowserDataFilter Filter;
-		Filter.bRecursivePaths = false;
-		Filter.ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeFiles;
-		ContentBrowserData->EnumerateItemsUnderPath(VirtualPath, Filter, [&Item, &PackageName](FContentBrowserItem&& InItem) { 
-			FName InternalPath = InItem.GetInternalPath();	
-			if (WriteToString<256>(InternalPath).ToView().StartsWith(PackageName))
-			{
-				Item = MoveTemp(InItem);
-				return false; 
-			}
-			return true;
-		});
-		if (Item.IsValid())
-		{
-			return Item;
-		}
-		return FContentBrowserItem();
-	};
-
-	// If the string is an incomplete virtual path that looks more like a package name 
-	// e.g. /All/Game/Maps/Arena rather than /Game/Maps/Arena or /All/Game/Maps/Arena.Arena
-	// try and convert it to an internal path, then try and use it as a package name 
-	{
-		FName ConvertedPath;
-		FString PackageName;
-		if (ContentBrowserData->TryConvertVirtualPath(RequestedPath, ConvertedPath) == EContentBrowserPathType::Internal)
-		{
-			if (FPackageName::IsValidLongPackageName(WriteToString<256>(ConvertedPath)))
-			{
-				PackageName = ConvertedPath.ToString();
-				Item = GetItemFromPackageName(PackageName);
-				if (Item.IsValid())
-				{
-					return Item;
-				}
-			}
-		}
-	}
-
-	// If the string is a filesystem path to a package, sync to that asset
-	FString PackageName;
-	if (FPackageName::IsValidLongPackageName(PackageName) || FPackageName::TryConvertFilenameToLongPackageName(FString(RequestedPathView), PackageName))
-	{
-		Item = GetItemFromPackageName(PackageName);
-		if (Item.IsValid())
-		{
-			return Item;
-		}
-	}
-
-	// If the string is a complete Verse path to a module, sync to that folder
-	if (VersePath.IsValid())
-	{
-		IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [ContentBrowserData, &VirtualPath, &Item](FStringView MountedAssetPath, FStringView LeafPath)
+		// If the string is a complete Verse path to a module, sync to that folder
+		IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [ContentBrowserData, &Item](FStringView MountedAssetPath, FStringView LeafPath)
 		{
 			FNameBuilder NameBuilder;
 			NameBuilder.Append(MountedAssetPath);
@@ -1354,6 +1321,7 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 					NameBuilder.Append(LeafPath);
 				}
 
+				FName VirtualPath;
 				ContentBrowserData->ConvertInternalPathToVirtual(NameBuilder, VirtualPath);
 				Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
 			}
@@ -1386,6 +1354,174 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 	}
 
 	return FContentBrowserItem();
+}
+
+TArray<FString> ContentBrowserUtils::GetChildPathsFromUserProvidedPath(FStringView RequestedPathView, EContentBrowserItemCategoryFilter ItemCategoryFilter, EContentBrowserItemAttributeFilter ItemAttributeFilter, const FName& ConfigInstanceName, const SPathView& PathViewForFiltering)
+{
+	// For all types of accepted input, we can trim a trailing slash if it exists.
+	while (FPathViews::HasRedundantTerminatingSeparator(RequestedPathView))
+	{
+		RequestedPathView.LeftChopInline(1);
+	}
+
+	UContentBrowserDataSubsystem* const ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+	TArray<FContentBrowserItem> Items;
+	EContentBrowserPathType PathType = EContentBrowserPathType::None;
+	{
+		FName RequestedPath(RequestedPathView);
+
+		// If the path is a valid virtual path, use that.
+		FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(RequestedPath, EContentBrowserItemTypeFilter::IncludeFolders);
+		if (Item.IsValid())
+		{
+			Items.Add(MoveTemp(Item));
+			PathType = EContentBrowserPathType::Virtual;
+		}
+		else
+		{
+			// Otherwise it may be some other type of valid path we understand, such as a package path.
+			Items = ContentBrowserData->GetItemsAtUserProvidedPath(RequestedPathView, EContentBrowserItemTypeFilter::IncludeFolders);
+
+			if (!Items.IsEmpty())
+			{
+				PathType = EContentBrowserPathType::Internal;
+			}
+			else // Lastly, it could be a Verse path.
+			{
+				const IAssetTools& AssetTools = IAssetTools::Get();
+				UE::Core::FVersePath VersePath;
+				if (AssetTools.ShowingContentVersePath())
+				{
+					UE::Core::FVersePath::TryMake(VersePath, FString(RequestedPathView));
+				}
+
+				if (VersePath.IsValid())
+				{
+					IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [ContentBrowserData, &Items](FStringView MountedAssetPath, FStringView LeafPath)
+					{
+						FNameBuilder NameBuilder;
+						NameBuilder.Append(MountedAssetPath);
+						if (ensure(NameBuilder.Len() > 0 && NameBuilder.LastChar() == TEXT('/')))
+						{
+							if (LeafPath.IsEmpty())
+							{
+								// ContentBrowserData expects no trailing /.
+								NameBuilder.RemoveSuffix(1);
+							}
+							else
+							{
+								NameBuilder.Append(LeafPath);
+							}
+
+							FName VirtualPath;
+							ContentBrowserData->ConvertInternalPathToVirtual(NameBuilder, VirtualPath);
+							FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
+							if (Item.IsValid())
+							{
+								Items.Add(MoveTemp(Item));
+							}
+						}
+						return true;
+					});
+				}
+			}
+		}
+	}
+
+	if (Items.IsEmpty())
+	{
+		return {};
+	}
+
+	const UContentBrowserSettings* const ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
+	bool bDisplayEmptyFolders = ContentBrowserSettings->DisplayEmptyFolders;
+	// Check to see if we have an instance config that overrides the default in UContentBrowserSettings.
+	if (const FContentBrowserInstanceConfig* EditorConfig = GetConstInstanceConfig(ConfigInstanceName))
+	{
+		bDisplayEmptyFolders = EditorConfig->bShowEmptyFolders;
+	}
+
+	const EContentBrowserIsFolderVisibleFlags IsFolderVisibleFlags = ContentBrowserUtils::GetIsFolderVisibleFlags(bDisplayEmptyFolders);
+
+	FContentBrowserFolderContentsFilter FolderFilter;
+	if (bDisplayEmptyFolders)
+	{
+		FolderFilter.HideFolderIfEmptyFilter = ContentBrowserData->CreateHideFolderIfEmptyFilter();
+	}
+	else
+	{
+		FolderFilter.ItemCategoryFilter = ItemCategoryFilter;
+	}
+
+	FContentBrowserDataFilter SubItemsFilter;
+	SubItemsFilter.ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeFolders;
+	SubItemsFilter.bRecursivePaths = false;
+	SubItemsFilter.ItemCategoryFilter = ItemCategoryFilter;
+	SubItemsFilter.ItemAttributeFilter = ItemAttributeFilter;
+
+	TArray<FString> Results;
+
+	for (const FContentBrowserItem& Item : Items)
+	{
+		TArray<FContentBrowserItem> SubItems = ContentBrowserData->GetItemsUnderPath(Item.GetVirtualPath(), SubItemsFilter);
+
+		for (const FContentBrowserItem& SubItem : SubItems)
+		{
+			// Filter subitems we can't see.
+			if (!SubItem.GetInternalPath().IsNone())
+			{
+				if (!PathViewForFiltering.InternalPathPassesBlockLists(FNameBuilder(SubItem.GetInternalPath())))
+				{
+					continue;
+				}
+			}
+			else if (!VirtualPathPassesBlockLists(SubItem, PathViewForFiltering))
+			{
+				continue;
+			}
+
+			if (!ContentBrowserData->IsFolderVisible(SubItem.GetVirtualPath(), IsFolderVisibleFlags, FolderFilter))
+			{
+				continue;
+			}
+
+			// Get the subitem path matching the requested path format.
+			const FName Path = PathType == EContentBrowserPathType::Virtual ? SubItem.GetVirtualPath() : SubItem.GetInternalPath();
+			const FNameBuilder PathBuilder(Path);
+
+			FStringView PathView;
+			UE::Core::FVersePath VersePath;
+			if (PathType == EContentBrowserPathType::None)
+			{
+				// If not a virtual or internal path, it must be a Verse path.
+				// At the time of authoring the only possible option that GetItemsAtUserProvidedPath could have parsed is a package path.
+				VersePath = FPackageName::LongPackagePathToVersePath(PathBuilder);
+				if (!VersePath.IsValid())
+				{
+					continue;
+				}
+				PathView = VersePath.AsStringView();
+			}
+			else
+			{
+				PathView = PathBuilder.ToView();
+			}
+
+			// Verify that the new path is indeed syntactically a subpath.
+			if (PathView.StartsWith(RequestedPathView) &&
+				(RequestedPathView.EndsWith(TEXT('/')) || (PathView.Len() > RequestedPathView.Len() && PathView[RequestedPathView.Len()] == TEXT('/'))))
+			{
+				Results.Emplace(PathView);
+			}
+		}
+	}
+
+	// Check for duplicates - these should only be likely with Verse paths, but we don't know the internal implementation of custom data sources, so we'll always check just to be sure.
+	Results.Sort();
+	Results.SetNum(Algo::Unique(Results));
+
+	return Results;
 }
 
 FString ContentBrowserUtils::FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
@@ -1470,16 +1606,24 @@ void ContentBrowserUtils::UpdateNavigationBar(const TSharedPtr<SNavigationBar>& 
 	}
 }
 
-TArray<FContentBrowserItem> ContentBrowserUtils::FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items)
+TArray<FContentBrowserItem> ContentBrowserUtils::FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items, const SPathView& PathViewForFiltering)
 {
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 	const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
 
 	// If any of the items to sync don't pass the permission filter, try to find an alias that might be visible
 	TArray<FContentBrowserItem> NewItems;
+	NewItems.Reserve(Items.Num());
 	for (const FContentBrowserItem& Item : Items)
 	{
-		if (FolderPermissions->PassesStartsWithFilter(Item.GetInternalPath()))
+		if (Item.GetInternalPath().IsNone())
+		{
+			if (VirtualPathPassesBlockLists(Item, PathViewForFiltering))
+			{
+				NewItems.Add(Item);
+			}
+		}
+		else if (FolderPermissions->PassesStartsWithFilter(Item.GetInternalPath()))
 		{
 			NewItems.Add(Item);
 		}
@@ -1570,49 +1714,10 @@ TArray<FContentBrowserItem> ContentBrowserUtils::GetChildItemsFromVirtualPath(
 				continue;
 			}
 		}
-		else
+		else if (!VirtualPathPassesBlockLists(Item, PathViewForFiltering))
 		{
-			// Test if any child internal paths pass for this fully virtual path
-			bool bPasses = false;
-			for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
-			{
-				UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource();
-				if (!ItemDataSource) 
-				{
-					continue;
-				}
-
-				auto OnSubPath = [&PathViewForFiltering, &bPasses, &SubItemsFilter](FName VirtualSubPath, FName InternalPath)
-				{
-					if (InternalPath.IsNone())
-					{
-						// Keep enumerating, this path only exist virtually e.g. /All/Plugins
-						return true;
-					}
-
-					const FNameBuilder InternalPathBuilder(InternalPath);
-					if (ContentBrowserDataUtils::PathPassesAttributeFilter(InternalPathBuilder, 0, SubItemsFilter.ItemAttributeFilter) 
-					&& PathViewForFiltering.InternalPathPassesBlockLists(InternalPathBuilder))
-					{
-						bPasses = true;
-						// Stop enumerating
-						return false;
-					}
-					return true;
-				}; 
-				ItemDataSource->GetRootPathVirtualTree().EnumerateSubPaths(Item.GetVirtualPath(), OnSubPath, /*bRecurse*/ true);
-
-				if (bPasses)
-				{
-					break;
-				}
-			}
-
-			if (!bPasses)
-			{
-				It.RemoveCurrent();
-				continue;
-			}
+			It.RemoveCurrent();
+			continue;
 		}
 
 		if (!ContentBrowserData->IsFolderVisible(Item.GetVirtualPath(), FolderFlags, FolderFilter))

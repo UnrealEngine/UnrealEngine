@@ -513,6 +513,24 @@ bool UContentBrowserDataSubsystem::EnumerateItemsAtPaths(const TArrayView<struct
 	return true;
 }
 
+void UContentBrowserDataSubsystem::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItem&&)> InCallback) const
+{
+	EnumerateItemsAtUserProvidedPath(InPath, InItemTypeFilter, [&InCallback](FContentBrowserItemData&& InItemData)
+	{
+		checkf(InItemData.IsValid(), TEXT("Enumerated items must be valid!"));
+		return InCallback(FContentBrowserItem(MoveTemp(InItemData)));
+	});
+}
+
+void UContentBrowserDataSubsystem::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) const
+{
+	for (const TPair<FName, UContentBrowserDataSource*>& ActiveDataSourcePair : ActiveDataSources)
+	{
+		UContentBrowserDataSource* DataSource = ActiveDataSourcePair.Value;
+		DataSource->EnumerateItemsAtUserProvidedPath(InPath, InItemTypeFilter, InCallback);
+	}
+}
+
 bool UContentBrowserDataSubsystem::EnumerateItemsForObjects(TArrayView<UObject*> InObjects, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) const
 {
 	for (const auto& ActiveDataSourcePair : ActiveDataSources)
@@ -567,6 +585,24 @@ FContentBrowserItem UContentBrowserDataSubsystem::GetItemAtPath(const FName InPa
 		return true;
 	});
 	return FoundItem;
+}
+
+TArray<FContentBrowserItem> UContentBrowserDataSubsystem::GetItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter) const
+{
+	TMap<FContentBrowserItemKey, FContentBrowserItem> FoundItems;
+	EnumerateItemsAtUserProvidedPath(InPath, InItemTypeFilter, [&FoundItems](FContentBrowserItemData&& InItemData)
+	{
+		checkf(InItemData.IsValid(), TEXT("Enumerated items must be valid!"));
+
+		FContentBrowserItem& FoundItem = FoundItems.FindOrAdd(FContentBrowserItemKey(InItemData));
+		FoundItem.Append(InItemData);
+
+		return true;
+	});
+
+	TArray<FContentBrowserItem> FoundItemsArray;
+	FoundItems.GenerateValueArray(FoundItemsArray);
+	return FoundItemsArray;
 }
 
 TArray<FContentBrowserItemPath> UContentBrowserDataSubsystem::GetAliasesForPath(const FContentBrowserItemPath InPath) const

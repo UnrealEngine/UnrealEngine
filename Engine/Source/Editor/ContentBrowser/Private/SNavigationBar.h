@@ -25,11 +25,10 @@ class USlateWidgetStyleAsset;
 struct FNavigationBarComboOption
 {
 	FNavigationBarComboOption() = default;
-	explicit FNavigationBarComboOption(FName InVirtualPath);
-	FNavigationBarComboOption(const FText& InDisplayPath, const FString& InVirtualPath);
+	FNavigationBarComboOption(const FText& InDisplayPath, const FString& InPath);
 
 	FText DisplayPath;
-	FString VirtualPath;
+	FString Path;
 };
 
 using FOnPathClicked = TDelegate<void(const FString&)>;

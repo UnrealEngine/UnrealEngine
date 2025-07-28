@@ -249,6 +249,8 @@ public:
 
 	UE_API virtual bool EnumerateItemsAtPaths(const TArrayView<FContentBrowserItemPath> InPaths, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
 
+	UE_API virtual void EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback) override;
+
 	UE_API virtual bool IsDiscoveringItems(FText* OutStatus = nullptr) override;
 
 	UE_API virtual bool PrioritizeSearchPath(const FName InPath) override;

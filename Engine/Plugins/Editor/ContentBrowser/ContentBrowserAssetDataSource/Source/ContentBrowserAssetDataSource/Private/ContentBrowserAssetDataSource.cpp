@@ -2302,6 +2302,85 @@ bool UContentBrowserAssetDataSource::EnumerateItemsAtPaths(const TArrayView<FCon
 	return true;
 }
 
+void UContentBrowserAssetDataSource::EnumerateItemsAtUserProvidedPath(const FStringView InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback)
+{
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFolders))
+	{
+		// Could be a package path.
+		if (ensure(AssetRegistry))
+		{
+			FStringView Path = InPath;
+
+			// Internal paths have no trailing /.
+			while (FPathViews::HasRedundantTerminatingSeparator(Path))
+			{
+				Path.LeftChopInline(1);
+			}
+
+			FName InternalFolderPath(Path, FNAME_Find);
+			if (!InternalFolderPath.IsNone() && AssetRegistry->PathExists(InternalFolderPath))
+			{
+				InCallback(CreateAssetFolderItem(InternalFolderPath));
+			}
+		}
+	}
+
+	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles))
+	{
+		// Could be an object path.
+		if (ensure(AssetRegistry))
+		{
+			FSoftObjectPath ObjectPath(FPackageName::ExportTextPathToObjectPath(InPath));
+			if (ObjectPath.IsValid())
+			{
+				FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(ObjectPath);
+				if (AssetData.IsValid())
+				{
+					if (ContentBrowserAssetData::IsPrimaryAsset(AssetData))
+					{
+						InCallback(CreateAssetFileItem(AssetData));
+					}
+
+					return;
+				}
+			}
+		}
+
+		// Could be a package name or file name.
+		if (ensure(AssetRegistry))
+		{
+			FName PackageName;
+			if (FPackageName::IsValidLongPackageName(InPath))
+			{
+				PackageName = FName(InPath, FNAME_Find);
+			}
+			else
+			{
+				FNameBuilder PackageNameBuilder;
+				if (FPackageName::TryConvertFilenameToLongPackageName(InPath, PackageNameBuilder))
+				{
+					PackageName = FName(PackageNameBuilder, FNAME_Find);
+				}
+			}
+
+			if (!PackageName.IsNone())
+			{
+				TArray<FAssetData> Assets;
+				if (AssetRegistry->GetAssetsByPackageName(PackageName, Assets))
+				{
+					for (const FAssetData& AssetData : Assets)
+					{
+						if (ContentBrowserAssetData::IsPrimaryAsset(AssetData))
+						{
+							InCallback(CreateAssetFileItem(AssetData));
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 bool UContentBrowserAssetDataSource::IsDiscoveringItems(FText* OutStatus)
 {
 	if (AssetRegistry->IsLoadingAssets())
