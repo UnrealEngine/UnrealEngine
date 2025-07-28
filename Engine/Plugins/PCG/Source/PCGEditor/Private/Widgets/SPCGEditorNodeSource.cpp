@@ -225,7 +225,7 @@ void SPCGEditorNodeSource::SetShaderFunctionsText() const
 	{
 		const FString ShaderFunctionsString = ShaderFunctionsText.ToString();
 
-		if (ShaderFunctionsString != Provider->GetShaderFunctionsText())
+		if (!ShaderFunctionsString.Equals(Provider->GetShaderFunctionsText(), ESearchCase::CaseSensitive))
 		{
 			Provider->SetShaderFunctionsText(ShaderFunctionsString);
 		}
@@ -238,7 +238,7 @@ void SPCGEditorNodeSource::SetShaderSourceText() const
 	{
 		const FString ShaderSourceString = ShaderSourceText.ToString();
 
-		if (ShaderSourceString != Provider->GetShaderText())
+		if (!ShaderSourceString.Equals(Provider->GetShaderText(), ESearchCase::CaseSensitive))
 		{
 			Provider->SetShaderText(ShaderSourceString);
 		}

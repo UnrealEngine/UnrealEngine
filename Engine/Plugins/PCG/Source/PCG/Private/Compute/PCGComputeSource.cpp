@@ -49,7 +49,7 @@ FString UPCGComputeSource::GetVirtualPath() const
 #if WITH_EDITOR
 void UPCGComputeSource::SetShaderText(const FString& NewText)
 {
-	if (Source != NewText)
+	if (!Source.Equals(NewText, ESearchCase::CaseSensitive))
 	{
 		Modify();
 

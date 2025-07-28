@@ -140,7 +140,7 @@ void FPCGComputeSourceDetails::SetComputeSourceText() const
 	{
 		const FString SourceString = SourceText.ToString();
 
-		if (SourceString != ComputeSource->GetShaderText())
+		if (!SourceString.Equals(ComputeSource->GetShaderText(), ESearchCase::CaseSensitive))
 		{
 			ComputeSource->SetShaderText(SourceString);
 		}
