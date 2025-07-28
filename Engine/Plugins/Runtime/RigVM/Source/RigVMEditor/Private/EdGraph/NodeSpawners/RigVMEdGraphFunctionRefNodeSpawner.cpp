@@ -40,11 +40,7 @@ URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::Create
 	NodeSpawner->ReferencedPublicFunctionHeader = InFunction->GetFunctionHeader();
 	NodeSpawner->NodeClass = URigVMEdGraphNode::StaticClass();
 	NodeSpawner->bIsLocalFunction = true;
-	if (!GEditor->PlayWorld && !GIsPlayInEditorWorld)
-	{
-		const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(InFunction->GetPathName(), true);
-		NodeSpawner->AssetPath = Asset.ToSoftObjectPath();
-	}
+	NodeSpawner->FunctionPath = InFunction->GetPathName();
 
 	FBlueprintActionUiSpec& MenuSignature = NodeSpawner->DefaultMenuSignature;
 
@@ -235,7 +231,7 @@ FBlueprintNodeSignature URigVMEdGraphFunctionRefNodeSpawner::GetSpawnerSignature
 	{
 		SignatureString = 
 			FString::Printf(TEXT("RigFunction=%s:%s"),
-			*AssetPath.ToString(),
+			*GetResolvedAssetPath().ToString(),
 			*ReferencedPublicFunctionHeader.Name.ToString());
 	}
 
@@ -263,9 +259,9 @@ UEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(UEdGraph* ParentGraph,
 	// if we are trying to build the real function ref - but we haven't loaded the asset yet...
 	if(!FBlueprintNodeTemplateCache::IsTemplateOuter(ParentGraph))
 	{
-		if (AssetPath.IsValid())
+		if (GetResolvedAssetPath().IsValid())
 		{
-			if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(AssetPath.TryLoad()))
+			if (URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(GetResolvedAssetPath().TryLoad()))
 			{
 				ReferencedPublicFunctionHeader = Blueprint->GetLocalFunctionLibrary()->FindFunction(ReferencedPublicFunctionHeader.Name)->GetFunctionHeader();			
 			}
@@ -404,6 +400,18 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintAc
 		}
 	}
 	return false;
+}
+
+FSoftObjectPath URigVMEdGraphFunctionRefNodeSpawner::GetResolvedAssetPath() const
+{
+	if (!FunctionPath.IsEmpty())
+	{
+		const FAssetData Asset = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(FunctionPath, true);
+		AssetPath = Asset.ToSoftObjectPath();
+		FunctionPath.Reset();
+	}
+
+	return AssetPath;
 }
 
 #undef LOCTEXT_NAMESPACE

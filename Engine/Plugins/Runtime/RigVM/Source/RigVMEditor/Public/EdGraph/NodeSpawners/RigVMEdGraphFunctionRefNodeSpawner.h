@@ -51,7 +51,11 @@ public:
 	// End UBlueprintNodeSpawner interface
 
 private:
-
+	/** Returns a resolved asset path. This is directly from the asset data if CreateFromAssetData was used to create the spawner, or if
+	 *  CreateFromFunction, the resolved function path.
+	 */
+	FSoftObjectPath GetResolvedAssetPath() const;
+	
 	/** The public function definition we will spawn from [optional] */
 	UPROPERTY(Transient)
 	mutable FRigVMGraphFunctionHeader ReferencedPublicFunctionHeader;
@@ -61,7 +65,10 @@ private:
 	bool bIsLocalFunction;
 
 	UPROPERTY()
-	FSoftObjectPath AssetPath;
+	mutable FSoftObjectPath AssetPath;
+
+	UPROPERTY()
+	mutable FString FunctionPath;
 
 	static UE_API URigVMEdGraphNode* SpawnNode(UEdGraph* ParentGraph, UBlueprint* Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location);
 
