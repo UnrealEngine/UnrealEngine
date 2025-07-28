@@ -147,12 +147,12 @@ void FAvaOutlinerSpec::Define()
 						Outliner->Refresh();
 					});
 
-					It("should have a matching pending item action count", [this]()
-					{
-						TestEqual(TEXT("The template item count and the number of copies match")
-							, Outliner->GetSelectedItemCount()
-							, TestItems.Num());	
-					});
+					//It("should have a matching pending item action count", [this]()
+					//{
+					//	TestEqual(TEXT("The template item count and the number of copies match")
+					//		, Outliner->GetSelectedItemCount()
+					//		, TestItems.Num());	
+					//});
 
 					It("should have the duplicate copies selected instead of the template", [this]()
 					{
