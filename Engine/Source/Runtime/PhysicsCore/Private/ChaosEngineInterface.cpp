@@ -2007,30 +2007,16 @@ FPhysicsGeometryCollection_Chaos FChaosEngineInterface::GetGeometryCollection(co
 
 void FChaosEngineInterface::SetMaskFilter(const FPhysicsShapeHandle& InShape, FMaskFilter InFilter)
 {
-	FCollisionFilterData SimFilter = GetSimulationFilter(InShape);
-	FCollisionFilterData QueryFilter = GetQueryFilter(InShape);
-
-	auto ApplyMask = [](uint32& Word3, FMaskFilter Mask)
-	{
-		// #CHAOSTODO - definitions for filter behavior are in the Engine module.
-		// Move all to PhysicsCore so we handle things in a safe way here.
-		static constexpr int32 LocalNumExtraBits = 6;
-		static_assert(LocalNumExtraBits <= 8, "Only up to 8 extra filter bits are supported.");
-		Word3 &= (0xFFFFFFFFu >> LocalNumExtraBits);	//we drop the top NumExtraFilterBits bits because that's where the new mask filter is going
-		Word3 |= uint32(Mask) << (32 - LocalNumExtraBits);
-	};
-	ApplyMask(SimFilter.Word3, InFilter);
-	ApplyMask(QueryFilter.Word3, InFilter);
-
-	SetSimulationFilter(InShape, SimFilter);
-	SetQueryFilter(InShape, QueryFilter);
+	Chaos::Filter::FShapeFilterData FilterData = GetShapeFilterData(InShape);
+	FilterData.SetMaskFilter(InFilter);
+	SetShapeFilterData(InShape, FilterData);
 }
 
 FCollisionFilterData FChaosEngineInterface::GetSimulationFilter(const FPhysicsShapeReference_Chaos& InShape)
 {
 	if(ensure(InShape.Shape))
 	{
-		return InShape.Shape->GetSimData();
+		return Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeSimFilter(InShape.Shape->GetCombinedShapeFilterData());
 	} else
 	{
 		return FCollisionFilterData();
@@ -2041,21 +2027,76 @@ FCollisionFilterData FChaosEngineInterface::GetQueryFilter(const FPhysicsShapeRe
 {
 	if(ensure(InShape.Shape))
 	{
-		return InShape.Shape->GetQueryData();
+		return Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(InShape.Shape->GetCombinedShapeFilterData());
 	} else
 	{
 		return FCollisionFilterData();
 	}
 }
 
+Chaos::Filter::FShapeFilterData FChaosEngineInterface::GetShapeFilterData(const FPhysicsShapeHandle& InShape)
+{
+	if (ensure(InShape.Shape))
+	{
+		return InShape.Shape->GetShapeFilterData();
+	}
+	else
+	{
+		return Chaos::Filter::FShapeFilterData();
+	}
+}
+
+Chaos::Filter::FInstanceData FChaosEngineInterface::GetFilterInstanceData(const FPhysicsShapeHandle& InShape)
+{
+	if (ensure(InShape.Shape))
+	{
+		return InShape.Shape->GetFilterInstanceData();
+	}
+	else
+	{
+		return Chaos::Filter::FInstanceData();
+	}
+}
+
+Chaos::Filter::FCombinedShapeFilterData FChaosEngineInterface::GetCombinedShapeFilterData(const FPhysicsShapeHandle& InShape)
+{
+	if (ensure(InShape.Shape))
+	{
+		return InShape.Shape->GetCombinedShapeFilterData();
+	}
+	else
+	{
+		return Chaos::Filter::FCombinedShapeFilterData();
+	}
+}
+
 void FChaosEngineInterface::SetQueryFilter(const FPhysicsShapeReference_Chaos& InShapeRef,const FCollisionFilterData& InFilter)
 {
-	InShapeRef.Shape->SetQueryData(InFilter);
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = GetCombinedShapeFilterData(InShapeRef);
+	Chaos::Filter::FShapeFilterBuilder::SetLegacyShapeQueryFilter(CombinedShapeFilter, InFilter);
+	SetCombinedShapeFilterData(InShapeRef, CombinedShapeFilter);
 }
 
 void FChaosEngineInterface::SetSimulationFilter(const FPhysicsShapeReference_Chaos& InShapeRef,const FCollisionFilterData& InFilter)
 {
-	InShapeRef.Shape->SetSimData(InFilter);
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = GetCombinedShapeFilterData(InShapeRef);
+	Chaos::Filter::FShapeFilterBuilder::SetLegacyShapeSimFilter(CombinedShapeFilter, InFilter);
+	SetCombinedShapeFilterData(InShapeRef, CombinedShapeFilter);
+}
+
+void FChaosEngineInterface::SetShapeFilterData(const FPhysicsShapeHandle& InShapeRef, const Chaos::Filter::FShapeFilterData& InFilter)
+{
+	InShapeRef.Shape->SetShapeFilterData(InFilter);
+}
+
+void FChaosEngineInterface::SetFilterInstanceData(const FPhysicsShapeHandle& InShapeRef, const Chaos::Filter::FInstanceData& InFilter)
+{
+	InShapeRef.Shape->SetFilterInstanceData(InFilter);
+}
+
+void FChaosEngineInterface::SetCombinedShapeFilterData(const FPhysicsShapeReference_Chaos& InShapeRef, const Chaos::Filter::FCombinedShapeFilterData& InFilter)
+{
+	InShapeRef.Shape->SetCombinedShapeFilterData(InFilter);
 }
 
 bool FChaosEngineInterface::IsSimulationShape(const FPhysicsShapeHandle& InShape)

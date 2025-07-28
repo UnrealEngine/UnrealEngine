@@ -525,8 +525,8 @@ bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, cl
 		TArray<Chaos::FShapeInstanceProxy*> Shapes = Interface->GetAllThreadShapes({ &Object, 1 });
 		for (Chaos::FShapeInstanceProxy* Shape : Shapes)
 		{
-			FCollisionFilterData ShapeFilter = ChaosInterface::GetQueryFilterData(*Shape);
-			uint32 ShapeActorID = ShapeFilter.Word0; // Unique Actor ID is saved in word 0
+			const Chaos::Filter::FInstanceData InstanceData = ChaosInterface::GetFilterInstanceData(*Shape);
+			uint32 ShapeActorID = InstanceData.GetActorId();
 			ActorsToExclude.Add(ShapeActorID);
 		}
 

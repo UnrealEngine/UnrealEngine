@@ -94,6 +94,13 @@ namespace Chaos
 		const FCollisionFilterData& GetSimData() const;
 		void SetSimData(const FCollisionFilterData& InSimData);
 
+		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
+		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
+		CHAOS_API const Filter::FInstanceData GetFilterInstanceData() const;
+		CHAOS_API void SetFilterInstanceData(const Filter::FInstanceData& InInstanceData);
+		CHAOS_API const Filter::FCombinedShapeFilterData GetCombinedShapeFilterData() const;
+		CHAOS_API void SetCombinedShapeFilterData(const Filter::FCombinedShapeFilterData& InCombinedShapeFilter);
+
 		FImplicitObjectRef GetGeometry() const;
 
 		const TAABB<FReal, 3>& GetWorldSpaceShapeBounds() const;
@@ -292,6 +299,13 @@ namespace Chaos
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InSimData](FCollisionData& Data) { Data.SetSimData(InSimData); });
 		}
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
+		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
+		CHAOS_API const Filter::FInstanceData GetFilterInstanceData() const;
+		CHAOS_API void SetFilterInstanceData(const Filter::FInstanceData& InInstanceData);
+		CHAOS_API const Filter::FCombinedShapeFilterData GetCombinedShapeFilterData() const;
+		CHAOS_API void SetCombinedShapeFilterData(const Filter::FCombinedShapeFilterData& InCombinedShapeFilter);
 
 		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
 
@@ -565,6 +579,13 @@ namespace Chaos
 		const FCollisionFilterData& GetSimData() const { return CollisionData.GetSimData(); }
 		void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SetSimData(InSimData); }
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
+		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
+		CHAOS_API const Filter::FInstanceData GetFilterInstanceData() const;
+		CHAOS_API void SetFilterInstanceData(const Filter::FInstanceData& InInstanceData);
+		CHAOS_API const Filter::FCombinedShapeFilterData GetCombinedShapeFilterData() const;
+		CHAOS_API void SetCombinedShapeFilterData(const Filter::FCombinedShapeFilterData& InCombinedShapeFilter);
 
 		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
 

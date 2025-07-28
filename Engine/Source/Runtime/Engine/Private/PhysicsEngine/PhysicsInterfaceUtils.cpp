@@ -103,3 +103,12 @@ FCollisionFilterData CreateQueryFilterData(const uint8 MyChannel, const bool bTr
 		return CreateTraceQueryFilterData(MyChannel, bTraceComplex, InCollisionResponseContainer, QueryParam);
 	}
 }
+
+Chaos::Filter::FQueryFilterData CreateChaosQueryFilterData(const uint8 MyChannel, const bool bTraceComplex, const FCollisionResponseContainer& InCollisionResponseContainer, const struct FCollisionQueryParams& QueryParam, const struct FCollisionObjectQueryParams& ObjectParam, const bool bMultitrace)
+{
+	// TODO @ JoshD: Update
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FCollisionFilterData FilterData = CreateQueryFilterData(MyChannel, bTraceComplex, InCollisionResponseContainer, QueryParam, ObjectParam, bMultitrace);
+	return Chaos::Filter::FQueryFilterBuilder::BuildFromLegacyQueryFilter(FilterData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}

@@ -89,13 +89,15 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterBaseImp(const FCo
 		return ECollisionQueryHitType::None;
 	}
 
-	FCollisionFilterData ShapeFilter = ChaosInterface::GetQueryFilterData(Shape);
+	const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = ChaosInterface::GetCombinedShapeFilterData(Shape);
+	const Chaos::Filter::FInstanceData& InstanceData = CombinedShapeFilter.GetInstanceData();
+	FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedShapeFilter);
 
 	// We usually don't have ignore components so we try to avoid the virtual getSimulationFilterData() call below. 'word2' of shape sim filter data is componentID.
 	uint32 ComponentID = 0;
 	if (IgnoreComponents.Num() > 0)
 	{
-		ComponentID = ChaosInterface::GetSimulationFilterData(Shape).Word2;
+		ComponentID = InstanceData.GetComponentId();
 	}
 
 	FBodyInstance* BodyInstance = nullptr;

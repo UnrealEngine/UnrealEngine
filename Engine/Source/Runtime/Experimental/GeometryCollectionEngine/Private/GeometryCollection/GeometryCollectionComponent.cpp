@@ -4831,7 +4831,7 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 
 				// Need to update on the GT too (physics proxy will just enqueue to do it on the PT) or else the changes won't take effect for GT SQ queries.
 				Interface->UpdateShapeCollisionFlags(ParticleView, ParticleData.bSimEnabled, ParticleData.bQueryEnabled);
-				Interface->UpdateShapeFilterData(ParticleView, ParticleData.QueryFilter, ParticleData.SimFilter);
+				Interface->UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(ParticleData.QueryFilter, ParticleData.SimFilter));
 			}
 		}
 	}
@@ -4927,7 +4927,7 @@ void UGeometryCollectionComponent::SetCollisionObjectType(ECollisionChannel Chan
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(InitialSimFilter, InitialQueryFilter);
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
 	}
 }
 
@@ -4942,7 +4942,7 @@ void UGeometryCollectionComponent::OnActorEnableCollisionChanged()
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(InitialSimFilter, InitialQueryFilter);
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
 	}
 
 }

@@ -4639,10 +4639,17 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 void FGeometryCollectionPhysicsProxy::UpdateFilterData_External(const FCollisionFilterData& NewSimFilter, const FCollisionFilterData& NewQueryFilter)
 {
+	// SimFilter/QueryFilter members are read on both threads, these are const after initialization and are not updated here.
+	Chaos::Filter::FCombinedShapeFilterData NewShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(NewQueryFilter, NewSimFilter);
+	UpdateFilterData_External(NewShapeFilter);
+}
+
+void FGeometryCollectionPhysicsProxy::UpdateFilterData_External(const Chaos::Filter::FCombinedShapeFilterData& NewShapeFilter)
+{
 	SCOPE_CYCLE_COUNTER(STAT_GCUpdateFilterData);
 	check(IsInGameThread());
 
-	// SimFilter/QueryFilter members are read on both threads, these are const after initialization and are not updated here.
+	// ShapeFilter members are read on both threads, these are const after initialization and are not updated here.
 	for (int32 Index = 0; Index < NumEffectiveParticles; ++Index)
 	{
 		FParticle* P = GTParticles[Index].Get();
@@ -4653,24 +4660,28 @@ void FGeometryCollectionPhysicsProxy::UpdateFilterData_External(const FCollision
 			for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 			{
 				Chaos::FPerShapeData* Shape = Shapes[ShapeIndex].Get();
-				Shape->SetSimData(NewSimFilter);
-				Shape->SetQueryData(NewQueryFilter);
+				Shape->SetCombinedShapeFilterData(NewShapeFilter);
 			}
 		}
 	}
 
-	ExecuteOnPhysicsThread(*this, [this, NewSimFilter, NewQueryFilter]()
+	ExecuteOnPhysicsThread(*this, [this, NewShapeFilter]()
 		{
-			SetFilterData_Internal(NewSimFilter, NewQueryFilter);
+			SetFilterData_Internal(NewShapeFilter);
 		});
 }
 
 void FGeometryCollectionPhysicsProxy::SetFilterData_Internal(const FCollisionFilterData& NewSimFilter, const FCollisionFilterData& NewQueryFilter)
 {
+	Chaos::Filter::FCombinedShapeFilterData NewShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(NewQueryFilter, NewSimFilter);
+	SetFilterData_Internal(NewShapeFilter);
+}
+
+void FGeometryCollectionPhysicsProxy::SetFilterData_Internal(const Chaos::Filter::FCombinedShapeFilterData& NewShapeFilter)
+{
 	using namespace Chaos;
 
-	Parameters.SimulationFilterData = NewSimFilter;
-	Parameters.QueryFilterData = NewQueryFilter;
+	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(NewShapeFilter, Parameters.QueryFilterData, Parameters.SimulationFilterData);
 
 	TArray<FClusterHandle*> ProcessedInternalClusters;
 	if (Chaos::FPhysicsSolver* RigidSolver = GetSolver<Chaos::FPhysicsSolver>())
@@ -4685,8 +4696,7 @@ void FGeometryCollectionPhysicsProxy::SetFilterData_Internal(const FCollisionFil
 				const Chaos::FShapesArray& ShapesArray = Handle->ShapesArray();
 				for (const TUniquePtr<Chaos::FPerShapeData>& Shape : ShapesArray)
 				{
-					Shape->SetQueryData(Parameters.QueryFilterData);
-					Shape->SetSimData(Parameters.SimulationFilterData);
+					Shape->SetCombinedShapeFilterData(NewShapeFilter);
 				}
 
 				FClusterHandle* ParentHandle = Handle->Parent();
@@ -4738,7 +4748,7 @@ void FGeometryCollectionPhysicsProxy::SetPerParticleFilterData_Internal(const TA
 					check(Object != nullptr);
 					TArrayView<Chaos::FPhysicsObjectHandle> ParticleView{ &Object, 1 };
 					Interface.UpdateShapeCollisionFlags(ParticleView, Data.bSimEnabled, Data.bQueryEnabled);
-					Interface.UpdateShapeFilterData(ParticleView, Data.QueryFilter, Data.SimFilter);
+					Interface.UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(Data.QueryFilter, Data.SimFilter));
 					// todo(chaos): It's not ideal but the geometry collection needs to request the cluster union update its
 					// cached shape data if the particle is in a cluster union. This is because we don't share shape
 					// data between the GC shapes and the cluster union shapes.

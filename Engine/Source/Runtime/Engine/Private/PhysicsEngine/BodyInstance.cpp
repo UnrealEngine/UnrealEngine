@@ -1105,8 +1105,9 @@ void FBodyInstance::UpdatePhysicsFilterData()
 				}
 
 				// Apply new collision settings to this shape
-				FPhysicsInterface::SetSimulationFilter(InnerShape, FilterData.SimFilter);
-				FPhysicsInterface::SetQueryFilter(InnerShape, bIsTrimesh ? FilterData.QueryComplexFilter : FilterData.QuerySimpleFilter);
+				const FCollisionFilterData& QueryFilter = bIsTrimesh ? FilterData.QueryComplexFilter : FilterData.QuerySimpleFilter;
+				Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilter, FilterData.SimFilter);
+				FPhysicsInterface::SetCombinedShapeFilterData(InnerShape, CombinedShapeFilter);
 			});
 		}
 

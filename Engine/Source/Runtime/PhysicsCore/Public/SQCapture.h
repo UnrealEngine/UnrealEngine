@@ -37,7 +37,7 @@ namespace Chaos
 }
 
 //Allows us to capture a scene query with either physx or chaos and then load it into either format for testing purposes
-struct FSQCapture
+struct UE_INTERNAL FSQCapture
 {
 	PHYSICSCORE_API ~FSQCapture();
 	FSQCapture(const FSQCapture&) = delete;

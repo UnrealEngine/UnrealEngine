@@ -554,8 +554,11 @@ public:
 	UE_DEPRECATED(5.4, "Use SetGeometry with FImplicitObjectPtr instead.")
 	static void SetGeometry(FPhysicsShapeHandle& InShape, TUniquePtr<Chaos::FImplicitObject>&& InGeometry) {check(false);}
 	
-	static PHYSICSCORE_API FCollisionFilterData GetSimulationFilter(const FPhysicsShapeHandle& InShape);
-	static PHYSICSCORE_API FCollisionFilterData GetQueryFilter(const FPhysicsShapeHandle& InShape);
+	UE_DEPRECATED(5.7, "Use GetCombinedShapeFilterData instead") static PHYSICSCORE_API FCollisionFilterData GetSimulationFilter(const FPhysicsShapeHandle& InShape);
+	UE_DEPRECATED(5.7, "Use GetCombinedShapeFilterData instead") static PHYSICSCORE_API FCollisionFilterData GetQueryFilter(const FPhysicsShapeHandle& InShape);
+	static PHYSICSCORE_API Chaos::Filter::FShapeFilterData GetShapeFilterData(const FPhysicsShapeHandle& InShape);
+	static PHYSICSCORE_API Chaos::Filter::FInstanceData GetFilterInstanceData(const FPhysicsShapeHandle& InShape);
+	static PHYSICSCORE_API Chaos::Filter::FCombinedShapeFilterData GetCombinedShapeFilterData(const FPhysicsShapeHandle& InShape);
 	static PHYSICSCORE_API bool IsSimulationShape(const FPhysicsShapeHandle& InShape);
 	static PHYSICSCORE_API bool IsQueryShape(const FPhysicsShapeHandle& InShape);
 	static PHYSICSCORE_API ECollisionShapeType GetShapeType(const FPhysicsShapeHandle& InShape);
@@ -571,8 +574,11 @@ public:
 	// @todo(mlentine): Which of these do we need to support?
 	// Set the mask filter of a shape, which is an extra level of filtering during collision detection / query for extra channels like "Blue Team" and "Red Team"
 	static PHYSICSCORE_API void SetMaskFilter(const FPhysicsShapeHandle& InShape,FMaskFilter InFilter);
-	static PHYSICSCORE_API void SetSimulationFilter(const FPhysicsShapeHandle& InShape,const FCollisionFilterData& InFilter);
-	static PHYSICSCORE_API void SetQueryFilter(const FPhysicsShapeHandle& InShape,const FCollisionFilterData& InFilter);
+	UE_DEPRECATED(5.7, "Use SetCombinedShapeFilterData instead") static PHYSICSCORE_API void SetSimulationFilter(const FPhysicsShapeHandle& InShape, const FCollisionFilterData& InFilter);
+	UE_DEPRECATED(5.7, "Use SetCombinedShapeFilterData instead") static PHYSICSCORE_API void SetQueryFilter(const FPhysicsShapeHandle& InShape, const FCollisionFilterData& InFilter);
+	static PHYSICSCORE_API void SetShapeFilterData(const FPhysicsShapeHandle& InShape, const Chaos::Filter::FShapeFilterData& InFilter);
+	static PHYSICSCORE_API void SetFilterInstanceData(const FPhysicsShapeHandle& InShape, const Chaos::Filter::FInstanceData& InFilter);
+	static PHYSICSCORE_API void SetCombinedShapeFilterData(const FPhysicsShapeHandle& InShape, const Chaos::Filter::FCombinedShapeFilterData& InFilter);
 	static PHYSICSCORE_API void SetIsSimulationShape(const FPhysicsShapeHandle& InShape,bool bIsSimShape);
 	static PHYSICSCORE_API void SetIsProbeShape(const FPhysicsShapeHandle& InShape,bool bIsProbeShape);
 	static PHYSICSCORE_API void SetIsQueryShape(const FPhysicsShapeHandle& InShape,bool bIsQueryShape);

@@ -54,13 +54,27 @@ namespace ChaosInterface
 
 	FCollisionFilterData GetQueryFilterData(const Chaos::FPerShapeData& Shape)
 	{
-		return Shape.GetQueryData();
+		return Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(GetCombinedShapeFilterData(Shape));
 	}
 
 	FCollisionFilterData GetSimulationFilterData(const Chaos::FPerShapeData& Shape)
 	{
-		return Shape.GetSimData();
+		return Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeSimFilter(GetCombinedShapeFilterData(Shape));
 	}
 
+	Chaos::Filter::FShapeFilterData GetShapeFilterData(const Chaos::FPerShapeData& Shape)
+	{
+		return Shape.GetShapeFilterData();
+	}
+
+	Chaos::Filter::FInstanceData GetFilterInstanceData(const Chaos::FPerShapeData& Shape)
+	{
+		return Shape.GetFilterInstanceData();
+	}
+
+	Chaos::Filter::FCombinedShapeFilterData GetCombinedShapeFilterData(const Chaos::FPerShapeData& Shape)
+	{
+		return Shape.GetCombinedShapeFilterData();
+	}
 
 }

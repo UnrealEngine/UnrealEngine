@@ -1332,6 +1332,13 @@ namespace Chaos
 	template<EThreadContext Id>
 	void FWritePhysicsObjectInterface<Id>::UpdateShapeFilterData(TArrayView<const FPhysicsObjectHandle> InObjects, const FCollisionFilterData& QueryData, const FCollisionFilterData& SimData)
 	{
+		Filter::FCombinedShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryData, SimData);
+		UpdateCombinedShapeFilterData(InObjects, ShapeFilterData);
+	}
+
+	template<EThreadContext Id>
+	void FWritePhysicsObjectInterface<Id>::UpdateCombinedShapeFilterData(TArrayView<const FPhysicsObjectHandle> InObjects, const Chaos::Filter::FCombinedShapeFilterData& CombinedShapeFilter)
+	{
 		for (const FPhysicsObjectHandle Object : InObjects)
 		{
 			if (!Object)
@@ -1343,8 +1350,7 @@ namespace Chaos
 			{
 				for (const TUniquePtr<Chaos::FPerShapeData>& ShapeData : Particle->ShapesArray())
 				{
-					ShapeData->SetQueryData(QueryData);
-					ShapeData->SetSimData(SimData);
+					ShapeData->SetCombinedShapeFilterData(CombinedShapeFilter);
 				}
 			}
 		}

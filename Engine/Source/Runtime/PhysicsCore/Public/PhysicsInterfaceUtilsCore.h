@@ -9,10 +9,10 @@
 
 namespace ChaosInterface { struct FPTLocationHit; }
 
-PHYSICSCORE_API FCollisionFilterData C2UFilterData(const FChaosFilterData& FilterData);
-PHYSICSCORE_API FChaosFilterData U2CFilterData(const FCollisionFilterData& FilterData);
+UE_INTERNAL PHYSICSCORE_API FCollisionFilterData C2UFilterData(const FChaosFilterData& FilterData);
+UE_INTERNAL PHYSICSCORE_API FChaosFilterData U2CFilterData(const FCollisionFilterData& FilterData);
 
-PHYSICSCORE_API FCollisionFilterData ToUnrealFilterData(const FChaosFilterData& FilterData);
+UE_INTERNAL PHYSICSCORE_API FCollisionFilterData ToUnrealFilterData(const FChaosFilterData& FilterData);
 
 //Find the face index for a given hit. This gives us a chance to modify face index based on things like most opposing normal
 

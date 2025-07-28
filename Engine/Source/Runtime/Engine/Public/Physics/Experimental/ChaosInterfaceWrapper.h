@@ -36,7 +36,9 @@ struct FScopedSceneReadLock
 
 inline FQueryFilterData MakeQueryFilterData(const FCollisionFilterData& FilterData, EQueryFlags QueryFlags, const FCollisionQueryParams& Params)
 {
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	return FChaosQueryFilterData(U2CFilterData(FilterData), U2CQueryFlags(QueryFlags));
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 }
 
 FBodyInstance* GetUserData(const Chaos::FGeometryParticle& Actor);

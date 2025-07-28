@@ -248,21 +248,24 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 
 					if (const Chaos::FShapeInstance* Shape = PairModifier.GetShape(OtherIdx))
 					{
-						uint32 ComponentID = ChaosInterface::GetSimulationFilterData(*Shape).Word2;
+						const Chaos::Filter::FCombinedShapeFilterData& CombinedShapeFilter = ChaosInterface::GetCombinedShapeFilterData(*Shape);
+						const Chaos::Filter::FInstanceData& InstanceData = CombinedShapeFilter.GetInstanceData();
+						const Chaos::Filter::FShapeFilterData& FilterData = CombinedShapeFilter.GetShapeFilterData();
+						uint32 ComponentID = InstanceData.GetComponentId();
 						if (SimInputs->CollisionQueryParams.GetIgnoredComponents().Contains(ComponentID))
 						{
 							PairModifier.Disable();
 							continue;
 						}
 
-						uint32 ActorID = ChaosInterface::GetQueryFilterData(*Shape).Word0;
+						uint32 ActorID = InstanceData.GetActorId();
 						if (SimInputs->CollisionQueryParams.GetIgnoredSourceObjects().Contains(ActorID))
 						{
 							PairModifier.Disable();
 							continue;
 						}
 
-						FMaskFilter ShapeMaskFilter = ChaosInterface::GetQueryFilterData(*Shape).Word3 >> (32u - NumExtraFilterBits);
+						FMaskFilter ShapeMaskFilter = FilterData.GetMaskFilter();
 						if (SimInputs->CollisionQueryParams.IgnoreMask & ShapeMaskFilter)
 						{
 							PairModifier.Disable();
