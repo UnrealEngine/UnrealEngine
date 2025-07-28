@@ -158,7 +158,7 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 
 	// Vertex color display mode (Greyscale, Ramp, ... )
 	UPROPERTY()
-	EDataflowEditorToolColorMode ColorMode;
+	EDataflowEditorToolColorMode ColorMode = EDataflowEditorToolColorMode::Greyscale;
 
 	// Color ramp to use when the color mode is set to "Ramp"
 	UPROPERTY()
