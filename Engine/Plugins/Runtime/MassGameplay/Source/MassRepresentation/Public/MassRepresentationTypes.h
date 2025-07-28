@@ -210,16 +210,6 @@ struct alignas(2) FStaticMeshInstanceVisualizationDescHandle
 
 	bool operator==(const FStaticMeshInstanceVisualizationDescHandle& Other) const = default;
 
-	UE_DEPRECATED(5.4, "Referring to registered FStaticMeshInstanceVisualizationDesc's by raw int16 index has been deprecated. Please use strictly typed FStaticMeshInstanceVisualizationDescHandle instead.")
-	operator int16() const
-	{
-		if (!IsValid())
-		{
-			return INDEX_NONE;
-		}
-		return ensure(Index < TNumericLimits<int16>::Max()) ? static_cast<int16>(Index) : INDEX_NONE; 
-	}
-
 private:
 
 	UPROPERTY()
@@ -345,15 +335,6 @@ private:
 
 protected:
 	FEntityToPrimitiveIdMap EntityHandleToPrimitiveIdMap;
-
-	UE_DEPRECATED(5.4, "RefCount is deprecated, use ISMComponentReferencesCount instead")
-	int32 RefCount = 0;
-
-public:
-	UE_DEPRECATED(5.4, "StoreReference is deprecated, use OnISMComponentReferenceStored instead")
-	int32 StoreReference() { return OnISMComponentReferenceStored(); }
-	UE_DEPRECATED(5.4, "ReleaseReference is deprecated, use OnISMComponentReferenceReleased instead")
-	int32 ReleaseReference() { return OnISMComponentReferenceReleased(); }
 };
 
 
@@ -605,17 +586,6 @@ public:
 	TArray<FISMCSharedDataKey> StaticMeshRefs;
 
 	FMassISMCSharedDataMap* ISMCSharedDataPtr = nullptr;
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.4, "Deprecated in favor of new version taking FMassEntityHandle parameter instead of int32 to identify the entity. This deprecated function is now defunct.")
-	void AddBatchedTransform(const int32 InstanceId, const FTransform& Transform, const FTransform& PrevTransform, const TArray<uint32>& ExcludeStaticMeshRefs) {}
-	UE_DEPRECATED(5.4, "Deprecated in favor of new version taking FMassEntityHandle parameter instead of int32 to identify the entity. This deprecated function is now defunct.")
-	void AddInstance(const int32 InstanceId, const FTransform& Transform) {}
-	UE_DEPRECATED(5.4, "Deprecated in favor of new version taking FMassEntityHandle parameter instead of int32 to identify the entity. This deprecated function is now defunct.")
-	void RemoveInstance(const int32 InstanceId) {}
-
 };
 
 USTRUCT()
@@ -773,11 +743,6 @@ protected:
 	//-----------------------------------------------------------------------------
 	UE_DEPRECATED(5.5, "Deprecated in flavor of the function taking the ISMComponent parameter. This version is not defunct")
 	void ClearVisualInstance(FMassISMCSharedDataMap& ISMCSharedData) {}
-public:
-	UE_DEPRECATED(5.4, "Deprecated in flavor of new version taking FMassEntityHandle parameter instead of int32 to identify the entity. This deprecated function is now defunct.")
-	void AddBatchedTransform(const int32 InstanceId, const FTransform& Transform, const FTransform& PrevTransform, const float LODSignificance, const float PrevLODSignificance = -1.0f) {}
-	UE_DEPRECATED(5.4, "Deprecated in flavor of new version taking FMassEntityHandle parameter instead of int32 to identify the entity. This deprecated function is now defunct.")
-	void RemoveInstance(const int32 InstanceId, const float LODSignificance) {}
 };
 
 #if ENABLE_MT_DETECTOR

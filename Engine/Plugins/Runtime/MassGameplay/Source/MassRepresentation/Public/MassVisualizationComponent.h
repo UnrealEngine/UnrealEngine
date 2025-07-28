@@ -53,22 +53,6 @@ public:
 	 */
 	MASSREPRESENTATION_API const FMassISMCSharedData* GetISMCSharedDataForInstancedStaticMesh(const UInstancedStaticMeshComponent* ISMC) const;
 
-	/** 
-	 * Removes all the visualization data associated with the given ISM component. The function resolves the VisualizationIndex
-	 * associated with the given ISMComponent and calls RemoveVisualDescByIndex which will remove data on all ISMComponents
-	 * associated with the index. Note that this is safe to do only when there are no entities relying on this data. 
-	 * No entity data patching will take place. 
-	 */
-	UE_DEPRECATED(5.4, "RemoveISMComponent has been deprecated in favor of RemoveVisualDesc. Please use that instead.")
-	MASSREPRESENTATION_API void RemoveISMComponent(UInstancedStaticMeshComponent& ISMComponent);
-
-	/**
-	 * Removes all data associated with a given VisualizationIndex. Note that this is safe to do only if there are no
-	 * entities relying on this index. No entity data patching will take place.
-	 */
-	UE_DEPRECATED(5.4, "RemoveVisualDescByIndex has been deprecated in favor of RemoveVisualDesc. Please use that instead.")
-	MASSREPRESENTATION_API void RemoveVisualDescByIndex(const int32 VisualizationIndex);
-
 	/**
 	 * Removes all data associated with a given VisualizationIndex. Note that this is safe to do only if there are no
 	 * entities relying on this index. No entity data patching will take place.
@@ -143,11 +127,8 @@ protected:
 	 */
 	TMap<uint32, FISMCSharedDataKey> MeshDescToISMCMap;
 
-	/** Indicies to InstancedStaticMeshInfos that need their SMComponent constructed */
+	/** Indices to InstancedStaticMeshInfos that need their SMComponent constructed */
 	TArray<FStaticMeshInstanceVisualizationDescHandle> InstancedSMComponentsRequiringConstructing;
-
-	UE_DEPRECATED(5.4, "This flavor of BuildLODSignificanceForInfo is no longer supported and is defunct.")
-	void BuildLODSignificanceForInfo(FMassInstancedStaticMeshInfo& Info, const uint32 ForcedStaticMeshRefKey){}
 
 	UE_DEPRECATED(5.5, "This flavor of BuildLODSignificanceForInfo is no longer supported and is defunct.")
 	void BuildLODSignificanceForInfo(FMassInstancedStaticMeshInfo& Info) {}

@@ -581,12 +581,3 @@ void UMassActorSpawnerSubsystem::ReleaseAllResources()
 	CSV_CUSTOM_STAT(MassActors, NumSpawned, NumActorSpawned, ECsvCustomStatOp::Accumulate);
 	CSV_CUSTOM_STAT(MassActors, NumPooled, NumActorPooled, ECsvCustomStatOp::Accumulate);
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-FMassActorSpawnRequestHandle UMassActorSpawnerSubsystem::GetNextRequestToSpawn() const
-{
-	int32 DummyIndex = 0;
-	return GetNextRequestToSpawn(DummyIndex);
-}

@@ -737,22 +737,3 @@ void FMassLODSignificanceRange::WriteCustomDataFloatsAtStartIndex(int32 StaticMe
 		}
 	}
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-void UMassVisualizationComponent::RemoveISMComponent(UInstancedStaticMeshComponent& ISMComponent)
-{
-	UE_MT_SCOPED_WRITE_ACCESS(InstancedStaticMeshInfosDetector);
-
-	const FStaticMeshInstanceVisualizationDescHandle* VisualDescHandlePtr = ISMComponentMap.Find(&ISMComponent);
-	if (VisualDescHandlePtr)
-	{
-		RemoveVisualDesc(*VisualDescHandlePtr);
-	}
-}
-
-void UMassVisualizationComponent::RemoveVisualDescByIndex(const int32 VisualizationIndex)
-{
-	RemoveVisualDesc(FStaticMeshInstanceVisualizationDescHandle(VisualizationIndex));
-}

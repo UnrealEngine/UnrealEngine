@@ -145,34 +145,3 @@ void UMassRepresentationActorManagement::ReleaseAnyActorOrCancelAnySpawning(UMas
 	}
 	check(!Representation.ActorSpawnRequestHandle.IsValid());
 }
-
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-AActor* UMassRepresentationActorManagement::GetOrSpawnActor(UMassRepresentationSubsystem& RepresentationSubsystem, FMassEntityManager& EntityManager
-	, const FMassEntityHandle MassAgent, FMassActorFragment&/* OutActorInfo*/, const FTransform& Transform, const int16 TemplateActorIndex
-	, FMassActorSpawnRequestHandle& InOutSpawnRequestHandle, const float Priority) const
-{
-	return GetOrSpawnActor(RepresentationSubsystem, EntityManager
-		, MassAgent, Transform, TemplateActorIndex
-		, InOutSpawnRequestHandle, Priority);
-}
-
-void UMassRepresentationActorManagement::OnPreActorSpawn(const FMassActorSpawnRequestHandle& SpawnRequestHandle, FConstStructView SpawnRequest, FMassEntityManager* EntityManager) const
-{
-	if (EntityManager)
-	{
-		OnPreActorSpawn(SpawnRequestHandle, SpawnRequest, EntityManager->AsShared());
-	}
-}
-
-EMassActorSpawnRequestAction UMassRepresentationActorManagement::OnPostActorSpawn(const FMassActorSpawnRequestHandle& SpawnRequestHandle, FConstStructView SpawnRequest, FMassEntityManager* EntityManager) const
-{
-	if (EntityManager)
-	{
-		return OnPostActorSpawn(SpawnRequestHandle, SpawnRequest, EntityManager->AsShared());
-	}
-
-	return EMassActorSpawnRequestAction::Remove;
-}

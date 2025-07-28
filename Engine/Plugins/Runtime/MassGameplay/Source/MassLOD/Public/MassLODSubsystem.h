@@ -203,8 +203,4 @@ private:
 	/** Delegates to notify anyone who needs to know about viewer changes */
 	FOnViewerAdded OnViewerAddedDelegate;
 	FOnViewerRemoved OnViewerRemovedDelegate;
-
-public:
-	UE_DEPRECATED(5.4, "GetViewerHandleFromPlayerController is deprecated. Use more teneric GetViewerHandleFromActor")
-	MASSLOD_API FMassViewerHandle GetViewerHandleFromPlayerController(const APlayerController* PlayerController) const;
 };

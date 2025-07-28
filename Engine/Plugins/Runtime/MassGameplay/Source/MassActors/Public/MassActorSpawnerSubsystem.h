@@ -306,8 +306,4 @@ protected:
 	mutable int32 NumActorPooled = 0;
 
 	int32 StartingHandleIndex = INDEX_NONE;
-
-public:
-	UE_DEPRECATED(5.4, "This flavor of GetNextRequestToSpawn is deprecated. Use the alternative taking an int32& parameter")
-	MASSACTORS_API virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn() const final;
 };

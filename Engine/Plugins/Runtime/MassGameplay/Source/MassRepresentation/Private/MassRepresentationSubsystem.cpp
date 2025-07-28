@@ -52,14 +52,6 @@ const FMassISMCSharedData* UMassRepresentationSubsystem::GetISMCSharedDataForIns
 	return VisualizationComponent->GetISMCSharedDataForInstancedStaticMesh(ISMC);
 }
 
-void UMassRepresentationSubsystem::RemoveISMComponent(UInstancedStaticMeshComponent& ISMComponent)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	check(VisualizationComponent);
-	return VisualizationComponent->RemoveISMComponent(ISMComponent);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void UMassRepresentationSubsystem::RemoveVisualDesc(const FStaticMeshInstanceVisualizationDescHandle VisualizationHandle)
 {
 	check(VisualizationComponent);
@@ -440,7 +432,7 @@ void UMassRepresentationSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UMassRepresentationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase) const
+void UMassRepresentationSubsystem::OnProcessingPhaseStarted(const float /*DeltaSeconds*/, const EMassProcessingPhase Phase) const
 {
 	check(VisualizationComponent);
 	switch (Phase)

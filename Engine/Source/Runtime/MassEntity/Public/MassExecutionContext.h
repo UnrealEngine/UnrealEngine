@@ -591,13 +591,6 @@ protected:
 			View.FragmentView.Reset();
 		}
 	}
-
-public:
-	//-----------------------------------------------------------------------------
-	// DEPRECATED functions
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.4, "Deprecated in favor of 'SetCurrentArchetypeCompositionDescriptor' as this provides information on the entire archetype.")
-	void SetCurrentArchetypesTagBitSet(const FMassTagBitSet&) {}
 };
 
 //-----------------------------------------------------------------------------

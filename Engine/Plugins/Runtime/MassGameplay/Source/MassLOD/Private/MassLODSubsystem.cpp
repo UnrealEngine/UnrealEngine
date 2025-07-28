@@ -621,13 +621,6 @@ void UMassLODSubsystem::UnregisterActorViewer(AActor& ActorViewer)
 	}
 }
 
-FMassViewerHandle UMassLODSubsystem::GetViewerHandleFromPlayerController(const APlayerController* PlayerController) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return PlayerController ? GetViewerHandleFromActor(*PlayerController) : FMassViewerHandle();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 #if WITH_MASSGAMEPLAY_DEBUG
 void UMassLODSubsystem::DebugUnregisterActorViewer()
 {
