@@ -3364,6 +3364,21 @@ struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 		MarkStack.MarkAuxNonNull(InAux);
 	}
 
+	virtual bool IsMarked(Verse::VCell* InCell, const TCHAR*) override
+	{
+		return Verse::FHeap::IsMarked(InCell);
+	}
+
+	virtual void ReportNativeBytes(size_t Bytes) override
+	{
+		MarkStack.ReportNativeBytes(Bytes);
+	}
+
+	virtual void MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct) override
+	{
+		UE::GC::MarkNativeStructAsReachable(NativeStruct);
+	}
+
 private:
 	FWorkerContext& Context;
 	const FPermanentObjectPoolExtents& PermanentPool;

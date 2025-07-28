@@ -94,9 +94,9 @@ struct FAbstractVisitor
 
 	// Mimic FMarkStackVisitor so VisitReferencesImpl can call these unconditionally.
 
-	bool IsMarked(VCell* InCell, const TCHAR* ElementName) { return true; }
-	void ReportNativeBytes(size_t Bytes) {}
-	void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) {}
+	virtual bool IsMarked(VCell* InCell, const TCHAR* ElementName) = 0;
+	virtual void ReportNativeBytes(size_t Bytes) = 0;
+	virtual void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) = 0;
 
 	// Mimic FStructuredArchiveVisitor so Visit overloads can call these unconditionally.
 
