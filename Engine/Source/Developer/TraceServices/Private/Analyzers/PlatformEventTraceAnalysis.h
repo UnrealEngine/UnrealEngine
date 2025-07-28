@@ -20,6 +20,7 @@ public:
 								FContextSwitchesProvider& ContextSwitchesProvider,
 								FStackSamplesProvider& StackSamplesProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
+	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 	virtual void OnThreadInfo(const FThreadInfo& ThreadInfo) override;
 

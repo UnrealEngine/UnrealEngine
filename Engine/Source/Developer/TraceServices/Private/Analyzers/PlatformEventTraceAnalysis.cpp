@@ -28,6 +28,20 @@ void FPlatformEventTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Cont
 	Builder.RouteEvent(RouteId_ThreadName, "PlatformEvent", "ThreadName");
 }
 
+void FPlatformEventTraceAnalyzer::OnAnalysisEnd()
+{
+	int32 TryCount = 10;
+	while (TryCount > 0)
+	{
+		if (!StackSamplesProvider.UpdatePendingTimers())
+		{
+			break;
+		}
+		FPlatformProcess::Sleep(1.0f);
+		--TryCount;
+	}
+}
+
 bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FPlatformEventTraceAnalyzer"));
@@ -55,15 +69,19 @@ bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FO
 
 	case RouteId_StackSample:
 	{
-		FAnalysisSessionEditScope _(Session);
 		const auto& EventData = Context.EventData;
 		double Time = Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Time"));
 		uint32 ThreadId = EventData.GetValue<uint32>("ThreadId");
 		const TArrayReader<uint64>& Addresses = EventData.GetArray<uint64>("Addresses");
-		StackSamplesProvider.Add(ThreadId, Time, Addresses.Num(), Addresses.GetData());
-
-		Session.UpdateDurationSeconds(Time);
-
+		{
+			TraceServices::FProviderEditScopeLock ScopedLock(StackSamplesProvider);
+			StackSamplesProvider.AddStackSample(ThreadId, Time, Addresses.Num(), Addresses.GetData());
+		}
+		StackSamplesProvider.UpdatePendingTimers();
+		{
+			FAnalysisSessionEditScope _(Session);
+			Session.UpdateDurationSeconds(Time);
+		}
 		break;
 	}
 
@@ -75,8 +93,14 @@ bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FO
 		FStringView Name;
 		if (EventData.GetString("Name", Name))
 		{
-			TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
-			ContextSwitchesProvider.AddThreadName(ThreadId, ProcessId, Name);
+			{
+				TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
+				ContextSwitchesProvider.AddThreadName(ThreadId, ProcessId, Name);
+			}
+			{
+				TraceServices::FProviderEditScopeLock ScopedLock(StackSamplesProvider);
+				StackSamplesProvider.AddThreadName(ThreadId, ProcessId, Name);
+			}
 		}
 		break;
 	}
@@ -90,8 +114,14 @@ void FPlatformEventTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FPlatformEventTraceAnalyzer"));
 
-	TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
-	ContextSwitchesProvider.AddThreadInfo(ThreadInfo.GetId(), ThreadInfo.GetSystemId());
+	{
+		TraceServices::FProviderEditScopeLock ScopedLock(ContextSwitchesProvider);
+		ContextSwitchesProvider.AddThreadInfo(ThreadInfo.GetId(), ThreadInfo.GetSystemId());
+	}
+	{
+		//TraceServices::FProviderEditScopeLock ScopedLock(StackSamplesProvider);
+		//StackSamplesProvider.AddThreadInfo(ThreadInfo.GetId(), ThreadInfo.GetSystemId());
+	}
 }
 
 } // namespace TraceServices
