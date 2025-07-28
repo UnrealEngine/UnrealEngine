@@ -235,13 +235,11 @@ void UPropertyAnimatorCoreComponent::OnComponentCreated()
 	if (AActor* OwningActor = GetOwner())
 	{
 		// For spawnable templates, restore and resolve properties owner
-		constexpr bool bForceRestore = true;
-
 		for (const TObjectPtr<UPropertyAnimatorCoreBase>& Animator : PropertyAnimators)
 		{
 			if (Animator)
 			{
-				Animator->RestoreProperties(bForceRestore);
+				Animator->RestoreProperties();
 				Animator->ResolvePropertiesOwner(OwningActor);
 			}
 		}

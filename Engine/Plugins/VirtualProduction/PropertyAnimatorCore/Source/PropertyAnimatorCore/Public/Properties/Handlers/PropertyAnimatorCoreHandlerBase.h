@@ -54,6 +54,12 @@ public:
 		return false;
 	}
 
+	/** Adds the value to this property within the owner, delta value and original value are in property bags */
+	virtual bool AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+	{
+		return false;
+	}
+
 	/** Get the default value for this property, init to zero */
 	virtual bool GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 	{

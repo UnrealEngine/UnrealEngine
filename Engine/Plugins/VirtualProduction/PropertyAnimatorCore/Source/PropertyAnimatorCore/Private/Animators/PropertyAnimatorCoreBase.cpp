@@ -178,8 +178,7 @@ void UPropertyAnimatorCoreBase::PreDuplicate(FObjectDuplicationParameters& InPar
 {
 	Super::PreDuplicate(InParams);
 
-	constexpr bool bForceReset = true;
-	RestoreProperties(bForceReset);
+	RestoreProperties();
 }
 
 void UPropertyAnimatorCoreBase::PostDuplicate(EDuplicateMode::Type InMode)
@@ -195,16 +194,14 @@ void UPropertyAnimatorCoreBase::PreEditUndo()
 {
 	Super::PreEditUndo();
 
-	constexpr bool bForceReset = true;
-	RestoreProperties(bForceReset);
+	RestoreProperties();
 }
 
 void UPropertyAnimatorCoreBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	constexpr bool bForceReset = true;
-	RestoreProperties(bForceReset);
+	RestoreProperties();
 }
 
 void UPropertyAnimatorCoreBase::PreEditChange(FProperty* InPropertyAboutToChange)
@@ -214,8 +211,7 @@ void UPropertyAnimatorCoreBase::PreEditChange(FProperty* InPropertyAboutToChange
 	if (InPropertyAboutToChange
 		&& InPropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreBase, bAnimatorEnabled))
 	{
-		constexpr bool bForceReset = true;
-		RestoreProperties(bForceReset);
+		RestoreProperties();
 	}
 }
 
@@ -516,8 +512,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEv
 		, *GetAnimatorMetadata()->Name.ToString()
 		, InType);
 
-	constexpr bool bForceReset = true;
-	RestoreProperties(bForceReset);
+	RestoreProperties();
 }
 
 TSubclassOf<UPropertyAnimatorCoreContext> UPropertyAnimatorCoreBase::GetPropertyContextClass(const FPropertyAnimatorCoreData& InProperty)
@@ -570,7 +565,7 @@ void UPropertyAnimatorCoreBase::OnTimeSourceNameChanged()
 
 void UPropertyAnimatorCoreBase::OnTimeSourceEnterIdleState()
 {
-	RestoreProperties(/** Force */true);
+	RestoreProperties();
 }
 
 void UPropertyAnimatorCoreBase::ResolvePropertiesOwner(AActor* InNewOwner)
@@ -598,8 +593,6 @@ void UPropertyAnimatorCoreBase::ResolvePropertiesOwner(AActor* InNewOwner)
 
 void UPropertyAnimatorCoreBase::EvaluateAnimator(FInstancedPropertyBag& InParameters)
 {
-	RestoreProperties();
-
 	SaveProperties();
 
 	EvaluatedPropertyValues.Reset();
@@ -636,37 +629,16 @@ void UPropertyAnimatorCoreBase::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveCo
 		return;
 	}
 
-	constexpr bool bForce = true;
-	RestoreProperties(bForce);
+	RestoreProperties();
 }
 #endif
 
-void UPropertyAnimatorCoreBase::RestoreProperties(bool bInForce)
+void UPropertyAnimatorCoreBase::RestoreProperties()
 {
 	constexpr bool bResolve = false;
-	ForEachLinkedProperty<UPropertyAnimatorCoreContext>([bInForce](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InPropertyData)
+	bool bResult = ForEachLinkedProperty<UPropertyAnimatorCoreContext>([](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InPropertyData)
 	{
-		bool bRestore = false;
-
-		if (bInForce)
-		{
-			bRestore = true;
-		}
-		if (InOptions->Mode == EPropertyAnimatorCoreMode::Additive)
-		{
-			bRestore = true;
-		}
-		else if (InOptions->Mode == EPropertyAnimatorCoreMode::Absolute
-			&& (InOptions->IsResolvable() || InOptions->IsConverted()))
-		{
-			bRestore = true;
-		}
-
-		if (bRestore)
-		{
-			InOptions->Restore();
-		}
-
+		InOptions->Restore();
 		return true;
 	}, bResolve);
 }
@@ -674,7 +646,7 @@ void UPropertyAnimatorCoreBase::RestoreProperties(bool bInForce)
 void UPropertyAnimatorCoreBase::SaveProperties()
 {
 	constexpr bool bResolve = false;
-	ForEachLinkedProperty<UPropertyAnimatorCoreContext>([](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InPropertyData)
+	bool bResult = ForEachLinkedProperty<UPropertyAnimatorCoreContext>([](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InPropertyData)
 	{
 		InOptions->Save();
 		return true;

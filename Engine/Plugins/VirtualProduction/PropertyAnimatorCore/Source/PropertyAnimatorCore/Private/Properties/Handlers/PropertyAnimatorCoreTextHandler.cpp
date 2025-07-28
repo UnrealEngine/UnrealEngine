@@ -60,7 +60,24 @@ bool UPropertyAnimatorCoreTextHandler::AddValue(const FPropertyAnimatorCoreData&
 	InPropertyData.GetPropertyValuePtr(&Value);
 
 	// Append
-	FText NewValue = FText::FromString(Value.ToString() + ValueResult.GetValue().ToString());
+	FText NewValue = FText::Join(FText::GetEmpty(), Value, ValueResult.GetValue());
+	InPropertyData.SetPropertyValuePtr(&NewValue);
+
+	return true;
+}
+
+bool UPropertyAnimatorCoreTextHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FText, EPropertyBagResult> OriginalValueResult = InOriginalValue.GetValueText(PropertyHash);
+	const TValueOrError<FText, EPropertyBagResult> DeltaValueResult = InDeltaValue.GetValueText(PropertyHash);
+	if (!OriginalValueResult.HasValue() || !DeltaValueResult.HasValue())
+	{
+		return false;
+	}
+
+	// Append
+	FText NewValue = FText::Join(FText::GetEmpty(), OriginalValueResult.GetValue(), DeltaValueResult.GetValue());
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;

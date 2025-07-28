@@ -4,7 +4,6 @@
 
 #include "Containers/Ticker.h"
 #include "Logs/PropertyAnimatorCoreLog.h"
-#include "Misc/EnumerateRange.h"
 #include "Properties/PropertyAnimatorCoreResolver.h"
 #include "Properties/Converters/PropertyAnimatorCoreConverterBase.h"
 #include "Properties/Handlers/PropertyAnimatorCoreHandlerBase.h"
@@ -104,7 +103,7 @@ void UPropertyAnimatorCoreContext::SetMode(EPropertyAnimatorCoreMode InMode)
 	OnModeChanged();
 }
 
-void UPropertyAnimatorCoreContext::SetConverterClass(TSubclassOf<UPropertyAnimatorCoreConverterBase> InConverterClass)
+void UPropertyAnimatorCoreContext::SetConverterClass(const TSubclassOf<UPropertyAnimatorCoreConverterBase>& InConverterClass)
 {
 	ConverterClass = InConverterClass;
 
@@ -427,8 +426,6 @@ void UPropertyAnimatorCoreContext::Restore()
 			// Set original value
 			Handler->SetValue(ResolvedProperty, OriginalPropertyValues);
 		}
-
-		OriginalPropertyValues.Reset();
 	}
 	else
 	{
@@ -439,6 +436,7 @@ void UPropertyAnimatorCoreContext::Restore()
 		}
 	}
 
+	OriginalPropertyValues.Reset();
 	DeltaPropertyValues.Reset();
 }
 
@@ -525,6 +523,6 @@ void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimato
 	}
 	else
 	{
-		Handler->AddValue(InResolvedProperty, DeltaPropertyValues);
+		Handler->AddValue(InResolvedProperty, OriginalPropertyValues, DeltaPropertyValues);
 	}
 }

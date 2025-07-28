@@ -68,6 +68,22 @@ bool UPropertyAnimatorCoreFloatHandler::AddValue(const FPropertyAnimatorCoreData
 	return true;
 }
 
+bool UPropertyAnimatorCoreFloatHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InOriginalValue, const FInstancedPropertyBag& InDeltaValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<float, EPropertyBagResult> OriginalValueResult = InOriginalValue.GetValueFloat(PropertyHash);
+	const TValueOrError<float, EPropertyBagResult> DeltaValueResult = InDeltaValue.GetValueFloat(PropertyHash);
+	if (!OriginalValueResult.HasValue() || !DeltaValueResult.HasValue())
+	{
+		return false;
+	}
+
+	float NewValue = OriginalValueResult.GetValue() + DeltaValueResult.GetValue();
+	InPropertyData.SetPropertyValuePtr(&NewValue);
+
+	return true;
+}
+
 bool UPropertyAnimatorCoreFloatHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
 	const FName PropertyHash(InPropertyData.GetLocatorPathHash());

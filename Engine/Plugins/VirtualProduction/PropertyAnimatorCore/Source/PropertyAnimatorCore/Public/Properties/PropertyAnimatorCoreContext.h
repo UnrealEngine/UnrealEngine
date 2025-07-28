@@ -75,7 +75,7 @@ public:
 		return Mode;
 	}
 
-	PROPERTYANIMATORCORE_API void SetConverterClass(TSubclassOf<UPropertyAnimatorCoreConverterBase> InConverterClass);
+	PROPERTYANIMATORCORE_API void SetConverterClass(const TSubclassOf<UPropertyAnimatorCoreConverterBase>& InConverterClass);
 	TSubclassOf<UPropertyAnimatorCoreConverterBase> GetConverterClass() const
 	{
 		return ConverterClass;

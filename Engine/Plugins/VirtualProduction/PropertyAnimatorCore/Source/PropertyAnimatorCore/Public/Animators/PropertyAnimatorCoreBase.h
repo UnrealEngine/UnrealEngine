@@ -326,7 +326,7 @@ private:
 	PROPERTYANIMATORCORE_API static FOnAnimatorPropertyUpdated OnAnimatorPropertyUnlinkedDelegate;
 
 	/** Restore modified properties to original state */
-	void RestoreProperties(bool bInForce = false);
+	void RestoreProperties();
 
 	/** Allocate and saves properties in the property bag */
 	void SaveProperties();
