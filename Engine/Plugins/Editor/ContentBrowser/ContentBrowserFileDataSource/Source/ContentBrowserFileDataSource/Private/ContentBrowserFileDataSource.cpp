@@ -1011,7 +1011,7 @@ void UContentBrowserFileDataSource::EnumerateItemsAtUserProvidedPath(const FStri
 					case FDiscoveredItem::EType::File:
 						if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles))
 						{
-							InCallback(CreateFolderItem(InternalPath, DiscoveredItem->DiskPath));
+							InCallback(CreateFileItem(InternalPath, DiscoveredItem->DiskPath));
 						}
 						break;
 					}
