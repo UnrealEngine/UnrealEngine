@@ -6315,6 +6315,14 @@ namespace UnrealBuildTool
 				// locations.
 				UEBuildPlatform.PlatformModifyHostModuleRules(ModuleName, RulesObject, Rules);
 
+				// If there are files to generate for module, then we have to create Gen directory and add it as public include
+				if (RulesObject.FilesToGenerate.Count != 0)
+				{
+					DirectoryReference GenDir = DirectoryReference.Combine(GetModuleIntermediateDirectory(RulesObject, Architectures), "Gen");
+					DirectoryReference.CreateDirectory(GenDir);
+					RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(GenDir));
+				}
+
 				// Now, go ahead and create the module builder instance
 				Module = InstantiateModule(RulesObject, GeneratedCodeDirectory, Logger);
 

@@ -17,41 +17,10 @@ private:
 		FName ShaderFormat;
 	} Platforms[NumPlatforms];
 
-	FStaticShaderPlatformNames()
-	{
-#ifdef DDPI_SHADER_PLATFORM_NAME_MAP
-		struct FStaticNameMapEntry
-		{
-			FName Name;
-			FName PlatformName;
-			int32 Index;
-		} NameMap[] =
-		{
-			DDPI_SHADER_PLATFORM_NAME_MAP
-		};
-
-		for (int32 MapIndex = 0; MapIndex < UE_ARRAY_COUNT(NameMap); ++MapIndex)
-		{
-			FStaticNameMapEntry const& Entry = NameMap[MapIndex];
-			check(IsStaticPlatform(EShaderPlatform(Entry.Index)));
-			uint32 PlatformIndex = Entry.Index - SP_StaticPlatform_First;
-
-			FPlatform& Platform = Platforms[PlatformIndex];
-			check(Platform.Name == NAME_None); // Check we've not already seen this platform
-
-			Platform.Name = Entry.PlatformName;
-			Platform.ShaderPlatform = FName(*FString::Printf(TEXT("SP_%s"), *Entry.Name.ToString()), FNAME_Add);
-			Platform.ShaderFormat = FName(*FString::Printf(TEXT("SF_%s"), *Entry.Name.ToString()), FNAME_Add);
-		}
-#endif
-	}
+	FStaticShaderPlatformNames();
 
 public:
-	static inline FStaticShaderPlatformNames const& Get()
-	{
-		static FStaticShaderPlatformNames Names;
-		return Names;
-	}
+	static RHI_API const FStaticShaderPlatformNames& Get();
 
 	static inline bool IsStaticPlatform(EShaderPlatform Platform)
 	{

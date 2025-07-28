@@ -846,6 +846,11 @@ namespace UnrealBuildTool
 		public bool bTreatAsEngineModule { get; set; }
 
 		/// <summary>
+		/// List of files that will be generated for this module. Entries in list are (FileName, FileContent)
+		/// </summary>
+		public Dictionary<string, IEnumerable<string>> FilesToGenerate = [];
+
+		/// <summary>
 		/// If this contains a platform and the project has had it's SDK version overriden from default, this module will be compiled as a project module, instead of shared engine module
 		/// </summary>
 		public List<UnrealTargetPlatform> SDKVersionRelevantPlatforms { get; } = new();

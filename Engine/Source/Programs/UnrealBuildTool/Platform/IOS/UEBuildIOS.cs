@@ -1001,6 +1001,8 @@ namespace UnrealBuildTool
 				return;
 			}		
 
+			AddPlatformStaticShaders(Target, Rules, []);
+
 			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac))
 			{
 				// For Windows we use the MetalDeveloperTools and we will check if the toolchain is present at runtime

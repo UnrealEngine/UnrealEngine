@@ -66,9 +66,11 @@ static EShaderPlatform ShaderFormatNameToShaderPlatform(FName ShaderFormat)
 	if (ShaderFormat == NAME_VULKAN_SM6)						return SP_VULKAN_SM6;
 	if (ShaderFormat == NAME_VULKAN_SM5_ANDROID)				return SP_VULKAN_SM5_ANDROID;
 
+	const FStaticShaderPlatformNames& StaticNames = FStaticShaderPlatformNames::Get();
+
 	for (int32 StaticPlatform = SP_StaticPlatform_First; StaticPlatform <= SP_StaticPlatform_Last; ++StaticPlatform)
 	{
-		if (ShaderFormat == FStaticShaderPlatformNames::Get().GetShaderFormat(EShaderPlatform(StaticPlatform)))
+		if (ShaderFormat == StaticNames.GetShaderFormat(EShaderPlatform(StaticPlatform)))
 		{
 			return EShaderPlatform(StaticPlatform);
 		}

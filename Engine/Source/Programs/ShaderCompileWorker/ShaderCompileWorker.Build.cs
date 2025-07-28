@@ -14,6 +14,7 @@ public class ShaderCompileWorker : ModuleRules
 				"Core",
 				"Projects",
 				"RenderCore",
+				"RHI",
 				"SandboxFile",
 				"TargetPlatform",
 				"ApplicationCore",

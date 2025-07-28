@@ -812,6 +812,18 @@ namespace UnrealBuildTool
 				CPPFiles.Add(PerModuleFile);
 			}
 
+			// Generate files provided through module rules.
+			foreach (KeyValuePair<string, IEnumerable<string>> kv in Rules.FilesToGenerate)
+			{
+				FileReference generatedFileRef = FileReference.Combine(IntermediateDirectory, "Gen", kv.Key);
+				FileItem generatedFile = Graph.CreateIntermediateTextFile(generatedFileRef, kv.Value, false);
+				if (generatedFileRef.HasExtension(".cpp"))
+				{
+					CPPFiles.Add(generatedFile);
+				}
+			}
+
+
 			// Engine modules will always use unity build mode unless MinSourceFilesForUnityBuildOverride is specified in
 			// the module rules file.  By default, game modules only use unity of they have enough source files for that
 			// to be worthwhile.  If you have a lot of small game modules, consider specifying MinSourceFilesForUnityBuildOverride=0
