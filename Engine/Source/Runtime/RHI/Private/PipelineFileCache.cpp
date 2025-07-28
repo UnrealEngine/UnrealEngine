@@ -85,6 +85,7 @@ enum class EPipelineCacheFileFormatVersions : uint32
 	RemovingLineAA = 27,
 	AddingDepthBounds = 28,
 	AddRTPSOShaderBindingLayout = 29,
+	VariableRateShading = 30,
 };
 
 const uint64 FPipelineCacheFileFormatMagic = 0x5049504543414348; // PIPECACH
@@ -594,6 +595,11 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
 		, uint32(bHasFragmentDensityAttachment)
 	);
 
+	Result += FString::Printf(TEXT("%d,%d,")
+		, uint32(bAllowVariableRateShading)
+		, uint32(ShadingRate)
+	);
+
 	Result += FString::Printf(TEXT("%d,")
 		, uint32(bDepthBounds)
 	);
@@ -680,6 +686,12 @@ void FPipelineCacheFileFormatPSO::GraphicsDescriptor::AddStateToReadableString(T
 	OutBuilder << MultiViewCount;
 	OutBuilder << TEXT(" HasFDM:");
 	OutBuilder << bHasFragmentDensityAttachment;
+	OutBuilder << TEXT("\n");
+
+	OutBuilder << TEXT(" AllowVRS:");
+	OutBuilder << bAllowVariableRateShading;
+	OutBuilder << TEXT(" SR:");
+	OutBuilder << uint32(ShadingRate);
 	OutBuilder << TEXT("\n");
 
 	OutBuilder << TEXT(" DB:");
@@ -782,6 +794,17 @@ bool FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateFromString(const FStr
 		bHasFragmentDensityAttachment = (bool)LocalHasFDM;
 	}
 
+	// parse variable rate shading information
+	{
+		uint32 LocalAllowVariableRateShading = 0;
+		uint32 LocalShadingRate = 0;
+		check(PartEnd - PartIt >= 2);
+		LexFromString(LocalAllowVariableRateShading, *PartIt++);
+		LexFromString(LocalShadingRate, *PartIt++);
+		bAllowVariableRateShading = (bool)LocalAllowVariableRateShading;
+		ShadingRate = (EVRSShadingRate)LocalShadingRate;
+	}
+
 	// parse depth bounds
 	{
 		uint32 DepthBounds = 0;
@@ -806,34 +829,7 @@ bool FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateFromString(const FStr
 
 	check(PartIt + MaxVertexElementCount == PartEnd + VertDescNum);
 
-	VertexDescriptor.Sort([](FVertexElement const& A, FVertexElement const& B)
-	  {
-		  if (A.StreamIndex < B.StreamIndex)
-		  {
-			  return true;
-		  }
-		  if (A.StreamIndex > B.StreamIndex)
-		  {
-			  return false;
-		  }
-		  if (A.Offset < B.Offset)
-		  {
-			  return true;
-		  }
-		  if (A.Offset > B.Offset)
-		  {
-			  return false;
-		  }
-		  if (A.AttributeIndex < B.AttributeIndex)
-		  {
-			  return true;
-		  }
-		  if (A.AttributeIndex > B.AttributeIndex)
-		  {
-			  return false;
-		  }
-		  return false;
-	  });
+	SortVertexElements(VertexDescriptor);
 
 	return true;
 }
@@ -1185,6 +1181,9 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 			KeyHash = FCrc::MemCrc32(&Key.GraphicsDesc.MultiViewCount, sizeof(Key.GraphicsDesc.MultiViewCount), KeyHash);
 			KeyHash = FCrc::MemCrc32(&Key.GraphicsDesc.bHasFragmentDensityAttachment, sizeof(Key.GraphicsDesc.bHasFragmentDensityAttachment), KeyHash);
 
+			KeyHash = FCrc::MemCrc32(&Key.GraphicsDesc.bAllowVariableRateShading, sizeof(Key.GraphicsDesc.bAllowVariableRateShading), KeyHash);
+			KeyHash = FCrc::MemCrc32(&Key.GraphicsDesc.ShadingRate, sizeof(Key.GraphicsDesc.ShadingRate), KeyHash);
+
 			KeyHash = FCrc::MemCrc32(&Key.GraphicsDesc.bDepthBounds, sizeof(Key.GraphicsDesc.bDepthBounds), KeyHash);
 
 			for(auto const& Element : Key.GraphicsDesc.VertexDescriptor)
@@ -1282,34 +1281,7 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 				
 				FVertexDeclarationElementList Elements;
 				Ar << Elements;
-				Elements.Sort([](FVertexElement const& A, FVertexElement const& B)
-							  {
-								  if (A.StreamIndex < B.StreamIndex)
-								  {
-									  return true;
-								  }
-								  if (A.StreamIndex > B.StreamIndex)
-								  {
-									  return false;
-								  }
-								  if (A.Offset < B.Offset)
-								  {
-									  return true;
-								  }
-								  if (A.Offset > B.Offset)
-								  {
-									  return false;
-								  }
-								  if (A.AttributeIndex < B.AttributeIndex)
-								  {
-									  return true;
-								  }
-								  if (A.AttributeIndex > B.AttributeIndex)
-								  {
-									  return false;
-								  }
-								  return false;
-							  });
+				FPipelineCacheFileFormatPSO::SortVertexElements(Elements);
 				
 				Info.GraphicsDesc.VertexDescriptor.AddZeroed(Elements.Num());
 				for (uint32 i = 0; i < (uint32)Elements.Num(); i++)
@@ -1382,18 +1354,18 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 			Ar << Info.GraphicsDesc.SubpassHint;
 			Ar << Info.GraphicsDesc.SubpassIndex;
 
-			if (Ar.GameNetVer() < (uint32)EPipelineCacheFileFormatVersions::FragmentDensityAttachment)
-			{
-				uint8 MultiViewCount = 0;
-				Ar << MultiViewCount;
-				
-				bool bHasFragmentDensityAttachment = false;
-				Ar << bHasFragmentDensityAttachment;
-			}
-			else
+			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::FragmentDensityAttachment)
 			{
 				Ar << Info.GraphicsDesc.MultiViewCount;
 				Ar << Info.GraphicsDesc.bHasFragmentDensityAttachment;
+			}
+
+			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::VariableRateShading)
+			{
+				Ar << Info.GraphicsDesc.bAllowVariableRateShading;
+				uint32 ShadingRate = (uint32)Info.GraphicsDesc.ShadingRate;
+				Ar << ShadingRate;
+				Info.GraphicsDesc.ShadingRate = (EVRSShadingRate)ShadingRate;
 			}
 
 			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::AddingDepthBounds)
@@ -1488,34 +1460,7 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 			bOK &= Init.BoundShaderState.VertexDeclarationRHI->GetInitializer(PSO.GraphicsDesc.VertexDescriptor);
 			check(bOK);
 		
-			PSO.GraphicsDesc.VertexDescriptor.Sort([](FVertexElement const& A, FVertexElement const& B)
-			{
-				if (A.StreamIndex < B.StreamIndex)
-				{
-					return true;
-				}
-				if (A.StreamIndex > B.StreamIndex)
-				{
-					return false;
-				}
-				if (A.Offset < B.Offset)
-				{
-					return true;
-				}
-				if (A.Offset > B.Offset)
-				{
-					return false;
-				}
-				if (A.AttributeIndex < B.AttributeIndex)
-				{
-					return true;
-				}
-				if (A.AttributeIndex > B.AttributeIndex)
-				{
-					return false;
-				}
-				return false;
-			});
+			SortVertexElements(PSO.GraphicsDesc.VertexDescriptor);
 		}
 
 		PSO.GraphicsDesc.VertexShader = Init.BoundShaderState.VertexShaderRHI->GetHash();
@@ -1585,6 +1530,9 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 	PSO.GraphicsDesc.MultiViewCount = (uint8)Init.MultiViewCount;
 	PSO.GraphicsDesc.bHasFragmentDensityAttachment = Init.bHasFragmentDensityAttachment;
 
+	PSO.GraphicsDesc.bAllowVariableRateShading = Init.bAllowVariableRateShading;
+	PSO.GraphicsDesc.ShadingRate = Init.ShadingRate;
+
 	PSO.GraphicsDesc.bDepthBounds = Init.bDepthBounds;
 
 #if !UE_BUILD_SHIPPING
@@ -1592,6 +1540,38 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 #endif
 	
 	return bOK;
+}
+
+void FPipelineCacheFileFormatPSO::SortVertexElements(FVertexDeclarationElementList& VertexElements)
+{
+	VertexElements.Sort([](FVertexElement const& A, FVertexElement const& B)
+	{
+		if (A.StreamIndex < B.StreamIndex)
+		{
+			return true;
+		}
+		if (A.StreamIndex > B.StreamIndex)
+		{
+			return false;
+		}
+		if (A.Offset < B.Offset)
+		{
+			return true;
+		}
+		if (A.Offset > B.Offset)
+		{
+			return false;
+		}
+		if (A.AttributeIndex < B.AttributeIndex)
+		{
+			return true;
+		}
+		if (A.AttributeIndex > B.AttributeIndex)
+		{
+			return false;
+		}
+		return false;
+	});
 }
 
 FPipelineCacheFileFormatPSO::~FPipelineCacheFileFormatPSO()
@@ -1642,6 +1622,7 @@ bool FPipelineCacheFileFormatPSO::operator==(const FPipelineCacheFileFormatPSO& 
 						GraphicsDesc.DepthStore == Other.GraphicsDesc.DepthStore && GraphicsDesc.StencilLoad == Other.GraphicsDesc.StencilLoad && GraphicsDesc.StencilStore == Other.GraphicsDesc.StencilStore &&
 						GraphicsDesc.SubpassHint == Other.GraphicsDesc.SubpassHint && GraphicsDesc.SubpassIndex == Other.GraphicsDesc.SubpassIndex &&
 						GraphicsDesc.MultiViewCount == Other.GraphicsDesc.MultiViewCount && GraphicsDesc.bHasFragmentDensityAttachment == Other.GraphicsDesc.bHasFragmentDensityAttachment &&
+						GraphicsDesc.bAllowVariableRateShading == Other.GraphicsDesc.bAllowVariableRateShading && GraphicsDesc.ShadingRate == Other.GraphicsDesc.ShadingRate &&
 						GraphicsDesc.bDepthBounds == Other.GraphicsDesc.bDepthBounds &&
 					FMemory::Memcmp(&GraphicsDesc.BlendState, &Other.GraphicsDesc.BlendState, sizeof(FBlendStateInitializerRHI)) == 0 &&
 					FMemory::Memcmp(&GraphicsDesc.RasterizerState, &Other.GraphicsDesc.RasterizerState, sizeof(FPipelineFileCacheRasterizerState)) == 0 &&

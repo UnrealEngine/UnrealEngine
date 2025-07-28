@@ -4,6 +4,7 @@
 	VulkanVertexDeclaration.cpp: Vulkan vertex declaration RHI implementation.
 =============================================================================*/
 
+#include "PipelineFileCache.h"
 #include "VulkanRHIPrivate.h"
 
 struct FVulkanVertexDeclarationKey
@@ -19,34 +20,7 @@ struct FVulkanVertexDeclarationKey
 		Hash = FCrc::MemCrc_DEPRECATED(VertexElements.GetData(), VertexElements.Num()*sizeof(FVertexElement));
 
 		FVertexDeclarationElementList SortedElements = VertexElements;
-		SortedElements.Sort([](FVertexElement const& A, FVertexElement const& B)
-		{
-			if (A.StreamIndex < B.StreamIndex)
-			{
-				return true;
-			}
-			if (A.StreamIndex > B.StreamIndex)
-			{
-				return false;
-			}
-			if (A.Offset < B.Offset)
-			{
-				return true;
-			}
-			if (A.Offset > B.Offset)
-			{
-				return false;
-			}
-			if (A.AttributeIndex < B.AttributeIndex)
-			{
-				return true;
-			}
-			if (A.AttributeIndex > B.AttributeIndex)
-			{
-				return false;
-			}
-			return false;
-		});
+		FPipelineCacheFileFormatPSO::SortVertexElements(SortedElements);
 
 		HashNoStride = 0;
 		for (int32 ElementIndex = 0; ElementIndex < SortedElements.Num(); ElementIndex++)

@@ -148,6 +148,9 @@ struct FPipelineCacheFileFormatPSO
 		uint8	MultiViewCount;
 		bool	bHasFragmentDensityAttachment;
 
+		bool	bAllowVariableRateShading;
+		EVRSShadingRate ShadingRate;
+
 		bool	bDepthBounds;
 		
 		RHI_API FString ToString() const;
@@ -230,6 +233,8 @@ struct FPipelineCacheFileFormatPSO
 	static bool Init(FPipelineCacheFileFormatPSO& PSO, FRHIComputeShader const* Init);
 	static bool Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init);
 	static bool Init(FPipelineCacheFileFormatPSO & PSO, FPipelineFileCacheRayTracingDesc const& Desc);
+
+	RHI_API static void SortVertexElements(FVertexDeclarationElementList& VertexElements);
 
 	RHI_API FString CommonToString() const;
 	RHI_API static FString CommonHeaderLine();
