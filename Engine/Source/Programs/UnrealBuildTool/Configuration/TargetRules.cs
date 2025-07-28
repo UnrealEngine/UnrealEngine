@@ -500,6 +500,45 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Read-only additional properties. Will fallback to real environment variables if not found in internal lookup
+	/// </summary>
+	public class ReadOnlyAdditionalProperties
+	{
+		/// <summary>
+		/// Get property
+		/// </summary>
+		public string? GetProperty(string name)
+		{
+			if (_properties.TryGetValue(name, out string? value))
+			{
+				return value;
+			}
+			return Environment.GetEnvironmentVariable(name);
+		}
+
+		/// <summary>
+		/// Internal name->value property lookup
+		/// </summary>
+		protected Dictionary<string, string?> _properties = [];
+	}
+
+	/// <summary>
+	/// Writable additional properties.
+	/// </summary>
+	sealed public class AdditionalProperties : ReadOnlyAdditionalProperties
+	{
+		/// <summary>
+		/// Set property
+		/// </summary>
+		public void SetProperty(string name, string value) { _properties[name] = value; }
+
+		/// <summary>
+		/// Remove property
+		/// </summary>
+		public void RemoveProperty(string name) { _properties[name] = null; }
+	}
+
+	/// <summary>
 	/// TargetRules is a data structure that contains the rules for defining a target (application/executable)
 	/// </summary>
 	public abstract partial class TargetRules
@@ -2560,6 +2599,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-ProjectDefine:")]
 		public List<string> ProjectDefinitions { get; } = [];
+
+		/// <summary>
+		/// Environment variables. Should be used instead of Environment.Set/GetEnvironmentVariable in .build.cs
+		/// </summary>
+		public AdditionalProperties AdditionalProperties { get; } = new();
 
 		/// <summary>
 		/// Specifies the name of the launch module. For modular builds, this is the module that is compiled into the target's executable.

@@ -537,6 +537,8 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> ProjectDefinitions => Inner.ProjectDefinitions.AsReadOnly();
 
+		public ReadOnlyAdditionalProperties AdditionalProperties => Inner.AdditionalProperties;
+
 		public string? LaunchModuleName => Inner.LaunchModuleName;
 
 		public string? ExportPublicHeader => Inner.ExportPublicHeader;
