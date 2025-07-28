@@ -27,7 +27,10 @@ public:
 	
 	// URigVMNode interface
 	UE_API virtual  FText GetToolTipText() const override;
-	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;	
+	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
+
+	// returns true if the interface pin is used for anything within the function / collapse graph
+	UE_API virtual bool IsInterfacePinUsed(const FName& InInterfacePinName) const;
 
 protected:
 

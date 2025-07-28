@@ -54,6 +54,242 @@
 const FSlateBrush* SRigVMGraphNode::CachedImg_CR_Pin_Connected = nullptr;
 const FSlateBrush* SRigVMGraphNode::CachedImg_CR_Pin_Disconnected = nullptr;
 
+class FRigVMGraphPinReorderDragDropOperation : public FDragDropOperation
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FRigVMGraphPinReorderDragDropOperation, FDragDropOperation)
+
+	int32 PinIndex = INDEX_NONE;
+	TWeakObjectPtr<URigVMNode> ModelNode;
+
+	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override
+	{
+		return SNullWidget::NullWidget;
+	}
+};
+
+void SRigVMGraphPinReorderHandle::Construct(const FArguments& InArgs)
+{
+	bIsInput = InArgs._bIsInput;
+	IndexAttribute = InArgs._Index;
+	LineExtension = InArgs._LineExtension;
+	ModelNode = InArgs._ModelNode;
+	CanReorderDelegate = InArgs._CanReorder;
+	ReorderDelegate = InArgs._OnReorder;
+	WeakClientHost = InArgs._WeakClientHost;
+
+	SetCursor(EMouseCursor::GrabHand);
+
+	ChildSlot
+	[
+		SNew(SBox)
+		.Padding(0.0f)
+		.HAlign(bIsInput ? HAlign_Left : HAlign_Right)
+		.VAlign(VAlign_Center)
+		.WidthOverride(InArgs._Width)
+		.HeightOverride(InArgs._Height)
+		[
+			SNew(SImage)
+			.Image(FCoreStyle::Get().GetBrush("VerticalBoxDragIndicatorShort"))
+		]
+	];
+}
+
+FReply SRigVMGraphPinReorderHandle::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+}
+
+FReply SRigVMGraphPinReorderHandle::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (IsEnabled() && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		const int32 PinIndex = IndexAttribute.Get();
+		if (ModelNode.IsValid())
+		{
+			if (ModelNode->GetPins()[PinIndex]->IsExecuteContext())
+			{
+				return FReply::Unhandled();
+			}
+		}
+		
+		TSharedPtr<FRigVMGraphPinReorderDragDropOperation> DragDropOp = MakeShared<FRigVMGraphPinReorderDragDropOperation>();
+		if (DragDropOp.IsValid())
+		{
+			DragDropOp->PinIndex = PinIndex;
+			DragDropOp->ModelNode = ModelNode;
+			return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SRigVMGraphPinReorderHandle::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	UE::Slate::FDeprecateVector2DResult LocalPosition = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const bool bIsAboveItem = LocalPosition.Y < MyGeometry.Size.Y * 0.5f;
+	const EItemDropZone DesiredDropZone = bIsAboveItem ? EItemDropZone::AboveItem : EItemDropZone::BelowItem;
+
+	if (TSharedPtr<FRigVMGraphPinReorderDragDropOperation> ReorderDragDropOp = DragDropEvent.GetOperationAs<FRigVMGraphPinReorderDragDropOperation>())
+	{
+		// only allow drag & drop of pins on the same node
+		if (ModelNode.IsValid() && ReorderDragDropOp->ModelNode.IsValid() && ModelNode.Get() == ReorderDragDropOp->ModelNode.Get())
+		{
+			DropZone = DesiredDropZone;
+
+			if (CanReorderDelegate.IsBound())
+			{
+				if (CanReorderDelegate.Execute(ReorderDragDropOp->PinIndex, IndexAttribute.Get(), DropZone.GetValue()) == INDEX_NONE)
+				{
+					DropZone.Reset();
+				}
+			}
+
+			
+			if (DropZone.IsSet())
+			{
+				return FReply::Handled();
+			}
+		}
+	}
+	else if (TSharedPtr<FGraphEditorDragDropAction> PinDragDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>())
+	{
+		if (PinDragDropOp->IsOfTypeImpl(TEXT("FDragConnection")))
+		{
+			DropZone = DesiredDropZone;
+		}
+	}
+	return SCompoundWidget::OnDragOver(MyGeometry, DragDropEvent);
+}
+
+void SRigVMGraphPinReorderHandle::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	SCompoundWidget::OnDragLeave(DragDropEvent);
+	DropZone.Reset();
+}
+
+FReply SRigVMGraphPinReorderHandle::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (DropZone.IsSet())
+	{
+		if (TSharedPtr<FRigVMGraphPinReorderDragDropOperation> ReorderDragDropOp = DragDropEvent.GetOperationAs<FRigVMGraphPinReorderDragDropOperation>())
+		{
+			// only allow drag & drop of pins on the same node
+			if (ModelNode.IsValid() && ReorderDragDropOp->ModelNode.IsValid() && ModelNode.Get() == ReorderDragDropOp->ModelNode.Get())
+			{
+				if (ReorderDelegate.IsBound())
+				{
+					ReorderDelegate.Execute(ReorderDragDropOp->PinIndex, IndexAttribute.Get(), DropZone.GetValue());
+				}
+			}
+		}
+		else if (TSharedPtr<FGraphEditorDragDropAction> PinDragDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>())
+		{
+			if (PinDragDropOp->IsOfTypeImpl(TEXT("FDragConnection")) && ModelNode.IsValid() && WeakClientHost.IsValid())
+			{
+				int32 NewIndex = IndexAttribute.Get();
+				if (DropZone.GetValue() == EItemDropZone::BelowItem)
+				{
+					NewIndex++;
+				}
+
+				URigVMController* Controller = WeakClientHost.Get()->GetOrCreateController(ModelNode.Get()->GetGraph());
+				if (Controller)
+				{
+					FName ExposedPinName = NAME_None;
+
+					// attach a listener here to determine the exposed pin being added.
+					// the code path to access the pins dragged etc is closed down within private
+					// code in GraphEditor - so relying on listening to changes coming from RigVM here instead.
+					const FDelegateHandle Handle = Controller->OnModified().AddLambda(
+						[Controller, &ExposedPinName](ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject)
+						{
+							if (InGraph != Controller->GetGraph())
+							{
+								return;
+							}
+
+							if (InNotification == ERigVMGraphNotifType::PinAdded)
+							{
+								if (const URigVMPin* Pin = Cast<URigVMPin>(InSubject))
+								{
+									if (Pin->IsRootPin())
+									{
+										ExposedPinName = Pin->GetFName();
+									}
+								}
+							}
+						}
+					);
+					
+					FReply Reply = PinDragDropOp->DroppedOnNode(DragDropEvent.GetScreenSpacePosition(), FVector2f::ZeroVector);
+
+					// remove the handle immediately to clean up the listener
+					Controller->OnModified().Remove(Handle);
+					
+					if (Reply.IsEventHandled())
+					{
+						// now since we have a new exposed pin let's move it to the right spot
+						Controller->SetExposedPinIndex(ExposedPinName, NewIndex);
+						return Reply;
+					}
+				}
+			}
+		}
+
+		DropZone.Reset();
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnDrop(MyGeometry, DragDropEvent);
+}
+
+int32 SRigVMGraphPinReorderHandle::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 LastLayerId = LayerId;
+
+	if (IsHovered())
+	{
+		LastLayerId = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	}
+
+	if (DropZone.IsSet())
+	{
+		TArray<FVector2D> ClampLine;
+		ClampLine.Emplace(0, DropZone.GetValue() == EItemDropZone::AboveItem ? 0 : AllottedGeometry.Size.Y - 1.f);
+		ClampLine.Emplace(AllottedGeometry.Size.X, ClampLine.Last().Y);
+
+		if (LineExtension.IsSet() || LineExtension.IsBound())
+		{
+			const float Extension = LineExtension.Get();
+			if (bIsInput)
+			{
+				ClampLine[0].X -= Extension;
+				ClampLine[1].X -= Extension;
+			}
+			else
+			{
+				ClampLine[0].X += Extension;
+				ClampLine[1].X += Extension;
+			}
+		}
+
+		FSlateDrawElement::MakeLines(
+			OutDrawElements,
+			++LayerId,
+			AllottedGeometry.ToPaintGeometry(),
+			ClampLine,
+			ESlateDrawEffect::None,
+			FSlateColor(EStyleColor::AccentBlue).GetSpecifiedColor(),
+			false,
+			3
+		);
+	}
+	
+	return LastLayerId;
+}
+
 void SRigVMGraphNode::Construct( const FArguments& InArgs )
 {
 	if (CachedImg_CR_Pin_Connected == nullptr)
@@ -271,6 +507,47 @@ void SRigVMGraphNode::UpdateCompactNode()
 	}
 
 	CreatePinWidgets();
+}
+
+TOptional<FSlateColor> SRigVMGraphNode::GetPinTextColor(const SGraphPin* InGraphPin) const
+{
+	TOptional<FSlateColor> Result = SGraphNode::GetPinTextColor(InGraphPin); 
+
+	const UEdGraphPin* PinObj = InGraphPin->GetPinObj();
+	if (PinObj == nullptr)
+	{
+		return Result;
+	}
+	
+	if (!ModelNode.IsValid())
+	{
+		return Result;
+	}
+
+	const URigVMFunctionInterfaceNode* FunctionInterfaceNode = Cast<URigVMFunctionInterfaceNode>(ModelNode);
+	if (!FunctionInterfaceNode)
+	{
+		return Result;
+	}
+
+	FString NodeName, PinPath;
+	if (!URigVMPin::SplitPinPathAtStart(PinObj->GetName(), NodeName, PinPath))
+	{
+		return Result;
+	}
+
+	if (const URigVMPin* ModelPin = ModelNode->FindPin(PinPath))
+	{
+		if (!ModelPin->IsLinked() &&
+			!FunctionInterfaceNode->IsInterfacePinUsed(ModelPin->GetRootPin()->GetFName()))
+		{
+			// we are other an output argument without any links to it
+			// or an input argument without links and without being bound within the graph
+			return FSlateColor::UseSubduedForeground();
+		}
+	}
+
+	return Result;
 }
 
 void SRigVMGraphNode::CreateAddPinButton()
@@ -2426,12 +2703,20 @@ void SRigVMGraphNode::UpdatePinTreeView()
 			}
 		}
 	}
-	
+
 	for(const FPinRowInfo& Row : Rows)
 	{
 		const FPinInfo& InputPinInfo = PinInfos[Row.InputPinInfo == INDEX_NONE ? Row.OutputPinInfo : Row.InputPinInfo];
 		const FPinInfo& OutputPinInfo = PinInfos[Row.OutputPinInfo == INDEX_NONE ? Row.InputPinInfo : Row.OutputPinInfo];
 
+		const bool bIsRootPin =
+			InputPinInfo.InputPinWidget.IsValid() ?
+			InputPinInfo.ParentIndex == INDEX_NONE :
+			OutputPinInfo.ParentIndex == INDEX_NONE;
+		const bool bUsesReorderWidget = bIsRootPin && ModelNode->IsA<URigVMFunctionInterfaceNode>();
+
+		TSharedPtr<SHorizontalBox> SlotLayout;
+		
 		if(InputPinInfo.InputPinWidget.IsValid())
 		{
 			if(InputPinInfo.bHideInputWidget)
@@ -2445,10 +2730,11 @@ void SRigVMGraphNode::UpdatePinTreeView()
 			// input pins
 			if(!OutputPinInfo.OutputPinWidget.IsValid())
 			{
-				TSharedPtr<SHorizontalBox> SlotLayout;
 				SHorizontalBox::FSlot* FirstSlot = nullptr;
 
-				const float MyEmptySidePadding = InputPinInfo.bHideInputWidget ? EmptySidePadding : 0.f; 
+				const float MyEmptySidePadding =
+					(InputPinInfo.bHideInputWidget && !bUsesReorderWidget)
+					? EmptySidePadding : 0.f; 
 				
 				LeftNodeBox->AddSlot()
                 .HAlign(HAlign_Fill)
@@ -2483,7 +2769,6 @@ void SRigVMGraphNode::UpdatePinTreeView()
 			// io pins
 			else
 			{
-				TSharedPtr<SHorizontalBox> SlotLayout;
 				SHorizontalBox::FSlot* FirstSlot = nullptr;
 
 				OutputPinInfo.OutputPinWidget->SetShowLabel(false);
@@ -2532,24 +2817,49 @@ void SRigVMGraphNode::UpdatePinTreeView()
 		// output pins
 		else if(OutputPinInfo.OutputPinWidget.IsValid())
 		{
+			const float MyEmptySidePadding = bUsesReorderWidget ? 0.f : EmptySidePadding;
+			
 			LeftNodeBox->AddSlot()
             .HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
             .AutoHeight()
 			.MaxHeight(OutputPinInfo.bAutoHeight ? TAttribute<float>() : MaxHeight)
             [
-            	SNew(SHorizontalBox)
+				SAssignNew(SlotLayout, SHorizontalBox)
 	            .Visibility(this, &SRigVMGraphNode::GetPinVisibility, OutputPinInfo.Index, false)
 	            
 				+SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				.HAlign(HAlign_Right)
 				.VAlign(VAlign_Center)
-	            .Padding(EmptySidePadding, TopPadding, PinWidgetSidePadding, 0.f)
+	            .Padding(MyEmptySidePadding, TopPadding, PinWidgetSidePadding, 0.f)
 				[
 	                OutputPinInfo.OutputPinWidget.ToSharedRef()
 				]
             ];
+		}
+
+		if (bUsesReorderWidget)
+		{
+			const bool bIsInput = ModelNode->IsA<URigVMFunctionReturnNode>();
+			IRigVMClientHost* Host = RigGraphNode->GetImplementingOuter<IRigVMClientHost>();
+			const URigVMPin* ModelPin = ModelNode->GetGraph()->FindPin(bIsInput ? InputPinInfo.Identifier : OutputPinInfo.Identifier);
+
+			SlotLayout->InsertSlot(bIsInput ? SlotLayout->NumSlots() : 0)
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0)
+			[
+				SNew(SRigVMGraphPinReorderHandle)
+				.bIsInput(bIsInput)
+				.Width(EmptySidePadding)
+				.Index(ModelPin->GetPinIndex())
+				.LineExtension(44.f)
+				.ModelNode(ModelNode)
+				.CanReorder(this, &SRigVMGraphNode::CanReorderExposedPin)
+				.OnReorder(this, &SRigVMGraphNode::OnReorderExposedPin)
+				.WeakClientHost(Host)
+			];
 		}
 	}
 
@@ -2651,6 +2961,73 @@ EOverrideWidgetStatus::Type SRigVMGraphNode::GetOverrideStatus() const
 	}
 	
 	return EOverrideWidgetStatus::ChangedHere;
+}
+
+int32 SRigVMGraphNode::CanReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone)
+{
+	if (InPinIndexToReorder == InTargetPinIndex)
+	{
+		return INDEX_NONE;
+	}
+	
+	if (InDropZone == EItemDropZone::OntoItem)
+	{
+		InDropZone = EItemDropZone::BelowItem;
+	}
+
+	int32 NewPinIndex = InTargetPinIndex;
+	if (InDropZone == EItemDropZone::BelowItem)
+	{
+		if (NewPinIndex < InPinIndexToReorder)
+		{
+			NewPinIndex++;
+		}
+	}
+	else if (InDropZone == EItemDropZone::AboveItem)
+	{
+		if (NewPinIndex > InPinIndexToReorder)
+		{
+			NewPinIndex--;
+		}
+	}
+
+	if (InPinIndexToReorder == NewPinIndex)
+	{
+		return INDEX_NONE;
+	}
+
+	return NewPinIndex;
+}
+
+void SRigVMGraphNode::OnReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone)
+{
+	const int32 NewPinIndex = CanReorderExposedPin(InPinIndexToReorder, InTargetPinIndex, InDropZone);
+	if (NewPinIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const URigVMNode* InterfaceNode = ModelNode.Get();
+	if (!InterfaceNode)
+	{
+		return;
+	}
+
+	URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
+	if (RigVMEdGraphNode == nullptr)
+	{
+		return;
+	}
+
+	URigVMController* Controller = RigVMEdGraphNode->GetController();
+	if (Controller == nullptr)
+	{
+		return;
+	}
+
+	const URigVMPin* Pin = InterfaceNode->GetPins()[InPinIndexToReorder];
+	check(Pin);
+	(void)Controller->SetExposedPinIndex(Pin->GetFName(), NewPinIndex);
 }
 
 #undef LOCTEXT_NAMESPACE

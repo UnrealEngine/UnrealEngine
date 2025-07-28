@@ -36,11 +36,76 @@ FText URigVMFunctionInterfaceNode::GetToolTipText() const
 
 FText URigVMFunctionInterfaceNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 {
+	FText ToolTip;
 	if(const URigVMPin* OuterPin = FindReferencedPin(InPin))
 	{
-		return OuterPin->GetToolTipText();
+		ToolTip = OuterPin->GetToolTipText();
 	}
-	return Super::GetToolTipTextForPin(InPin);
+	else
+	{
+		ToolTip = Super::GetToolTipTextForPin(InPin);
+	}
+
+	if (!IsInterfacePinUsed(InPin->GetRootPin()->GetFName()))
+	{
+		static const FText Format = NSLOCTEXT("RigVMFunctionInterfaceNode", "PinIsUnused", "{0}\n\nThis pin is not used in this function (grayed out).");
+		ToolTip = FText::Format(Format, ToolTip);
+	}
+	
+	return ToolTip;
+}
+
+bool URigVMFunctionInterfaceNode::IsInterfacePinUsed(const FName& InInterfacePinName) const
+{
+	const URigVMPin* RootPin = FindRootPinByName(InInterfacePinName);
+	if (RootPin == nullptr)
+	{
+		return false;
+	}
+	
+	// if we have links - early exit
+	if (RootPin->IsLinked(false))
+	{
+		return true;
+	}
+
+	// if we potentially have links anywhere - stick with normal color
+	if (RootPin->IsLinked(true))
+	{
+		return true;
+	}
+
+	// only input arguments need to check bound variables
+	// (input arguments are output pins in the contained graph)
+	if (RootPin->GetDirection() != ERigVMPinDirection::Output)
+	{
+		return false;
+	}
+
+	// if there are any pins bound to this one...
+	if (const URigVMGraph* Graph = RootPin->GetGraph())
+	{
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+			if (!VariableNode)
+			{
+				continue;
+			}
+			if (VariableNode->GetVariableName() != RootPin->GetName())
+			{
+				continue;
+			}
+
+			// we found a variable node that's bound to our input pin
+			if (VariableNode->GetValuePin()->IsLinked(true))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 const URigVMPin* URigVMFunctionInterfaceNode::FindReferencedPin(const URigVMPin* InPin) const

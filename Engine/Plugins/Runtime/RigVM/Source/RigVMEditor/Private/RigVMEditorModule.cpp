@@ -1170,6 +1170,44 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(IRigVMClientHost*
 		));
 	}
 
+	if (URigVMFunctionInterfaceNode* FunctionInterfaceNode = Cast<URigVMFunctionInterfaceNode>(ModelNode))
+	{
+		TArray<FName> PinsToRemove;
+		for (const URigVMPin* Pin : FunctionInterfaceNode->GetPins())
+		{
+			if (!FunctionInterfaceNode->IsInterfacePinUsed(Pin->GetFName()))
+			{
+				if (FunctionInterfaceNode->IsA<URigVMFunctionEntryNode>() && Pin->GetDirection() == ERigVMPinDirection::Output)
+				{
+					PinsToRemove.Add(Pin->GetFName());
+				}
+				else if (FunctionInterfaceNode->IsA<URigVMFunctionReturnNode>() && Pin->GetDirection() == ERigVMPinDirection::Input)
+				{
+					PinsToRemove.Add(Pin->GetFName());
+				}
+			}
+		}
+
+		OrganizationSection.AddMenuEntry(
+			"RemoveUnusedExposedPins",
+			LOCTEXT("RemoveUnusedExposedPins", "Remove unused pins"),
+				LOCTEXT("RemoveUnusedExposedPins_Tooltip", "Removes all unused exposed pins from this node"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Controller, PinsToRemove]() {
+				Controller->OpenUndoBracket(TEXT("Remove Unused Exposed Pins"));
+				for (const FName& ExposedPinName : PinsToRemove)
+				{
+					Controller->RemoveExposedPin(ExposedPinName);
+				}
+				Controller->CloseUndoBracket();
+			}),
+			FCanExecuteAction::CreateLambda([PinsToRemove]()
+			{
+				return !PinsToRemove.IsEmpty();
+			})
+		));
+	}
+
 	if(RigVMBlueprint)
 	{
 		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
@@ -1480,6 +1518,7 @@ void FRigVMEditorModule::GetNodeDisplayContextMenuActions(IRigVMClientHost* RigV
 
 void FRigVMEditorModule::GetPinContextMenuActions(IRigVMClientHost* RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
+	GetExposedPinContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
 	GetPinWorkflowContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
 	GetPinDebugContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
 	GetPinArrayContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
@@ -1489,6 +1528,32 @@ void FRigVMEditorModule::GetPinContextMenuActions(IRigVMClientHost* RigVMClientH
 	GetPinVariableContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
 	GetPinResetDefaultContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
 	GetPinInjectedNodesContextMenuActions(RigVMClientHost, EdGraphPin, ModelPin, Menu);
+}
+
+void FRigVMEditorModule::GetExposedPinContextMenuActions(IRigVMClientHost* RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
+{
+	if (!ModelPin->IsRootPin() || !ModelPin->GetNode()->IsA<URigVMFunctionInterfaceNode>())
+	{
+		return;
+	}
+
+	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(ModelPin->GetGraph());
+	if (Controller == nullptr)
+	{
+		return;
+	}
+
+	FToolMenuSection& Section = Menu->AddSection("RigVMEditorContextMenuExposedPin", LOCTEXT("ExposedPinHeader", "Exposed Pin"));
+
+	Section.AddMenuEntry(
+		"RemoveExposedPin",
+		LOCTEXT("RemoveExposedPin", "Remove Pin"),
+		LOCTEXT("RemoveExposedPin_Tooltip", "Removes the exposed pin from the node"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([Controller, ModelPin]() {
+			Controller->RemoveExposedPin(ModelPin->GetFName());
+		})
+	));
 }
 
 void FRigVMEditorModule::GetPinWorkflowContextMenuActions(IRigVMClientHost* RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const

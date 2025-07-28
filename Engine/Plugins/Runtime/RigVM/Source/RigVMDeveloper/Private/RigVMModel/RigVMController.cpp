@@ -5207,9 +5207,9 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
   	FVector2D Diagonal = Bounds.Max - Bounds.Min;
 	FVector2D Center = (Bounds.Min + Bounds.Max) * 0.5f;
 
-	TArray<URigVMPin*> PinsToCollapse;
-	TMap<URigVMPin*, URigVMPin*> CollapsedPins;
-	TArray<URigVMLink*> LinksToRewire;
+	TMap<const URigVMPin*, const URigVMPin*> CollapsedPins;
+	TArray<URigVMLink*> InputLinksToRewire;
+	TArray<URigVMLink*> OutputLinksToRewire;
 	TArray<URigVMLink*> AllLinks = Graph->GetLinks();
 
 	auto NodeToBeCollapsed = [&Nodes](URigVMNode* InNode) -> bool
@@ -5232,6 +5232,9 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 
 		return false;
 	};
+
+	TArray<const URigVMNode*> BoundaryNodes;
+	
 	// find all pins to collapse. we need this to find out if
 	// we might have a parent pin of a given linked pin already 
 	// collapsed.
@@ -5246,26 +5249,207 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 			continue;
 		}
 
-		URigVMPin* PinToCollapse = SourcePin;
-		PinsToCollapse.AddUnique(PinToCollapse);
-		LinksToRewire.Add(Link);
+		if (bSourceToBeCollapsed)
+		{
+			OutputLinksToRewire.Add(Link);
+		}
+		else
+		{
+			InputLinksToRewire.Add(Link);
+		}
+
+		BoundaryNodes.AddUnique(SourcePin->GetNode());
+		BoundaryNodes.AddUnique(TargetPin->GetNode());
 	}
 
-	// sort the links so that the links on the same node are in the right order
-	Algo::Sort(LinksToRewire, [&AllLinks](URigVMLink* A, URigVMLink* B) -> bool
+	auto ExecuteLinkCountPredicate = [](const URigVMLink* Link) { return Link->GetSourcePin()->IsExecuteContext(); };
+	const int32 NumInputExecuteLinks = static_cast<int32>(Algo::CountIf(InputLinksToRewire, ExecuteLinkCountPredicate));
+	const int32 NumOutputExecuteLinks = static_cast<int32>(Algo::CountIf(OutputLinksToRewire, ExecuteLinkCountPredicate));
+
+	if (NumInputExecuteLinks > 1 || NumOutputExecuteLinks > 1)
 	{
-		if(A->GetSourcePin()->GetNode() == B->GetSourcePin()->GetNode())
-		{
-			return A->GetSourcePin()->GetAbsolutePinIndex() < B->GetSourcePin()->GetAbsolutePinIndex();
-		}
+		ReportAndNotifyWarning(TEXT("Cannot collapse nodes. More than one chain of execute links selected."));
+		return nullptr;
+	}
+
+	// introduce an order for the node based on the screen position
+	TMap<const URigVMNode*, int64> NodeScores;
+	int32 MaxNumPinsPerNode = 0;
+	for (const URigVMNode* BoundaryNode : BoundaryNodes)
+	{
+		NodeScores.Add(BoundaryNode, static_cast<int64>(BoundaryNode->GetPosition().Y));
+		MaxNumPinsPerNode = FMath::Max<int32>(MaxNumPinsPerNode, BoundaryNode->GetAllPinsRecursively().Num());
+	}
+	
+	// introduce an order for the pins on all nodes based on screen position
+	TMap<const URigVMPin*, int64> PinScores;
+	for (const URigVMNode* BoundaryNode : BoundaryNodes)
+	{
+		const TArray<URigVMPin*> AllPins = BoundaryNode->GetAllPinsRecursively();
+		TArray<int64> MaxScorePerDirection;
+		MaxScorePerDirection.AddZeroed(static_cast<int32>(ERigVMPinDirection::Invalid));
+
+		const int64 NodeScore = NodeScores.FindChecked(BoundaryNode) * static_cast<int64>(MaxNumPinsPerNode);
 		
-		if(A->GetTargetPin()->GetNode() == B->GetTargetPin()->GetNode())
+		for (const URigVMPin* Pin : AllPins)
 		{
-			return A->GetTargetPin()->GetAbsolutePinIndex() < B->GetTargetPin()->GetAbsolutePinIndex();
+			int64& MaxScore = MaxScorePerDirection[static_cast<int64>(Pin->GetDirection())];
+			PinScores.Add(Pin, NodeScore + (MaxScore++));
+		}
+	}
+
+	// sort both link arrays based on the score of the target pin
+	Algo::Sort(InputLinksToRewire, [&PinScores](URigVMLink* A, URigVMLink* B) -> bool
+	{
+		return PinScores.FindChecked(A->GetTargetPin()) < PinScores.FindChecked(B->GetTargetPin());
+	});
+	Algo::Sort(OutputLinksToRewire, [&PinScores](URigVMLink* A, URigVMLink* B) -> bool
+	{
+		return PinScores.FindChecked(A->GetTargetPin()) < PinScores.FindChecked(B->GetTargetPin());
+	});
+
+	struct FLinkCollapseInfoPin
+	{
+		FLinkCollapseInfoPin()
+		: Pin(nullptr)
+		{
 		}
 
-		return AllLinks.Find(A) < AllLinks.Find(B);
-	});
+		FLinkCollapseInfoPin(const FString& InSegmentPath, const URigVMPin* InPin)
+		: SegmentPath(InSegmentPath)
+		, Pin(InPin)
+		{
+		}
+		
+		FString SegmentPath;
+		const URigVMPin* Pin;
+	};
+	struct FLinkCollapseInfo
+	{
+		FLinkCollapseInfo()
+		: Pin(nullptr)
+		{
+		}
+
+		FLinkCollapseInfo(const URigVMPin* InPin, const URigVMPin* InLinkedPin)
+		: Pin(InPin)
+		, LinkedPins({{FString(), InLinkedPin}})
+		{
+		}
+		
+		const URigVMPin* Pin;
+		TArray<FLinkCollapseInfoPin> LinkedPins;
+	};
+
+	TArray<FLinkCollapseInfo> InputLinkInfos;
+	for (const URigVMLink* Link : InputLinksToRewire)
+	{
+		InputLinkInfos.Emplace(Link->GetSourcePin(), Link->GetTargetPin());
+	}
+
+	TArray<FLinkCollapseInfo> OutputLinkInfos;
+	for (const URigVMLink* Link : OutputLinksToRewire)
+	{
+		OutputLinkInfos.Emplace(Link->GetSourcePin(), Link->GetTargetPin());
+	}
+
+	auto CombineLinkInfos = [](const TArray<FLinkCollapseInfo>& InFlatInfos) -> TArray<FLinkCollapseInfo>
+	{
+		TArray<FLinkCollapseInfo> Result;
+
+		for (const FLinkCollapseInfo& FlatInfo : InFlatInfos)
+		{
+			check(FlatInfo.LinkedPins.Num() == 1);
+			check(FlatInfo.LinkedPins[0].SegmentPath.IsEmpty());
+			
+			const URigVMPin* Pin = FlatInfo.Pin;
+
+			// try to find a mapped pin using this pin exactly
+			FLinkCollapseInfo* MatchingInfo = Result.FindByPredicate([Pin](const FLinkCollapseInfo& Info)
+			{
+				return Info.Pin == Pin;
+			});
+			
+			if (MatchingInfo)
+			{
+				MatchingInfo->LinkedPins.Emplace(FString(), FlatInfo.LinkedPins[0].Pin);
+				continue;
+			}
+
+			// get all pins in this pin tree
+ 			URigVMPin* RootPin = Pin->GetRootPin();
+			TArray<URigVMPin*> ChildPins = {RootPin};
+			ChildPins.Append(RootPin->GetAllSubPinsRecursively());
+			ChildPins.Remove(const_cast<URigVMPin*>(Pin));
+
+			bool bCombinedWithExistingLinkInfo = false;
+			for (const URigVMPin* ChildPin : ChildPins)
+			{
+				MatchingInfo = Result.FindByPredicate([ChildPin](const FLinkCollapseInfo& Info)
+				{
+					return Info.Pin == ChildPin;
+				});
+
+				if (!MatchingInfo)
+				{
+					continue;
+				}
+
+				// if we found a match we are either a sub pin of the pin in question,
+				// or a parent pin. ajust out mapping accordingly
+				if (ChildPin->IsInOuter(Pin))
+				{
+					FString SegmentPath = ChildPin->GetName();
+					ChildPin = ChildPin->GetParentPin();
+					while (ChildPin && ChildPin != Pin)
+					{
+						SegmentPath = URigVMPin::JoinPinPath(ChildPin->GetName(), SegmentPath);
+						ChildPin = ChildPin->GetParentPin();
+					}
+
+					MatchingInfo->Pin = Pin;
+					for (FLinkCollapseInfoPin& PinInfo : MatchingInfo->LinkedPins)
+					{
+						if (PinInfo.SegmentPath.IsEmpty())
+						{
+							PinInfo.SegmentPath = SegmentPath;
+						}
+						else
+						{
+							PinInfo.SegmentPath = URigVMPin::JoinPinPath(SegmentPath, PinInfo.SegmentPath);
+						}
+					}
+
+					MatchingInfo->LinkedPins.Emplace(SegmentPath, FlatInfo.LinkedPins[0].Pin);
+				}
+				else
+				{
+					FString SegmentPath = Pin->GetName();
+					Pin = Pin->GetParentPin();
+					while (Pin && ChildPin != Pin)
+					{
+						SegmentPath = URigVMPin::JoinPinPath(Pin->GetName(), SegmentPath);
+						Pin = Pin->GetParentPin();
+					}
+
+					MatchingInfo->LinkedPins.Emplace(SegmentPath, FlatInfo.LinkedPins[0].Pin);
+				}
+
+				bCombinedWithExistingLinkInfo = true;
+				break;
+			}
+
+			if (!bCombinedWithExistingLinkInfo)
+			{
+				Result.Add(FlatInfo);
+			}
+		}
+
+		return Result;
+	};
+
+	InputLinkInfos = CombineLinkInfos(InputLinkInfos);
+	OutputLinkInfos = CombineLinkInfos(OutputLinkInfos);
 
 	FRigVMControllerCompileBracketScope CompileScope(this);
 	FRigVMCollapseNodesAction CollapseAction;
@@ -5322,20 +5506,21 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 		return nullptr;
 	}
 
-	// now looper over the links to be rewired
-	for (URigVMLink* Link : LinksToRewire)
+	auto CreateExposedPins = [this, &CollapsedPins, CollapseNode](const FLinkCollapseInfo& CollapseInfo, bool bIsInput)
 	{
-		bool bSourceToBeCollapsed = NodeToBeCollapsed(Link->GetSourcePin()->GetNode());
-
-		URigVMPin* PinToCollapse = bSourceToBeCollapsed ? Link->GetSourcePin() : Link->GetTargetPin();
+		check(!CollapseInfo.LinkedPins.IsEmpty());
+		
+		const URigVMPin* PinToCollapse = CollapseInfo.Pin;
+		const URigVMPin* PinForConfiguration = bIsInput ? CollapseInfo.LinkedPins[0].Pin : CollapseInfo.Pin;
+		
 		if (CollapsedPins.Contains(PinToCollapse))
 		{
-			continue;
+			return;
 		}
 
 		if(PinToCollapse->IsExecuteContext() && PinToCollapse->GetDirection() == ERigVMPinDirection::IO)
 		{
-			for(const TPair<URigVMPin*, URigVMPin*>& Pair : CollapsedPins)
+			for(const TPair<const URigVMPin*, const URigVMPin*>& Pair : CollapsedPins)
 			{
 				if(Pair.Key->IsExecuteContext() && Pair.Key->GetDirection() == ERigVMPinDirection::IO)
 				{
@@ -5345,44 +5530,23 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 			}
 			if (CollapsedPins.Contains(PinToCollapse))
 			{
-				continue;
+				return;
 			}
 		}
 
-		// for links that connect to the right side of the collapse
-		// node, we need to skip sub pins of already exposed pins
-		if (bSourceToBeCollapsed)
-		{
-			bool bParentPinCollapsed = false;
-			URigVMPin* ParentPin = PinToCollapse->GetParentPin();
-			while (ParentPin != nullptr)
-			{
-				if (PinsToCollapse.Contains(ParentPin))
-				{
-					bParentPinCollapsed = true;
-					break;
-				}
-				ParentPin = ParentPin->GetParentPin();
-			}
-
-			if (bParentPinCollapsed)
-			{
-				continue;
-			}
-		}
-
-		FName PinName = URigVMSchema::GetUniqueName(PinToCollapse->GetFName(), [CollapseNode](const FName& InName) {
+		const FName DesiredPinName = PinForConfiguration->GetFName();
+		const FName PinName = URigVMSchema::GetUniqueName(DesiredPinName, [CollapseNode](const FName& InName) {
 			return CollapseNode->FindPin(InName.ToString()) == nullptr;
 		}, false, true);
 
 		URigVMPin* CollapsedPin = NewObject<URigVMPin>(CollapseNode, PinName);
-		ConfigurePinFromPin(CollapsedPin, PinToCollapse, true);
+		ConfigurePinFromPin(CollapsedPin, PinForConfiguration, false);
 
 		if (CollapsedPin->GetDirection() == ERigVMPinDirection::IO)
 		{
 			if(!CollapsedPin->IsExecuteContext())
 			{
-				CollapsedPin->Direction = bSourceToBeCollapsed ? ERigVMPinDirection::Output : ERigVMPinDirection::Input;
+				CollapsedPin->Direction = bIsInput ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
 			}
 		}
 
@@ -5394,10 +5558,19 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 
 		AddNodePin(CollapseNode, CollapsedPin);
 
-		FPinState PinState = GetPinState(PinToCollapse);
+		FPinState PinState = GetPinState(PinForConfiguration);
 		ApplyPinState(CollapsedPin, PinState);
 
 		CollapsedPins.Add(PinToCollapse, CollapsedPin);
+	};
+
+	for (const FLinkCollapseInfo& InputLinkInfo : InputLinkInfos)
+	{
+		CreateExposedPins(InputLinkInfo, true);
+	}
+	for (const FLinkCollapseInfo& OutputLinkInfo : OutputLinkInfos)
+	{
+		CreateExposedPins(OutputLinkInfo, false);
 	}
 
 	Notify(ERigVMGraphNotifType::NodeAdded, CollapseNode);
@@ -5435,13 +5608,92 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 		}
 	}
 
+	auto RewireLinksForInfo = [CollapsedPins, EntryNode, ReturnNode](URigVMController* InController, const FLinkCollapseInfo& CollapseInfo, bool bIsInput, bool bIsInterior)
+	{
+		const URigVMPin* OriginalPin = CollapseInfo.Pin;
+		OriginalPin = CollapsedPins.FindChecked(OriginalPin);
+
+		if (bIsInterior)
+		{
+			if (bIsInput)
+			{
+				OriginalPin = EntryNode->FindPin(OriginalPin->GetSegmentPath(true));
+			}
+			else
+			{
+				OriginalPin = ReturnNode->FindPin(OriginalPin->GetSegmentPath(true));
+				if (OriginalPin == nullptr)
+				{
+					return;
+				}
+
+				URigVMPin* SourcePin = InController->GetGraph()->FindPin(CollapseInfo.Pin->GetPinPath());
+				if (SourcePin == nullptr)
+				{
+					return;
+				}
+
+				URigVMPin* TargetPin = const_cast<URigVMPin*>(OriginalPin);
+
+				if (!SourcePin->IsLinkedTo(TargetPin))
+				{
+					InController->AddLink(SourcePin, TargetPin, false);
+				}
+				return;
+			}
+		}
+		else if (bIsInput)
+		{
+			URigVMPin* SourcePin = const_cast<URigVMPin*>(CollapseInfo.Pin);
+			URigVMPin* TargetPin = const_cast<URigVMPin*>(OriginalPin);
+			if (!SourcePin->IsLinkedTo(TargetPin))
+			{
+				InController->AddLink(SourcePin, TargetPin, false);
+			}
+			return;
+		}
+
+		if (OriginalPin == nullptr)
+		{
+			return;
+		}
+
+		for (const FLinkCollapseInfoPin& LinkedPinInfo : CollapseInfo.LinkedPins)
+		{
+			const URigVMPin* Pin = OriginalPin;
+			if (!LinkedPinInfo.SegmentPath.IsEmpty())
+			{
+				Pin = Pin->FindSubPin(LinkedPinInfo.SegmentPath);
+				if (!Pin)
+				{
+					continue;
+				}
+			}
+				
+			const URigVMPin* LinkedPin = LinkedPinInfo.Pin;
+			if (bIsInterior)
+			{
+				LinkedPin = InController->GetGraph()->FindPin(LinkedPin->GetPinPath());
+				if (LinkedPin == nullptr)
+				{
+					continue;
+				}
+			}
+
+			URigVMPin* SourcePin = const_cast<URigVMPin*>(Pin);
+			URigVMPin* TargetPin = const_cast<URigVMPin*>(LinkedPin);
+			if (!SourcePin->IsLinkedTo(TargetPin))
+			{
+				InController->AddLink(SourcePin, TargetPin, false);
+			}
+		}
+	};
+
 	// create the new nodes within the collapse node
-	TArray<FName> ContainedNodeNames;
 	if(URigVMController* CollapseController = GetControllerForGraph(CollapseNode->GetContainedGraph()))
 	{
-		FString TextContent = ExportNodesToText(NodeNames);
-
-		ContainedNodeNames = CollapseController->ImportNodesFromText(TextContent, false);
+		const FString TextContent = ExportNodesToText(NodeNames);
+		const TArray<FName> ContainedNodeNames = CollapseController->ImportNodesFromText(TextContent, false);
 
 		// move the nodes to the right place
 		for (const FName& ContainedNodeName : ContainedNodeNames)
@@ -5455,105 +5707,23 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 			}
 		}
 
-		for (URigVMLink* LinkToRewire : LinksToRewire)
+		for (const FLinkCollapseInfo& InputLinkInfo : InputLinkInfos)
 		{
-			URigVMPin* SourcePin = LinkToRewire->GetSourcePin();
-			URigVMPin* TargetPin = LinkToRewire->GetTargetPin();
-
-			if (NodeToBeCollapsed(SourcePin->GetNode()))
-			{
-				// if the parent pin of this was collapsed
-				// it's possible that the child pin wasn't.
-				if (!CollapsedPins.Contains(SourcePin))
-				{
-					continue;
-				}
-
-				URigVMPin* CollapsedPin = CollapsedPins.FindChecked(SourcePin);
-				SourcePin = CollapseNode->ContainedGraph->FindPin(SourcePin->GetPinPath());
-				TargetPin = ReturnNode->FindPin(CollapsedPin->GetName());
-			}
-			else
-			{
-				URigVMPin* CollapsedPin = CollapsedPins.FindChecked(TargetPin);
-				SourcePin = EntryNode->FindPin(CollapsedPin->GetName());
-				TargetPin = CollapseNode->ContainedGraph->FindPin(TargetPin->GetPinPath());
-			}
-
-			if (SourcePin && TargetPin)
-			{
-				if (!SourcePin->IsLinkedTo(TargetPin))
-				{
-					CollapseController->AddLink(SourcePin, TargetPin, false);
-				}
-			}
+			RewireLinksForInfo(CollapseController, InputLinkInfo, true, true);
+		}
+		for (const FLinkCollapseInfo& OutputLinkInfo : OutputLinkInfos)
+		{
+			RewireLinksForInfo(CollapseController, OutputLinkInfo, false, true);
 		}
 	}
 
-	TArray<URigVMLink*> RewiredLinks;
-	for (URigVMLink* LinkToRewire : LinksToRewire)
+	for (const FLinkCollapseInfo& InputLinkInfo : InputLinkInfos)
 	{
-		if (RewiredLinks.Contains(LinkToRewire))
-		{
-			continue;
-		}
-
-		URigVMPin* SourcePin = LinkToRewire->GetSourcePin();
-		URigVMPin* TargetPin = LinkToRewire->GetTargetPin();
-
-		if (NodeToBeCollapsed(SourcePin->GetNode()))
-		{
-			FString SegmentPath;
-			URigVMPin* PinToCheck = SourcePin;
-
-			URigVMPin** CollapsedPinPtr = CollapsedPins.Find(PinToCheck);
-			while (CollapsedPinPtr == nullptr)
-			{
-				if (SegmentPath.IsEmpty())
-				{
-					SegmentPath = PinToCheck->GetName();
-				}
-				else
-				{
-					SegmentPath = URigVMPin::JoinPinPath(PinToCheck->GetName(), SegmentPath);
-				}
-
-				PinToCheck = PinToCheck->GetParentPin();
-				check(PinToCheck);
-
-				CollapsedPinPtr = CollapsedPins.Find(PinToCheck);
-			}
-
-			URigVMPin* CollapsedPin = *CollapsedPinPtr;
-			check(CollapsedPin);
-
-			if (!SegmentPath.IsEmpty())
-			{
-				CollapsedPin = CollapsedPin->FindSubPin(SegmentPath);
-				check(CollapsedPin);
-			}
-
-			TArray<URigVMLink*> TargetLinks = SourcePin->GetTargetLinks(false);
-			for (URigVMLink* TargetLink : TargetLinks)
-			{
-				TargetPin = TargetLink->GetTargetPin();
-				if (!CollapsedPin->IsLinkedTo(TargetPin))
-				{
-					AddLink(CollapsedPin, TargetPin, false);
-				}
-			}
-			RewiredLinks.Append(TargetLinks);
-		}
-		else
-		{
-			URigVMPin* CollapsedPin = CollapsedPins.FindChecked(TargetPin);
-			if (!SourcePin->IsLinkedTo(CollapsedPin))
-			{
-				AddLink(SourcePin, CollapsedPin, false);
-			}
-		}
-
-		RewiredLinks.Add(LinkToRewire);
+		RewireLinksForInfo(this, InputLinkInfo, true, false);
+	}
+	for (const FLinkCollapseInfo& OutputLinkInfo : OutputLinkInfos)
+	{
+		RewireLinksForInfo(this, OutputLinkInfo, false, false);
 	}
 
 	if (ReturnNode)
@@ -18071,7 +18241,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 	}
 }
 
-void URigVMController::ConfigurePinFromPin(URigVMPin* InOutPin, URigVMPin* InPin, bool bCopyDisplayName)
+void URigVMController::ConfigurePinFromPin(URigVMPin* InOutPin, const URigVMPin* InPin, bool bCopyDisplayName)
 {
 	// it is important we copy things that define the identity of the pin
 	// things that defines the state of the pin is copied during GetPinState()
@@ -19558,7 +19728,7 @@ TMap<FString, FString> URigVMController::GetRedirectedPinPaths(URigVMNode* InNod
 	return RedirectedPinPaths;
 }
 
-URigVMController::FPinState URigVMController::GetPinState(URigVMPin* InPin, bool bStoreWeakInjectionInfos) const
+URigVMController::FPinState URigVMController::GetPinState(const URigVMPin* InPin, bool bStoreWeakInjectionInfos) const
 {
 	FPinState State;
 	State.Direction = InPin->GetDirection();

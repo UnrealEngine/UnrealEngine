@@ -20,11 +20,61 @@
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "Widgets/SRigVMLogWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "IDetailDragDropHandler.h"
 
 #define UE_API RIGVMEDITOR_API
 
 class IDetailLayoutBuilder;
 class FRigVMGraphDetailCustomizationImpl;
+
+class FRigVMFunctionArgumentReorderDragDropOp : public FDecoratedDragDropOp
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FRigVMFunctionArgumentReorderDragDropOp, FDecoratedDragDropOp)
+
+	FRigVMFunctionArgumentReorderDragDropOp(const TWeakObjectPtr<URigVMPin>& InPinPtr);
+
+	/** Inits the tooltip, needs to be called after constructing */
+	void Init();
+
+	/** Update the drag tool tip indicating whether the current drop target is valid */
+	void SetValidTarget(bool IsValidTarget);
+
+	const URigVMPin* GetPin() const;
+
+private:
+	TWeakObjectPtr<URigVMPin> PinPtr;
+};
+
+class FRigVMFunctionArgumentReorderDragDropHandler : public IDetailDragDropHandler
+{
+public:
+	FRigVMFunctionArgumentReorderDragDropHandler(
+		const TWeakObjectPtr<URigVMPin>& InPinPtr,
+		const TWeakObjectPtr<URigVMGraph>& InGraphPtr,
+		const TWeakInterfacePtr<IRigVMClientHost>& InWeakRigVMClientHost
+	)
+		: PinPtr(InPinPtr)
+		, GraphPtr(InGraphPtr)
+		, WeakRigVMClientHost(InWeakRigVMClientHost)
+	{
+	}
+
+	virtual ~FRigVMFunctionArgumentReorderDragDropHandler() override
+	{
+	}
+
+	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override;
+	virtual bool AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const override;
+	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const override;
+
+	const URigVMPin* GetPin() const;
+
+private:
+	TWeakObjectPtr<URigVMPin> PinPtr;
+	TWeakObjectPtr<URigVMGraph> GraphPtr;
+	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
+};
 
 class FRigVMFunctionArgumentGroupLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentGroupLayout>
 {
@@ -91,14 +141,10 @@ private:
 	/** Determines if editing the pins on the node should be read only */
 	UE_API bool IsPinEditingReadOnly(bool bIsEditingPinType = false) const;
 
-	/** Determines if an argument can be moved up or down */
-	UE_API bool CanArgumentBeMoved(bool bMoveUp) const;
-
 	/** Callbacks for all the functionality for modifying arguments */
 	UE_API void OnRemoveClicked();
-	UE_API FReply OnArgMoveUp();
-	UE_API FReply OnArgMoveDown();
 
+	UE_API int32 OnGetArgumentIndex() const;
 	UE_API FText OnGetArgNameText() const;
 	UE_API FText OnGetArgToolTipText() const;
 	UE_API void OnArgNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);

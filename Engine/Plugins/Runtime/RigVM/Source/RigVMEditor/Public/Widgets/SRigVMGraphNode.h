@@ -7,6 +7,7 @@
 #include "SGraphNode.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/STableRow.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMBlueprint.h"
 #include "Overrides/SOverrideStatusWidget.h"
@@ -18,6 +19,55 @@ class STableViewBase;
 class SOverlay;
 class SGraphPin;
 class UEdGraphPin;
+
+class SRigVMGraphPinReorderHandle : public SCompoundWidget
+{
+public:
+
+	DECLARE_DELEGATE_RetVal_ThreeParams(int32, FCanReorderDelegate, int32 /* Source */, int32 /* Target */, EItemDropZone);
+	DECLARE_DELEGATE_ThreeParams(FReorderDelegate, int32 /* Source */, int32 /* Target */, EItemDropZone);
+	
+	SLATE_BEGIN_ARGS(SRigVMGraphPinReorderHandle)
+		: _bIsInput(true)
+		, _Width(50.f)
+		, _Height(24.f)
+		, _Index(INDEX_NONE)
+		, _LineExtension(0.f)
+	{}
+		SLATE_ARGUMENT(bool, bIsInput)
+		SLATE_ARGUMENT(float, Width)
+		SLATE_ARGUMENT(float, Height)
+		SLATE_ATTRIBUTE(int32, Index)
+		SLATE_ATTRIBUTE(float, LineExtension)
+		SLATE_ARGUMENT(TWeakObjectPtr<URigVMNode>, ModelNode)
+		SLATE_EVENT(FCanReorderDelegate, CanReorder)
+		SLATE_EVENT(FReorderDelegate, OnReorder)
+		SLATE_ARGUMENT(TWeakInterfacePtr<IRigVMClientHost>, WeakClientHost)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+private:
+
+	bool bIsInput = true;
+	TAttribute<int32> IndexAttribute;
+	TAttribute<float> LineExtension;
+	TWeakObjectPtr<URigVMNode> ModelNode;
+	FCanReorderDelegate CanReorderDelegate;
+	FReorderDelegate ReorderDelegate;
+	TOptional<EItemDropZone> DropZone;
+	TWeakInterfacePtr<IRigVMClientHost> WeakClientHost;
+
+	friend class SRigVMGraphNode;
+};
 
 class SRigVMGraphNode : public SGraphNode
 {
@@ -60,6 +110,7 @@ public:
 	UE_API virtual void UpdateGraphNode() override;
 	UE_API void UpdateStandardNode();
 	UE_API void UpdateCompactNode();
+	UE_API virtual TOptional<FSlateColor> GetPinTextColor(const SGraphPin* InGraphPin) const override;
 
 	UE_API void CreateAddPinButton();
 
@@ -105,6 +156,9 @@ protected:
 	UE_API ERigVMNodeDefaultValueOverrideState::Type GetPinDefaultValueOverrideState() const;
 	UE_API bool IsCategoryPin(const SGraphPin* InGraphPin) const;
 	UE_API EOverrideWidgetStatus::Type GetOverrideStatus() const;
+
+	int32 CanReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone);
+	void OnReorderExposedPin(int32 InPinIndexToReorder, int32 InTargetPinIndex, EItemDropZone InDropZone);
 
 	/** Cached widget title area */
 	TSharedPtr<SOverlay> TitleAreaWidget;
