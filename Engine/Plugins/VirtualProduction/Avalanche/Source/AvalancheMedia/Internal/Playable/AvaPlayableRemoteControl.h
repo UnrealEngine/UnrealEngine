@@ -55,9 +55,6 @@ namespace UE::AvaPlayableRemoteControl
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue);
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue, bool bInBehaviorsEnabled);
 
-	/** Retrieve the entity ids that are controlled by the given controller. */
-	AVALANCHEMEDIA_API bool GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds);
-
 	inline bool Failed(EAvaPlayableRemoteControlResult InResult)
 	{
 		// Negative result codes are failure.

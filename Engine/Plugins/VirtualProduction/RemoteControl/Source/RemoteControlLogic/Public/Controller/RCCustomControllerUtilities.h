@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "Containers/ContainersFwd.h"
 #include "StructUtils/PropertyBag.h"
 
+class URemoteControlPreset;
 class URCVirtualPropertyBase;
 class URCVirtualPropertyInContainer;
 
@@ -36,6 +39,10 @@ namespace UE::RCCustomControllers
 	 * Useful when creating a new controller.
 	 */
 	REMOTECONTROLLOGIC_API FName GetUniqueNameForController(const URCVirtualPropertyInContainer* InController);
+
+	REMOTECONTROLLOGIC_API bool GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds);
+
+	REMOTECONTROLLOGIC_API bool GetControllersOfEntity(const URemoteControlPreset* InRemoteControlPreset, const FGuid& InEntity, TSet<const URCVirtualPropertyBase*>& OutControllers);
 	
 	inline static FName CustomControllerNameKey = "CustomControllerTypeName";
 	inline static FName CustomControllerExecuteOnLoadNameKey = "CustomControllerExecuteOnLoad";

@@ -725,6 +725,8 @@ void URemoteControlPreset::PostLoad()
 	RemoveUnusedBindings();
 
 	PropertyIdRegistry->Initialize();
+
+	UpdateEntityUsage();
 }
 
 void URemoteControlPreset::PostDuplicate(bool bDuplicateForPIE)
@@ -916,7 +918,7 @@ URCVirtualPropertyInContainer* URemoteControlPreset::AddController(TSubclassOf<U
 	return NewController;
 }
 
-bool URemoteControlPreset::HasController(URCVirtualPropertyBase* InController) const
+bool URemoteControlPreset::HasController(const URCVirtualPropertyBase* InController) const
 {
 	if (!ensure(ControllerContainer))
 	{
@@ -2826,6 +2828,46 @@ void URemoteControlPreset::FRCPropertyWatcher::SetLastFrameValue(const FRCFieldR
 	LastFrameValue.SetNumUninitialized(ResolvedData.Field->GetSize());
 	ResolvedData.Field->InitializeValue(LastFrameValue.GetData());
 	ResolvedData.Field->CopyCompleteValue(LastFrameValue.GetData(), NewValueAddress);
+}
+
+void URemoteControlPreset::UpdateEntityUsage()
+{
+	TMap<FGuid, TSet<UObject*>> EntityToBehavior;
+
+	if (ControllerContainer)
+	{
+		for (URCVirtualPropertyBase* VirtualProperty : ControllerContainer->VirtualProperties)
+		{
+			VirtualProperty->UpdateEntityUsage(this, EntityToBehavior);
+		}
+	}
+
+	BoundEntityIds.Empty(EntityToBehavior.Num());
+
+	for (const TPair<FGuid, TSet<UObject*>>& EntityPair : EntityToBehavior)
+	{
+		BoundEntityIds.Add(EntityPair.Key, EntityPair.Value.Num());
+	}
+}
+
+bool URemoteControlPreset::IsEntityBound(const FGuid& InEntityGuid) const
+{
+	if (InEntityGuid.IsValid())
+	{
+		return BoundEntityIds.FindRef(InEntityGuid) > 0;
+	}
+
+	return false;
+}
+
+int32 URemoteControlPreset::GetEntityBoundCount(const FGuid& InEntityGuid) const
+{
+	if (InEntityGuid.IsValid())
+	{
+		return BoundEntityIds.FindRef(InEntityGuid);
+	}
+
+	return 0;
 }
 
 #undef LOCTEXT_NAMESPACE /* RemoteControlPreset */ 

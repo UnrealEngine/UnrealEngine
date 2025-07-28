@@ -36,6 +36,8 @@ public:
 	 */
 	virtual void UpdateEntityIds(const TMap<FGuid, FGuid>& InEntityIdMap);
 
+	virtual void UpdateEntityUsage(const URCBehaviour* InBehavior, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const;
+
 public:
 	/** Exposed Property or Function field Id*/
 	UPROPERTY()

@@ -2,6 +2,8 @@
  
 #pragma once
 
+#include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Object.h"
  
@@ -350,6 +352,8 @@ public:
 
 	/** Updates the display index of the virtual property (transaction aware) */
 	void SetDisplayIndex(const int32 InDisplayIndex);
+
+	virtual void UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const {}
 
 public:
 	/** Unique property name */

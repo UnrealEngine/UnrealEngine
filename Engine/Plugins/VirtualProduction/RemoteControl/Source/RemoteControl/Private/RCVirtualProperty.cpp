@@ -2,6 +2,7 @@
 
 #include "RCVirtualProperty.h"
 
+#include "Containers/Set.h"
 #include "IStructDeserializerBackend.h"
 #include "RCVirtualPropertyContainer.h"
 #include "RemoteControlPreset.h"

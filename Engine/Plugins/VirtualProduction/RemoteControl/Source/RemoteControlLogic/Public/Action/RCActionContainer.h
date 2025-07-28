@@ -98,6 +98,8 @@ public:
 	/** Call the given function on all actions of the container. */
 	void ForEachAction(TFunctionRef<void(URCAction*)> InActionFunction, bool bInRecursive);
 
+	void UpdateEntityUsage(const URCBehaviour* InBehavior, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const;
+
 private:
 	/** Add remote control property action  */
 	URCPropertyAction* AddPropertyAction(const TSharedRef<const FRemoteControlProperty> InRemoteControlProperty);

@@ -45,7 +45,7 @@ public:
 	virtual int32 RemoveBehaviour(const FGuid InBehaviourId);
 
 	/** Returns true if the behaviour exist in this controller. */
-	bool HasBehaviour(URCBehaviour* InBehaviour) const;
+	bool HasBehavior(const URCBehaviour* InBehavior) const;
 
 	/** Removes all behaviours. */
 	virtual void EmptyBehaviours();
@@ -64,6 +64,10 @@ public:
 
 	/** Delegate that notifies changes to the list of behaviours*/
 	FOnBehaviourListModified OnBehaviourListModified;
+
+	//~ Begin URCVirtualPropertyBase
+	virtual void UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const override;
+	//~ End URCVirtualPropertyBase
 
 public:
 	/** Set of the behaviours */

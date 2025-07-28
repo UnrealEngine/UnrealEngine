@@ -346,6 +346,8 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		TSharedPtr<FAvaPlayableRemoteControlPresetInfo> RCPInfo =
 			IAvaPlayableRemoteControlPresetInfoCache::Get().GetRemoteControlPresetInfo(GetSourceAssetPath(), RemoteControlPreset);
 		
+		using namespace UE::RCCustomControllers;
+
 		TArray<URCVirtualPropertyBase*> Controllers = RemoteControlPreset->GetControllers();
 		for (URCVirtualPropertyBase* Controller : Controllers)
 		{
@@ -363,8 +365,6 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 			
 			if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
 			{
-				using namespace UE::RCCustomControllers;
-				
 				const bool bBehaviorsEnabled =
 					// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
 					(bExecuteSpecialControllerBehavior && GetCustomControllerTypeName(Controller) == CustomTextureControllerName)

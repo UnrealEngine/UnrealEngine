@@ -775,7 +775,7 @@ public:
 	URCVirtualPropertyInContainer* AddController(TSubclassOf<URCVirtualPropertyInContainer> InPropertyClass, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr, const FName InPropertyName = NAME_None);
 
 	/** Returns true if the preset contains this controller. */
-	bool HasController(URCVirtualPropertyBase* InController) const;
+	bool HasController(const URCVirtualPropertyBase* InController) const;
 
 	/** Removes a given Virtual Property (by Name) from the Remote Control preset */
 	bool RemoveController(const FName& InPropertyName);
@@ -912,6 +912,21 @@ public:
 
 	/** Returns how this preset modifies properties when changed by protocols */
 	ERCModifyOperationFlags GetModifyOperationFlagsForProtocols() const { return ModifyOperationFlagsForProtocols; }
+
+	/** Updates the usage of entities by controllers. Specifically the number of controlling behaviors. */
+	void UpdateEntityUsage();
+
+	/** Returns a map of the number of times exposed entities are used by behaviors. */
+	const TMap<FGuid, int32>& GetEntityUsage() const
+	{
+		return BoundEntityIds;
+	}
+
+	/** Returns true if an entity is bound to a controller/behavior. */
+	bool IsEntityBound(const FGuid& InEntityGuid) const;
+
+	/** Returns the number of behaviors an entity is bound to. */
+	int32 GetEntityBoundCount(const FGuid& InEntityGuid) const;
 
 private:
 
@@ -1050,6 +1065,9 @@ private:
 
 	/** Used for OnObjectPropertyChanged to avoid being called by itself. */
 	bool bReentryGuard = false;
+
+	/** Transient list of the currently bound entity ids and the number of times they are bound. */
+	TMap<FGuid, int32> BoundEntityIds;
 
 	/** Holds manager that handles rebinding unbound entities upon load or map change. */
 	TPimplPtr<FRemoteControlPresetRebindingManager> RebindingManager;

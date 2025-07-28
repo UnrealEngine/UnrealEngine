@@ -2,6 +2,7 @@
 
 #include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 
+#include "Controller/RCCustomControllerUtilities.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
 #include "RCVirtualProperty.h"
@@ -29,7 +30,7 @@ void FAvaPlayableRemoteControlPresetInfo::Refresh(const URemoteControlPreset* In
 			
 			TmpControlledEntities.Reset();
 			
-			if (!UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(InRemoteControlPreset, Controller, TmpControlledEntities))
+			if (!UE::RCCustomControllers::GetEntitiesControlledByController(InRemoteControlPreset, Controller, TmpControlledEntities))
 			{
 				UE_LOG(LogAvaPlayableRemoteControl, Warning, TEXT("Failed to get controlled entities for controller \"%s\" (id:%s)."),
 					*Controller->DisplayName.ToString(), *Controller->Id.ToString());

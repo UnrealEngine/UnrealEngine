@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAvaRundownPageRemoteControlProps.h"
+#include "Controller/RCCustomControllerUtilities.h"
 #include "Item/AvaRundownRCFieldItem.h"
 #include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
@@ -494,7 +495,7 @@ void SAvaRundownPageRemoteControlProps::OnRemoteControlControllerModified(URemot
 	TSet<FGuid> EntityIds;
 	for (const FGuid& ControllerId : InModifiedControllerIds)
 	{
-		UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(InPreset, InPreset->GetController(ControllerId), EntityIds);
+		UE::RCCustomControllers::GetEntitiesControlledByController(InPreset, InPreset->GetController(ControllerId), EntityIds);
 	}
 
 	// If a controller changed, we need to propagate the refresh of the field's widgets.

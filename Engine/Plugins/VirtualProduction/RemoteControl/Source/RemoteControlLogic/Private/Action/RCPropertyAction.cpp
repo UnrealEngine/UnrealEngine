@@ -40,6 +40,23 @@ void URCAction::UpdateEntityIds(const TMap<FGuid, FGuid>& InEntityIdMap)
 	}
 }
 
+void URCAction::UpdateEntityUsage(const URCBehaviour* InBehavior, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const
+{
+	URCBehaviour* Behavior = GetParentBehaviour();
+
+	if (!Behavior || Behavior != InBehavior || !InBehavior->HasAction(this))
+	{
+		return;
+	}
+
+	if (!ExposedFieldId.IsValid())
+	{
+		return;
+	}
+
+	InEntityToBehavior.FindOrAdd(ExposedFieldId).Add(Behavior);
+}
+
 void URCAction::NotifyActionValueChanged()
 {
 	if (URCBehaviour* Behaviour = GetParentBehaviour())

@@ -942,7 +942,7 @@ TSharedRef<SWidget> SRCPanelExposedField::CreateInUseWidget()
 				{
 					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
 					{
-						if (This->GetFieldInUseCount() > 1)
+						if (This->GetBoundCount() > 1)
 						{
 							return FAppStyle::Get().GetBrush("Icons.WarningWithColor");
 						}
@@ -956,9 +956,9 @@ TSharedRef<SWidget> SRCPanelExposedField::CreateInUseWidget()
 				{
 					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
 					{
-						if (This->GetFieldInUseCount() > 1)
+						if (This->GetBoundCount() > 1)
 						{
-							return LOCTEXT("PropertyBoundMultiple", "WARNING: Property is bound to multiple behaviours!");
+							return LOCTEXT("PropertyBoundMultiple", "WARNING: Property is bound to multiple behaviors!");
 						}
 					}
 
@@ -970,7 +970,7 @@ TSharedRef<SWidget> SRCPanelExposedField::CreateInUseWidget()
 				{
 					if (TSharedPtr<SRCPanelExposedField> This = StaticCastSharedPtr<SRCPanelExposedField>(ThisWeak.Pin()))
 					{
-						if (This->GetFieldInUseCount() > 0)
+						if (This->GetBoundCount() > 0)
 						{
 							return EVisibility::Visible;
 						}
@@ -982,6 +982,24 @@ TSharedRef<SWidget> SRCPanelExposedField::CreateInUseWidget()
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+int32 SRCPanelExposedField::GetBoundCount() const
+{
+	if (TSharedPtr<FRemoteControlField> Field = WeakField.Pin())
+	{
+		if (URemoteControlPreset* NodePreset = Field->GetOwner())
+		{
+			const FGuid Id = Field->GetId();
+
+			if (Id.IsValid())
+			{
+				return NodePreset->GetEntityBoundCount(Id);
+			}
+		}
+	}
+
+	return 0;
 }
 
 void SRCPanelFieldChildNode::Construct(const FArguments& InArgs, const TSharedRef<IDetailTreeNode>& InNode, FRCColumnSizeData InColumnSizeData)

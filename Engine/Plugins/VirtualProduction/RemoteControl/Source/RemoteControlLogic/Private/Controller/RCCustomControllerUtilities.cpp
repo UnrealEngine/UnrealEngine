@@ -1,8 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Controller/RCCustomControllerUtilities.h"
+#include "Action/RCAction.h"
+#include "Action/RCPropertyIdAction.h"
+#include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
+#include "Behaviour/RCBehaviour.h"
+#include "Controller/RCController.h"
 #include "RCVirtualProperty.h"
 #include "RCVirtualPropertyContainer.h"
+#include "RemoteControlPreset.h"
+#include "RemoteControlPropertyIdRegistry.h"
 
 namespace UE::RCCustomControllers
 {
@@ -82,4 +89,147 @@ FName UE::RCCustomControllers::GetUniqueNameForController(const URCVirtualProper
 
 	// Worst case - we return the plain type name.
 	return FName(CustomTypeName);
+}
+
+bool UE::RCCustomControllers::GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds)
+{
+	if (!InRemoteControlPreset)
+	{
+		return false;
+	}
+
+	const URCController* Controller = Cast<URCController>(InVirtualProperty);
+
+	if (!IsValid(Controller))
+	{
+		return false;
+	}
+
+	for (const URCBehaviour* Behavior : Controller->Behaviours)
+	{
+		if (!Behavior)
+		{
+			continue;
+		}
+
+		// Special case: SetAssetByPath behaviors have an extra 'TargetEntity' that these behaviors control outside of RC Actions.
+		if (const URCSetAssetByPathBehaviour* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
+		{
+			OutEntityIds.Add(SetAssetByPathBehavior->GetTargetEntityId());
+		}
+
+		for (const URCAction* Action : Behavior->ActionContainer->GetActions())
+		{
+			if (!Action)
+			{
+				continue;
+			}
+
+			if (const URCPropertyIdAction* IdentityAction = Cast<URCPropertyIdAction>(Action))
+			{
+				if (const URemoteControlPropertyIdRegistry* IdentityRegistry = InRemoteControlPreset->GetPropertyIdRegistry())
+				{
+					OutEntityIds.Append(IdentityRegistry->GetEntityIdsForPropertyId(IdentityAction->PropertyId));
+
+					// Explicit support for Sub-PropertyId
+					for (const TPair<FPropertyIdContainerKey, TObjectPtr<URCVirtualPropertySelfContainer>>& PropertyContainer : IdentityAction->PropertySelfContainer)
+					{
+						OutEntityIds.Append(IdentityRegistry->GetEntityIdsForPropertyId(PropertyContainer.Key.PropertyId));
+					}
+				}
+			}
+			else
+			{
+				OutEntityIds.Add(Action->ExposedFieldId);
+			}
+		}
+	}
+	return true;
+}
+
+bool UE::RCCustomControllers::GetControllersOfEntity(const URemoteControlPreset* InRemoteControlPreset, const FGuid& InEntity, TSet<const URCVirtualPropertyBase*>& OutControllers)
+{
+	if (!InRemoteControlPreset)
+	{
+		return false;
+	}
+
+	if (URCVirtualPropertyContainerBase* ControllerContainer = InRemoteControlPreset->GetControllerContainer())
+	{
+		for (const URCVirtualPropertyBase* VirtualProperty : ControllerContainer->VirtualProperties)
+		{
+			if (const URCController* Controller = Cast<URCController>(VirtualProperty))
+			{
+				bool bFoundEntity = false;
+
+				for (const URCBehaviour* Behavior : Controller->Behaviours)
+				{
+					if (!Behavior)
+					{
+						continue;
+					}
+
+					// Special case: SetAssetByPath behaviors have an extra 'TargetEntity' that these behaviors control outside of RC Actions.
+					if (const URCSetAssetByPathBehaviour* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
+					{
+						if (SetAssetByPathBehavior->GetTargetEntityId() == InEntity)
+						{
+							bFoundEntity = true;
+							break;
+						}
+					}
+
+					if (!bFoundEntity)
+					{
+						for (const URCAction* Action : Behavior->ActionContainer->GetActions())
+						{
+							if (!Action)
+							{
+								continue;
+							}
+
+							if (const URCPropertyIdAction* IdentityAction = Cast<URCPropertyIdAction>(Action))
+							{
+								if (const URemoteControlPropertyIdRegistry* IdentityRegistry = InRemoteControlPreset->GetPropertyIdRegistry())
+								{
+									if (IdentityRegistry->GetEntityIdsForPropertyId(IdentityAction->PropertyId).Contains(InEntity))
+									{
+										bFoundEntity = true;
+										break;
+									}
+
+									// Explicit support for Sub-PropertyId
+									for (const TPair<FPropertyIdContainerKey, TObjectPtr<URCVirtualPropertySelfContainer>>& PropertyContainer : IdentityAction->PropertySelfContainer)
+									{
+										if (IdentityRegistry->GetEntityIdsForPropertyId(PropertyContainer.Key.PropertyId).Contains(InEntity))
+										{
+											bFoundEntity = true;
+											break;
+										}
+									}
+								}
+							}
+							else if (Action->ExposedFieldId == InEntity)
+							{
+								bFoundEntity = true;
+								break;
+							}
+						}
+					}
+
+					if (bFoundEntity)
+					{
+						break;
+					}
+				}
+
+				if (bFoundEntity)
+				{
+					OutControllers.Add(Controller);
+				}
+			}
+		}
+	}
+
+	return true;
 }

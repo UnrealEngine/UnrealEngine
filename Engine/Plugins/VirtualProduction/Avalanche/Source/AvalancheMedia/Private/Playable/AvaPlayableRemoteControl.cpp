@@ -326,54 +326,6 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfControll
 	return SetValueOfController(InController, InValue);
 }
 
-bool UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds)
-{
-	const URCController* Controller = Cast<URCController>(InVirtualProperty);
-	if (!IsValid(Controller))
-	{
-		return false;
-	}
-
-	for (const URCBehaviour* Behavior : Controller->Behaviours)
-	{
-		if (!Behavior)
-		{
-			continue;
-		}
-
-		// Special case: SetAssetByPath behaviors have an extra 'TargetEntity' that these behaviors control outside of RC Actions.
-		if (const URCSetAssetByPathBehaviour* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
-		{
-			OutEntityIds.Add(SetAssetByPathBehavior->GetTargetEntityId());
-		}
-
-		for (const URCAction* Action : Behavior->ActionContainer->GetActions())
-		{
-			if (Action)
-			{
-				if (const URCPropertyIdAction* IdentityAction = Cast<URCPropertyIdAction>(Action))
-				{
-					if (const URemoteControlPropertyIdRegistry* IdentityRegistry = InRemoteControlPreset->GetPropertyIdRegistry())
-					{
-						OutEntityIds.Append(IdentityRegistry->GetEntityIdsForPropertyId(IdentityAction->PropertyId));
-
-						// Explicit support for Sub-PropertyId
-						for (const TPair<FPropertyIdContainerKey, TObjectPtr<URCVirtualPropertySelfContainer>>& PropertyContainer : IdentityAction->PropertySelfContainer)
-						{
-							OutEntityIds.Append(IdentityRegistry->GetEntityIdsForPropertyId(PropertyContainer.Key.PropertyId));
-						}
-					}
-				}
-				else
-				{
-					OutEntityIds.Add(Action->ExposedFieldId);
-				}
-			}
-		}
-	}
-	return true;
-}
-
 FString UE::AvaPlayableRemoteControl::EnumToString(EAvaPlayableRemoteControlResult InValue)
 {
 	return StaticEnum<EAvaPlayableRemoteControlResult>()->GetNameStringByValue(static_cast<int64>(InValue));

@@ -100,9 +100,9 @@ int32 URCController::RemoveBehaviour(const FGuid InBehaviourId)
 	return RemovedCount;
 }
 
-bool URCController::HasBehaviour(URCBehaviour* InBehaviour) const
+bool URCController::HasBehavior(const URCBehaviour* InBehavior) const
 {
-	return InBehaviour && Behaviours.Contains(InBehaviour);
+	return InBehavior && Behaviours.Contains(InBehavior);
 }
 
 void URCController::EmptyBehaviours()
@@ -149,6 +149,21 @@ URCBehaviour* URCController::DuplicateBehaviour(URCController* InController, URC
 	InController->Behaviours.Add(NewBehaviour);
 
 	return NewBehaviour;
+}
+
+void URCController::UpdateEntityUsage(const URemoteControlPreset* InPreset, TMap<FGuid, TSet<UObject*>>& InEntityToBehavior) const
+{
+	URemoteControlPreset* Preset = PresetWeakPtr.Get();
+
+	if (!Preset || Preset != InPreset || !Preset->HasController(this))
+	{
+		return;
+	}
+
+	for (URCBehaviour* Behaviour : Behaviours)
+	{
+		Behaviour->UpdateEntityUsage(this, InEntityToBehavior);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE /* RCController */ 

@@ -3,6 +3,7 @@
 #include "AvaRundownPageControllerContextMenu.h"
 #include "AvaRundownRCControllerItem.h"
 #include "Controller/RCController.h"
+#include "Controller/RCCustomControllerUtilities.h"
 #include "IAvaMediaEditorModule.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Rundown/AvaRundownCommands.h"
@@ -216,7 +217,7 @@ void FAvaRundownPageControllerContextMenu::ResetValuesToDefaults(const bool bInU
 							if (const URemoteControlPreset* Preset = Controller->PresetWeakPtr.Get())
 							{
 								TSet<FGuid> EntityIds;
-								GetEntitiesControlledByController(Preset, Controller, EntityIds);
+								UE::RCCustomControllers::GetEntitiesControlledByController(Preset, Controller, EntityIds);
 								SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(Preset, EntityIds, Rundown, CurrentContext->GetRundownPageId());
 							}
 						}

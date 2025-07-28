@@ -193,7 +193,7 @@ URCVirtualPropertyInContainer* URCVirtualPropertyContainerBase::DuplicateVirtual
 	return nullptr;
 }
 
-bool URCVirtualPropertyContainerBase::HasVirtualProperty(URCVirtualPropertyBase* InVirtualProperty) const
+bool URCVirtualPropertyContainerBase::HasVirtualProperty(const URCVirtualPropertyBase* InVirtualProperty) const
 {
 	return InVirtualProperty && VirtualProperties.Contains(InVirtualProperty);
 }

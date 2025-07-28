@@ -117,16 +117,6 @@ struct SRCPanelTreeNode : public SCompoundWidget, public IHasProtocolExtensibili
 	/** Executed when the PropertyId of the node is changed. */
 	FOnPropertyIdRenamed& OnPropertyIdRenamed() { return OnPropertyIdRenamedDelegate; }
 
-	int32 GetFieldInUseCount() const
-	{ 
-		return FieldUseCount;
-	}
-
-	void SetFieldInUseCount(int32 InUseCount)
-	{ 
-		FieldUseCount = InUseCount;
-	}
-
 protected:
 	struct FMakeNodeWidgetArgs
 	{
@@ -164,9 +154,6 @@ public:
 protected:
 	/** Holds the row's columns' width. */
 	FRCColumnSizeData ColumnSizeData;
-
-	/** If true, an action is bound to this node's entity. */
-	int32 FieldUseCount = 0;
 
 private:
 
