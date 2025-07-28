@@ -2147,6 +2147,8 @@ namespace PerfSummaries
 			{
 				scriptLines.Add( GetRowColumnJsData() );
 			}
+			scriptLines.Add($"SummaryTableIsTransposed={(bTranspose ? "true" : "false")};");
+
 
 			if (bScrollableTable)
 			{
@@ -2320,7 +2322,7 @@ namespace PerfSummaries
 					SummaryTableColumn column = columns[i];
 					if (column.isVisible)
 					{
-						headerRow.AddCell(column.GetDisplayName(hideStatPrefix, bAddStatNameSpacing, bGreyOutStatPrefixes), String.Join(" ", column.GetHeaderAttributes()), $"col_{i}");
+						headerRow.AddCell(column.GetDisplayName(hideStatPrefix, bAddStatNameSpacing, bGreyOutStatPrefixes), String.Join(" ", column.GetHeaderAttributes()));
 					}
 				}
 
@@ -2356,7 +2358,7 @@ namespace PerfSummaries
 						{
 							cellText = column.aggregateType == ColumnAggregateType.Max ? "<i>newest</i>" : "<i>oldest</i>";
 						}
-						headerRow.AddCell(cellText, "", $"col_{i}");
+						headerRow.AddCell(cellText, "");
 						aggregateColumnCount++;
 
 						// Update the top row if this is the last column of an aggregate (ie max)
@@ -2368,7 +2370,7 @@ namespace PerfSummaries
 								attributes = $"colspan='{aggregateColumnCount}' ";
 							}
 							attributes += String.Join(" ", column.GetHeaderAttributes());
-							topHeaderRow.AddCell(statName + suffix, attributes, $"topCol_{i}");
+							topHeaderRow.AddCell(statName + suffix, attributes);
 							aggregateColumnCount = 0;
 						}
 
@@ -2395,7 +2397,7 @@ namespace PerfSummaries
 					SummaryTableColumn column = columns[i];
 					if (column.isVisible)
 					{
-						headerRow.AddCell(column.GetDisplayName(hideStatPrefix, bAddStatNameSpacing, bGreyOutStatPrefixes), String.Join(" ", column.GetHeaderAttributes()), $"col_{i}");
+						headerRow.AddCell(column.GetDisplayName(hideStatPrefix, bAddStatNameSpacing, bGreyOutStatPrefixes), String.Join(" ", column.GetHeaderAttributes()));
 					}
 				}
 			}
@@ -2587,6 +2589,7 @@ namespace PerfSummaries
 				}
 			}
 
+			// Transpose the table if requested
 			if (bTranspose)
 			{
 				htmlTable = htmlTable.Transpose();
@@ -2594,6 +2597,24 @@ namespace PerfSummaries
 
 				// Add a section boundary where the stats start
 				htmlTable.rows[htmlTable.numHeaderRows + firstStatColumnIndex - 1].attributes = " class='sectionStartLevel2'";
+			}
+
+			// Assign IDs to rows and columns
+			for (int i = 0; i < htmlTable.rows.Count; i++)
+			{
+				HtmlTable.Row row = htmlTable.rows[i];
+				if (i < htmlTable.numHeaderRows)
+				{
+					row.id = $"headerRow_{i}";
+					for (int j=0; j<row.cells.Count; j++)
+					{
+						row.cells[j].id = (i == htmlTable.numHeaderRows - 1) ? $"col_{j}" : $"topCol_{j}";
+					}
+				}
+				else
+				{
+					row.id = $"row_{i - htmlTable.numHeaderRows}";
+				}
 			}
 
 			// Apply final formatting
@@ -2614,20 +2635,6 @@ namespace PerfSummaries
 							cell.attributes += " " + stripeColors[rowIndex % 2];
 						}
 					}
-				}
-			}
-
-			// Assign an ID to rows containing data
-			for (int i = 0; i < htmlTable.rows.Count; i++)
-			{
-				HtmlTable.Row row = htmlTable.rows[i];
-				if (i < htmlTable.numHeaderRows)
-				{
-					row.id = $"headerRow_{i}";
-				}
-				else
-				{
-					row.id = $"row_{i - htmlTable.numHeaderRows}";
 				}
 			}
 
