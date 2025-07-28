@@ -321,11 +321,38 @@ void SRCActionPanel::CreateActionPanelWidgets()
 			];
 	}
 
+	// Add all selected button
+	if (!SelectSourceButton.IsValid())
+	{
+		bIsAnyToolbarItemCreated = true;
+
+		SelectSourceButton = SNew(SButton)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Select Action Property Source")))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ForegroundColor(FSlateColor::UseForeground())
+			.ButtonStyle(&RCPanelStyle->FlatButtonStyle)
+			.ToolTipText(LOCTEXT("RCSelectSourceToolTip", "Select the source of the property this action is bound to."))
+			.OnClicked(this, &SRCActionPanel::OnSelectSource)
+			.Visibility(this, &SRCActionPanel::HandleSelectSourceVisibility)
+			[
+				SNew(SBox)
+				.WidthOverride(RCPanelStyle->IconSize.X)
+				.HeightOverride(RCPanelStyle->IconSize.Y)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::GetBrush("Icons.SelectInViewport"))
+				]
+			];
+	}
+
 	// Adding header toolbar items
 	if (bIsAnyToolbarItemCreated)
 	{
 		ActionDockPanel->ClearHeaderToolbarItems();
 		ActionDockPanel->AddHeaderToolbarItem(EToolbar::Left, AddNewActionButton.ToSharedRef());
+		ActionDockPanel->AddHeaderToolbarItem(EToolbar::Right, SelectSourceButton.ToSharedRef());
 		ActionDockPanel->AddHeaderToolbarItem(EToolbar::Right, AddAllSelectedActionsButton.ToSharedRef());
 		ActionDockPanel->AddHeaderToolbarItem(EToolbar::Right, AddAllActionsButton.ToSharedRef());
 	}
@@ -605,6 +632,16 @@ FReply SRCActionPanel::OnAddAllSelectedFields()
 				}
 			}
 		}
+	}
+
+	return FReply::Handled();
+}
+
+FReply SRCActionPanel::OnSelectSource()
+{
+	if (ActionPanelList.IsValid())
+	{
+		ActionPanelList->SelectSource_Execute();
 	}
 
 	return FReply::Handled();
@@ -927,6 +964,19 @@ EVisibility SRCActionPanel::HandleAddAllButtonVisibility() const
 	}
 
 	return EVisibility::Collapsed;
+}
+
+EVisibility SRCActionPanel::HandleSelectSourceVisibility() const
+{
+	if (ActionPanelList.IsValid())
+	{
+		if (ActionPanelList->NumSelectedLogicItems() > 0)
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Hidden;
 }
 
 #undef LOCTEXT_NAMESPACE

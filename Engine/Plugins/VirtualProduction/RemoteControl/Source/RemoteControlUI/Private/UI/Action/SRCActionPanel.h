@@ -105,6 +105,9 @@ private:
 	/** Determines the visibility Add All Button. */
 	EVisibility HandleAddAllButtonVisibility() const;
 
+	/** Determines the visibility Select Source Button. */
+	EVisibility HandleSelectSourceVisibility() const;
+
 	/** 
 	* Behaviour selection change listener.
 	* Updates the list of actions from newly selected Behaviour
@@ -147,6 +150,9 @@ private:
 	/** Handles click event for Add All Selected button; Adds all selected actions for the active Remote Control Preset*/
 	FReply OnAddAllSelectedFields();
 
+	/** Handles click event for Select Source button; Selects the actor/component in the scene whose properties are bound in this action*/
+	FReply OnSelectSource();
+
 private:
 	/** Helper widget for behavior details. */
 	static TSharedRef<SBox> GetNoneSelectedWidget();
@@ -181,6 +187,9 @@ private:
 
 	/** Add all selected actions button */
 	TSharedPtr<SWidget> AddAllSelectedActionsButton;
+
+	/** Select source for action button */
+	TSharedPtr<SWidget> SelectSourceButton;
 
 	/** Action Major Panel */
 	TSharedPtr<SRCMajorPanel> ActionsPanel;

@@ -65,6 +65,8 @@ public:
 	{
 		return RemoteControlPanelWeakPtr.Pin();
 	}
+	
+	virtual void SelectSource_Execute() {}
 
 private:
 

@@ -279,6 +279,30 @@ public:
 		}
 	}
 
+	void SelectSource_Execute() override
+	{
+		TArray<TSharedPtr<ActionType>> SelectedItems = ListView->GetSelectedItems();
+		TArray<UObject*> ObjectsToSelect;
+
+		for (const TSharedPtr<ActionType>& SelectedAction : SelectedItems)
+		{
+			if (SelectedAction.IsValid())
+			{
+				if (URCAction* Action = SelectedAction->GetAction())
+				{
+					if (URemoteControlPreset* Preset = Action->PresetWeakPtr.Get())
+					{
+						if (TSharedPtr<FRemoteControlEntity> Entity = Preset->GetExposedEntity(Action->ExposedFieldId).Pin())
+						{
+							FRemoteControlUIModule::Get().SelectSource(Entity);
+							return;
+						}
+					}
+				}
+			}
+		}
+	}
+
 private:
 
 	/** OnGenerateRow delegate for the Actions List View */
@@ -595,30 +619,6 @@ private:
 		}
 
 		SelectedActionItem = InItem;
-	}
-
-	void SelectSource_Execute()
-	{
-		TArray<TSharedPtr<ActionType>> SelectedItems = ListView->GetSelectedItems();
-		TArray<UObject*> ObjectsToSelect;
-
-		for (const TSharedPtr<ActionType>& SelectedAction : SelectedItems)
-		{
-			if (SelectedAction.IsValid())
-			{
-				if (URCAction* Action = SelectedAction->GetAction())
-				{
-					if (URemoteControlPreset* Preset = Action->PresetWeakPtr.Get())
-					{
-						if (TSharedPtr<FRemoteControlEntity> Entity = Preset->GetExposedEntity(Action->ExposedFieldId).Pin())
-						{
-							FRemoteControlUIModule::Get().SelectSource(Entity);
-							return;
-						}
-					}
-				}
-			}
-		}
 	}
 
 	void UpdateEntityUsage()
