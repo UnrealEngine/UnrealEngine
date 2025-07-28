@@ -146,12 +146,15 @@ public:
 
 	virtual void ConnectEditorData() override
 	{
-		for ( UPanelSlot* PanelSlot : Slots )
+		for (UPanelSlot* PanelSlot : Slots)
 		{
-			PanelSlot->Parent = this;
-			if ( PanelSlot->Content )
+			if (PanelSlot)
 			{
-				PanelSlot->Content->Slot = PanelSlot;
+				PanelSlot->Parent = this;
+				if (PanelSlot->Content)
+				{
+					PanelSlot->Content->Slot = PanelSlot;
+				}
 			}
 		}
 	}
