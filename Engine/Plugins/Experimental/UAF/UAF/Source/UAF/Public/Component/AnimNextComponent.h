@@ -198,6 +198,7 @@ private:
 
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend struct FAssetBlueprintTests;
 	friend class UAnimNextComponentWorldSubsystem;
 	friend class UE::UAF::Editor::FAssetWizard;
 
