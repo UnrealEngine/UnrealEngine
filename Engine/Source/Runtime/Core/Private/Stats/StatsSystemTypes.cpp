@@ -1290,8 +1290,6 @@ void FThreadStats::ExplicitFlush(bool DiscardCallstack)
 
 void FThreadStats::StartThread()
 {
-	AutoRTFM::UnreachableIfClosed("TODO: Can remove if `FEngineLoop` is marked `AUTORTFM_DISABLE`!");
-
 	FThreadStats::FrameDataIsIncomplete(); // make this non-zero
 	check(IsInGameThread());
 	check(!IsThreadingReady());

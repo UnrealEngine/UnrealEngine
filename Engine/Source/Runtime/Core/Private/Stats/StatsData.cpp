@@ -1715,12 +1715,8 @@ FName FStatsThreadState::GetStatThreadName( const FStatPacket& Packet ) const
 
 			static const FName NAME_UnknownThread = TEXT( "UnknownThread" );
 			NewThreadName = FName( *FStatsUtils::BuildUniqueThreadName( Packet.ThreadId ) );
-
-			UE_AUTORTFM_OPEN
-			{
-				// This is an unknown thread, but still we need the metadata in the system.
-				FStartupMessages::Get().AddThreadMetadata( NAME_UnknownThread, Packet.ThreadId );
-			};
+			// This is an unknown thread, but still we need the metadata in the system.
+			FStartupMessages::Get().AddThreadMetadata( NAME_UnknownThread, Packet.ThreadId );
 		}
 		ThreadName = NewThreadName;
 	}

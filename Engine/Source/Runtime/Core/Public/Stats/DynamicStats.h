@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
 #include "Misc/Build.h"
 #include "Stats/LightweightStats.h"
 #include "Stats/StatsSystemTypes.h"
@@ -64,7 +63,7 @@ struct FDynamicStats
 	static TStatId CreateMemoryStatId(const FString& StatNameOrDescription, FPlatformMemory::EMemoryCounterRegion MemRegion = FPlatformMemory::MCR_Physical)
 	{
 #if	STATS
-		return CreateMemoryStatIdInternal<TStatGroup>(FName(*StatNameOrDescription), MemRegion);
+		return CreateMemoryStatId<TStatGroup>(FName(*StatNameOrDescription), MemRegion);
 #else
 		return TStatId();
 #endif // STATS
@@ -74,59 +73,6 @@ struct FDynamicStats
 	static TStatId CreateMemoryStatId(const FName StatNameOrDescription, FPlatformMemory::EMemoryCounterRegion MemRegion = FPlatformMemory::MCR_Physical)
 	{
 #if	STATS
-		return CreateMemoryStatIdInternal<TStatGroup>(StatNameOrDescription, MemRegion);
-#else
-		return TStatId();
-#endif // STATS
-	}
-
-#if	STATS
-private: // private since this can only be declared if STATS is defined, due to EStatDataType in signature
-	template< typename TStatGroup >
-	static TStatId CreateStatIdInternal(const FName StatNameOrDescription, EStatDataType::Type Type, bool IsTimer, bool bClearEveryFrame = true)
-	{
-		return AutoRTFM::Open([&]
-		{
-			// #jira SOL-8290: can remove this `UnreachableIfClosed` once resolved.
-			AutoRTFM::UnreachableIfClosed();
-			
-			return CreateStatIdInternalInTheOpen<TStatGroup>(StatNameOrDescription, Type, IsTimer, bClearEveryFrame);
-		});
-	}
-
-	template< typename TStatGroup >
-	AUTORTFM_DISABLE static TStatId CreateStatIdInternalInTheOpen(const FName StatNameOrDescription, EStatDataType::Type Type, bool IsTimer, bool bClearEveryFrame)
-	{
-		FStartupMessages::Get().AddMetadata(StatNameOrDescription, nullptr,
-			TStatGroup::GetGroupName(),
-			TStatGroup::GetGroupCategory(),
-			TStatGroup::GetDescription(),
-			bClearEveryFrame, Type, IsTimer, false);
-
-		TStatId StatID = IStatGroupEnableManager::Get().GetHighPerformanceEnableForStat(StatNameOrDescription,
-			TStatGroup::GetGroupName(),
-			TStatGroup::GetGroupCategory(),
-			TStatGroup::DefaultEnable,
-			bClearEveryFrame, Type, nullptr, IsTimer, false);
-
-		return StatID;
-	}
-
-	template< typename TStatGroup >
-	static TStatId CreateMemoryStatIdInternal(const FName StatNameOrDescription, FPlatformMemory::EMemoryCounterRegion MemRegion = FPlatformMemory::MCR_Physical)
-	{
-		return AutoRTFM::Open([&]
-		{
-			// #jira SOL-8290: can remove this `UnreachableIfClosed` once resolved.
-			AutoRTFM::UnreachableIfClosed();
-
-			return CreateMemoryStatIdInternalInTheOpen<TStatGroup>(StatNameOrDescription, MemRegion);
-		});
-	}
-
-	template< typename TStatGroup >
-	AUTORTFM_DISABLE static TStatId CreateMemoryStatIdInternalInTheOpen(const FName StatNameOrDescription, FPlatformMemory::EMemoryCounterRegion MemRegion = FPlatformMemory::MCR_Physical)
-	{
 		FStartupMessages::Get().AddMetadata(StatNameOrDescription, *StatNameOrDescription.ToString(),
 			TStatGroup::GetGroupName(),
 			TStatGroup::GetGroupCategory(),
@@ -138,6 +84,30 @@ private: // private since this can only be declared if STATS is defined, due to 
 			TStatGroup::GetGroupCategory(),
 			TStatGroup::DefaultEnable,
 			false, EStatDataType::ST_int64, *StatNameOrDescription.ToString(), false, false, MemRegion);
+
+		return StatID;
+#else
+		return TStatId();
+#endif // STATS
+	}
+
+#if	STATS
+private: // private since this can only be declared if STATS is defined, due to EStatDataType in signature
+	template< typename TStatGroup >
+	static TStatId CreateStatIdInternal(const FName StatNameOrDescription, EStatDataType::Type Type, bool IsTimer, bool bClearEveryFrame = true)
+	{
+
+		FStartupMessages::Get().AddMetadata(StatNameOrDescription, nullptr,
+			TStatGroup::GetGroupName(),
+			TStatGroup::GetGroupCategory(),
+			TStatGroup::GetDescription(),
+			bClearEveryFrame, Type, IsTimer, false);
+
+		TStatId StatID = IStatGroupEnableManager::Get().GetHighPerformanceEnableForStat(StatNameOrDescription,
+			TStatGroup::GetGroupName(),
+			TStatGroup::GetGroupCategory(),
+			TStatGroup::DefaultEnable,
+			bClearEveryFrame, Type, nullptr, IsTimer, false);
 
 		return StatID;
 	}

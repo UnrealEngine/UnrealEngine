@@ -807,7 +807,6 @@ TEST_CASE("UECore.FTextCache")
 	}
 }
 
-#if ENABLE_STATNAMEDEVENTS_UOBJECT
 TEST_CASE("UECore.FUObjectItem")
 {
 	SECTION("CreateStatID First In Open")
@@ -957,69 +956,6 @@ TEST_CASE("UECore.FUObjectItem")
 		}
 	}
 }
-#endif
-
-#if STATS
-DECLARE_STATS_GROUP(TEXT("AutoRTFM Testing"), STATGROUP_AutoRTFMTesting, STATCAT_Hidden);
-
-TEST_CASE("TStatId")
-{
-	SECTION("QUICK_SCOPE_CYCLE_COUNTER after new statid bug")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			FString Name = "Test"; Name.AppendInt(__LINE__);
-			FDynamicStats::CreateStatId<FStatGroup_STATGROUP_AutoRTFMTesting>(Name);
-
-			// This gets initialized in the open, which caused a bug previously with the `CreateStatId` above.
-			QUICK_SCOPE_CYCLE_COUNTER(Stat_MyThing);
-		});
-	}
-
-	SECTION("FString Construction")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateStatId<FStatGroup_STATGROUP_AutoRTFMTesting>(Name);
-			}
-
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateStatIdInt64<FStatGroup_STATGROUP_AutoRTFMTesting>(Name);
-			}
-
-		
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateStatIdDouble<FStatGroup_STATGROUP_AutoRTFMTesting>(Name);
-			}
-
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateMemoryStatId<FStatGroup_STATGROUP_AutoRTFMTesting>(Name);
-			}
-		});
-	}
-
-	SECTION("FName Construction")
-	{
-		AutoRTFM::Testing::Commit([&]
-		{
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateStatId<FStatGroup_STATGROUP_AutoRTFMTesting>(FName(Name));
-			}
-
-			{
-				FString Name = "Test"; Name.AppendInt(__LINE__);
-				FDynamicStats::CreateMemoryStatId<FStatGroup_STATGROUP_AutoRTFMTesting>(FName(Name));
-			}
-		});
-	}
-}
-#endif
 
 TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 {

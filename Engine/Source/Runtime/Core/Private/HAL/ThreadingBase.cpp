@@ -894,7 +894,6 @@ void FRunnableThread::SetupCreatedThread(FRunnableThread*& NewThread, class FRun
 void FRunnableThread::PostCreate(EThreadPriority InThreadPriority)
 {
 #if	STATS
-	AutoRTFM::UnreachableIfClosed("TODO: Can remove this if we mark `FRunnableThread` as `AUTORTFM_DISABLE`!");
 	FStartupMessages::Get().AddThreadMetadata( FName( *GetThreadName() ), GetThreadID() );
 #endif // STATS
 }
