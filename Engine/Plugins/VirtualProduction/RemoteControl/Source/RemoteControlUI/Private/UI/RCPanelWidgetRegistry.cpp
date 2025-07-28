@@ -186,6 +186,11 @@ TSharedPtr<IDetailTreeNode> FRCPanelWidgetRegistry::GetStructTreeNode(const TSha
 
 void FRCPanelWidgetRegistry::Refresh(UObject* InObject, bool bForceRefresh)
 {
+	if (!InObject)
+	{
+		return;
+	}
+
 	if (TSharedPtr<IPropertyRowGenerator>* Generator = ObjectToRowGenerator.Find({InObject}))
 	{
 		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = (*Generator)->GetSelectedObjects();
