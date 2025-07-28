@@ -28,7 +28,8 @@ export class PhaseComparisonContext {
     reset() {
         this.isEnable = false;
         this.commitId = undefined;
-        this.metaKey = undefined
+        this.metaKey = undefined;
+        this.streamId = undefined;
         this.isLoadingPhase = false;
         this.phaseStatus = undefined;
         this.testSessionId = undefined;
@@ -45,6 +46,12 @@ export class PhaseComparisonContext {
     setMetaKey(key?: string) {
         if (this.metaKey === key) return;
         this.metaKey = key;
+        this.setUpdated();
+    }
+
+    setStreamId(id?: string) {
+        if (this.streamId === id) return;
+        this.streamId = id;
         this.setUpdated();
     }
 
@@ -79,6 +86,7 @@ export class PhaseComparisonContext {
     isLoadingPhase: boolean = false;
     commitId?: string;
     metaKey?: string;
+    streamId?: string;
     phaseStatus?: TestPhaseStatus;
     testSessionId?: string;
     jobParams?: JobContext;

@@ -493,6 +493,10 @@ export class MetadataRef {
         return true;
     }
 
+    affinityScale(ref: MetadataRef): number {
+        return MetadataRef.identifyCommonKeys([this, ref]).length;
+    }
+
     id: MetaId;
     version: number;
     entries: Metadata;
