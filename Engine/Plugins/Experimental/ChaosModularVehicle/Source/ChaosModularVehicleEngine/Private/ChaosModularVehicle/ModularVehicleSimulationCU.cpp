@@ -33,11 +33,16 @@ FAutoConsoleVariableRef CVarChaosModularVehiclesDisableAnim(TEXT("p.ModularVehic
 
 void FModularVehicleSimulation::Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree)
 {
+	UE_LOG(LogModularVehicleSim, Log, TEXT("FModularVehicleSimulation::Initialize"));
+
 	SimModuleTree = MoveTemp(InSimModuleTree);
 }
 
 void FModularVehicleSimulation::Terminate()
 {
+	UE_LOG(LogModularVehicleSim, Log, TEXT("FModularVehicleSimulation::Terminate"));
+
+	RootParticle = nullptr;
 	SimModuleTree.Reset(nullptr);
 }
 

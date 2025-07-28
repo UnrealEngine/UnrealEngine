@@ -192,13 +192,16 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 		return Output;
 	}
 
-	if (Vehicle && Vehicle->VehicleSimulationPT)
+	if (Vehicle)
 	{
-		// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
-		Vehicle->VehicleSimulationPT->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy);
+		if (FModularVehicleSimulation* Sim = Vehicle->VehicleSimulationPT.Get())
+		{
+			// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
+			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy);
 
-		FModularVehicleAsyncOutput& OutputData = *Output.Get();
-		Vehicle->VehicleSimulationPT->FillOutputState(OutputData);
+			FModularVehicleAsyncOutput& OutputData = *Output.Get();
+			Sim->FillOutputState(OutputData);
+		}
 	}
 
 

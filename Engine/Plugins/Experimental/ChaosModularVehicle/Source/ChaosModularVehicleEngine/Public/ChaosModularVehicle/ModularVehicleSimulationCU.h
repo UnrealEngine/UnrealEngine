@@ -55,7 +55,7 @@ public:
 
 	virtual ~FModularVehicleSimulation()
 	{
-		SimModuleTree.Reset();
+		Terminate();
 	}
 
 	UE_API void Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree);

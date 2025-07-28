@@ -35,41 +35,25 @@ void FModularVehicleBuilder::FixupTreeLinks(TUniquePtr<Chaos::FSimModuleTree>& S
 {
 	using namespace Chaos;
 
-	const FSimModuleTree::FSimModuleNode* TransmissionNode = SimModuleTree->LocateNodeByType<Chaos::FTransmissionSimModule>();
-
-	for (int I = 0; I < SimModuleTree->NumActiveNodes(); I++)
+	if (SimModuleTree.IsValid())
 	{
-		// link suspension and wheel references to one another
-		ISimulationModuleBase* Module = SimModuleTree->AccessSimModule(I);
-		if (Module && Module->IsSimType<FSuspensionBaseInterface>())
+		const FSimModuleTree::FSimModuleNode* TransmissionNode = SimModuleTree->LocateNodeByType<Chaos::FTransmissionSimModule>();
+
+		for (int I = 0; I < SimModuleTree->NumActiveNodes(); I++)
 		{
-			FSimModuleTree::FSimModuleNode& SuspensionNode = SimModuleTree->GetNode(I);
-
-			if (SuspensionNode.Parent != FSimModuleTree::FSimModuleNode::INVALID_IDX)
+			// link suspension and wheel references to one another
+			ISimulationModuleBase* Module = SimModuleTree->AccessSimModule(I);
+			if (Module && Module->IsSimType<FSuspensionBaseInterface>())
 			{
-				FSimModuleTree::FSimModuleNode& SuspensionParentNode = SimModuleTree->GetNode(SuspensionNode.Parent);
+				FSimModuleTree::FSimModuleNode& SuspensionNode = SimModuleTree->GetNode(I);
 
-				ISimulationModuleBase* ParentModule = SimModuleTree->AccessSimModule(SuspensionParentNode.SimModule->GetTreeIndex());
-
-				if(FWheelBaseInterface* Wheel = ParentModule->Cast<FWheelBaseInterface>())
+				if (SuspensionNode.Parent != FSimModuleTree::FSimModuleNode::INVALID_IDX)
 				{
-					if (FSuspensionBaseInterface* Suspension = Module->Cast<FSuspensionBaseInterface>())
-					{
-						Wheel->SetSuspensionSimTreeIndex(Suspension->GetTreeIndex());
-						Suspension->SetWheelSimTreeIndex(Wheel->GetTreeIndex());
-					}
-				}
-			}
+					FSimModuleTree::FSimModuleNode& SuspensionParentNode = SimModuleTree->GetNode(SuspensionNode.Parent);
 
-			for (int Child : SuspensionNode.Children)
-			{
-				if (Child != FSimModuleTree::FSimModuleNode::INVALID_IDX)
-				{
-					FSimModuleTree::FSimModuleNode& SuspensionChildNode = SimModuleTree->GetNode(Child);
+					ISimulationModuleBase* ParentModule = SimModuleTree->AccessSimModule(SuspensionParentNode.SimModule->GetTreeIndex());
 
-					ISimulationModuleBase* ChildModule = SimModuleTree->AccessSimModule(SuspensionChildNode.SimModule->GetTreeIndex());
-
-					if(FWheelBaseInterface* Wheel = ChildModule->Cast<FWheelBaseInterface>())
+					if (FWheelBaseInterface* Wheel = ParentModule->Cast<FWheelBaseInterface>())
 					{
 						if (FSuspensionBaseInterface* Suspension = Module->Cast<FSuspensionBaseInterface>())
 						{
@@ -78,18 +62,37 @@ void FModularVehicleBuilder::FixupTreeLinks(TUniquePtr<Chaos::FSimModuleTree>& S
 						}
 					}
 				}
-			}
-		}
 
-		// temporarily - link suspension/wheels to engine/clutch/transmission, assuming only 1 transmission & all wheels are powered
-		if (TransmissionNode)
-		{
-			if (Module && Module->IsSimType<class FWheelSimModule>())
+				for (int Child : SuspensionNode.Children)
+				{
+					if (Child != FSimModuleTree::FSimModuleNode::INVALID_IDX)
+					{
+						FSimModuleTree::FSimModuleNode& SuspensionChildNode = SimModuleTree->GetNode(Child);
+
+						ISimulationModuleBase* ChildModule = SimModuleTree->AccessSimModule(SuspensionChildNode.SimModule->GetTreeIndex());
+
+						if (FWheelBaseInterface* Wheel = ChildModule->Cast<FWheelBaseInterface>())
+						{
+							if (FSuspensionBaseInterface* Suspension = Module->Cast<FSuspensionBaseInterface>())
+							{
+								Wheel->SetSuspensionSimTreeIndex(Suspension->GetTreeIndex());
+								Suspension->SetWheelSimTreeIndex(Wheel->GetTreeIndex());
+							}
+						}
+					}
+				}
+			}
+
+			// temporarily - link suspension/wheels to engine/clutch/transmission, assuming only 1 transmission & all wheels are powered
+			if (TransmissionNode)
 			{
-				SimModuleTree->Reparent(Module->GetTreeIndex(), TransmissionNode->SimModule->GetTreeIndex());
+				if (Module && Module->IsSimType<class FWheelSimModule>())
+				{
+					SimModuleTree->Reparent(Module->GetTreeIndex(), TransmissionNode->SimModule->GetTreeIndex());
+				}
 			}
-		}
 
+		}
 	}
 }
 

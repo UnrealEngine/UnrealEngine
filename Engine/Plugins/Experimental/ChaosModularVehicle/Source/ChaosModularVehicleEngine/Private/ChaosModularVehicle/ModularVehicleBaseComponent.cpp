@@ -1373,6 +1373,8 @@ void UModularVehicleBaseComponent::CreateVehicleSim()
 	{
 		if (World->IsGameWorld())
 		{
+			UE_LOG(LogModularBase, Log, TEXT("UModularVehicleBaseComponent::CreateVehicleSim"));
+
 			// create the simulation class
 			VehicleSimulationPT = MakeUnique<FModularVehicleSimulation>(bUsingNetworkPhysicsPrediction, (int8)World->GetNetMode());
 
@@ -1398,6 +1400,8 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 	UWorld* World = GetWorld();
 	if (World->IsGameWorld())
 	{
+		UE_LOG(LogModularBase, Log, TEXT("UModularVehicleBaseComponent::DestroyVehicleSim"));
+
 		FPhysScene* PhysScene = World->GetPhysicsScene();
 		check(PhysScene);
 
@@ -1413,12 +1417,17 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 				PVehicleOutput.Reset(nullptr);
 			}
 
-			// This is a managed pointer, so do we need to do this?
-			if (VehicleSimulationPT)
-			{
-				VehicleSimulationPT->Terminate();
-				VehicleSimulationPT.Reset(nullptr);
-			}
+			// postpone deletion of object while simultaneously setting it to null in the component (TUniquePtr)
+			LocalSolver->EnqueueCommandImmediate([Pointer = MoveTemp(VehicleSimulationPT)]() mutable
+				{
+					Pointer.Reset(nullptr);
+				});
+
+		}
+
+		if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
+		{
+			NetworkPhysicsComponent->RemoveDataHistory();
 		}
 
 	}
