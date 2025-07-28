@@ -44,10 +44,7 @@ float FAnimNode_BlendSpacePlayerBase::GetCurrentAssetLength() const
 		if (CurrentBlendSpace != nullptr)
 		{
 			const FBlendSample& Sample = CurrentBlendSpace->GetBlendSample(HighestWeightedSample->SampleDataIndex);
-			if (ensure(Sample.Animation != nullptr))
-			{
-				return Sample.Animation->GetPlayLength();
-			}
+			return Sample.GetSamplePlayLength();
 		}
 	}
 

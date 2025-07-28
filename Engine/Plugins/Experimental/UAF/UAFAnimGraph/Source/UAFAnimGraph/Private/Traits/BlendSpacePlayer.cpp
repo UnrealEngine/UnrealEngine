@@ -125,7 +125,7 @@ namespace UE::UAF
 						{
 							.AnimSequence = CurSequence,
 							// Assume start position is normalized.
-							.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength(),
+							.StartPosition = SharedData->GetStartPosition(Binding) * BlendSamples[CurSampleIndex].GetSamplePlayLength(),
 							.bLoop = SharedData->GetbLoop(Binding)
 						}));
 
