@@ -801,6 +801,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 	}
 
 	// Print IAX CDN Cache rates
+#if UE_TRACK_CDN_HIT_STATUS
 	{
 		TStringBuilder<256> Builder;
 		Builder << TEXT("IAX CDN: Hit/Miss/NoHdr: ");
@@ -820,6 +821,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
 	}
+#endif //#if UE_TRACK_CDN_HIT_STATUS
 
 	// Print IAS Cache
 	{

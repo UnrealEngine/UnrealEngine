@@ -10,6 +10,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "Statistics.h"
 
 #if UE_HTTPCLIENT_THREADSAFE_CHECKS
 	#define UE_CHECK_THREADSAFETY(MethodName) checkf(OwningThread == 0 || OwningThread == FPlatformTLS::GetCurrentThreadId() || !FGenericPlatformProcess::SupportsMultithreading(), #MethodName TEXT("was called on the on the wrong thread!"))
@@ -56,7 +57,7 @@ static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 {
 	int8 Result = -1;
 
-#if !UE_BUILD_TEST
+#if UE_TRACK_CDN_HIT_STATUS
 	// All header fields are considered, with the assumption that later fields are
 	// more accurate than prior ones (e.g. a caching proxy sits infront if CDNs)
 	Response.ReadHeaders([&Result] (FAnsiStringView Key, FAnsiStringView Value)
@@ -67,14 +68,18 @@ static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 		}
 		return true;
 	});
-#endif
+#endif //UE_TRACK_CDN_HIT_STATUS
 
 	return Result;
 }
 
 static const TCHAR* CDNCacheStatusToString(int8 Status)
 {
+#if UE_TRACK_CDN_HIT_STATUS
 	return Status > 0 ? TEXT("HIT") : Status == 0 ? TEXT("MISS") : TEXT("???");
+#else
+	return TEXT("???");
+#endif //UE_TRACK_CDN_HIT_STATUS
 }
 
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
