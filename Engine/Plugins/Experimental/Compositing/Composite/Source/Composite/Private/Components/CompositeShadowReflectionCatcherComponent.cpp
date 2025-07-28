@@ -28,9 +28,9 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 
 void UCompositeShadowReflectionCatcherComponent::BeginDestroy()
 {
-	Super::BeginDestroy();
-
 	FCompositeRenderTargetPool::Get().ReleaseTarget(TextureTarget);
+
+	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR

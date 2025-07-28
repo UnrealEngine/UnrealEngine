@@ -79,7 +79,7 @@ namespace UE
 			}
 		}
 
-		FPassOutput FFXAAPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
+		FPassTexture FFXAAPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreFXAA, "CompositeCore.FXAA");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreFXAA);
@@ -118,7 +118,7 @@ namespace UE
 				Output = Private::AddDisplayTransformPass(GraphBuilder, InView, Output, Inputs.OverrideOutput, bIsForward);
 			}
 
-			return FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+			return FPassTexture{ MoveTemp(Output), Metadata };
 		}
 	}
 }

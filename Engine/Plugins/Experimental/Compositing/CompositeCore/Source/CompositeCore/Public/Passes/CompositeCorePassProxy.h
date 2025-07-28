@@ -168,25 +168,6 @@ namespace UE
 			TArray<UE::CompositeCore::FPassInput> Inputs;
 		};
 
-		/** Pass output definition. */
-		struct FPassOutput
-		{
-			/** Default operators */
-			FPassOutput() = default;
-			FPassOutput(FPassOutput&&) = default;
-			FPassOutput(const FPassOutput&) = default;
-			FPassOutput& operator=(FPassOutput&&) = default;
-			FPassOutput& operator=(const FPassOutput&) = default;
-
-			/** Constructor */
-			UE_API explicit FPassOutput(FScreenPassTexture InTexture, FResourceMetadata InMetadata, TOptional<ResourceId> InOverride = {});
-
-			/** Output pass resource. */
-			FPassTexture Resource = {};
-			/** Optional pass output target override, from the otherwise default scene color. */
-			TOptional<ResourceId> Override = {};
-		};
-
 		/** Pass parameter information. */
 		struct FPassContext
 		{
@@ -263,7 +244,7 @@ public:
 	UE_API virtual ~FCompositeCorePassProxy() = default;
 
 	/** Render-thread add pass method to override. */
-	virtual UE::CompositeCore::FPassOutput Add(
+	UE_API virtual UE::CompositeCore::FPassTexture Add(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const UE::CompositeCore::FPassInputArray& Inputs,
@@ -282,22 +263,28 @@ public:
 		return PassDeclaredInputs[InputIndex];
 	}
 
-	/** Get declared output pass override. */
-	const TOptional<UE::CompositeCore::ResourceId>& GetDeclareOutputOverride() const
+	/** Get pass input at specified index. */
+	UE::CompositeCore::FPassInputDecl& GetDeclaredInput(int32 InputIndex)
 	{
-		return PassOutputOverride;	
+		return PassDeclaredInputs[InputIndex];
+	}
+
+	/** Get declared output pass override. */
+	const TOptional<UE::CompositeCore::ResourceId>& GetDeclaredOutputOverride() const
+	{
+		return PassDeclaredOutputOverride;
 	}
 
 	/** Declare output pass override. */
 	void DeclareOutputOverride(UE::CompositeCore::ResourceId InExternalId)
 	{
-		PassOutputOverride = InExternalId;
+		PassDeclaredOutputOverride = InExternalId;
 	}
 
 	/** Reset output pass override. */
 	void ResetOutputOverride()
 	{
-		PassOutputOverride.Reset();
+		PassDeclaredOutputOverride.Reset();
 	}
 
 	/** Convenience function to create an output render target with the specified resolution. */
@@ -312,8 +299,8 @@ protected:
 	/** List of pass input types. */
 	UE::CompositeCore::FPassInputDeclArray PassDeclaredInputs;
 
-	/** Optional pass output override. */
-	TOptional<UE::CompositeCore::ResourceId> PassOutputOverride;
+	/** Optional declared output pass override. */
+	TOptional<UE::CompositeCore::ResourceId> PassDeclaredOutputOverride;
 };
 
 #undef UE_API

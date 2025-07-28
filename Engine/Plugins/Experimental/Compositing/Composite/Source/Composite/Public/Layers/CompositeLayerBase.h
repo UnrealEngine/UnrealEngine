@@ -29,7 +29,10 @@ public:
 		bool bIsSolo = false;
 		
 		/** Flag to indicate first pass */
-		bool bIsFirstPass = false;
+		bool bIsFirstPass = true;
+
+		/** Flag to indicate that a layer is independent of scene textures. Work from scene-independent layers can be shared between post-processing locations. */
+		bool bNeedsSceneTextures = false;
 		
 		/** List of external textures */
 		TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
@@ -72,6 +75,10 @@ public:
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
 protected:
+
+	/** Convenience function to register post-processing child passes. */
+	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
+
 	/** Fixed number of inputs used by layer merge passes. */
 	static constexpr int32 FixedNumLayerInputs = 2;
 

@@ -91,28 +91,14 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 	FPassInputDecl PassInput;
 	PassInput.Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
 
-	// Iterate backwards so that lower passes in the UI are executed first
-	for (int32 PassIndex = Postprocessing.Num() - 1; PassIndex >= 0; --PassIndex)
-	{
-		const TObjectPtr<UCompositePassBase>& SubPass = Postprocessing[PassIndex];
-
-		if (IsValid(SubPass) && SubPass->IsActive())
-		{
-			FCompositeCorePassProxy* ChildPassProxy;
-			if (SubPass->GetProxy(PassInput, InFrameAllocator, ChildPassProxy))
-			{
-				// Next pass should receive the output of the current child pass.
-				PassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);
-			}
-		}
-	}
+	AddChildPasses(PassInput, InContext, InFrameAllocator, Postprocessing);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext));
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"));
 	return true;
 }
 

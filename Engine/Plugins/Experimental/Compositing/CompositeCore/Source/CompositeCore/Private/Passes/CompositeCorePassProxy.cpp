@@ -2,6 +2,7 @@
 
 #include "Passes/CompositeCorePassProxy.h"
 
+#include "CompositeCoreModule.h"
 #include "Passes/CompositeCorePassMergeProxy.h"
 
 #include "FXRenderingUtils.h"
@@ -20,12 +21,6 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		FPassOutput::FPassOutput(FScreenPassTexture InTexture, FResourceMetadata InMetadata, TOptional<ResourceId> InOverride)
-			: Resource({ MoveTemp(InTexture), MoveTemp(InMetadata) })
-			, Override(InOverride)
-		{
-		}
-
 		FBuiltInRenderPassOptions::FBuiltInRenderPassOptions()
 			: ViewUserFlagsOverride{}
 			, bEnableUnlitViewmode{true}
@@ -94,7 +89,7 @@ namespace UE
 
 FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
 	: PassDeclaredInputs(MoveTemp(InPassDeclaredInputs))
-	, PassOutputOverride()
+	, PassDeclaredOutputOverride()
 { }
 
 FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,

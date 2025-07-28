@@ -60,7 +60,7 @@ public:
 		: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 	{ }
 
-	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorGrade, "Composite.ColorGrade");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorGrade);
@@ -107,7 +107,7 @@ public:
 			Parameters
 		);
 
-		return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 
 	FCompositeTemperatureSettings TemperatureSettings;

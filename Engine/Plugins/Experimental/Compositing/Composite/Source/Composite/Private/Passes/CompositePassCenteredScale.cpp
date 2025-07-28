@@ -35,7 +35,7 @@ namespace UE
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-			FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
+			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCenteredScale);
@@ -72,7 +72,7 @@ namespace UE
 					Parameters
 				);
 
-				return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 			}
 
 			FVector2f ScaleUV = FVector2f::One();

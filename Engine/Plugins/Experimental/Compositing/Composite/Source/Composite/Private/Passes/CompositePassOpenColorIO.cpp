@@ -20,7 +20,7 @@ public:
 
 	}
 
-	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeOpenColorIO, "Composite.OpenColorIO");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeOpenColorIO);
@@ -45,7 +45,7 @@ public:
 			PassResources
 		);
 
-		return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 
 	FOpenColorIORenderPassResources PassResources;

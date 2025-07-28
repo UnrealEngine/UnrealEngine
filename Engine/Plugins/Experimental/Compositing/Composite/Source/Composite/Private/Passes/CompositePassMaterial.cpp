@@ -19,7 +19,7 @@ public:
 	/* Post-process material weak pointer. */
 	TWeakObjectPtr<UMaterialInterface> Material;
 
-	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeMaterial, "Composite.Material");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeMaterial);
@@ -37,10 +37,10 @@ public:
 		{
 			FScreenPassTexture Output = AddPostProcessMaterialPass(GraphBuilder, InView, PostInputs, Material.GetEvenIfUnreachable());
 
-			return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+			return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 		}
 
-		return UE::CompositeCore::FPassOutput{ PostInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder), Metadata, PassOutputOverride };
+		return UE::CompositeCore::FPassTexture{ PostInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder), Metadata };
 	}
 };
 
@@ -65,5 +65,12 @@ bool UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& I
 	}
 
 	return false;
+}
+
+bool UCompositePassMaterial::NeedsSceneTextures() const
+{
+	// We conservatively mark any post-processing materials as potentially using scene textures.
+	// TBD if material inputs could be individually checked instead.
+	return true;
 }
 

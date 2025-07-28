@@ -92,15 +92,6 @@ private:
 
 	/** Convenience function to create an override map of external textures. */
 	FExternalTextureMap CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
-	
-	/** Convenience function to update the next pass inputs from the last pass' output. */
-	void UpdateNextPassInputs(
-		FRDGBuilder& GraphBuilder,
-		const UE::CompositeCore::FPassOutput& InOutput,
-		const int32 BindingIndex,
-		UE::CompositeCore::FPassInputArray& InOutInputs,
-		FExternalTextureMap& InOutExternalTextures
-	);
 
 	/** Recursive pass application. */
 	bool ApplyPasses_Recursive(
@@ -112,7 +103,7 @@ private:
 		const TArray<const FCompositeCorePassProxy*> InPasses,
 		FExternalTextureMap& InOutExternalTextures,
 		int32 RecursionLevel,
-		UE::CompositeCore::FPassOutput& Output
+		UE::CompositeCore::FPassTexture& Output
 	);
 
 	/** Callback for processing passes. */
@@ -123,10 +114,10 @@ private:
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
 	/** Array of external texture inputs. */
-	TMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
+	TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
 
 	/** Custom render pass render targets for each active view .*/
-	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
+	TSortedMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
 	/** Custom render work. */
 	TOptional<UE::CompositeCore::FRenderWork> RenderWork_RenderThread;
@@ -136,5 +127,15 @@ private:
 
 	/** Used to keep the SVE active if any custom render work is present.*/
 	bool bHasCustomRenderWork = false;
+
+	/**
+	* Map of cached proxy output textures per view (post-processing only currently).
+	* 
+	* Passes can then refer to a previous proxy as an input type, and if that proxy has
+	* already been executed its output will be used directly without needing to duplicate work.
+	* This is possible since RDG automatically knows to connect & preserve the texture resource
+	* when it is later used as an input of a subsequent pass.
+	*/
+	mutable TSortedMap<uint32, TSortedMap<const FCompositeCorePassProxy*, const UE::CompositeCore::FPassTexture>> CachedOutputsPerView_RenderThread;
 };
 

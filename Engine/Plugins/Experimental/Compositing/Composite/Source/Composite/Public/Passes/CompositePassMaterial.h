@@ -25,6 +25,8 @@ public:
 
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
+	UE_API virtual bool NeedsSceneTextures() const override;
+
 public:
 	/** Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")

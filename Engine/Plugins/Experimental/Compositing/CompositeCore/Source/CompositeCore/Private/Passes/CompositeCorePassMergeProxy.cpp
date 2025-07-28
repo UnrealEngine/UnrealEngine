@@ -3,7 +3,9 @@
 #include "Passes/CompositeCorePassMergeProxy.h"
 
 #include "CompositeCoreSettings.h"
+#include "CompositeCoreModule.h"
 
+#include "Logging/StructuredLog.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -114,19 +116,25 @@ namespace UE
 			return Parameters;
 		}
 
-		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, ELensDistortionHandling bInUseLensDistortion)
+		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion)
 			: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 			, MergeOp(InMergeOp)
+			, ParentName(InParentName)
 			, bUseLensDistortion(bInUseLensDistortion)
 		{
 		}
 
-		FPassOutput FMergePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
+		FPassTexture FMergePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 		{
-			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreMerge, "CompositeCore.Merge");
+			check(ValidateInputs(Inputs));
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreMerge, "CompositeCore.Merge (%s) %dx%d",
+				ParentName,
+				Inputs[0].Texture.ViewRect.Width(),
+				Inputs[0].Texture.ViewRect.Height()
+			);
 			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreMerge);
 
-			check(ValidateInputs(Inputs));
+			UE_LOG(LogCompositeCore, VeryVerbose, TEXT("CompositeCore.Merge: %s"), ParentName);
 
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			const FSceneViewFamily* Family = InView.Family;
@@ -216,7 +224,7 @@ namespace UE
 				Output.ViewRect
 			);
 
-			return FPassOutput{ MoveTemp(Output), MoveTemp(OutMetadata), PassOutputOverride };
+			return FPassTexture{ MoveTemp(Output), MoveTemp(OutMetadata) };
 		}
 	}
 }

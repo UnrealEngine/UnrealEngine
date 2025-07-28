@@ -71,42 +71,49 @@ namespace UE
 				return SoloLayer;
 			}
 
-			/** Convenience function to register layers in the traversal context, while returning proxies for each layer input. */
-			void RegisterLayers(UCompositeLayerBase::FTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<const FCompositeCorePassProxy*>& OutProxies)
+			/**
+			* Convenience function to register layers in the traversal context, while returning proxies for each layer input.
+			* 
+			* Returns an index indicating the first proxy whose output can no longer be shared between post-processing locations.
+			*/
+			int32 RegisterLayers(UCompositeLayerBase::FTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
 			{
+				int32 LastLayerIndex = INDEX_NONE;
+				int32 BranchLayerIndex = INDEX_NONE;
 				OutProxies.Reserve(InLayers.Num());
-				Context.bIsSolo = (InLayers.Num() == 1);
 
-				// Iterate backwards so that lower passes in the UI are executed first
-				const int32 FirstPassIndex = InLayers.Num() - 1;
-
-				TOptional<int32> FirstValidPassIndex;
-				for (int32 LayerIndex = FirstPassIndex; LayerIndex >= 0; --LayerIndex)
+				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					const TObjectPtr<UCompositeLayerBase>& Layer = InLayers[LayerIndex];
-					if (IsValid(Layer) && Layer->bIsEnabled)
-					{
-						FirstValidPassIndex = LayerIndex;
-						break;
-					}
-				}
-
-				for (int32 LayerIndex = FirstPassIndex; LayerIndex >= 0; --LayerIndex)
-				{
-					const TObjectPtr<UCompositeLayerBase>& Layer = InLayers[LayerIndex];
 					if (!IsValid(Layer) || !Layer->bIsEnabled)
 					{
 						continue;
 					}
 
-					Context.bIsFirstPass = (LayerIndex == FirstValidPassIndex);
-
 					FCompositeCorePassProxy* OutProxy;
 					if (Layer->GetProxy(Context, InFrameAllocator, OutProxy))
 					{
 						OutProxies.Add(OutProxy);
+						Context.bIsFirstPass = false;
+
+						const int32 ProxyIndex = OutProxies.Num() - 1;
+						// If the pass needed scene textures specific to each post-processing location, its output
+						// cannot be recyled in multiple locations. We therefore mark it as the "branch" layer.
+						if (Context.bNeedsSceneTextures)
+						{
+							if (BranchLayerIndex == INDEX_NONE)
+							{
+								BranchLayerIndex = ProxyIndex;
+							}
+						}
+
+						// Since merge passes handle color encodings & lens distortion, and
+						// since SSR Input & tonemap differ in both regards, we must at least
+						// run one merge pass for each location currently.
+						LastLayerIndex = ProxyIndex;
 					}
 				}
+
+				return (BranchLayerIndex != INDEX_NONE) ? BranchLayerIndex : LastLayerIndex;
 			}
 
 			/* Gather render work (per frame) given the current composite actor properties. */
@@ -128,22 +135,43 @@ namespace UE
 				else
 				{
 					Layers = InCompositeActor.CompositeLayers;
+					// TODO: Remove once we have UI customization displaying layers in the correct bottom-up order
+					Algo::Reverse(Layers);
 				}
 
-				{
-					UCompositeLayerBase::FTraversalContext Context;
-					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::Tonemap));
-					
-					RenderWork.ExternalInputs = Context.ExternalTextures;
-					RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
-				}
+				TArray<FCompositeCorePassProxy*> LayerProxies;
+				UCompositeLayerBase::FTraversalContext Context;
+				Context.bIsSolo = (Layers.Num() == 1);
 
-				// TODO: Recycle work between SSR input & after-tonemap composite step.
+				const int32 BranchLayerIndex = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);
+				const int32 BranchSourceIndex = BranchLayerIndex - 1;
+
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
-					UCompositeLayerBase::FTraversalContext TempContext;
-					RegisterLayers(TempContext, Layers, *RenderWork.FrameAllocator, RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::SSRInput));
+					TArray<FCompositeCorePassProxy*> BranchedLayerProxies;
+					Context.bIsFirstPass = true;
+					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies);
+
+					// Trim all proxies before our branch index (for the tonemap location) to instead recycle previous work.
+					BranchedLayerProxies.RemoveAt(0, BranchLayerIndex);
+
+					if (ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array.")) && LayerProxies.IsValidIndex(BranchSourceIndex))
+					{
+						// This is where we connect to the previous SSR input work branch.
+						// Input0 will be merged on top of Input1, the previous proxy's output.
+						BranchedLayerProxies[0]->GetDeclaredInput(1).Set<const FCompositeCorePassProxy*>(LayerProxies[BranchSourceIndex]);
+					}
+
+					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
+					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, BranchedLayerProxies);
 				}
+				else
+				{
+					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, LayerProxies);
+				}
+
+				RenderWork.ExternalInputs = Context.ExternalTextures;
+				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
 
 				return RenderWork;
 			}

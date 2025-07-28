@@ -33,7 +33,10 @@ public:
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
 
 	/** Returns true if the pass is returns a valid proxy. */
-	UE_API virtual bool IsActive() const { return bIsEnabled; }
+	virtual bool IsActive() const { return bIsEnabled; }
+
+	/** Returns true if the pass (may) need post-processing scene textures. */
+	virtual bool NeedsSceneTextures() const { return false; }
 
 	/** Whether or not the pass is active. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayPriority = "1"))

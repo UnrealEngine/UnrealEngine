@@ -50,7 +50,7 @@ public:
 
 	}
 
-	UE::CompositeCore::FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDistortion, "Composite.Distortion");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDistortion);
@@ -130,11 +130,11 @@ public:
 
 			Metadata.bDistorted = (Distortion == ECompositeDistortion::Distort);
 			
-			return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+			return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 		}
 		else
 		{
-			return UE::CompositeCore::FPassOutput{ Output.IsValid() ? Output : Input, Metadata, PassOutputOverride };
+			return UE::CompositeCore::FPassTexture{ Output.IsValid() ? Output : Input, Metadata };
 		}
 	}
 

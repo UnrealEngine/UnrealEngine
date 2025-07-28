@@ -54,7 +54,7 @@ namespace UE
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-			FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
+			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDeltaKeyer, "Composite.DeltaKeyer");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDeltaKeyer);
@@ -118,7 +118,7 @@ namespace UE
 					FComputeShaderUtils::GetGroupCount(TextureSize, FCompositePassDeltaKeyerShader::ThreadGroupSize)
 				);
 
-				return UE::CompositeCore::FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 			}
 
 			FLinearColor KeyColor = FLinearColor::White;

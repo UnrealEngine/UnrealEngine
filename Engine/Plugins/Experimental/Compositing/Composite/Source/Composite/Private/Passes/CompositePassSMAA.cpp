@@ -22,7 +22,7 @@ namespace UE
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-			FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
+			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreSMAA, "CompositeCore.SMAA");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreSMAA);
@@ -62,7 +62,7 @@ namespace UE
 					Output = CompositeCore::Private::AddDisplayTransformPass(GraphBuilder, InView, Output, Inputs.OverrideOutput, bIsForward);
 				}
 
-				return FPassOutput{ MoveTemp(Output), Metadata, PassOutputOverride };
+				return FPassTexture{ MoveTemp(Output), Metadata };
 			}
 
 			/** Optional r.SMAA.Quality setting override.  */

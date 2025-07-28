@@ -135,16 +135,16 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 	bHasCustomRenderWork = !InWork.IsEmpty();
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
-		[InWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
+		[FrameWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
 				SVE->ExternalInputs_RenderThread.Reset();
 
-				for (int32 Index=0; Index < InWork.ExternalInputs.Num(); ++Index)
+				for (int32 Index=0; Index < FrameWork.ExternalInputs.Num(); ++Index)
 				{
-					const UE::CompositeCore::FExternalTexture& ExternalInput = InWork.ExternalInputs[Index];
+					const UE::CompositeCore::FExternalTexture& ExternalInput = FrameWork.ExternalInputs[Index];
 					TStrongObjectPtr<UTexture> ExternalTexture = ExternalInput.Texture.Pin();
 					
 					if (ExternalTexture.IsValid())
@@ -160,7 +160,7 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 					}
 				}
 
-				SVE->RenderWork_RenderThread = MoveTemp(InWork);
+				SVE->RenderWork_RenderThread = MoveTemp(FrameWork);
 			}
 		});
 }
@@ -336,6 +336,21 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 
 void FCompositeCoreSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
+	// To prevent cache reallocations each frame, we keep the existing views unless they start exceeding a reasonable number.
+	constexpr int32 MaxNumCachedViews = 16;
+
+	if (CachedOutputsPerView_RenderThread.Num() <= MaxNumCachedViews)
+	{
+		for (auto& Pair : CachedOutputsPerView_RenderThread)
+		{
+			// Reset each pre-cached view's output
+			Pair.Value.Reset();
+		}
+	}
+	else
+	{
+		CachedOutputsPerView_RenderThread.Reset();
+	}
 }
 
 void FCompositeCoreSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
@@ -367,8 +382,8 @@ void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuild
 		PassInput.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
 
 		// Apply FXAA, with additional fwd/inv display transform passes
-		const FPassOutput Output = FXAAPassProxy.Add(GraphBuilder, InView, PassInputs, {});
-		const FScreenPassTexture& ScreenTexOutput = Output.Resource.Texture;
+		const FPassTexture Output = FXAAPassProxy.Add(GraphBuilder, InView, PassInputs, {});
+		const FScreenPassTexture& ScreenTexOutput = Output.Texture;
 
 		// Extract the result back into the composite render target
 		*CompositeRenderPassPtr = GraphBuilder.ConvertToExternalTexture(ScreenTexOutput.Texture);
@@ -433,7 +448,7 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 			const FCompositeCorePassProxy* Pass = Passes[PassIndex];
 
 			FRDGTextureRef ExternalRDG = nullptr;
-			const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclareOutputOverride();
+			const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredOutputOverride();
 			
 			if (OverrrideOutput.IsSet())
 			{
@@ -456,7 +471,9 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 			}
 
 			// Register pass and update output
-			const FPassOutput Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
+			const FPassTexture Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
+
+			// Note: we do not cache the output to CachedOutputsPerView_RenderThread since we only support cached outputs in post-processing for now.
 
 			// Manually transition the external render target back to a shader resource.
 			if (ExternalRDG != nullptr)
@@ -468,7 +485,7 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 			}
 
 			// Update next pass input
-			PassInputs[0] = Output.Resource;
+			PassInputs[0] = Output;
 		}
 	}
 }
@@ -503,33 +520,6 @@ TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtensio
 	return InputOverrides;
 }
 
-void FCompositeCoreSceneViewExtension::UpdateNextPassInputs(
-	FRDGBuilder& GraphBuilder,
-	const UE::CompositeCore::FPassOutput& InOutput,
-	const int32 BindingIndex,
-	UE::CompositeCore::FPassInputArray& InOutInputs,
-	FExternalTextureMap& InOutExternalTextures
-)
-{
-	using namespace UE::CompositeCore;
-
-	if (InOutput.Override.IsSet())
-	{
-		const ResourceId& ExternalId = InOutput.Override.GetValue();
-
-		FPassInput* ExternalTexture = InOutExternalTextures.Find(ExternalId);
-		if (ensureMsgf(ExternalTexture != nullptr, TEXT("Unexpected missing external texture override as output.")))
-		{
-			*ExternalTexture = InOutput.Resource;
-		}
-	}
-	else
-	{
-		// Update input binding for the next pass(es)
-		InOutInputs[BindingIndex] = InOutput.Resource;
-	}
-}
-
 bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& InView,
@@ -539,7 +529,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	const TArray<const FCompositeCorePassProxy*> InPasses,
 	FExternalTextureMap& ExternalTextures,
 	int32 RecursionLevel,
-	UE::CompositeCore::FPassOutput& Output)
+	UE::CompositeCore::FPassTexture& Output)
 {
 	using namespace UE::CompositeCore;
 
@@ -550,6 +540,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 
 	// Default pass inputs
 	FPassInputArray BasePassInputs = Inputs;
+	const TSortedMap<const FCompositeCorePassProxy*, const UE::CompositeCore::FPassTexture>& CachedOutputs = CachedOutputsPerView_RenderThread.FindOrAdd(InView.GetViewKey());
 	
 	// Iterate over all passes
 	for (int32 PassIndex = 0; PassIndex < InPasses.Num(); ++PassIndex)
@@ -571,11 +562,16 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 			if (DeclaredInput.IsType<const FCompositeCorePassProxy*>())
 			{
 				const FCompositeCorePassProxy* ChildPassProxy = DeclaredInput.Get<const FCompositeCorePassProxy*>();
-				UE::CompositeCore::FPassOutput ChildPassOutput;
+				UE::CompositeCore::FPassTexture ChildPassOutput;
 
-				if (ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, RecursionLevel + 1, ChildPassOutput))
+				// We first check if the input proxy has already produced an output (and let RDG do the rest!)
+				if (const UE::CompositeCore::FPassTexture* PreProducedOutput = CachedOutputs.Find(ChildPassProxy))
 				{
-					UpdateNextPassInputs(GraphBuilder, ChildPassOutput, InputIndex, PassInputs, ExternalTextures);
+					PassInputs[InputIndex] = *PreProducedOutput;
+				}
+				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, RecursionLevel + 1, ChildPassOutput))
+				{
+					PassInputs[InputIndex] = ChildPassOutput;
 				}
 			}
 			// If an external texture resource is expected, connect the current input index with the resolved identifier
@@ -630,8 +626,11 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 
 		// Register pass and update output
 		Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
+		
+		// Cache the pass output per view
+		CachedOutputsPerView_RenderThread.FindOrAdd(InView.GetViewKey()).Add(Pass, Output);
 
-		UpdateNextPassInputs(GraphBuilder, Output, 0, BasePassInputs, ExternalTextures);
+		BasePassInputs[0] = Output;
 	}
 
 	return true;
@@ -651,14 +650,12 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 	PassContext.bOutputSceneColor = false;
 
 	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation);
-	FPassOutput Output;
+	FPassTexture Output;
 	
 	constexpr int32 RecursionLevel = 0;
-	ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output);
-
-	if (Output.Resource.Texture.IsValid() && !Output.Override.IsSet())
+	if (ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output))
 	{
-		return MoveTemp(Output.Resource.Texture);
+		return MoveTemp(Output.Texture);
 	}
 	else
 	{

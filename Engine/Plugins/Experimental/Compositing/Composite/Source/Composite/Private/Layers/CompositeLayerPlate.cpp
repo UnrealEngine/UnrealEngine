@@ -488,28 +488,14 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 	FPassInputDecl PassInput;
 	PassInput.Set<FPassExternalResourceDesc>({ InputId });
 
-	// Iterate backwards so that lower passes in the UI are executed first
-	for (int32 PassIndex = Postprocessing.Num() - 1; PassIndex >= 0; --PassIndex)
-	{
-		const TObjectPtr<UCompositePassBase>& SubPass = Postprocessing[PassIndex];
-
-		if (IsValid(SubPass) && SubPass->IsActive())
-		{
-			FCompositeCorePassProxy* ChildPassProxy;
-			if (SubPass->GetProxy(PassInput, InFrameAllocator, ChildPassProxy))
-			{
-				// Next pass should receive the output of the current child pass.
-				PassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);
-			}
-		}
-	}
+	AddChildPasses(PassInput, InContext, InFrameAllocator, Postprocessing);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), ELensDistortionHandling::Disabled);
+	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"), ELensDistortionHandling::Disabled);
 	return true;
 }
 
