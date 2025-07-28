@@ -812,26 +812,7 @@ namespace HordeServer.Issues
 
 			foreach (TelemetryStoreId telemetryStoreId in telemetryStoreIds)
 			{
-				_telemetryWriter.WriteEvent(telemetryStoreId, new
-				{
-					EventName = "State.Issue",
-					Id = issue.Id,
-					AcknowledgedAt = issue.AcknowledgedAt,
-					CreatedAt = issue.CreatedAt,
-					OwnerId = issue.OwnerId,
-					ExternalIssueKey = issue.ExternalIssueKey,
-					Fingerprints = issue.Fingerprints.Select(x=> new {Type = x.Type, Keys = x.Keys}).ToArray(),
-					FixChange = issue.FixCommitId,
-					FixedSystemic = issue.FixSystemic,
-					LastSeenAt = issue.LastSeenAt,
-					NominatedAt = issue.NominatedAt,
-					NominatedById = issue.NominatedById,
-					ResolvedAt = issue.ResolvedAt,
-					ResolvedById = issue.ResolvedById,
-					Severity = issue.Severity,
-					Summary = issue.Summary,
-					VerifiedAt = issue.VerifiedAt
-				});
+				_telemetryWriter.WriteEvent(telemetryStoreId, new IssueTelemetry(issue));
 			}
 		}
 
@@ -1626,18 +1607,7 @@ namespace HordeServer.Issues
 		{
 			if (_buildConfig.CurrentValue.TryGetStream(issueSpan.StreamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 			{
-				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new
-				{
-					EventName = "State.IssueSpan",
-					Id = issueSpan.Id,
-					IssueId = issueSpan.IssueId,
-					Fingerprint = new { Type = issueSpan.Fingerprint.Type, Keys = issueSpan.Fingerprint.Keys },
-					FirstFailure = new { JobId = issueSpan.FirstFailure.JobId, JobName = issueSpan.FirstFailure.JobName, Change = issueSpan.FirstFailure.CommitId, StepId = issueSpan.FirstFailure.SpanId },
-					LastFailure = (issueSpan.LastFailure != null) ? new { JobId = issueSpan.LastFailure.JobId, JobName = issueSpan.LastFailure.JobName, Change = issueSpan.LastFailure.CommitId, StepId = issueSpan.LastFailure.SpanId } : null,
-					StreamId = issueSpan.StreamId,
-					StreamName = issueSpan.StreamName,
-					TemplateRefId = issueSpan.TemplateRefId
-				});
+				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new IssueSpanTelemetry(issueSpan));
 			}
 		}
 

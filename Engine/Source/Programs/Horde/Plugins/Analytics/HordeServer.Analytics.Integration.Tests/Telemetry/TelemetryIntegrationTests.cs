@@ -157,7 +157,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				Assert.IsTrue(concreteTelemetryWriter.RecordedTelemetry.ContainsKey(TelemetryStoreId.Default));
 
 				// Verify presence of Issue telemetry
-				IList<Tuple<TelemetryRecordMeta?, Hashtable>>  actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
 				Assert.IsTrue(actualTelemetryPayloads.Select(x => x.Item2[EventNameKeyStr] as string == IssueTelemetry.DefaultEventName).Any());
 				Assert.IsTrue(actualTelemetryPayloads.Select(x => x.Item2[EventNameKeyStr] as string == IssueSpanTelemetry.DefaultEventName).Any());
 			}
@@ -171,7 +171,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
 				await IssueService.UpdateIssueAsync(issues[0].Id, externalIssueKey: ExpectedExternalIssueKey);
 
-				IList<Tuple<TelemetryRecordMeta?, Hashtable>>  actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
 				Hashtable actualStateIssuePayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == IssueTelemetry.DefaultEventName).First().Item2;
 				IssueTelemetry? actualIssueTelemetry = actualStateIssuePayload.MapToObject<IssueTelemetry>();
 
@@ -197,11 +197,16 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 				IReadOnlyList<IIssue> expectedIssues = await IssueCollection.FindIssuesAsync();
 				IIssue expectedIssue = expectedIssues[0];
-				IList<Tuple<TelemetryRecordMeta?, Hashtable>>  actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
-				Hashtable actualStateIssuePayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == IssueTelemetry.DefaultEventName).First().Item2;
+				IIssueFingerprint expectedFingerprint = expectedIssue.Fingerprints[0];
+				IList<Tuple<TelemetryRecordMeta?, Hashtable>> actualTelemetryPayloads = [.. concreteTelemetryWriter.RecordedTelemetry[TelemetryStoreId.Default]];
+				Hashtable actualStateIssueSpanPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == IssueSpanTelemetry.DefaultEventName).First().Item2;
+				IssueSpanTelemetry? actualIssueSpanTelemetry = actualStateIssueSpanPayload.MapToObject<IssueSpanTelemetry>();
 
-				// Verify new payloads have been set for fingerprints
-				Assert.IsNotNull(actualStateIssuePayload["Fingerprints"]);
+				// Verify new payloads have been set for fingerprint
+				Assert.IsNotNull(actualIssueSpanTelemetry);
+				Assert.AreEqual(expectedFingerprint.Type, actualIssueSpanTelemetry.Fingerprint.Type);
+				Assert.AreEqual(expectedFingerprint.Keys.Count, actualIssueSpanTelemetry.Fingerprint.Keys.Count);
+				Assert.AreEqual(expectedFingerprint.Keys.First(), actualIssueSpanTelemetry.Fingerprint.Keys.First());
 			}
 		}
 
