@@ -66,6 +66,7 @@ void FMeshVertexPainter::PaintVerticesLerpAlongAxis(UStaticMeshComponent* Static
 			Error,
 			TEXT("bAllowCPUAccess must be set to true for StaticMesh '%s' before calling PaintVerticesLerpAlongAxis(), otherwise the mesh geometry data isn't accessible when packed."),
 			*StaticMesh->GetName());
+		return;
 #endif
 	}
 
