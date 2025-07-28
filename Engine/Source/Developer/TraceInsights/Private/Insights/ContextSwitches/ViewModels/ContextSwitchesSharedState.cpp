@@ -53,7 +53,7 @@ FContextSwitchesStateCommands::FContextSwitchesStateCommands()
 UE_DISABLE_OPTIMIZATION_SHIP
 void FContextSwitchesStateCommands::RegisterCommands()
 {
-	UI_COMMAND(Command_ShowCoreTracks,
+	UI_COMMAND(Command_ShowCpuCoreTracks,
 		"CPU Core Tracks",
 		"Shows/hides the CPU Core tracks.",
 		EUserInterfaceActionType::ToggleButton,
@@ -117,12 +117,8 @@ FContextSwitchesSharedState::FContextSwitchesSharedState(TimingProfiler::STiming
 	: TimingViewSession(InTimingView)
 	, ThreadsSerial(0)
 	, CpuCoresSerial(0)
-	, bAreCoreTracksVisible(true)
-	, bAreContextSwitchesVisible(true)
-	, bAreOverlaysVisible(true)
-	, bAreExtendedLinesVisible(true)
-	, bAreNonTargetProcessEventsVisible(true)
 	, bSyncWithProviders(true)
+	, TimingViewSettings(MakeShared<FTimingViewLocalSettings>())
 {
 }
 
@@ -136,6 +132,8 @@ void FContextSwitchesSharedState::OnBeginSession(Timing::ITimingViewSession& InS
 		{
 			TimingViewSession = &InSession;
 			AddCommands();
+
+			TimingViewSettings = MakeShared<FTimingViewPersistentSettings>(InSession.GetName());
 		}
 		else
 		{
@@ -148,12 +146,6 @@ void FContextSwitchesSharedState::OnBeginSession(Timing::ITimingViewSession& InS
 
 	ThreadsSerial = 0;
 	CpuCoresSerial = 0;
-
-	bAreCoreTracksVisible = true;
-	bAreContextSwitchesVisible = true;
-	bAreOverlaysVisible = true;
-	bAreExtendedLinesVisible = true;
-	bAreNonTargetProcessEventsVisible = true;
 
 	bSyncWithProviders = true;
 
@@ -175,11 +167,6 @@ void FContextSwitchesSharedState::OnEndSession(Timing::ITimingViewSession& InSes
 	ThreadsSerial = 0;
 	CpuCoresSerial = 0;
 
-	bAreCoreTracksVisible = true;
-	bAreContextSwitchesVisible = true;
-	bAreOverlaysVisible = true;
-	bAreExtendedLinesVisible = true;
-
 	bSyncWithProviders = false;
 
 	TargetTimingEvent = nullptr;
@@ -197,12 +184,12 @@ void FContextSwitchesSharedState::Tick(Timing::ITimingViewSession& InSession, co
 
 	if (bSyncWithProviders && AreContextSwitchesAvailable())
 	{
-		if (bAreCoreTracksVisible)
+		if (AreCpuCoreTracksVisible())
 		{
-			AddCoreTracks();
+			AddCpuCoreTracks();
 		}
 
-		if (bAreContextSwitchesVisible)
+		if (AreContextSwitchesVisible())
 		{
 			AddContextSwitchesChildTracks();
 		}
@@ -245,7 +232,7 @@ void FContextSwitchesSharedState::BuildSubMenu(FMenuBuilder& InMenuBuilder)
 {
 	InMenuBuilder.BeginSection("ContextSwitches", LOCTEXT("ContextMenu_Section_ContextSwitches", "Context Switches"));
 	{
-		InMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_ShowCoreTracks);
+		InMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_ShowCpuCoreTracks);
 		InMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_ShowNonTargetProcessEvents);
 		InMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_ShowContextSwitches);
 		InMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_ShowOverlays);
@@ -314,10 +301,10 @@ void FContextSwitchesSharedState::AddCommands()
 	ensure(CommandList.IsValid());
 
 	CommandList->MapAction(
-		FContextSwitchesStateCommands::Get().Command_ShowCoreTracks,
-		FExecuteAction::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCoreTracks_Execute),
-		FCanExecuteAction::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCoreTracks_CanExecute),
-		FIsActionChecked::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCoreTracks_IsChecked));
+		FContextSwitchesStateCommands::Get().Command_ShowCpuCoreTracks,
+		FExecuteAction::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCpuCoreTracks_Execute),
+		FCanExecuteAction::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCpuCoreTracks_CanExecute),
+		FIsActionChecked::CreateSP(this, &FContextSwitchesSharedState::Command_ShowCpuCoreTracks_IsChecked));
 
 	CommandList->MapAction(
 		FContextSwitchesStateCommands::Get().Command_ShowNonTargetProcessEvents,
@@ -373,7 +360,7 @@ bool FContextSwitchesSharedState::AreContextSwitchesAvailable() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FContextSwitchesSharedState::AddCoreTracks()
+void FContextSwitchesSharedState::AddCpuCoreTracks()
 {
 	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 
@@ -421,7 +408,7 @@ void FContextSwitchesSharedState::AddCoreTracks()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FContextSwitchesSharedState::RemoveCoreTracks()
+void FContextSwitchesSharedState::RemoveCpuCoreTracks()
 {
 	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 	CpuCoresSerial = 0;
@@ -505,19 +492,19 @@ void FContextSwitchesSharedState::RemoveContextSwitchesChildTracks()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FContextSwitchesSharedState::SetCoreTracksVisible(bool bOnOff)
+void FContextSwitchesSharedState::SetCpuCoreTracksVisible(bool bOnOff)
 {
-	if (bAreCoreTracksVisible != bOnOff)
+	if (AreCpuCoreTracksVisible() != bOnOff)
 	{
-		bAreCoreTracksVisible = bOnOff;
+		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowCpuCoreTracks, bOnOff);
 
-		if (bAreCoreTracksVisible)
+		if (bOnOff)
 		{
-			AddCoreTracks();
+			AddCpuCoreTracks();
 		}
 		else
 		{
-			RemoveCoreTracks();
+			RemoveCpuCoreTracks();
 		}
 	}
 }
@@ -526,11 +513,11 @@ void FContextSwitchesSharedState::SetCoreTracksVisible(bool bOnOff)
 
 void FContextSwitchesSharedState::SetContextSwitchesVisible(bool bOnOff)
 {
-	if (bAreContextSwitchesVisible != bOnOff)
+	if (AreContextSwitchesVisible() != bOnOff)
 	{
-		bAreContextSwitchesVisible = bOnOff;
+		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowContextSwitches, bOnOff);
 
-		if (bAreContextSwitchesVisible)
+		if (bOnOff)
 		{
 			AddContextSwitchesChildTracks();
 		}
@@ -545,21 +532,21 @@ void FContextSwitchesSharedState::SetContextSwitchesVisible(bool bOnOff)
 
 void FContextSwitchesSharedState::SetOverlaysVisible(bool bOnOff)
 {
-	bAreOverlaysVisible = bOnOff;
+	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowContextSwitchOverlays, bOnOff);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FContextSwitchesSharedState::SetExtendedLinesVisible(bool bOnOff)
 {
-	bAreExtendedLinesVisible = bOnOff;
+	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowContextSwitchExtendedLines, bOnOff);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FContextSwitchesSharedState::SetNonTargetProcessEventsVisible(bool bOnOff)
 {
-	if (bAreNonTargetProcessEventsVisible != bOnOff)
+	if (AreNonTargetProcessEventsVisible() != bOnOff)
 	{
 		TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 		const TSharedPtr<ITimingEventFilter> EventFilter = TimingView->GetEventFilter();
@@ -575,7 +562,7 @@ void FContextSwitchesSharedState::SetNonTargetProcessEventsVisible(bool bOnOff)
 			}
 		}
 
-		bAreNonTargetProcessEventsVisible = bOnOff;
+		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowNonTargetProcessEvents, bOnOff);
 	}
 }
 

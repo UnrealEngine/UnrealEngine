@@ -159,6 +159,12 @@ private:
 		RegisterToggleOptions(Option_ShowAllVerseTracks, true);
 
 		RegisterToggleOptions(Option_ShowAllCpuTracks, true);
+
+		RegisterToggleOptions(Option_ShowCpuCoreTracks, true);
+		RegisterToggleOptions(Option_ShowContextSwitches, true);
+		RegisterToggleOptions(Option_ShowContextSwitchOverlays, true);
+		RegisterToggleOptions(Option_ShowContextSwitchExtendedLines, true);
+		RegisterToggleOptions(Option_ShowNonTargetProcessEvents, true);
 	}
 
 public:
@@ -182,6 +188,17 @@ public:
 
 	/** Toggle all or no CPU Tracks in the Timing View. */
 	static constexpr const TCHAR* Option_ShowAllCpuTracks = TEXT("ShowAllCpuTracks");
+
+	/** Toggle all or no CPU Core Tracks in the Timing View. */
+	static constexpr const TCHAR* Option_ShowCpuCoreTracks = TEXT("ShowCpuCoreTracks");
+	/** Visibility of the Context Switch tracks. */
+	static constexpr const TCHAR* Option_ShowContextSwitches = TEXT("ShowContextSwitches");
+	/** Extends the visualization of context work events over the CPU timing tracks. */
+	static constexpr const TCHAR* Option_ShowContextSwitchOverlays = TEXT("ShowContextSwitchOverlays");
+	/** Extended vertical lines at the edges of each context work event. */
+	static constexpr const TCHAR* Option_ShowContextSwitchExtendedLines = TEXT("ShowContextSwitchExtendedLines");
+	/** Visibility of the Non-Target events. */
+	static constexpr const TCHAR* Option_ShowNonTargetProcessEvents = TEXT("ShowNonTargetProcessEvents");
 
 private:
 	// The unique name of the Timing View settings.

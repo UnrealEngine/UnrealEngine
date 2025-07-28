@@ -161,9 +161,9 @@ bool FContextSwitchesProfilerManager::Tick(float DeltaTime)
 
 				if (!ContextSwitchesSharedState.IsValid())
 				{
-					ContextSwitchesSharedState = MakeShared<FContextSwitchesSharedState>(TimingView.Get());
-					ContextSwitchesSharedState->AddCommands();
+					ContextSwitchesSharedState = MakeShared<FContextSwitchesSharedState>(nullptr);
 					IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, ContextSwitchesSharedState.Get());
+					ContextSwitchesSharedState->OnBeginSession(*TimingView.Get());
 				}
 			}
 
