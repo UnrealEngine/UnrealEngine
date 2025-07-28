@@ -9,6 +9,8 @@
 #include "MoverComponent.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "Templates/SubclassOf.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementModeStateMachine)
@@ -161,6 +163,12 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 	check(MoverComp->MovementMixer);
+
+	// Copy queued instant movement effects from the mover component to the state machine
+	// After this, the state machine works on its own queue, into which it can enqueue instant movement effects while stepping
+	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp->GetQueuedInstantMovementEffects();
+	QueueInstantMovementEffects(ScheduledInstantMovementEffects);
+	MoverComp->ClearQueuedInstantMovementEffects();
 
 	if (!QueuedModeTransition->IsSet())
 	{
@@ -500,10 +508,25 @@ void UMovementModeStateMachine::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Mo
 	QueuedLayeredMoves.Add(Move);
 }
 
-void UMovementModeStateMachine::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect)
+void UMovementModeStateMachine::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
+{
+	ensure(!IsInGameThread());
+	QueueInstantMovementEffect(ScheduledInstantMovementEffect);
+}
+
+void UMovementModeStateMachine::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)
 {
 	FRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
-	QueuedInstantEffects.Add(Effect);
+	QueuedInstantEffects.Add(ScheduledInstantMovementEffect);
+}
+
+void UMovementModeStateMachine::QueueInstantMovementEffects(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects)
+{
+	FRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
+	for (const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect : ScheduledInstantMovementEffects)
+	{
+		QueuedInstantEffects.Add(ScheduledInstantMovementEffect);
+	}
 }
 
 FMovementModifierHandle UMovementModeStateMachine::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
@@ -725,20 +748,56 @@ bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& 
 
 	FRWScopeLock QueueLock(InstantEffectsQueueLock, SLT_Write);
 
-	if (!QueuedInstantEffects.IsEmpty())
+	for (int EffectIndex = 0; EffectIndex < QueuedInstantEffects.Num(); )
 	{
-		for (TSharedPtr<FInstantMovementEffect>& QueuedEffect : QueuedInstantEffects)
+		const FScheduledInstantMovementEffect& QueuedEffect = QueuedInstantEffects[EffectIndex];
+		bool bshouldApplyEffect = false;
+		if (QueuedEffect.bIsFixedDt)
 		{
-			if (QueuedEffect->ApplyMovementEffect(ApplyEffectParams, OutputState))
-			{
-				bInstantMovementEffectApplied = true;
-			}
+			bshouldApplyEffect = QueuedEffect.ShouldExecuteAtFrame(ApplyEffectParams.TimeStep->ServerFrame);
 		}
-		
-		QueuedInstantEffects.Empty();
+		else
+		{
+			UWorld* World = GetWorld();
+			AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+			double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+			bshouldApplyEffect = QueuedEffect.ShouldExecuteAtTime(ServerTime);
+		}
+		if (bshouldApplyEffect)
+		{
+			bInstantMovementEffectApplied |= QueuedEffect.Effect->ApplyMovementEffect(ApplyEffectParams, OutputState);
+			QueuedInstantEffects.RemoveAt(EffectIndex);
+			ProcessEvents(ApplyEffectParams.OutputEvents);
+			ApplyEffectParams.OutputEvents.Empty();
+		}
+		else
+		{
+			EffectIndex++;
+		}
 	}
 	
 	return bInstantMovementEffectApplied;
+}
+
+void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents)
+{
+	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
+	for (TSharedPtr<FMoverSimulationEventData> Event : InEvents)
+	{
+		if (const FMoverSimulationEventData* EventData = Event.Get())
+		{
+			ProcessSimulationEvent(*EventData);
+
+#if !BUILD_SHIPPING
+			ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
+#endif
+			MoverComp->DispatchSimulationEvent(*EventData);
+		}
+	}
+}
+
+void UMovementModeStateMachine::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
+{
 }
 
 AActor* UMovementModeStateMachine::GetOwnerActor() const

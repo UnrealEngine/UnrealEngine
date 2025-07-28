@@ -597,7 +597,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PostPhysicsUpdate_External()
 	FMoverInputCmdContext InterpolatedInputCmd;
 	if (bUsingAsyncPhysics)
 	{
-		const float ResultsTime = GetPhysicsSolver()->GetPhysicsResultsTime_External();
+		const double ResultsTime = GetPhysicsSolver()->GetPhysicsResultsTime_External();
 		SimOutputRecord.GetInterpolated(ResultsTime, InterpolatedSyncState, InterpolatedInputCmd);
 	}
 	else

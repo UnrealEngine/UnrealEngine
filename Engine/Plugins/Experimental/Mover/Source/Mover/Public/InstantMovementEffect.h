@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MoveLibrary/MovementUtilsTypes.h"
+
 #include "InstantMovementEffect.generated.h"
 
 #define UE_API MOVER_API
@@ -12,6 +13,7 @@ class UMoverSimulation;
 struct FMoverTimeStep;
 struct FMoverTickStartData;
 struct FMoverSyncState;
+struct FMoverSimulationEventData;
 
 struct FApplyMovementEffectParams
 {
@@ -24,6 +26,8 @@ struct FApplyMovementEffectParams
 	const FMoverTickStartData* StartState;
 
 	const FMoverTimeStep* TimeStep;
+
+	TArray<TSharedPtr<FMoverSimulationEventData>> OutputEvents;
 };
 
 /** 

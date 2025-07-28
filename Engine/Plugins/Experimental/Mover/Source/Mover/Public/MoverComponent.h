@@ -19,6 +19,7 @@
 #include "Backends/MoverBackendLiaison.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"
+
 #include "MoverComponent.generated.h"
 
 struct FMoverTimeStep;
@@ -50,6 +51,12 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostSimRollback, const FMo
 
 // Fired after changing movement modes. First param is the name of the previous movement mode. Second is the name of the new movement mode. 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnMovementModeChanged, const FName&, PreviousMovementModeName, const FName&, NewMovementModeName);
+
+// Fired when a teleport has succeeded
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMover_OnTeleportSucceeded, const FVector&, FromLocation, const FQuat&, FromRotation, const FVector&, ToLocation, const FQuat&, ToRotation);
+
+// Fired when a teleport has failed
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FMover_OnTeleportFailed, const FVector&, FromLocation, const FQuat&, FromRotation, const FVector&, ToLocation, const FQuat&, ToRotation, ETeleportFailureReason, TeleportFailureReason);
 
 // Fired after a transition has been triggered.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnTransitionTriggered, const UBaseMovementModeTransition*, ModeTransition);
@@ -103,6 +110,14 @@ public:
 	// Broadcast when a MovementMode has changed. Happens during a simulation tick if the mode changed that tick or when SetModeImmediately is used to change modes.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnMovementModeChanged OnMovementModeChanged;
+
+	// Broadcast when a teleport has succeeded
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnTeleportSucceeded OnTeleportSucceeded;
+
+	// Broadcast when a teleport has failed
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnTeleportFailed OnTeleportFailed;
 
 	// Broadcast when a Transition has been triggered.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
@@ -236,16 +251,46 @@ public:
 	MOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 	
 	/**
-	 * Queue a Instant Movement Effect to start at the end of this frame or start of the next subtick - whichever happens first. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
+	 * Queue an Instant Movement Effect to start at the end of this frame or start of the next subtick - whichever happens first. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
 	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub-type. 
 	 */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
 	MOVER_API void K2_QueueInstantMovementEffect(UPARAM(DisplayName="Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
 
-	// Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
-	MOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
-	
+	/**
+	 * Schedule an Instant Movement Effect to be applied as early as possible while ensuring it gets executed on the same frame on all networked end points.
+	 * This adds a delay to the application of the effect, tunable in the NetworkPhysicsSettingsComponent. @see UNetworkPhysicsSettingsComponent, @see FNetworkPhysicsSettings, @see EventSchedulingMinDelaySeconds
+	 * This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
+	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub-type. 
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Schedule Instant Movement Effect"))
+	MOVER_API void K2_ScheduleInstantMovementEffect(UPARAM(DisplayName="Instant Movement Effect") const int32& EffectAsRawData);
+	DECLARE_FUNCTION(execK2_ScheduleInstantMovementEffect);
+
+	/**
+	 *  Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
+	 *  @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub - type.
+	 */ 
+	MOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+	/** 
+	 * Queue a scheduled Instant Movement Effect to take place after delay (tunable in the NetworkPhysicsSettingsComponent)
+	 * ensuring it gets executed on the same frame on all networked end points. @see UNetworkPhysicsSettingsComponent, @see FNetworkPhysicsSettings, @see EventSchedulingMinDelaySeconds
+	 * @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub - type.
+	 */
+	MOVER_API void ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+
+	// Get the queued instant movement effects. This is mostly for internal use, general users should abstain from calling it.
+	MOVER_API const TArray<FScheduledInstantMovementEffect>& GetQueuedInstantMovementEffects() const;
+	// Clears the queued instant movement effects. This is mostly for internal use, general users should abstain from calling it.
+	MOVER_API void ClearQueuedInstantMovementEffects();
+	// Queue an instant movement effect in async mode. Do not use on the game thread.
+	void QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+protected:
+	// Queue a scheduled instant movement effect. Thread safe, can be used outside the game thread.
+	void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
+
+public:	
 	// Queue a movement mode change to occur during the next simulation frame. If bShouldReenter is true, then a mode change will occur even if already in that mode.
 	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName="Queue Next Movement Mode")
 	MOVER_API void QueueNextMode(FName DesiredModeName, bool bShouldReenter=false);
@@ -673,11 +718,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity", meta=(ForceUnits = "cm/s^2"))
 	FVector GravityAccelOverride;
 
-private:
-
 	/** Settings that can lock movement to a particular plane */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
 	FPlanarConstraint PlanarConstraint;
+
+	/** Effects queued to be applied to the simulation at a given frame. If the frame happens to be in the past, the effect will be applied at the earliest occasion */
+	TArray<FScheduledInstantMovementEffect> QueuedInstantMovementEffects;
 
 public:
 
@@ -686,6 +732,9 @@ public:
 	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
 
 	MOVER_API void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
+
+	// Dispatch a simulation event. It will be processed immediately.
+	MOVER_API void DispatchSimulationEvent(const FMoverSimulationEventData& EventData);
 
 protected:
 	MOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
@@ -735,6 +784,10 @@ protected:
 	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover")
 	bool bSupportsKinematicBasedMovement = true;
+
+	// Delay added to scheduled instant movement effects
+	// This value is cached from the settings found in the network settings component
+	float EventSchedulingMinDelaySeconds = 0.3f;
 
 	FMoverAuxStateContext CachedLastAuxState;
 

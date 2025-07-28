@@ -32,6 +32,7 @@ struct FTeleportEffect : public FInstantMovementEffect
 	FRotator TargetRotation;
 	
 	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
 	UE_API virtual FInstantMovementEffect* Clone() const override;
 

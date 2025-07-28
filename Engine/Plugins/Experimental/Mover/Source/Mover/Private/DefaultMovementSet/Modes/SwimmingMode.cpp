@@ -164,7 +164,6 @@ void USwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& Start
 
 void USwimmingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
-	// TODO Har
 }
 
 void USwimmingMode::OnRegistered(const FName ModeName)
@@ -186,12 +185,14 @@ void USwimmingMode::OnUnregistered()
 	Super::OnUnregistered();
 }
 
-bool USwimmingMode::AttemptJump(float UpwardsSpeed, FMoverTickEndData& OutputState)
+bool USwimmingMode::AttemptJump(const FSimulationTickParams& Params, float UpwardsSpeed, FMoverTickEndData& OutputState)
 {
 	// TODO: This should check if a jump is even allowed
 	TSharedPtr<FJumpImpulseEffect> JumpMove = MakeShared<FJumpImpulseEffect>();
 	JumpMove->UpwardsSpeed = UpwardsSpeed;
-	GetMoverComponent()->QueueInstantMovementEffect(JumpMove);
+
+	// TODO: Use UMoverSimulation to queue instant movement effects when it is passed as part of FSimulationTickParams
+	GetMoverComponent()->QueueInstantMovementEffect_Internal(Params.TimeStep, JumpMove);
 	
 	return true;
 }

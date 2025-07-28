@@ -58,7 +58,7 @@ void UPhysicsJumpCheck::Trigger_Implementation(const FSimulationTickParams& Para
 	{
 		JumpMove->VelocityToApply = FVector(JumpUpwardsSpeed * MoverComp->GetUpDirection());
 		JumpMove->bAdditiveVelocity = true;
-		Params.MovingComps.MoverComponent->QueueInstantMovementEffect(JumpMove);
+		Params.MovingComps.MoverComponent->QueueInstantMovementEffect_Internal(Params.TimeStep, JumpMove);
 
 		if (FractionalGroundReactionImpulse > 0.0f)
 		{

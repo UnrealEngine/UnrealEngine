@@ -32,6 +32,9 @@ public:
 	// Whether this backend will simulate movement asynchronously
 	virtual bool IsAsync() const { return false; }
 
+	// How much delay to apply to scheduled events. This is important for networked events, and should be greater than the RTT to ensure the event will be executed on all end points at the same frame.
+	virtual float GetEventSchedulingMinDelaySeconds() const {return 0.3f;}
+
 	// Pending State: the simulation state currently being authored
 	virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) { return false; }
 	virtual bool WritePendingSyncState(const FMoverSyncState& SyncStateToWrite) { return false; }

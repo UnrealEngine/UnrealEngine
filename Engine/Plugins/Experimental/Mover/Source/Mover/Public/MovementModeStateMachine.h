@@ -54,16 +54,21 @@ public:
 
 	UE_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 	
- 	UE_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
-
-	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+ 	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
  	UE_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 
  	UE_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
  	UE_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
- 	
+
+	// This function is meant to be used only in async mode on the physics thread, not on the game thread
+	void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
 protected:
+	UE_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
+	UE_API void QueueInstantMovementEffects(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects);
+
+	void ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents);
+	UE_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
 
 	UE_API virtual void PostInitProperties() override;
 
@@ -81,7 +86,7 @@ protected:
 	TArray<TSharedPtr<FLayeredMoveBase>> QueuedLayeredMoves;
 
  	/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick.  Access covered by lock. */
- 	TArray<TSharedPtr<FInstantMovementEffect>> QueuedInstantEffects;
+ 	TArray<FScheduledInstantMovementEffect> QueuedInstantEffects;
 
  	/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
  	TArray<TSharedPtr<FMovementModifierBase>> QueuedMovementModifiers;

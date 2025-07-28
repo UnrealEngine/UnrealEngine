@@ -209,7 +209,7 @@ protected:
 	UE_API virtual void OnRegistered(const FName ModeName) override; 
 	UE_API virtual void OnUnregistered() override;
 
-	UE_API virtual bool AttemptJump(float UpwardsSpeed, FMoverTickEndData& Output);
+	UE_API virtual bool AttemptJump(const FSimulationTickParams& Params, float UpwardsSpeed, FMoverTickEndData& Output);
 
 	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
 

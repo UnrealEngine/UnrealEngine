@@ -130,7 +130,7 @@ void UMoverComponent::InitializeComponent()
 			ModeFSM->QueueNextMode(StartingMovementMode);
 		}
 
-		// Instantiate out sister backend component that will actually talk to the system driving the simulation
+		// Instantiate our sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
 		{
 			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
@@ -302,6 +302,12 @@ void UMoverComponent::BeginPlay()
 	if (!MovementMixer)
 	{
 		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
+	}
+
+	// Initialize the fixed delay for event scheduling
+	if (BackendLiaisonComp)
+	{
+		EventSchedulingMinDelaySeconds = BackendLiaisonComp->GetEventSchedulingMinDelaySeconds();
 	}
 }
 
@@ -1543,10 +1549,80 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueInstantMovementEffect)
 	P_NATIVE_END;
 }
 
+void UMoverComponent::K2_ScheduleInstantMovementEffect(const int32& EffectAsRawData)
+{
+	// This will never be called, the exec version below will be hit instead
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UMoverComponent::execK2_ScheduleInstantMovementEffect)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* EffectPtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructProp->Struct->IsChildOf(FInstantMovementEffect::StaticStruct());
+
+	if (ensureMsgf((bHasValidStructProp && EffectPtr), TEXT("An invalid type (%s) was sent to a QueueInstantMovementEffect node. A struct derived from FInstantMovementEffect is required. No Movement Effect will be queued."),
+		StructProp ? *GetNameSafe(StructProp->Struct) : *Stack.MostRecentProperty->GetClass()->GetName()))
+	{
+		// Could we steal this instead of cloning? (move semantics)
+		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
+		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
+
+		P_THIS->ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove));
+	}
+
+	P_NATIVE_END;
+}
+
+void UMoverComponent::ScheduleInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	ensure(IsInGameThread());
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_External(GetWorld(), InstantMovementEffect, /* SchedulingDelaySeconds = */ EventSchedulingMinDelaySeconds));
+}
+
+void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_Internal(GetWorld(), TimeStep, InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+}
 
 void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
-{	
-	ModeFSM->QueueInstantMovementEffect(InstantMovementEffect);
+{
+	ensure(IsInGameThread());
+	QueueInstantMovementEffect(FScheduledInstantMovementEffect::ScheduleEffect_External(GetWorld(), InstantMovementEffect, /* SchedulingDelaySeconds = */ 0.0f));
+}
+
+void UMoverComponent::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
+{
+	if (IsInGameThread())
+	{
+		QueuedInstantMovementEffects.Add(InstantMovementEffect);
+	}
+	else
+	{
+		ModeFSM->QueueInstantMovementEffect_Internal(InstantMovementEffect);
+	}	
+
+#if !BUILD_SHIPPING
+	ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
+	UE_LOG(LogMover, Verbose, TEXT("(%s) UMoverComponent::QueueInstantMovementEffect: Game Thread queueing an instant movement effect scheduled for frame %d: %s."),
+		*ToString(NetMode), InstantMovementEffect.ExecutionServerFrame, InstantMovementEffect.Effect.IsValid() ? *InstantMovementEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+#endif // !BUILD_SHIPPING
+}
+
+const TArray<FScheduledInstantMovementEffect>& UMoverComponent::GetQueuedInstantMovementEffects() const
+{
+	return QueuedInstantMovementEffects;
+}
+
+void UMoverComponent::ClearQueuedInstantMovementEffects()
+{
+	QueuedInstantMovementEffects.Empty();
 }
 
 UBaseMovementMode* UMoverComponent::FindMovementModeByName(FName MovementModeName) const
@@ -2266,23 +2342,28 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
 		{
-			// This gives the event a callback when it is processed on the game thread
-			Data->OnEventProcessed();
-
-			// Process the simulation event at the mover component (or derived) level
-			ProcessSimulationEvent(*Data);
-
-			// Broadcast the event to 
-			if (OnPostSimEventReceived.IsBound())
-			{
-				OnPostSimEventReceived.Broadcast(*Data);
-			}
+			DispatchSimulationEvent(*Data);
 		}
 	}
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
 	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+}
+
+void UMoverComponent::DispatchSimulationEvent(const FMoverSimulationEventData& EventData)
+{
+	// This gives the event a callback when it is processed on the game thread
+	EventData.OnEventProcessed();
+
+	// Process the simulation event at the mover component (or derived) level
+	ProcessSimulationEvent(EventData);
+
+	// Broadcast the event outside mover component
+	if (OnPostSimEventReceived.IsBound())
+	{
+		OnPostSimEventReceived.Broadcast(EventData);
+	}
 }
 
 void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
@@ -2316,6 +2397,14 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 		}
 
 		OnMovementModeChanged.Broadcast(ModeChangedData->PreviousModeName, ModeChangedData->NewModeName);
+	}
+	else if (const FTeleportSucceededEventData* TeleportSucceededEventData = EventData.CastTo<FTeleportSucceededEventData>())
+	{
+		OnTeleportSucceeded.Broadcast(TeleportSucceededEventData->FromLocation, TeleportSucceededEventData->FromRotation, TeleportSucceededEventData->ToLocation, TeleportSucceededEventData->ToRotation);
+	}
+	else if (const FTeleportFailedEventData* TeleportFailedEventData = EventData.CastTo<FTeleportFailedEventData>())
+	{
+		OnTeleportFailed.Broadcast(TeleportFailedEventData->FromLocation, TeleportFailedEventData->FromRotation, TeleportFailedEventData->ToLocation, TeleportFailedEventData->ToRotation, TeleportFailedEventData->TeleportFailureReason);
 	}
 }
 

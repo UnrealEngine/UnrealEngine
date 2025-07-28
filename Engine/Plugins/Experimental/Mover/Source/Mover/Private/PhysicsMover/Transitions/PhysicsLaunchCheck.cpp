@@ -51,7 +51,7 @@ void UPhysicsLaunchCheck::Trigger_Implementation(const FSimulationTickParams& Pa
 			ApplyVelocityEffect->bAdditiveVelocity = LaunchInputs->Mode == EMoverLaunchVelocityMode::Additive;
 			ApplyVelocityEffect->VelocityToApply = LaunchInputs->LaunchVelocity;
 			ApplyVelocityEffect->ForceMovementMode = TransitionToMode;
-			MoverComp->QueueInstantMovementEffect(ApplyVelocityEffect);
+			MoverComp->QueueInstantMovementEffect_Internal(Params.TimeStep, ApplyVelocityEffect);
 		}
 	}
 }

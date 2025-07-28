@@ -10,6 +10,7 @@
 #include "LayeredMove.h"
 #include "MovementModifier.h"
 #include "MoverDataModelTypes.h"
+#include "InstantMovementEffect.h"
 #include "UObject/Interface.h"
 #include <functional>
 
@@ -68,8 +69,86 @@ struct FMovementModeTickEndState
 
 };
 
+USTRUCT()
+struct FScheduledInstantMovementEffect
+{
+	GENERATED_BODY()
 
+	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
+	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
+	*   This function can only be called on the game thread
+	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
+	*   @param InstantMovementEffect the effect to schedule
+	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
+	*/
+	static FScheduledInstantMovementEffect ScheduleEffect_External(UWorld* World, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
 
+	/** Turns a FInstantMovementEffect into a scheduled one (FScheduledInstantMovementEffect)
+	*	The effect can be scheduled to apply immediately, or scheduled to apply with a delay
+	*   This function should not be called on the game thread
+	*   @param World The world, used to retrieve the current server frame in async mode, or the sim time otherwise
+	*   @param TimeStep the time step used in the async update which this function should be called from
+	*   @param InstantMovementEffect the effect to schedule
+	*   @param SchedulingDelaySeconds Scheduling delay to ensure it applies on all end points on the same frame (this is only perfectly accurate when simulation dt is fixed)
+	*/
+	static FScheduledInstantMovementEffect ScheduleEffect_Internal(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect, float SchedulingDelaySeconds = 0.0f);
+
+	bool ShouldExecuteAtFrame(int32 CurrentServerFrame) const
+	{
+		ensureMsgf(bIsFixedDt, TEXT("In variable delta time mode, use the version of ShouldExecute that takes a floating point time"));
+		return (CurrentServerFrame >= ExecutionServerFrame);
+	}
+
+	bool ShouldExecuteAtTime(double CurrentServerTime) const
+	{
+		ensureMsgf(!bIsFixedDt, TEXT("In fixed delta time mode, use the version of ShouldExecute that takes a frame number"));
+		return (CurrentServerTime >= ExecutionServerTimeSeconds);
+	}
+
+	void NetSerialize(const FNetSerializeParams& P)
+	{
+		P.Ar.SerializeBits(&bIsFixedDt, 1);
+		if (bIsFixedDt)
+		{
+			P.Ar << ExecutionServerFrame;
+		}
+		else
+		{
+			P.Ar << ExecutionServerTimeSeconds;
+		}
+		
+		Effect->NetSerialize(P.Ar);
+	}
+
+	void ToString(FAnsiStringBuilderBase& Out) const
+	{
+		if (bIsFixedDt)
+		{
+			Out.Appendf("ExecutionServerFrame: %d", ExecutionServerFrame);
+		}
+		else
+		{
+			Out.Appendf("ExecutionDateSeconds: %f", ExecutionServerTimeSeconds);
+		}
+
+		Out.Appendf(" | Effect = % s", *(Effect.IsValid() ? Effect->ToSimpleString() : "Invalid"));
+	}
+
+	// Server frame at which this instant movement effect should be applied
+	// Only valid if bIsFixedDt is true, i.e. in fixed time step mode
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 ExecutionServerFrame = INDEX_NONE;
+
+	// Server Time (in seconds) after which this instant movement effect should be applied
+	// Only valid if bIsFixedDt is false, i.e. in variable time step mode
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	double ExecutionServerTimeSeconds = 0.0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bIsFixedDt = true;
+
+	TSharedPtr<FInstantMovementEffect> Effect;
+};
 
 /**
  * The client generates this representation of "input" to the simulated actor for one simulation frame. This can be direct mapping
@@ -80,11 +159,13 @@ struct FMoverInputCmdContext
 {
 	GENERATED_BODY()
 
-public:
 	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	FMoverDataCollection InputCollection;
 
-	UScriptStruct* GetStruct() const { return StaticStruct(); }
+	UScriptStruct* GetStruct() const
+	{
+		return StaticStruct();
+	}
 
 	void NetSerialize(const FNetSerializeParams& P)
 	{
@@ -487,6 +568,66 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 
 	FName PreviousModeName = NAME_None;
 	FName NewModeName = NAME_None;
+};
+
+USTRUCT()
+struct FTeleportSucceededEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FTeleportSucceededEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation)
+		: FMoverSimulationEventData(InEventTimeMs)
+		, FromLocation(InFromLocation)
+		, FromRotation(InFromRotation)
+		, ToLocation(InToLocation)
+		, ToRotation(InToRotation)
+	{
+	}
+	FTeleportSucceededEventData() {}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FTeleportSucceededEventData::StaticStruct();
+	}
+
+	FVector FromLocation;
+	FQuat FromRotation;
+	FVector ToLocation;
+	FQuat ToRotation;
+};
+
+UENUM(BlueprintType)
+enum class ETeleportFailureReason : uint8
+{
+	Reason_NotAvailable UMETA(DisplayName = "Reason Not Available", Tooltip = "A reason for the teleport failure was not indicated"),
+};
+
+USTRUCT()
+struct FTeleportFailedEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FTeleportFailedEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation, ETeleportFailureReason InTeleportFailureReason)
+		: FMoverSimulationEventData(InEventTimeMs)
+		, FromLocation(InFromLocation)
+		, FromRotation(InFromRotation)
+		, ToLocation(InToLocation)
+		, ToRotation(InToRotation)
+		, TeleportFailureReason(InTeleportFailureReason)
+	{
+	}
+	FTeleportFailedEventData() {}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FTeleportFailedEventData::StaticStruct();
+	}
+
+	FVector FromLocation;
+	FQuat FromRotation;
+	FVector ToLocation;
+	FQuat ToRotation;
+	ETeleportFailureReason TeleportFailureReason;
 };
 
 namespace UE::Mover
