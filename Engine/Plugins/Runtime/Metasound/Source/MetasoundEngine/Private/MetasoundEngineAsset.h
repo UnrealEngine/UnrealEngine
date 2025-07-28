@@ -283,7 +283,20 @@ namespace Metasound::Engine
 				if (UMetasoundEditorGraphBase* MetaSoundGraph = Cast<UMetasoundEditorGraphBase>(InMetaSound.GetGraph()))
 				{
 					// Uses graph flavor of register with frontend to update editor systems/asset editors in case editor is enabled.
-					MetaSoundGraph->RegisterGraphWithFrontend();
+					// Ignore if live auditioning to avoid stopping playback when saving in background.
+					{
+						FMetaSoundAssetRegistrationOptions RegOptions
+						{
+#if WITH_EDITOR
+							.bForceViewSynchronization = false,
+							.bIgnoreIfLiveAuditioning = true,
+#endif // WITH_EDITOR
+							.PageOrder = UMetaSoundSettings::GetPageOrder()
+						};
+
+						MetaSoundGraph->RegisterGraphWithFrontend(&RegOptions);
+					}
+
 					InMetaSound.GetModifyContext().SetForceRefreshViews();
 				}
 			}

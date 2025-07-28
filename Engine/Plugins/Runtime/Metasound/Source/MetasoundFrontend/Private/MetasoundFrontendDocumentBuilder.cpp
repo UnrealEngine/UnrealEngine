@@ -5970,8 +5970,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeConfiguration(const FGuid& InNode
 	{
 		FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
 		Node.Configuration = MoveTemp(InNodeConfiguration);
-		UpdateNodeInterfaceFromConfiguration(InNodeID, InPageID);
-		return true;
+		return UpdateNodeInterfaceFromConfiguration(InNodeID, InPageID);
 	}
 	return false;
 }
@@ -6404,47 +6403,57 @@ bool FMetaSoundFrontendDocumentBuilder::SwapGraphOutput(const FMetasoundFrontend
 
 bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(const FGuid& InNodeID, const FGuid* InPageID)
 {
-	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
+	using namespace Metasound::Frontend;
+
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
+	const int32* NodeIndex = NodeCache.FindNodeIndex(InNodeID);
+	if (!NodeIndex)
 	{
-		const FMetasoundFrontendClass* Class = FindDependency(Node->ClassID);
-		check(Class);
-
-		// Update class interface override
-		if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Node->Configuration.GetPtr())
-		{
-			Node->ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(*Class);
-		}
-		else
-		{
-			// Set class interface override back to default if no node configuration
-			Node->ClassInterfaceOverride = TInstancedStruct<FMetasoundFrontendClassInterface>();
-		}
-
-		// Update node interface
-		const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(*Node);
-
-		auto DisconnectInput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeInput)
-		{
-			this->RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, InPageID);
-		};
-
-		auto DisconnectOutput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeOutput)
-		{
-			this->RemoveEdgesFromNodeOutput(InNodeID, InNodeOutput.VertexID, InPageID);
-		};
-#if WITH_EDITORONLY_DATA
-		const bool bInterfaceUpdated = Node->Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
-		if (bInterfaceUpdated)
-		{
-			GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
-		}
-#else
-		Node->Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
-#endif
-		return true;
+		return false;
 	}
 
-	return false;
+	FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(PageID);
+	FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
+
+	const FMetasoundFrontendClass* Class = FindDependency(Node.ClassID);
+	check(Class);
+
+	// Update class interface override
+	if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Node.Configuration.GetPtr())
+	{
+		Node.ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(*Class);
+	}
+	else
+	{
+		// Set class interface override back to default if no node configuration
+		Node.ClassInterfaceOverride = TInstancedStruct<FMetasoundFrontendClassInterface>();
+	}
+
+	// Update node interface
+	const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
+
+	auto DisconnectInput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeInput)
+	{
+		RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, InPageID);
+	};
+
+	auto DisconnectOutput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeOutput)
+	{
+		RemoveEdgesFromNodeOutput(InNodeID, InNodeOutput.VertexID, InPageID);
+	};
+
+	const bool bInterfaceUpdated = Node.Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
+	DocumentDelegates->FindNodeDelegatesChecked(PageID).OnNodeConfigurationUpdated.Broadcast(*NodeIndex);
+
+#if WITH_EDITORONLY_DATA
+	if (bInterfaceUpdated)
+	{
+		GetDocumentChecked().Metadata.ModifyContext.AddNodeIDModified(InNodeID);
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	return true;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID)
@@ -6524,21 +6533,6 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateDependencyRegistryData(const TMap<
 	}
 
 	return bUpdated;
-}
-
-bool FMetaSoundFrontendDocumentBuilder::UpdateDependencyClassNames(const TMap<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& OldToNewReferencedClassNames)
-{
-	using namespace Metasound::Frontend;
-
-	TMap<FNodeRegistryKey, FNodeRegistryKey> OldToNewKeys;
-	Algo::Transform(OldToNewReferencedClassNames, OldToNewKeys, [](const TPair<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& ClassNamePair)
-	{
-		return TPair<FNodeRegistryKey, FNodeRegistryKey>(
-			FNodeRegistryKey(EMetasoundFrontendClassType::External, ClassNamePair.Key, FMetasoundFrontendVersionNumber()),
-			FNodeRegistryKey(EMetasoundFrontendClassType::External, ClassNamePair.Value, FMetasoundFrontendVersionNumber())
-		);
-	});
-	return UpdateDependencyRegistryData(OldToNewKeys);
 }
 #endif // WITH_EDITOR
 

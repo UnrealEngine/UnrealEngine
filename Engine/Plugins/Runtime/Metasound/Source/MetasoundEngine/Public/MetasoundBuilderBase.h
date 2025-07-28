@@ -511,9 +511,6 @@ public:
 
 	UE_API void SetMemberMetadata(UMetaSoundFrontendMemberMetadata& NewMetadata);
 
-	UE_DEPRECATED(5.5, "Call directly on Frontend builder using 'GetBuilder'")
-	UE_API void UpdateDependencyClassNames(const TMap<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& OldToNewReferencedClassNames);
-
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (WorldContext = "Parent", DisplayName = "Build (Soft Deprecated. Parent no longer supported and field is ignored.)"))
 	virtual UPARAM(DisplayName = "MetaSound") TScriptInterface<IMetaSoundDocumentInterface> Build(UObject* Parent, const FMetaSoundBuilderOptions& Options) const { return BuildNewMetaSound(Options.Name); }
 

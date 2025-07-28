@@ -130,7 +130,7 @@ namespace Metasound::Frontend
 				}
 			}
 
-			return FRerouteNodeVertexPair { ReroutedNode, ReroutedVertex};
+			return FRerouteNodeVertexPair { ReroutedNode, ReroutedVertex };
 		}
 
 		void FindReroutedInputVertices(
@@ -400,25 +400,70 @@ namespace Metasound::Frontend
 		if (RerouteOutputPair.IsValid())
 		{
 			check(RerouteOutputPair.Node && RerouteOutputPair.Vertex);
-			if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(RerouteOutputPair.Node->ClassID))
-			{
-				if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
-				{
-					if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
-					{
-						FTemplateNodeEdgeTransactionContext RerouteContext = TransactionContext;
-						RerouteContext.FromNode = RerouteOutputPair.Node;
-						RerouteContext.FromOutput = RerouteOutputPair.Vertex;
 
-						return Template->OnEdgeAdded(TransactionContext, OutTransactor);
+			if (RerouteOutputPair.Node != TransactionContext.FromNode)
+			{
+				if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(RerouteOutputPair.Node->ClassID))
+				{
+					if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+					{
+						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
+						{
+							FTemplateNodeEdgeTransactionContext RerouteContext = TransactionContext;
+							RerouteContext.FromNode = RerouteOutputPair.Node;
+							RerouteContext.FromOutput = RerouteOutputPair.Vertex;
+							return Template->OnEdgeAdded(RerouteContext, OutTransactor);
+						}
 					}
 				}
 			}
-			OutTransactor.AddDataEdge(RerouteOutputPair.Node->GetID(), RerouteOutputPair.Vertex->Name, TransactionContext.ToNode->GetID(), TransactionContext.ToInput->Name);
-			return true;
+
+			TArray<const FMetasoundFrontendNode*> ReroutedInputOwningNodes;
+			TArray<const FMetasoundFrontendVertex*> ReroutedInputVertices;
+
+			FindReroutedInputVertices(
+				ClassName,
+				TransactionContext.Builder,
+				TransactionContext.PageID,
+				*TransactionContext.ToNode,
+				*TransactionContext.ToInput,
+				ReroutedInputOwningNodes,
+				ReroutedInputVertices);
+
+			for (int32 Index = 0; Index < ReroutedInputOwningNodes.Num(); ++Index)
+			{
+				bool bHandled = false;
+				if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(ReroutedInputOwningNodes[Index]->ClassID))
+				{
+					if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+					{
+						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
+						{
+							FTemplateNodeEdgeTransactionContext RerouteContext = TransactionContext;
+							RerouteContext.FromNode = RerouteOutputPair.Node;
+							RerouteContext.FromOutput = RerouteOutputPair.Vertex;
+							RerouteContext.ToNode = ReroutedInputOwningNodes[Index];
+							RerouteContext.ToInput = ReroutedInputVertices[Index];
+							bHandled = Template->OnEdgeAdded(RerouteContext, OutTransactor);
+						}
+					}
+				}
+
+				if (!bHandled)
+				{
+					OutTransactor.AddDataEdge(
+						RerouteOutputPair.Node->GetID(),
+						RerouteOutputPair.Vertex->Name,
+						ReroutedInputOwningNodes[Index]->GetID(),
+						ReroutedInputVertices[Index]->Name);
+				}
+			}
 		}
 
-		return false;
+		// Return handled even if no rerouted edge was found. In this context, this means
+		// the reroute was not routed to anything of consequence relative to the actively
+		// executing graph, so ignore the edge removal in the frontend graph.
+		return true;
 	}
 
 	bool FRerouteNodeTemplate::OnNodeAdded(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
@@ -427,39 +472,84 @@ namespace Metasound::Frontend
 		return true;
 	}
 
-	bool FRerouteNodeTemplate::OnRemoveSwappingEdge(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
+	bool FRerouteNodeTemplate::OnRemoveSwappingEdge(const FTemplateNodeEdgeRemoveTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const
 	{
 		using namespace ReroutePrivate;
 
 		const FRerouteNodeVertexPair RerouteOutputPair = FindReroutedOutputVertex(GetClassName(), TransactionContext.Builder, TransactionContext.PageID, *TransactionContext.FromNode, *TransactionContext.FromOutput);
 		if (RerouteOutputPair.IsValid())
 		{
-			check(RerouteOutputPair.Node && RerouteOutputPair.Vertex);
-			if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(RerouteOutputPair.Node->ClassID))
+			if (RerouteOutputPair.Node != TransactionContext.FromNode)
 			{
-				if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+				check(RerouteOutputPair.Node && RerouteOutputPair.Vertex);
+				if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(RerouteOutputPair.Node->ClassID))
 				{
-					if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
+					if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
 					{
-						FTemplateNodeEdgeTransactionContext RerouteContext = TransactionContext;
-						RerouteContext.FromNode = RerouteOutputPair.Node;
-						RerouteContext.FromOutput = RerouteOutputPair.Vertex;
-						return Template->OnRemoveSwappingEdge(TransactionContext, OutTransactor);
+						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
+						{
+							FTemplateNodeEdgeRemoveTransactionContext RerouteContext = TransactionContext;
+							RerouteContext.FromNode = RerouteOutputPair.Node;
+							RerouteContext.FromOutput = RerouteOutputPair.Vertex;
+							return Template->OnRemoveSwappingEdge(RerouteContext, OutTransactor);
+						}
 					}
 				}
 			}
 
-			OutTransactor.RemoveDataEdge(
-				RerouteOutputPair.Node->GetID(),
-				RerouteOutputPair.Vertex->Name,
-				TransactionContext.ToNode->GetID(),
-				TransactionContext.ToInput->Name,
-				TransactionContext.ToInputDefault->ToLiteral(TransactionContext.ToInput->TypeName),
-				&FMetaSoundFrontendDocumentBuilder::CreateDataReference);
-			return true;
+			TArray<const FMetasoundFrontendNode*> ReroutedInputOwningNodes;
+			TArray<const FMetasoundFrontendVertex*> ReroutedInputVertices;
+
+			FindReroutedInputVertices(
+				// We use the direct reroute ClassName because, for now, no inheriting classes of reroute are supported.
+				// Recursion should probably 
+				ClassName,
+				TransactionContext.Builder,
+				TransactionContext.PageID,
+				*TransactionContext.ToNode,
+				*TransactionContext.ToInput,
+				ReroutedInputOwningNodes,
+				ReroutedInputVertices);
+
+			for (int32 Index = 0; Index < ReroutedInputOwningNodes.Num(); ++Index)
+			{
+				bool bHandled = false;
+				if (const FMetasoundFrontendClass* RerouteClass = TransactionContext.Builder.FindDependency(ReroutedInputOwningNodes[Index]->ClassID))
+				{
+					if (RerouteClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+					{
+						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(RerouteClass->Metadata.GetClassName()))
+						{
+							FTemplateNodeEdgeRemoveTransactionContext ReroutedContext = TransactionContext;
+							ReroutedContext.FromNode = RerouteOutputPair.Node;
+							ReroutedContext.FromOutput = RerouteOutputPair.Vertex;
+							ReroutedContext.ToNode = ReroutedInputOwningNodes[Index];
+							ReroutedContext.ToInput = ReroutedInputVertices[Index];
+							bHandled = Template->OnRemoveSwappingEdge(ReroutedContext, OutTransactor);
+						}
+					}
+				}
+
+				if (!bHandled)
+				{
+					if (const FMetasoundFrontendLiteral* DefaultLiteral = TransactionContext.ResolveActiveNodeInputDefault(RerouteOutputPair.Node->GetID(), RerouteOutputPair.Vertex->Name))
+					{
+						OutTransactor.RemoveDataEdge(
+							RerouteOutputPair.Node->GetID(),
+							RerouteOutputPair.Vertex->Name,
+							ReroutedInputOwningNodes[Index]->GetID(),
+							ReroutedInputVertices[Index]->Name,
+							DefaultLiteral->ToLiteral(ReroutedInputVertices[Index]->TypeName),
+							&FMetaSoundFrontendDocumentBuilder::CreateDataReference);
+					}
+				}
+			}
 		}
 
-		return false;
+		// Return handled even if no rerouted edge was found. In this context, this means
+		// the reroute was not routed to anything of consequence relative to the actively
+		// executing graph, so ignore the edge removal in the frontend graph.
+		return true;
 	}
 
 	bool FRerouteNodeTemplate::OnRemoveSwappingNode(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const

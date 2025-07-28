@@ -523,7 +523,7 @@ public:
 	UE_API bool IsEditable() const;
 
 	// UMetasoundEditorGraphBase Implementation
-	UE_API virtual void RegisterGraphWithFrontend() override;
+	UE_API virtual void RegisterGraphWithFrontend(Metasound::Frontend::FMetaSoundAssetRegistrationOptions* RegOptions = nullptr) override;
 	UE_API virtual void MigrateEditorDocumentData(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
 private:

@@ -71,6 +71,7 @@ namespace Metasound::Frontend
 	struct FNodeModifyDelegates
 	{
 		FOnMetaSoundFrontendDocumentMutateArray OnNodeAdded;
+		FOnMetaSoundFrontendDocumentMutateArray OnNodeConfigurationUpdated;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingNode;
 
 		FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray OnNodeInputLiteralSet;

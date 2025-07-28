@@ -69,22 +69,21 @@ namespace Metasound::Engine
 			return Literal;
 		}
 
-		TOptional<FMetasoundFrontendLiteral> TryResolveNodeInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID, FName VertexName)
+		const FMetasoundFrontendLiteral* TryResolveNodeInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID, FName VertexName)
 		{
-			TOptional<FMetasoundFrontendLiteral> DefaultLiteral;
 			if (const FMetasoundFrontendVertexLiteral* InputDefault = Builder.FindNodeInputDefault(InNodeID, VertexName))
 			{
-				DefaultLiteral = InputDefault->Value;
+				return &InputDefault->Value;
 			}
 			else if (const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = Builder.FindNodeClassInputDefaults(InNodeID, VertexName))
 			{
 				if (const FMetasoundFrontendClassInputDefault* ClassDefault = FindPreferredPage_ThreadSafe(*ClassDefaults))
 				{
-					DefaultLiteral = ClassDefault->Literal;
+					return &ClassDefault->Literal;
 				}
 			}
 
-			return DefaultLiteral;
+			return nullptr;
 		}
 	} // namespace BuilderSubsystemPrivate
 } // namespace Metasound::Engine
@@ -238,9 +237,88 @@ void UMetaSoundSourceBuilder::OnLiveComponentFinished(UAudioComponent* AudioComp
 	if (LiveComponentIDs.IsEmpty())
 	{
 		AudioComponent->OnAudioFinishedNative.Remove(LiveComponentHandle);
-
-		GetMetaSoundSource().SetDynamicGeneratorEnabled(false);
+		if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(AudioComponent->Sound))
+		{
+			// This sometimes is called during teardown/resave in the editor so have to
+			// make sure the builder is in a valid state before disabling the dynamic generator.
+			if (Builder.IsValid() && &Builder.CastDocumentObjectChecked<UObject>() == Source)
+			{
+				Source->SetDynamicGeneratorEnabled(false);
+			}
+		}
 	}
+}
+
+bool UMetaSoundSourceBuilder::AddEdgeToTransactor(const FMetasoundFrontendEdge& NewEdge, Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor) const
+{
+	using namespace Metasound::Frontend;
+
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = GetConstBuilder();
+
+	const FMetasoundFrontendVertex* FromNodeOutput = DocBuilder.FindNodeOutput(NewEdge.FromNodeID, NewEdge.FromVertexID);
+	const FMetasoundFrontendVertex* ToNodeInput = DocBuilder.FindNodeInput(NewEdge.ToNodeID, NewEdge.ToVertexID);
+	if (FromNodeOutput && ToNodeInput)
+	{
+	#if WITH_EDITOR
+		const FMetasoundFrontendNode* ToNode = DocBuilder.FindNode(NewEdge.ToNodeID);
+		const FMetasoundFrontendNode* FromNode = DocBuilder.FindNode(NewEdge.FromNodeID);
+		if (ToNode && FromNode)
+		{
+			const FMetasoundFrontendClass* ToNodeClass = DocBuilder.FindDependency(ToNode->ClassID);
+			const FMetasoundFrontendClass* FromNodeClass = DocBuilder.FindDependency(FromNode->ClassID);
+
+			// If template node is connecting via an output, then the given edge may be routing data accordingly.
+			if (FromNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+			{
+				bool bHandled = false;
+				const FTemplateNodeEdgeTransactionContext TransactionContext
+				{
+					.Builder = DocBuilder,
+					.PageID = DocBuilder.GetBuildPageID(),
+					.FromNode = FromNode,
+					.FromOutput = FromNodeOutput,
+					.ToNode = ToNode,
+					.ToInput = ToNodeInput
+				};
+
+				const FMetasoundFrontendClassName& FromClassName = FromNodeClass->Metadata.GetClassName();
+				if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FromClassName))
+				{
+					bHandled = Template->OnEdgeAdded(TransactionContext, Transactor);
+				}
+
+				if (bHandled)
+				{
+					return true;
+				}
+			}
+
+			// Adding edge to a template node input however can be safely ignored as template nodes are processed out.
+			if (ToNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+			{
+				return true;
+			}
+		}
+	#endif // WITH_EDITOR
+
+		Transactor.AddDataEdge(NewEdge.FromNodeID, FromNodeOutput->Name, NewEdge.ToNodeID, ToNodeInput->Name);
+		return true;
+	}
+
+	return false;
+}
+
+bool UMetaSoundSourceBuilder::AddNodeInputLiteralToTransactor(
+	const FMetasoundFrontendNode& Node,
+	const FMetasoundFrontendVertex& Input,
+	const FMetasoundFrontendLiteral& InputDefault,
+	Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Engine;
+
+	Transactor.SetValue(Node.GetID(), Input.Name, InputDefault.ToLiteral(Input.TypeName), &FMetaSoundFrontendDocumentBuilder::CreateDataReference);
+	return true;
 }
 
 bool UMetaSoundSourceBuilder::ExecuteAuditionableTransaction(FAuditionableTransaction Transaction) const
@@ -369,6 +447,7 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 	OutDocumentDelegates.IterateGraphNodeDelegates([this](FNodeModifyDelegates& NodeDelegates)
 	{
 		NodeDelegates.OnNodeAdded.RemoveAll(this);
+		NodeDelegates.OnNodeConfigurationUpdated.RemoveAll(this);
 		NodeDelegates.OnNodeInputLiteralSet.RemoveAll(this);
 		NodeDelegates.OnRemoveSwappingNode.RemoveAll(this);
 		NodeDelegates.OnRemovingNodeInputLiteral.RemoveAll(this);
@@ -395,6 +474,7 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 
 	FNodeModifyDelegates& NodeDelegates = OutDocumentDelegates.FindNodeDelegatesChecked(TargetPageID);
 	NodeDelegates.OnNodeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeAdded);
+	NodeDelegates.OnNodeConfigurationUpdated.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeConfigurationUpdated);
 	NodeDelegates.OnNodeInputLiteralSet.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeInputLiteralSet);
 	NodeDelegates.OnRemoveSwappingNode.AddUObject(this, &UMetaSoundSourceBuilder::OnRemoveSwappingNode);
 	NodeDelegates.OnRemovingNodeInputLiteral.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral);
@@ -419,61 +499,7 @@ void UMetaSoundSourceBuilder::OnEdgeAdded(int32 EdgeIndex) const
 	const FMetasoundFrontendEdge& NewEdge = GetConstTargetPageGraphChecked().Edges[EdgeIndex];
 	ExecuteAuditionableTransaction([this, &NewEdge](Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor)
 	{
-		using namespace Metasound::Frontend;
-
-		const FMetaSoundFrontendDocumentBuilder& DocBuilder = GetConstBuilder();
-
-		const FMetasoundFrontendVertex* FromNodeOutput = DocBuilder.FindNodeOutput(NewEdge.FromNodeID, NewEdge.FromVertexID);
-		const FMetasoundFrontendVertex* ToNodeInput = DocBuilder.FindNodeInput(NewEdge.ToNodeID, NewEdge.ToVertexID);
-		if (FromNodeOutput && ToNodeInput)
-		{
-#if WITH_EDITOR
-			const FMetasoundFrontendNode* ToNode = DocBuilder.FindNode(NewEdge.ToNodeID);
-			const FMetasoundFrontendNode* FromNode = DocBuilder.FindNode(NewEdge.FromNodeID);
-			if (ToNode && FromNode)
-			{
-				const FMetasoundFrontendClass* ToNodeClass = DocBuilder.FindDependency(ToNode->ClassID);
-				const FMetasoundFrontendClass* FromNodeClass = DocBuilder.FindDependency(FromNode->ClassID);
-
-				// Adding edge to a template node can be safely ignored as template nodes are processed out.
-				// Once template node is connected as a source however, then the given edge can be processed accordingly.
-				if (ToNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
-				{
-					return true;
-				}
-
-				if (FromNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
-				{
-					bool bHandled = false;
-					const FTemplateNodeEdgeTransactionContext TransactionContext
-					{
-						.Builder = DocBuilder,
-						.PageID = DocBuilder.GetBuildPageID(),
-						.FromNode = FromNode,
-						.FromOutput = FromNodeOutput,
-						.ToNode = ToNode,
-						.ToInput = ToNodeInput
-					};
-
-					const FMetasoundFrontendClassName& FromClassName = FromNodeClass->Metadata.GetClassName();
-					if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FromClassName))
-					{
-						bHandled = Template->OnEdgeAdded(TransactionContext, Transactor);
-					}
-
-					if (bHandled)
-					{
-						return true;
-					}
-				}
-			}
-#endif // WITH_EDITOR
-
-			Transactor.AddDataEdge(NewEdge.FromNodeID, FromNodeOutput->Name, NewEdge.ToNodeID, ToNodeInput->Name);
-			return true;
-		}
-
-		return false;
+		return AddEdgeToTransactor(NewEdge, Transactor);
 	});
 }
 
@@ -558,12 +584,114 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 
 		if (!NewNode.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' failed to create and forward added node '%s' to live update transactor."), *GetName(), *AddedNode.Name.ToString());
+			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' failed to create and forward added node '%s' to live update transactor."), *Builder.GetDebugName(), *AddedNode.Name.ToString());
 			return false;
 		}
 
 		Transactor.AddNode(AddedNode.GetID(), MoveTemp(NewNode));
 		return true;
+	});
+}
+
+void UMetaSoundSourceBuilder::OnNodeConfigurationUpdated(int32 NodeIndex) const
+{
+	using namespace Metasound::DynamicGraph;
+
+	ExecuteAuditionableTransaction([this, NodeIndex](FDynamicOperatorTransactor& Transactor)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		const IMetaSoundDocumentInterface& DocInterface = Builder.GetConstDocumentInterfaceChecked();
+		const FMetasoundFrontendGraphClass& OwningGraphClass = DocInterface.GetConstDocument().RootGraph;
+		const FMetasoundFrontendGraph& OwningGraph = GetConstTargetPageGraphChecked();
+		const FMetasoundFrontendNode& FrontendConfigNode = OwningGraph.Nodes[NodeIndex];
+		const FMetasoundFrontendClass* NodeClass = Builder.FindDependency(FrontendConfigNode.ClassID);
+		checkf(NodeClass, TEXT("Node successfully configured on graph but document is missing associated dependency"));
+
+#if WITH_EDITOR
+		if (NodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+		{
+			const FMetasoundFrontendClassName& AddedClassName = NodeClass->Metadata.GetClassName();
+			if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(AddedClassName))
+			{
+				const FTemplateNodeTransactionContext TransactionContext { Builder, Builder.GetBuildPageID(), &FrontendConfigNode };
+				const bool bHandled = Template->OnNodeConfigurationUpdated(TransactionContext, Transactor);
+				if (bHandled)
+				{
+					return true;
+				}
+			}
+		}
+#endif // WITH_EDITOR
+
+		FGraphBuilder::FCreateNodeParams ReplacementNodeParams
+		{
+			.FrontendNode = FrontendConfigNode,
+			.FrontendNodeClass = *NodeClass,
+			.OwningFrontendGraph = OwningGraph,
+			.OwningFrontendGraphClass = OwningGraphClass,
+			.OwningAssetPath = DocInterface.GetAssetPathChecked()
+		};
+
+		TUniquePtr<INode> ConfiguredNode = FGraphBuilder::CreateNode(ReplacementNodeParams);
+		if (!ConfiguredNode.IsValid())
+		{
+			UE_LOG(LogMetaSound, Error,
+				TEXT("Builder '%s' failed to create and forward reconfigured node '%s' to live update transactor."),
+				*Builder.GetDebugName(),
+				*FrontendConfigNode.Name.ToString());
+			return false;
+		}
+
+		const bool bRemovedNode = Transactor.RemoveNode(FrontendConfigNode.GetID());
+		if (!bRemovedNode)
+		{
+			return false;
+		}
+
+		const bool bAddedNode = Transactor.AddNode(FrontendConfigNode.GetID(), MoveTemp(ConfiguredNode));
+		if (!bAddedNode)
+		{
+			return false;
+		}
+
+		// Removal and then readding the given node via the transactor indirectly:
+		// a. Removes edges to the node, so they must be readded
+		bool bEdgesAdded = true;
+		{
+			auto AddConnectedEdges = [&](const TArray<FMetasoundFrontendVertex>& InVertices)
+				{
+					for (const FMetasoundFrontendVertex& Input : InVertices)
+					{
+						TArray<const FMetasoundFrontendEdge*> Edges = Builder.FindEdges(FrontendConfigNode.GetID(), Input.VertexID);
+						for (const FMetasoundFrontendEdge* Edge : Edges)
+						{
+							check(Edge);
+							bEdgesAdded &= AddEdgeToTransactor(*Edge, Transactor);
+						}
+					}
+				};
+
+			AddConnectedEdges(FrontendConfigNode.Interface.Inputs);
+			AddConnectedEdges(FrontendConfigNode.Interface.Outputs);
+		}
+
+		// b. Removes literals, so they must be readded
+		bool bLiteralsSet = true;
+		for (const FMetasoundFrontendVertexLiteral& VertexLiteral : FrontendConfigNode.InputLiterals)
+		{
+			if (const FMetasoundFrontendVertex* Input = Builder.FindNodeInput(FrontendConfigNode.GetID(), VertexLiteral.VertexID))
+			{
+				bLiteralsSet &= AddNodeInputLiteralToTransactor(FrontendConfigNode, *Input, VertexLiteral.Value, Transactor);
+			}
+			else
+			{
+				bLiteralsSet = false;
+			}
+		}
+
+		return bEdgesAdded && bLiteralsSet;
 	});
 }
 
@@ -580,13 +708,8 @@ void UMetaSoundSourceBuilder::OnNodeInputLiteralSet(int32 NodeIndex, int32 Verte
 	{
 		ExecuteAuditionableTransaction([this, &Node, &Input, &LiteralIndex](FDynamicOperatorTransactor& Transactor)
 		{
-			using namespace Metasound;
-			using namespace Metasound::Engine;
-
 			const FMetasoundFrontendLiteral& InputDefault = Node.InputLiterals[LiteralIndex].Value;
-			
-			Transactor.SetValue(Node.GetID(), Input.Name, InputDefault.ToLiteral(Input.TypeName), &FMetaSoundFrontendDocumentBuilder::CreateDataReference);
-			return true;
+			return AddNodeInputLiteralToTransactor(Node, Input, InputDefault, Transactor);
 		});
 	}
 }
@@ -640,27 +763,31 @@ void UMetaSoundSourceBuilder::OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIn
 		const FMetasoundFrontendVertex* ToNodeInput = DocBuilder.FindNodeInput(EdgeBeingRemoved.ToNodeID, EdgeBeingRemoved.ToVertexID);
 		if (FromNodeOutput && ToNodeInput)
 		{
-			TOptional<FMetasoundFrontendLiteral> InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, EdgeBeingRemoved.ToNodeID, ToNodeInput->Name);
-			if (ensureAlwaysMsgf(InputDefault.IsSet(), TEXT("Could not dynamically assign default literal upon removing edge: literal should be assigned by either the frontend document's input or the class definition")))
-			{
 #if WITH_EDITOR
-				const FMetasoundFrontendNode* ToNode = DocBuilder.FindNode(EdgeBeingRemoved.ToNodeID);
-				const FMetasoundFrontendNode* FromNode = DocBuilder.FindNode(EdgeBeingRemoved.FromNodeID);
-				if (ToNode && FromNode)
+			const FMetasoundFrontendNode* ToNode = DocBuilder.FindNode(EdgeBeingRemoved.ToNodeID);
+			const FMetasoundFrontendNode* FromNode = DocBuilder.FindNode(EdgeBeingRemoved.FromNodeID);
+			if (ToNode && FromNode)
+			{
+				const FMetasoundFrontendClass* ToNodeClass = DocBuilder.FindDependency(ToNode->ClassID);
+				const FMetasoundFrontendClass* FromNodeClass = DocBuilder.FindDependency(FromNode->ClassID);
+
+				// Adding edge to a template node can be safely ignored as template nodes are processed out.
+				// Once template node is connected as a source however, then the given edge can be processed accordingly.
+				if (ToNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
 				{
-					const FMetasoundFrontendClass* ToNodeClass = DocBuilder.FindDependency(ToNode->ClassID);
-					const FMetasoundFrontendClass* FromNodeClass = DocBuilder.FindDependency(FromNode->ClassID);
+					return true;
+				}
 
-					// Adding edge to a template node can be safely ignored as template nodes are processed out.
-					// Once template node is connected as a source however, then the given edge can be processed accordingly.
-					if (ToNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+				if (FromNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+				{
+					auto FindNodeInputDefault = [this](const FGuid& InToNodeID, const FName InputName)
 					{
-						return true;
-					}
+						return BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, InToNodeID, InputName);
+					};
 
-					if (FromNodeClass->Metadata.GetType() == EMetasoundFrontendClassType::Template)
+					const FTemplateNodeEdgeRemoveTransactionContext TransactionContext
 					{
-						const FTemplateNodeEdgeTransactionContext TransactionContext
+						FTemplateNodeEdgeTransactionContext
 						{
 							.Builder = DocBuilder,
 							.PageID = DocBuilder.GetBuildPageID(),
@@ -668,24 +795,26 @@ void UMetaSoundSourceBuilder::OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIn
 							.FromOutput = FromNodeOutput,
 							.ToNode = ToNode,
 							.ToInput = ToNodeInput,
-							.ToInputDefault = &InputDefault.GetValue()
-						};
+						},
+						FindNodeInputDefault
+					};
 
-						bool bHandled = false;
-						const FMetasoundFrontendClassName& FromClassName = FromNodeClass->Metadata.GetClassName();
-						if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FromClassName))
-						{
-							bHandled = Template->OnRemoveSwappingEdge(TransactionContext, Transactor);
-						}
-
+					const FMetasoundFrontendClassName& FromClassName = FromNodeClass->Metadata.GetClassName();
+					if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FromClassName))
+					{
+						const bool bHandled = Template->OnRemoveSwappingEdge(TransactionContext, Transactor);
 						if (bHandled)
 						{
 							return true;
 						}
 					}
 				}
+			}
 #endif // WITH_EDITOR
 
+			const FMetasoundFrontendLiteral* InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, EdgeBeingRemoved.ToNodeID, ToNodeInput->Name);
+			if (ensureAlwaysMsgf(InputDefault, TEXT("Could not dynamically assign default literal upon removing edge: literal should be assigned by either the frontend document's input or the class definition")))
+			{
 				Transactor.RemoveDataEdge(
 					EdgeBeingRemoved.FromNodeID,
 					FromNodeOutput->Name,
@@ -804,8 +933,11 @@ void UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral(int32 NodeIndex, int32 
 			using namespace Metasound::Engine;
 			using namespace Metasound::Frontend;
 
-			TOptional<FMetasoundFrontendLiteral> InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, Node.GetID(), Input.Name);
-			if (ensureAlwaysMsgf(InputDefault.IsSet(), TEXT("Could not dynamically assign default literal from class definition upon removing input '%s' literal: document's dependency entry invalid and has no default assigned"), *Input.Name.ToString()))
+			const FMetasoundFrontendLiteral* InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, Node.GetID(), Input.Name);
+			if (ensureAlwaysMsgf(InputDefault,
+				TEXT("Could not dynamically assign default literal from class definition upon removing input '%s' literal: "
+					"document's dependency entry invalid and has no default assigned"),
+					*Input.Name.ToString()))
 			{
 				Transactor.SetValue(Node.GetID(), Input.Name, InputDefault->ToLiteral(Input.TypeName), &FMetaSoundFrontendDocumentBuilder::CreateDataReference);
 				return true;

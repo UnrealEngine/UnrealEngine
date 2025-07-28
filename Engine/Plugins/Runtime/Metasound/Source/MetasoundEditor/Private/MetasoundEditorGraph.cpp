@@ -2149,13 +2149,15 @@ UObject& UMetasoundEditorGraph::GetMetasoundChecked() const
 	return *ParentMetasound;
 }
 
-void UMetasoundEditorGraph::RegisterGraphWithFrontend()
+void UMetasoundEditorGraph::RegisterGraphWithFrontend(Metasound::Frontend::FMetaSoundAssetRegistrationOptions* RegOptions)
 {
 	using namespace Metasound::Editor;
 
 	if (UObject* ParentMetasound = GetOutermostObject())
 	{
-		FGraphBuilder::RegisterGraphWithFrontend(*ParentMetasound);
+		FGraphBuilder::RegisterGraphWithFrontend(*ParentMetasound, RegOptions
+			? *RegOptions
+			: Metasound::Editor::FGraphBuilder::GetDefaultRegistrationOptions());
 	}
 }
 

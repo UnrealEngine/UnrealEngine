@@ -84,9 +84,24 @@ namespace Metasound::Frontend
 
 		// Node Input being transacted on
 		const FMetasoundFrontendVertex* ToInput = nullptr;
+	};
 
-		// Resolved default literal of input (value may be from class definition or set on node)
-		const FMetasoundFrontendLiteral* ToInputDefault = nullptr;
+	// Removal requires re-instating an input default, which must be selected based
+	// on page context.  Selection of page context is engine-level behavior.  Thus,
+	// a function ref is provided for default selection should the node template be
+	// providing a graph topology reduction that requires look-up of a separate node's
+	// input on intercepting the given edge removal transaction.
+	struct FTemplateNodeEdgeRemoveTransactionContext : public FTemplateNodeEdgeTransactionContext
+	{
+		using FResolveActiveInputDefaultFunctionRef = TFunctionRef<const FMetasoundFrontendLiteral*(
+			const FGuid& /* NodeID */,
+			const FName /* VertexName */
+			)>;
+
+		// Reference to function used to determine preferred page input default for a given
+		// node's vertex. If default is set directly on paged node, uses that value.
+		// Otherwise, uses the default provided by the node's class interface.
+		const FResolveActiveInputDefaultFunctionRef ResolveActiveNodeInputDefault;
 	};
 #endif // WITH_EDITOR
 
@@ -176,9 +191,13 @@ namespace Metasound::Frontend
 		// Returns whether or not Frontend operation was handled and applied to the given transactor.
 		virtual bool OnNodeAdded(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const = 0;
 
-		// Provided a Frontend transaction context, apply adding edge transaction to the given dynamic core transactor.
+		// Provided a Frontend transaction context, apply updating node config transaction to the given dynamic core transactor.
 		// Returns whether or not Frontend operation was handled and applied to the given transactor.
-		virtual bool OnRemoveSwappingEdge(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const = 0;
+		virtual bool OnNodeConfigurationUpdated(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const = 0;
+
+		// Provided a Frontend transaction context, apply removing edge transaction to the given dynamic core transactor.
+		// Returns whether or not Frontend operation was handled and applied to the given transactor.
+		virtual bool OnRemoveSwappingEdge(const FTemplateNodeEdgeRemoveTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const = 0;
 
 		// Provided a Frontend transaction context, apply removing node transaction to the given dynamic core transactor.
 		// Returns whether or not Frontend operation was handled and applied to the given transactor.
@@ -214,7 +233,8 @@ namespace Metasound::Frontend
 
 		UE_API virtual bool OnEdgeAdded(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
 		UE_API virtual bool OnNodeAdded(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
-		UE_API virtual bool OnRemoveSwappingEdge(const FTemplateNodeEdgeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
+		UE_API virtual bool OnNodeConfigurationUpdated(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
+		UE_API virtual bool OnRemoveSwappingEdge(const FTemplateNodeEdgeRemoveTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
 		UE_API virtual bool OnRemoveSwappingNode(const FTemplateNodeTransactionContext& TransactionContext, DynamicGraph::FDynamicOperatorTransactor& OutTransactor) const override;
 #endif // WITH_EDITOR
 	};

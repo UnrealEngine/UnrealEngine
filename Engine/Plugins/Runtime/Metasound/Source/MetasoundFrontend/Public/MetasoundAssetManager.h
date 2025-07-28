@@ -94,8 +94,10 @@ namespace Metasound::Frontend
 		// if the following option 'bRegisterDependencies' is enabled).
 		bool bForceReregister = true;
 
+#if WITH_EDITOR
 		// If true, forces flag to resync all view (editor) data pertaining to the given asset(s) being registered.
 		bool bForceViewSynchronization = true;
+#endif // WITH_EDITOR
 
 		// If true, recursively attempts to register dependencies. (TODO: Determine if this option should be removed.
 		// Must validate that failed dependency updates due to auto-update for ex. being disabled is handled gracefully

@@ -195,10 +195,10 @@ namespace Metasound
 			UE_API TSharedRef<TSpscQueue<TUniquePtr<IDynamicOperatorTransform>>> CreateTransformQueue(const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment, const TSharedPtr<FGraphRenderCost>& InRenderCost);
 
 			/** Add a node to the graph. */
-			UE_API void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
+			UE_API bool AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
 
 			/** Remove a node from the graph. */
-			UE_API void RemoveNode(const FGuid& InNodeID);
+			UE_API bool RemoveNode(const FGuid& InNodeID);
 
 			/** Add an edge to the graph, connecting two vertices from two 
 			 * nodes. 

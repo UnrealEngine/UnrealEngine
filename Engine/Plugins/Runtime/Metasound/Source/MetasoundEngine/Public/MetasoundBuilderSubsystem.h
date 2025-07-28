@@ -127,6 +127,7 @@ private:
 	UE_API void OnInputAdded(int32 InputIndex);
 	UE_API void OnLiveComponentFinished(UAudioComponent* AudioComponent);
 	UE_API void OnNodeAdded(int32 NodeIndex) const;
+	UE_API void OnNodeConfigurationUpdated(int32 NodeIndex) const;
 	UE_API void OnNodeInputLiteralSet(int32 NodeIndex, int32 VertexIndex, int32 LiteralIndex) const;
 	UE_API void OnOutputAdded(int32 OutputIndex) const;
 	UE_API void OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs);
@@ -136,6 +137,13 @@ private:
 	UE_API void OnRemovingNodeInputLiteral(int32 NodeIndex, int32 VertexIndex, int32 LiteralIndex) const;
 	UE_API void OnRemovingOutput(int32 OutputIndex) const;
 	UE_API void OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs);
+
+	UE_API bool AddEdgeToTransactor(const FMetasoundFrontendEdge& NewEdge, Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor) const;
+	UE_API bool AddNodeInputLiteralToTransactor(
+		const FMetasoundFrontendNode& Node,
+		const FMetasoundFrontendVertex& Input,
+		const FMetasoundFrontendLiteral& InputDefault,
+		Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor) const;
 
 	using FAuditionableTransaction = TFunctionRef<bool(Metasound::DynamicGraph::FDynamicOperatorTransactor&)>;
 	UE_API bool ExecuteAuditionableTransaction(FAuditionableTransaction Transaction) const;

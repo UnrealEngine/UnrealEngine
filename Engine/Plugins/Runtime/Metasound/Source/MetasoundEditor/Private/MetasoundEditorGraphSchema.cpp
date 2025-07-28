@@ -1428,14 +1428,6 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewReroute::PerformAction(UEdGraph* Pa
 	ParentMetasound.Modify();
 	ParentGraph->Modify();
 
-	FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&ParentMetasound);
-	check(MetaSoundAsset);
-
-	const INodeTemplate* RerouteTemplate = INodeTemplateRegistry::Get().FindTemplate(FRerouteNodeTemplate::ClassName);
-	check(RerouteTemplate);
-
-	const FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&ParentMetasound);
-
 	// Provided 'FromPin' is what to connect to, so if its an input, its the output of the generated node needs to
 	// match the from pin and vice versa.
 	const FName FromVertexDataType = FGraphBuilder::GetPinDataType(FromPin);
@@ -1449,24 +1441,33 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewReroute::PerformAction(UEdGraph* Pa
 		Params.InputsToConnect.Add(FromVertexDataType);
 	}
 
-	FConstNodeHandle NodeHandle = MetaSoundAsset->GetRootGraphHandle()->AddTemplateNode(*RerouteTemplate, MoveTemp(Params));
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = MetaSoundGraph->GetBuilderChecked().GetBuilder();
+	const INodeTemplate* RerouteTemplate = INodeTemplateRegistry::Get().FindTemplate(FRerouteNodeTemplate::ClassName);
+	check(RerouteTemplate);
 
-	if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddTemplateNode(ParentMetasound, NodeHandle->GetID(), NodeHandle->GetClassMetadata(), bSelectNewNode))
+	if (const FMetasoundFrontendNode* TemplateNode = DocBuilder.AddNodeByTemplate(*RerouteTemplate, MoveTemp(Params)))
 	{
-		NewGraphNode->Modify();
-		NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
-		NewGraphNode->SyncLocationFromFrontendNode();
-
-		SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
-		MetaSoundAsset->GetModifyContext().AddNodeIDsModified({ NewGraphNode->GetNodeID()});
-
-		TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(ParentMetasound);
-		if (ParentEditor.IsValid() && bSelectNewNode)
+		if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddTemplateNode(
+			ParentMetasound,
+			TemplateNode->GetID(),
+			RerouteTemplate->GetFrontendClass().Metadata,
+			bSelectNewNode))
 		{
-			ParentEditor->ClearSelectionAndSelectNode(NewGraphNode);
-		}
+			NewGraphNode->Modify();
+			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+			NewGraphNode->SyncLocationFromFrontendNode();
 
-		return NewGraphNode;
+			SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
+			DocBuilder.GetConstDocumentChecked().Metadata.ModifyContext.AddNodeIDsModified({ NewGraphNode->GetNodeID() });
+
+			TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(ParentMetasound);
+			if (ParentEditor.IsValid() && bSelectNewNode)
+			{
+				ParentEditor->ClearSelectionAndSelectNode(NewGraphNode);
+			}
+
+			return NewGraphNode;
+		}
 	}
 
 	return nullptr;

@@ -641,7 +641,7 @@ namespace Metasound
 			return Queue;
 		}
 
-		void FDynamicOperatorTransactor::AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode)
+		bool FDynamicOperatorTransactor::AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode)
 		{
 			using namespace DirectedGraphAlgo;
 
@@ -649,7 +649,7 @@ namespace Metasound
 
 			if (!InNode)
 			{
-				return;
+				return false;
 			}
 
 			// Cache pointer because InNode gets moved. 
@@ -659,9 +659,10 @@ namespace Metasound
 			int32 OperatorOrdinal = GraphSorter.InsertOperator(GetOperatorID(NodePtr), FDynamicGraphIncrementalSorter::EInsertLocation::Last);
 
 			EnqueueInsertOperatorTransform(*NodePtr, OperatorOrdinal);
+			return true;
 		}
 
-		void FDynamicOperatorTransactor::RemoveNode(const FGuid& InNodeID)
+		bool FDynamicOperatorTransactor::RemoveNode(const FGuid& InNodeID)
 		{
 			using namespace DirectedGraphAlgo;
 
@@ -688,11 +689,12 @@ namespace Metasound
 				{
 					RemoveNodeInternal(*Node, bRemoveDataEdgesWithNode);
 				}
+
+				return true;
 			}
-			else
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("No node found in dynamic transactor graph with ID %s"), *InNodeID.ToString());
-			}
+
+			UE_LOG(LogMetaSound, Error, TEXT("No node found in dynamic transactor graph with ID %s"), *InNodeID.ToString());
+			return false;
 		}
 
 		/** Add an edge to the graph. */
