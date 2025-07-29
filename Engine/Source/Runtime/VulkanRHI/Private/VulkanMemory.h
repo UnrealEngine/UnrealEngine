@@ -207,24 +207,6 @@ namespace VulkanRHI
 		FThreadSafeCounter NumRefs;
 	};
 
-	class FDeviceChild
-	{
-	public:
-		FDeviceChild(FVulkanDevice* InDevice)
-			: Device(InDevice)
-		{}
-
-		FVulkanDevice* GetParent() const
-		{
-			// Has to have one if we are asking for it...
-			check(Device);
-			return Device;
-		}
-
-	protected:
-		FVulkanDevice* const Device;
-	};
-
 	// An Allocation off a Device Heap. Lowest level of allocations and bounded by VkPhysicalDeviceLimits::maxMemoryAllocationCount.
 	class FDeviceMemoryAllocation
 	{
@@ -767,16 +749,21 @@ namespace VulkanRHI
 	ENUM_CLASS_FLAGS(EVulkanAllocationFlags);
 
 	// Manages heaps and their interactions
-	class FMemoryManager : public FDeviceChild
+	class FMemoryManager
 	{
 		friend class FVulkanAllocation;
 	public:
 
-		FMemoryManager(FVulkanDevice* InDevice);
+		FMemoryManager(FVulkanDevice& InDevice);
 		~FMemoryManager();
 
 		void Init();
 		void Deinit();
+
+		FVulkanDevice& GetDevice()
+		{
+			return Device;
+		}
 
 		static uint32 CalculateBufferAlignment(FVulkanDevice& InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize);
 		static float CalculateBufferPriority(const VkBufferUsageFlags BufferUsageFlags);
@@ -814,6 +801,7 @@ namespace VulkanRHI
 		bool UpdateEvictThreshold(bool bLog);
 
 	protected:
+		FVulkanDevice& Device;
 		FDeviceMemoryManager* DeviceMemoryManager;
 		TArray<FVulkanResourceHeap*> ResourceTypeHeaps;
 
@@ -1093,10 +1081,10 @@ namespace VulkanRHI
 		void DestroyFence(FFence* Fence);
 	};
 
-	class FGPUEvent : public FDeviceChild, public FRefCount
+	class FGPUEvent : public FRefCount
 	{
 	public:
-		FGPUEvent(FVulkanDevice* InDevice);
+		FGPUEvent(FVulkanDevice& InDevice);
 		virtual ~FGPUEvent();
 
 		inline VkEvent GetHandle() const
@@ -1105,12 +1093,13 @@ namespace VulkanRHI
 		}
 
 	protected:
+		FVulkanDevice& Device;
 		VkEvent Handle;
 	};
 
 
 	// Simple temp allocation blocks used for volatile allocations
-	class FTempBlockAllocator : public FDeviceChild
+	class FTempBlockAllocator
 	{
 	public:
 		struct FTempMemoryBlock
@@ -1131,7 +1120,7 @@ namespace VulkanRHI
 			uint32 Offset = 0;
 		};
 
-		FTempBlockAllocator(FVulkanDevice* InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage);
+		FTempBlockAllocator(FVulkanDevice& InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage);
 		virtual ~FTempBlockAllocator();
 
 		uint8* Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
@@ -1143,6 +1132,8 @@ namespace VulkanRHI
 	protected:
 		FTempMemoryBlock* AllocBlock();
 		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon& Context);
+
+		FVulkanDevice& Device;
 
 		const uint32 BlockSize;
 		const uint32 BlockAlignment;

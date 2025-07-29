@@ -6,10 +6,10 @@
 #include "VulkanDescriptorSets.h"
 
 // Layout for a Pipeline, also includes DescriptorSets layout
-class FVulkanLayout : public VulkanRHI::FDeviceChild
+class FVulkanLayout
 {
 public:
-	FVulkanLayout(FVulkanDevice* InDevice, bool InGfxLayout, bool InUsesBindless);
+	FVulkanLayout(FVulkanDevice& InDevice, bool InGfxLayout, bool InUsesBindless);
 	virtual ~FVulkanLayout();
 
 	const FVulkanDescriptorSetsLayout& GetDescriptorSetsLayout() const
@@ -38,6 +38,7 @@ public:
 	}
 
 protected:
+	FVulkanDevice& Device;
 	FVulkanDescriptorSetsLayout	DescriptorSetLayout;
 	VkPipelineLayout			PipelineLayout;
 

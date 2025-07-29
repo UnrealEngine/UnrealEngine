@@ -229,7 +229,7 @@ void FVulkanPhysicalDeviceFeatures::Query(VkPhysicalDevice PhysicalDevice, uint3
 
 FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	: Device(VK_NULL_HANDLE)
-	, MemoryManager(this)
+	, MemoryManager(*this)
 	, DeferredDeletionQueue(*this)
 	, Gpu(InGpu)
 	, ImmediateContext(nullptr)
@@ -1364,7 +1364,7 @@ void FVulkanDevice::InitGPU()
 		}
 
 		const int32 VulkanTempBlockSize = GCVarVulkanTempBlockSizeKB.GetValueOnAnyThread() * 1024;
-		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(this, VulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
+		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(*this, VulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
 	}
 
 	RenderPassManager = new FVulkanRenderPassManager(*this);
@@ -1413,7 +1413,7 @@ void FVulkanDevice::InitGPU()
 	if (RHISupportsRayTracing(GMaxRHIShaderPlatform) && GetOptionalExtensions().HasRaytracingExtensions())
 	{
 		check(RayTracingCompactionRequestHandler == nullptr);
-		RayTracingCompactionRequestHandler = new FVulkanRayTracingCompactionRequestHandler(this);
+		RayTracingCompactionRequestHandler = new FVulkanRayTracingCompactionRequestHandler(*this);
 	}
 
 	FVulkanPlatform::PostInitGPU(*this);

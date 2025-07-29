@@ -3,9 +3,9 @@
 #include "VulkanLayout.h"
 #include "VulkanBindlessDescriptorManager.h"
 
-FVulkanLayout::FVulkanLayout(FVulkanDevice* InDevice, bool InGfxLayout, bool InUsesBindless)
-	: VulkanRHI::FDeviceChild(InDevice)
-	, DescriptorSetLayout(Device)
+FVulkanLayout::FVulkanLayout(FVulkanDevice& InDevice, bool InGfxLayout, bool InUsesBindless)
+	: Device(InDevice)
+	, DescriptorSetLayout(&InDevice)
 	, PipelineLayout(VK_NULL_HANDLE)
 	, bIsGfxLayout(InGfxLayout)
 	, bUsesBindless(InUsesBindless)
@@ -16,7 +16,7 @@ FVulkanLayout::~FVulkanLayout()
 {
 	if (!bUsesBindless && PipelineLayout != VK_NULL_HANDLE)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::PipelineLayout, PipelineLayout);
+		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::PipelineLayout, PipelineLayout);
 		PipelineLayout = VK_NULL_HANDLE;
 	}
 }
@@ -30,7 +30,7 @@ void FVulkanLayout::Compile(FVulkanDescriptorSetLayoutMap& DSetLayoutMap)
 	if (bUsesBindless)
 	{
 		// Get the bindless manager's layout
-		PipelineLayout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
+		PipelineLayout = Device.GetBindlessDescriptorManager()->GetPipelineLayout();
 	}
 	else
 	{
@@ -41,6 +41,6 @@ void FVulkanLayout::Compile(FVulkanDescriptorSetLayoutMap& DSetLayoutMap)
 		PipelineLayoutCreateInfo.setLayoutCount = LayoutHandles.Num();
 		PipelineLayoutCreateInfo.pSetLayouts = LayoutHandles.GetData();
 		//PipelineLayoutCreateInfo.pushConstantRangeCount = 0;
-		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(Device->GetHandle(), &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLayout));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(Device.GetHandle(), &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLayout));
 	}
 }

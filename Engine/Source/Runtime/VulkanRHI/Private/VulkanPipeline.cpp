@@ -1899,7 +1899,7 @@ FVulkanLayout* FVulkanPipelineStateCacheManager::FindOrAddLayout(const FVulkanDe
 		return *FoundLayout;
 	}
 
-	FVulkanLayout* Layout = new FVulkanLayout(Device, bGfxLayout, bUsesBindless);
+	FVulkanLayout* Layout = new FVulkanLayout(*Device, bGfxLayout, bUsesBindless);
 	Layout->DescriptorSetLayout.CopyFrom(DescriptorSetLayoutInfo);
 	Layout->Compile(DSetLayoutMap);
 

@@ -65,10 +65,10 @@ struct FVkRtBLASBuildData
 	VkAccelerationStructureBuildSizesInfoKHR SizesInfo;
 };
 
-class FVulkanRayTracingShaderTable : public FRHIShaderBindingTable, public VulkanRHI::FDeviceChild
+class FVulkanRayTracingShaderTable : public FRHIShaderBindingTable
 {
 public:
-	FVulkanRayTracingShaderTable(FRHICommandListBase& RHICmdList, FVulkanDevice* Device, const FRayTracingShaderBindingTableInitializer& InInitializer);
+	FVulkanRayTracingShaderTable(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, const FRayTracingShaderBindingTableInitializer& InInitializer);
 	~FVulkanRayTracingShaderTable();
 
 	void ReleaseLocalBuffers();
@@ -123,6 +123,11 @@ public:
 		return ShaderBindingMode;
 	}
 
+	FVulkanDevice& GetDevice()
+	{
+		return Device;
+	}
+
 	// Ray tracing shader bindings can be processed in parallel.
 	// Each concurrent worker gets its own dedicated descriptor cache instance to avoid contention or locking.
 	// Scaling beyond 5 total threads does not yield any speedup in practice (RHI thread + 4 parallel workers).
@@ -152,8 +157,10 @@ private:
 	};
 
 	FVulkanShaderTableAllocation& GetAlloc(EShaderFrequency Frequency);
-	static void ReleaseLocalBuffer(FVulkanDevice* Device, FVulkanShaderTableAllocation& Alloc);
+	static void ReleaseLocalBuffer(FVulkanDevice& Device, FVulkanShaderTableAllocation& Alloc);
 	
+	FVulkanDevice& Device;
+
 	ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
 	ERayTracingHitGroupIndexingMode HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
 
@@ -211,12 +218,12 @@ public:
 	FName OwnerName;		// Store the path name of the owner object for resource tracking
 };
 
-class FVulkanRayTracingScene : public FRHIRayTracingScene, public VulkanRHI::FDeviceChild
+class FVulkanRayTracingScene : public FRHIRayTracingScene
 {
 	friend FVulkanCommandListContext;
 
 public:
-	FVulkanRayTracingScene(FRayTracingSceneInitializer Initializer, FVulkanDevice* InDevice);
+	FVulkanRayTracingScene(FRayTracingSceneInitializer Initializer, FVulkanDevice& InDevice);
 	~FVulkanRayTracingScene();
 
 	const FRayTracingSceneInitializer& GetInitializer() const override final { return Initializer; }
@@ -229,6 +236,8 @@ public:
 	}
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
+
+	FVulkanDevice& Device;
 
 	const FRayTracingSceneInitializer Initializer;
 
@@ -257,12 +266,12 @@ private:
 };
 
 
-class FVulkanRayTracingPipelineState : public FRHIRayTracingPipelineState, public VulkanRHI::FDeviceChild
+class FVulkanRayTracingPipelineState : public FRHIRayTracingPipelineState
 {
 public:
 
 	UE_NONCOPYABLE(FVulkanRayTracingPipelineState);
-	FVulkanRayTracingPipelineState(FVulkanDevice* const InDevice, const FRayTracingPipelineStateInitializer& Initializer);
+	FVulkanRayTracingPipelineState(FVulkanDevice& InDevice, const FRayTracingPipelineStateInitializer& Initializer);
 	~FVulkanRayTracingPipelineState();
 
 	VkPipeline GetPipeline() const
@@ -281,6 +290,7 @@ public:
 	const TArray<uint8>& GetShaderHandles(EShaderFrequency Frequency) const;
 
 private:
+	FVulkanDevice& Device;
 
 	struct ShaderData
 	{
@@ -320,12 +330,12 @@ public:
 };
 
 // Manages all the pending BLAS compaction requests
-class FVulkanRayTracingCompactionRequestHandler : public VulkanRHI::FDeviceChild
+class FVulkanRayTracingCompactionRequestHandler
 {
 public:
 	UE_NONCOPYABLE(FVulkanRayTracingCompactionRequestHandler)
 
-	FVulkanRayTracingCompactionRequestHandler(FVulkanDevice* const InDevice);
+	FVulkanRayTracingCompactionRequestHandler(FVulkanDevice& InDevice);
 	~FVulkanRayTracingCompactionRequestHandler()
 	{
 		check(PendingRequests.IsEmpty());
@@ -338,6 +348,7 @@ public:
 	void Update(FVulkanCommandListContext& InCommandContext);
 
 private:
+	FVulkanDevice& Device;
 
 	FCriticalSection CS;
 	TArray<FVulkanRayTracingGeometry*> PendingRequests;

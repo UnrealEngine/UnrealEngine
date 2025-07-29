@@ -99,8 +99,8 @@ FVulkanBackBuffer::~FVulkanBackBuffer()
 	ReleaseAcquiredImage();
 }
 
-FVulkanViewport::FVulkanViewport(FVulkanDevice* InDevice, void* InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
-	: VulkanRHI::FDeviceChild(InDevice)
+FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
+	: Device(InDevice)
 	, SizeX(InSizeX)
 	, SizeY(InSizeY)
 	, bIsFullscreen(bInIsFullscreen)
@@ -162,7 +162,7 @@ FVulkanViewport::~FVulkanViewport()
 			RenderingDoneSemaphores[Index]->Release();
 
 			// FIXME: race condition on TransitionAndLayoutManager, could this be called from RT while RHIT is active?
-			Device->NotifyDeletedImage(BackBufferImages[Index]->Image, true);
+			Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
 			BackBufferImages[Index] = nullptr;
 		}
 
@@ -283,7 +283,7 @@ void FVulkanViewport::IssueFrameEvent()
 {
 	if (FVulkanPlatform::RequiresWaitingForFrameCompletionEvent())
 	{
-		FVulkanCommandListContextImmediate& ImmediateContext = Device->GetImmediateContext();
+		FVulkanCommandListContextImmediate& ImmediateContext = Device.GetImmediateContext();
 		LastFrameSyncPoint = ImmediateContext.GetContextSyncPoint();
 		ImmediateContext.FlushCommands();
 	}
@@ -381,7 +381,7 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 		ViewDesc.NumMips = 1;
 		ViewDesc.ArraySliceIndex = 0;
 		ViewDesc.NumArraySlices = 1;
-		TextureViews.Add((new FVulkanView(*Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))->InitAsTextureView(Images[Index], ViewDesc));
+		TextureViews.Add((new FVulkanView(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))->InitAsTextureView(Images[Index], ViewDesc));
 
 		// Clear the swapchain to avoid a validation warning, and transition to PresentSrc
 		{
@@ -391,9 +391,9 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 		}
 
 #if VULKAN_ENABLE_DRAW_MARKERS
-		if (Device->GetSetDebugName())
+		if (Device.GetSetDebugName())
 		{
-			VulkanRHI::SetDebugName(Device->GetSetDebugName(), Device->GetHandle(), BackBufferImages[Index]->Image, "VulkanBackBuffer");
+			VulkanRHI::SetDebugName(Device.GetSetDebugName(), Device.GetHandle(), BackBufferImages[Index]->Image, "VulkanBackBuffer");
 		}
 #endif
 	}
@@ -414,7 +414,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 			uint32 DesiredNumBackBuffers = NUM_BUFFERS;
 			TArray<VkImage> Images;
 			SwapChain = new FVulkanSwapChain(
-				FVulkanDynamicRHI::Get().Instance, *Device,
+				FVulkanDynamicRHI::Get().Instance, Device,
 				PixelFormat, SizeX, SizeY, bIsFullscreen,
 				&DesiredNumBackBuffers,
 				Images,
@@ -438,13 +438,13 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 			{
 				for (int32 Index = 0, NumBuffers = RenderingDoneSemaphores.Num(); Index < NumBuffers; ++Index)
 				{
-					RenderingDoneSemaphores[Index] = new VulkanRHI::FSemaphore(*Device);
+					RenderingDoneSemaphores[Index] = new VulkanRHI::FSemaphore(Device);
 					RenderingDoneSemaphores[Index]->AddRef();
 				}
 			}
 		}
 
-		RHIBackBuffer = new FVulkanBackBuffer(*Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
+		RHIBackBuffer = new FVulkanBackBuffer(Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
 	}
 	else
 	{
@@ -453,7 +453,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		{
 			if (RecreateInfo->SwapChain)
 			{
-				FVulkanPlatform::DestroySwapchainKHR(Device->GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
+				FVulkanPlatform::DestroySwapchainKHR(Device.GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
 				RecreateInfo->SwapChain = VK_NULL_HANDLE;
 			}
 			if (RecreateInfo->Surface)
@@ -489,9 +489,9 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		Barrier.Execute(&Context.GetCommandBuffer());
 
 #if VULKAN_ENABLE_DRAW_MARKERS
-		if (Device->GetSetDebugName())
+		if (Device.GetSetDebugName())
 		{
-			VulkanRHI::SetDebugName(Device->GetSetDebugName(), Device->GetHandle(), RenderingBackBuffer->Image, "RenderingBackBuffer");
+			VulkanRHI::SetDebugName(Device.GetSetDebugName(), Device.GetHandle(), RenderingBackBuffer->Image, "RenderingBackBuffer");
 		}
 #endif
 	}
@@ -517,17 +517,17 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 		TextureViews.Empty();
 		for (int32 Index = 0, NumBuffers = BackBufferImages.Num(); Index < NumBuffers; ++Index)
 		{
-			Device->NotifyDeletedImage(BackBufferImages[Index]->Image, true);
+			Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
 			BackBufferImages[Index] = nullptr;
 		}
 		
-		Device->GetDeferredDeletionQueue().ReleaseResources(true);
+		Device.GetDeferredDeletionQueue().ReleaseResources(true);
 
 		SwapChain->Destroy(RecreateInfo);
 		delete SwapChain;
 		SwapChain = nullptr;
 
-		Device->GetDeferredDeletionQueue().ReleaseResources(true);
+		Device.GetDeferredDeletionQueue().ReleaseResources(true);
 	}
 
 	AcquiredImageIndex = -1;
@@ -858,7 +858,7 @@ FViewportRHIRef FVulkanDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 
 		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread()));
 	}
 
-	return new FVulkanViewport(Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	return new FVulkanViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
 }
 
 void FVulkanDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)

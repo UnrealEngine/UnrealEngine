@@ -1599,7 +1599,7 @@ namespace VulkanRHI
 	FVulkanResourceHeap::FVulkanResourceHeap(FMemoryManager* InOwner, uint32 InMemoryTypeIndex, uint32 InOverridePageSize)
 		: Owner(InOwner)
 		, MemoryTypeIndex((uint16)InMemoryTypeIndex)
-		, HeapIndex((uint16)InOwner->GetParent()->GetDeviceMemoryManager().GetHeapIndex(InMemoryTypeIndex))
+		, HeapIndex((uint16)InOwner->GetDevice().GetDeviceMemoryManager().GetHeapIndex(InMemoryTypeIndex))
 		, bIsHostCachedSupported(false)
 		, bIsLazilyAllocatedSupported(false)
 		, OverridePageSize(InOverridePageSize)
@@ -1618,7 +1618,7 @@ namespace VulkanRHI
 			{
 				FVulkanSubresourceAllocator* Page = UsedPages[Index];
 				bLeak |= !Page->JoinFreeBlocks();
-				Owner->GetParent()->GetDeviceMemoryManager().Free(Page->MemoryAllocation);
+				Owner->GetDevice().GetDeviceMemoryManager().Free(Page->MemoryAllocation);
 				delete Page;
 			}
 			UsedPages.Reset(0);
@@ -1631,7 +1631,7 @@ namespace VulkanRHI
 		}
 		if (bDump)
 		{
-			Owner->GetParent()->GetMemoryManager().DumpMemory();
+			Owner->GetDevice().GetMemoryManager().DumpMemory();
 			GLog->Flush();
 		}
 	}
@@ -1640,7 +1640,7 @@ namespace VulkanRHI
 		Owner->UnregisterSubresourceAllocator(InPage);
 		FDeviceMemoryAllocation* Allocation = InPage->MemoryAllocation;
 		InPage->MemoryAllocation = 0;
-		Owner->GetParent()->GetDeviceMemoryManager().Free(Allocation );
+		Owner->GetDevice().GetDeviceMemoryManager().Free(Allocation );
 		UsedMemory -= InPage->MaxSize;
 		delete InPage;
 	}
@@ -1906,7 +1906,7 @@ namespace VulkanRHI
 	//Try to reallocate an allocation on a different page. Used When defragging
 	bool FVulkanResourceHeap::TryRealloc(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, EType Type, uint32 Size, uint32 Alignment, EVulkanAllocationMetaType MetaType)
 	{
-		FDeviceMemoryManager& DeviceMemoryManager = Owner->GetParent()->GetDeviceMemoryManager();
+		FDeviceMemoryManager& DeviceMemoryManager = Owner->GetDevice().GetDeviceMemoryManager();
 		FVulkanPageSizeBucket MemoryBucket;
 		uint32 BucketId = GetPageSizeBucket(MemoryBucket, Type, Size, false);
 
@@ -1947,7 +1947,7 @@ namespace VulkanRHI
 
 		bForceSeparateAllocation = bForceSeparateAllocation || GVulkanSingleAllocationPerResource != 0;
 
-		FDeviceMemoryManager& DeviceMemoryManager = Owner->GetParent()->GetDeviceMemoryManager();
+		FDeviceMemoryManager& DeviceMemoryManager = Owner->GetDevice().GetDeviceMemoryManager();
 		FVulkanPageSizeBucket MemoryBucket;
 		uint32 BucketId = GetPageSizeBucket(MemoryBucket, Type, Size, bForceSeparateAllocation);
 
@@ -2045,7 +2045,7 @@ namespace VulkanRHI
 		VkMemoryDedicatedAllocateInfoKHR DedicatedAllocInfo;
 		ZeroVulkanStruct(DedicatedAllocInfo, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO_KHR);
 		DedicatedAllocInfo.image = Image;
-		FDeviceMemoryAllocation* DeviceMemoryAllocation = Owner->GetParent()->GetDeviceMemoryManager().Alloc(true, AllocationSize, MemoryTypeIndex, &DedicatedAllocInfo, VULKAN_MEMORY_HIGHEST_PRIORITY, bExternal, File, Line);
+		FDeviceMemoryAllocation* DeviceMemoryAllocation = Owner->GetDevice().GetDeviceMemoryManager().Alloc(true, AllocationSize, MemoryTypeIndex, &DedicatedAllocInfo, VULKAN_MEMORY_HIGHEST_PRIORITY, bExternal, File, Line);
 		if(!DeviceMemoryAllocation)
 		{
 			return false;
@@ -2074,9 +2074,9 @@ namespace VulkanRHI
 #endif
 	}
 
-	FMemoryManager::FMemoryManager(FVulkanDevice* InDevice)
-		: FDeviceChild(InDevice)
-		, DeviceMemoryManager(&InDevice->GetDeviceMemoryManager())
+	FMemoryManager::FMemoryManager(FVulkanDevice& InDevice)
+		: Device(InDevice)
+		, DeviceMemoryManager(&InDevice.GetDeviceMemoryManager())
 		, AllBufferAllocationsFreeListHead(-1)
 	{
 	}
@@ -2215,8 +2215,8 @@ namespace VulkanRHI
 					UE_LOG(LogVulkanRHI, Warning, TEXT("Suballocation(s) for Buffer %p were not released.%s"), (void*)BufferAllocation->Buffer, *VULKAN_TRACK_STRING(BufferAllocation->Track));
 				}
 
-				BufferAllocation->Destroy(GetParent());
-				GetParent()->GetDeviceMemoryManager().Free(BufferAllocation->MemoryAllocation);
+				BufferAllocation->Destroy(&Device);
+				Device.GetDeviceMemoryManager().Free(BufferAllocation->MemoryAllocation);
 				delete BufferAllocation;
 			}
 			UsedAllocations.Empty(0);
@@ -2227,8 +2227,8 @@ namespace VulkanRHI
 			for (int32 Index = 0; Index < FreeAllocations.Num(); ++Index)
 			{
 				FVulkanSubresourceAllocator* BufferAllocation = FreeAllocations[Index];
-				BufferAllocation->Destroy(GetParent());
-				GetParent()->GetDeviceMemoryManager().Free(BufferAllocation->MemoryAllocation);
+				BufferAllocation->Destroy(&Device);
+				Device.GetDeviceMemoryManager().Free(BufferAllocation->MemoryAllocation);
 				delete BufferAllocation;
 			}
 			FreeAllocations.Empty(0);
@@ -2258,7 +2258,7 @@ namespace VulkanRHI
 		{
 			FVulkanSubresourceAllocator* BufferAllocation = BufferAllocationsToRelease[Index];
 
-			BufferAllocation->Destroy(GetParent());
+			BufferAllocation->Destroy(&Device);
 
 			FVulkanResourceHeap* Heap = ResourceTypeHeaps[BufferAllocation->MemoryTypeIndex];
 			Heap->ReleasePage(BufferAllocation);
@@ -2343,7 +2343,7 @@ namespace VulkanRHI
 		if(BestEvictHeap && ((GVulkanEvictOnePage || UpdateEvictThreshold(true)) && PrimaryHeapIndex >= 0))
 		{
 			GVulkanEvictOnePage = 0;
-			PendingEvictBytes += BestEvictHeap->EvictOne(*Device, Context);
+			PendingEvictBytes += BestEvictHeap->EvictOne(Device, Context);
 		}
 
 #if !PLATFORM_ANDROID
@@ -2359,7 +2359,7 @@ namespace VulkanRHI
 			{
 				DumpMemory();
 			}
-			BestDefragHeap->DefragTick(*Device, Context, Count);
+			BestDefragHeap->DefragTick(Device, Context, Count);
 
 			if(GVulkanDefragOnce)
 			{
@@ -2495,7 +2495,7 @@ namespace VulkanRHI
 		else
 		{
 			GetSubresourceAllocator(Allocation.AllocatorIndex)->SetFreePending(Allocation);
-			Device->GetDeferredDeletionQueue().EnqueueResourceAllocation(Allocation);
+			Device.GetDeferredDeletionQueue().EnqueueResourceAllocation(Allocation);
 		}
 		check(!Allocation.HasAllocation());
 	}
@@ -2735,7 +2735,7 @@ namespace VulkanRHI
 		SCOPED_NAMED_EVENT(FResourceHeapManager_AllocateBufferPooled, FColor::Cyan);
 		check(OutAllocation.Type == EVulkanAllocationEmpty);
 
-		uint32 Alignment = FMath::Max(MinAlignment, CalculateBufferAlignmentFromVKUsageFlags(*Device, BufferUsageFlags));
+		uint32 Alignment = FMath::Max(MinAlignment, CalculateBufferAlignmentFromVKUsageFlags(Device, BufferUsageFlags));
 		const float Priority = CalculateBufferPriority(BufferUsageFlags);
 
 		const int32 PoolSize = (int32)GetPoolTypeForAlloc(Size, Alignment);
@@ -2779,15 +2779,15 @@ namespace VulkanRHI
 
 		// New Buffer
 		const uint32 BufferSize = FMath::Max(Size, BufferSizes[PoolSize]);
-		VkBuffer Buffer = Device->CreateBuffer(BufferSize, BufferUsageFlags);
+		VkBuffer Buffer = Device.CreateBuffer(BufferSize, BufferUsageFlags);
 
 		VkMemoryRequirements MemReqs;
-		VulkanRHI::vkGetBufferMemoryRequirements(Device->GetHandle(), Buffer, &MemReqs);
+		VulkanRHI::vkGetBufferMemoryRequirements(Device.GetHandle(), Buffer, &MemReqs);
 		Alignment = FMath::Max((uint32)MemReqs.alignment, Alignment);
 		ensure(MemReqs.size >= BufferSize);
 
 		uint32 MemoryTypeIndex;	
-		VERIFYVULKANRESULT(Device->GetDeviceMemoryManager().GetMemoryTypeFromProperties(MemReqs.memoryTypeBits, MemoryPropertyFlags, &MemoryTypeIndex));		
+		VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(MemReqs.memoryTypeBits, MemoryPropertyFlags, &MemoryTypeIndex));
 
 		bool bHasUnifiedMemory = DeviceMemoryManager->HasUnifiedMemory();
 		FDeviceMemoryAllocation* DeviceMemoryAllocation = DeviceMemoryManager->Alloc(true, MemReqs.size, MemoryTypeIndex, nullptr, Priority, false, File, Line);
@@ -2795,7 +2795,7 @@ namespace VulkanRHI
 		{
 			MemoryPropertyFlags &= (~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 			const uint32 ForbiddenMemoryTypeIndex = MemoryTypeIndex;
-			if (GVulkanMemoryMemoryFallbackToHost && VK_SUCCESS == Device->GetDeviceMemoryManager().GetMemoryTypeFromPropertiesExcluding(MemReqs.memoryTypeBits, MemoryPropertyFlags, ForbiddenMemoryTypeIndex, &MemoryTypeIndex))
+			if (GVulkanMemoryMemoryFallbackToHost && VK_SUCCESS == Device.GetDeviceMemoryManager().GetMemoryTypeFromPropertiesExcluding(MemReqs.memoryTypeBits, MemoryPropertyFlags, ForbiddenMemoryTypeIndex, &MemoryTypeIndex))
 			{
 				DeviceMemoryAllocation = DeviceMemoryManager->Alloc(false, MemReqs.size, MemoryTypeIndex, nullptr, Priority, false, File, Line);
 			}
@@ -2805,7 +2805,7 @@ namespace VulkanRHI
 			HandleOOM(false);
 			checkNoEntry();
 		}
-		VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(Device->GetHandle(), Buffer, DeviceMemoryAllocation->GetHandle(), 0));
+		VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(Device.GetHandle(), Buffer, DeviceMemoryAllocation->GetHandle(), 0));
 		uint8 AllocationFlags = 0;
 		if(!bHasUnifiedMemory && MetaTypeCanEvict(MetaType))
 		{
@@ -3048,7 +3048,7 @@ namespace VulkanRHI
 		ZeroVulkanStruct(MemoryRequirements, VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2);
 		MemoryRequirements.pNext = &DedicatedRequirements;
 
-		VulkanRHI::vkGetBufferMemoryRequirements2(Device->GetHandle(), &BufferMemoryRequirementsInfo, &MemoryRequirements);
+		VulkanRHI::vkGetBufferMemoryRequirements2(Device.GetHandle(), &BufferMemoryRequirementsInfo, &MemoryRequirements);
 
 		// Allow caller to force his own alignment requirements
 		MemoryRequirements.memoryRequirements.alignment = FMath::Max(MemoryRequirements.memoryRequirements.alignment, (VkDeviceSize)InForceMinAlignment);
@@ -3071,15 +3071,15 @@ namespace VulkanRHI
 				VkBindBufferMemoryInfo BindBufferMemoryInfo;
 				ZeroVulkanStruct(BindBufferMemoryInfo, VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO);
 				BindBufferMemoryInfo.buffer = InBuffer;
-				BindBufferMemoryInfo.memory = OutAllocation.GetDeviceMemoryHandle(Device);
+				BindBufferMemoryInfo.memory = OutAllocation.GetDeviceMemoryHandle(&Device);
 				BindBufferMemoryInfo.memoryOffset = OutAllocation.Offset;
 
-				VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory2(Device->GetHandle(), 1, &BindBufferMemoryInfo));
+				VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory2(Device.GetHandle(), 1, &BindBufferMemoryInfo));
 			}
 
 			if (InDebugName)
 			{
-				VULKAN_SET_DEBUG_NAME((*Device), VK_OBJECT_TYPE_BUFFER, InBuffer, TEXT("%s"), InDebugName);
+				VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_BUFFER, InBuffer, TEXT("%s"), InDebugName);
 			}
 		}
 		else
@@ -3109,7 +3109,7 @@ namespace VulkanRHI
 		ZeroVulkanStruct(MemoryReqs2, VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2_KHR);
 		MemoryReqs2.pNext = &DedMemoryReqs;
 
-		VulkanRHI::vkGetImageMemoryRequirements2(Device->GetHandle(), &ImageMemoryReqs2, &MemoryReqs2);
+		VulkanRHI::vkGetImageMemoryRequirements2(Device.GetHandle(), &ImageMemoryReqs2, &MemoryReqs2);
 
 		bool bUseDedicated = DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE;
 		if (bUseDedicated)
@@ -3153,7 +3153,7 @@ namespace VulkanRHI
 	void FMemoryManager::DumpMemory(bool bFullDump)
 	{
 		FScopeLock ScopeLock(&UsedFreeBufferAllocationsLock);
-		Device->GetDeviceMemoryManager().DumpMemory();
+		Device.GetDeviceMemoryManager().DumpMemory();
 		VULKAN_LOGMEMORY(TEXT("/******************************************* FMemoryManager ********************************************\\"));
 		VULKAN_LOGMEMORY(TEXT("HEAP DUMP"));
 
@@ -3365,8 +3365,8 @@ namespace VulkanRHI
 
 		FResourceHeapStats Staging;
 		TArray<FResourceHeapStats> DeviceHeaps;
-		Device->GetStagingManager().GetMemoryDump(Staging);
-		Device->GetDeviceMemoryManager().GetMemoryDump(DeviceHeaps);
+		Device.GetStagingManager().GetMemoryDump(Staging);
+		Device.GetDeviceMemoryManager().GetMemoryDump(DeviceHeaps);
 
 		VULKAN_LOGMEMORY(TEXT("SUMMARY"));
 		VULKAN_LOGMEMORY(TEXT("\t\tDevice Heaps                       |    Memory       Reserved      FreeMem       TotalMem   |  Allocs     -         |  Allocs              | Flags | Type   "));
@@ -4001,7 +4001,7 @@ namespace VulkanRHI
 	{
 		if (!MemoryAllocation->IsCoherent() || GForceCoherent != 0)
 		{
-			const VkDeviceSize NonCoherentAtomSize = Owner->GetParent()->GetLimits().nonCoherentAtomSize;
+			const VkDeviceSize NonCoherentAtomSize = Owner->GetDevice().GetLimits().nonCoherentAtomSize;
 			MemoryAllocation->FlushMappedMemory(Offset, AdjustToNonCoherentAtomSize(Offset, AllocationSize, MemoryAllocation->GetSize(), NonCoherentAtomSize));
 		}
 	}
@@ -4009,7 +4009,7 @@ namespace VulkanRHI
 	{
 		if (!MemoryAllocation->IsCoherent() || GForceCoherent != 0)
 		{
-			const VkDeviceSize NonCoherentAtomSize = Owner->GetParent()->GetLimits().nonCoherentAtomSize;
+			const VkDeviceSize NonCoherentAtomSize = Owner->GetDevice().GetLimits().nonCoherentAtomSize;
 			MemoryAllocation->InvalidateMappedMemory(Offset, AdjustToNonCoherentAtomSize(Offset, AllocationSize, MemoryAllocation->GetSize(), NonCoherentAtomSize));
 		}
 	}
@@ -4701,17 +4701,17 @@ namespace VulkanRHI
 	}
 
 
-	FGPUEvent::FGPUEvent(FVulkanDevice* InDevice)
-		: FDeviceChild(InDevice)
+	FGPUEvent::FGPUEvent(FVulkanDevice& InDevice)
+		: Device(InDevice)
 	{
 		VkEventCreateInfo Info;
 		ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_EVENT_CREATE_INFO);
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(InDevice->GetHandle(), &Info, VULKAN_CPU_ALLOCATOR, &Handle));
+		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(InDevice.GetHandle(), &Info, VULKAN_CPU_ALLOCATOR, &Handle));
 	}
 
 	FGPUEvent::~FGPUEvent()
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Event, Handle);
+		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Event, Handle);
 	}
 
 
@@ -4895,8 +4895,8 @@ namespace VulkanRHI
 
 
 
-	FTempBlockAllocator::FTempBlockAllocator(FVulkanDevice* InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage)
-		: FDeviceChild(InDevice)
+	FTempBlockAllocator::FTempBlockAllocator(FVulkanDevice& InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage)
+		: Device(InDevice)
 		, BlockSize(InBlockSize)
 		, BlockAlignment(InBlockAlignment)
 		, BufferUsage(InBufferUsage)
@@ -4906,10 +4906,10 @@ namespace VulkanRHI
 
 	FTempBlockAllocator::~FTempBlockAllocator()
 	{
-		auto FreeBlock = [](FVulkanDevice* InDevice, FTempMemoryBlock* Block)
+		auto FreeBlock = [](FVulkanDevice& InDevice, FTempMemoryBlock* Block)
 		{
-			VulkanRHI::vkDestroyBuffer(InDevice->GetHandle(), Block->Buffer, VULKAN_CPU_ALLOCATOR);
-			InDevice->GetMemoryManager().FreeVulkanAllocation(Block->Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
+			VulkanRHI::vkDestroyBuffer(InDevice.GetHandle(), Block->Buffer, VULKAN_CPU_ALLOCATOR);
+			InDevice.GetMemoryManager().FreeVulkanAllocation(Block->Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
 			delete Block;
 		};
 
@@ -4935,7 +4935,7 @@ namespace VulkanRHI
 
 		// Create buffer
 		{
-			NewBlock->Buffer = Device->CreateBuffer(BlockSize, BufferUsage);
+			NewBlock->Buffer = Device.CreateBuffer(BlockSize, BufferUsage);
 		}
 
 		// Allocate memory
@@ -4945,22 +4945,22 @@ namespace VulkanRHI
 				VulkanRHI::EVulkanAllocationFlags::PreferBAR |
 				VulkanRHI::EVulkanAllocationFlags::AutoBind |
 				VulkanRHI::EVulkanAllocationFlags::Dedicated;
-			Device->GetMemoryManager().AllocateBufferMemory(NewBlock->Allocation, NewBlock->Buffer, AllocFlags, TEXT("FTempBlockAllocator"), BlockAlignment);
+			Device.GetMemoryManager().AllocateBufferMemory(NewBlock->Allocation, NewBlock->Buffer, AllocFlags, TEXT("FTempBlockAllocator"), BlockAlignment);
 
 			// Pull the stat of the generic "buffer other" to put it in the temp block bucket (will get cleaned up soon)
 			DEC_DWORD_STAT_BY(STAT_VulkanAllocation_BufferOther, NewBlock->Allocation.Size);
 			INC_DWORD_STAT_BY(STAT_VulkanAllocation_TempBlocks, NewBlock->Allocation.Size);
 
-			NewBlock->MappedPointer = (uint8*)NewBlock->Allocation.GetMappedPointer(Device);
+			NewBlock->MappedPointer = (uint8*)NewBlock->Allocation.GetMappedPointer(&Device);
 		}
 
 		// Get the device addr if needed
-		if (VKHasAllFlags(BufferUsage, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) && Device->GetOptionalExtensions().HasBufferDeviceAddress)
+		if (VKHasAllFlags(BufferUsage, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) && Device.GetOptionalExtensions().HasBufferDeviceAddress)
 		{
 			VkBufferDeviceAddressInfo BufferInfo;
 			ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
 			BufferInfo.buffer = NewBlock->Buffer;
-			NewBlock->BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetHandle(), &BufferInfo);
+			NewBlock->BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device.GetHandle(), &BufferInfo);
 		}
 
 		return NewBlock;
