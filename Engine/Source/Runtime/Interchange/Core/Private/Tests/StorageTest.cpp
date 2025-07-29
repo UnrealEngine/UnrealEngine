@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Async/ParallelFor.h"
 #include "CoreMinimal.h"
+#include "Async/ParallelFor.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Atomic.h"
 #include "Types/AttributeStorage.h"
-#include "UObject/SoftObjectPath.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -20,20 +19,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeStorageTest, "System.Runtime.Intercha
 	FAttributeKey Key = CreateUniqueKey();																												\
 	if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, RefValue)))																	\
 	{																																					\
-		AddError(FString(TEXT("`AttributeStorage` must handle adding " #ATTRIBUTE_TYPE " attribute")));													\
+		AddError(FString(TEXT("`AttributeStorage` must handle adding ATTRIBUTE_TYPE attribute")));														\
 	}																																					\
 	ATTRIBUTE_TYPE StoredValue;																															\
 	TestStorage.GetAttributeHandle<ATTRIBUTE_TYPE>(Key).Get(StoredValue);																				\
-	TestEqual<ATTRIBUTE_TYPE>(TEXT("`AttributeStorage` must handle retrieving registered " #ATTRIBUTE_TYPE " attribute"), StoredValue, RefValue);		\
-	ATTRIBUTE_TYPE EmptyValue{};																														\
-	TestStorage.GetAttributeHandle<ATTRIBUTE_TYPE>(Key).Set(EmptyValue);																				\
-	ATTRIBUTE_TYPE StoredEmptyValue;																													\
-	TestStorage.GetAttributeHandle<ATTRIBUTE_TYPE>(Key).Get(StoredEmptyValue);																			\
-	TestEqual<ATTRIBUTE_TYPE>(TEXT("`AttributeStorage` must handle clearing " #ATTRIBUTE_TYPE " attribute value"), StoredEmptyValue, EmptyValue);		\
-	TestStorage.GetAttributeHandle<ATTRIBUTE_TYPE>(Key).Set(RefValue);																					\
-	ATTRIBUTE_TYPE StoredValueAgain;																													\
-	TestStorage.GetAttributeHandle<ATTRIBUTE_TYPE>(Key).Get(StoredValueAgain);																			\
-	TestEqual<ATTRIBUTE_TYPE>(TEXT("`AttributeStorage` must handle overwriting " #ATTRIBUTE_TYPE " attribute"), StoredValueAgain, RefValue);			\
+	TestEqual<ATTRIBUTE_TYPE>(TEXT("`AttributeStorage` must handle add and retrieve" #ATTRIBUTE_TYPE "attribute"), StoredValue, RefValue);				\
 }
 
 #define ADD_ATTRIBUTE_STORAGE_NOCOMPARE(ATTRIBUTE_TYPE, ATTRIBUTE_VALUE)																				\
@@ -41,7 +31,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeStorageTest, "System.Runtime.Intercha
 	FAttributeKey Key = CreateUniqueKey();																												\
 	if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, RefValue)))																	\
 	{																																					\
-		AddError(FString(TEXT("`AttributeStorage` must handle adding " #ATTRIBUTE_TYPE " attribute")));													\
+		AddError(FString(TEXT("`AttributeStorage` must handle adding ATTRIBUTE_TYPE attribute")));														\
 	}
 
 
@@ -359,242 +349,6 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		using namespace UE::InterchangeStorageTest::Private;
 		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<ETestEnum::Type>, ETestEnum::Perspective);
 		ADD_ATTRIBUTE_STORAGE(TEnumAsByte<ETestEnum::Type>, ETestEnum::Orthographic);
-	}
-
-	// Store array types
-	{
-		enum class EAttributeStorageEnumTest : uint8
-		{
-			EnumValue0 = 0,
-			EnumValue23 = 23,
-			EnumValue35 = 35,
-			EnumValue255 = 255,
-		};
-
-		enum EBlueprintEnum : int
-		{
-			Opaque,
-			Masked,
-			Translucent,
-			Additive
-		};
-
-		using namespace UE::InterchangeStorageTest::Private;
-
-		ADD_ATTRIBUTE_STORAGE(TArray<bool>, TArray<bool>({true, false, false}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FColor>, TArray<FColor>({FColor::Black, FColor::Green, FColor::Yellow}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FDateTime>, TArray<FDateTime>({FDateTime(), FDateTime(2024, 02, 03), FDateTime(4765417645)}));
-		ADD_ATTRIBUTE_STORAGE(TArray<double>, TArray<double>({0.1234567890123456789, 0.123, -3.5e10}));
-
-		ADD_ATTRIBUTE_STORAGE(TArray<EAttributeStorageEnumTest>, TArray<EAttributeStorageEnumTest>({EAttributeStorageEnumTest::EnumValue0, EAttributeStorageEnumTest::EnumValue255, EAttributeStorageEnumTest::EnumValue35}));
-		ADD_ATTRIBUTE_STORAGE(TArray<EAttributeStorageEnumTest>, TArray<EAttributeStorageEnumTest>({EAttributeStorageEnumTest::EnumValue0}));
-		ADD_ATTRIBUTE_STORAGE(TArray<EAttributeStorageEnumTest>, TArray<EAttributeStorageEnumTest>({}));
-		ADD_ATTRIBUTE_STORAGE(TArray<EBlueprintEnum>, TArray<EBlueprintEnum>({EBlueprintEnum::Opaque, EBlueprintEnum::Masked, EBlueprintEnum::Translucent}));
-		ADD_ATTRIBUTE_STORAGE(TArray<EBlueprintEnum>, TArray<EBlueprintEnum>({EBlueprintEnum::Opaque, EBlueprintEnum::Masked}));
-		ADD_ATTRIBUTE_STORAGE(TArray<EBlueprintEnum>, TArray<EBlueprintEnum>({}));
-		ADD_ATTRIBUTE_STORAGE(TArray<TEnumAsByte<ETestEnum::Type>>, TArray<TEnumAsByte<ETestEnum::Type>>({ETestEnum::Perspective, ETestEnum::Orthographic}));
-		ADD_ATTRIBUTE_STORAGE(TArray<TEnumAsByte<ETestEnum::Type>>, TArray<TEnumAsByte<ETestEnum::Type>>({ETestEnum::Perspective}));
-		ADD_ATTRIBUTE_STORAGE(TArray<TEnumAsByte<ETestEnum::Type>>, TArray<TEnumAsByte<ETestEnum::Type>>({}));
-
-		ADD_ATTRIBUTE_STORAGE(TArray<float>, TArray<float>({0.1234567f, 0.1234567f, 0.0f}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FGuid>, TArray<FGuid>({FGuid(0xA4F0E4CD, 0xF97C4375, 0x9C25C211, 0xFD17B8BF), FGuid()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<int8>, TArray<int8>({-0x7f, 65}));
-		ADD_ATTRIBUTE_STORAGE(TArray<int16>, TArray<int16>({-0x75cc, -2}));
-		ADD_ATTRIBUTE_STORAGE(TArray<int32>, TArray<int32>({0x7fccabcd, 655}));
-		ADD_ATTRIBUTE_STORAGE(TArray<int64>, TArray<int64>({0x7fccabcd12345678, 456154}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FIntRect>, TArray<FIntRect>({FIntRect(-1,-2, 1, 2), FIntRect(-1,-2, 1, 2), FIntRect()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FLinearColor>, TArray<FLinearColor>({FLinearColor(0.59f, 0.49f, 0.0f), FLinearColor::Red}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName(TEXT("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")), FName(TEXT("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")), NAME_None}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName(TEXT("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC")), NAME_None}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({NAME_None}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({}));
-		{
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FRandomStream>, TArray<FRandomStream>({34, 45, 2}));
-		}
-		ADD_ATTRIBUTE_STORAGE(TArray<FString>, TArray<FString>({TEXT("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"), TEXT("EEEEEEEEEEEEEEEEEEEEEEEEEEEE"), FString{}}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FString>, TArray<FString>({TEXT("FFFFFFFFFFFFF")}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FString>, TArray<FString>({TEXT("")}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FString>, TArray<FString>({}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FSoftObjectPath>, TArray<FSoftObjectPath>({(UClass::StaticClass(), UObject::StaticClass())}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FSoftObjectPath>, TArray<FSoftObjectPath>({(UClass::StaticClass(), FSoftObjectPath())}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FSoftObjectPath>, TArray<FSoftObjectPath>({(FSoftObjectPath())}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FSoftObjectPath>, TArray<FSoftObjectPath>({}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FTimespan>, TArray<FTimespan>({FTimespan{10, 44, 38}, FTimespan{47652}}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FTwoVectors>, TArray<FTwoVectors>({ FTwoVectors(FVector(150.0, -203.0, 4500.7), FVector(1.0, 1.0, 1.0)), FTwoVectors(FVector(0.0, 0.0, 4500.7), FVector(1.0, 0.0, 1.0)) }));
-		ADD_ATTRIBUTE_STORAGE(TArray<uint8>, TArray<uint8>({0x85, 0}));
-		ADD_ATTRIBUTE_STORAGE(TArray<uint16>, TArray<uint16>({0x85cc}));
-		ADD_ATTRIBUTE_STORAGE(TArray<uint32>, TArray<uint32>({0x85ccabcd}));
-		ADD_ATTRIBUTE_STORAGE(TArray<uint64>, TArray<uint64>({0x85ccabcd12345678}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FIntPoint>, TArray<FIntPoint>({FIntPoint{1, 4}, FIntPoint{0, 0}}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FIntVector>, TArray<FIntVector>({FIntVector(1, 4, 3), FIntVector()}));
-
-		{
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FVector2DHalf>, TArray<FVector2DHalf>({FVector2DHalf(150.0, -203.0)}))
-			TArray<FVector2DHalf> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FVector2DHalf>>(Key).Get(StoredValue);
-			for (int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				if (TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FVector2DHalf> attribute"), StoredValue[Index].X, RefValue[Index].X))
-				{
-					TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FVector2DHalf> attribute"), StoredValue[Index].Y, RefValue[Index].Y);
-				}
-			}
-		}
-		ADD_ATTRIBUTE_STORAGE(TArray<FFloat16>, TArray<FFloat16>({0.12f, 0.0f, -0.2f}));
-
-		{
-			TArray<FOrientedBox> SourceBoxes{FOrientedBox(), FOrientedBox(), FOrientedBox()};
-			SourceBoxes[0].Center = RandomStream.VRand();
-			SourceBoxes[0].AxisX = RandomStream.VRand();
-			SourceBoxes[0].AxisY = RandomStream.VRand();
-			SourceBoxes[0].AxisZ = RandomStream.VRand();
-			SourceBoxes[0].ExtentX = RandomStream.FRand();
-			SourceBoxes[0].ExtentY = RandomStream.FRand();
-			SourceBoxes[0].ExtentZ = RandomStream.FRand();
-			SourceBoxes[1].Center = RandomStream.VRand();
-			SourceBoxes[1].AxisX = RandomStream.VRand();
-			SourceBoxes[1].AxisY = RandomStream.VRand();
-			SourceBoxes[1].AxisZ = RandomStream.VRand();
-			SourceBoxes[1].ExtentX = RandomStream.FRand();
-			SourceBoxes[1].ExtentY = RandomStream.FRand();
-			SourceBoxes[1].ExtentZ = RandomStream.FRand();
-
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FOrientedBox>, SourceBoxes)
-			TArray<FOrientedBox> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FOrientedBox>>(Key).Get(StoredValue);
-
-			for(int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].Center, RefValue[Index].Center);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].AxisX, RefValue[Index].AxisX);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].AxisY, RefValue[Index].AxisY);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].AxisZ, RefValue[Index].AxisZ);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].ExtentX, RefValue[Index].ExtentX);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].ExtentY, RefValue[Index].ExtentY);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FOrientedBox> attribute"), StoredValue[Index].ExtentZ, RefValue[Index].ExtentZ);
-			}
-		}
-
-		ADD_ATTRIBUTE_STORAGE(TArray<FFrameNumber>, TArray<FFrameNumber>({FFrameNumber{30}, FFrameNumber{1}, FFrameNumber{}}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FFrameRate>, TArray<FFrameRate>({FFrameRate(1,60), FFrameRate()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FFrameTime>, TArray<FFrameTime>({FFrameTime(29,0.5f), FFrameTime()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FMatrix44f>, TArray<FMatrix44f>({
-			(FTransform3f(FRotator3f(25.0f, 2.0f, 3.14159f), FVector3f(150.0f, -203.0f, 4500.7f), FVector3f(1.0f, 1.0f, 1.0f)).ToMatrixWithScale()),
-			(FTransform3f(FRotator3f(0.0f, -2.0f, 3.1), FVector3f(150.0f, 23.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)).ToMatrixWithScale()),
-			FMatrix44f::Identity
-		}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FMatrix44d>, TArray<FMatrix44d>({
-			(FTransform3d(FRotator3d(25.0, 2.0, 3.14159), FVector3d(150.0, -203.0, 4500.7), FVector3d(1.0, 1.0, 1.0)).ToMatrixWithScale()),
-			(FTransform3d(FRotator3d(0.0, -2.0, 5), FVector3d(15.0, -2.0, 40.7), FVector3d(4.0, 4.0, 4.0)).ToMatrixWithScale()),
-			FMatrix44d::Identity
-		}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FPlane4f>, TArray<FPlane4f>({
-			FPlane4f(FVector3f(1.0f, 1.0f, 0.0f), FVector3f(0.0f, 0.0f, 1.0f)),
-			FPlane4f(FVector3f(-1.0f, -1.0f, 0.0f), FVector3f(1.0f, 0.0f, 1.0f)),
-			FPlane4f(),
-		}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FPlane4d>, TArray<FPlane4d>({
-			FPlane4d(FVector3d(1.0, 1.0, 0), FVector3d(0, 0, 1.0)),
-			FPlane4d(FVector3d(1.0, -1.0, 0), FVector3d(2.0, 0, 1.0)),
-			FPlane4d(),
-		}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FQuat4f>, TArray<FQuat4f>({FQuat4f(1.0f, 1.0f, 0.0f, 1.0f), FQuat4f(-1.0f, -1.0f, 0.0f, 1.0f), FQuat4f()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FQuat4d>, TArray<FQuat4d>({FQuat4d(1.0, 1.0, 0, 1.0), FQuat4d(1.0f, 1.0f, 0.0f, 2.0f), FQuat4d::Identity}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FRotator3f>, TArray<FRotator3f>({FRotator3f(25.0f, 2.0f, 3.14159f), FRotator3f(2.0f, 3.0f, -3.14159f), FRotator3f()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FRotator3d>, TArray<FRotator3d>({FRotator3d(25.0, 2.0, 3.14159), FRotator3d(55.0, -2.0, 6.14159), FRotator3d()}));
-
-		{
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FTransform3f>, TArray<FTransform3f>({
-				FTransform3f(FRotator3f(25.0f, 2.0f, 3.14159f), FVector3f(150.0f, -203.0f, 4500.7f), FVector3f(1.0f, 1.0f, 1.0f)),
-				FTransform3f(FRotator3f(0.0f, -2.0f, 3.59f), FVector3f(10.0f, 3.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)),
-				FTransform3f::Identity,
-			}));
-
-			TArray<FTransform3f> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FTransform3f>>(Key).Get(StoredValue);
-			TestEqual(TEXT("`AttributeStorage` must handle adding TArray<FTransform3f> attribute"), StoredValue.Num(), RefValue.Num());
-			for (int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				if (!StoredValue[Index].Equals(RefValue[Index]))
-				{
-					AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<FTransform3f> attribute")));
-				}
-			}
-		}
-		{
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FTransform3d>, TArray<FTransform3d>({
-				FTransform3d(FRotator3d(25.0f, 2.0f, 3.14159f), FVector3d(150.0f, -203.0f, 4500.7f), FVector3d(1.0f, 1.0f, 1.0f)),
-				FTransform3d(FRotator3d(0.0f, -2.0f, 3.59f), FVector3d(10.0f, 3.0f, 450.7f), FVector3d(2.0f, 2.0f, 2.0f)),
-				FTransform3d::Identity,
-			}));
-
-			TArray<FTransform3d> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FTransform3d>>(Key).Get(StoredValue);
-			TestEqual(TEXT("`AttributeStorage` must handle adding TArray<FTransform3d> attribute"), StoredValue.Num(), RefValue.Num());
-			for (int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				if (!StoredValue[Index].Equals(RefValue[Index]))
-				{
-					AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<FTransform3d> attribute")));
-				}
-			}
-		}
-
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector2f>, TArray<FVector2f>({FVector2f(150.0f, -203.0f), FVector2f(15065.0f, -03.0f), FVector2f()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector2d>, TArray<FVector2d>({FVector2d(150.0, -203.0), FVector2d(16550.0, 203.0), FVector2d()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector3f>, TArray<FVector3f>({FVector3f(150.0f, -203.0f, 4500.7f), FVector3f()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector3d>, TArray<FVector3d>({FVector3d(150.0, -203.0, 4500.7), FVector3d()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector4f>, TArray<FVector4f>({FVector4f(150.0f, -203.0f, 4500.7f, 2.0f), FVector4f()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FVector4d>, TArray<FVector4d>({FVector4d(150.0, -203.0, 4500.7, 2.0), FVector4d()}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBox2f>, TArray<FBox2f>({FBox2f(FVector2f(-1.0f), FVector2f(1.0f)), FBox2f(FVector2f(1.0f), FVector2f(-1.0f))}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBox2D>, TArray<FBox2D>({FBox2D(FVector2D(-1.0), FVector2D(1.0)), FBox2D(FVector2D(1.0), FVector2D(-1.0))}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBox3f>, TArray<FBox3f>({FBox3f(FVector3f(-1.0f), FVector3f(1.0f)), FBox3f(FVector3f(1.0f), FVector3f(-1.0f))}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBox3d>, TArray<FBox3d>({FBox3d(FVector3d(-1.0), FVector3d(1.0)), FBox3d(FVector3d(1.0), FVector3d(-1.0))}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBoxSphereBounds3f>, TArray<FBoxSphereBounds3f>({FBoxSphereBounds3f(FVector3f(0.0f), FVector3f(2.0f), 2.2f), FBoxSphereBounds3f(FVector3f(-1.0f), FVector3f(-2.0f), 5.2f)}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FBoxSphereBounds3d>, TArray<FBoxSphereBounds3d>({FBoxSphereBounds3d(FVector3d(0.0), FVector3d(2.0), 2.2), FBoxSphereBounds3d(FVector3d(6.0), FVector3d(4.0), 6.2)}));
-
-		{
-			TArray<FSphere3f> Spheres{FSphere3f(), FSphere3f(), FSphere3f()};
-			Spheres[0].Center.X = RandomStream.FRand();
-			Spheres[0].Center.Y = RandomStream.FRand();
-			Spheres[0].Center.Z = RandomStream.FRand();
-			Spheres[0].W = RandomStream.FRand();
-			Spheres[1].Center.X = RandomStream.FRand();
-			Spheres[1].Center.Y = RandomStream.FRand();
-			Spheres[1].Center.Z = RandomStream.FRand();
-			Spheres[1].W = RandomStream.FRand();
-
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FSphere3f>, Spheres)
-			TArray<FSphere3f> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FSphere3f>>(Key).Get(StoredValue);
-
-			for(int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FSphere3f> attribute"), StoredValue[Index].Center, RefValue[Index].Center);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FSphere3f> attribute"), StoredValue[Index].W, RefValue[Index].W);
-			}
-		}
-		{
-			TArray<FSphere3d> Spheres{FSphere3d(), FSphere3d(), FSphere3d()};
-			Spheres[0].Center.X = RandomStream.FRand();
-			Spheres[0].Center.Y = RandomStream.FRand();
-			Spheres[0].Center.Z = RandomStream.FRand();
-			Spheres[0].W = RandomStream.FRand();
-			Spheres[1].Center.X = RandomStream.FRand();
-			Spheres[1].Center.Y = RandomStream.FRand();
-			Spheres[1].Center.Z = RandomStream.FRand();
-			Spheres[1].W = RandomStream.FRand();
-
-			ADD_ATTRIBUTE_STORAGE_NOCOMPARE(TArray<FSphere3d>, Spheres)
-			TArray<FSphere3d> StoredValue;
-			TestStorage.GetAttributeHandle<TArray<FSphere3d>>(Key).Get(StoredValue);
-
-			for(int32 Index = 0; Index < StoredValue.Num(); ++Index)
-			{
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FSphere3d> attribute"), StoredValue[Index].Center, RefValue[Index].Center);
-				TestEqual(TEXT("`AttributeStorage` must handle add and retrieve TArray<FSphere3d> attribute"), StoredValue[Index].W, RefValue[Index].W);
-			}
-		}
 	}
 
 	//Get the Hash we will use it later to do some test

@@ -161,7 +161,6 @@ void UInterchangeAssetImportData::Serialize(FArchive& Ar)
 	{
 		Ar << CachedNodeContainer;
 		Ar << CachedPipelines;
-		CachedCustomVersions = Ar.GetCustomVersions();
 	}
 }
 
@@ -367,8 +366,6 @@ void UInterchangeAssetImportData::ProcessContainerCache() const
 		if (!TransientNodeContainer && CachedNodeContainer.Num() > 0)
 		{
 			FLargeMemoryReader NodeContainerAr(CachedNodeContainer.GetData(), CachedNodeContainer.Num());
-			NodeContainerAr.SetCustomVersions(CachedCustomVersions);
-
 			TransientNodeContainer = NewObject<UInterchangeBaseNodeContainer>();
 			TransientNodeContainer->SerializeNodeContainerData(NodeContainerAr);
 		}

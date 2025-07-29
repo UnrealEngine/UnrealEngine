@@ -195,7 +195,6 @@ private:
 	void ProcessTranslatorCache() const;
 	mutable TArray64<uint8> CachedNodeContainer;
 	mutable TArray<TPair<FString, FString>> CachedPipelines; //Class, Data(serialized JSON) pair
-	mutable FCustomVersionContainer CachedCustomVersions; // Custom versions of the archive we deserialized from, to help us deserialize our cached data
 	mutable TPair<FString, FString> CachedTranslatorSettings;
 
 #if WITH_EDITORONLY_DATA

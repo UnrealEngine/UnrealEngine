@@ -4,47 +4,27 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
-#include "Containers/EnumAsByte.h"
 #include "Containers/Map.h"
+
+#include "Containers/EnumAsByte.h"
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
 #include "Internationalization/Text.h"
-#include "Math/Box.h"
-#include "Math/Box2D.h"
-#include "Math/BoxSphereBounds.h"
-#include "Math/Color.h"
-#include "Math/Float16.h"
-#include "Math/IntPoint.h"
-#include "Math/IntRect.h"
-#include "Math/IntVector.h"
-#include "Math/MathFwd.h"
-#include "Math/Matrix.h"
-#include "Math/OrientedBox.h"
-#include "Math/Plane.h"
-#include "Math/Quat.h"
-#include "Math/RandomStream.h"
-#include "Math/Rotator.h"
-#include "Math/Sphere.h"
-#include "Math/Sphere.h"
 #include "Math/Transform.h"
-#include "Math/TwoVectors.h"
-#include "Math/Vector.h"
-#include "Math/Vector2D.h"
-#include "Math/Vector2DHalf.h"
-#include "Math/Vector4.h"
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/FrameNumber.h"
-#include "Misc/FrameRate.h"
-#include "Misc/FrameTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Timespan.h"
 #include "Serialization/Archive.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 
-#include "InterchangeCustomVersion.h"
+struct FFrameTime;
+struct FOrientedBox;
+template <class TEnum> class TEnumAsByte;
 
 //Interchange namespace
 namespace UE
@@ -194,123 +174,67 @@ namespace UE
 		 */
 		enum class EAttributeTypes : int32
 		{
-			None					= 0,
-
-			Bool					= 1,
-			Color					= 4,
-			DateTime				= 5,
-			Double					= 6,
-			Enum					= 7,
-			Float					= 8,
-			Guid					= 9,
-			Int8					= 10,
-			Int16					= 11,
-			Int32					= 12,
-			Int64					= 13,
-			IntRect					= 14,
-			LinearColor				= 15,
-			Name					= 16,
-			RandomStream			= 17,
-			String					= 18,
-			Timespan				= 19,
-			TwoVectors				= 20,
-			UInt8					= 21,
-			UInt16					= 22,
-			UInt32					= 23,
-			UInt64					= 24,
-			Vector2d				= 25,
-			IntPoint				= 26,
-			IntVector				= 27,
-			Vector2DHalf			= 28,
-			Float16					= 29,
-			OrientedBox				= 30,
-			FrameNumber				= 31,
-			FrameRate				= 32,
-			FrameTime				= 33,
-			SoftObjectPath			= 34,
-			Matrix44f				= 35,
-			Matrix44d				= 36,
-			Plane4f					= 37,
-			Plane4d					= 38,
-			Quat4f					= 39,
-			Quat4d					= 40,
-			Rotator3f				= 41,
-			Rotator3d				= 42,
-			Transform3f				= 43,
-			Transform3d				= 44,
-			Vector3f				= 45,
-			Vector3d				= 46,
-			Vector2f				= 47,
-			Vector4f				= 48,
-			Vector4d				= 49,
-			Box2f					= 50,
-			Box2D					= 51,
-			Box3f					= 52,
-			Box3d					= 53,
-			BoxSphereBounds3f		= 54,
-			BoxSphereBounds3d		= 55,
-			Sphere3f				= 56,
-			Sphere3d				= 57,
-
-			BoolArray				= 58,
-			ColorArray				= 59,
-			DateTimeArray			= 60,
-			DoubleArray				= 61,
-			EnumArray				= 62,
-			FloatArray				= 63,
-			GuidArray				= 64,
-			Int8Array				= 65,
-			Int16Array				= 66,
-			Int32Array				= 67,
-			Int64Array				= 68,
-			IntRectArray			= 69,
-			LinearColorArray		= 70,
-			NameArray				= 71,
-			RandomStreamArray		= 72,
-			StringArray				= 73,
-			TimespanArray			= 74,
-			TwoVectorsArray			= 75,
-			ByteArray				= 2,
-			ByteArray64				= 3,
-			UInt16Array				= 76,
-			UInt32Array				= 77,
-			UInt64Array				= 78,
-			Vector2dArray			= 79,
-			IntPointArray			= 80,
-			IntVectorArray			= 81,
-			Vector2DHalfArray		= 82,
-			Float16Array			= 83,
-			OrientedBoxArray		= 84,
-			FrameNumberArray		= 85,
-			FrameRateArray			= 86,
-			FrameTimeArray			= 87,
-			SoftObjectPathArray		= 88,
-			Matrix44fArray			= 89,
-			Matrix44dArray			= 90,
-			Plane4fArray			= 91,
-			Plane4dArray			= 92,
-			Quat4fArray				= 93,
-			Quat4dArray				= 94,
-			Rotator3fArray			= 95,
-			Rotator3dArray			= 96,
-			Transform3fArray		= 97,
-			Transform3dArray		= 98,
-			Vector3fArray			= 99,
-			Vector3dArray			= 100,
-			Vector2fArray			= 101,
-			Vector4fArray			= 102,
-			Vector4dArray			= 103,
-			Box2fArray				= 104,
-			Box2DArray				= 105,
-			Box3fArray				= 106,
-			Box3dArray				= 107,
-			BoxSphereBounds3fArray 	= 108,
-			BoxSphereBounds3dArray 	= 109,
-			Sphere3fArray			= 110,
-			Sphere3dArray 			= 111,
+			None				= 0,
+			Bool				= 1,
+			ByteArray			= 2,
+			ByteArray64			= 3,
+			Color				= 4,
+			DateTime			= 5,
+			Double				= 6,
+			Enum				= 7,
+			Float				= 8,
+			Guid				= 9,
+			Int8				= 10,
+			Int16				= 11,
+			Int32				= 12,
+			Int64				= 13,
+			IntRect				= 14,
+			LinearColor			= 15,
+			Name				= 16,
+			RandomStream		= 17,
+			String				= 18,
+			Timespan			= 19,
+			TwoVectors			= 20,
+			UInt8				= 21,
+			UInt16				= 22,
+			UInt32				= 23,
+			UInt64				= 24,
+			Vector2d			= 25,
+			IntPoint			= 26,
+			IntVector			= 27,
+			Vector2DHalf		= 28,
+			Float16				= 29,
+			OrientedBox			= 30,
+			FrameNumber			= 31,
+			FrameRate			= 32,
+			FrameTime			= 33,
+			SoftObjectPath		= 34,
+			Matrix44f			= 35,
+			Matrix44d			= 36,
+			Plane4f				= 37,
+			Plane4d				= 38,
+			Quat4f				= 39,
+			Quat4d				= 40,
+			Rotator3f			= 41,
+			Rotator3d			= 42,
+			Transform3f			= 43,
+			Transform3d			= 44,
+			Vector3f			= 45,
+			Vector3d			= 46,
+			Vector2f			= 47,
+			Vector4f			= 48,
+			Vector4d			= 49,
+			Box2f				= 50,
+			Box2D				= 51,
+			Box3f				= 52,
+			Box3d				= 53,
+			BoxSphereBounds3f	= 54,
+			BoxSphereBounds3d	= 55,
+			Sphere3f			= 56,
+			Sphere3d			= 57,
 
 			//Max should always be updated if we add a new supported type
-			Max                 	= 112
+			Max                 = 58
 		};
 
 		/**
@@ -449,37 +373,7 @@ namespace UE
 		};
 
 		template<typename T>
-		struct TTypeTraits
-		{
-			static constexpr bool bIsArrayOfStringType = false;
-			static constexpr bool bIsArrayOfEnumType = false;
-			static constexpr bool bIsArrayOfEnumAsByteType = false;
-		};
-
-		template<typename T>
-		inline constexpr bool TIsStringType = std::is_same_v<T, FString> || std::is_same_v<T, FName> || std::is_same_v<T, FSoftObjectPath>;
-
-		template<typename T>
-		inline constexpr bool TIsArrayOfStringType = TTypeTraits<T>::bIsArrayOfStringType;
-
-		template<typename T>
-		inline constexpr bool TIsArrayOfEnumType = TTypeTraits<T>::bIsArrayOfEnumType;
-
-		template<typename T>
-		inline constexpr bool TIsArrayOfEnumAsByteType = TTypeTraits<T>::bIsArrayOfEnumAsByteType;
-
-		template<typename T>
-		inline constexpr bool TIsNonEnumType = !TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value && !TIsArrayOfEnumType<T> && !TIsArrayOfEnumAsByteType<T>;
-
-		template<typename T>
-		struct TTypeTraits<TArray<T>>
-		{
-			using ElementType = T;
-
-			static constexpr bool bIsArrayOfStringType = TIsStringType<ElementType>;
-			static constexpr bool bIsArrayOfEnumType = TIsEnum<ElementType>::Value;
-			static constexpr bool bIsArrayOfEnumAsByteType = TIsTEnumAsByte<ElementType>::Value;
-		};
+		inline constexpr bool TIsNonEnumType = !TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value;
 
 		/**
 		 * This class is a Key/Value storage inside a TArray64<uint8>.
@@ -531,8 +425,8 @@ namespace UE
 				: public TAttributeHandle<std::underlying_type_t<E>>
 			{
 			public:
+				using Base = TAttributeHandle<std::underlying_type_t<E>>;
 				using UnderlyingType = std::underlying_type_t<E>;
-				using Base = TAttributeHandle<UnderlyingType>;
 
 				using Base::Base;
 
@@ -557,14 +451,14 @@ namespace UE
 				friend FAttributeStorage;
 			};
 
-			// Redirect TEnumAsByte<T> instantiations to uint8
+			// Redirect TEnumAsByte instantiations to underlying type
 			template<typename B>
 			class TAttributeHandle<B, std::enable_if_t<TIsTEnumAsByte<B>::Value>>
 				: public TAttributeHandle<uint8>
 			{
 			public:
+				using Base = TAttributeHandle<uint8>;
 				using UnderlyingType = uint8;
-				using Base = TAttributeHandle<UnderlyingType>;
 
 				using Base::Base;
 
@@ -581,66 +475,6 @@ namespace UE
 				EAttributeStorageResult Set(const B& Value)
 				{
 					return Base::Set((const UnderlyingType&)Value);
-				}
-
-			protected:
-				friend FAttributeStorage;
-			};
-
-			// Redirect TArray<enum> instantiations to TArray<underlying type>
-			template<typename T>
-			class TAttributeHandle<T, std::enable_if_t<TIsArrayOfEnumType<T>>>
-				: public TAttributeHandle<TArray<std::underlying_type_t<typename T::ElementType>>>
-			{
-			public:
-				using UnderlyingType = std::underlying_type_t<typename T::ElementType>;
-				using Base = TAttributeHandle<TArray<UnderlyingType>>;
-
-				using Base::Base;
-
-				explicit TAttributeHandle(const TAttributeHandle<TArray<UnderlyingType>>& Other)
-					: TAttributeHandle(Other.Key, Other.AttributeStorage)
-				{
-				}
-
-				EAttributeStorageResult Get(T& Value) const
-				{
-					return Base::Get((TArray<UnderlyingType>&)Value);
-				}
-
-				EAttributeStorageResult Set(const T& Value)
-				{
-					return Base::Set((const TArray<UnderlyingType>&)Value);
-				}
-
-			protected:
-				friend FAttributeStorage;
-			};
-
-			// Redirect TArray<TEnumAsByte<T>> instantiations to TArray<uint8>
-			template<typename T>
-			class TAttributeHandle<T, std::enable_if_t<TIsArrayOfEnumAsByteType<T>>>
-				: public TAttributeHandle<TArray<uint8>>
-			{
-			public:
-				using UnderlyingType = uint8;
-				using Base = TAttributeHandle<TArray<UnderlyingType>>;
-
-				using Base::Base;
-
-				explicit TAttributeHandle(const TAttributeHandle<TArray<UnderlyingType>>& Other)
-					: TAttributeHandle(Other.Key, Other.AttributeStorage)
-				{
-				}
-
-				EAttributeStorageResult Get(T& Value) const
-				{
-					return Base::Get((TArray<UnderlyingType>&)Value);
-				}
-
-				EAttributeStorageResult Set(const T& Value)
-				{
-					return Base::Set((const TArray<UnderlyingType>&)Value);
 				}
 
 			protected:
@@ -681,22 +515,6 @@ namespace UE
 			{
 				using UnderlyingType = uint8;
 				return RegisterAttribute<UnderlyingType>(ElementAttributeKey, (const UnderlyingType&)DefaultValue, AttributeProperty);
-			}
-
-			// Redirect TArray<enum> instantiations to TArray<underlying type>
-			template<typename T, typename = std::enable_if_t<TIsArrayOfEnumType<T>>, int = 0, int = 0, int = 0>
-			EAttributeStorageResult RegisterAttribute(const FAttributeKey& ElementAttributeKey, const T& DefaultValue, EAttributeProperty AttributeProperty = EAttributeProperty::None)
-			{
-				using UnderlyingType = std::underlying_type_t<typename T::ElementType>;
-				return RegisterAttribute<TArray<UnderlyingType>>(ElementAttributeKey, (const TArray<UnderlyingType>&)DefaultValue, AttributeProperty);
-			}
-
-			// Redirect TArray<TEnumAsByte> instantiations to TArray<underlying type>
-			template<typename T, typename = std::enable_if_t<TIsArrayOfEnumAsByteType<T>>, int = 0, int = 0, int = 0, int = 0>
-			EAttributeStorageResult RegisterAttribute(const FAttributeKey& ElementAttributeKey, const T& DefaultValue, EAttributeProperty AttributeProperty = EAttributeProperty::None)
-			{
-				using UnderlyingType = uint8;
-				return RegisterAttribute<TArray<uint8>>(ElementAttributeKey, (const TArray<uint8>&)DefaultValue, AttributeProperty);
 			}
 
 			/**
@@ -740,22 +558,6 @@ namespace UE
 				return GetAttribute<UnderlyingType>(ElementAttributeKey, OutValue);
 			}
 
-			// Redirect TArray<enum> instantiations to TArray<underlying type>
-			template<typename ArrayOfE, typename = std::enable_if_t<TIsArrayOfEnumType<ArrayOfE>>, int = 0, int = 0, int = 0>
-			EAttributeStorageResult GetAttribute(const FAttributeKey& ElementAttributeKey, ArrayOfE& OutValue) const
-			{
-				using UnderlyingType = std::underlying_type_t<typename ArrayOfE::ElementType>;
-				return GetAttribute<TArray<UnderlyingType>>(ElementAttributeKey, (TArray<UnderlyingType>&)OutValue);
-			}
-
-			// Redirect TArray<TEnumAsByte> instantiations to TArray<uint8>
-			template<typename ArrayOfB, typename = std::enable_if_t<TIsArrayOfEnumAsByteType<ArrayOfB>>, int = 0, int = 0, int = 0, int = 0>
-			EAttributeStorageResult GetAttribute(const FAttributeKey& ElementAttributeKey, ArrayOfB& OutValue) const
-			{
-				using UnderlyingType = uint8;
-				return GetAttribute<TArray<uint8>>(ElementAttributeKey, (TArray<uint8>&)OutValue);
-			}
-
 			/**
 			 * Return an attribute handle for the specified attribute. This handle is a compile type check and is use to get and set the attribute value type.
 			 * The function will assert if the key is missing or the type doesn't match the specified template type.
@@ -779,22 +581,6 @@ namespace UE
 			{
 				using UnderlyingType = uint8;
 				return (TAttributeHandle<B>)GetAttributeHandle<UnderlyingType>(ElementAttributeKey);
-			}
-
-			// Redirect TArray<enum> instantiations to TArray<underlying type>
-			template<typename ArrayOfE, typename = std::enable_if_t<TIsArrayOfEnumType<ArrayOfE>>, int = 0, int = 0, int = 0>
-			TAttributeHandle<ArrayOfE> GetAttributeHandle(const FAttributeKey& ElementAttributeKey) const
-			{
-				using UnderlyingType = std::underlying_type_t<typename ArrayOfE::ElementType>;
-				return (TAttributeHandle<ArrayOfE>)GetAttributeHandle<TArray<UnderlyingType>>(ElementAttributeKey);
-			}
-
-			// Redirect TArray<TEnumAsByte> instantiations to TArray<uint8>
-			template<typename ArrayOfB, typename = std::enable_if_t<TIsArrayOfEnumAsByteType<ArrayOfB>>, int = 0, int = 0, int = 0, int = 0>
-			TAttributeHandle<ArrayOfB> GetAttributeHandle(const FAttributeKey& ElementAttributeKey) const
-			{
-				using UnderlyingType = uint8;
-				return (TAttributeHandle<ArrayOfB>)GetAttributeHandle<TArray<UnderlyingType>>(ElementAttributeKey);
 			}
 
 			/**
@@ -898,12 +684,6 @@ namespace UE
 				Ar << Storage.DefragRatio;
 				Ar << Storage.AttributeAllocationTable;
 				Ar << Storage.AttributeStorage;
-
-				if (Ar.IsLoading())
-				{
-					Storage.UpdateAllocationCount();
-				}
-
 				return Ar;
 			}
 
@@ -923,10 +703,10 @@ namespace UE
 				// returning false in inlined code of outer class
 				FAttributeAllocationInfo() {}
 				
-        		//The offsets of our allocations in the storage
-        		TArray<uint64> Offsets;
-        		//The sizes of our allocations in the storage, in bytes
-        		TArray<uint64> Sizes;
+        		//The offset in the storage
+        		uint64 Offset = 0;
+        		//The size of the data in the storage
+        		uint64 Size = 0;
         		//The real type of the attribute
         		EAttributeTypes Type = EAttributeTypes::None;
         		//The attribute properties
@@ -937,8 +717,8 @@ namespace UE
         		bool operator==(const FAttributeAllocationInfo& Other) const
         		{
         			//Offset is a unique key
-        			return Offsets == Other.Offsets
-        				&& Sizes == Other.Sizes
+        			return Offset == Other.Offset
+        				&& Size == Other.Size
         				&& Type == Other.Type
         				&& Property == Other.Property
         				&& Hash == Other.Hash;
@@ -947,28 +727,11 @@ namespace UE
         		//Serialization
         		friend FArchive& operator<<(FArchive& Ar, FAttributeAllocationInfo& AttributeAllocationInfo)
         		{
-					Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
-
-					if (Ar.IsLoading()
-						&& Ar.CustomVer(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorage)
-					{
-						uint64 OldOffset;
-						Ar << OldOffset;
-						AttributeAllocationInfo.Offsets = {OldOffset};
-
-						uint64 OldSize;
-						Ar << OldSize;
-						AttributeAllocationInfo.Sizes = {OldSize};
-					}
-					else
-					{
-						Ar << AttributeAllocationInfo.Offsets;
-						Ar << AttributeAllocationInfo.Sizes;
-					}
-
-					Ar << AttributeAllocationInfo.Type;
-					Ar << AttributeAllocationInfo.Property;
-					Ar << AttributeAllocationInfo.Hash;
+        			Ar << AttributeAllocationInfo.Offset;
+        			Ar << AttributeAllocationInfo.Size;
+        			Ar << AttributeAllocationInfo.Type;
+        			Ar << AttributeAllocationInfo.Property;
+        			Ar << AttributeAllocationInfo.Hash;
         			return Ar;
         		}
 			};
@@ -999,20 +762,18 @@ namespace UE
 				return 1;
 			}
 
-			const FStringView GetFStringViewAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo, int32 ElementIndex = 0) const;
+			void ExtractFStringAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo, FString& OutValue) const;
+
+			const FStringView GetFStringViewAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo) const;
 
 			template<typename MultiSizeType>
-			EAttributeStorageResult MultiSizeSetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, int32 TargetAllocationIndex, const MultiSizeType& Value, const uint8* SourceDataPtr, bool& bOutNeedsDefrag);
+			EAttributeStorageResult MultiSizeSetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const MultiSizeType& Value, TFunctionRef<uint8* ()> GetValuePointer);
 
 			template<typename ArrayType>
 			EAttributeStorageResult GenericArrayGetAttribute(const FAttributeKey& ElementAttributeKey, ArrayType& OutValue) const;
 
 			template<typename T>
 			friend void CopyStorageAttributesInternal(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<T>& AttributeKeys);
-
-			void UpdateAllocationInfoHash(FAttributeAllocationInfo& AllocationInfo);
-
-			void UpdateAllocationCount();
 
 			/** The attribute allocation table is use to index the attributes into the storage. */
 			TMap<FAttributeKey, FAttributeAllocationInfo> AttributeAllocationTable;
@@ -1031,12 +792,6 @@ namespace UE
 			 * This is use whenever we remove attribute or change DefragRatio value.
 			 */
 			float DefragRatio = 0.1f;
-
-			/**
-			 * Used to help with the debug visualizers (on Unreal.natvis), because now that we support multiple
-			 * allocations per attribute it is no longer trivial to compute the total number of allocations
-			 */
-			uint32 AllocationCount = 0;
 
 			/**
 			 * Mutex use when accessing or modifying the storage
