@@ -111,6 +111,8 @@ namespace UE::Editor::DataStorage::QueryStack
 			RemovedRows.Sort();
 			RemovedRows.MakeUnique();
 
+			ResolveRemovedRows();
+
 			FRowHandleArray& TargetRows = ParentNode->GetMutableRows();
 			TargetRows.SortedMerge(AddedRows);
 			TargetRows.Remove(RemovedRows.GetRows());
@@ -124,11 +126,12 @@ namespace UE::Editor::DataStorage::QueryStack
 			{
 				RowsRemovedEvent.Broadcast(RemovedRows.GetRows());
 			}
+
+			AddedRows.Empty();
+			RemovedRows.Empty();
 			
 			Revision++;
 		}
-		AddedRows.Empty();
-		RemovedRows.Empty();
 	}
 
 	FRowHandleArrayView FRowMonitorNode::GetRows() const
@@ -299,6 +302,41 @@ namespace UE::Editor::DataStorage::QueryStack
 						.SetExecutionMode(EExecutionMode::GameThread), OnRemove)
 					.Compile()));
 			}
+		}
+	}
+
+	void FRowMonitorNode::ResolveRemovedRows()
+	{
+		// OnRemove observers are fired when any column from our conditions are removed from the row, however this doesn't necessarily mean
+		// that the row should be removed as it could still be matching the query. For instance, if the Conditions are (ColumnA || ColumnB), the row
+		// contains both columns and only ColumnB is removed the row still matches the original query and shouldn't be removed from the parent node.
+		const FQueryDescription& Query = Storage.GetQueryDescription(QueryNode->GetQuery());
+
+		// RemovedRows is guaranteed to be sorted when this function is called, but we'll add a sanity check to sort it anyways in case that changes
+		if (!RemovedRows.IsSorted())
+		{
+			RemovedRows.Sort();
+		}
+
+		// We don't currently have a way to detect if a row matches a query using the old syntax, so this logic only applies to the FConditions
+		// based syntax. Which means that you could get an incorrect output if you use this node with a complex .Where() syntax.
+		if (const Queries::FConditions* Conditions = Query.Conditions.GetPtrOrNull())
+		{
+			FRowHandleArray RowsToNotRemove;
+			RowsToNotRemove.Reserve(RemovedRows.Num());
+			
+			for (RowHandle Row : RemovedRows.GetRows())
+			{
+				// If the row still matches the conditions, don't remove it.
+				if (Storage.MatchesColumns(Row, *Conditions))
+				{
+					// Since RemovedRows is sorted, iterating through it and adding rows keep that property
+					static constexpr FRowHandleArrayView::EFlags Flags(FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique );
+					RowsToNotRemove.Add(Row, Flags);
+				}
+			}
+			
+			RemovedRows.Remove(RowsToNotRemove.GetRows());
 		}
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

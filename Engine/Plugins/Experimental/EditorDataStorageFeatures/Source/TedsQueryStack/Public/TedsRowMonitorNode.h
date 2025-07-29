@@ -56,6 +56,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	private:
 		void UpdateColumnsFromQuery();
 		void UpdateMonitoredColumns();
+		void ResolveRemovedRows();
 
 		FRowHandleArray AddedRows;
 		FRowHandleArray RemovedRows;

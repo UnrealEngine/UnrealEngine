@@ -1034,24 +1034,30 @@ void FTedsOutlinerImpl::PostDataStorageUpdate()
 	// Update the label for any rows that might need it
 	for (DataStorage::RowHandle Row : RowsPendingLabelUpdate)
 	{
-		// If the item already exists, it only needs an update if it passed a filter previously and does not now (or vice versa)
-		if (FSceneOutlinerTreeItemPtr ExistingItem = SceneOutliner->GetTreeItem(Row))
+		// Search is currently handled externally and not through the query stack, so if a node doesn't match the search filters it should still
+		// exist in the query stack. If it does not exist in the query stack, there's no need to check it against the search filter or add it to the
+		// Outliner
+		if (RowSortMapNode->GetRowIndex(Row) != INDEX_NONE)
 		{
-			bool bCachedFilteredFlag = ExistingItem->Flags.bIsFilteredOut;
-
-			// This implicitly calls into the data storage to get the label of the row and check against the search query
-			ExistingItem->Flags.bIsFilteredOut = !SceneOutliner->PassesAllFilters(ExistingItem);
-
-			if (bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
+			// If the item already exists, it only needs an update if it passed a filter previously and does not now (or vice versa)
+			if (FSceneOutlinerTreeItemPtr ExistingItem = SceneOutliner->GetTreeItem(Row))
 			{
-				SceneOutliner->OnItemLabelChanged(ExistingItem, false);
+				bool bCachedFilteredFlag = ExistingItem->Flags.bIsFilteredOut;
+
+				// This implicitly calls into the data storage to get the label of the row and check against the search query
+				ExistingItem->Flags.bIsFilteredOut = !SceneOutliner->PassesAllFilters(ExistingItem);
+
+				if (bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
+				{
+					SceneOutliner->OnItemLabelChanged(ExistingItem, false);
+				}
 			}
-		}
-		// If the item doesn't exist, create a dummy item to see if it would match the current search/filter queries and should be actually added
-		else if (FSceneOutlinerTreeItemPtr PotentialItem = SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(
-				FTedsOutlinerTreeItem(Row, AsShared()), true))
-		{
-			SceneOutliner->OnItemLabelChanged(PotentialItem, false);
+			// If the item doesn't exist, create a dummy item to see if it would match the current search/filter queries and should be actually added
+			else if (FSceneOutlinerTreeItemPtr PotentialItem = SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(
+					FTedsOutlinerTreeItem(Row, AsShared()), true))
+			{
+				SceneOutliner->OnItemLabelChanged(PotentialItem, false);
+			}
 		}
 	}
 	
