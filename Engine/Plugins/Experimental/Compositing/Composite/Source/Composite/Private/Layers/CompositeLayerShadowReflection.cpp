@@ -11,7 +11,7 @@ UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectIn
 	: Super(ObjectInitializer)
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
-	bAutoConfigureActors = true;
+	AutoConfigureActors = ECompositeHiddenInSceneCaptureConfiguration::None;
 }
 
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
@@ -33,10 +33,11 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		if (bAutoConfigureActors)
-		{
-			ConfigurePrimitivesForShadowReflectionCatching();
-		}
+		ConfigurePrimitivesForHiddenShadowReflectionCatching();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AutoConfigureActors))
+	{
+		ConfigurePrimitivesForHiddenShadowReflectionCatching();
 	}
 }
 #endif
@@ -114,23 +115,34 @@ void UCompositeLayerShadowReflection::SetActors(TArray<AActor*> InActors)
 {
 	Actors = MoveTemp(InActors);
 
-	if (bAutoConfigureActors)
-	{
-		ConfigurePrimitivesForShadowReflectionCatching();
-	}
+	ConfigurePrimitivesForHiddenShadowReflectionCatching();
 }
 
-void UCompositeLayerShadowReflection::ConfigurePrimitivesForShadowReflectionCatching()
+void UCompositeLayerShadowReflection::ConfigurePrimitivesForHiddenShadowReflectionCatching()
 {
+	bool bHideActorsInSceneCapture = false;
+
+	switch (AutoConfigureActors)
+	{
+	case ECompositeHiddenInSceneCaptureConfiguration::None:
+		return;
+	case ECompositeHiddenInSceneCaptureConfiguration::Hidden:
+		bHideActorsInSceneCapture = true;
+		break;
+	case ECompositeHiddenInSceneCaptureConfiguration::Visible:
+	default:
+		break;
+	}
+
 	for (AActor* Actor : Actors)
 	{
 		if (IsValid(Actor))
 		{
 			if (UPrimitiveComponent* PrimitiveComponent = Actor->GetComponentByClass<UPrimitiveComponent>())
 			{
-				PrimitiveComponent->SetHiddenInSceneCapture(true);
-				PrimitiveComponent->SetAffectIndirectLightingWhileHidden(true);
-				PrimitiveComponent->SetCastHiddenShadow(true);
+				PrimitiveComponent->SetHiddenInSceneCapture(bHideActorsInSceneCapture);
+				PrimitiveComponent->SetAffectIndirectLightingWhileHidden(bHideActorsInSceneCapture);
+				PrimitiveComponent->SetCastHiddenShadow(bHideActorsInSceneCapture);
 			}
 		}
 	}

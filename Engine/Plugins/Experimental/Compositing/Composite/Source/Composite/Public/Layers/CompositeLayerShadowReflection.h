@@ -12,6 +12,15 @@
 
 class AActor;
 
+/* Automatic primitive configuration mode for registered primitives. */
+UENUM(BlueprintType)
+enum class ECompositeHiddenInSceneCaptureConfiguration : uint8
+{
+	None UMETA(ToolTip = "No primitive properties are updated"),
+	Visible UMETA(ToolTip = "The following properties are set to false: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
+	Hidden UMETA(ToolTip = "The following properties are set to true: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
+};
+
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Shadow Reflection Catcher"))
 class UCompositeLayerShadowReflection : public UCompositeLayerBase
 {
@@ -40,18 +49,18 @@ public:
 	UE_API void SetActors(TArray<AActor*> InActors);
 
 	/**
-	 * When enabled, we automatically toggle the following (primitive component) properties on actors when registered:
+	 * Depending on the configuration mode, we automatically enable or disable the following (primitive component) properties:
 	 * 
-	 * * bHiddenInSceneCapture: true
-	 * * bAffectIndirectLightingWhileHidden: true
-	 * * bCastHiddenShadow: true
+	 * * bHiddenInSceneCapture
+	 * * bAffectIndirectLightingWhileHidden
+	 * * bCastHiddenShadow
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Auto-Configure Actors"))
-	bool bAutoConfigureActors;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayAfter = "Actors", DisplayName = "Auto-Configure Actors"))
+	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors;
 
 private:
 	/** Convenience function to configure actor primitives. */
-	void ConfigurePrimitivesForShadowReflectionCatching();
+	void ConfigurePrimitivesForHiddenShadowReflectionCatching();
 
 	/** List of reflection & shadow caster actors. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
