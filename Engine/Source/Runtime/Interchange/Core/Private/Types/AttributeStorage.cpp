@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Types/AttributeStorage.h"
+
 #include "InterchangeLogPrivate.h"
 
 #include "CoreMinimal.h"
@@ -28,6 +29,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
+#include "UObject/SoftObjectPath.h"
 
 #include <type_traits>
 
@@ -53,6 +55,21 @@ namespace UE
 		struct TAttributeTypeTraitsInternal
 		{
 		};
+
+		template<typename T>
+		FString StringifyArrayAttribute(const T& Array)
+		{
+			static_assert(TIsTArray<T>::Value);
+
+			FString Result = TEXT("[");
+			for (const auto& Element : Array)
+			{
+				Result += TAttributeTypeTraitsInternal<typename T::ElementType>::ToString(Element) + TEXT(", ");
+			}
+			Result.RemoveFromEnd(TEXT(", "));
+			Result += TEXT("]");
+			return Result;
+		}
 
 		template<> 
 		struct TAttributeTypeTraitsInternal<bool>
@@ -240,7 +257,27 @@ namespace UE
 		struct TAttributeTypeTraitsInternal<FOrientedBox>
 		{
 			static constexpr EAttributeTypes GetType() { return EAttributeTypes::OrientedBox; }
-			static FString ToString(const FOrientedBox& Value) { return TEXT("FOrientedBox"); }
+			static FString ToString(const FOrientedBox& Value) 
+			{
+				return FString::Printf(
+					TEXT("Center= %f, %f, %f | AxisX= %f, %f, %f | AxisY= %f, %f, %f | AxisZ= %f, %f, %f | Extents= %f, %f, %f"),
+					Value.Center.X,
+					Value.Center.Y,
+					Value.Center.Z,
+					Value.AxisX.X,
+					Value.AxisX.Y,
+					Value.AxisX.Z,
+					Value.AxisY.X,
+					Value.AxisY.Y,
+					Value.AxisY.Z,
+					Value.AxisZ.X,
+					Value.AxisZ.Y,
+					Value.AxisZ.Z,
+					Value.ExtentX,
+					Value.ExtentY,
+					Value.ExtentZ
+				);
+			}
 		};
 
 		template<> 
@@ -433,17 +470,388 @@ namespace UE
 		};
 
 		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<bool>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::BoolArray; }
+			static FString ToString(const TArray<bool>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FColor>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::ColorArray; }
+			static FString ToString(const TArray<FColor>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FDateTime>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::DateTimeArray; }
+			static FString ToString(const TArray<FDateTime>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<double>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::DoubleArray; }
+			static FString ToString(const TArray<double>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<float>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::FloatArray; }
+			static FString ToString(const TArray<float>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FGuid>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::GuidArray; }
+			static FString ToString(const TArray<FGuid>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<int8>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Int8Array; }
+			static FString ToString(const TArray<int8>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<int16>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Int16Array; }
+			static FString ToString(const TArray<int16>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<int32>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Int32Array; }
+			static FString ToString(const TArray<int32>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<int64>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Int64Array; }
+			static FString ToString(const TArray<int64>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FIntRect>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::IntRectArray; }
+			static FString ToString(const TArray<FIntRect>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FLinearColor>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::LinearColorArray; }
+			static FString ToString(const TArray<FLinearColor>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FName>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::NameArray; }
+			static FString ToString(const TArray<FName>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FRandomStream>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::RandomStreamArray; }
+			static FString ToString(const TArray<FRandomStream>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FString>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::StringArray; }
+			static FString ToString(const TArray<FString>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FTimespan>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::TimespanArray; }
+			static FString ToString(const TArray<FTimespan>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FTwoVectors>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::TwoVectorsArray; }
+			static FString ToString(const TArray<FTwoVectors>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
 		struct TAttributeTypeTraitsInternal<TArray<uint8>>
 		{
 			static constexpr EAttributeTypes GetType() { return EAttributeTypes::ByteArray; }
-			static FString ToString(const TArray<uint8>& Value) {return TEXT("Array<uint8>"); }
+			static FString ToString(const TArray<uint8>& Value) { return StringifyArrayAttribute(Value); };
 		};
 
 		template<> 
 		struct TAttributeTypeTraitsInternal<TArray64<uint8>>
 		{
 			static constexpr EAttributeTypes GetType() { return EAttributeTypes::ByteArray64; }
-			static FString ToString(const TArray64<uint8>& Value) { return TEXT("Array64<uint8>"); }
+			static FString ToString(const TArray64<uint8>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<uint16>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::UInt16Array; }
+			static FString ToString(const TArray<uint16>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<uint32>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::UInt32Array; }
+			static FString ToString(const TArray<uint32>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<uint64>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::UInt64Array; }
+			static FString ToString(const TArray<uint64>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector2D>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector2dArray; }
+			static FString ToString(const TArray<FVector2D>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FIntPoint>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::IntPointArray; }
+			static FString ToString(const TArray<FIntPoint>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FIntVector>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::IntVectorArray; }
+			static FString ToString(const TArray<FIntVector>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector2DHalf>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector2DHalfArray; }
+			static FString ToString(const TArray<FVector2DHalf>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FFloat16>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Float16Array; }
+			static FString ToString(const TArray<FFloat16>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FOrientedBox>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::OrientedBoxArray; }
+			static FString ToString(const TArray<FOrientedBox>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FFrameNumber>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::FrameNumberArray; }
+			static FString ToString(const TArray<FFrameNumber>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FFrameRate>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::FrameRateArray; }
+			static FString ToString(const TArray<FFrameRate>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FFrameTime>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::FrameTimeArray; }
+			static FString ToString(const TArray<FFrameTime>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FSoftObjectPath>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::SoftObjectPathArray; }
+			static FString ToString(const TArray<FSoftObjectPath>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FMatrix44f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Matrix44fArray; }
+			static FString ToString(const TArray<FMatrix44f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FMatrix44d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Matrix44dArray; }
+			static FString ToString(const TArray<FMatrix44d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FPlane4f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Plane4fArray; }
+			static FString ToString(const TArray<FPlane4f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FPlane4d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Plane4dArray; }
+			static FString ToString(const TArray<FPlane4d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FQuat4f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Quat4fArray; }
+			static FString ToString(const TArray<FQuat4f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FQuat4d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Quat4dArray; }
+			static FString ToString(const TArray<FQuat4d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FRotator3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Rotator3fArray; }
+			static FString ToString(const TArray<FRotator3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FRotator3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Rotator3dArray; }
+			static FString ToString(const TArray<FRotator3d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FTransform3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Transform3fArray; }
+			static FString ToString(const TArray<FTransform3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FTransform3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Transform3dArray; }
+			static FString ToString(const TArray<FTransform3d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector3fArray; }
+			static FString ToString(const TArray<FVector3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector3dArray; }
+			static FString ToString(const TArray<FVector3d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector2f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector2fArray; }
+			static FString ToString(const TArray<FVector2f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector4f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector4fArray; }
+			static FString ToString(const TArray<FVector4f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FVector4d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Vector4dArray; }
+			static FString ToString(const TArray<FVector4d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBox2f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Box2fArray; }
+			static FString ToString(const TArray<FBox2f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBox2D>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Box2DArray; }
+			static FString ToString(const TArray<FBox2D>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBox3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Box3fArray; }
+			static FString ToString(const TArray<FBox3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBox3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Box3dArray; }
+			static FString ToString(const TArray<FBox3d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBoxSphereBounds3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::BoxSphereBounds3fArray; }
+			static FString ToString(const TArray<FBoxSphereBounds3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FBoxSphereBounds3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::BoxSphereBounds3dArray; }
+			static FString ToString(const TArray<FBoxSphereBounds3d>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FSphere3f>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Sphere3fArray; }
+			static FString ToString(const TArray<FSphere3f>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
+		template<> 
+		struct TAttributeTypeTraitsInternal<TArray<FSphere3d>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::Sphere3dArray; }
+			static FString ToString(const TArray<FSphere3d>& Value) { return StringifyArrayAttribute(Value); };
 		};
 
 		FString AttributeTypeToString(EAttributeTypes AttributeType)
@@ -452,9 +860,8 @@ namespace UE
 			switch (AttributeType)
 			{
 				case EAttributeTypes::None: { AttributeTypeString = TEXT("None"); } break;
+
 				case EAttributeTypes::Bool: { AttributeTypeString = TEXT("Bool"); } break;
-				case EAttributeTypes::ByteArray: { AttributeTypeString = TEXT("ByteArray"); } break;
-				case EAttributeTypes::ByteArray64: { AttributeTypeString = TEXT("ByteArray64"); } break;
 				case EAttributeTypes::Color: { AttributeTypeString = TEXT("Color"); } break;
 				case EAttributeTypes::DateTime: { AttributeTypeString = TEXT("DateTime"); } break;
 				case EAttributeTypes::Double: { AttributeTypeString = TEXT("Double"); } break;
@@ -509,13 +916,67 @@ namespace UE
 				case EAttributeTypes::BoxSphereBounds3d: { AttributeTypeString = TEXT("BoxSphereBounds3d"); } break;
 				case EAttributeTypes::Sphere3f: { AttributeTypeString = TEXT("Sphere3f"); } break;
 				case EAttributeTypes::Sphere3d: { AttributeTypeString = TEXT("Sphere3d"); } break;
+
+				case EAttributeTypes::BoolArray: { AttributeTypeString = TEXT("BoolArray"); } break;
+				case EAttributeTypes::ColorArray: { AttributeTypeString = TEXT("ColorArray"); } break;
+				case EAttributeTypes::DateTimeArray: { AttributeTypeString = TEXT("DateTimeArray"); } break;
+				case EAttributeTypes::DoubleArray: { AttributeTypeString = TEXT("DoubleArray"); } break;
+				case EAttributeTypes::EnumArray: { AttributeTypeString = TEXT("EnumArray"); } break;
+				case EAttributeTypes::FloatArray: { AttributeTypeString = TEXT("FloatArray"); } break;
+				case EAttributeTypes::GuidArray: { AttributeTypeString = TEXT("GuidArray"); } break;
+				case EAttributeTypes::Int8Array: { AttributeTypeString = TEXT("Int8Array"); } break;
+				case EAttributeTypes::Int16Array: { AttributeTypeString = TEXT("Int16Array"); } break;
+				case EAttributeTypes::Int32Array: { AttributeTypeString = TEXT("Int32Array"); } break;
+				case EAttributeTypes::Int64Array: { AttributeTypeString = TEXT("Int64Array"); } break;
+				case EAttributeTypes::IntRectArray: { AttributeTypeString = TEXT("IntRectArray"); } break;
+				case EAttributeTypes::LinearColorArray: { AttributeTypeString = TEXT("LinearColorArray"); } break;
+				case EAttributeTypes::NameArray: { AttributeTypeString = TEXT("NameArray"); } break;
+				case EAttributeTypes::RandomStreamArray: { AttributeTypeString = TEXT("RandomStreamArray"); } break;
+				case EAttributeTypes::StringArray: { AttributeTypeString = TEXT("StringArray"); } break;
+				case EAttributeTypes::TimespanArray: { AttributeTypeString = TEXT("TimespanArray"); } break;
+				case EAttributeTypes::TwoVectorsArray: { AttributeTypeString = TEXT("TwoVectorsArray"); } break;
+				case EAttributeTypes::ByteArray: { AttributeTypeString = TEXT("ByteArray"); } break;
+				case EAttributeTypes::ByteArray64: { AttributeTypeString = TEXT("ByteArray64"); } break;
+				case EAttributeTypes::UInt16Array: { AttributeTypeString = TEXT("UInt16Array"); } break;
+				case EAttributeTypes::UInt32Array: { AttributeTypeString = TEXT("UInt32Array"); } break;
+				case EAttributeTypes::UInt64Array: { AttributeTypeString = TEXT("UInt64Array"); } break;
+				case EAttributeTypes::Vector2dArray: { AttributeTypeString = TEXT("Vector2dArray"); } break;
+				case EAttributeTypes::IntPointArray: { AttributeTypeString = TEXT("IntPointArray"); } break;
+				case EAttributeTypes::IntVectorArray: { AttributeTypeString = TEXT("IntVectorArray"); } break;
+				case EAttributeTypes::Vector2DHalfArray: { AttributeTypeString = TEXT("Vector2DHalfArray"); } break;
+				case EAttributeTypes::Float16Array: { AttributeTypeString = TEXT("Float16Array"); } break;
+				case EAttributeTypes::OrientedBoxArray: { AttributeTypeString = TEXT("OrientedBoxArray"); } break;
+				case EAttributeTypes::FrameNumberArray: { AttributeTypeString = TEXT("FrameNumberArray"); } break;
+				case EAttributeTypes::FrameRateArray: { AttributeTypeString = TEXT("FrameRateArray"); } break;
+				case EAttributeTypes::FrameTimeArray: { AttributeTypeString = TEXT("FrameTimeArray"); } break;
+				case EAttributeTypes::SoftObjectPathArray: { AttributeTypeString = TEXT("SoftObjectPathArray"); } break;
+				case EAttributeTypes::Matrix44fArray: { AttributeTypeString = TEXT("Matrix44fArray"); } break;
+				case EAttributeTypes::Matrix44dArray: { AttributeTypeString = TEXT("Matrix44dArray"); } break;
+				case EAttributeTypes::Plane4fArray: { AttributeTypeString = TEXT("Plane4fArray"); } break;
+				case EAttributeTypes::Plane4dArray: { AttributeTypeString = TEXT("Plane4dArray"); } break;
+				case EAttributeTypes::Quat4fArray: { AttributeTypeString = TEXT("Quat4fArray"); } break;
+				case EAttributeTypes::Quat4dArray: { AttributeTypeString = TEXT("Quat4dArray"); } break;
+				case EAttributeTypes::Rotator3fArray: { AttributeTypeString = TEXT("Rotator3fArray"); } break;
+				case EAttributeTypes::Rotator3dArray: { AttributeTypeString = TEXT("Rotator3dArray"); } break;
+				case EAttributeTypes::Transform3fArray: { AttributeTypeString = TEXT("Transform3fArray"); } break;
+				case EAttributeTypes::Transform3dArray: { AttributeTypeString = TEXT("Transform3dArray"); } break;
+				case EAttributeTypes::Vector3fArray: { AttributeTypeString = TEXT("Vector3fArray"); } break;
+				case EAttributeTypes::Vector3dArray: { AttributeTypeString = TEXT("Vector3dArray"); } break;
+				case EAttributeTypes::Vector2fArray: { AttributeTypeString = TEXT("Vector2fArray"); } break;
+				case EAttributeTypes::Vector4fArray: { AttributeTypeString = TEXT("Vector4fArray"); } break;
+				case EAttributeTypes::Vector4dArray: { AttributeTypeString = TEXT("Vector4dArray"); } break;
+				case EAttributeTypes::Box2fArray: { AttributeTypeString = TEXT("Box2fArray"); } break;
+				case EAttributeTypes::Box2DArray: { AttributeTypeString = TEXT("Box2DArray"); } break;
+				case EAttributeTypes::Box3fArray: { AttributeTypeString = TEXT("Box3fArray"); } break;
+				case EAttributeTypes::Box3dArray: { AttributeTypeString = TEXT("Box3dArray"); } break;
+				case EAttributeTypes::BoxSphereBounds3fArray: { AttributeTypeString = TEXT("BoxSphereBounds3fArray"); } break;
+				case EAttributeTypes::BoxSphereBounds3dArray: { AttributeTypeString = TEXT("BoxSphereBounds3dArray"); } break;
+				case EAttributeTypes::Sphere3fArray: { AttributeTypeString = TEXT("Sphere3fArray"); } break;
+				case EAttributeTypes::Sphere3dArray: { AttributeTypeString = TEXT("Sphere3dArray"); } break;
+
 				default:
-				{
-					//Ensure if we ask an unknown type
-					const bool bUnknownType = true;
-					ensure(!bUnknownType);
-				}
-				break;
+					ensureMsgf(false, TEXT("Unsupported EAttributeTypes value!"));
+					break;
 			}
 			return AttributeTypeString;
 		}
@@ -540,60 +1001,36 @@ namespace UE
 			return TAttributeTypeTraitsInternal<ValueType>::ToString(Value);
 		}
 
-		FGuid GetValueHash(const uint8* Value, uint64 ValueSize)
-		{
-			FSHA1 Sha;
-			Sha.Update(Value, ValueSize);
-			Sha.Final();
-			// Retrieve the hash and use it to construct a pseudo-GUID. 
-			uint32 Hash[5];
-			Sha.GetHash(reinterpret_cast<uint8*>(Hash));
-			return FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
-		}
-
-		/** Return the storage size of the value. */
+		/** Return the storage size of the value in bytes */
 		template<typename T>
 		uint64 GetValueSizeInternal(const T& Value)
 		{
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
-			if (ValueType == EAttributeTypes::None)
+			if constexpr (TIsTArray<T>::Value)
 			{
-				return 0;
+				// This should not be used for nested array types (arrays of strings)
+				static_assert(!TIsArrayOfStringType<T>);
+
+				return Value.NumBytes();
 			}
-			return sizeof(T);
-		}
-
-		template<>
-		uint64 GetValueSizeInternal(const FString& Value)
-		{
-			//We must add the null character '/0' terminate string
-			return (Value.Len() + 1) * sizeof(TCHAR);
-		}
-
-		template<>
-		uint64 GetValueSizeInternal(const FName& Value)
-		{
-			FString ValueStr = Value.ToString();
-			return GetValueSizeInternal(ValueStr);
-		}
-
-		template<>
-		uint64 GetValueSizeInternal(const FSoftObjectPath& Value)
-		{
-			FString ValueStr = Value.ToString();
-			return GetValueSizeInternal(ValueStr);
-		}
-
-		template<>
-		uint64 GetValueSizeInternal(const TArray<uint8>& Value)
-		{
-			return Value.Num();
-		}
-
-		template<>
-		uint64 GetValueSizeInternal(const TArray64<uint8>& Value)
-		{
-			return Value.Num();
+			else if constexpr (std::is_same_v<T, FString>)
+			{
+				// We must add the null character '/0' terminate string
+				return (Value.Len() + 1) * sizeof(TCHAR);
+			}
+			else if constexpr (std::is_same_v<T, FName> || std::is_same_v<T, FSoftObjectPath>)
+			{
+				FString ValueStr = Value.ToString();
+				return GetValueSizeInternal(ValueStr);
+			}
+			else // Common single values (float, FRotator3f, int32, etc.)
+			{
+				const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
+				if (ValueType == EAttributeTypes::None)
+				{
+					return 0;
+				}
+				return sizeof(T);
+			}
 		}
 
 		void LogAttributeStorageErrors(const EAttributeStorageResult Result, const FString OperationName, const FAttributeKey AttributeKey)
@@ -654,6 +1091,7 @@ namespace UE
 			AttributeStorage = Other.AttributeStorage;
 			FragmentedMemoryCost = Other.FragmentedMemoryCost;
 			DefragRatio = Other.DefragRatio;
+			AllocationCount = Other.AllocationCount;
 		}
 
 		FAttributeStorage& FAttributeStorage::operator=(const FAttributeStorage& Other)
@@ -667,6 +1105,7 @@ namespace UE
 			AttributeStorage = Other.AttributeStorage;
 			FragmentedMemoryCost = Other.FragmentedMemoryCost;
 			DefragRatio = Other.DefragRatio;
+			AllocationCount = Other.AllocationCount;
 
 			return *this;
 		}
@@ -744,13 +1183,12 @@ namespace UE
 		EAttributeStorageResult FAttributeStorage::RegisterAttribute(const FAttributeKey& ElementAttributeKey, const T& DefaultValue, EAttributeProperty AttributeProperty)
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
+			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
 			//Lock the storage
 			FScopeLock ScopeLock(&StorageMutex);
 
-
 			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
-			const uint64 ValueSize = GetValueSizeInternal(DefaultValue);
 
 			FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
 			if (AttributeAllocationInfo)
@@ -759,17 +1197,45 @@ namespace UE
 				{
 					return EAttributeStorageResult::Operation_Error_WrongType;
 				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
+
+				for (uint64 Offset : AttributeAllocationInfo->Offsets)
 				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					if (!AttributeStorage.IsValidIndex(Offset))
+					{
+						return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					}
 				}
 			}
 			else
 			{
-				AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
-				AttributeAllocationInfo->Type = ValueType;
-				AttributeAllocationInfo->Size = ValueSize;
-				AttributeAllocationInfo->Offset = AttributeStorage.AddZeroed(ValueSize);
+				// Create multiple allocations in case of nested array types
+				if constexpr (TIsArrayOfStringType<T>)
+				{
+					AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
+					AttributeAllocationInfo->Type = ValueType;
+					AttributeAllocationInfo->Sizes.SetNumZeroed(DefaultValue.Num());
+					AttributeAllocationInfo->Offsets.SetNumZeroed(DefaultValue.Num());
+					AllocationCount += DefaultValue.Num();
+
+					for (int32 Index = 0; Index < DefaultValue.Num(); ++Index)
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue[Index]);
+
+						AttributeAllocationInfo->Sizes[Index] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[Index] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
+				}
+				// Create single allocation for all other types
+				else
+				{
+					const uint64 ValueSize = GetValueSizeInternal(DefaultValue);
+
+					AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
+					AttributeAllocationInfo->Type = ValueType;
+					AttributeAllocationInfo->Sizes = {ValueSize};
+					AttributeAllocationInfo->Offsets = {(uint64)AttributeStorage.AddZeroed(ValueSize)};
+					AllocationCount += 1;
+				}
 			}
 
 			//Force the specified attribute property
@@ -796,7 +1262,12 @@ namespace UE
 				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
 			}
 
-			FragmentedMemoryCost += AttributeAllocationInfo->Size;
+			for (uint64 Size : AttributeAllocationInfo->Sizes)
+			{
+				FragmentedMemoryCost += Size;
+			}
+			AllocationCount -= AttributeAllocationInfo->Sizes.Num();
+
 			if (AttributeAllocationTable.Remove(ElementAttributeKey) == 0)
 			{
 				return EAttributeStorageResult::Operation_Error_CannotRemoveAttribute;
@@ -811,175 +1282,69 @@ namespace UE
 		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, T& OutValue) const
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
+			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
-
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
-			const uint64 ValueSize = GetValueSizeInternal(OutValue);
-
-			const FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
-			if (AttributeAllocationInfo)
+			if constexpr (TIsTArray<T>::Value)
 			{
-				if (AttributeAllocationInfo->Type != ValueType && !((ValueType == EAttributeTypes::UInt8) && (ValueType == EAttributeTypes::Enum)))
-				{
-					return EAttributeStorageResult::Operation_Error_WrongType;
-				}
-				if (AttributeAllocationInfo->Size != ValueSize)
-				{
-					return EAttributeStorageResult::Operation_Error_WrongSize;
-				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
-				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
-				}
+				return GenericArrayGetAttribute(ElementAttributeKey, OutValue);
 			}
-			else
+			else // Non-array types
 			{
-				//The key do not exist
-				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
-			}
+				//Lock the storage
+				FScopeLock ScopeLock(&StorageMutex);
 
-			const uint8* StorageData = AttributeStorage.GetData();
-			FMemory::Memcpy(&OutValue, &StorageData[AttributeAllocationInfo->Offset], AttributeAllocationInfo->Size);
-			return EAttributeStorageResult::Operation_Success;
-		}
+				const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
 
-		template<>
-		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, TArray<uint8>& OutValue) const
-		{
-			return GenericArrayGetAttribute(ElementAttributeKey, OutValue);
-		}
-
-		template<>
-		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, TArray64<uint8>& OutValue) const
-		{
-			return GenericArrayGetAttribute(ElementAttributeKey, OutValue);
-		}
-
-		template<>
-		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, FString& OutValue) const
-		{
-			static_assert(TAttributeTypeTraitsInternal<FString>::GetType() != EAttributeTypes::None, "Not a supported type for the attributes. Check EAttributeTypes for the supported types.");
-
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
-
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<FString>::GetType();
-			const FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
-			if (AttributeAllocationInfo)
-			{
-				if (AttributeAllocationInfo->Type != ValueType)
+				const FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
+				if (AttributeAllocationInfo)
 				{
-					return EAttributeStorageResult::Operation_Error_WrongType;
+					if (AttributeAllocationInfo->Type != ValueType)
+					{
+						return EAttributeStorageResult::Operation_Error_WrongType;
+					}
+					if (!ensure(AttributeAllocationInfo->Sizes.Num() == 1))
+					{
+						return EAttributeStorageResult::Operation_Error_WrongSize;
+					}
+					if constexpr (!TIsStringType<T>)
+					{
+						// For non-array/non-string types we should have the exact same size as the type we're retrieving
+						if (AttributeAllocationInfo->Sizes[0] != GetValueSizeInternal(OutValue))
+						{
+							return EAttributeStorageResult::Operation_Error_WrongSize;
+						}
+					}
+					if (!ensure(AttributeAllocationInfo->Offsets.Num() == 1) || !AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offsets[0]))
+					{
+						return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					}
 				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
+				else
 				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					//The key do not exist
+					return EAttributeStorageResult::Operation_Error_CannotFoundKey;
 				}
-			}
-			else
-			{
-				//The key do not exist
-				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
-			}
 
-			if (AttributeAllocationInfo->Size <= sizeof(TCHAR)) // Account for the null-terminator
-			{
-				OutValue = TEXT("");
+				if constexpr (TIsStringType<T>)
+				{
+					if (AttributeAllocationInfo->Sizes[0] <= sizeof(TCHAR))	   // Account for the null-terminator
+					{
+						OutValue = T();
+						return EAttributeStorageResult::Operation_Success;
+					}
+
+					const FStringView ValueView = GetFStringViewAttributeFromStorage(AttributeStorage.GetData(), AttributeAllocationInfo);
+					OutValue = T{ValueView};
+				}
+				else
+				{
+					const uint8* StorageData = AttributeStorage.GetData();
+					FMemory::Memcpy(&OutValue, &StorageData[AttributeAllocationInfo->Offsets[0]], AttributeAllocationInfo->Sizes[0]);
+				}
+
 				return EAttributeStorageResult::Operation_Success;
 			}
-
-			const FStringView ValueView = GetFStringViewAttributeFromStorage(AttributeStorage.GetData(), AttributeAllocationInfo);
-			OutValue = ValueView;
-
-			return EAttributeStorageResult::Operation_Success;
 		}
-
-		template<>
-		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, FName& OutValue) const
-		{
-			static_assert(TAttributeTypeTraitsInternal<FName>::GetType() != EAttributeTypes::None, "Not a supported type for the attributes. Check EAttributeTypes for supported types.");
-
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
-
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<FName>::GetType();
-
-
-			const FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
-			if (AttributeAllocationInfo)
-			{
-				if (AttributeAllocationInfo->Type != ValueType)
-				{
-					return EAttributeStorageResult::Operation_Error_WrongType;
-				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
-				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
-				}
-			}
-			else
-			{
-				//The key do not exist
-				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
-			}
-
-
-			if (AttributeAllocationInfo->Size == 0)
-			{
-				OutValue = NAME_None;
-				return EAttributeStorageResult::Operation_Success;
-			}
-
-			const FStringView ValueStr = GetFStringViewAttributeFromStorage(AttributeStorage.GetData(), AttributeAllocationInfo);
-			OutValue = FName(ValueStr);
-
-			return EAttributeStorageResult::Operation_Success;
-		}
-
-		template<>
-		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, FSoftObjectPath& OutValue) const
-		{
-			static_assert(TAttributeTypeTraitsInternal<FSoftObjectPath>::GetType() != EAttributeTypes::None, "Not a supported type for the attributes. Check EAttributeTypes for supported types.");
-
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
-
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<FSoftObjectPath>::GetType();
-
-
-			const FAttributeAllocationInfo* AttributeAllocationInfo = AttributeAllocationTable.Find(ElementAttributeKey);
-			if (AttributeAllocationInfo)
-			{
-				if (AttributeAllocationInfo->Type != ValueType)
-				{
-					return EAttributeStorageResult::Operation_Error_WrongType;
-				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
-				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
-				}
-			}
-			else
-			{
-				//The key do not exist
-				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
-			}
-
-
-			if (AttributeAllocationInfo->Size == 0)
-			{
-				OutValue = TEXT("");
-				return EAttributeStorageResult::Operation_Success;
-			}
-
-			const FStringView ValueStr = GetFStringViewAttributeFromStorage(AttributeStorage.GetData(), AttributeAllocationInfo);
-			OutValue = FSoftObjectPath(ValueStr);
-
-			return EAttributeStorageResult::Operation_Success;
-		}
-
 
 		template<typename T, typename>
 		FAttributeStorage::TAttributeHandle<T> FAttributeStorage::GetAttributeHandle(const FAttributeKey& ElementAttributeKey) const
@@ -1125,14 +1490,23 @@ namespace UE
 
 				if (SourceAttributeInfo)
 				{
-					if (!SourceStorage.AttributeStorage.IsValidIndex(SourceAttributeInfo->Offset))
+					bool bSkipAttribute = false;
+					for (uint64 Offset : SourceAttributeInfo->Offsets)
 					{
-						//EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+						if (!SourceStorage.AttributeStorage.IsValidIndex(Offset))
+						{
+							// EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+							bSkipAttribute = true;
+							break;
+						}
+					}
+					if (bSkipAttribute)
+					{
 						continue;
 					}
 
 					const EAttributeTypes SourceValueType = SourceAttributeInfo->Type;
-					const uint64 SourceValueSize = SourceAttributeInfo->Size;
+					const TArray<uint64>& SourceValueSizes = SourceAttributeInfo->Sizes;
 
 					// Search first for the original key
 					FAttributeStorage::FAttributeAllocationInfo* DestinationAttributeInfo = nullptr;
@@ -1158,14 +1532,23 @@ namespace UE
 							//EAttributeStorageResult::Operation_Error_WrongType;
 							continue;
 						}
-						if (DestinationAttributeInfo->Size != SourceValueSize)
+						if (DestinationAttributeInfo->Sizes != SourceValueSizes)
 						{
 							//EAttributeStorageResult::Operation_Error_WrongSize;
 							continue;
 						}
-						if (!DestinationStorage.AttributeStorage.IsValidIndex(DestinationAttributeInfo->Offset))
+
+						for (uint64 Offset : DestinationAttributeInfo->Offsets)
 						{
-							//EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+							if (!DestinationStorage.AttributeStorage.IsValidIndex(Offset))
+							{
+								// EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+								bSkipAttribute = true;
+								break;
+							}
+						}
+						if (bSkipAttribute)
+						{
 							continue;
 						}
 					}
@@ -1180,8 +1563,13 @@ namespace UE
 							DestinationAttributeInfo = &DestinationStorage.AttributeAllocationTable.Add(AttributeKey);
 						}
 						DestinationAttributeInfo->Type = SourceValueType;
-						DestinationAttributeInfo->Size = SourceValueSize;
-						DestinationAttributeInfo->Offset = DestinationStorage.AttributeStorage.AddZeroed(SourceValueSize);
+						DestinationAttributeInfo->Sizes = SourceValueSizes;
+
+						DestinationAttributeInfo->Offsets.Reset(DestinationAttributeInfo->Sizes.Num());
+						for (uint64 Size : DestinationAttributeInfo->Sizes)
+						{
+							DestinationAttributeInfo->Offsets.Add(DestinationStorage.AttributeStorage.AddZeroed(Size));
+						}
 					}
 
 					//Force the specified attribute property
@@ -1190,11 +1578,20 @@ namespace UE
 					DestinationAttributeInfo->Hash = SourceAttributeInfo->Hash;
 
 					//Memcpy source to destination storage
-					const uint8* SourceStorageData = SourceStorage.AttributeStorage.GetData();
-					uint8* DestinationStorageData = DestinationStorage.AttributeStorage.GetData();
-					FMemory::Memcpy(&DestinationStorageData[DestinationAttributeInfo->Offset], &SourceStorageData[SourceAttributeInfo->Offset], SourceValueSize);
+					for (int32 AllocIndex = 0; AllocIndex < SourceValueSizes.Num(); ++AllocIndex)
+					{
+						const uint8* SourceStorageData = SourceStorage.AttributeStorage.GetData();
+						uint8* DestinationStorageData = DestinationStorage.AttributeStorage.GetData();
+						FMemory::Memcpy(
+							&DestinationStorageData[DestinationAttributeInfo->Offsets[AllocIndex]], 
+							&SourceStorageData[SourceAttributeInfo->Offsets[AllocIndex]], 
+							SourceValueSizes[AllocIndex]
+						);
+					}
 				}
 			}
+
+			DestinationStorage.UpdateAllocationCount();
 		}
 
 		void FAttributeStorage::CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<TPair<FAttributeKey, FAttributeKey>>& AttributeKeys)
@@ -1235,36 +1632,14 @@ namespace UE
 			return SetAttribute(AttributeAllocationInfo, Value);
 		}
 
-		void FAttributeStorage::ExtractFStringAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo, FString& OutValue) const
+		const FStringView FAttributeStorage::GetFStringViewAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo, int32 ElementIndex) const
 		{
-			//Allocate the ByteArray
-			const uint64 NumberOfChar = AttributeAllocationInfo->Size / sizeof(TCHAR);
-			check(NumberOfChar > 0);
-
-			//Since the null character is always there, a empty String is only one TCHAR
-			if (NumberOfChar <= 1)
+			if (!ensure(AttributeAllocationInfo->Sizes.IsValidIndex(ElementIndex)) || !ensure(AttributeAllocationInfo->Offsets.IsValidIndex(ElementIndex)))
 			{
-				OutValue.Empty();
-				return;
+				return {};
 			}
 
-			//Empty and pre allocate the FString buffer (TArray<TCHAR>) and add the null terminator
-			OutValue.Reset(NumberOfChar - 1);
-			//SLOW! We have to add the characters 1 x 1, there is no AddZeroed or similar stuff. We do not have a string to use the operator= which do what we need here
-			//We go up to NumberOfChar -1 because there is always a null terminating character add at the end of the FString
-			for (int32 CharIndex = 0; CharIndex < NumberOfChar - 1; ++CharIndex)
-			{
-				//Adding spaces, we cannot add null character because the null character are not added
-				OutValue.AppendChar(' ');
-			}
-
-			//Copy into the buffer
-			FMemory::Memcpy((uint8*)(*OutValue), &StorageData[AttributeAllocationInfo->Offset], AttributeAllocationInfo->Size);
-		}
-
-		const FStringView FAttributeStorage::GetFStringViewAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo) const
-		{
-			const uint64 NumberOfChar = AttributeAllocationInfo->Size / sizeof(TCHAR);
+			const uint64 NumberOfChar = AttributeAllocationInfo->Sizes[ElementIndex] / sizeof(TCHAR);
 			check(NumberOfChar > 0);
 
 			// Null terminator is included in the size
@@ -1273,79 +1648,98 @@ namespace UE
 				return FStringView();
 			}
 
-			const TCHAR* StringContents = reinterpret_cast<const TCHAR*>(&StorageData[AttributeAllocationInfo->Offset]);
+			const TCHAR* StringContents = reinterpret_cast<const TCHAR*>(&StorageData[AttributeAllocationInfo->Offsets[ElementIndex]]);
 			return FStringView(StringContents, int32(NumberOfChar - 1));
 		}
 
-		/** Set a multisize(TArray<uint8>, FString ...) attribute value into the storage. Return success if the attribute was properly set. */
+		/**
+		 * Set a multisize(TArray<uint8>, FString ...) attribute value into the storage at the allocation with TargetAllocationIndex.
+		 * Return success if the attribute was properly set.
+		 *
+		 * WARNING: Expects the caller to lock the StorageMutex
+		 */
 		template<typename MultiSizeType>
-		EAttributeStorageResult FAttributeStorage::MultiSizeSetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const MultiSizeType& Value, TFunctionRef<uint8* ()> GetValuePointer)
+		EAttributeStorageResult FAttributeStorage::MultiSizeSetAttribute(
+			FAttributeAllocationInfo* AttributeAllocationInfo,
+			int32 TargetAllocationIndex,
+			const MultiSizeType& Value,
+			const uint8* SourceDataPtr,
+			bool& bOutNeedsDefrag
+		)
 		{
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
-
 			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<MultiSizeType>::GetType();
+			const uint64 ValueSize = GetValueSizeInternal(Value);
 
 			if (!AttributeAllocationInfo)
 			{
 				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
 			}
 
-			if (AttributeAllocationInfo->Type != ValueType)
+			//For all string-related types (listed below) we'll be setting their individual values with individual FStrings, whether
+			//they're arrays or just a single value
+			if constexpr (TIsStringType<MultiSizeType>)
+			{
+				//We should never be trying to set with actual FNames / FSoftObjectPaths in here, only with FStrings
+				static_assert(std::is_same_v<MultiSizeType, FString>);
+
+				const static TSet<EAttributeTypes> AllowedTypes = {
+					EAttributeTypes::String,
+					EAttributeTypes::StringArray,
+					EAttributeTypes::Name,
+					EAttributeTypes::NameArray,
+					EAttributeTypes::SoftObjectPath,
+					EAttributeTypes::SoftObjectPathArray
+				};
+				if (!AllowedTypes.Contains(AttributeAllocationInfo->Type))
+				{
+					return EAttributeStorageResult::Operation_Error_WrongType;
+				}
+			}
+			else if (AttributeAllocationInfo->Type != ValueType)
 			{
 				return EAttributeStorageResult::Operation_Error_WrongType;
 			}
 
-			const uint64 ValueSize = GetValueSizeInternal(Value);
-
-			uint8* DataPtr = GetValuePointer();
 			//We must have a valid data pointer if we have something to copy into the storage.
 			//This case support empty array or empty string because the ValueSize will be 0.
-			if (!DataPtr && ValueSize > 0)
+			if (!SourceDataPtr && ValueSize > 0)
 			{
 				return EAttributeStorageResult::Operation_Error_InvalidMultiSizeValueData;
 			}
 
-			//If the new size is greater then the old size we have to create a new allocation info entry and delete the old one
-			if (ValueSize > AttributeAllocationInfo->Size)
+			//Make sure we have the desired allocation index
+			if (TargetAllocationIndex >= AttributeAllocationInfo->Sizes.Num())
 			{
-				//Find the key to remove it
-				const FAttributeKey* ElementAttributeKeyPtr = AttributeAllocationTable.FindKey(*AttributeAllocationInfo);
-				if (!ElementAttributeKeyPtr)
-				{
-					return EAttributeStorageResult::Operation_Error_CannotFoundKey;
-				}
-				const FAttributeKey OriginalKey = *ElementAttributeKeyPtr;
-				const EAttributeProperty AttributePropertyBackup = AttributeAllocationInfo->Property;
-				const EAttributeStorageResult RemoveResult = UnregisterAttribute(OriginalKey);
-				if (!IsAttributeStorageResultSuccess(RemoveResult))
-				{
-					return RemoveResult;
-				}
-				AttributeAllocationInfo = nullptr;
-				//Reallocate a new one
-				AttributeAllocationInfo = &AttributeAllocationTable.Add(OriginalKey);
-				AttributeAllocationInfo->Type = ValueType;
-				AttributeAllocationInfo->Offset = AttributeStorage.AddZeroed(ValueSize);
-				//Force the specified attribute property
-				AttributeAllocationInfo->Property = AttributePropertyBackup;
+				AttributeAllocationInfo->Sizes.SetNumZeroed(TargetAllocationIndex + 1);
+				AttributeAllocationInfo->Offsets.SetNumZeroed(TargetAllocationIndex + 1);
+			}
+
+			//If the new size is greater then the old size for the target allocation index, we have to create a new allocation entry and delete the old one
+			if (ValueSize > AttributeAllocationInfo->Sizes[TargetAllocationIndex])
+			{
+				FragmentedMemoryCost += AttributeAllocationInfo->Sizes[TargetAllocationIndex];
+				bOutNeedsDefrag = true;
+
+				AttributeAllocationInfo->Sizes[TargetAllocationIndex] = ValueSize;
+				AttributeAllocationInfo->Offsets[TargetAllocationIndex] = AttributeStorage.AddZeroed(ValueSize);
 			}
 			else
 			{
 				//In case we reuse the allocation table, simply adjust the waste memory counter
-				FragmentedMemoryCost += AttributeAllocationInfo->Size - ValueSize;
+				FragmentedMemoryCost += AttributeAllocationInfo->Sizes[TargetAllocationIndex] - ValueSize;
+				bOutNeedsDefrag = true;
+
+				AttributeAllocationInfo->Sizes[TargetAllocationIndex] = ValueSize;
 			}
-
-			//We can recycle allocation table if the size is equal or smaller, so we have to always set it
-			AttributeAllocationInfo->Size = ValueSize;
-
-			//Set the hash from the value
-			AttributeAllocationInfo->Hash = GetValueHash(DataPtr, ValueSize);
 
 			if (ValueSize > 0)
 			{
 				uint8* StorageData = AttributeStorage.GetData();
-				FMemory::Memcpy(&StorageData[AttributeAllocationInfo->Offset], DataPtr, ValueSize);
+				FMemory::Memcpy(
+					&StorageData[AttributeAllocationInfo->Offsets[TargetAllocationIndex]],
+					SourceDataPtr,
+					ValueSize
+				);
 			}
 
 			return EAttributeStorageResult::Operation_Success;
@@ -1366,51 +1760,124 @@ namespace UE
 				{
 					return EAttributeStorageResult::Operation_Error_WrongType;
 				}
-				if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
+				if (AttributeAllocationInfo->Offsets.Num() != AttributeAllocationInfo->Sizes.Num())
 				{
-					return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					// For now we expect all generic array types (i.e. non-string array types) to have a single allocation
+					return EAttributeStorageResult::Operation_Error_WrongSize;
+				}
+				for (uint64 Offset : AttributeAllocationInfo->Offsets)
+				{
+					if (!AttributeStorage.IsValidIndex(Offset))
+					{
+						return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+					}
 				}
 			}
 			else
 			{
-				//The key do not exist
+				//The key does not exist
 				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
 			}
 
-			if (AttributeAllocationInfo->Size == 0)
+			constexpr bool bOneAllocationPerElement = TIsArrayOfStringType<ArrayType>;
+			if constexpr (bOneAllocationPerElement)
 			{
-				OutValue.Empty();
-				return EAttributeStorageResult::Operation_Success;
+				const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
+				const uint64 NumElements = NumAllocations;
+
+				const uint8* StorageData = AttributeStorage.GetData();
+
+				OutValue.SetNum(NumElements);
+				for (int32 AllocIndex = 0; AllocIndex < NumAllocations; ++AllocIndex)
+				{
+					if constexpr (TIsStringType<typename ArrayType::ElementType>)
+					{
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, AllocIndex);
+						OutValue[AllocIndex] = typename ArrayType::ElementType{ValueView};
+					}
+					else
+					{
+						// This should never happen for now as we only have "nested arrays" of string types
+						ensureMsgf(false, TEXT("Actual nested TArrays are not supported!"));
+					}
+				}
+			}
+			else // One allocation for the whole array (so most types, like TArray<float>, TArray<FTransform3f>, etc.)
+			{
+				const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
+				ensure(NumAllocations <= 1);
+
+				if (NumAllocations == 0 || AttributeAllocationInfo->Sizes[0] == 0)
+				{
+					OutValue.Empty();
+					return EAttributeStorageResult::Operation_Success;
+				}
+
+				const uint64 AllocationSize = AttributeAllocationInfo->Sizes[0];
+				const uint64 NumElements = AllocationSize / ArrayType::GetTypeSize();
+				OutValue.SetNumUninitialized(NumElements);
+
+				const uint8* StorageData = AttributeStorage.GetData();
+				const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[0]];
+				FMemory::Memcpy(OutValue.GetData(), SourceBytes, AllocationSize);
 			}
 
-			//Allocate the ByteArray
-			OutValue.AddZeroed(static_cast<typename ArrayType::SizeType>(AttributeAllocationInfo->Size));
-			//Copy into the buffer
-			const uint8* StorageData = AttributeStorage.GetData();
-			FMemory::Memcpy(OutValue.GetData(), &StorageData[AttributeAllocationInfo->Offset], AttributeAllocationInfo->Size);
 			return EAttributeStorageResult::Operation_Success;
 		}
 
+		// WARNING: This may invalidate references to elements of the AttributeAllocationTable, as it will compact its pairs
 		void FAttributeStorage::DefragInternal()
 		{
 			//Defrag if the fragmented memory cost is bigger then the DefragRatio.
+			//TODO: Why 11? Maybe use a cvar?
 			if (FragmentedMemoryCost < 11 || FragmentedMemoryCost < AttributeStorage.Num() * DefragRatio)
 			{
 				return;
 			}
 
-			//Sorts the allocation table per offset since we want to defrag using memory block
-			//The ValueSort is also calling CompactStable which remove all holes in the TMap
-			struct FAttributeAllocationInfoSmaller
+			//Linearize our allocations, since FAttributeAllocationInfo may now hold multiple allocations each, that could
+			//all be interleaved with other attributes'
+			struct FLinearAllocation
 			{
-				FORCEINLINE bool operator()(const FAttributeAllocationInfo& A, const FAttributeAllocationInfo& B) const
-				{
-					return A.Offset < B.Offset;
-				}
+				FAttributeKey Key;
+				uint32 Index;
+				uint64 Offset;
+				uint64 Size;
 			};
-			AttributeAllocationTable.ValueSort(FAttributeAllocationInfoSmaller());
+			TArray<FLinearAllocation> LinearAllocations;
+			LinearAllocations.Reserve(AttributeAllocationTable.Num());
+			for (const TPair<FAttributeKey, FAttributeAllocationInfo>& Pair : AttributeAllocationTable)
+			{
+				const FAttributeKey& AllocKey = Pair.Key;
+				const FAttributeAllocationInfo& AllocInfo = Pair.Value;
 
-			const uint64 AttributeNumber = AttributeAllocationTable.Num();
+				int32 NumAllocs = AllocInfo.Sizes.Num();
+				if (!ensure(NumAllocs == AllocInfo.Offsets.Num()))
+				{
+					return;
+				}
+
+				for (int32 AllocIndex = 0; AllocIndex < NumAllocs; ++AllocIndex)
+				{
+					FLinearAllocation& LinearAlloc = LinearAllocations.Emplace_GetRef();
+					LinearAlloc.Key = AllocKey;
+					LinearAlloc.Index = AllocIndex;
+					LinearAlloc.Offset = AllocInfo.Offsets[AllocIndex];
+					LinearAlloc.Size = AllocInfo.Sizes[AllocIndex];
+				}
+			}
+
+			//Sorts the allocation table per offset since we want to defrag using memory block
+			LinearAllocations.Sort([](const FLinearAllocation& A, const FLinearAllocation& B)
+			{
+				if (A.Offset == B.Offset) 
+				{
+					return A.Size < B.Size;
+				}
+
+				return A.Offset < B.Offset;
+			});
+
 			uint8* StorageData = AttributeStorage.GetData();
 			//Number of attribute we have done
 			uint64 AttributeCount = 0;
@@ -1422,31 +1889,31 @@ namespace UE
 			uint64 MemmoveBlockStart = 0;
 			//Replace CurrentOffset when we are moving a block
 			uint64 MemmoveBlockCurrentOffset = 0;
-			for (auto& Kvp : AttributeAllocationTable)
+			const uint64 NumAllocations = LinearAllocations.Num();
+			for (FLinearAllocation& LinearAllocation : LinearAllocations)
 			{
 				AttributeCount++;
-				const bool bLast = AttributeCount == AttributeNumber;
+				const bool bLast = AttributeCount == NumAllocations;
 
-				FAttributeAllocationInfo& AttributeAllocationInfo = Kvp.Value;
-				if (AttributeAllocationInfo.Offset == CurrentOffset)
+				if (LinearAllocation.Offset == CurrentOffset)
 				{
-					CurrentOffset += AttributeAllocationInfo.Size;
+					CurrentOffset += LinearAllocation.Size;
 					continue;
 				}
-				check(CurrentOffset < AttributeAllocationInfo.Offset);
+				check(CurrentOffset < LinearAllocation.Offset);
 				if (!bBuildBlock)
 				{
 					bBuildBlock = true;
-					MemmoveBlockStart = AttributeAllocationInfo.Offset;
-					AttributeAllocationInfo.Offset = CurrentOffset;
-					MemmoveBlockCurrentOffset = MemmoveBlockStart + AttributeAllocationInfo.Size;
+					MemmoveBlockStart = LinearAllocation.Offset;
+					LinearAllocation.Offset = CurrentOffset;
+					MemmoveBlockCurrentOffset = MemmoveBlockStart + LinearAllocation.Size;
 				}
 				else
 				{
-					if (AttributeAllocationInfo.Offset == MemmoveBlockCurrentOffset)
+					if (LinearAllocation.Offset == MemmoveBlockCurrentOffset)
 					{
-						AttributeAllocationInfo.Offset -= MemmoveBlockStart - CurrentOffset;
-						MemmoveBlockCurrentOffset += AttributeAllocationInfo.Size;
+						LinearAllocation.Offset -= MemmoveBlockStart - CurrentOffset;
+						MemmoveBlockCurrentOffset += LinearAllocation.Size;
 					}
 					else
 					{
@@ -1455,9 +1922,9 @@ namespace UE
 						FMemory::Memmove(&StorageData[CurrentOffset], &StorageData[MemmoveBlockStart], BlockSize);
 						CurrentOffset += BlockSize;
 
-						MemmoveBlockStart = AttributeAllocationInfo.Offset;
-						AttributeAllocationInfo.Offset = CurrentOffset;
-						MemmoveBlockCurrentOffset = MemmoveBlockStart + AttributeAllocationInfo.Size;
+						MemmoveBlockStart = LinearAllocation.Offset;
+						LinearAllocation.Offset = CurrentOffset;
+						MemmoveBlockCurrentOffset = MemmoveBlockStart + LinearAllocation.Size;
 					}
 				}
 
@@ -1473,96 +1940,167 @@ namespace UE
 					AttributeStorage.RemoveAt(RemoveStartIndex, RemoveCount);
 				}
 			}
+
+			//Update our allocation count since it's basically free to do right now
+			AllocationCount = LinearAllocations.Num();
+
 			//Reset the fragmented cost
 			FragmentedMemoryCost = 0;
+
+			//Remove holes in the TMap
+			AttributeAllocationTable.CompactStable();
+
+			//Update our allocation table with the defragged offsets / sizes
+			for (const FLinearAllocation& Alloc : LinearAllocations)
+			{
+				FAttributeAllocationInfo* FoundInfo = AttributeAllocationTable.Find(Alloc.Key);
+				if (ensure(FoundInfo))
+				{
+					if (ensure(FoundInfo->Sizes.IsValidIndex(Alloc.Index) && FoundInfo->Offsets.IsValidIndex(Alloc.Index)))
+					{
+						FoundInfo->Sizes[Alloc.Index] = Alloc.Size;
+						FoundInfo->Offsets[Alloc.Index] = Alloc.Offset;
+					}
+				}
+			}
 		}
 
 		template<typename T>
 		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const T& Value)
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
-
-			//Lock the storage
-			FScopeLock ScopeLock(&StorageMutex);
+			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
 			if (!AttributeAllocationInfo)
 			{
 				return EAttributeStorageResult::Operation_Error_CannotFoundKey;
 			}
-			const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
-			const uint64 ValueSize = GetValueSizeInternal(Value);
 
-			if (AttributeAllocationInfo->Type != ValueType)
+			FScopeLock ScopeLock(&StorageMutex);
+
+			bool bNeedsDefrag = false;
+
+			EAttributeStorageResult Result = EAttributeStorageResult::Operation_Success;
+			if constexpr (TIsArrayOfStringType<T>)
 			{
-				return EAttributeStorageResult::Operation_Error_WrongType;
+				AllocationCount -= AttributeAllocationInfo->Sizes.Num();
+				AllocationCount += Value.Num();
+
+				// We only need as many allocations as Value has elements: Discard the extra ones
+				for (int32 Index = AttributeAllocationInfo->Sizes.Num() - 1; Index >= Value.Num(); --Index)
+				{
+					FragmentedMemoryCost += AttributeAllocationInfo->Sizes[Index];
+					bNeedsDefrag = true;
+				}
+				AttributeAllocationInfo->Sizes.SetNum(Value.Num());
+				AttributeAllocationInfo->Offsets.SetNum(Value.Num());
+
+				// Set one allocation for each Value element
+				for (int32 Index = 0; Index < Value.Num(); ++Index)
+				{
+					if constexpr (std::is_same_v<typename T::ElementType, FString>)
+					{
+						const FString& Element = Value[Index];
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index, Element, (uint8*)(*Element), bNeedsDefrag);
+					}
+					else
+					{
+						const FString& Element = Value[Index].ToString();
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index, Element, (uint8*)(*Element), bNeedsDefrag);
+					}
+
+					if (Result != EAttributeStorageResult::Operation_Success)
+					{
+						break;
+					}
+				}
 			}
-			if (AttributeAllocationInfo->Size != ValueSize)
+			else if constexpr (TIsTArray<T>::Value)
 			{
-				return EAttributeStorageResult::Operation_Error_WrongSize;
+				const int32 TargetAllocationIndex = 0;
+				Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, Value, (uint8*)(Value.GetData()), bNeedsDefrag);
 			}
-			if (!AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offset))
+			else if constexpr (std::is_same_v<T, FString>)
 			{
-				return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+				const int32 TargetAllocationIndex = 0;
+				Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, Value, (uint8*)(*Value), bNeedsDefrag);
+			}
+			else if constexpr (std::is_same_v<T, FName> || std::is_same_v<T, FSoftObjectPath>)
+			{
+				//Value must be stored as a FString for persistence
+				const int32 TargetAllocationIndex = 0;
+				FString ValueStr = Value.ToString();
+				Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, ValueStr, (uint8*)(*ValueStr), bNeedsDefrag);
+			}
+			else //Other non-string elements (float, FGuid, FTransform3f, etc.)
+			{
+				const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
+				const uint64 ValueSize = GetValueSizeInternal(Value);
+
+				if (AttributeAllocationInfo->Type != ValueType)
+				{
+					Result = EAttributeStorageResult::Operation_Error_WrongType;
+				}
+				if (!ensure(AttributeAllocationInfo->Sizes.Num() == 1) || AttributeAllocationInfo->Sizes[0] != ValueSize)
+				{
+					Result = EAttributeStorageResult::Operation_Error_WrongSize;
+				}
+				if (!ensure(AttributeAllocationInfo->Offsets.Num() == 1) || !AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offsets[0]))
+				{
+					Result = EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+				}
+
+				if (Result == EAttributeStorageResult::Operation_Success)
+				{
+					uint8* StorageData = AttributeStorage.GetData();
+					FMemory::Memcpy(&StorageData[AttributeAllocationInfo->Offsets[0]], &Value, ValueSize);
+				}
 			}
 
-			//Set the hash from the value
-			AttributeAllocationInfo->Hash = GetValueHash(reinterpret_cast<const uint8*>(&Value), ValueSize);
+			UpdateAllocationInfoHash(*AttributeAllocationInfo);
 
-			uint8* StorageData = AttributeStorage.GetData();
-			FMemory::Memcpy(&StorageData[AttributeAllocationInfo->Offset], &Value, ValueSize);
-			return EAttributeStorageResult::Operation_Success;
-		}
-
-		template<>
-		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const TArray<uint8>& Value)
-		{
-			return MultiSizeSetAttribute(AttributeAllocationInfo, Value, [&Value]()->uint8*
+			// We can only defrag after we're done since it may potentially invalidate our AttributeAllocationInfo pointer
+			// as it will internally compact the allocation table
+			if (bNeedsDefrag)
 			{
-				return const_cast<uint8*>(Value.GetData());
-			});
+				DefragInternal();
+			}
+
+			return Result;
 		}
 
-		template<>
-		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const TArray64<uint8>& Value)
+		void FAttributeStorage::UpdateAllocationInfoHash(FAttributeStorage::FAttributeAllocationInfo& AllocationInfo)
 		{
-			return MultiSizeSetAttribute(AttributeAllocationInfo, Value, [&Value]()->uint8*
+			ensure(AllocationInfo.Offsets.Num() == AllocationInfo.Sizes.Num());
+
+			const uint8* StorageData = AttributeStorage.GetData();
+
+			FSHA1 Sha;
+			for (int32 AllocIndex = 0; AllocIndex < AllocationInfo.Sizes.Num(); ++AllocIndex)
 			{
-				return const_cast<uint8*>(Value.GetData());
-			});
+				Sha.Update(
+					&StorageData[AllocationInfo.Offsets[AllocIndex]], 
+					AllocationInfo.Sizes[AllocIndex]
+				);
+				Sha.Final();
+			}
+
+			// Retrieve the hash and use it to construct a pseudo-GUID.
+			uint32 Hash[5];
+			Sha.GetHash(reinterpret_cast<uint8*>(Hash));
+			AllocationInfo.Hash = FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
 		}
 
-		template<>
-		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const FString& Value)
+		void FAttributeStorage::UpdateAllocationCount()
 		{
-			return MultiSizeSetAttribute(AttributeAllocationInfo, Value, [&Value]()->uint8*
+			AllocationCount = 0;
+			for (const TPair<FAttributeKey, FAttributeAllocationInfo>& Pair : AttributeAllocationTable)
 			{
-				return (uint8*)(*Value);
-			});
+				AllocationCount += Pair.Value.Sizes.Num();
+			}
 		}
 
-		template<>
-		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const FName& Value)
-		{
-			//FName must be store has a FString for persistence
-			FString ValueStr = Value.ToString();
-			return MultiSizeSetAttribute(AttributeAllocationInfo, Value, [&ValueStr]()->uint8*
-			{
-				return (uint8*)(*ValueStr);
-			});
-		}
-
-		template<>
-		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const FSoftObjectPath& Value)
-		{
-			//FSoftObjectPath can be hold has a FString and restore from it
-			FString ValueStr = Value.ToString();
-			return MultiSizeSetAttribute(AttributeAllocationInfo, Value, [&ValueStr]()->uint8*
-			{
-				return (uint8*)(*ValueStr);
-			});
-		}
-
-		#define SPECIALIZE_SINGLE(X) \
+#define SPECIALIZE(X) \
 			template INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::RegisterAttribute<X>(const FAttributeKey&, const X&, EAttributeProperty);\
 			template INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute<X>(const FAttributeKey&, X&) const;\
 			template INTERCHANGECORE_API FAttributeStorage::TAttributeHandle<X>::TAttributeHandle();\
@@ -1573,75 +2111,118 @@ namespace UE
 			template INTERCHANGECORE_API const FAttributeKey& FAttributeStorage::TAttributeHandle<X>::GetKey() const;\
 			template INTERCHANGECORE_API FAttributeStorage::TAttributeHandle<X> FAttributeStorage::GetAttributeHandle<X>(const FAttributeKey&) const;\
 			template INTERCHANGECORE_API FString UE::Interchange::AttributeValueToString(const X&);
-		SPECIALIZE_SINGLE(bool);
-		SPECIALIZE_SINGLE(FColor);
-		SPECIALIZE_SINGLE(FDateTime);
-		SPECIALIZE_SINGLE(double);
-		SPECIALIZE_SINGLE(float);
-		SPECIALIZE_SINGLE(FGuid);
-		SPECIALIZE_SINGLE(int8);
-		SPECIALIZE_SINGLE(int16);
-		SPECIALIZE_SINGLE(int32);
-		SPECIALIZE_SINGLE(int64);
-		SPECIALIZE_SINGLE(FIntRect);
-		SPECIALIZE_SINGLE(FLinearColor);
-		SPECIALIZE_SINGLE(FRandomStream);
-		SPECIALIZE_SINGLE(FTimespan);
-		SPECIALIZE_SINGLE(FTwoVectors);
-		SPECIALIZE_SINGLE(uint8);
-		SPECIALIZE_SINGLE(uint16);
-		SPECIALIZE_SINGLE(uint32);
-		SPECIALIZE_SINGLE(uint64);
-		SPECIALIZE_SINGLE(FVector2D);
-		SPECIALIZE_SINGLE(FIntPoint);
-		SPECIALIZE_SINGLE(FIntVector);
-		SPECIALIZE_SINGLE(FVector2DHalf);
-		SPECIALIZE_SINGLE(FFloat16);
-		SPECIALIZE_SINGLE(FOrientedBox);
-		SPECIALIZE_SINGLE(FFrameNumber);
-		SPECIALIZE_SINGLE(FFrameRate);
-		SPECIALIZE_SINGLE(FFrameTime);
-		SPECIALIZE_SINGLE(FMatrix44f);
-		SPECIALIZE_SINGLE(FMatrix44d);
-		SPECIALIZE_SINGLE(FPlane4f);
-		SPECIALIZE_SINGLE(FPlane4d);
-		SPECIALIZE_SINGLE(FQuat4f);
-		SPECIALIZE_SINGLE(FQuat4d);
-		SPECIALIZE_SINGLE(FRotator3f);
-		SPECIALIZE_SINGLE(FRotator3d);
-		SPECIALIZE_SINGLE(FTransform3f);
-		SPECIALIZE_SINGLE(FTransform3d);
-		SPECIALIZE_SINGLE(FVector3f);
-		SPECIALIZE_SINGLE(FVector3d);
-		SPECIALIZE_SINGLE(FVector2f);
-		SPECIALIZE_SINGLE(FVector4f);
-		SPECIALIZE_SINGLE(FVector4d);
-		SPECIALIZE_SINGLE(FBox2f);
-		SPECIALIZE_SINGLE(FBox2D);
-		SPECIALIZE_SINGLE(FBox3f);
-		SPECIALIZE_SINGLE(FBox3d);
-		SPECIALIZE_SINGLE(FBoxSphereBounds3f);
-		SPECIALIZE_SINGLE(FBoxSphereBounds3d);
-		SPECIALIZE_SINGLE(FSphere3f);
-		SPECIALIZE_SINGLE(FSphere3d);
-		#undef SPECIALIZE_SINGLE
 
-		#define SPECIALIZE_NOGETTER(X) \
-			template INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::RegisterAttribute<X>(const FAttributeKey&, const X&, EAttributeProperty);\
-			template INTERCHANGECORE_API FAttributeStorage::TAttributeHandle<X>::TAttributeHandle();\
-			template INTERCHANGECORE_API FAttributeStorage::TAttributeHandle<X>::TAttributeHandle(const FAttributeKey& InKey, const FAttributeStorage* InAttributeStorage);\
-			template INTERCHANGECORE_API bool FAttributeStorage::TAttributeHandle<X>::IsValid() const;\
-			template INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::TAttributeHandle<X>::Get(X& Value) const;\
-			template INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::TAttributeHandle<X>::Set(const X& Value);\
-			template INTERCHANGECORE_API const FAttributeKey& FAttributeStorage::TAttributeHandle<X>::GetKey() const;\
-			template INTERCHANGECORE_API FAttributeStorage::TAttributeHandle<X> FAttributeStorage::GetAttributeHandle<X>(const FAttributeKey&) const;\
-			template INTERCHANGECORE_API FString UE::Interchange::AttributeValueToString(const X&);
-		SPECIALIZE_NOGETTER(FName);
-		SPECIALIZE_NOGETTER(FString);
-		SPECIALIZE_NOGETTER(FSoftObjectPath);
-		SPECIALIZE_NOGETTER(TArray<uint8>);
-		SPECIALIZE_NOGETTER(TArray64<uint8>);
-		#undef SPECIALIZE_NOGETTER
+		SPECIALIZE(bool);
+		SPECIALIZE(FColor);
+		SPECIALIZE(FDateTime);
+		SPECIALIZE(double);
+		SPECIALIZE(float);
+		SPECIALIZE(FGuid);
+		SPECIALIZE(int8);
+		SPECIALIZE(int16);
+		SPECIALIZE(int32);
+		SPECIALIZE(int64);
+		SPECIALIZE(FIntRect);
+		SPECIALIZE(FLinearColor);
+		SPECIALIZE(FName);
+		SPECIALIZE(FRandomStream);
+		SPECIALIZE(FTimespan);
+		SPECIALIZE(FString);
+		SPECIALIZE(FTwoVectors);
+		SPECIALIZE(uint8);
+		SPECIALIZE(uint16);
+		SPECIALIZE(uint32);
+		SPECIALIZE(uint64);
+		SPECIALIZE(FVector2D);
+		SPECIALIZE(FIntPoint);
+		SPECIALIZE(FIntVector);
+		SPECIALIZE(FVector2DHalf);
+		SPECIALIZE(FFloat16);
+		SPECIALIZE(FOrientedBox);
+		SPECIALIZE(FFrameNumber);
+		SPECIALIZE(FFrameRate);
+		SPECIALIZE(FFrameTime);
+		SPECIALIZE(FSoftObjectPath);
+		SPECIALIZE(FMatrix44f);
+		SPECIALIZE(FMatrix44d);
+		SPECIALIZE(FPlane4f);
+		SPECIALIZE(FPlane4d);
+		SPECIALIZE(FQuat4f);
+		SPECIALIZE(FQuat4d);
+		SPECIALIZE(FRotator3f);
+		SPECIALIZE(FRotator3d);
+		SPECIALIZE(FTransform3f);
+		SPECIALIZE(FTransform3d);
+		SPECIALIZE(FVector3f);
+		SPECIALIZE(FVector3d);
+		SPECIALIZE(FVector2f);
+		SPECIALIZE(FVector4f);
+		SPECIALIZE(FVector4d);
+		SPECIALIZE(FBox2f);
+		SPECIALIZE(FBox2D);
+		SPECIALIZE(FBox3f);
+		SPECIALIZE(FBox3d);
+		SPECIALIZE(FBoxSphereBounds3f);
+		SPECIALIZE(FBoxSphereBounds3d);
+		SPECIALIZE(FSphere3f);
+		SPECIALIZE(FSphere3d);
 
+		SPECIALIZE(TArray<bool>);
+		SPECIALIZE(TArray<FColor>);
+		SPECIALIZE(TArray<FDateTime>);
+		SPECIALIZE(TArray<double>);
+		SPECIALIZE(TArray<float>);
+		SPECIALIZE(TArray<FGuid>);
+		SPECIALIZE(TArray<int8>);
+		SPECIALIZE(TArray<int16>);
+		SPECIALIZE(TArray<int32>);
+		SPECIALIZE(TArray<int64>);
+		SPECIALIZE(TArray<FIntRect>);
+		SPECIALIZE(TArray<FLinearColor>);
+		SPECIALIZE(TArray<FName>);
+		SPECIALIZE(TArray<FRandomStream>);
+		SPECIALIZE(TArray<FTimespan>);
+		SPECIALIZE(TArray<FString>);
+		SPECIALIZE(TArray<FTwoVectors>);
+		SPECIALIZE(TArray<uint8>);
+		SPECIALIZE(TArray64<uint8>);
+		SPECIALIZE(TArray<uint16>);
+		SPECIALIZE(TArray<uint32>);
+		SPECIALIZE(TArray<uint64>);
+		SPECIALIZE(TArray<FVector2D>);
+		SPECIALIZE(TArray<FIntPoint>);
+		SPECIALIZE(TArray<FIntVector>);
+		SPECIALIZE(TArray<FVector2DHalf>);
+		SPECIALIZE(TArray<FFloat16>);
+		SPECIALIZE(TArray<FOrientedBox>);
+		SPECIALIZE(TArray<FFrameNumber>);
+		SPECIALIZE(TArray<FFrameRate>);
+		SPECIALIZE(TArray<FFrameTime>);
+		SPECIALIZE(TArray<FSoftObjectPath>);
+		SPECIALIZE(TArray<FMatrix44f>);
+		SPECIALIZE(TArray<FMatrix44d>);
+		SPECIALIZE(TArray<FPlane4f>);
+		SPECIALIZE(TArray<FPlane4d>);
+		SPECIALIZE(TArray<FQuat4f>);
+		SPECIALIZE(TArray<FQuat4d>);
+		SPECIALIZE(TArray<FRotator3f>);
+		SPECIALIZE(TArray<FRotator3d>);
+		SPECIALIZE(TArray<FTransform3f>);
+		SPECIALIZE(TArray<FTransform3d>);
+		SPECIALIZE(TArray<FVector3f>);
+		SPECIALIZE(TArray<FVector3d>);
+		SPECIALIZE(TArray<FVector2f>);
+		SPECIALIZE(TArray<FVector4f>);
+		SPECIALIZE(TArray<FVector4d>);
+		SPECIALIZE(TArray<FBox2f>);
+		SPECIALIZE(TArray<FBox2D>);
+		SPECIALIZE(TArray<FBox3f>);
+		SPECIALIZE(TArray<FBox3d>);
+		SPECIALIZE(TArray<FBoxSphereBounds3f>);
+		SPECIALIZE(TArray<FBoxSphereBounds3d>);
+		SPECIALIZE(TArray<FSphere3f>);
+		SPECIALIZE(TArray<FSphere3d>);
+
+		#undef SPECIALIZE
 	} //ns Interchange
 } //ns UE
