@@ -1198,6 +1198,8 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		FIKRetargetOpSettingsBase* AssetOpSettings = AssetOp->GetSettings();
 		// asset instance gets reference to running editor instance
 		AssetOpSettings->EditorInstance = NewOp.GetSettings();
+		AssetOp->EditorInstance = &NewOp;
+		NewOp.ResetExecutionTime();
 		// references the skeletons are used for bone selector widgets in the details panel
 		AssetOpSettings->SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
 		AssetOpSettings->TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
@@ -1343,11 +1345,19 @@ void FIKRetargetProcessor::RunRetargetOps(
 {
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
+		#if WITH_EDITOR
+		double StartTime = FPlatformTime::Seconds();
+		#endif
+		
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
 		if (Op.IsEnabled() && Op.IsInitialized())
 		{
 			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
 		}
+		
+		#if WITH_EDITOR
+		Op.SetLatestExecutionTime( FPlatformTime::Seconds() - StartTime);
+		#endif
 	}
 }
 

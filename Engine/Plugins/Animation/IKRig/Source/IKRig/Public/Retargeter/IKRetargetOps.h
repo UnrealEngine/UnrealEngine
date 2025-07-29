@@ -219,6 +219,18 @@ public:
 
 	/** (optional) override to support "Reset to Default" UI for chains */
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };
+
+	/** the instance of this op currently running in the editor viewport */
+	mutable FIKRetargetOpBase* EditorInstance;
+
+	/** reset the running average execution time */
+	UE_API void ResetExecutionTime();
+	
+	/** set the latest execution time for profiling */
+	UE_API void SetLatestExecutionTime(const double InSeconds);
+
+	/** returns the current average execution time using a 30 frame exponential moving average */
+	UE_API double GetAverageExecutionTime() const;
 #endif
 
 	/** Get the name of this op (may be customized by user) */
@@ -249,6 +261,11 @@ public:
 		const TArray<FName>& InPropertiesToIgnore);
 
 private:
+
+#if WITH_EDITOR
+	/** profiling data; time in seconds of last execution */
+	double AverageExecutionTime = 0.0f;
+#endif
 	
 	/** when false, execution of this op is skipped */
 	UPROPERTY()

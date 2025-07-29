@@ -74,6 +74,11 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread)
 	SCOPE_CYCLE_COUNTER(STAT_IKRetarget);
 
+	// editor profiling
+#ifdef WITH_EDITOR
+	double StartTime = FPlatformTime::Seconds();
+#endif
+
 	auto IsReadyToRun = [this, &Output]()
 	{
 		if (!IKRetargeterAsset)
@@ -228,6 +233,13 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 
 	// apply the retargeted pose to the output pin
 	ApplyRetargetedPose(RetargetedPose);
+
+	// editor profiling
+#ifdef WITH_EDITOR
+	constexpr double FrameWindow = 30.0;
+	constexpr double Alpha = 2.0 / (FrameWindow + 1.0);
+	AverageExecutionTime += Alpha * ((FPlatformTime::Seconds() - StartTime) - AverageExecutionTime);
+#endif
 }
 
 void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstance)
@@ -412,5 +424,10 @@ void FAnimNode_RetargetPoseFromMesh::PostSerialize(const FArchive& Ar)
 	}
 	
 #endif // WITH_EDITORONLY_DATA
+}
+
+double FAnimNode_RetargetPoseFromMesh::GetAverageExecutionTime() const
+{
+	return AverageExecutionTime;
 }
 

@@ -36,6 +36,7 @@ void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 }
 
 #if WITH_EDITOR
+
 FName FIKRetargetOpBase::GetDefaultName() const
 {
 	// calls virtual GetType() to get the derived type
@@ -66,6 +67,24 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 	
 	return LOCTEXT("OpNotReady", "Not initialized. See output log.");
 }
+
+void FIKRetargetOpBase::ResetExecutionTime()
+{
+	AverageExecutionTime = 0.0f;
+}
+
+void FIKRetargetOpBase::SetLatestExecutionTime(const double InSeconds)
+{
+	constexpr double FrameWindow = 30.0;
+	constexpr double Alpha = 2.0 / (FrameWindow + 1.0);
+	AverageExecutionTime += Alpha * (InSeconds - AverageExecutionTime);
+}
+
+double FIKRetargetOpBase::GetAverageExecutionTime() const
+{
+	return AverageExecutionTime;
+}
+
 #endif
 
 FName FIKRetargetOpBase::GetName() const

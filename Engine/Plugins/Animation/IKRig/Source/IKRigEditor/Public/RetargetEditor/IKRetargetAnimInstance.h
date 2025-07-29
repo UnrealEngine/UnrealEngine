@@ -61,6 +61,8 @@ public:
 		TWeakObjectPtr<USkeletalMeshComponent> InSourceMeshComponent);
 
 	FIKRetargetProcessor* GetRetargetProcessor();
+	
+	const FAnimNode_RetargetPoseFromMesh& GetRetargetAnimNode();
 
 	void ForceInitializeProcessor(USkeletalMeshComponent* TargetComponent);
 

@@ -4,6 +4,7 @@
 
 #include "UObject/UObjectIterator.h"
 #include "SPositiveActionButton.h"
+#include "RetargetEditor/IKRetargetAnimInstance.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "RetargetEditor/IKRetargetEditorStyle.h"
 #include "Retargeter/IKRetargetOps.h"
@@ -144,6 +145,30 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 			})
 		]
 
+    	// profiling
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() -> FText
+			{
+				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+				const double Milliseconds = (Op && Op->EditorInstance ? Op->EditorInstance->GetAverageExecutionTime() : 0.0f) * 1000.0;
+				FString Formatted = FString::Printf(TEXT("%.3f ms"), Milliseconds);
+				return FText::FromString(Formatted);
+			})
+			.IsEnabled(false)
+			.Visibility_Lambda([this]()
+			{
+				const bool Enabled = ListView.Pin()->EditorController.Pin()->AssetController->GetAsset()->bProfileOps;
+				return Enabled ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+		]
+
         // spin Box
         + SHorizontalBox::Slot()
         .AutoWidth()
@@ -154,9 +179,10 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
             SNew(SSpinBox<double>)
 	        .Value_Lambda([this]() -> double
 	        {
-		        return 1.0f; // TODO add support for alpha value on op
+		        return 1.0f;							// TODO add support for alpha value on op
 	        })
-	        .IsEnabled(false) // TODO enable this once alpha is supported
+	        .IsEnabled(false)					// TODO enable this once alpha is supported
+	        .Visibility(EVisibility::Collapsed)	// TODO enable this once alpha is supported
             .MinValue(TOptional<double>())
             .MaxValue(TOptional<double>())
             .Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
@@ -860,6 +886,38 @@ void SRetargetOpStack::Construct(
 						{
 							EditorController.Pin()->AssetController->AddDefaultOps();
 							return FReply::Handled();
+						})
+					]
+
+					// spacer
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.FillWidth(1.0f)
+					[
+						SNew(SSpacer).Size(FVector2D(0.0f, 1.0f))
+					]
+
+					// profiling
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(2.0f, 4.0f))
+					[
+						SNew(STextBlock)
+						.Text_Lambda([this]() -> FText
+						{
+							UIKRetargetAnimInstance* AnimInstance = EditorController.Pin()->GetAnimInstance(ERetargetSourceOrTarget::Target);
+							const FAnimNode_RetargetPoseFromMesh& AnimNode = AnimInstance->GetRetargetAnimNode();
+							const double Milliseconds = AnimNode.GetAverageExecutionTime() * 1000.0;
+							FString Formatted = FString::Printf(TEXT("Total: %.3f ms"), Milliseconds);
+							return FText::FromString(Formatted);
+						})
+						.IsEnabled(false)
+						.Visibility_Lambda([this]()
+						{
+							const bool Enabled = EditorController.Pin()->AssetController->GetAsset()->bProfileOps;
+							return Enabled ? EVisibility::Visible : EVisibility::Collapsed;
 						})
 					]
 				]

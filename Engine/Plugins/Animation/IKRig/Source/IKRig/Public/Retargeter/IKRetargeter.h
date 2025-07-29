@@ -364,6 +364,10 @@ public:
 	// Toggle debug drawing for retargeting in the viewport. 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	bool bDebugDraw = true;
+
+	// Toggle performance profiling of the op stack. 
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	bool bProfileOps = false;
 	
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
 	UPROPERTY()

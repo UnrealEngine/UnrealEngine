@@ -88,6 +88,10 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API void PostSerialize(const FArchive& Ar);
 
+#ifdef WITH_EDITORONLY_DATA
+	UE_API double GetAverageExecutionTime() const;
+#endif
+
 private:
 	
 	// get a retarget profile that includes settings from the asset, plus any custom profile overrides
@@ -110,6 +114,10 @@ private:
 
 	// used to determine when to look for a parent component (prevents constantly searching component hierarchy)
 	bool bSearchedForParentComponent = false;
+
+#ifdef WITH_EDITORONLY_DATA
+	double AverageExecutionTime;
+#endif
 };
 
 template<>

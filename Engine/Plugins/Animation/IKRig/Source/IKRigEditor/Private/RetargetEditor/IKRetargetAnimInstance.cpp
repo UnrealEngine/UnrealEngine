@@ -157,6 +157,11 @@ FIKRetargetProcessor* UIKRetargetAnimInstance::GetRetargetProcessor()
 	return RetargetNode.GetRetargetProcessor();
 }
 
+const FAnimNode_RetargetPoseFromMesh& UIKRetargetAnimInstance::GetRetargetAnimNode()
+{
+	return RetargetNode;
+}
+
 void UIKRetargetAnimInstance::ForceInitializeProcessor(USkeletalMeshComponent* TargetComponent)
 {
 	RetargetNode.IKRetargeterAsset->IncrementVersion();
