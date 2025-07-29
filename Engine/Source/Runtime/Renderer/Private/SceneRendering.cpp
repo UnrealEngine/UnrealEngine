@@ -3282,7 +3282,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	}
 
 	// If not supporting screen percentage, bypass all computation.
-	if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
 
