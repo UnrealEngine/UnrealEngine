@@ -471,7 +471,7 @@ TSharedPtr<SContentBrowser> FContentBrowserSingleton::FindContentBrowserToSync(b
 
 	if ( !ContentBrowserToSync.IsValid() )
 	{
-		FText NotificationText = FText::FromString(TEXT("Unable to browse to the requested asset. All Content Browsers are locked."));
+		FText NotificationText = LOCTEXT("ContentBrowserLocked", "Unable to browse to the requested asset. All Content Browsers are locked.");
 		FNotificationInfo Notification(NotificationText);
 		Notification.ExpireDuration = 3.0f;
 		FSlateNotificationManager::Get().AddNotification(Notification);
