@@ -947,6 +947,8 @@ namespace UE
         		//Serialization
         		friend FArchive& operator<<(FArchive& Ar, FAttributeAllocationInfo& AttributeAllocationInfo)
         		{
+					Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
+
 					if (Ar.IsLoading()
 						&& Ar.CustomVer(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorage)
 					{
