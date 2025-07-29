@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Templates/SharedPointer.h"
+#include "Views/TableDashboardViewFactory.h"
+
+#define UE_API AUDIOINSIGHTS_API
+
+namespace UE::Audio::Insights
+{
+	class FSubmixTraceProvider;
+
+	class FSubmixDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
+	{
+	public:
+		UE_API FSubmixDashboardViewFactory();
+		UE_API virtual ~FSubmixDashboardViewFactory() = default;
+
+		UE_API virtual FName GetName() const override;
+		UE_API virtual FText GetDisplayName() const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+	protected:
+		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& InColumnName) override;
+		UE_API virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
+		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
+
+		UE_API virtual void SortTable() override;
+
+		TSharedPtr<FSubmixTraceProvider> SubmixProvider;
+	};
+} // namespace UE::Audio::Insights
+
+#undef UE_API

@@ -1,0 +1,343 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Providers/SubmixTraceProvider.h"
+
+#if !WITH_EDITOR
+#include "Common/PagedArray.h"
+#include "Async/ParallelFor.h"
+#endif // !WITH_EDITOR
+
+namespace UE::Audio::Insights
+{
+	namespace FSubmixTraceProviderPrivate
+	{
+#if !WITH_EDITOR
+		template<typename T>
+		const T* FindClosestMessageToTimestamp(const TraceServices::TPagedArray<T>& InCachedMessages, const double InTimeMarker, const uint32 InSubmixId)
+		{
+			const int32 ClosestMessageToTimeStampIndex = TraceServices::PagedArrayAlgo::BinarySearchClosestBy(InCachedMessages, InTimeMarker, [](const T& Msg) { return Msg.Timestamp; });
+
+			// Iterate backwards from TimeMarker until we find the matching SubmixId
+			for (auto It = InCachedMessages.GetIteratorFromItem(ClosestMessageToTimeStampIndex); It; --It)
+			{
+				if (It->SubmixId == InSubmixId)
+				{
+					return &(*It);
+				}
+			}
+
+			return nullptr;
+		}
+#endif // !WITH_EDITOR
+	}
+
+	FSubmixTraceProvider::FSubmixTraceProvider()
+		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSubmixDashboardEntry>>(GetName_Static())
+	{
+	}
+	
+	FName FSubmixTraceProvider::GetName_Static()
+	{
+		static const FLazyName SubmixTraceProviderName = "SubmixProvider";
+		return SubmixTraceProviderName;
+	}
+
+	UE::Trace::IAnalyzer* FSubmixTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
+	{
+		class FSubmixTraceAnalyzer : public FTraceAnalyzerBase
+		{
+		public:
+			FSubmixTraceAnalyzer(TSharedRef<FSubmixTraceProvider> InProvider, TraceServices::IAnalysisSession& InSession)
+				: FTraceAnalyzerBase(InProvider)
+				, Session(InSession)
+			{
+			}
+
+			virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
+			{
+				FTraceAnalyzerBase::OnAnalysisBegin(Context);
+
+				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
+
+				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixLoadedOnTraceStart");
+				Builder.RouteEvent(RouteId_HasActivity,    "Audio", "SubmixHasActivity");
+				Builder.RouteEvent(RouteId_Loaded,         "Audio", "SubmixLoaded");
+				Builder.RouteEvent(RouteId_EnvelopeValues, "Audio", "SubmixEnvelopeValues");
+				Builder.RouteEvent(RouteId_Unloaded,       "Audio", "SubmixUnloaded");
+			}
+
+			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			{
+				LLM_SCOPE_BYNAME(TEXT("Insights/FSubmixTraceAnalyzer"));
+
+				FSubmixMessages& Messages = GetProvider<FSubmixTraceProvider>().TraceMessages;
+
+				switch (RouteId)
+				{
+					case RouteId_Loaded:
+					{
+						Messages.LoadedMessages.Enqueue(FSubmixLoadedMessage{ Context });
+						break;
+					}
+
+					case RouteId_HasActivity:
+					{
+						Messages.HasActivityMessages.Enqueue(FSubmixHasActivityMessage{ Context });
+						break;
+					}
+
+					case RouteId_EnvelopeValues:
+					{
+						Messages.EnvelopeValuesMessages.Enqueue(FSubmixEnvelopeValuesMessage{ Context });
+						break;
+					}
+
+					case RouteId_Unloaded:
+					{
+						Messages.UnloadedMessages.Enqueue(FSubmixUnloadedMessage{ Context });
+						break;
+					}
+
+					default:
+					{
+						return OnEventFailure(RouteId, Style, Context);
+					}
+				}
+
+				const double Timestamp = Context.EventTime.AsSeconds(Context.EventData.GetValue<uint64>("Timestamp"));
+
+				{
+					TraceServices::FAnalysisSessionEditScope SessionEditScope(Session);
+					Session.UpdateDurationSeconds(Timestamp);
+				}
+
+				return OnEventSuccess(RouteId, Style, Context);
+			}
+
+		private:
+			enum : uint16
+			{
+				RouteId_Loaded,
+				RouteId_HasActivity,
+				RouteId_EnvelopeValues,
+				RouteId_Unloaded
+			};
+
+			TraceServices::IAnalysisSession& Session;
+		};
+
+		return new FSubmixTraceAnalyzer(AsShared(), InSession);
+	}
+
+	bool FSubmixTraceProvider::ProcessMessages()
+	{
+		// Helper lambdas
+#if !WITH_EDITOR
+		auto CreateEntry = [this](const FSubmixMessageBase& Msg)
+		{
+			TSharedPtr<FSubmixDashboardEntry>* ToReturn = nullptr;
+			
+			UpdateDeviceEntry(Msg.DeviceId, Msg.SubmixId, [&ToReturn, &Msg](TSharedPtr<FSubmixDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FSubmixDashboardEntry>();
+					Entry->SubmixId = Msg.SubmixId;
+				}
+
+				Entry->Timestamp = Msg.Timestamp;
+
+				ToReturn = &Entry;
+			});
+
+			return ToReturn;
+		};
+#endif // !WITH_EDITOR
+
+		auto GetEntry = [this](const FSubmixMessageBase& Msg)
+		{
+			return FindDeviceEntry(Msg.DeviceId, Msg.SubmixId);
+		};
+
+		// Process messages
+#if !WITH_EDITOR
+		ProcessMessageQueue<FSubmixLoadedMessage>(TraceMessages.LoadedMessages, CreateEntry,
+		[this](const FSubmixLoadedMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->LoadedCachedMessages.EmplaceBack(Msg);
+			}
+
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.Name = Msg.Name;
+				EntryRef.NumChannels = Msg.NumChannels;
+			}
+		});
+#endif // !WITH_EDITOR
+
+		ProcessMessageQueue<FSubmixHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
+		[this](const FSubmixHasActivityMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->HasActivityCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.bHasActivity = Msg.bHasActivity;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+		ProcessMessageQueue<FSubmixEnvelopeValuesMessage>(TraceMessages.EnvelopeValuesMessages, GetEntry,
+		[this](const FSubmixEnvelopeValuesMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.EnvelopeValues = Msg.EnvelopeValues;
+				EntryRef.Timestamp = Msg.Timestamp;
+			}
+		});
+
+#if !WITH_EDITOR
+		ProcessMessageQueue<FSubmixUnloadedMessage>(TraceMessages.UnloadedMessages, GetEntry,
+		[this](const FSubmixUnloadedMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->UnloadedCachedMessages.EmplaceBack(Msg);
+			}
+
+			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
+			{
+				RemoveDeviceEntry(Msg.DeviceId, Msg.SubmixId);
+			}
+		});
+#endif // !WITH_EDITOR
+
+		return true;
+	}
+
+#if !WITH_EDITOR
+	void FSubmixTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
+	{
+		SessionCachedMessages = MakeUnique<FSubmixSessionCachedMessages>(InSession);
+	}
+
+	void FSubmixTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
+	{
+		using namespace FSubmixTraceProviderPrivate;
+
+		if (!SessionCachedMessages.IsValid())
+		{
+			return;
+		}
+
+		DeviceDataMap.Empty();
+
+		// Collect all the submix loaded messages registered until this point in time 
+		for (const FSubmixLoadedMessage& SubmixLoadedCachedMessage : SessionCachedMessages->LoadedCachedMessages)
+		{
+			if (SubmixLoadedCachedMessage.Timestamp > TimeMarker)
+			{
+				break;
+			}
+
+			UpdateDeviceEntry(SubmixLoadedCachedMessage.DeviceId, SubmixLoadedCachedMessage.SubmixId, [&SubmixLoadedCachedMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FSubmixDashboardEntry>();
+					Entry->SubmixId = SubmixLoadedCachedMessage.SubmixId;
+				}
+
+				Entry->Timestamp = SubmixLoadedCachedMessage.Timestamp;
+
+				Entry->Name = *SubmixLoadedCachedMessage.Name;
+				Entry->NumChannels = SubmixLoadedCachedMessage.NumChannels;
+			});
+		}
+
+		// Selectively remove loaded messages collected in the step above by knowing which submixes were unloaded.
+		// With this we will know what are the available submixes at this point in time.
+		for (const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage : SessionCachedMessages->UnloadedCachedMessages)
+		{
+			if (SubmixUnloadedCachedMessage.Timestamp > TimeMarker)
+			{
+				break;
+			}
+
+			auto* OutEntry = FindDeviceEntry(SubmixUnloadedCachedMessage.DeviceId, SubmixUnloadedCachedMessage.SubmixId);
+
+			if (OutEntry && (*OutEntry)->Timestamp < SubmixUnloadedCachedMessage.Timestamp)
+			{
+				RemoveDeviceEntry(SubmixUnloadedCachedMessage.DeviceId, SubmixUnloadedCachedMessage.SubmixId);
+			}
+		}
+
+		const FDeviceData* DeviceData = FindFilteredDeviceData();
+		if (DeviceData)
+		{
+			// Collect has activity messages from submixes (based on active submixes SubmixId)
+			struct CachedEntryInfo
+			{
+				TOptional<FSubmixHasActivityMessage> HasActivityMessage;
+			};
+
+			TArray<uint32> SubmixIdArray;
+			(*DeviceData).GenerateKeyArray(SubmixIdArray);
+
+			TArray<CachedEntryInfo> CachedEntryInfos;
+			CachedEntryInfos.SetNum(SubmixIdArray.Num());
+
+			ParallelFor(SubmixIdArray.Num(),
+			[&SubmixIdArray, &CachedEntryInfos, TimeMarker, this](const int32 Index)
+			{
+				const uint32 SubmixId = SubmixIdArray[Index];
+
+				// HasActivity
+				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HasActivityCachedMessages, TimeMarker, SubmixId);
+				if (FoundHasActivityCachedMessage)
+				{
+					CachedEntryInfos[Index].HasActivityMessage = *FoundHasActivityCachedMessage;
+				}
+			});
+
+			// Update the device entries with the collected info
+			for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
+			{
+				if (CachedEntryInfo.HasActivityMessage.IsSet())
+				{
+					const FSubmixHasActivityMessage& HasActivityMessage = CachedEntryInfo.HasActivityMessage.GetValue();
+
+					UpdateDeviceEntry(HasActivityMessage.DeviceId, HasActivityMessage.SubmixId, [&HasActivityMessage](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FSubmixDashboardEntry>();
+							Entry->SubmixId = HasActivityMessage.SubmixId;
+						}
+
+						Entry->Timestamp = HasActivityMessage.Timestamp;
+
+						Entry->bHasActivity = HasActivityMessage.bHasActivity;
+					});
+				}
+			}
+		}
+
+		// Call parent method to update LastMessageId
+		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
+	}
+#endif // !WITH_EDITOR
+
+} // namespace UE::Audio::Insights
