@@ -57,8 +57,10 @@ void FGameplayDebuggerCategory_EQS::FRepData::Serialize(FArchive& Ar)
 void FGameplayDebuggerCategory_EQS::CollectData(APlayerController* OwnerPC, AActor* DebugActor)
 {
 #if USE_EQS_DEBUGGER
-	UWorld* World = OwnerPC->GetWorld();
-	UEnvQueryManager* QueryManager = World ? UEnvQueryManager::GetCurrent(World) : nullptr;
+	UWorld* World = GetDataWorld(OwnerPC, DebugActor);
+	check(World);
+
+	UEnvQueryManager* QueryManager = UEnvQueryManager::GetCurrent(World);
 	if (QueryManager == nullptr)
 	{
 		return;
