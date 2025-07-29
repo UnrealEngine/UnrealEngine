@@ -298,7 +298,7 @@ void FCEFBrowserHandler::OnLoadingStateChange(CefRefPtr<CefBrowser> Browser, boo
 
 bool FCEFBrowserHandler::GetRootScreenRect(CefRefPtr<CefBrowser> Browser, CefRect& Rect)
 {
-	if (CefCurrentlyOn(TID_UI))
+	if (CefCurrentlyOn(TID_UI) && FSlateApplication::IsInitialized())
 	{
 		// CEF may call this off the main gamethread which slate requires, so double check here
 		FDisplayMetrics DisplayMetrics;
