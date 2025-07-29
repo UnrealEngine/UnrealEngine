@@ -14,6 +14,8 @@ class FRevisionControlStyleManager
 {
 public:
 
+	~FRevisionControlStyleManager();
+
 	/** reloads textures used by slate renderer */
 	static SOURCECONTROL_API void ReloadTextures();
 
@@ -47,8 +49,8 @@ class FDefaultRevisionControlStyle : public FSlateStyleSet
 {
 public:
 	
-	FDefaultRevisionControlStyle();
-	virtual ~FDefaultRevisionControlStyle() override;
+	SOURCECONTROL_API FDefaultRevisionControlStyle();
+	SOURCECONTROL_API virtual ~FDefaultRevisionControlStyle() override;
 	
 	virtual const FName& GetStyleSetName() const override;
 
