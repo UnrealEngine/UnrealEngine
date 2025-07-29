@@ -275,7 +275,7 @@ void FChaosVDModule::TakePlaybackEngineStateSnapshot()
 		
 		DesktopPlatform->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-			LOCTEXT("SaveDialogTitle", "Dump Playback Engine Sate").ToString(),
+			LOCTEXT("PlaybackSnapshotSaveDialogTitle", "Dump Playback Engine Sate").ToString(),
 			*FPaths::ProfilingDir(),
 			TEXT(""),
 			*ExtensionStr,
