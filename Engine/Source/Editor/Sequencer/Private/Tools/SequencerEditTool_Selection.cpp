@@ -475,6 +475,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 {
 	using namespace UE::Sequencer;
 
+	++ThrottleSlateCounter;
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
 	UpdateCursor(MyGeometry, MouseEvent);
@@ -566,7 +567,11 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 
 FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FSlateThrottleManager::Get().DisableThrottle(false);
+	if (ThrottleSlateCounter > 0)
+	{
+		--ThrottleSlateCounter;
+		FSlateThrottleManager::Get().DisableThrottle(false);
+	}
 
 	UpdateCursor(MyGeometry, MouseEvent);
 

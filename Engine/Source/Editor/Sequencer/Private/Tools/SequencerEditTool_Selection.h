@@ -71,4 +71,7 @@ private:
 
 	/** Whether or not we are scrubbing time*/
 	bool bIsScrubbingTime = false;
+
+	/** Throttle slate counter on mouse down*/
+	int32 ThrottleSlateCounter = 0;
 };
