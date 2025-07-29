@@ -207,6 +207,11 @@ public:
 	UPROPERTY(EditAnywhere, Interp, BlueprintReadWrite, Category = "Caching", meta=(SequencerTrackClass="/Script/MovieSceneTracks.MovieSceneFloatTrack"))
 	float StartTime;
 
+	// if true, cache will start automatically on begin play ( playing or recording )
+	// if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )
+	UPROPERTY(EditAnywhere, Category = "Caching")
+	bool bStartOnBeginPlay;
+
 	/** AActor interface */
 	CHAOSCACHING_API void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
 	/** end AActor interface */

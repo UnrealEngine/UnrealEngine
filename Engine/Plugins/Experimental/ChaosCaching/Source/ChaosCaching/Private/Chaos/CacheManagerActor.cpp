@@ -73,6 +73,7 @@ AChaosCacheManager::AChaosCacheManager(const FObjectInitializer& ObjectInitializ
 	: Super(ObjectInitializer)
 	, CacheMode(ECacheMode::Record)
 	, StartMode(EStartMode::Timed)
+	, bStartOnBeginPlay(true)
 	, bCanRecord(true)
 	, bIsSimulating(false)
 	, StartTimeAtBeginPlay(0)
@@ -350,7 +351,10 @@ void AChaosCacheManager::BeginPlay()
 	Super::BeginPlay();
 
 	StartTimeAtBeginPlay = StartTime;
-	BeginEvaluate();
+	if (bStartOnBeginPlay)
+	{
+		BeginEvaluate();
+	}
 }
 
 void AChaosCacheManager::BeginEvaluate()
