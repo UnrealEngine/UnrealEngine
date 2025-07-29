@@ -52,7 +52,12 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 	ModiferKeyForNewLine = InArgs._ModiferKeyForNewLine;
 
 	HScrollBar = InArgs._HScrollBar;
-	if (HScrollBar.IsValid())
+
+	// Horizontal scroll is unecessary when auto wrap is enabled.
+	// Otherwise if allowed, having both enabled will cause a wrap+scroll relayout feedback loop which can result in jittering
+	const bool bAutoWrapEnabled = InArgs._AutoWrapText.IsSet() && InArgs._AutoWrapText.Get();
+
+    if (HScrollBar.IsValid() && !bAutoWrapEnabled)
 	{
 		HScrollBar->SetUserVisibility(EVisibility::Collapsed);
 		HScrollBar->SetOnUserScrolled(FOnUserScrolled::CreateSP(this, &SMultiLineEditableText::OnHScrollBarMoved));
