@@ -2,14 +2,11 @@
 
 #pragma once
 
-#include "Columns/NavigationToolTakeColumn.h"
 #include "NavigationToolDefines.h"
 #include "ScopedTransaction.h"
 #include "SNavigationToolTakeEntry.h"
 #include "Templates/UniquePtr.h"
 #include "Widgets/SCompoundWidget.h"
-
-class UMovieSceneSequence;
 
 namespace UE::SequenceNavigator
 {
@@ -26,11 +23,13 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemWeakPtr& InWeakItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+	void SetActiveTake(const TSharedPtr<FSequenceTakeEntry>& InTakeInfo);
+
+protected:
 	FSlateColor GetBorderColor() const;
 
 	FReply OnTakeEntrySelected(const TSharedRef<FSequenceTakeEntry> InTakeInfo);
@@ -41,9 +40,8 @@ private:
 	void OnSelectionChanged(const TSharedPtr<FSequenceTakeEntry> InTakeInfo, const ESelectInfo::Type InSelectType);
 
 	void CacheTakes();
-	void SetActiveTake(const TSharedPtr<FSequenceTakeEntry>& InTakeInfo);
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

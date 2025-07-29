@@ -4,16 +4,17 @@
 
 #include "Delegates/Delegate.h"
 #include "EditorSequenceNavigationDefs.h"
+#include "MVVM/ViewModelTypeID.h"
 #include "NavigationToolDefines.h"
-#include "NavigationToolItemId.h"
-#include "NavigationToolItemType.h"
+#include "NavigationToolSettings.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 class FDragDropEvent;
 class FReply;
 class SWidget;
 class UObject;
 enum class EItemDropZone;
-enum class ENavigationToolItemViewMode : uint8;
 struct FLinearColor;
 struct FSlateBrush;
 struct FSlateColor;
@@ -33,16 +34,20 @@ struct FNavigationToolItemId;
 struct FNavigationToolRemoveItemParams;
 
 /*
- * An Navigation Tool Item is the class that represents a Single Element (i.e. Node) in the Navigation Tool Tree.
- * This can be an Item that represents an Object (e.g. Actor,Component) or a Folder, or something else.
+ * An Navigation Tool Item is the class that represents a single element (i.e. node) in the Navigation Tool tree.
+ * This can be an item that represents an object (e.g. actor, component) or a folder, or something else.
 */
-class INavigationToolItem : public INavigationToolItemTypeCastable, public TSharedFromThis<INavigationToolItem>
+class INavigationToolItem
 {
-protected:
 	using IndexType = TArray<INavigationToolItem>::SizeType;
 
 public:
-	UE_NAVIGATIONTOOL_INHERITS(INavigationToolItem, INavigationToolItemTypeCastable);
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, INavigationToolItem)
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnExpansionChanged, const TSharedPtr<INavigationToolView>&, bool);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRenameAction, ENavigationToolRenameAction, const TSharedPtr<INavigationToolView>&);
+
+	virtual ~INavigationToolItem() = default;
 
 	/** Determines whether the Item properties are in a valid state */
 	virtual bool IsItemValid() const = 0;
@@ -86,18 +91,8 @@ public:
 	/** Refreshes what the Parent and Children are of this Item. (not recursive!) */
 	virtual void RefreshChildren() = 0;
 
-	/** Resets both the Cached Visible Children and Children (before doing so, sets all child's parents to null) */
-	virtual void ResetChildren()
-	{
-		for (const FNavigationToolItemPtr& Item : GetChildren())
-		{
-			if (Item.IsValid())
-			{
-				Item->SetParent(nullptr);
-			}
-		}
-		GetChildrenMutable().Reset();	
-	}
+	/** Resets both the cached visible children and children (before doing so, sets all child's parents to null) */
+	virtual void ResetChildren() = 0;
 
 	/**
 	 * Determines whether this item can be sorted by the Navigation Tool or not.
@@ -107,7 +102,7 @@ public:
 	virtual bool ShouldSort() const = 0;
 
 	/** Determines whether the given Child is supported and can be added under this Item */
-	virtual bool CanAddChild(const FNavigationToolItemPtr& InChild) const = 0;
+	virtual bool CanAddChild(const FNavigationToolViewModelPtr& InChild) const = 0;
 
 	/**
 	 * Adds another Child under this Item if such Item is supported.
@@ -121,301 +116,69 @@ public:
 	 */
 	virtual bool RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams) = 0;
 
-	/** Figures out the Children of this Item. This is only relevant for items that do have that functionality (e.g. Components or Actors) */
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) = 0;
+	/** Finds this items children. This is only relevant for items that do have that functionality (e.g. components or actors) */
+	virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) = 0;
 
-	virtual void FindValidChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
-	{
-		FindChildren(OutChildren, bInRecursive);
-
-		OutChildren.RemoveAll(
-			[](const FNavigationToolItemPtr& InItem)
-			{
-				return !InItem.IsValid() || !InItem->IsAllowedInTool();
-			});
-	}
+	virtual void FindValidChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) = 0;
 
 	/** Gets the Item Proxies for this Item (e.g. Component Item that represent Primitives add in a Material Proxy to display) */
 	virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) {}
 
 	/*
-	 * Tries to Find the First Path of Descendants (not including self) that lead to a given Item in the Set.
-	 * The last item is the Item in the Set that was found so path might be A/B/C/.../ItemInSet  where A is Child of This.
-	 * Returns Empty array if failed.
+	 * Tries to find the first path of descendants (not including self) that lead to a given item in the set.
+	 * The last item is the item in the set that was found, so the path might be "A/B/C/.../ItemInSet", where A is the child of This.
+	 * Returns The empty array if failed.
 	*/
-	virtual TArray<FNavigationToolItemPtr> FindPath(const TArray<FNavigationToolItemPtr>& Items) const
-	{
-		const TSharedPtr<const INavigationToolItem> This = SharedThis(this);
-		TArray<FNavigationToolItemPtr> Path;
-
-		for (FNavigationToolItemPtr Item : Items)
-		{
-			Path.Reset();
-			FNavigationToolItemPtr CurrentItem = Item;
-
-			while (CurrentItem.IsValid())
-			{
-				if (This == CurrentItem)
-				{
-					Algo::Reverse(Path);
-					return Path;
-				}
-
-				Path.Add(CurrentItem);
-				CurrentItem = CurrentItem->GetParent();
-			}
-		}
-
-		return TArray<FNavigationToolItemPtr>();
-	}
+	virtual TArray<FNavigationToolViewModelPtr> FindPath(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems) const = 0;
 
 	/** Returns the path to this item in the tree. Ex. "RootId,ChildId,ChildId" */
-	FString GetFullPath() const
-	{
-		FString OutPath;
+	virtual FString GetFullPath() const = 0;
 
-		FNavigationToolItemPtr CurrentParent = GetParent();
-		while (CurrentParent.IsValid())
-		{
-			if (OutPath.IsEmpty())
-			{
-				OutPath = CurrentParent->GetItemId().GetStringId();
-			}
-			else
-			{
-				OutPath = CurrentParent->GetItemId().GetStringId() + TEXT(",") + OutPath;
-			}
-
-			CurrentParent = CurrentParent->GetParent();
-		}
-
-		return OutPath;
-	}
-
-	/** Gets the current Child Items of this Item */
-	virtual const TArray<FNavigationToolItemPtr>& GetChildren() const = 0;
+	/** Gets the current Child Items of this item */
+	virtual const TArray<FNavigationToolViewModelWeakPtr>& GetChildren() const = 0;
 	
 	/** Gets the current Child Items of this Item */
-	virtual TArray<FNavigationToolItemPtr>& GetChildrenMutable() = 0;
+	virtual TArray<FNavigationToolViewModelWeakPtr>& GetChildrenMutable() = 0;
 
 	/**
 	 * Gets the Index that the given Child Item is at.
 	 * NOTE: This includes HIDDEN items as Item Visibility is relative to each Navigation Tool View.
 	 * To consider only Visible Items, use FNavigationToolView::GetVisibleChildAt.
 	 */
-	virtual IndexType GetChildIndex(const FNavigationToolItemPtr& ChildItem) const
-	{
-		return GetChildren().Find(ChildItem);
-	}
+	virtual IndexType GetChildIndex(const FNavigationToolViewModelWeakPtr& InWeakChildItem) const = 0;
 
 	/*
 	 * Gets the Child Item at the given Index.
 	 * NOTE: This includes HIDDEN items as Item Visibility is relative to each Navigation Tool View.
 	 * To consider only Visible Items, use FNavigationToolView::GetVisibleChildAt.
 	 */
-	virtual FNavigationToolItemPtr GetChildAt(const IndexType Index) const
-	{
-		const TArray<FNavigationToolItemPtr>& ChildItems = GetChildren();
-		if (ChildItems.IsValidIndex(Index))
-		{
-			return ChildItems[Index];
-		}
-		return nullptr;
-	};
+	virtual FNavigationToolViewModelWeakPtr GetChildAt(const IndexType InIndex) const = 0;
 
-	/** Gets the Parent of this Item. Should only be null prior to registering it in Navigation Tool or if its Root Item */
-	virtual FNavigationToolItemPtr GetParent() const = 0;
+	/**
+	 * Gets the Parent of this item.
+	 * Should only be null prior to registering it in Navigation Tool or if its root item.
+	 */
+	virtual FNavigationToolViewModelPtr GetParent() const = 0;
 
 	/** Gets the list of all parents up the tree from this Item */
-	virtual TSet<FNavigationToolItemPtr> GetParents(const bool bInIncludeRoot = false) const
-	{
-		TSet<FNavigationToolItemPtr> OutParents;
+	virtual TSet<FNavigationToolViewModelPtr> GetParents(const bool bInIncludeRoot = false) const = 0;
 
-		FNavigationToolItemPtr CurrentParent = GetParent();
-		while (CurrentParent.IsValid()
-			&& (bInIncludeRoot || CurrentParent->GetItemId() != FNavigationToolItemId::RootId))
-		{
-			OutParents.Add(CurrentParent);
+	/** Sets the parent. Note that the parent must've already had this instance as a child (check is done) */
+	virtual void SetParent(FNavigationToolViewModelPtr InParent) = 0;
 
-			CurrentParent = CurrentParent->GetParent();
-		}
-
-		return OutParents;
-	}
-
-	/** Sets the Parent. Note that the Parent must've already have this instance as a child (check is done) */
-	virtual void SetParent(FNavigationToolItemPtr InParent) = 0;
-
-	template<typename InItemType>
-	InItemType* FindAncestorOfType(const bool bInIncludeThis = false) const
-	{
-		if (bInIncludeThis)
-		{
-			if (InItemType* const CastedParent = const_cast<InItemType*>(CastTo<const InItemType>()))
-			{
-				return CastedParent;
-			}
-		}
-
-		FNavigationToolItemPtr CurrentParent = GetParent();
-
-		while (CurrentParent.IsValid())
-		{
-			if (InItemType* const CastedParent = CurrentParent->CastTo<InItemType>())
-			{
-				return CastedParent;
-			}
-
-			CurrentParent = CurrentParent->GetParent();
-		}
-
-		return nullptr;
-	}
-
-	template<typename InItemType>
-	TArray<InItemType*> FindAncestorsOfType(const bool bInIncludeThis = false) const
-	{
-		TArray<InItemType*> OutAncestors;
-
-		if (bInIncludeThis)
-		{
-			if (InItemType* const CastedParent = const_cast<InItemType*>(CastTo<const InItemType>()))
-			{
-				OutAncestors.Add(CastedParent);
-			}
-		}
-
-		FNavigationToolItemPtr CurrentParent = GetParent();
-
-		while (CurrentParent.IsValid())
-		{
-			if (InItemType* const CastedParent = CurrentParent->CastTo<InItemType>())
-			{
-				OutAncestors.Add(CastedParent);
-			}
-
-			CurrentParent = CurrentParent->GetParent();
-		}
-
-		return OutAncestors;
-	}
-
-	TArray<FNavigationToolItemPtr> GetDescendants(const bool bInIncludeThis = false)
-	{
-		TArray<FNavigationToolItemPtr> OutDescendants;
-
-		if (bInIncludeThis)
-		{
-			OutDescendants.Add(AsShared());
-		}
-
-		for (const FNavigationToolItemPtr& Child : GetChildren())
-		{
-			OutDescendants.Add(Child);
-
-			if (Child.IsValid())
-			{
-				OutDescendants.Append(Child->GetDescendants());
-			}
-		}
-
-		return OutDescendants;
-	}
-
-	template<typename InItemType>
-	TArray<InItemType*> GetDescendantsOfType(const bool bInIncludeThis = false) const
-	{
-		TArray<InItemType*> OutDescendants;
-
-		if (bInIncludeThis)
-		{
-			if (InItemType* const CastedChild = const_cast<InItemType*>(CastTo<const InItemType>()))
-			{
-				OutDescendants.Add(CastedChild);
-			}
-		}
-
-		// Process each child of the current item recursively
-		for (const FNavigationToolItemPtr& Child : GetChildren())
-		{
-			// If the child is of the requested type, cast it and add to the result
-			if (InItemType* CastedChild = Child->CastTo<InItemType>())
-			{
-				OutDescendants.Add(CastedChild);
-			}
-
-			// Recursively check the child's children
-			if (Child.IsValid())
-			{
-				OutDescendants.Append(Child->GetDescendantsOfType<InItemType>());
-			}
-		}
-
-		return OutDescendants;
-	}
-
-	template<typename InItemType>
-	TArray<InItemType*> GetChildrenOfType(const bool bInIncludeThis = false) const
-	{
-		TArray<InItemType*> OutChildren;
-
-		if (bInIncludeThis)
-		{
-			if (InItemType* const CastedChild = const_cast<InItemType*>(CastTo<const InItemType>()))
-			{
-				OutChildren.Add(CastedChild);
-			}
-		}
-
-		for (const FNavigationToolItemPtr& Child : GetChildren())
-		{
-			if (InItemType* const CastedChild = Child->CastTo<InItemType>())
-			{
-				OutChildren.Add(CastedChild);
-			}
-		}
-
-		return OutChildren;
-	};
+	/** Gets the Id of this item */
+	virtual FNavigationToolItemId GetItemId() const = 0;
 
 	/**
-	 * Finds the first ancestor view model that implements the given type
-	 */
-	template<typename InItemType>
-	InItemType* FindAncestorOfType(const bool bInIncludeThis = false)
-	{
-		if (bInIncludeThis && IsA<InItemType>())
-		{
-			return CastTo<InItemType>();
-		}
-
-		FNavigationToolItemPtr CurrentParent = GetParent();
-		while (CurrentParent.IsValid())
-		{
-			if (CurrentParent->IsA<InItemType>())
-			{
-				return CurrentParent->CastTo<InItemType>();
-			}
-
-			CurrentParent = CurrentParent->GetParent();
-		}
-
-		return nullptr;
-	}
-
-	/**
-	 * Whether this Item can be at the Top Level just beneath the Root, or it needs to always be under some other Item
+	 * Whether this item can be at the Top Level just beneath the Root, or it needs to always be under some other item
 	 * E.g. Actors can be Top Level, but Components or Materials can't
 	 */
 	virtual bool CanBeTopLevel() const = 0;
-
-	/** Gets the Id of this Item */
-	virtual FNavigationToolItemId GetItemId() const = 0;
 	
-	/** Returns whether this Item (and what it represents) should be allowed to be registered in Navigation Tool */
+	/** Returns whether this item (and what it represents) should be allowed to be registered in Navigation Tool */
 	virtual bool IsAllowedInTool() const = 0;
 	
-	/** Gets the Display Name Text of the Item */
+	/** Gets the display name text of the item */
 	virtual FText GetDisplayName() const = 0;
 
 	/** Gets the Class/Type of this Item (e.g. for Items that represent UObjects, it will be the UObject class) */
@@ -444,29 +207,14 @@ public:
 	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const = 0;
 
 	/** Whether this Item should be visualized in the given View Mode, for the given Navigation Tool View */
-	virtual bool IsViewModeSupported(const ENavigationToolItemViewMode InViewMode, const INavigationToolView& InToolView) const
-	{
-		return EnumHasAnyFlags(InViewMode, GetSupportedViewModes(InToolView));
-	};
+	virtual bool IsViewModeSupported(const ENavigationToolItemViewMode InViewMode, const INavigationToolView& InToolView) const = 0;
 
 	/**
 	 * Called when objects have been replaced on the Engine side. Used to replace any UObjects used by this item
 	 * @param InReplacementMap the map of old object that is garbage to the new object that replaced it
 	 * @param bInRecursive     whether to recurse this same function to children items
 	 */
-	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive)
-	{
-		if (bInRecursive)
-		{
-			for (const FNavigationToolItemPtr& ChildItem : GetChildren())
-			{
-				if (ChildItem.IsValid())
-				{
-					ChildItem->OnObjectsReplaced(InReplacementMap, bInRecursive);
-				}
-			}
-		}
-	}
+	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive) {}
 
 	/** Function responsible of Generating the Label Widget for this Item (i.e. the column containing the Icon and the Name) */
 	virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) = 0;
@@ -488,10 +236,10 @@ public:
 	 * const TSharedPtr<FNavigationToolView>& - The Navigation Tool View where this Expansion happened
 	 * bool - Whether the Item is expanded
 	 */
-	using FOnExpansionChanged = TMulticastDelegate<void(const TSharedPtr<INavigationToolView>&, bool)>;
+	//using FOnExpansionChanged = TMulticastDelegate<void(const TSharedPtr<INavigationToolView>&, bool)>;
 
 	/** Called when Expansion state (Expanded/Collapsed) has been changed */
-	virtual FOnExpansionChanged& OnExpansionChanged() = 0;
+	//virtual FOnExpansionChanged& OnExpansionChanged() = 0;
 
 	/** Whether the Item is able to expand when AutoExpand functionality is enabled */
 	virtual bool CanAutoExpand() const = 0;
@@ -511,40 +259,30 @@ public:
 	virtual void SetFlags(const ENavigationToolItemFlags InFlags) = 0;
 	virtual ENavigationToolItemFlags GetFlags() const = 0;
 
-	/** Gets the Tags found for this Item (e.g. for Actors, actor tags and for Components Component Tags) */
+	/** Gets the Tags found for this item (e.g. for Actors, actor tags and for Components, component tags) */
 	virtual TArray<FName> GetTags() const { return TArray<FName>(); }
 
-	/** Returns the item's height in tree, Root Item should return 0 as it has no Parent */
-	virtual int32 GetItemTreeHeight() const
-	{
-		int32 Height = 0;
-		FNavigationToolItemPtr TopParent = GetParent();
-		while (TopParent.IsValid())
-		{
-			TopParent = TopParent->GetParent();
-			++Height;
-		}
-		return Height;
-	}
+	/** Returns the item's height in the tree. Root item should return 0 as it has no parent. */
+	//virtual int32 GetItemTreeHeight() const = 0;
 
 	/**
 	 * Delegate signature for relaying an Item Rename action
 	 * ENavigationToolRenameAction the type of action being relayed (e.g. request a rename, or notify rename complete, etc)
 	 * const TSharedPtr<INavigationToolView>& - The Navigation Tool View where the rename action is taking place
 	 */
-	using FOnRenameAction = TMulticastDelegate<void(ENavigationToolRenameAction, const TSharedPtr<INavigationToolView>&)>;
+	//using FOnRenameAction = TMulticastDelegate<void(ENavigationToolRenameAction, const TSharedPtr<INavigationToolView>&)>;
 
 	/** Broadcasts whenever a rename action takes place from a given view (e.g. when pressing "F2" to rename, or committing the rename text) */
-	virtual FOnRenameAction& OnRenameAction() = 0;
+	//virtual FOnRenameAction& OnRenameAction() = 0;
 
 	/** Determines if and where the incoming Drag Drop Event can be processed by this item */
 	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) = 0;
 
 	/** Processes the Drag and Drop Event for this Item */
-	virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) = 0;
+	virtual  FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) = 0;
 
 	/** Whether Ignoring Pending Kill. Useful to get underlying UObjects that are pending kill and get the pointer to it and not a null value */
-	bool IsIgnoringPendingKill() const { return HasAllFlags(ENavigationToolItemFlags::IgnorePendingKill); }
+	virtual bool IsIgnoringPendingKill() const = 0;
 
 	/** Gets whether this item is expanded */
 	virtual bool IsExpanded() const = 0;
@@ -553,37 +291,20 @@ public:
 	virtual void SetExpansion(const bool bInIsExpanded) = 0;
 
 	/** Converts this Navigation Tool item to a serialized item that can be saved in the sequence */
-	virtual FNavigationToolSerializedItem MakeSerializedItem()
-	{
-		return FNavigationToolSerializedItem(GetItemId().GetStringId());
-	}
-};
+	virtual FNavigationToolSerializedItem MakeSerializedItem() = 0;
 
-/** Adds Scoped Item Flags, removes them when out of scope. Useful for temp checks like IgnorePendingKill */
-struct FNavigationToolItemFlagGuard
-{
-	FNavigationToolItemFlagGuard(const FNavigationToolItemPtr InItem, const ENavigationToolItemFlags ItemFlags)
-	{
-		if (InItem.IsValid())
-		{
-			Item         = InItem;
-			OldItemFlags = InItem->GetFlags();
-			InItem->SetFlags(ItemFlags);
-		}
-	}
+	FOnRenameAction& OnRenameAction() { return OnRenameActionDelegate; }
 
-	~FNavigationToolItemFlagGuard()
-	{
-		if (Item.IsValid())
-		{
-			Item->SetFlags(OldItemFlags);
-		}
-	}
+	FOnExpansionChanged& OnExpansionChanged() { return OnExpansionChangedDelegate; }
 
 protected:
-	FNavigationToolItemPtr Item;
+	/** Delegate for when expansion changes in the item */
+	FOnExpansionChanged OnExpansionChangedDelegate;
 	
-	ENavigationToolItemFlags OldItemFlags;
+	/** The delegate for renaming */
+	FOnRenameAction OnRenameActionDelegate;
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

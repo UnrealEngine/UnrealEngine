@@ -17,6 +17,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "ISequencer.h"
+#include "Items/NavigationToolTreeRoot.h"
 #include "Menus/NavigationToolFilterMenu.h"
 #include "NavigationTool.h"
 #include "NavigationToolSettings.h"
@@ -32,7 +33,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 const FName FNavigationToolFilterBar::SharedIdentifier = TEXT("SharedNavigationToolFilter");
 
@@ -81,7 +82,7 @@ void FNavigationToolFilterBar::Init()
 	CreateCustomTextFiltersFromConfig();
 }
 
-TSharedPtr<ICustomTextFilter<FNavigationToolItemPtr>> FNavigationToolFilterBar::CreateTextFilter()
+TSharedPtr<ICustomTextFilter<FNavigationToolViewModelPtr>> FNavigationToolFilterBar::CreateTextFilter()
 {
 	return MakeShared<FNavigationToolFilter_CustomText>(*this);
 }
@@ -1147,7 +1148,7 @@ TSharedRef<FFilterCategory> FNavigationToolFilterBar::GetMiscCategory() const
 	return MiscCategory;
 }
 
-bool FNavigationToolFilterBar::PassesAnyCommonFilter(const FNavigationToolItemPtr& InNode)
+bool FNavigationToolFilterBar::PassesAnyCommonFilter(const FNavigationToolViewModelPtr& InNode)
 {
 	bool bPassedAnyFilters = false;
 	bool bAnyFilterActive = false;
@@ -1178,7 +1179,7 @@ bool FNavigationToolFilterBar::PassesAnyCommonFilter(const FNavigationToolItemPt
 	return bPassedAnyFilters;
 }
 
-bool FNavigationToolFilterBar::PassesAllCustomTextFilters(const FNavigationToolItemPtr& InNode)
+bool FNavigationToolFilterBar::PassesAllCustomTextFilters(const FNavigationToolViewModelPtr& InNode)
 {
 	for (const TSharedRef<FNavigationToolFilter_CustomText>& Filter : CustomTextFilters)
 	{
@@ -1204,6 +1205,12 @@ const FNavigationToolFilterData& FNavigationToolFilterBar::FilterNodes()
 		return FilterData;
 	}
 
+	const FNavigationToolViewModelPtr RootItem = Tool.GetTreeRoot().Pin();
+    if (!RootItem.IsValid())
+    {
+    	return FilterData;
+    }
+
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 	if (!ToolSettings)
 	{
@@ -1215,7 +1222,7 @@ const FNavigationToolFilterData& FNavigationToolFilterBar::FilterNodes()
 
 	// Loop through all nodes and filter recursively
 	const bool bHasActiveFilter = HasAnyFilterActive();
-	for (const FNavigationToolItemPtr& RootNode : Tool.GetTreeRoot()->GetChildren())
+	for (const FNavigationToolViewModelWeakPtr& RootNode : RootItem->GetChildren())
 	{
 		FilterNodesRecursive(*ToolView, *ToolSettings, bHasActiveFilter, RootNode);
 	}
@@ -1241,8 +1248,14 @@ TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FNavigationToolFilterB
 bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolView
 	, const UNavigationToolSettings& InSettings
 	, const bool bInHasActiveFilter
-	, const FNavigationToolItemPtr& InStartNode)
+	, const FNavigationToolViewModelWeakPtr& InWeakStartNode)
 {
+	const FNavigationToolViewModelPtr StartNode = InWeakStartNode.Pin();
+	if (!StartNode.IsValid())
+	{
+		return false;
+	}
+
 	/**
 	 * Main Filtering Logic
 	 *
@@ -1254,9 +1267,9 @@ bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolV
 	bool bAnyChildPassed = false;
 
 	// Child nodes should always be processed, as they may force their parents to pass
-	for (const FNavigationToolItemPtr& Node : InStartNode->GetChildren())
+	for (const FNavigationToolViewModelWeakPtr& WeakNode : StartNode->GetChildren())
 	{
-		if (FilterNodesRecursive(InToolView, InSettings, bInHasActiveFilter, Node))
+		if (FilterNodesRecursive(InToolView, InSettings, bInHasActiveFilter, WeakNode))
 		{
 			bAnyChildPassed = true;
 		}
@@ -1268,13 +1281,13 @@ bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolV
 	// Early out if no filter
 	if (!bInHasActiveFilter)
 	{
-		FilterData.FilterInNode(InStartNode);
+		FilterData.FilterInNode(StartNode);
 		return false;
 	}
 
-	const bool bPassedTextFilter = !TextFilter->IsActive() || TextFilter->PassesFilter(InStartNode);
-	const bool bPassedAnyCommonFilters = PassesAnyCommonFilter(InStartNode);
-	const bool bPassedAnyCustomTextFilters = PassesAllCustomTextFilters(InStartNode);
+	const bool bPassedTextFilter = !TextFilter->IsActive() || TextFilter->PassesFilter(StartNode);
+	const bool bPassedAnyCommonFilters = PassesAnyCommonFilter(StartNode);
+	const bool bPassedAnyCustomTextFilters = PassesAllCustomTextFilters(StartNode);
 
 	const bool bAllFiltersPassed = bPassedTextFilter
 		&& bPassedAnyCommonFilters
@@ -1284,15 +1297,15 @@ bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolV
 	{
 		if (InSettings.ShouldAutoExpandNodesOnFilterPass())
 		{
-			InToolView.SetParentItemExpansions(InStartNode, true);
+			InToolView.SetParentItemExpansions(InWeakStartNode, true);
 		}
 
-		FilterData.FilterInNodeWithAncestors(InStartNode);
+		FilterData.FilterInNodeWithAncestors(InWeakStartNode);
 		return true;
 	}
 
 	// After child nodes are processed, fail anything that didn't pass
-	FilterData.FilterOutNode(InStartNode);
+	FilterData.FilterOutNode(InWeakStartNode);
 	return false;
 }
 

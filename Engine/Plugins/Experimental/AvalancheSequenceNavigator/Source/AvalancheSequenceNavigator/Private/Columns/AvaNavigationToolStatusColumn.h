@@ -3,14 +3,19 @@
 #pragma once
 
 #include "Columns/NavigationToolColumn.h"
+#include "MVVM/ICastable.h"
+
+#define UE_API AVALANCHESEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
-class FAvaNavigationToolStatusColumn : public FNavigationToolColumn
+class FAvaNavigationToolStatusColumn
+	: public FNavigationToolColumn
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FAvaNavigationToolStatusColumn, FNavigationToolColumn);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FAvaNavigationToolStatusColumn
+		, FNavigationToolColumn);
 
 	static FName StaticColumnId() { return TEXT("Status"); }
 
@@ -22,10 +27,12 @@ protected:
 	virtual bool ShouldShowColumnByDefault() const override { return false; }
 	virtual float GetFillWidth() const override { return 10.f; }
 	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;
-	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
+	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

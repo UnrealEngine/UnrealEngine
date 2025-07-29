@@ -3,15 +3,19 @@
 #pragma once
 
 #include "Misc/FrameNumber.h"
-#include "NavigationToolItemType.h"
+#include "MVVM/ViewModelTypeID.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
-class IOutTimeExtension : public INavigationToolItemTypeCastable
+class IOutTimeExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(IOutTimeExtension, INavigationToolItemTypeCastable)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutTimeExtension)
+
+	virtual ~IOutTimeExtension() = default;
 
 	virtual FFrameNumber GetOutTime() const = 0;
 
@@ -19,3 +23,5 @@ public:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

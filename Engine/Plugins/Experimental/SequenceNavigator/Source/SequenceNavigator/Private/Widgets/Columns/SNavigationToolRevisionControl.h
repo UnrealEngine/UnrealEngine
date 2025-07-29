@@ -10,6 +10,7 @@ namespace UE::SequenceNavigator
 
 class FNavigationToolRevisionControlColumn;
 class INavigationToolView;
+class IRevisionControlExtension;
 class SNavigationToolTreeRow;
 
 class SNavigationToolRevisionControl : public SImage
@@ -20,11 +21,11 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolRevisionControlColumn>& InColumn
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
 	virtual FSlateColor GetForegroundColor() const override;
 	
 	virtual const FSlateBrush* GetBrush() const;
@@ -32,7 +33,7 @@ private:
 
 	TWeakPtr<FNavigationToolRevisionControlColumn> WeakColumn;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

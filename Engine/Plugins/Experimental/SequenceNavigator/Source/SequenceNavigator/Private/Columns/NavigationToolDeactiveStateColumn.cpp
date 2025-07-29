@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Columns/NavigationToolDeactiveStateColumn.h"
-#include "Extensions/ISequenceInactivableExtension.h"
 #include "INavigationToolView.h"
 #include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "Widgets/Columns/SNavigationToolDeactiveState.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -11,6 +12,8 @@
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolDeactiveStateColumn)
 
 FText FNavigationToolDeactiveStateColumn::GetColumnDisplayNameText() const
 {
@@ -43,21 +46,18 @@ SHeaderRow::FColumn::FArguments FNavigationToolDeactiveStateColumn::ConstructHea
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<ISequenceInactivableExtension>())
-	{
-		return SNullWidget::NullWidget;
-	}
+	using namespace Sequencer;
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SNavigationToolDeactiveState, SharedThis(this), InItem, InView, InRow)
+			SNew(SNavigationToolDeactiveState, SharedThis(this), InItem.ImplicitCast(), InView, InRow)
 		];
 }
 

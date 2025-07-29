@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Items/NavigationToolItem.h"
+#include "MVVM/ViewModelPtr.h"
 #include "NavigationToolDefines.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
@@ -9,11 +11,11 @@
 namespace UE::SequenceNavigator
 {
 
-class FNavigationToolItem;
 class FNavigationToolView;
 class SNavigationToolTreeView;
 
-class SNavigationToolTreeRow : public SMultiColumnTableRow<FNavigationToolItemPtr>
+class SNavigationToolTreeRow
+	: public SMultiColumnTableRow<FNavigationToolViewModelWeakPtr>
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigationToolTreeRow) {}
@@ -23,14 +25,16 @@ public:
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolView>& InToolView
 		, const TSharedPtr<SNavigationToolTreeView>& InTreeView
-		, const FNavigationToolItemPtr& InItem);
+		, const FNavigationToolViewModelPtr& InItem);
 
+	//~ Begin SMultiColumnTableRow
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
+	//~ End SMultiColumnTableRow
 
 	TAttribute<FText> GetHighlightText() const { return HighlightText; }
 
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 
 	TSharedPtr<FNavigationToolView> GetToolView() const;
 
@@ -39,8 +43,8 @@ public:
 	/** The default reply if a row did not handle AcceptDrop */
 	FReply OnDefaultDrop(const FDragDropEvent& InDragDropEvent) const;
 
-private:
-	FNavigationToolItemPtr Item;
+protected:
+	FNavigationToolViewModelWeakPtr WeakItem;
 	
 	TWeakPtr<SNavigationToolTreeView> WeakTreeView;
 	

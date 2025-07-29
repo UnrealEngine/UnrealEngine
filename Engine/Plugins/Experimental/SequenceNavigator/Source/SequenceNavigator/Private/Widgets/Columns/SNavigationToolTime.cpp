@@ -14,11 +14,14 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolTime::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
+	check(InItem.IsValid());
 	WeakItem = InItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
@@ -82,7 +85,7 @@ TSharedPtr<INumericTypeInterface<double>> SNavigationToolTime::GetNumericTypeInt
 {
 	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
 	{
-		return Sequencer->GetNumericTypeInterface(UE::Sequencer::ENumericIntent::Position);
+		return Sequencer->GetNumericTypeInterface(ENumericIntent::Position);
 	}
 	return nullptr;
 }

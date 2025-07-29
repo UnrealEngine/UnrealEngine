@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NavigationToolDefines.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -19,9 +20,9 @@ public:
 
 	virtual FName GetToolItemIdentifier() const = 0;
 
-	virtual bool HasOverrideIcon(TSharedPtr<const FNavigationToolItem> InToolItem) const = 0;
+	virtual bool HasOverrideIcon(const FNavigationToolViewModelPtr& InItem) const = 0;
 
-	virtual FSlateIcon GetOverrideIcon(TSharedPtr<const FNavigationToolItem> InToolItem) const = 0;
+	virtual FSlateIcon GetOverrideIcon(const FNavigationToolViewModelPtr& InItem) const = 0;
 };
 
 } // namespace UE::SequenceNavigator

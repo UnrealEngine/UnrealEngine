@@ -13,6 +13,8 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FAvaNavigationToolStatusColumn)
+
 FText FAvaNavigationToolStatusColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("StatusColumn", "Status");
@@ -37,11 +39,11 @@ SHeaderRow::FColumn::FArguments FAvaNavigationToolStatusColumn::ConstructHeaderR
 		.OnGetMenuContent(InToolView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<FNavigationToolAvaSequence>())
+	if (!InItem.AsModel()->IsA<FNavigationToolAvaSequence>())
 	{
 		return SNullWidget::NullWidget;
 	}

@@ -17,6 +17,8 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnColorEntrySelected, FName EntryName);
 
 class SNavigationToolColorEntry : public SCompoundWidget
@@ -75,7 +77,7 @@ public:
 		return &MenuButtonStyle->Normal;
 	}
 
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override
 	{
 		if (OnColorEntrySelected.IsBound())
 		{
@@ -112,7 +114,7 @@ public:
 };
 
 void SNavigationToolColor::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -146,9 +148,12 @@ FLinearColor SNavigationToolColor::GetColorBlockColor() const
 {
 	ItemColor = FColor();
 
-	if (const IColorExtension* const ColorExtension = WeakItem.Pin()->CastTo<IColorExtension>())
+	if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
 	{
-		ItemColor = ColorExtension->GetColor().Get(FColor());
+		if (const TViewModelPtr<IColorExtension> ColorExtension = Item.ImplicitCast())
+		{
+			ItemColor = ColorExtension->GetColor().Get(FColor());
+		}
 	}
 
 	return ItemColor;
@@ -172,7 +177,7 @@ FSlateColor SNavigationToolColor::GetBorderColor() const
 
 FLinearColor SNavigationToolColor::GetStateColorAndOpacity() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return FLinearColor::Transparent;
@@ -184,7 +189,7 @@ FLinearColor SNavigationToolColor::GetStateColorAndOpacity() const
 		return FLinearColor::Transparent;
 	}
 
-	const bool bIsSelected = ToolView->IsItemSelected(Item.ToSharedRef());
+	const bool bIsSelected = ToolView->IsItemSelected(Item);
 
 	const TSharedPtr<SNavigationToolTreeRow> Row = WeakRowWidget.Pin();
 
@@ -216,24 +221,24 @@ FReply SNavigationToolColor::OnColorEntrySelected(const FColor& InColor) const
 	return FReply::Unhandled();
 }
 
-FReply SNavigationToolColor::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolColor::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
 		return FReply::Handled().BeginDragDrop(FColorDragDropOp::New(ItemColor));
 	}
 
-	return SCompoundWidget::OnDragDetected(MyGeometry, MouseEvent);
+	return SCompoundWidget::OnDragDetected(InGeometry, InPointerEvent);
 }
 
-void SNavigationToolColor::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void SNavigationToolColor::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	if (const TSharedPtr<FColorDragDropOp> ColorOp = DragDropEvent.GetOperationAs<FColorDragDropOp>())
+	if (const TSharedPtr<FColorDragDropOp> ColorOp = InDragDropEvent.GetOperationAs<FColorDragDropOp>())
 	{
 		OnColorEntrySelected(ColorOp->Color);
 	}
 
-	SCompoundWidget::OnDragEnter(MyGeometry, DragDropEvent);
+	SCompoundWidget::OnDragEnter(InGeometry, InDragDropEvent);
 }
 
 FReply SNavigationToolColor::OnColorMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InEvent)
@@ -254,14 +259,14 @@ void SNavigationToolColor::OpenColorPickerDialog()
 	PickerArgs.ParentWidget = GetParentWidget();
 	PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda([this](const FLinearColor InNewColor)
 		{
-			if (IColorExtension* const ColorExtension = WeakItem.Pin()->CastTo<IColorExtension>())
+			if (const TViewModelPtr<IColorExtension> ColorExtension = WeakItem.ImplicitPin())
 			{
 				ColorExtension->SetColor(InNewColor.ToFColor(true));
 			}
 		});
 	PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateLambda([this, PreviousColor](const FLinearColor& InNewColor)
 		{
-			if (IColorExtension* const ColorExtension = WeakItem.Pin()->CastTo<IColorExtension>())
+			if (const TViewModelPtr<IColorExtension> ColorExtension = WeakItem.ImplicitPin())
 			{
 				ColorExtension->SetColor(PreviousColor.ToFColor(true));
 			}

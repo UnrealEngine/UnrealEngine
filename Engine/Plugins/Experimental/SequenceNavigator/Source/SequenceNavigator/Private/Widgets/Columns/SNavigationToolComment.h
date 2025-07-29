@@ -2,13 +2,16 @@
 
 #pragma once
 
-#include "NavigationToolDefines.h"
+#include "MVVM/ViewModelPtr.h"
+//#include "NavigationToolDefines.h"
+#include "Items/NavigationToolSequence.h"
 #include "Templates/UniquePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 namespace UE::SequenceNavigator
 {
 
+//class FNavigationToolSequence;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
@@ -21,11 +24,11 @@ public:
 	virtual ~SNavigationToolComment() override;
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
 	FString GetMetaDataComment() const;
 
 	FText GetCommentText() const;
@@ -34,7 +37,7 @@ private:
 
 	FText GetTransactionText() const;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

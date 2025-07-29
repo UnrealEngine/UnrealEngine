@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MVVM/ViewModelTypeID.h"
 #include "NavigationToolBinding.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
@@ -18,17 +19,17 @@ class FNavigationToolComponent
 	: public FNavigationToolBinding
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolComponent
-		, FNavigationToolBinding);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolComponent
+		, FNavigationToolBinding)
 
 	UE_API FNavigationToolComponent(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InParentItem
 		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
 
-	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
 	UE_API virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
 
 	UE_API virtual bool IsAllowedInTool() const override;
@@ -47,7 +48,7 @@ public:
 
 	//~ Begin IRenameableExtension
 	UE_API virtual bool CanRename() const override;
-	UE_API virtual bool Rename(const FString& InName) override;
+	UE_API virtual void Rename(const FText& InNewName) override;
 	//~ End IRenameableExtension
 
 	UE_API UActorComponent* GetComponent() const;

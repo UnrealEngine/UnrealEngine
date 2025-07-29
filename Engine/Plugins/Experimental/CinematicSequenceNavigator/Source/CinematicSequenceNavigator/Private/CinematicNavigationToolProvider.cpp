@@ -30,6 +30,7 @@
 #include "Items/NavigationToolItemParameters.h"
 #include "Items/NavigationToolSequence.h"
 #include "MovieScene.h"
+#include "NavigationToolDefines.h"
 #include "NavigationToolSettings.h"
 
 #define LOCTEXT_NAMESPACE "CinematicNavigationToolProvider"
@@ -177,14 +178,14 @@ void FCinematicNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolC
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
-void FCinematicNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
-	, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
-	, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
+void FCinematicNavigationToolProvider::OnExtendItemChildren(SequenceNavigator::INavigationTool& InTool
+	, const SequenceNavigator::FNavigationToolViewModelPtr& InParentItem
+	, TArray<SequenceNavigator::FNavigationToolViewModelWeakPtr>& OutWeakChildren
 	, const bool bInRecursive)
 {
 	using namespace UE::SequenceNavigator;
 
-	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
+	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutWeakChildren, bInRecursive);
 
 	// Only extending root item
 	if (InParentItem->GetItemId() != FNavigationToolItemId::RootId)
@@ -204,14 +205,15 @@ void FCinematicNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigato
 		return;
 	}
 
-	const TSharedRef<FCinematicNavigationToolProvider> Provider = SharedThis(this);
+	const TSharedRef<FCinematicNavigationToolProvider> ProviderRef = SharedThis(this);
 
-	const FNavigationToolItemPtr NewItem = InTool.FindOrAdd<FNavigationToolSequence>(Provider, InParentItem, RootSequence, nullptr, 0);
+	const FNavigationToolViewModelPtr NewItem = InTool.FindOrAdd<FNavigationToolSequence>(ProviderRef
+		, InParentItem, RootSequence, nullptr, 0);
 	const FNavigationToolItemFlagGuard Guard(NewItem, ENavigationToolItemFlags::IgnorePendingKill);
-	OutChildren.Add(NewItem);
+	OutWeakChildren.Add(NewItem);
 	if (bInRecursive)
 	{
-		NewItem->FindChildren(OutChildren, bInRecursive);
+		NewItem->FindChildren(OutWeakChildren, bInRecursive);
 	}
 }
 

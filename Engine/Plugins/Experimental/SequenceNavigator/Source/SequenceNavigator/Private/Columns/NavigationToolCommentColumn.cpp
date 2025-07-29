@@ -9,6 +9,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolCommentColumn)
+
 FText FNavigationToolCommentColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("CommentColumn", "Comment");
@@ -34,11 +38,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolCommentColumn::ConstructHeaderRow
 		.OnGetMenuContent(InView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolCommentColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolCommentColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolComment, InItem, InView, InRow);
+	return SNew(SNavigationToolComment, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

@@ -14,28 +14,15 @@
 namespace UE::SequenceNavigator
 {
 
-EItemContainsPlayhead GetItemContainsPlayhead(const FNavigationToolItemPtr& InItem)
-{
-	if (!InItem.IsValid())
-	{
-		return EItemContainsPlayhead::None;
-	}
-
-	IPlayheadExtension* const PlayheadItem = InItem->CastTo<IPlayheadExtension>();
-	if (!PlayheadItem)
-	{
-		return EItemContainsPlayhead::None;
-	}
-
-	return PlayheadItem->ContainsPlayhead();
-}
+using namespace Sequencer;
 
 void SNavigationToolPlayhead::Construct(const FArguments& InArgs
 	, const TSharedRef<FNavigationToolPlayheadColumn>& InColumn
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
+	check(InItem.IsValid());
 	WeakColumn = InColumn;
 	WeakItem = InItem;
 	WeakView = InView;
@@ -90,7 +77,11 @@ FSlateColor SNavigationToolPlayhead::GetForegroundColor() const
 
 EItemContainsPlayhead SNavigationToolPlayhead::GetContainsPlayhead() const
 {
-	return GetItemContainsPlayhead(WeakItem.Pin());
+	if (const TViewModelPtr<IPlayheadExtension> PlayheadItem = WeakItem.ImplicitPin())
+	{
+		return PlayheadItem->ContainsPlayhead();
+	}
+	return EItemContainsPlayhead::None;
 }
 
 } // namespace UE::SequenceNavigator

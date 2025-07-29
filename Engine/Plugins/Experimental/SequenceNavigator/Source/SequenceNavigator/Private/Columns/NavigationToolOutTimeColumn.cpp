@@ -3,7 +3,7 @@
 #include "Columns/NavigationToolOutTimeColumn.h"
 #include "Extensions/IOutTimeExtension.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolOutTime.h"
 #include "Widgets/SNavigationToolTreeRow.h"
 
@@ -11,6 +11,8 @@
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolOutTimeColumn)
 
 FText FNavigationToolOutTimeColumn::GetColumnDisplayNameText() const
 {
@@ -37,16 +39,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolOutTimeColumn::ConstructHeaderRow
 		.OnGetMenuContent(InView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolOutTimeColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolOutTimeColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<IOutTimeExtension>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	return SNew(SNavigationToolOutTime, InItem, InView, InRow);
+	return SNew(SNavigationToolOutTime, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

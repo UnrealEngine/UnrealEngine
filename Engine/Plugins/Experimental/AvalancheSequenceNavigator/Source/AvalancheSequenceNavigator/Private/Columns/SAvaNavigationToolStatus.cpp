@@ -18,8 +18,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace UE::Sequencer;
+
 void SAvaNavigationToolStatus::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget
 	, const TSharedRef<ISequencer>& InSequencer)
@@ -29,8 +31,8 @@ void SAvaNavigationToolStatus::Construct(const FArguments& InArgs
 	WeakRowWidget = InRowWidget;
 	WeakSequencer = InSequencer;
 
-	FNavigationToolAvaSequence* const AvaSequenceItem = InItem->CastTo<FNavigationToolAvaSequence>();
-	if (!AvaSequenceItem)
+	const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItem = InItem.ImplicitCast();
+	if (!AvaSequenceItem.IsValid())
 	{
 		return;
 	}
@@ -63,19 +65,20 @@ void SAvaNavigationToolStatus::Construct(const FArguments& InArgs
 
 void SAvaNavigationToolStatus::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	if (!WeakItem.IsValid() || !WeakSequencer.IsValid())
-	{
-		return;
-	}
-
 	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	if (!ensure(Sequencer.IsValid()))
+	if (!Sequencer.IsValid())
 	{
 		return;
 	}
 
-	const FNavigationToolAvaSequence* const AvaSequenceItem = WeakItem.Pin()->CastTo<FNavigationToolAvaSequence>();
-	if (!ensure(AvaSequenceItem))
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItem = Item.ImplicitCast();
+	if (!AvaSequenceItem.IsValid())
 	{
 		return;
 	}
@@ -87,7 +90,7 @@ void SAvaNavigationToolStatus::Tick(const FGeometry& InAllottedGeometry, const d
 	}
 
 	IAvaSceneInterface* const SceneInterface = FAvaSequencerUtils::GetSceneInterface(Sequencer.ToSharedRef());
-	if (!ensure(SceneInterface))
+	if (!SceneInterface)
 	{
 		return;
 	}

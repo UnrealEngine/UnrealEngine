@@ -58,7 +58,7 @@ public:
 	void Construct(const FArguments& InArgs, const TWeakPtr<FNavigationToolFilterBar>& InWeakFilterBar);
 
 	//~ Begin SWidget
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	//~ End SWidget
 
 	TSharedPtr<FNavigationToolFilterBar> GetFilterBar() const;

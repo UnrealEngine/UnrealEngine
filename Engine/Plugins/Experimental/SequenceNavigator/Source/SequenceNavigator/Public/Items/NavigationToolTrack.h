@@ -3,11 +3,13 @@
 #pragma once
 
 #include "Extensions/IPlayheadExtension.h"
-#include "Extensions/ISequenceLockableExtension.h"
+#include "MVVM/Extensions/ILockableExtension.h"
+#include "MVVM/ViewModelTypeID.h"
 #include "NavigationToolItem.h"
-#include "SequencerCoreFwd.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 class UMovieSceneSequence;
 class UMovieSceneSection;
@@ -23,17 +25,17 @@ namespace UE::SequenceNavigator
 
 class FNavigationToolTrack
 	: public FNavigationToolItem
-	, public ISequenceLockableExtension
+	, public Sequencer::ILockableExtension
 	, public IPlayheadExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolTrack
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolTrack
 		, FNavigationToolItem
-		, ISequenceLockableExtension
-		, IPlayheadExtension);
+		, Sequencer::ILockableExtension
+		, IPlayheadExtension)
 
 	FNavigationToolTrack(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InParentItem
 		, UMovieSceneTrack* const InTrack
 		, const TWeakObjectPtr<UMovieSceneSequence>& InSequence
 		, const TWeakObjectPtr<UMovieSceneSection>& InSection
@@ -45,7 +47,7 @@ public:
 	virtual UObject* GetItemObject() const override;
 	virtual bool IsAllowedInTool() const override;
 
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
 
 	virtual bool CanBeTopLevel() const override { return false; }
 
@@ -61,14 +63,14 @@ public:
 	virtual void OnSelect() override;
 	virtual void OnDoubleClick() override;
 
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive);
+	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
 
 	//~ End INavigationToolItem
 
-	//~ Begin ISequenceLockableExtension
-	virtual EItemSequenceLockState GetLockState() const override;
+	//~ Begin ILockableExtension
+	virtual Sequencer::ELockableLockState GetLockState() const override;
 	virtual void SetIsLocked(const bool bInIsLocked) override;
-	//~ End ISequenceLockableExtension
+	//~ End ILockableExtension
 
 	//~ Begin IPlayheadExtension
 	virtual EItemContainsPlayhead ContainsPlayhead() const override;
@@ -98,3 +100,5 @@ protected:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

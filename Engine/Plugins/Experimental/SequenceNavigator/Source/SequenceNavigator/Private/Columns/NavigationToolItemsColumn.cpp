@@ -9,6 +9,8 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolItemsColumn)
+
 FText FNavigationToolItemsColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("DisplayName", "Items");
@@ -34,11 +36,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolItemsColumn::ConstructHeaderRowCo
 		.OnGetMenuContent(InView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolItemsColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolItemsColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolItemList, InItem, InView, InRow);
+	return SNew(SNavigationToolItemList, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

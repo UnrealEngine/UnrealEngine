@@ -14,13 +14,16 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 FName FNavigationToolItemContextMenu::GetMenuName()
 {
 	static const FName MenuName(TEXT("SequenceNavigator.ItemContextMenu"));
 	return MenuName;
 }
 
-TSharedRef<SWidget> FNavigationToolItemContextMenu::CreateMenu(const TSharedRef<FNavigationToolView>& InToolView, const TArray<FNavigationToolItemPtr>& InItemList)
+TSharedRef<SWidget> FNavigationToolItemContextMenu::CreateMenu(const TSharedRef<FNavigationToolView>& InToolView
+	, const TArray<FNavigationToolViewModelWeakPtr>& InWeakItemList)
 {
 	UToolMenus* const ToolMenus = UToolMenus::Get();
 
@@ -33,7 +36,7 @@ TSharedRef<SWidget> FNavigationToolItemContextMenu::CreateMenu(const TSharedRef<
 	}
 
 	UNavigationToolItemMenuContext* const ContextObject = NewObject<UNavigationToolItemMenuContext>();
-	ContextObject->Init(InToolView->GetOwnerTool(), InItemList);
+	ContextObject->Init(InToolView->GetOwnerTool(), InWeakItemList);
 
 	FToolMenuContext Context(InToolView->GetBaseCommandList(), nullptr, ContextObject);
 	return ToolMenus->GenerateWidget(MenuName, Context);

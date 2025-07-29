@@ -17,9 +17,10 @@ namespace UE::SequenceNavigator
 {
 
 void SNavigationToolItemChip::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedPtr<INavigationToolView>& InView)
 {
+	check(InItem.IsValid());
 	WeakItem = InItem;
 	WeakView = InView;
 
@@ -28,6 +29,7 @@ void SNavigationToolItemChip::Construct(const FArguments& InArgs
 	OnValidDragOver = InArgs._OnValidDragOver;
 
 	constexpr float ChipSize = 14.f;
+	const TSharedRef<INavigationToolItem> ItemRef = InItem.ToSharedRef();
 
 	SBorder::Construct(SBorder::FArguments()
 		.Padding(2.f, 1.f)
@@ -41,7 +43,7 @@ void SNavigationToolItemChip::Construct(const FArguments& InArgs
 				.Stretch(EStretch::ScaleToFit)
 				[
 					SNew(SImage)
-					.Image(InItem, &INavigationToolItem::GetIconBrush)
+					.Image(ItemRef, &INavigationToolItem::GetIconBrush)
 					.ColorAndOpacity(this, &SNavigationToolItemChip::GetIconColor)
 				]
 			]
@@ -81,41 +83,41 @@ int32 SNavigationToolItemChip::OnPaint(const FPaintArgs& InArgs, const FGeometry
 	return LayerId;
 }
 
-FReply SNavigationToolItemChip::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolItemChip::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		Press();
 
 		const TSharedRef<SNavigationToolItemChip> This = SharedThis(this);
 
 		return FReply::Handled()
-			.DetectDrag(This, InMouseEvent.GetEffectingButton())
+			.DetectDrag(This, InPointerEvent.GetEffectingButton())
 			.CaptureMouse(This)
 			.SetUserFocus(This, EFocusCause::Mouse);
 	}
 	return FReply::Unhandled();
 }
 
-FReply SNavigationToolItemChip::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolItemChip::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
 	FReply Reply = FReply::Unhandled();
 
-	if (IsPressed() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (IsPressed() && InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		Release();
 
 		if (OnItemChipClicked.IsBound())
 		{
 			bool bEventOverButton = IsHovered();
-			if (!bEventOverButton && InMouseEvent.IsTouchEvent())
+			if (!bEventOverButton && InPointerEvent.IsTouchEvent())
 			{
-				bEventOverButton = InGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition());
+				bEventOverButton = InGeometry.IsUnderLocation(InPointerEvent.GetScreenSpacePosition());
 			}
 
 			if (bEventOverButton && HasMouseCapture())
 			{
-				Reply = OnItemChipClicked.Execute(WeakItem.Pin(), InMouseEvent);
+				Reply = OnItemChipClicked.Execute(WeakItem.Pin(), InPointerEvent);
 			}
 		}
 
@@ -141,9 +143,9 @@ void SNavigationToolItemChip::OnMouseCaptureLost(const FCaptureLostEvent& InCapt
 	Release();
 }
 
-/*FReply SNavigationToolItemChip::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+/*FReply SNavigationToolItemChip::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
 
 	if (!Item.IsValid() || !ToolView.IsValid())
@@ -152,12 +154,12 @@ void SNavigationToolItemChip::OnMouseCaptureLost(const FCaptureLostEvent& InCapt
 		return FReply::Unhandled();
 	}
 
-	return ToolView->OnDragDetected(InGeometry, InMouseEvent, Item);
+	return ToolView->OnDragDetected(InGeometry, InPointerEvent, Item);
 }
 
 FReply SNavigationToolItemChip::OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
 
 	if (!Item.IsValid() || !ToolView.IsValid())
@@ -185,7 +187,7 @@ FReply SNavigationToolItemChip::OnDrop(const FGeometry& InGeometry, const FDragD
 {
 	ItemDropZone = TOptional<EItemDropZone>();
 
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
 
 	if (!Item.IsValid() || !ToolView.IsValid())
@@ -209,11 +211,19 @@ void SNavigationToolItemChip::OnDragLeave(const FDragDropEvent& InDragDropEvent)
 
 bool SNavigationToolItemChip::IsSelected() const
 {
-	if (WeakView.IsValid() && WeakItem.IsValid())
+	const TSharedPtr<INavigationToolView> View = WeakView.Pin();
+	if (!View.IsValid())
 	{
-		return WeakView.Pin()->IsItemSelected(WeakItem.Pin());
+		return false;
 	}
-	return false;
+
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!View.IsValid())
+	{
+		return false;
+	}
+
+	return View->IsItemSelected(Item);
 }
 
 const FSlateBrush* SNavigationToolItemChip::GetItemBackgroundBrush() const
@@ -279,7 +289,7 @@ FSlateColor SNavigationToolItemChip::GetIconColor() const
 
 FText SNavigationToolItemChip::GetTooltipText() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return FText::GetEmpty();

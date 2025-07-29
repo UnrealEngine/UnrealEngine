@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Items/NavigationToolSequence.h"
 #include "NavigationToolDefines.h"
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
@@ -15,19 +16,24 @@ class ISequencer;
 namespace UE::SequenceNavigator
 {
 
+//class FNavigationToolSequence;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
+/**
+ * Base time column widget.
+ * Subclass this widget to implement a time-based property column widget.
+ */
 class SNavigationToolTime : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigationToolTime) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolTime() override {}
+	virtual ~SNavigationToolTime() override = default;
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
@@ -36,6 +42,8 @@ public:
 
 protected:
 	virtual FName GetStyleName() const;
+
+	//~ Begin SNavigationToolTime
 
 	virtual double GetFrameTimeValue() const = 0;
 
@@ -51,12 +59,12 @@ protected:
 
 	virtual FText GetTransactionText() const = 0;
 
+	//~ End SNavigationToolTime
+
 	TSharedPtr<ISequencer> GetSequencer() const;
 
-	FNavigationToolItemWeakPtr WeakItem;
-
+	FNavigationToolViewModelWeakPtr WeakItem;
 	TWeakPtr<INavigationToolView> WeakView;
-
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 
 	TUniquePtr<FScopedTransaction> UndoTransaction;

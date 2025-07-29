@@ -10,6 +10,7 @@ class SMenuAnchor;
 namespace UE::SequenceNavigator
 {
 
+class IColorExtension;
 class INavigationTool;
 class INavigationToolView;
 class SNavigationToolTreeRow;
@@ -23,7 +24,7 @@ public:
 	virtual ~SNavigationToolColor() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
@@ -35,15 +36,15 @@ public:
 
 	FReply OnColorEntrySelected(const FColor& InColor) const;
 
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
 
 protected:
 	FReply OnColorMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InEvent);
 
 	void OpenColorPickerDialog();
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

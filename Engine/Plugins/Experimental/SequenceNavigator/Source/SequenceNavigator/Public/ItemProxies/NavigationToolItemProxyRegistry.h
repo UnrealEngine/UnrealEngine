@@ -6,7 +6,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Factories/NavigationToolItemProxyDefaultFactory.h"
-#include "NavigationToolItemType.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -44,7 +43,7 @@ public:
 	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
 	void UnregisterItemProxyFactory()
 	{
-		ItemProxyFactories.Remove(TNavigationToolItemType<InItemProxyType>::GetTypeId().ToName());
+		ItemProxyFactories.Remove(Sequencer::TAutoRegisterViewModelTypeID<InItemProxyType>::GetTypeTable().GetTypeName());
 	}
 
 	void UnregisterItemProxyFactory(FName InItemProxyTypeName)
@@ -59,7 +58,7 @@ public:
 	}
 
 	/** Gets the Item Proxy Factory for the given Item Proxy Type Name. Returns nullptr if not found */
-	INavigationToolItemProxyFactory* GetItemProxyFactory(FName InItemProxyTypeName) const
+	INavigationToolItemProxyFactory* GetItemProxyFactory(const FName InItemProxyTypeName) const
 	{
 		if (const TSharedRef<INavigationToolItemProxyFactory>* const FoundFactory = ItemProxyFactories.Find(InItemProxyTypeName))
 		{
@@ -72,7 +71,7 @@ public:
 	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
 	INavigationToolItemProxyFactory* GetItemProxyFactory() const
 	{
-		return GetItemProxyFactory(TNavigationToolItemType<InItemProxyType>::GetTypeId().ToName());
+		return GetItemProxyFactory(InItemProxyType::ID.GetTypeTable()->GetTypeName());
 	}
 
 	/** Gets all the Item Proxy Type Names that exist in this registry */

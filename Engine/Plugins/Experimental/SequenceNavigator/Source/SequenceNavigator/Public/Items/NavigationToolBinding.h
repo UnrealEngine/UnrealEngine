@@ -3,12 +3,11 @@
 #pragma once
 
 #include "Extensions/IPlayheadExtension.h"
-#include "Extensions/IRenameableExtension.h"
-#include "Extensions/ISequenceLockableExtension.h"
 #include "MovieSceneBinding.h"
+#include "MVVM/Extensions/IRenameableExtension.h"
+#include "MVVM/ViewModelTypeID.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "NavigationToolItem.h"
-#include "SequencerCoreFwd.h"
 #include "Styling/SlateColor.h"
 #include "Textures/SlateIcon.h"
 
@@ -29,19 +28,19 @@ class FNavigationToolSequence;
  */
 class FNavigationToolBinding
 	: public FNavigationToolItem
-	, public IRenameableExtension
+	, public Sequencer::IRenameableExtension
 	//, public ISequenceLockableExtension
 	, public IPlayheadExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolBinding
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolBinding
 		, FNavigationToolItem
-		, IRenameableExtension
-		/*, ISequenceLockableExtension*/
+		, Sequencer::IRenameableExtension
+		//, ISequenceLockableExtension
 		, IPlayheadExtension);
 
 	UE_API FNavigationToolBinding(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InParentItem
 		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 		, const FMovieSceneBinding& InBinding);
 
@@ -51,7 +50,7 @@ public:
 	UE_API virtual UObject* GetItemObject() const override;
 	UE_API virtual bool IsAllowedInTool() const override;
 
-	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
 
 	virtual bool CanBeTopLevel() const override { return false; }
 	virtual bool ShouldSort() const override { return false; }
@@ -76,7 +75,7 @@ public:
 
 	//~ Begin IRenameableExtension
 	UE_API virtual bool CanRename() const override;
-	UE_API virtual bool Rename(const FString& InName) override;
+	UE_API virtual void Rename(const FText& InNewName) override;
 	//~ End IRenameableExtension
 
 	//~ Begin ISequenceLockableExtension
@@ -105,7 +104,7 @@ public:
 	UE_API UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel> GetViewModel() const;
 
 protected:
-	TWeakPtr<FNavigationToolSequence> WeakParentSequenceItem;
+	Sequencer::TWeakViewModelPtr<FNavigationToolSequence> WeakParentSequenceItem;
 
 	FMovieSceneBinding Binding;
 

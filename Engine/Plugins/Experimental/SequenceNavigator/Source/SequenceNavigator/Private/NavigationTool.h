@@ -29,7 +29,7 @@ class FNavigationToolProvider;
 class FNavigationToolTab;
 class FNavigationToolTreeRoot;
 class FNavigationToolView;
-class INavigationToolAction;
+class INavigationToolItemAction;
 class INavigationToolView;
 enum class ENavigationToolProvidersChangeType;
 
@@ -49,7 +49,7 @@ public:
 	FOnToolLoaded OnToolLoaded;
 
 	/** Gathers all previously existing and new Item Proxies for a given Item */
-	void GetItemProxiesForItem(const FNavigationToolItemPtr& InItem, TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies);
+	void GetItemProxiesForItem(const FNavigationToolViewModelPtr& InItem, TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies);
 
 	/** Tries to find the Item Proxy Factory for the given Item Proxy Type Name */
 	INavigationToolItemProxyFactory* GetItemProxyFactory(const FName InItemProxyTypeName) const;
@@ -79,36 +79,36 @@ public:
 
 	virtual bool IsObjectAllowedInTool(const UObject* const InObject) const override;
 
-	virtual void RegisterItem(const FNavigationToolItemPtr& InItem) override;
+	virtual void RegisterItem(const FNavigationToolViewModelPtr& InItem) override;
 	virtual void UnregisterItem(const FNavigationToolItemId& InItemId) override;
 
 	virtual void RequestRefresh() override;
 	virtual void Refresh() override;
 
-	virtual TSharedRef<FNavigationToolItem> GetTreeRoot() const override;
+	virtual FNavigationToolViewModelWeakPtr GetTreeRoot() const override;
 
-	virtual FNavigationToolItemPtr FindItem(const FNavigationToolItemId& InItemId) const override;
-	virtual TArray<FNavigationToolItemPtr> TryFindItems(const UE::Sequencer::FViewModelPtr& InViewModel) const override;
+	virtual FNavigationToolViewModelPtr FindItem(const FNavigationToolItemId& InItemId) const override;
+	virtual TArray<FNavigationToolViewModelPtr> TryFindItems(const Sequencer::FViewModelPtr& InSequencerOutlinerViewModel) const override;
 
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) override;
 
 	virtual void OnSequencerSelectionChanged() override;
-	virtual TArray<FNavigationToolItemPtr> GetSelectedItems(const bool bInNormalizeToTopLevelSelections = false) const override;
-	virtual void SelectItems(const TArray<FNavigationToolItemPtr>& InItems
+	virtual TArray<FNavigationToolViewModelWeakPtr> GetSelectedItems(const bool bInNormalizeToTopLevelSelections = false) const override;
+	virtual void SelectItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
 		, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) const override;
 	virtual void ClearItemSelection(const bool bInSignalSelectionChange) const override;
 
 	virtual const FNavigationToolItemProxyRegistry& GetItemProxyRegistry() const override;
 	virtual TArray<FName> GetRegisteredItemProxyTypeNames() const override;
 
-	virtual void SetItemColor(const FNavigationToolItemPtr& InItem, const FColor& InColor) override;
-	virtual void RemoveItemColor(const FNavigationToolItemPtr& InItem) override;
-	virtual TOptional<FColor> FindItemColor(const FNavigationToolItemPtr& InItem, bool bRecurseParent = true) const override;
+	virtual void SetItemColor(const FNavigationToolViewModelPtr& InItem, const FColor& InColor) override;
+	virtual void RemoveItemColor(const FNavigationToolViewModelPtr& InItem) override;
+	virtual TOptional<FColor> FindItemColor(const FNavigationToolViewModelPtr& InItem, bool bRecurseParent = true) const override;
 
-	virtual void EnqueueItemActions(TArray<TSharedPtr<INavigationToolAction>>&& InItemActions) noexcept override;
+	virtual void EnqueueItemActions(TArray<TSharedPtr<INavigationToolItemAction>>&& InItemActions) noexcept override;
 
-	virtual void NotifyToolItemRenamed(const FNavigationToolItemPtr& InItem) override;
-	virtual void NotifyToolItemDeleted(const FNavigationToolItemPtr& InItem) override;
+	virtual void NotifyToolItemRenamed(const FNavigationToolViewModelPtr& InItem) override;
+	virtual void NotifyToolItemDeleted(const FNavigationToolViewModelPtr& InItem) override;
 
 	//~ End INavigationTool
 
@@ -125,7 +125,7 @@ public:
 	//~ End FTickableObjectBase
 
 	/** Delete a set of items in the outliner by calling their custom delete handler */
-	void DeleteItems(TArray<FNavigationToolItemPtr> InItems);
+	void DeleteItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems);
 
 	/** Unregisters the Navigation Tool View bound to the given id */
 	void UnregisterToolView(const int32 InToolViewId);
@@ -146,22 +146,22 @@ public:
 	 * Replaces the Item's Id in the Item Map. This can be due to an object item changing it's object
 	 * (e.g. a bp component getting destroyed and recreated, the item should be the same but the underlying component will not be)
 	 */
-	void NotifyItemIdChanged(const FNavigationToolItemId& OldId, const FNavigationToolItemPtr& InItem);
+	void NotifyItemIdChanged(const FNavigationToolItemId& OldId, const FNavigationToolViewModelPtr& InItem);
 
 	/** Gets the closest item to all the given items while also being their common ancestor */
-	static FNavigationToolItemPtr FindLowestCommonAncestor(const TArray<FNavigationToolItemPtr>& Items);
+	static FNavigationToolViewModelPtr FindLowestCommonAncestor(const TArray<FNavigationToolViewModelPtr>& Items);
 
 	/**
 	 * Sort the given array of items based on their ordering in the Navigation Tool
 	 * @see FNavigationTool::CompareToolItemOrder
 	 */
-	static void SortItems(TArray<FNavigationToolItemPtr>& OutToolItems, const bool bInReverseOrder = false);
+	static void SortItems(TArray<FNavigationToolViewModelWeakPtr>& WeakItems, const bool bInReverseOrder = false);
 
 	/** Normalizes the given Items by removing selected items that have their parent item also in the selection */
-	static void NormalizeToTopLevelSelections(TArray<FNavigationToolItemPtr>& InOutItems);
+	static void NormalizeToTopLevelSelections(TArray<FNavigationToolViewModelWeakPtr>& WeakItems);
 
 	/** Have the given Selected Items sync to the USelection Instances of Mode Tools */
-	void SyncSequencerSelection(const TArray<FNavigationToolItemPtr>& InSelectedItems) const;
+	void SyncSequencerSelection(const TArray<FNavigationToolViewModelWeakPtr>& InWeakSelectedItems) const;
 
 	/** Called when the engine replaces an object. A common example is when a BP Component is destroyed, and replaced */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap);
@@ -184,16 +184,16 @@ private:
 	void BindEvents();
 	void UnbindEvents();
 
-	void AddItem(const FNavigationToolItemPtr& InItem);
+	void AddItem(const FNavigationToolViewModelPtr& InItem);
 	void RemoveItem(const FNavigationToolItemId& InItemId);
-	void ForEachItem(TFunctionRef<void(const FNavigationToolItemPtr&)> InFunc);
+	void ForEachItem(TFunctionRef<void(const FNavigationToolViewModelPtr&)> InFunc);
 
 	USequencerSettings* GetSequencerSettings() const;
 
 	void OnTreeViewChanged();
 
-	TArray<FNavigationToolItemPtr> FindItemsFromMovieSceneObject(UObject* const InObject) const;
-	TArray<FNavigationToolItemPtr> FindItemsFromObjectGuid(const FGuid& InObjectGuid) const;
+	TArray<FNavigationToolViewModelPtr> FindItemsFromMovieSceneObject(UObject* const InObject) const;
+	TArray<FNavigationToolViewModelPtr> FindItemsFromObjectGuid(const FGuid& InObjectGuid) const;
 
 	bool AreAllViewsSyncingItemSelection() const;
 
@@ -206,14 +206,14 @@ private:
 	TSharedRef<FNavigationToolTab> ToolTab;
 
 	/** The root of all the items in the outliner */
-	TSharedRef<FNavigationToolTreeRoot> RootItem;
+	Sequencer::TViewModelPtr<FNavigationToolTreeRoot> RootItem;
 
 	TSharedPtr<FUICommandList> BaseCommandList;
 
 	/** The map of the registered items */
-	TMap<FNavigationToolItemId, FNavigationToolItemPtr> ItemMap;
+	TMap<FNavigationToolItemId, FNavigationToolViewModelPtr> ItemMap;
 
-	TMap<FNavigationToolItemId, FNavigationToolItemPtr> ItemsPendingAdd;
+	TMap<FNavigationToolItemId, FNavigationToolViewModelPtr> ItemsPendingAdd;
 
 	TSet<FNavigationToolItemId> ItemsPendingRemove;
 
@@ -221,10 +221,10 @@ private:
 	FNavigationToolItemProxyRegistry ItemProxyRegistry;
 	
 	/** The current pending actions before refresh is called */
-	TArray<TSharedPtr<INavigationToolAction>> PendingActions;
+	TArray<TSharedPtr<INavigationToolItemAction>> PendingActions;
 
 	/** The list of items pending selection processing, filled in when the Sequencer selection changes */
-	TSharedPtr<TArray<FNavigationToolItemWeakPtr>> ItemsLastSelected;
+	TSharedPtr<TArray<FNavigationToolViewModelWeakPtr>> ItemsLastSelected;
 
 	/** The map of registered outliner views */
 	TMap<int32, TSharedPtr<FNavigationToolView>> ToolViews;

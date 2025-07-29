@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "NavigationToolDefines.h"
+#include "Items/NavigationToolItem.h"
+#include "MVVM/ViewModelPtr.h"
 #include "Widgets/Views/STreeView.h"
 
 namespace UE::SequenceNavigator
@@ -10,44 +11,44 @@ namespace UE::SequenceNavigator
 
 class FNavigationToolView;
 
-class SNavigationToolTreeView : public STreeView<FNavigationToolItemPtr>
+class SNavigationToolTreeView
+	: public STreeView<FNavigationToolViewModelWeakPtr>
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigationToolTreeView) {}
-		SLATE_ARGUMENT(STreeView<FNavigationToolItemPtr>::FArguments, TreeViewArgs)
+		SLATE_ARGUMENT(STreeView<FNavigationToolViewModelWeakPtr>::FArguments, TreeViewArgs)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<FNavigationToolView>& InToolView);
 
-	int32 GetItemIndex(const FNavigationToolItemPtr& Item) const;
+	int32 GetItemIndex(const FNavigationToolViewModelWeakPtr& InWeakItem) const;
 
-	void FocusOnItem(const FNavigationToolItemPtr& InItem);
+	void FocusOnItem(const FNavigationToolViewModelWeakPtr& InWeakItem);
 
-	void ScrollItemIntoView(const FNavigationToolItemPtr& InItem);
-
-	void UpdateItemExpansions(const FNavigationToolItemPtr& InItem);
+	void UpdateItemExpansions(const FNavigationToolViewModelWeakPtr& InWeakItem);
 
 	//~ Begin STreeView
 	virtual void Private_UpdateParentHighlights() override;
 	//~ End STreeView
 
 	//~ Begin ITypedTableView
-	virtual void Private_SetItemSelection(const FNavigationToolItemPtr InItem, bool bShouldBeSelected, bool bWasUserDirected = false) override;
-	virtual void Private_SignalSelectionChanged(ESelectInfo::Type SelectInfo) override;
+	virtual void Private_SetItemSelection(const FNavigationToolViewModelWeakPtr InWeakItem
+		, const bool bInShouldBeSelected, const bool bInWasUserDirected = false) override;
+	virtual void Private_SignalSelectionChanged(const ESelectInfo::Type InSelectInfo) override;
 	virtual void Private_ClearSelection() override;
 	//~ End SListView
 
 	//~ Begin SWidget
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FCursorReply OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const override;
+	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget
 
-private:
+protected:
 	TWeakPtr<FNavigationToolView> WeakToolView;
-	
-	SNavigationToolTreeView::TItemSet PreviousSelectedItems;
+
+	TItemSet PreviousSelectedItems;
 };
 
 } // namespace UE::SequenceNavigator

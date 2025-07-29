@@ -3,8 +3,9 @@
 #include "SNavigationToolDeactiveState.h"
 #include "Columns/NavigationToolDeactiveStateColumn.h"
 #include "Editor.h"
-#include "Extensions/ISequenceInactivableExtension.h"
 #include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItemUtils.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "NavigationToolView.h"
 #include "Widgets/SNavigationToolTreeRow.h"
 
@@ -13,13 +14,15 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 class FEvaluationStateDragDropOp : public FDragDropOperation
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FVisibilityDragDropOp, FDragDropOperation)
 
 	/** Flag which defines whether to hide destination items or not */
-	EItemSequenceInactiveState InactiveState;
+	EDeactivatableState InactiveState;
 
 	/** Undo transaction stolen from the gutter which is kept alive for the duration of the drag */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
@@ -31,7 +34,7 @@ public:
 	}
 
 	/** Create a new drag and drop operation out of the specified flag */
-	static TSharedRef<FEvaluationStateDragDropOp> New(const EItemSequenceInactiveState InEvaluationState, TUniquePtr<FScopedTransaction>& ScopedTransaction)
+	static TSharedRef<FEvaluationStateDragDropOp> New(const EDeactivatableState InEvaluationState, TUniquePtr<FScopedTransaction>& ScopedTransaction)
 	{
 		TSharedRef<FEvaluationStateDragDropOp> Operation = MakeShared<FEvaluationStateDragDropOp>();
 		Operation->InactiveState = InEvaluationState;
@@ -41,38 +44,40 @@ public:
 	}
 };
 
-EItemSequenceInactiveState GetItemInactiveState(const FNavigationToolItemPtr& InItem)
+EDeactivatableState GetItemDeactivatedState(const FNavigationToolViewModelPtr& InItem)
 {
+	using namespace Sequencer;
+	using namespace ItemUtils;
+
 	if (!InItem.IsValid())
 	{
-		return EItemSequenceInactiveState::None;
+		return EDeactivatableState::None;
 	}
 
-	ISequenceInactivableExtension* const InactivatableItem = InItem->CastTo<ISequenceInactivableExtension>();
-	if (!InactivatableItem)
-	{
-		return EItemSequenceInactiveState::None;
-	}
+	const ENavigationToolCompareState State = CompareChildrenItemState<IDeactivatableExtension>(InItem,
+		[](const TViewModelPtr<IDeactivatableExtension>& InItem)
+			{
+				return InItem->IsDeactivated();
+			},
+		[](const TViewModelPtr<IDeactivatableExtension>& InItem)
+			{
+				return !InItem->IsDeactivated();
+			});
 
-	return InactivatableItem->GetInactiveState();
+	return static_cast<EDeactivatableState>(State);
 }
 
-void SetItemInactive(const FNavigationToolItemPtr& InItem, const bool bInInactive)
+void SetItemDeactivated(const FNavigationToolViewModelPtr& InItem, const bool bInInactive)
 {
-	if (!InItem.IsValid())
+	if (const TViewModelPtr<IDeactivatableExtension> DeactivatableItem = InItem.ImplicitCast())
 	{
-		return;
-	}
-
-	if (ISequenceInactivableExtension* const InactivatableItem = InItem->CastTo<ISequenceInactivableExtension>())
-	{
-		InactivatableItem->SetIsInactive(bInInactive);
+		DeactivatableItem->SetIsDeactivated(bInInactive);
 	}
 }
 
 void SNavigationToolDeactiveState::Construct(const FArguments& InArgs
 	, const TSharedRef<FNavigationToolDeactiveStateColumn>& InColumn
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -87,36 +92,41 @@ void SNavigationToolDeactiveState::Construct(const FArguments& InArgs
 		.Image(this, &SNavigationToolDeactiveState::GetBrush));
 }
 
-FReply SNavigationToolDeactiveState::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolDeactiveState::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	using namespace Sequencer;
+
+	if (InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		const EItemSequenceInactiveState NewState = (GetInactiveState() != EItemSequenceInactiveState::None)
-			? EItemSequenceInactiveState::Inactive : EItemSequenceInactiveState::None;
+		const EDeactivatableState NewState = (GetInactiveState() != EDeactivatableState::None)
+			? EDeactivatableState::Deactivated : EDeactivatableState::None;
 		return FReply::Handled().BeginDragDrop(FEvaluationStateDragDropOp::New(NewState, UndoTransaction));
 	}
+
 	return FReply::Unhandled();
 }
 
-void SNavigationToolDeactiveState::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void SNavigationToolDeactiveState::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	const TSharedPtr<FEvaluationStateDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FEvaluationStateDragDropOp>();
+	const TSharedPtr<FEvaluationStateDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FEvaluationStateDragDropOp>();
 	if (DragDropOp.IsValid())
 	{
-		const bool bItemInactive = (DragDropOp->InactiveState != EItemSequenceInactiveState::None);
-		SetIsInactive(bItemInactive);
+		const bool bItemInactive = (DragDropOp->InactiveState != EDeactivatableState::None);
+		SetIsDeactivated(bItemInactive);
 	}
 }
 
 FReply SNavigationToolDeactiveState::HandleClick()
 {
+	using namespace Sequencer;
+
 	if (!IsVisibilityWidgetEnabled())
 	{
 		return FReply::Unhandled();
 	}
 
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	const TSharedPtr<FNavigationToolDeactiveStateColumn> Column = WeakColumn.Pin();
 
 	if (!ToolView.IsValid() || !Item.IsValid() || !Column.IsValid())
@@ -127,32 +137,32 @@ FReply SNavigationToolDeactiveState::HandleClick()
 	// Open an undo transaction
 	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolItemInactiveState", "Set Item Inactive State"));
 
-	const bool bNewIsInactive = (GetInactiveState() != EItemSequenceInactiveState::Inactive);
+	const bool bNewIsInactive = (GetInactiveState() != EDeactivatableState::Deactivated);
 
 	// We operate on all the selected items if the specified item is selected
-	if (ToolView->IsItemSelected(Item.ToSharedRef()))
+	if (ToolView->IsItemSelected(Item))
 	{
-		for (FNavigationToolItemPtr& SelectedItem : ToolView->GetSelectedItems())
+		for (FNavigationToolViewModelWeakPtr& WeakSelectedItem : ToolView->GetSelectedItems())
 		{
-			SetItemInactive(SelectedItem, bNewIsInactive);
+			SetItemDeactivated(WeakSelectedItem.Pin(), bNewIsInactive);
 		}
 	}
 	else
 	{
-		SetIsInactive(bNewIsInactive);
+		SetIsDeactivated(bNewIsInactive);
 	}
 
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
-FReply SNavigationToolDeactiveState::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolDeactiveState::OnMouseButtonDoubleClick(const FGeometry& InInGeometry, const FPointerEvent& InPointerEvent)
 {
 	return HandleClick();
 }
 
-FReply SNavigationToolDeactiveState::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolDeactiveState::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
 	}
@@ -160,9 +170,9 @@ FReply SNavigationToolDeactiveState::OnMouseButtonDown(const FGeometry& MyGeomet
 	return HandleClick();
 }
 
-FReply SNavigationToolDeactiveState::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolDeactiveState::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		UndoTransaction.Reset();
 		return FReply::Handled();
@@ -183,7 +193,7 @@ const FSlateBrush* SNavigationToolDeactiveState::GetBrush() const
 
 FSlateColor SNavigationToolDeactiveState::GetForegroundColor() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return FStyleColors::Transparent;
@@ -194,13 +204,13 @@ FSlateColor SNavigationToolDeactiveState::GetForegroundColor() const
 	{
 		switch (GetInactiveState())
 		{
-		case EItemSequenceInactiveState::None:
+		case EDeactivatableState::None:
 			return FStyleColors::White25;
 
-		case EItemSequenceInactiveState::PartiallyInactive:
+		case EDeactivatableState::PartiallyDeactivated:
 			return FStyleColors::ForegroundHover;
 
-		case EItemSequenceInactiveState::Inactive:
+		case EDeactivatableState::Deactivated:
 			return FStyleColors::ForegroundHover;
 		}
 	}
@@ -208,13 +218,13 @@ FSlateColor SNavigationToolDeactiveState::GetForegroundColor() const
 	{
 		switch (GetInactiveState())
 		{
-		case EItemSequenceInactiveState::None:
+		case EDeactivatableState::None:
 			return FStyleColors::Transparent;
 
-		case EItemSequenceInactiveState::PartiallyInactive:
+		case EDeactivatableState::PartiallyDeactivated:
 			return FStyleColors::White25;
 
-		case EItemSequenceInactiveState::Inactive:
+		case EDeactivatableState::Deactivated:
 			return FStyleColors::Foreground;
 		}
 	}
@@ -222,14 +232,14 @@ FSlateColor SNavigationToolDeactiveState::GetForegroundColor() const
 	return FStyleColors::Transparent;
 }
 
-EItemSequenceInactiveState SNavigationToolDeactiveState::GetInactiveState() const
+EDeactivatableState SNavigationToolDeactiveState::GetInactiveState() const
 {
-	return GetItemInactiveState(WeakItem.Pin());
+	return GetItemDeactivatedState(WeakItem.Pin());
 }
 
-void SNavigationToolDeactiveState::SetIsInactive(const bool bInIsInactive)
+void SNavigationToolDeactiveState::SetIsDeactivated(const bool bInIsDeactivated)
 {
-	SetItemInactive(WeakItem.Pin(), bInIsInactive);
+	SetItemDeactivated(WeakItem.Pin(), bInIsDeactivated);
 }
 
 } // namespace UE::SequenceNavigator

@@ -2,12 +2,14 @@
 
 #include "Columns/NavigationToolLabelColumn.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolLabelColumn"
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolLabelColumn)
 
 FText FNavigationToolLabelColumn::GetColumnDisplayNameText() const
 {
@@ -31,7 +33,7 @@ SHeaderRow::FColumn::FArguments FNavigationToolLabelColumn::ConstructHeaderRowCo
 		.OnGetMenuContent(InToolView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolLabelColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolLabelColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {

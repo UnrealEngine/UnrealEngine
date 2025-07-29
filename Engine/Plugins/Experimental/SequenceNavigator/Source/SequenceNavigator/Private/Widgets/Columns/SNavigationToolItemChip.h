@@ -25,7 +25,7 @@ class INavigationToolView;
 class SNavigationToolItemChip : public SBorder
 {
 public:
-	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnItemChipClicked, const FNavigationToolItemPtr& InItem, const FPointerEvent& InMouseEvent);
+	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnItemChipClicked, const FNavigationToolViewModelPtr& InItem, const FPointerEvent& InPointerEvent);
 
 	SLATE_BEGIN_ARGS(SNavigationToolItemChip) {}
 		SLATE_EVENT(FOnItemChipClicked, OnItemChipClicked)
@@ -34,17 +34,17 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedPtr<INavigationToolView>& InView);
 
 	//~ Begin SWidget
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect
 		, FSlateWindowElementList& OutDrawElements, int32 LayerId
 		, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
-	/*virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	/*virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FReply OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
 	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;*/
@@ -54,7 +54,7 @@ public:
 	const FSlateBrush* GetItemBackgroundBrush() const;
 	const FSlateBrush* GetDropIndicatorBrush(EItemDropZone InItemDropZone) const;
 
-private:
+protected:
 	bool IsPressed() const { return bIsPressed; }
 	void Press();
 	void Release();
@@ -65,7 +65,7 @@ private:
 
 	FText GetTooltipText() const;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

@@ -15,7 +15,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Text::FNavigationToolFilter_Text(INavigationToolFilterBar& InFilterInterface)
 	: FNavigationToolFilter(InFilterInterface, nullptr)
@@ -64,7 +64,7 @@ FString FNavigationToolFilter_Text::GetName() const
 	return TEXT("TextFilter");
 }
 
-bool FNavigationToolFilter_Text::PassesFilter(const FNavigationToolItemPtr InItem) const
+bool FNavigationToolFilter_Text::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
 	for (const TSharedRef<FNavigationToolFilterTextExpressionContext>& TextFilterExpressionContext : TextFilterExpressionContexts)
 	{

@@ -9,8 +9,10 @@
 namespace UE::SequenceNavigator
 {
 
-FNavigationToolComponentProxy::FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
-	: Super(InTool, InParentItem)
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolComponentProxy)
+
+FNavigationToolComponentProxy::FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem)
+	: FNavigationToolItemProxy(InTool, InParentItem)
 {
 }
 
@@ -36,7 +38,8 @@ ENavigationToolItemViewMode FNavigationToolComponentProxy::GetSupportedViewModes
 	return ~ENavigationToolItemViewMode::ItemTree | ENavigationToolItemViewMode::HorizontalItemList;
 }
 
-void FNavigationToolComponentProxy::GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive)
+void FNavigationToolComponentProxy::GetProxiedItems(const FNavigationToolViewModelPtr& InParent
+	, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
 }
 

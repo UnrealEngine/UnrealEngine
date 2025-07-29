@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -48,28 +48,33 @@ public:
 
 	void RequestTreeRefresh();
 
-	void SetItemSelection(const TArray<FNavigationToolItemPtr>& InItems, bool bSignalSelectionChange);
+	void SetItemSelection(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
+		, const bool bInSignalSelectionChange);
 
-	void OnItemSelectionChanged(const FNavigationToolItemPtr InItem, ESelectInfo::Type InSelectionType);
+	void OnItemSelectionChanged(const FNavigationToolViewModelWeakPtr InWeakItem
+		, const ESelectInfo::Type InSelectionType);
 
-	void ScrollItemIntoView(const FNavigationToolItemPtr& InItem) const;
+	void ScrollItemIntoView(const FNavigationToolViewModelWeakPtr& InWeakItem) const;
 
-	bool IsItemExpanded(const FNavigationToolItemPtr& InItem) const;
-	void SetItemExpansion(const FNavigationToolItemPtr& Item, const bool bInExpand) const;
+	bool IsItemExpanded(const FNavigationToolViewModelWeakPtr& InWeakItem) const;
+	void SetItemExpansion(const FNavigationToolViewModelWeakPtr& InWeakItem, const bool bInExpand) const;
 
-	void UpdateItemExpansions(const FNavigationToolItemPtr& Item) const;
+	void UpdateItemExpansions(const FNavigationToolViewModelWeakPtr& InWeakItem) const;
 
-	TSharedRef<ITableRow> OnItemGenerateRow(const FNavigationToolItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> OnItemGenerateRow(const FNavigationToolViewModelWeakPtr InWeakItem
+		, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	void SetKeyboardFocus() const;
 
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	//~ Begin SWidget
+	virtual void OnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;
+	//~ End SWidget
 
-	void SetTreeBorderVisibility(bool bVisible);
+	void SetTreeBorderVisibility(const bool bInVisible);
 
 	void GenerateColumnState(const FName InColumnId, FNavigationToolViewColumnSaveState& OutColumnState);
 	void GenerateColumnStateMap(TMap<FName, FNavigationToolViewColumnSaveState>& OutStateMap);
@@ -77,14 +82,15 @@ public:
 	EFilterBarLayout GetFilterBarLayout() const;
 	void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
-private:
+protected:
 	TSharedRef<SWidget> ConstructSplitterContent();
 	TSharedRef<SWidget> ConstructMainContent();
 
 	void RebuildSearchAndFilterRow();
 
 	void OnFilterBarStateChanged(const bool InIsVisible, const EFilterBarLayout InNewLayout);
-	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter);
+	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType
+		, const TSharedRef<FNavigationToolFilter>& InFilter);
 
 	TSharedPtr<FNavigationToolFilterBar> GetFilterBar() const;
 

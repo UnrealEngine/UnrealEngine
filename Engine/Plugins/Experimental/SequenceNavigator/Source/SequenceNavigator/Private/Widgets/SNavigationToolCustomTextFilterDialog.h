@@ -36,7 +36,7 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-private:
+protected:
 	static void ShowWindow(const TSharedRef<SWindow>& InWindowToShow, const bool bInModal, const TSharedPtr<SWindow>& InParentWindow = nullptr);
 
 	/** Only allow one instance of this dialog at a time. This class is private so we will store the instance here. */
@@ -48,7 +48,7 @@ private:
 	TSharedRef<SWidget> ConstructContentRow(const FText& InLabel, const TSharedRef<SWidget>& InContentWidget);
 	TSharedRef<SWidget> ConstructButtonRow();
 
-	FReply OnColorBlockMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
+	FReply OnColorBlockMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	bool IsEdit() const;
 

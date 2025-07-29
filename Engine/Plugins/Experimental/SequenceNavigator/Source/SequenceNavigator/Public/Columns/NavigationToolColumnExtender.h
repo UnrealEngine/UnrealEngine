@@ -5,6 +5,8 @@
 #include "NavigationToolDefines.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 namespace UE::SequenceNavigator
 {
 
@@ -47,7 +49,7 @@ public:
 	const TArray<TSharedPtr<FNavigationToolColumn>>& GetColumns() const { return Columns; }
 
 private:
-	SEQUENCENAVIGATOR_API void AddColumn(const TSharedPtr<FNavigationToolColumn>& InColumn
+	UE_API void AddColumn(const TSharedPtr<FNavigationToolColumn>& InColumn
 		, const ENavigationToolExtensionPosition InExtensionPosition
 		, const FName InReferenceColumnId);
 
@@ -57,3 +59,5 @@ private:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

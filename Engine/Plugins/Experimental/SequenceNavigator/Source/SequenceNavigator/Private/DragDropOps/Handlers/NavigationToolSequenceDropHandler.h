@@ -4,23 +4,29 @@
 
 #include "DragDropOps/Handlers/NavigationToolItemDropHandler.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 namespace UE::SequenceNavigator
 {
 
 /** Class that handles Dropping Sequence Items into a Target Item */
-class FNavigationToolSequenceDropHandler : public FNavigationToolItemDropHandler
+class FNavigationToolSequenceDropHandler
+	: public FNavigationToolItemDropHandler
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolSequenceDropHandler, FNavigationToolItemDropHandler);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolSequenceDropHandler
+		, FNavigationToolItemDropHandler)
 
-private:
+protected:
 	//~ Begin FNavigationToolItemDropHandler
-	virtual bool IsDraggedItemSupported(const TSharedPtr<INavigationToolItem>& InDraggedItem) const override;
-	virtual TOptional<EItemDropZone> CanDrop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const override;
-	virtual bool Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) override;
+	virtual bool IsDraggedItemSupported(const FNavigationToolViewModelPtr& InDraggedItem) const override;
+	virtual TOptional<EItemDropZone> CanDrop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) const override;
+	virtual bool Drop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) override;
 	//~ End FNavigationToolItemDropHandler
 
-	void MoveItems(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem);
+	void MoveItems(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem);
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

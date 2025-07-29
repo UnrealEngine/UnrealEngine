@@ -23,7 +23,7 @@ public:
 	virtual ~SNavigationToolItemList() override;
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
@@ -31,18 +31,18 @@ public:
 
 	void Refresh();
 
-	FReply OnItemChipSelected(const FNavigationToolItemPtr& InItem, const FPointerEvent& InMouseEvent);
+	FReply OnItemChipSelected(const FNavigationToolViewModelPtr& InItem, const FPointerEvent& InPointerEvent);
 
 	FReply OnItemChipValidDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
-private:
-	FNavigationToolItemWeakPtr WeakItem;
+protected:
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 
-	TArray<FNavigationToolItemWeakPtr> WeakChildItems;
+	TArray<FNavigationToolViewModelWeakPtr> WeakChildItems;
 
 	TSharedPtr<SScrollBox> ItemListBox;
 };

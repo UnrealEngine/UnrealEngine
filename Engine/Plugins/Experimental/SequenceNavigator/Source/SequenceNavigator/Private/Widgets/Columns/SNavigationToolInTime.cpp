@@ -12,8 +12,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolInTime::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -21,17 +23,7 @@ void SNavigationToolInTime::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	if (!InItem->IsA<IInTimeExtension>())
-	{
-		return;
-	}
-
 	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
-}
-
-IInTimeExtension* SNavigationToolInTime::GetInTimeExtension() const
-{
-	return WeakItem.IsValid() ? WeakItem.Pin()->CastTo<IInTimeExtension>() : nullptr;
 }
 
 FName SNavigationToolInTime::GetStyleName() const
@@ -41,17 +33,17 @@ FName SNavigationToolInTime::GetStyleName() const
 
 double SNavigationToolInTime::GetFrameTimeValue() const
 {
-	if (const IInTimeExtension* const InTimeExtension = GetInTimeExtension())
+	if (const TViewModelPtr<IInTimeExtension> Item = WeakItem.ImplicitPin())
 	{
-		return InTimeExtension->GetInTime().Value;
+		return Item->GetInTime().Value;
 	}
-	return 0;
+	return 0.;
 }
 
 void SNavigationToolInTime::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
-	IInTimeExtension* const InTimeExtension = GetInTimeExtension();
-	if (!InTimeExtension)
+	const TViewModelPtr<IInTimeExtension> Item = WeakItem.ImplicitPin();
+	if (!Item.IsValid())
 	{
 		return;
 	}
@@ -59,7 +51,7 @@ void SNavigationToolInTime::OnFrameTimeValueCommitted(const double InNewValue, c
 	const bool bShouldTransact = !UndoTransaction.IsValid() && (InCommitType == ETextCommit::OnEnter);
 	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
-	return InTimeExtension->SetInTime(static_cast<int32>(InNewValue));
+	return Item->SetInTime(static_cast<int32>(InNewValue));
 }
 
 FText SNavigationToolInTime::GetTransactionText() const

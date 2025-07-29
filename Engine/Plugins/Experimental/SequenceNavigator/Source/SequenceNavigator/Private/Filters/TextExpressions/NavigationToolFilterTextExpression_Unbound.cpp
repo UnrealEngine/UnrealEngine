@@ -7,7 +7,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilterTextExpression_Unbound::FNavigationToolFilterTextExpression_Unbound(INavigationToolFilterBar& InFilterInterface)
 	: FNavigationToolFilterTextExpressionContext(InFilterInterface)
@@ -39,7 +39,7 @@ bool FNavigationToolFilterTextExpression_Unbound::TestComplexExpression(const FN
 		return true;
 	}
 
-	/*if (const TSharedPtr<INavigationToolItem> FilterItem = WeakFilterItem.Pin())
+	/*if (const FNavigationToolViewModelPtr FilterItem = WeakFilterItem.Pin())
 	{
 		const FString Label = FilterItem->GetDisplayName().ToString();
 		const bool bPassed = TextFilterUtils::TestComplexExpression(Label, InValue, InComparisonOperation, InTextComparisonMode);

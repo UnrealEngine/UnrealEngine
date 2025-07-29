@@ -49,65 +49,73 @@ public:
 
 	virtual TSharedRef<SWidget> GetColumnMenuContent(const FName InColumnId) = 0;
 
-	virtual void GetChildrenOfItem(const FNavigationToolItemPtr InItem, TArray<FNavigationToolItemPtr>& OutChildren) const = 0;
+	virtual void GetChildrenOfItem(const FNavigationToolViewModelWeakPtr InWeakItem
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren) const = 0;
 
 	/**
-	 * Gets the Children of a given Item. Can recurse if the immediate child is hidden (the children of these hidden items should still be given the opportunity to show up)
-	 * @param InItem the Item to get the children of
-	 * @param OutChildren the visible children in the give view mode.
-	 * @param InViewMode the view mode(s) that the children should support to be added to OutChildren
-	 * @param InRecursionDisallowedItems the items where recursion should not be performed
+	 * Gets the children of a given item. Can recurse if the immediate child is hidden (the children of these hidden items should still be given the opportunity to show up)
+	 * @param InWeakItem The item to get the children of
+	 * @param OutWeakChildren The visible children in the give view mode
+	 * @param InViewMode The view mode(s) that the children should support to be added to OutChildren
+	 * @param InWeakRecursionDisallowedItems The items where recursion should not be performed
 	 */
-	virtual void GetChildrenOfItem(const FNavigationToolItemPtr& InItem
-		, TArray<FNavigationToolItemPtr>& OutChildren
-		, ENavigationToolItemViewMode InViewMode
-		, const TSet<FNavigationToolItemPtr>& InRecursionDisallowedItems) const = 0;
+	virtual void GetChildrenOfItem(const FNavigationToolViewModelWeakPtr InWeakItem
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
+		, const ENavigationToolItemViewMode InViewMode
+		, const TSet<FNavigationToolViewModelWeakPtr>& InWeakRecursionDisallowedItems) const = 0;
 
-	/** Whether the given Item is explicitly marked as Read-only in the Navigation Tool */
-	virtual bool IsItemReadOnly(const FNavigationToolItemPtr& InItem) const = 0;
+	/** Whether the given item is explicitly marked as Read-only in the Navigation Tool */
+	virtual bool IsItemReadOnly(const FNavigationToolViewModelWeakPtr& InWeakItem) const = 0;
 
 	/** Selection State */
 
-	/** Whether the given Item can be selected in this Navigation Tool View / Widget */
-	virtual bool CanSelectItem(const FNavigationToolItemPtr& InItem) const = 0;
+	/** Whether the given item can be selected in this Navigation Tool View / Widget */
+	virtual bool CanSelectItem(const FNavigationToolViewModelWeakPtr& InWeakItem) const = 0;
 
-	/** Selects the Item in this Navigation Tool View */
-	virtual void SelectItems(TArray<FNavigationToolItemPtr> InItems, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) = 0;
+	/** Selects the item in this Navigation Tool View */
+	virtual void SelectItems(TArray<FNavigationToolViewModelWeakPtr> InWeakItems
+		, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) = 0;
 
-	/** Clears the currently Selected Items in the Navigation Tool View */
-	virtual void ClearItemSelection(bool bSignalSelectionChange = true) = 0;
+	/** Clears the currently selected items in the Navigation Tool View */
+	virtual void ClearItemSelection(const bool bInSignalSelectionChange = true) = 0;
 
 	/** Whether the current item is selected in this Navigation Tool View */
-	virtual bool IsItemSelected(const FNavigationToolItemPtr& InItem) const = 0;
+	virtual bool IsItemSelected(const FNavigationToolViewModelWeakPtr& InWeakItem) const = 0;
 
-	/** Gets the Currently Selected Items in the Tree View */
-	virtual TArray<FNavigationToolItemPtr> GetSelectedItems() const = 0;
+	/** Gets the currently selected items in the Tree View */
+	virtual TArray<FNavigationToolViewModelWeakPtr> GetSelectedItems() const = 0;
 
 	/** Drag Drop */
+#if 1==2
+	/** Called a drag is attempted for the selected items in view */
+	virtual FReply OnDragDetected(const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) = 0;
 
-	/** Called a Drag is attempted for the selected items in view */
-	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, const FNavigationToolItemPtr InTargetItem) = 0;
+	/** Processes the drag and drop for the given item if valid, else it will process it for the root item */
+	virtual FReply OnDrop(const FDragDropEvent& InDragDropEvent
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) = 0;
 
-	/** Processes the Drag and Drop for the given Item if valid, else it will process it for the Root Item */
-	virtual FReply OnDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolItemPtr InTargetItem) = 0;
-
-	/** Determines whether the Drag and Drop can be processed by the given item */
+	/** Determines whether the drag and drop can be processed by the given item */
 	virtual TOptional<EItemDropZone> OnCanDrop(const FDragDropEvent& InDragDropEvent
-		, EItemDropZone InDropZone
-		, const FNavigationToolItemPtr InTargetItem) const = 0;
-
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) const = 0;
+#endif
 	/** Expansion State */
 
-	virtual bool IsItemExpanded(const FNavigationToolItemPtr& InItem, const bool bInUseFilter = true) const = 0;
+	virtual bool IsItemExpanded(const FNavigationToolViewModelWeakPtr& InWeakItem
+		, const bool bInUseFilter = true) const = 0;
 
-	/** Expands / Collapses the given Item */
-	virtual void SetItemExpansion(const FNavigationToolItemPtr& InItem, const bool bInExpand, const bool bInUseFilter = true) = 0;
+	/** Expands / Collapses the given item */
+	virtual void SetItemExpansion(const FNavigationToolViewModelWeakPtr& InWeakItem
+		, const bool bInExpand, const bool bInUseFilter = true) = 0;
 
-	/** Expands / Collapses the given Item and its children recursively */
-	virtual void SetItemExpansionRecursive(const FNavigationToolItemPtr InItem, const bool bInExpand) = 0;
+	/** Expands / Collapses the given item and its children recursively */
+	virtual void SetItemExpansionRecursive(const FNavigationToolViewModelWeakPtr InWeakItem, const bool bInExpand) = 0;
 
 	/** Change the expansion state of the parents (recursively) of the given item */
-	virtual void SetParentItemExpansions(const FNavigationToolItemPtr& InItem, const bool bInExpand) = 0;
+	virtual void SetParentItemExpansions(const FNavigationToolViewModelWeakPtr& InWeakItem, const bool bInExpand) = 0;
 
 	/** @return True if all items in the tool tree view can be expanded */
 	virtual bool CanExpandAll() const = 0;

@@ -20,18 +20,18 @@ class FNavigationToolItemDragDropOp : public FDecoratedDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FNavigationToolItemDragDropOp, FDecoratedDragDropOp)
 
-	static TSharedRef<FNavigationToolItemDragDropOp> New(const TArray<FNavigationToolItemPtr>& InItems
+	static TSharedRef<FNavigationToolItemDragDropOp> New(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
 		, const TSharedPtr<FNavigationToolView>& InToolView
-		, ENavigationToolDragDropActionType InActionType);
+		, const ENavigationToolDragDropActionType InActionType);
 
 	TSharedPtr<INavigationToolView> GetToolView() const
 	{
 		return WeakToolView.Pin();
 	}
 
-	TConstArrayView<FNavigationToolItemPtr> GetItems() const
+	TConstArrayView<FNavigationToolViewModelWeakPtr> GetItems() const
 	{
-		return Items;
+		return WeakItems;
 	}
 
 	ENavigationToolDragDropActionType GetActionType() const
@@ -44,21 +44,21 @@ public:
 		, typename... InArgTypes>
 	void AddDropHandler(InArgTypes&&... InArgs)
 	{
-		TSharedRef<FNavigationToolItemDropHandler> DropHandler = MakeShared<InDropHandlerType>(Forward<InArgTypes>(InArgs)...);
+		const TSharedRef<FNavigationToolItemDropHandler> DropHandler = MakeShared<InDropHandlerType>(Forward<InArgTypes>(InArgs)...);
 		DropHandler->Initialize(*this);
 		DropHandlers.Add(DropHandler);
 	}
 
-	FReply Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem);
+	FReply Drop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem);
 
-	TOptional<EItemDropZone> CanDrop(const EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const;
+	TOptional<EItemDropZone> CanDrop(const EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) const;
 
 protected:
-	void Init(const TArray<FNavigationToolItemPtr>& InItems
+	void Init(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
 		, const TSharedPtr<FNavigationToolView>& InToolView
-		, ENavigationToolDragDropActionType InActionType);
+		, const ENavigationToolDragDropActionType InActionType);
 
-	TArray<FNavigationToolItemPtr> Items;
+	TArray<FNavigationToolViewModelWeakPtr> WeakItems;
 
 	TArray<TSharedRef<FNavigationToolItemDropHandler>> DropHandlers;
 

@@ -9,6 +9,7 @@
 #include "Items/NavigationToolItemUtils.h"
 #include "Misc/Optional.h"
 #include "NavigationTool.h"
+#include "NavigationToolSettings.h"
 #include "NavigationToolView.h"
 #include "Providers/NavigationToolProvider.h"
 #include "Styling/StyleColors.h"
@@ -21,7 +22,11 @@
 namespace UE::SequenceNavigator
 {
 
-FNavigationToolItem::FNavigationToolItem(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolItem)
+
+FNavigationToolItem::FNavigationToolItem(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem)
 	: Tool(InTool)
 	, WeakParent(InParentItem)
 {
@@ -44,45 +49,54 @@ bool FNavigationToolItem::IsItemValid() const
 
 void FNavigationToolItem::RefreshChildren()
 {
-	TArray<FNavigationToolItemPtr> FoundChildren;
-	FindValidChildren(FoundChildren, /*bRecursiveFind=*/false);
+	using namespace ItemUtils;
 
-	TArray<FNavigationToolItemPtr> Sortable;
-	TArray<FNavigationToolItemPtr> Unsortable;
-	SplitSortableAndUnsortableItems(FoundChildren, Sortable, Unsortable);
+	TArray<FNavigationToolViewModelWeakPtr> WeakFoundChildren;
+	FindValidChildren(WeakFoundChildren, /*bRecursiveFind=*/false);
 
-	// Start with all Sortable/Unsortable Items, and remove every item seen by iterating Children
-	TSet<FNavigationToolItemPtr> NewSortableChildren(Sortable);
-	TSet<FNavigationToolItemPtr> NewUnsortableChildren(Unsortable);
+	TArray<FNavigationToolViewModelWeakPtr> Sortable;
+	TArray<FNavigationToolViewModelWeakPtr> Unsortable;
+	SplitSortableAndUnsortableItems(WeakFoundChildren, Sortable, Unsortable);
+
+	// Start with all sortable/unsortable items, and remove every item seen by iterating children
+	TSet<FNavigationToolViewModelWeakPtr> NewSortableChildren(Sortable);
+	TSet<FNavigationToolViewModelWeakPtr> NewUnsortableChildren(Unsortable);
 	
-	// Remove items from "Children" that were not present in the Sortable Found Children (we'll add non-sortable later)
-	// Result is have Children only contain Items that existed previously
-	for (TArray<FNavigationToolItemPtr>::TIterator ItemIter(Children); ItemIter; ++ItemIter)
+	// Remove items from "WeakChildren" that were not present in the sortable found children (we'll add non-sortable later)
+	// Result is have WeakChildren only contain Items that existed previously
+	TSet<FNavigationToolViewModelWeakPtr> ItemsToRemove;
+
+	for (const FNavigationToolViewModelWeakPtr& WeakChildItem : WeakChildren)
 	{
-		const FNavigationToolItemPtr Item(*ItemIter);
+		const FNavigationToolViewModelPtr Item = WeakChildItem.Pin();
 
 		if (!Item.IsValid() || NewUnsortableChildren.Contains(Item))
 		{
-			ItemIter.RemoveCurrent();
+			ItemsToRemove.Add(WeakChildItem);
 		}
 		else if (!NewSortableChildren.Contains(Item) || !Item->IsItemValid())
 		{
 			Item->SetParent(nullptr);
-			ItemIter.RemoveCurrent();
+			ItemsToRemove.Add(WeakChildItem);
 		}
 
 		NewSortableChildren.Remove(Item);
 		NewUnsortableChildren.Remove(Item);
 	}
 
-	// Find Children for New Children in case these new children have grand children
-	// Note: This does not affect any of the current containers. It's just called for discovery
-	auto FindGrandChildren = [](const TSet<FNavigationToolItemPtr>& InChildren)
+	WeakChildren.RemoveAll([&ItemsToRemove](const FNavigationToolViewModelWeakPtr& InWeakItem)
 		{
-			for (const FNavigationToolItemPtr& Child : InChildren)
+			return ItemsToRemove.Contains(InWeakItem);
+		});
+
+	// Find children for new children in case these new children have grand children.
+	// Note: This does not affect any of the current containers. It's just called for discovery.
+	auto FindGrandChildren = [](const TSet<FNavigationToolViewModelWeakPtr>& InWeakChildren)
+		{
+			for (const FNavigationToolViewModelWeakPtr& WeakChild : InWeakChildren)
 			{
-				TArray<FNavigationToolItemPtr> GrandChildren;
-				Child->FindValidChildren(GrandChildren, /*bRecursiveFind=*/true);
+				TArray<FNavigationToolViewModelWeakPtr> WeakGrandChildren;
+				WeakChild.Pin()->FindValidChildren(WeakGrandChildren, /*bRecursiveFind=*/true);
 			}
 		};
 
@@ -92,101 +106,169 @@ void FNavigationToolItem::RefreshChildren()
 	// After removing Children not present in Sortable
 	// Children should either be equal in size with Sortable (which means no new sortable children were added)
 	// or Sortable has more entries which means there are new items to add
-	if (Sortable.Num() > Children.Num())
+	if (Sortable.Num() > WeakChildren.Num())
 	{
 		check(!NewSortableChildren.IsEmpty());
 		HandleNewSortableChildren(NewSortableChildren.Array());
 	}
 
-	// Rearrange so that Children are arranged like so:
+	// Rearrange so that children are arranged like so:
 	// [Unsortable Children][Sortable Children]
-	Unsortable.Append(MoveTemp(Children));
-	Children = MoveTemp(Unsortable);
+	Unsortable.Append(MoveTemp(WeakChildren));
+	WeakChildren = MoveTemp(Unsortable);
 
-	// Update the Parents of every Child in the List
-	const FNavigationToolItemPtr This = SharedThis(this);
-	for (const FNavigationToolItemPtr& Child : Children)
+	// Update the parents of every child in the list
+	const FNavigationToolViewModelPtr ThisRef = SharedThis(this);
+	for (const FNavigationToolViewModelWeakPtr& WeakChild : WeakChildren)
 	{
-		Child->SetParent(This);
+		WeakChild.Pin()->SetParent(ThisRef);
 	}
 }
 
 void FNavigationToolItem::ResetChildren()
 {
-	for (const FNavigationToolItemPtr& Item : GetChildren())
+	using namespace Sequencer;
+
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : GetChildren())
 	{
-		if (Item.IsValid())
+		if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
 		{
 			Item->SetParent(nullptr);
 		}
 	}
+
 	GetChildrenMutable().Reset();	
 };
 
-void FNavigationToolItem::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolItem::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
+	, const bool bInRecursive)
 {
 	FNavigationTool& ToolPrivate = static_cast<FNavigationTool&>(Tool);
 
+	const FNavigationToolViewModelPtr ThisRef = SharedThis(this);
+
 	TArray<TSharedPtr<FNavigationToolItemProxy>> ItemProxies;
-	ToolPrivate.GetItemProxiesForItem(SharedThis(this), ItemProxies);
-	OutChildren.Reserve(OutChildren.Num() + ItemProxies.Num());
+	ToolPrivate.GetItemProxiesForItem(ThisRef, ItemProxies);
+	OutWeakChildren.Reserve(OutWeakChildren.Num() + ItemProxies.Num());
 
 	for (const TSharedPtr<FNavigationToolItemProxy>& ItemProxy : ItemProxies)
 	{
-		OutChildren.Add(ItemProxy);
+		OutWeakChildren.Add(ItemProxy);
 		if (bInRecursive)
 		{
-			ItemProxy->FindChildren(OutChildren, bInRecursive);
+			ItemProxy->FindChildren(OutWeakChildren, bInRecursive);
 		}
 	}
 }
 
-void FNavigationToolItem::FindValidChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive)
+void FNavigationToolItem::FindValidChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
+	, const bool bInRecursive)
 {
-	FindChildren(OutChildren, bInRecursive);
+	FindChildren(OutWeakChildren, bInRecursive);
 
-	OutChildren.RemoveAll(
-		[](const FNavigationToolItemPtr& InItem)
+	OutWeakChildren.RemoveAll([](const FNavigationToolViewModelWeakPtr& InWeakItem)
 		{
-			return !InItem.IsValid() || !InItem->IsAllowedInTool();
+			const FNavigationToolViewModelPtr Item = InWeakItem.Pin();
+			return !Item.IsValid() || !Item->IsAllowedInTool();
 		});
 }
 
-TArray<FNavigationToolItemPtr> FNavigationToolItem::FindPath(const TArray<FNavigationToolItemPtr>& InItems) const
+TArray<FNavigationToolViewModelPtr> FNavigationToolItem::FindPath(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems) const
 {
-	const TSharedPtr<const INavigationToolItem> This = SharedThis(this);
-	TArray<FNavigationToolItemPtr> Path;
-	for (const FNavigationToolItemPtr& Item : InItems)
+	using namespace Sequencer;
+
+	//const TSharedPtr<const INavigationToolItem> This = SharedThis(this);
+	TArray<FNavigationToolViewModelPtr> Path;
+
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
 	{
 		Path.Reset();
-		FNavigationToolItemPtr CurrentItem = Item;
+		FNavigationToolViewModelPtr CurrentItem = WeakItem.Pin();
+
 		while (CurrentItem.IsValid())
 		{
-			if (This == CurrentItem)
+			//if (This == *CurrentItem)
+			if (this == CurrentItem.Get())
 			{
 				Algo::Reverse(Path);
 				return Path;
 			}
+
 			Path.Add(CurrentItem);
 			CurrentItem = CurrentItem->GetParent();
 		}
 	}
-	return TArray<FNavigationToolItemPtr>();
+
+	return TArray<FNavigationToolViewModelPtr>();
 }
 
-INavigationToolItem::IndexType FNavigationToolItem::GetChildIndex(const FNavigationToolItemPtr& ChildItem) const
+FString FNavigationToolItem::GetFullPath() const
 {
-	return GetChildren().Find(ChildItem);
+	FString OutPath;
+
+	FNavigationToolViewModelPtr CurrentParent = GetParent();
+	while (CurrentParent.IsValid())
+	{
+		if (OutPath.IsEmpty())
+		{
+			OutPath = CurrentParent->GetItemId().GetStringId();
+		}
+		else
+		{
+			OutPath = CurrentParent->GetItemId().GetStringId() + TEXT(",") + OutPath;
+		}
+
+		CurrentParent = CurrentParent->GetParent();
+	}
+
+	return OutPath;
 }
 
-bool FNavigationToolItem::CanAddChild(const FNavigationToolItemPtr& InChild) const
+FNavigationToolItem::IndexType FNavigationToolItem::GetChildIndex(const FNavigationToolViewModelWeakPtr& InWeakChildItem) const
+{
+	return GetChildren().Find(InWeakChildItem);
+}
+
+FNavigationToolViewModelWeakPtr FNavigationToolItem::GetChildAt(const IndexType InIndex) const
+{
+	const TArray<FNavigationToolViewModelWeakPtr>& ChildItems = GetChildren();
+	if (ChildItems.IsValidIndex(InIndex))
+	{
+		return ChildItems[InIndex].Pin();
+	}
+	return nullptr;
+}
+
+FNavigationToolViewModelPtr FNavigationToolItem::GetParent() const
+{
+	return FindAncestorOfType<FNavigationToolItem>();
+}
+
+TSet<FNavigationToolViewModelPtr> FNavigationToolItem::GetParents(const bool bInIncludeRoot) const
+{
+	TSet<FNavigationToolViewModelPtr> OutParents;
+
+	FNavigationToolViewModelPtr CurrentParent = GetParent();
+	while (CurrentParent.IsValid()
+		&& (bInIncludeRoot || CurrentParent->GetItemId() != FNavigationToolItemId::RootId))
+	{
+		OutParents.Add(CurrentParent);
+
+		CurrentParent = CurrentParent->GetParent();
+	}
+
+	return OutParents;
+}
+
+bool FNavigationToolItem::CanAddChild(const FNavigationToolViewModelPtr& InChild) const
 {
 	return InChild.IsValid();
 }
 
 bool FNavigationToolItem::AddChild(const FNavigationToolAddItemParams& InAddItemParams)
 {
-	if (CanAddChild(InAddItemParams.Item))
+	const FNavigationToolViewModelPtr Item = InAddItemParams.WeakItem.Pin();
+	if (CanAddChild(Item))
 	{
 		AddChildChecked(InAddItemParams);
 		return true;
@@ -196,14 +278,10 @@ bool FNavigationToolItem::AddChild(const FNavigationToolAddItemParams& InAddItem
 
 bool FNavigationToolItem::RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams)
 {
-	if (InRemoveItemParams.Item.IsValid())
-	{
-		return RemoveChildChecked(InRemoveItemParams);
-	}
-	return false;
+	return RemoveChildChecked(InRemoveItemParams);
 }
 
-void FNavigationToolItem::SetParent(FNavigationToolItemPtr InParent)
+void FNavigationToolItem::SetParent(FNavigationToolViewModelPtr InParent)
 {
 	//check that one of the parent's children is this
 	WeakParent = InParent;
@@ -212,6 +290,11 @@ void FNavigationToolItem::SetParent(FNavigationToolItemPtr InParent)
 ENavigationToolItemViewMode FNavigationToolItem::GetSupportedViewModes(const INavigationToolView& InToolView) const
 {
 	return InToolView.GetItemDefaultViewMode();
+}
+	
+bool FNavigationToolItem::IsViewModeSupported(const ENavigationToolItemViewMode InViewMode, const INavigationToolView& InToolView) const
+{
+	return EnumHasAnyFlags(InViewMode, GetSupportedViewModes(InToolView));
 }
 
 FNavigationToolItemId FNavigationToolItem::GetItemId() const
@@ -231,7 +314,7 @@ FSlateColor FNavigationToolItem::GetItemLabelColor() const
 
 const FSlateBrush* FNavigationToolItem::GetIconBrush() const
 {
-	const FSlateIcon Icon = FNavigationToolExtender::FindOverrideIcon(SharedThis(this));
+	const FSlateIcon Icon = FNavigationToolExtender::FindOverrideIcon(AsItemViewModelConst());
 	if (Icon.IsSet())
 	{
 		return Icon.GetIcon();
@@ -281,7 +364,7 @@ bool FNavigationToolItem::HasAllFlags(ENavigationToolItemFlags Flags) const
 	return EnumHasAllFlags(ItemFlags, Flags);
 }
 
-TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone)
+TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone)
 {
 	if (const TSharedPtr<FNavigationToolItemDragDropOp> ItemDragDropOp = InDragDropEvent.GetOperationAs<FNavigationToolItemDragDropOp>())
 	{
@@ -298,14 +381,12 @@ TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent
 		ItemDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 	}
 
-	const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(this);
-
 	TOptional<EItemDropZone> OutDropZone;
 
-	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutDropZone]
+	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &OutDropZone]
 		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			OutDropZone = InProvider->OnToolItemCanAcceptDrop(InDragDropEvent, InDropZone, SharedThisRef);
+			OutDropZone = InProvider->OnToolItemCanAcceptDrop(InDragDropEvent, InDropZone, SharedThis(this));
 			if (OutDropZone.IsSet())
 			{
 				return false;
@@ -316,7 +397,7 @@ TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent
 	return OutDropZone;
 }
 
-FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone)
+FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone)
 {
 	if (const TSharedPtr<FNavigationToolItemDragDropOp> ItemDragDropOp = InDragDropEvent.GetOperationAs<FNavigationToolItemDragDropOp>())
 	{
@@ -327,14 +408,12 @@ FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, EI
 		}
 	}
 
-	const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(this);
-
 	FReply OutReply = FReply::Unhandled();
 
-	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutReply]
+	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &OutReply]
 		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			OutReply = InProvider->OnToolItemAcceptDrop(InDragDropEvent, InDropZone, SharedThisRef);
+			OutReply = InProvider->OnToolItemAcceptDrop(InDragDropEvent, InDropZone, SharedThis(this));
 			if (OutReply.IsEventHandled())
 			{
 				return false;
@@ -343,6 +422,27 @@ FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, EI
 		});
 
 	return OutReply;
+}
+
+bool FNavigationToolItem::IsIgnoringPendingKill() const
+{
+	return HasAllFlags(ENavigationToolItemFlags::IgnorePendingKill);
+}
+
+void FNavigationToolItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive)
+{
+	using namespace Sequencer;
+
+	if (bInRecursive)
+	{
+		for (const FNavigationToolViewModelWeakPtr& WeakChildItem : GetChildren())
+		{
+			if (const FNavigationToolViewModelPtr ChildItem = WeakChildItem.Pin())
+			{
+				ChildItem->OnObjectsReplaced(InReplacementMap, bInRecursive);
+			}
+		}
+	}
 }
 
 FLinearColor FNavigationToolItem::GetItemTintColor() const
@@ -377,6 +477,23 @@ void FNavigationToolItem::SetColor(const TOptional<FColor>& InColor)
 	Tool.SetItemColor(SharedThis(this), InColor.Get(FColor()));
 }
 
+FNavigationToolSerializedItem FNavigationToolItem::MakeSerializedItem()
+{
+	return FNavigationToolSerializedItem(GetItemId().GetStringId());
+}
+
+FOutlinerSizing FNavigationToolItem::GetOutlinerSizing() const
+{
+	int32 Height = 0;
+	FNavigationToolViewModelPtr TopParent = GetParent();
+	while (TopParent.IsValid())
+	{
+		TopParent = TopParent->GetParent();
+		++Height;
+	}
+	return Height;
+}
+
 void FNavigationToolItem::SetProvider(const TWeakPtr<FNavigationToolProvider>& InWeakProvider)
 {
 	WeakProvider = InWeakProvider;
@@ -393,97 +510,116 @@ void FNavigationToolItem::RecalculateItemId()
 
 void FNavigationToolItem::AddChildChecked(const FNavigationToolAddItemParams& InAddItemParams)
 {
-	if (const FNavigationToolItemPtr OldParent = InAddItemParams.Item->GetParent())
+	using namespace Sequencer;
+
+	const FNavigationToolViewModelPtr ItemToAdd = InAddItemParams.WeakItem.Pin();
+	if (!ItemToAdd.IsValid())
 	{
-		// if we are adding the child and the old parent is this,
+		return;
+	}
+
+	if (const FNavigationToolViewModelPtr OldParent = ItemToAdd->GetParent())
+	{
+		// If we are adding the child and the old parent is this,
 		// then it means we're just rearranging, only remove from array
 		if (OldParent.Get() == this)
 		{
-			Children.Remove(InAddItemParams.Item);
+			WeakChildren.Remove(InAddItemParams.WeakItem);
 		}
 		else
 		{
-			FNavigationToolRemoveItemParams RemoveParams(InAddItemParams.Item);
+			FNavigationToolRemoveItemParams RemoveParams(ItemToAdd);
 			OldParent->RemoveChild(RemoveParams);
 		}
 	}
 
-	if (InAddItemParams.RelativeItem.IsValid()
+	if (ItemToAdd.IsValid()
 		&& InAddItemParams.RelativeDropZone.IsSet()
 		&& InAddItemParams.RelativeDropZone != EItemDropZone::OntoItem)
 	{
-		const int32 RelativeItemIndex = Children.Find(InAddItemParams.RelativeItem);
+		const int32 RelativeItemIndex = WeakChildren.Find(InAddItemParams.WeakRelativeItem);
 		if (RelativeItemIndex != INDEX_NONE)
 		{
 			const int32 TargetIndex = InAddItemParams.RelativeDropZone == EItemDropZone::BelowItem
 				? RelativeItemIndex + 1
 				: RelativeItemIndex;
 
-			Children.EmplaceAt(TargetIndex, InAddItemParams.Item);
+			WeakChildren.EmplaceAt(TargetIndex, InAddItemParams.WeakItem);
 		}
 		else
 		{
-			Children.EmplaceAt(0, InAddItemParams.Item);
+			WeakChildren.EmplaceAt(0, InAddItemParams.WeakItem);
 		}
 	}
 	else
 	{
-		Children.EmplaceAt(0, InAddItemParams.Item);
+		WeakChildren.EmplaceAt(0, InAddItemParams.WeakItem);
 	}
 
-	InAddItemParams.Item->SetParent(SharedThis(this));
+	ItemToAdd->SetParent(SharedThis(this));
 }
 
 bool FNavigationToolItem::RemoveChildChecked(const FNavigationToolRemoveItemParams& InRemoveItemParams)
 {
-	InRemoveItemParams.Item->SetParent(nullptr);
-	return Children.Remove(InRemoveItemParams.Item) > 0;
+	if (const FNavigationToolViewModelPtr Item = InRemoveItemParams.WeakItem.Pin())
+	{
+		Item->SetParent(nullptr);
+	}
+	return WeakChildren.Remove(InRemoveItemParams.WeakItem) > 0;
 }
 
-void FNavigationToolItem::HandleNewSortableChildren(TArray<FNavigationToolItemPtr> InSortableChildren)
+void FNavigationToolItem::HandleNewSortableChildren(TArray<FNavigationToolViewModelWeakPtr> InWeakSortableChildren)
 {
-	InSortableChildren.Sort([this](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+	InWeakSortableChildren.Sort([this](const FNavigationToolViewModelWeakPtr& InWeakItemA, const FNavigationToolViewModelWeakPtr& InWeakItemB)
 		{
-			const FNavigationToolSaveState* const SaveStateA = InItemA->GetProviderSaveState();
+			const TViewModelPtr<INavigationToolItem> ItemA = InWeakItemA.Pin();
+			const FNavigationToolSaveState* const SaveStateA = ItemA->GetProviderSaveState();
 			if (!SaveStateA)
 			{
 				return false;
 			}
 
-			const FNavigationToolSaveState* const SaveStateB = InItemB->GetProviderSaveState();
+			const TViewModelPtr<INavigationToolItem> ItemB = InWeakItemB.Pin();
+			const FNavigationToolSaveState* const SaveStateB = ItemB->GetProviderSaveState();
 			if (!SaveStateB)
 			{
 				return false;
 			}
 
-			const FNavigationToolSerializedTreeNode* const NodeA = SaveStateA->SerializedTree.FindTreeNode(InItemA->MakeSerializedItem());
-			const FNavigationToolSerializedTreeNode* const NodeB = SaveStateB->SerializedTree.FindTreeNode(InItemB->MakeSerializedItem());
+			const FNavigationToolSerializedTreeNode* const NodeA = SaveStateA->SerializedTree.FindTreeNode(ItemA->MakeSerializedItem());
+			const FNavigationToolSerializedTreeNode* const NodeB = SaveStateB->SerializedTree.FindTreeNode(ItemB->MakeSerializedItem());
 
 			return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
 		});
 
 	FNavigationToolAddItemParams AddItemParams;
-	for (const FNavigationToolItemPtr& NewChild : InSortableChildren)
+	for (const FNavigationToolViewModelWeakPtr& WeakNewChild : InWeakSortableChildren)
 	{
+		const FNavigationToolViewModelPtr NewChild = WeakNewChild.Pin();
+		if (!NewChild.IsValid())
+		{
+			continue;
+		}
+
 		const FNavigationToolSaveState* const SaveState = NewChild->GetProviderSaveState();
 		if (!SaveState)
 		{
 			continue;
 		}
 
-		AddItemParams.Item = NewChild;
+		AddItemParams.WeakItem = WeakNewChild;
 
 		const FNavigationToolSerializedTreeNode* const TreeNode = SaveState->SerializedTree.FindTreeNode(NewChild->MakeSerializedItem());
-		if (TreeNode && Children.IsValidIndex(TreeNode->GetLocalIndex()))
+		if (TreeNode && WeakChildren.IsValidIndex(TreeNode->GetLocalIndex()))
 		{
 			// Add Before the Child at Index, so this Item is at the specific Index
-			AddItemParams.RelativeItem = Children[TreeNode->GetLocalIndex()];
+			AddItemParams.WeakRelativeItem = WeakChildren[TreeNode->GetLocalIndex()];
 			AddItemParams.RelativeDropZone = EItemDropZone::AboveItem;
 		}
 		else
 		{
 			// Add After Last, so this Item is the last item in the List
-			AddItemParams.RelativeItem = Children.IsEmpty() ? nullptr : Children.Last();
+			AddItemParams.WeakRelativeItem = WeakChildren.IsEmpty() ? nullptr : WeakChildren.Last();
 			AddItemParams.RelativeDropZone = EItemDropZone::BelowItem;
 		}
 

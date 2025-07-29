@@ -16,15 +16,17 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolSubTrack)
 
 FNavigationToolSubTrack::FNavigationToolSubTrack(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, UMovieSceneSubTrack* const InSubTrack
 	, const TWeakObjectPtr<UMovieSceneSequence>& InSequence
 	, const TWeakObjectPtr<UMovieSceneSection>& InSection
 	, const int32 InSubSectionIndex)
-	: Super(InTool
+	: FNavigationToolTrack(InTool
 	, InParentItem
 	, InSubTrack
 	, InSequence
@@ -34,29 +36,38 @@ FNavigationToolSubTrack::FNavigationToolSubTrack(INavigationTool& InTool
 	OnTrackObjectChanged();
 }
 
-void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	Super::FindChildren(OutChildren, bInRecursive);
+	FNavigationToolTrack::FindChildren(OutWeakChildren, bInRecursive);
 
-	if (UMovieSceneSubTrack* const SubTrack = GetSubTrack())
+	UMovieSceneSubTrack* const SubTrack = GetSubTrack();
+	if (!SubTrack)
 	{
-		const TSharedRef<FNavigationToolSubTrack> SharedThisRef = SharedThis(this);
-		const TSharedPtr<FNavigationToolProvider> Provider = GetProvider();
-		const TArray<UMovieSceneSection*>& AllSections = SubTrack->GetAllSections();
+		return;
+	}
 
-		for (int32 Index = 0; Index < AllSections.Num(); ++Index)
+	const TSharedPtr<FNavigationToolProvider> Provider = GetProvider();
+	if (!Provider.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<FNavigationToolProvider> ProviderRef = Provider.ToSharedRef();
+	const FNavigationToolViewModelPtr ParentItem = AsItemViewModel();
+	const TArray<UMovieSceneSection*>& AllSections = SubTrack->GetAllSections();
+
+	for (int32 Index = 0; Index < AllSections.Num(); ++Index)
+	{
+		if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[Index]))
 		{
-			if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[Index]))
+			if (UMovieSceneSequence* const Sequence = SubSection->GetSequence())
 			{
-				if (UMovieSceneSequence* const Sequence = SubSection->GetSequence())
+				const FNavigationToolViewModelPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(ProviderRef
+					, ParentItem, Sequence, SubSection, Index);
+				OutWeakChildren.Add(NewItem);
+				if (bInRecursive)
 				{
-					const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(Provider
-						, SharedThisRef, Sequence, SubSection, Index);
-					OutChildren.Add(NewItem);
-					if (bInRecursive)
-					{
-						NewItem->FindChildren(OutChildren, bInRecursive);
-					}
+					NewItem->FindChildren(OutWeakChildren, bInRecursive);
 				}
 			}
 		}
@@ -65,12 +76,12 @@ void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 
 TOptional<EItemDropZone> FNavigationToolSubTrack::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone)
 {
-	return Super::CanAcceptDrop(InDragDropEvent, InDropZone);
+	return FNavigationToolTrack::CanAcceptDrop(InDragDropEvent, InDropZone);
 }
 
 FReply FNavigationToolSubTrack::AcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone)
 {
-	return Super::AcceptDrop(InDragDropEvent, InDropZone);
+	return FNavigationToolTrack::AcceptDrop(InDragDropEvent, InDropZone);
 }
 
 UMovieSceneSubTrack* FNavigationToolSubTrack::GetSubTrack() const
@@ -78,29 +89,31 @@ UMovieSceneSubTrack* FNavigationToolSubTrack::GetSubTrack() const
 	return Cast<UMovieSceneSubTrack>(GetTrack());
 }
 
-EItemSequenceInactiveState FNavigationToolSubTrack::GetInactiveState() const
+bool FNavigationToolSubTrack::IsDeactivated() const
 {
+	using namespace ItemUtils;
+
 	if (UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get()))
 	{
-		return ThisSubSection->IsActive() ? EItemSequenceInactiveState::None : EItemSequenceInactiveState::Inactive;
+		return !ThisSubSection->IsActive();
 	}
 
-	const ENavigationToolCompareState State = CompareChildrenItemState<ISequenceInactivableExtension>(this,
-		[](const ISequenceInactivableExtension* const InInactivableItem)
+	const ENavigationToolCompareState State = CompareChildrenItemState<IDeactivatableExtension>(AsItemViewModelConst(),
+		[](const TViewModelPtr<IDeactivatableExtension>& InItem)
 			{
-				return InInactivableItem->GetInactiveState() == EItemSequenceInactiveState::Inactive;
+				return InItem->IsDeactivated();
 			},
-		[](const ISequenceInactivableExtension* const InInactivableItem)
+		[](const TViewModelPtr<IDeactivatableExtension>& InItem)
 			{
-				return InInactivableItem->GetInactiveState() == EItemSequenceInactiveState::None;
+				return !InItem->IsDeactivated();
 			});
 
-	return static_cast<EItemSequenceInactiveState>(State);
+	return State == ENavigationToolCompareState::AllTrue;
 }
 
-void FNavigationToolSubTrack::SetIsInactive(const bool bInIsInactive)
+void FNavigationToolSubTrack::SetIsDeactivated(const bool bInIsDeactivated)
 {
-	const bool bNewActiveState = !bInIsInactive;
+	const bool bNewActiveState = !bInIsDeactivated;
 
 	if (UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get()))
 	{
@@ -111,22 +124,24 @@ void FNavigationToolSubTrack::SetIsInactive(const bool bInIsInactive)
 		}
 	}
 
-	for (ISequenceInactivableExtension* const InactivableItem : GetChildrenOfType<ISequenceInactivableExtension>())
+	for (const TViewModelPtr<IDeactivatableExtension>& InactivableItem : GetChildrenOfType<IDeactivatableExtension>())
 	{
-		InactivableItem->SetIsInactive(bInIsInactive);
+		InactivableItem->SetIsDeactivated(bInIsDeactivated);
 	}
 }
 
 EItemMarkerVisibility FNavigationToolSubTrack::GetMarkerVisibility() const
 {
-	const ENavigationToolCompareState State = CompareChildrenItemState<IMarkerVisibilityExtension>(this,
-		[](const IMarkerVisibilityExtension* const InInactivableItem)
+	using namespace ItemUtils;
+
+	const ENavigationToolCompareState State = CompareChildrenItemState<IMarkerVisibilityExtension>(AsItemViewModelConst(),
+		[](const TViewModelPtr<IMarkerVisibilityExtension>& InItem)
 			{
-				return InInactivableItem->GetMarkerVisibility() == EItemMarkerVisibility::Visible;
+				return InItem->GetMarkerVisibility() == EItemMarkerVisibility::Visible;
 			},
-		[](const IMarkerVisibilityExtension* const InInactivableItem)
+		[](const TViewModelPtr<IMarkerVisibilityExtension>& InItem)
 			{
-				return InInactivableItem->GetMarkerVisibility() == EItemMarkerVisibility::None;
+				return InItem->GetMarkerVisibility() == EItemMarkerVisibility::None;
 			});
 
 	return static_cast<EItemMarkerVisibility>(State);
@@ -151,7 +166,7 @@ void FNavigationToolSubTrack::SetMarkerVisibility(const bool bInVisible)
 		}
 	}
 
-	for (IMarkerVisibilityExtension* const MarkerVisibilityItem : GetChildrenOfType<IMarkerVisibilityExtension>())
+	for (const TViewModelPtr<IMarkerVisibilityExtension>& MarkerVisibilityItem : GetChildrenOfType<IMarkerVisibilityExtension>())
 	{
 		MarkerVisibilityItem->SetMarkerVisibility(bInVisible);
 	}

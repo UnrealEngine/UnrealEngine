@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,11 +15,10 @@ namespace UE::SequenceNavigator
 class FNavigationToolFilter;
 
 /** Some of this classes functionality could be moved to the TFilterCollection base class so other places could take advantage */
-class FNavigationToolFilterCollection : public TFilterCollection<FNavigationToolItemPtr>
+class FNavigationToolFilterCollection : public TFilterCollection<FNavigationToolViewModelPtr>
 {
 public:
 	FNavigationToolFilterCollection(ISequencerFilterBar& InFilterInterface);
-	virtual ~FNavigationToolFilterCollection() {};
 
 	// @todo Maybe this should get moved in to TFilterCollection
 	bool ContainsFilter(const TSharedRef<FNavigationToolFilter>& InItem) const;
@@ -78,7 +77,7 @@ public:
 
 protected:
 	/**
-	 *	Called when a child Filter restrictions change and broadcasts the FilterChanged delegate
+	 *	Called when a child filter restrictions change and broadcasts the FilterChanged delegate
 	 *	for the collection
 	 */
 	void OnChildFilterChanged();
@@ -90,10 +89,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      begin()       { return ChildFilters.begin(); }
-	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType begin() const { return ChildFilters.begin(); }
-	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForIteratorType      end()	      { return ChildFilters.end(); }
-	inline TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType end()   const { return ChildFilters.end(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolViewModelPtr>>>::RangedForIteratorType      begin()       { return ChildFilters.begin(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolViewModelPtr>>>::RangedForConstIteratorType begin() const { return ChildFilters.begin(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolViewModelPtr>>>::RangedForIteratorType      end()	      { return ChildFilters.end(); }
+	inline TArray<TSharedPtr<IFilter<FNavigationToolViewModelPtr>>>::RangedForConstIteratorType end()   const { return ChildFilters.end(); }
 };
 
 } // namespace UE::SequenceNavigator

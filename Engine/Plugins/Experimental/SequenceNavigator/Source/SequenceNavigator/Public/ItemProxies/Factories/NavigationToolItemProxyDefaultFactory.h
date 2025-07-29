@@ -4,7 +4,6 @@
 
 #include "ItemProxies/INavigationToolItemProxyFactory.h"
 #include "Items/NavigationToolItemProxy.h"
-#include "NavigationToolItemType.h"
 
 namespace UE::SequenceNavigator
 {
@@ -20,7 +19,7 @@ class TNavigationToolItemProxyDefaultFactoryBase : public INavigationToolItemPro
 public:
 	virtual FName GetItemProxyTypeName() const override
 	{
-		return TNavigationToolItemType<InItemProxyType>::GetTypeId().ToName();
+		return Sequencer::TAutoRegisterViewModelTypeID<InItemProxyType>::GetTypeTable().GetTypeName();
 	}
 
 protected:
@@ -38,7 +37,7 @@ template<typename InItemProxyType, uint32 InItemProxyPriority = 0
 class TNavigationToolItemProxyDefaultFactory : public TNavigationToolItemProxyDefaultFactoryBase<InItemProxyType, InItemProxyPriority>
 {
 public:
-	virtual TSharedPtr<FNavigationToolItemProxy> CreateItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem) override
+	virtual TSharedPtr<FNavigationToolItemProxy> CreateItemProxy(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem) override
 	{
 		return this->DefaultCreateItemProxy(InTool, InParentItem);
 	}

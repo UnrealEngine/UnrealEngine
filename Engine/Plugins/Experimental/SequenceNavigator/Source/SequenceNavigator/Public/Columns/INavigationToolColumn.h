@@ -3,8 +3,9 @@
 #pragma once
 
 #include "NavigationToolDefines.h"
-#include "NavigationToolItemType.h"
 #include "Widgets/Views/SHeaderRow.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
@@ -12,10 +13,14 @@ namespace UE::SequenceNavigator
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
-class INavigationToolColumn : public INavigationToolItemTypeCastable, public TSharedFromThis<INavigationToolColumn>
+class INavigationToolColumn
 {
 public:
-	virtual FName GetColumnId() const { return GetTypeId().ToName(); }
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, INavigationToolColumn)
+
+	virtual ~INavigationToolColumn() = default;
+
+	virtual FName GetColumnId() const = 0;
 
 	virtual FText GetColumnDisplayNameText() const = 0;
 
@@ -33,7 +38,7 @@ public:
 
 	virtual bool CanHideColumn(const FName InColumnId) const { return true; }
 
-	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
+	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) = 0;
 
@@ -41,3 +46,5 @@ public:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

@@ -7,7 +7,6 @@
 #include "Items/NavigationToolTreeRoot.h"
 #include "MovieSceneSequence.h"
 #include "NavigationTool.h"
-#include "NavigationToolView.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -16,10 +15,12 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemUtils"
 
-namespace UE::SequenceNavigator
+namespace UE::SequenceNavigator::ItemUtils
 {
 
-bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB)
+using namespace Sequencer;
+
+bool CompareToolItemOrder(const FNavigationToolViewModelPtr& InA, const FNavigationToolViewModelPtr& InB)
 {
 	if (!InA.IsValid())
 	{
@@ -31,10 +32,10 @@ bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationTo
 		return false;
 	}
 
-	if (const FNavigationToolItemPtr LowestCommonAncestor = FNavigationTool::FindLowestCommonAncestor({ InA, InB }))
+	if (const FNavigationToolViewModelPtr LowestCommonAncestor = FNavigationTool::FindLowestCommonAncestor({ InA, InB }))
 	{
-		const TArray<FNavigationToolItemPtr> PathToA = LowestCommonAncestor->FindPath({ InA });
-		const TArray<FNavigationToolItemPtr> PathToB = LowestCommonAncestor->FindPath({ InB });
+		const TArray<FNavigationToolViewModelPtr> PathToA = LowestCommonAncestor->FindPath({ InA });
+		const TArray<FNavigationToolViewModelPtr> PathToB = LowestCommonAncestor->FindPath({ InB });
 
 		int32 Index = 0;
 	
@@ -63,16 +64,17 @@ bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationTo
 	return false;
 }
 
-void SplitSortableAndUnsortableItems(const TArray<FNavigationToolItemPtr>& InItems
-	, TArray<FNavigationToolItemPtr>& OutSortable
-	, TArray<FNavigationToolItemPtr>& OutUnsortable)
+void SplitSortableAndUnsortableItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
+	, TArray<FNavigationToolViewModelWeakPtr>& OutWeakSortable
+	, TArray<FNavigationToolViewModelWeakPtr>& OutWeakUnsortable)
 {
 	// Allocate both for worst case scenarios
-	OutSortable.Reserve(InItems.Num());
-	OutUnsortable.Reserve(InItems.Num());
+	OutWeakSortable.Reserve(InWeakItems.Num());
+	OutWeakUnsortable.Reserve(InWeakItems.Num());
 
-	for (const FNavigationToolItemPtr& Item : InItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
 	{
+		const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 		if (!Item.IsValid())
 		{
 			continue;
@@ -80,27 +82,27 @@ void SplitSortableAndUnsortableItems(const TArray<FNavigationToolItemPtr>& InIte
 
 		if (Item->ShouldSort())
 		{
-			OutSortable.Add(Item);
+			OutWeakSortable.Add(WeakItem);
 		}
 		else
 		{
-			OutUnsortable.Add(Item);
+			OutWeakUnsortable.Add(WeakItem);
 		}
 	}
 }
 
-UMovieSceneSubSection* GetSequenceItemSubSection(const TSharedPtr<INavigationToolItem>& InItem)
+UMovieSceneSubSection* GetSequenceItemSubSection(const FNavigationToolViewModelPtr& InItem)
 {
-	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
+	if (const TViewModelPtr<FNavigationToolSequence> SequenceItem = InItem.ImplicitCast())
 	{
 		return SequenceItem->GetSubSection();
 	}
 	return nullptr;
 }
 
-UMovieSceneMetaData* GetSequenceItemMetaData(const TSharedPtr<INavigationToolItem>& InItem)
+UMovieSceneMetaData* GetSequenceItemMetaData(const FNavigationToolViewModelPtr& InItem)
 {
-	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
+	if (const TViewModelPtr<FNavigationToolSequence> SequenceItem = InItem.ImplicitCast())
 	{
 		return FSubTrackEditorUtil::FindOrAddMetaData(SequenceItem->GetSequence());
 	}
@@ -108,22 +110,27 @@ UMovieSceneMetaData* GetSequenceItemMetaData(const TSharedPtr<INavigationToolIte
 }
 
 void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
-	, const TSharedRef<FNavigationToolSequence>& InSequenceItem)
+	, const TViewModelPtr<FNavigationToolSequence>& InSequenceItem)
 {
+	if (!InSequenceItem.IsValid())
+	{
+		return;
+	}
+
 	UMovieSceneSequence* const Sequence = InSequenceItem->GetSequence();
 	if (!Sequence)
 	{
 		return;
 	}
 
-	const FNavigationToolItemPtr Parent = InSequenceItem->GetParent();
-	if (!Parent.IsValid() || Parent->IsA<FNavigationToolTreeRoot>())
+	const FNavigationToolViewModelPtr Parent = InSequenceItem->GetParent();
+	if (!Parent.IsValid() || Parent.AsModel()->IsA<FNavigationToolTreeRoot>())
 	{
 		return;
 	}
 
 	// Go up the hierarchy to find the parent sequence
-	const FNavigationToolSequence* const ParentSequenceItem = InSequenceItem->FindAncestorOfType<FNavigationToolSequence>();
+	const TViewModelPtr<FNavigationToolSequence> ParentSequenceItem = InSequenceItem->FindAncestorOfType<FNavigationToolSequence>();
 	if (!ParentSequenceItem)
 	{
 		return;
@@ -143,7 +150,7 @@ void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
 		return;
 	}
 
-	// Remove the parent prefix from child name
+	// Remove the parent prefix from the child name
 	static FString SeparatorString = TEXT("_");
 	const FString ParentSequenceNameStr = ParentSequence->GetDisplayName().ToString();
 

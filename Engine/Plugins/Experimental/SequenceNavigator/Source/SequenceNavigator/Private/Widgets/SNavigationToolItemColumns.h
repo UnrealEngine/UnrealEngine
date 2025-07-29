@@ -43,7 +43,7 @@ public:
 	FReply ShowAll();
 	FReply HideAll();
 
-private:
+protected:
 	FText GetItemMenuButtonToolTip() const;
 
 	TWeakPtr<FNavigationToolView> WeakToolView;

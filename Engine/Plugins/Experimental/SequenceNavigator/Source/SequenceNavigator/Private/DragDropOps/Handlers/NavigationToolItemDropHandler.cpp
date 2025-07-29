@@ -6,15 +6,20 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolItemDropHandler)
+
 void FNavigationToolItemDropHandler::Initialize(const FNavigationToolItemDragDropOp& InDragDropOp)
 {
-	Items = InDragDropOp.GetItems();
+	WeakItems = InDragDropOp.GetItems();
 	ActionType = InDragDropOp.GetActionType();
 
-	// Remove all Items that are Invalid or out of the Scope of this Handler
-	Items.RemoveAll([this](const FNavigationToolItemPtr& InItem)
+	// Remove all items that are invalid or out of the scope of this handler
+	WeakItems.RemoveAll([this](const FNavigationToolViewModelWeakPtr& InWeakItem)
 		{
-			return !InItem.IsValid() || !IsDraggedItemSupported(InItem);
+			const FNavigationToolViewModelPtr Item = InWeakItem.Pin();
+			return !Item.IsValid() || !IsDraggedItemSupported(Item);
 		});
 }
 

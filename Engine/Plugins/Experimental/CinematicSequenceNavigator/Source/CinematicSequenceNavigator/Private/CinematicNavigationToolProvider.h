@@ -54,8 +54,8 @@ public:
 	virtual void OnExtendColumns(SequenceNavigator::FNavigationToolColumnExtender& OutExtender) override;
 	virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
 	virtual void OnExtendItemChildren(SequenceNavigator::INavigationTool& InTool
-		, const SequenceNavigator::FNavigationToolItemPtr& InParentItem
-		, TArray<SequenceNavigator::FNavigationToolItemPtr>& OutChildren
+		, const SequenceNavigator::FNavigationToolViewModelPtr& InParentItem
+		, TArray<SequenceNavigator::FNavigationToolViewModelWeakPtr>& OutWeakChildren
 		, const bool bInRecursive) override;
 	virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
 

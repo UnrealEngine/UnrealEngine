@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Columns/NavigationToolLockColumn.h"
-#include "Extensions/ISequenceLockableExtension.h"
 #include "INavigationToolView.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
+#include "MVVM/Extensions/ILockableExtension.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Columns/SNavigationToolLock.h"
 #include "Widgets/SBoxPanel.h"
@@ -12,6 +12,8 @@
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolLockColumn)
 
 FText FNavigationToolLockColumn::GetColumnDisplayNameText() const
 {
@@ -43,21 +45,16 @@ SHeaderRow::FColumn::FArguments FNavigationToolLockColumn::ConstructHeaderRowCol
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<ISequenceLockableExtension>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SNavigationToolLock, InItem, InView, InRow)
+			SNew(SNavigationToolLock, InItem.ImplicitCast(), InView, InRow)
 		];
 }
 

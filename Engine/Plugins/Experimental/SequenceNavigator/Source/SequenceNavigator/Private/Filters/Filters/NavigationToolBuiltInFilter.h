@@ -9,7 +9,7 @@
 namespace UE::SequenceNavigator
 {
 
-class FNavigationToolBuiltInFilter : public FFilterBase<FNavigationToolItemPtr>
+class FNavigationToolBuiltInFilter : public FFilterBase<FNavigationToolViewModelPtr>
 {
 public:
 	FNavigationToolBuiltInFilter(const FNavigationToolBuiltInFilterParams& InFilterParams);
@@ -24,7 +24,7 @@ public:
 
 	//~ Begin IFilter
 	virtual FString GetName() const override;
-	virtual bool PassesFilter(const FNavigationToolFilterType InItem) const override;
+	virtual bool PassesFilter(const FNavigationToolViewModelPtr InItem) const override;
 	//~ End IFilter
 
 	virtual FSlateIcon GetIcon() const;

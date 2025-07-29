@@ -16,7 +16,8 @@ public class SequenceNavigator : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core"
+			"Core",
+			"SequencerCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -33,7 +34,6 @@ public class SequenceNavigator : ModuleRules
 			"MovieSceneTracks",
 			"Projects",
 			"Sequencer",
-			"SequencerCore",
 			"Slate",
 			"SlateCore",
 			"SourceControl",

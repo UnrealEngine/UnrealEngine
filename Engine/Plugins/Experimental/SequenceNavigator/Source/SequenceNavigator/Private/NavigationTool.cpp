@@ -10,7 +10,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "ISequencer.h"
-#include "ItemActions/NavigationToolItemAction.h"
+#include "ItemActions/INavigationToolItemAction.h"
 #include "ItemProxies/NavigationToolItemProxyRegistry.h"
 #include "Items/NavigationToolBinding.h"
 #include "Items/NavigationToolItemUtils.h"
@@ -34,10 +34,10 @@
 
 #define LOCTEXT_NAMESPACE "NavigationTool"
 
-using namespace UE::Sequencer;
-
 namespace UE::SequenceNavigator
 {
+
+using namespace Sequencer;
 
 FNavigationTool::FNavigationTool(const TWeakPtr<ISequencer>& InWeakSequencer)
 	: WeakSequencer(InWeakSequencer)
@@ -187,10 +187,10 @@ TArray<FName> FNavigationTool::GetRegisteredItemProxyTypeNames() const
 	return OutItemProxyTypeNames;
 }
 
-void FNavigationTool::GetItemProxiesForItem(const FNavigationToolItemPtr& InItem, TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies)
+void FNavigationTool::GetItemProxiesForItem(const FNavigationToolViewModelPtr& InItem, TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies)
 {
 	// No Item Proxy support for Root
-	if (!InItem.IsValid() || InItem == RootItem)
+	if (!InItem.IsValid() || InItem.ToSharedRef() == RootItem.ToSharedRef())
 	{
 		return;
 	}
@@ -204,10 +204,13 @@ void FNavigationTool::GetItemProxiesForItem(const FNavigationToolItemPtr& InItem
 			return true;
 		});
 
-	// Clean up any invalid Item Proxy
-	OutItemProxies.RemoveAll([](const TSharedPtr<FNavigationToolItemProxy>& InItemProxy) { return !InItemProxy.IsValid(); });
+	// Clean up any invalid item proxy
+	OutItemProxies.RemoveAll([](const TSharedPtr<FNavigationToolItemProxy>& InItemProxy)
+		{
+			return !InItemProxy.IsValid();
+		});
 
-	// Sort Proxies by their Priority
+	// Sort proxies by their priority
 	OutItemProxies.Sort([](const TSharedPtr<FNavigationToolItemProxy>& InItemProxyA, const TSharedPtr<FNavigationToolItemProxy>& InItemProxyB)
 		{
 			return InItemProxyA->GetPriority() > InItemProxyB->GetPriority();
@@ -216,13 +219,13 @@ void FNavigationTool::GetItemProxiesForItem(const FNavigationToolItemPtr& InItem
 
 INavigationToolItemProxyFactory* FNavigationTool::GetItemProxyFactory(const FName InItemProxyTypeName) const
 {
-	// First look for the Registry in Navigation Tool
+	// First look for the registry in Navigation Tool
 	if (INavigationToolItemProxyFactory* const Factory = ItemProxyRegistry.GetItemProxyFactory(InItemProxyTypeName))
 	{
 		return Factory;
 	}
 
-	// Fallback to finding the Factory in the Module if the Navigation Tool did not find it
+	// Fallback to finding the factory in the module if the Navigation Tool did not find it
 	return FNavigationToolExtender::GetItemProxyRegistry().GetItemProxyFactory(InItemProxyTypeName);
 }
 
@@ -356,7 +359,7 @@ bool FNavigationTool::IsObjectAllowedInTool(const UObject* const InObject) const
 	return false;
 }
 
-void FNavigationTool::RegisterItem(const FNavigationToolItemPtr& InItem)
+void FNavigationTool::RegisterItem(const FNavigationToolViewModelPtr& InItem)
 {
 	if (!InItem.IsValid())
 	{
@@ -364,7 +367,7 @@ void FNavigationTool::RegisterItem(const FNavigationToolItemPtr& InItem)
 	}
 
 	const FNavigationToolItemId ItemId = InItem->GetItemId();
-	const FNavigationToolItemPtr ExistingItem = FindItem(ItemId);
+	const FNavigationToolViewModelPtr ExistingItem = FindItem(ItemId);
 
 	// if there's no existing item or the existing item does not match its new replacement,
 	// then call OnItemRegistered and Refresh Navigation Tool
@@ -380,7 +383,7 @@ void FNavigationTool::RegisterItem(const FNavigationToolItemPtr& InItem)
 
 void FNavigationTool::UnregisterItem(const FNavigationToolItemId& InItemId)
 {
-	const FNavigationToolItemPtr FoundItem = FindItem(InItemId);
+	const FNavigationToolViewModelPtr FoundItem = FindItem(InItemId);
 	if (!FoundItem.IsValid())
 	{
 		return;
@@ -403,27 +406,27 @@ void FNavigationTool::Refresh()
 	TGuardValue RefreshGuard(bRefreshing, true);
 	bRefreshRequested = false;
 
-	// Flush Pending Actions
+	// Flush pending actions
 	{
-		// Make a Transaction if there's a Pending Action Requesting it
-		TUniquePtr<FScopedTransaction> Transaction;
+		// Make a transaction if there's a pending action requesting it
+		TUniquePtr<FScopedTransaction> Transaction = nullptr;
 
 		if (!GIsTransacting)
 		{
 			const bool bShouldTransact = PendingActions.ContainsByPredicate(
-				[](const TSharedPtr<INavigationToolAction>& InAction)
+				[](const TSharedPtr<INavigationToolItemAction>& InAction)
 				{
 					return InAction.IsValid() && InAction->ShouldTransact();
 				});
 
 			if (bShouldTransact)
 			{
-				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("ItemAction", "Sequence Navigator Item Action"));
+				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("ItemAction", "Item Action"));
 			}
 		}
 
-		// Execute Pending Actions
-		for (const TSharedPtr<INavigationToolAction>& Action : PendingActions)
+		// Execute pending actions
+		for (const TSharedPtr<INavigationToolItemAction>& Action : PendingActions)
 		{
 			if (Action.IsValid())
 			{
@@ -434,17 +437,17 @@ void FNavigationTool::Refresh()
 		PendingActions.Empty();
 	}
 
-	// Save the Current Item ordering before Refreshing Children
-	// Do not reset tree just yet as there might be actors that still need to be discovered on the next pass
-	// This is done to save the items added from the Queued Actions and be considered when adding new items from Discovery
+	// Save the current item ordering before refreshing children.
+	// Do not reset the tree just yet as there might be actors that still need to be discovered on the next pass.
+	// This is done to save the items added from the queued actions and be considered when adding new items from discovery.
 	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
 			InProvider->SaveSerializedTree(*this, /*bInResetTree*/false);
 			return true;
 		});
 
-	// Refresh each item's children. This also Updates each Child's parent var
-	ForEachItem([](const FNavigationToolItemPtr& InItem)
+	// Refresh each item's children. This also updates each child's parent var.
+	ForEachItem([](const FNavigationToolViewModelPtr& InItem)
 		{
 			InItem->RefreshChildren();
 		});
@@ -456,7 +459,7 @@ void FNavigationTool::Refresh()
 			InToolView->Refresh();
 		});
 
-	// Save so that the Tree is updated to the latest Navigation Tool State
+	// Save so that the tree is updated to the latest Navigation Tool state
 	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
 			InProvider->SaveSerializedTree(*this, /*bInResetTree*/false);
@@ -464,22 +467,22 @@ void FNavigationTool::Refresh()
 		});
 }
 
-TSharedRef<FNavigationToolItem> FNavigationTool::GetTreeRoot() const
+FNavigationToolViewModelWeakPtr FNavigationTool::GetTreeRoot() const
 {
 	return RootItem;
 }
 
-FNavigationToolItemPtr FNavigationTool::FindItem(const FNavigationToolItemId& InItemId) const
+FNavigationToolViewModelPtr FNavigationTool::FindItem(const FNavigationToolItemId& InItemId) const
 {
 	if (bIteratingItemMap)
 	{
-		if (const FNavigationToolItemPtr* const FoundItem = ItemsPendingAdd.Find(InItemId))
+		if (const FNavigationToolViewModelPtr* const FoundItem = ItemsPendingAdd.Find(InItemId))
 		{
 			return *FoundItem;
 		}
 	}
 
-	if (const FNavigationToolItemPtr* const FoundItem = ItemMap.Find(InItemId))
+	if (const FNavigationToolViewModelPtr* const FoundItem = ItemMap.Find(InItemId))
 	{
 		return *FoundItem;
 	}
@@ -487,24 +490,24 @@ FNavigationToolItemPtr FNavigationTool::FindItem(const FNavigationToolItemId& In
 	return nullptr;
 }
 
-TArray<FNavigationToolItemPtr> FNavigationTool::TryFindItems(const UE::Sequencer::FViewModelPtr& InViewModel) const
+TArray<FNavigationToolViewModelPtr> FNavigationTool::TryFindItems(const FViewModelPtr& InSequencerOutlinerViewModel) const
 {
-	if (const TViewModelPtr<FTrackModel> TrackModel = InViewModel.ImplicitCast())
+	if (const TViewModelPtr<FTrackModel> TrackModel = InSequencerOutlinerViewModel.ImplicitCast())
 	{
 		return FindItemsFromMovieSceneObject(TrackModel->GetTrack());
 	}
 
-	if (const TViewModelPtr<FTrackRowModel> TrackRowModel = InViewModel.ImplicitCast())
+	if (const TViewModelPtr<FTrackRowModel> TrackRowModel = InSequencerOutlinerViewModel.ImplicitCast())
 	{
 		return FindItemsFromMovieSceneObject(TrackRowModel->GetTrack());
 	}
 
-	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InViewModel.ImplicitCast())
+	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InSequencerOutlinerViewModel.ImplicitCast())
 	{
 		return FindItemsFromObjectGuid(ObjectBindingModel->GetObjectGuid());
 	}
 
-	if (const TViewModelPtr<FSectionModel> SectionModel = InViewModel.ImplicitCast())
+	if (const TViewModelPtr<FSectionModel> SectionModel = InSequencerOutlinerViewModel.ImplicitCast())
 	{
 		if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(SectionModel->GetSection()))
 		{
@@ -567,18 +570,18 @@ void FNavigationTool::Tick(const float InDeltaTime)
 	// Select Items Pending Selection
 	if (ItemsLastSelected.IsValid())
 	{
-		TArray<FNavigationToolItemPtr> ItemsToSelect;
+		TArray<FNavigationToolViewModelWeakPtr> WeakItemsToSelect;
 
-		for (const TWeakPtr<INavigationToolItem>& WeakItem : *ItemsLastSelected)
+		for (const FNavigationToolViewModelWeakPtr& WeakItem : *ItemsLastSelected)
 		{
-			if (const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin())
+			if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
 			{
-				ItemsToSelect.Add(Item);
+				WeakItemsToSelect.Add(Item);
 			}
 		}
 
 		// Only Scroll Into View, don't signal selection since we just came from the selection notify itself
-		SelectItems(ItemsToSelect, ENavigationToolItemSelectionFlags::ScrollIntoView);
+		SelectItems(WeakItemsToSelect, ENavigationToolItemSelectionFlags::ScrollIntoView);
 
 		ItemsLastSelected.Reset();
 	}
@@ -589,31 +592,33 @@ void FNavigationTool::Tick(const float InDeltaTime)
 		});
 }
 
-void FNavigationTool::DeleteItems(TArray<FNavigationToolItemPtr> InItems)
+void FNavigationTool::DeleteItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems)
 {
-	SortItems(InItems);
+	//SortItems(InWeakItems);
 
-	for (TArray<FNavigationToolItemPtr>::TIterator It(InItems); It; ++It)
+	TArray<FNavigationToolViewModelPtr> ItemsToRemove;
+
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
 	{
-		FNavigationToolItemPtr Item = *It;
-
-		if (!Item.IsValid() || !Item->CanDelete())
+		const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+		if (Item.IsValid() || Item->CanDelete())
 		{
-			It.RemoveCurrent();
+			ItemsToRemove.Add(Item);
 		}
 	}
 
-	if (InItems.IsEmpty())
+	if (ItemsToRemove.IsEmpty())
 	{
 		return;
 	}
 
-	FScopedTransaction DeleteTransaction(LOCTEXT("ItemDeleteAction", "Sequence Navigator Delete Item(s)"), !GIsTransacting);
+	const FScopedTransaction DeleteTransaction(LOCTEXT("ItemDeleteAction", "Delete Item(s)"), !GIsTransacting);
 
 	bool bRequestRefresh = false;
-	for (FNavigationToolItemPtr& Item : InItems)
+
+	for (const FNavigationToolViewModelPtr& Item : ItemsToRemove)
 	{
-		if (Item && Item->Delete())
+		if (Item.IsValid() && Item->Delete())
 		{
 			bRequestRefresh = true;
 		}
@@ -665,7 +670,7 @@ void FNavigationTool::ForEachToolView(const TFunction<void(const TSharedRef<FNav
 	}
 }
 
-void FNavigationTool::EnqueueItemActions(TArray<TSharedPtr<INavigationToolAction>>&& InItemActions) noexcept
+void FNavigationTool::EnqueueItemActions(TArray<TSharedPtr<INavigationToolItemAction>>&& InItemActions) noexcept
 {
 	PendingActions.Append(MoveTemp(InItemActions));
 }
@@ -690,7 +695,7 @@ bool FNavigationTool::NeedsRefresh() const
 	return false;
 }
 
-TOptional<FColor> FNavigationTool::FindItemColor(const FNavigationToolItemPtr& InItem, bool bRecurseParent) const
+TOptional<FColor> FNavigationTool::FindItemColor(const FNavigationToolViewModelPtr& InItem, bool bRecurseParent) const
 {
 	if (!InItem.IsValid())
 	{
@@ -723,7 +728,7 @@ TOptional<FColor> FNavigationTool::FindItemColor(const FNavigationToolItemPtr& I
 	return TOptional<FColor>();
 }
 
-void FNavigationTool::SetItemColor(const FNavigationToolItemPtr& InItem, const FColor& InColor)
+void FNavigationTool::SetItemColor(const FNavigationToolViewModelPtr& InItem, const FColor& InColor)
 {
 	if (!InItem.IsValid())
 	{
@@ -768,12 +773,11 @@ void FNavigationTool::SetItemColor(const FNavigationToolItemPtr& InItem, const F
 			SaveState->ItemColorMap.Add(InItem->GetItemId().GetStringId(), InColor);
 		}
 
-		//Recurse Children to Remove their Mapping if same color with parent
-		TArray<FNavigationToolItemPtr> RemainingChildren = InItem->GetChildren();
-		while (RemainingChildren.Num() > 0)
+		// Recurse children to remove their mapping if same color with parent
+		TArray<FNavigationToolViewModelWeakPtr> WeakRemainingChildren = InItem->GetChildren();
+		while (WeakRemainingChildren.Num() > 0)
 		{
-			const FNavigationToolItemPtr Child = RemainingChildren.Pop();
-			if (Child.IsValid())
+			if (const FNavigationToolViewModelPtr Child = WeakRemainingChildren.Pop().Pin())
 			{
 				const TOptional<FColor> ChildColor = FindItemColor(Child, false);
 				if (ChildColor.IsSet() && ChildColor == InColor)
@@ -782,7 +786,7 @@ void FNavigationTool::SetItemColor(const FNavigationToolItemPtr& InItem, const F
 
 					//Only check Grand Children if Child had same Color.
 					//Allow the situation where Parent is ColorA, Child is ColorB and GrandChild is ColorA.
-					RemainingChildren.Append(Child->GetChildren());
+					WeakRemainingChildren.Append(Child->GetChildren());
 				}
 			}
 		}
@@ -790,7 +794,7 @@ void FNavigationTool::SetItemColor(const FNavigationToolItemPtr& InItem, const F
 	}
 }
 
-void FNavigationTool::RemoveItemColor(const FNavigationToolItemPtr& InItem)
+void FNavigationTool::RemoveItemColor(const FNavigationToolViewModelPtr& InItem)
 {
 	if (!InItem.IsValid())
 	{
@@ -816,7 +820,7 @@ void FNavigationTool::RemoveItemColor(const FNavigationToolItemPtr& InItem)
 	}
 }
 
-void FNavigationTool::NotifyItemIdChanged(const FNavigationToolItemId& OldId, const FNavigationToolItemPtr& InItem)
+void FNavigationTool::NotifyItemIdChanged(const FNavigationToolItemId& OldId, const FNavigationToolViewModelPtr& InItem)
 {
 	const FNavigationToolItemId NewId = InItem->GetItemId();
 	if (OldId == NewId)
@@ -824,7 +828,7 @@ void FNavigationTool::NotifyItemIdChanged(const FNavigationToolItemId& OldId, co
 		return;
 	}
 
-	const FNavigationToolItemPtr FoundItem = FindItem(OldId);
+	const FNavigationToolViewModelPtr FoundItem = FindItem(OldId);
 	if (FoundItem.IsValid() && FoundItem == InItem)
 	{
 		AddItem(InItem);
@@ -833,7 +837,7 @@ void FNavigationTool::NotifyItemIdChanged(const FNavigationToolItemId& OldId, co
 	}
 }
 
-void FNavigationTool::NotifyToolItemRenamed(const FNavigationToolItemPtr& InItem)
+void FNavigationTool::NotifyToolItemRenamed(const FNavigationToolViewModelPtr& InItem)
 {
 	ForEachProvider([&InItem](const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
@@ -842,7 +846,7 @@ void FNavigationTool::NotifyToolItemRenamed(const FNavigationToolItemPtr& InItem
 		});
 }
 
-void FNavigationTool::NotifyToolItemDeleted(const FNavigationToolItemPtr& InItem)
+void FNavigationTool::NotifyToolItemDeleted(const FNavigationToolViewModelPtr& InItem)
 {
 	ForEachProvider([&InItem](const TSharedRef<INavigationToolProvider>& InProvider)
 		{
@@ -851,29 +855,30 @@ void FNavigationTool::NotifyToolItemDeleted(const FNavigationToolItemPtr& InItem
 		});
 }
 
-TArray<FNavigationToolItemPtr> FNavigationTool::GetSelectedItems(const bool bInNormalizeToTopLevelSelections) const
+TArray<FNavigationToolViewModelWeakPtr> FNavigationTool::GetSelectedItems(const bool bInNormalizeToTopLevelSelections) const
 {
 	if (const TSharedPtr<INavigationToolView>& ToolView = GetMostRecentToolView())
 	{
-		TArray<FNavigationToolItemPtr> SelectedItems = ToolView->GetSelectedItems();
+		TArray<FNavigationToolViewModelWeakPtr> WeakSelectedItems = ToolView->GetSelectedItems();
 
 		if (bInNormalizeToTopLevelSelections)
 		{
-			NormalizeToTopLevelSelections(SelectedItems);
-			return SelectedItems;
+			NormalizeToTopLevelSelections(WeakSelectedItems);
+			return WeakSelectedItems;
 		}
 
-		return SelectedItems;
+		return WeakSelectedItems;
 	}
 
-	return TArray<FNavigationToolItemPtr>();
+	return {};
 }
 
-void FNavigationTool::SelectItems(const TArray<FNavigationToolItemPtr>& InItems, const ENavigationToolItemSelectionFlags InFlags) const
+void FNavigationTool::SelectItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
+	, const ENavigationToolItemSelectionFlags InFlags) const
 {
-	ForEachToolView([InItems, InFlags](const TSharedPtr<INavigationToolView>& InToolView)
+	ForEachToolView([InWeakItems, InFlags](const TSharedPtr<INavigationToolView>& InToolView)
 		{
-			InToolView->SelectItems(InItems, InFlags);
+			InToolView->SelectItems(InWeakItems, InFlags);
 		});
 }
 
@@ -885,14 +890,14 @@ void FNavigationTool::ClearItemSelection(const bool bInSignalSelectionChange) co
 		});
 }
 
-FNavigationToolItemPtr FNavigationTool::FindLowestCommonAncestor(const TArray<FNavigationToolItemPtr>& Items)
+FNavigationToolViewModelPtr FNavigationTool::FindLowestCommonAncestor(const TArray<FNavigationToolViewModelPtr>& Items)
 {
-	TSet<FNavigationToolItemPtr> IntersectedAncestors;
+	TSet<FNavigationToolViewModelPtr> IntersectedAncestors;
 
-	for (const FNavigationToolItemPtr& Item : Items)
+	for (const FNavigationToolViewModelPtr& Item : Items)
 	{
-		FNavigationToolItemPtr Parent = Item->GetParent();
-		TSet<FNavigationToolItemPtr> ItemAncestors;
+		FNavigationToolViewModelPtr Parent = Item->GetParent();
+		TSet<FNavigationToolViewModelPtr> ItemAncestors;
 
 		//Add all Item's Ancestors
 		while (Parent.IsValid())
@@ -918,11 +923,21 @@ FNavigationToolItemPtr FNavigationTool::FindLowestCommonAncestor(const TArray<FN
 		}
 	}
 
-	FNavigationToolItemPtr LowestCommonAncestor;
-	for (const FNavigationToolItemPtr& Item : IntersectedAncestors)
+	FNavigationToolViewModelPtr LowestCommonAncestor;
+	for (const FNavigationToolViewModelPtr& Item : IntersectedAncestors)
 	{
-		//Find Item with most tree height (i.e. lowest down the tree, closer to the selected nodes)
-		if (!LowestCommonAncestor.IsValid() || Item->GetItemTreeHeight() > LowestCommonAncestor->GetItemTreeHeight())
+		const TViewModelPtr<IOutlinerExtension> OutlinerExtension = Item.ImplicitCast();
+		if (!OutlinerExtension.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<IOutlinerExtension> LowestOutlinerExtension = LowestCommonAncestor.ImplicitCast();
+
+		// Find item with most tree height (i.e. lowest down the tree, closer to the selected nodes)
+		if (!LowestCommonAncestor.IsValid()
+			|| (LowestOutlinerExtension.IsValid()
+				&& OutlinerExtension->GetOutlinerSizing().Height > LowestOutlinerExtension->GetOutlinerSizing().Height))
 		{
 			LowestCommonAncestor = Item;
 		}
@@ -930,28 +945,35 @@ FNavigationToolItemPtr FNavigationTool::FindLowestCommonAncestor(const TArray<FN
 	return LowestCommonAncestor;
 }
 
-void FNavigationTool::SortItems(TArray<FNavigationToolItemPtr>& OutToolItems, const bool bInReverseOrder)
+void FNavigationTool::SortItems(TArray<FNavigationToolViewModelWeakPtr>& WeakItems
+	, const bool bInReverseOrder)
 {
-	OutToolItems.Sort([bInReverseOrder](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+	WeakItems.Sort([bInReverseOrder]
+		(const FNavigationToolViewModelWeakPtr& InWeakItemA, const FNavigationToolViewModelWeakPtr& InWeakItemB)
 		{
-			return CompareToolItemOrder(InItemA, InItemB) != bInReverseOrder;
+			return ItemUtils::CompareToolItemOrder(InWeakItemA.Pin(), InWeakItemB.Pin()) != bInReverseOrder;
 		});
 }
 
-void FNavigationTool::NormalizeToTopLevelSelections(TArray<FNavigationToolItemPtr>& InOutItems)
+void FNavigationTool::NormalizeToTopLevelSelections(TArray<FNavigationToolViewModelWeakPtr>& InWeakItems)
 {
-	if (InOutItems.IsEmpty())
+	if (InWeakItems.IsEmpty())
 	{
 		return;
 	}
 
-	//Set for Quick Lookup
-	const TSet<FNavigationToolItemPtr> SelectedItemSet(InOutItems);
+	const TSet<FNavigationToolViewModelWeakPtr> SelectedItemSet(InWeakItems);
 
-	//Normalize Selection: Remove all Items that have Parents that are in the Selection. Swapping since we're sorting afterwards
-	InOutItems.RemoveAllSwap([&SelectedItemSet](const FNavigationToolItemPtr& Item)
+	// Normalize Selection: Remove all items that have parents that are in the selection.
+	// Swapping since we're sorting afterwards.
+	InWeakItems.RemoveAllSwap([&SelectedItemSet](const FNavigationToolViewModelWeakPtr& InWeakItem)
 	{
-		FNavigationToolItemPtr Parent = Item->GetParent();
+		const FNavigationToolViewModelPtr Item = InWeakItem.Pin();
+		if (!Item.IsValid())
+		{
+			return false;
+		}
+		FNavigationToolViewModelPtr Parent = Item->GetParent();
 		while (Parent.IsValid())
 		{
 			if (SelectedItemSet.Contains(Parent))
@@ -964,7 +986,7 @@ void FNavigationTool::NormalizeToTopLevelSelections(TArray<FNavigationToolItemPt
 	});
 }
 
-void FNavigationTool::SyncSequencerSelection(const TArray<FNavigationToolItemPtr>& InSelectedItems) const
+void FNavigationTool::SyncSequencerSelection(const TArray<FNavigationToolViewModelWeakPtr>& InWeakSelectedItems) const
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer.IsValid())
@@ -973,9 +995,12 @@ void FNavigationTool::SyncSequencerSelection(const TArray<FNavigationToolItemPtr
 	}
 
 	FNavigationToolScopedSelection ScopedSelection(*Sequencer, ENavigationToolScopedSelectionPurpose::Sync);
-	for (const FNavigationToolItemPtr& Item : InSelectedItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakSelectedItems)
 	{
-		Item->Select(ScopedSelection);
+		if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
+		{
+			Item->Select(ScopedSelection);
+		}
 	}
 }
 
@@ -991,15 +1016,15 @@ FNavigationToolItemProxyRegistry& FNavigationTool::GetItemProxyRegistry()
 
 void FNavigationTool::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap)
 {
-	ForEachItem([&InReplacementMap](const FNavigationToolItemPtr& InItem)
+	ForEachItem([&InReplacementMap](const FNavigationToolViewModelPtr& InItem)
 		{
-			// Recursive not needed since we're calling it on all Items in Map Anyway
+			// Recursive not needed since we're calling it on all items in map anyway
 			InItem->OnObjectsReplaced(InReplacementMap, /*bRecursive*/false);
 		});
 
-	for (const TSharedPtr<INavigationToolAction>& Action : PendingActions)
+	for (const TSharedPtr<INavigationToolItemAction>& Action : PendingActions)
 	{
-		// Recursive needed since we only have direct reference to the underlying item in the Action, not its children
+		// Recursive needed since we only have direct reference to the underlying item in the action, not its children
 		if (Action.IsValid())
 		{
 			Action->OnObjectsReplaced(InReplacementMap, true);
@@ -1137,7 +1162,7 @@ void FNavigationTool::UnbindEvents()
 	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
 }
 
-void FNavigationTool::AddItem(const FNavigationToolItemPtr& InItem)
+void FNavigationTool::AddItem(const FNavigationToolViewModelPtr& InItem)
 {
 	const FNavigationToolItemId ItemId = InItem->GetItemId();
 
@@ -1167,12 +1192,12 @@ void FNavigationTool::RemoveItem(const FNavigationToolItemId& InItemId)
 	}
 }
 
-void FNavigationTool::ForEachItem(TFunctionRef<void(const FNavigationToolItemPtr&)> InFunc)
+void FNavigationTool::ForEachItem(TFunctionRef<void(const FNavigationToolViewModelPtr&)> InFunc)
 {
 	// iteration scope, allowing for nested for-each
 	{
 		TGuardValue<bool> Guard(bIteratingItemMap, true);
-		for (const TPair<FNavigationToolItemId, FNavigationToolItemPtr>& Pair : ItemMap)
+		for (const TPair<FNavigationToolItemId, FNavigationToolViewModelPtr>& Pair : ItemMap)
 		{
 			InFunc(Pair.Value);
 		}
@@ -1180,7 +1205,7 @@ void FNavigationTool::ForEachItem(TFunctionRef<void(const FNavigationToolItemPtr
 
 	if (!bIteratingItemMap && (!ItemsPendingAdd.IsEmpty() || !ItemsPendingRemove.IsEmpty()))
 	{
-		for (const TPair<FNavigationToolItemId, FNavigationToolItemPtr>& ItemToAdd : ItemsPendingAdd)
+		for (const TPair<FNavigationToolItemId, FNavigationToolViewModelPtr>& ItemToAdd : ItemsPendingAdd)
 		{
 			ItemMap.Add(ItemToAdd);
 		}
@@ -1238,7 +1263,7 @@ void FNavigationTool::OnSequencerSelectionChanged()
 
 	if (!ItemsLastSelected.IsValid())
 	{
-		ItemsLastSelected = MakeShared<TArray<FNavigationToolItemWeakPtr>>();
+		ItemsLastSelected = MakeShared<TArray<FNavigationToolViewModelWeakPtr>>();
 	}
 
 	ItemsLastSelected->Reserve(ItemsLastSelected->Num() + SequencerSelection->Outliner.Num());
@@ -1249,12 +1274,12 @@ void FNavigationTool::OnSequencerSelectionChanged()
 	}
 }
 
-TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
+TArray<FNavigationToolViewModelPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
 {
-	TArray<FNavigationToolItemPtr> OutItems;
+	TArray<FNavigationToolViewModelPtr> OutItems;
 	if (InObject)
 	{
-		for (const FNavigationToolItemPtr& Item : RootItem->GetDescendants())
+		for (const FNavigationToolViewModelPtr& Item : RootItem->GetDescendantsOfType<INavigationToolItem>())
 		{
 			if (Item->GetItemObject() == InObject)
 			{
@@ -1265,19 +1290,16 @@ TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UO
 	return OutItems;
 }
 
-TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromObjectGuid(const FGuid& InObjectGuid) const
+TArray<FNavigationToolViewModelPtr> FNavigationTool::FindItemsFromObjectGuid(const FGuid& InObjectGuid) const
 {
-	TArray<FNavigationToolItemPtr> OutItems;
+	TArray<FNavigationToolViewModelPtr> OutItems;
 	if (InObjectGuid.IsValid())
 	{
-		for (const FNavigationToolItemPtr& Item : RootItem->GetDescendants())
+		for (const TViewModelPtr<FNavigationToolBinding>& BindingItem : RootItem->GetDescendantsOfType<FNavigationToolBinding>())
 		{
-			if (const FNavigationToolBinding* const BindingItem = Item->CastTo<FNavigationToolBinding>())
+			if (BindingItem->GetBinding().GetObjectGuid() == InObjectGuid)
 			{
-				if (BindingItem->GetBinding().GetObjectGuid() == InObjectGuid)
-				{
-					OutItems.Add(Item);
-				}
+				OutItems.Add(BindingItem);
 			}
 		}
 	}

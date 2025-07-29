@@ -19,17 +19,21 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolActor)
+
 FNavigationToolActor::FNavigationToolActor(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 	, const FMovieSceneBinding& InBinding)
-	: Super(InTool, InParentItem, InParentSequenceItem, InBinding)
+	: FNavigationToolBinding(InTool, InParentItem, InParentSequenceItem, InBinding)
 {
 }
 
-void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolActor::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	Super::FindChildren(OutChildren, bInRecursive);
+	FNavigationToolBinding::FindChildren(OutWeakChildren, bInRecursive);
 
 	const AActor* const ThisActor = GetActor();
 	if (!ThisActor)
@@ -37,7 +41,7 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 		return;
 	}
 
-	const TSharedPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin();
+	const TViewModelPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin();
 	if (!ParentSequenceItem.IsValid())
 	{
 		return;
@@ -61,9 +65,16 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 		return;
 	}
 
-	const TSharedRef<FNavigationToolActor> SharedThisRef = SharedThis(this);
+	const TSharedPtr<FNavigationToolProvider> Provider = GetProvider();
+	if (!Provider.IsValid())
+	{
+		return;
+	}
 
+	const TSharedRef<FNavigationToolProvider> ProviderRef = Provider.ToSharedRef();
+	const FNavigationToolViewModelPtr ParentItem = AsItemViewModel();
 	const TArray<FMovieSceneBinding> Bindings = ParentSequenceItem->GetSortedBindings();
+
 	for (const FMovieSceneBinding& CurrentBinding : Bindings)
 	{
 		const FGuid& CurrentBindingGuid = CurrentBinding.GetObjectGuid();
@@ -72,16 +83,16 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 		{
 			const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, CurrentBindingGuid);
 			const TWeakObjectPtr<> CurrentBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
-
 			const UActorComponent* const CurrentBoundActorComponent = Cast<UActorComponent>(CurrentBoundObject);
+
 			if (CurrentBoundActorComponent && CurrentBoundActorComponent->GetOwner() == ThisActor)
 			{
-				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(GetProvider()
-					, SharedThisRef, ParentSequenceItem, CurrentBinding);
-				OutChildren.Add(NewItem);
+				const FNavigationToolViewModelPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(ProviderRef
+					, ParentItem, ParentSequenceItem, CurrentBinding);
+				OutWeakChildren.Add(NewItem);
 				if (bInRecursive)
 				{
-					NewItem->FindChildren(OutChildren, bInRecursive);
+					NewItem->FindChildren(OutWeakChildren, bInRecursive);
 				}
 			}
 		}
@@ -115,7 +126,7 @@ TArray<FName> FNavigationToolActor::GetTags() const
 	{
 		return UnderlyingActor->Tags;
 	}
-	return Super::GetTags();
+	return FNavigationToolBinding::GetTags();
 }
 
 bool FNavigationToolActor::GetVisibility() const
@@ -137,28 +148,28 @@ void FNavigationToolActor::OnVisibilityChanged(const bool bInNewVisibility)
 
 bool FNavigationToolActor::CanRename() const
 {
-	return Super::CanRename() && GetActor() != nullptr;
+	return FNavigationToolBinding::CanRename() && !GetActor();
 }
 
-bool FNavigationToolActor::Rename(const FString& InName)
+void FNavigationToolActor::Rename(const FText& InNewName)
 {
 	AActor* const UnderlyingActor = GetActor();
-	const bool bIsActorLabelEditable = UnderlyingActor && UnderlyingActor->IsActorLabelEditable();
-
-	bool bRenamed = false;
-	
-	if (bIsActorLabelEditable && !InName.Equals(UnderlyingActor->GetActorLabel(), ESearchCase::CaseSensitive))
+	if (!UnderlyingActor || !UnderlyingActor->IsActorLabelEditable())
 	{
-		const FScopedTransaction Transaction(LOCTEXT("NavigationToolRenameActor", "Rename Actor"));
-
-		FActorLabelUtilities::RenameExistingActor(UnderlyingActor, InName);
-
-		Super::Rename(InName);
-
-		bRenamed = true;
+		return;
 	}
 
-	return bRenamed;
+	const FString NewNameString = InNewName.ToString();
+	if (NewNameString.Equals(UnderlyingActor->GetActorLabel(), ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("NavigationToolRenameActor", "Rename Actor"));
+
+	FActorLabelUtilities::RenameExistingActor(UnderlyingActor, NewNameString);
+
+	FNavigationToolBinding::Rename(InNewName);
 }
 
 AActor* FNavigationToolActor::GetActor() const

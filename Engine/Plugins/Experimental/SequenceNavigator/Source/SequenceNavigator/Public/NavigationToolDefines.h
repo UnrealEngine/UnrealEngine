@@ -3,20 +3,25 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "MVVM/ViewModelPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
 class INavigationToolItem;
 
-using FNavigationToolItemRef = TSharedRef<INavigationToolItem>;
-using FNavigationToolItemPtr = TSharedPtr<INavigationToolItem>;
-using FNavigationToolItemWeakPtr = TWeakPtr<INavigationToolItem>;
+using FNavigationToolViewModelPtr = Sequencer::TViewModelPtr<INavigationToolItem>;
+using FNavigationToolViewModelWeakPtr = Sequencer::TWeakViewModelPtr<INavigationToolItem>;
 
-SEQUENCENAVIGATOR_API FName GetToolBarMenuName();
-SEQUENCENAVIGATOR_API FName GetItemContextMenuName();
+using FNavigationToolSharedPtr = TSharedPtr<Sequencer::TViewModelPtr<INavigationToolItem>::ViewModelType>;
+using FNavigationToolSharedRef = TSharedRef<Sequencer::TViewModelPtr<INavigationToolItem>::ViewModelType>;
+
+UE_API FName GetToolBarMenuName();
+UE_API FName GetItemContextMenuName();
 
 } // namespace UE::SequenceNavigator
 
@@ -65,3 +70,5 @@ enum class ENavigationToolDragDropActionType : uint8
 	Move,
 	Copy,
 };
+
+#undef UE_API

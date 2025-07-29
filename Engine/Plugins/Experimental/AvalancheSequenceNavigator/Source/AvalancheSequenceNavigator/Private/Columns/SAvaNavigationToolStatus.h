@@ -22,7 +22,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget
 		, const TSharedRef<ISequencer>& InSequencer);
@@ -36,7 +36,7 @@ private:
 
 	TOptional<float> GetProgressPercent() const;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 	TWeakPtr<INavigationToolView> WeakView;
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 	TWeakPtr<ISequencer> WeakSequencer;

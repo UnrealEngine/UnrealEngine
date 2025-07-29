@@ -20,16 +20,16 @@ public:
 	virtual ~SNavigationToolEndFrameOffset() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
+	//~ Begin SNavigationToolTime
 	virtual double GetFrameTimeValue() const override;
-
 	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType) override;
-
 	virtual FText GetTransactionText() const override;
+	//~ End SNavigationToolTime
 };
 
 } // namespace UE::SequenceNavigator

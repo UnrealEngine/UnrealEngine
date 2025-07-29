@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "INavigationToolItemAction.h"
 #include "Items/NavigationToolItemParameters.h"
-#include "NavigationToolItemAction.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
 
@@ -16,12 +16,15 @@ class FNavigationTool;
  * Item action responsible for adding an item to the tree under a given optional parent.
  * If Parent is null, it is added as a Top Level Item.
  */
-class FNavigationToolAddItem : public INavigationToolAction
+class FNavigationToolAddItem
+		: public INavigationToolItemAction
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolAddItem, INavigationToolAction);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolAddItem
+		, INavigationToolItemAction)
 
 	UE_API FNavigationToolAddItem(const FNavigationToolAddItemParams& InAddItemParams);
+	virtual ~FNavigationToolAddItem() = default;
 
 	//~ Begin INavigationToolAction
 	UE_API virtual bool ShouldTransact() const override;

@@ -8,7 +8,11 @@
 namespace UE::SequenceNavigator
 {
 
-FNavigationToolItemProxy::FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolItemProxy)
+
+FNavigationToolItemProxy::FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem)
 	: FNavigationToolItem(InTool, InParentItem)
 {
 	WeakParent = InParentItem;
@@ -17,26 +21,26 @@ FNavigationToolItemProxy::FNavigationToolItemProxy(INavigationTool& InTool, cons
 bool FNavigationToolItemProxy::IsItemValid() const
 {
 	return FNavigationToolItem::IsItemValid()
-		&& WeakParent.IsValid()
+		&& WeakParent.Pin().IsValid()
 		&& Tool.FindItem(WeakParent.Pin()->GetItemId()).IsValid();
 }
 
-void FNavigationToolItemProxy::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bRecursive)
+void FNavigationToolItemProxy::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	const FNavigationToolItemPtr Parent = GetParent();
+	const FNavigationToolViewModelPtr Parent = GetParent();
 	if (!Parent.IsValid() || !Parent->IsAllowedInTool())
 	{
 		return;
 	}
-	
-	Super::FindChildren(OutChildren, bRecursive);
-	
-	GetProxiedItems(Parent.ToSharedRef(), OutChildren, bRecursive);
+
+	FNavigationToolItem::FindChildren(OutWeakChildren, bInRecursive);
+
+	GetProxiedItems(Parent, OutWeakChildren, bInRecursive);
 }
 
-void FNavigationToolItemProxy::SetParent(FNavigationToolItemPtr InParent)
+void FNavigationToolItemProxy::SetParent(FNavigationToolViewModelPtr InParent)
 {
-	Super::SetParent(InParent);
+	FNavigationToolItem::SetParent(InParent);
 
 	// Recalculate our item Id because we rely on what our parent is for our Id
 	RecalculateItemId();
@@ -45,7 +49,7 @@ void FNavigationToolItemProxy::SetParent(FNavigationToolItemPtr InParent)
 ENavigationToolItemViewMode FNavigationToolItemProxy::GetSupportedViewModes(const INavigationToolView& InToolView) const
 {
 	// Hide proxies if it has no children
-	if (Children.IsEmpty())
+	if (WeakChildren.IsEmpty())
 	{
 		return ENavigationToolItemViewMode::None;
 	}
@@ -59,9 +63,10 @@ bool FNavigationToolItemProxy::CanAutoExpand() const
 
 FNavigationToolItemId FNavigationToolItemProxy::CalculateItemId() const
 {
-	if (WeakParent.IsValid())
+	if (const FNavigationToolViewModelPtr Parent = WeakParent.Pin())
 	{
-		return FNavigationToolItemId(WeakParent.Pin(), *this);	
+		const FNavigationToolViewModelPtr ViewModel = AsItemViewModelConst();
+		return FNavigationToolItemId(Parent, ViewModel);	
 	}
 	return FNavigationToolItemId();
 }

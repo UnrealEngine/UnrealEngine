@@ -12,8 +12,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolOutTime::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -21,17 +23,7 @@ void SNavigationToolOutTime::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	if (!InItem->IsA<IOutTimeExtension>())
-	{
-		return;
-	}
-
 	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
-}
-
-IOutTimeExtension* SNavigationToolOutTime::GetOutTimeExtension() const
-{
-	return WeakItem.IsValid() ? WeakItem.Pin()->CastTo<IOutTimeExtension>() : nullptr;
 }
 
 FName SNavigationToolOutTime::GetStyleName() const
@@ -41,17 +33,17 @@ FName SNavigationToolOutTime::GetStyleName() const
 
 double SNavigationToolOutTime::GetFrameTimeValue() const
 {
-	if (const IOutTimeExtension* const OutTimeExtension = GetOutTimeExtension())
+	if (const TViewModelPtr<IOutTimeExtension> Item = WeakItem.ImplicitPin())
 	{
-		return OutTimeExtension->GetOutTime().Value;
+		return Item->GetOutTime().Value;
 	}
-	return 0;
+	return 0.;
 }
 
 void SNavigationToolOutTime::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
-	IOutTimeExtension* const OutTimeExtension = GetOutTimeExtension();
-	if (!OutTimeExtension)
+	const TViewModelPtr<IOutTimeExtension> Item = WeakItem.ImplicitPin();
+	if (!Item.IsValid())
 	{
 		return;
 	}
@@ -59,7 +51,7 @@ void SNavigationToolOutTime::OnFrameTimeValueCommitted(const double InNewValue, 
 	const bool bShouldTransact = !UndoTransaction.IsValid() && (InCommitType == ETextCommit::OnEnter);
 	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
-	return OutTimeExtension->SetOutTime(static_cast<int32>(InNewValue));
+	return Item->SetOutTime(static_cast<int32>(InNewValue));
 }
 
 FText SNavigationToolOutTime::GetTransactionText() const

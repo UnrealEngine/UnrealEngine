@@ -9,7 +9,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Unbound::FNavigationToolFilter_Unbound(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FNavigationToolFilter(InFilterInterface, MoveTemp(InCategory))
@@ -41,9 +41,9 @@ FString FNavigationToolFilter_Unbound::GetName() const
 	return StaticName();
 }
 
-bool FNavigationToolFilter_Unbound::PassesFilter(FNavigationToolFilterType InItem) const
+bool FNavigationToolFilter_Unbound::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
-	FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>();
+	const TViewModelPtr<FNavigationToolBinding> BindingItem = InItem.ImplicitCast();
 	if (!BindingItem)
 	{
 		return false;

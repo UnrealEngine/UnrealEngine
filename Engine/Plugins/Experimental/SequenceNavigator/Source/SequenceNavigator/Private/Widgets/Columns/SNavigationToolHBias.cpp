@@ -14,20 +14,16 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolHBias::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	WeakItem = InItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
-
-	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !SequenceItem->GetSubSection())
-	{
-		return;
-	}
 
 	ChildSlot
 		[
@@ -44,13 +40,11 @@ void SNavigationToolHBias::Construct(const FArguments& InArgs
 
 int32 SNavigationToolHBias::GetValue() const
 {
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!SubSection)
+	if (const UMovieSceneSubSection* const SubSection = ItemUtils::GetSequenceItemSubSection(WeakItem.Pin()))
 	{
-		return 0;
+		return SubSection->Parameters.HierarchicalBias;
 	}
-
-	return SubSection->Parameters.HierarchicalBias;
+	return 0;
 }
 
 void SNavigationToolHBias::OnValueChanged(const int32 InNewValue)
@@ -60,7 +54,9 @@ void SNavigationToolHBias::OnValueChanged(const int32 InNewValue)
 
 void SNavigationToolHBias::OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
 {
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
+	using namespace ItemUtils;
+
+	UMovieSceneSubSection* const SubSection = GetSequenceItemSubSection(WeakItem.Pin());
 	if (!SubSection)
 	{
 		return;

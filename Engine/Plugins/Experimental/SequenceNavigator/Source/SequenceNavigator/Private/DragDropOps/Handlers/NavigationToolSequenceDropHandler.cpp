@@ -10,12 +10,16 @@
 namespace UE::SequenceNavigator
 {
 
-bool FNavigationToolSequenceDropHandler::IsDraggedItemSupported(const TSharedPtr<INavigationToolItem>& InDraggedItem) const
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolSequenceDropHandler)
+
+bool FNavigationToolSequenceDropHandler::IsDraggedItemSupported(const FNavigationToolViewModelPtr& InDraggedItem) const
 {
-	return InDraggedItem->IsA<FNavigationToolSequence>();
+	return InDraggedItem.AsModel()->IsA<FNavigationToolSequence>();
 }
 
-TOptional<EItemDropZone> FNavigationToolSequenceDropHandler::CanDrop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const
+TOptional<EItemDropZone> FNavigationToolSequenceDropHandler::CanDrop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) const
 {
 	/*switch (ActionType)
 	{
@@ -34,7 +38,7 @@ TOptional<EItemDropZone> FNavigationToolSequenceDropHandler::CanDrop(EItemDropZo
 	return TOptional<EItemDropZone>();
 }
 
-bool FNavigationToolSequenceDropHandler::Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+bool FNavigationToolSequenceDropHandler::Drop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem)
 {
 	// Disabling drag and drop for now
 	switch (ActionType)
@@ -54,7 +58,7 @@ bool FNavigationToolSequenceDropHandler::Drop(EItemDropZone InDropZone, const FN
 	return false;
 }
 
-void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem)
 {
 	// Can't access this mouse event at this point, so use the Slate Application to check modifiers.
 	/*const FAttachmentTransformRules& TransformRules = InTargetItem->GetOwnerTool()->GetProvider().GetTransformRule(!FSlateApplication::Get().GetModifierKeys().IsShiftDown());
@@ -66,10 +70,10 @@ void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, con
 	Params.AttachmentTransformRules = TransformRules;
 	Params.SelectionFlags           = ENavigationToolItemSelectionFlags::AppendToCurrentSelection;
 
-	const TSet<FNavigationToolItemPtr> DraggedItemSet(Items);
+	const TSet<FNavigationToolViewModelPtr> DraggedItemSet(Items);
 
 	// Remove all Items whose Parent is in the Item Set 
-	Items.RemoveAll([&DraggedItemSet](const FNavigationToolItemPtr& InItem)
+	Items.RemoveAll([&DraggedItemSet](const FNavigationToolViewModelPtr& InItem)
 		{
 			return !InItem.IsValid() || !InItem->GetParent().IsValid() || DraggedItemSet.Contains(InItem->GetParent());
 		});
@@ -82,7 +86,7 @@ void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, con
 
 	const TSharedRef<FNavigationTool> Tool = StaticCastSharedRef<FNavigationTool>(InTargetItem->GetOwnerTool());
 
-	for (const FNavigationToolItemPtr& Item : Items)
+	for (const FNavigationToolViewModelPtr& Item : Items)
 	{
 		Params.Item = Item;
 		Tool->EnqueueItemAction<FNavigationToolAddItem>(Params);

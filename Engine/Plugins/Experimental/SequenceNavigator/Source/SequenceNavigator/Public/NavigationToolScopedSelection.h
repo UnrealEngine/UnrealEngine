@@ -6,6 +6,8 @@
 #include "Containers/Set.h"
 #include "MovieSceneSequence.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class ISequencer;
 class UMovieSceneSection;
 class UMovieSceneTrack;
@@ -31,20 +33,20 @@ public:
 
 	~FNavigationToolScopedSelection();
 
-	SEQUENCENAVIGATOR_API void Select(const FGuid& InObjectGuid);
-	SEQUENCENAVIGATOR_API void Select(UMovieSceneSection* const InSection);
-	SEQUENCENAVIGATOR_API void Select(UMovieSceneTrack* const InTrack);
-	SEQUENCENAVIGATOR_API void Select(UMovieSceneSequence* const InSequence
+	UE_API void Select(const FGuid& InObjectGuid);
+	UE_API void Select(UMovieSceneSection* const InSection);
+	UE_API void Select(UMovieSceneTrack* const InTrack);
+	UE_API void Select(UMovieSceneSequence* const InSequence
 		, const int32 InMarkedFrameIndex);
 
-	SEQUENCENAVIGATOR_API bool IsSelected(const UObject* const InObject) const;
-	SEQUENCENAVIGATOR_API bool IsSelected(const FGuid& InObjectGuid) const;
-	SEQUENCENAVIGATOR_API bool IsSelected(UMovieSceneSection* const InSection) const;
-	SEQUENCENAVIGATOR_API bool IsSelected(UMovieSceneTrack* const InTrack) const;
-	SEQUENCENAVIGATOR_API bool IsSelected(UMovieSceneSequence* const InSequence
+	UE_API bool IsSelected(const UObject* const InObject) const;
+	UE_API bool IsSelected(const FGuid& InObjectGuid) const;
+	UE_API bool IsSelected(UMovieSceneSection* const InSection) const;
+	UE_API bool IsSelected(UMovieSceneTrack* const InTrack) const;
+	UE_API bool IsSelected(UMovieSceneSequence* const InSequence
 		, const int32 InMarkedFrameIndex) const;
 
-	SEQUENCENAVIGATOR_API ISequencer& GetSequencer() const;
+	UE_API ISequencer& GetSequencer() const;
 
 private:
 	void SyncSelections();
@@ -63,3 +65,5 @@ private:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

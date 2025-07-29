@@ -285,9 +285,9 @@ TSharedRef<SWidget> SNavigationToolCustomTextFilterDialog::ConstructButtonRow()
 	return ButtonBox;
 }
 
-FReply SNavigationToolCustomTextFilterDialog::OnColorBlockMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolCustomTextFilterDialog::OnColorBlockMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		const FOnLinearColorValueChanged ColorValueChangedDelegate = FOnLinearColorValueChanged::CreateLambda([this](const FLinearColor& InNewColor)
 			{

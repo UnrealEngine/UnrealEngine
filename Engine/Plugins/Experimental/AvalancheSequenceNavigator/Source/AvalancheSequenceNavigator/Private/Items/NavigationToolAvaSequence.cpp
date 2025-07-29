@@ -19,8 +19,10 @@ namespace UE::SequenceNavigator
 
 using namespace UE::Sequencer;
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolAvaSequence)
+
 FNavigationToolAvaSequence::FNavigationToolAvaSequence(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, UAvaSequence* const InAvaSequence)
 	: FNavigationToolSequence(InTool
 	, InParentItem
@@ -32,13 +34,13 @@ FNavigationToolAvaSequence::FNavigationToolAvaSequence(INavigationTool& InTool
 
 bool FNavigationToolAvaSequence::AddChild(const FNavigationToolAddItemParams& InAddItemParams)
 {
-	if (!CanAddChild(InAddItemParams.Item))
+	const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItemToAdd = InAddItemParams.WeakItem.ImplicitPin();
+	if (!AvaSequenceItemToAdd.IsValid())
 	{
 		return false;
 	}
 
-	const FNavigationToolAvaSequence* const AvaSequenceItemToAdd = InAddItemParams.Item->CastTo<FNavigationToolAvaSequence>();
-	if (!AvaSequenceItemToAdd)
+	if (!CanAddChild(AvaSequenceItemToAdd))
 	{
 		return false;
 	}
@@ -95,13 +97,19 @@ bool FNavigationToolAvaSequence::AddChild(const FNavigationToolAddItemParams& In
 
 bool FNavigationToolAvaSequence::RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams)
 {
-	// Check that we're removing a child item that is directly under us, and not a grandchild
-	if (!InRemoveItemParams.Item.IsValid() || !Children.Contains(InRemoveItemParams.Item))
+	const FNavigationToolViewModelPtr ItemToRemove = InRemoveItemParams.WeakItem.Pin();
+	if (!ItemToRemove.IsValid())
 	{
 		return false;
 	}
 
-	if (const FNavigationToolAvaSequence* const AvaSequenceItemToRemove = InRemoveItemParams.Item->CastTo<FNavigationToolAvaSequence>())
+	// Check that we're removing a child item that is directly under us, and not a grandchild
+	if (!WeakChildren.Contains(InRemoveItemParams.WeakItem))
+	{
+		return false;
+	}
+
+	if (const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItemToRemove = ItemToRemove.ImplicitCast())
 	{
 		if (UAvaSequence* const AvaSequenceToRemove = AvaSequenceItemToRemove->GetAvaSequence())
 		{
@@ -113,12 +121,12 @@ bool FNavigationToolAvaSequence::RemoveChild(const FNavigationToolRemoveItemPara
 		}
 	}
 
-	return RemoveChildChecked(InRemoveItemParams.Item);
+	return RemoveChildChecked(ItemToRemove);
 }
 
-void FNavigationToolAvaSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bRecursive)
+void FNavigationToolAvaSequence::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	FNavigationToolSequence::FindChildren(OutChildren, bRecursive);
+	FNavigationToolSequence::FindChildren(OutWeakChildren, bInRecursive);
 
 	UAvaSequence* const AvaSequence = GetAvaSequence();
 	if (!AvaSequence)
@@ -148,16 +156,17 @@ void FNavigationToolAvaSequence::FindChildren(TArray<FNavigationToolItemPtr>& Ou
 			return InA->GetDisplayName().CompareTo(InB->GetDisplayName()) > 0;
 		});
 
-	const TSharedRef<FNavigationToolAvaSequence> SharedThisRef = SharedThis(this);
+	const TSharedRef<FNavigationToolProvider> ProviderRef = Provider.ToSharedRef();
+	const FNavigationToolViewModelPtr ParentItem = AsItemViewModel();
 
 	for (const TWeakObjectPtr<UAvaSequence>& SequenceWeak : ChildSequences)
 	{
-		const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolAvaSequence>(Provider
-			, SharedThisRef, SequenceWeak.Get());
-		OutChildren.Add(NewItem);
-		if (bRecursive)
+		const FNavigationToolViewModelPtr NewItem = Tool.FindOrAdd<FNavigationToolAvaSequence>(ProviderRef
+			, ParentItem, SequenceWeak.Get());
+		OutWeakChildren.Add(NewItem);
+		if (bInRecursive)
 		{
-			NewItem->FindChildren(OutChildren, bRecursive);
+			NewItem->FindChildren(OutWeakChildren, bInRecursive);
 		}
 	}
 }
@@ -172,29 +181,27 @@ bool FNavigationToolAvaSequence::CanRename() const
 	return GetAvaSequence() != nullptr;
 }
 
-bool FNavigationToolAvaSequence::Rename(const FString& InName)
+void FNavigationToolAvaSequence::Rename(const FText& InNewName)
 {
 	UAvaSequence* const UnderlyingSequence = GetAvaSequence();
 	if (!UnderlyingSequence)
 	{
-		return false;
+		return;
 	}
 
-	bool bRenamed = false;
+	const FString NewNameString = InNewName.ToString();
 
-	if (!InName.Equals(UnderlyingSequence->GetLabel().ToString(), ESearchCase::CaseSensitive))
+	if (NewNameString.Equals(UnderlyingSequence->GetLabel().ToString(), ESearchCase::CaseSensitive))
 	{
-		const FScopedTransaction Transaction(LOCTEXT("AvaSequenceRename", "Rename Sequence"));
-
-		UnderlyingSequence->Modify();
-		UnderlyingSequence->SetLabel(FName(InName));
-
-		Tool.NotifyToolItemRenamed(SharedThis(this));
-
-		bRenamed = true;
+		return;
 	}
 
-	return bRenamed;
+	const FScopedTransaction Transaction(LOCTEXT("AvaSequenceRename", "Rename Sequence"));
+
+	UnderlyingSequence->Modify();
+	UnderlyingSequence->SetLabel(FName(NewNameString));
+
+	Tool.NotifyToolItemRenamed(SharedThis(this));
 }
 
 bool FNavigationToolAvaSequence::CanDelete() const
@@ -265,7 +272,7 @@ FSlateColor FNavigationToolAvaSequence::GetIconColor() const
 
 void FNavigationToolAvaSequence::OnSelect()
 {
-	Super::OnSelect();
+	FNavigationToolSequence::OnSelect();
 }
 
 void FNavigationToolAvaSequence::OnDoubleClick()

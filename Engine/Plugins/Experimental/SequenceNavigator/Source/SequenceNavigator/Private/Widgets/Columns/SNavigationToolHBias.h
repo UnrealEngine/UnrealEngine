@@ -10,6 +10,7 @@
 namespace UE::SequenceNavigator
 {
 
+class FNavigationToolSequence;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
@@ -22,11 +23,11 @@ public:
 	virtual ~SNavigationToolHBias() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
 	int32 GetValue() const;
 	void OnValueChanged(const int32 InNewValue);
 	void OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType);
@@ -35,7 +36,7 @@ private:
 
 	FText GetTransactionText() const;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

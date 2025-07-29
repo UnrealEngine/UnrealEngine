@@ -1,14 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolFilterTextExpression_Name.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterTextExpression_Name"
 
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilterTextExpression_Name::FNavigationToolFilterTextExpression_Name(INavigationToolFilterBar& InFilterInterface)
 	: FNavigationToolFilterTextExpressionContext(InFilterInterface)
@@ -40,7 +40,7 @@ bool FNavigationToolFilterTextExpression_Name::TestComplexExpression(const FName
 		return true;
 	}
 
-	if (const TSharedPtr<INavigationToolItem> FilterItem = WeakFilterItem.Pin())
+	if (const FNavigationToolViewModelPtr FilterItem = WeakFilterItem.Pin())
 	{
 		const FString Label = FilterItem->GetDisplayName().ToString();
 		const bool bPassed = TextFilterUtils::TestComplexExpression(Label, InValue, InComparisonOperation, InTextComparisonMode);

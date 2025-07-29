@@ -13,57 +13,11 @@
 namespace UE::SequenceNavigator
 {
 
-EItemRevisionControlState GetRevisionControlState(const FNavigationToolItemPtr& InItem)
-{
-	if (!InItem.IsValid())
-	{
-		return EItemRevisionControlState::None;
-	}
-
-	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlItem)
-	{
-		return EItemRevisionControlState::None;
-	}
-
-	return RevisionControlItem->GetRevisionControlState();
-}
-
-const FSlateBrush* GetRevisionControlStatusIcon(const FNavigationToolItemPtr& InItem)
-{
-	if (!InItem.IsValid())
-	{
-		return nullptr;
-	}
-
-	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlItem)
-	{
-		return nullptr;
-	}
-
-	return RevisionControlItem->GetRevisionControlStatusIcon();
-}
-
-FText GetRevisionControlStatusText(const FNavigationToolItemPtr& InItem)
-{
-	if (!InItem.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlItem)
-	{
-		return FText::GetEmpty();
-	}
-
-	return RevisionControlItem->GetRevisionControlStatusText();
-}
+using namespace Sequencer;
 
 void SNavigationToolRevisionControl::Construct(const FArguments& InArgs
 	, const TSharedRef<FNavigationToolRevisionControlColumn>& InColumn
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -81,7 +35,13 @@ void SNavigationToolRevisionControl::Construct(const FArguments& InArgs
 
 FSlateColor SNavigationToolRevisionControl::GetForegroundColor() const
 {
-	switch (GetRevisionControlState(WeakItem.Pin()))
+	const TViewModelPtr<IRevisionControlExtension> Item = WeakItem.ImplicitPin();
+	if (!Item.IsValid())
+	{
+		return FStyleColors::Transparent;
+	}
+
+	switch (Item->GetRevisionControlState())
 	{
 	case EItemRevisionControlState::None:
 		return FStyleColors::Transparent;
@@ -90,17 +50,26 @@ FSlateColor SNavigationToolRevisionControl::GetForegroundColor() const
 	case EItemRevisionControlState::SourceControlled:
 		return FStyleColors::Foreground;
 	}
+
 	return FStyleColors::Transparent;
 }
 
 const FSlateBrush* SNavigationToolRevisionControl::GetBrush() const
 {
-	return GetRevisionControlStatusIcon(WeakItem.Pin());
+	if (const TViewModelPtr<IRevisionControlExtension> Item = WeakItem.ImplicitPin())
+	{
+		return Item->GetRevisionControlStatusIcon();
+	}
+	return nullptr;
 }
 
 FText SNavigationToolRevisionControl::GetToolTipText() const
 {
-	return GetRevisionControlStatusText(WeakItem.Pin());
+	if (const TViewModelPtr<IRevisionControlExtension> RevisionControlItem = WeakItem.ImplicitPin())
+	{
+		return RevisionControlItem->GetRevisionControlStatusText();
+	}
+	return FText::GetEmpty();
 }
 
 } // namespace UE::SequenceNavigator

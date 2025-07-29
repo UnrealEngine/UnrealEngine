@@ -9,86 +9,99 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolRemoveItem)
+
 FNavigationToolRemoveItem::FNavigationToolRemoveItem(const FNavigationToolRemoveItemParams& InRemoveItemParams)
 	: RemoveParams(InRemoveItemParams)
 {
-	if (RemoveParams.Item.IsValid())
+	if (const FNavigationToolViewModelPtr Item = RemoveParams.WeakItem.Pin())
 	{
-		RemoveParams.Item->AddFlags(ENavigationToolItemFlags::PendingRemoval);
+		Item->AddFlags(ENavigationToolItemFlags::PendingRemoval);
 	}
 }
 
 void FNavigationToolRemoveItem::Execute(FNavigationTool& InTool)
 {
-	if (RemoveParams.Item.IsValid())
+	using namespace Sequencer;
+
+	const FNavigationToolViewModelPtr Item = RemoveParams.WeakItem.Pin();
+	if (!Item.IsValid())
 	{
-		FNavigationToolItemFlagGuard Guard(RemoveParams.Item, ENavigationToolItemFlags::IgnorePendingKill);
+		return;
+	}
 
-		//Copy the Array since we may modify it below on Add/Remove Child
-		TArray<FNavigationToolItemPtr> Children = RemoveParams.Item->GetChildren();
+	const FNavigationToolItemFlagGuard Guard(Item, ENavigationToolItemFlags::IgnorePendingKill);
 
-		FNavigationToolItemPtr Parent       = RemoveParams.Item->GetParent();
-		FNavigationToolItemPtr RelativeItem = RemoveParams.Item;
+	// Copy the array since we may modify it below on add/remove child
+	TArray<FNavigationToolViewModelWeakPtr> WeakChildren = Item->GetChildren();
 
-		//Search the lowest parent that is not pending removal
-		while (Parent.IsValid() && Parent->HasAnyFlags(ENavigationToolItemFlags::PendingRemoval))
+	FNavigationToolViewModelPtr Parent = Item->GetParent();
+	FNavigationToolViewModelPtr RelativeItem = Item;
+
+	// Search the lowest parent that is not pending removal
+	while (Parent.IsValid() && Parent->HasAnyFlags(ENavigationToolItemFlags::PendingRemoval))
+	{
+		RelativeItem = Parent;
+		Parent = Parent->GetParent();
+	}
+
+	// Reparent the item's children to the valid parent found above
+	if (Parent.IsValid())
+	{
+		FNavigationToolAddItemParams ReparentParams;
+		ReparentParams.WeakRelativeItem = RelativeItem;
+		ReparentParams.RelativeDropZone = EItemDropZone::BelowItem;
+		ReparentParams.Flags = ENavigationToolAddItemFlags::Select;
+
+		TArray<FNavigationToolViewModelWeakPtr> ItemsToReparent;
+
+		ItemsToReparent.Append(WeakChildren);
+		while (ItemsToReparent.Num() > 0)
 		{
-			RelativeItem = Parent;
-			Parent       = Parent->GetParent();
-		}
+			ItemsToReparent.Pop();
+			ReparentParams.WeakItem = ItemsToReparent.Pop();
 
-		//Reparent the Item's Children to the Valid Parent found above
-		if (Parent.IsValid())
-		{
-			FNavigationToolAddItemParams ReparentParams;
-			ReparentParams.RelativeItem             = RelativeItem;
-			ReparentParams.RelativeDropZone         = EItemDropZone::BelowItem;
-			ReparentParams.Flags                    = ENavigationToolAddItemFlags::Select;
-
-			TArray<FNavigationToolItemPtr> ItemsToReparent;
-
-			ItemsToReparent.Append(Children);
-			while (ItemsToReparent.Num() > 0)
+			// Then parent it to the item's parent.
+			// If we couldn't add the Child, then it means either the child item itself is invalid
+			// or the underlying info (e.g. object) is invalid (e.g. actor pending kill).
+			if (!Parent->AddChild(ReparentParams))
 			{
-				ReparentParams.Item = ItemsToReparent.Pop();
-
-				//Then Parent it to the Item's Parent.
-				//If we couldn't add the Child, then it means either the Child Item itself is invalid
-				//or the underlying info (e.g. object) is invalid (e.g. actor pending kill)
-				if (Parent->AddChild(ReparentParams) == false)
+				// So try reparenting the children of this invalid child (since this invalid child will be removed)
+				if (const FNavigationToolViewModelPtr ChildItem = ReparentParams.WeakItem.Pin())
 				{
-					//so try reparenting the children of this invalid child (since this invalid child will be removed)
-					if (ReparentParams.Item.IsValid())
-					{
-						ItemsToReparent.Append(ReparentParams.Item->GetChildren());
-					}
+					ItemsToReparent.Append(ChildItem->GetChildren());
 				}
 			}
-
-			//In case the Parent is still the same, Remove Child Item, else the Parent is going to be removed anyways
-			if (Parent == RemoveParams.Item->GetParent())
-			{
-				Parent->RemoveChild(RemoveParams.Item);
-			}
 		}
-		else
+
+		// In case the parent is still the same, remove child item, else the parent is going to be removed anyways
+		if (Parent == Item->GetParent())
 		{
-			for (const FNavigationToolItemPtr& Child : Children)
+			Parent->RemoveChild(Item);
+		}
+	}
+	else
+	{
+		for (const FNavigationToolViewModelWeakPtr& WeakChild : WeakChildren)
+		{
+			if (const FNavigationToolViewModelPtr ChildItem = WeakChild.Pin())
 			{
-				RemoveParams.Item->RemoveChild(Child);
+				Item->RemoveChild(ChildItem);
 			}
 		}
-
-		InTool.UnregisterItem(RemoveParams.Item->GetItemId());
-		InTool.SetToolModified();
 	}
+
+	InTool.UnregisterItem(Item->GetItemId());
+	InTool.SetToolModified();
 }
 
-void FNavigationToolRemoveItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bRecursive)
+void FNavigationToolRemoveItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive)
 {
-	if (RemoveParams.Item.IsValid())
+	if (const FNavigationToolViewModelPtr Item = RemoveParams.WeakItem.Pin())
 	{
-		RemoveParams.Item->OnObjectsReplaced(InReplacementMap, bRecursive);
+		Item->OnObjectsReplaced(InReplacementMap, bInRecursive);
 	}
 }
 

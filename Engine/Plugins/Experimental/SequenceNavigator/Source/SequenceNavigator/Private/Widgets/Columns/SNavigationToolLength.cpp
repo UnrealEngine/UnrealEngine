@@ -3,7 +3,6 @@
 #include "SNavigationToolLength.h"
 #include "ISequencer.h"
 #include "Items/NavigationToolItemUtils.h"
-#include "Items/NavigationToolSequence.h"
 #include "NavigationToolView.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Widgets/SNavigationToolTreeRow.h"
@@ -13,8 +12,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolLength::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -22,18 +23,12 @@ void SNavigationToolLength::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !SequenceItem->GetSubSection())
-	{
-		return;
-	}
-
 	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
 }
 
 double SNavigationToolLength::GetFrameTimeValue() const
 {
-	if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin())))
+	if (const UMovieSceneSubSection* const SubSection = ItemUtils::GetSequenceItemSubSection(WeakItem.Pin()))
 	{
 		return SubSection->GetRange().Size<FFrameNumber>().Value;
 	}
@@ -49,7 +44,7 @@ TSharedPtr<INumericTypeInterface<double>> SNavigationToolLength::GetNumericTypeI
 {
 	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
 	{
-		return Sequencer->GetNumericTypeInterface(UE::Sequencer::ENumericIntent::Duration);
+		return Sequencer->GetNumericTypeInterface(ENumericIntent::Duration);
 	}
 	return nullptr;
 }

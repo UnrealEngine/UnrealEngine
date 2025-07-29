@@ -20,16 +20,16 @@ public:
 	virtual ~SNavigationToolLength() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
+	//~ Begin SNavigationToolTime
 	virtual double GetFrameTimeValue() const override;
-
 	virtual FText GetTransactionText() const override;
-
 	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const override;
+	//~ End SNavigationToolTime
 };
 
 } // namespace UE::SequenceNavigator

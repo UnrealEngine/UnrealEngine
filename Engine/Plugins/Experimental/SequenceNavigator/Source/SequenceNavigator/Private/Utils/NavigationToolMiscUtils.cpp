@@ -19,6 +19,8 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 FSourceControlStatePtr FindSourceControlState(UPackage* const InPackage)
 {
 	if (!InPackage)
@@ -118,7 +120,7 @@ void FocusSequence(const INavigationTool& InTool
 	, UMovieSceneSequence& InSequence
 	, const FNavigationToolTrack& InTrackItem)
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
 	FocusSequence(InTool, InSequence);
 
@@ -145,7 +147,7 @@ void FocusSequence(const INavigationTool& InTool
 	, UMovieSceneSequence& InSequence
 	, const FNavigationToolBinding& InBindingItem)
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
 	FocusSequence(InTool, InSequence);
 
@@ -166,7 +168,7 @@ void FocusSequence(const INavigationTool& InTool
 
 void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InObjectId)
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
 	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
 	if (!ViewModel.IsValid())
@@ -214,23 +216,23 @@ void FocusSequence(const INavigationTool& InTool
 	}
 }
 
-void FocusItemInSequencer(const INavigationTool& InTool, const FNavigationToolItemPtr& InItem)
+void FocusItemInSequencer(const INavigationTool& InTool, const FNavigationToolViewModelPtr& InItem)
 {
-	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
+	if (const TViewModelPtr<FNavigationToolSequence> SequenceItem = InItem.ImplicitCast())
 	{
 		if (UMovieSceneSequence* const ParentSequence = SequenceItem->GetSequence())
 		{
 			FocusSequence(InTool, *ParentSequence);
 		}
 	}
-	else if (const FNavigationToolTrack* const TrackItem = InItem->CastTo<FNavigationToolTrack>())
+	else if (const TViewModelPtr<FNavigationToolTrack> TrackItem = InItem.ImplicitCast())
 	{
 		if (UMovieSceneSequence* const Sequence = TrackItem->GetSequence())
 		{
 			FocusSequence(InTool, *Sequence, *TrackItem);
 		}
 	}
-	else if (const FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>())
+	else if (const TViewModelPtr<FNavigationToolBinding> BindingItem = InItem.ImplicitCast())
 	{
 		if (UMovieSceneSequence* const Sequence = BindingItem->GetSequence())
 		{

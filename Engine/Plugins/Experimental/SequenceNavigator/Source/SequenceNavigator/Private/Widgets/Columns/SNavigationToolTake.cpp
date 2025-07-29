@@ -20,11 +20,11 @@ namespace UE::SequenceNavigator
 {
 
 void SNavigationToolTake::Construct(const FArguments& InArgs
-	, const FNavigationToolItemWeakPtr& InWeakItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
-	WeakItem = InWeakItem;
+	WeakItem = InItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
@@ -100,14 +100,14 @@ void SNavigationToolTake::CacheTakes()
 {
 	CachedTakes.Reset();
 
-	const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return;
 	}
 
-	FNavigationToolSequence* const SequenceItem = Item->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem)
+	const Sequencer::TViewModelPtr<FNavigationToolSequence> SequenceItem = Item.ImplicitCast();
+	if (!SequenceItem.IsValid())
 	{
 		return;
 	}
@@ -180,14 +180,14 @@ void SNavigationToolTake::SetActiveTake(const TSharedPtr<FSequenceTakeEntry>& In
 		return;
 	}
 
-	const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return;
 	}
 
-	FNavigationToolSequence* const SequenceItem = Item->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem)
+	const Sequencer::TViewModelPtr<FNavigationToolSequence> SequenceItem = Item.ImplicitCast();
+	if (!SequenceItem.IsValid())
 	{
 		return;
 	}

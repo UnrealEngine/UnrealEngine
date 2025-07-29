@@ -8,8 +8,9 @@
 namespace UE::SequenceNavigator
 {
 
-class IOutTimeExtension;
+class FNavigationToolSequence;
 class INavigationToolView;
+class IOutTimeExtension;
 class SNavigationToolTreeRow;
 
 class SNavigationToolOutTime : public SNavigationToolTime
@@ -21,20 +22,17 @@ public:
 	virtual ~SNavigationToolOutTime() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 protected:
-	IOutTimeExtension* GetOutTimeExtension() const;
-
+	//~ Begin SNavigationToolTime
 	virtual FName GetStyleName() const override;
-
 	virtual double GetFrameTimeValue() const override;
-
 	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType) override;
-
 	virtual FText GetTransactionText() const override;
+	//~ End SNavigationToolTime
 };
 
 } // namespace UE::SequenceNavigator

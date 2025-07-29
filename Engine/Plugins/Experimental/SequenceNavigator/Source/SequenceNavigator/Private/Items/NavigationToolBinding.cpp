@@ -22,13 +22,15 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolBinding)
 
 FNavigationToolBinding::FNavigationToolBinding(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 	, const FMovieSceneBinding& InBinding)
-	: Super(InTool, InParentItem)
+	: FNavigationToolItem(InTool, InParentItem)
 	, WeakParentSequenceItem(InParentSequenceItem)
 	, Binding(InBinding)
 {
@@ -52,11 +54,11 @@ bool FNavigationToolBinding::IsAllowedInTool() const
 	return IsItemValid();
 }
 
-void FNavigationToolBinding::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolBinding::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
 	CacheBoundObject();
 
-	Super::FindChildren(OutChildren, bInRecursive);
+	FNavigationToolItem::FindChildren(OutWeakChildren, bInRecursive);
 }
 
 FText FNavigationToolBinding::GetDisplayName() const
@@ -114,7 +116,7 @@ void FNavigationToolBinding::Select(FNavigationToolScopedSelection& InSelection)
 	
 void FNavigationToolBinding::OnSelect()
 {
-	Super::OnSelect();
+	FNavigationToolItem::OnSelect();
 }
 
 void FNavigationToolBinding::OnDoubleClick()
@@ -156,11 +158,56 @@ bool FNavigationToolBinding::CanRename() const
 	//return WeakBoundObject.IsValid();
 }
 
-bool FNavigationToolBinding::Rename(const FString& InName)
+void FNavigationToolBinding::Rename(const FText& InNewName)
 {
-	Binding.SetName(InName);
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (!Sequence)
+	{
+		return;
+	}
 
-	return false;
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const FGuid ObjectBindingID = Binding.GetObjectGuid();
+	const FString NewNameString = InNewName.ToString();
+
+	const FScopedTransaction Transaction(LOCTEXT("SetTrackName", "Set Track Name"));
+
+	// Modify the movie scene so that it gets marked dirty and renames are saved consistently.
+	MovieScene->Modify();
+
+	// If there is only one binding, set the name of the bound actor
+	const TArrayView<TWeakObjectPtr<>> Objects = Sequencer->FindObjectsInCurrentSequence(ObjectBindingID);
+	if (Objects.Num() == 1)
+	{
+		if (AActor* const Actor = Cast<AActor>(Objects[0].Get()))
+		{
+			Actor->SetActorLabel(NewNameString);
+		}
+	}
+
+	if (FMovieSceneSpawnable* const Spawnable = MovieScene->FindSpawnable(ObjectBindingID))
+	{
+		Spawnable->SetName(NewNameString);
+	}
+	else if (FMovieScenePossessable* const Possessable = MovieScene->FindPossessable(ObjectBindingID))
+	{
+		Possessable->SetName(NewNameString);
+	}
+	else
+	{
+		MovieScene->SetObjectDisplayName(ObjectBindingID, InNewName);
+	}
 }
 /*
 EItemSequenceLockState FNavigationToolBinding::GetLockState() const
@@ -240,6 +287,8 @@ UObject* FNavigationToolBinding::GetCachedBoundObject() const
 
 UObject* FNavigationToolBinding::CacheBoundObject()
 {
+	using namespace ItemUtils;
+
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
 	if (!Sequencer.IsValid())
 	{

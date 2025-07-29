@@ -25,6 +25,7 @@
 #include "LevelSequence.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
+#include "NavigationToolDefines.h"
 #include "NavigationToolSettings.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceNavigationToolProvider"
@@ -128,13 +129,13 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationT
 }
 
 void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
-	, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
-	, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
+	, const UE::SequenceNavigator::FNavigationToolViewModelPtr& InParentItem
+	, TArray<UE::SequenceNavigator::FNavigationToolViewModelWeakPtr>& OutWeakChildren
 	, const bool bInRecursive)
 {
 	using namespace UE::SequenceNavigator;
 
-	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
+	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutWeakChildren, bInRecursive);
 
 	// Only extending root item
 	if (InParentItem->GetItemId() != FNavigationToolItemId::RootId)
@@ -154,14 +155,15 @@ void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavi
 		return;
 	}
 
-	const TSharedRef<FLevelSequenceNavigationToolProvider> Provider = SharedThis(this);
+	const TSharedRef<FLevelSequenceNavigationToolProvider> ProviderRef = SharedThis(this);
 
-	const FNavigationToolItemPtr NewItem = InTool.FindOrAdd<FNavigationToolSequence>(Provider, InParentItem, RootSequence, nullptr, 0);
+	const FNavigationToolViewModelPtr NewItem = InTool.FindOrAdd<FNavigationToolSequence>(ProviderRef
+		, InParentItem, RootSequence, nullptr, 0);
 	const FNavigationToolItemFlagGuard Guard(NewItem, ENavigationToolItemFlags::IgnorePendingKill);
-	OutChildren.Add(NewItem);
+	OutWeakChildren.Add(NewItem);
 	if (bInRecursive)
 	{
-		NewItem->FindChildren(OutChildren, bInRecursive);
+		NewItem->FindChildren(OutWeakChildren, bInRecursive);
 	}
 }
 

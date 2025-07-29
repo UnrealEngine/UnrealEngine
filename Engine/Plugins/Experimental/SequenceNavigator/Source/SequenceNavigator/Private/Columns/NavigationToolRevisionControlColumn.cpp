@@ -13,6 +13,8 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolRevisionControlColumn)
+
 FText FNavigationToolRevisionControlColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("RevisionControl", "Revision Control");
@@ -44,16 +46,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolRevisionControlColumn::ConstructH
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolRevisionControlColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolRevisionControlColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<FNavigationToolSequence>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	return SNew(SNavigationToolRevisionControl, SharedThis(this), InItem, InView, InRow);
+	return SNew(SNavigationToolRevisionControl, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

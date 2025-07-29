@@ -5,8 +5,9 @@
 #include "DragDropOps/NavigationToolItemDragDropOp.h"
 #include "Features/IModularFeature.h"
 #include "ItemProxies/NavigationToolItemProxyRegistry.h"
-#include "NavigationToolItemTypeId.h"
 #include "Providers/NavigationToolProvider.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
@@ -37,7 +38,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnItemDragDropOpInitialized, FNavigationToo
 class FNavigationToolExtender : IModularFeature
 {
 public:
-	SEQUENCENAVIGATOR_API static FNavigationToolExtender& Get();
+	UE_API static FNavigationToolExtender& Get();
 
 	FNavigationToolExtender();
 	virtual ~FNavigationToolExtender();
@@ -51,11 +52,11 @@ public:
 	 * @param InSequencer The Sequencer instance for which the name is being retrieved.
 	 * @return The name of the Navigation Tool instance if available; otherwise, NAME_None.
 	 */
-	SEQUENCENAVIGATOR_API static FName GetToolInstanceId(const ISequencer& InSequencer);
-	SEQUENCENAVIGATOR_API static FName GetToolInstanceId(const INavigationTool& InTool);
+	UE_API static FName GetToolInstanceId(const ISequencer& InSequencer);
+	UE_API static FName GetToolInstanceId(const INavigationTool& InTool);
 
 	/** Find the Navigation Tool instance associated with the given Sequencer instance */
-	SEQUENCENAVIGATOR_API static TSharedPtr<INavigationTool> FindNavigationTool(const TSharedRef<ISequencer>& InSequencer);
+	UE_API static TSharedPtr<INavigationTool> FindNavigationTool(const TSharedRef<ISequencer>& InSequencer);
 
 	/**
 	 * Registers a Navigation Tool provider for a specified Navigation Tool instance.
@@ -65,7 +66,7 @@ public:
 	 * @param InProvider The Navigation Tool provider being registered.
 	 * @return True if the provider was successfully registered, false otherwise.
 	 */
-	SEQUENCENAVIGATOR_API static bool RegisterToolProvider(const TSharedRef<ISequencer>& InSequencer
+	UE_API static bool RegisterToolProvider(const TSharedRef<ISequencer>& InSequencer
 		, const TSharedRef<FNavigationToolProvider>& InProvider);
 
 	/**
@@ -74,10 +75,10 @@ public:
 	 * @param InProviderId The identifier of the provider to be unregistered.
 	 * @return True if the provider was successfully unregistered; false otherwise.
 	 */
-	SEQUENCENAVIGATOR_API static bool UnregisterToolProvider(const FName InToolId, const FName InProviderId);
+	UE_API static bool UnregisterToolProvider(const FName InToolId, const FName InProviderId);
 
 	/**  */
-	SEQUENCENAVIGATOR_API static TSharedPtr<FNavigationToolProvider> FindToolProvider(const FName InToolId, const FName InProviderId);
+	UE_API static TSharedPtr<FNavigationToolProvider> FindToolProvider(const FName InToolId, const FName InProviderId);
 
 	/**
 	 * Finds the tool providers associated with the given Navigation Tool instance.
@@ -85,7 +86,7 @@ public:
 	 * @param OutProviders A set that will be populated with the found tool providers as weak pointers.
 	 * @return True if tool providers were found and populated into OutProviders; otherwise, false.
 	 */
-	SEQUENCENAVIGATOR_API static bool FindToolProviders(const FName InToolId
+	UE_API static bool FindToolProviders(const FName InToolId
 		, TSet<TSharedRef<FNavigationToolProvider>>& OutProviders);
 
 	/**
@@ -94,7 +95,7 @@ public:
 	 * @param InPredicate A function that accepts a reference to an INavigationTool and a shared reference
 	 *                    to FNavigationToolProvider. Should return true to continue iteration or false to stop.
 	 */
-	SEQUENCENAVIGATOR_API static void ForEachProvider(const TFunction<bool(const FName InToolId
+	UE_API static void ForEachProvider(const TFunction<bool(const FName InToolId
 		, const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate);
 
 	/**
@@ -105,7 +106,7 @@ public:
 	 * @param InPredicate A predicate function that takes a shared reference to a Navigation Tool provider as input.
 	 *                    The function should return true to continue iteration or false to stop it.
 	 */
-	SEQUENCENAVIGATOR_API static void ForEachToolProvider(const FName InToolId
+	UE_API static void ForEachToolProvider(const FName InToolId
 		, const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate);
 
 	/** Event called when a provider has been added or removed from a tool instance. */
@@ -130,7 +131,7 @@ public:
 	 * @param InItem The item to find the icon of
 	 * @return The custom icon for the item if a customization is found, FSlateIcon() otherwise
 	 */
-	SEQUENCENAVIGATOR_API static FSlateIcon FindOverrideIcon(TSharedPtr<const FNavigationToolItem> InItem);
+	UE_API static FSlateIcon FindOverrideIcon(const FNavigationToolViewModelPtr& InItem);
 
 	static bool AnyProviderSupportsSequencer(const FName InToolId, const ISequencer& InSequencer);
 
@@ -160,15 +161,15 @@ protected:
 	void OnSequencerActivated(const FName InToolId, FMovieSceneSequenceIDRef InSequenceId);
 	void OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer);
 
-	void RegisterOverridenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const TSharedRef<INavigationToolIconCustomization>& InIconCustomization);
-	void UnregisterOverriddenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const FName& InSpecializationIdentifier);
+	void RegisterOverridenIcon_Internal(const Sequencer::FViewModelTypeID& InItemTypeId, const TSharedRef<INavigationToolIconCustomization>& InIconCustomization);
+	void UnregisterOverriddenIcon_Internal(const Sequencer::FViewModelTypeID& InItemTypeId, const FName& InSpecializationIdentifier);
 
 	/**
 	 * Get the customization for the given item if any.
 	 * @param InItem Item to search the customization for.
 	 * @return The customization for the item if any; nullptr otherwise.
 	 */
-	TSharedPtr<INavigationToolIconCustomization> GetCustomizationForItem(const TSharedPtr<const FNavigationToolItem>& InItem) const;
+	TSharedPtr<INavigationToolIconCustomization> GetCustomizationForItem(const FNavigationToolViewModelPtr& InItem) const;
 
 	FDelegateHandle SequencerCreatedHandle;
 
@@ -177,7 +178,7 @@ protected:
 
 	/** Registered Sequencer types to Navigation Tool instances */
 	TMap<FName, FNavigationToolInstance> ToolInstances;
-	
+
 	FOnNavigationToolProvidersChanged ProvidersChangedDelegate;
 
 	FOnItemDragDropOpInitialized ItemDragDropOpInitializedDelegate;
@@ -188,7 +189,8 @@ protected:
 	struct FIconCustomizationKey
 	{
 		/** Navigation Tool item class FName (ex. NavigationToolItem) */
-		FNavigationToolItemTypeId ItemTypeId = FNavigationToolItemTypeId::Invalid();
+		//FNavigationToolItemTypeId ItemTypeId = FNavigationToolItemTypeId::Invalid();
+		uint32 ItemTypeId = 0;
 
 		/** Specialization identifier (ex. AvaShapeActor class FName for ActorIcon customization) */
 		FName CustomizationSpecializationIdentifier;
@@ -210,3 +212,5 @@ protected:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

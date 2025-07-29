@@ -1,7 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/NavigationToolItemId.h"
-#include "Items/INavigationToolItem.h"
+#include "ItemProxies/INavigationToolItemProxyFactory.h"
+#include "Items/NavigationToolItem.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
@@ -23,7 +24,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FString& InUniqueId)
 }
 
 FNavigationToolItemId::FNavigationToolItemId(const UObject* InObject
-	, const FNavigationToolItemPtr& InReferencingItem
+	, const FNavigationToolViewModelPtr& InReferencingItem
 	, const FString& InReferencingId)
 	: FNavigationToolItemId(InReferencingItem->GetItemId())
 {
@@ -32,7 +33,7 @@ FNavigationToolItemId::FNavigationToolItemId(const UObject* InObject
 	CalculateTypeHash();
 }
 
-FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
 	, const INavigationToolItemProxyFactory& InItemProxyFactory)
 	: FNavigationToolItemId(InParentItem->GetItemId())
 {
@@ -40,15 +41,15 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 	CalculateTypeHash();
 }
 
-FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
-	, const INavigationToolItem& InItemProxy)
+FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InItemProxy)
 	: FNavigationToolItemId(InParentItem->GetItemId())
 {
-	AddSeparatedSegment(Id, InItemProxy.GetTypeId().ToString());
+	AddSeparatedSegment(Id, InItemProxy.AsModel()->GetTypeTable().GetTypeName().ToString());
 	CalculateTypeHash();
 }
 
-FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
 	, const UMovieSceneSequence* const InSequence
 	, const UMovieSceneSection* const InSection
 	, const int32 InSectionIndex
@@ -60,7 +61,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 
 FNavigationToolItemId::FNavigationToolItemId(const UE::Sequencer::FViewModelPtr& InViewModel)
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
 	check(InViewModel.IsValid());
 
@@ -100,7 +101,7 @@ FNavigationToolItemId::FNavigationToolItemId(const UE::Sequencer::FViewModelPtr&
 	CalculateTypeHash();
 }
 
-void FNavigationToolItemId::ConstructId(const FNavigationToolItemPtr& InParentItem
+void FNavigationToolItemId::ConstructId(const FNavigationToolViewModelPtr& InParentItem
 	, const UMovieSceneSequence* const InSequence
 	, const UMovieSceneSection* const InSection
 	, const int32 InSectionIndex

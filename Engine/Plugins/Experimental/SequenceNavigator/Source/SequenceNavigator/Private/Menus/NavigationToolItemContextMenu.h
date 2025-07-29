@@ -13,13 +13,15 @@ namespace UE::SequenceNavigator
 {
 
 class FNavigationToolView;
+class INavigationToolItem;
 
 class FNavigationToolItemContextMenu : public TSharedFromThis<FNavigationToolItemContextMenu>
 {
 public:
 	static FName GetMenuName();
 
-	TSharedRef<SWidget> CreateMenu(const TSharedRef<FNavigationToolView>& InToolView, const TArray<FNavigationToolItemPtr>& InItemList);
+	TSharedRef<SWidget> CreateMenu(const TSharedRef<FNavigationToolView>& InToolView
+		, const TArray<FNavigationToolViewModelWeakPtr>& InWeakItemList);
 
 protected:
 	static void PopulateMenu(UToolMenu* const InMenu);

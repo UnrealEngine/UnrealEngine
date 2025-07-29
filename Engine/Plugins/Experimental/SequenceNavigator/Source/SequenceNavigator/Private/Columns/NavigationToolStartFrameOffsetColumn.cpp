@@ -9,6 +9,8 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolStartFrameOffsetColumn)
+
 FText FNavigationToolStartFrameOffsetColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("StartFrameOffset", "Start Frame Offset");
@@ -34,11 +36,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolStartFrameOffsetColumn::Construct
 		.OnGetMenuContent(InView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolStartFrameOffsetColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolStartFrameOffsetColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolStartFrameOffset, InItem, InView, InRow);
+	return SNew(SNavigationToolStartFrameOffset, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

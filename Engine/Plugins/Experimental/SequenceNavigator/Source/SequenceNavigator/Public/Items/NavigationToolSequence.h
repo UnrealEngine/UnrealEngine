@@ -6,12 +6,14 @@
 #include "Extensions/IMarkerVisibilityExtension.h"
 #include "Extensions/IOutTimeExtension.h"
 #include "Extensions/IPlayheadExtension.h"
-#include "Extensions/IRenameableExtension.h"
 #include "Extensions/IRevisionControlExtension.h"
-#include "Extensions/ISequenceInactivableExtension.h"
-#include "Extensions/ISequenceLockableExtension.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
+#include "MVVM/Extensions/ILockableExtension.h"
+#include "MVVM/Extensions/IRenameableExtension.h"
+#include "MVVM/ViewModelTypeID.h"
 #include "NavigationToolItem.h"
-#include "SequencerCoreFwd.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 class UMovieScene;
 class UMovieSceneSequence;
@@ -31,9 +33,9 @@ namespace UE::SequenceNavigator
  */
 class FNavigationToolSequence
 	: public FNavigationToolItem
-	, public IRenameableExtension
-	, public ISequenceInactivableExtension
-	, public ISequenceLockableExtension
+	, public Sequencer::IRenameableExtension
+	, public Sequencer::IDeactivatableExtension
+	, public Sequencer::ILockableExtension
 	, public IMarkerVisibilityExtension
 	, public IRevisionControlExtension
 	, public IPlayheadExtension
@@ -41,112 +43,112 @@ class FNavigationToolSequence
 	, public IOutTimeExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolSequence
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolSequence
 		, FNavigationToolItem
-		, IRenameableExtension
-		, ISequenceInactivableExtension
-		, ISequenceLockableExtension
+		, Sequencer::IRenameableExtension
+		, Sequencer::IDeactivatableExtension
+		, Sequencer::ILockableExtension
 		, IMarkerVisibilityExtension
 		, IRevisionControlExtension
 		, IPlayheadExtension
 		, IInTimeExtension
-		, IOutTimeExtension);
+		, IOutTimeExtension)
 
-	SEQUENCENAVIGATOR_API FNavigationToolSequence(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolSequence(INavigationTool& InTool
+		, const FNavigationToolViewModelPtr& InParentItem
 		, UMovieSceneSequence* const InSequence
 		, UMovieSceneSubSection* const InSubSection
 		, const int32 InSubSectionIndex);
 
 	//~ Begin INavigationToolItem
 
-	SEQUENCENAVIGATOR_API virtual bool IsItemValid() const override;
-	SEQUENCENAVIGATOR_API virtual UObject* GetItemObject() const override;
-	SEQUENCENAVIGATOR_API virtual bool IsAllowedInTool() const override;
+	UE_API virtual bool IsItemValid() const override;
+	UE_API virtual UObject* GetItemObject() const override;
+	UE_API virtual bool IsAllowedInTool() const override;
 
-	SEQUENCENAVIGATOR_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
-	SEQUENCENAVIGATOR_API virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
+	UE_API virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
 
-	SEQUENCENAVIGATOR_API virtual bool AddChild(const FNavigationToolAddItemParams& InAddItemParams) override;
-	SEQUENCENAVIGATOR_API virtual bool RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams) override;
+	UE_API virtual bool AddChild(const FNavigationToolAddItemParams& InAddItemParams) override;
+	UE_API virtual bool RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams) override;
 
-	SEQUENCENAVIGATOR_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
+	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual bool CanBeTopLevel() const override { return true; }
 
-	virtual FText GetDisplayName() const override;
-	SEQUENCENAVIGATOR_API virtual FText GetClassName() const override;
-	virtual FSlateIcon GetIcon() const override;
-	SEQUENCENAVIGATOR_API virtual FText GetIconTooltipText() const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetClassName() const override;
+	UE_API virtual FSlateIcon GetIcon() const override;
+	UE_API virtual FText GetIconTooltipText() const override;
 
-	SEQUENCENAVIGATOR_API virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
-	SEQUENCENAVIGATOR_API virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
+	UE_API virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
+	UE_API virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
 
-	SEQUENCENAVIGATOR_API virtual void OnSelect() override;
-	SEQUENCENAVIGATOR_API virtual void OnDoubleClick() override;
+	UE_API virtual void OnSelect() override;
+	UE_API virtual void OnDoubleClick() override;
 
-	SEQUENCENAVIGATOR_API virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
+	UE_API virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
 
 	//~ End INavigationToolItem
 
-	//~ Begin IRenameableExtension
-	SEQUENCENAVIGATOR_API virtual bool CanRename() const override;
-	SEQUENCENAVIGATOR_API virtual bool Rename(const FString& InName) override;
-	//~ End IRenameableExtension
+	//~ Begin Sequencer::IRenameableExtension
+	UE_API virtual bool CanRename() const override;
+	UE_API virtual void Rename(const FText& InNewName) override;
+	//~ End Sequencer::IRenameableExtension
 
-	//~ Begin ISequenceDeactivatableExtension
-	SEQUENCENAVIGATOR_API virtual EItemSequenceInactiveState GetInactiveState() const override;
-	SEQUENCENAVIGATOR_API virtual void SetIsInactive(const bool bInIsInactive) override;
-	//~ End ISequenceDeactivatableExtension
+	//~ Begin Sequencer::IDeactivatableExtension
+	UE_API virtual bool IsDeactivated() const override;
+	UE_API virtual void SetIsDeactivated(const bool bInIsDeactivated) override;
+	//~ End Sequencer::IDeactivatableExtension
+
+	//~ Begin Sequencer::ILockableExtension
+	UE_API virtual Sequencer::ELockableLockState GetLockState() const override;
+	UE_API virtual void SetIsLocked(const bool bInIsLocked) override;
+	//~ End Sequencer::ILockableExtension
 
 	//~ Begin IMarkerVisibilityExtension
-	SEQUENCENAVIGATOR_API virtual EItemMarkerVisibility GetMarkerVisibility() const override;
-	SEQUENCENAVIGATOR_API virtual void SetMarkerVisibility(const bool bInVisible) override;
+	UE_API virtual EItemMarkerVisibility GetMarkerVisibility() const override;
+	UE_API virtual void SetMarkerVisibility(const bool bInVisible) override;
 	//~ End IMarkerVisibilityExtension
 
-	//~ Begin ISequenceLockableExtension
-	SEQUENCENAVIGATOR_API virtual EItemSequenceLockState GetLockState() const override;
-	SEQUENCENAVIGATOR_API virtual void SetIsLocked(const bool bInIsLocked) override;
-	//~ End ISequenceLockableExtension
-
 	//~ Begin IColorExtension
-	SEQUENCENAVIGATOR_API virtual TOptional<FColor> GetColor() const override;
-	SEQUENCENAVIGATOR_API virtual void SetColor(const TOptional<FColor>& InColor) override;
+	UE_API virtual TOptional<FColor> GetColor() const override;
+	UE_API virtual void SetColor(const TOptional<FColor>& InColor) override;
 	//~ End IColorExtension
 
 	//~ Begin IRevisionControlExtension
-	SEQUENCENAVIGATOR_API virtual EItemRevisionControlState GetRevisionControlState() const override;
-	SEQUENCENAVIGATOR_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const override;
-	SEQUENCENAVIGATOR_API virtual FText GetRevisionControlStatusText() const override;
+	UE_API virtual EItemRevisionControlState GetRevisionControlState() const override;
+	UE_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const override;
+	UE_API virtual FText GetRevisionControlStatusText() const override;
 	//~ End IRevisionControlExtension
 
 	//~ Begin IPlayheadExtension
-	SEQUENCENAVIGATOR_API virtual EItemContainsPlayhead ContainsPlayhead() const override;
+	UE_API virtual EItemContainsPlayhead ContainsPlayhead() const override;
 	//~ End IPlayheadExtension
 
 	//~ Begin IInTimeExtension
-	SEQUENCENAVIGATOR_API virtual FFrameNumber GetInTime() const override;
-	SEQUENCENAVIGATOR_API virtual void SetInTime(const FFrameNumber& InTime) override;
+	UE_API virtual FFrameNumber GetInTime() const override;
+	UE_API virtual void SetInTime(const FFrameNumber& InTime) override;
 	//~ End IInTimeExtension
 
 	//~ Begin IOutTimeExtension
-	SEQUENCENAVIGATOR_API virtual FFrameNumber GetOutTime() const override;
-	SEQUENCENAVIGATOR_API virtual void SetOutTime(const FFrameNumber& InTime) override;
+	UE_API virtual FFrameNumber GetOutTime() const override;
+	UE_API virtual void SetOutTime(const FFrameNumber& InTime) override;
 	//~ End IOutTimeExtension
 
-	SEQUENCENAVIGATOR_API UMovieSceneSequence* GetSequence() const;
+	UE_API UMovieSceneSequence* GetSequence() const;
 
-	SEQUENCENAVIGATOR_API UMovieSceneSubSection* GetSubSection() const;
-	SEQUENCENAVIGATOR_API int32 GetSubSectionIndex() const;
+	UE_API UMovieSceneSubSection* GetSubSection() const;
+	UE_API int32 GetSubSectionIndex() const;
 
-	SEQUENCENAVIGATOR_API UMovieScene* GetSequenceMovieScene() const;
+	UE_API UMovieScene* GetSequenceMovieScene() const;
 
-	SEQUENCENAVIGATOR_API TArray<FMovieSceneBinding> GetSortedBindings() const;
+	UE_API TArray<FMovieSceneBinding> GetSortedBindings() const;
 
-	UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel> GetViewModel() const;
+	Sequencer::TViewModelPtr<Sequencer::FSectionModel> GetViewModel() const;
 
 protected:
 	//~Begin FNavigationToolItem
-	SEQUENCENAVIGATOR_API virtual FNavigationToolItemId CalculateItemId() const override;
+	UE_API virtual FNavigationToolItemId CalculateItemId() const override;
 	//~End FNavigationToolItem
 
 	TWeakObjectPtr<UMovieSceneSubSection> WeakSubSection;
@@ -155,3 +157,5 @@ protected:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

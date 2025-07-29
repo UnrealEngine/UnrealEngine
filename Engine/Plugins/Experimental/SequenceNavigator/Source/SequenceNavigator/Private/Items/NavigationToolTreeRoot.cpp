@@ -9,33 +9,33 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolTreeRoot)
+	
 FNavigationToolTreeRoot::FNavigationToolTreeRoot(INavigationTool& InTool)
 	: FNavigationToolItem(InTool, nullptr)
 {
 }
 
-void FNavigationToolTreeRoot::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolTreeRoot::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	Super::FindChildren(OutChildren, bInRecursive);
-
-	const TSharedRef<FNavigationToolTreeRoot> SharedThisRef = SharedThis(this);
+	FNavigationToolItem::FindChildren(OutWeakChildren, bInRecursive);
 
 	// Get items to add from providers
-	GetOwnerTool().ForEachProvider([this, &OutChildren, bInRecursive, &SharedThisRef]
+	GetOwnerTool().ForEachProvider([this, &OutWeakChildren, bInRecursive]
 		(const TSharedRef<FNavigationToolProvider>& InToolProvider)
 		{
-			TArray<FNavigationToolItemPtr> ThisProviderItems;
-			InToolProvider->OnExtendItemChildren(Tool, SharedThisRef, ThisProviderItems, bInRecursive);
+			TArray<FNavigationToolViewModelWeakPtr> WeakProviderItems;
+			InToolProvider->OnExtendItemChildren(Tool, SharedThis(this), WeakProviderItems, bInRecursive);
 
-			OutChildren.Append(ThisProviderItems);
+			OutWeakChildren.Append(WeakProviderItems);
 
 			return true;
 		});
 }
 
-bool FNavigationToolTreeRoot::CanAddChild(const FNavigationToolItemPtr& InChild) const
+bool FNavigationToolTreeRoot::CanAddChild(const FNavigationToolViewModelPtr& InChild) const
 {
-	return Super::CanAddChild(InChild) && InChild->CanBeTopLevel();
+	return FNavigationToolItem::CanAddChild(InChild) && InChild->CanBeTopLevel();
 }
 
 bool FNavigationToolTreeRoot::IsAllowedInTool() const
@@ -76,14 +76,14 @@ TSharedRef<SWidget> FNavigationToolTreeRoot::GenerateLabelWidget(const TSharedRe
 
 TOptional<EItemDropZone> FNavigationToolTreeRoot::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone)
 {
-	return Super::CanAcceptDrop(InDragDropEvent, InDropZone);
+	return FNavigationToolItem::CanAcceptDrop(InDragDropEvent, InDropZone);
 }
 
 FReply FNavigationToolTreeRoot::AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone)
 {
 	// Force tree root to always be OntoItem so we always create new items as children of root
 	constexpr EItemDropZone ForcedDropZone = EItemDropZone::OntoItem;
-	return Super::AcceptDrop(InDragDropEvent, ForcedDropZone);
+	return FNavigationToolItem::AcceptDrop(InDragDropEvent, ForcedDropZone);
 }
 
 FNavigationToolItemId FNavigationToolTreeRoot::CalculateItemId() const

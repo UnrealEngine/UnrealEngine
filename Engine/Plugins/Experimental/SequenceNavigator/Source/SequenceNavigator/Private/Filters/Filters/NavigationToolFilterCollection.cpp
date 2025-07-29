@@ -6,7 +6,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilterCollection::FNavigationToolFilterCollection(ISequencerFilterBar& InFilterInterface)
 	: FilterInterface(InFilterInterface)
@@ -33,9 +33,9 @@ bool FNavigationToolFilterCollection::ContainsFilter(const TSharedRef<FNavigatio
 
 void FNavigationToolFilterCollection::RemoveAll()
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
-	for (const TSharedPtr<IFilter<FNavigationToolItemPtr>>& Filter : ChildFilters)
+	for (const TSharedPtr<IFilter<FNavigationToolViewModelPtr>>& Filter : ChildFilters)
 	{
 		Filter->OnChanged().RemoveAll(this);
 	}
@@ -96,7 +96,7 @@ bool FNavigationToolFilterCollection::IsEmpty() const
 
 void FNavigationToolFilterCollection::Sort()
 {
-	ChildFilters.Sort([](const TSharedPtr<IFilter<FNavigationToolItemPtr>>& LHS, const TSharedPtr<IFilter<FNavigationToolItemPtr>>& RHS)
+	ChildFilters.Sort([](const TSharedPtr<IFilter<FNavigationToolViewModelPtr>>& LHS, const TSharedPtr<IFilter<FNavigationToolViewModelPtr>>& RHS)
 		{
 			const TSharedPtr<FNavigationToolFilter> CastedLHS = StaticCastSharedPtr<FNavigationToolFilter>(LHS);
 			const TSharedPtr<FNavigationToolFilter> CastedRHS = StaticCastSharedPtr<FNavigationToolFilter>(RHS);
@@ -186,9 +186,9 @@ TArray<TSharedRef<FNavigationToolFilter>> FNavigationToolFilterCollection::GetCa
 void FNavigationToolFilterCollection::ForEachFilter(const TFunctionRef<bool(const TSharedRef<FNavigationToolFilter>&)>& InFunction
 	, const TArray<TSharedRef<FFilterCategory>>& InCategories) const
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
-	for (const TSharedPtr<IFilter<FNavigationToolItemPtr>>& Filter : ChildFilters)
+	for (const TSharedPtr<IFilter<FNavigationToolViewModelPtr>>& Filter : ChildFilters)
 	{
 		const TSharedPtr<FNavigationToolFilter> FilterCasted = StaticCastSharedPtr<FNavigationToolFilter>(Filter);
 		if (!FilterCasted.IsValid())

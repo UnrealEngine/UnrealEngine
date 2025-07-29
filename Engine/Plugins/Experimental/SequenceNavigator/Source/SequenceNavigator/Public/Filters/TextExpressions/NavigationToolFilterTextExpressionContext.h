@@ -7,6 +7,8 @@
 #include "Filters/SequencerTrackFilterBase.h"
 #include "NavigationToolDefines.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class UMovieScene;
 class UMovieSceneSequence;
 
@@ -16,16 +18,16 @@ namespace UE::SequenceNavigator
 class FNavigationToolFilterTextExpressionContext : public ISequencerTextFilterExpressionContext
 { 
 public:
-	SEQUENCENAVIGATOR_API FNavigationToolFilterTextExpressionContext(INavigationToolFilterBar& InFilterInterface);
+	UE_API FNavigationToolFilterTextExpressionContext(INavigationToolFilterBar& InFilterInterface);
 
-	void SetFilterItem(const FNavigationToolItemPtr& InFilterItem);
+	void SetFilterItem(const FNavigationToolViewModelPtr& InFilterItem);
 
 	//~ Begin ITextFilterExpressionContext
 
-	SEQUENCENAVIGATOR_API virtual bool TestBasicStringExpression(const FTextFilterString& InValue
+	UE_API virtual bool TestBasicStringExpression(const FTextFilterString& InValue
 		, const ETextFilterTextComparisonMode InTextComparisonMode) const override;
 
-	SEQUENCENAVIGATOR_API virtual bool TestComplexExpression(const FName& InKey
+	UE_API virtual bool TestComplexExpression(const FName& InKey
 		, const FTextFilterString& InValue
 		, const ETextFilterComparisonOperation InComparisonOperation
 		, const ETextFilterTextComparisonMode InTextComparisonMode) const override;
@@ -33,12 +35,14 @@ public:
 	//~ End ITextFilterExpressionContext
 
 protected:
-	SEQUENCENAVIGATOR_API UMovieSceneSequence* GetFocusedMovieSceneSequence() const;
-	SEQUENCENAVIGATOR_API UMovieScene* GetFocusedGetMovieScene() const;
+	UE_API UMovieSceneSequence* GetFocusedMovieSceneSequence() const;
+	UE_API UMovieScene* GetFocusedGetMovieScene() const;
 
 	INavigationToolFilterBar& FilterInterface;
 
-	FNavigationToolItemWeakPtr WeakFilterItem;
+	FNavigationToolViewModelWeakPtr WeakFilterItem;
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

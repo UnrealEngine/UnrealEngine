@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ItemProxies/INavigationToolItemProxyFactory.h"
+//#include "ItemProxies/INavigationToolItemProxyFactory.h"
 #include "NavigationToolDefines.h"
 #include "SequencerCoreFwd.h"
 
@@ -16,6 +16,7 @@ namespace UE::SequenceNavigator
 {
 
 class INavigationToolItem;
+class INavigationToolItemProxyFactory;
 
 /** Struct to identify an item in the Navigation Tool */
 struct FNavigationToolItemId
@@ -50,7 +51,7 @@ struct FNavigationToolItemId
 	 * @param InReferencingId The Id to differentiate this reference from other references within the same object (e.g. can be slot or property name)
 	 */
 	UE_API FNavigationToolItemId(const UObject* InObject
-		, const FNavigationToolItemPtr& InReferencingItem
+		, const FNavigationToolViewModelPtr& InReferencingItem
 		, const FString& InReferencingId);
 
 	/**
@@ -59,7 +60,7 @@ struct FNavigationToolItemId
 	 * @param InParentItem The parent item holding the item proxy
 	 * @param InItemProxyFactory The factory responsible for creating the item proxy
 	 */
-	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
 		, const INavigationToolItemProxyFactory& InItemProxyFactory);
 
 	/**
@@ -67,8 +68,8 @@ struct FNavigationToolItemId
 	 * @param InParentItem The parent item holding the item proxy
 	 * @param InItemProxy The item proxy under the parent item
 	 */
-	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
-		, const INavigationToolItem& InItemProxy);
+	UE_API FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InItemProxy);
 
 	/**
 	 * Ctor used for making the Item Id for most sequence items
@@ -78,7 +79,7 @@ struct FNavigationToolItemId
 	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
 	 * @param InReferenceId The optional additional reference string
 	 */
-	UE_API FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
+	UE_API FNavigationToolItemId(const FNavigationToolViewModelPtr& InParentItem
 		, const UMovieSceneSequence* const InSequence
 		, const UMovieSceneSection* const InSection = nullptr
 		, const int32 InSectionIndex = 0
@@ -117,7 +118,7 @@ private:
 	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
 	 * @param InReferenceId The optional additional reference string
 	 */
-	UE_API void ConstructId(const FNavigationToolItemPtr& InParentItem
+	UE_API void ConstructId(const FNavigationToolViewModelPtr& InParentItem
 		, const UMovieSceneSequence* const InSequence
 		, const UMovieSceneSection* const InSection = nullptr
 		, const int32 InSectionIndex = 0

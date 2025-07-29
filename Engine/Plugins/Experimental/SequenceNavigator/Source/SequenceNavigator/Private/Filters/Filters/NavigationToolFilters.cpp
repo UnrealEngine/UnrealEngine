@@ -14,7 +14,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Sequence::FNavigationToolFilter_Sequence(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FNavigationToolFilter_ItemType<FNavigationToolSequence>(InFilterInterface, InCategory)

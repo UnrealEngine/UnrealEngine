@@ -54,7 +54,7 @@ public:
 
 	void BindCommands(const TSharedPtr<FUICommandList>& InBaseCommandList);
 
-	TSharedPtr<ICustomTextFilter<FNavigationToolItemPtr>> CreateTextFilter();
+	TSharedPtr<ICustomTextFilter<FNavigationToolViewModelPtr>> CreateTextFilter();
 
 	TSharedRef<SSequencerSearchBox> GetOrCreateSearchBoxWidget();
 
@@ -212,8 +212,8 @@ protected:
 	void CreateDefaultFilters();
 	void CreateCustomTextFiltersFromConfig();
 
-	bool PassesAnyCommonFilter(const FNavigationToolItemPtr& InNode);
-	bool PassesAllCustomTextFilters(const FNavigationToolItemPtr& InNode);
+	bool PassesAnyCommonFilter(const FNavigationToolViewModelPtr& InNode);
+	bool PassesAllCustomTextFilters(const FNavigationToolViewModelPtr& InNode);
 
 	TArray<TSharedRef<FNavigationToolFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
 
@@ -263,7 +263,7 @@ private:
 	bool FilterNodesRecursive(INavigationToolView& InToolView
 		, const UNavigationToolSettings& InSettings
 		, const bool bInHasActiveFilter
-		, const FNavigationToolItemPtr& InStartNode);
+		, const FNavigationToolViewModelWeakPtr& InWeakStartNode);
 
 	bool CheckFilterNameValidity(const FString& InNewFilterName, const FString& InOldFilterName, const bool bInIsEdit, FText& OutErrorText) const;
 

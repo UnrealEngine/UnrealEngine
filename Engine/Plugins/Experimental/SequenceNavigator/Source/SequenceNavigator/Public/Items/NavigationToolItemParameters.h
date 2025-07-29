@@ -26,22 +26,22 @@ ENUM_CLASS_FLAGS(ENavigationToolAddItemFlags);
 
 struct FNavigationToolAddItemParams
 {
-	FNavigationToolAddItemParams(const FNavigationToolItemPtr& InItem = nullptr
+	FNavigationToolAddItemParams(const FNavigationToolViewModelPtr& InItem = nullptr
 			, const ENavigationToolAddItemFlags InFlags = ENavigationToolAddItemFlags::None
-			, const FNavigationToolItemPtr& InRelativeItem = nullptr
+			, const FNavigationToolViewModelPtr& InRelativeItem = nullptr
 			, const TOptional<EItemDropZone>& InRelativeDropZone = TOptional<EItemDropZone>())
-		: Item(InItem)
-		, RelativeItem(InRelativeItem)
+		: WeakItem(InItem)
+		, WeakRelativeItem(InRelativeItem)
 		, RelativeDropZone(InRelativeDropZone)
 		, Flags(InFlags)
 		, SelectionFlags(ENavigationToolItemSelectionFlags::None)
 	{}
 
 	/** The Item to Add */
-	FNavigationToolItemPtr Item;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	/** The Item to use as base in where to place the Item */
-	FNavigationToolItemPtr RelativeItem;
+	FNavigationToolViewModelWeakPtr WeakRelativeItem;
 
 	/** The Placement Order from the Relative Item (Onto/Inside, Above, Below) */
 	TOptional<EItemDropZone> RelativeDropZone;
@@ -55,11 +55,11 @@ struct FNavigationToolAddItemParams
 
 struct FNavigationToolRemoveItemParams
 {
-	FNavigationToolRemoveItemParams(const FNavigationToolItemPtr& InItem = nullptr)
-		: Item(InItem)
+	FNavigationToolRemoveItemParams(const FNavigationToolViewModelPtr& InItem = nullptr)
+		: WeakItem(InItem)
 	{}
 
-	FNavigationToolItemPtr Item;
+	FNavigationToolViewModelWeakPtr WeakItem;
 };
 
-}
+} // namespace UE::SequenceNavigator

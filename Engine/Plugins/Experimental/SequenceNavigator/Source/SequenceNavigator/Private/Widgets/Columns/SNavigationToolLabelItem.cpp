@@ -17,12 +17,17 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolLabelItem::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
+	check(InItem.IsValid());
 	WeakItem = InItem;
 	WeakView = InRowWidget->GetToolView();
+
+	const TSharedRef<INavigationToolItem> ItemRef = InItem.ToSharedRef();
 
 	InItem->OnRenameAction().AddSP(this, &SNavigationToolLabelItem::OnRenameAction);
 
@@ -58,9 +63,9 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 					[
 						SNew(SImage)
 						.IsEnabled(this, &SNavigationToolLabelItem::IsItemEnabled)
-						.ColorAndOpacity(InItem, &INavigationToolItem::GetIconColor)
-						.Image(InItem, &INavigationToolItem::GetIconBrush)
-						.ToolTipText(InItem, &INavigationToolItem::GetIconTooltipText)
+						.ColorAndOpacity(ItemRef, &INavigationToolItem::GetIconColor)
+						.Image(ItemRef, &INavigationToolItem::GetIconBrush)
+						.ToolTipText(ItemRef, &INavigationToolItem::GetIconTooltipText)
 					]
 				]
 				+ SHorizontalBox::Slot()
@@ -88,13 +93,13 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 
 bool SNavigationToolLabelItem::IsReadOnly() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return true;
 	}
 
-	if (const IRenameableExtension* const RenameableExtension = Item->CastTo<IRenameableExtension>())
+	if (const TViewModelPtr<IRenameableExtension> RenameableExtension = Item.ImplicitCast())
 	{
 		if (!RenameableExtension->CanRename())
 		{
@@ -113,16 +118,24 @@ bool SNavigationToolLabelItem::IsReadOnly() const
 
 bool SNavigationToolLabelItem::IsItemEnabled() const
 {
-	if (WeakItem.IsValid() && WeakView.IsValid())
+	const TSharedPtr<INavigationToolView> View = WeakView.Pin();
+	if (!View.IsValid())
 	{
-		return !WeakView.Pin()->IsItemReadOnly(WeakItem.Pin());
+		return false;
 	}
-	return false;
+
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return false;
+	}
+
+	return !View->IsItemReadOnly(Item);
 }
 
 FText SNavigationToolLabelItem::GetItemText() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return FText::GetEmpty();
@@ -143,7 +156,7 @@ bool SNavigationToolLabelItem::OnVerifyItemLabelChanged(const FText& InLabel, FT
 
 void SNavigationToolLabelItem::OnLabelTextCommitted(const FText& InLabel, ETextCommit::Type InCommitInfo)
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return;
@@ -167,22 +180,23 @@ void SNavigationToolLabelItem::OnLabelTextCommitted(const FText& InLabel, ETextC
 
 void SNavigationToolLabelItem::RenameItem(const FText& InLabel)
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return;
 	}
 
-	IRenameableExtension* const RenameableExtension = Item->CastTo<IRenameableExtension>();
-	if (!RenameableExtension)
+	const TViewModelPtr<IRenameableExtension> RenameableExtension = Item.ImplicitCast();
+	if (!RenameableExtension.IsValid())
 	{
 		return;
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("ItemRename", "Rename Item"));
 
-	const bool bRenameSuccessful = RenameableExtension->Rename(InLabel.ToString());
-	if (bRenameSuccessful && WeakView.IsValid())
+	RenameableExtension->Rename(InLabel);
+
+	if (WeakView.IsValid())
 	{
 		WeakView.Pin()->SetKeyboardFocus();
 	}

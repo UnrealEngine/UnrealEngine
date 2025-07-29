@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MVVM/ViewModelTypeID.h"
 #include "NavigationToolBinding.h"
 #include "NavigationToolDefines.h"
 
@@ -21,17 +22,17 @@ class FNavigationToolActor
 	: public FNavigationToolBinding
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolActor
-		, FNavigationToolBinding);
+	UE_SEQUENCER_DECLARE_CASTABLE(FNavigationToolActor
+		, FNavigationToolBinding)
 
 	UE_API FNavigationToolActor(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InParentItem
 		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
 
-	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
 
 	UE_API virtual bool IsAllowedInTool() const override;
 	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
@@ -47,7 +48,7 @@ public:
 
 	//~ Begin IRenameableExtension
 	UE_API virtual bool CanRename() const override;
-	UE_API virtual bool Rename(const FString& InName) override;
+	UE_API virtual void Rename(const FText& InNewName) override;
 	//~ End IRenameableExtension
 
 	UE_API AActor* GetActor() const;

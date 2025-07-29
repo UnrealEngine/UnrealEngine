@@ -188,7 +188,7 @@ void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMe
 			continue;
 		}
 
-		const FName ItemProxyTypeName = TemplateProxyItem->GetTypeId().ToName();
+		const FName ItemProxyTypeName = TemplateProxyItem->GetTypeTable().GetTypeName();
 
 		// Type mismatch here can continue but recommended to be addressed for Proxy Items / Factories
 		// not correctly overriding Type Name Functions

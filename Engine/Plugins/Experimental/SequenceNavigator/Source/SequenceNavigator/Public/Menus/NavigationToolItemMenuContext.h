@@ -22,10 +22,11 @@ class UNavigationToolItemMenuContext : public UObject
 	friend class FNavigationToolView;
 
 public:
-	void Init(const TWeakPtr<UE::SequenceNavigator::INavigationTool>& InTool, const TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& InItemList)
+	void Init(const TWeakPtr<UE::SequenceNavigator::INavigationTool>& InTool
+		, const TArray<UE::Sequencer::TWeakViewModelPtr<UE::SequenceNavigator::INavigationToolItem>>& InWeakItemList)
 	{
 		WeakTool = InTool;
-		WeakItemList.Append(InItemList);
+		WeakItemList.Append(InWeakItemList);
 	}
 
 	TSharedPtr<UE::SequenceNavigator::INavigationTool> GetTool() const
@@ -33,7 +34,7 @@ public:
 		return WeakTool.Pin();
 	}
 
-	TConstArrayView<UE::SequenceNavigator::FNavigationToolItemWeakPtr> GetItems() const
+	TConstArrayView<UE::Sequencer::TWeakViewModelPtr<UE::SequenceNavigator::INavigationToolItem>> GetItems() const
 	{
 		return WeakItemList;
 	}
@@ -41,5 +42,5 @@ public:
 private:
 	TWeakPtr<UE::SequenceNavigator::INavigationTool> WeakTool;
 
-	TArray<UE::SequenceNavigator::FNavigationToolItemWeakPtr> WeakItemList;
+	TArray<UE::Sequencer::TWeakViewModelPtr<UE::SequenceNavigator::INavigationToolItem>> WeakItemList;
 };

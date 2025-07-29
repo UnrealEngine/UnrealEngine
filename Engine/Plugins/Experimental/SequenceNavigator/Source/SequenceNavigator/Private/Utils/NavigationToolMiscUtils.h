@@ -94,7 +94,7 @@ void FocusSequence(const INavigationTool& InTool
 	, const FMovieSceneMarkedFrame& InMarkedFrame);
 
 void FocusItemInSequencer(const INavigationTool& InTool
-	, const FNavigationToolItemPtr& InItem);
+	, const FNavigationToolViewModelPtr& InItem);
 
 /**
  * Resolve the sequence ID for a given sequence within the provided sequencer.

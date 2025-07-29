@@ -16,19 +16,13 @@ namespace UE::SequenceNavigator
 {
 
 void SNavigationToolComment::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	WeakItem = InItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
-
-	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !SequenceItem->GetSubSection())
-	{
-		return;
-	}
 
 	ChildSlot
 		[
@@ -45,7 +39,7 @@ SNavigationToolComment::~SNavigationToolComment()
 
 FString SNavigationToolComment::GetMetaDataComment() const
 {
-	if (UMovieSceneMetaData* const SequenceMetaData = GetSequenceItemMetaData(WeakItem.Pin()))
+	if (const UMovieSceneMetaData* const SequenceMetaData = ItemUtils::GetSequenceItemMetaData(WeakItem.Pin()))
 	{
 		return SequenceMetaData->GetNotes();
 	}
@@ -64,8 +58,16 @@ void SNavigationToolComment::OnCommentTextChanged(const FText& InNewText)
 
 void SNavigationToolComment::OnCommentTextCommitted(const FText& InNewText, const ETextCommit::Type InCommitType)
 {
-	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem)
+	using namespace Sequencer;
+
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	const TViewModelPtr<FNavigationToolSequence> SequenceItem = Item.ImplicitCast();
+	if (!SequenceItem.IsValid())
 	{
 		return;
 	}

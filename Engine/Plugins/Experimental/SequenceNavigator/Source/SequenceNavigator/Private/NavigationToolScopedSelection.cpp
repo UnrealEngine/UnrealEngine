@@ -12,12 +12,11 @@
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "NavigationToolSettings.h"
-#include "Utils/NavigationToolMiscUtils.h"
-
-using namespace UE::Sequencer;
 
 namespace UE::SequenceNavigator
 {
+
+using namespace Sequencer;
 
 FNavigationToolScopedSelection::FNavigationToolScopedSelection(ISequencer& InSequencer
 	, ENavigationToolScopedSelectionPurpose InPurpose)

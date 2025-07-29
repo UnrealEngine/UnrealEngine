@@ -16,19 +16,23 @@
 
 namespace UE::SequenceNavigator
 {
+	
+using namespace UE::Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolAvaSequenceDropHandler);
 
 FNavigationToolAvaSequenceDropHandler::FNavigationToolAvaSequenceDropHandler(const TWeakPtr<IAvaSequencer>& InWeakAvaSequencer)
 	: WeakAvaSequencer(InWeakAvaSequencer)
 {
-	
 }
 
-bool FNavigationToolAvaSequenceDropHandler::IsDraggedItemSupported(const FNavigationToolItemPtr& InDraggedItem) const
+bool FNavigationToolAvaSequenceDropHandler::IsDraggedItemSupported(const FNavigationToolViewModelPtr& InDraggedItem) const
 {
-	return InDraggedItem->IsA<FNavigationToolAvaSequence>();
+	return InDraggedItem.AsModel()->IsA<FNavigationToolAvaSequence>();
 }
 
-TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const
+TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EItemDropZone InDropZone
+	, const FNavigationToolViewModelPtr& InTargetItem) const
 {
 	const bool bTargetIsRoot = (InTargetItem->GetItemId() == FNavigationToolItemId::RootId);
 
@@ -36,7 +40,7 @@ TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EI
 
 	if (!bTargetIsRoot)
 	{
-		if (FNavigationToolAvaSequence* const TargetAvaSequenceItem = InTargetItem->CastTo<FNavigationToolAvaSequence>())
+		if (FNavigationToolAvaSequence* const TargetAvaSequenceItem = InTargetItem.AsModel()->CastThis<FNavigationToolAvaSequence>())
 		{
 			TargetAvaSequence = TargetAvaSequenceItem->GetAvaSequence();
 		}
@@ -46,10 +50,16 @@ TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EI
 		}
 	}
 
-	for (const FNavigationToolItemPtr& Item : Items)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : WeakItems)
 	{
+		const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
 		// Only allow moving sequences to other Motion Design sequences
-		const FNavigationToolAvaSequence* const AvaSequenceItemToMove = Item->CastTo<FNavigationToolAvaSequence>();
+		const FNavigationToolAvaSequence* const AvaSequenceItemToMove = Item.AsModel()->CastThis<FNavigationToolAvaSequence>();
 		if (!AvaSequenceItemToMove)
 		{
 			return TOptional<EItemDropZone>();
@@ -75,7 +85,7 @@ TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EI
 	{
 		case ENavigationToolDragDropActionType::Move:
 			// Make sure the destination is not one of the items we're moving
-			if (!Items.Contains(InTargetItem))
+			if (!WeakItems.Contains(InTargetItem))
 			{
 				return InDropZone;
 			}
@@ -88,7 +98,7 @@ TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EI
 	return TOptional<EItemDropZone>();
 }
 
-bool FNavigationToolAvaSequenceDropHandler::Drop(const EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+bool FNavigationToolAvaSequenceDropHandler::Drop(const EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem)
 {
 	switch (ActionType)
 	{
@@ -97,7 +107,7 @@ bool FNavigationToolAvaSequenceDropHandler::Drop(const EItemDropZone InDropZone,
 		break;
 
 	case ENavigationToolDragDropActionType::Copy:
-		DuplicateItems(Items, InTargetItem, InDropZone);
+		DuplicateItems(WeakItems, InTargetItem, InDropZone);
 		break;
 
 	default:
@@ -107,49 +117,60 @@ bool FNavigationToolAvaSequenceDropHandler::Drop(const EItemDropZone InDropZone,
 	return true;
 }
 
-void FNavigationToolAvaSequenceDropHandler::MoveItems(const EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+void FNavigationToolAvaSequenceDropHandler::MoveItems(const EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem)
 {
-	TArray<TSharedPtr<INavigationToolAction>> ItemActions;
+	using namespace UE::Sequencer;
+
+	TArray<TSharedPtr<INavigationToolItemAction>> ItemActions;
 
 	FNavigationToolAddItemParams AddParams;
-	AddParams.RelativeItem = InTargetItem;
+	AddParams.WeakRelativeItem = InTargetItem;
 	AddParams.RelativeDropZone = InDropZone;
 	AddParams.Flags = ENavigationToolAddItemFlags::Select | ENavigationToolAddItemFlags::Transact;
 	AddParams.SelectionFlags = ENavigationToolItemSelectionFlags::AppendToCurrentSelection;
 
-	const TSet<FNavigationToolItemPtr> DraggedItemSet(Items);
+	const TSet<FNavigationToolViewModelWeakPtr> WeakDraggedItemSet(WeakItems);
 
 	// Remove all Items whose Parent is in the Item Set 
-	Items.RemoveAll([&DraggedItemSet](const FNavigationToolItemPtr& InItem)
+	WeakItems.RemoveAll([&WeakDraggedItemSet](const FNavigationToolViewModelWeakPtr& InWeakItem)
 		{
-			return !InItem.IsValid()
-				|| !InItem->GetParent().IsValid()
-				|| DraggedItemSet.Contains(InItem->GetParent());
+			if (const FNavigationToolViewModelPtr Item = InWeakItem.Pin())
+			{
+				const FNavigationToolViewModelPtr ItemParent = Item->GetParent();
+				return !ItemParent.IsValid()
+					|| WeakDraggedItemSet.Contains(ItemParent);
+			}
+			return false;
 		});
 
 	// Reverse order for onto since Item->AddChild(...) adds it to Index 0, so last item would be at the top, which is reversed
 	if (InDropZone == EItemDropZone::OntoItem)
 	{
-		Algo::Reverse(Items);
+		Algo::Reverse(WeakItems);
 	}
 
-	for (const FNavigationToolItemPtr& Item : Items)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : WeakItems)
 	{
-		// Only allow moving sequences to other Motion Design sequences
-		if (FNavigationToolAvaSequence* const AvaSequenceItemToMove = Item->CastTo<FNavigationToolAvaSequence>())
+		if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
 		{
-			AddParams.Item = SharedThis(AvaSequenceItemToMove);
-			ItemActions.Add(MakeShared<FNavigationToolAddItem>(AddParams));
+			// Only allow moving sequences to other Motion Design sequences
+			if (const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItemToMove = Item.ImplicitCast())
+			{
+				AddParams.WeakItem = AvaSequenceItemToMove;
+				ItemActions.Add(MakeShared<FNavigationToolAddItem>(AddParams));
+			}
 		}
 	}
 
 	InTargetItem->GetOwnerTool().EnqueueItemActions(MoveTemp(ItemActions));
 }
 
-void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigationToolItemPtr>& InItems
-	, const FNavigationToolItemPtr& InRelativeItem
+void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
+	, const FNavigationToolViewModelWeakPtr& InWeakRelativeItem
 	, const TOptional<EItemDropZone>& InRelativeDropZone)
 {
+	using namespace UE::Sequencer;
+
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
 	{
@@ -173,10 +194,16 @@ void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigat
 	// Gather list of sequences to duplicate
 	TSet<UAvaSequence*> SequencesToDuplicate;
 
-	for (const FNavigationToolItemPtr& Item : InItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : InWeakItems)
 	{
-		const FNavigationToolAvaSequence* const AvaSequenceItem = Item->CastTo<FNavigationToolAvaSequence>();
-		if (!AvaSequenceItem)
+		const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItem = Item.ImplicitCast();
+		if (!AvaSequenceItem.IsValid())
 		{
 			continue;
 		}

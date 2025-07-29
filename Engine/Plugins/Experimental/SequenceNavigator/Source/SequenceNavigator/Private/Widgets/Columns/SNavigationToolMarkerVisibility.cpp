@@ -13,6 +13,8 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 class FMarkerVisibilityDragDropOp : public FDragDropOperation
 {
 public:
@@ -41,14 +43,14 @@ public:
 	}
 };
 
-EItemMarkerVisibility GetItemMarkerVisibility(const FNavigationToolItemPtr& InItem)
+EItemMarkerVisibility GetItemMarkerVisibility(const FNavigationToolViewModelPtr& InItem)
 {
 	if (!InItem.IsValid())
 	{
 		return EItemMarkerVisibility::None;
 	}
 
-	IMarkerVisibilityExtension* const MarkerVisibilityItem = InItem->CastTo<IMarkerVisibilityExtension>();
+	const TViewModelPtr<IMarkerVisibilityExtension> MarkerVisibilityItem = InItem.ImplicitCast();
 	if (!MarkerVisibilityItem)
 	{
 		return EItemMarkerVisibility::None;
@@ -57,14 +59,14 @@ EItemMarkerVisibility GetItemMarkerVisibility(const FNavigationToolItemPtr& InIt
 	return MarkerVisibilityItem->GetMarkerVisibility();
 }
 
-void SetItemMarkerVisibility(const FNavigationToolItemPtr& InItem, const bool bInMarkersVisible)
+void SetItemMarkerVisibility(const FNavigationToolViewModelPtr& InItem, const bool bInMarkersVisible)
 {
 	if (!InItem.IsValid())
 	{
 		return;
 	}
 
-	if (IMarkerVisibilityExtension* const MarkerVisibilityItem = InItem->CastTo<IMarkerVisibilityExtension>())
+	if (const TViewModelPtr<IMarkerVisibilityExtension> MarkerVisibilityItem = InItem.ImplicitCast())
 	{
 		MarkerVisibilityItem->SetMarkerVisibility(bInMarkersVisible);
 	}
@@ -72,7 +74,7 @@ void SetItemMarkerVisibility(const FNavigationToolItemPtr& InItem, const bool bI
 
 void SNavigationToolMarkerVisibility::Construct(const FArguments& InArgs
 	, const TSharedRef<FNavigationToolMarkerVisibilityColumn>& InColumn
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -87,18 +89,18 @@ void SNavigationToolMarkerVisibility::Construct(const FArguments& InArgs
 		.Image(this, &SNavigationToolMarkerVisibility::GetBrush));
 }
 
-FReply SNavigationToolMarkerVisibility::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolMarkerVisibility::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
 		return FReply::Handled().BeginDragDrop(FMarkerVisibilityDragDropOp::New(GetMarkerVisibility(), UndoTransaction));
 	}
 	return FReply::Unhandled();
 }
 
-void SNavigationToolMarkerVisibility::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void SNavigationToolMarkerVisibility::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	const TSharedPtr<FMarkerVisibilityDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FMarkerVisibilityDragDropOp>();
+	const TSharedPtr<FMarkerVisibilityDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FMarkerVisibilityDragDropOp>();
 	if (DragDropOp.IsValid())
 	{
 		const bool bNewVisible = (DragDropOp->MarkerVisibility != EItemMarkerVisibility::Visible);
@@ -108,16 +110,25 @@ void SNavigationToolMarkerVisibility::OnDragEnter(const FGeometry& MyGeometry, c
 
 FReply SNavigationToolMarkerVisibility::HandleClick()
 {
-	if (!IsVisibilityWidgetEnabled())
+	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
+	if (!ToolView.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
-	const TSharedPtr<FNavigationToolMarkerVisibilityColumn> Column = WeakColumn.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return FReply::Unhandled();
+	}
 
-	if (!ToolView.IsValid() || !Item.IsValid() || !Column.IsValid())
+	const TSharedPtr<FNavigationToolMarkerVisibilityColumn> Column = WeakColumn.Pin();
+	if (!Column.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (!IsVisibilityWidgetEnabled())
 	{
 		return FReply::Unhandled();
 	}
@@ -128,11 +139,11 @@ FReply SNavigationToolMarkerVisibility::HandleClick()
 	const bool bNewVisible = (GetMarkerVisibility() != EItemMarkerVisibility::Visible);
 
 	// We operate on all the selected items if the specified item is selected
-	if (ToolView->IsItemSelected(Item.ToSharedRef()))
+	if (ToolView->IsItemSelected(Item))
 	{
-		for (const FNavigationToolItemPtr& SelectedItem : ToolView->GetSelectedItems())
+		for (const FNavigationToolViewModelWeakPtr& WeakSelectedItem : ToolView->GetSelectedItems())
 		{
-			if (IMarkerVisibilityExtension* const MarkerVisibilityItem = SelectedItem->CastTo<IMarkerVisibilityExtension>())
+			if (const TViewModelPtr<IMarkerVisibilityExtension> MarkerVisibilityItem = WeakSelectedItem.ImplicitPin())
 			{
 				MarkerVisibilityItem->SetMarkerVisibility(bNewVisible);
 			}
@@ -146,14 +157,14 @@ FReply SNavigationToolMarkerVisibility::HandleClick()
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
-FReply SNavigationToolMarkerVisibility::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolMarkerVisibility::OnMouseButtonDoubleClick(const FGeometry& InInGeometry, const FPointerEvent& InPointerEvent)
 {
 	return HandleClick();
 }
 
-FReply SNavigationToolMarkerVisibility::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolMarkerVisibility::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
 	}
@@ -161,9 +172,9 @@ FReply SNavigationToolMarkerVisibility::OnMouseButtonDown(const FGeometry& MyGeo
 	return HandleClick();
 }
 
-FReply SNavigationToolMarkerVisibility::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolMarkerVisibility::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		UndoTransaction.Reset();
 		return FReply::Handled();
@@ -172,7 +183,7 @@ FReply SNavigationToolMarkerVisibility::OnMouseButtonUp(const FGeometry& MyGeome
 	return FReply::Unhandled();
 }
 
-void SNavigationToolMarkerVisibility::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+void SNavigationToolMarkerVisibility::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 {
 	UndoTransaction.Reset();
 }
@@ -184,8 +195,8 @@ const FSlateBrush* SNavigationToolMarkerVisibility::GetBrush() const
 
 FSlateColor SNavigationToolMarkerVisibility::GetForegroundColor() const
 {
-	const IMarkerVisibilityExtension* const MarkerVisibilityExt = WeakItem.Pin()->CastTo<IMarkerVisibilityExtension>();
-	if (!MarkerVisibilityExt)
+	const TViewModelPtr<IMarkerVisibilityExtension> Item = WeakItem.ImplicitPin();
+	if (!Item.IsValid())
 	{
 		return FLinearColor::Transparent;
 	}

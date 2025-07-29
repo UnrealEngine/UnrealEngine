@@ -11,6 +11,8 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void FNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
 {
 	INavigationToolProvider::OnExtendColumnViews(OutColumnViews);
@@ -125,14 +127,14 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 
 TOptional<EItemDropZone> FNavigationToolProvider::OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent
 	, EItemDropZone InDropZone
-	, const FNavigationToolItemPtr& InTargetItem) const
+	, const FNavigationToolViewModelPtr& InTargetItem) const
 {
 	return TOptional<EItemDropZone>();
 }
 
 FReply FNavigationToolProvider::OnToolItemAcceptDrop(const FDragDropEvent& InDragDropEvent
 	, EItemDropZone InDropZone
-	, const FNavigationToolItemPtr& InTargetItem)
+	, const FNavigationToolViewModelPtr& InTargetItem)
 {
 	return FReply::Unhandled();
 }
@@ -230,8 +232,17 @@ void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
 
 void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 {
-	const FName ProviderId = GetIdentifier();
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Loading provider state: %s"), *ProviderId.ToString());
+	const FNavigationToolViewModelPtr RootItem = InTool.GetTreeRoot().Pin();
+	if (!RootItem.IsValid())
+	{
+		return;
+	}
+
+	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
+	if (!SaveState)
+	{
+		return;
+	}
 
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 	if (!ToolSettings)
@@ -239,12 +250,12 @@ void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 		return;
 	}
 
+	const FName ProviderId = GetIdentifier();
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Loading provider state: %s"), *ProviderId.ToString());
+
 	UpdateItemIdContexts(InTool);
 
-	if (FNavigationToolSaveState* const SaveState = GetSaveState(InTool))
-	{
-		LoadSerializedTree(InTool.GetTreeRoot(), &SaveState->SerializedTree);
-	}
+	LoadSerializedTree(RootItem, &SaveState->SerializedTree);
 
 	const TSharedRef<FNavigationToolProvider> SharedThisRef = SharedThis(this);
 
@@ -256,6 +267,12 @@ void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 
 void FNavigationToolProvider::SaveSerializedTree(FNavigationTool& InTool, const bool bInResetTree)
 {
+	const FNavigationToolViewModelPtr RootItem = InTool.GetTreeRoot().Pin();
+	if (!RootItem.IsValid())
+	{
+		return;
+	}
+
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
@@ -267,19 +284,19 @@ void FNavigationToolProvider::SaveSerializedTree(FNavigationTool& InTool, const 
 		SaveState->SerializedTree.Reset();
 	}
 
-	SaveSerializedTreeRecursive(InTool.GetTreeRoot(), SaveState->SerializedTree);
+	SaveSerializedTreeRecursive(RootItem, SaveState->SerializedTree);
 }
 
-void FNavigationToolProvider::SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
+void FNavigationToolProvider::SaveSerializedTreeRecursive(const FNavigationToolViewModelPtr& InParentItem
 	, FNavigationToolSerializedTree& InSerializedTree)
 {
-	const TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildren();
+	const TArray<FNavigationToolViewModelWeakPtr>& WeakChildren = InParentItem->GetChildren();
 
-	const FNavigationToolSerializedItem ParentSceneItem = InParentItem->MakeSerializedItem();//MakeSerializedItemFromToolItem(InParentItem);
+	const FNavigationToolSerializedItem ParentSceneItem = InParentItem->MakeSerializedItem();
 
-	for (int32 Index = 0; Index < Children.Num(); ++Index)
+	for (int32 Index = 0; Index < WeakChildren.Num(); ++Index)
 	{
-		if (const FNavigationToolItemPtr& ChildItem = Children[Index])
+		if (const FNavigationToolViewModelPtr ChildItem = WeakChildren[Index].Pin())
 		{
 			if (ChildItem->ShouldSort())
 			{
@@ -294,33 +311,39 @@ void FNavigationToolProvider::SaveSerializedTreeRecursive(const FNavigationToolI
 	}
 }
 
-void FNavigationToolProvider::LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
+void FNavigationToolProvider::LoadSerializedTree(const FNavigationToolViewModelPtr& InParentItem
 	, FNavigationToolSerializedTree* const InSerializedTree)
 {
-	TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildrenMutable();
+	using namespace ItemUtils;
+
+	TArray<FNavigationToolViewModelWeakPtr>& WeakChildren = InParentItem->GetChildrenMutable();
 	
-	TArray<FNavigationToolItemPtr> Sortable;
-	TArray<FNavigationToolItemPtr> Unsortable;
-	SplitSortableAndUnsortableItems(Children, Sortable, Unsortable);
+	TArray<FNavigationToolViewModelWeakPtr> WeakSortable;
+	TArray<FNavigationToolViewModelWeakPtr> WeakUnsortable;
+	SplitSortableAndUnsortableItems(WeakChildren, WeakSortable, WeakUnsortable);
 
 	// If Scene Tree is valid, Item Sorting should be empty as this function only takes a valid Scene Tree if
 	// loaded version supports Scene Trees (i.e. when Item Sorting stops being loaded in)
 	if (InSerializedTree)
 	{
-		Sortable.Sort([InSerializedTree](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+		WeakSortable.Sort([InSerializedTree](const FNavigationToolViewModelWeakPtr& InWeakItemA, const FNavigationToolViewModelWeakPtr& InWeakItemB)
 			{
-				const FNavigationToolSerializedTreeNode* const NodeA = InSerializedTree->FindTreeNode(InItemA->MakeSerializedItem());
-				const FNavigationToolSerializedTreeNode* const NodeB = InSerializedTree->FindTreeNode(InItemB->MakeSerializedItem());
+				const TViewModelPtr<INavigationToolItem> ItemA = InWeakItemA.Pin();
+				const TViewModelPtr<INavigationToolItem> ItemB = InWeakItemB.Pin();
+				const FNavigationToolSerializedTreeNode* const NodeA = ItemA.IsValid()
+					? InSerializedTree->FindTreeNode(ItemA->MakeSerializedItem()) : nullptr;
+				const FNavigationToolSerializedTreeNode* const NodeB = ItemB.IsValid()
+					? InSerializedTree->FindTreeNode(ItemB->MakeSerializedItem()) : nullptr;
 				return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
 			});
 	}
 
-	Children = MoveTemp(Unsortable);
-	Children.Append(MoveTemp(Sortable));
+	WeakChildren = MoveTemp(WeakUnsortable);
+	WeakChildren.Append(MoveTemp(WeakSortable));
 
-	for (FNavigationToolItemPtr& Child : Children)
+	for (FNavigationToolViewModelWeakPtr& WeakChild : WeakChildren)
 	{
-		LoadSerializedTree(Child, InSerializedTree);
+		LoadSerializedTree(WeakChild.Pin(), InSerializedTree);
 	}
 }
 

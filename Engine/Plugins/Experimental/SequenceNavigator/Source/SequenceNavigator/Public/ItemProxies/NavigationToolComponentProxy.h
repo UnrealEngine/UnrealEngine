@@ -9,22 +9,25 @@
 namespace UE::SequenceNavigator
 {
 
-class FNavigationToolComponentProxy : public FNavigationToolItemProxy
+class FNavigationToolComponentProxy
+	: public FNavigationToolItemProxy
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolComponentProxy, FNavigationToolItemProxy)
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolComponentProxy
+		, FNavigationToolItemProxy)
 
-	UE_API FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
-	
+	UE_API FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem);
+
 	//~ Begin INavigationToolItem
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual FSlateIcon GetIcon() const override;
 	UE_API virtual FText GetIconTooltipText() const override;
 	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	//~ End INavigationToolItem
-	
+
 	//~ Begin FNavigationToolItemProxy
-	UE_API virtual void GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive) override;
+	UE_API virtual void GetProxiedItems(const FNavigationToolViewModelPtr& InParent
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
 	//~ End FNavigationToolItemProxy
 };
 

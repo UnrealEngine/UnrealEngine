@@ -2,41 +2,51 @@
 
 #pragma once
 
-#include "NavigationToolItem.h"
+#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
+#include "MVVM/ICastable.h"
+#include "NavigationToolDefines.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
+class INavigationTool;
+class INavigationToolView;
+
 /**
  * Item Proxies are Navigation Tool Items that with the sole purpose to group and hold common items together.
- * The description or name of such commonality between these Items should be the name of the Proxy that holds them.
+ * The description or name of such commonality between these items should be the name of the Proxy that holds them.
  * 
- * NOTE: Although Item Proxies by default require a parent to be visible in Navigation Tool,
+ * NOTE: Although Item proxies by default require a parent to be visible in Navigation Tool,
  * they can be created without a parent as a means to override behavior (e.g. DisplayName, Icon, etc)
  */
-class FNavigationToolItemProxy : public FNavigationToolItem
+class FNavigationToolItemProxy
+	: public FNavigationToolItem
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolItemProxy, FNavigationToolItem);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolItemProxy
+		, FNavigationToolItem)
 
-	UE_API FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem);
+	UE_API FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolViewModelPtr& InParentItem);
 
 	//~ Begin INavigationToolItem
 	UE_API virtual bool IsItemValid() const override;
-	UE_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, bool bRecursive) override final;
-	UE_API virtual void SetParent(FNavigationToolItemPtr InParent) override;
+	UE_API virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
+		, const bool bInRecursive) override final;
+	UE_API virtual void SetParent(FNavigationToolViewModelPtr InParent) override;
 	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	UE_API virtual bool CanAutoExpand() const override;
 	virtual FText GetClassName() const override { return FText::GetEmpty(); }
 	//~ End INavigationToolItem
 
 	uint32 GetPriority() const { return Priority; }
-	void SetPriority(uint32 InPriority) { Priority = InPriority; }
+	void SetPriority(const uint32 InPriority) { Priority = InPriority; }
 
-	/** Gets the Items that this Item Proxy is representing / holding (i.e. children) */
-	virtual void GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive) = 0;
+	/** Gets the items that this item proxy is representing / holding (ie. children) */
+	virtual void GetProxiedItems(const FNavigationToolViewModelPtr& InParent
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) = 0;
 
 protected:
 	//~ Begin FNavigationToolItem
@@ -44,7 +54,8 @@ protected:
 	//~ End FNavigationToolItem
 
 private:
-	/** This Item Proxy's Order Priority (i.e. Highest priority is placed topmost or leftmost (depending on Orientation). Priority 0 is lowest priority */
+	/** This item proxy's order priority (ie. Highest priority is placed topmost or leftmost (depending on Orientation).
+	 * Priority 0 is the lowest priority. */
 	uint32 Priority = 0;
 };
 

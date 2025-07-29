@@ -2,12 +2,17 @@
 
 #include "ItemActions/NavigationToolAddItem.h"
 #include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolTreeRoot.h"
 #include "NavigationTool.h"
 #include "NavigationToolScopedSelection.h"
 #include "Widgets/Views/STableRow.h"
 
 namespace UE::SequenceNavigator
 {
+
+using namespace Sequencer;
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolAddItem)
 
 FNavigationToolAddItem::FNavigationToolAddItem(const FNavigationToolAddItemParams& InAddItemParams)
 	: AddParams(InAddItemParams)
@@ -21,7 +26,14 @@ bool FNavigationToolAddItem::ShouldTransact() const
 
 void FNavigationToolAddItem::Execute(FNavigationTool& InTool)
 {
-	if (!AddParams.Item.IsValid())
+	const FNavigationToolViewModelPtr TreeRoot = InTool.GetTreeRoot().Pin();
+	if (!TreeRoot.IsValid())
+	{
+		return;
+	}
+
+	const FNavigationToolViewModelPtr ItemToAdd = AddParams.WeakItem.Pin();
+	if (!ItemToAdd.IsValid())
 	{
 		return;
 	}
@@ -29,68 +41,67 @@ void FNavigationToolAddItem::Execute(FNavigationTool& InTool)
 	// Try to Create Children on Find
 	if (EnumHasAnyFlags(AddParams.Flags, ENavigationToolAddItemFlags::AddChildren))
 	{
-		constexpr bool bRecursiveFind = true;
-		TArray<FNavigationToolItemPtr> Children;
-		AddParams.Item->FindValidChildren(Children, bRecursiveFind);
+		TArray<FNavigationToolViewModelWeakPtr> WeakChildren;
+		ItemToAdd->FindValidChildren(WeakChildren, /*bInRecursive=*/true);
 	}
 
-	const FNavigationToolItemPtr ParentItem = AddParams.Item->GetParent();
+	const FNavigationToolViewModelPtr ParentItem = ItemToAdd->GetParent();
 
 	// If this array has elements in it, then we need to stop a circular dependency from forming
-	const TArray<FNavigationToolItemPtr> PathToRelativeItem = AddParams.Item->FindPath({ AddParams.RelativeItem });
+	const TArray<FNavigationToolViewModelPtr> PathToRelativeItem = ItemToAdd->FindPath({ AddParams.WeakRelativeItem });
 	if (PathToRelativeItem.Num() > 0 && ParentItem.IsValid())
 	{
 		FNavigationToolAddItemParams CircularSolverParams;
-		CircularSolverParams.Item             = PathToRelativeItem[0];
-		CircularSolverParams.RelativeItem     = AddParams.Item;
+		CircularSolverParams.WeakItem         = PathToRelativeItem[0];
+		CircularSolverParams.WeakRelativeItem = AddParams.WeakItem;
 		CircularSolverParams.RelativeDropZone = EItemDropZone::AboveItem;
 		CircularSolverParams.Flags            = AddParams.Flags;
 
 		ParentItem->AddChild(MoveTemp(CircularSolverParams));
 	}
 
-	if (AddParams.RelativeItem.IsValid())
+	if (const FNavigationToolViewModelPtr RelativeItem = AddParams.WeakRelativeItem.Pin())
 	{
-		const FNavigationToolItemPtr RelativeItemParent = AddParams.RelativeItem->GetParent();
+		const FNavigationToolViewModelPtr RelativeItemParent = RelativeItem->GetParent();
 
-		// If it's onto item, the Relative Item is going to be the Parent
+		// If it's onto item, the relative item is going to be the parent
 		if (!AddParams.RelativeDropZone.IsSet() || AddParams.RelativeDropZone == EItemDropZone::OntoItem)
 		{
-			//If the Relative Item is Onto and it's the same as the Current Parent, shift Item up in the Hierarchy
-			//(as long as the parent is a valid one)
-			if (AddParams.RelativeItem == ParentItem && RelativeItemParent)
+			// If the relative item is onto and it's the same as the current parent, shift Item up in the hierarchy
+			// (as long as the parent is valid)
+			if (RelativeItem == ParentItem && RelativeItemParent)
 			{
 				AddParams.RelativeDropZone = EItemDropZone::BelowItem;
 				RelativeItemParent->AddChild(AddParams);
 			}
 			else
 			{
-				AddParams.RelativeItem->AddChild(AddParams);
+				RelativeItem->AddChild(AddParams);
 			}
 		}
-		//else we place it as a Sibling to the Relative Item
+		// Else we place it as a Sibling to the Relative Item
 		else if (RelativeItemParent)
 		{
 			RelativeItemParent->AddChild(AddParams);
 		}
-		//if no parent, then add it to the tree root
+		// If no parent, then add it to the tree root
 		else
 		{
-			InTool.GetTreeRoot()->AddChild(AddParams);
+			TreeRoot->AddChild(AddParams);
 		}
 	}
 	else
 	{
-		//If no Relative Item, add to tree root
-		InTool.GetTreeRoot()->AddChild(AddParams);
+		// If no relative item, add to tree root
+		TreeRoot->AddChild(AddParams);
 	}
 
 	const FNavigationToolScopedSelection ScopedSelection(*InTool.GetSequencer(), ENavigationToolScopedSelectionPurpose::Read);
 
-	// Automatically select item if it's selected
-	if (AddParams.Item->IsSelected(ScopedSelection))
+	// Automatically select the item if it's selected
+	if (ItemToAdd->IsSelected(ScopedSelection))
 	{
-		// Select in Navigation Tool but don't signal selection as we already have it selected in Mode Tools
+		// Select in Navigation Tool but don't signal selection as we already have it selected in mode tools
 		AddParams.Flags = ENavigationToolAddItemFlags::Select;
 		AddParams.SelectionFlags &= ~ENavigationToolItemSelectionFlags::SignalSelectionChange;
 	}
@@ -102,7 +113,7 @@ void FNavigationToolAddItem::Execute(FNavigationTool& InTool)
 
 	if (EnumHasAnyFlags(AddParams.Flags, ENavigationToolAddItemFlags::Select))
 	{
-		InTool.SelectItems({ AddParams.Item }, AddParams.SelectionFlags);
+		InTool.SelectItems({ ItemToAdd }, AddParams.SelectionFlags);
 	}
 
 	InTool.SetToolModified();
@@ -110,13 +121,16 @@ void FNavigationToolAddItem::Execute(FNavigationTool& InTool)
 
 void FNavigationToolAddItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bRecursive)
 {
-	if (AddParams.Item.IsValid())
+	using namespace Sequencer;
+
+	if (const FNavigationToolViewModelPtr ItemToAdd = AddParams.WeakItem.Pin())
 	{
-		AddParams.Item->OnObjectsReplaced(InReplacementMap, bRecursive);
+		ItemToAdd->OnObjectsReplaced(InReplacementMap, bRecursive);
 	}
-	if (AddParams.RelativeItem.IsValid())
+
+	if (const FNavigationToolViewModelPtr RelativeItem = AddParams.WeakRelativeItem.Pin())
 	{
-		AddParams.RelativeItem->OnObjectsReplaced(InReplacementMap, bRecursive);
+		RelativeItem->OnObjectsReplaced(InReplacementMap, bRecursive);
 	}
 }
 

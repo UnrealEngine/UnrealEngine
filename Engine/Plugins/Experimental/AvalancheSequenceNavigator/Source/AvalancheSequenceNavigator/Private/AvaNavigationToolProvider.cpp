@@ -220,14 +220,14 @@ void FAvaNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnV
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
-void FAvaNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
-	, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
-	, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
+void FAvaNavigationToolProvider::OnExtendItemChildren(SequenceNavigator::INavigationTool& InTool
+	, const SequenceNavigator::FNavigationToolViewModelPtr& InParentItem
+	, TArray<SequenceNavigator::FNavigationToolViewModelWeakPtr>& OutWeakChildren
 	, const bool bInRecursive)
 {
-	using namespace UE::SequenceNavigator;
+	using namespace SequenceNavigator;
 
-	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
+	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutWeakChildren, bInRecursive);
 
 	// Only extending root item
 	if (InParentItem->GetItemId() != FNavigationToolItemId::RootId)
@@ -253,20 +253,20 @@ void FAvaNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INa
 			return InA->GetDisplayName().CompareTo(InB->GetDisplayName()) > 0;
 		});
 
-	const TSharedRef<FAvaNavigationToolProvider> Provider = SharedThis(this);
+	const TSharedRef<FAvaNavigationToolProvider> ProviderRef = SharedThis(this);
 
 	// Add child sequence items
 	for (const TWeakObjectPtr<UAvaSequence>& RootSequenceWeak : RootWeakSequences)
 	{
 		if (UAvaSequence* const RootSequence = RootSequenceWeak.Get())
 		{
-			const FNavigationToolItemPtr NewItem = InTool.FindOrAdd<FNavigationToolAvaSequence>(Provider
+			const FNavigationToolViewModelPtr NewItem = InTool.FindOrAdd<FNavigationToolAvaSequence>(ProviderRef
 				, InParentItem, RootSequence);
 			const FNavigationToolItemFlagGuard Guard(NewItem, ENavigationToolItemFlags::IgnorePendingKill);
-			OutChildren.Add(NewItem);
+			OutWeakChildren.Add(NewItem);
 			if (bInRecursive)
 			{
-				NewItem->FindChildren(OutChildren, bInRecursive);
+				NewItem->FindChildren(OutWeakChildren, bInRecursive);
 			}
 		}
 	}
@@ -438,14 +438,14 @@ void FAvaNavigationToolProvider::RemoveToolItemContextMenuExtension()
 	}
 }
 
-void FAvaNavigationToolProvider::ExtendToolItemDragDropOp(UE::SequenceNavigator::FNavigationToolItemDragDropOp& InDragDropOp)
+void FAvaNavigationToolProvider::ExtendToolItemDragDropOp(SequenceNavigator::FNavigationToolItemDragDropOp& InDragDropOp)
 {
-	InDragDropOp.AddDropHandler<UE::SequenceNavigator::FNavigationToolAvaSequenceDropHandler>(WeakAvaSequencer);
+	InDragDropOp.AddDropHandler<SequenceNavigator::FNavigationToolAvaSequenceDropHandler>(WeakAvaSequencer);
 }
 
 void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequence)
 {
-	using namespace UE::SequenceNavigator;
+	using namespace SequenceNavigator;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -531,9 +531,10 @@ void FAvaNavigationToolProvider::GeneratePresetMenu(UToolMenu* const InToolMenu)
 		}));
 }
 
-TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> FAvaNavigationToolProvider::GetSelectedSequenceItems() const
+TArray<Sequencer::TViewModelPtr<SequenceNavigator::FNavigationToolAvaSequence>> FAvaNavigationToolProvider::GetSelectedSequenceItems() const
 {
-	using namespace UE::SequenceNavigator;
+	using namespace SequenceNavigator;
+	using namespace Sequencer;
 
 	const TSharedPtr<INavigationTool> Tool = GetNavigationTool();
 	if (!Tool.IsValid())
@@ -541,20 +542,20 @@ TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> FAvaNaviga
 		return {};
 	}
 
-	const TArray<FNavigationToolItemPtr> SelectedItems = Tool->GetSelectedItems();
-	if (SelectedItems.IsEmpty())
+	const TArray<FNavigationToolViewModelWeakPtr> WeakSelectedItems = Tool->GetSelectedItems();
+	if (WeakSelectedItems.IsEmpty())
 	{
 		return {};
 	}
 
-	TArray<TSharedPtr<FNavigationToolAvaSequence>> SelectedSequenceItems;
-	SelectedSequenceItems.Reserve(SelectedItems.Num());
+	TArray<TViewModelPtr<FNavigationToolAvaSequence>> SelectedSequenceItems;
+	SelectedSequenceItems.Reserve(WeakSelectedItems.Num());
 
-	for (const FNavigationToolItemPtr& Item : SelectedItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakItem : WeakSelectedItems)
 	{
-		if (FNavigationToolAvaSequence* const AvaSequenceItem = Item->CastTo<FNavigationToolAvaSequence>())
+		if (const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItem = WeakItem.ImplicitPin())
 		{
-			SelectedSequenceItems.Add(SharedThis(AvaSequenceItem));
+			SelectedSequenceItems.Add(AvaSequenceItem);
 		}
 	}
 
@@ -564,8 +565,9 @@ TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> FAvaNaviga
 TArray<UAvaSequence*> FAvaNavigationToolProvider::GetSelectedSequences() const
 {
 	using namespace UE::SequenceNavigator;
+	using namespace UE::Sequencer;
 
-	const TArray<TSharedPtr<FNavigationToolAvaSequence>> SelectedItems = GetSelectedSequenceItems();
+	const TArray<TViewModelPtr<FNavigationToolAvaSequence>> SelectedItems = GetSelectedSequenceItems();
 	if (SelectedItems.IsEmpty())
 	{
 		return {};
@@ -593,6 +595,7 @@ bool FAvaNavigationToolProvider::CanRelabelSelection() const
 void FAvaNavigationToolProvider::RelabelSelection()
 {
 	using namespace UE::SequenceNavigator;
+	using namespace UE::Sequencer;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -606,13 +609,19 @@ void FAvaNavigationToolProvider::RelabelSelection()
 		return;
 	}
 
-	const TArray<FNavigationToolItemPtr> SelectedItems = NavigationTool->GetSelectedItems();
-	if (SelectedItems.Num() != 1)
+	const TArray<FNavigationToolViewModelWeakPtr> WeakSelectedItems = NavigationTool->GetSelectedItems();
+	if (WeakSelectedItems.Num() != 1)
 	{
 		return;
 	}
 
-	const FNavigationToolAvaSequence* const AvaSequenceItem = SelectedItems[0]->CastTo<FNavigationToolAvaSequence>();
+	const FNavigationToolViewModelPtr FirstSelectedItem = WeakSelectedItems[0].Pin();
+	if (!FirstSelectedItem.IsValid())
+	{
+		return;
+	}
+
+	const TViewModelPtr<FNavigationToolAvaSequence> AvaSequenceItem = FirstSelectedItem.ImplicitCast();
 	if (!AvaSequenceItem)
 	{
 		return;
@@ -630,6 +639,7 @@ bool FAvaNavigationToolProvider::CanAddSequenceToSelection() const
 void FAvaNavigationToolProvider::AddSequenceToSelection()
 {
 	using namespace UE::SequenceNavigator;
+	using namespace UE::Sequencer;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -643,10 +653,10 @@ void FAvaNavigationToolProvider::AddSequenceToSelection()
 		return;
 	}
 
-	TSharedPtr<FNavigationToolAvaSequence> ParentSequenceItem;
+	TViewModelPtr<FNavigationToolAvaSequence> ParentSequenceItem;
 	UAvaSequence* ParentSequence = nullptr;
 
-	const TArray<TSharedPtr<FNavigationToolAvaSequence>> SelectedSequences = GetSelectedSequenceItems();
+	const TArray<TViewModelPtr<FNavigationToolAvaSequence>> SelectedSequences = GetSelectedSequenceItems();
 	if (SelectedSequences.Num() == 1)
 	{
 		ParentSequenceItem = SelectedSequences[0];
@@ -659,11 +669,15 @@ void FAvaNavigationToolProvider::AddSequenceToSelection()
 		return;
 	}
 
+	const FNavigationToolViewModelPtr ActualParentItem = ParentSequenceItem.IsValid()
+		? ParentSequenceItem : NavigationTool->GetTreeRoot().ImplicitPin();
+
+	const FNavigationToolViewModelPtr NewItem = NavigationTool->FindOrAdd<FNavigationToolAvaSequence>(SharedThis(this)
+		, ActualParentItem, NewSequence);
+
 	FNavigationToolAddItemParams AddChildItemParams;
-	AddChildItemParams.Item = NavigationTool->FindOrAdd<FNavigationToolAvaSequence>(SharedThis(this)
-		, AddChildItemParams.RelativeItem, NewSequence);
-	AddChildItemParams.RelativeItem = ParentSequenceItem.IsValid()
-		? ParentSequenceItem.ToSharedRef() : NavigationTool->GetTreeRoot();
+	AddChildItemParams.WeakItem = NewItem;
+	AddChildItemParams.WeakRelativeItem = ActualParentItem.AsWeak();
 	AddChildItemParams.RelativeDropZone = EItemDropZone::OntoItem;
 	AddChildItemParams.Flags = ENavigationToolAddItemFlags::Select | ENavigationToolAddItemFlags::Transact;
 	AddChildItemParams.SelectionFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange

@@ -22,11 +22,11 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolPlayheadColumn>& InColumn
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
 	/** Returns whether the widget is enabled or not */
 	virtual bool IsVisibilityWidgetEnabled() const { return true; }
 
@@ -38,7 +38,7 @@ private:
 
 	TWeakPtr<FNavigationToolPlayheadColumn> WeakColumn;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

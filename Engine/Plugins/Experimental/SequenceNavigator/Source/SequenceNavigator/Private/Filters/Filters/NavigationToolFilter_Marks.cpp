@@ -10,7 +10,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Marks::FNavigationToolFilter_Marks(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FNavigationToolFilter(InFilterInterface, MoveTemp(InCategory))
@@ -42,9 +42,9 @@ FString FNavigationToolFilter_Marks::GetName() const
 	return StaticName();
 }
 
-bool FNavigationToolFilter_Marks::PassesFilter(FNavigationToolFilterType InItem) const
+bool FNavigationToolFilter_Marks::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
-	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
+	const TViewModelPtr<FNavigationToolSequence> SequenceItem = InItem.ImplicitCast();
 	if (!SequenceItem)
 	{
 		return false;

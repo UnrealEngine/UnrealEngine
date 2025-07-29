@@ -7,6 +7,12 @@
 #include "Templates/UniquePtr.h"
 #include "Widgets/Images/SImage.h"
 
+namespace UE::Sequencer
+{
+	class IDeactivatableExtension;
+	enum class EDeactivatableState;
+}
+
 namespace UE::SequenceNavigator
 {
 
@@ -14,7 +20,6 @@ class FNavigationToolItem;
 class FNavigationToolDeactiveStateColumn;
 class INavigationToolView;
 class SNavigationToolTreeRow;
-enum class EItemSequenceInactiveState;
 
 /** Widget responsible for managing the visibility for a single item */
 class SNavigationToolDeactiveState : public SImage
@@ -25,22 +30,22 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolDeactiveStateColumn>& InColumn
-		, const FNavigationToolItemRef& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
-private:
+protected:
 	/** Returns whether the widget is enabled or not */
 	virtual bool IsVisibilityWidgetEnabled() const { return true; }
 
 	virtual const FSlateBrush* GetBrush() const;
 
 	//~ Begin SWidget
-	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InInGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	//~ End SWidget
 
@@ -48,12 +53,12 @@ private:
 
 	virtual FSlateColor GetForegroundColor() const override;
 
-	EItemSequenceInactiveState GetInactiveState() const;
-	void SetIsInactive(const bool bInIsInactive);
+	Sequencer::EDeactivatableState GetInactiveState() const;
+	void SetIsDeactivated(const bool bInIsDeactivated);
 
 	TWeakPtr<FNavigationToolDeactiveStateColumn> WeakColumn;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 

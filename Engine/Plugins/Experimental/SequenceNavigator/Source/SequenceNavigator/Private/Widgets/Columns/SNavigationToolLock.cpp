@@ -12,6 +12,8 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 class FLockDragDropOp : public FDragDropOperation
 {
 public:
@@ -40,37 +42,25 @@ public:
 	}
 };
 
-EItemSequenceLockState GetItemLockState(const FNavigationToolItemPtr& InItem)
+ELockableLockState GetItemLockState(const FNavigationToolViewModelPtr& InItem)
 {
-	if (!InItem.IsValid())
+	if (const TViewModelPtr<ILockableExtension> LockableItem = InItem.ImplicitCast())
 	{
-		return EItemSequenceLockState::None;
+		return LockableItem->GetLockState();
 	}
-
-	ISequenceLockableExtension* const LockableItem = InItem->CastTo<ISequenceLockableExtension>();
-	if (!LockableItem)
-	{
-		return EItemSequenceLockState::None;
-	}
-
-	return LockableItem->GetLockState();
+	return ELockableLockState::None;
 }
 
-void SetItemLocked(const FNavigationToolItemPtr& InItem, const bool bInIsLocked)
+void SetItemLocked(const FNavigationToolViewModelPtr& InItem, const bool bInIsLocked)
 {
-	if (!InItem.IsValid())
-	{
-		return;
-	}
-
-	if (ISequenceLockableExtension* const LockableItem = InItem->CastTo<ISequenceLockableExtension>())
+	if (const TViewModelPtr<ILockableExtension> LockableItem = InItem.ImplicitCast())
 	{
 		LockableItem->SetIsLocked(bInIsLocked);
 	}
 }
 
 void SNavigationToolLock::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -85,20 +75,20 @@ void SNavigationToolLock::Construct(const FArguments& InArgs
 
 FSlateColor SNavigationToolLock::GetForegroundColor() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
 	if (!Item.IsValid())
 	{
 		return FSlateColor::UseForeground();
 	}
 
-	const bool bIsItemSelected = WeakView.IsValid() && WeakView.Pin()->IsItemSelected(Item.ToSharedRef());
+	const bool bIsItemSelected = WeakView.IsValid() && WeakView.Pin()->IsItemSelected(Item);
 	const bool bIsItemHovered = WeakRowWidget.IsValid() && WeakRowWidget.Pin()->IsHovered();
 	const bool bAlwaysShowLock = GetDefault<UNavigationToolSettings>()->ShouldAlwaysShowLockState();
 
 	// We can hide the brush if settings for "Always Showing Lock State" is OFF
 	// and item is not locked while also not being selected or hovered
 	if (!bAlwaysShowLock
-		&& GetLockState() == EItemSequenceLockState::None
+		&& GetLockState() == ELockableLockState::None
 		&& !bIsItemSelected
 		&& !bIsItemHovered)
 	{
@@ -109,13 +99,13 @@ FSlateColor SNavigationToolLock::GetForegroundColor() const
 	{
 		switch (GetLockState())
 		{
-		case EItemSequenceLockState::None:
+		case ELockableLockState::None:
 			return FStyleColors::White25;
 
-		case EItemSequenceLockState::PartiallyLocked:
+		case ELockableLockState::PartiallyLocked:
 			return FStyleColors::ForegroundHover;
 
-		case EItemSequenceLockState::Locked:
+		case ELockableLockState::Locked:
 			return FStyleColors::ForegroundHover;
 		}
 	}
@@ -123,13 +113,13 @@ FSlateColor SNavigationToolLock::GetForegroundColor() const
 	{
 		switch (GetLockState())
 		{
-		case EItemSequenceLockState::None:
+		case ELockableLockState::None:
 			return FStyleColors::Transparent;
 
-		case EItemSequenceLockState::PartiallyLocked:
+		case ELockableLockState::PartiallyLocked:
 			return FStyleColors::White25;
 
-		case EItemSequenceLockState::Locked:
+		case ELockableLockState::Locked:
 			return FStyleColors::Foreground;
 		}
 	}
@@ -139,24 +129,24 @@ FSlateColor SNavigationToolLock::GetForegroundColor() const
 
 const FSlateBrush* SNavigationToolLock::GetBrush() const
 {
-	return (GetLockState() == EItemSequenceLockState::None)
+	return (GetLockState() == ELockableLockState::None)
 		? FAppStyle::GetBrush(TEXT("Icons.Unlock"))
 		: FAppStyle::GetBrush(TEXT("Icons.Lock"));
 }
 
-FReply SNavigationToolLock::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolLock::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		const bool bShouldLock = GetLockState() == EItemSequenceLockState::Locked;
+		const bool bShouldLock = GetLockState() == ELockableLockState::Locked;
 		return FReply::Handled().BeginDragDrop(FLockDragDropOp::New(bShouldLock, UndoTransaction));
 	}
 	return FReply::Unhandled();
 }
 
-void SNavigationToolLock::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void SNavigationToolLock::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	if (const TSharedPtr<FLockDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLockDragDropOp>())
+	if (const TSharedPtr<FLockDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FLockDragDropOp>())
 	{
 		SetIsLocked(DragDropOp->bShouldLock);
 	}
@@ -165,23 +155,27 @@ void SNavigationToolLock::OnDragEnter(const FGeometry& MyGeometry, const FDragDr
 FReply SNavigationToolLock::HandleClick()
 {
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	if (!ToolView.IsValid())
+	{
+		return FReply::Unhandled();
+	}
 
-	if (!ToolView.IsValid() || !Item.IsValid())
+	const FNavigationToolViewModelPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
 	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolItemLock", "Set Item Lock"));
 
-	const bool bNewIsLocked = (GetLockState() != EItemSequenceLockState::Locked);
+	const bool bNewIsLocked = (GetLockState() != ELockableLockState::Locked);
 
 	// We operate on all the selected items if the specified item is selected
-	if (ToolView->IsItemSelected(Item.ToSharedRef()))
+	if (ToolView->IsItemSelected(Item))
 	{
-		for (FNavigationToolItemPtr& SelectedItem : ToolView->GetSelectedItems())
+		for (FNavigationToolViewModelWeakPtr& WeakSelectedItem : ToolView->GetSelectedItems())
 		{
-			SetItemLocked(SelectedItem, bNewIsLocked);
+			SetItemLocked(WeakSelectedItem.Pin(), bNewIsLocked);
 		}
 	}
 	else
@@ -192,23 +186,23 @@ FReply SNavigationToolLock::HandleClick()
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
-FReply SNavigationToolLock::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolLock::OnMouseButtonDoubleClick(const FGeometry& InInGeometry, const FPointerEvent& InPointerEvent)
 {
 	return HandleClick();
 }
 
-FReply SNavigationToolLock::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolLock::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
 	}
 	return HandleClick();
 }
 
-FReply SNavigationToolLock::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolLock::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		UndoTransaction.Reset();
 
@@ -223,7 +217,7 @@ void SNavigationToolLock::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLos
 	UndoTransaction.Reset();
 }
 
-EItemSequenceLockState SNavigationToolLock::GetLockState() const
+ELockableLockState SNavigationToolLock::GetLockState() const
 {
 	return GetItemLockState(WeakItem.Pin());
 }

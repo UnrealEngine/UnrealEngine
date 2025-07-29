@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Items/NavigationToolItem.h"
+#include "MVVM/ICastable.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
@@ -13,17 +16,18 @@ class INavigationTool;
  * The Item that ensures that every item (except self) has a parent in the hierarchy to make it easier
  * to handle. This is not really a visual item, so it can't appear in the Navigation Tool view.
  */
-class FNavigationToolTreeRoot final : public FNavigationToolItem
+class FNavigationToolTreeRoot final
+	: public FNavigationToolItem
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolTreeRoot, FNavigationToolItem)
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolTreeRoot
+		, FNavigationToolItem)
 
 	FNavigationToolTreeRoot(INavigationTool& InTool);
-	virtual ~FNavigationToolTreeRoot() override = default;
 
 	//~ Begin INavigationToolItem
-	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
-	virtual bool CanAddChild(const FNavigationToolItemPtr& InChild) const override;
+	virtual void FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive) override;
+	virtual bool CanAddChild(const FNavigationToolViewModelPtr& InChild) const override;
 	virtual bool IsAllowedInTool() const override;
 	virtual FText GetDisplayName() const override;
 	virtual FText GetClassName() const override;
@@ -41,3 +45,5 @@ protected:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

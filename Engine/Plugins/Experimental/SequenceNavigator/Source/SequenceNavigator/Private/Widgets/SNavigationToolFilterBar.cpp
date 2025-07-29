@@ -16,12 +16,12 @@
 #include "Widgets/SNavigationToolCustomTextFilterDialog.h"
 #include "Widgets/SWindow.h"
 
-using namespace UE::Sequencer;
-
 #define LOCTEXT_NAMESPACE "SNavigationToolFilterBar"
 
 namespace UE::SequenceNavigator
 {
+
+using namespace Sequencer;
 
 SNavigationToolFilterBar::~SNavigationToolFilterBar()
 {
@@ -100,7 +100,7 @@ void SNavigationToolFilterBar::Construct(const FArguments& InArgs, const TWeakPt
 	SetMuted(InArgs._FiltersMuted);
 }
 
-FReply SNavigationToolFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolFilterBar::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
 	const TSharedPtr<FNavigationToolFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
@@ -108,14 +108,14 @@ FReply SNavigationToolFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, co
 		return FReply::Unhandled();
 	}
 
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		const FWidgetPath* EventPath = MouseEvent.GetEventPath();
+		const FWidgetPath* EventPath = InPointerEvent.GetEventPath();
 
 		FSlateApplication::Get().PushMenu(AsShared()
 			, EventPath ? *EventPath : FWidgetPath()
 			, ContextMenu->CreateMenu(FilterBar.ToSharedRef())
-			, MouseEvent.GetScreenSpacePosition()
+			, InPointerEvent.GetScreenSpacePosition()
 			, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 
 		return FReply::Handled().ReleaseMouseCapture();

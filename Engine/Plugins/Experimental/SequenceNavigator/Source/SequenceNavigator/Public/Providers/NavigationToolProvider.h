@@ -5,6 +5,8 @@
 #include "NavigationToolDefines.h"
 #include "Providers/INavigationToolProvider.h"
 
+#define UE_API SEQUENCENAVIGATOR_API
+
 class UMovieSceneSequence;
 struct FNavigationToolBuiltInFilterParams;
 struct FNavigationToolSerializedTree;
@@ -22,16 +24,16 @@ class FNavigationToolProvider : public INavigationToolProvider
 public:
 	//~ Begin INavigationToolProvider
 
-	SEQUENCENAVIGATOR_API virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
-	SEQUENCENAVIGATOR_API virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
+	UE_API virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
+	UE_API virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
 
 	virtual bool ShouldLockTool() const override { return false; }
-	virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const override { return false; }
+	virtual bool ShouldHideItem(const FNavigationToolViewModelPtr& InItem) const override { return false; }
 
-	SEQUENCENAVIGATOR_API virtual void UpdateItemIdContexts(const INavigationTool& InTool) final override;
+	UE_API virtual void UpdateItemIdContexts(const INavigationTool& InTool) final override;
 
-	SEQUENCENAVIGATOR_API virtual TOptional<EItemDropZone> OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const override;
-	SEQUENCENAVIGATOR_API virtual FReply OnToolItemAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) override;
+	UE_API virtual TOptional<EItemDropZone> OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) const override;
+	UE_API virtual FReply OnToolItemAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) override;
 
 	//~ End INavigationToolProvider
 
@@ -41,7 +43,7 @@ public:
 	/** Ensure saved editor only data contains an entry for a specific view, creating it if necessary */
 	void EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId);
 
-	SEQUENCENAVIGATOR_API bool IsSequenceSupported(UMovieSceneSequence* const InSequence) const;
+	UE_API bool IsSequenceSupported(UMovieSceneSequence* const InSequence) const;
 
 private:
 	friend class FNavigationToolExtender;
@@ -55,10 +57,10 @@ private:
 
 	void SaveSerializedTree(FNavigationTool& InTool, const bool bInResetTree);
 
-	void SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
+	void SaveSerializedTreeRecursive(const FNavigationToolViewModelPtr& InParentItem
 		, FNavigationToolSerializedTree& InSerializedTree);
 
-	void LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
+	void LoadSerializedTree(const FNavigationToolViewModelPtr& InParentItem
 		, FNavigationToolSerializedTree* const InSerializedTree);
 
 	void CleanupExtendedColumnViews();
@@ -68,3 +70,5 @@ private:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

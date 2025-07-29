@@ -5,7 +5,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_CustomText::FNavigationToolFilter_CustomText(INavigationToolFilterBar& InFilterInterface)
 	: FNavigationToolFilter_Text(InFilterInterface)
@@ -28,7 +28,7 @@ FCustomTextFilterData FNavigationToolFilter_CustomText::CreateCustomTextFilterDa
 	return CustomTextFilterData;
 }
 
-TSharedPtr<FFilterBase<FNavigationToolItemPtr>> FNavigationToolFilter_CustomText::GetFilter()
+TSharedPtr<FFilterBase<FNavigationToolViewModelPtr>> FNavigationToolFilter_CustomText::GetFilter()
 {
 	return AsShared();
 }
@@ -64,7 +64,7 @@ FLinearColor FNavigationToolFilter_CustomText::GetColor() const
 
 FString FNavigationToolFilter_CustomText::GetName() const
 {
-	return FCustomTextFilter<FNavigationToolItemPtr>::GetFilterTypeName().ToString();
+	return FCustomTextFilter<FNavigationToolViewModelPtr>::GetFilterTypeName().ToString();
 }
 
 } // namespace UE::SequenceNavigator

@@ -4,9 +4,11 @@
 
 #include "Algo/AllOf.h"
 #include "Containers/ContainersFwd.h"
-#include "Items/INavigationToolItem.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "NavigationToolDefines.h"
 #include "NavigationToolSequence.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 class ISequencer;
 class UMovieSceneMetaData;
@@ -14,34 +16,38 @@ class UMovieSceneSubSection;
 
 namespace UE::SequenceNavigator
 {
-
 class INavigationTool;
 class FNavigationToolItem;
 class FNavigationToolSequence;
+}
+
+namespace UE::SequenceNavigator::ItemUtils
+{
 
 /**
  * Compares the absolute order of the items in the Navigation Tool and returns true if A comes before B in the Navigation Tool.
- * Useful to use when sorting Items.
+ * Useful to use when sorting items.
  */
-bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB);
+bool CompareToolItemOrder(const FNavigationToolViewModelPtr& InA, const FNavigationToolViewModelPtr& InB);
 
 /** Returns two subset arrays of Items: one is containing only Sortable Items and the other Non Sortable Items */
-void SplitSortableAndUnsortableItems(const TArray<FNavigationToolItemPtr>& InItems
-	, TArray<FNavigationToolItemPtr>& OutSortable
-	, TArray<FNavigationToolItemPtr>& OutUnsortable);
+void SplitSortableAndUnsortableItems(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
+	, TArray<FNavigationToolViewModelWeakPtr>& OutWeakSortable
+	, TArray<FNavigationToolViewModelWeakPtr>& OutWeakUnsortable);
 
 /**  */
-UMovieSceneSubSection* GetSequenceItemSubSection(const FNavigationToolItemPtr& InItem);
+UMovieSceneSubSection* GetSequenceItemSubSection(const FNavigationToolViewModelPtr& InItem);
 
 /**  */
-UMovieSceneMetaData* GetSequenceItemMetaData(const TSharedPtr<INavigationToolItem>& InItem);
+UE_API UMovieSceneMetaData* GetSequenceItemMetaData(const FNavigationToolViewModelPtr& InItem);
 
 /**
  * Removes the parent sequence prefix from the display name of a child sequence item.
  * @param InOutDisplayName The display name to modify, which will have the parent prefix removed if found.
  * @param InSequenceItem The child sequence item whose display name is being adjusted.
  */
-void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName, const TSharedRef<FNavigationToolSequence>& InSequenceItem);
+void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
+	, const Sequencer::TViewModelPtr<FNavigationToolSequence>& InSequenceItem);
 
 /**
  * Appends the dirty symbol to the given display name.
@@ -71,24 +77,28 @@ ENUM_CLASS_FLAGS(ENavigationToolCompareState)
  *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
  */
 template<typename InItemType>
-ENavigationToolCompareState CompareChildrenItemState(const INavigationToolItem* const InItem
-	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction
-	, const TFunctionRef<bool(const InItemType* const)>& InFalseFunction
+ENavigationToolCompareState CompareChildrenItemState(const FNavigationToolViewModelPtr& InItem
+	, const TFunctionRef<bool(const Sequencer::TViewModelPtr<InItemType>)>& InTrueFunction
+	, const TFunctionRef<bool(const Sequencer::TViewModelPtr<InItemType>)>& InFalseFunction
 	, const ENavigationToolCompareState InDefaultState = ENavigationToolCompareState::NoneTrue)
 {
-	if (!InItem)
+	using namespace Sequencer;
+
+	if (!InItem.IsValid())
 	{
 		return InDefaultState;
 	}
 
-	const TArray<const InItemType*> Children = InItem->GetChildrenOfType<const InItemType>();
-	if (Children.IsEmpty())
+	const TViewModelListIterator<InItemType> WeakChildrenIter = InItem.AsModel()->GetChildrenOfType<InItemType>();
+	if (!WeakChildrenIter)
 	{
 		return InDefaultState;
 	}
 
-	const bool bAllMatch = Algo::AllOf(Children,
-		[&InTrueFunction](const InItemType* const InItem)
+	const TArray<TViewModelPtr<InItemType>> WeakChildren = WeakChildrenIter.ToArray();
+
+	const bool bAllMatch = Algo::AllOf(WeakChildren,
+		[&InTrueFunction](const TViewModelPtr<InItemType>& InItem)
 		{
 			return InTrueFunction(InItem);
 		});
@@ -97,8 +107,8 @@ ENavigationToolCompareState CompareChildrenItemState(const INavigationToolItem* 
 		return ENavigationToolCompareState::AllTrue;
 	}
 
-	const bool bAllNoMatch = Algo::AllOf(Children,
-		[&InFalseFunction](const InItemType* const InItem)
+	const bool bAllNoMatch = Algo::AllOf(WeakChildren,
+		[&InFalseFunction](const Sequencer::TViewModelPtr<InItemType>& InItem)
 		{
 			return InFalseFunction(InItem);
 		});
@@ -120,17 +130,25 @@ ENavigationToolCompareState CompareChildrenItemState(const INavigationToolItem* 
  *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
  */
 template<typename InItemType>
-ENavigationToolCompareState CompareChildrenItemStateSimple(const INavigationToolItem* const InItem
+ENavigationToolCompareState CompareChildrenItemStateSimple(const FNavigationToolViewModelPtr& InItem
 	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction)
 {
+	using namespace Sequencer;
+
 	if (!InItem)
 	{
 		return ENavigationToolCompareState::NoneTrue;
 	}
 
-	const TArray<const InItemType*> Children = InItem->GetChildrenOfType<const InItemType>();
+	const TViewModelListIterator<const InItemType> WeakChildrenIter = InItem.AsModel()->GetChildrenOfType<const InItemType>();
+	if (!WeakChildrenIter)
+	{
+		return ENavigationToolCompareState::NoneTrue;
+	}
 
-	const bool bAllMatch = Algo::AllOf(Children,
+	const TArray<TViewModelPtr<const InItemType>> WeakChildren = WeakChildrenIter.ToArray();
+
+	const bool bAllMatch = Algo::AllOf(WeakChildren,
 		[&InTrueFunction](const InItemType* const InItem)
 		{
 			return InTrueFunction(InItem);
@@ -140,7 +158,7 @@ ENavigationToolCompareState CompareChildrenItemStateSimple(const INavigationTool
 		return ENavigationToolCompareState::AllTrue;
 	}
 
-	const bool bAllNoMatch = Algo::AllOf(Children,
+	const bool bAllNoMatch = Algo::AllOf(WeakChildren,
 		[&InTrueFunction](const InItemType* const InItem)
 		{
 			return !InTrueFunction(InItem);
@@ -243,3 +261,5 @@ FSlateColor GetItemBindingColor(const ISequencer& InSequencer
 	, const FSlateColor& DefaultColor = FSlateColor::UseForeground());
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

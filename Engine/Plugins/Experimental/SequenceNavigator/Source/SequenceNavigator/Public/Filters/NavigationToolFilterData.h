@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Items/NavigationToolItem.h"
 #include "NavigationToolDefines.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -9,8 +10,6 @@
 
 namespace UE::SequenceNavigator
 {
-
-using FNavigationToolFilterType = TSharedPtr<INavigationToolItem>;
 
 /** Represents a cache between nodes for a filter operation. */
 struct FNavigationToolFilterData
@@ -32,18 +31,18 @@ struct FNavigationToolFilterData
 
 	UE_API void IncrementTotalNodeCount();
 
-	UE_API void FilterInNode(const FNavigationToolItemPtr& InNode);
-	UE_API void FilterOutNode(const FNavigationToolItemPtr& InNode);
+	UE_API void FilterInNode(const FNavigationToolViewModelWeakPtr& InWeakNode);
+	UE_API void FilterOutNode(const FNavigationToolViewModelWeakPtr& InWeakNode);
 
-	UE_API void FilterInParentChildNodes(const FNavigationToolItemPtr& InNode
+	UE_API void FilterInParentChildNodes(const FNavigationToolViewModelWeakPtr& InWeakNode
 		, const bool bInIncludeSelf, const bool bInIncludeParents, const bool bInIncludeChildren = false);
 
-	UE_API void FilterInNodeWithAncestors(const FNavigationToolItemPtr& InNode);
+	UE_API void FilterInNodeWithAncestors(const FNavigationToolViewModelWeakPtr& InWeakNode);
 
 	UE_API bool ContainsFilterInNodes(const FNavigationToolFilterData& InOtherData) const;
 
-	UE_API bool IsFilteredIn(const FNavigationToolItemPtr& InNode) const;
-	UE_API bool IsFilteredOut(const FNavigationToolItemPtr& InNode) const;
+	UE_API bool IsFilteredIn(const FNavigationToolViewModelWeakPtr& InWeakNode) const;
+	UE_API bool IsFilteredOut(const FNavigationToolViewModelWeakPtr& InWeakNode) const;
 
 protected:
 	FString RawFilterText;
@@ -51,7 +50,7 @@ protected:
 	uint32 TotalNodeCount = 0;
 
 	/** Nodes to be displayed in the UI */
-	TSet<FNavigationToolItemWeakPtr> FilterInNodes;
+	TSet<FNavigationToolViewModelWeakPtr> FilterInNodes;
 };
 
 } // namespace UE::SequenceNavigator

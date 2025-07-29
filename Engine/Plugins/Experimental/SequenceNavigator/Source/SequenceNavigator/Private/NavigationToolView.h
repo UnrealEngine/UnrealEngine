@@ -6,7 +6,6 @@
 #include "Filters/NavigationToolFilterBar.h"
 #include "INavigationToolView.h"
 #include "NavigationToolDefines.h"
-#include "NavigationToolItemType.h"
 
 class FDragDropEvent;
 class FReply;
@@ -63,9 +62,9 @@ public:
 	void PostLoad();
 
 	/** Called when the UNavigationToolSettings has a property change */
-	void OnToolSettingsChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	void OnToolSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
-	void Tick(float InDeltaTime);
+	void Tick(const float InDeltaTime);
 
 	void BindCommands(const TSharedPtr<FUICommandList>& InBaseCommandList);
 
@@ -90,63 +89,81 @@ public:
 	virtual ENavigationToolItemViewMode GetItemDefaultViewMode() const override;
 	virtual ENavigationToolItemViewMode GetItemProxyViewMode() const override;
 	virtual TSharedRef<SWidget> GetColumnMenuContent(const FName InColumnId) override;
-	virtual void GetChildrenOfItem(const FNavigationToolItemPtr InItem, TArray<FNavigationToolItemPtr>& OutChildren) const override;
-	virtual void GetChildrenOfItem(const FNavigationToolItemPtr& InItem
-		, TArray<FNavigationToolItemPtr>& OutChildren
-		, ENavigationToolItemViewMode InViewMode
-		, const TSet<FNavigationToolItemPtr>& InRecursionDisallowedItems) const override;
-	virtual bool IsItemReadOnly(const FNavigationToolItemPtr& InItem) const override;
-	virtual bool CanSelectItem(const FNavigationToolItemPtr& InItem) const override;
-	virtual void SelectItems(TArray<FNavigationToolItemPtr> InItems, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) override;
-	virtual void ClearItemSelection(bool bSignalSelectionChange = true) override;
-	virtual bool IsItemSelected(const FNavigationToolItemPtr& InItem) const override;
-	virtual TArray<FNavigationToolItemPtr> GetSelectedItems() const override;
-	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, const FNavigationToolItemPtr InTargetItem) override;
-	virtual FReply OnDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, const FNavigationToolItemPtr InTargetItem) override;
+	virtual void GetChildrenOfItem(const FNavigationToolViewModelWeakPtr InWeakItem
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren) const override;
+	virtual void GetChildrenOfItem(const FNavigationToolViewModelWeakPtr InWeakItem
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
+		, const ENavigationToolItemViewMode InViewMode
+		, const TSet<FNavigationToolViewModelWeakPtr>& InWeakRecursionDisallowedItems) const override;
+	virtual bool IsItemReadOnly(const FNavigationToolViewModelWeakPtr& InWeakItem) const override;
+	virtual bool CanSelectItem(const FNavigationToolViewModelWeakPtr& InWeakItem) const override;
+	virtual void SelectItems(TArray<FNavigationToolViewModelWeakPtr> InWeakItems
+		, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) override;
+	virtual void ClearItemSelection(const bool bInSignalSelectionChange = true) override;
+	virtual bool IsItemSelected(const FNavigationToolViewModelWeakPtr& InWeakItem) const override;
+	virtual TArray<FNavigationToolViewModelWeakPtr> GetSelectedItems() const override;
+	/*virtual FReply OnDragDetected(const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) override;
+	virtual FReply OnDrop(const FDragDropEvent& InDragDropEvent
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) override;
 	virtual TOptional<EItemDropZone> OnCanDrop(const FDragDropEvent& InDragDropEvent
-		, EItemDropZone InDropZone
-		, const FNavigationToolItemPtr InTargetItem) const override;
-	virtual bool IsItemExpanded(const FNavigationToolItemPtr& InItem, const bool bInUseFilter = true) const override;
-	virtual void SetItemExpansion(const FNavigationToolItemPtr& InItem, const bool bInExpand, const bool bInUseFilter = true) override;
-	virtual void SetItemExpansionRecursive(const FNavigationToolItemPtr InItem, const bool bInExpand) override;
-	virtual void SetParentItemExpansions(const FNavigationToolItemPtr& InItem, const bool bInExpand) override;
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) const override;*/
+	virtual bool IsItemExpanded(const FNavigationToolViewModelWeakPtr& InWeakItem, const bool bInUseFilter = true) const override;
+	virtual void SetItemExpansion(const FNavigationToolViewModelWeakPtr& InWeakItem
+		, const bool bInExpand, const bool bInUseFilter = true) override;
+	virtual void SetItemExpansionRecursive(const FNavigationToolViewModelWeakPtr InWeakItem, const bool bInExpand) override;
+	virtual void SetParentItemExpansions(const FNavigationToolViewModelWeakPtr& InWeakItem, const bool bInExpand) override;
 	virtual bool CanExpandAll() const override;
 	virtual void ExpandAll() override;
 	virtual void CollapseAll() override;
 	virtual bool CanCollapseAll() const override;
 	//~ End INavigationToolView
 
+	FReply OnDragDetected(const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem);
+	FReply OnDrop(const FDragDropEvent& InDragDropEvent
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem);
+	TOptional<EItemDropZone> OnCanDrop(const FDragDropEvent& InDragDropEvent
+		, const EItemDropZone InDropZone
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem) const;
+
 	TSharedPtr<SWidget> CreateItemContextMenu();
 
-	/** Get the Columns currently allocated in this Navigation Tool Instance */
+	/** Get the columns currently allocated in this Navigation Tool instance */
 	const TMap<FName, TSharedPtr<INavigationToolColumn>>& GetColumns() const { return Columns; }
 
-	/** Whether the given column should be shown by default. This is only used at the start when Creating the Columns */
+	/** Whether the given column should be shown by default. This is only used at the start when creating the columns */
 	bool ShouldShowColumnByDefault(const TSharedPtr<INavigationToolColumn>& InColumn) const;
 
-	/** Refreshes the Items visible in this View, and refreshes the Navigation Tool Widget if it was created */
+	/** Refreshes the items visible in this view and refreshes the Navigation Tool widget if it was created */
 	void Refresh();
 
-	/** Refreshes the Items that will be at the Top Level of the Tree (e.g. Actors with no parent item) */
+	/** Refreshes the items that will be at the top level of the tree (e.g. Actors with no parent item) */
 	void UpdateRootVisibleItems();
 
-	/** Updates the Item Expansions in the Tree Widget based on whether the Items have the Expanded flag or not */
+	/** Updates the item expansions in the tree widget based on whether the Items have the expanded flag or not */
 	void UpdateItemExpansions();
 
-	/** Called when Object Replacement has taken place. Used to invalidate the widget for painting */
+	/** Called when object replacement has taken place. Used to invalidate the widget for painting */
 	void NotifyObjectsReplaced();
 
-	/** The Root Item of the Tree. Convenience function to get the RootItem from FNavigationTool */
-	FNavigationToolItemPtr GetRootItem() const;
+	/** The root item of the tree. Convenience function to get the RootItem from FNavigationTool */
+	FNavigationToolViewModelPtr GetRootItem() const;
 
-	/** Gets the Top Level Items that should be visible in the Tree. This can differ between views depending on Filters and other factors */
-	const TArray<FNavigationToolItemPtr>& GetRootVisibleItems() const;
+	/** Gets the top level items that should be visible in the tree. This can differ between views depending on filters and other factors */
+	const TArray<FNavigationToolViewModelWeakPtr>& GetRootVisibleItems() const;
 
-	void SaveViewItemFlags(const FNavigationToolItemPtr& InItem, ENavigationToolItemFlags InFlags);
+	void SaveViewItemFlags(const FNavigationToolViewModelWeakPtr& InWeakItem
+		, const ENavigationToolItemFlags InFlags);
 	
-	ENavigationToolItemFlags GetViewItemFlags(const FNavigationToolItemPtr& InItem) const;
+	ENavigationToolItemFlags GetViewItemFlags(const FNavigationToolViewModelWeakPtr& InWeakItem) const;
 
-	FLinearColor GetItemBrushColor(const FNavigationToolItemPtr InItem) const;
+	FLinearColor GetItemBrushColor(const FNavigationToolViewModelPtr InItem) const;
 
 	/** Gets the Currently Selected Item Count in the Tree View */
 	int32 GetViewSelectedItemCount() const;
@@ -160,18 +177,19 @@ public:
 	TSharedPtr<FNavigationToolFilterBar> GetFilterBar() const { return FilterBar; }
 
 	/** Called when Item selection has changed. This can be called by the Navigation Tool Widget or by the View itself if there's no ToolWidget */
-	void NotifyItemSelectionChanged(const TArray<FNavigationToolItemPtr>& InSelectedItems
-		, const FNavigationToolItemPtr& InItem
-		, bool bUpdateModeTools);
+	void NotifyItemSelectionChanged(const TArray<FNavigationToolViewModelWeakPtr>& InWeakSelectedItems
+		, const FNavigationToolViewModelPtr& InItem
+		, const bool bInUpdateModeTools);
 
 	/** Return whether the given item should be visible in this Navigation Tool Instance */
-	bool ShouldShowItem(const FNavigationToolItemPtr& InItem, bool bInUseFilters, ENavigationToolItemViewMode InViewMode) const;
+	bool ShouldShowItem(const FNavigationToolViewModelWeakPtr& InWeakItem
+		, const bool bInUseFilters, const ENavigationToolItemViewMode InViewMode) const;
 
 	/** Returns the Index of the Child from the Parent's Children Visible List (Visible List can vary between Tool Instances) */
-	int32 GetVisibleChildIndex(const FNavigationToolItemPtr& InParentItem, const FNavigationToolItemPtr& InChildItem) const;
+	int32 GetVisibleChildIndex(const FNavigationToolViewModelPtr& InParentItem, const FNavigationToolViewModelPtr& InChildItem) const;
 
 	/** Returns the Child from the Parent's Children Visible List at the given Index (Visible List can vary between Tool Instances) */
-	FNavigationToolItemPtr GetVisibleChildAt(const FNavigationToolItemPtr& InParentItem, int32 InChildIndex) const;
+	FNavigationToolViewModelPtr GetVisibleChildAt(const FNavigationToolViewModelPtr& InParentItem, const int32 InChildIndex) const;
 
 	/** Returns whether the Tool is Locked. See FNavigationTool::IsToolLocked */
 	bool IsToolLocked() const;
@@ -244,19 +262,19 @@ public:
 	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
 	void HideItemType()
 	{
-		SetItemTypeHidden(TNavigationToolItemType<InItemType>::GetTypeId().ToName(), true);
+		SetItemTypeHidden(InItemType::GetTypeTable().GetTypeName(), true);
 	}
 	
 	/** Shows the given Outliner Item Type if it was hidden in this Outliner View (e.g. Showing Components again) */
 	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
 	void ExposeItemType()
 	{
-		SetItemTypeHidden(TNavigationToolItemType<InItemType>::GetTypeId().ToName(), false);
+		SetItemTypeHidden(InItemType::GetTypeTable().GetTypeName(), false);
 	}
 	
 	/** Whether the given Outliner Item Type is currently hidden in this Outliner View */
 	bool IsItemTypeHidden(const FName InItemTypeName) const;
-	bool IsItemTypeHidden(const FNavigationToolItemPtr& InItem) const;
+	bool IsItemTypeHidden(const FNavigationToolViewModelPtr& InItem) const;
 	
 	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
 	bool IsItemTypeHidden() const
@@ -264,15 +282,17 @@ public:
 		return IsItemTypeHidden(InItemType::GetStaticTypeName());
 	}
 
-	/** Called when a Drag enters the Navigation Tool Widgets for the given Item (if null, treat as root) */
-	void OnDragEnter(const FDragDropEvent& InDragDropEvent, const FNavigationToolItemPtr InTargetItem);
+	/** Called when a drag enters the Navigation Tool widgets for the given item (if null, treat as root) */
+	void OnDragEnter(const FDragDropEvent& InDragDropEvent
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem);
 
-	/** Called when a Drag leaves the Navigation Tool Widgets for the given Item (if null, treat as root) */
-	void OnDragLeave(const FDragDropEvent& InDragDropEvent, const FNavigationToolItemPtr InTargetItem);
+	/** Called when a drag leaves the Navigation Tool widgets for the given item (if null, treat as root) */
+	void OnDragLeave(const FDragDropEvent& InDragDropEvent
+		, const FNavigationToolViewModelWeakPtr InWeakTargetItem);
 
-	/** Called when there's a Drag being started/ended to the Navigation Tool Widget as a whole (i.e. root) and not an individual item */
-	void SetDragIntoTreeRoot(bool bInIsDraggingIntoTreeRoot);
-	
+	/** Called when there's a drag being started/ended to the Navigation Tool widget as a whole (i.e. root) and not an individual item */
+	void SetDragIntoTreeRoot(const bool bInIsDraggingIntoTreeRoot);
+
 	void RenameSelected();
 	void ResetRenaming();
 	void OnItemRenameAction(const ENavigationToolRenameAction InRenameAction, const TSharedPtr<INavigationToolView>& InToolView);
@@ -284,7 +304,7 @@ public:
 	void DuplicateSelected();
 	bool CanDuplicateSelected() const;
 
-	void SelectChildren(bool bIsRecursive);
+	void SelectChildren(const bool bInIsRecursive);
 	bool CanSelectChildren() const;
 
 	void SelectParent();
@@ -293,20 +313,20 @@ public:
 	void SelectFirstChild();
 	bool CanSelectFirstChild() const;
 
-	void SelectSibling(int32 InDeltaIndex);
+	void SelectSibling(const int32 InDeltaIndex);
 	bool CanSelectSibling() const;
 
 	/** Called when the given item's expansion state (expanded/collapsed) has changed */
-	void OnItemExpansionChanged(const FNavigationToolItemPtr InItem, const bool bInIsExpanded);
+	void OnItemExpansionChanged(const FNavigationToolViewModelWeakPtr InWeakItem, const bool bInIsExpanded);
 
 	void ScrollNextIntoView();
 	void ScrollPrevIntoView();
 	bool CanScrollNextIntoView() const;
-	void ScrollDeltaIndexIntoView(int32 DeltaIndex);
-	void ScrollItemIntoView(const FNavigationToolItemPtr& InItem);
+	void ScrollDeltaIndexIntoView(const int32 InDeltaIndex);
+	void ScrollItemIntoView(const FNavigationToolViewModelWeakPtr& InWeakItem);
 
 	/** Sorts the given Items in the user-defined order and selects them, and if the Widget is valid focusing to the item in the Widget */
-	void SortAndSelectItems(TArray<FNavigationToolItemPtr> InItemsToSelect);
+	void SortAndSelectItems(TArray<FNavigationToolViewModelWeakPtr> InWeakItemsToSelect);
 
 	/** Save the current state of the Navigation Tool */
 	void SaveViewState(const TSharedRef<FNavigationToolProvider>& InProvider);
@@ -333,11 +353,10 @@ protected:
 	void Init(const TSharedRef<FNavigationTool>& InTool, const TSharedPtr<FUICommandList>& InBaseCommandList);
 
 	/** Sets the Selected Items to be the given Items in this List. */
-	void SetItemSelectionImpl(TArray<FNavigationToolItemPtr>&& InItems
-		, bool bSignalSelectionChange);
+	void SetItemSelectionImpl(TArray<FNavigationToolViewModelWeakPtr>&& InWeakItems, const bool bSignalSelectionChange);
 
 	/** Triggers a Refresh on the FNavigationTool */
-	void RefreshTool(bool bInImmediateRefresh);
+	void RefreshTool(const bool bInImmediateRefresh);
 
 	void EnsureToolViewCount(const int32 InToolViewId) const;
 
@@ -377,13 +396,13 @@ protected:
 	const TObjectPtr<UNavigationToolSettings> ToolSettings;
 
 	/** Root Items from Navigation Tool visible to this Instance. i.e. a Subset of all the Items in FNavigationTool */
-	TArray<FNavigationToolItemPtr> RootVisibleItems;
+	TArray<FNavigationToolViewModelWeakPtr> WeakRootVisibleItems;
 
 	/** A list of the Selected Items in this Navigation Tool View */
-	TArray<FNavigationToolItemPtr> SelectedItems;
+	TArray<FNavigationToolViewModelWeakPtr> WeakSelectedItems;
 
 	/** Set of Items that are Currently Read Only in this Instance. Mutable as this changes on GetChildrenOfItem const func */
-	mutable TSet<FNavigationToolItemPtr> ReadOnlyItems;
+	mutable TSet<FNavigationToolViewModelWeakPtr> WeakReadOnlyItems;
 
 	/** A set of the Navigation Tool Item Type Names that should be hidden */
 	TSet<FName> HiddenItemTypes;
@@ -403,13 +422,13 @@ protected:
 	int32 NextSelectedItemIntoView = -1;
 
 	/** Selected Items Sorted from Top To Bottom */
-	TArray<FNavigationToolItemPtr> SortedSelectedItems;
+	TArray<FNavigationToolViewModelWeakPtr> WeakSortedSelectedItems;
 
 	/** The list of items that need renaming and are waiting for their turn to be renamed */
-	TArray<FNavigationToolItemPtr> ItemsRemainingRename;
+	TArray<FNavigationToolViewModelWeakPtr> WeakItemsRemainingRename;
 	
 	/** The current item in the process of renaming. Null if no renaming is taking place */
-	FNavigationToolItemPtr CurrentItemRenaming;
+	FNavigationToolViewModelWeakPtr WeakCurrentItemRenaming;
 	
 	/** Flag to call FNavigationToolView::Refresh next tick */
 	bool bRefreshRequested = false;

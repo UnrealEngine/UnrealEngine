@@ -5,11 +5,13 @@
 #include "Filters/FilterBase.h"
 #include "Filters/INavigationToolFilterBar.h"
 #include "Filters/SequencerFilterBase.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
 #include "GameFramework/Actor.h"
 #include "Misc/IFilter.h"
 #include "NavigationToolDefines.h"
 #include "NavigationToolFilterBase.generated.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 UENUM()
 enum class ENavigationToolFilterMode : uint8
@@ -27,17 +29,17 @@ ENUM_CLASS_FLAGS(ENavigationToolFilterMode);
 namespace UE::SequenceNavigator
 {
 
-class FNavigationToolFilter : public FSequencerFilterBase<FNavigationToolItemPtr>
+class FNavigationToolFilter : public FSequencerFilterBase<FNavigationToolViewModelPtr>
 {
 public:
-	SEQUENCENAVIGATOR_API FNavigationToolFilter(INavigationToolFilterBar& InOutFilterInterface, TSharedPtr<FFilterCategory>&& InCategory = nullptr);
+	UE_API FNavigationToolFilter(INavigationToolFilterBar& InOutFilterInterface, TSharedPtr<FFilterCategory>&& InCategory = nullptr);
 
 	//~ Begin IFilter
-	virtual bool PassesFilter(const FNavigationToolItemPtr InItem) const override { return true; };
+	virtual bool PassesFilter(const FNavigationToolViewModelPtr InItem) const override { return true; };
 	//~ End IFilter
 
 	//~ Begin FSequencerFilterBase
-	SEQUENCENAVIGATOR_API virtual INavigationToolFilterBar& GetFilterInterface() const override;
+	UE_API virtual INavigationToolFilterBar& GetFilterInterface() const override;
 	//~ End FSequencerFilterBase
 };
 
@@ -54,11 +56,13 @@ public:
 	{}
 
 	//~ Begin IFilter
-	virtual bool PassesFilter(const FNavigationToolItemPtr InItem) const override
+	virtual bool PassesFilter(const FNavigationToolViewModelPtr InItem) const override
 	{
-		return InItem->CastTo<InItemType>() != nullptr;
+		return InItem.AsModel()->CastThis<InItemType>() != nullptr;
 	}
 	//~ End IFilter
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

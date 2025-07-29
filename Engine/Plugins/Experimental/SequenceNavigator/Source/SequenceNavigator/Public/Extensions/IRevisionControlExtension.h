@@ -4,8 +4,10 @@
 
 #include "ISourceControlModule.h"
 #include "Misc/PackageName.h"
-#include "NavigationToolItemType.h"
+#include "MVVM/ViewModelTypeID.h"
 #include "UObject/Package.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 struct FSlateBrush;
 
@@ -20,15 +22,16 @@ enum class EItemRevisionControlState
 };
 ENUM_CLASS_FLAGS(EItemRevisionControlState)
 
-class IRevisionControlExtension : public INavigationToolItemTypeCastable
+class IRevisionControlExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(IRevisionControlExtension, INavigationToolItemTypeCastable)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IRevisionControlExtension)
 
 	IRevisionControlExtension(const UObject* const InObject)
 	{
 		QueueRevisionControlStatusUpdate(InObject);
 	}
+	virtual ~IRevisionControlExtension() = default;
 
 	virtual EItemRevisionControlState GetRevisionControlState() const = 0;
 
@@ -56,3 +59,5 @@ public:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

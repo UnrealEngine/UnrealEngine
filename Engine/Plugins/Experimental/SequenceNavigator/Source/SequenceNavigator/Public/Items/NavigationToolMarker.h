@@ -3,7 +3,8 @@
 #pragma once
 
 #include "Extensions/IInTimeExtension.h"
-#include "Extensions/IRenameableExtension.h"
+#include "MVVM/Extensions/IRenameableExtension.h"
+#include "MVVM/ICastable.h"
 #include "NavigationToolItem.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
@@ -21,17 +22,17 @@ class FNavigationToolSequence;
  */
 class FNavigationToolMarker
 	: public FNavigationToolItem
-	, public IRenameableExtension
+	, public Sequencer::IRenameableExtension
 	, public IInTimeExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolMarker
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolMarker
 		, FNavigationToolItem
-		, IRenameableExtension
-		, IInTimeExtension);
+		, Sequencer::IRenameableExtension
+		, IInTimeExtension)
 
 	UE_API FNavigationToolMarker(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
+		, const FNavigationToolViewModelPtr& InParentItem
 		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 		, const int32 InMarkedFrameIndex);
 
@@ -61,7 +62,7 @@ public:
 
 	//~ Begin IRenameableExtension
 	UE_API virtual bool CanRename() const override;
-	UE_API virtual bool Rename(const FString& InName) override;
+	UE_API virtual void Rename(const FText& InNewName) override;
 	//~ End IRenameableExtension
 
 	//~ Begin IInTimeExtension
@@ -81,7 +82,7 @@ protected:
 	UE_API UMovieSceneSequence* GetParentSequence() const;
 	UE_API UMovieScene* GetParentMovieScene() const;
 
-	TWeakPtr<FNavigationToolSequence> WeakParentSequenceItem;
+	Sequencer::TWeakViewModelPtr<FNavigationToolSequence> WeakParentSequenceItem;
 
 	int32 MarkedFrameIndex = INDEX_NONE;
 };

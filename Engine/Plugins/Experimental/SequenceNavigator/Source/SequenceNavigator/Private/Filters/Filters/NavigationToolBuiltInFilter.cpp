@@ -7,8 +7,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 FNavigationToolBuiltInFilter::FNavigationToolBuiltInFilter(const FNavigationToolBuiltInFilterParams& InFilterParams)
-	: FFilterBase<FNavigationToolItemPtr>(nullptr)
+	: FFilterBase<FNavigationToolViewModelPtr>(nullptr)
 	, bIsActive(true)
 	, FilterParams(InFilterParams)
 {
@@ -53,17 +55,17 @@ TSharedPtr<FUICommandInfo> FNavigationToolBuiltInFilter::GetToggleCommand() cons
 	return FilterParams.GetToggleCommand();
 }
 
-bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolFilterType InItem) const
+bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
-	auto ItemObjectPassesFilter = [this](const FNavigationToolItemPtr& InItem)
+	auto ItemObjectPassesFilter = [this](const FNavigationToolViewModelPtr& InItem)
 		{
 			UObject* const ItemObject = InItem->GetItemObject();
 			return ItemObject && FilterParams.IsValidObjectClass(ItemObject->GetClass());
 		};
 
-	auto ItemTypePassesFilter = [this](const FNavigationToolItemPtr& InItem)
+	auto ItemTypePassesFilter = [this](const FNavigationToolViewModelPtr& InItem)
 		{
-			return FilterParams.IsValidItemClass(InItem->GetTypeId());
+			return FilterParams.IsValidItemClass(InItem->ID);
 		};
 
 	const ENavigationToolFilterMode FilterMode = FilterParams.GetFilterMode();
@@ -78,15 +80,15 @@ bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolFilterType 
 
 	if (EnumHasAnyFlags(FilterMode, ENavigationToolFilterMode::ContainerOfType))
 	{
-		TArray<FNavigationToolItemPtr> RemainingItems = InItem->GetChildren();
+		TArray<FNavigationToolViewModelWeakPtr> WeakRemainingItems = InItem->GetChildren();
 
-		while (!RemainingItems.IsEmpty())
+		while (!WeakRemainingItems.IsEmpty())
 		{
-			FNavigationToolItemPtr Item = RemainingItems.Pop();
+			const FNavigationToolViewModelPtr Item = WeakRemainingItems.Pop().Pin();
 
 			// Stop here if Item is invalid or if it's a Sequence Item as any children of this item will be considered contained by the item itself, not the querying item
 			// this could be improved if the Item Type filter as a whole ever moves past only checking UObject types, and moving past that Sequences are the top level items
-			if (!Item.IsValid() || Item->IsA<FNavigationToolSequence>())
+			if (!Item.IsValid() || Item.AsModel()->IsA<FNavigationToolSequence>())
 			{
 				continue;
 			}
@@ -96,7 +98,7 @@ bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolFilterType 
 				return true;
 			}
 
-			RemainingItems.Append(Item->GetChildren());
+			WeakRemainingItems.Append(Item->GetChildren());
 		}
 	}
 
@@ -110,7 +112,7 @@ bool FNavigationToolBuiltInFilter::IsActive() const
 
 void FNavigationToolBuiltInFilter::SetActive(const bool bInActive)
 {
-	FFilterBase<FNavigationToolItemPtr>::SetActive(bInActive);
+	FFilterBase<FNavigationToolViewModelPtr>::SetActive(bInActive);
 	
 	bIsActive = bInActive;
 }

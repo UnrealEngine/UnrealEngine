@@ -2,6 +2,7 @@
 
 #include "SNavigationToolItemList.h"
 #include "Items/NavigationToolItem.h"
+#include "NavigationToolSettings.h"
 #include "NavigationToolView.h"
 #include "Widgets/Columns/SNavigationToolItemChip.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -13,8 +14,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolItemList::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -39,13 +42,16 @@ void SNavigationToolItemList::Construct(const FArguments& InArgs
 
 SNavigationToolItemList::~SNavigationToolItemList()
 {
-	if (WeakView.IsValid())
+	using namespace Sequencer;
+
+	if (const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin())
 	{
-		WeakView.Pin()->GetOnToolViewRefreshed().RemoveAll(this);
+		ToolView->GetOnToolViewRefreshed().RemoveAll(this);
 	}
-	if (WeakItem.IsValid())
+
+	if (const FNavigationToolViewModelPtr Item = WeakItem.Pin())
 	{
-		WeakItem.Pin()->OnExpansionChanged().RemoveAll(this);
+		Item->OnExpansionChanged().RemoveAll(this);
 	}
 }
 
@@ -59,7 +65,7 @@ void SNavigationToolItemList::Refresh()
 	ItemListBox->ClearChildren();
 	WeakChildItems.Reset();
 
-	const FNavigationToolItemPtr ParentItem = WeakItem.Pin();
+	const FNavigationToolViewModelPtr ParentItem = WeakItem.Pin();
 	const TSharedPtr<SNavigationToolTreeRow> TreeRow = WeakRowWidget.Pin();
 	const TSharedPtr<FNavigationToolView> ToolView = StaticCastSharedPtr<FNavigationToolView>(WeakView.Pin());
 
@@ -68,44 +74,45 @@ void SNavigationToolItemList::Refresh()
 		return;
 	}
 
-	TSet<FNavigationToolItemPtr> DisallowedItems;
+	TSet<FNavigationToolViewModelWeakPtr> WeakDisallowedItems;
 	{
-		TArray<FNavigationToolItemPtr> ItemsToDisallow;
+		TArray<FNavigationToolViewModelWeakPtr> WeakItemsToDisallow;
 
-		// First get the Children in the Navigation Tool View to see if we need to Disallow some of the Items
+		// First get the children in the Navigation Tool View to see if we need to disallow some of the items
 		// to avoid redundancy or unnecessarily showing other item's children (e.g. an actor's)
-		static const TSet<FNavigationToolItemPtr> EmptySet;
-		ToolView->GetChildrenOfItem(ParentItem, ItemsToDisallow, ENavigationToolItemViewMode::ItemTree, EmptySet);
+		static const TSet<FNavigationToolViewModelWeakPtr> WeakEmptySet;
+		ToolView->GetChildrenOfItem(ParentItem, WeakItemsToDisallow, ENavigationToolItemViewMode::ItemTree, WeakEmptySet);
 
 		// If Parent item is Collapsed, only disallow items that are top levels (as these should deal with their own item list)
 		// Items that can't be top level should be visualized by the Parent Item when Collapsed
 		if (!EnumHasAllFlags(ToolView->GetViewItemFlags(ParentItem), ENavigationToolItemFlags::Expanded))
 		{
-			// keep only top level items
-			ItemsToDisallow.RemoveAllSwap([](const FNavigationToolItemPtr& Child)
+			// Keep only top level items
+			WeakItemsToDisallow.RemoveAllSwap([](const FNavigationToolViewModelWeakPtr& InWeakChild)
 				{
+					const TViewModelPtr<INavigationToolItem> Child = InWeakChild.Pin();
 					return !Child.IsValid() || !Child->CanBeTopLevel();
 				}
 				, EAllowShrinking::No);
 		}
 
-		DisallowedItems.Append(MoveTemp(ItemsToDisallow));
+		WeakDisallowedItems.Append(MoveTemp(WeakItemsToDisallow));
 	}
 
-	TArray<FNavigationToolItemPtr> Children;
-	ToolView->GetChildrenOfItem(ParentItem, Children, ENavigationToolItemViewMode::HorizontalItemList, DisallowedItems);
+	TArray<FNavigationToolViewModelWeakPtr> WeakChildren;
+	ToolView->GetChildrenOfItem(ParentItem, WeakChildren, ENavigationToolItemViewMode::HorizontalItemList, WeakDisallowedItems);
 
 	// TArray<>::Pop will be removing the item from the end which results in the Item List being in reverse
 	// so instead of immediately adding it to the slot , we will add it to this array and reverse it
-	TArray<FNavigationToolItemPtr> ItemsToAdd;
+	TArray<FNavigationToolViewModelPtr> ItemsToAdd;
 
 	const INavigationToolView& ToolViewConstRef = *ToolView;
 
-	while (!Children.IsEmpty())
+	while (!WeakChildren.IsEmpty())
 	{
-		const FNavigationToolItemPtr Child = Children.Pop();
+		const FNavigationToolViewModelPtr Child = WeakChildren.Pop().ImplicitPin();
 
-		if (!Child.IsValid() || DisallowedItems.Contains(Child))
+		if (!Child.IsValid() || WeakDisallowedItems.Contains(Child))
 		{
 			continue;
 		}
@@ -116,7 +123,7 @@ void SNavigationToolItemList::Refresh()
 		}
 		else
 		{
-			ToolView->GetChildrenOfItem(Child, Children, ENavigationToolItemViewMode::HorizontalItemList, DisallowedItems);
+			ToolView->GetChildrenOfItem(Child, WeakChildren, ENavigationToolItemViewMode::HorizontalItemList, WeakDisallowedItems);
 		}
 	}
 
@@ -124,12 +131,14 @@ void SNavigationToolItemList::Refresh()
 
 	for (int32 ItemIndex = ItemsToAdd.Num() - 1; ItemIndex >= 0; --ItemIndex)
 	{
-		const FNavigationToolItemPtr& Item = ItemsToAdd[ItemIndex];
+		const FNavigationToolViewModelPtr& Item = ItemsToAdd[ItemIndex];
+
 		WeakChildItems.Add(Item);
+
 		ItemListBox->AddSlot()
 			.Padding(0.f, 1.f)
 			[
-				SNew(SNavigationToolItemChip, Item.ToSharedRef(), ToolView)
+				SNew(SNavigationToolItemChip, Item, ToolView)
 				.ChipStyle(TreeRow->GetStyle())
 				.OnItemChipClicked(this, &SNavigationToolItemList::OnItemChipSelected)
 				.OnValidDragOver(this, &SNavigationToolItemList::OnItemChipValidDragOver)
@@ -137,17 +146,17 @@ void SNavigationToolItemList::Refresh()
 	}
 }
 
-FReply SNavigationToolItemList::OnItemChipSelected(const FNavigationToolItemPtr& InItem, const FPointerEvent& InMouseEvent)
+FReply SNavigationToolItemList::OnItemChipSelected(const FNavigationToolViewModelPtr& InItem, const FPointerEvent& InPointerEvent)
 {
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	const FNavigationToolItemPtr ParentItem = WeakItem.Pin();
+	const FNavigationToolViewModelPtr ParentItem = WeakItem.Pin();
 
 	if (!InItem.IsValid() || !ToolView.IsValid() || !ParentItem.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
-	if (InMouseEvent.IsAltDown())
+	if (InPointerEvent.IsAltDown())
 	{
 		constexpr ENavigationToolItemSelectionFlags SelectionFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange;
 		ToolView->SelectItems({ InItem }, SelectionFlags);

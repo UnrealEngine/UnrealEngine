@@ -3,32 +3,40 @@
 #pragma once
 
 #include "Columns/NavigationToolColumn.h"
+#include "Items/NavigationToolItem.h"
+#include "MVVM/ICastable.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
 
-class FNavigationToolCommentColumn : public FNavigationToolColumn
+class FNavigationToolCommentColumn
+	: public FNavigationToolColumn
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolCommentColumn, FNavigationToolColumn);
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FNavigationToolCommentColumn
+		, FNavigationToolColumn)
 
 	static FName StaticColumnId() { return TEXT("Comment"); }
 
 protected:
 	//~ Begin INavigationToolColumn
 	virtual FName GetColumnId() const override { return StaticColumnId(); }
-	SEQUENCENAVIGATOR_API virtual FText GetColumnDisplayNameText() const override;
-	SEQUENCENAVIGATOR_API virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual FText GetColumnDisplayNameText() const override;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 	virtual bool ShouldShowColumnByDefault() const override { return false; }
 	virtual float GetFillWidth() const override { return 5.f; }
-	SEQUENCENAVIGATOR_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InView
+	UE_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InView
 		, const float InFillSize) override;
-	SEQUENCENAVIGATOR_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
+	UE_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

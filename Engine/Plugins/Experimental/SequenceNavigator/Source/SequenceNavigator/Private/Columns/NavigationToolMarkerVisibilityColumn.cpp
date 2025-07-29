@@ -2,8 +2,8 @@
 
 #include "Columns/NavigationToolMarkerVisibilityColumn.h"
 #include "Extensions/IMarkerVisibilityExtension.h"
-#include "Items/INavigationToolItem.h"
 #include "INavigationToolView.h"
+#include "Items/NavigationToolItem.h"
 #include "Widgets/Columns/SNavigationToolMarkerVisibility.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -13,6 +13,8 @@
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolMarkerVisibilityColumn)
 
 FText FNavigationToolMarkerVisibilityColumn::GetColumnDisplayNameText() const
 {
@@ -44,16 +46,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolMarkerVisibilityColumn::Construct
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<IMarkerVisibilityExtension>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem, InView, InRow);
+	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

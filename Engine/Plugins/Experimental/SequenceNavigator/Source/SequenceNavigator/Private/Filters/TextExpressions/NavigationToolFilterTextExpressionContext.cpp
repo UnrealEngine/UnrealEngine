@@ -2,19 +2,19 @@
 
 #include "Filters/TextExpressions/NavigationToolFilterTextExpressionContext.h"
 #include "Filters/INavigationToolFilterBar.h"
-#include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
 
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilterTextExpressionContext::FNavigationToolFilterTextExpressionContext(INavigationToolFilterBar& InFilterInterface)
 	: FilterInterface(InFilterInterface)
 {
 }
 
-void FNavigationToolFilterTextExpressionContext::SetFilterItem(const FNavigationToolItemPtr& InFilterItem)
+void FNavigationToolFilterTextExpressionContext::SetFilterItem(const FNavigationToolViewModelPtr& InFilterItem)
 {
 	WeakFilterItem = InFilterItem;
 }
@@ -22,7 +22,7 @@ void FNavigationToolFilterTextExpressionContext::SetFilterItem(const FNavigation
 bool FNavigationToolFilterTextExpressionContext::TestBasicStringExpression(const FTextFilterString& InValue
 	, const ETextFilterTextComparisonMode InTextComparisonMode) const
 {
-	const TSharedPtr<INavigationToolItem> FilterItem = WeakFilterItem.Pin();
+	const FNavigationToolViewModelPtr FilterItem = WeakFilterItem.Pin();
 	if (!FilterItem.IsValid())
 	{
 		return false;
@@ -37,7 +37,7 @@ bool FNavigationToolFilterTextExpressionContext::TestBasicStringExpression(const
 		return true;
 	}
 
-	for (const FNavigationToolItemPtr& ParentItem : FilterItem->GetParents())
+	for (const FNavigationToolViewModelPtr& ParentItem : FilterItem->GetParents())
 	{
 		Label = ParentItem->GetDisplayName().ToString();
 		if (TextFilterUtils::TestBasicStringExpression(Label, InValue, TextComparisonMode))
@@ -54,11 +54,6 @@ bool FNavigationToolFilterTextExpressionContext::TestComplexExpression(const FNa
 	, const ETextFilterComparisonOperation InComparisonOperation
 	, const ETextFilterTextComparisonMode InTextComparisonMode) const
 {
-	if (!WeakFilterItem.IsValid())
-	{
-		return false;
-	}
-
 	const TSet<FName> Keys = GetKeys();
 	if (!Keys.IsEmpty() && !Keys.Contains(InKey))
 	{

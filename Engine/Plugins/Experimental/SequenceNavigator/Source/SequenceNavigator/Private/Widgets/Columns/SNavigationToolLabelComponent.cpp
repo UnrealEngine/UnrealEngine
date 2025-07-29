@@ -11,7 +11,7 @@ namespace UE::SequenceNavigator
 {
 
 void SNavigationToolLabelComponent::Construct(const FArguments& InArgs
-	, const TSharedRef<FNavigationToolComponent>& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	SNavigationToolLabelItem::Construct(SNavigationToolLabelItem::FArguments(), InItem, InRowWidget);

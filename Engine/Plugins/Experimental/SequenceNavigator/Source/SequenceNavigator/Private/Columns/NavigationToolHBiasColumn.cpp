@@ -11,6 +11,8 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolHBiasColumn)
+
 FText FNavigationToolHBiasColumn::GetColumnDisplayNameText() const
 {
 	return LOCTEXT("HBiasColumn", "HBias");
@@ -36,16 +38,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolHBiasColumn::ConstructHeaderRowCo
 		.OnGetMenuContent(InView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<FNavigationToolSequence>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	return SNew(SNavigationToolHBias, InItem, InView, InRow);
+	return SNew(SNavigationToolHBias, InItem.ImplicitCast(), InView, InRow);
 }
 
 } // namespace UE::SequenceNavigator

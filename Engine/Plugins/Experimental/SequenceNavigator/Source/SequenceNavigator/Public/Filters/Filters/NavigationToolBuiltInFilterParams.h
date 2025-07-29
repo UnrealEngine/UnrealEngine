@@ -7,27 +7,24 @@
 #include "Styling/SlateBrush.h"
 #include "NavigationToolBuiltInFilterParams.generated.h"
 
-class UObject;
+#define UE_API SEQUENCENAVIGATOR_API
 
-namespace UE::SequenceNavigator
-{
-	class FNavigationToolItemTypeId;
-}
+class UObject;
 
 USTRUCT()
 struct FNavigationToolBuiltInFilterParams
 {
 	GENERATED_BODY()
 
-	SEQUENCENAVIGATOR_API static FNavigationToolBuiltInFilterParams CreateSequenceFilter();
-	SEQUENCENAVIGATOR_API static FNavigationToolBuiltInFilterParams CreateTrackFilter();
-	SEQUENCENAVIGATOR_API static FNavigationToolBuiltInFilterParams CreateBindingFilter();
-	SEQUENCENAVIGATOR_API static FNavigationToolBuiltInFilterParams CreateMarkerFilter();
+	UE_API static FNavigationToolBuiltInFilterParams CreateSequenceFilter();
+	UE_API static FNavigationToolBuiltInFilterParams CreateTrackFilter();
+	UE_API static FNavigationToolBuiltInFilterParams CreateBindingFilter();
+	UE_API static FNavigationToolBuiltInFilterParams CreateMarkerFilter();
 
 	FNavigationToolBuiltInFilterParams() = default;
 
-	SEQUENCENAVIGATOR_API FNavigationToolBuiltInFilterParams(const FName InFilterId
-		, const TSet<UE::SequenceNavigator::FNavigationToolItemTypeId>& InItemClasses
+	UE_API FNavigationToolBuiltInFilterParams(const FName InFilterId
+		, const TSet<UE::Sequencer::FViewModelTypeID>& InItemClasses
 		, const TArray<TSubclassOf<UObject>>& InFilterClasses
 		, const ENavigationToolFilterMode InMode = ENavigationToolFilterMode::MatchesType
 		, const FSlateBrush* const InIconBrush = nullptr
@@ -56,18 +53,18 @@ struct FNavigationToolBuiltInFilterParams
 
 	void SetOverrideIconColor(const FSlateColor& InNewIconColor);
 
-	bool IsValidItemClass(const UE::SequenceNavigator::FNavigationToolItemTypeId InClassTypeId) const;
+	bool IsValidItemClass(const UE::Sequencer::FViewModelTypeID& InClassTypeId) const;
 	bool IsValidObjectClass(const UClass* const InClass) const;
 
 	void SetFilterText(const FText& InText);
 
-	bool PassesFilterText(const UE::SequenceNavigator::FNavigationToolItemPtr& InItem) const;
+	bool PassesFilterText(const UE::SequenceNavigator::FNavigationToolViewModelPtr& InItem) const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	FName FilterId = NAME_None;
 
-	TSet<UE::SequenceNavigator::FNavigationToolItemTypeId> ItemClasses;
+	TSet<UE::Sequencer::FViewModelTypeID> ItemClasses;
 
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	TArray<TSubclassOf<UObject>> ObjectClasses;
@@ -100,3 +97,5 @@ private:
 	EClassFlags RequiredClassFlags = CLASS_None;
 	EClassFlags RestrictedClassFlags = CLASS_None;
 };
+
+#undef UE_API

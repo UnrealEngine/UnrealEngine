@@ -5,6 +5,7 @@
 #include "Components/SceneComponent.h"
 #include "Items/NavigationToolItemProxy.h"
 #include "NavigationTool.h"
+#include "NavigationToolSettings.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Columns/SNavigationToolLabelComponent.h"
@@ -14,26 +15,28 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolComponent)
+
 FNavigationToolComponent::FNavigationToolComponent(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
 	, const FMovieSceneBinding& InBinding)
-	: Super(InTool, InParentItem, InParentSequenceItem, InBinding)
+	: FNavigationToolBinding(InTool, InParentItem, InParentSequenceItem, InBinding)
 {
 }
 
-void FNavigationToolComponent::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolComponent::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	Super::FindChildren(OutChildren, bInRecursive);
+	FNavigationToolBinding::FindChildren(OutWeakChildren, bInRecursive);
 }
 
 void FNavigationToolComponent::GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies)
 {
-	Super::GetItemProxies(OutItemProxies);
+	FNavigationToolBinding::GetItemProxies(OutItemProxies);
 
 	if (UPrimitiveComponent* const PrimitiveComponent = Cast<UPrimitiveComponent>(GetComponent()))
 	{
-		if (const TSharedPtr<FNavigationToolItemProxy> MaterialItemProxy = Tool.GetOrCreateItemProxy<FNavigationToolItemProxy>(SharedThis(this)))
+		if (const TSharedPtr<FNavigationToolItemProxy> MaterialItemProxy = Tool.GetOrCreateItemProxy<FNavigationToolItemProxy>(AsItemViewModel()))
 		{
 			OutItemProxies.Add(MaterialItemProxy);
 		}
@@ -64,7 +67,7 @@ ENavigationToolItemViewMode FNavigationToolComponent::GetSupportedViewModes(cons
 
 TSharedRef<SWidget> FNavigationToolComponent::GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolLabelComponent, SharedThis(this), InRow);
+	return SNew(SNavigationToolLabelComponent, AsItemViewModel(), InRow);
 }
 
 FLinearColor FNavigationToolComponent::GetItemTintColor() const
@@ -78,7 +81,7 @@ TArray<FName> FNavigationToolComponent::GetTags() const
 	{
 		return UnderlyingComponent->ComponentTags;
 	}
-	return Super::GetTags();
+	return FNavigationToolBinding::GetTags();
 }
 
 bool FNavigationToolComponent::GetVisibility() const
@@ -100,32 +103,30 @@ void FNavigationToolComponent::OnVisibilityChanged(const bool bInNewVisibility)
 
 bool FNavigationToolComponent::CanRename() const
 {
-	return Super::CanRename() && GetComponent() != nullptr;
+	return FNavigationToolBinding::CanRename() && !GetComponent();
 }
 
-bool FNavigationToolComponent::Rename(const FString& InName)
+void FNavigationToolComponent::Rename(const FText& InNewName)
 {
 	UActorComponent* const UnderlyingComponent = GetComponent();
 	if (!UnderlyingComponent)
 	{
-		return false;
+		return;
 	}
 
-	bool bRenamed = false;
+	const FString NewNameString = InNewName.ToString();
 
-	if (!InName.Equals(UnderlyingComponent->GetName(), ESearchCase::CaseSensitive))
+	if (NewNameString.Equals(UnderlyingComponent->GetName(), ESearchCase::CaseSensitive))
 	{
-		const FScopedTransaction Transaction(LOCTEXT("NavigationToolRenameComponent", "Rename Component"));
-
-		UnderlyingComponent->Modify();
-		UnderlyingComponent->Rename(*InName);
-
-		Super::Rename(InName);
-
-		bRenamed = true;
+		return;
 	}
 
-	return bRenamed;
+	const FScopedTransaction Transaction(LOCTEXT("RenameComponent", "Rename Component"));
+
+	UnderlyingComponent->Modify();
+	UnderlyingComponent->Rename(*NewNameString);
+
+	FNavigationToolBinding::Rename(InNewName);
 }
 
 UActorComponent* FNavigationToolComponent::GetComponent() const

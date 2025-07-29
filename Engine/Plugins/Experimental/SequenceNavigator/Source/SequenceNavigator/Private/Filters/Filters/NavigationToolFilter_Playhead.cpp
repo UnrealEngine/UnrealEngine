@@ -13,7 +13,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Playhead::FNavigationToolFilter_Playhead(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FNavigationToolFilter(InFilterInterface, MoveTemp(InCategory))
@@ -89,15 +89,13 @@ FString FNavigationToolFilter_Playhead::GetName() const
 	return StaticName();
 }
 
-bool FNavigationToolFilter_Playhead::PassesFilter(FNavigationToolFilterType InItem) const
+bool FNavigationToolFilter_Playhead::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
-	const IPlayheadExtension* const PlayheadItem = InItem->CastTo<IPlayheadExtension>();
-	if (!PlayheadItem)
+	if (const TViewModelPtr<IPlayheadExtension> PlayheadItem = InItem.ImplicitCast())
 	{
-		return false;
+		return PlayheadItem->ContainsPlayhead() != EItemContainsPlayhead::None;
 	}
-
-	return PlayheadItem->ContainsPlayhead() != EItemContainsPlayhead::None;
+	return false;
 }
 
 void FNavigationToolFilter_Playhead::OnPlayEvent()

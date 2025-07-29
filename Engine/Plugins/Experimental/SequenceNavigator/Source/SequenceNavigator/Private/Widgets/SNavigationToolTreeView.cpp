@@ -3,10 +3,15 @@
 #include "SNavigationToolTreeView.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Items/INavigationToolItem.h"
+#include "Items/NavigationToolItem.h"
+#include "NavigationToolDefines.h"
 #include "NavigationToolView.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::SequenceNavigator
 {
+
+using namespace Sequencer;
 
 void SNavigationToolTreeView::Construct(const FArguments& InArgs, const TSharedPtr<FNavigationToolView>& InToolView)
 {
@@ -20,77 +25,81 @@ void SNavigationToolTreeView::Construct(const FArguments& InArgs, const TSharedP
 	STreeView::Construct(InArgs._TreeViewArgs);
 }
 
-int32 SNavigationToolTreeView::GetItemIndex(const FNavigationToolItemPtr& Item) const
+int32 SNavigationToolTreeView::GetItemIndex(const FNavigationToolViewModelWeakPtr& InWeakItem) const
 {
-	if (SListView<FNavigationToolItemPtr>::HasValidItemsSource())
+	if (SListView::HasValidItemsSource())
 	{
-		return SListView<FNavigationToolItemPtr>::GetItems().Find(TListTypeTraits<FNavigationToolItemPtr>::NullableItemTypeConvertToItemType(Item));
+		//const TSharedRef<INavigationToolItem> ItemToFind =
+		//	TListTypeTraits<TSharedRef<INavigationToolItem>>::NullableItemTypeConvertToItemType(InItem);
+		return SListView::GetItems().Find(InWeakItem);
 	}
 	return INDEX_NONE;
 }
 
-void SNavigationToolTreeView::FocusOnItem(const FNavigationToolItemPtr& InItem)
+void SNavigationToolTreeView::FocusOnItem(const FNavigationToolViewModelWeakPtr& InWeakItem)
 {
-	SelectorItem = InItem;
-	RangeSelectionStart = InItem;
+	SelectorItem = InWeakItem;
+	RangeSelectionStart = InWeakItem;
 }
 
-void SNavigationToolTreeView::ScrollItemIntoView(const FNavigationToolItemPtr& InItem)
+void SNavigationToolTreeView::UpdateItemExpansions(const FNavigationToolViewModelWeakPtr& InWeakItem)
 {
-	RequestScrollIntoView(InItem, 0);
-}
-
-void SNavigationToolTreeView::UpdateItemExpansions(const FNavigationToolItemPtr& InItem)
-{
-	if (InItem.IsValid())
+	const FNavigationToolViewModelPtr Item = InWeakItem.Pin();
+	if (!Item.IsValid())
 	{
-		const FSparseItemInfo* const SparseItemInfo = SparseItemInfos.Find(InItem);
+		return;
+	}
 
-		bool bIsExpanded = false;
-		bool bHasExpandedChildren = false;
+	const FSparseItemInfo* const SparseItemInfo = SparseItemInfos.Find(InWeakItem);
 
-		if (SparseItemInfo)
+	bool bIsExpanded = false;
+	bool bHasExpandedChildren = false;
+
+	if (SparseItemInfo)
+	{
+		bIsExpanded = SparseItemInfo->bIsExpanded;
+		bHasExpandedChildren = SparseItemInfo->bHasExpandedChildren;
+	}
+
+	// Skip to avoid redundancy
+	if (bIsExpanded || bHasExpandedChildren)
+	{
+		return;
+	}
+
+	for (const FNavigationToolViewModelPtr& ChildItem : Item.AsModel()->GetDescendantsOfType<INavigationToolItem>())
+	{
+		if (IsItemExpanded(ChildItem))
 		{
-			bIsExpanded = SparseItemInfo->bIsExpanded;
-			bHasExpandedChildren = SparseItemInfo->bHasExpandedChildren;
+			bHasExpandedChildren = true;
+			break;
 		}
+	}
 
-		//Skip to avoid redundancy
-		if (bIsExpanded || bHasExpandedChildren)
-		{
-			return;
-		}
-
-		TArray<FNavigationToolItemPtr> ItemsToCheck = InItem->GetChildren();
-		while (ItemsToCheck.Num() > 0)
-		{
-			FNavigationToolItemPtr ItemToCheck = ItemsToCheck.Pop();
-
-			if (ItemToCheck.IsValid())
-			{
-				if (IsItemExpanded(ItemToCheck))
-				{
-					bHasExpandedChildren = true;
-					break;
-				}
-				ItemsToCheck.Append(ItemToCheck->GetChildren());
-			}
-		}
-
-		if (bIsExpanded || bHasExpandedChildren)
-		{
-			SparseItemInfos.Add(InItem, FSparseItemInfo(bIsExpanded, bHasExpandedChildren));
-		}
+	if (bIsExpanded || bHasExpandedChildren)
+	{
+		SparseItemInfos.Add(InWeakItem, FSparseItemInfo(bIsExpanded, bHasExpandedChildren));
 	}
 }
 
-void SNavigationToolTreeView::Private_SetItemSelection(const FNavigationToolItemPtr InItem, bool bShouldBeSelected, bool bWasUserDirected)
+void SNavigationToolTreeView::Private_SetItemSelection(const FNavigationToolViewModelWeakPtr InWeakItem,
+	const bool bInShouldBeSelected, const bool bInWasUserDirected)
 {
+	const FNavigationToolViewModelPtr Item = InWeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<FNavigationToolView> ToolView = WeakToolView.Pin();
-	if (ToolView.IsValid() && !ToolView->IsToolLocked() && ToolView->CanSelectItem(InItem))
+	if (!ToolView.IsValid()
+		|| ToolView->IsToolLocked()
+		|| !ToolView->CanSelectItem(Item))
 	{
-		STreeView::Private_SetItemSelection(InItem, bShouldBeSelected, bWasUserDirected);
+		return;
 	}
+
+	STreeView::Private_SetItemSelection(InWeakItem, bInShouldBeSelected, bInWasUserDirected);
 }
 
 void SNavigationToolTreeView::Private_ClearSelection()
@@ -102,23 +111,23 @@ void SNavigationToolTreeView::Private_ClearSelection()
 	}
 }
 
-void SNavigationToolTreeView::Private_SignalSelectionChanged(ESelectInfo::Type SelectInfo)
+void SNavigationToolTreeView::Private_SignalSelectionChanged(const ESelectInfo::Type InSelectInfo)
 {
-	STreeView::Private_SignalSelectionChanged(SelectInfo);
+	STreeView::Private_SignalSelectionChanged(InSelectInfo);
 
 	const TItemSet AddedItems = SelectedItems.Difference(PreviousSelectedItems);
-	for (const FNavigationToolItemPtr& AddedItem : AddedItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakAddedItem : AddedItems)
 	{
-		if (AddedItem.IsValid())
+		if (const FNavigationToolViewModelPtr AddedItem = WeakAddedItem.Pin())
 		{
 			AddedItem->OnItemSelectionChanged(true);
 		}
 	}
 
 	const TItemSet RemovedItems = PreviousSelectedItems.Difference(SelectedItems);
-	for (const FNavigationToolItemPtr& RemovedItem : RemovedItems)
+	for (const FNavigationToolViewModelWeakPtr& WeakRemovedItem : RemovedItems)
 	{
-		if (RemovedItem.IsValid())
+		if (const FNavigationToolViewModelPtr RemovedItem = WeakRemovedItem.Pin())
 		{
 			RemovedItem->OnItemSelectionChanged(false);
 		}
@@ -129,25 +138,27 @@ void SNavigationToolTreeView::Private_SignalSelectionChanged(ESelectInfo::Type S
 void SNavigationToolTreeView::Private_UpdateParentHighlights()
 {
 	this->Private_ClearHighlightedItems();
-	for (TItemSet::TConstIterator SelectedItemIt(this->SelectedItems); SelectedItemIt; ++SelectedItemIt)
-	{
-		const FNavigationToolItemPtr SelectedItem(*SelectedItemIt);
 
-		// Sometimes selection events can come through before the Linearized List is built, so the item may not exist yet.
+	for (const FNavigationToolViewModelWeakPtr& WeakSelectedItem : SelectedItems)
+	{
+		const FNavigationToolViewModelPtr SelectedItem = WeakSelectedItem.Pin();
+		if (!SelectedItem.IsValid())
+		{
+			continue;
+		}
+
+		// Sometimes selection events can come through before the linearized list is built, so the item may not exist yet.
 		const int32 ItemIndex = LinearizedItems.Find(SelectedItem);
 		if (ItemIndex == INDEX_NONE)
 		{
-			if (SelectedItem.IsValid())
+			FNavigationToolViewModelPtr ParentItem = SelectedItem->GetParent();
+			while (ParentItem.IsValid())
 			{
-				FNavigationToolItemPtr ParentItem = SelectedItem->GetParent();
-				while (ParentItem.IsValid())
+				if (LinearizedItems.Contains(ParentItem))
 				{
-					if (LinearizedItems.Contains(ParentItem))
-					{
-						this->SetItemHighlighted(ParentItem, true);
-					}
-					ParentItem = ParentItem->GetParent();
+					this->SetItemHighlighted(ParentItem, true);
 				}
+				ParentItem = ParentItem->GetParent();
 			}
 			continue;
 		}
@@ -155,41 +166,41 @@ void SNavigationToolTreeView::Private_UpdateParentHighlights()
 		if (DenseItemInfos.IsValidIndex(ItemIndex))
 		{
 			const FItemInfo& ItemInfo = DenseItemInfos[ItemIndex];
-			
+
 			int32 ParentIndex = ItemInfo.ParentIndex;
-			
+
 			while (ParentIndex != INDEX_NONE)
 			{
-				const FNavigationToolItemPtr& ParentItem = this->LinearizedItems[ParentIndex];
+				const FNavigationToolViewModelWeakPtr ParentItem = this->LinearizedItems[ParentIndex];
 				this->Private_SetItemHighlighted(ParentItem, true);
 
 				const FItemInfo& ParentItemInfo = DenseItemInfos[ParentIndex];
-				
+
 				ParentIndex = ParentItemInfo.ParentIndex;
 			}
 		}
 	}
 }
 
-FCursorReply SNavigationToolTreeView::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+FCursorReply SNavigationToolTreeView::OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const
 {
-	if (IsRightClickScrolling() && CursorEvent.IsMouseButtonDown(EKeys::MiddleMouseButton))
+	if (IsRightClickScrolling() && InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton))
 	{
 		// We hide the native cursor as we'll be drawing the software EMouseCursor::GrabHandClosed cursor
 		return FCursorReply::Cursor(EMouseCursor::None);
 	}
-	return STreeView::OnCursorQuery(MyGeometry, CursorEvent);
+	return STreeView::OnCursorQuery(InGeometry, InPointerEvent);
 }
 
-FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && !MouseEvent.IsTouchEvent())
+	if (InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && !InPointerEvent.IsTouchEvent())
 	{
 		// We only care about deltas along the scroll axis
-		FTableViewDimensions CursorDeltaDimensions(Orientation, MouseEvent.GetCursorDelta());
+		FTableViewDimensions CursorDeltaDimensions(Orientation, InPointerEvent.GetCursorDelta());
 		CursorDeltaDimensions.LineAxis = 0.f;
 
-		const float ScrollByAmount = CursorDeltaDimensions.ScrollAxis / MyGeometry.Scale;
+		const float ScrollByAmount = CursorDeltaDimensions.ScrollAxis / InGeometry.Scale;
 
 		// If scrolling with the right mouse button, we need to remember how much we scrolled.
 		// If we did not scroll at all, we will bring up the context menu when the mouse is released.
@@ -208,7 +219,7 @@ FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& MyGeometry, const F
 
 			TickScrollDelta -= ScrollByAmount;
 
-			const float AmountScrolled = this->ScrollBy(MyGeometry, -ScrollByAmount, AllowOverscroll);
+			const float AmountScrolled = this->ScrollBy(InGeometry, -ScrollByAmount, AllowOverscroll);
 
 			FReply Reply = FReply::Handled();
 
@@ -217,7 +228,7 @@ FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& MyGeometry, const F
 			if (this->HasMouseCapture() == false)
 			{
 				Reply.CaptureMouse(AsShared()).UseHighPrecisionMouseMovement(AsShared());
-				SoftwareCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+				SoftwareCursorPosition = InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition());
 				bShowSoftwareCursor    = true;
 			}
 
@@ -231,12 +242,12 @@ FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& MyGeometry, const F
 		}
 	}
 
-	return STreeView::OnMouseMove(MyGeometry, MouseEvent);
+	return STreeView::OnMouseMove(InGeometry, InPointerEvent);
 }
 
-FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	if (InPointerEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		FReply Reply = FReply::Handled().ReleaseMouseCapture();
 		AmountScrolledWhileRightMouseDown = 0;
@@ -245,8 +256,8 @@ FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& MyGeometry, con
 		// If we have mouse capture, snap the mouse back to the closest location that is within the list's bounds
 		if (HasMouseCapture())
 		{
-			const FSlateRect ListScreenSpaceRect = MyGeometry.GetLayoutBoundingRect();
-			const FVector2D CursorPosition = MyGeometry.LocalToAbsolute(SoftwareCursorPosition);
+			const FSlateRect ListScreenSpaceRect = InGeometry.GetLayoutBoundingRect();
+			const FVector2D CursorPosition = InGeometry.LocalToAbsolute(SoftwareCursorPosition);
 
 			const FIntPoint BestPositionInList(
 					FMath::RoundToInt(FMath::Clamp(CursorPosition.X, ListScreenSpaceRect.Left, ListScreenSpaceRect.Right)),
@@ -258,10 +269,10 @@ FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& MyGeometry, con
 
 		return Reply;
 	}
-	return STreeView::OnMouseButtonUp(MyGeometry, MouseEvent);
+	return STreeView::OnMouseButtonUp(InGeometry, InPointerEvent);
 }
 
-FReply SNavigationToolTreeView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+FReply SNavigationToolTreeView::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (const TSharedPtr<FNavigationToolView> ToolView = WeakToolView.Pin())
 	{
@@ -273,7 +284,7 @@ FReply SNavigationToolTreeView::OnKeyDown(const FGeometry& MyGeometry, const FKe
 			return FReply::Handled();	
 		}
 	}
-	return STreeView::OnKeyDown(MyGeometry, InKeyEvent);
+	return STreeView::OnKeyDown(InGeometry, InKeyEvent);
 }
 
 } // namespace UE::SequenceNavigator

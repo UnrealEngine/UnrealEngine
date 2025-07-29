@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NavigationToolDefines.h"
 #include "SNavigationToolLabelItem.h"
 
 struct FInlineEditableTextBlockStyle;
@@ -19,7 +20,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const TSharedRef<FNavigationToolComponent>& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 	//~ Begin SNavigationToolLabelItem

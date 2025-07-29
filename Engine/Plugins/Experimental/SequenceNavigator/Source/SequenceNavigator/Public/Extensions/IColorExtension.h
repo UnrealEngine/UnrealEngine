@@ -3,15 +3,19 @@
 #pragma once
 
 #include "Misc/Optional.h"
-#include "NavigationToolItemType.h"
+#include "MVVM/ViewModelTypeID.h"
+
+#define UE_API SEQUENCENAVIGATOR_API
 
 namespace UE::SequenceNavigator
 {
 
-class IColorExtension : public INavigationToolItemTypeCastable
+class IColorExtension
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(IColorExtension, INavigationToolItemTypeCastable)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IColorExtension)
+
+	virtual ~IColorExtension() = default;
 
 	virtual TOptional<FColor> GetColor() const = 0;
 
@@ -19,3 +23,5 @@ public:
 };
 
 } // namespace UE::SequenceNavigator
+
+#undef UE_API

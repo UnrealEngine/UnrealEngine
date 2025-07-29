@@ -70,12 +70,12 @@ public:
 	 * Users can override this method to add or manipulate the child items of a given parent item.
 	 * @param InTool The Navigation Tool instance where the item resides.
 	 * @param InParentItem The item whose children are to be extended.
-	 * @param OutChildren The array to which additional child items will be added.
+	 * @param OutWeakChildren The array to which additional child items will be added.
 	 * @param bInRecursive Indicates whether to recursively find children for the provided item.
 	 */
 	virtual void OnExtendItemChildren(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InParentItem
-		, TArray<FNavigationToolItemPtr>& OutChildren
+		, const FNavigationToolViewModelPtr& InParentItem
+		, TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren
 		, const bool bInRecursive) {}
 
 	/**
@@ -86,7 +86,7 @@ public:
 	 * @param OutItemProxies The array to which additional item proxies will be added.
 	 */
 	virtual void OnExtendItemProxiesForItem(INavigationTool& InTool
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolViewModelPtr& InItem
 		, TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) {}
 
 	/**
@@ -100,7 +100,7 @@ public:
 	virtual bool ShouldLockTool() const = 0;
 
 	/** An extended check to determine whether Item should be hidden in the Navigation Tool */
-	virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const = 0;
+	virtual bool ShouldHideItem(const FNavigationToolViewModelPtr& InItem) const = 0;
 
 	/** @return The name of the default column view to load when this provider is registered  */
 	virtual FText GetDefaultColumnView() const { return FText::GetEmpty(); }
@@ -108,20 +108,20 @@ public:
 	/** Determines whether an external Drag Drop event (i.e. not an Navigation Tool one) can be accepted by the Navigation Tool for a given Target Item */
 	virtual TOptional<EItemDropZone> OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent
 		, const EItemDropZone InDropZone
-		, const FNavigationToolItemPtr& InTargetItem) const = 0;
+		, const FNavigationToolViewModelPtr& InTargetItem) const = 0;
 
 	/** Processes an external Drag Drop event (i.e. not an Navigation Tool one) for a given Target item */
 	virtual FReply OnToolItemAcceptDrop(const FDragDropEvent& InDragDropEvent
 		, const EItemDropZone InDropZone
-		, const FNavigationToolItemPtr& InTargetItem) = 0;
+		, const FNavigationToolViewModelPtr& InTargetItem) = 0;
 
 	virtual void UpdateItemIdContexts(const INavigationTool& InTool) = 0;
 
 	/** Event called when an Item has been renamed */
-	virtual void NotifyToolItemRenamed(const FNavigationToolItemPtr& InItem) {}
+	virtual void NotifyToolItemRenamed(const FNavigationToolViewModelPtr& InItem) {}
 
 	/** Event called when an Item has been deleted */
-	virtual void NotifyToolItemDeleted(const FNavigationToolItemPtr& InItem) {}
+	virtual void NotifyToolItemDeleted(const FNavigationToolViewModelPtr& InItem) {}
 };
 
 } // namespace UE::SequenceNavigator

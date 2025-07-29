@@ -26,7 +26,7 @@ public:
 
 	//~ Begin IFilter
 	virtual FString GetName() const override;
-	virtual bool PassesFilter(const FNavigationToolItemPtr InItem) const override;
+	virtual bool PassesFilter(const FNavigationToolViewModelPtr InItem) const override;
 	//~ End IFilter
 
 	bool IsActive() const;

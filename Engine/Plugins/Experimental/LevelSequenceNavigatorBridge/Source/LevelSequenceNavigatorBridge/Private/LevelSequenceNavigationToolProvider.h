@@ -47,8 +47,8 @@ public:
 	virtual void OnExtendColumns(UE::SequenceNavigator::FNavigationToolColumnExtender& OutExtender) override;
 	virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
 	virtual void OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
-		, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
-		, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
+		, const UE::SequenceNavigator::FNavigationToolViewModelPtr& InParentItem
+		, TArray<UE::SequenceNavigator::FNavigationToolViewModelWeakPtr>& OutWeakChildren
 		, const bool bInRecursive) override;
 	virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
 

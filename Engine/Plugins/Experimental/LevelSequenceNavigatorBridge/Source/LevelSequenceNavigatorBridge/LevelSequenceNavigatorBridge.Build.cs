@@ -25,8 +25,9 @@ public class LevelSequenceNavigatorBridge : ModuleRules
 			"Engine",
 			"LevelSequence",
 			"MovieScene",
-			"Sequencer",
 			"SequenceNavigator",
+			"Sequencer",
+			"SequencerCore",
 			"Slate",
 			"SlateCore"
 		});

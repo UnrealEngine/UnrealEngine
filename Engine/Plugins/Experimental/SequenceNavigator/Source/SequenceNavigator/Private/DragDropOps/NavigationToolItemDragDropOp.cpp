@@ -30,31 +30,36 @@ FText GetActionName(const ENavigationToolDragDropActionType InActionType)
 	return FText::GetEmpty();
 }
 
-FText GetItemName(const TArray<FNavigationToolItemPtr>& InItems)
+FText GetItemName(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems)
 {
-	if (InItems.IsEmpty())
+	using namespace Sequencer;
+
+	if (InWeakItems.IsEmpty())
 	{
 		return LOCTEXT("NoItems", "0 Items");
 	}
 
-	if (InItems.Num() == 1)
+	const FNavigationToolViewModelPtr FirstItem = InWeakItems[0].Pin();
+
+	if (InWeakItems.Num() == 1)
 	{
-		return InItems[0]->GetDisplayName();
+		return FirstItem->GetDisplayName();
 	}
 
-	return FText::Format(LOCTEXT("ManyItems", "{0} and {1} other item(s)"), InItems[0]->GetDisplayName(), InItems.Num() - 1);
+	return FText::Format(LOCTEXT("ManyItems", "{0} and {1} other item(s)")
+		, FirstItem->GetDisplayName(), InWeakItems.Num() - 1);
 }
 
-TSharedRef<FNavigationToolItemDragDropOp> FNavigationToolItemDragDropOp::New(const TArray<FNavigationToolItemPtr>& InItems
+TSharedRef<FNavigationToolItemDragDropOp> FNavigationToolItemDragDropOp::New(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
 	, const TSharedPtr<FNavigationToolView>& InToolView
-	, ENavigationToolDragDropActionType InActionType)
+	, const ENavigationToolDragDropActionType InActionType)
 {
-	TSharedRef<FNavigationToolItemDragDropOp> DragDropOp = MakeShared<FNavigationToolItemDragDropOp>();
-	DragDropOp->Init(InItems, InToolView, InActionType);
+	const TSharedRef<FNavigationToolItemDragDropOp> DragDropOp = MakeShared<FNavigationToolItemDragDropOp>();
+	DragDropOp->Init(InWeakItems, InToolView, InActionType);
 	return DragDropOp;
 }
 
-FReply FNavigationToolItemDragDropOp::Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+FReply FNavigationToolItemDragDropOp::Drop(EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem)
 {
 	FReply Reply = FReply::Unhandled();
 
@@ -81,7 +86,7 @@ FReply FNavigationToolItemDragDropOp::Drop(EItemDropZone InDropZone, const FNavi
 	return Reply;
 }
 
-TOptional<EItemDropZone> FNavigationToolItemDragDropOp::CanDrop(const EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const
+TOptional<EItemDropZone> FNavigationToolItemDragDropOp::CanDrop(const EItemDropZone InDropZone, const FNavigationToolViewModelPtr& InTargetItem) const
 {
 	const TSharedPtr<INavigationToolView> ToolView = GetToolView();
 
@@ -109,29 +114,29 @@ TOptional<EItemDropZone> FNavigationToolItemDragDropOp::CanDrop(const EItemDropZ
 	return TOptional<EItemDropZone>();
 }
 
-void FNavigationToolItemDragDropOp::Init(const TArray<FNavigationToolItemPtr>& InItems
+void FNavigationToolItemDragDropOp::Init(const TArray<FNavigationToolViewModelWeakPtr>& InWeakItems
 	, const TSharedPtr<FNavigationToolView>& InToolView
-	, ENavigationToolDragDropActionType InActionType)
+	, const ENavigationToolDragDropActionType InActionType)
 {
-	Items = InItems;
+	WeakItems = InWeakItems;
 	WeakToolView = InToolView;
 	ActionType = InActionType;
 	MouseCursor = EMouseCursor::GrabHandClosed;
 
-	CurrentIconBrush = Items.Num() == 1
-		? Items[0]->GetIconBrush()
+	CurrentIconBrush = WeakItems.Num() == 1
+		? WeakItems[0].Pin()->GetIconBrush()
 		: FSlateIconFinder::FindIconForClass(ALevelSequenceActor::StaticClass()).GetIcon();
 
 	CurrentHoverText = FText::Format(LOCTEXT("HoverText", "{0} {1}")
-		, GetActionName(InActionType)
-		, GetItemName(InItems));
+		, GetActionName(ActionType)
+		, GetItemName(WeakItems));
 
 	CurrentIconColorAndOpacity = FSlateColor::UseForeground();
 
 	SetupDefaults();
 	Construct();
 
-	// Add Default Drop Handlers 
+	// Add default drop handlers 
 	AddDropHandler<FNavigationToolSequenceDropHandler>();
 
 	FNavigationToolExtender::OnItemDragDropOpInitialized().Broadcast(*this);

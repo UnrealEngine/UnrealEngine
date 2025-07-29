@@ -11,7 +11,7 @@
 namespace UE::SequenceNavigator
 {
 
-using namespace UE::Sequencer;
+using namespace Sequencer;
 
 FNavigationToolFilter_Dirty::FNavigationToolFilter_Dirty(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FNavigationToolFilter(InFilterInterface, MoveTemp(InCategory))
@@ -43,21 +43,21 @@ FString FNavigationToolFilter_Dirty::GetName() const
 	return StaticName();
 }
 
-bool FNavigationToolFilter_Dirty::PassesFilter(FNavigationToolFilterType InItem) const
+bool FNavigationToolFilter_Dirty::PassesFilter(const FNavigationToolViewModelPtr InItem) const
 {
-	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
+	if (const TViewModelPtr<FNavigationToolSequence> SequenceItem = InItem.ImplicitCast())
 	{
 		const UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
 		return Sequence && IsObjectPackageDirty(Sequence);
 	}
 
-	if (const FNavigationToolTrack* const TrackItem = InItem->CastTo<FNavigationToolTrack>())
+	if (const TViewModelPtr<FNavigationToolTrack> TrackItem = InItem.ImplicitCast())
 	{
 		const UMovieSceneTrack* const Track = TrackItem->GetTrack();
 		return Track && IsObjectPackageDirty(Track);
 	}
 
-	if (const FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>())
+	if (const TViewModelPtr<FNavigationToolBinding> BindingItem = InItem.ImplicitCast())
 	{
 		const UObject* const BoundObject = BindingItem->GetCachedBoundObject();
 		return BoundObject && IsObjectPackageDirty(BoundObject);

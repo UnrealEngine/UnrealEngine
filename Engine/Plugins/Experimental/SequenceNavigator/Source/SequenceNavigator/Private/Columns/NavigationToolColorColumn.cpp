@@ -2,6 +2,7 @@
 
 #include "Columns/NavigationToolColorColumn.h"
 #include "INavigationToolView.h"
+#include "Items/NavigationToolSequence.h"
 #include "Widgets/Columns/SNavigationToolColor.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -9,6 +10,8 @@
 
 namespace UE::SequenceNavigator
 {
+
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolColorColumn)
 
 FText FNavigationToolColorColumn::GetColumnDisplayNameText() const
 {
@@ -34,10 +37,15 @@ SHeaderRow::FColumn::FArguments FNavigationToolColorColumn::ConstructHeaderRowCo
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
+	if (!InItem.AsModel()->IsA<FNavigationToolSequence>())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	return SNew(SNavigationToolColor, InItem, InView, InRow);
 }
 

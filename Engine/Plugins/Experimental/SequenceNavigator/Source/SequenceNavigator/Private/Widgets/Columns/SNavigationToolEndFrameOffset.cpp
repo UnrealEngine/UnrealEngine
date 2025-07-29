@@ -12,8 +12,10 @@
 namespace UE::SequenceNavigator
 {
 
+using namespace Sequencer;
+
 void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolViewModelPtr& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -21,27 +23,31 @@ void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !SequenceItem->GetSubSection())
-	{
-		return;
-	}
-
 	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
 }
 
 double SNavigationToolEndFrameOffset::GetFrameTimeValue() const
 {
-	if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin())))
+	const TViewModelPtr<FNavigationToolSequence> SequenceItem = WeakItem.ImplicitPin();
+	if (!SequenceItem.IsValid())
 	{
-		return SubSection->Parameters.EndFrameOffset.Value;
+		return 0.;
 	}
-	return 0.;
+
+	UMovieSceneSubSection* const SubSection = SequenceItem->GetSubSection();
+	if (!SubSection)
+	{
+		return 0.;
+	}
+
+	return SubSection->Parameters.EndFrameOffset.Value;
 }
 
 void SNavigationToolEndFrameOffset::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
+	using namespace ItemUtils;
+
+	UMovieSceneSubSection* const SubSection = GetSequenceItemSubSection(WeakItem.Pin());
 	if (!SubSection)
 	{
 		return;

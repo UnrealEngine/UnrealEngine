@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Items/NavigationToolItem.h"
 #include "NavigationToolDefines.h"
 #include "Templates/SharedPointer.h"
 
@@ -10,7 +11,6 @@ class FName;
 namespace UE::SequenceNavigator
 {
 
-class FNavigationToolItem;
 class FNavigationToolItemProxy;
 class INavigationTool;
 
@@ -27,7 +27,8 @@ public:
 	virtual FName GetItemProxyTypeName() const = 0;
 
 	/** Returns a newly created instance of the Relevant Item Proxy if successful */
-	virtual TSharedPtr<FNavigationToolItemProxy> CreateItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem) = 0;
+	virtual TSharedPtr<FNavigationToolItemProxy> CreateItemProxy(INavigationTool& InTool
+		, const FNavigationToolViewModelPtr& InParentItem) = 0;
 };
 
 } // namespace UE::SequenceNavigator

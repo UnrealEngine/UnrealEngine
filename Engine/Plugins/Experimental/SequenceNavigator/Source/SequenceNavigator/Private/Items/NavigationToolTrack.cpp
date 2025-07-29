@@ -22,13 +22,15 @@
 namespace UE::SequenceNavigator
 {
 
+UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolTrack)
+
 FNavigationToolTrack::FNavigationToolTrack(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
+	, const FNavigationToolViewModelPtr& InParentItem
 	, UMovieSceneTrack* const InTrack
 	, const TWeakObjectPtr<UMovieSceneSequence>& InSequence
 	, const TWeakObjectPtr<UMovieSceneSection>& InSection
 	, const int32 InSubSectionIndex)
-	: Super(InTool, InParentItem)
+	: FNavigationToolItem(InTool, InParentItem)
 	, WeakSequence(InSequence)
 	, WeakSection(InSection)
 	, SectionIndex(InSubSectionIndex)
@@ -61,9 +63,9 @@ FNavigationToolItemId FNavigationToolTrack::CalculateItemId() const
 		, FNavigationToolItemId::GetObjectPath(WeakTrack.Get()));
 }
 
-void FNavigationToolTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
+void FNavigationToolTrack::FindChildren(TArray<FNavigationToolViewModelWeakPtr>& OutWeakChildren, const bool bInRecursive)
 {
-	Super::FindChildren(OutChildren, bInRecursive);
+	FNavigationToolItem::FindChildren(OutWeakChildren, bInRecursive);
 }
 
 FText FNavigationToolTrack::GetDisplayName() const
@@ -72,7 +74,7 @@ FText FNavigationToolTrack::GetDisplayName() const
 	{
 		return Track->GetDisplayName();
 	}
-	return Super::GetDisplayName();
+	return FNavigationToolItem::GetDisplayName();
 }
 
 FText FNavigationToolTrack::GetClassName() const
@@ -136,7 +138,7 @@ void FNavigationToolTrack::Select(FNavigationToolScopedSelection& InSelection) c
 
 void FNavigationToolTrack::OnSelect()
 {
-	Super::OnSelect();
+	FNavigationToolItem::OnSelect();
 }
 
 void FNavigationToolTrack::OnDoubleClick()
@@ -165,33 +167,38 @@ void FNavigationToolTrack::OnObjectsReplaced(const TMap<UObject*, UObject*>& InR
 	}
 
 	// This handles calling OnObjectsReplaced for every child item
-	Super::OnObjectsReplaced(InReplacementMap, bInRecursive);
+	FNavigationToolItem::OnObjectsReplaced(InReplacementMap, bInRecursive);
 
 	OnTrackObjectChanged();
 }
 
-EItemSequenceLockState FNavigationToolTrack::GetLockState() const
+Sequencer::ELockableLockState FNavigationToolTrack::GetLockState() const
 {
+	using namespace Sequencer;
+	using namespace ItemUtils;
+
 	if (WeakSection.IsValid())
 	{
-		return WeakSection->IsLocked() ? EItemSequenceLockState::Locked : EItemSequenceLockState::None;
+		return WeakSection->IsLocked() ? ELockableLockState::Locked : ELockableLockState::None;
 	}
 
-	const ENavigationToolCompareState State = CompareChildrenItemState<ISequenceLockableExtension>(this,
-		[](const ISequenceLockableExtension* const InLockableItem)
+	const ENavigationToolCompareState State = CompareChildrenItemState<ILockableExtension>(AsItemViewModelConst(),
+		[](const TViewModelPtr<ILockableExtension>& InItem)
 			{
-				return InLockableItem->GetLockState() == EItemSequenceLockState::Locked;
+				return InItem->GetLockState() == ELockableLockState::Locked;
 			},
-		[](const ISequenceLockableExtension* const InLockableItem)
+		[](const TViewModelPtr<ILockableExtension>& InItem)
 			{
-				return InLockableItem->GetLockState() != EItemSequenceLockState::Locked;
+				return InItem->GetLockState() != ELockableLockState::Locked;
 			});
 
-	return static_cast<EItemSequenceLockState>(State);
+	return static_cast<ELockableLockState>(State);
 }
 
 void FNavigationToolTrack::SetIsLocked(const bool bInIsLocked)
 {
+	using namespace Sequencer;
+
 	if (WeakSection.IsValid())
 	{
 		if (WeakSection->IsLocked() != bInIsLocked)
@@ -201,7 +208,7 @@ void FNavigationToolTrack::SetIsLocked(const bool bInIsLocked)
 		}
 	}
 
-	for (ISequenceLockableExtension* const LockableItem : GetChildrenOfType<ISequenceLockableExtension>())
+	for (const TViewModelPtr<ILockableExtension>& LockableItem : GetChildrenOfType<ILockableExtension>())
 	{
 		LockableItem->SetIsLocked(bInIsLocked);
 	}
@@ -288,7 +295,7 @@ int32 FNavigationToolTrack::GetSectionIndex() const
 
 UE::Sequencer::TViewModelPtr<UE::Sequencer::FTrackModel> FNavigationToolTrack::GetViewModel() const
 {
-	using namespace UE::Sequencer;
+	using namespace Sequencer;
 
 	UMovieSceneTrack* const Track = GetTrack();
 	if (!Track)

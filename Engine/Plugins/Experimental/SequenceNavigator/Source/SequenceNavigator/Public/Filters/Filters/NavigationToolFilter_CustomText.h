@@ -12,7 +12,7 @@ namespace UE::SequenceNavigator
 class INavigationToolFilterBar;
 
 class FNavigationToolFilter_CustomText :
-	public ICustomTextFilter<FNavigationToolItemPtr>,
+	public ICustomTextFilter<FNavigationToolViewModelPtr>,
 	public FNavigationToolFilter_Text
 {
 public:
@@ -21,7 +21,7 @@ public:
 	//~ Begin ICustomTextFilter
 	virtual void SetFromCustomTextFilterData(const FCustomTextFilterData& InFilterData) override;
 	virtual FCustomTextFilterData CreateCustomTextFilterData() const override;
-	virtual TSharedPtr<FFilterBase<FNavigationToolItemPtr>> GetFilter() override;
+	virtual TSharedPtr<FFilterBase<FNavigationToolViewModelPtr>> GetFilter() override;
 	//~ End ICustomTextFilter
 
 	//~ Begin FNavigationToolFilter
