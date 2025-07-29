@@ -157,7 +157,13 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	
 	if (ChangePropertyPath.IsPathExact(StateTypePath))
 	{
-		const bool bHasPredefinedSelectionBehavior = Type == EStateTreeStateType::Group || Type == EStateTreeStateType::Linked || Type == EStateTreeStateType::LinkedAsset;
+		if (Type == EStateTreeStateType::Group)
+		{
+			// Group should not have tasks.
+			Tasks.Reset();
+		}
+
+		const bool bHasPredefinedSelectionBehavior = Type == EStateTreeStateType::Linked || Type == EStateTreeStateType::LinkedAsset;
 		if (bHasPredefinedSelectionBehavior)
 		{
 			// Reset Selection Behavior back to Try Enter State for group and linked types

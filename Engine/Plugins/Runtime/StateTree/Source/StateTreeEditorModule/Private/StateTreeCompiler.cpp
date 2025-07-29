@@ -649,7 +649,7 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 		return false;
 	}
 
-	const bool bHasPredefinedSelectionBehavior = (CompactState.Type == EStateTreeStateType::Group || CompactState.Type == EStateTreeStateType::Linked || CompactState.Type == EStateTreeStateType::LinkedAsset);
+	const bool bHasPredefinedSelectionBehavior = (CompactState.Type == EStateTreeStateType::Linked || CompactState.Type == EStateTreeStateType::LinkedAsset);
 	if (bHasPredefinedSelectionBehavior)
 	{
 		CompactState.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
