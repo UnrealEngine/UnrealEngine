@@ -208,10 +208,30 @@ GetSystemServiceVersionCachePath(const FSystemServiceSettings& InSettings)
 	return InstallVersionCache;
 }
 
+namespace Private
+{
+// For testing purposes. See comments on GetLocalInstallPathOverride() in ZenServerInterface.h.
+static FString LocalInstallPathOverride;
+
+void
+SetLocalInstallPathOverride(const FString& Path)
+{
+	checkf(LocalInstallPathOverride.IsEmpty() || Path.IsEmpty(), TEXT("Local Zen install path override already set to %s"), *LocalInstallPathOverride);
+	LocalInstallPathOverride = Path;
+}
+
+FString
+GetLocalInstallPathOverride()
+{
+	return LocalInstallPathOverride;
+}
+
+}
+
 static FString
 GetLocalInstallPath()
 {
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalZenRootPath(), TEXT("Zen\\Install")));
+	return Private::GetLocalInstallPathOverride().IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalZenRootPath(), TEXT("Zen\\Install"))) : Private::GetLocalInstallPathOverride();
 }
 
 static FString
