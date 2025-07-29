@@ -190,7 +190,7 @@ namespace EBTNodeUpdateMode
 struct FBehaviorTreeParallelTask
 {
 	/** worker object */
-	const UBTTaskNode* TaskNode;
+	TObjectPtr<const UBTTaskNode> TaskNode;
 
 	/** additional mode data used for context switching */
 	EBTTaskStatus::Type Status;
@@ -290,10 +290,10 @@ struct FBehaviorTreeExecutionStep
 struct FBehaviorTreeInstanceId
 {
 	/** behavior tree asset */
-	UBehaviorTree* TreeAsset;
+	TObjectPtr<UBehaviorTree> TreeAsset;
 
 	/** root node in template for cleanup purposes */
-	UBTCompositeNode* RootNode;
+	TObjectPtr<UBTCompositeNode> RootNode;
 
 	/** execution index path from root */
 	TArray<uint16> Path;
@@ -319,13 +319,13 @@ DECLARE_DELEGATE_TwoParams(FBTInstanceDeactivation, UBehaviorTreeComponent&, EBT
 struct FBehaviorTreeInstance
 {
 	/** root node in template */
-	UBTCompositeNode* RootNode;
+	TObjectPtr<UBTCompositeNode> RootNode;
 
 	/** active node in template */
-	UBTNode* ActiveNode;
+	TObjectPtr<UBTNode> ActiveNode;
 
 	/** active auxiliary nodes */
-	TArray<UBTAuxiliaryNode*> ActiveAuxNodes;
+	TArray<TObjectPtr<UBTAuxiliaryNode>> ActiveAuxNodes;
 
 	/** active parallel tasks */
 	TArray<FBehaviorTreeParallelTask> ParallelTasks;
@@ -495,8 +495,8 @@ struct FBTNodeIndexRange
 /** node update data */
 struct FBehaviorTreeSearchUpdate
 {
-	UBTAuxiliaryNode* AuxNode;
-	UBTTaskNode* TaskNode;
+	TObjectPtr<UBTAuxiliaryNode> AuxNode;
+	TObjectPtr<UBTTaskNode> TaskNode;
 
 	uint16 InstanceIndex;
 

@@ -1069,8 +1069,8 @@ void UBehaviorTreeComponent::EvaluateBranch(EBTNodeResult::Type ContinueWithResu
 	if (InstanceStack.IsValidIndex(ActiveInstanceIdx))
 	{
 		const FBehaviorTreeInstance& ActiveInstance = InstanceStack[ActiveInstanceIdx];
-		UBTCompositeNode* ExecuteParent = (ActiveInstance.ActiveNode == NULL) ? ActiveInstance.RootNode :
-			(ActiveInstance.ActiveNodeType == EBTActiveNode::Composite) ? (UBTCompositeNode*)ActiveInstance.ActiveNode :
+		UBTCompositeNode* ExecuteParent = (ActiveInstance.ActiveNode == NULL) ? ActiveInstance.RootNode.Get() :
+			(ActiveInstance.ActiveNodeType == EBTActiveNode::Composite) ? (UBTCompositeNode*)ActiveInstance.ActiveNode.Get() :
 			ActiveInstance.ActiveNode->GetParentNode();
 
 		RequestExecution(ExecuteParent, InstanceStack.Num() - 1,
@@ -1327,8 +1327,8 @@ void UBehaviorTreeComponent::RequestExecution(const UBTCompositeNode* RequestedO
 		if (ExecutionRequest.ExecuteNode == NULL)
 		{
 			FBehaviorTreeInstance& ActiveInstance = InstanceStack[ActiveInstanceIdx];
-			CurrentNode = (ActiveInstance.ActiveNode == NULL) ? ActiveInstance.RootNode :
-				(ActiveInstance.ActiveNodeType == EBTActiveNode::Composite) ? (UBTCompositeNode*)ActiveInstance.ActiveNode :
+			CurrentNode = (ActiveInstance.ActiveNode == NULL) ? ActiveInstance.RootNode.Get() :
+				(ActiveInstance.ActiveNodeType == EBTActiveNode::Composite) ? (UBTCompositeNode*)ActiveInstance.ActiveNode.Get() :
 				ActiveInstance.ActiveNode->GetParentNode();
 
 			CurrentInstanceIdx = ActiveInstanceIdx;
@@ -3230,6 +3230,38 @@ void UBehaviorTreeComponent::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) con
 }
 
 #endif // ENABLE_VISUAL_LOG
+
+void UBehaviorTreeComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	UBehaviorTreeComponent* This = CastChecked<UBehaviorTreeComponent>(InThis);
+	for (FBehaviorTreeInstance& ActiveInstance : This->InstanceStack)
+	{
+		Collector.AddReferencedObject(ActiveInstance.RootNode);
+		Collector.AddReferencedObject(ActiveInstance.ActiveNode);
+		Collector.AddReferencedObjects(ActiveInstance.ActiveAuxNodes);
+		for (FBehaviorTreeParallelTask& ParallelTask : ActiveInstance.ParallelTasks)
+		{
+			Collector.AddReferencedObject(ParallelTask.TaskNode);
+		}
+	}
+
+	for (FBehaviorTreeSearchUpdate& PendingUpdate : This->SearchData.PendingUpdates)
+	{
+		Collector.AddReferencedObject(PendingUpdate.TaskNode);
+		Collector.AddReferencedObject(PendingUpdate.AuxNode);
+	}
+
+	Collector.AddReferencedObject(This->ExecutionRequest.ExecuteNode);
+	Collector.AddReferencedObject(This->PendingExecution.NextTask);
+
+	for (FBranchActionInfo& PendingBranchActionRequest : This->PendingBranchActionRequests)
+	{
+		Collector.AddReferencedObject(PendingBranchActionRequest.Node);
+	}
+
+
+	Super::AddReferencedObjects(InThis, Collector);
+}
 
 void UBehaviorTreeComponent::StoreDebuggerExecutionStep(EBTExecutionSnap::Type SnapType)
 {

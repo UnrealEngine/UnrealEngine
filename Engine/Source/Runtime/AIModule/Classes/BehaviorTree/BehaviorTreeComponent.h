@@ -31,7 +31,7 @@ struct FBTNodeExecutionInfo
 	FBTNodeIndex SearchEnd;
 
 	/** node to be executed */
-	const UBTCompositeNode* ExecuteNode;
+	TObjectPtr<const UBTCompositeNode> ExecuteNode;
 
 	/** subtree index */
 	uint16 ExecuteInstanceIdx;
@@ -51,7 +51,7 @@ struct FBTNodeExecutionInfo
 struct FBTPendingExecutionInfo
 {
 	/** next task to execute */
-	UBTTaskNode* NextTask;
+	TObjectPtr<UBTTaskNode> NextTask;
 
 	/** if set, tree ran out of nodes */
 	uint32 bOutOfNodes : 1;
@@ -298,6 +298,8 @@ public:
 	void SetCSVTickStatName(const char* InCSVTickStatName) { CSVTickStatName = InCSVTickStatName; }
 #endif
 
+	static AIMODULE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 protected:
 	/** stack of behavior tree instances */
 	TArray<FBehaviorTreeInstance> InstanceStack;
@@ -332,7 +334,7 @@ protected:
 			, ContinueWithResult(InContinueWithResult)
 			, Action(InAction)
 		{}
-		const UBTNode* Node = nullptr;
+		TObjectPtr<const UBTNode> Node = nullptr;
 		EBTNodeResult::Type ContinueWithResult = EBTNodeResult::Succeeded;
 		EBTBranchAction Action;
 	};

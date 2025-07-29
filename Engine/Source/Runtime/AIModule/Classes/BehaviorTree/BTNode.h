@@ -43,7 +43,7 @@ struct FBehaviorTreeNodeDebugContext
 	FString RuntimeDescription;
 };
 
-UCLASS(Abstract,config=Game, MinimalAPI)
+UCLASS(Abstract, config=Game, MinimalAPI)
 class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 {
 	GENERATED_UCLASS_BODY()
@@ -233,27 +233,34 @@ private:
 #endif
 
 	/** depth first index (execution order) */
+	UPROPERTY(transient)
 	uint16 ExecutionIndex;
 
 	/** instance memory offset */
+	UPROPERTY(transient)
 	uint16 MemoryOffset;
 
 	/** depth in tree */
+	UPROPERTY(transient)
 	uint8 TreeDepth;
 
 	/** set automatically for node instances. Should never be set manually */
+	UPROPERTY(transient)
 	uint8 bIsInstanced : 1;
 
 	/** if set, node is injected by subtree. Should never be set manually */
+	UPROPERTY(transient)
 	uint8 bIsInjected : 1;
 
 protected:
 
 	/** if set, node will be instanced instead of using memory block and template shared with all other BT components */
+	UPROPERTY(transient)
 	uint8 bCreateNodeInstance : 1;
 
 	/** set to true if task owns any GameplayTasks. Note this requires tasks to be created via NewBTAITask
 	 *	Otherwise specific BT task node class is responsible for ending the gameplay tasks on node finish */
+	UPROPERTY(transient)
 	uint8 bOwnsGameplayTasks : 1;
 };
 
