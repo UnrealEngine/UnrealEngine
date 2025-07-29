@@ -375,6 +375,12 @@ public:
 	/** Invert Input Pose for this Control Rig Controls based upon selection and channel states*/
 	static UE_API void InvertInputPose(UControlRig* ControlRig, const FRigControlModifiedContext& Context, bool bSelectionOnly, bool bIncludeChannels);
 
+	/** Toggle Motion Trail Mode*/
+	UE_API void ToggleMotionTrails();
+
+	/** Toggle Pivot Mode*/
+	UE_API void TogglePivotMode();
+
 private:
 	
 	/** Whether or not we should Frame Selection or not*/

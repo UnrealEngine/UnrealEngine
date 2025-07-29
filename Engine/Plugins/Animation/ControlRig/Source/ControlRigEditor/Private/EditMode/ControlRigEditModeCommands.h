@@ -101,7 +101,11 @@ public:
 	/** Paste saved mirror Pose */
 	TSharedPtr< FUICommandInfo > PasteMirrorPose;
 
+	/**Toggle Pivot Mode*/
+	TSharedPtr< FUICommandInfo> TogglePivotMode;
 
+	/**Toggle Motion Trail Mode*/
+	TSharedPtr< FUICommandInfo> ToggleMotionTrails;
 
 	/** Opens up the space picker widget */
 	TSharedPtr< FUICommandInfo > OpenSpacePickerWidget;

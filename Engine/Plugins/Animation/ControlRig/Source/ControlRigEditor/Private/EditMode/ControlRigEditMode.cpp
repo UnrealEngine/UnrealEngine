@@ -86,6 +86,7 @@
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Tools/MotionTrailOptions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
@@ -3125,6 +3126,14 @@ void FControlRigEditMode::BindCommands()
 	CommandBindings->MapAction(
 		Commands.OpenSpacePickerWidget,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenSpacePickerWidget));
+
+	CommandBindings->MapAction(
+		Commands.TogglePivotMode,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::TogglePivotMode));
+
+	CommandBindings->MapAction(
+		Commands.ToggleMotionTrails,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleMotionTrails));
 }
 
 bool FControlRigEditMode::IsControlSelected(const bool bUseShapes) const
@@ -3544,6 +3553,43 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 	// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
 
 	PickerWidget->OpenDialog(false);
+}
+static void ToggleTool(const FString& InToolName)
+{
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin();
+
+		if (LevelEditorPtr.IsValid())
+		{
+			FString ActiveToolName = LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
+			if (ActiveToolName == InToolName)
+			{
+				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+			}
+			else
+			{
+				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->SelectActiveToolType(EToolSide::Left, InToolName);
+				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->ActivateTool(EToolSide::Left);
+			}
+		}
+	}
+
+}
+void FControlRigEditMode::TogglePivotMode()
+{
+	FString Tool = TEXT("SequencerPivotTool");
+	ToggleTool(Tool);
+}
+
+void FControlRigEditMode::ToggleMotionTrails()
+{
+	if (UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>())
+	{
+		Settings->bShowTrails = !Settings->bShowTrails;
+		FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+		Settings->PostEditChangeProperty(ShowTrailEvent);
+	}
 }
 
 FText FControlRigEditMode::GetToggleControlShapeTransformEditHotKey() const

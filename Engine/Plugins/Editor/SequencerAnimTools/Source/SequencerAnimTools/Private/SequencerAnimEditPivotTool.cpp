@@ -315,6 +315,7 @@ void USequencerPivotTool::Setup()
 	OnEditorSelectionChangedHandle = USelection::SelectionChangedEvent.AddUObject(this, &USequencerPivotTool::OnEditorSelectionChanged);
 
 	SaveLastSelected();
+	SavePivotTransforms();
 
 	CommandBindings = MakeShareable(new FUICommandList);
 
@@ -414,7 +415,6 @@ void USequencerPivotTool::UpdateTransformAndSelectionOnEntering()
 		}
 		SetGizmoBasedOnSelection(!bShiftPressedWhenStarted && !bCtrlPressedWhenStarted);
 	}
-	SavePivotTransforms();
 }
 
 bool USequencerPivotTool::ProcessCommandBindings(const FKey Key, const bool bRepeat) const
@@ -960,8 +960,17 @@ void USequencerPivotTool::UpdateGizmoVisibility()
 
 void USequencerPivotTool::UpdateGizmoTransform()
 {
+	FEditorModeTools& ModeManager = GLevelEditorModeTools(); //mz need to fix for persona/ animation edit mode
+	/* This should work but doesn't. It affects the 'highlighting' correctly but it doesn't render correctly
+	#jira UE-306751
+	const double Scale = (double)ModeManager.GetWidgetScale();
+	const FVector3d ScaleVector(Scale, Scale, Scale);
+	FTransform GizmoTransformWithScale(GizmoTransform);
+	GizmoTransformWithScale.SetScale3D(ScaleVector);
+	*/
 	if (TransformGizmo)
 	{
+		//TransformGizmo->ReinitializeGizmoTransform(GizmoTransformWithScale);
 		TransformGizmo->ReinitializeGizmoTransform(GizmoTransform);
 	}
 
@@ -969,6 +978,7 @@ void USequencerPivotTool::UpdateGizmoTransform()
 	{
 		// note: this is a trick to avoid cycling notifications... (cf. UCombinedTransformGizmo::ReinitializeGizmoTransform)
 		TGuardValue<bool> PivotModeGuard(TransformProxy->bSetPivotMode, true);
+		//TransformProxy->SetTransform(GizmoTransformWithScale);
 		TransformProxy->SetTransform(GizmoTransform);
 	}
 
@@ -1346,4 +1356,5 @@ void USequencerPivotTool::UpdatePivotOverlayLocation(const FVector2D InLocation,
 
 
 #undef LOCTEXT_NAMESPACE
+
 

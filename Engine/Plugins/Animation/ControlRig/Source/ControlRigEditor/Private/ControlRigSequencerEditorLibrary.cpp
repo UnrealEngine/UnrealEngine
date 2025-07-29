@@ -52,6 +52,7 @@
 #include "SequencerTools.h"
 #include "EditMode/Tween/ControlRigTweenModel.h"
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 
 
@@ -1037,8 +1038,8 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, EControlRigSetKey SetKey, const TArray<FFrameNumber>& InFrames, 
 	const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() && ControlRig)
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset();
+	if (SequencerPtr && ControlRig)
 	{
 		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
 		{
@@ -1048,38 +1049,47 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 				AActor* Actor = Component->GetTypedOuter< AActor >();
 				if (Actor)
 				{
-					TArray<FFrameNumber> Frames;
-					ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
-
-					UMovieScene* MovieScene = WeakSequencer.Pin().Get()->GetFocusedMovieSceneSequence()->GetMovieScene();
-					FFrameRate TickResolution = MovieScene->GetTickResolution();
-					FRigControlModifiedContext Context;
-					Context.SetKey = SetKey;
-
-					ControlRig->Modify();
-					TArray<FTransform> ControlRigParentWorldTransforms;
-					FActorForWorldTransforms ControlRigActorSelection;
-					ControlRigActorSelection.Actor = Actor;
-					MovieSceneToolHelpers::GetActorWorldTransforms(WeakSequencer.Pin().Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
-					FControlRigSnapper Snapper;
-					
-					TArray<FFrameNumber> OneFrame;
-					OneFrame.SetNum(1);
-					TArray<FTransform> CurrentControlRigTransform, CurrentParentWorldTransform;
-					CurrentControlRigTransform.SetNum(1);
-					CurrentParentWorldTransform.SetNum(1);
-					
-					for (int32 Index = 0; Index < WorldTransforms.Num(); ++Index)
+					if (FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control))))
 					{
-						OneFrame[0] = Frames[Index];
-						CurrentParentWorldTransform[0] = ControlRigParentWorldTransforms[Index];
-						//this will evaluate at the current frame which we want
-						Snapper.GetControlRigControlTransforms(WeakSequencer.Pin().Get(), ControlRig, ControlName, OneFrame, CurrentParentWorldTransform, CurrentControlRigTransform);
-							
-						const FFrameNumber& FrameNumber = Frames[Index];
-						Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
-						FTransform GlobalTransform = WorldTransforms[Index].GetRelativeTransform(ControlRigParentWorldTransforms[Index]);
-						ControlRig->SetControlGlobalTransform(ControlName, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+
+						TArray<FFrameNumber> Frames;
+						ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
+
+						UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene();
+						FFrameRate TickResolution = MovieScene->GetTickResolution();
+						FRigControlModifiedContext Context;
+						Context.SetKey = SetKey;
+
+						ControlRig->Modify();
+						TArray<FTransform> ControlRigParentWorldTransforms;
+						FActorForWorldTransforms ControlRigActorSelection;
+						ControlRigActorSelection.Actor = Actor;
+						MovieSceneToolHelpers::GetActorWorldTransforms(SequencerPtr.Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
+						FControlRigSnapper Snapper;
+
+						TArray<FFrameNumber> OneFrame;
+						OneFrame.SetNum(1);
+						TArray<FTransform> CurrentControlRigTransform, CurrentParentWorldTransform;
+						CurrentControlRigTransform.SetNum(1);
+						CurrentParentWorldTransform.SetNum(1);
+
+						for (int32 Index = 0; Index < WorldTransforms.Num(); ++Index)
+						{
+							OneFrame[0] = Frames[Index];
+							CurrentParentWorldTransform[0] = ControlRigParentWorldTransforms[Index];
+							//this will evaluate at the current frame which we want
+							Snapper.GetControlRigControlTransforms(SequencerPtr.Get(), ControlRig, ControlName, OneFrame, CurrentParentWorldTransform, CurrentControlRigTransform);
+
+							const FFrameNumber& FrameNumber = Frames[Index];
+							Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
+							FTransform GlobalTransform = WorldTransforms[Index].GetRelativeTransform(ControlRigParentWorldTransforms[Index]);
+
+							constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
+							FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, TransformType);
+							GlobalTransform = Value.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+							FEulerTransform EulerTransform(GlobalTransform);
+							UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
+						}
 					}
 				}
 			}
