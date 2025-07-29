@@ -3020,7 +3020,7 @@ namespace AutomationScripts
 				}
 			}
 
-			if (Params.ApplyIoStoreOnDemand)
+			if (Params.CreateDefaultOnDemandPakRule)
 			{
 				// If there are no pak rules for an 'OnDemand' container we will need to create one via CreateIoStoreOnDemandPakRules
 				if (RulesList.FindIndex(x => x.bOnDemand == true) == -1)
@@ -3220,12 +3220,12 @@ namespace AutomationScripts
 			if (!OnDemandPak.IsEmpty)
 			{
 				string OnDemandPakName = SC.ShortProjectName + "ondemand";
-				PakInputs.Add(new CreatePakParams(OnDemandPakName, OnDemandPak.ToDictionary(), Params.Compressed, Params.RehydrateAssets, Params.DLCOverrideEncryptionKeyGuid));
+				PakInputs.Add(new CreatePakParams(OnDemandPakName, OnDemandPak.ToDictionary(), Params.Compressed, Params.RehydrateAssets, Params.DLCOverrideEncryptionKeyGuid, bOnDemand : true));
 			}
 			if (!OnDemandOptionalPak.IsEmpty)
 			{
 				string OnDemandOptionalPakName = SC.ShortProjectName + "ondemandoptional";
-				PakInputs.Add(new CreatePakParams(OnDemandOptionalPakName, OnDemandOptionalPak.ToDictionary(), Params.Compressed, Params.RehydrateAssets, Params.DLCOverrideEncryptionKeyGuid));
+				PakInputs.Add(new CreatePakParams(OnDemandOptionalPakName, OnDemandOptionalPak.ToDictionary(), Params.Compressed, Params.RehydrateAssets, Params.DLCOverrideEncryptionKeyGuid, bOnDemand : true));
 			}
 
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings);

@@ -455,6 +455,8 @@ namespace AutomationTool
 			this.SessionLabel = InParams.SessionLabel;
 			this.ProjectDescriptor = InParams.ProjectDescriptor;
 			this.Upload = InParams.Upload;
+			this.ApplyIoStoreOnDemand = InParams.ApplyIoStoreOnDemand;
+			this.CreateDefaultOnDemandPakRule = InParams.CreateDefaultOnDemandPakRule;
 			this.GenerateOptionalPakForNonChunkedBuild = InParams.GenerateOptionalPakForNonChunkedBuild;
 			this.GenerateOnDemandPakForNonChunkedBuild = InParams.GenerateOnDemandPakForNonChunkedBuild;
 			this.XcodeBuildOptions = InParams.XcodeBuildOptions;
@@ -639,6 +641,7 @@ namespace AutomationTool
 			ParamList<string> InMapsToRebuildHLOD = null,
 			ParamList<string> TitleID = null,
 			string Upload = null,
+			bool? CreateDefaultOnDemandPakRule = null,
 			bool? GenerateOptionalPakForNonChunkedBuild = null,
 			bool? GenerateOnDemandPakForNonChunkedBuild = null,
 			string XcodeBuildOptions = null,
@@ -1095,6 +1098,8 @@ namespace AutomationTool
 				// Required to force the project to use chunk manifests
 				this.Manifests = true;
 			}
+
+			this.CreateDefaultOnDemandPakRule = GetParamValueIfNotSpecified(Command, CreateDefaultOnDemandPakRule, false, "CreateDefaultOnDemandPakRule") || this.ApplyIoStoreOnDemand;
 
 			this.GenerateOptionalPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOptionalPakForNonChunkedBuild, false, "GenerateOptionalPakForNonChunkedBuild");
 			this.GenerateOnDemandPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOnDemandPakForNonChunkedBuild, false, "GenerateOnDemandPakForNonChunkedBuild");
@@ -2480,6 +2485,9 @@ namespace AutomationTool
 		[Help("applyiostoreondemand", "Forces IoStoreOnDemand to be enabled for the project even if it is not set up for it")]
 		public bool ApplyIoStoreOnDemand { get; }
 
+		[Help("createdefaultondemandpakrule", "Creates a default pakfile rule for OnDemand data if no other such rule exists. The default rule will include all bulkdata types.")]
+		public bool CreateDefaultOnDemandPakRule { get; }
+
 		[Help("GenerateOptionalPakForNonChunkedBuild", "When true non chunked builds will attempt to generate an optional pak for optional bulk data.")]
 		public bool GenerateOptionalPakForNonChunkedBuild { get; }
 
@@ -3488,8 +3496,6 @@ namespace AutomationTool
 				Logger.LogDebug("Trace={Trace}", Trace);
 				Logger.LogDebug("TraceHost={TraceHost}", TraceHost);
 				Logger.LogDebug("TraceFile={TraceFile}", TraceFile);
-				Logger.LogDebug($"GenerateOptionalPakForNonChunkedBuild={GenerateOptionalPakForNonChunkedBuild}");
-				Logger.LogDebug($"GenerateOnDemandPakForNonChunkedBuild={GenerateOnDemandPakForNonChunkedBuild}");
 				Logger.LogDebug("Project Params **************");
 			}
 			bLogged = true;
