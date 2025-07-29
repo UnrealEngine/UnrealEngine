@@ -147,10 +147,12 @@ int32 FWaveformTransformationTrimFadeRenderer::DrawFadeCurves(const FGeometry& A
 	return LayerId;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry& AllottedGeometry)
 {
 	check(StrongTrimFade);
-	const float FadeInFrames = StrongTrimFade->StartFadeTime * TransformationWaveInfo.SampleRate;
+	const float FadeInTime = StrongTrimFade->FadeFunctions.FadeIn ? StrongTrimFade->FadeFunctions.FadeIn->Duration : StrongTrimFade->StartFadeTime;
+	const float FadeInFrames = FadeInTime * TransformationWaveInfo.SampleRate;
 	const uint32 FadeInPixelLength = FadeInFrames * PixelsPerFrame;
 	FadeInStartX = FMath::RoundToInt32(StartTimeHandleX);
 	FadeInEndX = FMath::RoundToInt32(FMath::Clamp(StartTimeHandleX + FadeInPixelLength, StartTimeHandleX, EndTimeHandleX));
@@ -161,14 +163,17 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 	for (uint32 Pixel = 0; Pixel < DisplayedFadeInPixelLength; ++Pixel)
 	{
 		const double FadeFraction = (float)Pixel / FadeInPixelLength;
-		const double CurveFunction = UWaveformTransformationTrimFade::GetFadeInCurveValue(StrongTrimFade->StartFadeCurve, FadeFraction, StrongTrimFade->StartSCurveSharpness);
+		const double CurveFunction = StrongTrimFade->FadeFunctions.FadeIn ? StrongTrimFade->FadeFunctions.FadeIn->GetFadeInCurveValue(FadeFraction)
+			: UWaveformTransformationTrimFade::GetFadeInCurveValue(StrongTrimFade->StartFadeCurve, FadeFraction, StrongTrimFade->StartSCurveSharpness);
+
 		const double CurveValue = Pixel != FadeInPixelLength - 1 ? 1.f - CurveFunction : 0.f;
 
 		const uint32 XCoordinate = Pixel + FadeInStartX;
 		FadeInCurvePoints[Pixel] = FVector2D(XCoordinate, CurveValue * AllottedGeometry.Size.Y);
 	}
 
-	const float FadeOutFrames = StrongTrimFade->EndFadeTime * TransformationWaveInfo.SampleRate;
+	const float FadeOutTime = StrongTrimFade->FadeFunctions.FadeOut ? StrongTrimFade->FadeFunctions.FadeOut->Duration : StrongTrimFade->EndFadeTime;
+	const float FadeOutFrames = FadeOutTime * TransformationWaveInfo.SampleRate;
 	const float FadeOutPixelLength = FadeOutFrames * PixelsPerFrame;
 	FadeOutStartX = FMath::RoundToInt32(FMath::Clamp(EndTimeHandleX - FadeOutPixelLength, StartTimeHandleX, EndTimeHandleX));
 	FadeOutEndX = FMath::RoundToInt32(EndTimeHandleX);
@@ -180,13 +185,16 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 	for (uint32 Pixel = 0; Pixel < DisplayedFadeOutPixelLength; ++Pixel)
 	{
 		const double FadeFraction = (float)(Pixel + FadeOutPixelOffset) / FadeOutPixelLength;
-		const double CurveFunction = UWaveformTransformationTrimFade::GetFadeOutCurveValue(StrongTrimFade->EndFadeCurve, FadeFraction, StrongTrimFade->EndSCurveSharpness);
+		const double CurveFunction = StrongTrimFade->FadeFunctions.FadeOut ? StrongTrimFade->FadeFunctions.FadeOut->GetFadeOutCurveValue(FadeFraction)
+			: UWaveformTransformationTrimFade::GetFadeOutCurveValue(StrongTrimFade->EndFadeCurve, FadeFraction, StrongTrimFade->EndSCurveSharpness);
+
 		const double CurveValue = Pixel != FadeOutPixelLength - 1 ? 1.f - CurveFunction : 1.f;
 
 		const uint32 XCoordinate = Pixel + FadeOutStartX;
 		FadeOutCurvePoints[Pixel] = FVector2D(XCoordinate, CurveValue * AllottedGeometry.Size.Y);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FCursorReply FWaveformTransformationTrimFadeRenderer::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
@@ -226,12 +234,46 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 	if (IsCursorInFadeInInteractionRange(LocalCursorPosition, MyGeometry))
 	{		
 		const float FadeCurveDelta = MouseEvent.GetWheelDelta() * MouseWheelStep;
-		const float FadeCurveValue = FMath::Clamp(StrongTrimFade->StartFadeCurve + FadeCurveDelta, 0.f, 10.f);
+		FText OutPropertyName = FText::FromName(NAME_None);
+		
+		if (StrongTrimFade->FadeFunctions.FadeIn && StrongTrimFade->FadeFunctions.FadeIn.IsA<UFadeCurveFunction>())
+		{
+			TObjectPtr<UFadeCurveFunction> FadeIn = CastChecked<UFadeCurveFunction>(StrongTrimFade->FadeFunctions.FadeIn);
+			OutPropertyName = FadeIn->GetFadeCurvePropertyName();
+			
+			if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
+
+			StrongTrimFade->Modify();
+			StrongTrimFade->FadeFunctions.FadeIn->Modify();
+
+			const float FadeCurveValue = FadeIn->GetFadeCurve() + FadeCurveDelta;
+			FadeIn->SetFadeCurve(FadeCurveValue);
+		}
+		else
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, StartFadeCurve));
+			if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
+
+			StrongTrimFade->Modify();
+
+			const float FadeCurveValue = FMath::Clamp(StrongTrimFade->StartFadeCurve + FadeCurveDelta, 0.f, 10.f);
+			StrongTrimFade->StartFadeCurve = FadeCurveValue;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 
 		EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::InteractiveChange;
-		StrongTrimFade->StartFadeCurve = FadeCurveValue;
 
 		StrongTrimFade->PostEditChange();
+
+		EndTransaction();
+		StrongTrimFade->OnTransformationChanged.ExecuteIfBound();
 
 		return FReply::Handled();
 	}
@@ -239,13 +281,46 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 	if (IsCursorInFadeOutInteractionRange(LocalCursorPosition, MyGeometry))
 	{
 		const float FadeCurveDelta = MouseEvent.GetWheelDelta() * MouseWheelStep;
-		const float FadeCurveValue = FMath::Clamp(StrongTrimFade->EndFadeCurve + FadeCurveDelta, 0.f, 10.f);
+		FText OutPropertyName = FText::FromName(NAME_None);
+
+		if (StrongTrimFade->FadeFunctions.FadeOut && StrongTrimFade->FadeFunctions.FadeOut.IsA<UFadeCurveFunction>())
+		{
+			TObjectPtr<UFadeCurveFunction> FadeOut = CastChecked<UFadeCurveFunction>(StrongTrimFade->FadeFunctions.FadeOut);
+			OutPropertyName = FadeOut->GetFadeCurvePropertyName();
+			if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
+
+			StrongTrimFade->Modify();
+			StrongTrimFade->FadeFunctions.FadeOut->Modify();
+
+			const float FadeCurveValue = FadeOut->GetFadeCurve() + FadeCurveDelta;
+			FadeOut->SetFadeCurve(FadeCurveValue);
+		}
+		else
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndFadeCurve));
+			if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
+
+			StrongTrimFade->Modify();
+
+			const float FadeCurveValue = FMath::Clamp(StrongTrimFade->EndFadeCurve + FadeCurveDelta, 0.f, 10.f);
+			StrongTrimFade->EndFadeCurve = FadeCurveValue;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 		
 		EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::InteractiveChange;
-		StrongTrimFade->EndFadeCurve = FadeCurveValue;
 
 		StrongTrimFade->PostEditChange();
 		
+		EndTransaction();
+		StrongTrimFade->OnTransformationChanged.ExecuteIfBound();
+
 		return FReply::Handled();
 	}
 
@@ -380,23 +455,47 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::ScrubbingFadeIn:
 		{
-			float StartFadeTimeValue = FMath::Clamp(SelectedTime - StrongTrimFade->StartTime, 0.f, TNumericLimits<float>().Max());
-			StrongTrimFade->StartFadeTime = StartFadeTimeValue;
+			float StartFadeTimeValue = 0;
+
+			if (StrongTrimFade->FadeFunctions.FadeIn)
+			{
+				StrongTrimFade->FadeFunctions.FadeIn->Modify();
+				StartFadeTimeValue = FMath::Clamp(SelectedTime - StrongTrimFade->StartTime, 0.f, TNumericLimits<float>().Max());
+				StrongTrimFade->FadeFunctions.FadeIn->Duration = StartFadeTimeValue;
+			}
+			else
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				StartFadeTimeValue = FMath::Clamp(SelectedTime - StrongTrimFade->StartTime, 0.f, TNumericLimits<float>().Max());
+				StrongTrimFade->StartFadeTime = StartFadeTimeValue;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
 		}
 		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::ScrubbingFadeOut:
 		{	
-			float EndFadeTimeValue = FMath::Clamp(StrongTrimFade->EndTime - SelectedTime, 0.f, TNumericLimits<float>().Max());
-			StrongTrimFade->EndFadeTime = EndFadeTimeValue;
+			float EndFadeTimeValue = 0;
+
+			if (StrongTrimFade->FadeFunctions.FadeOut)
+			{
+				StrongTrimFade->FadeFunctions.FadeOut->Modify();
+				EndFadeTimeValue = FMath::Clamp(StrongTrimFade->EndTime - SelectedTime, 0.f, TNumericLimits<float>().Max());
+				StrongTrimFade->FadeFunctions.FadeOut->Duration = EndFadeTimeValue;
+			}
+			else
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				EndFadeTimeValue = FMath::Clamp(StrongTrimFade->EndTime - SelectedTime, 0.f, TNumericLimits<float>().Max());
+				StrongTrimFade->EndFadeTime = EndFadeTimeValue;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
 		}
 		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeIn:
-		CurvePropertyToChange = MakeShared<float>(StrongTrimFade->StartFadeCurve);
-		ShowSelectFadeModeMenuAtCursor(WidgetGeometry, MouseEvent);
-		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeOut:
-		CurvePropertyToChange = MakeShared<float>(StrongTrimFade->EndFadeCurve);
+	{
 		ShowSelectFadeModeMenuAtCursor(WidgetGeometry, MouseEvent);
+	}
 		break;
 	default:
 		break;
@@ -449,14 +548,24 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 
 							PinnedTrimFade->Modify();
 
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeIn)
 							{
+								if (PinnedTrimFade->FadeFunctions.FadeIn)
+								{
+									PinnedTrimFade->FadeFunctions.FadeIn = NewObject<UFadeFunction>(PinnedTrimFade.Get(), UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[FadeOptionPair.Key].Get());
+								}
 								PinnedTrimFade->StartFadeCurve = FadeOptionPair.Value;
 							}
 							else if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeOut)
 							{
+								if (PinnedTrimFade->FadeFunctions.FadeOut)
+								{
+									PinnedTrimFade->FadeFunctions.FadeOut = NewObject<UFadeFunction>(PinnedTrimFade.Get(), UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[FadeOptionPair.Key].Get());
+								}
 								PinnedTrimFade->EndFadeCurve = FadeOptionPair.Value;
 							}
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							if (GEditor && GEditor->Trans)
 							{
@@ -555,7 +664,7 @@ const FSlateIcon FWaveformTransformationTrimFadeRenderer::GetFadeModeIcon(const 
 		{
 		case EWaveEditorFadeMode::Linear:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLinear");
-		case EWaveEditorFadeMode::Exponetial:
+		case EWaveEditorFadeMode::Exponential:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInExponential");
 		case EWaveEditorFadeMode::Logarithmic:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLogarithmic");
@@ -571,7 +680,7 @@ const FSlateIcon FWaveformTransformationTrimFadeRenderer::GetFadeModeIcon(const 
 		{
 		case EWaveEditorFadeMode::Linear:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLinear");
-		case EWaveEditorFadeMode::Exponetial:
+		case EWaveEditorFadeMode::Exponential:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutExponential");
 		case EWaveEditorFadeMode::Logarithmic:
 			return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLogarithmic");
@@ -652,10 +761,32 @@ FText FWaveformTransformationTrimFadeRenderer::GetPropertyEditedByCurrentInterac
 		OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndTime));
 		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::ScrubbingFadeIn:
-		OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, StartFadeTime));
+		if (StrongTrimFade->FadeFunctions.FadeIn)
+		{
+			OutPropertyName = FText::Format(FText::FromString("{0}::{1}"),
+				FText::FromName(GET_MEMBER_NAME_CHECKED(FFadeFunctionData, FadeIn)),
+				FText::FromName(GET_MEMBER_NAME_CHECKED(UFadeFunction, Duration)));
+		}
+		else
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, StartFadeTime));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 		break;
 	case FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::ScrubbingFadeOut:
-		OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndFadeTime));
+		if (StrongTrimFade->FadeFunctions.FadeOut)
+		{
+			OutPropertyName = FText::Format(FText::FromString("{0}::{1}"),
+				FText::FromName(GET_MEMBER_NAME_CHECKED(FFadeFunctionData, FadeOut)),
+				FText::FromName(GET_MEMBER_NAME_CHECKED(UFadeFunction, Duration)));
+		}
+		else
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OutPropertyName = FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndFadeTime));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 		break;
 	default:
 		break;

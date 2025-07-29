@@ -70,7 +70,6 @@ private:
 	const FSlateIcon GetFadeModeIcon(const EWaveEditorFadeMode& FadeMode);
 
 	TWeakPtr<SWindow> FadeModeMenuWindow = nullptr;
-	TSharedPtr<float> CurvePropertyToChange = nullptr;
 
 	TStrongObjectPtr<UWaveformTransformationTrimFade> StrongTrimFade = nullptr;
 

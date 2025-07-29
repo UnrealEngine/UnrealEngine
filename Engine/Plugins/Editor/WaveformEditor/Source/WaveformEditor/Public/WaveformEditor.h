@@ -179,11 +179,13 @@ private:
 
 	static constexpr float DefaultFadeInAmount = 0.5f;
 	float CachedFadeInAmount = 0.f;
-	float FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial];
+	float FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponential];
+	TSubclassOf<UFadeFunction> FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
 
 	static constexpr float DefaultFadeOutAmount = 0.5f;
 	float CachedFadeOutAmount = 0.f;
-	float FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial];
+	float FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponential];
+	TSubclassOf<UFadeFunction> FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
 
 	// Tracking bool to ensure we detect wave cue changes and regenerate transformations
 	// Checking the event is bound may have issues if other systems need to subscribe for wave cue array changes

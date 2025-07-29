@@ -60,7 +60,7 @@ protected:
 
 	static constexpr float InteractionPixelXDelta = 10;
 	static constexpr float InteractionRatioYDelta = 0.07f;
-	static constexpr float MouseWheelStep = 0.25f;
+	static constexpr float MouseWheelStep = 0.1f;
 
 private:
 	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
