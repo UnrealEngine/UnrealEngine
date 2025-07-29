@@ -69,7 +69,7 @@ public:
 
 private:
 
-	IModelingToolExternalDynamicMeshUpdateAPI* Tool;
+	IModelingToolExternalDynamicMeshUpdateAPI* Tool = nullptr;
 
 	int32 NumLockedBaseLayers = 0;
 
