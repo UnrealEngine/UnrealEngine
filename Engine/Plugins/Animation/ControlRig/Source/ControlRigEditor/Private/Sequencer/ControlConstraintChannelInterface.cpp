@@ -194,7 +194,7 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 			// add active key
 			{
 				TMovieSceneChannelData<bool> ChannelData = Channel->ActiveChannel.GetData();
-				ChannelData.AddKey(InTime, ActiveValueToBeSet);
+				ChannelData.UpdateOrAddKey(InTime, ActiveValueToBeSet);
 			}
 
 			// compensate
@@ -216,7 +216,7 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 			// cleanup next keys that have the same value as they are useless 
 			{
 				TArray<FFrameNumber> TimesRemoved;
-				CleanDuplicates(Channel->ActiveChannel, InTime, ActiveValueToBeSet, TimesRemoved);
+				CleanDuplicates(Channel->ActiveChannel, TimesRemoved);
 
 				// as compensation has been disabled earlier (FMovieSceneConstraintChannelHelper::bDoNotCompensate set to true),
 				// previous transform compensation keys must be explicitly removed as HandleConstraintKeyDeleted won't do it
