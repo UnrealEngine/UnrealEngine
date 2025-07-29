@@ -277,7 +277,6 @@ namespace UE::Audio::Insights
 
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 		{
-			Reset();
 			bIsTraceActive = true;
 		}
 
