@@ -62,13 +62,14 @@ void FSubtitlesTrackEditor::HandleAddMenuEntryExecute()
 	FocusedMovieScene->Modify();
 
 	UMovieSceneSubtitlesTrack* NewTrack = FocusedMovieScene->AddTrack<UMovieSceneSubtitlesTrack>();
-	check(NewTrack);
-
-	NewTrack->SetDisplayName(LOCTEXT("SubtitlesTrackName", "Subtitles"));
-
-	if (GetSequencer().IsValid())
+	if (IsValid(NewTrack))
 	{
-		GetSequencer()->OnAddTrack(NewTrack, FGuid());
+		NewTrack->SetDisplayName(LOCTEXT("SubtitlesTrackName", "Subtitles"));
+
+		if (GetSequencer().IsValid())
+		{
+			GetSequencer()->OnAddTrack(NewTrack, FGuid());
+		}
 	}
 }
 
