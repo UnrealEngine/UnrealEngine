@@ -7,7 +7,7 @@
 #include "UObject/GCObject.h"
 #include "ITakeRecorderModule.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Timecode/HitchlessTimecodeRecordLogic.h"
+#include "Timecode/Regression/TimecodeRegressionRecordSetup.h"
 #include "Widgets/Input/SCheckBox.h"
 
 class FExtender;
@@ -100,7 +100,7 @@ private:
 	 * There's no technical reason to have this live in TakeRecorder. The reason it's here is that we probably always want hitching to be handled
 	 * gracefully.
 	 */
-	TUniquePtr<UE::TakeRecorder::FHitchlessTimecodeRecordLogic> HitchlessTimecodeIntegration;
+	TUniquePtr<UE::TakeRecorder::FTimecodeRegressionRecordSetup> HitchlessTimecodeIntegration;
 
 	/** Extra class default objects that should appear in the Take Recorder panel. */
 	TArray<TWeakObjectPtr<>> ExternalObjects;

@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HitchlessTimecodeRecordLogic.h"
+#include "TimecodeRegressionRecordSetup.h"
 
 #include "CatchupFixedRateCustomTimeStep.h"
 #include "ClassViewerFilter.h"
@@ -43,7 +43,7 @@ static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* I
 }
 }
 	
-FHitchlessTimecodeRecordLogic::FHitchlessTimecodeRecordLogic()
+FTimecodeRegressionRecordSetup::FTimecodeRegressionRecordSetup()
 {
 	if (IsEngineStartupModuleLoadingComplete())
 	{
@@ -51,29 +51,29 @@ FHitchlessTimecodeRecordLogic::FHitchlessTimecodeRecordLogic()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FHitchlessTimecodeRecordLogic::OnPostEngineInit);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FTimecodeRegressionRecordSetup::OnPostEngineInit);
 	}
 }
 
-FHitchlessTimecodeRecordLogic::~FHitchlessTimecodeRecordLogic()
+FTimecodeRegressionRecordSetup::~FTimecodeRegressionRecordSetup()
 {
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	
 	CleanUp();
 }
 
-void FHitchlessTimecodeRecordLogic::OnPostEngineInit()
+void FTimecodeRegressionRecordSetup::OnPostEngineInit()
 {
 	UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr;
 	if (ensure(TakeRecorderSubsystem))
 	{
-		TakeRecorderSubsystem->GetOnRecordingInitializedEvent().AddRaw(this, &FHitchlessTimecodeRecordLogic::OnInitializeRecording);
-		TakeRecorderSubsystem->GetOnRecordingFinishedEvent().AddRaw(this, &FHitchlessTimecodeRecordLogic::OnFinishRecording);
-		TakeRecorderSubsystem->GetOnRecordingCancelledEvent().AddRaw(this, &FHitchlessTimecodeRecordLogic::OnCancelRecording);
+		TakeRecorderSubsystem->GetOnRecordingInitializedEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnInitializeRecording);
+		TakeRecorderSubsystem->GetOnRecordingFinishedEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnFinishRecording);
+		TakeRecorderSubsystem->GetOnRecordingCancelledEvent().AddRaw(this, &FTimecodeRegressionRecordSetup::OnCancelRecording);
 	}
 }
 
-void FHitchlessTimecodeRecordLogic::CleanUp()
+void FTimecodeRegressionRecordSetup::CleanUp()
 {
 	if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr)
 	{
@@ -85,7 +85,7 @@ void FHitchlessTimecodeRecordLogic::CleanUp()
 	}
 }
 
-void FHitchlessTimecodeRecordLogic::SetupEngineEnvironmentForRecording()
+void FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording()
 {
 	UTimecodeProvider* CurrentTimecodeProvider = GEngine ? GEngine->GetTimecodeProvider() : nullptr;
 	if (!Private::CVarEnableHitchlessTimecodeProvider.GetValueOnAnyThread()

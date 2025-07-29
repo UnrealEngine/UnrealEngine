@@ -334,7 +334,7 @@ void FTakeRecorderModule::StartupModule()
 	RegisterLevelEditorExtensions();
 	RegisterSettings();
 	RegisterSerializedRecorder();
-	HitchlessTimecodeIntegration = MakeUnique<UE::TakeRecorder::FHitchlessTimecodeRecordLogic>();
+	HitchlessTimecodeIntegration = MakeUnique<UE::TakeRecorder::FTimecodeRegressionRecordSetup>();
 
 #if WITH_EDITOR
 	if (GIsEditor)

@@ -15,12 +15,12 @@ namespace UE::TakeRecorder
  * Sets up the UEngine::TimecodeProvider so timecode is not skipped when an engine frame takes longer than expected ("hitches").
  * This is root class is responsible for setting up this for this workflow and acts as a mediator for setting up relevant systems.
  */
-class FHitchlessTimecodeRecordLogic : public FNoncopyable
+class FTimecodeRegressionRecordSetup : public FNoncopyable
 {
 public:
 
-	FHitchlessTimecodeRecordLogic();
-	~FHitchlessTimecodeRecordLogic();
+	FTimecodeRegressionRecordSetup();
+	~FTimecodeRegressionRecordSetup();
 
 private:
 
