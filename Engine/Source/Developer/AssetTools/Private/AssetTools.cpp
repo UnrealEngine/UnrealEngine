@@ -2506,7 +2506,12 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 			int32 NumFilesToPatch = 0;
 			int32 PatchAssetsCompletedCount = 0;
-			UE::Tasks::FTask PatchAssetsCompletionTask = Patcher.PatchAsync(&NumFilesToPatch, &PatchAssetsCompletedCount);
+			FAssetHeaderPatcher::FPatchAsyncParams PatchParams;
+			PatchParams.OutNumFilesToPatch = &NumFilesToPatch;
+			PatchParams.OutNumFilesPatched = &PatchAssetsCompletedCount;
+			PatchParams.TaskPriority = UE::Tasks::ETaskPriority::BackgroundHigh;
+
+			UE::Tasks::FTask PatchAssetsCompletionTask = Patcher.PatchAsync(PatchParams);
 		
 			LoopProgress = MakeUnique<FScopedSlowTask>(static_cast<float>(NumFilesToPatch), LOCTEXT("AdvancedCopyPackages.ReplacingAssetReferences", "Replacing Asset References..."));
 			LoopProgress->MakeDialog();

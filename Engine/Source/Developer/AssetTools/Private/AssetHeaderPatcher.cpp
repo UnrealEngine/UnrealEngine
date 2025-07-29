@@ -128,8 +128,13 @@ FAssetHeaderPatcher::FContext::FContext(const TMap<FString, FString>& SourceAndD
 	GenerateAdditionalRemappings();
 }
 
-FAssetHeaderPatcher::FContext::FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, 
-	const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements,
+FAssetHeaderPatcher::FContext::FContext(
+	const FString& InSrcRoot,
+	const FString& InDstRoot,
+	const FString& InSrcBaseDir,
+	const FString& InDstBaseDir,
+	const TMap<FString, FString>& InSrcAndDstFilePaths,
+	const TMap<FString, FString>& InMountPointReplacements,
 	const TArray<FString>* InSrcFilePathsToPatch)
 	: FilePathRenameMap(InSrcAndDstFilePaths)
 	, StringMountReplacements(InMountPointReplacements)
@@ -159,7 +164,7 @@ FAssetHeaderPatcher::FContext::FContext(const FString& InSrcRoot, const FString&
 	}
 
 	AddVerseMounts();
-	GeneratePackagePathsFromFilePaths(InSrcRoot, InDstRoot, InSrcBaseDir, InSrcFilePathsToPatch);
+	GeneratePackagePathsFromFilePaths(InSrcRoot, InDstRoot, InSrcBaseDir, InDstBaseDir);
 	GenerateAdditionalRemappings();
 }
 
@@ -224,23 +229,36 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArr
 	}
 }
 
-void FAssetHeaderPatcher::FContext::GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TArray<FString>* InFilePathsToPatch)
+void FAssetHeaderPatcher::FContext::GeneratePackagePathsFromFilePaths(
+	const FString& InSrcRoot,
+	const FString& InDstRoot,
+	const FString& InSrcBaseDir,
+	const FString& InDstBaseDir)
 {
-	const FString SourceContentPath = FPaths::Combine(InSrcBaseDir, TEXT("Content"));
+	const FString SrcContentPath = FPaths::Combine(InSrcBaseDir, TEXTVIEW("Content"));
+	const FString DstContentPath = FPaths::Combine(InDstBaseDir, TEXTVIEW("Content"));
 	for (const TTuple<FString, FString>& SourceAndDest : FilePathRenameMap)
 	{
 		const FString& SrcFileName = SourceAndDest.Key;
+		const FString& DstFileName = SourceAndDest.Value;
 
-		if (FPaths::IsUnderDirectory(SrcFileName, SourceContentPath))
+		FStringView SrcRelativePkgPath;
+		FStringView DstRelativePkgPath;
+		if (FPathViews::TryMakeChildPathRelativeTo(SrcFileName, SrcContentPath, SrcRelativePkgPath) &&
+			FPathViews::TryMakeChildPathRelativeTo(DstFileName, DstContentPath, DstRelativePkgPath))
 		{
-			if (FStringView RelativePkgPath; FPathViews::TryMakeChildPathRelativeTo(SrcFileName, SourceContentPath, RelativePkgPath))
+			// chop the extension
+			SrcRelativePkgPath = FPathViews::GetBaseFilenameWithPath(SrcRelativePkgPath);
+			DstRelativePkgPath = FPathViews::GetBaseFilenameWithPath(DstRelativePkgPath);
+
+			if (!SrcRelativePkgPath.IsEmpty() &&
+				!DstRelativePkgPath.IsEmpty() &&
+				!SrcRelativePkgPath.EndsWith(TEXTVIEW("/")) &&
+				!DstRelativePkgPath.EndsWith(TEXTVIEW("/")))
 			{
-				RelativePkgPath = FPathViews::GetBaseFilenameWithPath(RelativePkgPath); // chop the extension
-				if (RelativePkgPath.Len() > 0 && !RelativePkgPath.EndsWith(TEXT("/")))
-				{
-					PackagePathRenameMap.Add(FPaths::Combine(TEXT("/"), InSrcRoot, RelativePkgPath),
-						FPaths::Combine(TEXT("/"), InDstRoot, RelativePkgPath));
-				}
+				PackagePathRenameMap.Add(
+					FPaths::Combine(TEXTVIEW("/"), InSrcRoot, SrcRelativePkgPath),
+					FPaths::Combine(TEXTVIEW("/"), InDstRoot, DstRelativePkgPath));
 			}
 		}
 	}
@@ -1116,21 +1134,15 @@ void FAssetHeaderPatcher::SetContext(const FContext& InContext)
 	Reset();
 }
 
-UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, int32* InOutNumFilesPatched)
-{
-	return PatchAsync(InOutNumFilesToPatch, InOutNumFilesPatched, FAssetHeaderPatcherCompletionDelegate(), FAssetHeaderPatcherCompletionDelegate());
-}
-
-UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, int32* InOutNumFilesPatched, FAssetHeaderPatcherCompletionDelegate InOnSuccess, FAssetHeaderPatcherCompletionDelegate InOnError)
+UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(const FPatchAsyncParams& Params)
 {
 	PatchedFiles = Context.FilePathsToPatchMap;
-	if (InOutNumFilesToPatch)
+	if (Params.OutNumFilesToPatch)
 	{
-		*InOutNumFilesToPatch = PatchedFiles.Num();
+		*Params.OutNumFilesToPatch = PatchedFiles.Num();
 	}
 
 	// Spawn tasks (Scatter)
-	UE::Tasks::FTask PatchAssetsCleanupTask;
 	TArray<UE::Tasks::FTask> PatchAssetTasks;
 
 	// Note we are scheduling and launching tasks one at a time rather than preparing all jobs and launching all at once.
@@ -1146,9 +1158,9 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 		auto DoPatchFn = [this, 
 			SrcFilename = Filename.Key,
 			DstFilename = Filename.Value,
-			NumPatched = InOutNumFilesPatched, 
-			OnSuccess = InOnSuccess,
-			OnError = InOnError]()
+			NumPatched = Params.OutNumFilesPatched,
+			OnSuccess = Params.OnSuccess,
+			OnError = Params.OnError]()
 			{
 				// Even if we are cancelled, increment our progress
 				if (NumPatched)
@@ -1187,12 +1199,12 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 		}
 		else
 		{
-			PatchAssetTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(DoPatchFn)));
+			PatchAssetTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(DoPatchFn), Params.TaskPriority));
 		}
 	}
 
 	// Once all tasks have completed, remove the redirects before we declare Patching complete
-	UE::Tasks::FTask PatcherCleanupTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
+	PatchingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 		{
 			if (Status != EResult::Cancelled && ErroredFiles.IsEmpty())
 			{
@@ -1207,11 +1219,13 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 				}
 			}
 
-		}, UE::Tasks::Prerequisites(PatchAssetTasks));
+		},
+		UE::Tasks::Prerequisites(PatchAssetTasks),
+		bSingleThreaded ? UE::Tasks::ETaskPriority::Default : Params.TaskPriority);
 
 	Status = EResult::InProgress;
 
-	return PatcherCleanupTask;
+	return PatchingTask;
 }
 
 FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader()
