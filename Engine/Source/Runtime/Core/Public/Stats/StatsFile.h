@@ -31,8 +31,6 @@
 
 class FAsyncStatsWrite;
 struct FStatsReadFile;
-template< typename InElementType, typename KeyFuncs , typename Allocator > class TSet;
-template<typename KeyType,typename ValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
 #if	STATS
 

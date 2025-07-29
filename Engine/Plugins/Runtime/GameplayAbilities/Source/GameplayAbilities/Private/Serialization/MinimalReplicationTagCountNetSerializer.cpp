@@ -252,9 +252,9 @@ void FMinimalReplicationTagCountMapNetSerializer::FNetSerializerRegistryDelegate
 void FMinimalReplicationTagCountMapNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSerializerRegistry()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	constexpr SIZE_T ExpectedSizeOfFMinimalReplicationTagCountMap = 112;
+	constexpr SIZE_T ExpectedSizeOfFMinimalReplicationTagCountMap = 32 + sizeof(TMap<FGameplayTag, int32>);
 #else
-	constexpr SIZE_T ExpectedSizeOfFMinimalReplicationTagCountMap = 104;
+	constexpr SIZE_T ExpectedSizeOfFMinimalReplicationTagCountMap = 24 + sizeof(TMap<FGameplayTag, int32>);
 #endif
 	constexpr SIZE_T ExpectedAlignOfFMinimalReplicationTagCountMap = 8;
 

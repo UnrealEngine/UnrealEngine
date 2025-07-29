@@ -12,8 +12,6 @@
 
 class FBlueprintActionDatabaseRegistrar;
 
-template<typename KeyType,typename ValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
-
 UCLASS(MinimalAPI, hidecategories = Coordinates)
 class UAnimGraphNode_AimOffsetLookAt : public UAnimGraphNode_BlendSpaceBase
 {

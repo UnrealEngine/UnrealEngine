@@ -11,7 +11,6 @@
 #include "Templates/UnrealTypeTraits.h"
 
 struct FProgramCounterSymbolInfo;
-template< typename InElementType, typename KeyFuncs , typename Allocator > class TSet;
 template <typename T> struct TCallTraits;
 
 /**
