@@ -310,23 +310,23 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 	{
 		const bool drawFilteredLinks = drawFlags & DRAW_FILTERED_LINKS;
 		constexpr int saturation = 50;
-		unsigned int jumpDownCol0 = duLerpCol(duColor::blue, duColor::white, saturation);
-		unsigned int jumpDownCol1 = duColor::blue;
-		unsigned int jumpOverCol0 = duLerpCol(duColor::lightGrey, duColor::white, saturation);
-		unsigned int jumpOverCol1 = duColor::lightGrey;
+		unsigned int jumpConfig0Col0 = duLerpCol(duColor::blue, duColor::white, saturation);
+		unsigned int jumpConfig0Col1 = duColor::blue;
+		unsigned int jumpConfig1Col0 = duLerpCol(duColor::lightGrey, duColor::white, saturation);
+		unsigned int jumpConfig1Col1 = duColor::lightGrey;
 
 		auto selectColors = [&](dtNavLinkBuilder::JumpLinkFlag flag, const uint8 configIndex, unsigned int& col0, unsigned int& col1)
 		{
 			// Predefined "nice" colors for the first two configs. Random colors for the others.
 			if (configIndex == 0)
 			{
-				col0 = jumpDownCol0;
-				col1 = jumpDownCol1;
+				col0 = jumpConfig0Col0;
+				col1 = jumpConfig0Col1;
 			}
 			else if (configIndex == 1)
 			{
-				col0 = jumpOverCol0;
-				col1 = jumpOverCol1;
+				col0 = jumpConfig1Col0;
+				col1 = jumpConfig1Col1;
 			}
 			else
 			{

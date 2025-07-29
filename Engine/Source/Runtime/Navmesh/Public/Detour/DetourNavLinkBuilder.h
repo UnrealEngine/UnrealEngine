@@ -166,10 +166,6 @@ private:
 	void initTrajectorySamples(const float groundRange, Trajectory2D* trajectory) const;
 	bool isTrajectoryClear(const dtReal* pa, const dtReal* pb, const Trajectory2D* trajectory, const dtReal* trajectoryDir) const;
 	
-	int findPotentialJumpOverEdges(const dtReal* sp, const dtReal* sq,
-								   const float depthRange, const float heightRange,
-								   dtReal* outSegs, const int maxOutSegs) const;
-	
 	void initJumpRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
 						 const dtNavLinkBuilderJumpConfig& config) const;
 

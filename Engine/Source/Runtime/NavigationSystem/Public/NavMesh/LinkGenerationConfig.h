@@ -39,7 +39,7 @@ struct FNavLinkGenerationJumpConfig
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Should this config be used to generate links. */
-	UPROPERTY(Config)		// @todo Hidden for now. Since there is currently only one config, it has no real usage.
+	UPROPERTY(EditAnywhere, Config, Category = Settings)
 	bool bEnabled = true;
 
 	/** A name for this config */
