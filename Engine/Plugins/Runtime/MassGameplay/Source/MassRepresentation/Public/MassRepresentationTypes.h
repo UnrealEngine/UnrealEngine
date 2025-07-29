@@ -750,7 +750,7 @@ protected:
 #define MAKE_MASS_INSTANCED_STATIC_MESH_INFO_ARRAY_VIEW(ArrayView, AccessDetector) FMassInstancedStaticMeshInfoArrayView(ArrayView, AccessDetector)
 struct FMassInstancedStaticMeshInfoArrayViewAccessDetector
 {
-	FMassInstancedStaticMeshInfoArrayViewAccessDetector(TArrayView<FMassInstancedStaticMeshInfo> InInstancedStaticMeshInfos, const FRWRecursiveAccessDetector& InAccessDetector)
+	FMassInstancedStaticMeshInfoArrayViewAccessDetector(TArrayView<FMassInstancedStaticMeshInfo> InInstancedStaticMeshInfos, const FRWAccessDetector& InAccessDetector)
 		: InstancedStaticMeshInfos(InInstancedStaticMeshInfos)
 		, AccessDetector(&InAccessDetector)
 	{
@@ -791,7 +791,7 @@ struct FMassInstancedStaticMeshInfoArrayViewAccessDetector
 
 private:
 	TArrayView<FMassInstancedStaticMeshInfo> InstancedStaticMeshInfos;
-	const FRWRecursiveAccessDetector* AccessDetector;
+	const FRWAccessDetector* AccessDetector;
 };
 
 typedef FMassInstancedStaticMeshInfoArrayViewAccessDetector FMassInstancedStaticMeshInfoArrayView;
