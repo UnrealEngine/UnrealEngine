@@ -489,7 +489,8 @@ namespace Gauntlet
 
 			if (DateTime.UtcNow >= TimeoutEnd)
 			{
-				string ErrorMsg = string.Format("Timed out waiting for targets to send requested message. {0} targets reported ready before timeout.", TotalMatches);
+				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.HasSentMessage).Select(Target => Target.TargetName));
+				string ErrorMsg = string.Format("Timed out waiting for targets to send requested message. {0} targets reported ready before timeout. Missing targets: {1}", TotalMatches, NamesMissing);
 				Log.Error(ErrorMsg);
 				throw new TestException(ErrorMsg);
 			}
