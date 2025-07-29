@@ -47,6 +47,11 @@ static FName GetCpuSamplingGroup()
 
 FName MakeSafeFName(const TCHAR* InName)
 {
+	if (!InName || *InName == TEXT('\0'))
+	{
+		return FName();
+	}
+
 	int32 Len = FCString::Strlen(InName);
 	if (Len >= NAME_SIZE)
 	{
