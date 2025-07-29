@@ -1490,11 +1490,7 @@ FShadeBinning ShadeBinning(
 
 	const uint32 PixelCount = InViewRect.Width() * InViewRect.Height();
 
-	const int32 QuadWidth = FMath::DivideAndRoundUp(InViewRect.Width(), 2);
-	const int32 QuadHeight = FMath::DivideAndRoundUp(InViewRect.Height(), 2);
-
 	const FIntPoint GroupDim = GBinningTechnique == 0 ? FIntPoint(8u, 8u) : FIntPoint(32u, 32u);
-	const FIntVector  QuadDispatchDim = FComputeShaderUtils::GetGroupCount(FIntPoint(QuadWidth, QuadHeight), GroupDim);
 	const FIntVector   BinDispatchDim = FComputeShaderUtils::GetGroupCount(ShadingBinCount, 64u);
 
 	const FUint32Vector2 DispatchOffsetTL = FUint32Vector2(InViewRect.Min.X, InViewRect.Min.Y);
@@ -1545,9 +1541,6 @@ FShadeBinning ShadeBinning(
 
 	const FUint32Vector2 AlignedDispatchOffsetTL = FUint32Vector2(AlignDown(InViewRect.Min.X, TargetAlignment), AlignDown(InViewRect.Min.Y, TargetAlignment));
 	const FIntVector AlignedDispatchDim = FComputeShaderUtils::GetGroupCount(FIntPoint(InViewRect.Max.X - AlignedDispatchOffsetTL.X, InViewRect.Max.Y - AlignedDispatchOffsetTL.Y), GroupDim * 2);
-
-	check(QuadDispatchDim.X == AlignedDispatchDim.X);
-	check(QuadDispatchDim.Y == AlignedDispatchDim.Y);
 
 	// Shading Bin Count
 	{
