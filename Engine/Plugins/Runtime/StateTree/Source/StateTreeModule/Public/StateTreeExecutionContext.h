@@ -870,8 +870,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FStateTreeTransitionSource Source;
 	};
 
-	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionExtension::GetInstanceDescription instead")
+	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
 	UE_API virtual FString GetInstanceDescription() const final;
 
 	/** Callback when delayed transition is triggered. Contexts that are event based can use this to trigger a future event. */
@@ -1078,6 +1078,11 @@ protected:
 	UE_DEPRECATED(5.7, "Use EvaluateUtilityWithValidation. It can get the data from a temporary frame in state selection.")
 	UE_API float EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight);
 
+private:
+	template<bool bOnActiveInstances>
+	void EvaluatePropertyFunctionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
+
+protected:
 	/*
 	 * Evaluate all function at given range.
 	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
@@ -1334,7 +1339,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** @return true if handle source is valid cified handle relative to given frame. */
 	[[nodiscard]] UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
 	[[nodiscard]] UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
-
+	
 	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 	[[nodiscard]] UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
@@ -1358,6 +1363,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Copy the binding on all valid active instances. */
 	UE_API void CopyAllBindingsOnActiveInstances(ECopyBindings CopyType);
 
+private:
+	template<bool bOnActiveInstances>
+	bool CopyBatchInternal(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
+
+protected:
 	/**
 	 * Copies a batch of properties to the data in TargetView.
 	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
@@ -1464,7 +1474,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FStateTreeExecutionFrame* CurrentlyProcessedParentFrame = nullptr; 
 	const FStateTreeExecutionFrame* CurrentlyProcessedFrame = nullptr; 
 
-	/** Pointer to the shared instance data of the current frame we're processing.  */
+	/** Pointer to the shared instance data of the current frame we're processing. */
 	FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage = nullptr;
 
 	/** Helper struct to track currently processed frame. */
