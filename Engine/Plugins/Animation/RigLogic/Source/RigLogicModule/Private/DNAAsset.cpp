@@ -100,10 +100,10 @@ TSharedRef<IDNAReader> UDNAAsset::GetDnaReaderFromAsset()
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
 	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
 
+	DnaWriter->setFrom(GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
 #if WITH_EDITORONLY_DATA
 	DnaWriter->setFrom(GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
 #endif
-	DnaWriter->setFrom(GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
 
 	DnaWriter->write();
 
