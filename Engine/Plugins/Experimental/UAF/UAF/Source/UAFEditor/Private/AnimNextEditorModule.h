@@ -9,7 +9,7 @@
 class UAnimNextWorkspaceSchema;
 class FAnimNextGraphPanelNodeFactory;
 class UAnimNextWorkspaceEditorMode;
-class FAnimNextGraphPanelPinFactory;
+class FAnimNextGraphPanelPinFactoryEditor;
 
 namespace UE::UAF::Editor
 {
@@ -68,7 +68,7 @@ private:
 
 	TMap<FTopLevelAssetPath, FAssetCompilationHandlerFactoryDelegate> AssetCompilationHandlerFactories;
 
-	TSharedPtr<FAnimNextGraphPanelPinFactory> GraphPanelPinFactory;
+	TSharedPtr<FAnimNextGraphPanelPinFactoryEditor> GraphPanelPinFactory;
 	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
 
 	friend class FLocatorContext;

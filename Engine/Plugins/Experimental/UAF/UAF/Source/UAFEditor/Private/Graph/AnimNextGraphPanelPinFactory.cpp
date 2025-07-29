@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextGraphPanelPinFactory.h"
 
@@ -10,7 +10,7 @@
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin) const
+TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactoryEditor::CreatePin(UEdGraphPin* InPin) const
 {
 	if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InPin->GetOwningNode()))
 	{

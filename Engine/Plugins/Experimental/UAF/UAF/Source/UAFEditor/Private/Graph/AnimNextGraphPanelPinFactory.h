@@ -7,7 +7,7 @@
 
 #define UE_API UAFEDITOR_API
 
-class FAnimNextGraphPanelPinFactory : public FGraphPanelPinFactory
+class FAnimNextGraphPanelPinFactoryEditor : public FGraphPanelPinFactory
 {
 public:
 	// FGraphPanelPinFactory interface
