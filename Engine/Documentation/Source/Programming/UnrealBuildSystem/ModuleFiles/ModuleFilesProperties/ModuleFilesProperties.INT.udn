@@ -38,6 +38,8 @@ $ IsVcPackageSupported (Boolean): Returns if VcPkg is supported for the build co
 
 
 ### Read/Write Properties
+$ FilesToGenerate (Dictionary&lt;String, IEnumerable&lt;String&gt;&gt;): List of files that will be generated for this module. Entries in list are (FileName, FileContent)
+
 $ StaticAnalyzerRulesets (HashSet&lt;FileReference&gt;): The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 
 $ AllowedRestrictedFolders (List&lt;String&gt;): List of folders which are allowed to be referenced when compiling this binary, without propagating restricted folder names
