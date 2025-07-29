@@ -1053,10 +1053,9 @@ ETickingGroup UNiagaraDataInterfaceDataChannelRead::CalculateTickGroup(const voi
 
 #if WITH_EDITORONLY_DATA
 
-void UNiagaraDataInterfaceDataChannelRead::PostCompile()
+void UNiagaraDataInterfaceDataChannelRead::PostCompile(const UNiagaraSystem& OwningSystem)
 {
-	UNiagaraSystem* OwnerSystem = GetTypedOuter<UNiagaraSystem>();
-	CompiledData.Init(OwnerSystem, this);
+	CompiledData.Init(&OwningSystem, this);
 }
 
 #endif

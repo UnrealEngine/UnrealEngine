@@ -42,7 +42,7 @@ public:
 	NIAGARA_API virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL) override;
 	NIAGARA_API virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL) override;
 	NIAGARA_API virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
-	NIAGARA_API virtual void PostCompile() override;
+	NIAGARA_API virtual void PostCompile(const UNiagaraSystem& OwningSystem) override;
 #endif
 #if WITH_EDITOR
 	virtual bool GetGpuUseIndirectDispatch() const override { return true; }

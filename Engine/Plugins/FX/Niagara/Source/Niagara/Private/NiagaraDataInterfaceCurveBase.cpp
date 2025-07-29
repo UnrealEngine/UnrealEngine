@@ -476,7 +476,7 @@ void UNiagaraDataInterfaceCurveBase::SetShaderParameters(const FNiagaraDataInter
 	Parameters->CurveLUT = DIProxy.CurveLUT.SRV.IsValid() ? DIProxy.CurveLUT.SRV.GetReference() : FNiagaraRenderer::GetDummyFloatBuffer();
 }
 
-void UNiagaraDataInterfaceCurveBase::PostCompile()
+void UNiagaraDataInterfaceCurveBase::PostCompile(const UNiagaraSystem& OwningSystem)
 {
 #if WITH_EDITORONLY_DATA
 	SyncCurvesToAsset();

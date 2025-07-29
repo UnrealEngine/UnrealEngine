@@ -189,7 +189,7 @@ FNDIDataChannel_FuncToDataSetBindingPtr FNDIDataChannelLayoutManager::GetLayoutI
 //////////////////////////////////////////////////////////////////////////
 //FNDIDataChannelCompiledData
 
-void FNDIDataChannelCompiledData::GatherAccessInfo(UNiagaraSystem* System, UNiagaraDataInterface* Owner)
+void FNDIDataChannelCompiledData::GatherAccessInfo(const UNiagaraSystem* System, UNiagaraDataInterface* Owner)
 {
 	//We search all VM functions called on this DI to generate an appropriate FNDIDataChannelFunctionInfo that can later be used in binding to actual dataset Data.
 	auto HandleVMFunc = [&](const UNiagaraScript* Script, const FVMExternalFunctionBindingInfo& BindingInfo)
@@ -266,7 +266,7 @@ void FNDIDataChannelCompiledData::GatherAccessInfo(UNiagaraSystem* System, UNiag
 	}
 }
 
-bool FNDIDataChannelCompiledData::Init(UNiagaraSystem* System, UNiagaraDataInterface* OwnerDI)
+bool FNDIDataChannelCompiledData::Init(const UNiagaraSystem* System, UNiagaraDataInterface* OwnerDI)
 {
 	FunctionInfo.Empty();
 

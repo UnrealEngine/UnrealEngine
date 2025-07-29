@@ -787,9 +787,6 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 {
 	UNiagaraSystem* NiagaraSystem = &Context.ViewModel->GetSystem();
 
-	FNiagaraDataInterfaceUtilities::FDataInterfaceSearchOptions SearchOptions;
-	SearchOptions.bIncludeInternal = true;
-
 	FNiagaraDataInterfaceUtilities::ForEachDataInterface(
 		NiagaraSystem,
 		[&](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& UsageContext) -> bool
@@ -805,7 +802,7 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 			static const FText EmitterDescFormat(LOCTEXT("BannedDataInteraceEmitterFormatDesc", "DataInterface '{0} - {1}' is banned on currently enabled platforms '{2}'"));
 
 			UObject* WarningObject = nullptr;
-			if (UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(UsageContext.OwnerObject))
+			if (UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(const_cast<UObject*>(UsageContext.OwnerObject)))
 			{
 				const TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterViewModel = NiagaraValidation::GetEmitterViewModel(Context, NiagaraEmitter);
 				if (EmitterViewModel == nullptr)
@@ -837,7 +834,7 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 					}
 				}
 			}
-			else if (UNiagaraSystem* NiagaraSystem = Cast<UNiagaraSystem>(UsageContext.OwnerObject))
+			else if (const UNiagaraSystem* NiagaraSystem = Cast<const UNiagaraSystem>(UsageContext.OwnerObject))
 			{
 				if (bBanOnCpu == true)
 				{
@@ -851,8 +848,7 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 			}
 
 			return true;
-		},
-		SearchOptions
+		}
 	);
 }
 

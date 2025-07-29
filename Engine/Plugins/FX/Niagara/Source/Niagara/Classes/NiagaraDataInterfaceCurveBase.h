@@ -134,7 +134,7 @@ public:
 #endif
 	NIAGARA_API virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
 	NIAGARA_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
-	NIAGARA_API virtual void PostCompile() override;
+	NIAGARA_API virtual void PostCompile(const UNiagaraSystem& OwningSystem) override;
 
 	NIAGARA_API void SetDefaultLUT();
 #if WITH_EDITORONLY_DATA

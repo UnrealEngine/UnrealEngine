@@ -223,7 +223,7 @@ struct FNDIDataChannelWriteInstanceData_RT
 //////////////////////////////////////////////////////////////////////////
 //FNDIDataChannelWriteCompiledData
 
-bool FNDIDataChannelWriteCompiledData::Init(UNiagaraSystem* System, UNiagaraDataInterfaceDataChannelWrite* OwnerDI)
+bool FNDIDataChannelWriteCompiledData::Init(const UNiagaraSystem* System, UNiagaraDataInterfaceDataChannelWrite* OwnerDI)
 {
 	FunctionInfo.Reset();
 
@@ -712,10 +712,9 @@ ETickingGroup UNiagaraDataInterfaceDataChannelWrite::CalculateFinalTickGroup(con
 
 #if WITH_EDITORONLY_DATA
 
-void UNiagaraDataInterfaceDataChannelWrite::PostCompile()
+void UNiagaraDataInterfaceDataChannelWrite::PostCompile(const UNiagaraSystem& OwningSystem)
 {
-	UNiagaraSystem* OwnerSystem = GetTypedOuter<UNiagaraSystem>();
-	CompiledData.Init(OwnerSystem, this);
+	CompiledData.Init(&OwningSystem, this);
 }
 
 #endif

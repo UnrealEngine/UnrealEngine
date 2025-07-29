@@ -425,7 +425,7 @@ public:
 
 	/** Begin INiagaraSimCacheCustomStorageInterface Interface */
 	UE_API virtual void SimCachePostReadFrame(void* OptionalPerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
-	UE_API virtual TArray<FNiagaraVariableBase> GetSimCacheRendererAttributes(UObject* UsageContext) const override;
+	UE_API virtual TArray<FNiagaraVariableBase> GetSimCacheRendererAttributes(const UObject* UsageContext) const override;
 	/** End INiagaraSimCacheCustomStorageInterface Interface */
 
 	/** Update the source component */

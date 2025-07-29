@@ -14,7 +14,7 @@
 namespace FNiagaraDataInterfaceUtilities
 {
 
-void ForEachVMFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInterface, class UNiagaraSystem* NiagaraSystem, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const UNiagaraScript* Script, const FVMExternalFunctionBindingInfo&)> Action)
+void ForEachVMFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInterface, const class UNiagaraSystem* NiagaraSystem, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const UNiagaraScript* Script, const FVMExternalFunctionBindingInfo&)> Action)
 {
 	if (RuntimeResolvedDataInterface == nullptr || NiagaraSystem == nullptr )
 	{
@@ -75,7 +75,7 @@ void ForEachVMFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInter
 	);
 }
 
-void ForEachGpuFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInterface, class UNiagaraSystem* NiagaraSystem, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
+void ForEachGpuFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInterface, const class UNiagaraSystem* NiagaraSystem, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
 {
 	if (RuntimeResolvedDataInterface == nullptr || NiagaraSystem == nullptr)
 	{
@@ -133,17 +133,12 @@ void ForEachGpuFunctionImpl(class UNiagaraDataInterface* RuntimeResolvedDataInte
 	);
 }
 
-void ForEachDataInterface(const FNiagaraParameterStore& ParameterStore, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action, FDataInterfaceSearchOptions SearchOptions)
+void ForEachDataInterface(const FNiagaraParameterStore& ParameterStore, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action)
 {
 	const TArray<UNiagaraDataInterface*>& DataInterfaces = ParameterStore.GetDataInterfaces();
 	for (const FNiagaraVariableWithOffset& Variable : ParameterStore.ReadParameterVariables())
 	{
 		if (Variable.IsDataInterface() == false)
-		{
-			continue;
-		}
-
-		if (SearchOptions.bIncludeInternal == false && Variable.IsInNameSpace(FNiagaraConstants::InternalNamespaceString))
 		{
 			continue;
 		}
@@ -155,17 +150,12 @@ void ForEachDataInterface(const FNiagaraParameterStore& ParameterStore, TFunctio
 	}
 }
 
-void ForEachDataInterface(FDataInterfaceUsageContext& UsageContext, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const FDataInterfaceUsageContext&)> Action, FDataInterfaceSearchOptions SearchOptions)
+void ForEachDataInterface(FDataInterfaceUsageContext& UsageContext, const FNiagaraParameterStore& ParameterStore, TFunction<bool(const FDataInterfaceUsageContext&)> Action)
 {
 	const TArray<UNiagaraDataInterface*>& DataInterfaces = ParameterStore.GetDataInterfaces();
 	for (const FNiagaraVariableWithOffset& Variable : ParameterStore.ReadParameterVariables())
 	{
 		if (Variable.IsDataInterface() == false)
-		{
-			continue;
-		}
-
-		if (SearchOptions.bIncludeInternal == false && Variable.IsInNameSpace(FNiagaraConstants::InternalNamespaceString))
 		{
 			continue;
 		}
@@ -181,7 +171,7 @@ void ForEachDataInterface(FDataInterfaceUsageContext& UsageContext, const FNiaga
 
 } //namespace FNiagaraDataInterfaceUtilities
 
-void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action)
+void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, const UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action)
 {
 	ForEachVMFunctionImpl(RuntimeResolvedDataInterface, NiagaraSystem, NiagaraSystem->GetExposedParameters(), Action);
 }
@@ -194,7 +184,7 @@ void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* Ru
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action)
+void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action)
 {
 	if (SystemInstance != nullptr && SystemInstance->GetOverrideParameters() != nullptr && SystemInstance->GetSystem() != nullptr)
 	{
@@ -202,7 +192,7 @@ void FNiagaraDataInterfaceUtilities::ForEachVMFunction(UNiagaraDataInterface* Ru
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, class UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
+void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, const class UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
 {
 	ForEachGpuFunctionImpl(RuntimeResolvedDataInterface, NiagaraSystem, NiagaraSystem->GetExposedParameters(), Action);
 }
@@ -215,7 +205,7 @@ void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* R
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
+void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* RuntimeResolvedDataInterface, const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action)
 {
 	if (SystemInstance != nullptr && SystemInstance->GetOverrideParameters() != nullptr && SystemInstance->GetSystem() != nullptr)
 	{
@@ -223,7 +213,7 @@ void FNiagaraDataInterfaceUtilities::ForEachGpuFunction(UNiagaraDataInterface* R
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action, FDataInterfaceSearchOptions SearchOptions)
+void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action)
 {
 	if ( SystemInstance == nullptr )
 	{
@@ -236,10 +226,10 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance
 		return;
 	}
 
-	ForEachDataInterface(*SystemInstance->GetOverrideParameters(), Action, SearchOptions);
+	ForEachDataInterface(*SystemInstance->GetOverrideParameters(), Action);
 
-	ForEachDataInterface(SystemSimulation->GetSpawnExecutionContext()->Parameters, Action, SearchOptions);
-	ForEachDataInterface(SystemSimulation->GetUpdateExecutionContext()->Parameters, Action, SearchOptions);
+	ForEachDataInterface(SystemSimulation->GetSpawnExecutionContext()->Parameters, Action);
+	ForEachDataInterface(SystemSimulation->GetUpdateExecutionContext()->Parameters, Action);
 
 	for (const FNiagaraEmitterInstanceRef& Emitter : SystemInstance->GetEmitters())
 	{
@@ -249,21 +239,21 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance
 			continue;
 		}
 
-		ForEachDataInterface(StatefulEmitter->GetSpawnExecutionContext().Parameters, Action, SearchOptions);
-		ForEachDataInterface(StatefulEmitter->GetUpdateExecutionContext().Parameters, Action, SearchOptions);
+		ForEachDataInterface(StatefulEmitter->GetSpawnExecutionContext().Parameters, Action);
+		ForEachDataInterface(StatefulEmitter->GetUpdateExecutionContext().Parameters, Action);
 		for (const FNiagaraScriptExecutionContext& EventExecContext : StatefulEmitter->GetEventExecutionContexts())
 		{
-			ForEachDataInterface(EventExecContext.Parameters, Action, SearchOptions);
+			ForEachDataInterface(EventExecContext.Parameters, Action);
 		}
 
 		if (Emitter->GetEmitter() && Emitter->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim && Emitter->GetGPUContext())
 		{
-			ForEachDataInterface(Emitter->GetGPUContext()->CombinedParamStore, Action, SearchOptions);
+			ForEachDataInterface(Emitter->GetGPUContext()->CombinedParamStore, Action);
 		}
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FDataInterfaceUsageContext&)> Action, FDataInterfaceSearchOptions SearchOptions)
+void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FDataInterfaceUsageContext&)> Action)
 {
 	if (SystemInstance == nullptr)
 	{
@@ -278,10 +268,10 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance
 
 	FDataInterfaceUsageContext UsageContext;
 	UsageContext.OwnerObject = SystemSimulation->GetSystem();
-	ForEachDataInterface(UsageContext, *SystemInstance->GetOverrideParameters(), Action, SearchOptions);
+	ForEachDataInterface(UsageContext, *SystemInstance->GetOverrideParameters(), Action);
 
-	ForEachDataInterface(UsageContext, SystemSimulation->GetSpawnExecutionContext()->Parameters, Action, SearchOptions);
-	ForEachDataInterface(UsageContext, SystemSimulation->GetUpdateExecutionContext()->Parameters, Action, SearchOptions);
+	ForEachDataInterface(UsageContext, SystemSimulation->GetSpawnExecutionContext()->Parameters, Action);
+	ForEachDataInterface(UsageContext, SystemSimulation->GetUpdateExecutionContext()->Parameters, Action);
 
 	for (const FNiagaraEmitterInstanceRef& Emitter : SystemInstance->GetEmitters())
 	{
@@ -292,21 +282,21 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(FNiagaraSystemInstance
 		}
 		UsageContext.OwnerObject = Emitter->GetEmitter();
 
-		ForEachDataInterface(UsageContext, StatefulEmitter->GetSpawnExecutionContext().Parameters, Action, SearchOptions);
-		ForEachDataInterface(UsageContext, StatefulEmitter->GetUpdateExecutionContext().Parameters, Action, SearchOptions);
+		ForEachDataInterface(UsageContext, StatefulEmitter->GetSpawnExecutionContext().Parameters, Action);
+		ForEachDataInterface(UsageContext, StatefulEmitter->GetUpdateExecutionContext().Parameters, Action);
 		for (const FNiagaraScriptExecutionContext& EventExecContext : StatefulEmitter->GetEventExecutionContexts() )
 		{
-			ForEachDataInterface(UsageContext, EventExecContext.Parameters, Action, SearchOptions);
+			ForEachDataInterface(UsageContext, EventExecContext.Parameters, Action);
 		}
 
 		if (Emitter->GetEmitter() && Emitter->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim && Emitter->GetGPUContext())
 		{
-			ForEachDataInterface(UsageContext, Emitter->GetGPUContext()->CombinedParamStore, Action, SearchOptions);
+			ForEachDataInterface(UsageContext, Emitter->GetGPUContext()->CombinedParamStore, Action);
 		}
 	}
 }
 
-void FNiagaraDataInterfaceUtilities::ForEachDataInterface(UNiagaraSystem* NiagaraSystem, TFunction<bool(const FDataInterfaceUsageContext&)> Action, FDataInterfaceSearchOptions SearchOptions)
+void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const UNiagaraSystem* NiagaraSystem, TFunction<bool(const FDataInterfaceUsageContext&)> Action)
 {
 	if (NiagaraSystem == nullptr)
 	{
@@ -316,16 +306,16 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(UNiagaraSystem* Niagar
 	FDataInterfaceUsageContext UsageContext;
 	UsageContext.OwnerObject = NiagaraSystem;
 
-	for (UNiagaraScript* SystemScript : { NiagaraSystem->GetSystemSpawnScript(), NiagaraSystem->GetSystemUpdateScript() } )
+	for (const UNiagaraScript* SystemScript : { NiagaraSystem->GetSystemSpawnScript(), NiagaraSystem->GetSystemUpdateScript() } )
 	{
 		if (SystemScript == nullptr)
 		{
 			continue;
 		}
 
-		if (const FNiagaraScriptExecutionParameterStore* ParameterStore = SystemScript->GetExecutionReadyParameterStore(ENiagaraSimTarget::CPUSim))
+		if (const FNiagaraScriptExecutionParameterStore* ParameterStore = const_cast<UNiagaraScript*>(SystemScript)->GetExecutionReadyParameterStore(ENiagaraSimTarget::CPUSim))
 		{
-			ForEachDataInterface(UsageContext, *ParameterStore, Action, SearchOptions);
+			ForEachDataInterface(UsageContext, *ParameterStore, Action);
 		}
 	}
 
@@ -348,7 +338,7 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(UNiagaraSystem* Niagar
 					return;
 				}
 
-				ForEachDataInterface(UsageContext, *ParameterStore, Action, SearchOptions);
+				ForEachDataInterface(UsageContext, *ParameterStore, Action);
 			}
 		);
 	}

@@ -697,8 +697,16 @@ public:
 	virtual bool HasPreStageTick(ENiagaraScriptUsage Usage) const { return false; }
 	virtual bool HasPostStageTick(ENiagaraScriptUsage Usage) const { return false; }
 
-	/** Called after system compilation completes. Useful for caching any constant, compile dependent data. */
+	UE_DEPRECATED(5.7, "Please update to the PostCompile that takes the owning system as this api will be removed in a future version.")
 	virtual void PostCompile() { }
+
+	/** Called after system compilation completes. Useful for caching any constant, compile dependent data. */
+	virtual void PostCompile(const UNiagaraSystem& OwningSystem)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PostCompile();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	When set to true the simulation may not complete in the same frame it started, allowing maximum overlap with the GameThread.

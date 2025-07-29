@@ -13,39 +13,34 @@ namespace FNiagaraDataInterfaceUtilities
 {
 	struct FDataInterfaceUsageContext
 	{
-		UObject*				OwnerObject = nullptr;
+		const UObject*				OwnerObject = nullptr;
 		FNiagaraVariableBase	Variable;
 		UNiagaraDataInterface*	DataInterface = nullptr;
-	};
-
-	struct FDataInterfaceSearchOptions
-	{
-		bool bIncludeInternal = false;
 	};
 
 	// Finds all VM function calls made using the runtime resolved data interface.
 	// The same function call made be made multiple times across different scripts so you may see the same function multiple times
 	// The action should return True to continue iteration or False to stop
-	NIAGARA_API void ForEachVMFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action);
+	NIAGARA_API void ForEachVMFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, const UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action);
 	NIAGARA_API void ForEachVMFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, UNiagaraComponent* Component, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action);
-	NIAGARA_API void ForEachVMFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action);
+	NIAGARA_API void ForEachVMFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FVMExternalFunctionBindingInfo&)> Action);
 
 	// Finds all Gpu function calls made using the runtime resolved data interface.
 	// The same function call made be made multiple times across different scripts so you may see the same function multiple times
 	// The action should return True to continue iteration or False to stop
-	NIAGARA_API void ForEachGpuFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action);
+	NIAGARA_API void ForEachGpuFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, const UNiagaraSystem* NiagaraSystem, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action);
 	NIAGARA_API void ForEachGpuFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, UNiagaraComponent* Component, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action);
-	NIAGARA_API void ForEachGpuFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action);
+	NIAGARA_API void ForEachGpuFunction(UNiagaraDataInterface* ResolvedRuntimeDataInterface, const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const UNiagaraScript*, const FNiagaraDataInterfaceGeneratedFunction&)> Action);
 
 	// Loops over all data interfaces inside the SystemInstance
 	// The action should return True to continue iteration or False to stop
-	NIAGARA_API void ForEachDataInterface(FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action, FDataInterfaceSearchOptions SearchOptions = FDataInterfaceSearchOptions());
+	NIAGARA_API void ForEachDataInterface(const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FNiagaraVariableBase Variable, UNiagaraDataInterface* DataInterface)> Action);
 	// Loops over all data interfaces inside the SystemInstance
 	// The action should return True to continue iteration or False to stop
-	NIAGARA_API void ForEachDataInterface(FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FDataInterfaceUsageContext&)> Action, FDataInterfaceSearchOptions SearchOptions = FDataInterfaceSearchOptions());
+	NIAGARA_API void ForEachDataInterface(const FNiagaraSystemInstance* SystemInstance, TFunction<bool(const FDataInterfaceUsageContext&)> Action);
 	// Loops over all data interfaces inside the NiagaraSystem
 	// The action should return True to continue iteration or False to stop
-	NIAGARA_API void ForEachDataInterface(UNiagaraSystem* NiagaraSystem, TFunction<bool(const FDataInterfaceUsageContext&)> Action, FDataInterfaceSearchOptions SearchOptions = FDataInterfaceSearchOptions());
+	NIAGARA_API void ForEachDataInterface(const UNiagaraSystem* NiagaraSystem, TFunction<bool(const FDataInterfaceUsageContext&)> Action);
 }
 
 #if WITH_EDITOR

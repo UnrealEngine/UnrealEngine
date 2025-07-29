@@ -876,9 +876,7 @@ void UNiagaraSystem::ReportAnalyticsData(bool bIsCooking)
 		// gather data interface data
 		TSet<UNiagaraDataInterface*> DataInterfaces;
 		TArray<FString> DataInterfaceClasses;
-		FNiagaraDataInterfaceUtilities::FDataInterfaceSearchOptions SearchOptions;
-		SearchOptions.bIncludeInternal = true;
-		ForEachDataInterface(this, [&](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& UsageContext) -> bool
+		FNiagaraDataInterfaceUtilities::ForEachDataInterface(this, [&](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& UsageContext) -> bool
 		{
 			if (UsageContext.DataInterface && !DataInterfaces.Contains(UsageContext.DataInterface))
 			{
@@ -890,7 +888,7 @@ void UNiagaraSystem::ReportAnalyticsData(bool bIsCooking)
 				}
 			}
 			return true;
-		}, SearchOptions);
+		});
 		DataInterfaceClasses.Sort();
 		Attributes.Emplace(TEXT("DataInterfaceCount"), DataInterfaces.Num());
 		Attributes.Emplace(TEXT("ExposedDataInterfaceCount"), GetExposedParameters().GetDataInterfaces().Num());
@@ -2717,7 +2715,7 @@ void UNiagaraSystem::UpdatePostCompileDIInfo()
 		{
 			if(ResolvedDIInfo.ResolvedDataInterface)
 			{
-				ResolvedDIInfo.ResolvedDataInterface->PostCompile();
+				ResolvedDIInfo.ResolvedDataInterface->PostCompile(*this);
 			}
 		}		
 	});

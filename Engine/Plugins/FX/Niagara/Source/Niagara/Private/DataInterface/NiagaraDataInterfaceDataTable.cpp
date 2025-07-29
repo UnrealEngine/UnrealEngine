@@ -775,20 +775,19 @@ bool UNiagaraDataInterfaceDataTable::AppendCompileHash(FNiagaraCompileHashVisito
 	return bSuccess;
 }
 
-void UNiagaraDataInterfaceDataTable::PostCompile()
+void UNiagaraDataInterfaceDataTable::PostCompile(const UNiagaraSystem& OwningSystem)
 {
 	using namespace NDIDataTableLocal;
 
-	Super::PostCompile();
+	Super::PostCompile(OwningSystem);
 
 	bCreateFilteredTable = true;
-	if ( UNiagaraSystem* OwnerSystem = GetTypedOuter<UNiagaraSystem>() )
 	{
 		static const TArray<FName> AllTableFunctions = { NAME_GetRow, NAME_GetNumRows };
 
 		FNiagaraDataInterfaceUtilities::ForEachVMFunction(
 			this,
-			OwnerSystem,
+			&OwningSystem,
 			[this](const UNiagaraScript* Script, const FVMExternalFunctionBindingInfo& FunctionBinding) -> bool
 			{
 				if (AllTableFunctions.Contains(FunctionBinding.Name))
@@ -803,7 +802,7 @@ void UNiagaraDataInterfaceDataTable::PostCompile()
 		{
 			FNiagaraDataInterfaceUtilities::ForEachGpuFunction(
 				this,
-				OwnerSystem,
+				&OwningSystem,
 				[this](const UNiagaraScript* Script, const FNiagaraDataInterfaceGeneratedFunction& FunctionBinding) -> bool
 				{
 					if (AllTableFunctions.Contains(FunctionBinding.DefinitionName))

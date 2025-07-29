@@ -163,7 +163,7 @@ struct FNDIDataChannelCompiledData
 	GENERATED_BODY()
 
 	/** Initializes function bindings and binds if there is a valid DataSetCompiledData. */
-	bool Init(UNiagaraSystem* System, UNiagaraDataInterface* OwnerDI);
+	bool Init(const UNiagaraSystem* System, UNiagaraDataInterface* OwnerDI);
 
 	int32 FindFunctionInfoIndex(FName Name, const TArray<FNiagaraVariableBase>& VariadicInputs, const TArray<FNiagaraVariableBase>& VariadicOutputs)const;
 
@@ -214,7 +214,7 @@ protected:
 	bool bCallsWrite = false;
 
 	/** Iterates over all scripts for the owning system and gathers all functions and parameters accessing this DI. Building the FunctionInfoTable and GPUScriptParameterInfos map.  */
-	void GatherAccessInfo(UNiagaraSystem* System, UNiagaraDataInterface* Owner);
+	void GatherAccessInfo(const UNiagaraSystem* System, UNiagaraDataInterface* Owner);
 };
 
 class FNDIDummyUAV : public FRenderResource

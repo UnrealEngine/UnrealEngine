@@ -35,7 +35,7 @@ struct FNDIDataChannelWriteCompiledData : public FNDIDataChannelCompiledData
 	UPROPERTY()
 	FNiagaraDataSetCompiledData DataLayout;
 
-	bool Init(UNiagaraSystem* System, UNiagaraDataInterfaceDataChannelWrite* OwnerDI);
+	bool Init(const UNiagaraSystem* System, UNiagaraDataInterfaceDataChannelWrite* OwnerDI);
 };
 
 USTRUCT()
@@ -182,7 +182,7 @@ public:
 	NIAGARA_API virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL) override;
 	NIAGARA_API virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL) override;
 
-	NIAGARA_API virtual void PostCompile()override;
+	NIAGARA_API virtual void PostCompile(const UNiagaraSystem& OwningSystem) override;
 #endif
 	NIAGARA_API virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
 	NIAGARA_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;

@@ -164,7 +164,7 @@ public:
 
 	virtual bool UpgradeFunctionCall(FNiagaraFunctionSignature& FunctionSignature)override;
 
-	NIAGARA_API virtual void PostCompile()override;
+	NIAGARA_API virtual void PostCompile(const UNiagaraSystem& OwningSystem) override;
 #endif	
 
 #if WITH_EDITOR	
