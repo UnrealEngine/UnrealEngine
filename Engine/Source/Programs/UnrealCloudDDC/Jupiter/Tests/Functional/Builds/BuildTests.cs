@@ -1875,6 +1875,20 @@ namespace Jupiter.FunctionalTests.Builds
 
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 			}
+
+			// Search with empty body as CB result, will find everything
+			{
+				using StringContent content = new StringContent("{}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(6, searchResult.Results.Count);
+			}
 		}
 
 		/// <summary>

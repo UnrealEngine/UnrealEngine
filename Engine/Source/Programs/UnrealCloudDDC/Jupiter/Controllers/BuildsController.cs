@@ -1982,7 +1982,7 @@ namespace Jupiter.Controllers
 	public class SearchBucketsRequest : SearchRequest
 	{
 		[CbField("bucketRegex")]
-		public string BucketRegex { get; set; } = null!;
+		public string BucketRegex { get; set; } = ".*"; // find all buckets if no regex has been specified
 	}
 
 	public class BuildSearchResultBucket
