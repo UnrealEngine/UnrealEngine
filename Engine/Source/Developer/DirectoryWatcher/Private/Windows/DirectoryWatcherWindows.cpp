@@ -42,7 +42,8 @@ FDirectoryWatcherWindows::~FDirectoryWatcherWindows()
 
 bool FDirectoryWatcherWindows::RegisterDirectoryChangedCallback_Handle( const FString& Directory, const FDirectoryChanged& InDelegate, FDelegateHandle& Handle, uint32 Flags )
 {
-	const FDirectoryWithFlags DirectoryKey(Directory, Flags);
+	const FString DirectoryFullPath = FPaths::ConvertRelativePathToFull(Directory);
+	const FDirectoryWithFlags DirectoryKey(DirectoryFullPath, Flags);
 	FDirectoryWatchRequestWindows** RequestPtr = RequestMap.Find(DirectoryKey);
 	FDirectoryWatchRequestWindows* Request = NULL;
 	
@@ -59,12 +60,12 @@ bool FDirectoryWatcherWindows::RegisterDirectoryChangedCallback_Handle( const FS
 		NumRequests++;
 
 		// Begin reading directory changes
-		if ( !Request->Init(Directory) )
+		if ( !Request->Init(DirectoryFullPath) )
 		{
 			uint32 Error = GetLastError();
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Error);
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s. Error: %s (0x%08x)"), *Directory, ErrorMsg, Error);
+			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s. Error: %s (0x%08x)"), *DirectoryFullPath, ErrorMsg, Error);
 
 			delete Request;
 			NumRequests--;
@@ -81,9 +82,11 @@ bool FDirectoryWatcherWindows::RegisterDirectoryChangedCallback_Handle( const FS
 
 bool FDirectoryWatcherWindows::UnregisterDirectoryChangedCallback_Handle( const FString& Directory, FDelegateHandle InHandle )
 {
+	const FString DirectoryFullPath = FPaths::ConvertRelativePathToFull(Directory);
+	
 	for (TMap<FDirectoryWithFlags, FDirectoryWatchRequestWindows*>::TIterator RequestIt(RequestMap); RequestIt; ++RequestIt)
 	{
-		if (RequestIt->Key.Key == Directory)
+		if (RequestIt->Key.Key == DirectoryFullPath)
 		{
 			// There should be no NULL entries in the map
 			FDirectoryWatchRequestWindows* Watch = RequestIt->Value;
