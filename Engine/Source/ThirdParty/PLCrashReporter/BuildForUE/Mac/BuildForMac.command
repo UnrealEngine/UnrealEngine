@@ -18,7 +18,7 @@ pushd . > /dev/null
 [[ $0 = /* ]] && SCRIPT_PATH="$0" || SCRIPT_PATH="$PWD/${0#./}"
 SCRIPT_DIR="`dirname "${SCRIPT_PATH}"`"
 PL_ROOT_DIR=${SCRIPT_DIR}/${DROP_TO_PL_ROOT}
-CLCRASH_GIT_ROOT=${PL_ROOT_DIR}/PLCrashReporter
+CLCRASH_GIT_ROOT=${PL_ROOT_DIR}/PLCrashReporter-1.12.0
 
 
 FULL_XCODE_VERSION=$(xcodebuild -version | grep Xcode)
@@ -190,7 +190,7 @@ fi
 
 echo 🔵 Update the generated protobuffer source files
 
-PROTO_SOURCE_DIR=${PL_ROOT_DIR}/PLCrashReporter/Source
+PROTO_SOURCE_DIR=${PL_ROOT_DIR}/PLCrashReporter-1.12.0/Source
 ${PL_ROOT_DIR}/_generated/Deploy/bin/protoc-c PLCrashReport.proto --proto_path=${PROTO_SOURCE_DIR} --c_out=${PROTO_SOURCE_DIR}
 
 ################################################################################

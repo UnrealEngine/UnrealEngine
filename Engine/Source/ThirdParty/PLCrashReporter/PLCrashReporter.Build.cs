@@ -9,14 +9,14 @@ public class PLCrashReporter : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string PLGitRepoRoot = "PLCrashReporter";
+		string PLGitRepoRoot = "PLCrashReporter-1.12.0";
 
 		string[] PLDefines = new string[] {};
 
 		string PLCrashReporterPath = Path.Combine(Target.UEThirdPartySourceDirectory,"PLCrashReporter");
 		string PLSourcePath = Path.Combine(PLCrashReporterPath,PLGitRepoRoot,"Source");
 		string LibConfig = "Release";
-		string DefaultLibFolder = "lib-Xcode-15.4";
+		string DefaultLibFolder = "lib-Xcode-16.2";
 		string PLLibPath = Path.Combine(PLCrashReporterPath, "lib", DefaultLibFolder);
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)
