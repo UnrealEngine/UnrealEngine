@@ -258,6 +258,41 @@ namespace UE::MediaSectionBaseMediaUtils
 		// We check the internal player name as a workaround for that (i.e. no player name means it was never opened and thus is currently closed). 
 		return InMediaPlayer.GetPlayerName() == NAME_None || InMediaPlayer.IsClosed();
 	}
+
+	/**
+	 * Utility function to find the player proxy interface object (that implements UMediaPlayerProxyInterface)
+	 * from the sequencer binding operand. 
+	 */
+	UObject* FindMediaPlayerProxyInterfaceObject(const FMovieSceneEvaluationOperand& InOperand, IMovieScenePlayer& InScenePlayer)
+	{
+		if (InOperand.ObjectBindingID.IsValid())
+		{
+			if (IMediaAssetsModule* MediaAssetsModule = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets"))
+			{
+				// Iterate over all bound objects for this operand.
+				for (TWeakObjectPtr<> WeakObject : InScenePlayer.FindBoundObjects(InOperand))
+				{
+					if (UObject* BoundObject = WeakObject.Get())
+					{
+						// Use the media asset module to resolve to a player proxy object.
+						UObject* PlayerProxy = nullptr;
+						MediaAssetsModule->GetPlayerFromObject(BoundObject, PlayerProxy);
+
+						// Remark: we are not interested in the media player itself. The media section will create and manage its own player.
+						// We are only interested in the player proxy interface, which is used for querying the media texture
+						// and other rendering parameters.
+
+						// If we have found a player proxy interface object, we can stop searching.
+						if (PlayerProxy && PlayerProxy->Implements<UMediaPlayerProxyInterface>())
+						{
+							return PlayerProxy;
+						}
+					}
+				}
+			}
+		}
+		return nullptr;
+	}
 }
 
 /** Base struct for execution tokens. */
@@ -759,29 +794,12 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 			ProxyLayerIndex = MediaSection->GetRowIndex();
 		}
 
-		// Are we overriding the media player?
-		UMediaPlayer* MediaPlayer = Params.MediaPlayer;
-		UObject* PlayerProxy = nullptr;
-		if (MediaPlayer == nullptr)
+		// If the media section doesn't specify an external media player, we try to find the
+		// media player proxy from the bound objects.
+		UObject* MediaPlayerProxy = nullptr;
+		if (Params.MediaPlayer == nullptr)
 		{
-			// Nope... do we have an object binding?
-			if (Operand.ObjectBindingID.IsValid())
-			{
-				// Yes. Get the media player from the object.
-				IMediaAssetsModule* MediaAssetsModule = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets");
-				if (MediaAssetsModule != nullptr)
-				{
-					for (TWeakObjectPtr<> WeakObject : Player.FindBoundObjects(Operand))
-					{
-						UObject* BoundObject = WeakObject.Get();
-						if (BoundObject != nullptr)
-						{
-							MediaAssetsModule->GetPlayerFromObject(BoundObject, PlayerProxy);
-							break;
-						}
-					}
-				}
-			}
+			MediaPlayerProxy = UE::MediaSectionBaseMediaUtils::FindMediaPlayerProxyInterfaceObject(Operand, Player);
 		}
 
 		// Add section data.
@@ -790,12 +808,24 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 		// Prepare these values in the section data to have them set in the player when it is opened (as early as possible before the first seek).
 		FMovieSceneMediaPlaybackParams PlaybackParams = UE::MediaSectionBaseMediaUtils::MakePlaybackParams(Context, Params, MediaSection);
 
-		SectionData->Setup(MediaPlayerStore, MediaSection, MediaPlayer, PlayerProxy, ProxyLayerIndex, ProxyTextureIndex, PlaybackParams);
+		SectionData->Setup(MediaPlayerStore, MediaSection, Params.MediaPlayer, MediaPlayerProxy, ProxyLayerIndex, ProxyTextureIndex, PlaybackParams);
 	}
 
 	if (!ensure(SectionData != nullptr))
 	{
 		return;
+	}
+
+	// If the player proxy became stale, we try to restore it.
+	// This may happen if the player proxy object is a spawnable.
+	if (SectionData->IsPlayerProxyStale())
+	{
+		// Note: if the proxy is not found, it is likely that it is not spawned yet.
+		// We keep it "stale" in the media section so that we keep trying to restore it until it is spawned again.
+		if (UObject* MediaPlayerProxy = UE::MediaSectionBaseMediaUtils::FindMediaPlayerProxyInterfaceObject(Operand, Player))
+		{
+			SectionData->UpdatePlayerProxy(MediaPlayerProxy);
+		}
 	}
 
 	UMediaPlayer* MediaPlayer = SectionData->GetMediaPlayer();

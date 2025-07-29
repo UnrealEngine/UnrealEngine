@@ -93,6 +93,16 @@ void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& 
 	ProxyTextureIndex = InProxyTextureIndex;
 	PlaybackParams = InPlaybackParams;
 
+	UpdatePlayerProxy(InPlayerProxy);
+
+	SampleQueue = MakeShared<FMediaTextureSampleQueue>();
+	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
+}
+
+void FMovieSceneMediaData::UpdatePlayerProxy(UObject* InPlayerProxy)
+{
+	UObject* PreviousPlayerProxy = PlayerProxy.Get();
+
 	// Do we have a valid proxy object?
 	if ((InPlayerProxy != nullptr) && (InPlayerProxy->Implements<UMediaPlayerProxyInterface>()))
 	{
@@ -103,8 +113,12 @@ void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& 
 		PlayerProxy.Reset();
 	}
 
-	SampleQueue = MakeShared<FMediaTextureSampleQueue>();
-	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
+	// If the player proxy is changed, we need to reset the cached proxied media texture so it is
+	// refreshed from the new proxy in the next evaluation.
+	if ((PlayerProxy == nullptr) || (PlayerProxy != PreviousPlayerProxy))
+	{
+		ProxyMediaTexture.Reset();
+	}
 }
 
 void FMovieSceneMediaData::Initialize(bool bIsEvaluating)

@@ -63,6 +63,11 @@ public:
 	UObject* GetPlayerProxy() { return PlayerProxy.Get(); }
 
 	/**
+	 * Returns true if the player proxy object has become stale.
+	 */
+	bool IsPlayerProxyStale() { return PlayerProxy.IsStale(); }
+
+	/**
 	 * Get the layer index we are using (when using a proxy).
 	 */
 	int32 GetProxyLayerIndex() { return ProxyLayerIndex; }
@@ -84,6 +89,9 @@ public:
 	
 	/** Set up this persistent data object. */
 	UE_API void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex, const FMovieSceneMediaPlaybackParams& InPlaybackParams);
+
+	/** Update the player proxy interface object. */
+	UE_API void UpdatePlayerProxy(UObject* InPlayerProxy);
 
 	/**
 	 * Called from FMovieSceneMediaSectionTemplate::Initialize.
