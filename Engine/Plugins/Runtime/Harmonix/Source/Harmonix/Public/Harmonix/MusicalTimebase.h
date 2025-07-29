@@ -32,6 +32,9 @@ enum class ECalibratedMusicTimebase : uint8
 	 * Tells you exactly where the audio renderer is right now. NOTE: Un-smoothed, jittery,
 	 * raw position of the audio rendering. Only useful for debugging!
 	 */
-	RawAudioRenderTime
+	RawAudioRenderTime,
+
+	Count UMETA(Hidden)
 };
-ENUM_RANGE_BY_FIRST_AND_LAST(ECalibratedMusicTimebase, ECalibratedMusicTimebase::AudioRenderTime, ECalibratedMusicTimebase::RawAudioRenderTime);
+
+ENUM_RANGE_BY_COUNT(ECalibratedMusicTimebase, ECalibratedMusicTimebase::Count);

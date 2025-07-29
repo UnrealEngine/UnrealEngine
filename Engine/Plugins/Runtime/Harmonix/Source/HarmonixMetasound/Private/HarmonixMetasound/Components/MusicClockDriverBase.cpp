@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HarmonixMetasound/Components/MusicClockDriverBase.h"
 #include "Engine/World.h"
@@ -29,6 +29,24 @@ FMusicClockDriverBase::~FMusicClockDriverBase()
 {
 }
 
+bool FMusicClockDriverBase::CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const
+{
+	const ISongMapEvaluator* SongMapEvaluator = GetCurrentSongMapEvaluator();
+	if (!SongMapEvaluator)
+	{
+		return false;
+	}
+
+	const FMidiSongPos& SongPos = GetCurrentSongPos(Timebase);
+	if (!SongPos.IsValid())
+	{
+		return false;
+	}
+
+	OutResult.SetByTick((SongPos.SecondsIncludingCountIn * 1000.0f) + MsOffset, *SongMapEvaluator);
+	return true;
+}
+
 double FMusicClockDriverBase::GetWallClockTime() const
 {
 	if (TStrongObjectPtr<UObject> Obj = ContextObj.Pin())
@@ -50,50 +68,33 @@ double FMusicClockDriverBase::GetWallClockTime() const
 
 const FMidiSongPos& FMusicClockDriverBase::GetCurrentSongPos(ECalibratedMusicTimebase Timebase) const
 {
-	switch (Timebase)
-	{
-	case ECalibratedMusicTimebase::AudioRenderTime:
-		return CurrentSmoothedAudioRenderSongPos;
-	case ECalibratedMusicTimebase::ExperiencedTime:
-		return CurrentPlayerExperiencedSongPos;
-	case ECalibratedMusicTimebase::VideoRenderTime:
-		return CurrentVideoRenderSongPos;
-	case ECalibratedMusicTimebase::RawAudioRenderTime:
-		return CurrentRawAudioRenderSongPos;
-	}
-	checkNoEntry();
-	// minor robustness, return something even if there's an illegal value. 
-	return CurrentVideoRenderSongPos;
+	return CurrentSongPos[GetArrayIndexForTimebase(Timebase)];
 }
 
 const FMidiSongPos& FMusicClockDriverBase::GetPreviousSongPos(ECalibratedMusicTimebase Timebase) const
 {
-	switch (Timebase)
-	{
-	case ECalibratedMusicTimebase::AudioRenderTime:
-		return PrevAudioRenderSongPos;
-	case ECalibratedMusicTimebase::ExperiencedTime:
-		return PrevPlayerExperiencedSongPos;
-	case ECalibratedMusicTimebase::VideoRenderTime:
-		return PrevVideoRenderSongPos;
-	case ECalibratedMusicTimebase::RawAudioRenderTime:
-		return PrevRawAudioRenderSongPos;
-	}
-	checkNoEntry();
-	
-	// minor robustness, return something even if there's an illegal value. 
-	return CurrentVideoRenderSongPos;
+	return PrevSongPos[GetArrayIndexForTimebase(Timebase)];
 }
 
+float FMusicClockDriverBase::GetDeltaBarF(ECalibratedMusicTimebase Timebase) const
+{
+	return DeltaBarF[GetArrayIndexForTimebase(Timebase)];
+}
 
+float FMusicClockDriverBase::GetDeltaBeatF(ECalibratedMusicTimebase Timebase) const
+{
+	return DeltaBeatF[GetArrayIndexForTimebase(Timebase)];
+}
 
 void FMusicClockDriverBase::Start()
 {
 	OnStart();
-	CurrentSmoothedAudioRenderSongPos.Reset();
-    CurrentVideoRenderSongPos.Reset();
-    CurrentPlayerExperiencedSongPos.Reset();
-    CurrentRawAudioRenderSongPos.Reset();
+
+	for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
+	{
+		CurrentSongPos[(int32)Timebase].Reset();
+	}
+
 	MusicClockState = EMusicClockState::Running;
 }
 
@@ -123,10 +124,11 @@ void FMusicClockDriverBase::Stop()
 {
 	OnStop();
 	MusicClockState = EMusicClockState::Stopped;
-	CurrentSmoothedAudioRenderSongPos.Reset();
-	CurrentVideoRenderSongPos.Reset();
-	CurrentPlayerExperiencedSongPos.Reset();
-	CurrentRawAudioRenderSongPos.Reset();
+
+	for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
+	{
+		CurrentSongPos[(int32)Timebase].Reset();
+	}
 }
 
 void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom)
@@ -184,22 +186,47 @@ void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
 	//	Run the actual clock update.
 	if (GetState() == EMusicClockState::Running)
 	{
-		PrevRawAudioRenderSongPos = CurrentRawAudioRenderSongPos;
-		PrevAudioRenderSongPos = CurrentSmoothedAudioRenderSongPos;
-		PrevPlayerExperiencedSongPos = CurrentPlayerExperiencedSongPos;
-		PrevVideoRenderSongPos = CurrentVideoRenderSongPos;
+		for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
+		{
+			PrevSongPos[(int32)Timebase] = CurrentSongPos[(int32)Timebase];
+		}
 
 		if (RefreshCurrentSongPos())
 		{
-			RawAudioRenderDeltaBarF = CurrentRawAudioRenderSongPos.BarsIncludingCountIn - PrevRawAudioRenderSongPos.BarsIncludingCountIn;
-			RawAudioRenderDeltaBeatF = CurrentRawAudioRenderSongPos.BeatsIncludingCountIn - PrevRawAudioRenderSongPos.BeatsIncludingCountIn;
-			AudioRenderDeltaBarF = CurrentSmoothedAudioRenderSongPos.BarsIncludingCountIn - PrevAudioRenderSongPos.BarsIncludingCountIn;
-			AudioRenderDeltaBeatF = CurrentSmoothedAudioRenderSongPos.BeatsIncludingCountIn - PrevAudioRenderSongPos.BeatsIncludingCountIn;
-			PlayerExperienceDeltaBarF = CurrentPlayerExperiencedSongPos.BarsIncludingCountIn - PrevPlayerExperiencedSongPos.BarsIncludingCountIn;
-			PlayerExperienceDeltaBeatF = CurrentPlayerExperiencedSongPos.BeatsIncludingCountIn - PrevPlayerExperiencedSongPos.BeatsIncludingCountIn;
-			VideoRenderDeltaBarF = CurrentVideoRenderSongPos.BarsIncludingCountIn - PrevVideoRenderSongPos.BarsIncludingCountIn;
-			VideoRenderDeltaBeatF = CurrentVideoRenderSongPos.BeatsIncludingCountIn - PrevVideoRenderSongPos.BeatsIncludingCountIn;
+			for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
+			{
+				DeltaBarF[(int32)Timebase] = CurrentSongPos[(int32)Timebase].BarsIncludingCountIn - PrevSongPos[(int32)Timebase].BarsIncludingCountIn;
+				DeltaBeatF[(int32)Timebase] = CurrentSongPos[(int32)Timebase].BeatsIncludingCountIn - PrevSongPos[(int32)Timebase].BeatsIncludingCountIn;
+			}
+
 			LastUpdateFrame = GFrameCounter;
 		}
 	}
+}
+
+int32 FMusicClockDriverBase::GetArrayIndexForTimebase(ECalibratedMusicTimebase Timebase) const
+{
+	int32 TimebaseIndex = (int32)Timebase;
+	if (!ensure(TimebaseIndex >= 0 && TimebaseIndex < (int32)ECalibratedMusicTimebase::Count))
+	{
+		// minor robustness, return something even if there's an illegal value.
+		return (int32)ECalibratedMusicTimebase::VideoRenderTime;
+	}
+
+	return TimebaseIndex;
+}
+
+void FMusicClockDriverBase::SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const FMidiSongPos& InSongPos)
+{
+	CurrentSongPos[GetArrayIndexForTimebase(Timebase)] = InSongPos;
+}
+
+void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, const ISongMapEvaluator& Map)
+{
+	CurrentSongPos[GetArrayIndexForTimebase(Timebase)].SetByTime(InElapsedMs, Map);
+}
+
+void FMusicClockDriverBase::SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, const ISongMapEvaluator& Map)
+{
+	CurrentSongPos[GetArrayIndexForTimebase(Timebase)].SetByTick(InTick, Map);
 }

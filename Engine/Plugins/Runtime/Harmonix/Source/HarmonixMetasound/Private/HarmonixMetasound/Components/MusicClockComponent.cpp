@@ -250,7 +250,7 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, EC
 const FMidiSongPos& UMusicClockComponent::GetRawUnsmoothedAudioRenderPos() const
 {
 	static const FMidiSongPos PosZero;
-	return ClockDriver ? ClockDriver->CurrentRawAudioRenderSongPos : PosZero;
+	return ClockDriver ? ClockDriver->GetCurrentRawAudioRenderSongPos() : PosZero;
 }
 
 void UMusicClockComponent::Activate(bool bReset)
@@ -595,34 +595,12 @@ float UMusicClockComponent::GetDistanceToClosestBar(ECalibratedMusicTimebase Tim
 
 float UMusicClockComponent::GetDeltaBar(ECalibratedMusicTimebase Timebase) const
 {
-	if (ClockDriver)
-	{
-		switch (Timebase)
-		{
-		case ECalibratedMusicTimebase::RawAudioRenderTime: return ClockDriver->RawAudioRenderDeltaBarF;
-		case ECalibratedMusicTimebase::AudioRenderTime:    return ClockDriver->AudioRenderDeltaBarF;
-		case ECalibratedMusicTimebase::ExperiencedTime:	   return ClockDriver->PlayerExperienceDeltaBarF;
-		case ECalibratedMusicTimebase::VideoRenderTime:
-		default:                                           return ClockDriver->VideoRenderDeltaBarF;
-		}
-	}
-	return 0.0f;
+	return ClockDriver ? ClockDriver->GetDeltaBarF(Timebase) : 0.0f;
 }
 
 float UMusicClockComponent::GetDeltaBeat(ECalibratedMusicTimebase Timebase) const
 {
-	if (ClockDriver)
-	{
-		switch (Timebase)
-		{
-		case ECalibratedMusicTimebase::RawAudioRenderTime: return ClockDriver->RawAudioRenderDeltaBeatF;
-		case ECalibratedMusicTimebase::AudioRenderTime:    return ClockDriver->AudioRenderDeltaBeatF;
-		case ECalibratedMusicTimebase::ExperiencedTime:	   return ClockDriver->PlayerExperienceDeltaBeatF;
-		case ECalibratedMusicTimebase::VideoRenderTime:
-		default:                                           return ClockDriver->VideoRenderDeltaBeatF;
-		}
-	}
-	return 0.0f;
+	return ClockDriver ? ClockDriver->GetDeltaBeatF(Timebase) : 0.0f;
 }
 
 const TArray<FSongSection>& UMusicClockComponent::GetSongSections() const

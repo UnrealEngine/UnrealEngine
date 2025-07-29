@@ -20,13 +20,20 @@ public:
 
 	UE_API void EnsureClockIsValidForGameFrame();
 
-	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const = 0;
+	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
 
 	UE_API double GetWallClockTime() const;
 
 	EMusicClockState GetState() const { return MusicClockState; }
 	UE_API const FMidiSongPos& GetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
 	UE_API const FMidiSongPos& GetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
+	UE_API float GetDeltaBarF(ECalibratedMusicTimebase Timebase) const;
+	UE_API float GetDeltaBeatF(ECalibratedMusicTimebase Timebase) const;
+
+	const FMidiSongPos& GetCurrentSmoothedAudioRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::AudioRenderTime]; }
+	const FMidiSongPos& GetCurrentPlayerExperiencedSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::ExperiencedTime]; }
+	const FMidiSongPos& GetCurrentVideoRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::VideoRenderTime]; }
+	const FMidiSongPos& GetCurrentRawAudioRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::RawAudioRenderTime]; }
 
 	UE_API void Start();
 	UE_API void Pause();
@@ -54,28 +61,14 @@ public:
 
 	float CurrentBeatsPerSecond = 0.0f;
 	float CurrentBarsPerSecond = 0.0f;
-
-	FMidiSongPos CurrentSmoothedAudioRenderSongPos;
-	FMidiSongPos CurrentVideoRenderSongPos;
-	FMidiSongPos CurrentPlayerExperiencedSongPos;
-	FMidiSongPos CurrentRawAudioRenderSongPos;
-	
-	FMidiSongPos PrevRawAudioRenderSongPos;
-	FMidiSongPos PrevAudioRenderSongPos;
-	FMidiSongPos PrevPlayerExperiencedSongPos;
-	FMidiSongPos PrevVideoRenderSongPos;
-	
 	float CurrentClockAdvanceRate = 1.0f;
 
+	FMidiSongPos CurrentSongPos[(int32)ECalibratedMusicTimebase::Count];
+	FMidiSongPos PrevSongPos[(int32)ECalibratedMusicTimebase::Count];
+
 	// TODO shouldn't these deltas be rolled into the MidiSongPos?
-	float RawAudioRenderDeltaBarF = 0.0f;
-	float RawAudioRenderDeltaBeatF = 0.0f;
-	float AudioRenderDeltaBarF = 0.0f;
-	float AudioRenderDeltaBeatF = 0.0f;
-	float PlayerExperienceDeltaBarF = 0.0f;
-	float PlayerExperienceDeltaBeatF = 0.0f;
-	float VideoRenderDeltaBarF = 0.0f;
-	float VideoRenderDeltaBeatF = 0.0f;
+	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];
+	float DeltaBeatF[(int32)ECalibratedMusicTimebase::Count];
 	
 protected:
 	
@@ -84,6 +77,12 @@ protected:
 	virtual void OnContinue() = 0;
 	virtual void OnStop() = 0;
 	
+	UE_API int32 GetArrayIndexForTimebase(ECalibratedMusicTimebase Timebase) const;
+
+	UE_API void SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const FMidiSongPos& InSongPos);
+	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, const ISongMapEvaluator& Map);
+	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, const ISongMapEvaluator& Map);
+
 private:
 
 	UE_API void ResetDefaultSongMaps(float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
