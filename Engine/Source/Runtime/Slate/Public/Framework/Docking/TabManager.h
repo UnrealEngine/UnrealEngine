@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "SlateFwd.h"
 #include "Containers/Ticker.h"
+#include "Containers/ContainersFwd.h"
 #include "Misc/Attribute.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/SWindow.h"
@@ -537,6 +538,11 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return ExtensionId;
 				}
 
+				TConstArrayView<FTab> GetTabs() const
+				{
+					return Tabs;
+				}
+
 			protected:
 
 				FStack()
@@ -604,6 +610,11 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 				virtual ~FSplitter()
 				{
+				}
+
+				TConstArrayView<TSharedRef<FLayoutNode>> GetChildNodes() const
+				{
+					return ChildNodes;
 				}
 
 			protected:
@@ -723,6 +734,11 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				const TWeakPtr<FArea>& GetPrimaryArea() const
 				{
 					return PrimaryArea;
+				}
+
+				TConstArrayView<TSharedRef<FArea>> GetAreas() const
+				{
+					return Areas;
 				}
 				
 			public:
