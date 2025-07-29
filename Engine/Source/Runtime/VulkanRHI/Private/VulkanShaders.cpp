@@ -12,6 +12,11 @@
 #include "VulkanLLM.h"
 #include "VulkanDescriptorSets.h"
 #include "RHICoreShader.h"
+#include "VulkanBindlessDescriptorManager.h"
+
+
+extern int32 GVulkanGraphicPipelineLibraryLinkingMode;
+
 
 static int32 GVulkanCompressSPIRV = 0;
 static FAutoConsoleVariableRef GVulkanCompressSPIRVCVar(
@@ -51,6 +56,158 @@ static void ReadShaderOptionalData(FShaderCodeReader& ShaderCode, ShaderType* RH
 #endif
 }
 
+static VkPipeline CreatePreRasterShaderLibrary(FVulkanDevice* Device, FVulkanShader* Shader, VkShaderStageFlagBits StageFlag)
+{
+	if (StageFlag == VK_SHADER_STAGE_VERTEX_BIT)
+	{
+		INC_DWORD_STAT(STAT_VulkanNumVSLibs);
+	}
+	else if (StageFlag == VK_SHADER_STAGE_MESH_BIT_EXT)
+	{
+		INC_DWORD_STAT(STAT_VulkanNumMSLibs);
+	}
+	else
+	{
+		checkNoEntry();
+	}
+
+#if VULKAN_ENABLE_AGGRESSIVE_STATS
+	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(VulkanVSLibTime, (StageFlag == VK_SHADER_STAGE_VERTEX_BIT));
+	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(VulkanMSLibTime, (StageFlag == VK_SHADER_STAGE_MESH_BIT_EXT));
+#endif
+
+	VkShaderModuleCreateInfo ModuleCreateInfo;
+	ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+
+	TArrayView<uint32> SpirvCode = Shader->GetSpirvCode().GetCodeView();
+	ModuleCreateInfo.codeSize = SpirvCode.Num() * sizeof(uint32);
+	ModuleCreateInfo.pCode = SpirvCode.GetData();
+
+	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
+	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
+	LibraryInfo.flags = VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT;
+
+	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo;
+	ZeroVulkanStruct(ShaderStageCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+	ShaderStageCreateInfo.pNext = &ModuleCreateInfo;
+	ShaderStageCreateInfo.stage = StageFlag;
+
+	ANSICHAR EntryPoint[24];
+	Shader->GetEntryPoint(EntryPoint, 24);
+	ShaderStageCreateInfo.pName = EntryPoint;
+
+	// See table for pre-raster: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
+	const VkDynamicState PreRasterDynamicStates[] = {
+		VK_DYNAMIC_STATE_DEPTH_BIAS,
+		VK_DYNAMIC_STATE_CULL_MODE, // ext1
+		VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT, // ext1
+		VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT, // ext1
+		VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE,  // ext2
+		VK_DYNAMIC_STATE_POLYGON_MODE_EXT  // ext3
+	};
+
+	VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo;
+	ZeroVulkanStruct(DynamicStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+	DynamicStateCreateInfo.dynamicStateCount = UE_ARRAY_COUNT(PreRasterDynamicStates);
+	DynamicStateCreateInfo.pDynamicStates = PreRasterDynamicStates;
+
+	// These struct's important fields are dynamic, set the rest to the default
+	VkPipelineRasterizationStateCreateInfo RasterizerState;
+	FVulkanRasterizerState::ResetCreateInfo(RasterizerState);
+
+	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
+	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+	GraphicsPipelineCreateInfo.pNext = &LibraryInfo;
+	GraphicsPipelineCreateInfo.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT | 
+		(GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0);
+	GraphicsPipelineCreateInfo.stageCount = 1;
+	GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
+	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
+	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
+	GraphicsPipelineCreateInfo.pRasterizationState = &RasterizerState;
+
+	VkPipeline PipelineLibrary = VK_NULL_HANDLE;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLibrary));
+	return PipelineLibrary;
+}
+
+static VkPipeline CreatePixelShaderLibrary(FVulkanDevice* Device, FVulkanShader* PixelShader)
+{
+	INC_DWORD_STAT(STAT_VulkanNumPSLibs);
+
+#if VULKAN_ENABLE_AGGRESSIVE_STATS
+	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanPSLibTime);
+#endif
+
+	VkShaderModuleCreateInfo ModuleCreateInfo;
+	ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+
+	TArrayView<uint32> SpirvCode = PixelShader->GetSpirvCode().GetCodeView();
+	ModuleCreateInfo.codeSize = SpirvCode.Num() * sizeof(uint32);
+	ModuleCreateInfo.pCode = SpirvCode.GetData();
+
+	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
+	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
+	LibraryInfo.flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
+
+	VkPipelineRenderingCreateInfo RenderingCreateInfo;  
+	ZeroVulkanStruct(RenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
+	RenderingCreateInfo.viewMask = 0;  // :todo-jn: fill viewMask for multiview
+	LibraryInfo.pNext = &RenderingCreateInfo;
+
+	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo;
+	ZeroVulkanStruct(ShaderStageCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+	ShaderStageCreateInfo.pNext = &ModuleCreateInfo;
+	ShaderStageCreateInfo.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	ANSICHAR EntryPoint[24];
+	PixelShader->GetEntryPoint(EntryPoint, 24);
+	ShaderStageCreateInfo.pName = EntryPoint;
+
+	// See table for fragment shader: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
+	const VkDynamicState FragmentShaderDynamicStates[] = {
+		VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+		VK_DYNAMIC_STATE_DEPTH_BOUNDS,
+		VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, // ext1
+		VK_DYNAMIC_STATE_STENCIL_OP, // ext1
+		VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, // ext1
+		VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, // ext1
+		VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, // ext1
+		VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, // ext1
+		VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT, // ext3
+		VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT // ext3
+	};
+
+	VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo;
+	ZeroVulkanStruct(DynamicStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+	DynamicStateCreateInfo.dynamicStateCount = UE_ARRAY_COUNT(FragmentShaderDynamicStates);
+	DynamicStateCreateInfo.pDynamicStates = FragmentShaderDynamicStates;
+
+	// These struct's important fields are dynamic, set the rest to the default
+	VkPipelineMultisampleStateCreateInfo MultisampleStateCreateInfo;
+	ZeroVulkanStruct(MultisampleStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+	VkPipelineDepthStencilStateCreateInfo DepthStencilStateCreateInfo;
+	ZeroVulkanStruct(DepthStencilStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+
+	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
+	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+	GraphicsPipelineCreateInfo.pNext = &LibraryInfo;
+	GraphicsPipelineCreateInfo.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT |
+		(GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0);
+	GraphicsPipelineCreateInfo.stageCount = 1;
+	GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
+	GraphicsPipelineCreateInfo.pMultisampleState = &MultisampleStateCreateInfo;
+	GraphicsPipelineCreateInfo.pDepthStencilState = &DepthStencilStateCreateInfo;
+	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
+	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
+
+	VkPipeline PipelineLibrary = VK_NULL_HANDLE;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLibrary));
+	return PipelineLibrary;
+}
+
 template <typename ShaderType> 
 ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVulkanDevice* Device)
 {
@@ -88,6 +245,22 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 
 				FShaderCodeReader ShaderCode(Code);
 				ReadShaderOptionalData(ShaderCode, RetShader);
+
+				if (Device->SupportsGraphicPipelineLibraries())
+				{
+					if (std::is_same_v<ShaderType, FVulkanVertexShader>)
+					{
+						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+					}
+					if (std::is_same_v<ShaderType, FVulkanMeshShader>)
+					{
+						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
+					}
+					if (std::is_same_v<ShaderType, FVulkanPixelShader>)
+					{
+						RetShader->PipelineLibrary = CreatePixelShaderLibrary(Device, RetShader);
+					}
+				}
 			}
 		}
 	}
@@ -246,6 +419,7 @@ FVulkanDevice* FVulkanShaderModule::Device = nullptr;
 
 FVulkanShaderModule::~FVulkanShaderModule()
 {
+	DEC_DWORD_STAT(STAT_VulkanNumShaderModule);
 	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::ShaderModule, ActualShaderModule);
 }
 
@@ -309,6 +483,12 @@ FVulkanShader::FVulkanShader(FVulkanDevice* InDevice, EShaderFrequency InFrequen
 
 static TRefCountPtr<FVulkanShaderModule> CreateShaderModule(FVulkanDevice* Device, FVulkanShader::FSpirvCode& SpirvCode)
 {
+	INC_DWORD_STAT(STAT_VulkanNumShaderModule);
+
+#if VULKAN_ENABLE_AGGRESSIVE_STATS
+	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanShaderModuleTime);
+#endif
+
 	const TArrayView<uint32> Spirv = SpirvCode.GetCodeView();
 	VkShaderModule ShaderModule;
 	VkShaderModuleCreateInfo ModuleCreateInfo;
@@ -552,6 +732,25 @@ FVulkanShader::~FVulkanShader()
 {
 	PurgeShaderModules();
 	Device->GetShaderFactory().OnDeleteShader(*this);
+
+	if (PipelineLibrary)
+	{
+		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, PipelineLibrary);
+		PipelineLibrary = VK_NULL_HANDLE;
+
+		if (Frequency == SF_Vertex)
+		{
+			DEC_DWORD_STAT(STAT_VulkanNumVSLibs);
+		}
+		else if (Frequency == SF_Mesh)
+		{
+			DEC_DWORD_STAT(STAT_VulkanNumMSLibs);
+		}
+		else if (Frequency == SF_Pixel)
+		{
+			DEC_DWORD_STAT(STAT_VulkanNumPSLibs);
+		}
+	}
 }
 
 void FVulkanShader::PurgeShaderModules()

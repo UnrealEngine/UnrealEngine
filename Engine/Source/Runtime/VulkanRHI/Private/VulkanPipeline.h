@@ -522,6 +522,18 @@ private:
 	FVulkanComputePipeline* RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI);
 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
 	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+
+	void CreateVertexInputLibraries();
+	VkPipeline VertexInputPipelineLibraryVS = VK_NULL_HANDLE;
+	VkPipeline VertexInputPipelineLibraryMS = VK_NULL_HANDLE;
+
+	void CreateEmptyFragmentStageLibrary();
+	VkPipeline EmptyFragmentStageLibrary = VK_NULL_HANDLE;
+
+	VkPipeline FindOrCreateFragmentOutputStateLibrary(const FVulkanGraphicsPipelineState& GraphicsPipelineState);
+	TMap<uint32, VkPipeline> FragmentOutputStatePipelineLibraries;
+	FCriticalSection FragmentOutputStateCS;
 
 	VkResult CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 

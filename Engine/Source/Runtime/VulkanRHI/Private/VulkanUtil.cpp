@@ -1072,7 +1072,7 @@ void FVulkanDynamicRHI::TerminateOnGPUCrash()
 
 
 
-
+// PSO Stats
 DEFINE_STAT(STAT_VulkanNumPSOs);
 DEFINE_STAT(STAT_VulkanNumGraphicsPSOs);
 DEFINE_STAT(STAT_VulkanNumPSOLRU);
@@ -1085,6 +1085,18 @@ DEFINE_STAT(STAT_VulkanNumComputePSOs);
 DEFINE_STAT(STAT_VulkanPSOKeyMemory);
 
 
+// Graphic pipeline library stats
+DEFINE_STAT(STAT_VulkanRegPSOCompileCount);
+DEFINE_STAT(STAT_VulkanLibPSOCompileCount);
+DEFINE_STAT(STAT_VulkanNumVertexInputLibs);
+DEFINE_STAT(STAT_VulkanNumVSLibs);
+DEFINE_STAT(STAT_VulkanNumMSLibs);
+DEFINE_STAT(STAT_VulkanNumPSLibs);
+DEFINE_STAT(STAT_VulkanNumFragOutputStateLibs);
+DEFINE_STAT(STAT_VulkanNumShaderModule);
+
+
+// General Stats
 DEFINE_STAT(STAT_VulkanDrawCallTime);
 DEFINE_STAT(STAT_VulkanDispatchCallTime);
 DEFINE_STAT(STAT_VulkanDrawCallPrepareTime);

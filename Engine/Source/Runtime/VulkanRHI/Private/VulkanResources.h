@@ -214,6 +214,8 @@ protected:
 	const EShaderFrequency			Frequency;
 	bool							bUsesBindless = false;
 
+	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
+
 protected:
 	class FSpirvContainer
 	{
