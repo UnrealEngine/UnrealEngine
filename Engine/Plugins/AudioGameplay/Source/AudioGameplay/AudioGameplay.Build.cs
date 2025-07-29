@@ -23,6 +23,7 @@ public class AudioGameplay : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"AudioMixerCore",
 			}
 			);
 		

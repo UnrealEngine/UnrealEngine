@@ -190,6 +190,7 @@ public class UnrealEd : ModuleRules
 				"GeometryCore",
 				"UniversalObjectLocatorEditor",
 				"Renderer",
+				"AudioMixerCore",
 			}
 		);
 
