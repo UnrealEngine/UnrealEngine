@@ -604,10 +604,6 @@ void UActorComponent::PostInitProperties()
 			Storage->AddCompatibleObject(this);
 		}
 	}
-	else
-	{
-		check(IsInAsyncLoadingThread());
-	}
 #endif	// WITH_EDITOR
 
 	// Instance components will be added during the owner's initialization
