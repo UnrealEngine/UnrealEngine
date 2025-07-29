@@ -400,7 +400,11 @@ namespace Audio
 
 		/** Updates the audio clock and the associated timing data */
 		void UpdateAudioClock();
-		
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		TArray<USoundSubmix*> RequiredSubmixes;
 		TArray<FMixerSubmixPtr> RequiredSubmixInstances;
 

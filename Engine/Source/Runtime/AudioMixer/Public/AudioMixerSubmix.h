@@ -4,6 +4,7 @@
 
 #include "AudioBusSubsystem.h"
 #include "AudioMixer.h"
+#include "AudioMixerTrace.h"
 #include "AudioDefines.h"
 #include "CoreMinimal.h"
 #include "SampleBuffer.h"
@@ -119,6 +120,11 @@ namespace Audio
 
 		// Return the owners name 
 		const FString& GetName() const { return SubmixName; }
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Return the owners path name 
+		const FString& GetPathName() const { return SubmixPathName; }
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Sets the parent submix to the given submix
 		AUDIOMIXER_API void SetParentSubmix(TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> Submix);
@@ -387,6 +393,11 @@ namespace Audio
 
 		// The name of this submix (the owning USoundSubmix) (at top so we can see in debugger it's name)
 		FString SubmixName;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// The path name of this submix (the owning USoundSubmix)
+		FString SubmixPathName;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		
 		// This mixer submix's Id
 		uint32 Id;

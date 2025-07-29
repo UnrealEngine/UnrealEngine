@@ -59,11 +59,40 @@ DEFINE_STAT(STAT_AudioMixerSubmixSoundfieldProcessors);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 
+// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
 UE_TRACE_EVENT_BEGIN(Audio, SoundSubmixHasActivity)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
 	UE_TRACE_EVENT_FIELD(double, Timestamp)
 	UE_TRACE_EVENT_FIELD(bool, HasActivity)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SubmixLoaded)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SubmixHasActivity)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, HasActivity)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SubmixEnvelopeValues)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(float[], EnvelopeValues)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SubmixUnloaded)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
 UE_TRACE_EVENT_END()
 
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -206,6 +235,17 @@ namespace Audio
 				MutableSubmix->StopRecordingOutput(MixerDevice, EAudioRecordingExportType::WavFile, InterruptedFileName, FString());
 			}
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled)
+		{
+			UE_TRACE_LOG(Audio, SubmixUnloaded, AudioChannel)
+				<< SubmixUnloaded.DeviceId(MixerDevice->DeviceID)
+				<< SubmixUnloaded.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+				<< SubmixUnloaded.Timestamp(FPlatformTime::Cycles64());
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSubmix::Init(const USoundSubmixBase* InSoundSubmix, bool bAllowReInit)
@@ -214,6 +254,10 @@ namespace Audio
 		if (InSoundSubmix != nullptr)
 		{
 			SubmixName = InSoundSubmix->GetName();
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			SubmixPathName = InSoundSubmix->GetPathName();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// This is a first init and needs to be synchronous
 			if (!OwningSubmixObject.IsValid())
@@ -239,6 +283,19 @@ namespace Audio
 				SetupSoundfieldStreams(EncodingSettings, Effects, SoundfieldFactory);
 			}
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled)
+		{
+			UE_TRACE_LOG(Audio, SubmixLoaded, AudioChannel)
+				<< SubmixLoaded.DeviceId(MixerDevice->DeviceID)
+				<< SubmixLoaded.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+				<< SubmixLoaded.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixLoaded.Name(*OwningSubmixObject->GetPathName())
+				<< SubmixLoaded.NumChannels(NumChannels);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSubmix::InitInternal()
@@ -1520,6 +1577,18 @@ namespace Audio
 
 				FMemory::Memcpy(EnvelopeValues, EnvValues.GetData(), sizeof(float) * NumChannels);
 				Audio::ArrayClampInPlace(MakeArrayView(EnvelopeValues, NumChannels), 0.f, 1.f);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+				if (bChannelEnabled)
+				{
+					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioChannel)
+						<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
+						<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+						<< SubmixEnvelopeValues.EnvelopeValues(EnvelopeValues, NumChannels);
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}
 
 			EnvelopeNumChannels = NumChannels;
@@ -1609,11 +1678,18 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 			if (OwningSubmixObject.IsValid())
 			{
+				// @TODO UE-297630: remove this trace message once the full dashboard transition is finished (only editor -> editor and standalone)
 				UE_TRACE_LOG(Audio, SoundSubmixHasActivity, AudioChannel)
 					<< SoundSubmixHasActivity.DeviceId(MixerDevice->DeviceID)
 					<< SoundSubmixHasActivity.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 					<< SoundSubmixHasActivity.Timestamp(FPlatformTime::Cycles64())
 					<< SoundSubmixHasActivity.HasActivity(!bIsNowSilent);
+
+				UE_TRACE_LOG(Audio, SubmixHasActivity, AudioChannel)
+					<< SubmixHasActivity.DeviceId(MixerDevice->DeviceID)
+					<< SubmixHasActivity.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+					<< SubmixHasActivity.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixHasActivity.HasActivity(!bIsNowSilent);
 			}
 #endif
 		}
