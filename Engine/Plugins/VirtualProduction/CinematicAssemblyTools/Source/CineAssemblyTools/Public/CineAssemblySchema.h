@@ -48,7 +48,7 @@ struct FAssemblyMetadataDesc
 /**
  * A template object for building different Cine Assembly types
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, BlueprintType)
 class UCineAssemblySchema : public UObject
 {
 	GENERATED_BODY()
