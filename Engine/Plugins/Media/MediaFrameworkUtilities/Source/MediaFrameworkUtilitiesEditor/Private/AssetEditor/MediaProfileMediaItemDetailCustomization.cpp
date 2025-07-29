@@ -538,18 +538,25 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObjectLabel(UMediaOutp
 
 void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* InOriginalMediaObject, UMediaOutput* InNewMediaObject)
 {
-	if (!MediaProfile.IsValid())
+	TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin();
+	if (!PinnedMediaProfileEditor.IsValid())
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
 	{
 		return;
 	}
 	
-	int32 Index = MediaProfile->FindMediaOutputIndex(InOriginalMediaObject);
+	int32 Index = PinnedMediaProfile->FindMediaOutputIndex(InOriginalMediaObject);
 	if (InOriginalMediaObject->IsA<UDummyMediaOutput>())
 	{
 		Index = Cast<UDummyMediaOutput>(InOriginalMediaObject)->MediaProfileIndex;
 	}
-		
-	MediaProfile->SetMediaOutput(Index, InNewMediaObject);
+
+	PinnedMediaProfileEditor->StopCapturingMediaOutput(InOriginalMediaObject);
 	
 	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
@@ -586,6 +593,8 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 		NewCameraOutputInfo.MediaOutput = InNewMediaObject;
 		CaptureSettings->ViewportCaptures.Add(NewCameraOutputInfo);
 	}
+	
+	PinnedMediaProfile->SetMediaOutput(Index, InNewMediaObject);
 }
 
 void FMediaProfileMediaOutputDetailCustomization::RegisterCaptureSection(FPropertyEditorModule& PropertyModule, const FName& CaptureCategory)

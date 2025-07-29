@@ -223,8 +223,8 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	
 	// TODO: Not sure this is the best place for this, but for now, when we open a media profile, automatically make it the active media profile
 	// First, update the media profile settings config to match the media profile's source and output count
-	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources());
-	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(InMediaProfile->NumMediaOutputs());
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(InMediaProfile->NumMediaSources(), false);
+	GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(InMediaProfile->NumMediaOutputs(), false);
 	IMediaProfileManager::Get().SetCurrentMediaProfile(InMediaProfile);
 }
 

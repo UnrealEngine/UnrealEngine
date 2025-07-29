@@ -105,7 +105,15 @@ void UMediaProfile::AddMediaSource(UMediaSource* MediaSource)
 	else
 	{
 		FString Name = MediaSource ? MediaSource->GetName() : TEXT("");
-		MediaSourceLabels.Add(Name);
+		const int32 Index = MediaSources.Num() - 1;
+		if (MediaSourceLabels.IsValidIndex(Index))
+		{
+			MediaSourceLabels[Index] = Name;
+		}
+		else
+		{
+			MediaSourceLabels.Add(Name);
+		}
 	}
 #endif
 }
@@ -264,7 +272,15 @@ void UMediaProfile::AddMediaOutput(UMediaOutput* MediaOutput)
 	else
 	{
 		FString Name = MediaOutput ? MediaOutput->GetName() : TEXT("");
-		MediaOutputLabels.Add(Name);
+		const int32 Index = MediaOutputs.Num() - 1;
+		if (MediaOutputLabels.IsValidIndex(Index))
+		{
+			MediaOutputLabels[Index] = Name;
+		}
+		else
+		{
+			MediaOutputLabels.Add(Name);
+		}
 	}
 #endif
 }

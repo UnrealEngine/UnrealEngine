@@ -1016,7 +1016,9 @@ void SMediaProfileSourcesTreeView::AddNewMediaSource()
 
 		MediaSourcesTreeView::TrySaveMediaProfileSettings();
 
-		FillMediaTree();
+		TOptional<TArray<int32>> MediaSourcesToSelect = TArray<int32> { NumSources };
+		TOptional<TArray<int32>> MediaOutputsToSelect = TOptional<TArray<int32>>(); 
+		FillMediaTree(MediaSourcesToSelect, MediaOutputsToSelect);
 	}
 }
 
@@ -1040,11 +1042,13 @@ void SMediaProfileSourcesTreeView::AddNewMediaOutput()
 
 		MediaSourcesTreeView::TrySaveMediaProfileSettings();
 
-		FillMediaTree();
+		TOptional<TArray<int32>> MediaSourcesToSelect = TOptional<TArray<int32>>(); 
+		TOptional<TArray<int32>> MediaOutputsToSelect = TArray<int32> { NumOutputs };
+		FillMediaTree(MediaSourcesToSelect, MediaOutputsToSelect);
 	}
 }
 
-void SMediaProfileSourcesTreeView::FillMediaTree()
+void SMediaProfileSourcesTreeView::FillMediaTree(const TOptional<TArray<int32>>& InMediaSourcesToSelect, const TOptional<TArray<int32>>& InMediaOutputsToSelect)
 {
 	// In case a media object changed type, store the current selection through their indexes to re-select them correctly after
 	// the tree has been recreated
@@ -1153,7 +1157,8 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 
 		if (MediaTreeItems.Num() > 0)
 		{
-			for (int32 SourceIndex : SelectedMediaSources)
+			const TArray<int32>& SourcesToSelect = InMediaSourcesToSelect.IsSet() ? InMediaSourcesToSelect.GetValue() : SelectedMediaSources;
+			for (int32 SourceIndex : SourcesToSelect)
 			{
 				if (SourceIndex == INDEX_NONE)
 				{
@@ -1165,7 +1170,8 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 				}
 			}
 
-			for (int32 OutputIndex : SelectedMediaOutputs)
+			const TArray<int32>& OutputsToSelect = InMediaOutputsToSelect.IsSet() ? InMediaOutputsToSelect.GetValue() : SelectedMediaOutputs;
+			for (int32 OutputIndex : OutputsToSelect)
 			{
 				if (OutputIndex == INDEX_NONE)
 				{

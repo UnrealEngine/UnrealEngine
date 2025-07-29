@@ -87,7 +87,7 @@ private:
 	void AddNewMediaOutput();
 
 	/** Recreates the tree view's source list from the current media profile's list of sources and outputs */
-	void FillMediaTree();
+	void FillMediaTree(const TOptional<TArray<int32>>& InMediaSourcesToSelect = TOptional<TArray<int32>>(), const TOptional<TArray<int32>>& InMediaOutputsToSelect = TOptional<TArray<int32>>());
 
 	/** Converts the selected tree items to a list of indexes of the selected media sources and outputs in the media profile */
 	void GetSelectedMediaIndexes(TArray<int32>& OutSelectedMediaSources, TArray<int32>& OutSelectedMediaOutputs, bool bIncludeGroupIndex = false);
