@@ -203,7 +203,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 
 			if (!RunBuilder(BuilderClass, AdditionalPackageName))
 			{
-				UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on additional map %s."), *BuilderClassName, *MapPackageName);
+				UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on additional map %s."), *BuilderClassName, *AdditionalPackageName);
 				Result = 1;
 			}
 		}
