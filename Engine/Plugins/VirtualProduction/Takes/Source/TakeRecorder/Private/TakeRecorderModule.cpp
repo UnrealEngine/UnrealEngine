@@ -334,6 +334,7 @@ void FTakeRecorderModule::StartupModule()
 	RegisterLevelEditorExtensions();
 	RegisterSettings();
 	RegisterSerializedRecorder();
+	HitchlessTimecodeIntegration = MakeUnique<UE::TakeRecorder::FHitchlessTimecodeRecordLogic>();
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -373,6 +374,7 @@ void FTakeRecorderModule::ShutdownModule()
 	UnregisterLevelEditorExtensions();
 	UnregisterSettings();
 	UnregisterSerializedRecorder();
+	HitchlessTimecodeIntegration.Reset();
 }
 
 UTakePreset* FTakeRecorderModule::GetPendingTake() const

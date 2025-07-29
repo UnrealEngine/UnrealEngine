@@ -7,7 +7,7 @@
 #include "UObject/GCObject.h"
 #include "ITakeRecorderModule.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Templates/UniquePtr.h"
+#include "Timecode/HitchlessTimecodeRecordLogic.h"
 #include "Widgets/Input/SCheckBox.h"
 
 class FExtender;
@@ -20,7 +20,6 @@ class USequencerSettings;
 class FTakeRecorderModule : public ITakeRecorderModule, public FGCObject
 {
 public:
-	
 	FTakeRecorderModule();
 
 	void PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources) const;
@@ -93,6 +92,15 @@ private:
 	FDelegateHandle ModulesChangedHandle;
 
 	TSharedPtr<FSerializedRecorder> SerializedRecorder;
+
+	/**
+	 * Sets up the UEngine::TimecodeProvider so timecode is not skipped when the engine hitches.
+	 * 
+	 * For future maintainers: this could totally live in a separate module / plugin / whatever.
+	 * There's no technical reason to have this live in TakeRecorder. The reason it's here is that we probably always want hitching to be handled
+	 * gracefully.
+	 */
+	TUniquePtr<UE::TakeRecorder::FHitchlessTimecodeRecordLogic> HitchlessTimecodeIntegration;
 
 	/** Extra class default objects that should appear in the Take Recorder panel. */
 	TArray<TWeakObjectPtr<>> ExternalObjects;
