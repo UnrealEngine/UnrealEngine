@@ -1964,6 +1964,12 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
  */
 FArchive* CreatePakWriter(const TCHAR* Filename, const FKeyChain& InKeyChain, bool bSign)
 {
+	if (IFileManager::Get().FileExists(Filename))
+	{
+		UE_LOG(LogPakFile, Error, TEXT("Failed to create pak at %s. File already exists at that location."), Filename);
+		return nullptr;
+	}
+
 	FArchive* Writer = IFileManager::Get().CreateFileWriter(Filename);
 
 	if (Writer)
