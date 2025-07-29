@@ -1751,6 +1751,10 @@ public:
 	CORE_API bool UEOpEquals(const FLazyName& Rhs) const;
 };
 
+// Ordering operators for FName are deliberately disabled - users should use FNameFastLess or FNameLexicalLess to select the desired behavior.
+bool operator<(FName, FName) = delete;
+bool operator>(FName, FName) = delete;
+
 /**
  * Serialization util that optimizes WITH_CASE_PRESERVING_NAME-loading by reducing comparison id lookups
  *
