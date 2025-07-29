@@ -15,6 +15,7 @@
 	#include "VolumeLightingCommon.ush"
 #endif
 
+#include "TranslucencyVolumeInjectionCommon.ush"
 #include "DynamicLightingCommon.ush"
 
 #define SUPPORT_CONTACT_SHADOWS 0
@@ -106,15 +107,6 @@ float CalcSimpleLightAttenuation(float3 TranslatedWorldPosition)
 	return Attenuation;
 }
 
-float3 GetTranslatedWorldPositionForLighting(float3 TranslatedWorldPosition, float3 NormalizedLightVector)
-{
-	float VoxelSize = View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
-	// Push out the position for lighting in the oposite direction of the L vector 
-	// to make sure we always have half a voxel distance from the light to avoid overblown lighting intensities.
-	float3 LightingOffset = -NormalizedLightVector * 0.5f * VoxelSize;
-	return TranslatedWorldPosition + LightingOffset;
-}
-
 /** Pixel shader that calculates direct lighting for a simple light (unshadowed point light) for all the affected voxels of a volume texture. */
 void SimpleLightInjectMainPS(
 	FWriteToSliceGeometryOutput Input,
@@ -127,7 +119,7 @@ void SimpleLightInjectMainPS(
 
 	float3 TranslatedWorldPosition = GetTranslatedWorldPosition(Input.Vertex.UV, Input.LayerIndex);
 	float3 NormalizedLightVector = normalize(SimpleLightPositionAndRadius.xyz - TranslatedWorldPosition);
-	float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector);
+	float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector, VolumeCascadeIndex);
 
 	float Attenuation = CalcSimpleLightAttenuation(TranslatedWorldPositionForLighting);
 	float3 Lighting = SimpleLightColorAndExponent.rgb / PI * Attenuation;
@@ -272,7 +264,7 @@ void InjectMainPS(
 	#endif
 
 	float3 NormalizedLightVector = normalize(LightVector);
-	float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector);
+	float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector, VolumeCascadeIndex);
 
 #if DEBUG_ONE_VOXEL
 	AddSphereTWS(Context, TranslatedWorldPositionForLighting, 5.0f, float4(0, 1, 1, 1));
@@ -435,7 +427,7 @@ void InjectBatchMainCS(
 				if (rcp(Square(LightData.InvRadius)) > dot(LightVector, LightVector))
 				{
 					float3 NormalizedLightVector = normalize(LightVector);
-					float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector);
+					float3 TranslatedWorldPositionForLighting = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector, VolumeCascadeIndex);
 
 					float Attenuation = GetTranslucencyVolumeLocalLightAttenuation(TranslatedWorldPositionForLighting, LightData);
 					float ShadowFactor = 1.0f;

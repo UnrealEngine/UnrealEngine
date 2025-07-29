@@ -5,6 +5,10 @@
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../Nanite/NaniteHZBCull.ush"
 
+#if TRANSLUCENCY_LIGHTING_VOLUME
+#include "../TranslucencyVolumeInjectionCommon.ush"
+#endif
+
 uint VolumeDownsampleFactorMultShift;
 
 /** 
@@ -131,6 +135,15 @@ float3 GetMegaLightsVolumeLighting(
 		float3 L = LightData.Direction;
 		float3 ToLight = L;
 		float LightMask = 1.0f;
+
+#if TRANSLUCENCY_LIGHTING_VOLUME
+		if (LightData.bRadialLight)
+		{
+			float3 LightVector = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
+			float3 NormalizedLightVector = normalize(LightVector);
+			TranslatedWorldPosition = GetTranslatedWorldPositionForLighting(TranslatedWorldPosition, NormalizedLightVector, TranslucencyVolumeCascadeIndex);	
+		}
+#endif // TRANSLUCENCY_LIGHTING_VOLUME
 
 		if (LightData.bRadialLight)
 		{

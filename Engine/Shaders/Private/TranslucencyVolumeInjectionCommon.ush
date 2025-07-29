@@ -1,0 +1,18 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/**
+ * TranslucencyVolumeInjectionCommon.ush: Common functions for calculating lighting in a volume to use on translucency
+ */
+
+#pragma once
+
+#include "Common.ush"
+
+float3 GetTranslatedWorldPositionForLighting(float3 TranslatedWorldPosition, float3 NormalizedLightVector, uint VolumeCascadeIndex)
+{
+	float VoxelSize = View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+	// Push out the position for lighting in the oposite direction of the L vector 
+	// to make sure we always have half a voxel distance from the light to avoid overblown lighting intensities.
+	float3 LightingOffset = -NormalizedLightVector * 0.5f * VoxelSize;
+	return TranslatedWorldPosition + LightingOffset;
+}
