@@ -19,7 +19,6 @@ namespace UE::Online {
 
 class FOnlineServicesCommon
 	: public IOnlineServices
-	, public TSharedFromThis<FOnlineServicesCommon>
 	, public FTSTickerObjectBase
 	, public FSelfRegisteringExec
 {

@@ -8,8 +8,8 @@
 
 namespace UE::Online {
 
-class FOnlineServicesCommon;
 class FOnlineError;
+class IOnlineServices;
 
 /**
  * Online services delegates that are more external to the online services themselves
@@ -23,19 +23,29 @@ class FOnlineError;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlineServicesCreated, TSharedRef<class IOnlineServices> /*NewServices*/);
 extern ONLINESERVICESINTERFACE_API FOnOnlineServicesCreated OnOnlineServicesCreated;
 
+// Notification params of OnAsyncOpCompleted delegate
+struct FOnAsyncOpCompletedParams
+{
+	// The name of completed operation
+	FString OpName;
+	// The name of interface
+	FString InterfaceName;
+	// The OnlineServices instance
+	TWeakPtr<IOnlineServices> OnlineServices;
+	// The result of completed operation
+	TOptional<UE::Online::FOnlineError> OnlineError;
+	// The duration of the operation from start to complete
+	double DurationInSeconds = -1.0;
+};
+
 /**
  * Notification that an online operation has completed
  *
  * !!!NOTE!!! The notification can happen on off-game threads, make sure the callbacks are thread-safe
  *
- * @param OpName the name of completed operation
- * @param OnlineServicesCommon the OnlineServices instance
- * @param OnlineError the result of completed operation
- * @param DurationInSeconds the duration of the operation from start to complete
+ * @param Params the struct FOnAsyncOpCompletedParams which contains related info
  */
-DECLARE_MULTICAST_DELEGATE_FourParams(FOnOnlineAsyncOpCompleted, const FString& OpName, const FOnlineServicesCommon& OnlineServicesCommon, const UE::Online::FOnlineError& OnlineError, double DurationInSeconds);
-UE_DEPRECATED(5.6, "OnOnlineAsyncOpCompleted has been deprecated, use OnOnlineAsyncOpCompletedV2 instead")
-extern ONLINESERVICESINTERFACE_API FOnOnlineAsyncOpCompleted OnOnlineAsyncOpCompleted;
-
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncOpCompleted, const FOnAsyncOpCompletedParams& Params);
+extern ONLINESERVICESINTERFACE_API FOnAsyncOpCompleted OnAsyncOpCompleted;
 
 /* UE::Online */ }

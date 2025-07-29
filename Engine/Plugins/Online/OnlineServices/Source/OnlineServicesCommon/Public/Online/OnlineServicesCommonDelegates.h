@@ -42,6 +42,7 @@ struct FOnOnlineAsyncOpCompletedParams
  * @param Params the struct FOnOnlineAsyncOpCompletedParams which contains related info
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlineAsyncOpCompletedV2, const FOnOnlineAsyncOpCompletedParams& Params);
+UE_DEPRECATED(5.7, "OnOnlineAsyncOpCompletedV2 has been deprecated, use OnAsyncOpCompleted instead")
 extern ONLINESERVICESCOMMON_API FOnOnlineAsyncOpCompletedV2 OnOnlineAsyncOpCompletedV2;
 
 /* UE::Online */ }

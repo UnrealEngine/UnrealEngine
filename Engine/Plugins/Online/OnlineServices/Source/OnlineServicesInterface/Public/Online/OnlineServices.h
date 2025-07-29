@@ -49,9 +49,11 @@ struct FGetResolvedConnectString
 	};
 };
 
-class IOnlineServices
+class IOnlineServices : public TSharedFromThis<IOnlineServices>
 {
 public:
+	virtual ~IOnlineServices() {}
+
 	/**
 	 *
 	 */

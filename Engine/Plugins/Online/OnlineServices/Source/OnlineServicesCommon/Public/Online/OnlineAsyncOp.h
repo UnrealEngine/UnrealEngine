@@ -9,6 +9,7 @@
 #include "Online/OnlineServicesCommonDelegates.h"
 #include "Online/OnlineServicesDelegates.h"
 #include "Online/OnlineServicesLog.h"
+#include "Online/OnlineServices.h"
 #include "Online/OnlineTypeInfo.h"
 #include "Traits/ElementType.h"
 #include "Traits/IsContiguousContainer.h"
@@ -1366,7 +1367,7 @@ public:
 	using ParamsType = typename OpType::Params;
 	using ResultType = typename OpType::Result;
 
-	TOnlineAsyncOp(FOnlineServicesCommon& InServices, ParamsType&& Params)
+	TOnlineAsyncOp(IOnlineServices& InServices, ParamsType&& Params)
 		: Services(InServices)
 		, SharedState(MakeShared<FAsyncOpSharedState>(MoveTemp(Params)))
 		, OpStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
@@ -1452,7 +1453,13 @@ public:
 		}
 	}
 
-	FOnlineServicesCommon& GetServices() const { return Services; }
+	UE_DEPRECATED(5.6, "GetServices has been deprecated and we will no longer return FOnlineServicesCommon, use GetOnlineServices() instead and convert to FOnlineServicesCommon when needed")
+	FOnlineServicesCommon& GetServices() const
+	{ 
+		return *reinterpret_cast<FOnlineServicesCommon*>(&Services); 
+	}
+
+	IOnlineServices& GetOnlineServices() const { return Services; }
 
 	template <typename QueueType>
 	void Enqueue(QueueType& Queue)
@@ -1560,7 +1567,7 @@ public:
 	void SetInterfaceName(FStringView InName) { InterfaceName = InName; }
 
 protected:
-	FOnlineServicesCommon& Services;
+	IOnlineServices& Services;
 
 	void SetResultAndState(TOnlineResult<OpType>&& Result, EAsyncOpState State)
 	{
@@ -1598,9 +1605,9 @@ protected:
 			SharedHandleState->TriggerOnComplete(Result);
 		}
 
-		// The general callback OnOnlineAsyncOpCompletedV2 needs to be called before OnCompleteEvent, because 
+		// The general callback OnAsyncOpCompleted needs to be called before OnCompleteEvent, because 
 		// user code triggered by OnCompleteEvent could potentially remove the last reference of OnlineServices
-		// instance and destroy it, which will make it invalid for OnOnlineAsyncOpCompletedV2 callback
+		// instance and destroy it, which will make it invalid for OnAsyncOpCompleted callback
 		double DurationInSeconds = FPlatformTime::Seconds() - OpStartTimeAbsoluteSeconds;
 		TOptional<FOnlineError> ErrorValue;
 		if (Result.IsError())
@@ -1609,14 +1616,20 @@ protected:
 		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnOnlineAsyncOpCompleted.Broadcast(OpType::Name, Services, ErrorValue.Get(FOnlineError(Errors::ErrorCode::Common::Success)), DurationInSeconds);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		FOnOnlineAsyncOpCompletedParams Params(Services, ErrorValue);
+		FOnOnlineAsyncOpCompletedParams Params(GetServices(), ErrorValue);
 		Params.DurationInSeconds = DurationInSeconds;
 		Params.InterfaceName = InterfaceName;
 		Params.OpName = OpType::Name;
 		OnOnlineAsyncOpCompletedV2.Broadcast(Params);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		FOnAsyncOpCompletedParams OnAsyncOpCompletedParams;
+		OnAsyncOpCompletedParams.OnlineServices = Services.AsWeak();
+		OnAsyncOpCompletedParams.OnlineError = ErrorValue;
+		OnAsyncOpCompletedParams.DurationInSeconds = DurationInSeconds;
+		OnAsyncOpCompletedParams.InterfaceName = InterfaceName;
+		OnAsyncOpCompletedParams.OpName = OpType::Name;
+		OnAsyncOpCompleted.Broadcast(OnAsyncOpCompletedParams);
 
 		OnCompleteEvent.Broadcast(*this, Result);
 	}
