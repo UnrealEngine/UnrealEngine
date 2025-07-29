@@ -624,6 +624,12 @@ struct TAxisAlignedBox3
 		Min.Y -= Radius;
 		Min.Z -= Radius;
 	}
+
+	void Expand(const TVector<RealType>& ExpandByVec)
+	{
+		Max += ExpandByVec;
+		Min -= ExpandByVec;
+	}
 };
 
 template <typename RealType>
@@ -864,6 +870,12 @@ struct TAxisAlignedBox2
 		Max.Y += Radius;
 		Min.X -= Radius;
 		Min.Y -= Radius;
+	}
+	
+	void Expand(const TVector2<RealType>& ExpandByVec)
+	{
+		Max += ExpandByVec;
+		Min -= ExpandByVec;
 	}
 };
 
