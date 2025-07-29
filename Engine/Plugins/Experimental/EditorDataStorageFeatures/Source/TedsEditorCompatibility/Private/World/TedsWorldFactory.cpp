@@ -68,10 +68,16 @@ void UTedsWorldFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 
 void UTedsWorldFactory::PostWorldInitialized(UWorld* InWorld, const UWorld::InitializationValues IVS) const
 {
-	DataStorageCompat->AddCompatibleObject(InWorld);
+	if (DataStorageCompat)
+	{
+		DataStorageCompat->AddCompatibleObject(InWorld);
+	}
 }
 
 void UTedsWorldFactory::OnPreWorldFinishDestroy(UWorld* World) const
 {
-	DataStorageCompat->RemoveCompatibleObject(World);
+	if (DataStorageCompat)
+	{
+		DataStorageCompat->RemoveCompatibleObject(World);
+	}
 }

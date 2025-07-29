@@ -144,10 +144,16 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 
 void UTedsLevelFactory::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
 {
-	DataStorageCompat->AddCompatibleObject(InLevel);
+	if (DataStorageCompat)
+	{
+		DataStorageCompat->AddCompatibleObject(InLevel);
+	}
 }
 
 void UTedsLevelFactory::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
 {
-	DataStorageCompat->RemoveCompatibleObject(InLevel);
+	if (DataStorageCompat)
+	{
+		DataStorageCompat->RemoveCompatibleObject(InLevel);
+	}
 }
