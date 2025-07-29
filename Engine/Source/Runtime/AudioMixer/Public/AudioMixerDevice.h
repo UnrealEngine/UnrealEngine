@@ -403,6 +403,12 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+		void RegisterSubmixEnvelopeFollowerCVars();
+		void UnregisterSubmixEnvelopeFollowerCVars();
+
+		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
+		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		TArray<USoundSubmix*> RequiredSubmixes;
@@ -482,7 +488,12 @@ namespace Audio
 		TMpscQueue<TFunction<void()>> GameThreadCommandQueue;
 
 		IAudioLinkFactory* AudioLinkFactory = nullptr;
-		
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
+		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		/** Whether or not we generate output audio to test multi-platform mixer. */
 		bool bDebugOutputEnabled;
 
