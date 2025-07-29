@@ -46,7 +46,7 @@ namespace VerseFN
         inline bool DetectInaccessibleTypeArguments(const uint32_t CurrentVersion)           { return CurrentVersion >= 3600; }
         inline bool EnforceTupleElementExprFallibility(const uint32_t CurrentVersion)        { return CurrentVersion >= 3600; }
         inline bool LocalQualifiers(const uint32_t CurrentVersion)                           { return CurrentVersion >= 3600; }
-        inline bool AllowRedirectorReflection(const uint32_t CurrentVersion)                 { return CurrentVersion >= 3600; }
+        inline bool AllowRedirectorReflection(const uint32_t CurrentVersion)                 { return CurrentVersion >= 3800; }
         inline bool EnforceCastableSubtype(const uint32_t CurrentVersion)                    { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocal(const uint32_t CurrentVersion)       { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocalized(const uint32_t CurrentVersion)   { return CurrentVersion >= 3700; }
