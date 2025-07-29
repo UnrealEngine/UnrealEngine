@@ -167,7 +167,12 @@ FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 						AllAsyncLoadIds.Add(AsyncLoadId);
 					}
 				}
-				FlushAsyncLoading(AllAsyncLoadIds);
+				
+				//Only flush if there are items in the array. An empty array will result in a complete flush which is not the intended result.
+				if(AllAsyncLoadIds.Num() > 0)
+				{
+					FlushAsyncLoading(AllAsyncLoadIds);
+				}
 
 				ULevel* Level = nullptr;
 				for (FWorldPartitionActorDescInstance* ActorDescInstance : SourceList)
