@@ -253,6 +253,14 @@ public:
 	UPROPERTY(Category="Character Movement: Walking", EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", UIMin="0"))
 	float GroundFriction;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/**
+	* An extra scaling factor on the impact physics force applied to pushing object when the component is doing substepping 
+	*/
+	float PhysicsForceSubsteppingFactor = 1.0f;
+#endif
+	
+
 	/** Saved location of object we are standing on, for UpdateBasedMovement() to determine if base moved in the last frame, and therefore pawn needs an update. */
 	FQuat OldBaseQuat;
 
