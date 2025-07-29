@@ -410,7 +410,7 @@ void URigVM::RefreshArgumentNameCaches()
 {
 	// make sure that the functions cannot change at the same time as
 	// the argument name caches are being updated.
-	FScopeLock ResolveFunctionsScopeLock(&ResolveFunctionsMutex);
+	UE::TScopeLock ResolveFunctionsScopeLock(ResolveFunctionsMutex);
 
 	int32 TotalNumFactories;
 	if(LocalizedRegistry.IsValid())
@@ -1096,10 +1096,10 @@ bool URigVM::ResolveFunctionsIfRequired()
 	// only create the function resolval lock if we are running
 	// on the global registry.
 #if WITH_EDITOR
-	TUniquePtr<FScopeLock> ResolveFunctionsScopeLock;
+	TUniquePtr<UE::TScopeLock<FTransactionallySafeCriticalSection>> ResolveFunctionsScopeLock;
 	if(!LocalizedRegistry.IsValid())
 	{
-		ResolveFunctionsScopeLock = MakeUnique<FScopeLock>(&ResolveFunctionsMutex);
+		ResolveFunctionsScopeLock = MakeUnique<UE::TScopeLock<FTransactionallySafeCriticalSection>>(ResolveFunctionsMutex);
 	}
 #endif
 	

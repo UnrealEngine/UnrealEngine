@@ -15,6 +15,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMByteCode.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMFunction.h"
@@ -1186,7 +1187,7 @@ protected:
 	RIGVM_API void StartProfiling(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
-	FCriticalSection ResolveFunctionsMutex;
+	FTransactionallySafeCriticalSection ResolveFunctionsMutex;
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;

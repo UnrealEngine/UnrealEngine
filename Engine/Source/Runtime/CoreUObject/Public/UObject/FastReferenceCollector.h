@@ -608,6 +608,13 @@ COREUOBJECT_API bool& CalledSuperARO();
 template<class DispatcherType>
 FORCEINLINE_DEBUGGABLE void CallARO(DispatcherType& Dispatcher, UObject* Instance, FMemberWord Word)
 {
+	if (Instance->HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	{
+		// Object was constructed in a transaction that was aborted.
+		// The object is in a pre-construction state and won't have any valid subreferences.
+		return;
+	}
+
 #if WITH_EDITORONLY_DATA
 	bool& bCalledSuperARO = CalledSuperARO();
 	TGuardValue<bool> CalledSuperAROScope(bCalledSuperARO, false);

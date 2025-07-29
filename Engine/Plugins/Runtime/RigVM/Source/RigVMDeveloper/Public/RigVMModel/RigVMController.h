@@ -22,6 +22,7 @@
 #include "RigVMCore/RigVMObjectArchive.h"
 #include "UObject/Interface.h"
 #include "Algo/Sort.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMController.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -1667,7 +1668,7 @@ private:
 	};
 
 	static UE_API TMap<FRigVMStructPinRedirectorKey, FString> PinPathCoreRedirectors;
-	FCriticalSection PinPathCoreRedirectorsLock;
+	FTransactionallySafeCriticalSection PinPathCoreRedirectorsLock;
 
 	FRigVMUnitNodeCreatedContext UnitNodeCreatedContext;
 

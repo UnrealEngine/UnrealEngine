@@ -18557,7 +18557,7 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 	}
 
 	FRigVMControllerCompileBracketScope CompileBracketScope(this);
-	FScopeLock Lock(&PinPathCoreRedirectorsLock);
+	UE::TScopeLock Lock(PinPathCoreRedirectorsLock);
 
 	FRepopulatePinsNodeData NodeData;
 	NodeData.Node = InNode;
@@ -18610,7 +18610,7 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 void URigVMController::OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPinData)
 {
 	FRigVMControllerCompileBracketScope CompileBracketScope(this);
-	FScopeLock Lock(&PinPathCoreRedirectorsLock);
+	UE::TScopeLock Lock(PinPathCoreRedirectorsLock);
 
 	for (const FRepopulatePinsNodeData& NodeData : NodesPinData)
 	{
@@ -18662,7 +18662,7 @@ void URigVMController::OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPi
 void URigVMController::RepopulatePins(const TArray<FRepopulatePinsNodeData>& NodesPinData)
 {
 	FRigVMControllerCompileBracketScope CompileBracketScope(this);
-	FScopeLock Lock(&PinPathCoreRedirectorsLock);
+	UE::TScopeLock Lock(PinPathCoreRedirectorsLock);
 
 	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 	for (const FRepopulatePinsNodeData& NodeData : NodesPinData)
@@ -18680,7 +18680,7 @@ void URigVMController::RepopulatePinsOnNode(URigVMNode* InNode, bool bFollowCore
 	}
 
 	FRigVMControllerCompileBracketScope CompileBracketScope(this);
-	FScopeLock Lock(&PinPathCoreRedirectorsLock);
+	UE::TScopeLock Lock(PinPathCoreRedirectorsLock);
 
 	TArray<FRepopulatePinsNodeData> NodesPinData;
 	GenerateRepopulatePinsNodeData(NodesPinData, InNode, bFollowCoreRedirectors, bSetupOrphanedPins, bRecreateLinks);
