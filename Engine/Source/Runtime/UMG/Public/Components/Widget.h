@@ -42,6 +42,7 @@ class UPanelSlot;
 class UPropertyBinding;
 class UUserWidget;
 struct FDynamicPropertyPath;
+struct FNavigationMethod;
 enum class ECheckBoxState : uint8;
 
 namespace UMWidget
@@ -748,6 +749,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Widget")
 	UMG_API void SetNavigationRuleCustomBoundary(EUINavigation Direction, FCustomWidgetNavigationDelegate InCustomDelegate);
+
+	/**
+	 *	Sets the widget navigation method for this widget hierarchy. This can only be called on widgets that are in a widget tree. 
+	 *	@param NavigationMethodStruct. Must be the StaticStruct of type FNavigationMethod
+	 */
+	UMG_API void SetNavigationMethod(const TInstancedStruct<FNavigationMethod>& NavigationMethod);
 
 	/** Gets the parent widget */
 	UFUNCTION(BlueprintCallable, Category="Widget")

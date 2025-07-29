@@ -884,6 +884,18 @@ void UWidget::SetAllNavigationRules(EUINavigationRule Rule, FName WidgetToFocus)
 	BuildNavigation();
 }
 
+void UWidget::SetNavigationMethod(const TInstancedStruct<FNavigationMethod>& NavigationMethod)
+{
+	if (Navigation == nullptr)
+	{
+		Navigation = NewObject<UWidgetNavigation>(this);
+	}
+
+	Navigation->NavigationMethod = NavigationMethod;
+	
+	BuildNavigation();
+}
+
 UPanelWidget* UWidget::GetParent() const
 {
 	if ( Slot )
