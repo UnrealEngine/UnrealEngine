@@ -14,7 +14,7 @@ public class DynamicMesh : ModuleRules
 			new string[] {
 				"Core",
 				"GeometryCore",
-				"GeometryAlgorithms"
+				"GeometryAlgorithms",
 			}
 		);
 
@@ -24,7 +24,8 @@ public class DynamicMesh : ModuleRules
 		// (which won't have UObject garbage collection).
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Eigen"
+				"Eigen",
+				"MeshConversion",
 			}
 		);
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
