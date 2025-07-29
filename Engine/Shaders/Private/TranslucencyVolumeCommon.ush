@@ -2,6 +2,11 @@
 
 #pragma once
 
+#define SharedAmbientInnerSampler View.SharedBilinearClampedSampler
+#define SharedAmbientOuterSampler View.SharedBilinearClampedSampler
+#define SharedDirectionalInnerSampler View.SharedBilinearClampedSampler
+#define SharedDirectionalOuterSampler View.SharedBilinearClampedSampler
+
 void ComputeVolumeUVs(float3 TranslatedWorldPosition, float3 LightingPositionOffset, out float3 InnerVolumeUVs, out float3 OuterVolumeUVs, out float FinalLerpFactor)
 {
 	// Apply an offset to the world position used for lighting, which breaks up artifacts from using a low res volume texture
@@ -19,8 +24,8 @@ void ComputeVolumeUVs(float3 TranslatedWorldPosition, float3 LightingPositionOff
 float4 GetAmbientLightingVectorFromTranslucentLightingVolume(float3 InnerVolumeUVs, float3 OuterVolumeUVs, float FinalLerpFactor)
 {
 	// Lookup the inner and outer cascade ambient lighting values
-	float4 InnerLighting = Texture3DSampleLevel(TranslucencyLightingVolumeAmbientInner, TranslucencyLightingVolumeSampler, InnerVolumeUVs, 0);
-	float4 OuterLighting = Texture3DSampleLevel(TranslucencyLightingVolumeAmbientOuter, TranslucencyLightingVolumeSampler, OuterVolumeUVs, 0);
+	float4 InnerLighting = Texture3DSampleLevel(TranslucencyLightingVolumeAmbientInner, SharedAmbientInnerSampler, InnerVolumeUVs, 0);
+	float4 OuterLighting = Texture3DSampleLevel(TranslucencyLightingVolumeAmbientOuter, SharedAmbientOuterSampler, OuterVolumeUVs, 0);
 
 	// Lerp between cascades
 	return lerp(OuterLighting, InnerLighting, FinalLerpFactor);
@@ -29,8 +34,8 @@ float4 GetAmbientLightingVectorFromTranslucentLightingVolume(float3 InnerVolumeU
 float3 GetDirectionalLightingVectorFromTranslucentLightingVolume(float3 InnerVolumeUVs, float3 OuterVolumeUVs, float FinalLerpFactor)
 {
 	// Fetch both the ambient and directional values for both cascades
-	float3 InnerVector1 = Texture3DSampleLevel(TranslucencyLightingVolumeDirectionalInner, TranslucencyLightingVolumeSampler, InnerVolumeUVs, 0).rgb;
-	float3 OuterVector1 = Texture3DSampleLevel(TranslucencyLightingVolumeDirectionalOuter, TranslucencyLightingVolumeSampler, OuterVolumeUVs, 0).rgb;
+	float3 InnerVector1 = Texture3DSampleLevel(TranslucencyLightingVolumeDirectionalInner, SharedDirectionalInnerSampler, InnerVolumeUVs, 0).rgb;
+	float3 OuterVector1 = Texture3DSampleLevel(TranslucencyLightingVolumeDirectionalOuter, SharedDirectionalOuterSampler, OuterVolumeUVs, 0).rgb;
 
 	// Lerp between cascades
 	return lerp(OuterVector1, InnerVector1, FinalLerpFactor);

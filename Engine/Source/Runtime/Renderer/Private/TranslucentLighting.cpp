@@ -218,14 +218,6 @@ static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebug(
 	ECVF_RenderThreadSafe
 );
 
-int32 GTranslucencyLightingVolumeDebugPointSampler = 0;
-static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebugPointSampler(
-	TEXT("r.TranslucencyLightingVolume.Debug.PointSampler"),
-	GTranslucencyLightingVolumeDebugPointSampler,
-	TEXT("Whether to point sample the translucency lighting volume."),
-	ECVF_RenderThreadSafe
-);
-
 int32 GTranslucencyLightingVolumeDebugFreezePosition = 0;
 static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebugFreezePosition(
 	TEXT("r.TranslucencyLightingVolume.Debug.FreezePosition"),
@@ -1268,10 +1260,6 @@ FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FR
 		Parameters.TranslucencyLightingVolumeDirectionalInner = SystemTextures.VolumetricBlack;
 		Parameters.TranslucencyLightingVolumeDirectionalOuter = SystemTextures.VolumetricBlack;
 	}
-
-	Parameters.TranslucencyLightingVolumeSampler = GTranslucencyLightingVolumeDebugPointSampler
-		? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
-		: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	Parameters.TranslucencyLightingRandomPositionOffsetRadius = GetTranslucencyLightingVolumePositionOffsetRadius();
 

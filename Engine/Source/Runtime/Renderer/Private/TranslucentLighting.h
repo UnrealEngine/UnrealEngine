@@ -52,7 +52,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyLightingVolumeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientOuter)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalInner)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalOuter)
-	SHADER_PARAMETER_SAMPLER(SamplerState, TranslucencyLightingVolumeSampler)
 	SHADER_PARAMETER(float, TranslucencyLightingRandomPositionOffsetRadius)
 END_SHADER_PARAMETER_STRUCT()
 
