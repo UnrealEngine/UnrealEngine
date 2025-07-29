@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialIREmitter.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
@@ -1266,6 +1267,21 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const FMaterialAgg
 	}
 }
 
+static FValueRef MapMaterialAggregateDefaultValues(FEmitter& Emitter, UMaterial* Material, const UMaterialAggregate* InAggregate, const int32& Index)
+{
+	ensure(Index >= 0 && Index < InAggregate->Attributes.Num());
+	if (Material && InAggregate == UMaterialAggregate::GetMaterialAttributes())
+	{
+		switch (UMaterialAggregate::AttributeIndexToMaterialProperty(Index))
+		{
+		case MP_ShadingModel: return Emitter.ConstantInt(Material->GetShadingModels().GetFirstShadingModel());
+		default: break;
+		}
+	}
+
+	return EmitAttributeDefaultValue(Emitter, InAggregate->Attributes[Index]);
+}
+
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
 	// Check that the specified prototype (if any) aggregate matches the one provided.
@@ -1300,7 +1316,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		else
 		{
 			// ...otherwise construct the default value as indicated in the attribute.
-			Components[i] = EmitAttributeDefaultValue(*this, InAggregate->Attributes[i]);
+			Components[i] = MapMaterialAggregateDefaultValues(*this, Material, InAggregate, i);
 		}
 	}
 
@@ -1348,7 +1364,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		else
 		{
 			// ...otherwise construct the default value.
-			Components[i] = EmitAttributeDefaultValue(*this, InAggregate->Attributes[i]);
+			Components[i] = MapMaterialAggregateDefaultValues(*this, Material, InAggregate, i);
 		}
 	}
 

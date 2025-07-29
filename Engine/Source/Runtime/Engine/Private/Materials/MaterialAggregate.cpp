@@ -189,6 +189,14 @@ struct FMaterialAttributePropertyIndexMap
 		PushAttribute(MP_CustomData1);
 		PushAttribute(MP_AmbientOcclusion);
 		PushAttribute(MP_Refraction);
+		PushAttribute(MP_CustomizedUVs0);
+		PushAttribute(MP_CustomizedUVs1);
+		PushAttribute(MP_CustomizedUVs2);
+		PushAttribute(MP_CustomizedUVs3);
+		PushAttribute(MP_CustomizedUVs4);
+		PushAttribute(MP_CustomizedUVs5);
+		PushAttribute(MP_CustomizedUVs6);
+		PushAttribute(MP_CustomizedUVs7);
 		PushAttribute(MP_PixelDepthOffset);
 		PushAttribute(MP_ShadingModel);
 		PushAttribute(MP_Displacement);

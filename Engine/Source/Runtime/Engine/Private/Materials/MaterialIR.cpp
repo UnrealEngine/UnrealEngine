@@ -26,7 +26,7 @@ const TCHAR* LexToString(EStage Stage)
 
 bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage)
 {	
-	if (FMaterialAttributeDefinitionMap::GetShaderFrequency(Property) == EShaderFrequency::SF_Vertex)
+	if (Property == MP_WorldPositionOffset)
 	{
 		return Stage == Stage_Vertex;
 	}
