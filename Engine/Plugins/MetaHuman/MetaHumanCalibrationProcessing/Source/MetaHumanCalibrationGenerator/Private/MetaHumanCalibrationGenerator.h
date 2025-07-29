@@ -34,6 +34,8 @@ public:
 
 	FMetaHumanCalibrationPatternDetector* GetPatternDetector();
 
+	bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
+
 private:
 
 	TStrongObjectPtr<const UMetaHumanCalibrationGeneratorConfig> Config;

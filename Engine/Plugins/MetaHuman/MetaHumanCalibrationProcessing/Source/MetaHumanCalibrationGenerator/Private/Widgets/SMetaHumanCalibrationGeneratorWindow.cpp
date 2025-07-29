@@ -299,7 +299,14 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterCommandHandlers()
 void SMetaHumanCalibrationGeneratorWindow::SetConfig(UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
 	Config.Reset(InConfig);
-	CalibrationGenerator->Init(Config.Get());
+	if (CaptureData)
+	{
+		CalibrationGenerator->Reset(Config.Get(), CaptureData.Get());
+	}
+	else
+	{
+		CalibrationGenerator->Init(Config.Get());
+	}
 
 	TArray<UObject*> DetailsViewObjects = { Config.Get(), Options.Get() };
 	DetailsView->SetObjects(DetailsViewObjects, true);
@@ -377,7 +384,7 @@ void SMetaHumanCalibrationGeneratorWindow::OnDetailsPropertyChanged(const FPrope
 		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardPatternHeight) ||
 		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardSquareSize))
 	{
-		CalibrationGenerator->Init(Config.Get());
+		CalibrationGenerator->Reset(Config.Get(), CaptureData.Get());
 	}
 }
 

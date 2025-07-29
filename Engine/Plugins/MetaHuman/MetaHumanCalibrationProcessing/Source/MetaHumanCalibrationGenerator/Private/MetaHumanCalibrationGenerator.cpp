@@ -406,4 +406,21 @@ FMetaHumanCalibrationPatternDetector* UMetaHumanCalibrationGenerator::GetPattern
 	return PatternDetector.Get();
 }
 
+bool UMetaHumanCalibrationGenerator::Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData)
+{
+	StereoCalibrator = MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
+	PatternDetector.Reset(new FMetaHumanCalibrationPatternDetector(StereoCalibrator));
+
+	bool bSuccess = Init(InConfig);
+
+	if (!bSuccess)
+	{
+		return false;
+	}
+
+	bSuccess = ConfigureCameras(InCaptureData);
+
+	return bSuccess;
+}
+
 #undef LOCTEXT_NAMESPACE
