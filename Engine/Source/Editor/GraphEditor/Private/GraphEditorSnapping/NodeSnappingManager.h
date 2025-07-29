@@ -5,6 +5,12 @@
 #include "SGraphPin.h"
 #include "SGraphNode.h"
 
+struct FArrangedGraphNode
+{
+	FGeometry Geometry;
+	TSharedPtr<SGraphNode> Widget;
+};
+
 struct FNodeSnappingManager
 {
 	FNodeSnappingManager(TWeakPtr<SGraphPanel> InOwningPanel);
@@ -14,6 +20,7 @@ struct FNodeSnappingManager
 	void UpdateDrag(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	void HandleGraphChanged();
 	void ForEachNode(TFunctionRef<void(const TSharedRef<SNodePanel::SNode>&)> Ftor) const;
+	FArrangedGraphNode GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	static bool IsNodeSnappingEnabled();
 private:
@@ -40,7 +47,7 @@ private:
 	static TArray<TSharedRef<SGraphNode>> GetControlFlowInputNodes(TSharedRef<SGraphNode> ForNode);
 	static TArray<TSharedRef<SGraphNode>> GetControlFlowOutputNodes(TSharedRef<SGraphNode> ForNode);
 	
-	TSharedPtr<SGraphNode> FindNodeForMouseInteraction( const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, FVector2f& OutPositionInNode ) const;
+	FArrangedGraphNode FindNodeForMouseInteraction( const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, FVector2f& OutPositionInNode ) const;
 	TSharedPtr<SGraphNode> FindNodeForSnap(TSharedPtr<SGraphNode> NodeBeingMoved);
 	TSharedPtr<SGraphPin> FindBestControlFlowForSnap(TSharedPtr<SGraphNode> NodeBeingMoved, UEdGraphPin* Pin);
 	TSharedPtr<SGraphPin> GetPreferredControlFlowSnapTarget(TSharedPtr<SGraphPin> A, TSharedPtr<SGraphPin> B) const;

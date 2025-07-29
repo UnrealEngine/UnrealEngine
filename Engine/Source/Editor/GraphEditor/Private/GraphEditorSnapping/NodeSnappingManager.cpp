@@ -222,7 +222,7 @@ bool FNodeSnappingManager::BeginDragWithSnap(const FGeometry& MyGeometry, const 
 
 	int32 NodeUnderMouseIndex = INDEX_NONE;
 	FVector2f MousePositionInNode = FVector2f::ZeroVector;
-	TSharedPtr<SGraphNode> NodeStartingDrag = FindNodeForMouseInteraction(MyGeometry, PointerEvent, MousePositionInNode);
+	TSharedPtr<SGraphNode> NodeStartingDrag = FindNodeForMouseInteraction(MyGeometry, PointerEvent, MousePositionInNode).Widget;
 		
 	if( !NodeStartingDrag || !NodeStartingDrag->CanBeSelected(MousePositionInNode) )
 	{
@@ -473,6 +473,12 @@ void FNodeSnappingManager::ForEachNode(TFunctionRef<void(const TSharedRef<SNodeP
 		TSharedRef<SGraphNode> AsSgraphNode = StaticCastSharedRef<SGraphNode>(OwningPanelPinned->Children[ChildIndex]);
 		AsSgraphNode->ForEachNodeIncludingChildren(SGraphNodeAdapter);
 	}
+}
+
+FArrangedGraphNode FNodeSnappingManager::GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	FVector2f Discard;
+	return FindNodeForMouseInteraction(MyGeometry, MouseEvent, Discard);
 }
 
 bool FNodeSnappingManager::IsNodeSnappingEnabled()
@@ -791,13 +797,12 @@ void FNodeSnappingManager::UpdateSnapsFromModel(TSharedRef<SGraphNode> OnNode)
 	}
 }
 
-
-TSharedPtr<SGraphNode> FNodeSnappingManager::FindNodeForMouseInteraction( const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, FVector2f& OutPositionInNode ) const
+FArrangedGraphNode FNodeSnappingManager::FindNodeForMouseInteraction( const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, FVector2f& OutPositionInNode ) const
 {
 	TSharedPtr<SGraphPanel> OwningPanelPinned = OwningPanel.Pin();
 	if(!OwningPanelPinned)
 	{
-		return nullptr;
+		return FArrangedGraphNode();
 	}
 	FVector2f ArrangedSpacePosition = PointerEvent.GetScreenSpacePosition();
 	FArrangedChildren ArrangedChildren(EVisibility::Visible);
@@ -831,11 +836,11 @@ TSharedPtr<SGraphNode> FNodeSnappingManager::FindNodeForMouseInteraction( const 
 				}
 			}
 
-			return NodeWidgetUnderMouse;
+			return {Candidate.Geometry, NodeWidgetUnderMouse};
 		}
 	}
 
-	return nullptr;
+	return FArrangedGraphNode();
 }
 
 TSharedPtr<SGraphNode> FNodeSnappingManager::FindNodeForSnap(TSharedPtr<SGraphNode> NodeBeingMoved)

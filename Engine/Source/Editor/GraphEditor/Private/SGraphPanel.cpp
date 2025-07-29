@@ -1446,27 +1446,35 @@ bool SGraphPanel::PassesAssetReferenceFilter(const TArray<FAssetData>& Reference
 
 TSharedPtr<SGraphNode> SGraphPanel::GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	TSharedPtr<SGraphNode> GraphNode;
 	FArrangedChildren ArrangedNodes(EVisibility::Visible);
 	this->ArrangeChildrenForContextMenuSummon(MyGeometry, ArrangedNodes);
+	FArrangedGraphNode ArrangedWidget = {};
 	const int32 HoveredNodeIndex = SWidget::FindChildUnderMouse(ArrangedNodes, MouseEvent);
 	if (HoveredNodeIndex != INDEX_NONE)
 	{
 		const FArrangedWidget& HoveredNode = ArrangedNodes[HoveredNodeIndex];
-		GraphNode = StaticCastSharedRef<SGraphNode>(HoveredNode.Widget);
-		TSharedPtr<SGraphNode> GraphSubNode = GraphNode->GetNodeUnderMouse(HoveredNode.Geometry, MouseEvent);
-		GraphNode = GraphSubNode.IsValid() ? GraphSubNode.ToSharedRef() : GraphNode;
-
+		ArrangedWidget.Geometry = HoveredNode.Geometry;
+		ArrangedWidget.Widget = StaticCastSharedRef<SGraphNode>(HoveredNode.Widget);
+	}
+	else if (FNodeSnappingManager* SnapManager = GetSnappingManager())
+	{
+		ArrangedWidget = SnapManager->GetGraphNodeUnderMouse(MyGeometry, MouseEvent);
+	}
+	
+	if (ArrangedWidget.Widget)
+	{
 		// Selection should switch to this code if it isn't already selected.
 		// When multiple nodes are selected, we do nothing, provided that the
 		// node for which the context menu is being created is in the selection set.
-		if (!SelectionManager.IsNodeSelected(GraphNode->GetObjectBeingDisplayed()))
+		TSharedPtr<SGraphNode> GraphSubNode = ArrangedWidget.Widget->GetNodeUnderMouse(ArrangedWidget.Geometry, MouseEvent);
+		ArrangedWidget.Widget = GraphSubNode.IsValid() ? GraphSubNode.ToSharedRef() : ArrangedWidget.Widget;
+		if (!SelectionManager.IsNodeSelected(ArrangedWidget.Widget->GetObjectBeingDisplayed()))
 		{
-			SelectionManager.SelectSingleNode(GraphNode->GetObjectBeingDisplayed());
+			SelectionManager.SelectSingleNode(ArrangedWidget.Widget->GetObjectBeingDisplayed());
 		}
 	}
 
-	return GraphNode;
+	return ArrangedWidget.Widget;
 }
 
 UEdGraphPin* SGraphPanel::GetPinUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<SGraphNode> GraphNode) const
