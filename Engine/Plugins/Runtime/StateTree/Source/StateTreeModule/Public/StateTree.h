@@ -13,6 +13,7 @@
 
 #define UE_API STATETREEMODULE_API
 
+class UStateTreeExtension;
 class UUserDefinedStruct;
 
 template<bool>
@@ -233,6 +234,23 @@ public:
 		return PropertyBindings;
 	}
 
+	/** @return View of all extensions. */
+	TConstArrayView<UStateTreeExtension*> GetExtensions() const
+	{
+		return Extensions;
+	}
+
+	/** Find the first extension of the requested type. */
+	template<typename ExtensionType>
+	const ExtensionType* GetExtension() const
+	{
+		return CastChecked<const ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	/** Find the first extension of the requested type. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
+	UE_API const UStateTreeExtension* K2_GetExtension(TSubclassOf<UStateTreeExtension> ExtensionType) const;
+
 	/** @return True if there is any global tasks need ticking. */
 	bool DoesRequestTickGlobalTasks(bool bHasEvents) const
 	{
@@ -384,6 +402,10 @@ private:
 
 	UPROPERTY()
 	FStateTreePropertyBindings PropertyBindings;
+
+	/** The asset extensions. A place to add extra information for plugins. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStateTreeExtension>> Extensions;
 
 	/** Mapping of state guid for the Editor and state handles, created at compilation. */
 	UPROPERTY()

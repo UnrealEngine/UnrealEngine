@@ -16,10 +16,31 @@ struct FStateTreeStateHandle;
 class UStateTree;
 class UStateTreeState;
 class UStateTreeEditorData;
+class UStateTreeExtension;
 class UStateTreeSchema;
 struct FStateTreeEditorNode;
 struct FStateTreeStateLink;
 struct FStateTreeNodeBase;
+
+namespace UE::StateTree::Compiler
+{
+	// Compiler steps: PrePublic, PostPublic, PreInternal, PostInternal
+
+	/**
+	 * Compiler context for when the state tree fully compiled and succeeded.
+	 * This is the last compilation step.
+	 */
+	struct FPostInternalContext
+	{
+		virtual ~FPostInternalContext() = default;
+
+		virtual TNotNull<const UStateTree*> GetStateTree() const = 0;
+		virtual TNotNull<const UStateTreeEditorData*> GetEditorData() const = 0;
+		virtual FStateTreeCompilerLog& GetLog() const = 0;
+
+		virtual UStateTreeExtension* AddExtension(TNotNull<TSubclassOf<UStateTreeExtension>> ExtensionType) const = 0;
+	};
+}
 
 /**
  * Helper class to convert StateTree editor representation into a compact data.
@@ -37,37 +58,37 @@ public:
 	UE_API bool Compile(UStateTree& InStateTree);
 	
 private:
-
 	/** Resolves the state a transition points to, and the optional fallback for failing to enter the state. SourceState is nullptr for global tasks. */
-	UE_API bool ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const;
-	UE_API FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
-	UE_API UStateTreeState* GetState(const FGuid& StateID) const;
+	bool ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const;
 
-	UE_API bool CreateParameters();
-	UE_API bool CreateStates();
-	UE_API bool CreateStateRecursive(UStateTreeState& State, const FStateTreeStateHandle Parent);
-	UE_API bool CreateEvaluators();
-	UE_API bool CreateGlobalTasks();
-	UE_API bool CreateStateTasksAndParameters();
-	UE_API bool CreateStateTransitions();
-	UE_API bool CreateStateConsiderations();
-	
-	UE_API bool CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances);
-	UE_API bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex);
+	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
+	UStateTreeState* GetState(const FGuid& StateID) const;
 
-	UE_API bool CreatePropertyFunctionsForStruct(FGuid StructID);
-	UE_API bool CreatePropertyFunction(const FStateTreeEditorNode& FuncEditorNode);
+	bool CreateParameters();
+	bool CreateStates();
+	bool CreateStateRecursive(UStateTreeState& State, const FStateTreeStateHandle Parent);
+	bool CreateEvaluators();
+	bool CreateGlobalTasks();
+	bool CreateStateTasksAndParameters();
+	bool CreateStateTransitions();
+	bool CreateStateConsiderations();
 	
-	UE_API bool CreateConditions(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Conditions);
-	UE_API bool CreateCondition(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& CondNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
-	UE_API bool CreateConsiderations(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Considerations);
-	UE_API bool CreateConsideration(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& ConsiderationNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
+	bool CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances);
+	bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex);
+
+	bool CreatePropertyFunctionsForStruct(FGuid StructID);
+	bool CreatePropertyFunction(const FStateTreeEditorNode& FuncEditorNode);
+	
+	bool CreateConditions(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Conditions);
+	bool CreateCondition(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& CondNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
+	bool CreateConsiderations(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Considerations);
+	bool CreateConsideration(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& ConsiderationNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
 
 	template<class T = FStateTreeNodeBase>
 	T* CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& StructDesc);
 
-	UE_API bool CreateTask(UStateTreeState* State, const FStateTreeEditorNode& TaskNode, const FStateTreeDataHandle TaskDataHandle);
-	UE_API bool CreateEvaluator(const FStateTreeEditorNode& EvalNode, const FStateTreeDataHandle EvalDataHandle);
+	bool CreateTask(UStateTreeState* State, const FStateTreeEditorNode& TaskNode, const FStateTreeDataHandle TaskDataHandle);
+	bool CreateEvaluator(const FStateTreeEditorNode& EvalNode, const FStateTreeDataHandle EvalDataHandle);
 
 	struct FValidatedPathBindings
 	{
@@ -77,14 +98,17 @@ private:
 		TArray<FStateTreePropertyPathBinding> ReferenceBindings;
 	};
 
-	UE_API bool GetAndValidateBindings(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& OutValidatedBindings) const;
-	UE_API bool IsPropertyOfTypeOrChild(UScriptStruct& Type, const FStateTreeBindableStructDesc& Struct, FPropertyBindingPath Path) const;
-	UE_API bool ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, FPropertyBindingPath SourcePath,
-							const FStateTreeBindableStructDesc& TargetStruct, FPropertyBindingPath TargetPath) const;
-	UE_API bool CompileAndValidateNode(const UStateTreeState* SourceState, const FStateTreeBindableStructDesc& NodeDesc, FStructView NodeView, const FStateTreeDataView InstanceData);
+	bool GetAndValidateBindings(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& OutValidatedBindings) const;
+	bool IsPropertyOfTypeOrChild(UScriptStruct& Type, const FStateTreeBindableStructDesc& Struct, FPropertyBindingPath Path) const;
+	bool ValidateStructRef(const FStateTreeBindableStructDesc& SourceStruct, FPropertyBindingPath SourcePath,
+					const FStateTreeBindableStructDesc& TargetStruct, FPropertyBindingPath TargetPath) const;
+	bool CompileAndValidateNode(const UStateTreeState* SourceState, const FStateTreeBindableStructDesc& NodeDesc, FStructView NodeView, const FStateTreeDataView InstanceData);
 
-	UE_API void InstantiateStructSubobjects(FStructView Struct);
-	
+	void InstantiateStructSubobjects(FStructView Struct);
+
+	bool NotifyInternalPost();
+
+private:
 	FStateTreeCompilerLog& Log;
 	UStateTree* StateTree = nullptr;
 	UStateTreeEditorData* EditorData = nullptr;

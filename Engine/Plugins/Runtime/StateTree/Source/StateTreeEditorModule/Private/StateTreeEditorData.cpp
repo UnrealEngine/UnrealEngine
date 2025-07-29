@@ -5,6 +5,7 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeNodeClassCache.h"
@@ -161,6 +162,14 @@ void UStateTreeEditorData::PostLoad()
 	if (Schema)
 	{
 		Schema->ConditionalPostLoad();
+	}
+
+	for (UStateTreeEditorDataExtension* Extension : Extensions)
+	{
+		if (Extension)
+		{
+			Extension->ConditionalPostLoad();
+		}
 	}
 
 	VisitHierarchy([](UStateTreeState& State, UStateTreeState* ParentState) mutable 
@@ -420,6 +429,18 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 			}
 		}
 	}
+}
+
+UStateTreeEditorDataExtension* UStateTreeEditorData::K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> InExtensionType)
+{
+	for (UStateTreeEditorDataExtension* Extension : Extensions)
+	{
+		if (Extension && Extension->IsA(InExtensionType))
+		{
+			return Extension;
+		}
+	}
+	return nullptr;
 }
 
 FStateTreeBindableStructDesc UStateTreeEditorData::FindContextData(const UStruct* ObjectType, const FString ObjectNameHint) const

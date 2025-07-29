@@ -12,6 +12,7 @@
 
 struct FStateTreeBindableStructDesc;
 
+class UStateTreeEditorDataExtension;
 class UStateTreeSchema;
 
 namespace UE::StateTree::Editor
@@ -195,6 +196,17 @@ public:
 		GetAccessibleStructsInExecutionPath(Path, TargetStructID, OutStructDescs);
 	}
 
+	/** Find the first extension of the requested type. */
+	template<typename ExtensionType>
+	ExtensionType* GetExtension()
+	{
+		return CastChecked<ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	/** Find the first extension of the requested type. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
+	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
+
 	UE_API void ReparentStates();
 	
 	// StateTree Builder API
@@ -341,9 +353,13 @@ private:
 #endif
 
 public:
-	/** Schema describing which inputs, evaluators, and tasks a StateTree can contain */	
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = Common, NoClear)
+	/** Schema describing which inputs, evaluators, and tasks a StateTree can contain. */
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Common", NoClear)
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
+
+	/** The editor data extensions. A place to add extra information for plugins. */
+	UPROPERTY(EditDefaultsOnly, Category = "Extension", NoClear)
+	TArray<TObjectPtr<UStateTreeEditorDataExtension>> Extensions;
 
 	/** Public parameters that could be used for bindings within the Tree. */
 	UE_DEPRECATED(5.6, "Public access to RootParameters is deprecated. Use GetRootParametersPropertyBag")

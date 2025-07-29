@@ -5,6 +5,8 @@
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorDataExtension.h"
+#include "StateTreeExtension.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeTaskBase.h"
@@ -472,6 +474,12 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	for (const TPair<FGuid, int32>& ToTransition: IDToTransition)
 	{
 		StateTree->IDToTransitionMappings.Emplace(ToTransition.Key, FStateTreeIndex16(ToTransition.Value));
+	}
+
+	if (!NotifyInternalPost())
+	{
+		StateTree->ResetCompiled();
+		return false;
 	}
 
 	UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(*StateTree, *EditorData, Log);
@@ -2649,4 +2657,61 @@ void FStateTreeCompiler::InstantiateStructSubobjects(FStructView Struct)
 			}
 		}
 	}
+}
+
+bool FStateTreeCompiler::NotifyInternalPost()
+{
+	struct FPostInternalContextImpl : UE::StateTree::Compiler::FPostInternalContext
+	{
+		virtual TNotNull<const UStateTree*> GetStateTree() const override
+		{
+			return StateTree;
+		}
+		virtual TNotNull<const UStateTreeEditorData*> GetEditorData() const override
+		{
+			return EditorData;
+		}
+
+		virtual FStateTreeCompilerLog& GetLog() const override
+		{
+			return Log;
+		}
+
+		virtual UStateTreeExtension* AddExtension(TNotNull<TSubclassOf<UStateTreeExtension>> ExtensionType) const override
+		{
+			UClass* ExtensionClass = static_cast<TSubclassOf<UStateTreeExtension>>(ExtensionType).Get();
+			UStateTreeExtension* Result = NewObject<UStateTreeExtension>(StateTree.Get(), ExtensionClass);
+			StateTree->Extensions.Add(Result);
+			return Result;
+		}
+
+		FPostInternalContextImpl(TNotNull<UStateTree*> InStateTree, TNotNull<UStateTreeEditorData*> InEditorData, FStateTreeCompilerLog& InLog)
+			: StateTree(InStateTree)
+			, EditorData(InEditorData)
+			, Log(InLog)
+		{ }
+
+		TObjectPtr<UStateTree> StateTree = nullptr;
+		TObjectPtr<UStateTreeEditorData> EditorData = nullptr;
+		FStateTreeCompilerLog& Log;
+	};
+
+	if (EditorData->Extensions.Num())
+	{
+		FPostInternalContextImpl Context = FPostInternalContextImpl(StateTree, EditorData, Log);
+
+		for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+		{
+			if (Extension)
+			{
+				if (!Extension->HandlePostInternalCompile(Context))
+				{
+					Log.Reportf(EMessageSeverity::Error, TEXT("An extension failed compilation. See log for more info."));
+					return false;
+				}
+			}
+		}
+	}
+
+	return true;
 }

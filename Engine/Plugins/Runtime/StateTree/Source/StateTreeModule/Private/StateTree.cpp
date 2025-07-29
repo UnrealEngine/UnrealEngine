@@ -7,6 +7,7 @@
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
+#include "StateTreeExtension.h"
 #include "StateTreeModuleImpl.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/ScopeRWLock.h"
@@ -100,6 +101,21 @@ FGuid UStateTree::GetTransitionIdFromIndex(const FStateTreeIndex16 Index) const
 {
 	const FStateTreeTransitionIdToIndex* Entry = IDToTransitionMappings.FindByPredicate([Index](const FStateTreeTransitionIdToIndex& Entry){ return Entry.Index == Index; });
 	return Entry != nullptr ? Entry->Id : FGuid();
+}
+
+const UStateTreeExtension* UStateTree::K2_GetExtension(TSubclassOf<UStateTreeExtension> InExtensionType) const
+{
+	for (const UStateTreeExtension* Extension : Extensions)
+	{
+		if (ensureMsgf(Extension, TEXT("The extension is invalid. Make sure it's not created in an editor only module.")))
+		{
+			if (Extension->IsA(InExtensionType))
+			{
+				return Extension;
+			}
+		}
+	}
+	return nullptr;
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
@@ -230,6 +246,7 @@ void UStateTree::ResetCompiled()
 	SharedInstanceData.Reset();
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
+	Extensions.Reset();
 	Parameters.Reset();
 	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 	IDToStateMappings.Reset();
@@ -393,6 +410,19 @@ void UStateTree::PostLoad()
 		return;
 	}
 #endif
+
+	if (Schema)
+	{
+		Schema->ConditionalPostLoad();
+	}
+
+	for (UStateTreeExtension* Extension : Extensions)
+	{
+		if (Extension)
+		{
+			Extension->ConditionalPostLoad();
+		}
+	}
 
 	if (!Link())
 	{
@@ -597,6 +627,7 @@ bool UStateTree::Link()
 			}
 		}
 
+		// Schema
 		if (Schema)
 		{
 			const bool bSchemaLinkSucceeded = Schema->Link(Linker);
@@ -604,6 +635,23 @@ bool UStateTree::Link()
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s: schema failed to resolve its references."), *GetPathName());
 				return false;
+			}
+		}
+
+		// Extensions
+		if (Extensions.Num())
+		{
+			for (UStateTreeExtension* Extension : Extensions)
+			{
+				if (Extension)
+				{
+					const bool bLinkSucceeded = Extension->Link(Linker);
+					if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
+					{
+						UE_LOG(LogStateTree, Error, TEXT("%s: extension failed to resolve its references."), *GetPathName());
+						return false;
+					}
+				}
 			}
 		}
 
@@ -1005,6 +1053,7 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 	const int32 EvalMemUsageIndex = MemoryUsages.Emplace(TEXT("Evaluators"));
 	const int32 GlobalTaskMemUsageIndex = MemoryUsages.Emplace(TEXT("GlobalTask"));
 	const int32 SharedMemUsageIndex = MemoryUsages.Emplace(TEXT("Shared Data"));
+	const int32 ExtensionMemUsageIndex = MemoryUsages.Emplace(TEXT("Extensions"));
 
 	auto GetRootStateHandle = [this](const FStateTreeStateHandle InState) -> FStateTreeStateHandle
 	{
@@ -1190,6 +1239,17 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 	SharedMemUsage.NodeCount = SharedInstanceData.Num();
 	SharedMemUsage.EstimatedMemoryUsage = SharedInstanceData.GetEstimatedMemoryUsage();
 
+	// Extensions
+	FStateTreeMemoryUsage& ExtensionMemUsage = MemoryUsages[ExtensionMemUsageIndex];
+	for (UStateTreeExtension* Extension : Extensions)
+	{
+		if (Extension)
+		{
+			ExtensionMemUsage.AddUsage(Extension);
+			++ExtensionMemUsage.NodeCount;
+		}
+	}
+
 	return MemoryUsages;
 }
 
@@ -1264,6 +1324,15 @@ FString UStateTree::DebugInternalLayoutAsString() const
 			}
 			DebugString << TEXT('\n');
 		};
+
+	if (Schema)
+	{
+		DebugString.Appendf(TEXT("Schema: %s\n"), *WriteToString<128>(Schema->GetFName()));
+	}
+	else
+	{
+		DebugString.Append(TEXT("Schema: [None]\n"));
+	}
 
 	// Tree items (e.g. tasks, evaluators, conditions)
 	DebugString.Appendf(TEXT("\nNodes(%d)\n"), Nodes.Num());
@@ -1420,8 +1489,14 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	}
 
 	// Tasks
-	DebugString.Appendf(TEXT("\nTasks\n  [ (Idx) | %-30s | %-30s | %8s | %14s ]\n"),
-		TEXT("State"), TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
+	int32 NumberOfTasks = GlobalTasksNum;
+	for (const FCompactStateTreeState& State : States)
+	{
+		NumberOfTasks += State.TasksNum;
+	}
+
+	DebugString.Appendf(TEXT("\nTasks(%d)\n  [ (Idx) | %-30s | %-30s | %8s | %14s ]\n"),
+		NumberOfTasks, TEXT("State"), TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
 	for (const FCompactStateTreeState& State : States)
 	{
 		if (State.TasksNum)
@@ -1463,6 +1538,23 @@ FString UStateTree::DebugInternalLayoutAsString() const
 					*UEnum::GetDisplayValueAsText(Cond->Operand).ToString(),
 					*UEnum::GetDisplayValueAsText(Cond->EvaluationMode).ToString(),
 					*Cond->InstanceDataHandle.Describe());
+			}
+		}
+	}
+
+	// Extensions
+	DebugString.Appendf(TEXT("\nExtensions(%d)\n"), Extensions.Num());
+	for (int32 Index = 0; Index < Extensions.Num(); ++Index)
+	{
+		if (const UStateTreeExtension* Extension = Extensions[Index])
+		{
+			if (Extension)
+			{
+				DebugString.Appendf(TEXT("  %s\n"), *WriteToString<128>(Extension->GetFName()));
+			}
+			else
+			{
+				DebugString.Append(TEXT("  [None]\n"));
 			}
 		}
 	}
