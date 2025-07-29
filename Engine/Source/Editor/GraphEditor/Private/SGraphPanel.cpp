@@ -2259,6 +2259,11 @@ void SGraphPanel::AddNode(UEdGraphNode* Node, AddNodeBehavior Behavior)
 
 void SGraphPanel::RemoveNode(const UEdGraphNode* Node)
 {
+	if(NodeSnappingManager)
+	{
+		NodeSnappingManager->RemoveNode(Node);
+	}
+
 	for (int32 Iter = 0; Iter != Children.Num(); ++Iter)
 	{
 		TSharedRef<SGraphNode> Child = GetChild(Iter);

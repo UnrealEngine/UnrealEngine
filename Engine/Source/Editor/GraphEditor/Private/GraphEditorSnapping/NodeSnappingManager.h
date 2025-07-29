@@ -14,6 +14,8 @@ struct FArrangedGraphNode
 struct FNodeSnappingManager
 {
 	FNodeSnappingManager(TWeakPtr<SGraphPanel> InOwningPanel);
+
+	void RemoveNode(const UEdGraphNode* Node);
 	bool IsDragging() const;
 	bool BeginDragWithSnap(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent);
 	bool FinalizeNodeMovements();

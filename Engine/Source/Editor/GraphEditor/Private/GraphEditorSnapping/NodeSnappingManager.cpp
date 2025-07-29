@@ -207,6 +207,18 @@ FNodeSnappingManager::FNodeSnappingManager(TWeakPtr<SGraphPanel> InOwningPanel)
 	check(InOwningPanel.Pin());
 }
 
+void FNodeSnappingManager::RemoveNode(const UEdGraphNode* Node)
+{
+	TSharedRef<SGraphPanel> OwningPanelPinned = OwningPanel.Pin().ToSharedRef();
+	TSharedPtr<SGraphNode> GraphWidget = GetSGraphNode(OwningPanelPinned, Node);
+	if(!GraphWidget)
+	{
+		return;
+	}
+
+	ClearAllSnaps(GraphWidget.ToSharedRef());
+}
+
 bool FNodeSnappingManager::IsDragging() const
 {
 	return bIsActivelyDragging;
