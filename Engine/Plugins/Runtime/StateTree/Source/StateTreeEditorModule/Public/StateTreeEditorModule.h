@@ -12,6 +12,7 @@
 
 class UStateTree;
 class UStateTreeEditorData;
+class UStateTreeEditorSchema;
 class UStateTreeSchema;
 class UUserDefinedStruct;
 class IStateTreeEditor;
@@ -64,17 +65,26 @@ public:
 	/** Get the editor data type for a specific schema. */
 	UE_API TNonNullSubclassOf<UStateTreeEditorData> GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
 
+	/** Register the editor schema type for a specific schema. */
+	void RegisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorSchema> EditorSchema);
+	/** Unregister the editor schema type for a specific schema. */
+	void UnregisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
+	/** Get the editor data type for a specific schema. */
+	TNonNullSubclassOf<UStateTreeEditorSchema> GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
+
 protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FStateTreeNodeClassCache> NodeClassCache;
 
-	struct FEditorDataType
+	struct FEditorTypes
 	{
 		TWeakObjectPtr<const UClass> Schema;
 		TWeakObjectPtr<const UClass> EditorData;
+		TWeakObjectPtr<const UClass> EditorSchema;
+		bool HasData() const;
 	};
-	TArray<FEditorDataType> EditorDataTypes;
+	TArray<FEditorTypes> EditorTypes;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerPlaybackExtension> RewindDebuggerPlaybackExtension;

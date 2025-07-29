@@ -33,6 +33,7 @@
 #include "StateTreeEditor.h"
 #include "StateTreeEditorCommands.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
@@ -186,39 +187,144 @@ TSharedPtr<FStateTreeNodeClassCache> FStateTreeEditorModule::GetNodeClassCache()
 	return NodeClassCache;
 }
 
+bool FStateTreeEditorModule::FEditorTypes::HasData() const
+{
+	return EditorData.IsValid() || EditorSchema.IsValid();
+}
+
+namespace UE::StateTreeEditor::Private
+{
+	TOptional<int32> GetDepth(TNotNull<const UStruct*> Struct, TNotNull<const UStruct*> MatchingParent)
+	{
+		int32 Depth = 0;
+		if (Struct == MatchingParent)
+		{
+			return Depth;
+		}
+
+		for (const UStruct* TempStruct : Struct->GetSuperStructIterator())
+		{
+			++Depth;
+			if (TempStruct == MatchingParent)
+			{
+				return Depth;
+			}
+		}
+
+		return {};
+	}
+}
+
 void FStateTreeEditorModule::RegisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorData> EditorData)
 {
-	const bool bContains = EditorDataTypes.ContainsByPredicate(
-		[Schema](const FEditorDataType& Other)
+	FEditorTypes* EditorType = EditorTypes.FindByPredicate(
+		[Schema](const FEditorTypes& Other)
 		{
 			return Other.Schema == Schema.Get();
 		});
-	if (ensureMsgf(!bContains, TEXT("The type %s is already registered."), *Schema.Get()->GetName()))
+	if (EditorType)
 	{
-		EditorDataTypes.Emplace(TWeakObjectPtr<const UClass>(Schema.Get()), TWeakObjectPtr<const UClass>(EditorData.Get()));
+		ensureMsgf(EditorType->EditorData.IsExplicitlyNull(), TEXT("The type %s is already registered."), *Schema.Get()->GetName());
+		EditorType->EditorData = EditorData.Get();
+	}
+	else
+	{
+		FEditorTypes& NewEditorType = EditorTypes.AddDefaulted_GetRef();
+		NewEditorType.Schema = Schema.Get();
+		NewEditorType.EditorData = EditorData.Get();
 	}
 }
 
 void FStateTreeEditorModule::UnregisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema)
 {
-	EditorDataTypes.RemoveAllSwap(
-		[Schema](const FEditorDataType& Other)
+	const int32 FoundIndex = EditorTypes.IndexOfByPredicate(
+		[Schema](const FEditorTypes& Other)
 		{
 			return Other.Schema == Schema.Get();
 		});
+	if (FoundIndex != INDEX_NONE)
+	{
+		EditorTypes[FoundIndex].EditorData.Reset();
+		if (!EditorTypes[FoundIndex].HasData())
+		{
+			EditorTypes.RemoveAtSwap(FoundIndex);
+		}
+	}
 }
 
 TNonNullSubclassOf<UStateTreeEditorData> FStateTreeEditorModule::GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const
 {
-	const FEditorDataType* FoundEditorData = EditorDataTypes.FindByPredicate(
-		[Schema](const FEditorDataType& Other)
+	int32 BestDepth = INT_MAX;
+	const FEditorTypes* BestEditorType = nullptr;
+	for (const FEditorTypes& EditorType : EditorTypes)
+	{
+		const UClass* OtherSchema = EditorType.Schema.Get();
+		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(OtherSchema, Schema.Get());
+		if (Depth.IsSet() && Depth.GetValue() < BestDepth)
 		{
-			const UClass* OtherSchema = Other.Schema.Get();
-			return OtherSchema && Schema.Get()->IsChildOf(OtherSchema);
-		});
-	const UClass* Result = FoundEditorData && FoundEditorData->EditorData.Get() ? FoundEditorData->EditorData.Get() : UStateTreeEditorData::StaticClass();
+			BestDepth = Depth.GetValue();
+			BestEditorType = &EditorType;
+		}
+	}
+
+	const UClass* Result = BestEditorType && BestEditorType->EditorData.Get() ? BestEditorType->EditorData.Get() : UStateTreeEditorData::StaticClass();
 	return const_cast<UClass*>(Result); // NewObject wants none const UClass
 }
 
+void FStateTreeEditorModule::RegisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorSchema> EditorSchema)
+{
+	FEditorTypes* EditorType = EditorTypes.FindByPredicate(
+		[Schema](const FEditorTypes& Other)
+		{
+			return Other.Schema == Schema.Get();
+		});
+	if (EditorType)
+	{
+		ensureMsgf(EditorType->EditorSchema.IsExplicitlyNull(), TEXT("The type %s is already registered."), *Schema.Get()->GetName());
+		EditorType->EditorSchema = EditorSchema.Get();
+	}
+	else
+	{
+		FEditorTypes& NewEditorType = EditorTypes.AddDefaulted_GetRef();
+		NewEditorType.Schema = Schema.Get();
+		NewEditorType.EditorSchema = EditorSchema.Get();
+	}
+}
+
+void FStateTreeEditorModule::UnregisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema)
+{
+	const int32 FoundIndex = EditorTypes.IndexOfByPredicate(
+		[Schema](const FEditorTypes& Other)
+		{
+			return Other.Schema == Schema.Get();
+		});
+	if (FoundIndex != INDEX_NONE)
+	{
+		EditorTypes[FoundIndex].EditorSchema.Reset();
+		if (!EditorTypes[FoundIndex].HasData())
+		{
+			EditorTypes.RemoveAtSwap(FoundIndex);
+		}
+	}
+}
+
+TNonNullSubclassOf<UStateTreeEditorSchema> FStateTreeEditorModule::GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const
+{
+	int32 BestDepth = INT_MAX;
+	const FEditorTypes* BestEditorType = nullptr;
+	for (const FEditorTypes& OtherEditorType : EditorTypes)
+	{
+		const UClass* OtherSchema = OtherEditorType.Schema.Get();
+		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(OtherSchema, Schema.Get());
+		if (Depth.IsSet() && Depth.GetValue() < BestDepth)
+		{
+			BestDepth = Depth.GetValue();
+			BestEditorType = &OtherEditorType;
+		}
+	}
+
+	const UClass* Result = BestEditorType && BestEditorType->EditorSchema.Get() ? BestEditorType->EditorSchema.Get() : UStateTreeEditorSchema::StaticClass();
+	return const_cast<UClass*>(Result); // NewObject wants none const UClass
+}
 
 #undef LOCTEXT_NAMESPACE

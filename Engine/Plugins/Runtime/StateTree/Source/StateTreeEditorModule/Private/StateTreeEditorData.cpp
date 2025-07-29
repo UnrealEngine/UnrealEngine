@@ -7,6 +7,7 @@
 #include "StateTreeDelegates.h"
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorModule.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
@@ -163,6 +164,10 @@ void UStateTreeEditorData::PostLoad()
 	{
 		Schema->ConditionalPostLoad();
 	}
+	if (EditorSchema)
+	{
+		EditorSchema->ConditionalPostLoad();
+	}
 
 	for (UStateTreeEditorDataExtension* Extension : Extensions)
 	{
@@ -177,12 +182,12 @@ void UStateTreeEditorData::PostLoad()
 		State.ConditionalPostLoad();
 		return EStateTreeVisitor::Continue;
 	});
+	CallPostLoadOnNodes();
 
 	ReparentStates();
 	FixObjectNodes();
 	FixDuplicateIDs();
 	UpdateBindingsInstanceStructs();
-	CallPostLoadOnNodes();
 }
 
 void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -202,7 +207,8 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 		checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
 		
 		const FName MemberName = MemberProperty->GetFName();
-		if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema))
+		if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema)
+			|| MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, EditorSchema))
 		{			
 			UE::StateTree::Delegates::OnSchemaChanged.Broadcast(*StateTree);
 		}

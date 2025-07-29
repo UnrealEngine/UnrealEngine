@@ -5,13 +5,14 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "ClassViewerFilter.h"
 #include "StateTreeCompilerLog.h"
-#include "StateTreeEditorModule.h"
-#include "StateTreeNodeClassCache.h"
-#include "StateTreeEditorData.h"
-#include "StateTreeEditor.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeEditor.h"
+#include "StateTreeEditorData.h"
+#include "StateTreeEditorModule.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditingSubsystem.h"
+#include "StateTreeNodeClassCache.h"
 #include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeFactory)
@@ -122,14 +123,15 @@ UObject* UStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 	// Create and init new editor data.
 	TNonNullSubclassOf<UStateTreeEditorData> EditorDataClass = FStateTreeEditorModule::GetModule().GetEditorDataClass(StateTreeSchemaClass.Get());
 	UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(NewStateTree, EditorDataClass, FName(), RF_Transactional);
-	EditorData->AddRootState();
-	EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, StateTreeSchemaClass);
-	
 	NewStateTree->EditorData = EditorData;
 
-	FStateTreeCompilerLog Log;
-	FStateTreeCompiler Compiler(Log);
+	EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, StateTreeSchemaClass, FName(), RF_Transactional);
+	EditorData->AddRootState();
 
+	TNonNullSubclassOf<UStateTreeEditorSchema> EditorSchemaClass = FStateTreeEditorModule::GetModule().GetEditorSchemaClass(StateTreeSchemaClass.Get());
+	EditorData->EditorSchema = NewObject<UStateTreeEditorSchema>(EditorData, EditorSchemaClass, FName(), RF_Transactional);
+
+	FStateTreeCompilerLog Log;
 	const bool bSuccess = UStateTreeEditingSubsystem::CompileStateTree(NewStateTree, Log);
 
 	if (!bSuccess)

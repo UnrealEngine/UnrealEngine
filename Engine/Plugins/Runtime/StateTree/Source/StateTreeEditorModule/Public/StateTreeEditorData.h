@@ -13,6 +13,7 @@
 struct FStateTreeBindableStructDesc;
 
 class UStateTreeEditorDataExtension;
+class UStateTreeEditorSchema;
 class UStateTreeSchema;
 
 namespace UE::StateTree::Editor
@@ -357,8 +358,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Common", NoClear)
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
+	/** Schema describing how the editor schema is customized. */
+	UPROPERTY(Instanced, NoClear)
+	TObjectPtr<UStateTreeEditorSchema> EditorSchema = nullptr;
+
 	/** The editor data extensions. A place to add extra information for plugins. */
-	UPROPERTY(EditDefaultsOnly, Category = "Extension", NoClear)
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Extension", NoClear)
 	TArray<TObjectPtr<UStateTreeEditorDataExtension>> Extensions;
 
 	/** Public parameters that could be used for bindings within the Tree. */
