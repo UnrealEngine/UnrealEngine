@@ -1077,7 +1077,7 @@ void SGraphNode::UpdateGraphNode()
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-TSharedPtr<SWidget> SGraphNode::GetEnabledStateWidget()
+TSharedPtr<SWidget> SGraphNode::GetEnabledStateWidget() const
 {
 	if ((GraphNode->GetDesiredEnabledState() != ENodeEnabledState::Enabled) && !GraphNode->IsAutomaticallyPlacedGhostNode())
 	{
