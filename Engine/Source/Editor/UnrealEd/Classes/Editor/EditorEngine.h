@@ -2775,6 +2775,9 @@ private:
 	/** Delegate callback for when a streaming level is removed from world. */
 	UNREALED_API void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 
+	/** Delegate callback when doing a seamless transition to a new world */
+	void OnSeamlessTravelTransition(UWorld* InWorld);
+
 	/** Puts the currently loaded project file at the top of the recents list and trims and files that fell off the list */
 	UNREALED_API void UpdateRecentlyLoadedProjectFiles();
 
