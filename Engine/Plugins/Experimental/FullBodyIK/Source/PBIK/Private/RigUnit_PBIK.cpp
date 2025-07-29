@@ -199,6 +199,7 @@ FRigUnit_PBIK_Execute()
 	{
 		FTransform NewTransform;
 		WorkData.Solver.GetBoneGlobalTransform(BoneIndex, NewTransform);
+		NewTransform.NormalizeRotation();
 		Hierarchy->SetGlobalTransform(WorkData.SolverBoneToElementIndex[BoneIndex], NewTransform, false, bPropagateTransform);
 	}
 
