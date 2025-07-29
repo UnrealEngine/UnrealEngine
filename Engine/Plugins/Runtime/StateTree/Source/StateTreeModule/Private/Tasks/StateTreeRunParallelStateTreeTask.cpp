@@ -110,7 +110,15 @@ void FStateTreeRunParallelStateTreeTask::TriggerTransitions(FStateTreeExecutionC
 		return;
 	}
 
+	const EStateTreeRunStatus LastTreeRunStatus = InstanceData.TreeInstanceData.GetStorage().GetExecutionState().TreeRunStatus;
 	ParallelTreeContext.TickTriggerTransitions();
+
+	const EStateTreeRunStatus NewTreeRunStatus = InstanceData.TreeInstanceData.GetStorage().GetExecutionState().TreeRunStatus;
+	if (LastTreeRunStatus != NewTreeRunStatus)
+	{
+		ensure(NewTreeRunStatus != EStateTreeRunStatus::Running);
+		Context.FinishTask(*this, NewTreeRunStatus == EStateTreeRunStatus::Succeeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed);
+	}
 	Context.UpdateScheduledTickRequest(InstanceData.ScheduledTickHandle, ParallelTreeContext.GetNextScheduledTick());
 }
 
