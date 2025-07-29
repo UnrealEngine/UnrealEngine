@@ -84,7 +84,7 @@ class SettingsDialogMain extends StatelessWidget {
             onTap: () => launchUrl(Uri.parse(_privacyPolicyUri)),
           ),
           SettingsMenuItem(
-            title: EpicCommonLocalizations.of(context)!.settingsThirdPartyNoticeTitle,
+            title: EpicCommonLocalizations.of(context)!.settingsThirdPartyNoticesTitle,
             iconPath: 'packages/epic_common/assets/icons/info.svg',
             onTap: () => Navigator.of(context).pushNamed(SettingsThirdPartyNoticeList.route),
           ),
