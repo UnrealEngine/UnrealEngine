@@ -3,7 +3,7 @@
 #pragma once
 
 #include "FixedFrameRateCustomTimeStep.h"
-
+#include "Estimation/IClockedTimeStep.h"
 #include "CatchupFixedRateCustomTimeStep.generated.h"
 
 class UEngine;
@@ -19,11 +19,12 @@ class UObject;
  * 
  */
 UCLASS(Blueprintable, editinlinenew, meta = (DisplayName = "Catchup Fixed Rate"), MinimalAPI)
-class UCatchupFixedRateCustomTimeStep : public UFixedFrameRateCustomTimeStep
+class UCatchupFixedRateCustomTimeStep : public UFixedFrameRateCustomTimeStep, public IClockedTimeStep
 {
 	GENERATED_UCLASS_BODY()
 
 public:
+	
 	//~ Begin UFixedFrameRateCustomTimeStep interface
 	TIMEMANAGEMENT_API virtual bool Initialize(UEngine* InEngine) override;
 	TIMEMANAGEMENT_API virtual void Shutdown(UEngine* InEngine) override;
@@ -32,6 +33,10 @@ public:
 	TIMEMANAGEMENT_API virtual FFrameRate GetFixedFrameRate() const override;
 	//~ End UFixedFrameRateCustomTimeStep interface
 
+	//~ Begin IClockedTimeStep interface
+	TIMEMANAGEMENT_API virtual TOptional<double> GetUnderlyingClockTime_AnyThread() override;
+	//~ End IClockedTimeStep interface
+	
 private:
 
 	/** Blocks until platform time reaches the given time */

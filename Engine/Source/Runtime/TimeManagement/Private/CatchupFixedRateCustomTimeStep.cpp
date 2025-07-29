@@ -64,7 +64,6 @@ bool UCatchupFixedRateCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 
 	// Delta time is our catchup delta time, which should normally be equal to the inverse of our frame rate.
 	FApp::SetDeltaTime(DeltaSeconds);
-
 	return false; // false means that the Engine's TimeStep should NOT be performed.
 }
 
@@ -82,6 +81,11 @@ ECustomTimeStepSynchronizationState UCatchupFixedRateCustomTimeStep::GetSynchron
 FFrameRate UCatchupFixedRateCustomTimeStep::GetFixedFrameRate() const
 {
 	return FrameRate;
+}
+
+TOptional<double> UCatchupFixedRateCustomTimeStep::GetUnderlyingClockTime_AnyThread()
+{
+	return FPlatformTime::Seconds();
 }
 
 void UCatchupFixedRateCustomTimeStep::BlockUntilPlatformSeconds(const double TargetPlatformSeconds) const
