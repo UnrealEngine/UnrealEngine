@@ -469,3 +469,24 @@ void UAnimNextComponent::SetModule(TObjectPtr<UAnimNextModule> InModule)
 {
 	Module = InModule;
 }
+
+void UAnimNextComponent::RegisterWithSubsystem()
+{
+	if (Subsystem && Module)
+	{
+		Subsystem->Register(this);
+	}
+}
+
+void UAnimNextComponent::UnregisterWithSubsystem()
+{
+	if (Subsystem)
+	{
+		Subsystem->Unregister(this);
+	}
+}
+
+bool UAnimNextComponent::IsModuleValid()
+{
+	return ModuleHandle.IsValid();
+}

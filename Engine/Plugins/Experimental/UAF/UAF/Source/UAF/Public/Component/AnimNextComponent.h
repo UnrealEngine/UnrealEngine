@@ -16,6 +16,8 @@ struct FAnimNextComponentInstanceData;
 class UAnimNextComponentWorldSubsystem;
 class UAnimNextModule;
 struct AnimNextVariableReference;
+// TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
+struct FAnimMixerUtils;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -187,6 +189,11 @@ public:
 private:
 	UAF_API void SetModule(TObjectPtr<UAnimNextModule> InModule);
 
+	UAF_API void RegisterWithSubsystem();
+	UAF_API void UnregisterWithSubsystem();
+
+	UAF_API bool IsModuleValid();
+
 	DECLARE_FUNCTION(execBlueprintSetVariable);
 	DECLARE_FUNCTION(execBlueprintSetVariableReference);
 
@@ -201,6 +208,8 @@ private:
 	friend struct FAssetBlueprintTests;
 	friend class UAnimNextComponentWorldSubsystem;
 	friend class UE::UAF::Editor::FAssetWizard;
+	// TODO ideally there would be a public API for the things FAnimMixerUtils does, so it wouldn't be necessary.
+	friend struct FAnimMixerUtils;
 
 	// The UAF system that this component will run
 	UPROPERTY(EditAnywhere, Category="System", DisplayName="System")
