@@ -526,17 +526,18 @@ void FMobileSceneRenderer::InitViews(
 		RenderTargetPixelFormat = ViewFamily.RenderTarget->GetRenderTargetTexture()->GetFormat();
 	}
 
-	// When using raw output, primary scaling renders to the upper left of a fixed size render target for percentages <100, leaving some of the render target unused.
-	// The render target and accompanying view rect are then submitted to an external compositor (such as an OpenXR runtime) which will perform spatial scaling independently.
-	const bool bUsingRawOutput = Views[0].PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput;
-	const bool bRequiresUpscale = !bUsingRawOutput && ((int32)RenderTargetSize.X > FamilySize.X || (int32)RenderTargetSize.Y > FamilySize.Y);
+	// Upscaling is not supported in Mobile LDR since we don't have a post-processing pass.
+	// The only time we support FamilySize != RenderTargetSize in Mobile LDR is when using Dynamic Resolution + OpenXR, where we render to the upper-left
+	// corner of the render target and upscale in the OpenXR compositor. Enabled when xr.MobileLDRDynamicResolution = 1.
+	const bool bIsMobileLDR = ViewFamily.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1 && !IsMobileHDR();
+	const bool bRequiresUpscale = ((int32)RenderTargetSize.X > FamilySize.X || (int32)RenderTargetSize.Y > FamilySize.Y) && !bIsMobileLDR;
 
 	// ES requires that the back buffer and depth match dimensions.
 	// For the most part this is not the case when using scene captures. Thus scene captures always render to scene color target.
 	const bool bShouldCompositeEditorPrimitives = FSceneRenderer::ShouldCompositeEditorPrimitives(Views[0]);
-	const bool bShouldRenderHMDDistortion = ViewFamily.EngineShowFlags.StereoRendering && ViewFamily.EngineShowFlags.HMDDistortion;
+	const bool bStereoRenderingAndHMD = ViewFamily.EngineShowFlags.StereoRendering && ViewFamily.EngineShowFlags.HMDDistortion;
 	bRenderToSceneColor = !bGammaSpace 
-						|| bShouldRenderHMDDistortion 
+						|| bStereoRenderingAndHMD 
 						|| bRequiresUpscale 
 						|| bShouldCompositeEditorPrimitives 
 						|| Views[0].bIsSceneCapture 

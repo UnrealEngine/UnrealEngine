@@ -188,6 +188,13 @@ void FHeadMountedDisplayBase::CVarSinkHandler()
 			}
 			HMDDevice->SetPixelDensity(NewPixelDensity);
 		}
+
+		// If vr.PixelDensity is defined in a config file or set manually somewhere, trigger an ensure.
+		static const auto DeprecatedCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vr.PixelDensity"));
+		if (DeprecatedCVar && DeprecatedCVar->GetFloat() != 1.0f)
+		{
+			ensureMsgf(false, TEXT("vr.PixelDensity is deprecated in UE 5.5 and will not affect the resolution. Use xr.SecondaryScreenPercentage.HMDRenderTarget instead, where 100.0f = ideal resolution."));
+		}
 	}
 }
 

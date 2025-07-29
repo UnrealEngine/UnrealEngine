@@ -1486,33 +1486,17 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		ViewExt->SetupViewFamily(ViewFamily);
 	}
 
-	uint32 StereoMobilePrimaryScalingMode = 0;
 	if (bStereoRendering)
 	{
-		// Allow HMD to modify screen settings
 		if (GEngine->XRSystem.IsValid() && GEngine->XRSystem->GetHMDDevice())
 		{
+			// Allow HMD to modify screen settings
 			GEngine->XRSystem->GetHMDDevice()->UpdateScreenSettings(Viewport);
 		}
 		
 		// Update stereo flag in viewport client so we can accurately run GetViewStatusForScreenPercentage()
-		static const bool bEmulateStereo = FParse::Param(FCommandLine::Get(), TEXT("emulatestereo"));
+		static bool bEmulateStereo = FParse::Param(FCommandLine::Get(), TEXT("emulatestereo"));
 		EngineShowFlags.StereoRendering = bEmulateStereo ? true : ViewFamily.EngineShowFlags.StereoRendering;
-
-		// Get the stereo mobile primary scaling mode, which determines if primary scaling (e.g. dynres) is redirected to the HMD runtime when otherwise unsupported
-		if (World && World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
-		{
-			static const IConsoleVariable* StereoMobilePrimaryScalingModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("xr.MobilePrimaryScalingMode"));
-			if (StereoMobilePrimaryScalingModeCVar)
-			{
-				StereoMobilePrimaryScalingMode = StereoMobilePrimaryScalingModeCVar->GetInt();
-				if (StereoMobilePrimaryScalingMode < 0 || StereoMobilePrimaryScalingMode > 2)
-				{
-					ensureMsgf(false, TEXT("Supported values for xr.MobilePrimaryScalingMode are 0-2, %d is unsupported. Using value 0 instead."), StereoMobilePrimaryScalingMode);
-					StereoMobilePrimaryScalingMode = 0;
-				}
-			}
-		}
 	}
 
 	ESplitScreenType::Type SplitScreenConfig = GetCurrentSplitscreenConfiguration();
@@ -1564,15 +1548,15 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 			TEXT("Some code has tried to set up an alien screen percentage driver, that could be wrong if not supported very well by the RHI."));
 
 		// Set up secondary resolution fraction for the view family (r.SecondaryScreenPercentage.GameViewport).
-		// Skip if we're using stereo rendering and redirecting all secondary scaling to the HMD runtime (xr.SecondaryScreenPercentage.HMDRenderTarget).
+		// If stereo rendering is enabled, we use xr.SecondaryScreenPercentage.HMDRenderTarget rather than r.SecondaryScreenPercentage.GameViewport.
 		if (!bStereoRendering && ViewFamily.SupportsScreenPercentage())
 		{
-			float CustomSecondaryScreenPercentage = CVarSecondaryScreenPercentage.GetValueOnGameThread();
+			float CustomSecondaruScreenPercentage = CVarSecondaryScreenPercentage.GetValueOnGameThread();
 
-			if (CustomSecondaryScreenPercentage > 0.0)
+			if (CustomSecondaruScreenPercentage > 0.0)
 			{
 				// Override secondary resolution fraction with CVar.
-				ViewFamily.SecondaryViewFraction = FMath::Min(CustomSecondaryScreenPercentage / 100.0f, 1.0f);
+				ViewFamily.SecondaryViewFraction = FMath::Min(CustomSecondaruScreenPercentage / 100.0f, 1.0f);
 			}
 			else
 			{
@@ -1585,29 +1569,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 #if WITH_DYNAMIC_RESOLUTION
 		// Setup main view family with screen percentage interface by dynamic resolution if screen percentage is enabled.
-		// Force screen percentage support if we're using stereo rendering and redirecting primary scaling to the HMD runtime.
-		bool bDynamicResolutionScalingViaHMDRuntime = false;
-		bool bAllResolutionScalingViaHMDRuntime = false;
-		switch (StereoMobilePrimaryScalingMode)
-		{
-		case 0:		// Never
-			bDynamicResolutionScalingViaHMDRuntime = false;
-			bAllResolutionScalingViaHMDRuntime = false;
-			break;
-		case 1:		// Only if otherwise unsupported and dynamic resolution driven
-			bDynamicResolutionScalingViaHMDRuntime = true;
-			bAllResolutionScalingViaHMDRuntime = false;
-			break;
-		case 2:		// Only if otherwise unsupported
-			bDynamicResolutionScalingViaHMDRuntime = true;
-			bAllResolutionScalingViaHMDRuntime = true;
-			break;
-		default:
-			checkNoEntry();
-			break;
-		}
-		
-		if (ViewFamily.EngineShowFlags.ScreenPercentage || bDynamicResolutionScalingViaHMDRuntime)
+		if (ViewFamily.EngineShowFlags.ScreenPercentage)
 		{
 			FDynamicResolutionStateInfos DynamicResolutionStateInfos;
 			GEngine->GetDynamicResolutionCurrentStateInfos(/* out */ DynamicResolutionStateInfos);
@@ -1622,7 +1584,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 			}
 			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 			{
-				ViewFamily.EngineShowFlags.ScreenPercentage = true;
 				ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 					ViewFamily,
 					DynamicResolutionStateInfos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction],
@@ -1656,7 +1617,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 #endif // CSV_PROFILER
 		}
 
-		ViewFamily.EngineShowFlags.ScreenPercentage = ViewFamily.EngineShowFlags.ScreenPercentage || bUsesDynamicResolution || bAllResolutionScalingViaHMDRuntime;
 #endif // WITH_DYNAMIC_RESOLUTION
 		
 		bFinalScreenPercentageShowFlag = ViewFamily.EngineShowFlags.ScreenPercentage;
@@ -1893,7 +1853,12 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		{
 			float GlobalResolutionFraction = 1.0f;
 
-			if ((ViewFamily.EngineShowFlags.ScreenPercentage) && !bDisableWorldRendering && ViewFamily.Views.Num() > 0)
+			// Although mobile LDR can technically support r.ScreenPercentage when using the OpenXR compositor, xr.SecondaryScreenPercentage.HMDRenderTarget should be used instead
+			// for fixed percentages, since it supports percentages >100 and will not cause an oversized render target for percentages <100. These are necessary trade-offs for
+			// dynamic resolution to avoid flushing commands and re-allocating the render target each time dynamic resolution is changed.
+			const bool bIsMobileLDR = (ViewFamily.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1 && !IsMobileHDR());
+
+			if (ViewFamily.EngineShowFlags.ScreenPercentage && !bDisableWorldRendering && ViewFamily.Views.Num() > 0 && !bIsMobileLDR)
 			{
 				// Get global view fraction.
 				FStaticResolutionFractionHeuristic StaticHeuristic;
@@ -1910,45 +1875,20 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 		check(ViewFamily.GetScreenPercentageInterface() != nullptr);
 
-		// Change screen percentage method to raw output when using stereo rendering and redirecting primary scaling to the HMD runtime.
-		if (bStereoRendering)
+		// Make sure the engine show flag for screen percentage is still what it was when setting up the screen percentage interface
+		ViewFamily.EngineShowFlags.ScreenPercentage = bFinalScreenPercentageShowFlag;
+
+		if (bStereoRendering && bUsesDynamicResolution && !IsMobileHDR())
 		{
-			bool bUsingRawOutput = false;
-			switch (StereoMobilePrimaryScalingMode)
+			// Change screen percentage method to raw output when doing dynamic resolution with XR if not using TAA upsample.
+			for (FSceneView* View : Views)
 			{
-			case 0:		// Never
-				bUsingRawOutput = false;
-				break;
-			case 1:		// Only if otherwise unsupported and dynamic-resolution driven
-				bUsingRawOutput = !ViewFamily.SupportsScreenPercentage() && bUsesDynamicResolution;
-				break;
-			case 2:		// Only if otherwise unsupported
-				bUsingRawOutput = !ViewFamily.SupportsScreenPercentage() && ViewFamily.EngineShowFlags.ScreenPercentage;
-				break;
-			default:
-				checkNoEntry();
-				break;
-			}
-
-			if (bUsingRawOutput)
-			{
-				for (FSceneView* View : Views)
+				if (View->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale)
 				{
-					static bool bWarnOnce = true;
-
-					if (bWarnOnce && View->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
-					{
-						UE_LOG(LogViewport, Warning, TEXT("Temporal upscaling is unsupported when redirecting primary scaling to the HMD runtime. The HMD runtime's spatial scaling will be used instead."));
-						bWarnOnce = false;
-					}
-
 					View->PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
 				}
 			}
 		}
-
-		// Make sure the engine show flag for screen percentage is still what it was when setting up the screen percentage interface
-		ViewFamily.EngineShowFlags.ScreenPercentage = bFinalScreenPercentageShowFlag;
 	}
 
 	ViewFamily.bIsHDR = GetWindow().IsValid() ? GetWindow().Get()->GetIsHDR() : false;

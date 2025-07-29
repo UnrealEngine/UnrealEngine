@@ -2817,12 +2817,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	}
 
 	// Catches inconsistency one engine show flags for screen percentage and whether it is supported or not.
-	{
-		const bool bUsingRawOutput = ViewFamily.Views.Num() ? ViewFamily.Views[0]->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput : false;
-		ensureMsgf(bUsingRawOutput || !(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()),
-			TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
-	}
-	
+	ensureMsgf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()),
+		TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
 
 	// Disable occlusion queries for scene capture depth optimization mode
 	if (GetRendererOutput() == ERendererOutput::DepthPrepassOnly)
@@ -3145,7 +3141,7 @@ FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& ViewFamily)
 {
 	// If not supporting screen percentage, bypass all computation.
-	if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		FIntPoint FamilySizeUpperBound(0, 0);
 
@@ -3245,7 +3241,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	TRACE_CPUPROFILER_EVENT_SCOPE(PrepareViewRectsForRendering);
 
 	// If we support screen percentage, update the dynamic resolution state with our current temporal upscaler, which clamps the screen percentage to its supported range.
-	if (ViewFamily.EngineShowFlags.ScreenPercentage)
+	if (ViewFamily.SupportsScreenPercentage())
 	{
 		IDynamicResolutionState* DynamicResolutionState = GEngine->GetDynamicResolutionState();
 		if (DynamicResolutionState)
