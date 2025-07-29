@@ -271,8 +271,7 @@ FTriangleID FMeshDescriptionBuilder::AppendTriangle(const FVertexInstanceID& Ins
 	CornerInstanceIDs.Add(Instance1);
 	CornerInstanceIDs.Add(Instance2);
 
-	TArray<FEdgeID> NewEdgeIDs; 
-	const FTriangleID NewTriangleID = MeshDescription->CreateTriangle(PolygonGroup, CornerInstanceIDs, &NewEdgeIDs);
+	const FTriangleID NewTriangleID = MeshDescription->CreateTriangle(PolygonGroup, CornerInstanceIDs);
 
 	return NewTriangleID;
 }
