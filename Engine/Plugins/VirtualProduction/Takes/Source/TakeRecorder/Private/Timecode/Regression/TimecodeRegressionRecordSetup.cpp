@@ -37,7 +37,8 @@ static UTimecodeRegressionProvider* CreateTimecodeEstimator(UTimecodeProvider* I
 	// How many frames do we need to sample?
 	// E.g. if FrameRate is 60 FPS of 60 frames, then Numerator = 60 meaning 60 / 1 = 60. We want
 	const FFrameRate FrameRate = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>()->GetFrameRate();
-	TimecodeRegression->NumSampledFrames = CVarTimecodeLinearRegressionSeconds.GetValueOnAnyThread() * FrameRate.Numerator / FrameRate.Denominator;
+	TimecodeRegression->NumSampledFrames = FrameRate.Denominator == 0
+		? 1 : CVarTimecodeLinearRegressionSeconds.GetValueOnAnyThread() * FrameRate.Numerator / FrameRate.Denominator;
 	
 	return TimecodeRegression;
 }

@@ -10,7 +10,7 @@ bool ComputeLinearRegressionSlopeAndOffset(
 	)
 {
 	// This happens when all data points are equal. The independent variables are all on the same point. There is no slope.
-	const double Variance = InArgs.SumOfSquaredXes - (FMath::Square(InArgs.SumX) / InArgs.Num);
+	const double Variance = InArgs.Num == 0 ? 0.0 : InArgs.SumOfSquaredXes - (FMath::Square(InArgs.SumX) / InArgs.Num);
 	if (FMath::IsNearlyZero(Variance))
 	{
 		OutSlope = 0.0;
@@ -40,7 +40,7 @@ FLinearRegressionArgs ComputeLinearRegressionInputArgs(const TConstArrayView<FVe
 	{
 		Result.SumX += Sample.X;
 		Result.SumY += Sample.Y;
-		Result.SumOfSquaredXes += Sample.X * Sample.Y;
+		Result.SumXxY += Sample.X * Sample.Y;
 		Result.SumOfSquaredXes += FMath::Square(Sample.X);
 	}
 	return Result;
