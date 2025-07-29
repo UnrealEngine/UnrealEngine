@@ -209,14 +209,11 @@ FNodeSnappingManager::FNodeSnappingManager(TWeakPtr<SGraphPanel> InOwningPanel)
 
 void FNodeSnappingManager::RemoveNode(const UEdGraphNode* Node)
 {
-	TSharedRef<SGraphPanel> OwningPanelPinned = OwningPanel.Pin().ToSharedRef();
-	TSharedPtr<SGraphNode> GraphWidget = GetSGraphNode(OwningPanelPinned, Node);
-	if(!GraphWidget)
+	TSharedPtr<SGraphNode> GraphWidget = TryGetGraphNode(Node);
+	if(GraphWidget)
 	{
-		return;
+		ClearAllSnaps(GraphWidget.ToSharedRef());
 	}
-
-	ClearAllSnaps(GraphWidget.ToSharedRef());
 }
 
 bool FNodeSnappingManager::IsDragging() const
@@ -964,8 +961,19 @@ TSharedPtr<SGraphPin> FNodeSnappingManager::GetPreferredControlFlowSnapTarget(TS
 TSharedRef<SGraphNode> FNodeSnappingManager::GetSGraphNode(TSharedRef<SGraphPanel> FromPanel, const UEdGraphNode* Node)
 {
 	const TSharedRef<SNodePanel::SNode>* Widget = FromPanel->NodeToWidgetLookup.Find(Node);
-	check(Widget != nullptr);
+	check(Widget != nullptr); // this will return null for some delete operations - which run redundant removals - consider TryGetGraphNode
 	return StaticCastSharedRef<SGraphNode>(*Widget);
+}
+
+TSharedPtr<SGraphNode> FNodeSnappingManager::TryGetGraphNode(const UEdGraphNode* Node)
+{
+	TSharedRef<SGraphPanel> OwningPanelPinned = OwningPanel.Pin().ToSharedRef();
+	const TSharedRef<SNodePanel::SNode>* Widget = OwningPanelPinned->NodeToWidgetLookup.Find(Node);
+	if(Widget)
+	{
+		return StaticCastSharedRef<SGraphNode>(*Widget);
+	}
+	return TSharedPtr<SGraphNode>();
 }
 
 void FNodeSnappingManager::ModifySafe(UEdGraphPin* Pin)
