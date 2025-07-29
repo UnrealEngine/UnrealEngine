@@ -25,6 +25,7 @@ public class AudioInsights : ModuleRules
 			new string[]
 			{
 				"AudioMixerCore",
+				"AudioWidgetsCore",
 				"CoreUObject",
 				"InputCore",
 				"OutputLog",
