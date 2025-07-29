@@ -184,6 +184,7 @@ void FWorldPartitionDetails::HandleWorldPartitionRuntimeHashClassChanged(const U
 	{
 		WorldPartition->Modify();
 		WorldPartition->RuntimeHash = UWorldPartitionRuntimeHash::ConvertWorldPartitionHash(WorldPartition->RuntimeHash, RuntimeHashClass);
+		WorldPartition->WorldPartitionChangedEvent.Broadcast(WorldPartition->GetWorld());
 
 		DetailBuilder->ForceRefreshDetails();
 	}

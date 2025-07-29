@@ -24,9 +24,6 @@ static uint32 GetHLODHash(const UHLODLayer* InHLODLayer)
 	HLODHash = HashCombineFast(HLODLayer.GetHLODBuilderSettings()->GetCRC(), HLODHash);
 	UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - HLODBuilderSettings = %d"), HLODHash);
 
-	HLODHash = HashCombineFast(HLODLayer.GetCellSize(), HLODHash);
-	UE_LOG(LogHLODHash, VeryVerbose, TEXT(" - CellSize = %d"), HLODHash);
-	
 	return HLODHash;
 }
 

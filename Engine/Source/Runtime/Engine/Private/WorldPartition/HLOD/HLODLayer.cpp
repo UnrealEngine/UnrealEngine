@@ -241,7 +241,9 @@ FName UHLODLayer::GetRuntimeGridName(uint32 InLODLevel, int32 InCellSize, double
 
 FName UHLODLayer::GetRuntimeGrid(uint32 InHLODLevel) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return !IsSpatiallyLoaded() ? NAME_None : GetRuntimeGridName(InHLODLevel, CellSize, LoadingRange);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITOR
 

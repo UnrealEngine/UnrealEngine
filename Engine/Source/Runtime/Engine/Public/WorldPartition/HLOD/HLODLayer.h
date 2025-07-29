@@ -55,16 +55,21 @@ public:
 	const UHLODBuilderSettings* GetHLODBuilderSettings() const { return HLODBuilderSettings; }
 	const TSubclassOf<AWorldPartitionHLOD> GetHLODActorClass() const { return HLODActorClass; }
 	const TSubclassOf<UWorldPartitionHLODModifier> GetHLODModifierClass() const { return HLODModifierClass; }
-	ENGINE_API FName GetRuntimeGrid(uint32 InHLODLevel) const;
-	int32 GetCellSize() const { return !bIsSpatiallyLoaded ? 0 : CellSize; }
-	double GetLoadingRange() const { return !bIsSpatiallyLoaded ? WORLD_MAX : LoadingRange; }
 	UHLODLayer* GetParentLayer() const { return !bIsSpatiallyLoaded ? nullptr : ParentLayer; }
 	void SetParentLayer(UHLODLayer* InParentLayer) { ParentLayer = InParentLayer; }
-	bool IsSpatiallyLoaded() const { return bIsSpatiallyLoaded; }
-	void SetIsSpatiallyLoaded(bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
-
 	ENGINE_API bool DoesRequireWarmup() const;
 
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
+	ENGINE_API FName GetRuntimeGrid(uint32 InHLODLevel) const;
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
+	bool IsSpatiallyLoaded() const { return bIsSpatiallyLoaded; }
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
+	void SetIsSpatiallyLoaded(bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
+	int32 GetCellSize() const { return !bIsSpatiallyLoaded ? 0 : CellSize; }
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
+	double GetLoadingRange() const { return !bIsSpatiallyLoaded ? WORLD_MAX : LoadingRange; }
+	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
 	static ENGINE_API FName GetRuntimeGridName(uint32 InLODLevel, int32 InCellSize, double InLoadingRange);
 
 	// Get name of properties
@@ -85,39 +90,41 @@ private:
 #if WITH_EDITORONLY_DATA
 private:
 	/** Type of HLOD generation to use */
-	UPROPERTY(EditAnywhere, Category=HLOD)
+	UPROPERTY(EditAnywhere, Category=General)
 	EHLODLayerType LayerType;
 
 	/** HLOD Builder class */
-	UPROPERTY(EditAnywhere, Category=HLOD, meta = (DisplayName = "HLOD Builder Class", EditConditionHides, EditCondition = "LayerType == EHLODLayerType::Custom"))
+	UPROPERTY(EditAnywhere, Category=General, meta = (DisplayName = "HLOD Builder Class", EditConditionHides, EditCondition = "LayerType == EHLODLayerType::Custom"))
 	TSubclassOf<UHLODBuilder> HLODBuilderClass;
 
-	UPROPERTY(VisibleAnywhere, Export, NoClear, Category=HLOD, meta = (EditInline, NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category=General, meta = (NoResetToDefault, EditInline, ShowInnerProperties))
 	TObjectPtr<UHLODBuilderSettings> HLODBuilderSettings;
 
 	/** Whether HLOD actors generated for this layer will be spatially loaded */
-	UPROPERTY(EditAnywhere, Category=HLOD)
+	UPROPERTY(EditAnywhere, Category=General)
 	uint32 bIsSpatiallyLoaded : 1;
 
 	/** Cell size of the runtime grid created to encompass HLOD actors generated for this HLOD Layer */
-	UPROPERTY(EditAnywhere, Category=HLOD, meta = (EditConditionHides, EditCondition = "bIsSpatiallyLoaded"))
+	UPROPERTY(EditAnywhere, Category=General)
 	int32 CellSize;
 
 	/** Loading range of the runtime grid created to encompass HLOD actors generated for this HLOD Layer */
-	UPROPERTY(EditAnywhere, Category=HLOD, meta = (EditConditionHides, EditCondition = "bIsSpatiallyLoaded"))
+	UPROPERTY(EditAnywhere, Category=General)
 	double LoadingRange;
 
 	/** HLOD Layer to assign to the generated HLOD actors */
-	UPROPERTY(EditAnywhere, Category=HLOD, meta = (EditConditionHides, EditCondition = "bIsSpatiallyLoaded"))
+	UPROPERTY(EditAnywhere, Category=General)
 	TObjectPtr<UHLODLayer> ParentLayer;
 
 	/** Specify a custom HLOD Actor class, the default is AWorldPartitionHLOD */
-	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay, meta = (DisplayName = "HLOD Actor Class"))
+	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay, meta = (DisplayName = "HLOD Actor Class"))
 	TSubclassOf<AWorldPartitionHLOD> HLODActorClass;
 
 	/** HLOD Modifier class, to allow changes to the HLOD at runtime */
-	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay, meta = (DisplayName = "HLOD Modifier Class"))
+	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay, meta = (DisplayName = "HLOD Modifier Class"))
 	TSubclassOf<UWorldPartitionHLODModifier> HLODModifierClass;
+
+	friend class FWorldPartitionHLODLayerDetailsCustomization;
 
 private:
 	friend class FWorldPartitionHLODUtilities;

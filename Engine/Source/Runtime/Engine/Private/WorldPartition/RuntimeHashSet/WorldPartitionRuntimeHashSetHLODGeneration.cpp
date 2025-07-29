@@ -258,7 +258,6 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 								FRuntimePartitionHLODSetup& HLODSetup = PartitionDesc.HLODSetups.AddDefaulted_GetRef();
 								HLODSetup.Name = SourceHLODSetup.Name;
 								HLODSetup.HLODLayers = SourceHLODSetup.HLODLayers;
-								HLODSetup.bIsSpatiallyLoaded = SourceHLODSetup.bIsSpatiallyLoaded;
 								HLODSetup.PartitionLayer = DuplicateObject<URuntimePartition>(SourceHLODSetup.PartitionLayer, StandaloneHLODWorldHash);
 							}
 						}
@@ -356,14 +355,18 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				PrivateUtils::GameTick(WorldPartition->GetWorld());
 
 				// Resolve main partition
-				const URuntimePartition* MainRuntimePartition = ResolveRuntimePartition(ActorInstances[0].ActorSetInstance->RuntimeGrid, /*bMainPartitionLayer*/ true);
+				FName ActorsRuntimeGrid = ActorInstances[0].ActorSetInstance->RuntimeGrid;
+				const URuntimePartition* MainRuntimePartition = ResolveRuntimePartition(ActorsRuntimeGrid, /*bMainPartitionLayer*/ true);
 				check(MainRuntimePartition);
 				
 				// Retrieve the runtime grid to use for this HLOD
-				auto GetHLODRuntimeGrid = [this, MainRuntimePartition](const UHLODLayer* InHLODLayer)
+				auto GetHLODRuntimeGrid = [this, MainRuntimePartition](const UHLODLayer* InHLODLayer) -> FName
 				{					
 					const URuntimePartition* HLODRuntimePartition = ResolveRuntimePartitionForHLODLayer(MainRuntimePartition->Name, InHLODLayer);
-					check(HLODRuntimePartition);
+					if (!HLODRuntimePartition)
+					{
+						return NAME_None;
+					}
 					return FName(*FString::Printf(TEXT("%s:%s"), *MainRuntimePartition->Name.ToString(), *HLODRuntimePartition->Name.ToString()));
 				};				
 
