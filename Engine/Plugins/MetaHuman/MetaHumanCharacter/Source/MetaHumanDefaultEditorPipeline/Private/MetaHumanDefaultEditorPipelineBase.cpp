@@ -120,6 +120,36 @@ namespace UE::MetaHuman::Private
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
 }
 
+void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
+{
+	if (UMetaHumanMaterialBakingSettings* BakingSettingsPtr = BakingSettings.LoadSynchronous())
+	{
+		TSet<FName> OutputTextures;
+		for (const FMetaHumanTextureGraphOutputProperties& Graph : BakingSettingsPtr->TextureGraphs)
+		{
+			for (const FMetaHumanOutputTextureProperties& OutputTexture : Graph.OutputTextures)
+			{
+				OutputTextures.Add(OutputTexture.OutputTextureName);
+			}
+		}
+
+		// Remove the entries that are not in the baking settings object anymore but keep the ones that are already in the map
+		for (TMap<FName, EMetaHumanBuildTextureResolution>::TIterator It = TextureResolutionsOverrides.CreateIterator(); It; ++It)
+		{
+			if (!OutputTextures.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// Add the new ones
+		for (FName OutputTexture : OutputTextures)
+		{
+			TextureResolutionsOverrides.FindOrAdd(OutputTexture, EMetaHumanBuildTextureResolution::Res1024);
+		}
+	}
+}
+
 struct FCharacterPipelineData
 {
 	USkeletalMesh* FaceMesh = nullptr;

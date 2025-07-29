@@ -7,6 +7,10 @@
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
+#include "ScopedTransaction.h"
+#include "Widgets/Input/SButton.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanMaterialBakingOptionsDetailsCustomizations"
 
 TSharedRef<IPropertyTypeCustomization> FMetaHumanMaterialBakingOptionsDetailCustomziation::MakeInstance()
 {
@@ -27,58 +31,12 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeHeader(TShared
 
 void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
-	TArray<UObject*> Objects;
-	InPropertyHandle->GetOuterObjects(Objects);
+	void* StructData = nullptr;
+	check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
+	
+	TSharedRef<IPropertyHandle> TextureResolutionsOverridesProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, TextureResolutionsOverrides)).ToSharedRef();
 
-	if (!Objects.IsEmpty())
-	{
-		if (UMetaHumanDefaultEditorPipelineBase* Pipeline = Cast<UMetaHumanDefaultEditorPipelineBase>(Objects[0]))
-		{
-			FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) InPropertyHandle->GetValueBaseAddress((uint8*) Pipeline);
-
-			TSharedPtr<IPropertyHandle> BakingSettingsProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, BakingSettings));
-
-			BakingSettingsProperty->SetOnPropertyValueChanged(
-				FSimpleDelegate::CreateSPLambda(this, [BakingSettingsProperty, BakingOptions]()
-				{
-					UObject* BakingSettingsObject = nullptr;
-					if (BakingSettingsProperty->GetValue(BakingSettingsObject) == FPropertyAccess::Success)
-					{
-						TSet<FName> OutputTextures;
-						if (UMetaHumanMaterialBakingSettings* BakingSettings = Cast<UMetaHumanMaterialBakingSettings>(BakingSettingsObject))
-						{
-							for (const FMetaHumanTextureGraphOutputProperties& Graph : BakingSettings->TextureGraphs)
-							{
-								for (const FMetaHumanOutputTextureProperties& OutputTexture : Graph.OutputTextures)
-								{
-									// BakingOptions->TextureResolutions.FindOrAdd(OutputTexture.OutputTextureName);
-									OutputTextures.Add(OutputTexture.OutputTextureName);
-								}
-							}
-						}
-
-						// Remove the entries that are not in the baking settings object anymore but keep the ones that are already in the map
-						for (TMap<FName, EMetaHumanBuildTextureResolution>::TIterator It = BakingOptions->TextureResolutionsOverrides.CreateIterator(); It; ++It)
-						{
-							if (!OutputTextures.Contains(It.Key()))
-							{
-								It.RemoveCurrent();
-							}
-						}
-
-						// Add the new ones
-						for (FName OutputTexture : OutputTextures)
-						{
-							BakingOptions->TextureResolutionsOverrides.FindOrAdd(OutputTexture);
-						}
-					}
-				})
-			);
-		}
-	}
-
-
-	// Add all children to the builder
+	// Add all children to the builder but customize TextureResolutionsOverridesProperty
 	uint32 NumChildren = 0;
 	if (InPropertyHandle->GetNumChildren(NumChildren) == FPropertyAccess::Success)
 	{
@@ -86,9 +44,62 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TShar
 		{
 			if (TSharedPtr<IPropertyHandle> ChildProperty = InPropertyHandle->GetChildHandle(Index))
 			{
-				InChildBuilder.AddProperty(ChildProperty.ToSharedRef());
+				if (ChildProperty->IsSamePropertyNode(TextureResolutionsOverridesProperty))
+				{
+					const bool bShowChildren = true;
+					InChildBuilder.AddProperty(ChildProperty.ToSharedRef())
+						.CustomWidget(bShowChildren)
+						.NameContent()
+						[
+							ChildProperty->CreatePropertyNameWidget()
+						]
+						.ValueContent()
+						[
+							SNew(SButton)
+								.Text(LOCTEXT("RefreshList", "Refresh"))
+								.ToolTipText(LOCTEXT("RefreshListTooltip", "Refreshes the list of resolution overrides based on the output textures defined in"
+																		   " Baking Settings. This action removes entries that are not defined in Baking Settings"
+																		   " and adds any new ones found"))
+								.OnClicked_Lambda([InPropertyHandle]
+												  {
+													  void* StructData = nullptr;
+													  check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
+
+													  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
+
+													  TArray<UObject*> Objects;
+													  InPropertyHandle->GetOuterObjects(Objects);
+
+													  const FScopedTransaction Transation(LOCTEXT("RefreshListTransaction", "Refresh Texture Resolution Overrides"));
+
+													  if (!Objects.IsEmpty())
+													  {
+														  // Allows undoing the changes to the list of resolution overrides
+														  Objects[0]->Modify();
+													  }
+
+													  BakingOptions->RefreshTextureResolutionsOverrides();
+													  return FReply::Handled();
+												  })
+								.IsEnabled_Lambda([InPropertyHandle]
+												  {
+													  void* StructData = nullptr;
+													  check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
+
+													  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
+
+													  return !BakingOptions->BakingSettings.IsNull();
+												  })
+						];
+				}
+				else
+				{
+					InChildBuilder.AddProperty(ChildProperty.ToSharedRef());
+				}
 			}
 		}
 	}
+	
 }
 
+#undef LOCTEXT_NAMESPACE

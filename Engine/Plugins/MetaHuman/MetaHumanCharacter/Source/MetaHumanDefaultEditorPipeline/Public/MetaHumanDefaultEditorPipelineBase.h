@@ -336,6 +336,13 @@ struct FMetaHumanMaterialBakingOptions
 	// Overrides for the output texture resolutions
 	UPROPERTY(EditAnywhere, Category = "Baking")
 	TMap<FName, EMetaHumanBuildTextureResolution> TextureResolutionsOverrides;
+	
+	/**
+	 * Refreshes the list of resolution overrides based on the output textures defined in
+	 * Baking Settings. This action removes entries that are not defined in Baking Settings
+	 * and adds any new ones found
+	 */
+	void RefreshTextureResolutionsOverrides();
 };
 
 /**
@@ -415,14 +422,16 @@ public:
 	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions;
 
 	// Overrides for the output texture resolutions defined in the face baking options
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use FaceMaterialBakingOptions.TextureResolutionsOverrides")
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
 	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions;
 
 	// Overrides for the output texture resolutions defined in the body baking options
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use BodyMaterialBakingOptions.TextureResolutionsOverrides")
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
 	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions;
 
-	// Configure the maximum resolution for each of the generated textures when building the character
+	// Configure the maximum resolution for each of the source textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
 	FMetaHumanBuildTextureProperties MaxTextureResolutions;
 
