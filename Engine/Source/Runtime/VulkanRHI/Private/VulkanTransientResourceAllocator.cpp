@@ -7,14 +7,14 @@
 #include "VulkanDevice.h"
 #include "VulkanMemory.h"
 
-FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVulkanDevice* InDevice)
+FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVulkanDevice& InDevice)
 	: FRHITransientHeap(Initializer)
-	, FDeviceChild(InDevice)
+	, Device(InDevice)
 {
 	EBufferUsageFlags UEBufferUsageFlags = BUF_UniformBuffer | BUF_VertexBuffer | BUF_IndexBuffer | BUF_DrawIndirect 
 		| BUF_UnorderedAccess | BUF_StructuredBuffer | BUF_ShaderResource | BUF_KeepCPUAccessible;
 
-	if (InDevice->GetOptionalExtensions().HasRaytracingExtensions())
+	if (InDevice.GetOptionalExtensions().HasRaytracingExtensions())
 	{
 		UEBufferUsageFlags |= BUF_RayTracingScratch;
 		// AccelerationStructure not yet supported as TransientResource see FVulkanTransientResourceAllocator::CreateBuffer
@@ -23,30 +23,30 @@ FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVul
 
 	const bool bZeroSize = false;
 	const VkBufferUsageFlags BufferUsageFlags = FVulkanBuffer::UEToVKBufferUsageFlags(InDevice, UEBufferUsageFlags, bZeroSize);
-	VulkanBuffer = InDevice->CreateBuffer(Initializer.Size, BufferUsageFlags);
+	VulkanBuffer = InDevice.CreateBuffer(Initializer.Size, BufferUsageFlags);
 	if (UseVulkanDescriptorCache())
 	{
 		HandleID = ++GVulkanBufferHandleIdCounter;
 	}
 
 	// Find the alignment that works for everyone
-	const uint32 MinBufferAlignment = FMath::Max<uint32>(Initializer.Alignment, VulkanRHI::FMemoryManager::CalculateBufferAlignment(*InDevice, UEBufferUsageFlags, bZeroSize));
+	const uint32 MinBufferAlignment = FMath::Max<uint32>(Initializer.Alignment, VulkanRHI::FMemoryManager::CalculateBufferAlignment(InDevice, UEBufferUsageFlags, bZeroSize));
 
 	const VulkanRHI::EVulkanAllocationFlags AllocFlags = VulkanRHI::EVulkanAllocationFlags::Dedicated | VulkanRHI::EVulkanAllocationFlags::AutoBind;
-	InDevice->GetMemoryManager().AllocateBufferMemory(InternalAllocation, VulkanBuffer, AllocFlags, TEXT("VulkanTransientHeap"), MinBufferAlignment);
+	InDevice.GetMemoryManager().AllocateBufferMemory(InternalAllocation, VulkanBuffer, AllocFlags, TEXT("VulkanTransientHeap"), MinBufferAlignment);
 }
 
 FVulkanTransientHeap::~FVulkanTransientHeap()
 {
-	Device->GetMemoryManager().FreeVulkanAllocation(InternalAllocation);
-	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, VulkanBuffer);
+	Device.GetMemoryManager().FreeVulkanAllocation(InternalAllocation);
+	Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, VulkanBuffer);
 	VulkanBuffer = VK_NULL_HANDLE;
 	HandleID = 0;
 }
 
 VkDeviceMemory FVulkanTransientHeap::GetMemoryHandle()
 {
-	return InternalAllocation.GetDeviceMemoryHandle(Device);
+	return InternalAllocation.GetDeviceMemoryHandle(&Device);
 }
 
 VulkanRHI::FVulkanAllocation FVulkanTransientHeap::GetVulkanAllocation(const FRHITransientHeapAllocation& HeapAllocation)
@@ -65,12 +65,12 @@ VulkanRHI::FVulkanAllocation FVulkanTransientHeap::GetVulkanAllocation(const FRH
 	return TransientAlloc;
 }
 
-FVulkanTransientHeapCache* FVulkanTransientHeapCache::Create(FVulkanDevice* InDevice)
+FVulkanTransientHeapCache* FVulkanTransientHeapCache::Create(FVulkanDevice& InDevice)
 {
 	FRHITransientHeapCache::FInitializer Initializer = FRHITransientHeapCache::FInitializer::CreateDefault();
 
 	// Respect a minimum alignment
-	Initializer.HeapAlignment = FMath::Max((uint32)InDevice->GetLimits().bufferImageGranularity, 256u);
+	Initializer.HeapAlignment = FMath::Max((uint32)InDevice.GetLimits().bufferImageGranularity, 256u);
 
 	// Mix resource types onto the same heap.
 	Initializer.bSupportsAllHeapFlags = true;
@@ -78,9 +78,9 @@ FVulkanTransientHeapCache* FVulkanTransientHeapCache::Create(FVulkanDevice* InDe
 	return new FVulkanTransientHeapCache(Initializer, InDevice);
 }
 
-FVulkanTransientHeapCache::FVulkanTransientHeapCache(const FRHITransientHeapCache::FInitializer& Initializer, FVulkanDevice* InDevice)
+FVulkanTransientHeapCache::FVulkanTransientHeapCache(const FRHITransientHeapCache::FInitializer& Initializer, FVulkanDevice& InDevice)
 	: FRHITransientHeapCache(Initializer)
-	, FDeviceChild(InDevice)
+	, Device(InDevice)
 {
 }
 
@@ -92,7 +92,7 @@ FRHITransientHeap* FVulkanTransientHeapCache::CreateHeap(const FRHITransientHeap
 
 FVulkanTransientResourceAllocator::FVulkanTransientResourceAllocator(FVulkanTransientHeapCache& InHeapCache)
 	: FRHITransientResourceHeapAllocator(InHeapCache)
-	, FDeviceChild(InHeapCache.GetParent())
+	, Device(InHeapCache.Device)
 {
 }
 
@@ -101,7 +101,7 @@ FRHITransientTexture* FVulkanTransientResourceAllocator::CreateTexture(const FRH
 	FDynamicRHI::FRHICalcTextureSizeResult MemReq = GDynamicRHI->RHICalcTexturePlatformSize(InCreateInfo, 0);
 
 	return CreateTextureInternal(InCreateInfo, InDebugName, Fences, MemReq.Size, MemReq.Align,
-		[Device=Device, InCreateInfo, InDebugName, MemReq](const FRHITransientHeap::FResourceInitializer& Initializer)
+		[InCreateInfo, InDebugName, MemReq](const FRHITransientHeap::FResourceInitializer& Initializer)
 	{
 		FRHITextureCreateDesc CreateDesc(InCreateInfo, ERHIAccess::Discard, InDebugName);
 
@@ -120,11 +120,11 @@ FRHITransientBuffer* FVulkanTransientResourceAllocator::CreateBuffer(const FRHIB
 	checkf(!EnumHasAnyFlags(CreateDesc.Usage, BUF_Volatile), TEXT("The volatile flag is not supported for transient resources."));
 
 	const bool bZeroSize = (CreateDesc.Size == 0);
-	const uint32 Alignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(*Device, CreateDesc.Usage, bZeroSize);
+	const uint32 Alignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(Device, CreateDesc.Usage, bZeroSize);
 	uint64 Size = Align(CreateDesc.Size, Alignment);
 
 	return CreateBufferInternal(CreateDesc, InDebugName, Fences, Size, Alignment,
-	[Device=Device, CreateDesc, InDebugName, Size](const FRHITransientHeap::FResourceInitializer& Initializer)
+	[&Device=Device, CreateDesc, InDebugName, Size](const FRHITransientHeap::FResourceInitializer& Initializer)
 	{
 		FRHIBuffer* Buffer = new FVulkanBuffer(Device, CreateDesc, &Initializer.Allocation);
 		return new FRHITransientBuffer(Buffer, 0/*GpuVirtualAddress*/, Initializer.Hash, Size, ERHITransientAllocationType::Heap, CreateDesc);

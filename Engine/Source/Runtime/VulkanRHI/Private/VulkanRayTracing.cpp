@@ -510,7 +510,7 @@ void FVulkanRayTracingGeometry::CompactAccelerationStructure(FVulkanCommandBuffe
 		FRHIBufferCreateDesc::Create(*DebugNameString, InSizeAfterCompaction, 0, BUF_AccelerationStructure)
 		.SetInitialState(ERHIAccess::BVHWrite);
 
-	AccelerationStructureBuffer = new FVulkanBuffer(Device, CreateDesc);
+	AccelerationStructureBuffer = new FVulkanBuffer(*Device, CreateDesc);
 
 	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
 	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingBLASMemory, AccelerationStructureBuffer->GetSize());

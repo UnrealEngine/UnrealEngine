@@ -196,11 +196,11 @@ private:
 
 namespace VulkanRHI
 {
-	class FDeferredDeletionQueue2 : public VulkanRHI::FDeviceChild
+	class FDeferredDeletionQueue2
 	{
 
 	public:
-		FDeferredDeletionQueue2(FVulkanDevice* InDevice);
+		FDeferredDeletionQueue2(FVulkanDevice& InDevice);
 		~FDeferredDeletionQueue2();
 
 		enum class EType
@@ -265,6 +265,7 @@ namespace VulkanRHI
 
 		void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
 
+		FVulkanDevice& Device;
 		FCriticalSection CS;
 		TArray<FEntry> Entries;
 	};

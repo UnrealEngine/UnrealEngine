@@ -809,10 +809,10 @@ protected:
 };
 
 
-class FVulkanBuffer : public FRHIBuffer, public VulkanRHI::FDeviceChild, public FVulkanViewableResource
+class FVulkanBuffer : public FRHIBuffer, public FVulkanViewableResource
 {
 public:
-	FVulkanBuffer(FVulkanDevice* InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
+	FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
 	virtual ~FVulkanBuffer();
 
 	inline const VulkanRHI::FVulkanAllocation& GetCurrentAllocation() const
@@ -869,7 +869,7 @@ public:
 		Callback(TEXT("FVulkanBuffer"), FName(), this, 0, GetCurrentSize(), 1, 1, VK_FORMAT_UNDEFINED);
 	}
 
-	static VkBufferUsageFlags UEToVKBufferUsageFlags(FVulkanDevice* InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize);
+	static VkBufferUsageFlags UEToVKBufferUsageFlags(FVulkanDevice& InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize);
 
 	struct FBufferAlloc
 	{
@@ -906,6 +906,8 @@ protected:
 
 	// Will return a new allocation that can be used for this buffer (proper memory type and size)
 	void AllocateMemory(FBufferAlloc& OutAlloc);
+
+	FVulkanDevice& Device;
 
 	VkBufferUsageFlags BufferUsageFlags;
 

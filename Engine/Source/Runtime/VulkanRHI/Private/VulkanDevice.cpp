@@ -230,7 +230,7 @@ void FVulkanPhysicalDeviceFeatures::Query(VkPhysicalDevice PhysicalDevice, uint3
 FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	: Device(VK_NULL_HANDLE)
 	, MemoryManager(this)
-	, DeferredDeletionQueue(this)
+	, DeferredDeletionQueue(*this)
 	, Gpu(InGpu)
 	, ImmediateContext(nullptr)
 	, PipelineStateCache(nullptr)
@@ -1574,7 +1574,7 @@ FVulkanTransientHeapCache& FVulkanDevice::GetOrCreateTransientHeapCache()
 {
 	if (!TransientHeapCache)
 	{
-		TransientHeapCache = FVulkanTransientHeapCache::Create(this);
+		TransientHeapCache = FVulkanTransientHeapCache::Create(*this);
 	}
 	return *TransientHeapCache;
 }

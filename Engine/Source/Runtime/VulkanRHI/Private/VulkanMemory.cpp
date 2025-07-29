@@ -2646,7 +2646,7 @@ namespace VulkanRHI
 
 	uint32 FMemoryManager::CalculateBufferAlignment(FVulkanDevice& InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize)
 	{
-		const VkBufferUsageFlags VulkanBufferUsage = FVulkanBuffer::UEToVKBufferUsageFlags(&InDevice, InUEUsage, bZeroSize);
+		const VkBufferUsageFlags VulkanBufferUsage = FVulkanBuffer::UEToVKBufferUsageFlags(InDevice, InUEUsage, bZeroSize);
 
 		uint32 Alignment = CalculateBufferAlignmentFromVKUsageFlags(InDevice, VulkanBufferUsage);
 
@@ -4716,8 +4716,8 @@ namespace VulkanRHI
 
 
 
-	FDeferredDeletionQueue2::FDeferredDeletionQueue2(FVulkanDevice* InDevice)
-		: FDeviceChild(InDevice)
+	FDeferredDeletionQueue2::FDeferredDeletionQueue2(FVulkanDevice& InDevice)
+		: Device(InDevice)
 	{
 	}
 
@@ -4728,8 +4728,6 @@ namespace VulkanRHI
 
 	void FDeferredDeletionQueue2::EnqueueGenericResource(EType Type, uint64 Handle)
 	{
-		FVulkanQueue* Queue = Device->GetGraphicsQueue();
-
 		FEntry Entry;
 		Entry.StructureType = Type;
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
@@ -4753,7 +4751,6 @@ namespace VulkanRHI
 	void FDeferredDeletionQueue2::EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation)
 	{
 		check(DeviceMemoryAllocation);
-		FVulkanQueue* Queue = Device->GetGraphicsQueue();
 
 		FEntry Entry;
 		Entry.StructureType = EType::DeviceMemoryAllocation;
@@ -4774,7 +4771,6 @@ namespace VulkanRHI
 			return;
 		}
 		Allocation.Disown();
-		FVulkanQueue* Queue = Device->GetGraphicsQueue();
 
 		FEntry Entry;
 		Entry.StructureType = EType::ResourceAllocation;
@@ -4831,9 +4827,9 @@ namespace VulkanRHI
 
 			if (TempEntries.Num())
 			{
-				FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([Device = Device, Array = MoveTemp(TempEntries)]()
+				FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([&Device = Device, Array = MoveTemp(TempEntries)]()
 				{
-					Device->GetDeferredDeletionQueue().ReleaseResourcesImmediately(Array);
+					Device.GetDeferredDeletionQueue().ReleaseResourcesImmediately(Array);
 				});
 			}
 		}
@@ -4841,7 +4837,7 @@ namespace VulkanRHI
 
 	void FDeferredDeletionQueue2::ReleaseResourcesImmediately(const TArray<FEntry>& InEntries)
 	{
-		VkDevice DeviceHandle = Device->GetHandle();
+		VkDevice DeviceHandle = Device.GetHandle();
 
 		// Traverse list backwards so the swap switches to elements already tested
 		for (const FEntry& Entry : InEntries)
@@ -4867,14 +4863,14 @@ namespace VulkanRHI
 			{
 				FVulkanAllocation Allocation = Entry.Allocation;
 				Allocation.Own();
-				Device->GetMemoryManager().FreeVulkanAllocation(Allocation, EVulkanFreeFlag_DontDefer);
+				Device.GetMemoryManager().FreeVulkanAllocation(Allocation, EVulkanFreeFlag_DontDefer);
 				break;
 			}
 			case EType::DeviceMemoryAllocation:
 			{
 				check(Entry.DeviceMemoryAllocation);
 				FDeviceMemoryAllocation* DeviceMemoryAllocation = Entry.DeviceMemoryAllocation;
-				Device->GetDeviceMemoryManager().Free(DeviceMemoryAllocation);
+				Device.GetDeviceMemoryManager().Free(DeviceMemoryAllocation);
 				break;
 			}
 			case EType::AccelerationStructure:
@@ -4884,9 +4880,9 @@ namespace VulkanRHI
 			}
 			case EType::BindlessHandle:
 			{
-				check(Device->SupportsBindless());
+				check(Device.SupportsBindless());
 				const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
-				Device->GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
+				Device.GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
 				break;
 			}
 
