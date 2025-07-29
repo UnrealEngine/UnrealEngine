@@ -1762,18 +1762,7 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackag
 		FAssetRegistrySerializationOptions DevelopmentSaveOptions;
 		AssetRegistry.InitializeSerializationOptions(DevelopmentSaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 		DevelopmentSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
-
-		// Create a new FAssetRegistryState and call InitializeFromExistingAndPrune, then move the result to State.
-		// This is faster than calling State.PruneAssetData. PruneAssetData removes iteratively all the packages one by one and it is slow.
-		FAssetRegistryState PrunedAssetRegistry;
-		if (!AllPackages.IsEmpty())
-		{
-			// Only call InitializeFromExistingAndPrune if we recorded at least one package.
-			// InitializeFromExistingAndPrune does not handle the empty case because it assumes
-			// that an empty RequiredPackages means no required packages.
-			PrunedAssetRegistry.InitializeFromExistingAndPrune(State, AllPackages, TSet<FName>(), TSet<int32>(), DevelopmentSaveOptions);
-		}
-		State = MoveTemp(PrunedAssetRegistry);
+		State.PruneAssetData(AllPackages, TSet<FName>(), TSet<int32>(), DevelopmentSaveOptions);
 	}
 
 	// Development only packages should have been marked via UpdateAssetRegistryData with a negative size indicating why they were not cooked 
