@@ -301,24 +301,7 @@ bool APlayerController::IsLocalController() const
 		checkSlow(!bIsLocalPlayerController);
 		return false;
 	}
-	// Fallback logic: during teardown the NetDriver may have already been destroyed.
-	// At this point, GetNetMode() will likely return NM_Standalone, so we can no longer trust it alone.
-	// Instead, we do a conservative check:
-	// - If we have a ULocalPlayer, we might be local.
-	// - But only treat it as local if we're also the authority (i.e., on the server).
-	if (GetNetDriver() == nullptr)
-	{
-		const bool bHasLocalPlayer = Cast<ULocalPlayer>(Player) != nullptr;
-		const bool bIsServer = GetLocalRole() == ROLE_Authority;
-
-		UE_LOG(LogTemp, Warning, TEXT("IsLocalController fallback: %s | Player: %s | Role: %d → %s"),
-			*GetName(),
-			Player ? *Player->GetName() : TEXT("NULL"),
-			(int32)GetLocalRole(),
-			(bHasLocalPlayer && bIsServer) ? TEXT("TRUE") : TEXT("FALSE"));
-
-		return bHasLocalPlayer && bIsServer;
-	}
+	
 	// Fast path if we have this bool set.
 	if (bIsLocalPlayerController)
 	{
@@ -342,8 +325,6 @@ bool APlayerController::IsLocalController() const
 
 	return bIsLocalPlayerController;
 }
-
-
 
 
 void APlayerController::FailedToSpawnPawn()
@@ -1598,7 +1579,6 @@ void APlayerController::BeginPlay()
 void APlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(Player);
-
 	if (LocalPlayer)
 	{
 		if (VirtualJoystick.IsValid())
@@ -6700,3 +6680,4 @@ void ANoPawnPlayerController::ServerSetViewTargetPosition_Implementation(FVector
 }
 
 #undef LOCTEXT_NAMESPACE
+
