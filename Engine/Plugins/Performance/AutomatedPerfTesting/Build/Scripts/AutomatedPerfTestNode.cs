@@ -839,6 +839,16 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("llmcsv");
 			}
 
+			if (Config.WaitForAttach)
+			{
+				ClientRole.CommandLineParams.Add("waitforattach");
+			}
+
+			if (Config.NullOSS)
+			{
+				ClientRole.CommandLineParams.Add("ini:Engine:[OnlineSubsystem]:DefaultPlatformService=Null");
+			}
+
 			if (Config.DoGPUPerf)
 			{
 				// see ReplayRun.py, reducedAsyncComputeCommands

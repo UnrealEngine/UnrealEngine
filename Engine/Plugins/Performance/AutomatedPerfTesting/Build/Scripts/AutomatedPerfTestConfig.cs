@@ -65,6 +65,18 @@ namespace AutomatedPerfTest
 		public bool DoFPSChart;
 
 		/// <summary>
+		/// Whether to wait for a debugger to attach to an APT launched test
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.WaitForAttach")]
+		public bool WaitForAttach;
+
+		/// <summary>
+		/// Whether to use the null online subsystem implementation
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.NullOSS")]
+		public bool NullOSS;
+
+		/// <summary>
 		/// Whether to run the test with -llm
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoLLM")]
