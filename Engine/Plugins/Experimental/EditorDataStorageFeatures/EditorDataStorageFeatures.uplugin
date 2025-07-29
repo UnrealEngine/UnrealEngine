@@ -71,6 +71,11 @@
 			"Name": "TedsTypedElementBridge",
 			"Type": "Editor"
 		}
+		,
+		{
+			"Name": "TedsEditorCompatibility",
+			"Type": "Editor"
+		}
 	],
 	"Plugins": [
 	],

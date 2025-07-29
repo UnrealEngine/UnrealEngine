@@ -85,6 +85,16 @@ struct FTypedElementWorldColumn final : public FEditorDataStorageColumn
 };
 
 /**
+* Tag to identify a row with a UWorld. If there's a FTypedElementUObjectColumn, the stored object will be
+ * a UWorld if this tag is present.
+ */
+USTRUCT(meta = (DisplayName = "World Tag"))
+struct FEditorDataStorageWorldTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Column that stores a reference to a level.
  */
 USTRUCT(meta = (DisplayName = "Level"))
@@ -93,6 +103,16 @@ struct FTypedElementLevelColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	TWeakObjectPtr<ULevel> Level;
+};
+
+/**
+* Tag to identify a row with a ULevel. If there's a FTypedElementUObjectColumn, the stored object will be
+ * a ULevel if this tag is present.
+ */
+USTRUCT(meta = (DisplayName = "World Tag"))
+struct FEditorDataStorageLevelTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
 };
 
 /**
@@ -145,4 +165,6 @@ namespace UE::Editor::DataStorage
 {
 	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
 	using FLevelColumn = FTypedElementLevelColumn;
+	using FLevelTag = FEditorDataStorageLevelTag;
+	using FWorldTag = FEditorDataStorageWorldTag;
 }  // namespace UE::Editor::DataStorage
