@@ -9,6 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "Net/DataChannel.h"
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
+#include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);

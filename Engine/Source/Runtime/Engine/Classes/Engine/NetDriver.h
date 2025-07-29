@@ -7,7 +7,9 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/EngineTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Net/NetworkMetricsDatabase.h"
+#endif
 #include "HAL/IConsoleManager.h"
 #include "Math/RandomStream.h"
 #include "UObject/ObjectMacros.h"
@@ -334,6 +336,8 @@ class FReplicationChangelistMgr;
 class FVoicePacket;
 class StatelessConnectHandlerComponent;
 class UNetConnection;
+class UNetworkMetricsDatabase;
+class UNetworkMetricsBaseListener;
 class UReplicationDriver;
 struct FNetworkObjectInfo;
 class UChannel;
@@ -793,21 +797,6 @@ enum class EProcessRemoteFunctionFlags : uint32
 								//! while processing the remote function.
 };
 ENUM_CLASS_FLAGS(EProcessRemoteFunctionFlags);
-
-/** A metrics listener that writes a metric to the 'Replication' CSV category. */
-UCLASS(MinimalAPI)
-class UNetworkMetricsCSV_Replication : public UNetworkMetricsCSV
-{
-	GENERATED_BODY()
-
-public:
-	UNetworkMetricsCSV_Replication()
-	{
-		SetCategory("Replication");
-	}
-
-	virtual ~UNetworkMetricsCSV_Replication() = default;
-};
 
 UCLASS(Abstract, customConstructor, transient, MinimalAPI, config=Engine)
 class UNetDriver : public UObject, public FExec

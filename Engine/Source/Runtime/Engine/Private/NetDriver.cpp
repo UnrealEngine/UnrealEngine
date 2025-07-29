@@ -47,6 +47,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/NetworkSettings.h"
 #include "Net/NetEmulationHelper.h"
+#include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsConfig.h"
 #include "Net/NetSubObjectRegistryGetter.h"

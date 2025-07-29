@@ -243,6 +243,21 @@ private:
 	int32 CategoryIndex;
 };
 
+/** A metrics listener that writes a metric to the 'Replication' CSV category. */
+UCLASS(MinimalAPI)
+class UNetworkMetricsCSV_Replication : public UNetworkMetricsCSV
+{
+	GENERATED_BODY()
+
+public:
+	UNetworkMetricsCSV_Replication()
+	{
+		SetCategory("Replication");
+	}
+
+	virtual ~UNetworkMetricsCSV_Replication() = default;
+};
+
 /**
  * A metrics listener that reports an array of metrics to PerfCounters.
  * 

@@ -29,6 +29,7 @@
 #include "DrawDebugHelpers.h"
 #include "Net/NetworkProfiler.h"
 #include "Net/DataReplication.h"
+#include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/ControlChannel.h"
