@@ -4,6 +4,7 @@
 
 #include "MeshDescription.h"
 #include "MeshDescriptionBaseBulkData.h"
+#include "SkinnedAssetCommon.h"
 
 #include "SkeletalMeshSourceModel.generated.h"
 
@@ -24,7 +25,8 @@ public:
 
 
 USTRUCT()
-struct FSkeletalMeshSourceModel
+struct FSkeletalMeshSourceModel :
+	public FSkeletalMeshLODInfo
 {
 	GENERATED_BODY()
 
@@ -187,13 +189,19 @@ private:
 	void UpdateBonesDataIfNeeded(FMeshDescription& InOutMeshDescription) const;
     
 #endif
-	
+
+	/** The number of triangles on the mesh, stored here so that users can quickly query this information
+	 *  without having to unpack the entire mesh. This is set when CommitMeshDescription is called. */
 	UPROPERTY()
 	int32 TriangleCount = 0;
 	
+	/** The number of vertices on the mesh, stored here so that users can quickly query this information
+	 *  without having to unpack the entire mesh. This is set when CommitMeshDescription is called. */
 	UPROPERTY()
 	int32 VertexCount = 0;
 
+	/** The bounds of the stored mesh, here so that users can quickly query this information
+	 *  without having to unpack the entire mesh. This is set when CommitMeshDescription is called. */
 	UPROPERTY()
 	FBoxSphereBounds Bounds;
 

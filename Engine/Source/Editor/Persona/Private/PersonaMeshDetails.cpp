@@ -6,7 +6,6 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
-#include "UObject/UObjectIterator.h"
 #include "Framework/Commands/UIAction.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -15,13 +14,11 @@
 #include "IDetailGroup.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
-#include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "IPersonaPreviewScene.h"
 #include "Animation/AnimBlueprint.h"
-#include "SlateOptMacros.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -31,13 +28,9 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SVectorInputBox.h"
 #include "Editor/UnrealEdEngine.h"
-#include "EditorDirectories.h"
 #include "UnrealEdGlobals.h"
-#include "IDetailsView.h"
 #include "MaterialList.h"
 #include "PropertyCustomizationHelpers.h"
-#include "DesktopPlatformModule.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
@@ -53,10 +46,6 @@
 #include "FbxMeshUtils.h"
 #include "NaniteLayout.h"
 
-#include "MeshDescription.h"
-#include "MeshAttributes.h"
-#include "MeshAttributeArray.h"
-
 #include "Widgets/Input/STextComboBox.h"
 
 #include "Engine/SkeletalMeshLODSettings.h"
@@ -64,13 +53,8 @@
 #include "Animation/AnimSequence.h"
 #include "IPersonaToolkit.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "IPersonaPreviewScene.h"
-#include "IDocumentation.h"
 #include "JsonObjectConverter.h"
 #include "Widgets/Layout/SUniformWrapPanel.h"
-#include "Widgets/Input/SNumericDropDown.h"
-#include "ComponentReregisterContext.h"
-#include "ClothingSystemEditorInterfaceModule.h"
 #include "ClothingAssetFactoryInterface.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "SKismetInspector.h"
@@ -80,12 +64,9 @@
 #include "IMeshReductionManagerModule.h"
 #include "SkinWeightProfileHelpers.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
-#include "PropertyCustomizationHelpers.h"
-#include "ComponentReregisterContext.h"
 #include "IPropertyUtilities.h"
 #include "LODInfoUILayout.h"
 #include "SWarningOrErrorBox.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "InterchangeManager.h"
@@ -97,13 +78,13 @@
 
 DEFINE_LOG_CATEGORY(LogSkeletalMeshPersonaMeshDetail);
 
-#define SUFFIXE_DEFAULT_MATERIAL TEXT(" (Default)")
 
+static const TCHAR* GSuffixDefaultMaterial = TEXT(" (Default)");
 
-static bool GEnableSKeletalMeshMaterialSlotOverlayMaterialUI = false;
-static FAutoConsoleVariableRef CCvarEnableSKeletalMeshMaterialSlotOverlayMaterialUI(
+static bool GEnableSkeletalMeshMaterialSlotOverlayMaterialUI = false;
+static FAutoConsoleVariableRef CVarEnableSkeletalMeshMaterialSlotOverlayMaterialUI(
 	TEXT("SkeletalMesh.FeatureFlags.UI.ShowMaterialSlotOverlayMaterial"),
-	GEnableSKeletalMeshMaterialSlotOverlayMaterialUI,
+	GEnableSkeletalMeshMaterialSlotOverlayMaterialUI,
 	TEXT("Whether skeletal mesh editor show material overlay per material slot UI."),
 	ECVF_Default);
 
@@ -119,8 +100,8 @@ enum SK_CustomDataKey
 
 namespace PersonaMeshDetailsConstants
 {
-	/** Number to extend the num lods slider beyond the currently existing number of lods in the mesh */
-	const static int32 LodSliderExtension = 5;
+	/** Number to extend the num LODs slider beyond the currently existing number of LODs in the mesh */
+	constexpr static int32 LodSliderExtension = 5;
 }
 
 static int32 GetDefaultMaterialIndex(const USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex)
@@ -149,7 +130,7 @@ static int32 GetDefaultMaterialIndex(const USkeletalMesh* SkeletalMesh, int32 LO
 /** Returns true if automatic mesh reduction is available. */
 static bool IsAutoMeshReductionAvailable()
 {
-	static bool bAutoMeshReductionAvailable = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface").GetSkeletalMeshReductionInterface() != NULL;
+	static bool bAutoMeshReductionAvailable = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface").GetSkeletalMeshReductionInterface() != nullptr;
 	return bAutoMeshReductionAvailable;
 }
 
@@ -338,9 +319,8 @@ private:
 			return LOCTEXT("ReimportButton_NewFile_LODNotValid_ToolTip", "Cannot reimport, LOD has been deleted.");
 		}
 
-		FSkeletalMeshLODInfo& LODInfo = *(SkelMesh->GetLODInfo(LODIndex));
-
-		FString Filename = FPaths::GetCleanFilename(LODInfo.SourceImportFilename);
+		const FSkeletalMeshLODInfo& LODInfo = *(SkelMesh->GetLODInfo(LODIndex));
+		const FString Filename = FPaths::GetCleanFilename(LODInfo.SourceImportFilename);
 
 		return FText::Format(LOCTEXT("ReimportButton_NewFile_ToolTip", "Re-import LOD {0} using the current source file ({1})"), FText::AsNumber(LODIndex), FText::FromString(Filename));
 	}
@@ -1200,7 +1180,7 @@ TSharedRef<SWidget> FSkeletalMeshReductionSettingsLayout::FillReductionMethodMen
 	{
 		return SNullWidget::NullWidget;
 	}
-	FMenuBuilder MenuBuilder(true, NULL);
+	FMenuBuilder MenuBuilder(true, nullptr);
 	int32 EnumCount = EnumReductionMethod->NumEnums();
 	//Skip the last enum since this is the _MAX
 	for (int32 EnumIndex = 0; EnumIndex < EnumCount - 1; ++EnumIndex)
@@ -1230,7 +1210,7 @@ TSharedRef<SWidget> FSkeletalMeshReductionSettingsLayout::FillReductionImportanc
 	{
 		return SNullWidget::NullWidget;
 	}
-	FMenuBuilder MenuBuilder(true, NULL);
+	FMenuBuilder MenuBuilder(true, nullptr);
 	int32 EnumCount = EnumImportance->NumEnums();
 	//Skip the last enum since this is the _MAX
 	for (int32 EnumIndex = 0; EnumIndex < EnumCount - 1; ++EnumIndex)
@@ -1285,7 +1265,7 @@ TSharedRef<class SWidget> FSkeletalMeshReductionSettingsLayout::FillReductionTer
 	{
 		return SNullWidget::NullWidget;
 	}
-	FMenuBuilder MenuBuilder(true, NULL);
+	FMenuBuilder MenuBuilder(true, nullptr);
 	int32 EnumCount = EnumTerminationCriterion->NumEnums();
 	//Skip the last enum since this is the _MAX
 	for (int32 EnumIndex = 0; EnumIndex < EnumCount - 1; ++EnumIndex)
@@ -1816,7 +1796,7 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
-		FDetailWidgetRow& PositionThreshold = AddFloatRow(ChildrenBuilder,
+		AddFloatRow(ChildrenBuilder,
 			LOCTEXT("PositionThreshold_Row", "ThresholdPositionRow"),
 			LOCTEXT("PositionThreshold", "Threshold Position"),
 			LOCTEXT("PositionThreshold_ToolTip", "Threshold to compare vertex position equality."),
@@ -1827,7 +1807,7 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
-		FDetailWidgetRow& TangentNormalThreshold = AddFloatRow(ChildrenBuilder,
+		AddFloatRow(ChildrenBuilder,
 			LOCTEXT("TangentNormalThreshold_Row", "ThresholdTangentNormalRow"),
 			LOCTEXT("TangentNormalThreshold", "Threshold Tangent and Normal"),
 			LOCTEXT("TangentNormalThreshold_ToolTip", "Threshold to compare normal, tangent or bi-normal equality."),
@@ -1838,7 +1818,7 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
-		FDetailWidgetRow& UVThreshold = AddFloatRow(ChildrenBuilder,
+		AddFloatRow(ChildrenBuilder,
 			LOCTEXT("UVThreshold_Row", "ThresholdUVRow"),
 			LOCTEXT("UVThreshold", "Threshold UV"),
 			LOCTEXT("UVThreshold_ToolTip", "Threshold to compare vertex UV equality."),
@@ -1849,7 +1829,7 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
-		FDetailWidgetRow& MorphPositionThreshold = AddFloatRow(ChildrenBuilder,
+		AddFloatRow(ChildrenBuilder,
 			LOCTEXT("MorphPositionThreshold_Row", "MorphThresholdPositionRow"),
 			LOCTEXT("MorphPositionThreshold", "Morph Threshold Position"),
 			LOCTEXT("MorphPositionThreshold_ToolTip", "Threshold to compare vertex position equality when computing morph target deltas."),
@@ -1860,7 +1840,7 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
-		FDetailWidgetRow& BoneInfluenceLimit = AddIntegerRow(ChildrenBuilder,
+		AddIntegerRow(ChildrenBuilder,
 			LOCTEXT("BoneInfluenceLimit_Row", "BoneInfluenceLimitRow"),
 			LOCTEXT("BoneInfluenceLimit", "Bone Influence Limit"),
 			LOCTEXT("BoneInfluenceLimit_ToolTip", "Limit the number of bone influences a vertex can have. If 0, the Default Bone Influence Limit from the project settings will be used."),
@@ -2774,11 +2754,11 @@ void FPersonaMeshDetails::CustomizeLODInfoSetingsDetails(IDetailLayoutBuilder& D
 
 	TAttribute<bool> EnabledAttrib = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FPersonaMeshDetails::IsLODInfoEditingEnabled, LODIndex));
 
-	const bool bForceComponentRefreshTrue = true;
-	const bool bForceComponentRefreshFalse = false;
+	constexpr bool bForceComponentRefreshTrue = true;
+	constexpr bool bForceComponentRefreshFalse = false;
 	// enable/disable handler - because we want to make sure not editable if LOD sharing is on
 	TSharedPtr<IPropertyHandle> ScreenSizeHandle = LODInfoChild->GetChildHandle(GET_MEMBER_NAME_CHECKED(FSkeletalMeshLODInfo, ScreenSize));
-	IDetailPropertyRow& ScreenSizeRow = LODInfoGroup.AddPropertyRow(ScreenSizeHandle->AsShared()).EditCondition(EnabledAttrib, NULL);
+	IDetailPropertyRow& ScreenSizeRow = LODInfoGroup.AddPropertyRow(ScreenSizeHandle->AsShared()).EditCondition(EnabledAttrib, nullptr);
 	ScreenSizeRow.IsEnabled(EnabledAttrib);
 	PreventAttributePostEditChange(ScreenSizeHandle, LODIndex, ScreenSizeHandle->GetProperty()->GetFName(), bForceComponentRefreshTrue);
 	DetailLayout.HideProperty(ScreenSizeHandle);
@@ -3062,7 +3042,8 @@ void FPersonaMeshDetails::AddLODLevelCategories(IDetailLayoutBuilder& DetailLayo
 				.IsEnabled(this, &FPersonaMeshDetails::IsLODCustomModeEnable, LODIndex)
 			];
 
-			TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("LODInfo"), USkeletalMesh::StaticClass());
+			TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("SourceModels"), USkeletalMesh::StaticClass());
+			
 			uint32 NumChildren = 0;
 			LODInfoProperty->GetNumChildren(NumChildren);
 			//If the skeleton change during a re-import the skleleton preview mesh will be force reload even if we are in the middle of a re-import
@@ -3234,12 +3215,6 @@ void FPersonaMeshDetails::AddLODLevelCategories(IDetailLayoutBuilder& DetailLayo
 
 FText FPersonaMeshDetails::GetLODCustomModeNameContent(int32 LODIndex) const
 {
-	int32 CurrentLodIndex = 0;
-	if (GetPersonaToolkit()->GetPreviewMeshComponent() != nullptr)
-	{
-		CurrentLodIndex = GetPersonaToolkit()->GetPreviewMeshComponent()->GetForcedLOD();
-	}
-	int32 RealCurrentLODIndex = (CurrentLodIndex == 0 ? 0 : CurrentLodIndex - 1);
 	if (LODIndex == INDEX_NONE)
 	{
 		return LOCTEXT("GetLODCustomModeNameContent_None", "Custom");
@@ -3249,11 +3224,6 @@ FText FPersonaMeshDetails::GetLODCustomModeNameContent(int32 LODIndex) const
 
 ECheckBoxState FPersonaMeshDetails::IsLODCustomModeCheck(int32 LODIndex) const
 {
-	int32 CurrentLodIndex = 0;
-	if (GetPersonaToolkit()->GetPreviewMeshComponent() != nullptr)
-	{
-		CurrentLodIndex = GetPersonaToolkit()->GetPreviewMeshComponent()->GetForcedLOD();
-	}
 	if (LODIndex == INDEX_NONE)
 	{
 		return (GetPersonaToolkit()->GetCustomData(CustomDataKey_LODEditMode) > 0) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -3338,7 +3308,7 @@ TOptional<int32> FPersonaMeshDetails::GetLodSliderMaxValue() const
 void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& DetailLayout)
 {
 	TSharedRef<IPropertyHandle> SkinWeightProfilesProperty = DetailLayout.GetProperty(FName("SkinWeightProfiles"), USkeletalMesh::StaticClass());
-	IDetailCategoryBuilder& SkinWeightCategory = DetailLayout.EditCategory("SkinWeights", LOCTEXT("SkinWeightsCategory", "Skin Weights"));
+	DetailLayout.EditCategory("SkinWeights", LOCTEXT("SkinWeightsCategory", "Skin Weights"));
 
 	IDetailPropertyRow& Row = DetailLayout.AddPropertyToCategory(SkinWeightProfilesProperty);	
 	Row.CustomWidget(true)
@@ -3380,7 +3350,6 @@ void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& Deta
 
 TSharedRef<SWidget> FPersonaMeshDetails::CreateSkinWeightProfileMenuContent()
 {
-	bool bAddedMenuItem = false;
 	FMenuBuilder AddProfileMenuBuilder(true, nullptr, nullptr, true);
 
 	// Menu entry for importing skin weights from an FBX file
@@ -3601,10 +3570,10 @@ void FPersonaMeshDetails::CustomizeLODSettingsCategories(IDetailLayoutBuilder& D
 
 	TSharedPtr<IPropertyHandle> MinLODPropertyHandle = DetailLayout.GetProperty(USkeletalMesh::GetMinLodMemberName(), USkeletalMesh::StaticClass());
 	IDetailPropertyRow& MinLODRow = LODSettingsCategory.AddProperty(MinLODPropertyHandle);
-	MinLODRow.EditCondition(IsPerPlatformMinLodEnabled, NULL);
+	MinLODRow.EditCondition(IsPerPlatformMinLodEnabled, nullptr);
 	DetailLayout.HideProperty(MinLODPropertyHandle);
 
-	TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("LODInfo"), USkeletalMesh::StaticClass());
+	TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("SourceModels"), USkeletalMesh::StaticClass());
 	DetailLayout.HideProperty(LODInfoProperty);
 
 	TSharedPtr<IPropertyHandle> QualityLevelMinLODPropertyHandle = DetailLayout.GetProperty(USkeletalMesh::GetQualityLevelMinLodMemberName(), USkeletalMesh::StaticClass());
@@ -3613,7 +3582,7 @@ void FPersonaMeshDetails::CustomizeLODSettingsCategories(IDetailLayoutBuilder& D
 	LODSettingsCategory.AddCustomRow(LOCTEXT("QualityLevelMinLOD", "Quality Level Min LOD"))
 		.RowTag("QualityLevelMinLOD")
 		.IsEnabled(IsQualityLevelLodEnabled)
-		.EditCondition(IsQualityLevelLodEnabled, NULL)
+		.EditCondition(IsQualityLevelLodEnabled, nullptr)
 		.NameContent()
 		[
 			SNew(SHorizontalBox)
@@ -3727,7 +3696,7 @@ FReply FPersonaMeshDetails::OnSaveLODSettings()
 				FSavePackageArgs SaveArgs;
 				SaveArgs.TopLevelFlags = RF_Standalone;
 				SaveArgs.SaveFlags = SAVE_NoError;
-				UPackage::SavePackage(Package, NULL, *PackageFileName, SaveArgs);
+				UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs);
 
 				// set the property back to SkelMesh;
 				SkelMesh->SetLODSettings(NewLODSettingAsset);
@@ -4237,7 +4206,7 @@ FReply FPersonaMeshDetails::ApplyLODChanges(int32 LODIndex)
 
 			RestoreNonReducedLOD(LODIndex);
 		}
-		SkelMesh->MarkPackageDirty();
+		(void)SkelMesh->MarkPackageDirty();
 	}
 
 	RequestLayoutUpdate();
@@ -4328,12 +4297,10 @@ FReply FPersonaMeshDetails::RegenerateLOD(int32 LODIndex)
 	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
 	check(SkelMesh);
 
-	bool bIsReductionActive = false;
-
 	if (SkelMesh->IsValidLODIndex(LODIndex))
 	{
-		FSkeletalMeshLODInfo& CurrentLODInfo = *(SkelMesh->GetLODInfo(LODIndex));
-		bIsReductionActive = SkelMesh->IsReductionActive(LODIndex);
+		const FSkeletalMeshLODInfo& CurrentLODInfo = *(SkelMesh->GetLODInfo(LODIndex));
+		const bool bIsReductionActive = SkelMesh->IsReductionActive(LODIndex);
 		if (CurrentLODInfo.bHasBeenSimplified == false && (LODIndex > 0 || bIsReductionActive))
 		{
 			if (LODIndex > 0)
@@ -4347,7 +4314,7 @@ FReply FPersonaMeshDetails::RegenerateLOD(int32 LODIndex)
 			}
 			else if (bIsReductionActive)
 			{
-				//Ask user a special permission when the base LOD can be reduce 
+				//Ask user a special permission when the base LOD can be reduced 
 				const FText Text(LOCTEXT("Warning_ReductionApplyingToImportedMesh_ReduceNonGenBaseLOD", "Are you sure you'd like to apply mesh reduction to the non-generated base LOD?"));
 				EAppReturnType::Type Ret = FMessageDialog::Open(EAppMsgType::YesNo, Text);
 				if (Ret == EAppReturnType::No)
@@ -4699,7 +4666,7 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	PostProcessHandle->MarkHiddenByCustomization();
 
 	// Hide the existing NaniteSettings property so we can use the customization instead
-	IDetailCategoryBuilder& MeshCategory = DetailLayout.EditCategory("Mesh");
+	DetailLayout.EditCategory("Mesh");
 	TSharedRef<IPropertyHandle> NaniteSettingsProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(USkeletalMesh, NaniteSettings), USkeletalMesh::StaticClass());
 	NaniteSettingsProperty->MarkHiddenByCustomization();
 
@@ -4876,7 +4843,7 @@ void FPersonaMeshDetails::OnMeshRebuildCompleted(USkeletalMesh* InMesh)
 void FPersonaMeshDetails::HideUnnecessaryProperties(IDetailLayoutBuilder& DetailLayout)
 {
 	// LODInfo doesn't need to be showed anymore because it was moved to each LOD category
-	TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("LODInfo"), USkeletalMesh::StaticClass());
+	TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("SourceModels"), USkeletalMesh::StaticClass());
 	DetailLayout.HideProperty(LODInfoProperty);
 	uint32 NumChildren = 0;
 	LODInfoProperty->GetNumChildren(NumChildren);
@@ -5187,7 +5154,7 @@ void FPersonaMeshDetails::OnGetSectionsForView(ISectionListBuilder& OutSections,
 					{
 						if (DefaultSectionMaterialIndex == CurrentIterMaterialIndex)
 						{
-							FString BuildDefaultName = SkeletalMaterial.MaterialSlotName.ToString() + SUFFIXE_DEFAULT_MATERIAL;
+							FString BuildDefaultName = SkeletalMaterial.MaterialSlotName.ToString() + GSuffixDefaultMaterial;
 							AvailableSectionName.Add(CurrentIterMaterialIndex, FName(*BuildDefaultName));
 						}
 						else
@@ -5303,7 +5270,7 @@ TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateMaterialListExtraBottomWidget
 	}
 	TSharedRef<SVerticalBox> VerticalWidget = SNew(SVerticalBox);
 	const FSkeletalMaterial& SkeletalMaterial = SkeletalMeshPtr->GetMaterials()[MaterialIndex];
-	if(GEnableSKeletalMeshMaterialSlotOverlayMaterialUI || SkeletalMaterial.OverlayMaterialInterface)
+	if(GEnableSkeletalMeshMaterialSlotOverlayMaterialUI || SkeletalMaterial.OverlayMaterialInterface)
 	{
 		VerticalWidget->AddSlot()
 		.AutoHeight()
@@ -6078,7 +6045,7 @@ TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateLodMenuForLodPicker()
 	{
 		return SNullWidget::NullWidget;
 	}
-	FMenuBuilder MenuBuilder(true, NULL);
+	FMenuBuilder MenuBuilder(true, nullptr);
 
 	FUIAction AutoLodAction(FExecuteAction::CreateSP(this, &FPersonaMeshDetails::SetCurrentLOD, 0));
 	MenuBuilder.AddMenuEntry(LOCTEXT("LODAutoLabel", "Auto (LOD 0)"), LOCTEXT("OnGenerateLodMenuForSectionList_Auto_ToolTip", "With Auto LOD selected, LOD 0's properties are visible for editing."), FSlateIcon(), AutoLodAction);
@@ -6618,7 +6585,7 @@ void FPersonaMeshDetails::OnSectionChanged(int32 LODIndex, int32 SectionIndex, i
 		check(TotalSectionCount > SectionIndex);
 
 		FString NewMaterialSlotNameString = NewMaterialSlotName.ToString();
-		NewMaterialSlotNameString.RemoveFromEnd(SUFFIXE_DEFAULT_MATERIAL, ESearchCase::CaseSensitive);
+		NewMaterialSlotNameString.RemoveFromEnd(GSuffixDefaultMaterial, ESearchCase::CaseSensitive);
 		FName CleanNewMaterialSlotName(*NewMaterialSlotNameString);
 
 		int32 NewSkeletalMaterialIndex = INDEX_NONE;
@@ -7141,4 +7108,5 @@ bool FPersonaMeshDetails::FilterOutBakePose(const FAssetData& AssetData, USkelet
 {
 	return !(Skeleton && Skeleton->IsCompatibleForEditor(AssetData));
 }
+
 #undef LOCTEXT_NAMESPACE

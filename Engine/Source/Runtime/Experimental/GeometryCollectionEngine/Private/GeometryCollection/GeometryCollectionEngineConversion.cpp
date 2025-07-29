@@ -1944,9 +1944,8 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 	const TManagedArray<FTransform3f>* Transforms = TransformFacade.FindTransforms();
 
 	// Reset the skeletal mesh
-	OutSkeletalMesh.ClearAllMeshDescriptions();
+	OutSkeletalMesh.SetNumSourceModels(0);
 	OutSkeletalMesh.GetImportedModel()->LODModels.Reset();
-	OutSkeletalMesh.ResetLODInfo();
 	OutSkeletalMesh.ReleaseResources();
 
 	// first extract the skeleton 

@@ -6,11 +6,9 @@
 
 #include "Engine/SkeletalMesh.h"
 
-#include "Animation/MeshDeformerGeometry.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMeshSampling.h"
-#include "EngineStats.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -25,11 +23,8 @@
 #include "Math/ScaleRotationTranslationMatrix.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FrameworkObjectVersion.h"
-#include "PhysicsEngine/SphereElem.h"
 #include "UObject/NiagaraObjectVersion.h"
-#include "PhysicsEngine/SphylElem.h"
 #include "UObject/ObjectSaveContext.h"
-#include "PrimitiveViewRelevance.h"
 #include "UObject/Package.h"
 #include "RenderUtils.h"
 #include "AssetCompilingManager.h"
@@ -38,12 +33,9 @@
 #include "EngineUtils.h"
 #include "EditorSupportDelegates.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
-#include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderPublic.h"
-#include "PrimitiveDrawingUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/AssetUserData.h"
 #include "Animation/NodeMappingContainer.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -56,9 +48,25 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/ICookInfo.h"
-#include "GPUSkinCacheVisualizationData.h"
 #include "GPUSkinCache.h"
-#include "MeshPaintVisualize.h"
+#include "UObject/DevObjectVersion.h"
+#include "UnrealEngine.h"
+#include "EditorFramework/AssetImportData.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "ClothingAssetBase.h"
+#include "Async/Async.h"
+#include "Misc/UObjectToken.h"
+#include "Misc/RuntimeErrors.h"
+#include "PlatformInfo.h"
+#include "Animation/SkinWeightProfileManager.h"
+#include "BoneWeights.h"
+#include "SkeletalMeshAttributes.h"
+#include "Algo/AnyOf.h"
+#include "Logging/StructuredLog.h"
+#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
+#include "Animation/MeshDeformerCollection.h"
+#include "Animation/MeshDeformer.h"
+#include "Streaming/UVChannelDensity.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -76,40 +84,14 @@
 #include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
 #include "Hash/xxhash.h"
+#include "ScopedTransaction.h"
 #else
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
 
-#include "UObject/DevObjectVersion.h"
-#include "UnrealEngine.h"
-
-#include "EditorFramework/AssetImportData.h"
-#include "Engine/SkeletalMeshSocket.h"
-#include "Components/BrushComponent.h"
-
-#include "ClothingAssetBase.h"
-#include "Async/Async.h"
-#include "Misc/UObjectToken.h"
-
-#if WITH_EDITOR
-#include "ScopedTransaction.h"
-#endif
-#include "SkeletalDebugRendering.h"
-#include "Misc/RuntimeErrors.h"
-#include "PlatformInfo.h"
-
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
 #endif
-#include "Animation/SkinWeightProfileManager.h"
-#include "BoneWeights.h"
-#include "SkeletalMeshAttributes.h"
-#include "Algo/AnyOf.h"
-#include "Logging/StructuredLog.h"
-#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
-#include "Animation/MeshDeformerCollection.h"
-#include "Animation/MeshDeformer.h"
-#include "Streaming/UVChannelDensity.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMesh)
 
@@ -1362,9 +1344,9 @@ void RefreshSkelMeshOnPhysicsAssetChange(const USkeletalMesh* InSkeletalMesh)
 		for (FThreadSafeObjectIterator Iter(USkeletalMeshComponent::StaticClass()); Iter; ++Iter)
 		{
 			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(*Iter);
-			// if PhysicsAssetOverride is NULL, it uses SkeletalMesh Physics Asset, so I'll need to update here
+			// if PhysicsAssetOverride is null, it uses SkeletalMesh Physics Asset, so I'll need to update here
 			if  (SkeletalMeshComponent->GetSkeletalMeshAsset() == InSkeletalMesh &&
-				 SkeletalMeshComponent->PhysicsAssetOverride == NULL)
+				 SkeletalMeshComponent->PhysicsAssetOverride == nullptr)
 			{
 				// it needs to recreate IF it already has been created
 				if (SkeletalMeshComponent->IsPhysicsStateCreated())
@@ -1407,12 +1389,11 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		//Ignore those call when we have an active delay stack
 		return;
 	}
-	//Block any re-entrant call by incrementing PostEditChangeStackCounter. It will be decrement when we will go out of scope.
-	const bool bCallPostEditChange = false;
-	const bool bReRegisterComponents = false;
+	
+	//Block any re-entrant call by incrementing PostEditChangeStackCounter. It will be decremented when we exit scope.
+	constexpr bool bCallPostEditChange = false;
+	constexpr bool bReRegisterComponents = false;
 	FScopedSkeletalMeshPostEditChange BlockRecursiveCallScope(this, bCallPostEditChange, bReRegisterComponents);
-
-	bool bFullPrecisionUVsReallyChanged = false;
 
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	
@@ -1507,10 +1488,6 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			if (PropertyChangedEvent.MemberProperty->GetFName() == GetSamplingInfoMemberName())
 			{
 				GetSamplingInfoInternal().BuildRegions(this);
-			}
-			else if (PropertyChangedEvent.MemberProperty->GetFName() == GetLODInfoMemberName())
-			{
-				GetSamplingInfoInternal().BuildWholeMesh(this);
 			}
 			else if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FSkeletalMeshLODInfo, bSupportUniformlyDistributedSampling))
 			{
@@ -2035,7 +2012,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 					else
 					{
 						//Fall back in case we use an archive that the cooking target has not been set (i.e. Duplicate archive)
-						check(RunningPlatform != NULL);
+						check(RunningPlatform != nullptr);
 						LocalSkeletalMeshRenderData = &::GetPlatformSkeletalMeshRenderData(this, RunningPlatform, bIsSerializeSaving);
 					}
 #endif
@@ -2548,7 +2525,7 @@ void USkeletalMesh::CalculateRequiredBones(FSkeletalMeshLODModel& LODModel, cons
 	{
 		// Make sure it's not in BonesToRemove
 		// @Todo change this to one TArray
-		if (!BonesToRemove || BonesToRemove->Find(i) == NULL)
+		if (!BonesToRemove || BonesToRemove->Find(i) == nullptr)
 		{
 			LODModel.RequiredBones.Add(i);
 		}
@@ -2654,6 +2631,8 @@ void USkeletalMesh::RemoveLegacyClothingSections()
 	}
 }
 
+#endif
+
 ///////////////////////////////////////////////////////////////////////
 //// Source Model API
 
@@ -2665,17 +2644,49 @@ int32 USkeletalMesh::GetNumSourceModels() const
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void USkeletalMesh::SetNumSourceModels(const int32 InNumSourceModels)
+bool USkeletalMesh::IsSourceModelValid(const int32 InLODIndex) const
 {
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SourceModels);
-	SetNumSourceModelsInternal(InNumSourceModels);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return SourceModels.IsValidIndex(InLODIndex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void USkeletalMesh::SetNumSourceModelsInternal(const int32 InNumSourceModels)
+
+FSkeletalMeshSourceModel& USkeletalMesh::AddSourceModel(const bool bAutoGenerated)
 {
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SourceModels|ESkeletalMeshAsyncProperties::ImportedModel);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	const int32 LODIndex = SourceModels.Num(); 
+	FSkeletalMeshSourceModel& Model = SourceModels.AddDefaulted_GetRef();
+	Model.Initialize(this);
+
+	const USkeletalMeshLODSettings* DefaultSetting = GetDefaultLODSetting();
+
+	// Set the LOD settings from the default LOD settings and populate with that.
+	DefaultSetting->SetLODSettingsToMesh(this, LODIndex);
+	
+	// If the new LOD is requested to be auto-generated, then set the reduction settings to use the same settings
+	// but decimate 2x as much.
+	if (LODIndex > 0 && bAutoGenerated)
+	{
+		CopyAutogeneratedLODInfoFromPreviousLOD(LODIndex);
+	}
+	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return Model;
+}
+
+
+void USkeletalMesh::SetNumSourceModels(const int32 InNumSourceModels)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SourceModels|ESkeletalMeshAsyncProperties::ImportedModel);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 OldNumSourceModels = SourceModels.Num();
 
+#if WITH_EDITOR
 	// If we're lowering the LOD count, clear out any mesh data stored immediately rather
 	// than wait for GC to do the work.
 	if (OldNumSourceModels > InNumSourceModels)
@@ -2684,9 +2695,15 @@ void USkeletalMesh::SetNumSourceModelsInternal(const int32 InNumSourceModels)
 		{
 			FSkeletalMeshSourceModel& SourceModel = SourceModels[Index];
 			SourceModel.ClearAllMeshData();
+
+			if (ImportedModel->InlineReductionCacheDatas.IsValidIndex(Index))
+			{
+				ImportedModel->InlineReductionCacheDatas.RemoveAt(Index);
+			}
 		}
 	}
-
+#endif
+	
 	SourceModels.SetNum(InNumSourceModels);
 
 	for (int32 Index = OldNumSourceModels; Index < InNumSourceModels; Index++)
@@ -2696,22 +2713,22 @@ void USkeletalMesh::SetNumSourceModelsInternal(const int32 InNumSourceModels)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+
 void USkeletalMesh::RemoveSourceModel(const int32 InLODIndex)
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SourceModels);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RemoveSourceModelInternal(InLODIndex);	
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void USkeletalMesh::RemoveSourceModelInternal(const int32 InLODIndex)
-{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::SourceModels|ESkeletalMeshAsyncProperties::ImportedModel);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ensure(SourceModels.IsValidIndex(InLODIndex)))
 	{
+#if WITH_EDITOR
 		FSkeletalMeshSourceModel& SourceModel = SourceModels[InLODIndex];
-
+		
 		SourceModel.ClearAllMeshData();
+		if (ImportedModel->InlineReductionCacheDatas.IsValidIndex(InLODIndex))
+		{
+			ImportedModel->InlineReductionCacheDatas.RemoveAt(InLODIndex);
+		}
+#endif
 		SourceModels.RemoveAt(InLODIndex);
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2755,6 +2772,8 @@ FSkeletalMeshSourceModel& USkeletalMesh::GetSourceModel(const int32 InLODIndex)
 
 ///////////////////////////////////////////////////////////////////////
 //// Mesh Description API
+
+#if WITH_EDITOR
 
 FMeshDescription* USkeletalMesh::GetMeshDescription(const int32 InLODIndex) const
 {
@@ -4028,6 +4047,23 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 	// This scope allows us to use any locked properties without causing stalls
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
+	// If loading older skeletal meshes, copy over the old LOD info into the source models, since source models are now the ground truth for LOD info.
+	if (!LODInfo_DEPRECATED.IsEmpty())
+	{
+		// Ensure we have source model storage that matches the number of LODs defined on this mesh since we're not doing any translation from
+		// old models. 
+		SetNumSourceModels(LODInfo_DEPRECATED.Num());
+
+		for (int32 LODIndex = 0; LODIndex < LODInfo_DEPRECATED.Num(); LODIndex++)
+		{
+			FSkeletalMeshLODInfo& TargetLODInfo = GetSourceModel(LODIndex);
+			TargetLODInfo = LODInfo_DEPRECATED[LODIndex];
+		}
+		
+		// Clean out the old LOD info to ensure no-one mistakenly does anything with it.
+		LODInfo_DEPRECATED.Empty();
+	}
+
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
 		RemoveLegacyClothingSections();
@@ -4035,8 +4071,6 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 		UpdateGenerateUpToData();
 
 		PostLoadValidateUserSectionData();
-
-		PostLoadVerifyAndFixBadTangent();
 
 		// Fixup missing material slot names and import slot names, so that mesh editing 
 		// preserves material assignments.
@@ -4048,17 +4082,13 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 
 		PostLoadRecoverConvertLODModelsToMeshDescription();		
 
+		PostLoadVerifyAndFixBadTangent();
+		
 		if (GetResourceForRendering() == nullptr)
 		{
 			CacheDerivedData(&Context);
 			Context.bHasCachedDerivedData = true;
 		}
-	}
-	else
-	{
-		// Ensure we have source model storage that matches the number of LODs defined on this mesh since we're not doing any translation from
-		// old models. 
-		SetNumSourceModels(GetLODNum());
 	}
 
 	// check the MinLOD values are all within range
@@ -5159,7 +5189,7 @@ FMatrix USkeletalMesh::GetComposedRefPoseMatrix( FName InBoneName ) const
 		{
 			USkeletalMeshSocket const* Socket = FindSocket(InBoneName);
 
-			if(Socket != NULL)
+			if(Socket != nullptr)
 			{
 				BoneIndex = GetRefSkeleton().FindBoneIndex(Socket->BoneName);
 
@@ -5368,7 +5398,7 @@ bool USkeletalMesh::IsSocketOnMesh(const FName& InSocketName) const
 	{
 		USkeletalMeshSocket* Socket = Sockets[SocketIdx];
 
-		if(Socket != NULL && Socket->SocketName == InSocketName)
+		if(Socket != nullptr && Socket->SocketName == InSocketName)
 		{
 			return true;
 		}
@@ -5554,7 +5584,7 @@ void USkeletalMesh::ClearAllCachedCookedPlatformData()
 		// We need to keep the ddc editor data LODModel for rendering; it can be different (The number of sections, the number of vertices, the number of morphtargets) because of chunking, build or reduction setting that are or will be per platform.
 		//Normally this call should be able to read values out of ddc rather than rebuilding, because the ddc for the running platform was cached when we loaded the asset.
 		ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-		check(RunningPlatform != NULL);
+		check(RunningPlatform != nullptr);
 		const FString RunningPlatformDerivedDataKey = BuildDerivedDataKey(RunningPlatform);
 		FSkeletalMeshRenderData RunningPlatformSkeletalMeshRenderData;
 		constexpr bool bIsSerializeSaving = false;
@@ -6026,7 +6056,7 @@ bool USkeletalMesh::GetPhysicsTriMeshData(FTriMeshCollisionData* CollisionData, 
 
 void USkeletalMesh::AddAssetUserData( UAssetUserData* InUserData)
 {
-	if (InUserData != NULL)
+	if (InUserData != nullptr)
 	{
 		RemoveUserDataOfClass(InUserData->GetClass());
 		AssetUserData.Add(InUserData);
@@ -6039,12 +6069,12 @@ UAssetUserData* USkeletalMesh::GetAssetUserDataOfClass(TSubclassOf<UAssetUserDat
 	for (int32 DataIdx = 0; DataIdx < ArrayPtr->Num(); DataIdx++)
 	{
 		UAssetUserData* Datum = (*ArrayPtr)[DataIdx];
-		if (Datum != NULL && Datum->IsA(InUserDataClass))
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
 		{
 			return Datum;
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
 void USkeletalMesh::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
@@ -6052,7 +6082,7 @@ void USkeletalMesh::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserData
 	for (int32 DataIdx = 0; DataIdx < AssetUserData.Num(); DataIdx++)
 	{
 		UAssetUserData* Datum = AssetUserData[DataIdx];
-		if (Datum != NULL && Datum->IsA(InUserDataClass))
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
 		{
 			AssetUserData.RemoveAt(DataIdx);
 			return;
@@ -6063,7 +6093,7 @@ void USkeletalMesh::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserData
 	for (int32 DataIdx = 0; DataIdx < AssetUserDataEditorOnly.Num(); DataIdx++)
 	{
 		UAssetUserData* Datum = AssetUserDataEditorOnly[DataIdx];
-		if (Datum != NULL && Datum->IsA(InUserDataClass))
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
 		{
 			AssetUserDataEditorOnly.RemoveAt(DataIdx);
 			return;
@@ -6221,18 +6251,61 @@ class UNodeMappingContainer* USkeletalMesh::GetNodeMappingContainer(class UBluep
 
 FSkeletalMeshLODInfo* USkeletalMesh::GetLODInfo(int32 Index)
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LODInfo.IsValidIndex(Index) ? &LODInfo[Index] : nullptr;  
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (IsSourceModelValid(Index))
+	{
+		return &GetSourceModel(Index);
+	}
+	return nullptr;
 }
 	
 const FSkeletalMeshLODInfo* USkeletalMesh::GetLODInfo(int32 Index) const
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LODInfo.IsValidIndex(Index) ? &LODInfo[Index] : nullptr;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (IsSourceModelValid(Index))
+	{
+		return &GetSourceModel(Index);
+	}
+	return nullptr;
+}
+
+
+void USkeletalMesh::CopyAutogeneratedLODInfoFromPreviousLOD(
+	const int32 InLODIndex
+	)
+{
+	// The first LOD cannot be auto-generated.
+	if (InLODIndex == 0 || !ensure(IsValidLODIndex(InLODIndex)))
+	{
+		return;
+	}
+
+	FSkeletalMeshLODInfo& LODInfo = *GetLODInfo(InLODIndex);
+	
+	// 
+	const int32 PreviousLODIndex = InLODIndex - 1;
+	const FSkeletalMeshLODInfo& PreviousLODInfo = *GetLODInfo(PreviousLODIndex);
+	LODInfo.ScreenSize.Default = PreviousLODInfo.ScreenSize.Default * 0.5f;
+	LODInfo.LODHysteresis = PreviousLODInfo.LODHysteresis;
+	LODInfo.BakePose = PreviousLODInfo.BakePose;
+	LODInfo.BakePoseOverride = PreviousLODInfo.BakePoseOverride;
+	LODInfo.BonesToRemove = PreviousLODInfo.BonesToRemove;
+	LODInfo.BonesToPrioritize = PreviousLODInfo.BonesToPrioritize;
+	LODInfo.SectionsToPrioritize = PreviousLODInfo.SectionsToPrioritize;
+	// now find reduction setting
+	for (int32 SubLODIndex = PreviousLODIndex; SubLODIndex >= 0; --SubLODIndex)
+	{
+		const FSkeletalMeshLODInfo& SubLODInfo = *GetLODInfo(SubLODIndex);
+		if (SubLODInfo.bHasBeenSimplified)
+		{
+			// copy from previous index of LOD info reduction setting
+			// this may not match with previous copy - as we're only looking for simplified version
+			LODInfo.ReductionSettings = SubLODInfo.ReductionSettings;
+			// and make it 50 % of that
+			LODInfo.ReductionSettings.NumOfTrianglesPercentage = FMath::Clamp(LODInfo.ReductionSettings.NumOfTrianglesPercentage * 0.5f, 0.f, 1.f);
+			// increase maxdeviation, 1.5 is random number
+			LODInfo.ReductionSettings.MaxDeviationPercentage = FMath::Clamp(LODInfo.ReductionSettings.MaxDeviationPercentage * 1.5f, 0.f, 1.f);
+			break;
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -6276,20 +6349,14 @@ const USkeletalMeshLODSettings* USkeletalMesh::GetDefaultLODSetting() const
 
 bool USkeletalMesh::IsValidLODIndex(int32 Index) const
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LODInfo.IsValidIndex(Index);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return IsSourceModelValid(Index);
 }
 /* 
 	* Returns total number of LOD. USkinnedAsset interface.
 	*/
 int32 USkeletalMesh::GetLODNum() const
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LODInfo.Num();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return GetNumSourceModels();
 }
 
 int32 USkeletalMesh::GetNumNaniteVertices() const
@@ -6393,92 +6460,45 @@ TArray<FString> USkeletalMesh::K2_GetAllSkinWeightProfileNames() const
 
 FSkeletalMeshLODInfo& USkeletalMesh::AddLODInfo()
 {
-	const int32 NewIndex = AddLODInfo({});
-
-	const USkeletalMeshLODSettings* DefaultSetting = GetDefaultLODSetting();
-	// if failed to get setting, that means, we don't have proper setting 
-	// in that case, use last index setting
-	FSkeletalMeshLODInfo& NewLODInfo = *GetLODInfo(NewIndex);
-	if (!DefaultSetting->SetLODSettingsToMesh(this, NewIndex))
-	{
-		if (NewIndex > 0)
-		{
-			// copy previous copy
-			const int32 LastIndex = NewIndex - 1;
-			const FSkeletalMeshLODInfo& LastLODInfo = *GetLODInfo(LastIndex);
-			NewLODInfo.ScreenSize.Default = LastLODInfo.ScreenSize.Default * 0.5f;
-			NewLODInfo.LODHysteresis = LastLODInfo.LODHysteresis;
-			NewLODInfo.BakePose = LastLODInfo.BakePose;
-			NewLODInfo.BakePoseOverride = LastLODInfo.BakePoseOverride;
-			NewLODInfo.BonesToRemove = LastLODInfo.BonesToRemove;
-			NewLODInfo.BonesToPrioritize = LastLODInfo.BonesToPrioritize;
-			NewLODInfo.SectionsToPrioritize = LastLODInfo.SectionsToPrioritize;
-			// now find reduction setting
-			for (int32 SubLOD = LastIndex; SubLOD >= 0; --SubLOD)
-			{
-				const FSkeletalMeshLODInfo& SubLODInfo = *GetLODInfo(SubLOD);
-				if (SubLODInfo.bHasBeenSimplified)
-				{
-					// copy from previous index of LOD info reduction setting
-					// this may not match with previous copy - as we're only looking for simplified version
-					NewLODInfo.ReductionSettings = SubLODInfo.ReductionSettings;
-					// and make it 50 % of that
-					NewLODInfo.ReductionSettings.NumOfTrianglesPercentage = FMath::Clamp(NewLODInfo.ReductionSettings.NumOfTrianglesPercentage * 0.5f, 0.f, 1.f);
-					// increase maxdeviation, 1.5 is random number
-					NewLODInfo.ReductionSettings.MaxDeviationPercentage = FMath::Clamp(NewLODInfo.ReductionSettings.MaxDeviationPercentage * 1.5f, 0.f, 1.f);
-					break;
-				}
-			}
-
-		}
-		// if this is the first LOD, then just use default setting of the struct
-	}
-
-	return NewLODInfo;
+	const bool bAutogenerated = GetNumSourceModels() != 0;
+	return AddSourceModel(bAutogenerated);
 }
 
 int32 USkeletalMesh::AddLODInfo(const FSkeletalMeshLODInfo& NewLODInfo) 
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo|ESkeletalMeshAsyncProperties::SourceModels);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	int32 NewIndex = LODInfo.Add(NewLODInfo);
-#if WITH_EDITOR
-	SetNumSourceModelsInternal(LODInfo.Num());
-#endif
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+	constexpr bool bAutogenerated = false; 
+	const int32 NewIndex = GetNumSourceModels();
+	FSkeletalMeshSourceModel& Model = AddSourceModel(bAutogenerated);
+	static_cast<FSkeletalMeshLODInfo&>(Model) = NewLODInfo;
 	return NewIndex;
 }
 
 void USkeletalMesh::RemoveLODInfo(int32 Index)
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo|ESkeletalMeshAsyncProperties::SourceModels|ESkeletalMeshAsyncProperties::ImportedModel);
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (LODInfo.IsValidIndex(Index))
-	{
-#if WITH_EDITOR
-		RemoveSourceModelInternal(Index);
-		
-		if (ImportedModel->InlineReductionCacheDatas.IsValidIndex(Index))
-		{
-			ImportedModel->InlineReductionCacheDatas.RemoveAt(Index);
-		}
-#endif // WITH_EDITOR
-		LODInfo.RemoveAt(Index);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	RemoveSourceModel(Index);
 }
 
 void USkeletalMesh::ResetLODInfo()
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::LODInfo|ESkeletalMeshAsyncProperties::SourceModels);
+	SetNumSourceModels(0);
+}
+
+TArray<FSkeletalMeshLODInfo>& USkeletalMesh::GetLODInfoArray()
+{
+	thread_local TArray<FSkeletalMeshLODInfo> LODInfoArray;
+
+	LODInfoArray.SetNumUninitialized(GetNumSourceModels());
+	for (const FSkeletalMeshSourceModel& SourceModel: GetAllSourceModels())
+	{
+		LODInfoArray.Add(SourceModel);
+	}
+	return LODInfoArray;
+}
+
+const TArray<FSkeletalMeshLODInfo>& USkeletalMesh::GetLODInfoArray() const
+{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
-	LODInfo.Reset();
-#if WITH_EDITOR
-	SetNumSourceModelsInternal(0);
-#endif
+	return const_cast<USkeletalMesh*>(this)->GetLODInfoArray();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -6996,7 +7016,7 @@ bool USkeletalMeshSocket::AttachActor(AActor* Actor, class USkeletalMeshComponen
 	#if WITH_EDITOR
 				if (GIsEditor)
 				{
-					Actor->PreEditChange(NULL);
+					Actor->PreEditChange(nullptr);
 					Actor->PostEditChange();
 				}
 	#endif // WITH_EDITOR

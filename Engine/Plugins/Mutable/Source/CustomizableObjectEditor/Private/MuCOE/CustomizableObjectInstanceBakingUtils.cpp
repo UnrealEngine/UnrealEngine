@@ -894,7 +894,7 @@ bool BakeCustomizableObjectInstance(
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(DuplicatedMesh))
 		{
-			SkeletalMesh->ResetLODInfo();
+			SkeletalMesh->SetNumSourceModels(0);
 			for (int32 LODIndex = 0; LODIndex < Mesh->GetLODNum(); ++LODIndex)
         	{
         		SkeletalMesh->AddLODInfo(*Mesh->GetLODInfo(LODIndex));

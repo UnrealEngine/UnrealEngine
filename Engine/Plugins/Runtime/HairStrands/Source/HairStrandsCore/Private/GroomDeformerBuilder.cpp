@@ -367,7 +367,7 @@ static USkeletalMesh* BuildSkeletalMesh(UGroomAsset* GroomAsset)
 
 	// Reset the skeletal mesh
 	SkeletalMesh->GetImportedModel()->LODModels.Reset();
-	SkeletalMesh->ResetLODInfo();
+	SkeletalMesh->SetNumSourceModels(0);
 	SkeletalMesh->ReleaseResources();
 
 	// Build the LOD render data

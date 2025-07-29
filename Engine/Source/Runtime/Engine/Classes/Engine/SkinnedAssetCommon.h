@@ -135,11 +135,11 @@ struct FSkeletalMeshLODInfo
 	 * sphere of the model. i.e. 0.5 means half the screen's maximum dimension.
 	 */
 	UPROPERTY(EditAnywhere, Category=SkeletalMeshLODInfo)
-	FPerPlatformFloat ScreenSize;
+	FPerPlatformFloat ScreenSize{ 1.0 };
 
 	/**	Used to avoid 'flickering' when on LOD boundary. Only taken into account when moving from complex->simple. */
 	UPROPERTY(EditAnywhere, Category=SkeletalMeshLODInfo, meta=(DisplayName="LOD Hysteresis"))
-	float LODHysteresis;
+	float LODHysteresis = 0.0f;
 
 	/** Mapping table from this LOD's materials to the USkeletalMesh materials array.
 	 * section index is the key
@@ -180,7 +180,7 @@ struct FSkeletalMeshLODInfo
 
 	/** How much to consideration to give BonesToPrioritize and SectionsToPrioritize.  The weight is an additional vertex simplification penalty where 0 means nothing. */
 	UPROPERTY(EditAnywhere, Category = ReductionSettings, meta = (UIMin = "0.0", ClampMin = "0.0"))
-	float WeightOfPrioritization;
+	float WeightOfPrioritization = 1.0f;
 
 	/** Pose which should be used to reskin vertex influences for which the bones will be removed in this LOD level, uses ref-pose by default */
 	UPROPERTY(EditAnywhere, Category = ReductionSettings)
@@ -214,6 +214,10 @@ struct FSkeletalMeshLODInfo
 
 #endif //WITH_EDITORONLY_DATA
 
+	/** List of vertex attributes to include for rendering and what type they should be */
+	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo, AdvancedDisplay, EditFixedSize, Meta=(NoResetToDefault))
+	TArray<FSkeletalMeshVertexAttributeInfo> VertexAttributes;	
+	
 	/** Whether to disable morph targets for this LOD. */
 	UPROPERTY()
 	uint8 bHasBeenSimplified:1;
@@ -236,10 +240,6 @@ struct FSkeletalMeshLODInfo
 	/** Whether a Mesh Deformer applied to the mesh asset or Skinned Mesh Component should be used on this LOD or not */
 	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo)
 	uint8 bAllowMeshDeformer : 1;
-	
-	/** List of vertex attributes to include for rendering and what type they should be */
-	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo, AdvancedDisplay, EditFixedSize, Meta=(NoResetToDefault))
-	TArray<FSkeletalMeshVertexAttributeInfo> VertexAttributes;	
 	
 	/**
 	Mesh supports uniformly distributed sampling in constant time.
@@ -350,12 +350,7 @@ struct FSkeletalMeshLODInfo
 #endif
 
 	FSkeletalMeshLODInfo()
-		: ScreenSize(1.0)
-		, LODHysteresis(0.0f)
-		, WeightOfPrioritization(1.f)
-		, BakePose(nullptr)
-		, BakePoseOverride(nullptr)
-		, bHasBeenSimplified(false)
+		: bHasBeenSimplified(false)
 		, bHasPerLODVertexColors(false)
 		, bAllowCPUAccess(false)
 		, bBuildHalfEdgeBuffers(false)
@@ -365,9 +360,6 @@ struct FSkeletalMeshLODInfo
 		, bImportWithBaseMesh(false)
 #endif
 	{
-#if WITH_EDITORONLY_DATA
-		BuildGUID.Invalidate();
-#endif
 	}
 
 };

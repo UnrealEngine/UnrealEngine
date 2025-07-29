@@ -2772,7 +2772,7 @@ bool UsdToUnreal::ConvertSkeletalImportData(
 
 	FSkeletalMeshModel* ImportedResource = InOutSkeletalMesh->GetImportedModel();
 	ImportedResource->LODModels.Empty();
-	InOutSkeletalMesh->ResetLODInfo();
+	InOutSkeletalMesh->SetNumSourceModels(0);
 	bool bHasVertexColors = false;
 	for (int32 LODIndex = 0; LODIndex < InLODIndexToSkeletalMeshImportData.Num(); ++LODIndex)
 	{

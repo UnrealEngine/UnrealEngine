@@ -980,7 +980,7 @@ void FSkeletalMeshMerge::ReleaseResources(int32 Slack)
 		Resource->LODRenderData.Empty(Slack);
 	}
 
-	MergeMesh->ResetLODInfo();
+	MergeMesh->SetNumSourceModels(0);
 	MergeMesh->GetMaterials().Empty();
 }
 

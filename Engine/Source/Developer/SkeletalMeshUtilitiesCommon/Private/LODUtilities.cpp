@@ -420,7 +420,7 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 		}
 
 		SkelMeshModel->LODModels.RemoveAt(DesiredLOD);
-		SkeletalMesh->RemoveLODInfo(DesiredLOD);
+		SkeletalMesh->RemoveSourceModel(DesiredLOD);
 		RefreshLODChange(SkeletalMesh);
 
 		// Adjust the force LOD to point on the same one, if we are forcing a LOD greater then the one we delete, we want to continue pointing on it

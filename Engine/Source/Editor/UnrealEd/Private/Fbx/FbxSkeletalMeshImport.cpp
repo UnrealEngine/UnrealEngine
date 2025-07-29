@@ -1893,7 +1893,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 		ImportedResource->EmptyOriginalReductionSourceMeshData();
 		ImportedResource->LODModels.Empty();
 
-		SkeletalMesh->ResetLODInfo();
+		SkeletalMesh->SetNumSourceModels(0);
 		SkeletalMesh->GetMaterials().Empty();
 		SkeletalMesh->GetRefSkeleton().Empty();
 		SkeletalMesh->SetSkeleton(nullptr);
@@ -1939,7 +1939,9 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 	// process bone influences from import data
 	SkeletalMeshImportUtils::ProcessImportMeshInfluences(*SkelMeshImportDataPtr, SkeletalMesh->GetPathName());
 
-	SkeletalMesh->ResetLODInfo();
+	// Clean out all LODs.
+	SkeletalMesh->SetNumSourceModels(0);
+	
 	FSkeletalMeshLODInfo& NewLODInfo = SkeletalMesh->AddLODInfo();
 	NewLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
 	NewLODInfo.ReductionSettings.NumOfVertPercentage = 1.0f;

@@ -38,7 +38,7 @@ static bool CreateSkeletalMesh(USkeletalMesh* SkeletalMesh, const TArray<UE::Geo
 	SkeletalMesh->PreEditChange(nullptr);
 	SkeletalMesh->GetImportedModel()->LODModels.Empty();
 #endif
-	SkeletalMesh->ResetLODInfo();
+	SkeletalMesh->SetNumSourceModels(0);
 
 	TArray<FMeshDescription> LocalDescriptions;
 	for (const UE::Geometry::FDynamicMesh3& DynamicMesh : DynamicMeshes)

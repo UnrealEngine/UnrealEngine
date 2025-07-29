@@ -86,7 +86,7 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 
 	SkeletalMesh.PreEditChange(nullptr);
 	SkeletalMesh.GetImportedModel()->LODModels.Empty();
-	SkeletalMesh.ResetLODInfo();
+	SkeletalMesh.SetNumSourceModels(0);
 
 	TArray<FMeshDescription> LocalDescriptions;
 	for (const FDynamicMesh3& DynamicMesh : DynamicMeshes)

@@ -85,6 +85,56 @@ void FSkeletalMeshSourceModel::Initialize(USkeletalMesh* InOwner)
 #endif
 }
 
+
+TConstArrayView<FName> FSkeletalMeshSourceModel::GetSkinWeightProfileNames() const
+{
+	if (CachedSkinWeightProfileNames.Num() == 1 && CachedSkinWeightProfileNames[0] == NAME_None)
+	{
+#if WITH_EDITOR
+		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
+#else
+		static TArray<FName> EmptyArray;
+		return EmptyArray; 
+#endif
+	}
+	return CachedSkinWeightProfileNames;
+}
+
+TConstArrayView<FName> FSkeletalMeshSourceModel::GetMorphTargetNames() const
+{
+	if (CachedMorphTargetNames.Num() == 1 && CachedMorphTargetNames[0] == NAME_None)
+	{
+#if WITH_EDITOR
+		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
+#else
+		static TArray<FName> EmptyArray;
+		return EmptyArray; 
+#endif
+	}
+	return CachedMorphTargetNames;
+}
+
+TOptional<FGuid> FSkeletalMeshSourceModel::GetVertexColorGuid() const
+{
+#if WITH_EDITOR
+	if (!CachedHasVertexColors.IsSet())
+	{
+		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
+	}
+#endif
+
+	if (CachedHasVertexColors.Get(false))
+	{
+		return CachedVertexColorGuid;
+	}
+	
+	return {};
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+///// EDITOR ONLY FUNCTIONS
+
 #if WITH_EDITOR
 bool FSkeletalMeshSourceModel::HasMeshDescription() const
 {
@@ -231,39 +281,6 @@ const FMeshDescriptionBulkData* FSkeletalMeshSourceModel::GetMeshDescriptionBulk
 	return &MeshDescriptionBulkData->GetBulkData();
 }
 
-
-TConstArrayView<FName> FSkeletalMeshSourceModel::GetSkinWeightProfileNames() const
-{
-	if (CachedSkinWeightProfileNames.Num() == 1 && CachedSkinWeightProfileNames[0] == NAME_None)
-	{
-		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
-	}
-	return CachedSkinWeightProfileNames;
-}
-
-TConstArrayView<FName> FSkeletalMeshSourceModel::GetMorphTargetNames() const
-{
-	if (CachedMorphTargetNames.Num() == 1 && CachedMorphTargetNames[0] == NAME_None)
-	{
-		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
-	}
-	return CachedMorphTargetNames;
-}
-
-TOptional<FGuid> FSkeletalMeshSourceModel::GetVertexColorGuid() const
-{
-	if (!CachedHasVertexColors.IsSet())
-	{
-		const_cast<FSkeletalMeshSourceModel*>(this)->UpdateCachedMeshStatisticsFromBulkIfNeeded();
-	}
-
-	if (CachedHasVertexColors.Get(false))
-	{
-		return CachedVertexColorGuid;
-	}
-	
-	return {};
-}
 
 USkeletalMesh* FSkeletalMeshSourceModel::GetOwner() const
 {
