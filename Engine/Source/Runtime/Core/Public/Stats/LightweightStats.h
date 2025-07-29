@@ -49,6 +49,11 @@ struct TStatId
 	{
 		return StatString != Other.StatString;
 	}
+
+	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
+	{
+		Closed = Open;
+	}
 };
 
 namespace UE::Stats::Private
@@ -407,7 +412,13 @@ namespace UE::Stats::Private
 
 #elif !STATS // UE_USE_LIGHTWEIGHT_STATS
 
-struct TStatId {};
+struct TStatId
+{
+	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
+	{
+		Closed = Open;
+	}
+};
 
 class FScopeCycleCounter
 {

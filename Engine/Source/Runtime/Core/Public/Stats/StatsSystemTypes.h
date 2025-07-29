@@ -146,6 +146,11 @@ struct TStatId
 		return GetTypeHash(StatId.StatIdPtr);
 	}
 
+	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
+	{
+		Closed = Open;
+	}
+
 private:
 	/** NAME_None. */
 	CORE_API static TStatIdData TStatId_NAME_None;
@@ -1704,14 +1709,14 @@ class FStartupMessages
 	friend class FStatsThread;
 
 	TArray64<FStatMessage> DelayedMessages;
-	FTransactionallySafeCriticalSection CriticalSection;
+	FCriticalSection CriticalSection;
 
 public:
 	/** Adds a thread metadata. */
-	CORE_API void AddThreadMetadata(const FName InThreadFName, uint32 InThreadID);
+	AUTORTFM_DISABLE CORE_API void AddThreadMetadata(const FName InThreadFName, uint32 InThreadID);
 
 	/** Adds a regular metadata. */
-	CORE_API void AddMetadata(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion = FPlatformMemory::MCR_Invalid);
+	AUTORTFM_DISABLE CORE_API void AddMetadata(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion = FPlatformMemory::MCR_Invalid);
 
 	/** Access the singleton. */
 	CORE_API static FStartupMessages& Get();
@@ -1781,7 +1786,7 @@ struct FThreadSafeStaticStatBase
 {
 protected:
 	mutable TAtomic<const TStatIdData*> HighPerformanceEnable { nullptr };
-	CORE_API const TStatIdData* DoSetup(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bDefaultEnable, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion) const;
+	AUTORTFM_OPEN CORE_API const TStatIdData* DoSetup(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bDefaultEnable, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion) const;
 };
 
 template<class TStatData, bool TCompiledIn>

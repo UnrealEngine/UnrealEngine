@@ -144,7 +144,7 @@ int main(int ArgC, const char* ArgV[])
 	}
 #endif
 
-	return Result;
+	return 0 == FDebug::GetNumEnsureFailures() ? 0 : -1;
 }
 
 bool CheckNoMemoryLeaks()
