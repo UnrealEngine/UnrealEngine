@@ -165,6 +165,11 @@ public:
 	 * Delegate called when the request's metrics were calculated
 	 */
 	virtual FBackgroundHttpRequestMetricsDelegate& OnRequestMetrics() = 0;
+	
+	/**
+	 * Set metrics for analytics event
+	 */
+	virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration) {}
 
 	/**
 	* Called to begin processing the request.

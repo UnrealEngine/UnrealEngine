@@ -39,6 +39,8 @@ private:
 	uint64 DownloadId;
 
 	uint64 LastReportedDownloadedBytes = 0;
+	
+	int MetricsWaitCounter = -1;
 };
 
 typedef TSharedPtr<class FApplePlatformBackgroundHttpRequest, ESPMode::ThreadSafe> FAppleBackgroundHttpRequestPtr;

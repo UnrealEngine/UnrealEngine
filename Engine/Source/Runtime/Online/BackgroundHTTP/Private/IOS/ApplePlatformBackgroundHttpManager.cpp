@@ -153,4 +153,5 @@ void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 Downloa
 			}
 		}
 	}
+	UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Fail to NotifyRequestMetricsAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f"), DownloadId, TotalBytesDownloaded, DownloadDuration);
 }

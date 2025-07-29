@@ -76,8 +76,16 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	
 	if (OptionalMetricsInfo.IsSet())
 	{
+		if (!OnRequestMetrics().IsBound())
+		{
+			UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo OnRequestMetrics() is NOT bound - RequestID:%s"), *GetRequestID());
+		}
 		OnRequestMetrics().ExecuteIfBound(SharedThis(this), OptionalMetricsInfo->TotalBytesDownloaded, OptionalMetricsInfo->DownloadDuration);
 		OptionalMetricsInfo.Reset();
+	}
+	else
+	{
+		UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo missing, possibly iOS not yet didFinishCollectingMetrics: RequestID:%s"), *GetRequestID());
 	}
 }
 
@@ -95,8 +103,14 @@ void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bWasSuc
 	}
 }
 
+void FBackgroundHttpRequestImpl::SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration)
+{
+	NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration);
+}
+
 void FBackgroundHttpRequestImpl::NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration)
 {
+	ensureAlwaysMsgf(!OptionalMetricsInfo.IsSet(), TEXT("Overwriting metrics data!!!"));
 	OptionalMetricsInfo = {
 		.TotalBytesDownloaded = TotalBytesDownloaded,
 		.DownloadDuration = DownloadDuration

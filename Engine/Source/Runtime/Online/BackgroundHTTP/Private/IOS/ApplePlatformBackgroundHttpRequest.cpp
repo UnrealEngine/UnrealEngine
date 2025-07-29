@@ -49,6 +49,39 @@ void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 	FString TemporaryFilePath;
 	if (FBackgroundURLSessionHandler::IsDownloadFinished(DownloadId, ResultHTTPCode, TemporaryFilePath))
 	{
+		if (!OptionalMetricsInfo.IsSet())
+		{
+			// need to wait for metrics collection
+			if (MetricsWaitCounter == -1)
+			{
+				MetricsWaitCounter = 30;	// start a countdown
+				return;
+			}
+			else
+			{
+				MetricsWaitCounter--;
+				if (MetricsWaitCounter == 0)
+				{
+					// time up, still no metrics? report 0s
+					MetricsWaitCounter = -1;
+					UE_LOG(LogBackgroundHttpRequest, Error, TEXT("OptionalMetricsInfo still missing after waiting for 30 cycles: RequestID:%s"), *GetRequestID());
+					OptionalMetricsInfo = {
+						.TotalBytesDownloaded = 0,
+						.DownloadDuration = 0.0f
+					};
+				}
+				else
+				{
+					// count down, try again next cycle
+					return;
+				}
+			}
+		}
+		else
+		{
+			MetricsWaitCounter = -1;
+		}
+		
 		const bool bFileExists = !TemporaryFilePath.IsEmpty() && FPlatformFileManager::Get().GetPlatformFile().FileExists(*TemporaryFilePath);
 
 		// Fail request if we can't access the file

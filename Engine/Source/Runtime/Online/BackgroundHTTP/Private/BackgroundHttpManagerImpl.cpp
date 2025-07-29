@@ -365,6 +365,7 @@ bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgrou
 			Request->OnProgressUpdated().ExecuteIfBound(Request, ExistingFileSize, ExistingFileSize);
 
 			//Now complete with this completed response data
+			Request->SetMetrics(ExistingFileSize, 0.0f);
 			Request->CompleteWithExistingResponseData(NewResponseWithExistingFile);
 		}
 	}
