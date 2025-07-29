@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/MultiLineEditableText.h"
+#include "NamingTokensEngineSubsystem.h"
 
 #include "NamingTokensEditableText.generated.h"
 
@@ -18,6 +19,8 @@ class UNamingTokensEditableText : public UMultiLineEditableText
 	GENERATED_BODY()
 
 public:
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPreEvaluateNamingTokens);
+	
 	NAMINGTOKENSUI_API UNamingTokensEditableText();
 	
 	/** Retrieve the evaluated text. */
@@ -32,6 +35,10 @@ public:
 	UFUNCTION(BlueprintSetter)
 	NAMINGTOKENSUI_API void SetWidgetArgumentStyle(const FTextBlockStyle& InWidgetStyle);
 
+	/** Set the contexts to use during evaluation. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
+	
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -45,13 +52,26 @@ protected:
 	//~ Begin UVisual Interface
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End UVisual Interface
-
+	
 private:
 #if WITH_EDITOR
 	/** If we're allowed to display the resolved text. */
 	bool CanDisplayResolvedTextInEditor() const;
 #endif
 
+	/** Callback when we are evaluating tokens. */
+	void OnPreEvaluateNamingTokensCallback();
+
+protected:
+	/** Set naming token filter args to use during token evaluation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
+	FNamingTokenFilterArgs FilterArgs;
+
+public:
+	/** Called before naming token evaluation. */
+	UPROPERTY(BlueprintAssignable, Category="NamingTokens|Event")
+	FOnPreEvaluateNamingTokens OnPreEvaluateNamingTokens;
+	
 private:
 	/** The editable text slate widget. */
 	TSharedPtr<SNamingTokensEditableTextBox> MyNamingTokensEditableText;
@@ -59,6 +79,10 @@ private:
 	/** The editable text box style we use. */
 	TSharedPtr<FEditableTextBoxStyle> EditableTextBoxStyle;
 
+	/** Contexts to include during our evaluation. */
+	UPROPERTY(BlueprintReadWrite, BlueprintSetter=SetContexts, Category=NamingTokens, meta=(AllowPrivateAccess))
+	TArray<TObjectPtr<UObject>> Contexts;
+	
 	/** The font to apply to the non-resolved tokens. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetWidgetArgumentStyle, Category=Appearance, meta=(AllowPrivateAccess))
 	FTextBlockStyle ArgumentStyle;

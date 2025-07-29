@@ -53,7 +53,11 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	OnValidateTokenizedText = InArgs._OnValidateTokenizedText;
 	OnTokenizedTextChanged = InArgs._OnTextChanged;
 	OnTokenizedTextCommitted = InArgs._OnTextCommitted;
+	OnPreEvaluateTokens = InArgs._OnPreEvaluateNamingTokens;
 	CanDisplayResolvedText = InArgs._CanDisplayResolvedText;
+
+	SetFilterArgs(InArgs._NamingTokenFilterArgs);
+	SetContexts(InArgs._Contexts ? *InArgs._Contexts : TArray<UObject*>());
 	
 	ErrorReporting = SNew(SPopupErrorText);
 	ErrorReporting->SetError(FText::GetEmpty());
@@ -199,6 +203,23 @@ void SNamingTokensEditableTextBox::SetArgumentStyle(const FTextBlockStyle* InArg
 		Marshaller->SetArgumentStyle(*InArgumentStyle);	
 		Marshaller->MakeDirty();
 	}
+}
+
+void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs)
+{
+	if (InFilterArgs)
+	{
+		NamingTokenFilterArgs = MakeShared<FNamingTokenFilterArgs>(*InFilterArgs);
+	}
+	else
+	{
+		NamingTokenFilterArgs.Reset();
+	}
+}
+
+void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContexts)
+{
+	NamingTokenContexts = InContexts;
 }
 
 FText SNamingTokensEditableTextBox::GetText() const
@@ -428,9 +449,12 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 {
 	check(bHandlingEvaluation);
+
+	OnPreEvaluateTokens.ExecuteIfBound();
 	
 	UNamingTokensEngineSubsystem* TokenSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get());
+	const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get(),
+		NamingTokenFilterArgs.IsValid() ? *NamingTokenFilterArgs : FNamingTokenFilterArgs(), NamingTokenContexts);
 
 	ResolvedText.Set(EvaluationData.EvaluatedText);
 }

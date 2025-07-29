@@ -14,6 +14,7 @@ class FString;
 class FText;
 class ITextLayoutMarshaller;
 class FNamingTokensStringSyntaxHighlighterMarshaller;
+struct FNamingTokenFilterArgs;
 
 /**
  * An editable text box for displaying tokenized strings in either their unevaluated or resolved form.
@@ -27,6 +28,7 @@ public:
 		, _AllowMultiLine(false)
 		, _IsReadOnly(false)
 		, _CanDisplayResolvedText(true)
+		, _NamingTokenFilterArgs(nullptr)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -64,6 +66,15 @@ public:
 		/** Called whenever the (tokenized) text is committed by the user. */
 		SLATE_EVENT(FOnTextCommitted, OnTextCommitted)
 
+		/** Called prior to Naming Token evaluation. Only fires if this widget is handling evaluations. */
+		SLATE_EVENT(FSimpleDelegate, OnPreEvaluateNamingTokens)
+
+		/** Filter args to apply during evaluation. */
+		SLATE_ARGUMENT(const FNamingTokenFilterArgs*, NamingTokenFilterArgs)
+
+		/** Contexts to provide to evaluation. */
+		SLATE_ARGUMENT(const TArray<TObjectPtr<UObject>>*, Contexts)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -89,6 +100,12 @@ public:
 
 	/** Sets the argument style to use. */
 	NAMINGTOKENSUI_API void SetArgumentStyle(const FTextBlockStyle* InArgumentStyle);
+
+	/** Provide filter args to use during evaluation. Passing null clears existing. */
+	NAMINGTOKENSUI_API void SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs);
+
+	/** Provide contexts to naming token evaluation. */
+	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
 	
 private:
 	/** @return Text contents based on current state */
@@ -115,6 +132,12 @@ private:
 	void EvaluateNamingTokens();
 	
 private:
+	/** Filter args to use during evaluation. */
+	TSharedPtr<FNamingTokenFilterArgs> NamingTokenFilterArgs;
+
+	/** Contexts to provide to evaluation. */
+	TArray<TObjectPtr<UObject>> NamingTokenContexts;
+	
 	/** Editable text widget. */
 	TSharedPtr<SMultiLineEditableText> EditableText;
 
@@ -154,6 +177,9 @@ private:
 
 	/** Callback when tokenized text is committed. */
 	FOnTextCommitted OnTokenizedTextCommitted;
+
+	/** Callback before we evaluate tokens. */
+	FSimpleDelegate OnPreEvaluateTokens;
 
 	/** If this widget is handling all token evaluation. */
 	bool bHandlingEvaluation = false;

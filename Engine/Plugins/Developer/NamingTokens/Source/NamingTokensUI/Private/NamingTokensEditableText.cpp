@@ -28,6 +28,11 @@ void UNamingTokensEditableText::SetWidgetArgumentStyle(const FTextBlockStyle& In
 	MyNamingTokensEditableText->SetArgumentStyle(&InWidgetStyle);
 }
 
+void UNamingTokensEditableText::SetContexts(const TArray<UObject*>& InContexts)
+{
+	Contexts = InContexts;
+}
+
 #if WITH_EDITOR
 void UNamingTokensEditableText::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -53,6 +58,13 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 	EditableTextBoxStyle = MakeShared<FEditableTextBoxStyle>(FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"));
 	EditableTextBoxStyle->SetTextStyle(WidgetStyle);
 	
+	// We broadcast a BP event that may be setting data we need, and our widget is being constructed or reconstructed.
+	// An evaluation generally occurs on instantiation, so we fire one off without the widget to account for this case.
+	{
+		MyNamingTokensEditableText.Reset();
+		OnPreEvaluateNamingTokensCallback();
+	}
+
 	MyNamingTokensEditableText = SNew(SNamingTokensEditableTextBox)
 		.Text(GetText())
 		.IsReadOnly(GetIsReadOnly())
@@ -61,7 +73,10 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 #endif
 		.AllowMultiLine(bIsMultiline)
 		.Style(&*EditableTextBoxStyle)
-		.ArgumentStyle(&ArgumentStyle);
+		.ArgumentStyle(&ArgumentStyle)
+		.NamingTokenFilterArgs(&FilterArgs)
+		.Contexts(&Contexts)
+		.OnPreEvaluateNamingTokens_UObject(this, &UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback);
 
 	// Make sure our primary editable text (managed by parent) points to the editable text we create from the naming tokens slate text box.
 	MyMultiLineEditableText	= MyNamingTokensEditableText->GetEditableText();
@@ -106,6 +121,7 @@ void UNamingTokensEditableText::ReleaseSlateResources(bool bReleaseChildren)
 }
 
 #if WITH_EDITOR
+
 bool UNamingTokensEditableText::CanDisplayResolvedTextInEditor() const
 {
 	if (IsDesignTime())
@@ -115,4 +131,16 @@ bool UNamingTokensEditableText::CanDisplayResolvedTextInEditor() const
 
 	return true;
 }
+
 #endif
+
+void UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback()
+{
+	OnPreEvaluateNamingTokens.Broadcast();
+	
+	if (MyNamingTokensEditableText.IsValid())
+	{
+		MyNamingTokensEditableText->SetFilterArgs(&FilterArgs);
+		MyNamingTokensEditableText->SetContexts(Contexts);
+	}
+}
