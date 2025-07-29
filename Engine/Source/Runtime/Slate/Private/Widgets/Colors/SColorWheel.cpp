@@ -2,10 +2,10 @@
 
 #include "Widgets/Colors/SColorWheel.h"
 #include "Rendering/DrawElements.h"
-#include "Styling/CoreStyle.h"
 
 SColorWheel::SColorWheel()
 	: SelectedColor(*this, FLinearColor(ForceInit))
+	, bShouldDrawSelector(true)
 {}
 
 SColorWheel::~SColorWheel() = default;
@@ -15,7 +15,7 @@ SColorWheel::~SColorWheel() = default;
 
 void SColorWheel::Construct(const FArguments& InArgs)
 {
-	Image = FCoreStyle::Get().GetBrush("ColorWheel.HueValueCircle");
+	Image = InArgs._ColorWheelBrush.Get();
 	SelectorImage = FCoreStyle::Get().GetBrush("ColorWheel.Selector");
 	SelectedColor.Assign(*this, InArgs._SelectedColor);
 
@@ -116,19 +116,24 @@ int32 SColorWheel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		InWidgetStyle.GetColorAndOpacityTint() * Image->GetTint(InWidgetStyle)
 	);
 
-	// Draw Selector Image
-	const FVector2f SelectorImageLocation = CircleCenter + (CalcRelativePositionFromCenter() * CircleCenter) - (0.5f * SelectorSize);
+	if (bShouldDrawSelector)
+	{
+		// Draw Selector Image
+		const FVector2f SelectorImageLocation = CircleCenter + (CalcRelativePositionFromCenter() * CircleCenter) - (0.5f * SelectorSize);
+		
+		LayerId++;
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId,
+			AllottedGeometry.ToPaintGeometry(SelectorSize, FSlateLayoutTransform(SelectorImageLocation)),
+			SelectorImage,
+			DrawEffects,
+			InWidgetStyle.GetColorAndOpacityTint() * SelectorImage->GetTint(InWidgetStyle)
+		);
+	}
+	
 
-	FSlateDrawElement::MakeBox(
-		OutDrawElements,
-		LayerId + 1,
-		AllottedGeometry.ToPaintGeometry(SelectorSize, FSlateLayoutTransform(SelectorImageLocation)),
-		SelectorImage,
-		DrawEffects,
-		InWidgetStyle.GetColorAndOpacityTint() * SelectorImage->GetTint(InWidgetStyle)
-	);
-
-	return LayerId + 1;
+	return LayerId;
 }
 
 

@@ -54,6 +54,7 @@ SColorPicker::~SColorPicker()
 void SColorPicker::Construct( const FArguments& InArgs )
 {
 	TargetColorAttribute = InArgs._TargetColorAttribute;
+	ColorWheelBrush = InArgs._ColorWheelBrush;
 	CurrentColorHSV = OldColor = TargetColorAttribute.Get().LinearRGBToHSV();
 	CurrentColorRGB = TargetColorAttribute.Get();
 	CurrentMode = EColorPickerModes::Wheel;
@@ -160,8 +161,9 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 											.MinWidth(200.0f)
 											.MaxWidth(200.0f)
 											[
-												SNew(SColorWheel)
+												SAssignNew(ColorWheel, SColorWheel)
 													.SelectedColor(this, &SColorPicker::GetCurrentColor)
+													.ColorWheelBrush(ColorWheelBrush)
 													.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
 													.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
@@ -276,7 +278,7 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 										// eye dropper
 										SNew(SEyeDropperButton)
 											.OnValueChanged(this, &SColorPicker::HandleRGBColorChanged)
-											.OnBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
+											.OnBegin(this, &SColorPicker::HandleEyeDropperButtonBegin)
 											.OnComplete(this, &SColorPicker::HandleEyeDropperButtonComplete)
 											.DisplayGamma(DisplayGamma)
 											.Visibility(bValidCreationOverrideExists ? EVisibility::Collapsed : EVisibility::Visible)
@@ -517,8 +519,9 @@ void SColorPicker::GenerateInlineColorPickerContent()
 		+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				SNew(SColorWheel)
+				SAssignNew(ColorWheel, SColorWheel)
 					.SelectedColor(this, &SColorPicker::GetCurrentColor)
+					.ColorWheelBrush(ColorWheelBrush)
 					.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
 					.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 					.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
@@ -1102,9 +1105,23 @@ void SColorPicker::HandleColorSpinBoxValueChanged( float NewValue, EColorPickerC
 	}
 }
 
+void SColorPicker::HandleEyeDropperButtonBegin()
+{
+	if (ColorWheel)
+	{
+		ColorWheel->ShowSelector(false);
+	}
+	
+	HandleInteractiveChangeBegin();
+}
 
 void SColorPicker::HandleEyeDropperButtonComplete(bool bCancelled)
 {
+	if (ColorWheel)
+	{
+		ColorWheel->ShowSelector(true);
+	}
+	
 	bIsInteractive = false;
 
 	if (bCancelled)

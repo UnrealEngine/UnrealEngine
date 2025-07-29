@@ -8,6 +8,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
 #include "Framework/SlateDelegates.h"
+#include "Styling/CoreStyle.h"
 
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -23,6 +24,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SColorWheel)
 		: _SelectedColor()
+		, _ColorWheelBrush(FCoreStyle::Get().GetBrush("ColorWheel.HueValueCircle"))
 		, _OnMouseCaptureBegin()
 		, _OnMouseCaptureEnd()
 		, _OnValueChanged()
@@ -31,6 +33,9 @@ public:
 	
 		/** The current color selected by the user. */
 		SLATE_ATTRIBUTE(FLinearColor, SelectedColor)
+
+		/** ColorWheelBrush to use. */
+		SLATE_ATTRIBUTE(const FSlateBrush*, ColorWheelBrush)
 		
 		/** Invoked when the mouse is pressed and a capture begins. */
 		SLATE_EVENT(FSimpleDelegate, OnMouseCaptureBegin)
@@ -56,6 +61,13 @@ public:
 	 * @param InArgs The declaration data for this widget.
 	 */
 	SLATE_API void Construct(const FArguments& InArgs);
+
+	/**
+	 * Set selector visibility.
+	 *
+	 * @param bShow
+	 */
+	SLATE_API void ShowSelector(bool bShow = true) { bShouldDrawSelector = bShow; }
 
 public:
 
@@ -98,6 +110,9 @@ private:
 
 	/** The color selector image to show. */
 	const FSlateBrush* SelectorImage;
+
+	/** Flag to show/hide color selector */
+	bool bShouldDrawSelector;
 
 	/** Whether the user is dragging the slider */
 	bool bDragging = false;

@@ -19,6 +19,7 @@ class SColorThemesViewer;
 class SComboButton;
 class SThemeColorBlocksBar;
 enum class EColorBlockAlphaDisplayMode : uint8;
+class SColorWheel;
 
 /** Called when the color picker cancel button is pressed */
 DECLARE_DELEGATE_OneParam(FOnColorPickerCancelled, FLinearColor);
@@ -87,6 +88,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SColorPicker)
 		: _TargetColorAttribute(FLinearColor(ForceInit))
+		, _ColorWheelBrush(FCoreStyle::Get().GetBrush("ColorWheel.HueValueCircle"))
 		, _UseAlpha(true)
 		, _OnlyRefreshOnMouseUp(false)
 		, _OnlyRefreshOnOk(false)
@@ -108,6 +110,9 @@ public:
 
 		/** The color that is being targeted as a TAttribute */
 		SLATE_ATTRIBUTE(FLinearColor, TargetColorAttribute)
+
+		/** ColorWheelBrush to use */
+		SLATE_ATTRIBUTE(const FSlateBrush*, ColorWheelBrush)
 
 		/** An array of color pointers this color picker targets */
 		SLATE_ARGUMENT_DEPRECATED(TArray<FColor*>, TargetFColors, 5.2, "TargetFColors is deprecated. Use OnColorCommitted to get the selected color.")
@@ -329,6 +334,9 @@ private:
 	// Callback for value changes in a color spin box.
 	APPFRAMEWORK_API void HandleColorSpinBoxValueChanged(float NewValue, EColorPickerChannels Channel);
 
+	// Callback for start of eye dropper interactions.
+	APPFRAMEWORK_API void HandleEyeDropperButtonBegin();
+
 	// Callback for completed eye dropper interactions.
 	APPFRAMEWORK_API void HandleEyeDropperButtonComplete(bool bCancelled);
 
@@ -405,6 +413,9 @@ private:
 	
 	/** The color that is being targeted as a TAttribute */
 	TAttribute<FLinearColor> TargetColorAttribute;
+
+	/** The brush used as Color wheel as a TAttribute */
+	TAttribute<const FSlateBrush*> ColorWheelBrush;
 
 	/** The current color being picked in HSV */
 	FLinearColor CurrentColorHSV;
@@ -503,6 +514,9 @@ private:
 
 	/** Allows a details view to own the color picker so refreshing another details view doesn't close it */
 	TWeakPtr<SWidget> OptionalOwningDetailsView;
+
+	/** The Color Wheel widget embedded in this picker */
+	TSharedPtr<SColorWheel> ColorWheel;
 };
 
 
