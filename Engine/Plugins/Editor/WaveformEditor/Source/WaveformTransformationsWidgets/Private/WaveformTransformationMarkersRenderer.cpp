@@ -19,7 +19,28 @@ FWaveformTransformationMarkerRenderer::FWaveformTransformationMarkerRenderer()
 {
 	const UWaveformTransformationsWidgetsSettings* Settings = GetDefault<UWaveformTransformationsWidgetsSettings>();
 	check(Settings);
-	Settings->OnSettingChanged().AddRaw(this, &FWaveformTransformationMarkerRenderer::OnWidgetSettingsUpdated);
+	OnSettingChangedDelegateHandle = Settings->OnSettingChanged().AddLambda([this](const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)
+		{
+			check(Settings)
+
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, MarkerColor))
+			{
+				MarkerColor = Settings->MarkerColor;
+			}
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LoopColors))
+			{
+				SetLoopColors(Settings->LoopColors);
+			}
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LabelTextColor))
+			{
+				LabelTextColor = Settings->LabelTextColor;
+			}
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LabelFontSize))
+			{
+				LabelFontSize = Settings->LabelFontSize;
+			}
+		});
+
 	ApplyWidgetSettings(Settings);
 }
 
@@ -27,6 +48,13 @@ FWaveformTransformationMarkerRenderer::~FWaveformTransformationMarkerRenderer()
 {
 	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
 	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+
+	if (OnSettingChangedDelegateHandle.IsValid())
+	{
+		const UWaveformTransformationsWidgetsSettings* Settings = GetDefault<UWaveformTransformationsWidgetsSettings>();
+		check(Settings);
+		Settings->OnSettingChanged().Remove(OnSettingChangedDelegateHandle);
+	}
 }
 
 int32 FWaveformTransformationMarkerRenderer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -461,28 +489,6 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 FReply FWaveformTransformationMarkerRenderer::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
-}
-
-void FWaveformTransformationMarkerRenderer::OnWidgetSettingsUpdated(const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)
-{
-	check(Settings)
-
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, MarkerColor))
-	{
-		MarkerColor = Settings->MarkerColor;
-	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LoopColors))
-	{
-		SetLoopColors(Settings->LoopColors);
-	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LabelTextColor))
-	{
-		LabelTextColor = Settings->LabelTextColor;
-	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LabelFontSize))
-	{
-		LabelFontSize = Settings->LabelFontSize;
-	}
 }
 
 void FWaveformTransformationMarkerRenderer::ApplyWidgetSettings(const UWaveformTransformationsWidgetsSettings* Settings)

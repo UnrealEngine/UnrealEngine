@@ -27,7 +27,6 @@ public:
 private:
 	int32 DrawMarkerHandles(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
-	void OnWidgetSettingsUpdated(const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings);
 	void ApplyWidgetSettings(const UWaveformTransformationsWidgetsSettings* Settings);
 
 	void SetLoopColors(const TArray<FLinearColor>& InColors);
@@ -100,6 +99,7 @@ private:
 
 	FDelegateHandle PopupHandle;
 	FDelegateHandle ApplicationActivationStateHandle;
+	FDelegateHandle OnSettingChangedDelegateHandle;
 
 	TWeakPtr<SWindow> CreateLoopMenuWindow;
 };
