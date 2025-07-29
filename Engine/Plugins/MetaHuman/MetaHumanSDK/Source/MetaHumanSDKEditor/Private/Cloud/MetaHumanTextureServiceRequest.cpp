@@ -70,7 +70,7 @@ namespace UE::MetaHuman
 		};
 		
 		// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
-#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("ef89c34db9044f019587aaaeb9a8eb67")
+#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("2ad6837f800d44a48cce5394596f471f")
 		FString GetCacheKey(ERequestCategory RequestCategory, int32 HighFrequency, int32 TypeIndex, int32 Resolution)
 		{
 			// if the data format provided by the TS service changes this version 
@@ -95,96 +95,131 @@ namespace UE::MetaHuman
 			return !HighFrequencyDataBuffer.IsNull();
 		}
 
-		DECLARE_DELEGATE_OneParam(FExecuteRequestDelegate, FRequestContextBasePtr);
-		DECLARE_DELEGATE(FOnUnauthorizedDelegate);
-		template<uint8 CategoryId, 
-			typename TTextureType, 
-			typename THighFrequencyData, 
+		struct FAsyncTextureRequestorBase
+		{
+			DECLARE_DELEGATE_OneParam(FExecuteRequestDelegate, FRequestContextBasePtr);
+			DECLARE_DELEGATE(FOnUnauthorizedDelegate);
+
+			FExecuteRequestDelegate ExecuteRequestDelegate;
+			FOnUnauthorizedDelegate OnUnauthorizedDelegate;
+			FMetaHumanServiceRequestProgressDelegate MetaHumanServiceRequestProgressDelegate;
+		};
+
+		/**
+		* Template for async requests of textures provided for Face and Body implementations
+		*/
+		template<uint8 CategoryId,
+			typename TTextureType,
+			typename THighFrequencyData,
 			typename TRequestParams>
-			[[nodiscard]] TSharedPtr<THighFrequencyData> RequestTexturesAsyncImpl(TConstArrayView<int> TextureRequestIndices,
-				TConstArrayView<TRequestParams> TextureTypesToRequest,
-				FMetaHumanServiceRequestProgressDelegate& MetaHumanServiceRequestProgressDelegate,
-				FExecuteRequestDelegate&& ExecuteRequestAsyncFunc,
-				FOnUnauthorizedDelegate&& OnUnauthorizedDelegate)
+		struct TAsyncTextureRequestor : public FAsyncTextureRequestorBase, 
+			public TSharedFromThis<TAsyncTextureRequestor<CategoryId, TTextureType, THighFrequencyData, TRequestParams>>
+		{
+			DECLARE_DELEGATE_OneParam(FCachedRequestCompleteDelegate, TSharedRef<THighFrequencyData>);	
+			FCachedRequestCompleteDelegate CachedRequestCompleteDelegate;
+			
+			TAsyncTextureRequestor() = default;
+
+			void RequestAsync(TSharedPtr<int32> RequestCounter,
+				TConstArrayView<int> TextureRequestIndices,
+				TConstArrayView<TRequestParams> TextureTypesToRequest) const
 			{
 				check(TextureTypesToRequest.Num());
-				check(TextureTypesToRequest.Num() == TextureRequestIndices.Num())
-				TArray<int32> UncachedTexturesToRequest;
-				UncachedTexturesToRequest.Reserve(TextureTypesToRequest.Num());
+				check(TextureTypesToRequest.Num() == TextureRequestIndices.Num());
+
 				TSharedPtr<THighFrequencyData> HighFrequencyData = MakeShared<THighFrequencyData>();
-				// check if the cache contains some or all of the textures we will need and fetch the ones that are missing			
-				if (!CacheAvailable())
+				
+				int32 RequestIndex = 0;
+				for (const TRequestParams& RequestParams : TextureTypesToRequest)
 				{
-					for (int32 i = 0; i < TextureTypesToRequest.Num(); ++i)
+					// look up the texture in the DDC, or request one from the service
+					// the code below aims to execute as much as possible off the game thread but some calls have to run on it, hence the frequent AsyncTask jumping
+
+					const FString CacheKey = GetCacheKey(static_cast<ERequestCategory>(CategoryId), TextureRequestIndices[RequestIndex], static_cast<int32>(RequestParams.Type), RequestParams.Resolution);
+					TryCacheFetchAsync(CacheKey, FOnFetchedCacheDataDelegate::CreateLambda(
+						[
+							HighFrequencyData,
+							RequestParams,
+							RequestCounter,
+							TextureRequestIndex = TextureRequestIndices[RequestIndex],
+							TextureCount = TextureTypesToRequest.Num(),
+							SharedFromThis = this->AsShared()
+						]
+					(FSharedBuffer Data)
 					{
-						UncachedTexturesToRequest.Add(i);
-					}
-				}
-				else
-				{
-					int32 TextureIndex = 0;
-					float Counter = 1.0f;
-					for (const TRequestParams& RequestParams : TextureTypesToRequest)
-					{
-						TArray<uint8>& Data = HighFrequencyData->GetMutable(RequestParams.Type);
-						if (TryGetCachedData(Data, static_cast<ERequestCategory>(CategoryId), TextureRequestIndices[TextureIndex], static_cast<int32>(RequestParams.Type), RequestParams.Resolution))
+						if (Data)
 						{
-							MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Counter / TextureTypesToRequest.Num());
-							Counter += 1.0f;
+							// in cache, use data directly 
+							
+							AsyncTask(ENamedThreads::Type::GameThread, 
+								[
+									SharedFromThis, 
+									RequestCounter,
+									TextureCount,
+									HighFrequencyDataSharedRef = HighFrequencyData.ToSharedRef()
+							]
+							{
+									const bool bInvokeDelegate = ++(*RequestCounter) == TextureCount;
+									SharedFromThis->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(*RequestCounter / static_cast<float>(TextureCount));
+									if (bInvokeDelegate)
+									{
+										AsyncTask(ENamedThreads::Type::GameThread, [SharedFromThis, HighFrequencyDataSharedRef]
+											{
+												TSharedRef<THighFrequencyData> Response(HighFrequencyDataSharedRef);
+												SharedFromThis->CachedRequestCompleteDelegate.Execute(Response);
+											});
+									}
+							});
 						}
 						else
 						{
-							UncachedTexturesToRequest.Add(TextureIndex);
-						}
-						TextureIndex++;
-					}
-				}
-				if (UncachedTexturesToRequest.Num() == 0)
-				{
-					// everything we needed was in the cache
-					return HighFrequencyData;
-				}
-				else
-				{
-					using TRequestContext = TRequestContext<TTextureType>;
-					TArray<TSharedPtr<TRequestContext>> TextureRequests;
-					for (const int UncachedTextureIndex : UncachedTexturesToRequest)
-					{
-						const TRequestParams& RequestParams = TextureTypesToRequest[UncachedTextureIndex];
-						TSharedPtr<TRequestContext> Request = MakeShared<TRequestContext>();
-						Request->HighFrequencyData = HighFrequencyData;
-						Request->Type = RequestParams.Type;
-						Request->Index = TextureRequestIndices[UncachedTextureIndex];
-						Request->RequestedResolution = RequestParams.Resolution;
-						Request->TotalTextureCount = UncachedTexturesToRequest.Num();
-						TextureRequests.Add(Request);
-					}
+							// not in cache, trigger a request to the service
 
-					ServiceAuthentication::CheckHasLoggedInUserAsync(ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda(
-						[
-							TextureRequests = MoveTemp(TextureRequests),
-							ExecuteRequestAsyncFunc = MoveTemp(ExecuteRequestAsyncFunc),
-							OnUnauthorizedDelegate = MoveTemp(OnUnauthorizedDelegate)
-						]
-						(bool bIsLoggedIn)
-						{
-							if (bIsLoggedIn)
-							{
-								// user is logged in; we're allowed to request textures from the service
-								for (TSharedPtr<TRequestContext> Request : TextureRequests)
+							using TRequestContext = TRequestContext<TTextureType>;
+							TSharedPtr<TRequestContext> Request = MakeShared<TRequestContext>();
+
+							Request->HighFrequencyData = HighFrequencyData;
+							Request->Type = RequestParams.Type;
+							Request->Index = TextureRequestIndex;
+							Request->RequestedResolution = RequestParams.Resolution;
+							Request->TotalTextureCount = TextureCount;
+
+							AsyncTask(ENamedThreads::Type::GameThread,
+								[
+									SharedFromThis,
+									Request = MoveTemp(Request)
+								]
+								() mutable
 								{
-									ExecuteRequestAsyncFunc.Execute(Request);
-								}
-							}
-							else
-							{
-								// user is not logged in; we need to inform the user that they need to log in
-								OnUnauthorizedDelegate.ExecuteIfBound();
-							}
-						}));
+									ServiceAuthentication::CheckHasLoggedInUserAsync(ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda(
+										[
+											SharedFromThis,
+											Request = MoveTemp(Request)
+										]
+									(bool bIsLoggedIn)
+										{
+											if (bIsLoggedIn)
+											{
+												SharedFromThis->ExecuteRequestDelegate.Execute(Request);
+											}
+											else
+											{
+												AsyncTask(ENamedThreads::Type::GameThread, [SharedFromThis]()
+													{
+														SharedFromThis->OnUnauthorizedDelegate.ExecuteIfBound();
+													});
+											}
+										}));
+								});
+						}
+					}));
+
+					RequestIndex++;
 				}
-				return {};
 			}
+		};
+		using FFaceAsyncTextureRequestor = TAsyncTextureRequestor<ERequestCategory::Face, EFaceTextureType, FFaceHighFrequencyData, FFaceTextureRequestParams>;
+		using FBodyAsyncTextureRequestor = TAsyncTextureRequestor<ERequestCategory::Body, EBodyTextureType, FBodyHighFrequencyData, FBodyTextureRequestParams>;
 	}
 	using namespace detail;
 
@@ -197,8 +232,13 @@ namespace UE::MetaHuman
 		}
 		CreateParams;
 
+		FImpl()
+		{
+			CompletedRequestCount = MakeShared<int32>(0);
+		}
+
 		ERequestCategory RequestCategory;
-		int32 CompletedRequestCount = 0;
+		TSharedPtr<int32> CompletedRequestCount;
 		std::atomic<bool> bHasFailure = false;
 	};
 
@@ -241,7 +281,7 @@ namespace UE::MetaHuman
 	void FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr Context)
 	{
 		FTextureRequestContextBase* RequestDetails = reinterpret_cast<FTextureRequestContextBase*>(Context.Get());
-		++Impl->CompletedRequestCount;
+		++(*Impl->CompletedRequestCount);
 		bool bHasFailure = false;
 		if (Impl->bHasFailure.compare_exchange_weak(bHasFailure, true))
 		{
@@ -264,27 +304,26 @@ namespace UE::MetaHuman
 
 	void FFaceTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams)
 	{
-
+		check(IsInGameThread());
 		TArray<int32> HighFrequencyIndices;
 		HighFrequencyIndices.Init(Impl->CreateParams.Face.HighFrequency, TexturesToRequestParams.Num());
+		
+		TSharedPtr<FFaceAsyncTextureRequestor> FaceAsyncTextureRequestor = MakeShared<FFaceAsyncTextureRequestor>();
+		FaceAsyncTextureRequestor->MetaHumanServiceRequestProgressDelegate = MetaHumanServiceRequestProgressDelegate;
+		FaceAsyncTextureRequestor->OnUnauthorizedDelegate = FFaceAsyncTextureRequestor::FOnUnauthorizedDelegate::CreateSPLambda(this, [this]()
+			{
+				FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
+			});
+		FaceAsyncTextureRequestor->CachedRequestCompleteDelegate = FFaceAsyncTextureRequestor::FCachedRequestCompleteDelegate::CreateSPLambda(this, [this](TSharedRef<FFaceHighFrequencyData> HighFrequencyData)
+			{
+				FaceTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
+			});
+		FaceAsyncTextureRequestor->ExecuteRequestDelegate = FFaceAsyncTextureRequestor::FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
+			{
+				FFaceTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
+			});
 
-		TSharedPtr<FFaceHighFrequencyData> HighFrequencyData;
-		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Face, EFaceTextureType, FFaceHighFrequencyData>(HighFrequencyIndices,
-			TexturesToRequestParams,
-			MetaHumanServiceRequestProgressDelegate,
-			FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
-				{
-					FFaceTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
-				}),
-			FOnUnauthorizedDelegate::CreateSPLambda(this, [this]()
-				{
-					FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
-				}
-			));
-		if (HighFrequencyData.IsValid())
-		{
-			FaceTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
-		}
+		FaceAsyncTextureRequestor->RequestAsync(Impl->CompletedRequestCount, HighFrequencyIndices, TexturesToRequestParams);
 	}
 	
 	bool FFaceTextureSynthesisServiceRequest::DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
@@ -338,8 +377,8 @@ namespace UE::MetaHuman
 			{
 				if (!Impl->bHasFailure)
 				{
-					const bool bInvokeDelegate = ++Impl->CompletedRequestCount == RequestDetails->TotalTextureCount;
-					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Impl->CompletedRequestCount / static_cast<float>(RequestDetails->TotalTextureCount));
+					const bool bInvokeDelegate = ++(*Impl->CompletedRequestCount) == RequestDetails->TotalTextureCount;
+					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(*Impl->CompletedRequestCount / static_cast<float>(RequestDetails->TotalTextureCount));
 					if (bInvokeDelegate)
 					{
 						TSharedRef<FFaceHighFrequencyData> Response(RequestDetails->HighFrequencyData.ToSharedRef());
@@ -361,6 +400,7 @@ namespace UE::MetaHuman
 
 	void FBodyTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams)
 	{
+		check(IsInGameThread());
 
 		TArray<int> TextureRequestIndices;
 		for (const FBodyTextureRequestParams& RequestParams : TexturesToRequestParams)
@@ -383,24 +423,22 @@ namespace UE::MetaHuman
 			}
 		}
 
-		TSharedPtr<FBodyHighFrequencyData> BaseHighFrequencyData;
-		BaseHighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Body, EBodyTextureType, FBodyHighFrequencyData>(TextureRequestIndices,
-			TexturesToRequestParams,
-			MetaHumanServiceRequestProgressDelegate,
-			FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
-				{
-					FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
-				}
-			),
-			FOnUnauthorizedDelegate::CreateSPLambda(this, [this]() 
-				{
-					FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
-				}
-			));
-		if (BaseHighFrequencyData.IsValid())
-		{
-			BodyTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(BaseHighFrequencyData);
-		}
+		TSharedPtr<FBodyAsyncTextureRequestor> BodyAsyncTextureRequestor = MakeShared<FBodyAsyncTextureRequestor>();
+		BodyAsyncTextureRequestor->MetaHumanServiceRequestProgressDelegate = MetaHumanServiceRequestProgressDelegate;
+		BodyAsyncTextureRequestor->OnUnauthorizedDelegate = FBodyAsyncTextureRequestor::FOnUnauthorizedDelegate::CreateSPLambda(this, [this]()
+			{
+				FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
+			});
+		BodyAsyncTextureRequestor->CachedRequestCompleteDelegate = FBodyAsyncTextureRequestor::FCachedRequestCompleteDelegate::CreateSPLambda(this, [this](TSharedRef<FBodyHighFrequencyData> HighFrequencyData)
+			{
+				BodyTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
+			});
+		BodyAsyncTextureRequestor->ExecuteRequestDelegate = FBodyAsyncTextureRequestor::FExecuteRequestDelegate::CreateSPLambda(this, [this](FRequestContextBasePtr Context)
+			{
+				FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync(Context);
+			});
+
+		BodyAsyncTextureRequestor->RequestAsync(Impl->CompletedRequestCount, TextureRequestIndices, TexturesToRequestParams);
 	}
 
 	bool FBodyTextureSynthesisServiceRequest::DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
@@ -515,8 +553,8 @@ namespace UE::MetaHuman
 			{
 				if (!Impl->bHasFailure)
 				{
-					const bool bInvokeDelegate = ++Impl->CompletedRequestCount == RequestDetails->TotalTextureCount;
-					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Impl->CompletedRequestCount / static_cast<float>(RequestDetails->TotalTextureCount));
+					const bool bInvokeDelegate = ++(*Impl->CompletedRequestCount) == RequestDetails->TotalTextureCount;
+					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(*Impl->CompletedRequestCount / static_cast<float>(RequestDetails->TotalTextureCount));
 					if (bInvokeDelegate)
 					{
 						TSharedRef<FBodyHighFrequencyData> Response(RequestDetails->HighFrequencyData.ToSharedRef());
