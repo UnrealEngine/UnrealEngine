@@ -84,7 +84,7 @@ void UTypedElementRegistry::AddReferencedObjects(UObject* InThis, FReferenceColl
 
 	UTypedElementRegistry* This = CastChecked<UTypedElementRegistry>(InThis);
 
-	FReadScopeLock RegisteredElementTypesLock(This->RegisteredElementTypesRW);
+	UE::TReadScopeLock RegisteredElementTypesLock(This->RegisteredElementTypesRW);
 	
 	for (TUniquePtr<FRegisteredElementType>& RegisteredElementType : This->RegisteredElementTypes)
 	{
@@ -151,7 +151,7 @@ void UTypedElementRegistry::ProcessDeferredElementsToDestroy()
 {
 	OnProcessingDeferredElementsToDestroyDelegate.Broadcast();
 
-	FReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
+	UE::TReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
 
 	LLM_SCOPE(ELLMTag::EngineMisc);
 	for (TUniquePtr<FRegisteredElementType>& RegisteredElementType : RegisteredElementTypes)
@@ -222,7 +222,7 @@ FString UTypedElementRegistry::RegistredElementTypesAndInterfacesToString() cons
 	TArray<FString> Lines;
 
 	{
-		FReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
+		UE::TReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
 		Lines.Reserve(RegisteredElementTypesNameToId.Num());
 
 		{

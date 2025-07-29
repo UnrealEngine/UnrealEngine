@@ -27,6 +27,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
@@ -612,7 +613,7 @@ private:
 		checkf(!GetRegisteredElementTypeFromName(InRegisteredElementType->TypeName), TEXT("Element type '%s' has already been registered!"), *InRegisteredElementType->TypeName.ToString());
 
 		{
-			FWriteScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
+			UE::TWriteScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
 
 			LLM_SCOPE(ELLMTag::EngineMisc);
 			RegisteredElementTypesNameToId.Add(InRegisteredElementType->TypeName, InRegisteredElementType->TypeId);
@@ -622,7 +623,7 @@ private:
 
 	FRegisteredElementType* GetRegisteredElementTypeFromId(const FTypedHandleTypeId InTypeId) const
 	{
-		FReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
+		UE::TReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
 
 		return InTypeId > 0
 			? RegisteredElementTypes[InTypeId - 1].Get()
@@ -631,7 +632,7 @@ private:
 
 	FRegisteredElementType* GetRegisteredElementTypeFromName(const FName& InTypeName) const
 	{
-		FReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
+		UE::TReadScopeLock RegisteredElementTypesLock(RegisteredElementTypesRW);
 
 		if (const FTypedHandleTypeId* TypeId = RegisteredElementTypesNameToId.Find(InTypeName))
 		{
@@ -659,7 +660,7 @@ private:
 		--DisableElementDestructionOnGCCount;
 	}
 
-	mutable FRWLock RegisteredElementTypesRW;
+	mutable FTransactionallySafeRWLock RegisteredElementTypesRW;
 	TUniquePtr<FRegisteredElementType> RegisteredElementTypes[TypedHandleMaxTypeId - 1];
 	TSortedMap<FName, FTypedHandleTypeId, FDefaultAllocator, FNameFastLess> RegisteredElementTypesNameToId;
 
