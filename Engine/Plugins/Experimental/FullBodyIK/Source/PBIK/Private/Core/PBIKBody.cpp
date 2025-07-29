@@ -128,7 +128,8 @@ void FRigidBody::ApplyPushToRotateBody(const FVector& Push, const FVector& Offse
 	}
 	
 	// equation 8 in "Detailed Rigid Body Simulation with XPBD"
-	const FVector Omega = InvMass * (1.0f - J.RotationStiffness) * FVector::CrossProduct(Offset, Push);
+	const float Lambda = InvMass * (1.0f - J.RotationStiffness) * SolverSettings->OverRelaxation;
+	const FVector Omega = Lambda * FVector::CrossProduct(Offset, Push);
 	const FQuat DeltaQ(Omega.X, Omega.Y, Omega.Z, 0.0f);
 	ApplyRotationDelta(DeltaQ);
 }

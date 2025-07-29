@@ -445,12 +445,13 @@ void FPBIKSolver::ApplyPullChainAlpha(const float GlobalPullChainAlpha)
 		}
 
 		// get the current start point on the chain
-		FVector ChainStartPosition = Effector.ChainRootBody->Position;
+		FRigidBody* RootBody = Effector.ChainRootBody;
+		FVector ChainStartPosition = RootBody->Position + RootBody->Rotation * RootBody->BoneLocalPosition;
 
 		// if the chain root has an effector we have to add it's offset here
-		if (Effector.ChainRootBody->Effector)
+		if (RootBody->Effector)
 		{
-			const FEffector* RootEffector = Effector.ChainRootBody->Effector;
+			const FEffector* RootEffector = RootBody->Effector;
 			FVector RootEffectorDelta = RootEffector->PositionFinal - RootEffector->PositionOrig;
 			ChainStartPosition += RootEffectorDelta;
 		}
@@ -473,7 +474,7 @@ void FPBIKSolver::ApplyPullChainAlpha(const float GlobalPullChainAlpha)
 		const FBone* Bone = Effector.Bone->Parent;
 		int32 ChainIndex = 0;
 		const float InvChainLength = 1.0f / Effector.DistToChainRootAlongBones;
-		while (Bone && Bone->Body != Effector.ChainRootBody)
+		while (Bone)
 		{
 			// move body along with chain
 			if (!Bone->Body->IsPositionLocked())
@@ -492,6 +493,11 @@ void FPBIKSolver::ApplyPullChainAlpha(const float GlobalPullChainAlpha)
 			if (!Bone->Body->IsRotationLocked())
 			{
 				Bone->Body->Rotation = ChainDeltaRotation * Bone->Body->Rotation;
+			}
+
+			if (Bone->Body == RootBody)
+			{
+				break;
 			}
 			
 			Bone = Bone->Parent;
@@ -551,33 +557,46 @@ void FPBIKSolver::SolveConstraints(const FPBIKSolverSettings& InSolverSettings)
 		}
 	};
 
-	// run pre-pass where we lock everything not in a sub-chain
-	if (bHasSubChains && InSolverSettings.SubIterations > 0)
+	auto RunSubIterations = [this, &RunConstraintPass, &InSolverSettings]()
 	{
+		// run pre-pass where we lock everything not in a sub-chain
+		if (!bHasSubChains || InSolverSettings.SubIterations <= 0)
+		{
+			return;
+		}
 		// first lock all the bodies not in a sub chain
 		for (FRigidBody& Body : Bodies)
 		{
 			Body.bIsLockedBySubSolve = !Body.bIsPartOfSubChain;
 		}
-		
+
 		// solve all constraints (locked constraints are skipped in this pass)
 		for (int32  I = 0; I < InSolverSettings.SubIterations; ++I)
 		{
 			RunConstraintPass(I, InSolverSettings.SubIterations);
 		}
-		
+
 		// unlock all bodies so we can proceed with normal constraint solve
 		for (FRigidBody& Body : Bodies)
 		{
 			Body.bIsLockedBySubSolve = false;
 		}
-	}
+	};
 
-	// run main constraint pass
-	for (int32  I = 0; I < InSolverSettings.Iterations; ++I)
+	auto RunMainIterations = [this, &RunConstraintPass, &InSolverSettings]()
 	{
-		RunConstraintPass(I, InSolverSettings.Iterations);
-	}
+		// run main constraint pass
+		for (int32  I = 0; I < InSolverSettings.Iterations; ++I)
+		{
+			RunConstraintPass(I, InSolverSettings.Iterations);
+		}
+	};
+
+	// run the sub iterations with non-chain bodies locked
+	RunSubIterations();
+	
+	// run the main iterations with all bodies un-locked
+	RunMainIterations();
 }
 
 bool FPBIKSolver::Initialize()

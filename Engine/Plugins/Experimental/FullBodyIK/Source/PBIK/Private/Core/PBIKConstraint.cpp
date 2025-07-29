@@ -61,6 +61,10 @@ void FJointConstraint::Solve(const FPBIKSolverSettings& Settings)
 	// apply position correction
 	A->ApplyPositionDelta(CorrectA);
 	B->ApplyPositionDelta(CorrectB);
+
+	// must normalize due to infinitesimal quaternion addition
+	A->Rotation.Normalize();
+	B->Rotation.Normalize();
 }
 
 void FJointConstraint::RemoveStretch(const float Percent)

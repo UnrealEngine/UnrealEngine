@@ -194,12 +194,11 @@ FRigUnit_PBIK_Execute()
 	WorkData.Solver.Solve(Settings);
 
 	// copy transforms back
-	const bool bPropagateTransform = false;
 	for(int32 BoneIndex = 0; BoneIndex < WorkData.Solver.GetNumBones(); BoneIndex++)
 	{
 		FTransform NewTransform;
 		WorkData.Solver.GetBoneGlobalTransform(BoneIndex, NewTransform);
-		NewTransform.NormalizeRotation();
+		constexpr bool bPropagateTransform = false;
 		Hierarchy->SetGlobalTransform(WorkData.SolverBoneToElementIndex[BoneIndex], NewTransform, false, bPropagateTransform);
 	}
 
