@@ -22,7 +22,6 @@ public:
 	TSharedPtr<FUICommandInfo> SnapSectionsToTimelineUsingSourceTimecode;
 	TSharedPtr<FUICommandInfo> SyncSectionsUsingSourceTimecode;
 
-	TSharedPtr<FUICommandInfo> BakeTransform;
 	TSharedPtr<FUICommandInfo> FixActorReferences;
 
 	TSharedPtr<FUICommandInfo> AddActorsToBinding;

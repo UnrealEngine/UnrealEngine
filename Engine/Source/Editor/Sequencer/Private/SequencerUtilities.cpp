@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerUtilities.h"
+#include "ActorForWorldTransforms.h"
 #include "AnimatedRange.h"
+#include "BakingAnimationKeySettings.h"
 #include "CineCameraActor.h"
 #include "CameraRig_Rail.h"
 #include "CameraRig_Crane.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "Containers/ArrayBuilder.h"
 #include "Editor/EditorEngine.h"
@@ -36,8 +39,12 @@
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneToolHelpers.h"
 #include "MovieSceneTrack.h"
+#include "Sections/MovieScene3DConstraintSection.h"
 #include "Tracks/MovieScene3DAttachTrack.h"
+#include "Tracks/MovieScene3DConstraintTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
+#include "Tracks/MovieSceneCameraShakeTrack.h"
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -4405,6 +4412,452 @@ void FSequencerUtilities::RemoveActorsFromBinding(TSharedRef<ISequencer> Sequenc
 	}
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
+struct FBakeData
+{
+	TArray<FVector> Locations;
+	TArray<FRotator> Rotations;
+	TArray<FVector> Scales;
+	TSortedMap<FFrameNumber, FFrameNumber> KeyTimes;
+};
+
+void CalculateFramesPerGuid(TSharedRef<ISequencer> Sequencer, const FBakingAnimationKeySettings& InSettings, TMap<FGuid, FBakeData>& OutBakeDataMap, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
+{
+	OutFrameMap.Reset();
+	TArray<FFrameNumber> Frames;
+	//we get all frames since we need to get the Actor PER FRAME in order to handle spanwables
+	MovieSceneToolHelpers::CalculateFramesBetween(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene(), InSettings.StartFrame, InSettings.EndFrame, InSettings.FrameIncrement, Frames);
+	if (InSettings.BakingKeySettings == EBakingKeySettings::AllFrames)
+	{
+		for (FFrameNumber& Frame : Frames)
+		{
+			OutFrameMap.Add(Frame, Frame);
+		}
+		for (TPair<FGuid, FBakeData>& BakeData : OutBakeDataMap)
+		{
+			BakeData.Value.KeyTimes.Reset();
+			BakeData.Value.KeyTimes = OutFrameMap;
+		}
+	}
+	else
+	{
+		for (TPair<FGuid, FBakeData>& BakeData : OutBakeDataMap)
+		{
+			FActorForWorldTransforms ActorForWorldTransforms;
+			FGuid Guid = BakeData.Key;
+
+			for (TWeakObjectPtr<> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(Guid))
+			{
+				UActorComponent* ActorComponent = nullptr;
+				AActor* Actor = Cast<AActor>(RuntimeObject.Get());
+				if (!Actor)
+				{
+					ActorComponent = Cast<UActorComponent>(RuntimeObject.Get());
+					if (ActorComponent)
+					{
+						Actor = ActorComponent->GetOwner();
+					}
+				}
+				ActorForWorldTransforms.Actor = Actor;
+				ActorForWorldTransforms.Component = Cast<USceneComponent>(ActorComponent);
+				BakeData.Value.KeyTimes.Reset();
+				MovieSceneToolHelpers::GetActorsAndParentsKeyFrames(&Sequencer.Get(), ActorForWorldTransforms,
+					InSettings.StartFrame, InSettings.EndFrame, BakeData.Value.KeyTimes);
+				OutFrameMap.Append(BakeData.Value.KeyTimes);
+			}
+		}
+	}
+}
+
+bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const TArray<FMovieSceneBindingProxy>& ObjectBindings, const FBakingAnimationKeySettings& InSettings)
+{
+	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		return false;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		FSequencerUtilities::ShowReadOnlyError();
+		return false;
+	}
+
+	if (ObjectBindings.Num() == 0)
+	{
+		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		return false;
+	}
+
+	FScopedTransaction BakeTransform(LOCTEXT("BakeTransform", "Bake Transform"));
+
+	FocusedMovieScene->Modify();
+
+	FQualifiedFrameTime ResetTime = Sequencer->GetLocalTime();
+
+	FFrameRate TickResolution = FocusedMovieScene->GetTickResolution();
+	FFrameRate DisplayRate = FocusedMovieScene->GetDisplayRate();
+
+	TSortedMap<FFrameNumber, FFrameNumber> TotalFrameMap;
+	TMap<FGuid, FBakeData> BakeDataMap;
+	for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+	{
+		BakeDataMap.Add(ObjectBinding.BindingID);
+	}
+	CalculateFramesPerGuid(Sequencer, InSettings, BakeDataMap, TotalFrameMap);
+
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+
+	TArray<FFrameNumber> AllFrames;
+	TotalFrameMap.GenerateKeyArray(AllFrames);
+
+	UWorld* PlaybackContext = Sequencer->GetPlaybackContext()->GetWorld();
+	ensure(PlaybackContext);
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(PlaybackContext);
+
+	for (FFrameNumber KeyTime : AllFrames)
+	{
+		TOptional<FFrameTime> NewGlobalTime = LocalToRootTransform.TryTransformTime(KeyTime);
+		if (!NewGlobalTime)
+		{
+			continue;
+		}
+
+		Sequencer->SetGlobalTime(NewGlobalTime.GetValue());
+		Controller.EvaluateAllConstraints();
+
+		for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+		{
+			FGuid Guid = ObjectBinding.BindingID;
+
+			for (TWeakObjectPtr<> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(Guid))
+			{
+				const FFrameNumber* Number = BakeDataMap[Guid].KeyTimes.FindKey(KeyTime);
+				if (Number == nullptr)
+				{
+					continue;
+				}
+				AActor* Actor = Cast<AActor>(RuntimeObject.Get());
+				if (!Actor)
+				{
+					UActorComponent* ActorComponent = Cast<UActorComponent>(RuntimeObject.Get());
+					if (ActorComponent)
+					{
+						Actor = ActorComponent->GetOwner();
+					}
+				}
+
+				if (!Actor)
+				{
+					continue;
+				}
+
+				UCameraComponent* CameraComponent = MovieSceneHelpers::CameraComponentFromRuntimeObject(RuntimeObject.Get());
+
+				// Cache transforms
+				USceneComponent* Parent = nullptr;
+				if (CameraComponent)
+				{
+					Parent = CameraComponent->GetAttachParent();
+				}
+				else if (Actor->GetRootComponent())
+				{
+					Parent = Actor->GetRootComponent()->GetAttachParent();
+				}
+
+				// The CameraRig_rail updates the spline position tick, so it needs to be ticked manually while baking the frames
+				while (Parent && Parent->GetOwner())
+				{
+					Parent->GetOwner()->Tick(0.03f);
+					if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent))
+					{
+						SkeletalMeshComponent->TickAnimation(0.f, false);
+
+						SkeletalMeshComponent->RefreshBoneTransforms();
+						SkeletalMeshComponent->RefreshFollowerComponents();
+						SkeletalMeshComponent->UpdateComponentToWorld();
+						SkeletalMeshComponent->FinalizeBoneTransform();
+						SkeletalMeshComponent->MarkRenderTransformDirty();
+						SkeletalMeshComponent->MarkRenderDynamicDataDirty();
+					}
+					Parent = Parent->GetAttachParent();
+				}
+
+				if (CameraComponent)
+				{
+					FTransform AdditiveOffset;
+					float AdditiveFOVOffset;
+					CameraComponent->GetAdditiveOffset(AdditiveOffset, AdditiveFOVOffset);
+
+					FTransform Transform(Actor->GetActorRotation(), Actor->GetActorLocation());
+					FTransform TransformWithAdditiveOffset = AdditiveOffset * Transform;
+					FVector LocalTranslation = TransformWithAdditiveOffset.GetTranslation();
+					FRotator LocalRotation = TransformWithAdditiveOffset.GetRotation().Rotator();
+
+					BakeDataMap[Guid].Locations.Add(LocalTranslation);
+					BakeDataMap[Guid].Rotations.Add(LocalRotation);
+					BakeDataMap[Guid].Scales.Add(FVector::OneVector);
+				}
+				else
+				{
+					BakeDataMap[Guid].Locations.Add(Actor->GetActorLocation());
+					BakeDataMap[Guid].Rotations.Add(Actor->GetActorRotation());
+					BakeDataMap[Guid].Scales.Add(Actor->GetActorScale());
+				}
+
+			}
+		}
+	}
+
+	const bool bDisableSectionsAfterBaking = Sequencer->GetSequencerSettings()->GetDisableSectionsAfterBaking();
+
+	for (TPair<FGuid, FBakeData>& BakeData : BakeDataMap)
+	{
+		FGuid Guid = BakeData.Key;
+		TArray<FFrameNumber> KeyTimes;
+		BakeData.Value.KeyTimes.GenerateKeyArray(KeyTimes);
+		// Disable or delete any constraint (attach/path) tracks
+		AActor* AttachParentActor = nullptr;
+		for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieScene3DConstraintTrack::StaticClass(), Guid))
+		{
+			if (UMovieScene3DConstraintTrack* ConstraintTrack = Cast<UMovieScene3DConstraintTrack>(Track))
+			{
+				for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
+				{
+					FMovieSceneObjectBindingID ConstraintBindingID = (Cast<UMovieScene3DConstraintSection>(ConstraintSection))->GetConstraintBindingID();
+					if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer); BoundObjectsView.Num() > 0)
+					{
+						TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
+						AttachParentActor = Cast<AActor>(ParentObject.Get());
+					}
+				}
+
+				if (bDisableSectionsAfterBaking)
+				{
+					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
+					{
+						ConstraintSection->Modify();
+						ConstraintSection->SetIsActive(false);
+					}
+				}
+				else
+				{
+					FocusedMovieScene->RemoveTrack(*ConstraintTrack);
+				}
+			}
+		}
+
+		// Disable or delete any transform tracks
+		for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Guid))
+		{
+			if (UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(Track))
+			{
+				if (bDisableSectionsAfterBaking)
+				{
+					for (UMovieSceneSection* TransformSection : TransformTrack->GetAllSections())
+					{
+						TransformSection->Modify();
+						TransformSection->SetIsActive(false);
+					}
+				}
+				else
+				{
+					FocusedMovieScene->RemoveTrack(*TransformTrack);
+				}
+			}
+		}
+
+		// Disable or delete any camera shake tracks
+		for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieSceneCameraShakeTrack::StaticClass(), Guid))
+		{
+			if (UMovieSceneCameraShakeTrack* CameraShakeTrack = Cast<UMovieSceneCameraShakeTrack>(Track))
+			{
+				if (bDisableSectionsAfterBaking)
+				{
+					for (UMovieSceneSection* CameraShakeSection : CameraShakeTrack->GetAllSections())
+					{
+						CameraShakeSection->Modify();
+						CameraShakeSection->SetIsActive(false);
+					}
+				}
+				else
+				{
+					FocusedMovieScene->RemoveTrack(*CameraShakeTrack);
+				}
+			}
+		}
+
+		// Reset position
+		Sequencer->SetLocalTimeDirectly(ResetTime.Time);
+		Sequencer->ForceEvaluate();
+
+		FVector DefaultLocation = FVector::ZeroVector;
+		FVector DefaultRotation = FVector::ZeroVector;
+		FVector DefaultScale = FVector::OneVector;
+
+		for (TWeakObjectPtr<> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(Guid))
+		{
+			AActor* Actor = Cast<AActor>(RuntimeObject.Get());
+			if (!Actor)
+			{
+				UActorComponent* ActorComponent = Cast<UActorComponent>(RuntimeObject.Get());
+				if (ActorComponent)
+				{
+					Actor = ActorComponent->GetOwner();
+				}
+			}
+
+			if (!Actor)
+			{
+				continue;
+			}
+
+			DefaultLocation = Actor->GetActorLocation();
+			DefaultRotation = Actor->GetActorRotation().Euler();
+			DefaultScale = Actor->GetActorScale();
+
+			// Always detach from any existing parent
+			Actor->DetachFromActor(FDetachmentTransformRules::KeepRelativeTransform);
+		}
+
+		// Create new transform track and section
+		UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(FocusedMovieScene->AddTrack(UMovieScene3DTransformTrack::StaticClass(), Guid));
+
+		if (TransformTrack)
+		{
+			UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
+			TransformTrack->AddSection(*TransformSection);
+
+			TransformSection->SetRange(TRange<FFrameNumber>::All());
+
+			TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+			DoubleChannels[0]->SetDefault(DefaultLocation.X);
+			DoubleChannels[1]->SetDefault(DefaultLocation.Y);
+			DoubleChannels[2]->SetDefault(DefaultLocation.Z);
+			DoubleChannels[3]->SetDefault(DefaultRotation.X);
+			DoubleChannels[4]->SetDefault(DefaultRotation.Y);
+			DoubleChannels[5]->SetDefault(DefaultRotation.Z);
+			DoubleChannels[6]->SetDefault(DefaultScale.X);
+			DoubleChannels[7]->SetDefault(DefaultScale.Y);
+			DoubleChannels[8]->SetDefault(DefaultScale.Z);
+
+			TArray<FVector> LocalTranslations, LocalRotations, LocalScales;
+			LocalTranslations.SetNum(KeyTimes.Num());
+			LocalRotations.SetNum(KeyTimes.Num());
+			LocalScales.SetNum(KeyTimes.Num());
+
+			for (int32 Counter = 0; Counter < KeyTimes.Num(); ++Counter)
+			{
+				FVector LocalTranslation = DefaultLocation;
+				FVector LocalScale = DefaultScale;
+				FRotator LocalRotation = DefaultRotation.Rotation();
+
+				if (Counter < BakeData.Value.Locations.Num())
+				{
+					LocalTranslation = BakeData.Value.Locations[Counter];
+				}
+				if (Counter < BakeData.Value.Rotations.Num())
+				{
+					LocalRotation = BakeData.Value.Rotations[Counter];
+				}
+				if (Counter < BakeData.Value.Scales.Num())
+				{
+					LocalScale = BakeData.Value.Scales[Counter];
+				}
+
+				FTransform LocalTransform(LocalRotation, LocalTranslation, LocalScale);
+				LocalTranslations[Counter] = LocalTransform.GetTranslation();
+				LocalRotations[Counter] = LocalTransform.GetRotation().Euler();
+				LocalScales[Counter] = LocalTransform.GetScale3D();
+			}
+
+			// Euler filter
+			for (int32 Counter = 0; Counter < LocalRotations.Num() - 1; ++Counter)
+			{
+				FMath::WindRelativeAnglesDegrees(LocalRotations[Counter].X, LocalRotations[Counter + 1].X);
+				FMath::WindRelativeAnglesDegrees(LocalRotations[Counter].Y, LocalRotations[Counter + 1].Y);
+				FMath::WindRelativeAnglesDegrees(LocalRotations[Counter].Z, LocalRotations[Counter + 1].Z);
+			}
+			if (InSettings.BakingKeySettings == EBakingKeySettings::KeysOnly)
+			{
+				const EMovieSceneKeyInterpolation KeyInterpolation = Sequencer->GetSequencerSettings()->GetKeyInterpolation();
+
+				for (int32 Counter = 0; Counter < KeyTimes.Num(); ++Counter)
+				{
+					int ChannelIndex = 0;
+					FFrameNumber KeyTime = KeyTimes[Counter];
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].X);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Y);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Z);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].X);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Y);
+
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Z);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].X);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Y);
+					}
+					{
+						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
+						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Z);
+					}
+				}
+			}
+			else
+			{
+				for (int32 Counter = 0; Counter < KeyTimes.Num(); ++Counter)
+				{
+					FFrameNumber KeyTime = KeyTimes[Counter];
+					DoubleChannels[0]->AddLinearKey(KeyTime, LocalTranslations[Counter].X);
+					DoubleChannels[1]->AddLinearKey(KeyTime, LocalTranslations[Counter].Y);
+					DoubleChannels[2]->AddLinearKey(KeyTime, LocalTranslations[Counter].Z);
+					DoubleChannels[3]->AddLinearKey(KeyTime, LocalRotations[Counter].X);
+					DoubleChannels[4]->AddLinearKey(KeyTime, LocalRotations[Counter].Y);
+					DoubleChannels[5]->AddLinearKey(KeyTime, LocalRotations[Counter].Z);
+					DoubleChannels[6]->AddLinearKey(KeyTime, LocalScales[Counter].X);
+					DoubleChannels[7]->AddLinearKey(KeyTime, LocalScales[Counter].Y);
+					DoubleChannels[8]->AddLinearKey(KeyTime, LocalScales[Counter].Z);
+				}
+				if (InSettings.bReduceKeys == true)
+				{
+					FKeyDataOptimizationParams Param;
+					Param.bAutoSetInterpolation = true;
+					Param.Tolerance = InSettings.Tolerance;
+					TRange<FFrameNumber> Range(InSettings.StartFrame, InSettings.EndFrame);
+					Param.Range = Range;
+					MovieSceneToolHelpers::OptimizeSection(Param, TransformSection);
+				}
+			}
+		}
+	}
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	return true;
 }
 
 void FSequencerUtilities::ShowReadOnlyError()

@@ -18,6 +18,7 @@ public class Sequencer : ModuleRules
 				"ApplicationCore",
 				"AssetRegistry",
 				"CinematicCamera",
+				"Constraints",
 				"ContentBrowser",
 				"Core", 
 				"CoreUObject", 

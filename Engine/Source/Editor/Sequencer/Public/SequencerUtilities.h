@@ -23,6 +23,7 @@ class UMovieSceneSequence;
 class UMovieSceneTimeWarpGetter;
 class ISequencer;
 class FMenuBuilder;
+struct FBakingAnimationKeySettings;
 struct FMovieSceneBinding;
 struct FMovieScenePossessable;
 struct FMovieSceneSequenceID;
@@ -326,6 +327,8 @@ struct FSequencerUtilities
 	static UE_API void AddObjectsToBinding(TSharedRef<ISequencer> Sequencer, const TArray<UObject*>& Objects, const FMovieSceneBindingProxy& ObjectBinding, UObject* ResolutionContext);
 	static UE_API void ReplaceBindingWithActors(TSharedRef<ISequencer> Sequencer, const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 	static UE_API void RemoveActorsFromBinding(TSharedRef<ISequencer> Sequencer, const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
+
+	static UE_API bool BakeTransform(TSharedRef<ISequencer> Sequencer, const TArray<FMovieSceneBindingProxy>& ObjectBindings, const FBakingAnimationKeySettings& InSettings);
 
 	/** Show a read only error if the movie scene is locked */
 	static UE_API void ShowReadOnlyError();

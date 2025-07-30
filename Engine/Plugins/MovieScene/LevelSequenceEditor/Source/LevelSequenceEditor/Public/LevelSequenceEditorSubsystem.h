@@ -279,16 +279,6 @@ public:
 	UE_API void RefreshTrackRowMetadataDetails(IDetailsView* DetailsView);
 
 private:
-	/** Used by Baking transforms*/
-	struct FBakeData
-	{
-		TArray<FVector> Locations;
-		TArray<FRotator> Rotations;
-		TArray<FVector> Scales;
-		TSortedMap<FFrameNumber,FFrameNumber> KeyTimes;
-	};
-	UE_API void CalculateFramesPerGuid(TSharedPtr<ISequencer>& Sequencer, const FBakingAnimationKeySettings& InSettings, TMap<FGuid, FBakeData>& OutBakeDataMa,
-		TSortedMap<FFrameNumber, FFrameNumber>&  OutFrameMap);
 
 	// Used by binding properties menu
 	struct FBindingPropertiesNotifyHook : FNotifyHook
@@ -321,7 +311,6 @@ private:
 	
 	UE_API void SnapSectionsToTimelineUsingSourceTimecodeInternal();
 	UE_API void SyncSectionsUsingSourceTimecodeInternal();
-	UE_API void BakeTransformInternal();
 	UE_API void AddActorsToBindingInternal();
 	UE_API void ReplaceBindingWithActorsInternal();
 	UE_API void RemoveActorsFromBindingInternal();

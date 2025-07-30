@@ -595,6 +595,8 @@ private:
 	/** Returns whether or not the Curve Editor is enabled. Allows us to bind to the Slate Enabled attribute. */
 	bool GetIsCurveEditorEnabled() const { return !GetIsSequenceReadOnly(); }
 
+	void BakeTransform();
+
 public:
 	/** On Paste Command */
 	void OnPaste();
