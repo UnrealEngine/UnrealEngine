@@ -28,8 +28,13 @@ EAssetCommandResult UAssetDefinition_PhysicsAsset::OpenAssets(const FAssetOpenAr
 		{
 			if(OverrideEditor->OpenAsset(PhysicsAsset))
 			{
-				return EAssetCommandResult::Handled;
+				bHandledExternally = true;
 			}
+		}
+
+		if(bHandledExternally)
+		{
+			continue;
 		}
 
 		IPhysicsAssetEditorModule* PhysicsAssetEditorModule = &FModuleManager::LoadModuleChecked<IPhysicsAssetEditorModule>("PhysicsAssetEditor");
