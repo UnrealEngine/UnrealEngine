@@ -83,6 +83,7 @@ public:
 
 	void AddThreadName(uint32 SystemThreadId, uint32 SystemProcessId, FStringView Name);
 	void AddStackSample(uint32 SystemThreadId, double Time, uint32 Count, const uint64* Addresses);
+	void SetSamplingInterval(uint32 Microseconds);
 
 	bool UpdatePendingTimers();
 
@@ -112,7 +113,8 @@ private:
 	uint32 UnknownTimerId = 0;
 	uint32 TotalNumSamples = 0;
 
-	static constexpr double MaxSampleDuration = 0.004;
+	uint32 SamplingIntervalUsec = 0;// [microseconds]
+	double MaxSampleDuration = 0.0;// [seconds]
 };
 
 } // namespace TraceServices
