@@ -298,11 +298,17 @@ enum class EStateTreeDataSourceType : uint8
 	/** Active State Tasks */
 	ActiveInstanceDataObject,
 
-	/** Conditions and Considerations */
+	/** Conditions, considerations and function bindings. */
 	SharedInstanceData,
 
-	/** Conditions and Considerations */
+	/** Conditions, considerations and function bindings*/
 	SharedInstanceDataObject,
+
+	/** Temporary data constructor, used and destroyed immediately. Used by conditions, considerations and function bindings.*/
+	EvaluationScopeInstanceData,
+
+	/** Temporary data constructor, used and destroyed immediately. Used by conditions, considerations and function bindings.*/
+	EvaluationScopeInstanceDataObject,
 
 	/** Context Data, Tree Parameters */
 	ContextData,
@@ -433,27 +439,9 @@ struct FStateTreeDataHandle
 		return StateHandle;
 	}
 
-	bool IsObjectSource() const
-	{
-		return Source == EStateTreeDataSourceType::GlobalInstanceDataObject
-			|| Source == EStateTreeDataSourceType::ActiveInstanceDataObject
-			|| Source == EStateTreeDataSourceType::SharedInstanceDataObject;
-	}
+	STATETREEMODULE_API bool IsObjectSource() const;
 
-	FStateTreeDataHandle ToObjectSource() const
-	{
-		switch (Source)
-		{
-		case EStateTreeDataSourceType::GlobalInstanceData:
-			return FStateTreeDataHandle(EStateTreeDataSourceType::GlobalInstanceDataObject, Index, StateHandle);
-		case EStateTreeDataSourceType::ActiveInstanceData:
-			return FStateTreeDataHandle(EStateTreeDataSourceType::ActiveInstanceDataObject, Index, StateHandle);
-		case EStateTreeDataSourceType::SharedInstanceData:
-			return FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceDataObject, Index, StateHandle);
-		default:
-			return *this;
-		}
-	}
+	STATETREEMODULE_API FStateTreeDataHandle ToObjectSource() const;
 
 	STATETREEMODULE_API FString Describe() const;
 

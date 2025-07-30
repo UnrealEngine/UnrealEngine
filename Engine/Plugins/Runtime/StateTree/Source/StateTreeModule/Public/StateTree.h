@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "StateTreeEvaluationScopeInstanceContainer.h"
 #include "StateTreeSchema.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeInstanceData.h"
@@ -127,6 +128,12 @@ public:
 	int32 GetNumContextDataViews() const
 	{
 		return NumContextData;
+	}
+
+	/** @return Default evaluation scope instance data. */
+	const UE::StateTree::InstanceData::FInstanceContainer& GetDefaultEvaluationScopeInstanceData() const
+	{
+		return DefaultEvaluationScopeInstanceData;
 	}
 
 	/** @return List of external data required by the state tree */
@@ -389,6 +396,10 @@ private:
 	UPROPERTY()
 	FStateTreeInstanceData DefaultInstanceData;
 
+	/** Default node instance data for evaluation scope (e.g. conditions, considerations, function) */
+	UPROPERTY()
+	UE::StateTree::InstanceData::FInstanceContainer DefaultEvaluationScopeInstanceData;
+
 	/** Shared node instance data (e.g. conditions, considerations). */
 	UPROPERTY()
 	FStateTreeInstanceData SharedInstanceData;
@@ -402,6 +413,10 @@ private:
 
 	UPROPERTY()
 	FStateTreePropertyBindings PropertyBindings;
+
+	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
+	/** The amount of memory used by property binding copy info batch for property function. */
+	TArray<FMemoryRequirement> PropertyFunctionEvaluationScopeMemoryRequirements;
 
 	/** The asset extensions. A place to add extra information for plugins. */
 	UPROPERTY()
@@ -443,7 +458,7 @@ private:
 	/** Number of global instance data. */
 	UPROPERTY()
 	uint16 NumGlobalInstanceData = 0;
-	
+
 	/** Index of first evaluator in Nodes. */
 	UPROPERTY()
 	uint16 EvaluatorsBegin = 0;

@@ -243,9 +243,11 @@ void UStateTree::ResetCompiled()
 	Transitions.Reset();
 	Nodes.Reset();
 	DefaultInstanceData.Reset();
+	DefaultEvaluationScopeInstanceData.Reset();
 	SharedInstanceData.Reset();
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
+	PropertyFunctionEvaluationScopeMemoryRequirements.Reset();
 	Extensions.Reset();
 	Parameters.Reset();
 	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
@@ -377,17 +379,32 @@ void UStateTree::PostLoad()
 		{
 			if (Node->InstanceTemplateIndex.IsValid())
 			{
-				const bool bIsUsingSharedInstanceData = NodeView.GetScriptStruct()->IsChildOf<FStateTreeConditionBase>()
-														|| NodeView.GetScriptStruct()->IsChildOf<FStateTreeConsiderationBase>()
-														|| NodeView.GetScriptStruct()->IsChildOf<FStateTreePropertyFunctionBase>();
-				FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
-				if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+				const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
+					|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject;
+				const bool bIsUsingEvaluationScopeInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+					|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
+				if (bIsUsingEvaluationScopeInstanceData)
 				{
-					Node->PostLoad(SourceInstanceData.GetMutableObject(Node->InstanceTemplateIndex.Get()));
+					if (DefaultEvaluationScopeInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+					{
+						Node->PostLoad(DefaultEvaluationScopeInstanceData.GetMutableObject(Node->InstanceTemplateIndex.Get()));
+					}
+					else
+					{
+						Node->PostLoad(DefaultEvaluationScopeInstanceData.GetMutableStruct(Node->InstanceTemplateIndex.Get()));
+					}
 				}
 				else
 				{
-					Node->PostLoad(SourceInstanceData.GetMutableStruct(Node->InstanceTemplateIndex.Get()));
+					FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
+					if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+					{
+						Node->PostLoad(SourceInstanceData.GetMutableObject(Node->InstanceTemplateIndex.Get()));
+					}
+					else
+					{
+						Node->PostLoad(SourceInstanceData.GetMutableStruct(Node->InstanceTemplateIndex.Get()));
+					}
 				}
 			}
 		}
@@ -487,16 +504,34 @@ bool UStateTree::ValidateInstanceData()
 		{
 			const UStruct* CurrentInstanceDataType = nullptr;
 			{
-				const bool bUseSharedInstanceData = NodeView.GetPtr<const FStateTreeConditionBase>() || NodeView.GetPtr<const FStateTreeConsiderationBase>() || NodeView.GetPtr<const FStateTreePropertyFunctionBase>();
-				const FStateTreeInstanceData& SourceInstanceData = bUseSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
-				if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+				 const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
+					|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject;
+				 const bool bIsUsingEvaluationScopeInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+					 || Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
+				if (bIsUsingEvaluationScopeInstanceData)
 				{
-					const UObject* InstanceObject = SourceInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
-					CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+					if (DefaultEvaluationScopeInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+					{
+						const UObject* InstanceObject = DefaultEvaluationScopeInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
+						CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+					}
+					else
+					{
+						CurrentInstanceDataType = DefaultEvaluationScopeInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+					}
 				}
 				else
 				{
-					CurrentInstanceDataType = SourceInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+					const FStateTreeInstanceData& SourceInstanceData = bIsUsingSharedInstanceData ? SharedInstanceData : DefaultInstanceData;
+					if (SourceInstanceData.IsObject(Node->InstanceTemplateIndex.Get()))
+					{
+						const UObject* InstanceObject = SourceInstanceData.GetObject(Node->InstanceTemplateIndex.Get());
+						CurrentInstanceDataType = InstanceObject ? InstanceObject->GetClass() : nullptr;
+					}
+					else
+					{
+						CurrentInstanceDataType = SourceInstanceData.GetStruct(Node->InstanceTemplateIndex.Get()).GetScriptStruct();
+					}
 				}
 			}
 
@@ -671,6 +706,12 @@ bool UStateTree::Link()
 		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
 		return false;
 	}
+
+	if (!DefaultEvaluationScopeInstanceData.AreAllInstancesValid())
+	{
+		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		return false;
+	}
 	
 	if (!PatchBindings())
 	{
@@ -780,6 +821,7 @@ bool UStateTree::PatchBindings()
 			}
 		}
 	}
+
 	for (FPropertyBindingCopyInfoBatch& CopyBatch : CopyBatches)
 	{
 		if (const UClass* TargetClass = Cast<UClass>(CopyBatch.TargetStruct.Get().Struct))
@@ -923,19 +965,27 @@ bool UStateTree::PatchBindings()
 	{
 		const FStateTreeNodeBase& Node = NodeView.Get<const FStateTreeNodeBase>();
 
-		FStateTreeInstanceData* SourceInstanceData = &DefaultInstanceData;
-		if (NodeView.GetScriptStruct()->IsChildOf<FStateTreeConditionBase>()
-            || NodeView.GetScriptStruct()->IsChildOf<FStateTreeConsiderationBase>()
-            || NodeView.GetScriptStruct()->IsChildOf<FStateTreePropertyFunctionBase>())
+		FStateTreeDataView NodeDataView;
+		if (Node.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
+			|| Node.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject)
 		{
-			// Conditions, Considerations, and PropertyFunctions are stored in shared instance data.
-			SourceInstanceData = &SharedInstanceData;
+			NodeDataView = Node.InstanceDataHandle.IsObjectSource()
+				? FStateTreeDataView(SharedInstanceData.GetMutableObject(Node.InstanceTemplateIndex.Get()))
+				: FStateTreeDataView(SharedInstanceData.GetMutableStruct(Node.InstanceTemplateIndex.Get()));
 		}
-
-		FStateTreeDataView NodeDataView = Node.InstanceDataHandle.IsObjectSource()
-						? FStateTreeDataView(SourceInstanceData->GetMutableObject(Node.InstanceTemplateIndex.Get()))
-						: FStateTreeDataView(SourceInstanceData->GetMutableStruct(Node.InstanceTemplateIndex.Get()));
-
+		else if (Node.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+			|| Node.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+		{
+			NodeDataView = Node.InstanceDataHandle.IsObjectSource()
+				? FStateTreeDataView(DefaultEvaluationScopeInstanceData.GetMutableObject(Node.InstanceTemplateIndex.Get()))
+				: FStateTreeDataView(DefaultEvaluationScopeInstanceData.GetMutableStruct(Node.InstanceTemplateIndex.Get()));
+		}
+		else
+		{
+			NodeDataView = Node.InstanceDataHandle.IsObjectSource()
+				? FStateTreeDataView(DefaultInstanceData.GetMutableObject(Node.InstanceTemplateIndex.Get()))
+				: FStateTreeDataView(DefaultInstanceData.GetMutableStruct(Node.InstanceTemplateIndex.Get()));
+		}
 		DataViews.Add(Node.InstanceDataHandle, NodeDataView);
 
 		if (Node.BindingsBatch.IsValid())
@@ -1012,6 +1062,28 @@ bool UStateTree::PatchBindings()
 			}
 		}
 	}
+
+	// Cache the amount of memory needed to execute property functions for each batch.
+	PropertyFunctionEvaluationScopeMemoryRequirements.Reset(CopyBatches.Num());
+	for (FPropertyBindingCopyInfoBatch& CopyBatch : CopyBatches)
+	{
+		UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirementBuilder CopyBatchFunctionRequirement;
+
+		if (CopyBatch.PropertyFunctionsBegin != CopyBatch.PropertyFunctionsEnd)
+		{
+			const int32 FuncsBegin = CopyBatch.PropertyFunctionsBegin.Get();
+			const int32 FuncsEnd = CopyBatch.PropertyFunctionsEnd.Get();
+			for (int32 FuncIndex = FuncsBegin; FuncIndex < FuncsEnd; ++FuncIndex)
+			{
+				const FStateTreePropertyFunctionBase& Func = Nodes[FuncIndex].Get<const FStateTreePropertyFunctionBase>();
+				const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Func.InstanceTemplateIndex.Get());
+				CopyBatchFunctionRequirement.Add(DefaultInstanceView.GetScriptStruct());
+			}
+		}
+
+		PropertyFunctionEvaluationScopeMemoryRequirements.Add(CopyBatchFunctionRequirement.Build());
+	}
+	check(CopyBatches.Num() == PropertyFunctionEvaluationScopeMemoryRequirements.Num());
 
 	return true;
 }
@@ -1370,6 +1442,22 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		else
 		{
 			const FConstStructView Data = SharedInstanceData.GetStruct(Index);
+			PrintViewNameSafe(Index, Data);
+		}
+	}
+
+	// Execution Scope InstanceData data (e.g. tasks)
+	DebugString.Appendf(TEXT("\nExecution Scope(%d)\n"), DefaultEvaluationScopeInstanceData.Num());
+	for (int32 Index = 0; Index < DefaultEvaluationScopeInstanceData.Num(); Index++)
+	{
+		if (DefaultEvaluationScopeInstanceData.IsObject(Index))
+		{
+			const UObject* Data = DefaultEvaluationScopeInstanceData.GetObject(Index);
+			PrintObjectNameSafe(Index, Data);
+		}
+		else
+		{
+			const FConstStructView Data = DefaultEvaluationScopeInstanceData.GetStruct(Index);
 			PrintViewNameSafe(Index, Data);
 		}
 	}

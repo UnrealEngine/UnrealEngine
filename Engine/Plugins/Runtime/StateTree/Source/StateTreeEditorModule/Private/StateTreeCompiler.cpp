@@ -446,6 +446,7 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	StateTree->Nodes = Nodes;
 	StateTree->DefaultInstanceData.Init(*StateTree, InstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
 	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
+	StateTree->DefaultEvaluationScopeInstanceData.Init(StateTree, EvaluationScopeStructs, UE::StateTree::InstanceData::FInstanceContainer::FAddArgs{ .bDuplicateWrappedObject = false });
 
 	// Store the new compiled dispatchers.
 	EditorData->CompiledDispatchers = BindingsCompiler.GetCompiledDelegateDispatchers();
@@ -1703,8 +1704,15 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	StructDesc.Name = FuncEditorNode.GetName();
 	StructDesc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
 
-	FStateTreeNodeBase* Node = CreateNodeWithSharedInstanceData(nullptr, FuncEditorNode, StructDesc);
-	if(Node == nullptr)
+	const FStateTreeDataHandle DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, EvaluationScopeStructs.Num());
+	FInstancedStruct* CreatedNode = CreateNode(nullptr, FuncEditorNode, StructDesc, DataHandle, EvaluationScopeStructs);
+	if (CreatedNode == nullptr)
+	{
+		return false;
+	}
+
+	FStateTreeNodeBase* Function = CreatedNode->GetMutablePtr<FStateTreeNodeBase>();
+	if (Function == nullptr)
 	{
 		return false;
 	}
@@ -1713,9 +1721,9 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	check(BindableStruct);
 
 	FStateTreeDataView InstanceView;
-	check(SharedInstanceStructs.IsValidIndex(Node->InstanceTemplateIndex.Get()));
+	check(EvaluationScopeStructs.IsValidIndex(Function->InstanceTemplateIndex.Get()));
 
-	FInstancedStruct& Instance = SharedInstanceStructs[Node->InstanceTemplateIndex.Get()];
+	FInstancedStruct& Instance = EvaluationScopeStructs[Function->InstanceTemplateIndex.Get()];
 	if (FStateTreeInstanceObjectWrapper* ObjectWrapper = Instance.GetMutablePtr<FStateTreeInstanceObjectWrapper>())
 	{
 		check(FuncEditorNode.InstanceObject->GetClass() == ObjectWrapper->InstanceObject->GetClass());
@@ -1727,18 +1735,15 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 		InstanceView = FStateTreeDataView(Instance);
 	}
 
-	return CreateBindingsForStruct(*BindableStruct, InstanceView, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, Node->BindingsBatch);
+	return CreateBindingsForStruct(*BindableStruct, InstanceView, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, Function->BindingsBatch);
 }
 
-template<class T>
-T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& StructDesc)
+FInstancedStruct* FStateTreeCompiler::CreateNode(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& StructDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer)
 {
 	if (!EditorNode.Node.IsValid())
 	{
 		return nullptr;
 	}
-
-	check(EditorNode.Node.GetScriptStruct()->IsChildOf<T>());
 
 	// Check that item has valid instance initialized.
 	if (!EditorNode.Instance.IsValid() && EditorNode.InstanceObject == nullptr)
@@ -1755,16 +1760,41 @@ T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, 
 
 	FStateTreeNodeBase& Node = RawNode.GetMutable<FStateTreeNodeBase>();
 
-	// Update node name as description for runtime.
+	TOptional<FStateTreeDataView> InstanceDataView = CreateNodeInstanceData(EditorNode, Node, StructDesc, DataHandle, InstancedStructContainer);
+	if (!InstanceDataView.IsSet())
+	{
+		return nullptr;
+	}
+
+	if (!CompileAndValidateNode(State, StructDesc, RawNode, InstanceDataView.GetValue()))
+	{
+		return nullptr;
+	}
+
+	// Mark the struct as binding source.
+	BindingsCompiler.AddSourceStruct(StructDesc);
+
+	return &RawNode;
+}
+
+FInstancedStruct* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& StructDesc)
+{
+	const FStateTreeDataHandle DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceData, SharedInstanceStructs.Num());
+	return CreateNode(State, EditorNode, StructDesc, DataHandle, SharedInstanceStructs);
+}
+
+TOptional<FStateTreeDataView> FStateTreeCompiler::CreateNodeInstanceData(const FStateTreeEditorNode& EditorNode, FStateTreeNodeBase& Node, FStateTreeBindableStructDesc& StructDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer)
+{
+	FStateTreeDataView InstanceDataView;
+
+	// Update Node name as description for runtime.
 	Node.Name = EditorNode.GetName();
 
-	FStateTreeDataView InstanceDataView;
-	
 	if (EditorNode.Instance.IsValid())
 	{
-		// Struct instance
-		const int32 InstanceIndex = SharedInstanceStructs.Add(EditorNode.Instance);
-		InstantiateStructSubobjects(SharedInstanceStructs[InstanceIndex]);
+		// Struct Instance
+		const int32 InstanceIndex = InstancedStructContainer.Add(EditorNode.Instance);
+		InstantiateStructSubobjects(InstancedStructContainer[InstanceIndex]);
 
 		// Create binding source struct descriptor.
 		StructDesc.Struct = EditorNode.Instance.GetScriptStruct();
@@ -1772,47 +1802,38 @@ T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, 
 		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
 		{
 			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return nullptr;
+			return {};
 		}
 		Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Node.InstanceDataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceData, InstanceIndex);
-		InstanceDataView = FStateTreeDataView(SharedInstanceStructs[InstanceIndex]);
+		Node.InstanceDataHandle = DataHandle;
+		InstanceDataView = FStateTreeDataView(InstancedStructContainer[InstanceIndex]);
 	}
 	else
 	{
 		// Object Instance
 		check(EditorNode.InstanceObject != nullptr);
-
 		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EditorNode.ID, EditorNode.InstanceObject, StateTree);
+
 		FInstancedStruct Wrapper;
 		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
-		const int32 InstanceIndex = SharedInstanceStructs.Add(MoveTemp(Wrapper));
-		
+		const int32 InstanceIndex = InstancedStructContainer.Add(MoveTemp(Wrapper));
+
 		// Create binding source struct descriptor.
 		StructDesc.Struct = Instance->GetClass();
 
 		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
 		{
 			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return nullptr;
+			return {};
 		}
 		Node.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Node.InstanceDataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::SharedInstanceDataObject, InstanceIndex);
+		Node.InstanceDataHandle = DataHandle.ToObjectSource();
 		InstanceDataView = FStateTreeDataView(Instance);
 	}
 
 	StructDesc.DataHandle = Node.InstanceDataHandle;
-	
-	if (!CompileAndValidateNode(State, StructDesc, RawNode, InstanceDataView))
-	{
-		return nullptr;
-	}
 
-	// Mark the struct as binding source.
-	BindingsCompiler.AddSourceStruct(StructDesc);
-	
-	check(RawNode.GetScriptStruct()->IsChildOf<T>());
-	return RawNode.GetMutablePtr<T>();
+	return TOptional<FStateTreeDataView>(InstanceDataView);
 }
 
 bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const 
@@ -1905,19 +1926,24 @@ bool FStateTreeCompiler::CreateCondition(UStateTreeState& State, const FString& 
 	StructDesc.Name = CondNode.GetName();
 	StructDesc.DataSource = EStateTreeBindableStructSource::Condition;
 
-	if (FStateTreeConditionBase* Cond = CreateNodeWithSharedInstanceData<FStateTreeConditionBase>(&State, CondNode, StructDesc))
+	FInstancedStruct* CreatedNode = CreateNodeWithSharedInstanceData(&State, CondNode, StructDesc);
+	if (CreatedNode)
 	{
-		if (Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedFalse
-			|| Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
+		FStateTreeConditionBase* Cond = CreatedNode->GetMutablePtr<FStateTreeConditionBase>();
+		if (ensure(Cond))
 		{
-			Log.Reportf(EMessageSeverity::Info, StructDesc, 
-						TEXT("The condition result will always be %s."),
-						Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue ? TEXT("True") : TEXT("False"));
-		}
+			if (Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedFalse
+				|| Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
+			{
+				Log.Reportf(EMessageSeverity::Info, StructDesc,
+					TEXT("The condition result will always be %s."),
+					Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue ? TEXT("True") : TEXT("False"));
+			}
 
-		Cond->Operand = Operand;
-		Cond->DeltaIndent = DeltaIndent;
-		return true;
+			Cond->Operand = Operand;
+			Cond->DeltaIndent = DeltaIndent;
+			return true;
+		}
 	}
 
 	return false;
@@ -1967,11 +1993,16 @@ bool FStateTreeCompiler::CreateConsideration(UStateTreeState& State, const FStri
 	StructDesc.Name = ConsiderationNode.GetName();
 	StructDesc.DataSource = EStateTreeBindableStructSource::Consideration;
 
-	if (FStateTreeConsiderationBase* Consideration = CreateNodeWithSharedInstanceData<FStateTreeConsiderationBase>(&State, ConsiderationNode, StructDesc))
+	FInstancedStruct* CreatedNode = CreateNodeWithSharedInstanceData(&State, ConsiderationNode, StructDesc);
+	if (CreatedNode)
 	{
-		Consideration->Operand = Operand;
-		Consideration->DeltaIndent = DeltaIndent;
-		return true;
+		FStateTreeConsiderationBase * Consideration = CreatedNode->GetMutablePtr<FStateTreeConsiderationBase>();
+		if (ensure(Consideration))
+		{
+			Consideration->Operand = Operand;
+			Consideration->DeltaIndent = DeltaIndent;
+			return true;
+		}
 	}
 
 	return false;
@@ -2074,59 +2105,18 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 	InstantiateStructSubobjects(Node);
 	
 	FStateTreeTaskBase& Task = Node.GetMutable<FStateTreeTaskBase>();
-	FStateTreeDataView InstanceDataView;
-
-	// Update task name as description for runtime.
-	Task.Name = TaskNode.GetName();
-	
-	if (TaskNode.Instance.IsValid())
+	TOptional<FStateTreeDataView> InstanceDataView = CreateNodeInstanceData(TaskNode, Task, StructDesc, TaskDataHandle, InstanceStructs);
+	if (!InstanceDataView.IsSet())
 	{
-		// Struct Instance
-		const int32 InstanceIndex = InstanceStructs.Add(TaskNode.Instance);
-		InstantiateStructSubobjects(InstanceStructs[InstanceIndex]);
-
-		// Create binding source struct descriptor.
-		StructDesc.Struct = TaskNode.Instance.GetScriptStruct();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return false;
-		}
-		Task.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Task.InstanceDataHandle = TaskDataHandle;
-		InstanceDataView = FStateTreeDataView(InstanceStructs[InstanceIndex]);
+		return false;
 	}
-	else
-	{
-		// Object Instance
-		check(TaskNode.InstanceObject != nullptr);
-		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, TaskNode.ID, TaskNode.InstanceObject, StateTree);
-		FInstancedStruct Wrapper;
-		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
-		const int32 InstanceIndex = InstanceStructs.Add(MoveTemp(Wrapper));
-
-		// Create binding source struct descriptor.
-		StructDesc.Struct = Instance->GetClass();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return false;
-		}
-		Task.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Task.InstanceDataHandle = TaskDataHandle.ToObjectSource();
-		InstanceDataView = FStateTreeDataView(Instance);
-	}
-
-	StructDesc.DataHandle = Task.InstanceDataHandle;
 
 	if (!Task.bTaskEnabled)
 	{
 		Log.Reportf(EMessageSeverity::Info, StructDesc, TEXT("Task is disabled and will have no effect."));
 	}
 
-	if (!CompileAndValidateNode(State, StructDesc, Node,  InstanceDataView))
+	if (!CompileAndValidateNode(State, StructDesc, Node,  InstanceDataView.GetValue()))
 	{
 		return false;
 	}
@@ -2166,55 +2156,14 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 	InstantiateStructSubobjects(Node);
 	
 	FStateTreeEvaluatorBase& Eval = Node.GetMutable<FStateTreeEvaluatorBase>();
-	FStateTreeDataView InstanceDataView;
-
-	// Update eval name as description for runtime.
-	Eval.Name = EvalNode.GetName();
-
-	if (EvalNode.Instance.IsValid())
+	TOptional<FStateTreeDataView> InstanceDataView = CreateNodeInstanceData(EvalNode, Eval, StructDesc, EvalDataHandle, InstanceStructs);
+	if (!InstanceDataView.IsSet())
 	{
-		// Struct Instance
-		const int32 InstanceIndex = InstanceStructs.Add(EvalNode.Instance);
-		InstantiateStructSubobjects(InstanceStructs[InstanceIndex]);
-
-		// Create binding source struct descriptor.
-		StructDesc.Struct = EvalNode.Instance.GetScriptStruct();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return false;
-		}
-		Eval.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Eval.InstanceDataHandle = EvalDataHandle;
-		InstanceDataView = FStateTreeDataView(InstanceStructs[InstanceIndex]);
-	}
-	else
-	{
-		// Object Instance
-		check(EvalNode.InstanceObject != nullptr);
-
-		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EvalNode.ID, EvalNode.InstanceObject, StateTree);
-		FInstancedStruct Wrapper;
-		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
-		const int32 InstanceIndex = InstanceStructs.Add(MoveTemp(Wrapper));
-		
-		// Create binding source struct descriptor.
-		StructDesc.Struct = Instance->GetClass();
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(InstanceIndex); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("InstanceIndex"), StructDesc);
-			return false;
-		}
-		Eval.InstanceTemplateIndex = FStateTreeIndex16(InstanceIndex);
-		Eval.InstanceDataHandle = EvalDataHandle.ToObjectSource();
-		InstanceDataView = FStateTreeDataView(Instance);
+		return false;
 	}
 
-	StructDesc.DataHandle = Eval.InstanceDataHandle;
 
-	if (!CompileAndValidateNode(nullptr, StructDesc, Node,  InstanceDataView))
+	if (!CompileAndValidateNode(nullptr, StructDesc, Node,  InstanceDataView.GetValue()))
 	{
 		return false;
 	}
