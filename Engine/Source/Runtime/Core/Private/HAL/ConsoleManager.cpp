@@ -5143,6 +5143,11 @@ namespace ConsoleVariablePlatformMapping
 	}
 }
 
+FAutoConsoleObject::~FAutoConsoleObject()
+{
+	IConsoleManager::Get().UnregisterConsoleObject(Target);
+}
+
 #if !NO_CVARS
 
 FAutoConsoleVariable::FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, uint32 Flags)

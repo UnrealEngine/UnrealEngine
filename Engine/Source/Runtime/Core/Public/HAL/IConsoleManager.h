@@ -1339,10 +1339,7 @@ protected:
 	}
 public:
 	/** Destructor, removes the console object **/
-	virtual ~FAutoConsoleObject()
-	{
-		IConsoleManager::Get().UnregisterConsoleObject(Target);
-	}
+	CORE_API virtual ~FAutoConsoleObject();
 
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessGeneralShaderChangeCvars();
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessMobileShaderChangeCvars();
