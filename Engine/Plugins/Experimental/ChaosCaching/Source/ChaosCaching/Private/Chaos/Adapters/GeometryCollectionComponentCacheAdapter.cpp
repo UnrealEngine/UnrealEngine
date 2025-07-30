@@ -656,13 +656,22 @@ namespace Chaos
 				// Set any broken clusters to identity so that they no longer influence child transforms.
 				TArray<int32> ReleaseIndices = GatherAllBreaksUpToTime(InCache, InTime);
 				const TManagedArray<int32>& Parent = GeometryCollection->Parent;
+				const int32 RootIndex = Comp->GetRootIndex();
+				bool bIsRootBroken = false;
 				for (int32 ReleaseIdx : ReleaseIndices)
 				{
-					int32 ClusterIdx = Parent[ReleaseIdx];
+					const int32 ClusterIdx = Parent[ReleaseIdx];
+					bIsRootBroken = (ClusterIdx == RootIndex);
 					if (ClusterIdx > INDEX_NONE)
 					{
 						RestTransforms[ClusterIdx] = FTransform::Identity;
 					}
+				}
+
+				if (bIsRootBroken != Comp->IsForceBrokenForCustomRenderer())
+				{
+					// this is the root bone broken we need to disable the root proxy
+					Comp->ForceBrokenForCustomRenderer(bIsRootBroken);
 				}
 
 				Comp->SetRestState(MoveTemp(RestTransforms));
@@ -680,6 +689,11 @@ namespace Chaos
 		if (!Proxy)
 		{
 			return false;
+		}
+		if (Comp)
+		{
+			// make sure we have the root proxy enabled if any
+			Comp->ForceBrokenForCustomRenderer(false);
 		}
 
 		const FSimulationParameters& SimulationParameters = Proxy->GetSimParameters();
@@ -778,6 +792,10 @@ namespace Chaos
 						InitialTransforms[TransformIdx] = EvaluatedResult.Transform[CacheIdx];
 					}
 				}
+
+				// make sure we have the root proxy enabled if any
+				Comp->ForceBrokenForCustomRenderer(false);
+
 				Comp->SetInitialTransforms(InitialTransforms);
 					
 				TArray<int32> ReleaseIndices = GatherAllBreaksUpToTime(InCache, InTime);

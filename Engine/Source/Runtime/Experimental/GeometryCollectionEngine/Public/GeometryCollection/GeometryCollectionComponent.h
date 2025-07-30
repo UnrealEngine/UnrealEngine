@@ -1345,6 +1345,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void ForceBrokenForCustomRenderer(bool bForceBroken);
 
+	GEOMETRYCOLLECTIONENGINE_API bool IsForceBrokenForCustomRenderer() const { return bForceBrokenForCustomRenderer; }
+
 	/** 
 	* blueprint function to set a specific root proxy local transform 
 	* warning: when called from C++ and calling it on multiple root proxies it is recommended to use SetRootProxyLocalTransform instead and then call RefreshCustomRenderer
