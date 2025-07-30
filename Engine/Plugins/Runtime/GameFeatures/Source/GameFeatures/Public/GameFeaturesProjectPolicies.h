@@ -11,6 +11,11 @@
 
 class UGameFeatureData;
 
+namespace UE::GameFeatures
+{
+	UE_API extern const TAutoConsoleVariable<bool>& GetCVarForceAsyncLoad();
+}
+
 struct FPluginDependencyDetails
 {
 	bool bFailIfNotFound = false;
@@ -92,6 +97,9 @@ public:
 	// Called by code that explicitly wants to load a specific plugin
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)
 	UE_API virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);
+
+	// Called to determine if async loading is allowed
+	UE_API virtual bool AllowAsyncLoad(FStringView PluginURL) const;
 };
 
 // This is a default implementation that immediately processes all game feature plugins the based on

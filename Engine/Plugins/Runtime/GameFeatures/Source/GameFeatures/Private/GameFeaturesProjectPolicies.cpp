@@ -8,6 +8,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeaturesProjectPolicies)
 
+namespace UE::GameFeatures
+{
+	static TAutoConsoleVariable<bool> CVarForceAsyncLoad(TEXT("GameFeaturePlugin.ForceAsyncLoad"),
+		false,
+		TEXT("Enable to force use of async loading even if normally not allowed"));
+
+	const TAutoConsoleVariable<bool>& GetCVarForceAsyncLoad()
+	{
+		return CVarForceAsyncLoad;
+	}
+}
+
 void UDefaultGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
 	UE_LOG(LogGameFeatures, Log, TEXT("Scanning for built-in game feature plugins"));
@@ -145,4 +157,9 @@ void UGameFeaturesProjectPolicies::ExplicitLoadGameFeaturePlugin(const FString& 
 	{
 		UGameFeaturesSubsystem::Get().LoadGameFeaturePlugin(PluginURL, CompleteDelegate);
 	}
+}
+
+bool UGameFeaturesProjectPolicies::AllowAsyncLoad(FStringView /*PluginURL*/) const
+{
+	return !IsRunningCommandlet() || UE::GameFeatures::CVarForceAsyncLoad.GetValueOnGameThread();
 }

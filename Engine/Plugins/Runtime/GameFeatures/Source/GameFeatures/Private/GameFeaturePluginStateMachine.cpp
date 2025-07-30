@@ -80,10 +80,6 @@ namespace UE::GameFeatures
 		true,
 		TEXT("Enable to use async loading as well async downloading and registering"));
 
-	static TAutoConsoleVariable<bool> CVarForceAsyncLoad(TEXT("GameFeaturePlugin.ForceAsyncLoad"),
-		false,
-		TEXT("Enable to force use of async loading even if normally not allowed"));
-
 	static TAutoConsoleVariable<bool> CVarAllowForceMonolithicShaderLibrary(TEXT("GameFeaturePlugin.AllowForceMonolithicShaderLibrary"),
 		true,
 		TEXT("Enable to force only searching for monolithic shader libs when possible"));
@@ -4877,7 +4873,7 @@ bool FGameFeaturePluginStateMachineProperties::AllowAsyncLoading() const
 	// The local bForceSyncLoading should take precedence over UE::GameFeatures::CVarForceAsyncLoad
 	return
 		!ProtocolOptions.bForceSyncLoading &&
-		(!IsRunningCommandlet() || UE::GameFeatures::CVarForceAsyncLoad.GetValueOnGameThread());
+		UGameFeaturesSubsystem::Get().GetPolicy().AllowAsyncLoad(PluginIdentifier.GetFullPluginURL());
 }
 
 bool FGameFeaturePluginStateMachineProperties::CanBatchProcess() const
