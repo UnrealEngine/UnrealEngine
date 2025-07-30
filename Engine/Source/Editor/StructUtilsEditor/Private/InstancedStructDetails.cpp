@@ -24,139 +24,122 @@
 
 ////////////////////////////////////
 
-class FInstancedStructProvider : public IStructureDataProvider
+void FInstancedStructProvider::Reset()
 {
-public:
-	FInstancedStructProvider() = default;
-	
-	explicit FInstancedStructProvider(const TSharedPtr<IPropertyHandle>& InStructProperty)
-		: StructProperty(InStructProperty)
-	{
-	}
-	
-	virtual ~FInstancedStructProvider() override {}
+	StructProperty = nullptr;
+}
 
-	void Reset()
+bool FInstancedStructProvider::IsValid() const
+{
+	bool bHasValidData = false;
+	EnumerateInstances([&bHasValidData](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
 	{
-		StructProperty = nullptr;
-	}
-	
-	virtual bool IsValid() const override
-	{
-		bool bHasValidData = false;
-		EnumerateInstances([&bHasValidData](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
+		if (ScriptStruct && Memory)
 		{
-			if (ScriptStruct && Memory)
-			{
-				bHasValidData = true;
-				return false; // Stop
-			}
-			return true; // Continue
-		});
-
-		return bHasValidData;
-	}
-	
-	virtual const UStruct* GetBaseStructure() const override
-	{
-		// Taken from UClass::FindCommonBase
-		auto FindCommonBaseStruct = [](const UScriptStruct* StructA, const UScriptStruct* StructB)
-		{
-			const UScriptStruct* CommonBaseStruct = StructA;
-			while (CommonBaseStruct && StructB && !StructB->IsChildOf(CommonBaseStruct))
-			{
-				CommonBaseStruct = Cast<UScriptStruct>(CommonBaseStruct->GetSuperStruct());
-			}
-			return CommonBaseStruct;
-		};
-
-		const UScriptStruct* CommonStruct = nullptr;
-		EnumerateInstances([&CommonStruct, &FindCommonBaseStruct](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
-		{
-			if (ScriptStruct)
-			{
-				CommonStruct = FindCommonBaseStruct(ScriptStruct, CommonStruct);
-			}
-			return true; // Continue
-		});
-
-		return CommonStruct;
-	}
-
-	virtual void GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const override
-	{
-		// The returned instances need to be compatible with base structure.
-		// This function returns empty instances in case they are not compatible, with the idea that we have as many instances as we have outer objects.
-		EnumerateInstances([&OutInstances, ExpectedBaseStructure](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
-		{
-			TSharedPtr<FStructOnScope> Result;
-			
-			if (ExpectedBaseStructure && ScriptStruct && ScriptStruct->IsChildOf(ExpectedBaseStructure))
-			{
-				Result = MakeShared<FStructOnScope>(ScriptStruct, Memory);
-				Result->SetPackage(Package);
-			}
-
-			OutInstances.Add(Result);
-
-			return true; // Continue
-		});
-	}
-
-	virtual bool IsPropertyIndirection() const override
-	{
-		return true;
-	}
-
-	virtual uint8* GetValueBaseAddress(uint8* ParentValueAddress, const UStruct* ExpectedBaseStructure) const override
-	{
-		if (!ParentValueAddress)
-		{
-			return nullptr;
+			bHasValidData = true;
+			return false; // Stop
 		}
+		return true; // Continue
+	});
 
-		FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(ParentValueAddress);
-		if (ExpectedBaseStructure && InstancedStruct.GetScriptStruct() && InstancedStruct.GetScriptStruct()->IsChildOf(ExpectedBaseStructure))
+	return bHasValidData;
+}
+
+const UStruct* FInstancedStructProvider::GetBaseStructure() const
+{
+	// Taken from UClass::FindCommonBase
+	auto FindCommonBaseStruct = [](const UScriptStruct* StructA, const UScriptStruct* StructB)
+	{
+		const UScriptStruct* CommonBaseStruct = StructA;
+		while (CommonBaseStruct && StructB && !StructB->IsChildOf(CommonBaseStruct))
 		{
-			return InstancedStruct.GetMutableMemory();
+			CommonBaseStruct = Cast<UScriptStruct>(CommonBaseStruct->GetSuperStruct());
 		}
+		return CommonBaseStruct;
+	};
+
+	const UScriptStruct* CommonStruct = nullptr;
+	EnumerateInstances([&CommonStruct, &FindCommonBaseStruct](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
+	{
+		if (ScriptStruct)
+		{
+			CommonStruct = FindCommonBaseStruct(ScriptStruct, CommonStruct);
+		}
+		return true; // Continue
+	});
+
+	return CommonStruct;
+}
+
+void FInstancedStructProvider::GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const
+{
+	// The returned instances need to be compatible with base structure.
+	// This function returns empty instances in case they are not compatible, with the idea that we have as many instances as we have outer objects.
+	EnumerateInstances([&OutInstances, ExpectedBaseStructure](const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)
+	{
+		TSharedPtr<FStructOnScope> Result;
 		
+		if (ExpectedBaseStructure && ScriptStruct && ScriptStruct->IsChildOf(ExpectedBaseStructure))
+		{
+			Result = MakeShared<FStructOnScope>(ScriptStruct, Memory);
+			Result->SetPackage(Package);
+		}
+
+		OutInstances.Add(Result);
+
+		return true; // Continue
+	});
+}
+
+bool FInstancedStructProvider::IsPropertyIndirection() const
+{
+	return true;
+}
+
+uint8* FInstancedStructProvider::GetValueBaseAddress(uint8* ParentValueAddress, const UStruct* ExpectedBaseStructure) const
+{
+	if (!ParentValueAddress)
+	{
 		return nullptr;
 	}
-	
-protected:
 
-	void EnumerateInstances(TFunctionRef<bool(const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)> InFunc) const
+	FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(ParentValueAddress);
+	if (ExpectedBaseStructure && InstancedStruct.GetScriptStruct() && InstancedStruct.GetScriptStruct()->IsChildOf(ExpectedBaseStructure))
 	{
-		if (!StructProperty.IsValid())
-		{
-			return;
-		}
-		
-		TArray<UPackage*> Packages;
-		StructProperty->GetOuterPackages(Packages);
-
-		StructProperty->EnumerateRawData([&InFunc, &Packages](void* RawData, const int32 DataIndex, const int32 /*NumDatas*/)
-		{
-			const UScriptStruct* ScriptStruct = nullptr;
-			uint8* Memory = nullptr;
-			UPackage* Package = nullptr;
-			if (FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData))
-			{
-				ScriptStruct = InstancedStruct->GetScriptStruct();
-				Memory = InstancedStruct->GetMutableMemory();
-				if (ensureMsgf(Packages.IsValidIndex(DataIndex), TEXT("Expecting packges and raw data to match.")))
-				{
-					Package = Packages[DataIndex];
-				}
-			}
-
-			return InFunc(ScriptStruct, Memory, Package);
-		});
+		return InstancedStruct.GetMutableMemory();
 	}
 	
-	TSharedPtr<IPropertyHandle> StructProperty;
-};
+	return nullptr;
+}
+
+void FInstancedStructProvider::EnumerateInstances(TFunctionRef<bool(const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)> InFunc) const
+{
+	if (!StructProperty.IsValid())
+	{
+		return;
+	}
+	
+	TArray<UPackage*> Packages;
+	StructProperty->GetOuterPackages(Packages);
+
+	StructProperty->EnumerateRawData([&InFunc, &Packages](void* RawData, const int32 DataIndex, const int32 /*NumDatas*/)
+	{
+		const UScriptStruct* ScriptStruct = nullptr;
+		uint8* Memory = nullptr;
+		UPackage* Package = nullptr;
+		if (FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData))
+		{
+			ScriptStruct = InstancedStruct->GetScriptStruct();
+			Memory = InstancedStruct->GetMutableMemory();
+			if (ensureMsgf(Packages.IsValidIndex(DataIndex), TEXT("Expecting packges and raw data to match.")))
+			{
+				Package = Packages[DataIndex];
+			}
+		}
+
+		return InFunc(ScriptStruct, Memory, Package);
+	});
+}
 
 ////////////////////////////////////
 

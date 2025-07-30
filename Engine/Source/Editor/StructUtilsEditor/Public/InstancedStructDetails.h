@@ -4,6 +4,7 @@
 
 #include "IPropertyTypeCustomization.h"
 #include "IDetailCustomNodeBuilder.h"
+#include "IStructureDataProvider.h"
 
 #define UE_API STRUCTUTILSEDITOR_API
 
@@ -115,6 +116,33 @@ private:
 
 protected:
 	UE_API void OnStructLayoutChanges();
+};
+
+class FInstancedStructProvider : public IStructureDataProvider
+{
+public:
+	FInstancedStructProvider() = default;
+
+	explicit FInstancedStructProvider(const TSharedPtr<IPropertyHandle>& InStructProperty)
+		: StructProperty(InStructProperty)
+	{
+	}
+
+	virtual ~FInstancedStructProvider() override 
+	{
+	}
+
+	UE_API void Reset();
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual const UStruct* GetBaseStructure() const override;
+	UE_API virtual void GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const override;
+	UE_API virtual bool IsPropertyIndirection() const override;
+	UE_API virtual uint8* GetValueBaseAddress(uint8* ParentValueAddress, const UStruct* ExpectedBaseStructure) const override;
+
+protected:
+	UE_API void EnumerateInstances(TFunctionRef<bool(const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)> InFunc) const;
+
+	TSharedPtr<IPropertyHandle> StructProperty;
 };
 
 #undef UE_API
