@@ -358,7 +358,7 @@ void UMeshVertexSculptTool::RegisterBrushes()
 		NewObject<UMoveBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Offset, LOCTEXT("Offset", "SculptN"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FSurfaceSculptBrushOp>(BaseMeshQueryFunc); }),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<UE::Geometry::FSingleNormalSculptBrushOp>>(),
 		NewObject<UStandardSculptBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::SculptView, LOCTEXT("SculptView", "SculptV"),
@@ -366,12 +366,20 @@ void UMeshVertexSculptTool::RegisterBrushes()
 		NewObject<UViewAlignedSculptBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::SculptMax, LOCTEXT("SculptMax", "SculptMx"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FSurfaceMaxSculptBrushOp>(BaseMeshQueryFunc); }),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FSingleNormalMaxSculptBrushOp>(BaseMeshQueryFunc); }),
 		NewObject<USculptMaxBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Inflate, LOCTEXT("Inflate", "Inflate"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FInflateBrushOp>>(),
 		NewObject<UInflateBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::InflateStroke, LOCTEXT("InflateStroke", "InflateSt"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FSurfaceSculptBrushOp>(BaseMeshQueryFunc); }),
+		NewObject<USculptMaxBrushOpProps>(this));
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::InflateMax, LOCTEXT("InflateMax", "InflateMax"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FSurfaceMaxSculptBrushOp>(BaseMeshQueryFunc); }),
+		NewObject<USculptMaxBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Pinch, LOCTEXT("Pinch", "Pinch"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FPinchBrushOp>>(),
@@ -1952,6 +1960,7 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 		SculptProperties->bCanFreezeTarget = 
 			BrushID == (int32)EMeshVertexSculptBrushType::Offset
 			|| BrushID == (int32)EMeshVertexSculptBrushType::SculptMax || BrushID == (int32)EMeshVertexSculptBrushType::SculptView
+			|| BrushID == (int32)EMeshVertexSculptBrushType::InflateStroke || BrushID == (int32)EMeshVertexSculptBrushType::InflateMax
 			|| BrushID == (int32)EMeshVertexSculptBrushType::Pinch;
 	}
 

@@ -29,6 +29,69 @@ public:
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
+namespace UE::Geometry
+{
+// Brush that sculpts all vertices in one direction, set by the normal at the brush position.
+//  Operates on pre-stroke mesh.
+class FSingleNormalSculptBrushOp : public FMeshSculptBrushOp
+{
+public:
+	double BrushSpeedTuning = 6.0;
+
+	virtual ESculptBrushOpTargetType GetBrushTargetType() const override
+	{
+		// Get our stamp information from the pre-stroke mesh
+		return ESculptBrushOpTargetType::TargetMesh;
+	}
+	virtual bool SupportsVariableSpacing() const override
+	{
+		return true;
+	}
+
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+	{
+		switch (StrokeType)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual bool UsesAlpha() const override
+	{
+		return true;
+	}
+
+	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
+	{
+		double UsePower = Stamp.Direction * Stamp.Power * Stamp.Radius * Stamp.DeltaTime * BrushSpeedTuning;
+
+		bool bHaveAlpha = Stamp.HasAlpha();
+		FVector3d OffsetDirection = Stamp.LocalFrame.Z();
+
+		ParallelFor(Vertices.Num(), [this, Mesh, &Stamp, &Vertices, &NewPositionsOut, UsePower, bHaveAlpha, &OffsetDirection](int32 k)
+		{
+			int32 VertIdx = Vertices[k];
+			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
+
+			double Alpha = (bHaveAlpha) ? Stamp.StampAlphaFunc(Stamp, OrigPos) : 1.0;
+
+			FVector3d MoveVec = UsePower * OffsetDirection;
+			double Falloff = GetFalloff().Evaluate(Stamp, OrigPos) * Alpha;
+			FVector3d NewPos = OrigPos + Falloff * MoveVec;
+			NewPositionsOut[k] = NewPos;
+		});
+	}
+};
+}// end namespace UE::Geometry
+//~ TODO: The rest should be moved to UE::Geometry namespace as well
+
+// Uses the vertex normal at the "base" mesh (i.e. pre-stroke mesh) vertex to move vertices.
+//  Basically just like the inflate brush, but using the pre-stroke mesh.
 class FSurfaceSculptBrushOp : public FMeshSculptBrushOp
 {
 public:
@@ -73,7 +136,6 @@ public:
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
 		double UsePower = Stamp.Direction * Stamp.Power * Stamp.Radius * Stamp.DeltaTime * BrushSpeedTuning;
-		double MaxOffset = Stamp.Radius;
 
 		bool bHaveAlpha = Stamp.HasAlpha();
 
@@ -126,6 +188,8 @@ public:
 };
 
 
+// Starts with the base mesh, and moves all vertices towards the camera (by asking the owning tool to align
+//  the stamp normal to view, and using that value).
 class FViewAlignedSculptBrushOp : public FMeshSculptBrushOp
 {
 public:
@@ -175,7 +239,6 @@ public:
 		FVector3d StampNormal = Stamp.LocalFrame.Z();
 
 		double UsePower = Stamp.Direction * Stamp.Power * Stamp.Radius * Stamp.DeltaTime * BrushSpeedTuning;
-		double MaxOffset = Stamp.Radius;
 
 		bool bHaveAlpha = Stamp.HasAlpha();
 
@@ -240,7 +303,69 @@ public:
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
+namespace UE::Geometry
+{
+// Brush that sculpts all vertices in one direction, set by the normal at the brush position, 
+//  and capped by a max value. Operates on pre-stroke mesh.
+class FSingleNormalMaxSculptBrushOp : public FSingleNormalSculptBrushOp
+{
+public:
+	typedef TUniqueFunction<bool(int32, const FVector3d&, double, FVector3d&, FVector3d&)> NearestQueryFuncType;
 
+	// To cap the movement distance, we need to know the original position on the pre-sculpt mesh
+	NearestQueryFuncType BaseMeshNearestQueryFunc;
+
+	FSingleNormalMaxSculptBrushOp(NearestQueryFuncType QueryFunc)
+	{
+		BaseMeshNearestQueryFunc = MoveTemp(QueryFunc);
+	}
+
+	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
+	{
+		double UsePower = Stamp.Direction * Stamp.Power * Stamp.Radius * Stamp.DeltaTime * BrushSpeedTuning;
+
+		USculptMaxBrushOpProps* Props = GetPropertySetAs<USculptMaxBrushOpProps>();
+		double MaxOffset = (Props->bUseFixedHeight) ? Props->FixedHeight : (Props->MaxHeight * Stamp.Radius);
+
+		bool bHaveAlpha = Stamp.HasAlpha();
+		FVector3d OffsetDirection = Stamp.LocalFrame.Z();
+
+		ParallelFor(Vertices.Num(), [this, Mesh, &Stamp, &Vertices, &NewPositionsOut, UsePower, MaxOffset, bHaveAlpha, &OffsetDirection](int32 k)
+		{
+			int32 VertIdx = Vertices[k];
+			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
+
+			FVector3d BasePos, BaseNormal;
+			bool bFoundBasePos = BaseMeshNearestQueryFunc(VertIdx, OrigPos, 4.0 * Stamp.Radius, BasePos, BaseNormal);
+			if (bFoundBasePos == false)
+			{
+				NewPositionsOut[k] = OrigPos;
+			}
+			else
+			{
+				double Alpha = (bHaveAlpha) ? Stamp.StampAlphaFunc(Stamp, OrigPos) : 1.0;
+
+				FVector3d MoveVec = UsePower * OffsetDirection;
+				double Falloff = GetFalloff().Evaluate(Stamp, OrigPos) * Alpha;
+				FVector3d NewPos = OrigPos + Falloff * MoveVec;
+
+				FVector3d DeltaPos = NewPos - BasePos;
+				if (DeltaPos.SquaredLength() > MaxOffset * MaxOffset)
+				{
+					UE::Geometry::Normalize(DeltaPos);
+					NewPos = BasePos + MaxOffset * DeltaPos;
+				}
+
+				NewPositionsOut[k] = NewPos;
+			}
+		});
+	}
+};
+}//end UE::Geometry
+
+// Like FSurfaceSculptBrushOp, but caps the movement to some maximum distance. In other words, it is
+//  an inflate (movement along individual vertex normals) based off of base (i.e. pre-stroke) mesh
+//  normals, but capped in offset distance from the pre-stroke mesh.
 class FSurfaceMaxSculptBrushOp : public FMeshSculptBrushOp
 {
 public:

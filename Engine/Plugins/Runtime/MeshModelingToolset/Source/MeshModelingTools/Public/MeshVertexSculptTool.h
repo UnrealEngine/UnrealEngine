@@ -72,17 +72,23 @@ enum class EMeshVertexSculptBrushType : uint8
 	/** Smooth mesh vertices but only in direction of normal (Ctrl to invert) */
 	SmoothFill UMETA(DisplayName = "SmoothFill"),
 
-	/** Displace vertices along the average surface normal (Ctrl to invert) */
+	/** Displace vertices along the pre-stroke surface normal (Ctrl to invert) */
 	Offset UMETA(DisplayName = "Sculpt (Normal)"),
 
 	/** Displace vertices towards the camera viewpoint (Ctrl to invert) */
 	SculptView UMETA(DisplayName = "Sculpt (Viewpoint)"),
 
-	/** Displaces vertices along the average surface normal to a maximum height based on the brush size (Ctrl to invert) */
+	/** Displaces vertices along the pre-stroke surface normal to a maximum height based on the brush size (Ctrl to invert) */
 	SculptMax UMETA(DisplayName = "Sculpt Max"),
 
 	/** Displace vertices along their vertex normals */
 	Inflate UMETA(DisplayName = "Inflate"),
+
+	/** Displace vertices along their vertex normals, operating on pre-stroke mesh. */
+	InflateStroke UMETA(DisplayName = "Inflate (Stroke)"),
+
+	/** Displace vertices along their vertex normals to a maximum distance based on the brush size (Ctrl to invert) */
+	InflateMax UMETA(DisplayName = "Inflate Max"),
 
 	/** Scale Brush will inflate or pinch radially from the center of the brush */
 	ScaleKelvin UMETA(DisplayName = "Kelvin Scale"),
@@ -347,8 +353,8 @@ protected:
 
 	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
 	UE_API void UpdateBrushType(EMeshVertexSculptBrushType BrushType);
-private:
-	UE_API void UpdateBrushType(int32 BrushID);
+
+	UE_API virtual void UpdateBrushType(int32 BrushID);
 protected:
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;

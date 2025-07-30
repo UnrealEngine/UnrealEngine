@@ -29,6 +29,8 @@ public:
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
+// Like FSurfaceSculptBrushOp (moves vertices along individual vertex normals), but operates on the
+//  sculpt mesh (i.e. the live mesh) instead of the pre-stroke mesh.
 class FInflateBrushOp : public FMeshSculptBrushOp
 {
 

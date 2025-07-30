@@ -14,7 +14,9 @@ using UE::Geometry::FMatrix3d;
 
 enum class ESculptBrushOpTargetType : uint8
 {
+	// The "live" mesh that is updated by each stamp
 	SculptMesh,
+	// The "base" mesh that is typically updated after every stroke
 	TargetMesh,
 	ActivePlane
 };
