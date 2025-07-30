@@ -17,8 +17,8 @@ public class PerforceSecretsTests : BuildTestSetup
 	[TestInitialize]
 	public async Task SetupAsync()
 	{
-		GlobalConfig globalConfig = new();
-		globalConfig.Plugins.AddBuildConfig(new BuildConfig { ResolvePerforceCredentialsWithSecrets = true });
+		GlobalConfig globalConfig = new() { ResolveSecrets = true };
+		globalConfig.Plugins.AddBuildConfig(new BuildConfig());
 		globalConfig.Plugins.AddSecretsConfig(new SecretsConfig());
 		await SetConfigAsync(globalConfig);
 	}

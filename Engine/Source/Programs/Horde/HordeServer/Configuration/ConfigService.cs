@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde.Secrets;
 using EpicGames.Horde.Users;
 using EpicGames.Redis;
 using HordeServer.Acls;
@@ -18,6 +22,7 @@ using HordeServer.Plugins;
 using HordeServer.Server;
 using HordeServer.Users;
 using HordeServer.Utilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -285,7 +290,9 @@ namespace HordeServer.Configuration
 			try
 			{
 				GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
-				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, _logger);
+				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _logger);
+
+				await ResolveConfigSecretsAsync(globalConfig, cancellationToken);
 
 				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
@@ -395,7 +402,7 @@ namespace HordeServer.Configuration
 					data = SerializeSnapshot(snapshot);
 				}
 
-				ConfigState state = new ConfigState(IoHash.Compute(data.Span), CreateGlobalConfig(data));
+				ConfigState state = new ConfigState(IoHash.Compute(data.Span), await CreateGlobalConfigAsync(data, CancellationToken.None));
 				await _health.UpdateAsync(HealthStatus.Healthy);
 
 				return state;
@@ -611,7 +618,9 @@ namespace HordeServer.Configuration
 				}
 
 				// Execute a PostLoad before returning so we can validate that everything is valid
-				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, _logger);
+				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _logger);
+
+				await ResolveConfigSecretsAsync(globalConfig, cancellationToken);
 
 				return snapshot;
 			}
@@ -844,13 +853,13 @@ namespace HordeServer.Configuration
 			IoHash hash = IoHash.Compute(data.Span);
 			if (hash != state.Hash && state.Hash != IoHash.Zero) // Don't replace any explicit config override
 			{
-				GlobalConfig globalConfig = CreateGlobalConfig(data);
+				GlobalConfig globalConfig = await CreateGlobalConfigAsync(data, CancellationToken.None);
 				_logger.LogInformation("Updating config state from Redis (hash: {OldHash} -> {NewHash}, new size: {Size})", state.Hash, hash, data.Length);
 				Set(hash, globalConfig);
 			}
 		}
 
-		GlobalConfig CreateGlobalConfig(ReadOnlyMemory<byte> data)
+		async Task<GlobalConfig> CreateGlobalConfigAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
 		{
 			// Decompress the snapshot object
 			ConfigSnapshot snapshot = DeserializeSnapshot(data);
@@ -860,8 +869,152 @@ namespace HordeServer.Configuration
 			globalConfig.Revision = IoHash.Compute(data.Span).ToString();
 
 			// Run the postload callbacks on all the config objects
-			globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _serviceProvider, _logger);
+			globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _logger);
+
+			await ResolveConfigSecretsAsync(globalConfig, cancellationToken);
+
 			return globalConfig;
+		}
+
+		class SecretReplacementInfo
+		{
+			public required string SecretName { get; init; }
+			public required object SourceObject { get; init; }
+			public required PropertyInfo Property { get; init; }
+		}
+
+		/// <summary>
+		/// Convert string representations of secrets to concrete values in the config
+		/// </summary>
+		/// <param name="config">The config to update</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async Task ResolveConfigSecretsAsync(GlobalConfig config, CancellationToken cancellationToken)
+		{
+			if (!config.ResolveSecrets)
+			{
+				return;
+			}
+
+			SecretsConfig? secretsConfig = config.Plugins.Values.OfType<SecretsConfig>().FirstOrDefault();
+			if (secretsConfig == null)
+			{
+				return;
+			}
+
+			await using AsyncServiceScope scope = _serviceProvider.CreateAsyncScope();
+			ISecretCollection? secretCollection = scope.ServiceProvider.GetService<ISecretCollection>();
+			if (secretCollection == null)
+			{
+				return;
+			}
+
+			Dictionary<SecretId, List<SecretReplacementInfo>> secrets = [];
+			foreach ((object obj, PropertyInfo prop) in GetPropertiesWithAttribute<string, ResolveSecretAttribute>(config))
+			{
+				string? value = prop.GetValue(obj) as string;
+				if (String.IsNullOrEmpty(value))
+				{
+					continue;
+				}
+
+				Match match = Regex.Match(value, @"^horde:secret:(?<SecretId>[^\.]+)\.(?<PropertyName>[^\.]+)?$");
+				if (!match.Success)
+				{
+					continue;
+				}
+				SecretId secretId = new(match.Groups["SecretId"].Value);
+				string secretName = match.Groups["PropertyName"].Value;
+
+				if (!secrets.TryGetValue(secretId, out List<SecretReplacementInfo>? replacementInfo))
+				{
+					replacementInfo = [];
+					secrets.Add(secretId, replacementInfo);
+				}
+				replacementInfo.Add(new SecretReplacementInfo {
+					SecretName = secretName, Property = prop, SourceObject = obj,
+				});
+			}
+
+			foreach ((SecretId secretId, List<SecretReplacementInfo> replacementInfos) in secrets)
+			{
+				ISecret? secret = await secretCollection.GetAsync(secretId, secretsConfig, cancellationToken);
+				if (secret == null)
+				{
+					throw new KeyNotFoundException($"The given secret '{secretId}' was not found");
+				}
+
+				foreach (SecretReplacementInfo replacementInfo in replacementInfos)
+				{
+					if (!secret.Data.TryGetValue(replacementInfo.SecretName, out string? value))
+					{
+						throw new KeyNotFoundException($"The given property '{replacementInfo.SecretName}' for the secret '{secretId}' was not found");
+					}
+					replacementInfo.Property.SetValue(replacementInfo.SourceObject, value);
+				}
+			}
+		}
+
+		static List<KeyValuePair<object, PropertyInfo>> GetPropertiesWithAttribute<T, TAttribute>(object obj) where TAttribute : Attribute
+		{
+			List<KeyValuePair<object, PropertyInfo>> results = [];
+			Stack<object?> stack = new([obj]);
+			HashSet<object?> visited = [];
+
+			while (stack.Count > 0)
+			{
+				object? currentObj = stack.Pop();
+				if (currentObj == null || visited.Contains(currentObj))
+				{
+					continue;
+				}
+
+				if (currentObj is not string && currentObj is IEnumerable elems)
+				{
+					foreach (object? elem in elems)
+					{
+						if (elem != null)
+						{
+							stack.Push(elem);
+						}
+					}
+				}
+				else
+				{
+					PropertyInfo[] props = currentObj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+					foreach (PropertyInfo prop in props)
+					{
+						if (!prop.CanRead)
+						{
+							continue;
+						}
+
+						if (prop.PropertyType == typeof(T))
+						{
+							if (prop.GetCustomAttributes<TAttribute>().Any())
+							{
+								KeyValuePair<object, PropertyInfo> result = new(currentObj, prop);
+								results.Add(result);
+							}
+						}
+						else
+						{
+							// Check if reached properties that should not be enumerated any further
+							if (!(prop.PropertyType.IsPrimitive || prop.GetIndexParameters().Length > 0 || prop.PropertyType.IsByRefLike))
+							{
+								object? value = prop.GetValue(currentObj);
+								if (value != null)
+								{
+									stack.Push(value);
+								}
+							}
+						}
+					}
+				}
+
+				visited.Add(currentObj);
+			}
+
+			return results;
 		}
 	}
 }

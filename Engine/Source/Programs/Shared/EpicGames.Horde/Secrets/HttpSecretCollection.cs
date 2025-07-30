@@ -49,17 +49,17 @@ namespace EpicGames.Horde.Secrets
 		}
 
 		/// <inheritdoc/>
+		public Task<ISecret?> GetAsync(SecretId secretId, object config, CancellationToken cancellationToken)
+		{
+			throw new NotImplementedException();
+		}
+
+		/// <inheritdoc/>
 		public async Task<ISecretProperty?> ResolveAsync(string value, CancellationToken cancellationToken = default)
 		{
 			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
 			GetSecretPropertyResponse response = await hordeHttpClient.ResolveSecretAsync(value, cancellationToken);
 			return new SecretProperty(response);
-		}
-
-		/// <inheritdoc/>
-		public Task<ISecretProperty?> ResolveAsync(string value, object config, CancellationToken cancellationToken = default)
-		{
-			throw new NotImplementedException();
 		}
 	}
 }

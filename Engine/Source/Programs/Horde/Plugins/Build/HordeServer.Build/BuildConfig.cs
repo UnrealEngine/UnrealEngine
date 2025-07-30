@@ -12,7 +12,6 @@ using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
-using EpicGames.Horde.Secrets;
 using EpicGames.Horde.Streams;
 using EpicGames.Perforce;
 using HordeServer.Acls;
@@ -20,13 +19,13 @@ using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Artifacts;
 using HordeServer.Commits;
+using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.VersionControl.Perforce;
 using HordeServer.Plugins;
 using HordeServer.Projects;
 using HordeServer.Streams;
 using HordeServer.Utilities;
-using Microsoft.Extensions.DependencyInjection;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -47,11 +46,6 @@ namespace HordeServer
 		/// List of Perforce clusters
 		/// </summary>
 		public List<PerforceCluster> PerforceClusters { get; set; } = new List<PerforceCluster>();
-
-		/// <summary>
-		/// Whether to enable resolving Perforce passwords and tickets against secrets
-		/// </summary>
-		public bool ResolvePerforceCredentialsWithSecrets { get; set; }
 
 		/// <summary>
 		/// Device configuration
@@ -104,8 +98,6 @@ namespace HordeServer
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
 
-			UpdatePerforceCredentials(configOptions.Plugins, configOptions.ServiceProvider);
-
 			_projectLookup.Clear();
 			_streamLookup.Clear();
 			foreach (ProjectConfig project in Projects)
@@ -125,49 +117,6 @@ namespace HordeServer
 			}
 
 			UpdateWorkspacesForPools(configOptions.Plugins);
-		}
-
-		private static string? ResolveSecret(string? value, ISecretCollection secretCollection, SecretsConfig secretsConfig)
-		{
-			if (!String.IsNullOrEmpty(value))
-			{
-				ISecretProperty? newValue = secretCollection.ResolveAsync(value, secretsConfig).Result;
-				if (newValue != null)
-				{
-					return newValue.Value;
-				}
-			}
-			return value;
-		}
-
-		private void UpdatePerforceCredentials(IEnumerable<IPluginConfig> plugins, IServiceProvider? serviceProvider)
-		{
-			if (!ResolvePerforceCredentialsWithSecrets)
-			{
-				return;
-			}
-
-			SecretsConfig? secretsConfig = plugins.OfType<SecretsConfig>().FirstOrDefault();
-			if (secretsConfig == null)
-			{
-				return;
-			}
-
-			using IServiceScope? scope = serviceProvider?.CreateScope();
-			ISecretCollection? secretCollection = scope?.ServiceProvider.GetService<ISecretCollection>();
-			if (secretCollection == null)
-			{
-				return;
-			}
-
-			foreach (PerforceCluster perforceCluster in PerforceClusters)
-			{
-				foreach (PerforceCredentials credentials in perforceCluster.Credentials)
-				{
-					credentials.Password = ResolveSecret(credentials.Password, secretCollection, secretsConfig);
-					credentials.Ticket = ResolveSecret(credentials.Ticket, secretCollection, secretsConfig);
-				}
-			}
 		}
 
 		void UpdateWorkspacesForPools(IEnumerable<IPluginConfig> plugins)
@@ -477,11 +426,13 @@ namespace HordeServer
 		/// <summary>
 		/// Password for the user
 		/// </summary>
+		[ResolveSecret]
 		public string? Password { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Login ticket for the user (will be used instead of password if set)
 		/// </summary>
+		[ResolveSecret]
 		public string? Ticket { get; set; } = String.Empty;
 	}
 

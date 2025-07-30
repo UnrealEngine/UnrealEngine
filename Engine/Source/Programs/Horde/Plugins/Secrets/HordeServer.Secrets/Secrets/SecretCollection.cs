@@ -31,10 +31,10 @@ namespace HordeServer.Secrets
 		}
 
 		/// <inheritdoc/>
-		public async Task<ISecretProperty?> ResolveAsync(string value, object config, CancellationToken cancellationToken)
+		public async Task<ISecret?> GetAsync(SecretId secretId, object config, CancellationToken cancellationToken)
 		{
 			SecretsConfig secretsConfig = config as SecretsConfig ?? throw new InvalidCastException($"{nameof(config)} is not a SecretsConfig");
-			return await _secretCollectionInternal.ResolveAsync(value, secretsConfig, cancellationToken);
+			return await _secretCollectionInternal.GetAsync(secretId, secretsConfig, cancellationToken);
 		}
 
 		/// <inheritdoc/>

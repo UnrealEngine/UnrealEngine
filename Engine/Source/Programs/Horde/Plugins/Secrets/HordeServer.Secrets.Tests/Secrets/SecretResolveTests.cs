@@ -2,7 +2,6 @@
 
 using System.Text.Json;
 using EpicGames.Horde.Secrets;
-using HordeServer.Plugins;
 using HordeServer.Secrets;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -14,7 +13,6 @@ namespace HordeServer.Tests.Secrets
 	public class SecretResolveTests
 	{
 		private static ISecretCollection s_secretCollection = default!;
-		private static GlobalConfig s_globalConfig = default!;
 
 		private class OptionsSnapshotStub<T>(T value) : IOptionsSnapshot<T> where T : class
 		{
@@ -41,7 +39,6 @@ namespace HordeServer.Tests.Secrets
 			GlobalConfig config = new();
 			config.Plugins.AddSecretsConfig(secretsConfig);
 			config.PostLoad(new ServerSettings(), [], []);
-			s_globalConfig = config;
 			s_secretCollection = secretCollection;
 		}
 
@@ -54,24 +51,6 @@ namespace HordeServer.Tests.Secrets
 			Assert.IsNotNull(secret);
 			Assert.AreEqual(expectedName, secret.Name);
 			Assert.AreEqual(expectedValue, secret.Value);
-		}
-
-		[TestMethod]
-		[DataRow("horde:secret:mySecret.username", "username", "j.doe", DisplayName = "Get Username")]
-		[DataRow("horde:secret:mySecret.password", "password", "password123", DisplayName = "Get Password")]
-		public async Task ResolveSecretWithConfigAsync(string value, string expectedName, string expectedValue)
-		{
-			ISecretProperty? secret = await s_secretCollection.ResolveAsync(value, s_globalConfig.Plugins[new PluginName("Secrets")]);
-			Assert.IsNotNull(secret);
-			Assert.AreEqual(expectedName, secret.Name);
-			Assert.AreEqual(expectedValue, secret.Value);
-		}
-
-		[TestMethod]
-		[ExpectedException(typeof(InvalidCastException))]
-		public async Task ResolveSecretWithInvalidConfigAsync()
-		{
-			_ = await s_secretCollection.ResolveAsync("horde:secret:mySecret.password", new BuildConfig());
 		}
 
 		[TestMethod]
