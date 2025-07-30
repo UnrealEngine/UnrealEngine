@@ -91,3 +91,31 @@ export class Random {
 		return container[Random.randint(0, container.length - 1)]
 	}
 }
+
+export function setDifference<T>(setA: Set<T>, setB: Set<T>): Set<T> {
+  const result = new Set<T>();
+  for (const item of setA) {
+    if (!setB.has(item)) {
+      result.add(item);
+    }
+  }
+  return result;
+}
+
+export function setIntersection<T>(setA: Set<T>, setB: Set<T>): Set<T> {
+  const result = new Set<T>();
+  for (const item of setA) {
+    if (setB.has(item)) {
+      result.add(item);
+    }
+  }
+  return result;
+}
+
+export function setUnion<T>(setA: Set<T>, setB: Set<T>): Set<T> {
+  const result = new Set<T>(setA); // Start with all elements from setA
+  for (const item of setB) {
+    result.add(item); // Add elements from setB (duplicates automatically skipped)
+  }
+  return result;
+}
