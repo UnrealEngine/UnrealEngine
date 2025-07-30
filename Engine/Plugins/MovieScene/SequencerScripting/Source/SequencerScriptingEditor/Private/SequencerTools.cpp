@@ -23,6 +23,7 @@
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
 #include "Exporters/AnimSeqExportOption.h"
+#include "TimerManager.h"
 
 #include "K2Node_CustomEvent.h"
 #include "BlueprintFunctionNodeSpawner.h"
@@ -39,6 +40,47 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerTools)
 
 #define LOCTEXT_NAMESPACE "SequencerTools"
+
+DECLARE_LOG_CATEGORY_CLASS(LogSequencer, Log, All);
+
+namespace SequencerToolsPrivate
+{
+	static TArray<TStrongObjectPtr<const UObject>> DelegateObjectsTempStrongRefs;
+
+	// Will check Condition every Interval seconds (or every frame, if Interval == 0) and execute Callback when true.
+	void WaitUntil(const FCheckCanCompleteDelegate Condition, const TFunction<void()> Callback, const UWorld* World, const float Interval = 0.1f)
+	{
+		if (!Condition.IsBound() || !Callback.IsSet() || !World)
+		{
+			UE_LOG(LogSequencer, Error, TEXT("WaitUntil() - One of the parameters is invalid."));
+			return;
+		}
+
+		// Guard the condition delegate from GC.
+		DelegateObjectsTempStrongRefs.AddUnique(TStrongObjectPtr<const UObject>(Condition.GetUObject()));
+
+		if (Condition.Execute())
+		{
+			Callback();
+			DelegateObjectsTempStrongRefs.Remove(TStrongObjectPtr<const UObject>(Condition.GetUObject()));
+			return;
+		}
+
+		FTimerDelegate WaitDelegate = FTimerDelegate::CreateLambda([Condition, Callback, World, Interval]() { SequencerToolsPrivate::WaitUntil(Condition, Callback, World, Interval); });
+		FTimerManager& TimerManager = World->GetTimerManager();
+
+		if (Interval == 0.f)
+		{
+			TimerManager.SetTimerForNextTick(WaitDelegate);
+		}
+		else
+		{
+			FTimerHandle Handle; // Unnecessary to keep, but required by SetTimer().
+			TimerManager.SetTimer(Handle, WaitDelegate, Interval, false);
+		}
+	}
+}
+
 
 bool USequencerToolsFunctionLibrary::RenderMovie(UMovieSceneCapture* InCaptureSettings, FOnRenderMovieStopped OnFinishedCallback)
 {
@@ -65,7 +107,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (!LevelSequenceCapture->LevelSequenceAsset.IsValid())
 		{
-			// UE_LOG(LogTemp, Warning, TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."));
+			// UE_LOG(LogSequencer, Warning, TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."));
 			FFrame::KismetExecutionMessage(TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."), ELogVerbosity::Error);
 			return false;
 		}
@@ -337,7 +379,13 @@ static USkeletalMeshComponent* GetSkelMeshComponent(IMovieScenePlayer* Player, c
 	return nullptr;
 }
 
-bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSequence*  Sequence,  UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions,const FMovieSceneBindingProxy& Binding, bool bCreateLink)
+bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSequence* Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
+{
+	FCheckCanCompleteDelegate EmptyDelegate;
+	return ExportAnimSequenceWaitForDelegate(World, Sequence, AnimSequence, ExportOptions, Binding, bCreateLink, EmptyDelegate);
+}
+
+bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* World, ULevelSequence* Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink, const FCheckCanCompleteDelegate Delegate)
 {
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (Binding.Sequence != Sequence || !AnimSequence)
@@ -353,47 +401,71 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSeq
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
 
 	bool bResult = false;
-	
-	{
-		FSpawnableRestoreState SpawnableRestoreState(MovieScene, Player->GetSharedPlaybackState().ToSharedPtr());
- 
-		if (SpawnableRestoreState.bWasChanged)
-		{
-			// Evaluate at the beginning of the subscene time to ensure that spawnables are created before export
-			FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
-			Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(StartTime, EUpdatePositionMethod::Play));
 
-			// Cannot transact changes due to in-flight spawnable transaction
-			ExportOptions->bTransactRecording = false;
-		}
- 
-		USkeletalMeshComponent* SkeletalMeshComp =  GetSkelMeshComponent(Player, Binding);
-		if (SkeletalMeshComp && SkeletalMeshComp->GetSkeletalMeshAsset() && SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton())
+	FSpawnableRestoreState SpawnableRestoreState(MovieScene, Player->GetSharedPlaybackState().ToSharedPtr());
+
+	if (SpawnableRestoreState.bWasChanged)
+	{
+		// Evaluate at the beginning of the subscene time to ensure that spawnables are created before export
+		FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
+		Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(StartTime, EUpdatePositionMethod::Play));
+
+		// Cannot transact changes due to in-flight spawnable transaction
+		ExportOptions->bTransactRecording = false;
+	}
+
+	auto CompleteExport = [Player, Binding, AnimSequence, RootToLocalTransform, Sequence, ExportOptions, World, OutActor, bCreateLink]() 
+	{
+		bool bResult = false;
+
+		if (Player && AnimSequence && Sequence && ExportOptions && World)
 		{
-			AnimSequence->SetSkeleton(SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton());
-			FAnimExportSequenceParameters AESQ;
-			AESQ.Player = Player;
-			AESQ.RootToLocalTransform = RootToLocalTransform;
-			AESQ.MovieSceneSequence = Sequence;
-			AESQ.RootMovieSceneSequence = Sequence;
-			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
+			USkeletalMeshComponent* SkeletalMeshComp = GetSkelMeshComponent(Player, Binding);
+			if (SkeletalMeshComp && SkeletalMeshComp->GetSkeletalMeshAsset() && SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton())
+			{
+				AnimSequence->SetSkeleton(SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton());
+				FAnimExportSequenceParameters AESQ;
+				AESQ.Player = Player;
+				AESQ.RootToLocalTransform = RootToLocalTransform;
+				AESQ.MovieSceneSequence = Sequence;
+				AESQ.RootMovieSceneSequence = Sequence;
+				bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
+			}
+			else
+			{
+				UE_LOG(LogSequencer, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer"));
+				bResult = false;
+			}
+
+			Player->Stop();
+			World->DestroyActor(OutActor);
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer"));
+			UE_LOG(LogSequencer, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: One or more of the completion lambda's captured parameters are invalid."));
+			bResult = false;
 		}
-	}
-	
-	Player->Stop();
-	World->DestroyActor(OutActor);
 
-	//create the link to the anim sequence
-	if (bResult && bCreateLink)
+		// create the link to the anim sequence
+		if (bResult && bCreateLink)
+		{
+			return LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding);
+		}
+
+		return bResult;
+	};
+	
+	if (Delegate.IsBound())
 	{
-		return LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding);
+		SequencerToolsPrivate::WaitUntil(Delegate, CompleteExport, World);
+		return true;
 	}
-	return bResult;
+	else
+	{
+		return CompleteExport();
+	}
 }
+
 void USequencerToolsFunctionLibrary::ClearLinkedAnimSequences(ULevelSequence* LevelSequence)
 {
 	if (LevelSequence)
