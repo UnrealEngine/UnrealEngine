@@ -63,9 +63,9 @@ public class HarfBuzz : ModuleRules
 		}
 		string HarfBuzzPlatform = Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ? "Win64" : Target.Platform.ToString();
 		string HarfBuzzLibPath = Path.Combine(LibHarfBuzzRootPath, HarfBuzzPlatform);
-		string BuildTypeFolderName = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
-				? "Debug"
-				: "Release";
+ 		string BuildTypeFolderName = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
+ 				? "Debug"
+ 				: "Release" /*"RelWithDebInfo"*/;
 		string LibPath;
 
 		// Includes
