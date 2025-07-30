@@ -250,11 +250,12 @@ int32 SWebBrowserView::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	int32 Layer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	
 	// Cache a reference to our parent window, if we didn't already reference it.
-	if (!SlateParentWindowPtr.IsValid())
-	{
-		SWindow* ParentWindow = OutDrawElements.GetPaintWindow();
+	SWindow* ParentWindow = OutDrawElements.GetPaintWindow();
 
-		TSharedRef<SWindow> SlateParentWindowRef = StaticCastSharedRef<SWindow>(ParentWindow->AsShared());
+	TSharedRef<SWindow> SlateParentWindowRef = StaticCastSharedRef<SWindow>(ParentWindow->AsShared());
+	
+	if (!SlateParentWindowPtr.IsValid() || SlateParentWindowPtr != SlateParentWindowRef)
+	{
 		SlateParentWindowPtr = SlateParentWindowRef;
 		if (BrowserWindow.IsValid())
 		{

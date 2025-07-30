@@ -89,6 +89,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 -(bool)IsVideoTextureValid;
 -(bool)UpdateVideoFrame:(void*)ptr;
 -(void)updateWebViewMetalTexture : (id<MTLTexture>)texture;
+-(void)leaveDeadWindow;
 #if !PLATFORM_TVOS
 -(void)webView:(WKWebView*)InWebView decidePolicyForNavigationAction : (WKNavigationAction*)InNavigationAction decisionHandler : (void(^)(WKNavigationActionPolicy))InDecisionHandler;
 -(void)webView:(WKWebView*)InWebView didCommitNavigation : (WKNavigation*)InNavigation;
