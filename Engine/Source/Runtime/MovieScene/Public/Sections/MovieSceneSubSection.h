@@ -225,6 +225,16 @@ public:
 
 	MOVIESCENE_API void DeleteChannels(TArrayView<const FName> ChannelNames);
 
+	MOVIESCENE_API static const FName GetTranslationPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UMovieSceneSubSection, Translation);
+	}
+
+	MOVIESCENE_API static const FName GetRotationPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UMovieSceneSubSection, Rotation);
+	}
+
 public:
 
 	//~ UMovieSceneSection interface
@@ -268,10 +278,10 @@ private:
 	UPROPERTY()
 	FMovieSceneSubSectionOriginOverrideMask OriginOverrideMask;
 
-	UPROPERTY()
+	UPROPERTY(meta = (LinearDeltaSensitivity = "1", Delta = "1.0"))
 	FMovieSceneDoubleChannel Translation[3];
 	
-	UPROPERTY()
+	UPROPERTY(meta = (LinearDeltaSensitivity = "1", Delta = "1.0"))
 	FMovieSceneDoubleChannel Rotation[3];
 
 #if WITH_EDITORONLY_DATA
