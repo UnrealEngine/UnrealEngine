@@ -609,16 +609,16 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 	AnimationGraph->DefaultEntryPoint = NAME_None;
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext)
+void UAnimNextAnimationGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 	using namespace UE::UAF::UncookedOnly::Private;
 
-	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
+	Super::BuildFunctionHeadersContext(InSettings, OutCompileContext);
 
 	// Gather all 'call function' traits and create shim-calls for them.
 	// For the compiler to pick them up if they are not public we need a calling reference to the function from a graph
-	FRigVMClient* VMClient = GetRigVMClient();
+	const FRigVMClient* VMClient = GetRigVMClient();
 	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
 	{
 		for(const URigVMNode* Node : Graph->GetNodes())
@@ -659,7 +659,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticFunctionHead
 				{
 					FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
 					AnimNextFunctionHeader.FunctionHeader = FunctionHeader;
-					OutCompileContext.GetMutableFunctionHeaders().Add(AnimNextFunctionHeader);
+					OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 				}
 			}
 		}

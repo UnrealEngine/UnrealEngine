@@ -131,9 +131,9 @@ void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPro
 					FString CppTypeString = Argument.CPPType.ToString();
 					UObject* CppTypeObject = Argument.CPPTypeObject.Get();
 					FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
-					if (Argument.Direction == ERigVMPinDirection::Output && Argument.CPPType == RigVMTypeUtils::BoolTypeName)
+					if (Argument.Direction == ERigVMPinDirection::Output)
 					{
-						PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the result from the UI
+						PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the results from the UI
 						ResultIndex = PropertyDescs.Num();
 					}
 					PropertyDescs.Add(PropertyDesc);
@@ -157,7 +157,7 @@ void FAnimNextStateTreeRigVMTaskBase::GetProgrammaticFunctionHeaders(FAnimNextSt
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
 	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
-	OutCompileContext.GetMutableFunctionHeaders().Add(AnimNextFunctionHeader);
+	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 }
 
 #endif // WITH_EDITOR

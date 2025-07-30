@@ -807,7 +807,7 @@ TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel
 	return Model;
 }
 
-void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext)
+void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 	
@@ -819,7 +819,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNext
 			// Don't create internal variables for execution IO, visible only, or hidden pins. Those types do not need variable nodes in the graph.
 			if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
 			{
-				if (Argument.IsCPPTypeObjectValid())
+				if (Argument.IsValid())
 				{
 					FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
 					InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
@@ -849,6 +849,10 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 
 	for(const FAnimNextProgrammaticFunctionHeader& AnimNextFunctionHeader : InContext.FunctionHeaders)
 	{
+		// Controller needs to notify the AST of variable changes to make new links
+		constexpr bool bSuspendNotificationForInternalVariables = false;
+		FRigVMControllerNotifGuard VarNotifGuard(Controller, bSuspendNotificationForInternalVariables);
+
 		const FRigVMGraphFunctionHeader& FunctionHeader = AnimNextFunctionHeader.FunctionHeader;
 
 		URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionHeader.LibraryPointer.GetNodeSoftPath().TryLoad());
@@ -882,6 +886,15 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 			continue;
 		}
 
+		const TArray<FRigVMExternalVariable> FuncExternalVariables = FunctionNode->GetExternalVariables(false);
+		if (!ExternalVariables.IsEmpty())
+		{
+			for (const FRigVMExternalVariable& FuncExternalVariable : FuncExternalVariables)
+			{
+				Controller->SetRemappedVariable(FunctionNode, FuncExternalVariable.Name, FuncExternalVariable.Name);
+			}
+		}
+
 		// Link up Execute nodes if needed, function may be pure & lack an input pin
 		URigVMPin* CurrentExecuteOutputPin = EventNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 		URigVMPin* ExecuteInputPin = FunctionNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
@@ -894,16 +907,12 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 		// Update current execute pin, RigVM doesn't have a concept of input / output execute pins, just one execute content pin used for both
 		CurrentExecuteOutputPin = ExecuteInputPin ? ExecuteInputPin : CurrentExecuteOutputPin;
 
-			// Controller needs to notify the AST of variable changes to make new links
-		bool bSuspendNotificationForInternalVariables = false;
-		FRigVMControllerNotifGuard VarNotifGuard(Controller, bSuspendNotificationForInternalVariables);
-
 		// Generate & link input arguments, also generate result variable node but link later
 		TArray<int32> ArgIndices;
 		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
 		{
 			// Execution context is captured as arg pins, skip those for internal variable gen
-			if (Argument.Direction == ERigVMPinDirection::IO || !Argument.IsCPPTypeObjectValid())
+			if (Argument.Direction == ERigVMPinDirection::IO || !Argument.IsValid())
 			{
 				continue;
 			}
@@ -1031,7 +1040,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
 	RigGraphDisplaySettings.MaxMicroSeconds = RigGraphDisplaySettings.LastMaxMicroSeconds = (double)INDEX_NONE;
 
-	FAnimNextRigVMAssetCompileContext CompileContext = {};
+	FAnimNextRigVMAssetCompileContext CompileContext = { this };
 	{
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient.bSuspendModelNotificationsForOthers, true);
@@ -1040,6 +1049,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 		{
 			FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderCompileContext(CompileContext);
+			BuildFunctionHeadersContext(Settings, GetFunctionHeaderCompileContext);
 			OnPreCompileGetProgrammaticFunctionHeaders(Settings, GetFunctionHeaderCompileContext);
 		}
 
@@ -1047,6 +1057,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 		{
 			FAnimNextGetVariableCompileContext GetVariableCompileContext(CompileContext);
+			BuildProgrammaticVariablesContext(Settings, GetVariableCompileContext);
 			FUtils::CompileVariables(Settings, Asset, GetVariableCompileContext);
 			OnPostCompileVariables(Settings, GetVariableCompileContext);
 		}
@@ -1794,6 +1805,33 @@ bool UAnimNextRigVMAssetEditorData::RemoveAllEntries(bool bSetupUndoRedo, bool b
 	return bResult;
 }
 
+FAnimNextGetFunctionHeaderCompileContext UAnimNextRigVMAssetEditorData::GetFunctionHeaderContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
+{
+	// Since the compile context is a reference it must be set in advance by the caller. If we created it we would return a ref to a temp.
+	ensureMsgf(this == InCompileContext.OwningAssetEditorData, TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
+
+	FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderCompileContext(InCompileContext);
+	BuildFunctionHeadersContext(InSettings, GetFunctionHeaderCompileContext);
+	return GetFunctionHeaderCompileContext;
+}
+
+FAnimNextGetVariableCompileContext UAnimNextRigVMAssetEditorData::GetVariableCompileContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
+{
+	// Since the compile context is a reference it must be set in advance by the caller. If we created it we would return a ref to a temp.
+	ensureMsgf(this == InCompileContext.OwningAssetEditorData, TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
+
+	{
+		FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderCompileContext(InCompileContext);
+		BuildFunctionHeadersContext(InSettings, GetFunctionHeaderCompileContext);
+	}
+
+	BuildFunctionWrapperEventVariables(InCompileContext);
+
+	FAnimNextGetVariableCompileContext GetVariableCompileContext(InCompileContext);
+	BuildProgrammaticVariablesContext(InSettings, GetVariableCompileContext);
+	return GetVariableCompileContext;
+}
+
 UObject* UAnimNextRigVMAssetEditorData::CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass)
 {
 	UObject* NewEntry = NewObject<UObject>(InEditorData, InClass.Get(), NAME_None, RF_Transactional);
@@ -2098,6 +2136,8 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetLibrary::AddVariable(UAnimNextRigVMAs
 
 UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	using namespace UE::UAF::UncookedOnly;
+
 	if(InName == NAME_None)
 	{
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Invalid variable name supplied."));
@@ -2121,6 +2161,10 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 
 		return InEntry->GetEntryName() == NewParameterName;
 	};
+
+	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssetsAddVariable", "Modified Assets Add Variable"), { Asset });
 
 	bool bAlreadyExists = Entries.ContainsByPredicate(DuplicateNamePredicate);
 	int32 NameNumber = InName.GetNumber() + 1;
@@ -2181,6 +2225,8 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetLibrary::AddEventGraph(UAnimNextRig
 
 UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	using namespace UE::UAF::UncookedOnly;
+
 	if(InName == NAME_None)
 	{
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddEventGraph: Invalid graph name supplied."));
@@ -2213,6 +2259,10 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 		NewGraphName = FName(InName, NameNumber++);
 		bAlreadyExists =  Entries.ContainsByPredicate(DuplicateNamePredicate);
 	}
+
+	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssetsAddEventGraph", "Modified Assets Add Event Graph"), { Asset });
 
 	UAnimNextEventGraphEntry* NewEntry = CreateNewSubEntry<UAnimNextEventGraphEntry>(this);
 	NewEntry->GraphName = NewGraphName;
@@ -2270,6 +2320,8 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariables(UA
 
 UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	using namespace UE::UAF::UncookedOnly;
+
 	if(InSharedVariables == nullptr)
 	{
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied."));
@@ -2367,6 +2419,10 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 		return nullptr;
 	}
 
+	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssetsAddSharedVariables", "Modified Assets Add Shared Variables"), { Asset });
+
 	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
 	NewEntry->SetAsset(InSharedVariables);
 	NewEntry->Initialize(this);
@@ -2401,6 +2457,8 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariablesStr
 
 UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	using namespace UE::UAF::UncookedOnly;
+
 	if(InStruct == nullptr)
 	{
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct: Invalid struct supplied."));
@@ -2428,6 +2486,10 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Shared variables struct already referenced."));
 		return nullptr;
 	}
+
+	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
+	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssetsAddSharedVariablesStruct", "Modified Assets Add Shared Variables Struct"), { Asset });
 
 	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
 	NewEntry->SetStruct(InStruct);
@@ -2927,7 +2989,7 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 
 #endif
 
-FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag(const FAnimNextGetVariableCompileContext& InCompileContext) const
+FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
 {
 	UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
 
@@ -2961,7 +3023,9 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 		}
 
 		const UAnimNextRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(ReferencedVariableAsset);
-		AssetBag = UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, InCompileContext);
+
+		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
+		AssetBag = UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext));
 		AddInstancedPropertyBag(AssetBag);
 	}
 

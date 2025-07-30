@@ -12,7 +12,12 @@ const TArray<FAnimNextProgrammaticFunctionHeader>& FAnimNextGetFunctionHeaderCom
 	return CompilerContext.FunctionHeaders;
 }
 
-TArray<FAnimNextProgrammaticFunctionHeader>& FAnimNextGetFunctionHeaderCompileContext::GetMutableFunctionHeaders()
+void FAnimNextGetFunctionHeaderCompileContext::AddUniqueFunctionHeader(const FAnimNextProgrammaticFunctionHeader& InFunctionHeader)
 {
-	return CompilerContext.FunctionHeaders;
+	CompilerContext.FunctionHeaders.AddUnique(InFunctionHeader);
+}
+
+const UAnimNextRigVMAssetEditorData* FAnimNextGetFunctionHeaderCompileContext::GetOwningAssetEditorData() const
+{
+	return CompilerContext.OwningAssetEditorData;
 }

@@ -18,7 +18,7 @@ struct FRigVMClient;
  */
 struct UAFSTATETREE_API FAnimNextStateTreeProgrammaticFunctionHeaderParams
 {
-	FAnimNextStateTreeProgrammaticFunctionHeaderParams(UAnimNextSharedVariables_EditorData* InEditorData, const FRigVMCompileSettings& InSettings, FRigVMClient& InRigVMClient, FAnimNextGetFunctionHeaderCompileContext& InOutCompileContext)
+	FAnimNextStateTreeProgrammaticFunctionHeaderParams(const UAnimNextSharedVariables_EditorData* InEditorData, const FRigVMCompileSettings& InSettings, const FRigVMClient& InRigVMClient, FAnimNextGetFunctionHeaderCompileContext& InOutCompileContext)
 		: EditorData(InEditorData)
 		, Settings(InSettings)
 		, RigVMClient(InRigVMClient)
@@ -26,9 +26,9 @@ struct UAFSTATETREE_API FAnimNextStateTreeProgrammaticFunctionHeaderParams
 	{
 	}
 
-	UAnimNextSharedVariables_EditorData* EditorData;
+	const UAnimNextSharedVariables_EditorData* EditorData;
 	const FRigVMCompileSettings& Settings;
-	FRigVMClient& RigVMClient;
+	const FRigVMClient& RigVMClient;
 	FAnimNextGetFunctionHeaderCompileContext& OutCompileContext;
 };
 

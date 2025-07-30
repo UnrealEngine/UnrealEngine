@@ -68,9 +68,9 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_Editor
 	return Classes;
 }
 
-void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext)
+void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
-	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
+	Super::BuildFunctionHeadersContext(InSettings, OutCompileContext);
 
 	if (UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
 	{
@@ -222,5 +222,5 @@ void UAnimNextStateTree_EditorData::OnPostCompileVariables(const FRigVMCompileSe
 {
 	Super::OnPostCompileVariables(InSettings, InCompileContext);
 
-	CombinedVariablesPropertyBag = GenerateCombinedPropertyBag(InCompileContext);
+	CombinedVariablesPropertyBag = GenerateCombinedPropertyBag(InSettings, InCompileContext);
 }

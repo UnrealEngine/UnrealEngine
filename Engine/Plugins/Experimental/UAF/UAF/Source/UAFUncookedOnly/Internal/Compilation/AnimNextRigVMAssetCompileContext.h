@@ -10,6 +10,7 @@
 #include "Variables/AnimNextProgrammaticVariable.h"
 
 class URigVMGraph;
+class UAnimNextRigVMAssetEditorData;
 
 /**
  * Struct holding temporary compilation info for a single RigVM asset
@@ -19,6 +20,13 @@ class URigVMGraph;
  */
 struct FAnimNextRigVMAssetCompileContext
 {
+public:
+
+	FAnimNextRigVMAssetCompileContext(const UAnimNextRigVMAssetEditorData* InOwningAssetEditorData)
+		: OwningAssetEditorData(InOwningAssetEditorData)
+	{
+	}
+
 private:
 	friend class UAnimNextRigVMAssetEditorData;
 	friend struct FAnimNextGetFunctionHeaderCompileContext;
@@ -39,5 +47,8 @@ protected:
 
 	/** All graphs compiled by this RigVM Asset */
 	TArray<URigVMGraph*> AllGraphs;
+
+	/** RigVM Asset Editor Data this compile context is designed for. Used to ensure we don't cross contexts. */
+	const UAnimNextRigVMAssetEditorData* OwningAssetEditorData;
 };
 

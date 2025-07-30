@@ -21,3 +21,8 @@ TArray<URigVMGraph*>& FAnimNextGetGraphCompileContext::GetMutableProgrammaticGra
 {
 	return CompilerContext.ProgrammaticGraphs;
 }
+
+const UAnimNextRigVMAssetEditorData* FAnimNextGetGraphCompileContext::GetOwningAssetEditorData() const
+{
+	return CompilerContext.OwningAssetEditorData;
+}

@@ -154,7 +154,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimN
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
 	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
-	OutCompileContext.GetMutableFunctionHeaders().Add(AnimNextFunctionHeader);
+	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 }
 
 #endif // WITH_EDITOR

@@ -441,6 +441,19 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 				Controller->ClearNodeSelection(true, true);
 				Controller->SelectNode(ModelNode, true, true, true);
 			}
+
+			const TArray<FRigVMExternalVariable> ExternalVariables = ModelNode->GetExternalVariables(false);
+			if (!ExternalVariables.IsEmpty())
+			{
+				if (URigVMLibraryNode* LibraryNode = ModelNode->LoadReferencedNode())
+				{
+					for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+					{
+						Controller->SetRemappedVariable(ModelNode, ExternalVariable.Name, ExternalVariable.Name);
+					}
+				}
+			}
+
 			Controller->CloseUndoBracket();
 		}
 		else

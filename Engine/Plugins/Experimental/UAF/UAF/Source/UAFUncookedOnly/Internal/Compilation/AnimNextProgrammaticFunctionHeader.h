@@ -14,5 +14,7 @@ struct FAnimNextProgrammaticFunctionHeader
 {
 	/** RigVM Function Header we are wrapping */
 	FRigVMGraphFunctionHeader FunctionHeader;
+
+	bool operator==(const FAnimNextProgrammaticFunctionHeader& Other) const = default;
 };
 

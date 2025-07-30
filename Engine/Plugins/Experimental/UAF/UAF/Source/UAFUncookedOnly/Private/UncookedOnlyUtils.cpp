@@ -59,6 +59,8 @@ void FUtils::RecreateVM(UAnimNextRigVMAsset* InAsset)
 
 FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext)
 {
+	ensureMsgf(InEditorData == InCompileContext.GetOwningAssetEditorData(), TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
+
 	FMessageLog Log("AnimNextCompilerResults");
 	
 	struct FStructEntryInfo
@@ -262,7 +264,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	}
 
 	// Now rebuild combined the combined property bag we used for stable properties 
-	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(OutCompileContext);
+	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(InSettings, OutCompileContext);
 
 	// Rebuild external variables
 	if (InAsset->CombinedPropertyBag.GetNumPropertiesInBag() > 0)

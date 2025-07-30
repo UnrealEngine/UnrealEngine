@@ -21,3 +21,8 @@ TArray<FAnimNextProgrammaticVariable>& FAnimNextGetVariableCompileContext::GetMu
 {
 	return CompilerContext.ProgrammaticVariables;
 }
+
+const UAnimNextRigVMAssetEditorData* FAnimNextGetVariableCompileContext::GetOwningAssetEditorData() const
+{
+	return CompilerContext.OwningAssetEditorData;
+}

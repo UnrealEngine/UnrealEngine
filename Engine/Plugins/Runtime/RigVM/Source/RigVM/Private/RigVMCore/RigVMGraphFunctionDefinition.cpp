@@ -38,6 +38,11 @@ FRigVMExternalVariable FRigVMGraphFunctionArgument::GetExternalVariable() const
 	return Variable;
 }
 
+bool FRigVMGraphFunctionArgument::IsValid() const
+{
+	return !CPPType.IsNone() || IsCPPTypeObjectValid();
+}
+
 bool FRigVMGraphFunctionArgument::IsCPPTypeObjectValid() const
 {
 	if(!CPPTypeObject.IsValid())

@@ -399,6 +399,12 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// End Compilation overrides
 
+	// Return a function header compile context. Used when an external asset needs compile contexts for this asset.
+	UE_API FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const;
+
+	// Return a variable compile context. Used when an external asset needs compile contexts for this asset.
+	UE_API FAnimNextGetVariableCompileContext GetVariableCompileContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const;
+
 	// Customization point for derived types to transform new asset entries
 	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const {}
 
@@ -601,14 +607,20 @@ protected:
 	// Check whether this asset should be recompiled
 	UE_API bool IsDirtyForRecompilation() const;
 
+	// Called pre programmatic function header population to allow population of compile context in a const manner. May be used by external assets querying our VM.
+	UE_API virtual void BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const {}
+
+	// Called pre programmatic variable population to allow population of compile context in a const manner. May be used by external assets querying our VM.
+	UE_API virtual void BuildProgrammaticVariablesContext(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) const {}
+
 	// Called during compilation to generate internal variables used for natively-callable RigVM functions
-	void BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext);
+	UE_API void BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const;
 
 	// Called during compilation to generate wrapper events for natively-callable RigVM functions
-	void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
+	UE_API void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
 
 	// Generates a combined property bag consisting of all variables both internal and shared
-	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FAnimNextGetVariableCompileContext& InCompileContext) const;
+	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();
