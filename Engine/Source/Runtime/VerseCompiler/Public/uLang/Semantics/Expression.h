@@ -3687,6 +3687,17 @@ inline const char* AsStringLiteral(EAstNodeType Node)
         ULANG_UNREACHABLE();
 }
 
+// if Expr is a CallOp like X[A][B]...[Z] then return Expr as a CExprInvocation, otherwise return
+// nullptr
+UE_API const CExprInvocation* AsSubscriptCall(
+    const CExpressionBase* Expr /* can be null */,
+    const CSemanticProgram& Program);
+
+// if Expr is X[A][B]...[Z] then return X, otherwise return Expr
+UE_API const CExpressionBase* RemoveSubscripts(
+    const CExpressionBase* Expr /* can be null */,
+    const CSemanticProgram& Program);
+
 }  // namespace uLang
 
 #undef UE_API

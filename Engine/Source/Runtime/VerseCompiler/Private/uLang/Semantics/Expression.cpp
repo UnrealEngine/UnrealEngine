@@ -2012,4 +2012,44 @@ bool IsClassMemberAccess(const CExprIdentifierData* Expr)
     return Expr && (Expr->Context() || HasImplicitClassSelf(Expr));
 }
 
+const CExprInvocation* AsSubscriptCall(const CExpressionBase* Expr, const CSemanticProgram& Program)
+{
+    if (auto Invocation = AsNullable<CExprInvocation>(Expr))
+    {
+        if (auto Callee = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
+        {
+            if (Callee->_Function.GetName() == Program._IntrinsicSymbols._OpNameCall
+                && Callee->_Function._Signature.NumParams() == 2)
+            {
+                auto& ReferenceValueType =
+                    Callee->_Function._Signature.GetParamType(0)->GetNormalType().GetReferenceValueType()->GetNormalType();
+                if (ReferenceValueType.IsA<CArrayType>() || ReferenceValueType.IsA<CMapType>())
+                {
+                    return Invocation;
+                }
+            }
+        }
+    }
+
+    return nullptr;
+}
+
+const CExpressionBase* RemoveSubscripts(const CExpressionBase* Expr, const CSemanticProgram& Program)
+{
+    const CExpressionBase* It = Expr;
+    while (true)
+    {
+        const CExprInvocation* Call = AsSubscriptCall(It, Program);
+        if (!Call)
+        {
+            break;
+        }
+
+        auto Args = AsNullable<CExprMakeTuple>(Call->GetArgument());
+        ULANG_ASSERT(Args && !Args->IsEmpty());
+        It = Args->GetSubExprs()[0];
+    }
+    return It;
+}
+
 }  // namespace uLang

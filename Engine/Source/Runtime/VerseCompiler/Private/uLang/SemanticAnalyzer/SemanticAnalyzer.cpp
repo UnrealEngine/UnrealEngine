@@ -11509,7 +11509,14 @@ private:
                     {
                         TSRef<CExpressionBase> PointerToReference = Result;
 
-                        RequireEffects(*IdentifierData, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
+                        {
+                            SEffectSet RequiredEffects = EffectSets::Reads;
+                            if (IsLocalVar(*DataDefinition))
+                            {
+                                RequiredEffects &= ~EffectSets::Dictates;
+                            }
+                            RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+                        }
 
                         Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
 
@@ -18699,6 +18706,61 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------
+    bool IsLocalVar(const CDataDefinition& Def)
+    {
+        if (!Def.IsVar())
+        {
+            return false;
+        }
+
+        for (CScope* Scope = &Def._EnclosingScope; Scope; Scope = Scope->GetParentScope())
+        {
+            const CScope::EKind Kind = Scope->GetKind();
+            if (Kind == CScope::EKind::ControlScope)
+            {
+                continue;
+            }
+            else if (Kind == CScope::EKind::Function)
+            {
+                return true;
+            }
+
+            break;
+        }
+
+        return false;
+    }
+
+    bool IsLocalVarAssignmentLhs(const CExprAssignment& Assignment)
+    {
+        // nb: this function is currently too strict (eg. if we support first-class var references,
+        //     it will return `false` for locally-decidable references-to-locals, passed-in
+        //     references to locals from outer scopes, etc.), but its strictness can be relaxed over
+        //     time without breaking backcompat
+
+        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
+        if (!SetExpr)
+        {
+            return false;
+        }
+
+        const CExpressionBase* Operand = RemoveSubscripts(SetExpr->Operand(), *_Program);
+
+        auto PtrToRef = AsNullable<CExprPointerToReference>(Operand);
+        if (!PtrToRef)
+        {
+            return false;
+        }
+
+        auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
+        if (!IdentifierData)
+        {
+            return false;
+        }
+
+        return IsLocalVar(IdentifierData->_DataDefinition);
+    }
+
     bool IsPredictsVarLhs(const CExprAssignment& Assignment)
     {
         auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
@@ -19070,7 +19132,7 @@ private:
             }
 
             SEffectSet RequiredEffects = EffectSets::Transacts;
-            if (IsPredictsVarLhs(Assignment))
+            if (IsPredictsVarLhs(Assignment) || IsLocalVarAssignmentLhs(Assignment))
             {
                 RequiredEffects &= ~EffectSets::Dictates;
             }

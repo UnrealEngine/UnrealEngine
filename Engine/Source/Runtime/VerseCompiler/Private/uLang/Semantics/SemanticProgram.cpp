@@ -1131,6 +1131,7 @@ void CSemanticProgram::PopulateCoreAPI()
     SEffectSet ComputesEffectSet              = ConvertEffectClassesToEffectSet({ _computesClass },                              EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsEffectSet             = ConvertEffectClassesToEffectSet({ _transactsClass },                             EffectSets::FunctionDefault).GetValue();
     SEffectSet TransactsDecidesEffectSet      = ConvertEffectClassesToEffectSet({ _transactsClass, _decidesClass },              EffectSets::FunctionDefault).GetValue();
+    SEffectSet TransactsDecidesPredictsEffectSet      = ConvertEffectClassesToEffectSet({ _transactsClass, _decidesClass, _predictsClass },              EffectSets::FunctionDefault).GetValue();
 
     // `FunctionName`(`LhsName`:t, `RhsName`:comparable where t:subtype(comparable)):t
     auto ComparableOp = [this, LhsName, RhsName, ConvergesDecidesEffectSet, &VerseModuleBuiltInPart](CSymbol FunctionName)
@@ -1346,7 +1347,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(ElementType.Get(), ElementType.Get()),
-            TransactsDecidesEffectSet,
+            TransactsDecidesPredictsEffectSet,
             {ElementType.Get()},
             true);
         _ArrayRefCallOp->_NegativeType = &FunctionType;
@@ -1377,7 +1378,7 @@ void CSemanticProgram::PopulateCoreAPI()
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueType.Get(), ValueType.Get()),
-            TransactsDecidesEffectSet,
+            TransactsDecidesPredictsEffectSet,
             {KeyType.Get(), ValueType.Get()},
             true);
         _MapRefCallOp->_NegativeType = &FunctionType;
