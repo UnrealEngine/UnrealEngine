@@ -105,7 +105,7 @@ struct FSoundDashboardVisibleColumns
 	bool bRelativeRenderCost = false;
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
-	bool bActor = false;
+	bool bActorLabel = false;
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	bool bCategory = false;
@@ -121,6 +121,7 @@ struct FSoundDashboardVisibleColumns
 			}
 		}
 
+		ensureMsgf(false, TEXT("No VisibleColumns setting for ColumnId: %s"), *ColumnId.ToString());
 		return false;
 	}
 
