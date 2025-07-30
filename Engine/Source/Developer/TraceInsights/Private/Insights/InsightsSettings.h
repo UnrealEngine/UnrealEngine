@@ -160,6 +160,8 @@ private:
 
 		RegisterToggleOptions(Option_ShowAllCpuTracks, true);
 
+		RegisterToggleOptions(Option_ShowAllCpuSamplingTracks, true);
+
 		RegisterToggleOptions(Option_ShowCpuCoreTracks, true);
 		RegisterToggleOptions(Option_ShowContextSwitches, true);
 		RegisterToggleOptions(Option_ShowContextSwitchOverlays, true);
@@ -188,6 +190,9 @@ public:
 
 	/** Toggle all or no CPU Tracks in the Timing View. */
 	static constexpr const TCHAR* Option_ShowAllCpuTracks = TEXT("ShowAllCpuTracks");
+
+	/** Toggle all or no CPU Sampling Tracks in the Timing View. */
+	static constexpr const TCHAR* Option_ShowAllCpuSamplingTracks = TEXT("ShowAllCpuSamplingTracks");
 
 	/** Toggle all or no CPU Core Tracks in the Timing View. */
 	static constexpr const TCHAR* Option_ShowCpuCoreTracks = TEXT("ShowCpuCoreTracks");

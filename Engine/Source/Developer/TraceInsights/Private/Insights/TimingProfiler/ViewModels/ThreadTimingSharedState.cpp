@@ -75,6 +75,9 @@ public:
 
 	/** Toggles visibility for all CPU thread tracks at once. */
 	TSharedPtr<FUICommandInfo> ShowHideAllCpuTracks;
+
+	/** Toggles visibility for all CPU Sampling thread tracks at once. */
+	TSharedPtr<FUICommandInfo> ShowHideAllCpuSamplingTracks;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -153,6 +156,12 @@ void FThreadTimingViewCommands::RegisterCommands()
 		"Shows/hides all CPU tracks (and all CPU thread groups).",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord(EKeys::U));
+
+	UI_COMMAND(ShowHideAllCpuSamplingTracks,
+		"CPU Stack Sampling Tracks",
+		"Shows/hides all CPU Stack Sampling thread tracks.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -316,12 +325,14 @@ void FThreadTimingSharedState::ResetToDefaultValues()
 		ShowAllGpuTracks();
 		ShowAllVerseTracks();
 		ShowAllCpuTracks();
+		ShowAllCpuSamplingTracks();
 	}
 	else
 	{
 		HideAllGpuTracks();
 		HideAllVerseTracks();
 		HideAllCpuTracks();
+		HideAllCpuSamplingTracks();
 	}
 
 	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowGpuWorkOverlays, true);
@@ -331,6 +342,30 @@ void FThreadTimingSharedState::ResetToDefaultValues()
 	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowGpuFencesRelations, true);
 	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowGpuFencesExtendedLines, true);
 	SetGpuFencesTracksVisibility(true);
+}
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::AreCpuSamplingTracksAvailable() const
+{
+	return CpuStackSamplingTimelineCount > 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::AreVerseTracksAvailable() const
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		if (const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			return TimingProfilerProvider->HasVerseTiming();
+		}
+	}
+
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -354,6 +389,7 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 		TimingViewSettings = MakeShared<FTimingViewLocalSettings>();
 
 		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowAllCpuTracks, false);
+		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowAllCpuSamplingTracks, false);
 		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowAllGpuTracks, false);
 		TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowAllVerseTracks, false);
 	}
@@ -619,6 +655,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				[this, &InSession, &bTracksOrderChanged, &CpuStackSampleTrackOrder]
 				(const TraceServices::FStackSampleTimeline& Timeline, const TraceServices::FStackSampleThread& Thread)
 				{
+					const bool bIsAllCpuSamplingTracksEnabled = IsAllCpuSamplingTracksToggleOn();
 					TSharedPtr<FCpuStackSampleTimingTrack>* TrackPtrPtr = CpuStackSampleTracks.Find(Thread.SystemThreadId);
 					if (TrackPtrPtr == nullptr)
 					{
@@ -626,12 +663,14 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 						TSharedPtr<FCpuStackSampleTimingTrack> Track = MakeShared<FCpuStackSampleTimingTrack>(*this, TrackName, Thread.SystemThreadId);
 						Track->SetOrder(CpuStackSampleTrackOrder);
 						CpuStackSampleTracks.Add(Thread.SystemThreadId, Track);
-						Track->SetVisibilityFlag(true);
+						Track->SetVisibilityFlag(bIsAllCpuSamplingTracksEnabled);
 						InSession.AddScrollableTrack(Track);
 					}
 					else
 					{
 						TSharedPtr<FCpuStackSampleTimingTrack> Track = *TrackPtrPtr;
+						Track->SetVisibilityFlag(bIsAllCpuSamplingTracksEnabled);
+
 						if (Track->GetOrder() != CpuStackSampleTrackOrder)
 						{
 							Track->SetOrder(CpuStackSampleTrackOrder);
@@ -683,6 +722,12 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		return;
 	}
 
+	InOutMenuBuilder.BeginSection("CpuSamplingTracks", LOCTEXT("ContextMenu_Section_CpuSamplingTracks", "CPU Sampling Tracks"));
+	{
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks);
+	}
+	InOutMenuBuilder.EndSection();
+	
 	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
@@ -769,7 +814,7 @@ void FThreadTimingSharedState::BindCommands()
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllVerseTracks,
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllVerseTracks),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::AreVerseTracksAvailable),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllVerseTracksToggleOn));
 
 	CommandList->MapAction(
@@ -777,6 +822,12 @@ void FThreadTimingSharedState::BindCommands()
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllCpuTracks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllCpuTracksToggleOn));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().ShowHideAllCpuSamplingTracks,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllCpuSamplingTracks),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::AreCpuSamplingTracksAvailable),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllCpuSamplingTracksToggleOn));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -847,6 +898,25 @@ void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 	{
 		TimingView->HandleTrackVisibilityChanged();
 	}
+}
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::SetAllCpuSamplingTracksToggle(bool bOnOff)
+{
+	TimingViewSettings->SetToggleOption(FTimingViewSettings::Option_ShowAllCpuSamplingTracks, bOnOff);
+
+	for (const auto& KV : CpuStackSampleTracks)
+	{
+		FCpuStackSampleTimingTrack& Track = *KV.Value;
+		Track.SetVisibilityFlag(bOnOff);
+	}
+
+	if (TimingView)
+	{
+		TimingView->HandleTrackVisibilityChanged();
+	}
+
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
