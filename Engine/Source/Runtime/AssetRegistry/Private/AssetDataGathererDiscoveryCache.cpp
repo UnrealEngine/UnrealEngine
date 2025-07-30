@@ -220,6 +220,13 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 					// We cannot remove the DirData yet because we will need it to get the list of its child
 					// directories that exist in the tree, at the point when we rescan it
 					DirData->bCacheValid = false;
+					// For modified directories, also clear their JournalHandle; the directory might have been
+					// marked modified because its JournalHandle changed, so we need to recalculate it.
+					// For directories under the top-level directory we recalculate it automatically when we
+					// rescan their parent directory (which we do because parent directories of changed directories
+					// are also marked modified) but for top-level directories we never recalculate their JournalHandle
+					// unless it has been set to invalid.
+					DirData->JournalHandle = FileJournalFileHandleInvalid;
 				}
 			}
 		}

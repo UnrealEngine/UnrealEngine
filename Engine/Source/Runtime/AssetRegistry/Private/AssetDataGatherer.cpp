@@ -2186,7 +2186,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 			{
 				// If we fail to iterate this directory, fall back to the old way. Meaning we will fail to cache this but still pick up on the assets in the directories
 				if (FPlatformFileManager::Get().GetPlatformFile().FileJournalIterateDirectory(Data.DirLocalAbsPath.ToString(),
-					[this, &Data, &CacheDataToAdd, &ProcessIterData]
+					[&ProcessIterData]
 					(const TCHAR* IterFilename, const FFileJournalData& IterData)
 					{
 						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.bIsReadOnly, IterData.JournalHandle, IterData.bIsReparsePoint);
@@ -2204,7 +2204,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 						// If we failed once, run once more time but grab an error so we can send some telemetry on the issue
 						FString OutError;
 						if (!FPlatformFileManager::Get().GetPlatformFile().FileJournalIterateDirectory(Data.DirLocalAbsPath.ToString(),
-							[this, &Data, &CacheDataToAdd, &ProcessIterData]
+							[]
 							(const TCHAR* IterFilename, const FFileJournalData& IterData)
 							{
 								return true; // if it doesnt return true it acts as a failure for this function
@@ -2226,7 +2226,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 			if (!bIteratedDirectory)
 			{
 				IFileManager::Get().IterateDirectoryStat(Data.DirLocalAbsPath.ToString(),
-					[this, &Data, &ProcessIterData]
+					[&ProcessIterData]
 					(const TCHAR* IterFilename, const FFileStatData& IterData)
 					{
 						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.bIsReadOnly, FFileJournalFileHandle(), false /* bIsReparsePoint */);

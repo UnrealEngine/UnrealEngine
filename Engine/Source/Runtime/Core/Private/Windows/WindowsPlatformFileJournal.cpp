@@ -440,7 +440,6 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 
 	// Records are expected to be aligned to a 64-bit boundary. The USN taking the first 64-bits.
 	alignas(sizeof(uint64)) uint8 ReadBuffer[4096];
-	DWORD ReadBufferSize = UE_ARRAY_COUNT(ReadBuffer);
 
 	HANDLE JournalWindowsHandle = NULL;
 	TStringBuilder<16> NormalizedVolumeName;
@@ -602,10 +601,28 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 				return EFileJournalResult::UnhandledJournalVersion;
 			}
 
+			FFileJournalFileHandle TargetJournalHandle = ToFileHandle(Record->FileReferenceNumber);
+			FString* TargetPathName = KnownDirectories.Find(TargetJournalHandle);
+			if (TargetPathName)
+			{
+				// If the TargetPath is one of our tracked directories itself, mark it as modified
+				// because we might need to update its FileReferenceNumber.
+				OutModifiedDirectories.Add(*TargetPathName);
+
+				if (bShowFilenames)
+				{
+					FStringView Filename = GetFileName(Record);
+					UE_LOG(LogWindows, Display, TEXT("FileJournalReadModified: TargetDirectory %s"),
+						*TargetJournalHandle.ToString());
+				}
+			}
 			FFileJournalFileHandle ParentJournalHandle = ToFileHandle(Record->ParentFileReferenceNumber);
 			FString* ParentDirectoryName = KnownDirectories.Find(ParentJournalHandle);
 			if (ParentDirectoryName)
 			{
+				// If a file or directory that is a child under one of our tracked directories has changed,
+				// then mark the tracked directory as modified because we need to rescan it to refresh its
+				// list of existing child paths.
 				OutModifiedDirectories.Add(*ParentDirectoryName);
 
 				if (bShowFilenames)
