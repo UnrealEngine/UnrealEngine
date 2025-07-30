@@ -5363,8 +5363,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 				return false;
 			}
 
-			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
 			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(*Index);
+			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
 
 			RemoveUnusedDependencies();
 
