@@ -874,6 +874,40 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	}
 }
 
+TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel)
+{
+	TSoftClassPtr<UMetaHumanCollectionPipeline> OutPipelineClass;
+	
+	if (const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>())
+	{
+		switch (InPipelineType)
+		{
+			case EMetaHumanDefaultPipelineType::Cinematic:
+			case EMetaHumanDefaultPipelineType::Optimized:
+			{
+				if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQualityLevel))
+				{
+					OutPipelineClass = *FoundPipeline;
+				}
+				break;
+			}
+			case EMetaHumanDefaultPipelineType::UEFN:
+			{
+				if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQualityLevel))
+				{
+					OutPipelineClass = *FoundPipeline;
+				}
+				break;
+			}
+			
+			default:
+				break;
+		}
+	}
+
+	return OutPipelineClass;
+}
+
 void FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
 {
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");

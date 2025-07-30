@@ -621,7 +621,31 @@ public:
 	bool CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage);
 
 	/**
-	 * Obatin a copy of the face and body materials used by the character
+	 * @brief Checks if MetaHuman character is ready for assembly.
+	 *
+	 * If the character is not ready a message with the reason why 
+	 * can be printed in the logs using bInLogError.
+	 * 
+	 * @param InCharacter The character to verify
+	 * @param bInLogError Set to log an error message if the character can't be built
+	 * @return true if the character can be built and false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Assembly")
+	bool CanBuildMetaHuman(const UMetaHumanCharacter* InCharacter, bool bInLogError = false);
+
+	/**
+	 * @brief Assemble a MetaHuman Character.
+	 * 
+	 * Which type of assembly and configuration options can be set using InParams
+	 * 
+	 * @param InCharacter The character to be assembled. The character must be opened for edit or the build will fail
+	 * @param InParams Parameter that determine which type of build to make
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Assembly")
+	void BuildMetaHuman(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEditorBuildParameters& InParams);
+
+	/**
+	 * Obtain a copy of the face and body materials used by the character
 	 */
 	void GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial);
 

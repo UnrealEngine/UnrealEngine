@@ -703,7 +703,13 @@ namespace UE::MetaHuman
 		TSharedPtr<FZipArchiveWriter> ArchiveWriter = nullptr;
 		if (InExportParams.bExportZipFile)
 		{
-		// Check if the archive file path is set and valid
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (!PlatformFile.DirectoryExists(*InExportParams.OutputFolderPath))
+			{
+				PlatformFile.CreateDirectoryTree(*InExportParams.OutputFolderPath);
+			}
+
+			// Check if the archive file path is set and valid
 			FString ArchivePath = InExportParams.OutputFolderPath / (InExportParams.ArchiveName.IsEmpty() ? CharacterName : InExportParams.ArchiveName);
 			if (FPaths::FileExists(ArchivePath))
 			{
@@ -716,6 +722,7 @@ namespace UE::MetaHuman
 			{
 				ArchivePath = FPaths::SetExtension(ArchivePath, "zip");
 			}
+
 			IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
 			if (!ArchiveFile)
 			{

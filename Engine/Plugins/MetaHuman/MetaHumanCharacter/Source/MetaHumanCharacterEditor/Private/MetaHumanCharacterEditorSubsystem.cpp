@@ -29,6 +29,7 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "DCC/MetaHumanCharacterDCCExport.h"
 #include "Interfaces/IPluginManager.h"
 #include "HttpModule.h"
 #include "HttpManager.h"
@@ -1462,7 +1463,7 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 {
 	OutErrorMessage = FText::GetEmpty();
 
-	if (!CharacterDataMap.Contains(InCharacter))
+	if (!IsObjectAddedForEditing(InCharacter))
 	{
 		OutErrorMessage = LOCTEXT("BuildDisabled_CharacterNotLoaded", "Character data is not loaded.");
 		return false;
@@ -1480,7 +1481,7 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 		return false;
 	}
 
-	if (!InCharacter->HasFaceDNA())
+	if (GetRiggingState(InCharacter) != EMetaHumanCharacterRigState::Rigged)
 	{
 		OutErrorMessage = LOCTEXT("BuildDisabled_NoFaceDNA", "Character is not rigged.");
 		return false;
@@ -1495,6 +1496,81 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 	}
 
 	return true;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(const UMetaHumanCharacter* InCharacter, bool bInLogError)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CanBuildMetaHuman called with invalid character");
+		return false;
+	}
+
+	FText ErrorMessage;
+	if (!CanBuildMetaHuman(InCharacter, ErrorMessage))
+	{
+		if (bInLogError)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to build MetaHuman Character '{Character}: {Reason}", InCharacter->GetName(), ErrorMessage.ToString());
+		}
+		return false;
+	}
+
+	return true;
+}
+
+void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEditorBuildParameters& InParams)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "BuildDefaultMetaHuman called with invalid character");
+		return;
+	}
+
+	FText ErrorMessage;
+	if (!CanBuildMetaHuman(InCharacter, ErrorMessage))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "MetaHuman Character '{Character}' not ready for assembly: {Reason}", InCharacter->GetName(), ErrorMessage.ToString());
+		return;
+	}
+
+	if (InParams.PipelineType == EMetaHumanDefaultPipelineType::DCC)
+	{
+		FMetaHumanCharacterEditorDCCExportParameters DDCExportParams;
+		DDCExportParams.OutputFolderPath = InParams.AbsoluteBuildPath;
+		DDCExportParams.bBakeFaceMakeup = InParams.bBakeMakeup;
+		DDCExportParams.bExportZipFile = InParams.bExportZipFile;
+		DDCExportParams.ArchiveName = InParams.NameOverride;
+
+		FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(InCharacter, DDCExportParams);
+	}
+	else
+	{	
+		FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
+
+		if (DefaultBuildParams.PipelineOverride == nullptr)
+		{
+			TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass = FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(InParams.PipelineType, InParams.PipelineQuality);
+			if (!PipelineClass.IsNull())
+			{
+				DefaultBuildParams.PipelineOverride = NewObject<UMetaHumanCollectionPipeline>(InCharacter, PipelineClass.LoadSynchronous());
+			}
+			else
+			{
+				const FString PipelineTypeStr = StaticEnum<EMetaHumanDefaultPipelineType>()->GetAuthoredNameStringByValue((int64) InParams.PipelineType);
+				const FString QualityStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) InParams.PipelineQuality);
+				UE_LOGFMT(LogMetaHumanCharacterEditor,
+						  Error,
+						  "Failed to build MetaHuman Character '{Character}: Default pipeline not found for type '{Pipeline}' and quality '{Quality}'",
+						  InCharacter->GetName(),
+						  PipelineTypeStr,
+						  QualityStr);
+				return;
+			}
+		}
+
+		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial)

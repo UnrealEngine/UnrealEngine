@@ -13,29 +13,72 @@
 
 #include "MetaHumanCharacterBuild.generated.h"
 
+// Default pipelines for selection in the tool, should be in sync with the pipelines in UMetaHumanCharacterPaletteProjectSettings
+UENUM()
+enum class EMetaHumanDefaultPipelineType : uint8
+{
+	Cinematic UMETA(DisplayName = "UE Cine (Complete)"),
+	Optimized UMETA(DisplayName = "UE Optimized"),
+	UEFN UMETA(DisplayName = "UEFN Export"),
+	DCC UMETA(DisplayName = "DCC Export")
+};
+
 /**
  * Parameters to configure MetaHuman Character build.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 {
 	GENERATED_BODY()
 
 	/**
+	 * Which type of build of build to perform
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build")
+	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
+
+	/**
+	 * The quality of build to perform.
+	 * Only relevant when PipelineType is Optimized or UEFN
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build")
+	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::Cinematic;
+
+	/**
 	 * Absolute location where the built assets will end up in. If empty, build will unpack
 	 * assets in respect to the options set by the palette.
+	 * 
+	 * Only relevant when Pipeline type is Cinematic, Optimized or DCC
 	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	FString AbsoluteBuildPath;
 
 	/**
 	 * Optional string to be used instead of the character name for the final unpacking folder.
+	 * Only relevant when Pipeline type is Cinematic, Optimized or DCC with bExportZipFile set to true
 	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	FString NameOverride;
 
 	/**
 	 * Optional path to a directory where Common MH assets should be shared or copied if needed.
+	 * Only relevant when PipelineType is Cinematic or Optimized
 	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build|Default")
 	FString CommonFolderPath;
+
+	/**
+	 * Whether or not to bake makeup in the face textures when exporting to DCC
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build|DCC")
+	bool bBakeMakeup = true;
+
+	/**
+	 * When PipelineType is DCC, export a zip file instead of a folder.
+	 * Use NameOverride to change the name of the zip file. By default it will use the character name
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Build|DCC")
+	bool bExportZipFile = false;
 
 	/**
 	 * Specifies the pipeline override to use to build the character.
@@ -109,6 +152,17 @@ struct FMetaHumanCharacterEditorBuild
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
 		UObject* InOuter);
+
+	/**
+	 * @brief Gets the default pipeline class for the given pipeline type and quality.
+	 * 
+	 * Default pipeline classes are defined in UMetaHumanCharacterPaletteProjectSettings
+	 * 
+	 * @param InPipelineType the type of pipeline to search for
+	 * @param InQualityLevel the quality level for the given pipeline type to search for
+	 * @return UMetaHumanCollectionPipeline class or null if no class found
+	 */
+	static TSoftClassPtr<UMetaHumanCollectionPipeline> GetDefaultPipelineClass(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel);
 
 	/**
 	 * Helper to report errors to the message log of the MetaHuman editor module.

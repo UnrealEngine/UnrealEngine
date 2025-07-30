@@ -9,7 +9,6 @@
 #include "MetaHumanTypes.h"
 #include "Misc/Optional.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
-#include "DCC/MetaHumanCharacterDCCExport.h"
 
 #include "MetaHumanCharacterEditorPipelineTools.generated.h"
 
@@ -41,16 +40,6 @@ protected:
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
-};
-
-// Default pipelines for selection in the tool, should be in sync with the pipelines in UMetaHumanCharacterPaletteProjectSettings
-UENUM()
-enum class EMetaHumanDefaultPipelineType : uint8
-{
-	Cinematic UMETA(DisplayName = "UE Cine (Complete)"),
-	Optimized UMETA(DisplayName = "UE Optimized"),
-	UEFN UMETA(DisplayName = "UEFN Export"),
-	DCC UMETA(DisplayName = "DCC Export")
 };
 
 /**
@@ -114,14 +103,13 @@ public:
 
 	// Helpers to get an UObject pointer to the instance of the currently selected pipeline from the character data
 	[[nodiscard]] TObjectPtr<class UMetaHumanCollectionPipeline> GetSelectedPipeline() const;
-	[[nodiscard]] TObjectPtr<class UMetaHumanCharacterEditorPipeline> GetSelectedEditorPipeline() const;
+	[[nodiscard]] TObjectPtr<class UMetaHumanCollectionEditorPipeline> GetSelectedEditorPipeline() const;
 	
 	// Updates the character data with the selected pipeline
 	void UpdateSelectedPipeline();
 
 	// Generates the Build params to set in the tool for passing to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
-	[[nodiscard]] FMetaHumanCharacterEditorBuildParameters InitParametersForCollectionPipeline() const;
-	[[nodiscard]] FMetaHumanCharacterEditorDCCExportParameters InitParametersForDCCPipeline() const;
+	[[nodiscard]] FMetaHumanCharacterEditorBuildParameters InitBuildParameters() const;
 };
 
 /**
