@@ -44,6 +44,8 @@ public:
 
 	virtual void SetLandscapeEditorServices(ILandscapeEditorServices* InLandscapeEditorServices) override { LandscapeEditorServices = InLandscapeEditorServices; }
 	virtual ILandscapeEditorServices* GetLandscapeEditorServices() const override { return LandscapeEditorServices; }
+	virtual void SetCreateLandscapeComponentSceneProxyDelegate(const UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate& InDelegate) override { CreateLandscapeComponentSceneProxyDelegate = InDelegate; }
+	virtual const UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate& GetCreateLandscapeComponentSceneProxyDelegate() const override { return CreateLandscapeComponentSceneProxyDelegate; }
 
 private:
 	void OnPostEngineInit();
@@ -56,6 +58,7 @@ private:
 private:
 	TSharedPtr<FLandscapeSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension;
 	ILandscapeEditorServices* LandscapeEditorServices = nullptr;
+	UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate CreateLandscapeComponentSceneProxyDelegate;
 
 	/** Event binding handles */
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY

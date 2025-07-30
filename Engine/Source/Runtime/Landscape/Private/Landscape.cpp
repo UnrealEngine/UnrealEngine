@@ -31,6 +31,7 @@ Landscape.cpp: Terrain rendering
 #include "LandscapeMeshProxyComponent.h"
 #include "LandscapeNaniteComponent.h"
 #include "LandscapeRender.h"
+#include "LandscapeModule.h"
 #include "LandscapePrivate.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/TokenizedMessage.h"
@@ -104,6 +105,7 @@ Landscape.cpp: Terrain rendering
 #include "WorldPartition/Landscape/LandscapeActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "Engine/Texture2DArray.h"
+#include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
@@ -595,7 +597,7 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 				return true;
 			}
 			if (!B)
-		{
+			{
 				return false;
 			}
 			// Sort components based on their SectionBase (i.e. 2D index relative to the entire landscape) to ensure stable ID generation
@@ -2102,7 +2104,20 @@ void ULandscapeComponent::BeginDestroy()
 
 FPrimitiveSceneProxy* ULandscapeComponent::CreateSceneProxy()
 {
-	return new FLandscapeComponentSceneProxy(this);
+	FPrimitiveSceneProxy* LocalSceneProxy = nullptr;
+
+	ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
+	const UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate& CreateProxyDelegate = LandscapeModule.GetCreateLandscapeComponentSceneProxyDelegate();
+	if (CreateProxyDelegate.IsBound())
+	{
+		LocalSceneProxy = CreateProxyDelegate.Execute(this);
+	}
+	
+	if (LocalSceneProxy == nullptr)
+	{
+		LocalSceneProxy = new FLandscapeComponentSceneProxy(this);
+	}
+	return LocalSceneProxy;
 }
 
 bool ULandscapeComponent::IsShown(const FEngineShowFlags& ShowFlags) const
