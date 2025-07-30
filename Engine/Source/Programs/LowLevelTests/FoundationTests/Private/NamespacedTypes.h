@@ -37,6 +37,10 @@ struct FNamespacedStruct
 
     UPROPERTY()
     TArray<ENamespacedEnum> ArrayOfEnums;
+
+private:
+	UPROPERTY()
+	int64 SomePrivateProperty;
 };
 
 inline uint32 GetTypeHash(FNamespacedStruct Value)
@@ -94,6 +98,10 @@ public:
 
     UFUNCTION(BlueprintImplementableEvent, Category=Test)
     void BPImplementable(const FNamespacedStruct& StructParam, ENamespacedEnum EnumParam, UNamespacedObject* ObjectParam, TSubclassOf<UNamespacedObject> ClassParam);
+
+private:
+	UPROPERTY()
+	int64 SomePrivateProperty;
 };
 
 }
