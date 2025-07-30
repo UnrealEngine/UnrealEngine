@@ -3787,6 +3787,22 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 	}
 }
 
+void UMetaHumanCharacterEditorSubsystem::CommitBodyState(UMetaHumanCharacter* InCharacter)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitBodyState called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitBodyState called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	CommitBodyState(InCharacter, GetBodyState(InCharacter));
+}
 
 FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnBodyStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
@@ -4028,8 +4044,38 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 	return false;
 }
 
-void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
+TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanCharacterEditorSubsystem::GetBodyConstraints(const UMetaHumanCharacter* InCharacter) const
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetBodyConstraints called with invalid character");
+		return {};
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetBodyConstraints called with {Character} that is not not added for editing", InCharacter->GetName());
+		return {};
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->BodyState->GetBodyConstraints();
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyConstraints called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyConstraints called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	CharacterData->BodyState->EvaluateBodyConstraints(InBodyConstraints);
 

@@ -47,12 +47,24 @@ private:
 	TPimplPtr<FImpl> Impl;
 };
 
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterBodyConstraint
 {
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Constraint")
 	FName Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Constraint")
 	bool bIsActive = false;	
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Constraint")
 	float TargetMeasurement = 100.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Constraint")
 	float MinMeasurement = 50.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Constraint")
 	float MaxMeasurement = 50.0f;
 };
 

@@ -1300,6 +1300,14 @@ public:
 	*/
 	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode = EBodyMeshUpdateMode::Full);
 
+	/**
+	 * Commits the Body State of the given Character to be serialized. This needs to be done after after using the
+	 * sculpting or blending APIs to persist the changes
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	void CommitBodyState(UMetaHumanCharacter* InCharacter);
+
 	/** 
 	 * Returns a reference to a delegate that fires whenever the body editing state of the given character is modified.
 	 * 
@@ -1373,9 +1381,26 @@ public:
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/**
-	 * Set body constraints and evaluate the parametric body
+	 * @brief Gets the list of body constrains from the underlying parametric body model
+	 * 
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 * 
+	 * @param InCharacter the character to retrieve the body constraints for
+	 * @return the list of body constraints provided by the underlying parametric body model
 	 */
-	void SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints(const UMetaHumanCharacter* InCharacter) const;
+
+	/**
+	 * @brief Set body constraints and evaluate the parametric body
+	 * 
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 * 
+	 * @param InCharacter The character to update the constraints
+	 * @param InBodyContrains The list of body constraints to apply to the character
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	void SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
 	/**
 	* Reset the parametric body
