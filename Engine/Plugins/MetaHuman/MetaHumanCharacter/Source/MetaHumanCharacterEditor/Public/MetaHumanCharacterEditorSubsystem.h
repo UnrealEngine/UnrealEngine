@@ -358,25 +358,25 @@ struct FImportBodyFromDNAParams
 };
 
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FImportFromTemplateParams
 {
 	GENERATED_BODY()
 
 	// Set to true to use the eye meshes to fit when importing a SkelMesh; if false, they are not used
-	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	bool bUseEyeMeshes = true;
 
 	// Set to true to use the teeth mesh to fit when importing a SkelMesh; if false, it is not used
-	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	bool bUseTeethMesh = true;
 
 	// Set the alignment options to use when importing a SkelMesh or Static Mesh head asset
-	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
 
 	// Set to true to adapt the neck when importing a SkelMesh or Static Mesh asset; if false,
-	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	bool bAdaptNeck = true;
 
 };
@@ -958,6 +958,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sculpting")
 	void CommitFaceState(UMetaHumanCharacter* InCharacter);
 
+	/**
+	* Evaluate the face state for each of the supplied characters, and compare the vertices and vertex normals
+	* Requires the characters to have been added for edit using TryAddObjectToEdit
+	* Returns true if all corresponding vertices and vertex normals are within InTolerance of each other in terms of vector norm
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Testing")
+	bool CompareFaceState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const;
+
 	/** 
 	 * Returns a reference to a delegate that fires whenever the face editing state of the given character is modified.
 	 * 
@@ -1190,18 +1198,31 @@ public:
 	 * @param InCharacter The character to import the DNA to
 	 * @param InDNAFilePath Path to the DNA file to be imported
 	 * @param InImportParams Options for how to perform the import operation
-	 * @return code indicating success of failure
+	 * @return code indicating success or failure
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Conforming")
 	EImportErrorCode ImportFromFaceDna(UMetaHumanCharacter* InCharacter, const FString& InDNAFilePath, const FImportFromDNAParams& InImportParams);
 
+
 	/**
-	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 * @brief Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 *
 	 * In addition, the user can (optionally) in the case of a StaticMesh pass in up to three additional meshes for left eye, right eye and teeth, which if not
 	 * null will be used in the fitting. Note that for the StaticMesh, if the extra meshes are present, they will be used and the flags in the import options will be ignored. 
 	 * Eye and Teeth meshes must contain the correct number of vertices for a MetaHuman.
+	 *
+	 * @param InCharacter The character to import the template mesh(es) to
+	 * @param InTemplateMesh The head mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman head mesh
+	 * @param InTemplateLeftEyeMesh If not nullptr, must be a StaticMesh for the left eye which much match the topology of a MetaHuman left eye mesh
+	 * @param InTemplateRightEyeMesh If not nullptr, must be a StaticMesh for the right eye which much match the topology of a MetaHuman right eye mesh
+	 * @param InTemplateTeethMesh If not nullptr, must be a StaticMesh for the teeth which much match the topology of a MetaHuman teeth mesh
+	 * @param InImportParams the parameters used during the fitting process
+	 * @return code indicating success or failure
 	 */
-	EImportErrorCode ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams);
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode ImportFromTemplate(UMetaHumanCharacter* InCharacter, UObject* InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, 
+		const FImportFromTemplateParams& InImportParams);
+
 
 	/**
 	 * Initializes metahuman character using selected preset character.
