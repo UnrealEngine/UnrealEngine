@@ -6,8 +6,8 @@
 #include <arrayview/ArrayView.h>
 #include <carbon/common/Pimpl.h>
 #include <rig/rbfs/RBFSolver.h>
+#include <rig/DriverJointControls.h>
 
-#include <set>
 #include <vector>
 
 namespace dna
@@ -28,21 +28,6 @@ template <class T>
 class RBFLogic
 {
 public:
-
-struct EulerToRawMapping {
-    std::uint16_t jointIndex;
-
-    std::uint16_t eulerX;
-    std::uint16_t eulerY;
-    std::uint16_t eulerZ;
-
-    std::uint16_t rawX;
-    std::uint16_t rawY;
-    std::uint16_t rawZ;
-    std::uint16_t rawW;
-};
-
-public:
     using SolverPtr = pma::ScopedPtr<rbfs::RBFSolver>;
 
     RBFLogic();
@@ -54,18 +39,15 @@ public:
     RBFLogic(const RBFLogic&);
     RBFLogic& operator=(const RBFLogic&);
 
-    DiffData<T> EvaluateRawControlsFromEuler(const DiffData<T>& eulerControls) const;
-
     DiffData<T> EvaluatePoseControlsFromRawControls(const DiffData<T>& rawControls) const;
-
-    DiffData<T> EvaluatePoseControlsFromJoints(const DiffData<T>& jointDiff) const;
-
-
+    DiffData<T> EvaluatePoseControlsFromJoints(const DiffData<T>& joints, bool withJointScaling = false) const;
+    
     bool Init(const dna::Reader* reader);
     void Write(dna::Writer* writer);
 
     const SolverPtr& GetSolver(int solverIndex) const;
     const std::vector<SolverPtr>& RBFSolvers() const;
+    std::vector<std::uint16_t> SolverRawControlIndices(int solverIndex) const;
     const std::vector<float>& SolverRawTargetValues(int solverIndex) const;
     const std::vector<std::string>& SolverNames() const;
     const std::vector<std::uint16_t>& SolverPoseIndices(int solverIndex) const;
@@ -75,10 +57,8 @@ public:
     std::uint16_t PoseControlOffset() const;
     const std::vector<std::string>& PoseNames() const;
     const std::vector<std::string>& PoseControlNames() const;
-    const std::vector<std::string>& EulerControlNames() const;
-    const std::set<std::uint16_t>& RBFRawControls() const;
-    const std::vector<EulerToRawMapping>& EulerToRaw() const;
     bool SolverAutomaticRadius(int solverIndex) const;
+    const DriverJointControls& GetDriverJointControls() const;
 
     void SetSolver(int solverIndex, const std::string& solverName, const std::vector<std::uint16_t>& poseIndices, rbfs::RBFSolverRecipe recipe);
 

@@ -22,7 +22,7 @@ class TaskFutureUE;
 class TaskThreadPoolUE
 {
 public:
-    static std::shared_ptr<TaskThreadPoolUE> GlobalInstance(bool createIfNotAvailable, int numThreads = MaxNumThreads());
+    static std::shared_ptr<TaskThreadPoolUE> GlobalInstance(bool createIfNotAvailable, int numThreads = MaxNumThreads(), bool recreateFromScratch = false);
     static void ParallelFor(int number, std::function<void(int)>&& Body);
 
     TaskThreadPoolUE();

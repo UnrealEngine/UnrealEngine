@@ -194,22 +194,22 @@ real_t fbCalculateReprojectionError(const Eigen::MatrixX<real_t>& points,
                                     const std::vector<Eigen::Matrix4<real_t>>& transform,
                                     const std::vector<Eigen::VectorX<real_t>>& distCoeffs)
 {
-    const size_t numFrames = imagePoints[0].size();
+    const size_t numFrames = imagePoints.size();
     const size_t numCameras = cameraMatrix.size();
     real_t globalMse = 0;
     real_t frameMse = 0;
-    for (size_t i = 0; i < numCameras; i++)
+    for (size_t j = 0; j < numFrames; j++)
     {
-        for (size_t j = 0; j < numFrames; j++)
+        for (size_t i = 0; i < numCameras; i++)
         {
-            size_t numPoints = imagePoints[i][j].rows();
+            size_t numPoints = imagePoints[j][i].rows();
             std::cout << numPoints << std::endl;
             for (size_t k = 0; k < numPoints; k++)
             {
-                if (visibility[i][j][k] != 0)
+                if (visibility[j][i][k] != 0)
                 {
                     Eigen::Vector3<real_t> curr3d = points.row(k);
-                    Eigen::Vector2<real_t> curr2d = imagePoints[i][j].row(k);
+                    Eigen::Vector2<real_t> curr2d = imagePoints[j][i].row(k);
                     Eigen::MatrixX<real_t> reproj2d;
                     reproj2d = projectPointOnImagePlane(curr3d, cameraMatrix[i], distCoeffs[i], transform[i]);
                     real_t localMse = (curr2d(0) - reproj2d(0)) * (curr2d(0) - reproj2d(0)) + (curr2d(1) - reproj2d(1)) *
@@ -394,12 +394,12 @@ void reorganizeByVisibility(Eigen::MatrixX<real_t>& points, Eigen::MatrixX<real_
     imagePoints = newImgPoints;
 }
 
-Eigen::VectorX<real_t> VisibilityToWeights(const std::vector<bool>& vis)
+Eigen::VectorX<real_t> VisibilityToWeights(const std::vector<std::vector<bool>>& vis, size_t cameraNumber)
 {
     Eigen::VectorX<real_t> w = Eigen::VectorX<real_t>::Zero((vis.size()));
     for (size_t i = 0; i < vis.size(); ++i)
     {
-        if (vis[i])
+        if (vis[i][cameraNumber])
         {
             w[i] = 1.0;
         }
@@ -471,27 +471,29 @@ std::optional<real_t> featureBundleAdjustment(Eigen::MatrixX<real_t>& points,
 
             DiffDataMatrix<real_t, 3, -1> diffObjectPoints(3, static_cast<int>(points.rows()), pointsVariable.Evaluate(context));
 
-            for (size_t cameraNumber = 0; cameraNumber < cameraCount; cameraNumber++)
+            for (size_t frameNumber = 0; frameNumber < frameCount; frameNumber++)
             {
-                CameraVariable<real_t>& cameraVariable = cameraVariables[cameraNumber];
-                DiffDataCamera<real_t> diffCamera = cameraVariable.Evaluate(context);
-
-                for (size_t frameNumber = 0; frameNumber < frameCount; frameNumber++)
+                for (size_t cameraNumber = 0; cameraNumber < cameraCount; cameraNumber++)
                 {
-                    auto weights = VisibilityToWeights(visibility[cameraNumber][frameNumber]);
+                    CameraVariable<real_t>& cameraVariable = cameraVariables[cameraNumber];
+                    DiffDataCamera<real_t> diffCamera = cameraVariable.Evaluate(context);
+
+                    auto weights = VisibilityToWeights(visibility[frameNumber], cameraNumber);
                     auto currentImagePoints = Eigen::Map<const Eigen::Matrix<real_t, 2, -1, Eigen::RowMajor>>(
-                        (const real_t*)imagePoints[cameraNumber][frameNumber].data(),
+                        (const real_t*)imagePoints[frameNumber][cameraNumber].data(),
                         2,
-                        points.rows()).template cast<real_t>();
+                        points.rows())
+                                                  .template cast<real_t>();
 
                     DiffDataMatrix<real_t, 2, -1> diffProjection = diffCamera.Project(diffObjectPoints);
                     cost.Add(PointPointConstraintFunction<real_t, 2>::Evaluate(diffProjection,
-                                                                               currentImagePoints,
-                                                                               weights,
-                                                                               real_t(1)),
-                             real_t(1));
-                }
+                                 currentImagePoints,
+                                 weights,
+                                 real_t(1)),
+                        real_t(1));
+                } 
             }
+           
             return cost.CostToDiffData();
         };
 

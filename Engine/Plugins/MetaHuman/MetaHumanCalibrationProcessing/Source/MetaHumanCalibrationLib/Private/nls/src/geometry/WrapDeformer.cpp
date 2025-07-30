@@ -133,7 +133,7 @@ bool FromBinaryFile(FILE* pFile, WrapDeformerParams<T>& params)
         success &= io::FromBinaryFile(pFile, params.bExclusiveBind);
         int falloffType;
         success &= io::FromBinaryFile(pFile, falloffType);
-        params.falloffType = static_cast<WrapDeformerParams<T>::FalloffType>(falloffType);
+        params.falloffType = static_cast<typename WrapDeformerParams<T>::FalloffType>(falloffType);
         success &= io::FromBinaryFile(pFile, params.maxDistance);
         success &= io::FromBinaryFile(pFile, params.weightThreshold);
         success &= io::FromBinaryFile(pFile, params.bAutoWeightThreshold);
@@ -145,7 +145,7 @@ bool FromBinaryFile(FILE* pFile, WrapDeformerParams<T>& params)
         success &= io::FromBinaryFile(pFile, params.bExclusiveBind);
         int falloffType;
         success &= io::FromBinaryFile(pFile, falloffType);
-        params.falloffType = static_cast<WrapDeformerParams<T>::FalloffType>(falloffType);
+        params.falloffType = static_cast<typename WrapDeformerParams<T>::FalloffType>(falloffType);
         success &= io::FromBinaryFile(pFile, params.maxDistance);
         success &= io::FromBinaryFile(pFile, params.weightThreshold);
         success &= io::FromBinaryFile(pFile, params.bAutoWeightThreshold);

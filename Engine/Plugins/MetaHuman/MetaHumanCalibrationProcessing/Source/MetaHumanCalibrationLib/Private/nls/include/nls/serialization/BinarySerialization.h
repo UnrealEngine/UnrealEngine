@@ -11,6 +11,32 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::io)
 
+template <class T>
+bool ToBinaryFile(FILE* pFile, const Eigen::SparseMatrix<T>& mat) {
+    int rows = mat.rows();
+    int cols = mat.cols();
+    int nnz  = mat.nonZeros();
+
+    bool success = true;
+
+    success &= (fwrite(&rows, sizeof(int), 1, pFile) == 1);
+    success &= (fwrite(&cols, sizeof(int), 1, pFile) == 1);
+    success &= (fwrite(&nnz,  sizeof(int), 1, pFile) == 1);
+
+    for (int k = 0; k < mat.outerSize(); ++k) {
+        for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, k); it; ++it) {
+            int row = it.row();
+            int col = it.col();
+            T value = it.value();
+            success &= (fwrite(&row, sizeof(int), 1, pFile) == 1);
+            success &= (fwrite(&col, sizeof(int), 1, pFile) == 1);
+            success &= (fwrite(&value, sizeof(T), 1, pFile) == 1);
+        }
+    }
+
+    return success;
+}
+
 template <typename T>
 inline bool ToBinaryFile(FILE* pFile, const T& value, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0)
 {
@@ -114,6 +140,33 @@ bool FromBinaryFile(FILE* pFile, T& str, typename std::enable_if<std::is_same<T,
     if (!FromBinaryFile<uint32_t>(pFile, size)) return false;
     str.resize(size);
     return (fread(str.data(), 1, size, pFile) == (size_t)size);
+}
+
+template <class T>
+bool FromBinaryFile(FILE* pFile, Eigen::SparseMatrix<T>& mat) {
+    int rows, cols, nnz;
+
+    bool success = true;
+
+    success &= (fread(&rows, sizeof(int), 1, pFile) == 1);
+    success &= (fread(&cols, sizeof(int), 1, pFile) == 1);
+    success &= (fread(&nnz,  sizeof(int), 1, pFile) == 1);
+
+    std::vector<Eigen::Triplet<T>> triplets;
+    triplets.reserve(nnz);
+
+    for (int i = 0; i < nnz; ++i) {
+        int row, col;
+        T value;
+        success &= (fread(&row, sizeof(int), 1, pFile) == 1);
+        success &= (fread(&col, sizeof(int), 1, pFile) == 1);
+        success &= (fread(&value, sizeof(T), 1, pFile) == 1);
+        triplets.emplace_back(row, col, value);
+    }
+
+    mat.resize(rows, cols);
+    mat.setFromTriplets(triplets.begin(), triplets.end());
+    return success;
 }
 
 //! Deserializes a column-major matrix from binary format
