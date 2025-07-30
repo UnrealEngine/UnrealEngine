@@ -86,11 +86,34 @@ namespace Audio
 		}
 
 		// Determine buffer size to use. 
-		uint32 BufferFramesToRequest = FMath::Max<uint32>(InParams.NumFrames, DefaultDevicePeriod);
+		bool bRoundUpFramesToRequest = false;
+		uint32 BufferFramesToRequest = InParams.NumFrames;
+
+		if (BufferFramesToRequest < DefaultDevicePeriod)
+		{
+			if (DefaultDevicePeriod % BufferFramesToRequest == 0)
+			{
+				// For example, DefaultDevicePeriod = 480, BufferFramesToRequest = 240
+				// no need to round up, just use the default device period
+				BufferFramesToRequest = DefaultDevicePeriod;
+			}
+			else
+			{
+				// For example, DefaultDevicePeriod = 512, BufferFramesToRequest = 240
+				// non-integral buffer size requested, round up to ensure there are always enough frames buffered
+				bRoundUpFramesToRequest = true;
+			}
+		}
+		else if (BufferFramesToRequest > DefaultDevicePeriod && (BufferFramesToRequest % DefaultDevicePeriod != 0))
+		{
+			// For example, DefaultDevicePeriod = 480, BufferFramesToRequest = 1024
+			// non-integral buffer size requested, round up to ensure there are always enough frames buffered
+			bRoundUpFramesToRequest = true;
+		}
 		
 		// If the engine buffer size is not an integral multiple of the device period then we must
 		// account for buffer phasing by padding the requested buffer size.
-		if (BufferFramesToRequest % DefaultDevicePeriod != 0)
+		if (bRoundUpFramesToRequest)
 		{
 			// Round up to nearest multiple of the device period
 			uint32 Multiple = FMath::CeilToInt32(static_cast<float>(BufferFramesToRequest + DefaultDevicePeriod - 1) / DefaultDevicePeriod);

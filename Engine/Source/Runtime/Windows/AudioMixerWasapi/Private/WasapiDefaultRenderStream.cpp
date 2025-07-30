@@ -11,17 +11,8 @@ namespace Audio
 	{
 		if (FAudioMixerWasapiRenderStream::InitializeHardware(InParams))
 		{
-			NumPartialBuffersToWrite = 1;
-			const uint32 MinBufferSize = GetDefaultDevicePeriod();
-
-			if (MinBufferSize > InParams.NumFrames)
-			{
-				NumPartialBuffersToWrite = FMath::DivideAndRoundUp(MinBufferSize, InParams.NumFrames);
-			}
-
-			WriteNumFrames = NumPartialBuffersToWrite * InParams.NumFrames;
-			AudioBufferTotalBytes = WriteNumFrames * AudioFormat.GetFrameSizeInBytes();
-			PartialBufferNumBytes = InParams.NumFrames * AudioFormat.GetFrameSizeInBytes();
+			EngineBufferNumFrames = InParams.NumFrames;
+			EngineBufferNumBytes = EngineBufferNumFrames * AudioFormat.GetFrameSizeInBytes();
 
 			return true;
 		}
@@ -50,21 +41,28 @@ namespace Audio
 			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
 			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
 			// to determine how much space is available currently in the buffer.
-			const int32 NumFramesAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
+			const int32 OutputSpaceAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
 			
-			if (NumFramesAvailable >= WriteNumFrames)
+			if (OutputSpaceAvailable >= EngineBufferNumFrames)
 			{
 				check(RenderBufferView.IsEmpty());
 
+				// The number engine buffers that can fit in the space available in the output buffer
+				const int32 NumEngineBuffersNeeded = OutputSpaceAvailable / EngineBufferNumFrames;
+				// The total number of frames that will be placed in the output buffer
+				const int32 TotalFrames = NumEngineBuffersNeeded * EngineBufferNumFrames;
+				// The total number of bytes that will be placed in the output buffer
+				const int32 TotalBytes = TotalFrames * AudioFormat.GetFrameSizeInBytes();
+
 				uint8* BufferStartPtr = nullptr;
-				if (SUCCEEDED(RenderClient->GetBuffer(WriteNumFrames, &BufferStartPtr)))
+				if (SUCCEEDED(RenderClient->GetBuffer(TotalFrames, &BufferStartPtr)))
 				{
-					TArrayView<uint8> BufferStartView(BufferStartPtr, AudioBufferTotalBytes);
+					TArrayView<uint8> BufferStartView(BufferStartPtr, TotalBytes);
 					
-					for (int32 i = 0; i < NumPartialBuffersToWrite; ++i)
+					for (int32 i = 0; i < NumEngineBuffersNeeded; ++i)
 					{
-						const SIZE_T ByteOffset = i * PartialBufferNumBytes;
-						RenderBufferView = BufferStartView.Slice(ByteOffset, AudioBufferTotalBytes - ByteOffset);
+						const SIZE_T ByteOffset = i * EngineBufferNumBytes;
+						RenderBufferView = BufferStartView.Slice(ByteOffset, TotalBytes - ByteOffset);
 						
 						if (!ReadNextBufferDelegate.ExecuteIfBound())
 						{
@@ -72,7 +70,7 @@ namespace Audio
 						}
 					}
 
-					HRESULT Result = RenderClient->ReleaseBuffer(WriteNumFrames, 0 /* flags */);
+					HRESULT Result = RenderClient->ReleaseBuffer(TotalFrames, 0 /* flags */);
 					if (FAILED(Result))
 					{
 						++CallbackBufferErrors;

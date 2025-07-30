@@ -30,7 +30,6 @@ namespace Audio
 
 	private:
 
-		int32 WriteNumFrames = 0;
 		TArray<FAlignedFloatBuffer> InterleaveBuffers;
 		TArray<TCircularAudioBuffer<float>> DirectOutBuffers;
 

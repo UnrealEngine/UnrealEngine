@@ -26,8 +26,8 @@ namespace Audio
 			InterleaveBuffers.Reset();
 			InterleaveBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
 
-			const uint32 MinBufferSize = GetDefaultDevicePeriod();
-			WriteNumFrames = FMath::Max(MinBufferSize, InParams.NumFrames);
+			const uint32 MinBufferSize = NumFramesPerDeviceBuffer;
+			const uint32 WriteNumFrames = FMath::Max(MinBufferSize, InParams.NumFrames);
 
 			for (FAlignedFloatBuffer& Buffer : InterleaveBuffers)
 			{
@@ -64,8 +64,10 @@ namespace Audio
 	{
 		SCOPED_NAMED_EVENT(FWasapiAggregateRenderStream_DeviceRenderCallback, FColor::Blue);
 
+		const int32 NumDirectOutChannels = DirectOutBuffers.Num();
 		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
-		if (CurrStreamState == EAudioOutputStreamState::Running)
+		
+		if (CurrStreamState == EAudioOutputStreamState::Running && NumDirectOutChannels > 0)
 		{
 			uint32 NumFramesPadding = 0;
 			AudioClient->GetCurrentPadding(&NumFramesPadding);
@@ -74,9 +76,11 @@ namespace Audio
 			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
 			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
 			// to determine how much space is available currently in the buffer.
-			const int32 NumFramesAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
+			const int32 OutputSpaceAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
+			// The number of frames rendered by the engine currently in the circular buffer
+			const int32 EngineFramesAvailable = DirectOutBuffers[0].Num();
 			
-			if (NumFramesAvailable >= WriteNumFrames)
+			if (const int32 WriteNumFrames = FMath::Min(EngineFramesAvailable, OutputSpaceAvailable))
 			{
 				uint8* RenderBufferPtr = nullptr;
 
@@ -101,9 +105,14 @@ namespace Audio
 	void FWasapiAggregateRenderStream::InterleaveOutput(float* OutRenderBufferPtr, const uint32 InNumFrames)
 	{
 		const int32 NumChannels = InterleaveBuffers.Num();
+		if (NumChannels <= 0)
+		{
+			return;
+		}
+		
 		const int32 NumFrames = InterleaveBuffers[0].Num();
 
-		if (NumFrames == InNumFrames)
+		if (NumFrames >= static_cast<int32>(InNumFrames))
 		{
 			for (int32 Index = 0; Index < DirectOutBuffers.Num(); ++Index)
 			{
@@ -128,7 +137,7 @@ namespace Audio
 
 			const float** InterleaveBufferPtr = BufferPtrArray.GetData();
 
-			ArrayInterleave(InterleaveBufferPtr, OutRenderBufferPtr, NumFrames, NumChannels);
+			ArrayInterleave(InterleaveBufferPtr, OutRenderBufferPtr, InNumFrames, NumChannels);
 		}
 	}
 }
