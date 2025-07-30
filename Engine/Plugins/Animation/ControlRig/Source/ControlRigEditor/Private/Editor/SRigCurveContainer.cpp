@@ -374,7 +374,7 @@ void SRigCurveContainer::CreateNewNameEntry(const FText& CommittedText, ETextCom
 	FSlateApplication::Get().DismissAllMenus();
 	if (!CommittedText.IsEmpty() && CommitType == ETextCommit::OnEnter)
 	{
-		URigHierarchy* Hierarchy = GetHierarchy();
+		URigHierarchy* Hierarchy = GetDefaultHierarchy();
 		if (Hierarchy)
 		{
 			TGuardValue<bool> GuardReentry(bIsChangingRigHierarchy, true);
