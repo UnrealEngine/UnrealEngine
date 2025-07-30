@@ -12,6 +12,7 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "InputCoreModule.h"
+#include "Input/NavigationMetadata.h"
 #include "Layout/LayoutUtils.h"
 #include "Sound/ISlateSoundDevice.h"
 #include "Sound/NullSlateSoundDevice.h"
@@ -521,6 +522,61 @@ struct FEventRouter::Translate<FPointerEvent>
 		}
 	}
 };
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FScopedNavigationTransition
+{
+	FScopedNavigationTransition(EUINavigation NavigationType, TSharedPtr<FSlateUser> User)
+		: NavigationType(NavigationType)
+		, User(User)
+	{
+		OldFocusedWidget = GetFocusedWidget();
+	}
+
+	~FScopedNavigationTransition()
+	{
+		NewFocusedWidget = GetFocusedWidget();
+
+		ExecuteNavigationTransition(OldFocusedWidget, ENavigationTransitionDirection::Outgoing);
+		ExecuteNavigationTransition(NewFocusedWidget, ENavigationTransitionDirection::Incoming);
+	}
+
+	TWeakPtr<SWidget> GetFocusedWidget()
+	{
+		if (User.IsValid() && User->GetWeakFocusPath().IsValid())
+		{
+			return User->GetWeakFocusPath().GetLastWidget().Pin();
+		}
+		return nullptr;
+	}
+
+	void ExecuteNavigationTransition(TWeakPtr<SWidget> Widget, const ENavigationTransitionDirection& Direction)
+	{
+		// No transition occurred.
+		if (OldFocusedWidget == NewFocusedWidget)
+		{
+			return;
+		}
+		// Notify widget hierarchy of navigation event
+		while(Widget.IsValid())
+		{
+			TSharedPtr<SWidget> PinnedWidget = Widget.Pin();
+			if (TSharedPtr<FNavigationTransitionMetadata> Metadata = PinnedWidget->GetMetaData<FNavigationTransitionMetadata>())
+			{
+				const FNavigationTransition Transition(NavigationType, OldFocusedWidget, NewFocusedWidget, Direction);
+				Metadata->OnNavigationTransition.ExecuteIfBound(Transition);
+			}
+			Widget = PinnedWidget->GetParentWidget();
+		}
+	}
+
+	EUINavigation NavigationType;
+	TSharedPtr<FSlateUser> User;
+	TWeakPtr<SWidget> OldFocusedWidget; 
+	TWeakPtr<SWidget> NewFocusedWidget; 
+};
+
 
 DECLARE_CYCLE_STAT( TEXT("Message Tick Time"), STAT_SlateMessageTick, STATGROUP_Slate );
 DECLARE_CYCLE_STAT( TEXT("Slate App Input"), STAT_SlateApplicationInput, STATGROUP_Slate );
@@ -3559,6 +3615,8 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 			}
 			else if (TheReply.GetNavigationDestination().IsValid())
 			{
+				FScopedNavigationTransition ScopedNavigationTransition(TheReply.GetNavigationType(), SlateUser);
+
 				const bool bAlwaysHandleNavigationAttempt = false;
 				ExecuteNavigation(NavigationSource, TheReply.GetNavigationDestination(), UserIndex, bAlwaysHandleNavigationAttempt);
 			}
@@ -6221,7 +6279,7 @@ bool FSlateApplication::OnCursorSet()
 	return true;
 }
 
-void FSlateApplication::NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource)
+void FSlateApplication::NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource, EUINavigation NavigationType)
 {
 	if (NavigationDestination.IsValid())
 	{
@@ -6237,6 +6295,8 @@ void FSlateApplication::NavigateToWidget(const uint32 UserIndex, const TSharedPt
 
 		if (NavigationSourceWP.IsValid())
 		{
+			FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(UserIndex));
+
 			bool bAlwaysHandleNavigationAttempt = false;
 			ExecuteNavigation(NavigationSourceWP, NavigationDestination, UserIndex, bAlwaysHandleNavigationAttempt);
 		}
@@ -6388,6 +6448,8 @@ bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, c
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::BroadcastAttemptNavigation(NavigationEvent, NavigationReply, NavigationSource, DestinationWidget, NavigationMethod);
 #endif
+
+	FScopedNavigationTransition ScopedNavigationTransition(NavigationType, GetUser(NavigationEvent.GetUserIndex()));
 
 	return ExecuteNavigation(NavigationSource, DestinationWidget, NavigationEvent.GetUserIndex(), bAlwaysHandleNavigationAttempt);
 }

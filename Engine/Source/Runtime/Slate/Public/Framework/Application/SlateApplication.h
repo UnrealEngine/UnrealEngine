@@ -1813,8 +1813,9 @@ public:
 	 * @param InUserIndex The user that is doing the navigation
 	 * @param NavigationDestination The navigation destination widget
 	 * @param NavigationSource The source type of the navigation
+	 * @param NavigationType The type of the navigation transition.
 	 */
-	SLATE_API void NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource = ENavigationSource::FocusedWidget);
+	SLATE_API void NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource = ENavigationSource::FocusedWidget, EUINavigation NavigationType = EUINavigation::Invalid);
 
 	/**
 	 * Attempts to navigate directly to the widget currently under the given user's cursor

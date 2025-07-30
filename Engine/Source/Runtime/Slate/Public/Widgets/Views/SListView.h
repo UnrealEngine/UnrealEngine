@@ -511,6 +511,8 @@ public:
 
 	virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent) override
 	{
+		NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
+
 		if (this->HasValidItemsSource() && this->bHandleDirectionalNavigation && (this->bHandleGamepadEvents || InNavigationEvent.GetNavigationGenesis() != ENavigationGenesis::Controller))
 		{
 			const TArrayView<const ItemType> ItemsSourceRef = this->GetItems();
@@ -2309,7 +2311,8 @@ protected:
 				if (bNavigateOnScrollIntoView)
 				{
 					SelectorItem = NonNullItemToNotifyWhenInView;
-					NavigateToWidget(UserRequestingScrollIntoView, Widget->AsWidget());
+					NavigateToWidget(UserRequestingScrollIntoView, Widget->AsWidget(), ENavigationSource::FocusedWidget, NavigationTypeOnScrollIntoView);
+					NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
 				}
 			
 				OnItemScrolledIntoView.ExecuteIfBound(NonNullItemToNotifyWhenInView, Widget);
@@ -2610,6 +2613,18 @@ protected:
 		}
 	}
 
+	/**
+	* Special handling for navigation events
+	*/
+	virtual void NavigationSelect(const ItemType& InItemToSelect, const FNavigationEvent& InNavigationEvent)
+	{
+		NavigationSelect(InItemToSelect, StaticCast<FInputEvent>(InNavigationEvent));
+
+		// If the navigation requested a scroll into view, then set navigation type
+		NavigationTypeOnScrollIntoView = bNavigateOnScrollIntoView ? InNavigationEvent.GetNavigationType() : EUINavigation::Invalid;
+	}
+
+
 protected:
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
@@ -2713,6 +2728,9 @@ protected:
 
 	/** If true, the item currently slated to be scrolled into view will also be navigated to after being scrolled in */
 	bool bNavigateOnScrollIntoView = false;
+
+	/** Cached navigation direction to forward to navigate widget call */
+	EUINavigation NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
 
 	/** Style resource for the list */
 	const FTableViewStyle* Style;

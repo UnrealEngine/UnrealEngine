@@ -16,6 +16,9 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor) override;
 
 private:
+
+	void CustomizeComponentPropertyTypes(TSharedPtr<IDetailsView> InDetailView);
+
 	/** The selected widget in the details panel. */
 	TWeakObjectPtr<class UWidget> Widget;
 	TWeakPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor;

@@ -1255,9 +1255,9 @@ float STableViewBase::GetFirstLineScrollOffset() const
 	return FirstLineScrollOffset - (int64)FirstLineScrollOffset;
 }
 
-void STableViewBase::NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource) const
+void STableViewBase::NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource, EUINavigation NavigationType) const
 {
-	FSlateApplication::Get().NavigateToWidget(UserIndex, NavigationDestination, NavigationSource);
+	FSlateApplication::Get().NavigateToWidget(UserIndex, NavigationDestination, NavigationSource, NavigationType);
 }
 
 int32 STableViewBase::FindChildUnderPosition(FArrangedChildren& ArrangedChildren, const FVector2D& ArrangedSpacePosition) const

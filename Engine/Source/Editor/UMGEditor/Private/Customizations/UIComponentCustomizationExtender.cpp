@@ -7,6 +7,7 @@
 #include "DetailWidgetRow.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
+#include "Extensions/UIComponents/NavigationUIComponentCustomization.h"
 #include "IDetailsView.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
@@ -39,6 +40,8 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 	// We use the UserWidgetExtension on the preview and it will be migrated to the WBP extension in MigrateFromChain
 	if (const UUIComponentUserWidgetExtension* Extension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>())
 	{
+		CustomizeComponentPropertyTypes(InDetailLayout.GetDetailsViewSharedPtr());
+
 		TArray<UUIComponent*> ComponentsOnWidget = Extension->GetComponentsFor(Widget.Get());
 		for (int32 Index = ComponentsOnWidget.Num() - 1; Index >= 0; Index--)
 		{
@@ -88,7 +91,7 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 					[
 						RemoveButton
 					];				
-				ComponentCategory.HeaderContent(ComponentHeaderContent, true);				
+				ComponentCategory.HeaderContent(ComponentHeaderContent, true);
 			}
 		}
 	}
@@ -110,4 +113,15 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 		}
 	}
 }
+
+void FUIComponentCustomizationExtender::CustomizeComponentPropertyTypes(TSharedPtr<IDetailsView> InDetailsView)
+{
+	if (!InDetailsView.IsValid())
+	{
+		return;
+	}
+
+	InDetailsView->RegisterInstancedCustomPropertyTypeLayout(TEXT("NavigationUIComponent"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNavigationUIComponentCustomization::MakeInstance, WidgetBlueprintEditor, Widget->GetFName()));
+}
+
 #undef LOCTEXT_NAMESPACE
