@@ -94,22 +94,29 @@ namespace PCGRuntimeGenChangeDetection
 		StateCache.FindOrAdd(InInputs).UpdateFromInputs(InInputs);
 	}
 
-	void FDetector::FlushCachedState(const UPCGComponent* InOriginalComponent)
+	void FDetector::FlushCachedState(const UPCGComponent* InOptionalOriginalComponent)
 	{
-		TArray<FDetectionInputs, TInlineAllocator<32>> KeysToRemove;
-
-		for (const TPair<FDetectionInputs, FCachedState>& Entry : StateCache)
+		if (InOptionalOriginalComponent)
 		{
-			const UPCGComponent* Component = Entry.Key.GetOriginalComponent();
-			if (!Component || Component == InOriginalComponent)
+			TArray<FDetectionInputs, TInlineAllocator<32>> KeysToRemove;
+
+			for (const TPair<FDetectionInputs, FCachedState>& Entry : StateCache)
 			{
-				KeysToRemove.Add(Entry.Key);
+				const UPCGComponent* Component = Entry.Key.GetOriginalComponent();
+				if (!Component || Component == InOptionalOriginalComponent)
+				{
+					KeysToRemove.Add(Entry.Key);
+				}
+			}
+
+			for (const FDetectionInputs& Key : KeysToRemove)
+			{
+				StateCache.Remove(Key);
 			}
 		}
-
-		for (const FDetectionInputs& Key : KeysToRemove)
+		else
 		{
-			StateCache.Remove(Key);
+			StateCache.Empty();
 		}
 	}
 }

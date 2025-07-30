@@ -49,8 +49,8 @@ namespace PCGRuntimeGenChangeDetection
 		/** Called after all cells have been scanned to update the cached state. */
 		void OnCellsScanned(const FDetectionInputs& InInputs);
 
-		/** Flush any recorded state, resulting in a rescan of the component on next tick. */
-		void FlushCachedState(const UPCGComponent* InOriginalComponent);
+		/** Flush any recorded state, resulting in a rescan of the component on next tick. If nullptr provided all components will rescan. */
+		void FlushCachedState(const UPCGComponent* InOptionalOriginalComponent = nullptr);
 
 	private:
 		TMap<FDetectionInputs, FCachedState> StateCache;

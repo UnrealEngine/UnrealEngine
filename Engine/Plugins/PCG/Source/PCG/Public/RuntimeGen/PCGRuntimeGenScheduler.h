@@ -229,6 +229,10 @@ private:
 	bool bPoolingWasEnabledLastFrame = true;
 	uint32 BasePoolSizeLastFrame = 0;
 
+#if WITH_EDITOR
+	bool bTreatEditorViewportAsGenSourcePreviousFrame = false;
+#endif
+
 	/** Requests to flush all actors are deferred so they can be handled at a known time during tick. */
 	bool bActorFlushRequested = false;
 

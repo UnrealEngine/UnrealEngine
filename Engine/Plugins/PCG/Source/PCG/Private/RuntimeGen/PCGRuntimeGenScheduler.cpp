@@ -1332,6 +1332,18 @@ void FPCGRuntimeGenScheduler::TickCVars(const APCGWorldActor* InPCGWorldActor)
 			ResetPartitionActorPoolToSize(BasePoolSize);
 		}
 	}
+
+#if WITH_EDITOR
+	const bool bTreatEditorViewportAsGenSource = InPCGWorldActor->bTreatEditorViewportAsGenerationSource;
+	
+	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && World && World->IsEditorWorld())
+	{
+		UE_LOG(LogPCG, Verbose, TEXT("Flushed change detection status after bTreatEditorViewportAsGenerationSource value change."));
+		ChangeDetector.FlushCachedState();
+	}
+
+	bTreatEditorViewportAsGenSourcePreviousFrame = bTreatEditorViewportAsGenSource;
+#endif // WITH_EDITOR
 }
 
 void FPCGRuntimeGenScheduler::OnOriginalComponentRegistered(UPCGComponent* InOriginalComponent)
