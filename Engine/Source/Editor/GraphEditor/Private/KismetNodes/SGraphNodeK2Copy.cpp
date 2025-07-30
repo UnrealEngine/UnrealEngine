@@ -226,7 +226,7 @@ void SGraphNodeK2Copy::UpdateGraphNode()
 	SetupErrorReporting();
 
 	GetOrAddSlot(ENodeZone::Center)
-		.HAlign(HAlign_Center)
+		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SVerticalBox)

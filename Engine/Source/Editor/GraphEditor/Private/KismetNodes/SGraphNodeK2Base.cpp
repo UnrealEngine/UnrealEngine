@@ -257,7 +257,7 @@ void SGraphNodeK2Base::UpdateCompactNode()
 		];
 
 	this->GetOrAddSlot( ENodeZone::Center )
-	.HAlign(HAlign_Center)
+	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)
 	[
 		InnerVerticalBox
