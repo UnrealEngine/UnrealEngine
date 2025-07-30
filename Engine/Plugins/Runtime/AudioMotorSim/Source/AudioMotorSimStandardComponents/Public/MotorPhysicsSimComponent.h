@@ -14,7 +14,7 @@ class UMotorPhysicsSimComponent : public UAudioMotorSimComponent
 	GENERATED_BODY()
 
 public:
-	//The weight of the vehicle, used to calculate the ground friction and generated RPM
+	//The weight of the vehicle, used to calculate the generated RPM. Heavier weight means a slower rpm increase due to weight resistance and ground friction
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Force", meta=(ClampMin = "0.0"))
 	float Weight = 900.f;
 

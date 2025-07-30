@@ -29,12 +29,12 @@ void UMotorPhysicsSimComponent::Update(FAudioMotorSimInputContext& Input, FAudio
 	
 	const float BrakingForce = Input.Brake * BrakingHorsePower;
 	const float WindResistance = WindResistancePerVelocity * FMath::Square(RuntimeInfo.VirtualSpeedKmh);	
-	const float FrictionResistance = Weight * GroundFriction * Input.SurfaceFrictionModifier;
+	const float GroundFrictionResistance = Weight * GroundFriction * Input.SurfaceFrictionModifier;
 	const float EngineResistance = EngineTorque * FMath::Max(Input.MotorFrictionModifier - Throttle, 0.0f) * EngineFriction * ClutchDecelModifier;
 	
-	const float NetForce = CurrentEngineTorque - BrakingForce - WindResistance - FrictionResistance - EngineResistance;
+	const float NetForce = CurrentEngineTorque - BrakingForce - WindResistance - GroundFrictionResistance - EngineResistance;
 
-	UE_LOG(LogAudioMotorSim, Verbose, TEXT("[UMotorPhysicsSimComponent] NetForce: %f (CurrentEngineTorque: %f - BrakingForce: %f - WindResistance %f - FrictionResistance %f - EngineResistance %f"), NetForce, CurrentEngineTorque, BrakingForce, WindResistance, FrictionResistance, EngineResistance)
+	UE_LOG(LogAudioMotorSim, Verbose, TEXT("[UMotorPhysicsSimComponent] NetForce: %f (CurrentEngineTorque: %f - BrakingForce: %f - WindResistance %f - GroundFrictionResistance %f - EngineResistance %f"), NetForce, CurrentEngineTorque, BrakingForce, WindResistance, GroundFrictionResistance, EngineResistance)
 
 	// Convert Rpm to velocity to apply forces
 	float VirtualSpeedKmh =  CalcVelocity(GearRatio, RuntimeInfo.Rpm);
@@ -85,7 +85,7 @@ void UMotorPhysicsSimComponent::Update(FAudioMotorSimInputContext& Input, FAudio
 			DebugData->ParameterValues.Add("CurrentEngineTorque", CurrentEngineTorque);
 			DebugData->ParameterValues.Add("BrakingForce", BrakingForce);
 			DebugData->ParameterValues.Add("WindResistance", WindResistance);
-			DebugData->ParameterValues.Add("FrictionResistance", FrictionResistance);
+			DebugData->ParameterValues.Add("GroundFrictionResistance", GroundFrictionResistance);
 			DebugData->ParameterValues.Add("EngineResistance", EngineResistance);
 			DebugData->ParameterValues.Add("NetForce", NetForce);
 			DebugData->ParameterValues.Add("VirtualSpeedKmh", VirtualSpeedKmh);
