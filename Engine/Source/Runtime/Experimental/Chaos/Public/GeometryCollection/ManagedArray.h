@@ -15,7 +15,6 @@
 #include "Templates/TypeHash.h"
 
 struct FManagedArrayCollection;
-DEFINE_LOG_CATEGORY_STATIC(UManagedArrayLogging, NoLogging, All);
 
 template <typename T>
 void TryBulkSerializeManagedArray(Chaos::FChaosArchive& Ar, TArray<T>& Array)
@@ -1151,7 +1150,7 @@ public:
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<int32>[%p]::Reindex()"),this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<int32>[%p]::Reindex()"),this);
 
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
@@ -1283,7 +1282,7 @@ public:
 	
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<TArray<int32>>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<TArray<int32>>[%p]::Reindex()"), this);
 		
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 
@@ -1352,7 +1351,7 @@ public:
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1429,7 +1428,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1506,7 +1505,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1580,7 +1579,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1657,7 +1656,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1722,7 +1721,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(UManagedArrayLogging, Log, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
 		const int32 ArraySize = Num();
 		const int32 MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; ++Index)
