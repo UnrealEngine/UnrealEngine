@@ -12,6 +12,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "Misc/RuntimeErrors.h"
+#include "Spatial/MeshAABBTree3.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanGroom)
 
@@ -40,7 +41,74 @@ bool VerifyMeshUVs(const UStaticMesh* Mesh)
 	return false;
 }
 
-void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
+void VerifyGroomToMeshAlignment(TNotNull<const UGroomAsset*> GroomAsset, TNotNull<const USkeletalMesh*> GroomMesh, const int GroupIndex, FFormatNamedArguments& Args, TNotNull<UMetaHumanAssetReport*> Report)
+{
+	// Get the strands data for the groom
+	FHairStrandsDatas StrandsData;
+	FHairStrandsDatas UnusedGuidesData;
+	GroomAsset->GetHairStrandsDatas(GroupIndex, StrandsData, UnusedGuidesData);
+
+	// Extract the geometry data from the skeletal mesh
+	constexpr uint32 LodIndexZero = 0;
+	const FMeshDescription* MeshDescription = GroomMesh->GetMeshDescription(LodIndexZero);
+	check(MeshDescription);
+
+	// Build an AABB tree with the data we need
+	TMap<uint32, uint32> IndexRemap;
+	Geometry::FDynamicMesh3 MeshData;
+	for (const FVertexID VertexIndex : MeshDescription->Vertices().GetElementIDs())
+	{
+		const uint32 NewIndex = MeshData.AppendVertex(FVector3d(MeshDescription->GetVertexPosition(VertexIndex)));
+		IndexRemap.Add(VertexIndex, NewIndex);
+	}
+	for (const FTriangleID TriangleIndex : MeshDescription->Triangles().GetElementIDs())
+	{
+		// Add to dynamic Mesh
+		const TArrayView<const FVertexID> Triangle = MeshDescription->GetTriangleVertices(TriangleIndex);
+		MeshData.AppendTriangle(IndexRemap[Triangle[0]], IndexRemap[Triangle[1]], IndexRemap[Triangle[2]]);
+	}
+
+	Geometry::TMeshAABBTree3<Geometry::FDynamicMesh3> Tree(&MeshData);
+	Tree.Build();
+
+	bool bBadVerts = false;
+	for (uint32 CurveIndex = 0; CurveIndex < StrandsData.StrandsCurves.Num(); CurveIndex++)
+	{
+		// Iterate strands getting root position
+		const uint32 RootIndex = StrandsData.StrandsCurves.CurvesOffset[CurveIndex];
+		check(RootIndex < static_cast<uint32>(StrandsData.StrandsPoints.PointsPosition.Num()));
+		const FVector3d RootPos = FVector3d(StrandsData.StrandsPoints.PointsPosition[RootIndex]);
+
+		// compare against the closest triangle for spatial distance
+		double SquareDistance{0};
+		uint32 ClosestTriangleIndex = Tree.FindNearestTriangle(RootPos, SquareDistance);
+		if (ClosestTriangleIndex == IndexConstants::InvalidID)
+		{
+			bBadVerts = true;
+		}
+		else
+		{
+			bBadVerts = bBadVerts || SquareDistance > 0.16; // 4mm ^ 2
+		}
+
+		if (bBadVerts)
+		{
+			// We've found everything that could be wrong - no point checking further
+			break;
+		}
+	}
+
+	if (bBadVerts)
+	{
+		// 3008
+		Report->AddWarning({
+			FText::Format(LOCTEXT("StrandRootsNotCloseToSourceMesh", "Group {GroupIndex} on Groom Asset {AssetName} has strand roots that do not lie on the surface of the source mesh"), Args),
+			GroomAsset
+		});
+	}
+}
+
+USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	USkeletalMesh* SourceGroomingMesh = GroomBindingAsset->GetSourceSkeletalMesh();
 
@@ -65,7 +133,7 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 	// Want to test for both source and target, but if we don't have a source we can't continue verification...
 	if (!SourceGroomingMesh)
 	{
-		return;
+		return nullptr;
 	}
 
 	Args.Add(TEXT("SourceSkelMesh"), FText::FromString(SourceGroomingMesh->GetName()));
@@ -99,7 +167,7 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 		});
 	}
 
-	OutMeshBounds = SourceMeshBounds.GetBox();
+	return SourceGroomingMesh;
 }
 
 void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
@@ -123,12 +191,13 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 	}
 }
 
-void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, const FBox& GroomMeshBounds)
+void VerifyGroupsStrandsInfoValid(TNotNull<const UGroomAsset*> GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, TNotNull<UMetaHumanAssetReport*> Report, TNotNull<const USkeletalMesh*> GroomMesh)
 {
 	Args.Add(TEXT("GroupIndex"), GroupInfo.GroupIndex);
 
 	// 3008 Follicle verts not aligned with grooming mesh data
 	const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
+	const FBox& GroomMeshBounds = GroomMesh->GetBounds().GetBox();
 	if (GroomMeshBounds.IsValid && !GroomMeshBounds.Intersect(StrandsBounds))
 	{
 		Report->AddError({
@@ -137,6 +206,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 		});
 	}
 
+	VerifyGroomToMeshAlignment(GroomAsset, GroomMesh, GroupInfo.GroupIndex, Args, Report);
 
 	// 3009 Number of vertices per curve exceeding 255
 	const FHairGroupPlatformData& PlatformData = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex];
@@ -211,7 +281,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 }
 
 
-void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments& Args, UMetaHumanAssetReport* Report)
+void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	Args.Add(TEXT("LodIndex"), MeshesDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), MeshesDescription.GroupIndex);
@@ -264,7 +334,7 @@ void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanA
 		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
 		{
 			bWardrobeItemFound = true;
-			UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
+			FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
 		}
 	}
 
@@ -330,8 +400,11 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	}
 
 	// Check that Grooming mesh is present and correct
-	FBox GroomMeshBounds;
-	VerifyGroomingMesh(GroomBindingAsset, Args, Report, GroomMeshBounds);
+	USkeletalMesh* GroomMesh = VerifyGroomingMesh(GroomBindingAsset, Args, Report);
+	if (!GroomMesh)
+	{
+		return;
+	}
 
 	//Check that any WardrobeItems present are correct
 	VerifyWardrobeItem(GroomBindingAsset, Report);
@@ -344,7 +417,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
 	{
 		// Check per-group strands info
-		VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMeshBounds);
+		VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMesh);
 		TotalGuideCount += GroupInfo.NumGuides;
 	}
 	for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())

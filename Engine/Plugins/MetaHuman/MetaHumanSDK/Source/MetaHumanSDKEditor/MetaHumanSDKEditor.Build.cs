@@ -48,6 +48,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"DerivedDataCache",
 				"EditorScriptingUtilities",
 				"FileUtilities",
+				"GeometryCore",
 				"HTTP",
 				"HairStrandsCore",
 				"InputCore",
