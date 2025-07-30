@@ -1207,7 +1207,9 @@ public:
 #endif	  // PLATFORM_WINDOWS
 
 #else
-		FString TargetDllFolder = FPlatformProcess::BaseDir();
+		FString TargetDllFolder = FPlatformProcess::ExecutablePath();
+		FPaths::NormalizeFilename(TargetDllFolder);
+		TargetDllFolder = FPaths::GetPath(TargetDllFolder);
 #endif	  // USE_LIBRARIES_FROM_PLUGIN_FOLDER
 
 		// Path to the MaterialX standard data libraries.
