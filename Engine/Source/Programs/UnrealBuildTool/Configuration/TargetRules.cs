@@ -895,6 +895,7 @@ namespace UnrealBuildTool
 		/// Subfolder to place executables in, relative to the default location.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-BinariesSubfolder")]
 		public string ExeBinariesSubFolder { get; set; } = String.Empty;
 
 		/// <summary>
