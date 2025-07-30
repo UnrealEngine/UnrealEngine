@@ -106,6 +106,8 @@ void FPoseSearchColumn::SetNumRows(int32 NumRows)
 		}
 	}
 
+	InternalDatabase->NotifySynchronizeWithExternalDependencies();
+
 	// NumRows == 0 has a special meaning of resetting the column and usually make the column inconsistent with the chooser asset, so we don't CheckConsistency
 	if (NumRows != 0)
 	{
@@ -128,6 +130,7 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 		}
 	}
 
+	InternalDatabase->NotifySynchronizeWithExternalDependencies();
 	CheckConsistency();
 }
 
@@ -140,7 +143,8 @@ void FPoseSearchColumn::DeleteRows(const TArray<uint32>& RowIndices)
 	{
 		InternalDatabase->RemoveAnimationAssetAt(Index);
 	}
-	
+
+	InternalDatabase->NotifySynchronizeWithExternalDependencies();
 	CheckConsistency();
 }
 
@@ -160,6 +164,8 @@ void FPoseSearchColumn::MoveRow(int SourceRowIndex, int TargetRowIndex)
 			TargetRowIndex--;
 		}
 		InternalDatabase->InsertAnimationAssetAt(CopySourceAsset, TargetRowIndex);
+
+		InternalDatabase->NotifySynchronizeWithExternalDependencies();
 	}
 
 	CheckConsistency();
@@ -177,6 +183,8 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 				FScopedTransaction ScopedTransaction(LOCTEXT("CopyRow","CopyRow FPoseSearchColumn"));
 				InternalDatabase->Modify();
 				*TargetAsset = *SourceAsset;
+
+				InternalDatabase->NotifySynchronizeWithExternalDependencies();
 			}
 		}
 	}
@@ -374,7 +382,9 @@ void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32
 	{
 		if (FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetMutableDatabaseAnimationAsset(RowIndex))
 		{
+			InternalDatabase->Modify();
 			*Asset = StructView->Get<FPoseSearchDatabaseAnimationAsset>();
+			InternalDatabase->NotifySynchronizeWithExternalDependencies();
 		}
 	}
 

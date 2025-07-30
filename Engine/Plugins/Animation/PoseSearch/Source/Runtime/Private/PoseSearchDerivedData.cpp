@@ -2327,18 +2327,6 @@ void FAsyncPoseSearchDatabasesManagement::OnObjectModified(UObject* Object)
 	PreModified(Object);
 }
 
-void FAsyncPoseSearchDatabasesManagement::ClearPreCancelled()
-{
-	// iterating backwards because of the possible RemoveAtSwap 
-	for (int32 TaskIndex = Tasks.Num() - 1; TaskIndex >= 0; --TaskIndex)
-	{
-		if (Tasks[TaskIndex]->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::PreCancelled)
-		{
-			Tasks[TaskIndex]->Cancel();
-		}
-	}
-}
-
 void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
 {
 	check(IsInGameThread());
@@ -2347,10 +2335,9 @@ void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
 
 	PartialKeyHashes.Remove(Object);
 
-	// iterating backwards because of the possible RemoveAtSwap
-	for (int32 TaskIndex = Tasks.Num() - 1; TaskIndex >= 0; --TaskIndex)
+	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
 	{
-		Tasks[TaskIndex]->PreCancelIfDependsOn(Object);
+		TaskPtr->PreCancelIfDependsOn(Object);
 	}
 
 	// collecting databases to synchronize prior modifying the Object
@@ -2368,7 +2355,14 @@ void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
 
 	SynchronizeDatabases();
 
-	ClearPreCancelled();
+	// promoting the EState::PreCancelled into EState::Cancelled
+	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+	{
+		if (TaskPtr->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::PreCancelled)
+		{
+			TaskPtr->Cancel();
+		}
+	}
 }
 
 void FAsyncPoseSearchDatabasesManagement::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent)
@@ -2380,22 +2374,24 @@ void FAsyncPoseSearchDatabasesManagement::OnPackageReloaded(const EPackageReload
 {
 	check(IsInGameThread());
 
-	if (InPackageReloadPhase == EPackageReloadPhase::PostPackageFixup && InPackageReloadedEvent)
+	if (!InPackageReloadedEvent)
 	{
-		FScopeLock Lock(&Mutex);
-
-		// @todo: figure out why we don't find the correct dependency into InPackageReloadedEvent->GetRepointedObjects()
-		//		  for now we invalidate all the DDC cache to be on the safe side
-		//for (const TPair<UObject*, UObject*>& Pair : InPackageReloadedEvent->GetRepointedObjects())
-		//{
-		//	OnObjectModified(Pair.Key);
-		//}
-
-		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
+	}
+	else if (InPackageReloadPhase == EPackageReloadPhase::PrePackageFixup)
+	{
+		const TMap<UObject*, UObject*>& RepointedObjects = InPackageReloadedEvent->GetRepointedObjects();
+		for (const TPair<UObject*, UObject*>& RepointPair : RepointedObjects)
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of OnPackageReloaded"), *LexToString(TaskPtr->GetDerivedDataKey()), *TaskPtr->GetDatabase()->GetName());
+			PreModified(RepointPair.Key);
 		}
-		Tasks.Reset();
+	}
+	else if (InPackageReloadPhase == EPackageReloadPhase::PostPackageFixup)
+	{
+		const TMap<UObject*, UObject*>& RepointedObjects = InPackageReloadedEvent->GetRepointedObjects();
+		for (const TPair<UObject*, UObject*>& RepointPair : RepointedObjects)
+		{
+			PostModified(RepointPair.Key);
+		}
 	}
 }
 

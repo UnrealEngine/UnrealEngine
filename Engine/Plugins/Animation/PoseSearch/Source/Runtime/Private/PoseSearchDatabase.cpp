@@ -1410,21 +1410,33 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 		}
 		else
 		{
+			if (!bModified)
+			{
+				Modify();
+				bModified = true;
+			}
+
 			DatabaseAnimationAssets.RemoveAt(AnimationAssetIndex);
-			bModified = true;
 		}
 	}
 
 	// adding the remaining NewDatabaseAnimationAsset(s) from NewDatabaseAnimationAssets
-	for (const FPoseSearchDatabaseAnimationAsset& NewDatabaseAnimationAsset : NewDatabaseAnimationAssets)
+	if (!NewDatabaseAnimationAssets.IsEmpty())
 	{
-		DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
-		bModified = true;
+		if (!bModified)
+		{
+			Modify();
+			bModified = true;
+		}
+
+		for (const FPoseSearchDatabaseAnimationAsset& NewDatabaseAnimationAsset : NewDatabaseAnimationAssets)
+		{
+			DatabaseAnimationAssets.Add(NewDatabaseAnimationAsset);
+		}
 	}
 
 	if (bModified)
 	{
-		Modify();
 		NotifySynchronizeWithExternalDependencies();
 	}
 }
