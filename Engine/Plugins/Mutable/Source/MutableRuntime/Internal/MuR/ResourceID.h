@@ -22,8 +22,13 @@ namespace mu
 	{
 	};
 
-	
-	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMeshKey& Key);
+	/**
+	 * Generates a hash based on the provided mesh key
+	 * @param Key The key you want to hash
+	 * @param bGenerateDeterministicHash Determines what hashing approach to follow.
+	 * @return The mesh key hash
+	 */
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMeshKey& Key, const bool bGenerateDeterministicHash = false);
 
 	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData>::FHandle FMeshId;
 
@@ -43,7 +48,13 @@ namespace mu
 	{
 	};
 	
-	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedImageKey& Key);
+	/**
+     * Generates a hash based on the provided image key
+     * @param Key The key you want to hash
+     * @param bGenerateDeterministicHash Determines what hashing approach to follow.
+     * @return The image key hash
+     */
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedImageKey& Key, const bool bGenerateDeterministicHash = false);
 
 	typedef TRegistry<FGeneratedImageKey, FGeneratedImageData>::FHandle FImageId;
 

@@ -143,6 +143,8 @@ public:
 	bool operator==(const FMutableMaterialPlaceholder& Other) const;
 
 	friend uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder);
+	
+	friend uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, const bool bGenerateDeterministicHash);
 };
 
 
@@ -153,9 +155,47 @@ bool FMutableMaterialPlaceholder::operator==(const FMutableMaterialPlaceholder& 
 }
 
 
-// Return a hash of the material and its parameters
+/**
+ * Makes the provided name unique and takes care of not losing the hashed value that could be present at the end of the string
+ * @warn This should only be used for mutable resources as they have the hash of their contents at the end of the string. 
+ * @param ObjectName The name to be given to a UObject that was generated with data from a mu object
+ * @param ResourceHash The hash of the resource used to create the UAsset you want to make its name unique.
+ * @param ObjectClass The class of the asset you want to make its name unique
+ */
+void MakeMutableGeneratedObjectNameUnique(FString& ObjectName, const uint32 ResourceHash ,const UClass* ObjectClass)
+{
+#if WITH_EDITOR
+	const FString HashAsString = FString::Printf(TEXT("%u"), ResourceHash);
+	ensureMsgf(ObjectName.Contains(HashAsString), TEXT("Unexpected mutable object name \"%s\" : The name was expected to end with the resource hash value of \"%u\""), *ObjectName, ResourceHash);
+#endif
+	
+	ObjectName.Append(TEXT("_"));
+	const int32 IndexOfAppendedChar = ObjectName.Len() - 1;
+	ObjectName = MakeUniqueObjectName(GetTransientPackage(), ObjectClass, *ObjectName).ToString();
+	ObjectName.RemoveAt(IndexOfAppendedChar);
+}
+
+
 uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder)
 {
+	return GetHash(PlaceHolder, false);
+}
+
+
+uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, bool bGenerateDeterministicHash)
+{
+	static auto FastApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
+	{
+		return HashCombineFast(HashA, HashB);
+	};
+
+	static auto BackwardsCompatibleApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
+	{
+		return HashCombine(HashA,HashB);
+	};
+
+	auto HashingMethod = bGenerateDeterministicHash ? BackwardsCompatibleApproach : FastApproach;
+	
 	uint32 Hash = GetTypeHash(PlaceHolder.ParentMaterialID);
 
 	// Sort parameters before building the hash.
@@ -163,26 +203,26 @@ uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder)
 
 	for (const FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam& Param : PlaceHolder.Params)
 	{
-		uint32 ParamHash = GetTypeHash(Param.ParamName);
-		ParamHash = HashCombineFast(ParamHash, (uint32)Param.LayerIndex);
-		ParamHash = HashCombineFast(ParamHash, (uint32)Param.Type);
+		uint32 ParamHash = GetTypeHash(Param.ParamName.ToString().ToLower());
+		ParamHash = HashingMethod(ParamHash, (uint32)Param.LayerIndex);
+		ParamHash = HashingMethod(ParamHash, (uint32)Param.Type);
 
 		switch (Param.Type)
 		{
 		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Vector:
-			ParamHash = HashCombineFast(ParamHash, GetTypeHash(Param.Vector));
+			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Vector));
 			break;
 
 		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Scalar:
-			ParamHash = HashCombineFast(ParamHash, GetTypeHash(Param.Scalar));
+			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Scalar));
 			break;
 
 		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Texture:
-			ParamHash = HashCombineFast(ParamHash, Param.Texture.Texture->GetUniqueID());
+			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Texture.Texture.GetName().ToLower()));
 			break;
 		}
 
-		Hash = HashCombineFast(Hash, ParamHash);
+		Hash = HashingMethod(Hash, ParamHash);
 	}
 
 	return Hash;
@@ -2186,9 +2226,20 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		ComponentData->LastMeshIdPerLOD = *MeshDescriptors;
 
 		uint32 MeshHash = INDEX_NONE;
-		for (int32 LODIndex = 0; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
+		for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
 		{
-			MeshHash = HashCombine(MeshHash, GetTypeHash((*MeshDescriptors)[LODIndex]));
+			const mu::FGeneratedMeshKey* MeshKey = (*MeshDescriptors)[LODIndex].GetKey();
+			check(MeshKey);
+			const uint32 MeshIDHash = GetTypeHash(*MeshKey, OperationData->bBake);
+
+			if (!OperationData->bBake)
+			{
+				MeshHash = HashCombineFast(MeshHash, MeshIDHash);
+			}
+			else
+			{
+				MeshHash = HashCombine(MeshHash, MeshIDHash);
+			}
 		}
 
 		if (OperationData->bUseMeshCache)
@@ -2253,20 +2304,33 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		MUTABLE_CPUPROFILER_SCOPE(ConstructMesh);
 
 		USkeletalMesh* SkeletalMesh = nullptr;
-		
-		FString SkeletalMeshName = FString::Printf (TEXT("SK_%s_%s_%lu"), *Public->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
-		SkeletalMeshName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
-		if (!OperationData->bBake)
 		{
-			SkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
+			FString SkeletalMeshName = FString::Printf (TEXT("SK_%s_%s_%lu"), *Public->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
+
+#if WITH_EDITOR
+			if (OperationData->bBake)
+			{
+				SkeletalMeshName = FBakingConfiguration::BakedResourcePrefix + SkeletalMeshName;
+			}
+#endif
+
+			// Make name unique to avoid collisions with other objects.
+			MakeMutableGeneratedObjectNameUnique(SkeletalMeshName, MeshHash, USkeletalMesh::StaticClass());
+			
+			if (!OperationData->bBake)
+			{
+				SkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
+			}
+#if WITH_EDITOR
+			else
+			{
+				SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
+			}
+#endif
+				
+			check(SkeletalMesh);
+			SkeletalMeshes.Add(ComponentName, SkeletalMesh);
 		}
-		else
-		{
-			SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
-		}
-		
-		check(SkeletalMesh);
-		SkeletalMeshes.Add(ComponentName, SkeletalMesh);
 		
 		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
 
@@ -2302,10 +2366,10 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		const int32 NumAdditionalPhysicsNum = ComponentMesh->AdditionalPhysicsBodies.Num();
 		for (int32 I = 0; I < NumAdditionalPhysicsNum; ++I)
 		{
-			TSharedPtr<const mu::FPhysicsBody> AdditionalPhysiscBody = ComponentMesh->AdditionalPhysicsBodies[I];
+			TSharedPtr<const mu::FPhysicsBody> AdditionalPhysicsBody = ComponentMesh->AdditionalPhysicsBodies[I];
 			
-			check(AdditionalPhysiscBody);
-			if (!AdditionalPhysiscBody->bBodiesModified)
+			check(AdditionalPhysicsBody);
+			if (!AdditionalPhysicsBody->bBodiesModified)
 			{
 				continue;
 			}
@@ -2333,7 +2397,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 			Entry.PropertyIndex = Info.PropertyIndex;
 			Entry.PhysicsAsset = MakePhysicsAssetFromTemplateAndMutableBody(
-				OperationData,PhysicsAssetTemplate, AdditionalPhysiscBody.Get(), InstanceComponentIndex);
+				OperationData,PhysicsAssetTemplate, AdditionalPhysicsBody.Get(), InstanceComponentIndex);
 		}
 
 		// Add sockets from the SkeletalMesh of reference and from the MutableMesh
@@ -2370,7 +2434,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 				UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 			}
 		}
-
+		
 		if (OperationData->bUseMeshCache)
 		{
 			const TArray<mu::FMeshId>* MeshId = OperationData->GetMeshDescriptors(ObjectComponentIndex);
@@ -5688,8 +5752,6 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	TArray<FGeneratedMaterial> OldGeneratedMaterials;
 	Exchange(OldGeneratedMaterials, GeneratedMaterials);
 	
-	GeneratedMaterials.Reset();
-
 	// Prepare the data to store in order to regenerate resources for this instance (usually texture mips).
 	TSharedPtr<FMutableUpdateContext> UpdateContext = MakeShared<FMutableUpdateContext>(
 		CustomizableObject->GetPathName(),
@@ -5711,9 +5773,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			UpdateContext->bLevelBegunPlay = GWorld->GetBegunPlay();
 		}
 	}
-	
-	const bool bReuseTextures = OperationData->bReuseInstanceTextures;
 
+	const bool bReuseTextures = OperationData->bBake ? false : OperationData->bReuseInstanceTextures;
+	
 	TArray<bool> RecreateRenderStateOnInstanceComponent;
 	RecreateRenderStateOnInstanceComponent.Init(false, OperationData->NumInstanceComponents);
 
@@ -5731,18 +5793,17 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			continue;
 		}
 		const FName& ComponentName = ModelResources.ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
-
-		TObjectPtr<USkeletalMesh>* Result = SkeletalMeshes.Find(ComponentName);
-		TObjectPtr<USkeletalMesh> SkeletalMesh = Result ? *Result : nullptr;
+		
+		TObjectPtr<USkeletalMesh> SkeletalMesh = SkeletalMeshes.Contains(ComponentName) ? SkeletalMeshes[ComponentName] : nullptr;
 		if (!SkeletalMesh)
 		{
 			continue;
 		}
 
-		const bool bReuseMaterials = !OperationData->MeshChangedPerInstanceComponent[InstanceComponentIndex];
+		const bool bReuseMaterials = !OperationData->bBake && !OperationData->MeshChangedPerInstanceComponent[InstanceComponentIndex];
 
 		// If the mesh is not transient, it means it's pass-through so it should use material overrides and not be modified in any way
-		const bool bIsTransientMesh = static_cast<bool>(SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient));
+		const bool bIsTransientMesh = SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient);
 
 		// It is not safe to replace the materials of a SkeletalMesh whose resources are initialized. Use overrides instead.
 		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (OperationData->bUseMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
@@ -6014,9 +6075,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 						UTexture2D* MutableTexture = nullptr; // Texture generated by mutable
 						UTexture* PassThroughTexture = nullptr; // Texture not generated by mutable
 
-						// \TODO: Change this key to a struct.
-						FString TextureReuseCacheRef = bReuseTextures ? FString::Printf(TEXT("%d-%d-%d-%d"), Image.BaseLOD, ObjectComponentIndex.GetValue(), Surface.SurfaceId, ImageIndex) : FString();
-
+						const FTextureReuseCacheKey TextureReuseCacheRef = bReuseTextures ? FTextureReuseCacheKey{Image.BaseLOD, ObjectComponentIndex.GetValue(), Surface.SurfaceId, ImageIndex} : FTextureReuseCacheKey{};
+						
 						// If the mutable image is null, it must be in the cache
 						if (!MutableImage)
 						{
@@ -6070,11 +6130,26 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								// and delete it automatically
 								TSharedPtr<FTexturePlatformData, ESPMode::ThreadSafe> ReusedTexturePlatformData;
 
-								// Ensure the name of the texture is unique (prevents black textures in editor previews)
-								FString MutableTextureName = FString::Printf(TEXT("T_%s_%u"), *Props.TextureParameterName, GetTypeHash(*Image.ImageID.GetKey()));
-								MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
-								MutableTextureName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName, EUniqueObjectNameOptions::GloballyUnique).ToString();
-									
+								FString MutableTextureName;
+								{
+									const uint32 MutableImageHash = GetTypeHash(*Image.ImageID.GetKey(), OperationData->bBake);
+									MutableTextureName = FString::Printf(TEXT("T_%s_%lu"), *Props.TextureParameterName, MutableImageHash);
+									MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
+
+									// If not for bake work with this resource as normal and make it unique to avoid collisions
+									if (!OperationData->bBake)
+									{
+										MakeMutableGeneratedObjectNameUnique(MutableTextureName, MutableImageHash, UMaterialInstanceDynamic::StaticClass());
+									}
+#if WITH_EDITOR
+									else
+									{
+										// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
+										MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
+									}
+#endif
+								}
+								
 								if (ReusedTexture && (*ReusedTexture).IsValid() && !(*ReusedTexture)->HasAnyFlags(RF_BeginDestroyed))
 								{
 									// Only uncompressed textures can be reused. This also fixes an issue in the editor where textures supposedly 
@@ -6174,26 +6249,24 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										{	
 											//if (!bNeverStream) // No need to check bNeverStream. In that case, the texture won't use 
 											// the MutableMipDataProviderFactory anyway and it's needed for detecting Mutable textures elsewhere
+											UMutableTextureMipDataProviderFactory* MutableMipDataProviderFactory = Cast<UMutableTextureMipDataProviderFactory>(MutableTexture->GetAssetUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass()));
+											if (!MutableMipDataProviderFactory)
 											{
-												UMutableTextureMipDataProviderFactory* MutableMipDataProviderFactory = Cast<UMutableTextureMipDataProviderFactory>(MutableTexture->GetAssetUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass()));
-												if (!MutableMipDataProviderFactory)
-												{
-													MutableMipDataProviderFactory = NewObject<UMutableTextureMipDataProviderFactory>();
+												MutableMipDataProviderFactory = NewObject<UMutableTextureMipDataProviderFactory>();
 
-													if (MutableMipDataProviderFactory)
-													{
-														MutableMipDataProviderFactory->CustomizableObjectInstance = Public;
-														check(LODIndex < 256 && InstanceComponentIndex < 256 && ImageIndex < 256);
-														MutableMipDataProviderFactory->ImageRef.ImageID = Image.ImageID;
-														MutableMipDataProviderFactory->ImageRef.SurfaceId = Surface.SurfaceId;
-														MutableMipDataProviderFactory->ImageRef.LOD = uint8(Image.BaseLOD);
-														MutableMipDataProviderFactory->ImageRef.Component = uint8(InstanceComponentIndex);
-														MutableMipDataProviderFactory->ImageRef.Image = uint8(ImageIndex);
-														MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image.BaseMip);
-														MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image.ConstantImagesNeededToGenerate;
-														MutableMipDataProviderFactory->UpdateContext = UpdateContext;
-														MutableTexture->AddAssetUserData(MutableMipDataProviderFactory);
-													}
+												if (MutableMipDataProviderFactory)
+												{
+													MutableMipDataProviderFactory->CustomizableObjectInstance = Public;
+													check(LODIndex < 256 && InstanceComponentIndex < 256 && ImageIndex < 256);
+													MutableMipDataProviderFactory->ImageRef.ImageID = Image.ImageID;
+													MutableMipDataProviderFactory->ImageRef.SurfaceId = Surface.SurfaceId;
+													MutableMipDataProviderFactory->ImageRef.LOD = uint8(Image.BaseLOD);
+													MutableMipDataProviderFactory->ImageRef.Component = uint8(InstanceComponentIndex);
+													MutableMipDataProviderFactory->ImageRef.Image = uint8(ImageIndex);
+													MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image.BaseMip);
+													MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image.ConstantImagesNeededToGenerate;
+													MutableMipDataProviderFactory->UpdateContext = UpdateContext;
+													MutableTexture->AddAssetUserData(MutableMipDataProviderFactory);
 												}
 											}
 
@@ -6201,7 +6274,11 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										}
 									}
 
-									TextureCache.Add(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip), MutableTexture);						
+									// During the bake do not add the texture to the cache as we do not want it to be used for other instance updates
+									if (!OperationData->bBake)
+									{
+										TextureCache.Add(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip), MutableTexture);						
+									}
 								}
 								else
 								{
@@ -6274,7 +6351,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_CreateMaterial);
 
 					ReuseMaterialCache.Add(MutableMaterialPlaceholder);
-
+					
 					FGeneratedMaterial& Material = GeneratedMaterials.AddDefaulted_GetRef();
 					Material.SurfaceId = Surface.SurfaceId;
 					Material.Material = Surface.Material;
@@ -6316,9 +6393,17 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								MIDName = MIDName.RightChop(MaterialInstanceConstantPrefix.Len());
 							}
 
-							const uint32 MaterialPlaceHolderHash = GetTypeHash(MutableMaterialPlaceholder);
+							const uint32 MaterialPlaceHolderHash = GetHash(MutableMaterialPlaceholder, OperationData->bBake);
 							MIDName = FString::Printf(TEXT("%s%s_%u"),TEXT("MID_"),*MIDName, MaterialPlaceHolderHash);
-							MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *MIDName, EUniqueObjectNameOptions::GloballyUnique).ToString();
+
+							// Add a "tag" to better identify this asset during the bake
+							if (OperationData->bBake)
+							{
+								MIDName = FBakingConfiguration::BakedResourcePrefix + MIDName;
+							}
+
+							MakeMutableGeneratedObjectNameUnique(MIDName, MaterialPlaceHolderHash, UMaterialInstanceDynamic::StaticClass());
+							check(MIDName.Contains(FString::Printf(TEXT("%u"), MaterialPlaceHolderHash)))
 						}
 						
 						MaterialInstance = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), FName(MIDName));
@@ -6513,7 +6598,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_Exchange);
-		
+
 		Exchange(GeneratedTextures, NewGeneratedTextures);
 
 		// All pass-through textures and meshes have been set, no need to keep referencing them from the instance

@@ -3219,14 +3219,18 @@ namespace impl
 		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
 		// its own loads on exit (maybe it should?)
 
-		FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
-		
-		for (const FInstanceUpdateData::FImage& Image : OperationData->InstanceUpdateData.Images)
+		// Do not update the CachedTextures during a bake as we do not want the instance update to use cached textures
+		if (!OperationData->bBake)
 		{
-			if (const UTexture2D* Texture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip)))
+			FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
+		
+			for (const FInstanceUpdateData::FImage& Image : OperationData->InstanceUpdateData.Images)
 			{
-				OperationData->Objects.Add(TStrongObjectPtr(Texture));
-				OperationData->CachedTextures.Add(Image.ImageID);
+				if (const UTexture2D* Texture = TextureCache.Get(FTextureCache::FId(Image.ImageID, OperationData->MipsToSkip)))
+				{
+					OperationData->Objects.Add(TStrongObjectPtr(Texture));
+					OperationData->CachedTextures.Add(Image.ImageID);
+				}
 			}
 		}
 
@@ -3421,8 +3425,8 @@ namespace impl
 		}
 
 		Operation->bReuseInstanceTextures = false;
-
-		if (SystemPrivate->EnableReuseInstanceTextures)
+		
+		if (!Operation->bBake && SystemPrivate->EnableReuseInstanceTextures)
 		{
 			Operation->bReuseInstanceTextures = StateData ? StateData->bReuseInstanceTextures : false;
 			Operation->bReuseInstanceTextures |= InstancePrivate->HasCOInstanceFlags(ReuseTextures);
@@ -3497,7 +3501,7 @@ namespace impl
 		//-------------------------------------------------------------
 		Operation->InstanceID = Operation->bLiveUpdateMode ? InstancePrivate->LiveUpdateModeInstanceID : 0;
 		Operation->bUseMeshCache = Object->bEnableMeshCache && !Operation->bBake && !Operation->bLiveUpdateMode && UCustomizableObjectSystem::IsMeshCacheEnabled(true);
-
+		
 		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object);
 
 #if WITH_EDITOR
