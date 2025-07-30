@@ -71,7 +71,11 @@ public:
 
 	template<typename TVisitor>
 	static void EnumerateActiveSessions(FStringView InSessionHost, TVisitor Callback);
+
 	static const UE::Trace::FStoreClient::FSessionInfo* GetTraceSessionInfo(FStringView InSessionHost, FGuid TraceGuid);
+
+	template<typename TVisitor>
+	void EnumerateActiveSessions(TVisitor Callback);
 
 private:
 
@@ -116,5 +120,20 @@ void FChaosVDTraceManager::EnumerateActiveSessions(FStringView InSessionHost, TC
 				return;
 			}
 		}	
+	}
+}
+
+template <typename TVisitor>
+void FChaosVDTraceManager::EnumerateActiveSessions(TVisitor Callback)
+{
+	for (const TPair<FString, TSharedPtr<const TraceServices::IAnalysisSession>>& SessionWithName : AnalysisSessionByName)
+	{
+		if (SessionWithName.Value)
+		{
+			if (!Callback(SessionWithName.Value.ToSharedRef()))
+			{
+				return;
+			}
+		}
 	}
 }

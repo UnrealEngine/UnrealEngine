@@ -156,7 +156,15 @@ public:
 
 	const TSharedPtr<FChaosVDIndependentDetailsPanelManager>& GetIndependentDetailsPanelManager();
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 private:
+
+	TSharedPtr<SNotificationItem> CreateProcessingTraceDataNotification();
+
+	void UpdateTraceProcessingNotificationUpdate();
+	void ShowTraceDataProcessingNotification();
+	void HideTraceDataProcessingNotification();
 
 	void HandlePersistLayout(const TSharedRef<FTabManager::FLayout>& InLayoutToSave);
 
@@ -194,6 +202,8 @@ private:
 	void BrowseLiveSessionsFromTraceStore() const;
 
 	bool ShouldDisableCPUThrottling() const;
+
+	TSharedPtr<SNotificationItem> ActiveProcessingTraceDataNotification;
 
 	bool bCanTabManagerPersistLayout = true;
 	
