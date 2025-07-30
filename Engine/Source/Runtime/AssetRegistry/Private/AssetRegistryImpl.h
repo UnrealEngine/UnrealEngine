@@ -1049,7 +1049,33 @@ void RunAssetsThroughFilter(TArray<FAssetData>& AssetDataList, const FARCompiled
 void InitializeSerializationOptionsFromIni(
 	FAssetRegistrySerializationOptions& Options,
 	const ITargetPlatform* TargetPlatform = nullptr,
-	ESerializationTarget Target = ESerializationTarget::ForGame);
+	ESerializationTarget Target = ESerializationTarget::ForGame,
+	bool bInitializeFilterTagOptions = true);
+
+struct FFilterTagsRule
+{
+	FTopLevelAssetPath ClassPath;
+	const UClass* ClassPtr = nullptr;
+	int32 InheritanceDepth = 0;
+	bool bInclude = false;
+};
+
+struct FParsedFilterTagRules
+{
+	TArray<FFilterTagsRule> OrderedList;
+	bool bContainsAnyUnresolvedRule = false;
+};
+/**
+ * Parses the list of CookedTagsBlacklist or CookedTagsWhitelist gathered from the INI.
+ * Returns a mapping from a tag to a list of rules. May contain unresolved rules.
+ */
+TMap<FName, FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& FilterListItems, bool bIsFilteringDevelopmentAR, bool bUseAllowListInsteadOfDenyList);
+
+/**
+ * Resolves and expands the list of rules to list of all derived loaded classes that satisfy those rules.
+ * Then transposes rules to a map with a class as a key and a list of tags as value.
+ */
+TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(TMap<FName, FParsedFilterTagRules>& InOutRules, bool bLoadClasses);
 
 /** Gets the current availability of an asset, primarily for streaming install purposes. */
 EAssetAvailability::Type GetAssetAvailability(const FAssetData& AssetData);
