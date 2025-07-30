@@ -3368,6 +3368,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 		IVS.CreateNavigation(false);
 
 		World->InitWorld(IVS);
+		World->UpdateWorldComponents(true, false);
 		bRunCleanupWorld = true;
 	}
 
