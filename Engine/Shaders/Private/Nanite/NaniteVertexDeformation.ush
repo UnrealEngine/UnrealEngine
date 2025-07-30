@@ -483,7 +483,7 @@ FReconstructedVoxelData ReconstructVoxel(FNaniteView NaniteView, FPrimitiveScene
 	// TODO Share with USES_DISPLACEMENT
 	float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld( InstanceData.WorldToLocal, NaniteView.PreViewTranslation );
 
-	float4 PixelTranslatedWorld = mul( SvPosition, NaniteView.SVPositionToTranslatedWorld );
+	float4 PixelTranslatedWorld = mul( float4( SvPosition.xyz, 1.0f ), NaniteView.SVPositionToTranslatedWorld );
 	float4 PixelLocal			= mul( PixelTranslatedWorld, TranslatedWorldToLocal );
 	float3 LocalPos				= PixelLocal.xyz / PixelLocal.w;
 	FBrick Brick				= DecodeBrick(Cluster, BrickIndex);

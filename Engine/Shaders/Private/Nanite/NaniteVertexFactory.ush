@@ -795,7 +795,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 
 	// VOXELTODO Fix PointWorld properly.
 	// TODO PixelTranslatedWorld is already calculated outside this function.
-	const float4 PixelTranslatedWorld = mul( SvPosition, NaniteView.SVPositionToTranslatedWorld );
+	const float4 PixelTranslatedWorld = mul( float4( SvPosition.xyz, 1.0f ), NaniteView.SVPositionToTranslatedWorld );
 	Result.WorldPosition_CamRelative = PixelTranslatedWorld.xyz / PixelTranslatedWorld.w;
 
 	Result.WorldGeoNormal_DDX	= mul(PixelAttributes.TangentZ.Value_dx, Transforms.LocalToWorldNoScale);
@@ -971,7 +971,7 @@ FBarycentrics CalculateBarycentrics(
 		float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld(InstanceData.WorldToLocal, NaniteView.PreViewTranslation);
 		float3 CameraLocal = TranslatedWorldToLocal[3].xyz;
 
-		float4 PixelTranslatedWorld		= mul(SvPosition, NaniteView.SVPositionToTranslatedWorld);
+		float4 PixelTranslatedWorld		= mul(float4(SvPosition.xyz, 1.0f), NaniteView.SVPositionToTranslatedWorld);
 		float4 PixelTranslatedWorld_dx	= mul(float4(1, 0, 0, 0), NaniteView.SVPositionToTranslatedWorld);
 		float4 PixelTranslatedWorld_dy	= mul(float4(0, 1, 0, 0), NaniteView.SVPositionToTranslatedWorld);
 
