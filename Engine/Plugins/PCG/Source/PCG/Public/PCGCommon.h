@@ -90,7 +90,7 @@ ENUM_CLASS_FLAGS(EPCGChangeType);
 // This is why we have a parallel enum just below that must match on a name basis 1:1 to allow the make/break functions to work properly
 // in blueprint.
 // WARNING: Please be mindful that combination of flags that are not explicitly defined there won't be serialized correctly, inducing data loss.
-UENUM(meta = (Bitflags))
+UENUM(Flags, meta = (Bitflags))
 enum class EPCGDataType : uint32
 {
 	None = 0 UMETA(Hidden),
@@ -98,7 +98,8 @@ enum class EPCGDataType : uint32
 
 	Spline = 1 << 2,
 	LandscapeSpline = 1 << 3,
-	PolyLine = Spline | LandscapeSpline UMETA(DisplayName = "Curve"),
+	Polygon2D = 1 << 13,
+	PolyLine = Spline | LandscapeSpline | Polygon2D UMETA(DisplayName = "Curve"),
 
 	Landscape = 1 << 4,
 	Texture = 1 << 5,
@@ -131,7 +132,7 @@ enum class EPCGDataType : uint32
 
 	Param = 1 << 27 UMETA(DisplayName = "Attribute Set"),
 
-	// Combination of Param and Point, necessary for named-based serialization of enums.
+	// Combination of Param and Point, necessary for name-based serialization of enums.
 	PointOrParam = Point | Param UMETA(DisplayName = "Point or Attribute Set"),
 
 	Settings = 1 << 28 UMETA(Hidden),
@@ -167,7 +168,8 @@ enum class EPCGExclusiveDataType : uint8
 	PointOrParam UMETA(DisplayName = "Point or Attribute Set"),
 	DynamicMesh,
 	StaticMeshResource,
-	Resource UMETA(Hidden)
+	Resource UMETA(Hidden),
+	Polygon2D
 };
 
 UENUM(meta=(DisplayName="PCG Container Type"))

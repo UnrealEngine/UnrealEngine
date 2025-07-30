@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGSpatialDataVisualization.h"
+#include "PCGEditorModule.h"
+
+class UPCGData;
+
+class FPCGPolygon2DDataVisualization : public IPCGSpatialDataVisualization
+{
+public:
+	// ~Begin IPCGDataVisualization interface
+	PCGEDITOR_API virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const override;
+	// ~End IPCGDataVisualization interface
+};
