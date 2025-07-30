@@ -424,6 +424,10 @@ export class ResolveResult {
 		}
 	}
 
+	getHasUnknownConflicts() {
+		return this.hasUnknownConflicts		
+	}
+	
 	hasConflict() {
 		return this.remainingConflicts.length > 0 || this.hasUnknownConflicts
 	}

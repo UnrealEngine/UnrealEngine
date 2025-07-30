@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { BranchSpec, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails } from '../common/perforce';
+import { BranchSpec, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, ResolveResult } from '../common/perforce';
 // TODO: Remove Circular Dependency on bot-interfaces
 import { NodeBotInterface } from './bot-interfaces';
 import { FailureKind } from './status-types';
@@ -57,6 +57,23 @@ export interface StompVerification extends OperationResult {
 
 	// Convenience booleans to alert user to problems in verification result
 	remainingAllBinary?: boolean // Check to see if unresolved non-binary files are remaining -- we shouldn't stomp those!
+}
+
+export function GetStompVerificationResult(verifyResult: StompVerification): OperationResult {
+	if (!verifyResult.success) {
+		return { success: false, message: `stompChanges Request Failed Due to Bad Verification: ${verifyResult.message}` }
+	}
+
+	if (!verifyResult.validRequest) {
+		return { success: false, message: `stompChanges Request Cannot Be Completed: ${verifyResult.message}` }
+	}
+
+	// One last check to ensure this is an all binary stomp
+	if (!verifyResult.remainingAllBinary) {
+		return { success: false, message: `stompChanges Failed -- Verification had remaining text files (${verifyResult.message})` }
+	}
+
+	return { success: true, message: 'Queued stomp request' }
 }
 
 export interface ExclusiveLockUser {
@@ -202,6 +219,39 @@ export type ConflictKind = 'merge' | 'branch' | 'delete' | 'unknown'
 export interface AlreadyIntegrated {
 	change: ChangeInfo
 	action: MergeAction
+}
+
+export class ResolveResultAdditionalInfo {
+
+	protected remainingConflicts: ConflictedResolveNFile[]
+	readonly conflictsText: string
+	readonly hasUnknownConflicts: boolean
+	readonly parsingError: string = ""
+	readonly successfullyParsedConflicts: boolean
+
+	constructor(resolveResult?: ResolveResult) {
+		if (resolveResult) {
+			this.conflictsText = resolveResult.getConflictsText()
+			this.hasUnknownConflicts = resolveResult.getHasUnknownConflicts()
+			this.parsingError = resolveResult.getParsingError()
+			this.remainingConflicts = resolveResult.getConflicts()
+			this.successfullyParsedConflicts = resolveResult.successfullyParsedConflicts()
+		}
+	}
+
+	hasConflict() {
+		return this.remainingConflicts.length > 0 || this.hasUnknownConflicts
+	}
+
+	getConflicts() {
+		return this.remainingConflicts
+	}
+}
+
+export interface MergeConflictAdditionalInformation {
+	resolveResult: ResolveResultAdditionalInfo,
+	describeResult: DescribeResult,
+	client?: string
 }
 
 export interface ForcedCl {
