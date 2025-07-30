@@ -112,6 +112,7 @@ private:
 	
 	FEditorModeTools* ModeTools = nullptr;
 	FDelegateHandle ViewportClientsChangedHandle;
+	FDelegateHandle LevelViewportClientsChangedHandle;
 	FDelegateHandle UseNewGizmosChangedHandled;
 	FDelegateHandle GizmosParametersChangedHandle;
 	bool bGizmosRegistered = false;
