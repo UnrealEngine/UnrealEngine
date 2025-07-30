@@ -684,7 +684,7 @@ namespace Chaos
 		EnsureIsInGameThreadContext();
 		
 		UGeometryCollectionComponent*    Comp     = CastChecked<UGeometryCollectionComponent>(InComponent);
-		FGeometryCollectionPhysicsProxy* Proxy    = Comp->GetPhysicsProxy();
+		FGeometryCollectionPhysicsProxy* Proxy = Comp ? Comp->GetPhysicsProxy() : nullptr;
 
 		if (!Proxy)
 		{
