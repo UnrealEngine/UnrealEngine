@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "ChaosClothAsset/ConnectableValue.h"
+#include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+
 #include "WeightMapNode.generated.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
@@ -22,10 +24,12 @@ enum class EChaosClothAssetWeightMapMeshTarget : uint8
 	Render
 };
 
+
+
 /** Painted weight map attributes node. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For Name implicit operators.
 USTRUCT(Meta = (DataflowCloth))
-struct FChaosClothAssetWeightMapNode : public FDataflowNode
+struct FChaosClothAssetWeightMapNode : public FDataflowVertexAttributeEditableNode
 {
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	GENERATED_USTRUCT_BODY()
@@ -94,6 +98,11 @@ private:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual FDataflowOutput* RedirectSerializedOutput(const FName& MissingOutputName) override;
 	//~ End FDataflowNode interface
+
+	//~ Begin - FDataflowVertexAttributeEditableNode API
+	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const override;
+	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) override;
+	//~ End - FDataflowVertexAttributeEditableNode API
 
 	void OnTransfer(UE::Dataflow::FContext& Context);
 

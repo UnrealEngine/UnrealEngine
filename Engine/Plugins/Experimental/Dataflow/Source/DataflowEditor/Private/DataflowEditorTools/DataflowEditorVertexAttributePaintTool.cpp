@@ -160,6 +160,11 @@ void UDataflowEditorVertexAttributePaintToolBuilder::GetSupportedConstructionVie
 
 bool UDataflowEditorVertexAttributePaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
+	if (!UE::DataflowEditorVertexAttributePaintTool::CVars::DataflowEditorUseNewWeightMapTool && FallbackToolBuilder)
+	{
+		return FallbackToolBuilder->CanBuildTool(SceneState);
+	}
+	
 	if (UMeshSurfacePointMeshEditingToolBuilder::CanBuildTool(SceneState))
 	{
 		if (SceneState.SelectedComponents.Num() == 1)
@@ -172,7 +177,7 @@ bool UDataflowEditorVertexAttributePaintToolBuilder::CanBuildTool(const FToolBui
 					{
 						if (const TSharedPtr<UE::Dataflow::FEngineContext> EvaluationContext = ContextObject->GetDataflowContext())
 						{
-							if (const FDataflowNode* PrimarySelection = ContextObject->GetSelectedNodeOfType<FDataflowCollectionAddScalarVertexPropertyNode>())
+							if (const FDataflowNode* PrimarySelection = ContextObject->GetSelectedNodeOfType<FDataflowVertexAttributeEditableNode>())
 							{
 								return UE::DataflowEditorVertexAttributePaintTool::Private::HasManagedArrayCollection(PrimarySelection, EvaluationContext);
 							}
@@ -200,6 +205,10 @@ UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNew
 		}
 		return PaintTool;
 	}
+	else if (FallbackToolBuilder)
+	{
+		return FallbackToolBuilder->CreateNewTool(SceneState);
+	}
 
 	// fallback : use the old tool
 	// todo(ccaillaud) : remove this fall back when the new tool is on par with the old one 
@@ -218,7 +227,7 @@ UMeshSurfacePointTool* UDataflowEditorVertexAttributePaintToolBuilder::CreateNew
 // Data
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, FDataflowCollectionAddScalarVertexPropertyNode* InNodeToUpdate, TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
+void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, FDataflowVertexAttributeEditableNode* InNodeToUpdate, TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
 {
 	// this should only be called once or have shutdown called in between 
 	ensure(ActiveWeightMap == nullptr);
@@ -265,19 +274,14 @@ void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, F
 		{
 			// Setup DynamicMeshToWeight conversion and get Input weight map (if it exists)
 			const int32 NumExpectedWeights = bHaveDynamicMeshToWeightConversion ? WeightToDynamicMesh.Num() : InMesh.MaxVertexID();
-			SetupWeights.SetNumZeroed(NumExpectedWeights);
 
+			TArray<float> CurrentWeights;
 			// Get the setup attribute values
 			if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = InDataflowEditorContextObject->GetDataflowContext())
 			{
-				const FCollectionAttributeKey AttributeKey = NodeToUpdate->GetWeightAttributeKey(*DataflowContext);
-				NodeToUpdate->FillAttributeWeights(InDataflowEditorContextObject->GetSelectedCollection(), AttributeKey, SetupWeights);
+				NodeToUpdate->GetVertexAttributeValues(*DataflowContext, CurrentWeights);
 			}
-
-			// Copy attribute  from selected node to the preview mesh
-			TArray<float> CurrentWeights;
-			CurrentWeights.SetNumZeroed(NumExpectedWeights);
-			NodeToUpdate->ExtractVertexWeights(SetupWeights, TArrayView<float>(CurrentWeights));
+			ensure(CurrentWeights.Num() == NumExpectedWeights);
 
 			if (bHaveDynamicMeshToWeightConversion)
 			{
@@ -374,31 +378,30 @@ float FDataflowEditorVertexAttributePaintToolData::GetAverageValue(const TArray<
 	return (float)AverageValue;
 }
 
-void FDataflowEditorVertexAttributePaintToolData::UpdateNode()
+void FDataflowEditorVertexAttributePaintToolData::UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
 {
 	if (ActiveWeightMap && NodeToUpdate)
 	{
 		if (const FDynamicMesh3* Mesh = ActiveWeightMap->GetParent())
 		{
-			TArray<float> WeightsToApply;
-
-			const int32 NumVertices = Mesh->VertexCount();
-			WeightsToApply.SetNumUninitialized(NumVertices);
-			for (int32 VertexID = 0; VertexID < NumVertices; ++VertexID)
+			if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = InDataflowEditorContextObject->GetDataflowContext())
 			{
-				ActiveWeightMap->GetValue(VertexID, &WeightsToApply[VertexID]);
+				TArray<float> WeightsToApply;
+				const int32 NumVertices = Mesh->VertexCount();
+				WeightsToApply.SetNumUninitialized(NumVertices);
+				for (int32 VertexID = 0; VertexID < NumVertices; ++VertexID)
+				{
+					if (bHaveDynamicMeshToWeightConversion)
+					{
+						ActiveWeightMap->GetValue(VertexID, &WeightsToApply[DynamicMeshToWeight[VertexID]]);
+					}
+					else
+					{
+						ActiveWeightMap->GetValue(VertexID, &WeightsToApply[VertexID]);
+					}
+				}
+				NodeToUpdate->SetVertexAttributeValues(*DataflowContext, WeightsToApply);
 			}
-
-			if (bHaveDynamicMeshToWeightConversion)
-			{
-				NodeToUpdate->ReportVertexWeights(SetupWeights, WeightsToApply, DynamicMeshToWeight);
-			}
-			else
-			{
-				NodeToUpdate->ReportVertexWeights(SetupWeights, WeightsToApply, {});
-			}
-
-			NodeToUpdate->Invalidate();
 		}
 	}
 }
@@ -444,7 +447,7 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	// todo(ccaillaud) : this should be a customized by the inherited class 
 	// Get the selected node to read and write the vertex attribute
-	FDataflowCollectionAddScalarVertexPropertyNode* NodeToUpdate = DataflowEditorContextObject->GetSelectedNodeOfType<FDataflowCollectionAddScalarVertexPropertyNode>();
+	FDataflowVertexAttributeEditableNode* NodeToUpdate = DataflowEditorContextObject->GetSelectedNodeOfType<FDataflowVertexAttributeEditableNode>();
 	checkf(NodeToUpdate, TEXT("No Node is currently selected, or more than one node is selected"));
 
 	// todo(ccaillaud) : this should be a parameter of the tool ? 
@@ -693,7 +696,7 @@ void UDataflowEditorVertexAttributePaintTool::CommitResult(UBaseDynamicMeshCompo
 {
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("DataflowEditorVertexAttributePaintTool_TransactionName", "Paint Weights"));
 
-	VertexData.UpdateNode();
+	VertexData.UpdateNode(DataflowEditorContextObject);
 
 	GetToolManager()->EndUndoTransaction();
 }

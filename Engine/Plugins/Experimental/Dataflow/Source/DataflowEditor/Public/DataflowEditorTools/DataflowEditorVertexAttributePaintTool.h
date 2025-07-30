@@ -37,12 +37,18 @@ class UMeshElementsVisualizer;
 class UDataflowWeightMapEraseBrushOpProps;
 class UDataflowVertexAttributePaintBrushOpProps;
 class UDataflowContextObject;
-struct FDataflowCollectionAddScalarVertexPropertyNode;
+struct FDataflowVertexAttributeEditableNode;
+struct FDataflowVertexAttributeProviderNode;
 class UDataflowEditorMode;
 
 namespace UE::DataflowEditorVertexAttributePaintTool::Private
 {
 	class FMeshChange;
+}
+
+namespace UE::DataflowEditorVertexAttributePaintTool::CVars
+{
+	extern bool DataflowEditorUseNewWeightMapTool;
 }
 
 DECLARE_STATS_GROUP(TEXT("Dataflow_VertexAttributePaintTool"), STATGROUP_VertexAttributePaintTool, STATCAT_Advanced);
@@ -62,6 +68,7 @@ class UDataflowEditorVertexAttributePaintToolBuilder : public UMeshSurfacePointM
 {
 	GENERATED_BODY()
 public:
+	void SetFallbackToolBuilder(UMeshSurfacePointMeshEditingToolBuilder* InFallbackToolBuilder) { FallbackToolBuilder = InFallbackToolBuilder; }
 	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
 
 private:
@@ -70,6 +77,9 @@ private:
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
 	UDataflowEditorMode* Mode = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMeshSurfacePointMeshEditingToolBuilder> FallbackToolBuilder = nullptr;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -196,7 +206,7 @@ public:
 struct FDataflowEditorVertexAttributePaintToolData
 {
 public:
-	void Setup(FDynamicMesh3& InMesh, FDataflowCollectionAddScalarVertexPropertyNode* InNodeToUpdate, TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
+	void Setup(FDynamicMesh3& InMesh, FDataflowVertexAttributeEditableNode* InNodeToUpdate, TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
 	void Shutdown();
 
 	void BeginChange(UDynamicMeshComponent* Component);
@@ -231,7 +241,7 @@ public:
 		}
 	}
 
-	void UpdateNode();
+	void UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
 
 private:
 	// DynamicMesh might be unwelded mesh, but weights are on the welded mesh.
@@ -239,11 +249,8 @@ private:
 	TArray<int32> DynamicMeshToWeight;
 	TArray<TArray<int32>> WeightToDynamicMesh;
 
-	/** Setup weights used to store the initial values */
-	TArray<float> SetupWeights;
-
 	// Corresponding node to read from and write back to
-	FDataflowCollectionAddScalarVertexPropertyNode* NodeToUpdate = nullptr;
+	FDataflowVertexAttributeEditableNode* NodeToUpdate = nullptr;
 
 	UE::Geometry::FDynamicMeshWeightAttribute* ActiveWeightMap = nullptr;
 

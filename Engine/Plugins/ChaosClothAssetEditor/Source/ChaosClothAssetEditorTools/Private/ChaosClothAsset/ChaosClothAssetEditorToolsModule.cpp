@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "Dataflow/DataflowToolRegistry.h"
+#include "DataflowEditorTools/DataflowEditorVertexAttributePaintTool.h"
 #include "ChaosClothAsset/ClothEditorToolBuilders.h"
 #include "ChaosClothAsset/SelectionNode.h"
 #include "ChaosClothAsset/TransferSkinWeightsNode.h"
@@ -22,8 +23,12 @@ namespace UE::Chaos::ClothAsset
 		
 			const TSharedRef<const FClothToolActionCommandBindings> ClothToolActions = MakeShared<FClothToolActionCommandBindings>();
 
+			UClothEditorWeightMapPaintToolBuilder* FallbackBuilder = NewObject<UClothEditorWeightMapPaintToolBuilder>();
+			UDataflowEditorVertexAttributePaintToolBuilder* WeightMapBuilder = NewObject<UDataflowEditorVertexAttributePaintToolBuilder>();
+			WeightMapBuilder->SetFallbackToolBuilder(FallbackBuilder);
+			
 			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetWeightMapNode::StaticType(),          // Node type
-				NewObject<UClothEditorWeightMapPaintToolBuilder>(),                                 // Tool builder
+				WeightMapBuilder,                                 // Tool builder
 				ClothToolActions,                                                                   // Tool action bindings
 				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddWeightMapNode")),   // Button icon (see FChaosClothAssetEditorStyle)
 				LOCTEXT("AddWeightMapNodeButtonText", "Cloth Weight Map"), FName("Cloth"));                               // Button text

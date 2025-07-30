@@ -137,12 +137,16 @@ TArray<UE::Dataflow::FRenderingParameter> DataflowAddScalarVertexPropertyCallbac
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
+FDataflowVertexAttributeEditableNode::FDataflowVertexAttributeEditableNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{}
+
 //
 // FDataflowCollectionAddScalarVertexPropertyNode
 //
 
 FDataflowCollectionAddScalarVertexPropertyNode::FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
+	: FDataflowVertexAttributeEditableNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&AttributeKey);
@@ -226,6 +230,39 @@ FCollectionAttributeKey FDataflowCollectionAddScalarVertexPropertyNode::GetWeigh
 		Key.Attribute = Name;
 	}
 	return Key;
+}
+
+void FDataflowCollectionAddScalarVertexPropertyNode::GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const
+{
+	const FCollectionAttributeKey InKey = GetWeightAttributeKey(Context);
+	const FName InAttribName(InKey.Attribute);
+	const FName InGroupName(InKey.Group);
+	const FManagedArrayCollection& InCollection = GetValue(Context, &Collection, Collection);
+	
+	if (const TManagedArray<float>* AttributeArray = InCollection.FindAttributeTyped<float>(InAttribName, InGroupName))
+	{
+		OutValues.SetNumUninitialized(AttributeArray->Num());
+		ExtractVertexWeights(AttributeArray->GetConstArray(), OutValues);
+	}
+	else
+	{
+		OutValues.Init(0.0f, InCollection.NumElements(InGroupName));
+	}
+}
+
+void FDataflowCollectionAddScalarVertexPropertyNode::SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues)
+{
+	const FCollectionAttributeKey InKey = GetWeightAttributeKey(Context);
+	const FName InAttribName(InKey.Attribute);
+	const FName InGroupName(InKey.Group);
+	const FManagedArrayCollection& InCollection = GetValue(Context, &Collection, Collection);
+
+	if (const TManagedArray<float>* AttributeArray = InCollection.FindAttributeTyped<float>(InAttribName, InGroupName))
+	{
+		ReportVertexWeights(AttributeArray->GetConstArray(), InValues, {});
+	}
+
+	Invalidate();
 }
 
 void FDataflowCollectionAddScalarVertexPropertyNode::ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights,
