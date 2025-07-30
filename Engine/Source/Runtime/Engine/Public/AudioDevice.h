@@ -417,6 +417,8 @@ struct FAudioDeviceRenderInfo
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioDevicePreRender, const FAudioDeviceRenderInfo&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioDevicePostRender, const FAudioDeviceRenderInfo&);
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioDeviceSetSoundOwner, const FActiveSound&, const UObject*);
+
 class FAudioDevice : public FExec
 {
 public:
@@ -904,12 +906,13 @@ protected:
 		NotifySubsystemsActiveSoundDeleting(ActiveSound);
 	}
 
-	/**
-	 * Notifies subsystems an owning object has been associated with a sound.
-	 */
+	UE_DEPRECATED(5.7, "NotifySubsystemsSetOwner is deprecated. Use OnAudioDeviceSetSoundOwner instead.")
 	ENGINE_API void NotifySubsystemsSetOwner(FActiveSound& ActiveSound, const UObject* Owner) const;
 
 public:
+
+	// Broadcast on the Game Thread when an owning object has been associated with a sound.
+	FOnAudioDeviceSetSoundOwner OnAudioDeviceSetSoundOwner;
 
 	/**
 	 * Gets the default reverb and interior settings for the provided world.  Returns true if settings with WorldID were located
