@@ -21,6 +21,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionChangelistValidator)
 
@@ -550,6 +551,28 @@ void UWorldPartitionChangelistValidator::OnInvalidHLODLayer(const IWorldPartitio
 		FText CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidHLODLayer", "Actor {0} has an invalid HLOD Layer {1}"),
 											FText::FromString(GetFullActorName(ActorDescView)), 
 											FText::FromString(ActorDescView.GetHLODLayer().ToString()));
+
+		AssetWarning(CurrentAsset, CurrentWarning);
+	}
+}
+
+void UWorldPartitionChangelistValidator::OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason)
+{
+	if (Filter(ActorDescView))
+	{
+		FText CurrentWarning;
+		FText LayerTypeText = HLODLayer ? StaticEnum<EHLODLayerType>()->GetDisplayNameTextByValue((int64)HLODLayer->GetLayerType()) : FText::FromString(TEXT("Unknown"));
+
+		switch(Reason)
+		{
+		case EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType:
+			CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.UnsupportedHLODLayer", "Actor {0} of class '{1}' is unsupported by HLOD Layer {2} of type '{3}'"),
+				FText::FromString(GetFullActorName(ActorDescView)),
+				FText::FromString(ActorDescView.GetActorNativeClass()->GetName()),
+				FText::FromString(ActorDescView.GetHLODLayer().ToString()),
+				LayerTypeText);
+			break;
+		};
 
 		AssetWarning(CurrentAsset, CurrentWarning);
 	}

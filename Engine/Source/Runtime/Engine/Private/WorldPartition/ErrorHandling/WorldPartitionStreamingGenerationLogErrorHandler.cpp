@@ -5,6 +5,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 #define UE_ASSET_LOG_ACTORDESCVIEW(CategoryName, Verbosity, ActorDescView, Format, ...) \
 	UE_ASSET_LOG(LogWorldPartition, Log, *ActorDescView.GetActorPackage().ToString(), Format, ##__VA_ARGS__)
@@ -139,5 +140,18 @@ void FStreamingGenerationLogErrorHandler::OnInvalidActorFilterReference(const IW
 void FStreamingGenerationLogErrorHandler::OnInvalidHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView)
 {
 	UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s has an invalid HLOD layer %s"), *GetActorName(ActorDescView), *ActorDescView.GetHLODLayer().ToString());
+}
+
+void FStreamingGenerationLogErrorHandler::OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason)
+{
+	FString LayerType = HLODLayer ? StaticEnum<EHLODLayerType>()->GetDisplayNameTextByValue((int64)HLODLayer->GetLayerType()).ToString() : TEXT("Unknown");
+
+	switch (Reason)
+	{
+	case EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType:
+		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s of class '%s' is unsupported by HLOD Layer %s of type '%s'"), 
+			*GetActorName(ActorDescView), *ActorDescView.GetActorNativeClass()->GetName(), *ActorDescView.GetHLODLayer().ToString(), *LayerType);
+		break;
+	}
 }
 #endif

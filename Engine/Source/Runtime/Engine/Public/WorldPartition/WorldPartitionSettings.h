@@ -2,12 +2,22 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartitionSettings.generated.h"
 
 #define UE_API ENGINE_API
 
 class UWorldPartitionPropertyOverridePolicy;
+
+USTRUCT()
+struct FHLODLayerTypeUnsupportedActorClasses
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<AActor>> ActorClasses;
+};
 
 UCLASS(MinimalAPI, config = Engine, defaultconfig, DisplayName = "World Partition")
 class UWorldPartitionSettings : public UDeveloperSettings
@@ -30,6 +40,12 @@ public:
 	{
 		return PropertyOverridePolicy;
 	}
+
+	const TMap<EHLODLayerType, FHLODLayerTypeUnsupportedActorClasses>& GetUnsupportedActorClassesPerHLODLayerType() const
+	{
+		return UnsupportedActorClassesPerHLODLayerType;
+	}
+
 protected:
 	friend class ULevelInstanceSettings;
 	void SetPropertyOverridePolicy(UWorldPartitionPropertyOverridePolicy* InPropertyOverridePolicy)
@@ -59,6 +75,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldPartitionPropertyOverridePolicy> PropertyOverridePolicy;
+
+	UPROPERTY(Config)
+	TMap<EHLODLayerType, FHLODLayerTypeUnsupportedActorClasses> UnsupportedActorClassesPerHLODLayerType;
 };
 
 #undef UE_API

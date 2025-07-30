@@ -22,6 +22,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
 #include "WorldPartition/WorldPartitionLevelStreamingPolicy.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -1735,6 +1736,32 @@ class FWorldPartitionStreamingGenerator
 
 					    NbErrorsDetected++;
 				    }
+				}
+
+				if (ActorDescView.GetIsSpatiallyLoaded() && ActorDescView.GetHLODLayer().IsValid())
+				{
+					if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(ActorDescView.GetHLODLayer().TryLoad()))
+					{
+						if (const FHLODLayerTypeUnsupportedActorClasses* UnsupportedActorClasses = UWorldPartitionSettings::Get()->GetUnsupportedActorClassesPerHLODLayerType().Find(HLODLayer->GetLayerType()))
+						{
+							for (TSubclassOf<AActor> ActorClass : UnsupportedActorClasses->ActorClasses)
+							{
+								if (ActorDescView.GetActorNativeClass()->IsChildOf(ActorClass))
+								{
+									if (PassType == EPassType::ErrorReporting)
+									{
+										ErrorHandler->OnUnsupportedHLODLayer(ActorDescView, HLODLayer, IStreamingGenerationErrorHandler::EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType);
+									}
+									else
+									{
+										ActorDescView.SetForcedNoHLODLayer();
+									}
+
+									NbErrorsDetected++;
+								}
+							}
+						}
+					}
 				}
 
 				if (TSet<FGuid>* FilteredActors = ContainerFilteredActors.Find(ContainerCollectionInstanceDescriptor.ID))

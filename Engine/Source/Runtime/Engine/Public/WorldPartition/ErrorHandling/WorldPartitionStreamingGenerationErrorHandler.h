@@ -9,6 +9,7 @@ class AWorldDataLayers;
 class UDataLayerAsset;
 class UDataLayerInstance;
 class UDataLayerInstanceWithAsset;
+class UHLODLayer;
 
 // deprecated
 class FWorldPartitionActorDescView;
@@ -128,6 +129,16 @@ public:
 	 * Called when an actor has an invalid HLOD layer.
 	 */
 	virtual void OnInvalidHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView) = 0;
+
+	enum class EHLODLayerUnsupportedReason
+	{
+		ActorClassUnsupportedByLayerType
+	};
+
+	/**
+	 * Called when an actor has a HLOD layer that doesn't support that actor.
+	 */
+	virtual void OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason) = 0;
 
 	// Helpers
 	static ENGINE_API FString GetActorName(const IWorldPartitionActorDescInstanceView& ActorDescView);

@@ -9,6 +9,7 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
@@ -283,6 +284,24 @@ void ITokenizedMessageErrorHandler::OnInvalidHLODLayer(const IWorldPartitionActo
 		->AddToken(FMapErrorToken::Create(TEXT("WorldPartition_InvalidActorHLODLayer_CheckForErrors")));
 
 	HandleTokenizedMessage(MoveTemp(Message));
+}
+
+void ITokenizedMessageErrorHandler::OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason)
+{
+	FText LayerTypeText = HLODLayer ? StaticEnum<EHLODLayerType>()->GetDisplayNameTextByValue((int64)HLODLayer->GetLayerType()) : FText::FromString(TEXT("Unknown"));
+
+	switch (Reason)
+	{
+	case EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType:
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+		Message->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_WorldPartition_Actor", "Actor")))
+			->AddToken(FActorToken::Create(ActorDescView.GetActorSoftPath().ToString(), ActorDescView.GetGuid(), FText::FromString(GetActorName(ActorDescView))))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("TokenMessage_WorldPartition_ActorClassUnsupportedByLayerType_Warning", "of class '{0}' is unsupported by HLOD Layer"), FText::FromString(ActorDescView.GetActorNativeClass()->GetName()))))
+			->AddToken(FAssetNameToken::Create(ActorDescView.GetHLODLayer().ToString()))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("TokenMessage_WorldPartition_ActorClassUnsupportedByLayerType_LayerType", "of type '{0}'"), LayerTypeText)));
+		HandleTokenizedMessage(MoveTemp(Message));
+		break;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
