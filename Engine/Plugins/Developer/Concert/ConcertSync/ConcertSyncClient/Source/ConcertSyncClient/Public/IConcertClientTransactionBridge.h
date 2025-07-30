@@ -167,15 +167,24 @@ public:
 	 */
 	virtual FOnApplyTransaction& OnApplyTransaction() = 0;
 
-	/**
-	 * Apply a remote transaction event to this local instance.
-	 * @param InEvent					The event to apply.
-	 * @param InVersionInfo				The version information for the serialized data in the event, or null if the event should be serialized using the compiled in version info.
-	 * @param InPackagesToProcess		The list of packages to apply changes for, or an empty array to apply all changes.
-	 * @param InLocalIdentifierTablePtr The local identifier table for the event data (if any).
-	 * @param bIsSnapshot				True if this transaction event was a snapshot rather than a finalized transaction.
-	 */
-	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot) = 0;
+	/** Extended information that describes what changed for a single object within a remote transaction */
+	struct FRemoteTransactionObjectResult
+	{
+		/** Final path of the object after the given remote transaction was applied to it */
+		FSoftObjectPath ObjectPath;
+
+		/** Index into the FConcertTransactionEventBase::ExportedObjects array in the remote transaction that was applied to this object */
+		int32 ObjectIndex = INDEX_NONE;
+
+		/** True if the object was created by this remote transaction, or false if it already existed */
+		bool bNewlyCreated : 1 = false;
+	};
+
+	/** Extended information that describes what changed after applying a remote transaction */
+	struct FRemoteTransactionResult
+	{
+		TArray<FRemoteTransactionObjectResult> Objects;
+	};
 
 	/**
 	 * Apply a remote transaction event to this local instance.
@@ -184,9 +193,21 @@ public:
 	 * @param InPackagesToProcess		The list of packages to apply changes for, or an empty array to apply all changes.
 	 * @param InLocalIdentifierTablePtr The local identifier table for the event data (if any).
 	 * @param bIsSnapshot				True if this transaction event was a snapshot rather than a finalized transaction.
-	 * @param ConcertSyncWorldRemapper	Remapper to use in the case the current world is different from the one sent in the transation.
+	 * @param ResultInfo				Optional extended result information to fill.
 	 */
-	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, const class FConcertSyncWorldRemapper& ConcertSyncWorldRemapper) = 0;
+	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, FRemoteTransactionResult* ResultInfo = nullptr) = 0;
+
+	/**
+	 * Apply a remote transaction event to this local instance.
+	 * @param InEvent					The event to apply.
+	 * @param InVersionInfo				The version information for the serialized data in the event, or null if the event should be serialized using the compiled in version info.
+	 * @param InPackagesToProcess		The list of packages to apply changes for, or an empty array to apply all changes.
+	 * @param InLocalIdentifierTablePtr The local identifier table for the event data (if any).
+	 * @param bIsSnapshot				True if this transaction event was a snapshot rather than a finalized transaction.
+	 * @param ConcertSyncWorldRemapper	Remapper to use in the case the current world is different from the one sent in the transaction.
+	 * @param ResultInfo				Optional extended result information to fill.
+	 */
+	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, const class FConcertSyncWorldRemapper& ConcertSyncWorldRemapper, FRemoteTransactionResult* ResultInfo = nullptr) = 0;
 
 	/** Callback to register delegate for handling transaction events */
 	UE_DEPRECATED(5.5, "Use the version of RegisterTransactionFilter accepting FOnFilterTransactionDelegate instead.")
