@@ -1600,16 +1600,22 @@ bool FWindowsApplication::GetCursorPosition(POINT& OutSursorPos)
 	return bAsyncCursorPosValid;
 }
 
-void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
+void FWindowsApplication::SetCapture(const TSharedPtr< FGenericWindow >& InWindow)
 {
-	if ( InWindow.IsValid() )
+	HWND DesiredCaptureHandle = (InWindow.IsValid() ? (HWND)InWindow->GetOSWindowHandle() : NULL);
+
+	if (DesiredCaptureHandle != CaptureWindowHandle)
 	{
-		::SetCapture( (HWND)InWindow->GetOSWindowHandle() );
+		if (DesiredCaptureHandle)
+		{
+			::SetCapture(DesiredCaptureHandle);
+		}
+		else
+		{
+			::ReleaseCapture();
+		}
 	}
-	else
-	{
-		::ReleaseCapture();
-	}
+	CaptureWindowHandle = DesiredCaptureHandle;
 }
 
 void* FWindowsApplication::GetCapture( void ) const
@@ -2983,6 +2989,14 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				}
 				
 				QueryConnectedMice();
+			}
+			break;
+
+		case WM_CAPTURECHANGED:
+			{
+				// This will usually be null, but we'll store it anyway in case capture is switching between two windows within the same process.
+				// Otherwise we'd risk clobbering the cached handle from the new capturing window
+				CaptureWindowHandle = (HWND)lParam;
 			}
 			break;
 

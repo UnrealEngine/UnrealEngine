@@ -3481,7 +3481,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		{
 			// If the mouse is being captured or released, toggle high precision raw input if requested by the reply.
 			// Raw input is only used with mouse capture
-			if (TheReply.ShouldUseHighPrecisionMouse())
+			if (TheReply.ShouldUseHighPrecisionMouse() && !PlatformApplication->IsUsingHighPrecisionMouseMode())
 			{
 				const TSharedRef< SWindow> Window = CurrentEventPath.GetWindow();
 				PlatformApplication->SetCapture(Window->GetNativeWindow());

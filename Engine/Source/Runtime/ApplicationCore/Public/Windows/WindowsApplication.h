@@ -535,6 +535,7 @@ private:
 	bool bUsingHighPrecisionMouseInput;
 	bool bCachedUseWorkerThreadForRawInput;
 	HWND HighPrecisionMouseInputWindowHandle;
+	HWND CaptureWindowHandle;
 
 	UE::FEventCount AsyncCursorEventCount;
 	std::atomic<bool> bAsyncCursorTaskActive = false;
