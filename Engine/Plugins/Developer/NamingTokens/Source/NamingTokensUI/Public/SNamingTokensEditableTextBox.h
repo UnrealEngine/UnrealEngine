@@ -28,6 +28,9 @@ public:
 		, _AllowMultiLine(false)
 		, _IsReadOnly(false)
 		, _CanDisplayResolvedText(true)
+		, _DisplayTokenIcon(true)
+		, _DisplayErrorMessage(true)
+		, _DisplayBorderImage(true)
 		, _NamingTokenFilterArgs(nullptr)
 	{}
 		/** The styling of the textbox. */
@@ -56,6 +59,15 @@ public:
 
 		/** If we're allowed to display the resolved text. */
 		SLATE_ATTRIBUTE(bool, CanDisplayResolvedText)
+
+		/** If we can display the default token icon. */
+		SLATE_ATTRIBUTE(bool, DisplayTokenIcon)
+
+		/** If we display error messages. */
+		SLATE_ATTRIBUTE(bool, DisplayErrorMessage)
+
+		/** If we should use the border image. */
+		SLATE_ATTRIBUTE(bool, DisplayBorderImage)
 
 		/** Allows custom validation. */
 		SLATE_EVENT(FOnVerifyTextChanged, OnValidateTokenizedText)
@@ -112,6 +124,8 @@ private:
 	FText GetText() const;
 
 	const FSlateBrush* GetBorderImage() const;
+	/** The background color for the border. */
+	virtual FSlateColor GetBorderBackgroundColor() const;
 	NAMINGTOKENSUI_API virtual FSlateColor GetForegroundColor() const override;
 
 	void SetError(const FText& InError) const;
@@ -165,6 +179,15 @@ private:
 	TAttribute<FText> TokenizedText;
 	TAttribute<FText> ResolvedText;
 
+	/** If we are displaying the token icon. */
+	TAttribute<bool> DisplayTokenIcon;
+
+	/** If error messages are displayed. */
+	TAttribute<bool> DisplayErrorMessage;
+	
+	/** If the border image is used. */
+	TAttribute<bool> DisplayBorderImage;
+	
 	/** Attribute checking if we can display the resolved text. */
 	TAttribute<bool> CanDisplayResolvedText;
 	TAttribute<TConstArrayView<FString>> ValidArguments;

@@ -35,9 +35,34 @@ public:
 	UFUNCTION(BlueprintSetter)
 	NAMINGTOKENSUI_API void SetWidgetArgumentStyle(const FTextBlockStyle& InWidgetStyle);
 
+	/** Set the background color. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetBackgroundColor(const FSlateColor& InColor);
+	
 	/** Set the contexts to use during evaluation. */
 	UFUNCTION(BlueprintSetter)
 	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
+
+	/** Set whether the token icon is displayed. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetDisplayTokenIcon(bool bValue);
+
+	/** Set whether error messages are displayed for token formatting. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetDisplayErrorMessage(bool bValue);
+
+	/** Set the background color of the border image. */
+	UFUNCTION(BlueprintSetter)
+	NAMINGTOKENSUI_API void SetDisplayBorderImage(bool bValue);
+
+	/** If the token icon should be displayed. */
+	NAMINGTOKENSUI_API bool GetDisplayTokenIcon() const;
+
+	/** If the error icon should be displayed. */
+	NAMINGTOKENSUI_API bool GetDisplayErrorMessage() const;
+
+	/** If the border image should be displayed. */
+	NAMINGTOKENSUI_API bool GetDisplayBorderImage() const;
 	
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -61,12 +86,42 @@ private:
 
 	/** Callback when we are evaluating tokens. */
 	void OnPreEvaluateNamingTokensCallback();
-
+	
 protected:
 	/** Set naming token filter args to use during token evaluation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	FNamingTokenFilterArgs FilterArgs;
 
+	/** If this text box is configured for multiline. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	bool bIsMultiline = true;
+
+	/** Display the token icon in the text box. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetDisplayTokenIcon, Category=Appearance)
+	bool bDisplayTokenIcon = false;
+
+	/** Display an error message when tokens aren't properly formatted. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetDisplayErrorMessage, Category=Appearance)
+	bool bDisplayErrorMessage = false;
+
+	/** Display the border image. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetDisplayBorderImage, Category=Appearance)
+	bool bDisplayBorderImage = false;
+	
+	/** The font to apply to the non-resolved tokens. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetWidgetArgumentStyle, Category=Appearance)
+	FTextBlockStyle ArgumentStyle;
+	
+	/** Set the background color of the border image. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetBackgroundColor, Category=Appearance)
+	FSlateColor BackgroundColor;
+	
+#if WITH_EDITORONLY_DATA
+	/** If the resolved text should display while designing in the UMG window. If false, only the tokenized text will be displayed in the UMG designer. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Appearance)
+	bool bDisplayResolvedTextInDesigner = true;
+#endif
+	
 public:
 	/** Called before naming token evaluation. */
 	UPROPERTY(BlueprintAssignable, Category="NamingTokens|Event")
@@ -82,18 +137,4 @@ private:
 	/** Contexts to include during our evaluation. */
 	UPROPERTY(BlueprintReadWrite, BlueprintSetter=SetContexts, Category=NamingTokens, meta=(AllowPrivateAccess))
 	TArray<TObjectPtr<UObject>> Contexts;
-	
-	/** The font to apply to the non-resolved tokens. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, BlueprintSetter=SetWidgetArgumentStyle, Category=Appearance, meta=(AllowPrivateAccess))
-	FTextBlockStyle ArgumentStyle;
-	
-	/** If this text box is configured for multiline. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance, meta=(AllowPrivateAccess))
-	bool bIsMultiline = true;
-
-#if WITH_EDITORONLY_DATA
-	/** If the resolved text should display while designing in the UMG window. If false, only the tokenized text will be displayed in the UMG designer. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Appearance)
-	bool bDisplayResolvedTextInDesigner = true;
-#endif
 };

@@ -8,6 +8,7 @@
 UNamingTokensEditableText::UNamingTokensEditableText()
 {
 	ArgumentStyle = FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultArgumentStyle();
+	BackgroundColor = FLinearColor(0, 0, 0, 0);
 }
 
 const FText& UNamingTokensEditableText::GetResolvedText() const
@@ -24,13 +25,56 @@ const FText& UNamingTokensEditableText::GetTokenizedText() const
 
 void UNamingTokensEditableText::SetWidgetArgumentStyle(const FTextBlockStyle& InWidgetStyle)
 {
-	check(MyNamingTokensEditableText.IsValid());
-	MyNamingTokensEditableText->SetArgumentStyle(&InWidgetStyle);
+	ArgumentStyle = InWidgetStyle;
+	if (MyNamingTokensEditableText.IsValid())
+	{
+		MyNamingTokensEditableText->SetArgumentStyle(&InWidgetStyle);
+	}
+}
+
+void UNamingTokensEditableText::SetBackgroundColor(const FSlateColor& InColor)
+{
+	BackgroundColor = InColor;
+	if (MyNamingTokensEditableText.IsValid() && EditableTextBoxStyle.IsValid())
+	{
+		EditableTextBoxStyle->SetBackgroundColor(InColor);
+		MyNamingTokensEditableText->SetNormalStyle(EditableTextBoxStyle.Get());
+	}
 }
 
 void UNamingTokensEditableText::SetContexts(const TArray<UObject*>& InContexts)
 {
 	Contexts = InContexts;
+}
+
+void UNamingTokensEditableText::SetDisplayTokenIcon(bool bValue)
+{
+	bDisplayTokenIcon = bValue;
+}
+
+void UNamingTokensEditableText::SetDisplayErrorMessage(bool bValue)
+{
+	bDisplayErrorMessage = bValue;
+}
+
+void UNamingTokensEditableText::SetDisplayBorderImage(bool bValue)
+{
+	bDisplayBorderImage = bValue;
+}
+
+bool UNamingTokensEditableText::GetDisplayTokenIcon() const
+{
+	return bDisplayTokenIcon;
+}
+
+bool UNamingTokensEditableText::GetDisplayErrorMessage() const
+{
+	return bDisplayErrorMessage;
+}
+
+bool UNamingTokensEditableText::GetDisplayBorderImage() const
+{
+	return bDisplayBorderImage;
 }
 
 #if WITH_EDITOR
@@ -57,6 +101,7 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 	// We only use text box style, but slate needs editable text box style.
 	EditableTextBoxStyle = MakeShared<FEditableTextBoxStyle>(FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"));
 	EditableTextBoxStyle->SetTextStyle(WidgetStyle);
+	EditableTextBoxStyle->SetBackgroundColor(BackgroundColor);
 	
 	// We broadcast a BP event that may be setting data we need, and our widget is being constructed or reconstructed.
 	// An evaluation generally occurs on instantiation, so we fire one off without the widget to account for this case.
@@ -76,12 +121,15 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 		.ArgumentStyle(&ArgumentStyle)
 		.NamingTokenFilterArgs(&FilterArgs)
 		.Contexts(&Contexts)
+		.DisplayTokenIcon_UObject(this, &UNamingTokensEditableText::GetDisplayTokenIcon)
+		.DisplayErrorMessage_UObject(this, &UNamingTokensEditableText::GetDisplayErrorMessage)
+		.DisplayBorderImage_UObject(this, &UNamingTokensEditableText::GetDisplayBorderImage)
 		.OnPreEvaluateNamingTokens_UObject(this, &UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback);
 
 	// Make sure our primary editable text (managed by parent) points to the editable text we create from the naming tokens slate text box.
 	MyMultiLineEditableText	= MyNamingTokensEditableText->GetEditableText();
 
-	return MyMultiLineEditableText.ToSharedRef();
+	return MyNamingTokensEditableText.ToSharedRef();
 }
 
 void UNamingTokensEditableText::SynchronizeProperties()

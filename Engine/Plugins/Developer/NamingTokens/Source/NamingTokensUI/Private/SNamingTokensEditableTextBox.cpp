@@ -56,6 +56,10 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	OnPreEvaluateTokens = InArgs._OnPreEvaluateNamingTokens;
 	CanDisplayResolvedText = InArgs._CanDisplayResolvedText;
 
+	DisplayTokenIcon = InArgs._DisplayTokenIcon;
+	DisplayErrorMessage = InArgs._DisplayErrorMessage;
+	DisplayBorderImage = InArgs._DisplayBorderImage;
+	
 	SetFilterArgs(InArgs._NamingTokenFilterArgs);
 	SetContexts(InArgs._Contexts ? *InArgs._Contexts : TArray<UObject*>());
 	
@@ -70,20 +74,25 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.BorderImage(this, &SNamingTokensEditableTextBox::GetBorderImage)
-		.BorderBackgroundColor(TextBoxStyle->BackgroundColor)
+		.BorderBackgroundColor(this, &SNamingTokensEditableTextBox::GetBorderBackgroundColor)
 		.ForegroundColor(this, &SMultiLineEditableTextBox::GetForegroundColor)
+		.VAlign(VAlign_Center)
 		.Padding(TextBoxStyle->Padding)
 		[
 			SAssignNew(Box, SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
+			.VAlign(VAlign_Center)
 			.AutoWidth()
 			.Padding(4, 0)
 			[
 				SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.TokenTextBox"))
+					.Visibility_Lambda([this]()
+					{
+						return DisplayTokenIcon.Get(false) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
 			]
 
 			+ SHorizontalBox::Slot()
@@ -141,7 +150,14 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(ErrorWidgetPadding)
 			[
-				ErrorReporting->AsWidget()
+				SNew(SBox)
+				.Visibility_Lambda([this]()
+				{
+					return DisplayErrorMessage.Get(false) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					ErrorReporting->AsWidget()
+				]
 			]
 		]
 	];
@@ -246,6 +262,11 @@ const FSlateBrush* SNamingTokensEditableTextBox::GetBorderImage() const
 	check(TextBoxStyle);
 	check(EditableText.IsValid());
 
+	if (DisplayBorderImage.IsSet() && !DisplayBorderImage.Get())
+	{
+		return nullptr;
+	}
+
 	if (EditableText->IsTextReadOnly())
 	{
 		return &TextBoxStyle->BackgroundImageReadOnly;
@@ -262,6 +283,12 @@ const FSlateBrush* SNamingTokensEditableTextBox::GetBorderImage() const
 	{
 		return &TextBoxStyle->BackgroundImageNormal;
 	}
+}
+
+FSlateColor SNamingTokensEditableTextBox::GetBorderBackgroundColor() const
+{
+	check(TextBoxStyle);
+	return TextBoxStyle->BackgroundColor;
 }
 
 FSlateColor SNamingTokensEditableTextBox::GetForegroundColor() const
