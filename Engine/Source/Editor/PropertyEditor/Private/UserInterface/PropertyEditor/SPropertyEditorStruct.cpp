@@ -17,6 +17,7 @@ class FPropertyEditorStructFilter : public IStructViewerFilter
 public:
 	/** The meta struct for the property that classes must be a child-of. */
 	const UScriptStruct* MetaStruct = nullptr;
+	bool bExcludeBaseStruct = false;
 
 	// TODO: Have a flag controlling whether we allow UserDefinedStructs, even when a MetaClass is set (as they cannot support inheritance, but may still be allowed (eg, data tables))?
 
@@ -26,6 +27,14 @@ public:
 		{
 			// User Defined Structs don't support inheritance, so only include them if we have don't a MetaStruct set
 			return MetaStruct == nullptr;
+		}
+
+		if (bExcludeBaseStruct && MetaStruct)
+		{
+			if (InStruct == MetaStruct)
+			{
+				return false;
+			}
 		}
 
 		// Query the native struct to see if it has the correct parent type (if any)
@@ -98,6 +107,8 @@ void SPropertyEditorStruct::Construct(const FArguments& InArgs, const TSharedPtr
 		bShowViewOptions = Property->GetOwnerProperty()->HasMetaData(TEXT("HideViewOptions")) ? false : true;
 		bShowTree = Property->GetOwnerProperty()->HasMetaData(TEXT("ShowTreeView"));
 		bShowDisplayNames = Property->GetOwnerProperty()->HasMetaData(TEXT("ShowDisplayNames"));
+		static const FName NAME_ExcludeBaseStruct = "ExcludeBaseStruct";
+		bExcludeBaseStruct = Property->GetOwnerProperty()->HasMetaData(NAME_ExcludeBaseStruct);
 	}
 	else
 	{
@@ -109,6 +120,7 @@ void SPropertyEditorStruct::Construct(const FArguments& InArgs, const TSharedPtr
 		bShowViewOptions = InArgs._ShowViewOptions;
 		bShowTree = InArgs._ShowTree;
 		bShowDisplayNames = InArgs._ShowDisplayNames;
+		bExcludeBaseStruct = InArgs._bExcludeBaseStruct;
 
 		SelectedStruct = InArgs._SelectedStruct;
 		OnSetStruct = InArgs._OnSetStruct;
@@ -188,6 +200,7 @@ TSharedRef<SWidget> SPropertyEditorStruct::GenerateStructPicker()
 	TSharedRef<FPropertyEditorStructFilter> StructFilter = MakeShared<FPropertyEditorStructFilter>();
 	Options.StructFilter = StructFilter;
 	StructFilter->MetaStruct = MetaStruct;
+	StructFilter->bExcludeBaseStruct = bExcludeBaseStruct;
 	Options.NameTypeToDisplay = (bShowDisplayNames ? EStructViewerNameTypeToDisplay::DisplayName : EStructViewerNameTypeToDisplay::StructName);
 	Options.DisplayMode = bShowTree ? EStructViewerDisplayMode::TreeView : EStructViewerDisplayMode::ListView;
 	Options.bAllowViewOptions = bShowViewOptions;

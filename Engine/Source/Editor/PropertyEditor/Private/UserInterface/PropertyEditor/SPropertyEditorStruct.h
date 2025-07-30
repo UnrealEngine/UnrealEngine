@@ -27,6 +27,7 @@ public:
 		, _MetaStruct(nullptr)
 		, _AllowNone(true)
 		, _ShowDisplayNames(false)
+		, _bExcludeBaseStruct(false)
 		{}
 		SLATE_ARGUMENT(FSlateFontInfo, Font)
 		/** Arguments used when constructing this outside of a PropertyEditor (PropertyEditor == null), ignored otherwise */
@@ -43,6 +44,8 @@ public:
 		SLATE_ARGUMENT(bool, ShowTree)
 		/** Should we prettify struct names on the struct picker? (ie show their display name) */
 		SLATE_ARGUMENT(bool, ShowDisplayNames)
+		/** Should we hide the specified MetaStruct from the selection list and only display its children? */
+		SLATE_ARGUMENT(bool, bExcludeBaseStruct)
 		/** Delegate used to set the currently selected struct (required if PropertyEditor == null) */
 		SLATE_EVENT(FOnSetStruct, OnSetStruct)
 	SLATE_END_ARGS()
@@ -99,6 +102,8 @@ private:
 	bool bShowTree;
 	/** Should we prettify struct names on the struct picker? (ie show their display name) */
 	bool bShowDisplayNames;
+	/** Should we hide the specified MetaStruct from the selection list and only display its children? */
+	bool bExcludeBaseStruct;
 
 	/** Attribute used to get the currently selected struct (required if PropertyEditor == null) */
 	TAttribute<const UScriptStruct*> SelectedStruct;
