@@ -16,6 +16,7 @@
 #include "Fonts/FontCacheUtils.h"
 #include "Fonts/SlateSdfGenerator.h"
 #include "Fonts/FontGeometryPreprocessing.h"
+#include "Trace/SlateMemoryTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FontCache)
 
@@ -847,11 +848,11 @@ const FCharacterEntry* FCharacterList::CacheCharacter(TCHAR Character)
 
 			const bool bIsWhitespace = FTextChar::IsWhitespace(Character);
 			const uint32 GlyphIndex = FT_Get_Char_Index(FaceGlyphData.FaceAndMemory->GetFace(), Character);
-
+			const uint32 FontRenderSize = FreeTypeUtils::ComputeFontPixelSize(FontInfo.Size, FinalFontScale);
 			int16 XAdvance = 0;
 			{
 				FT_Fixed CachedAdvanceData = 0;
-				TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = FontCache.FTCacheDirectory->GetAdvanceCache(FaceGlyphData.FaceAndMemory->GetFace(), GlyphFlags, FontInfo.Size, FinalFontScale);
+				TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = FontCache.FTCacheDirectory->GetAdvanceCache(FaceGlyphData.FaceAndMemory->GetFace(), GlyphFlags, FontRenderSize);
 				if (AdvanceCache->FindOrCache(GlyphIndex, CachedAdvanceData))
 				{
 					XAdvance = FreeTypeUtils::Convert26Dot6ToRoundedPixel<int16>((CachedAdvanceData + (1 << 9)) >> 10);
@@ -883,7 +884,7 @@ const FCharacterEntry* FCharacterList::CacheCharacter(TCHAR Character)
 					CharEntry.Character = Character;
 					CharEntry.GlyphIndex = GlyphIndex;
 					CharEntry.FontData = FontDataPtr;
-					CharEntry.KerningCache = FontCache.FontRenderer->GetKerningCache(*FontDataPtr, FontInfo.Size, FinalFontScale);
+					CharEntry.KerningCache = FontCache.FontRenderer->GetKerningCache(*FontDataPtr, FontRenderSize);
 					CharEntry.FontScale = ShapedGlyphEntry.FontFaceData->FontScale;
 					CharEntry.BitmapRenderScale = ShapedGlyphEntry.FontFaceData->BitmapRenderScale;
 					CharEntry.StartU = ShapedGlyphFontAtlasData.StartU;
@@ -1323,6 +1324,8 @@ static float CeilSdfHalfSpread(float InEmSpread, float Ppem)
 
 FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings)
 {
+	LLM_SCOPE_BYTAG(UI_Text);
+
 	if (!InShapedGlyph.bIsVisible
 		|| InShapedGlyph.FontFaceData->RasterizationMode == EFontRasterizationMode::Bitmap
 		|| !IsSlateSdfTextFeatureEnabled())
@@ -1991,6 +1994,8 @@ void FSlateFontCache::FlushData()
 	{
 		SdfGenerator->Flush();
 	}
+
+	TextShaper->FlushCache();
 
 	if (GIsEditor || UnloadFreeTypeDataOnFlush)
 	{

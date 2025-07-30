@@ -13,6 +13,12 @@
 
 DECLARE_CYCLE_STAT(TEXT("Shape Bidirectional Text"), STAT_SlateShapeBidirectionalText, STATGROUP_Slate);
 DECLARE_CYCLE_STAT(TEXT("Shape Unidirectional Text"), STAT_SlateShapeUnidirectionalText, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("HarfBuzz Text Shaping"), STAT_PerformHarfBuzzTextShaping, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Kerning Only Text Shaping"), STAT_PerformKerningOnlyTextShaping, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Split By FontFace"), STAT_SplitByFontFace, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Split By Script"), STAT_SplitByScript, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Text Sequences Processing"), STAT_TextSequencesProcessing, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("HarfBuzz Shape"), STAT_HarfBuzzNativeShape, STATGROUP_Slate);
 
 namespace
 {
@@ -98,7 +104,7 @@ FSlateTextShaper::FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, 
 	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
 	, GraphemeBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
 #if WITH_HARFBUZZ
-	, HarfBuzzFontFactory(FTCacheDirectory)
+	, HarfBuzzFontCache(FTCacheDirectory)
 #endif // WITH_HARFBUZZ
 {
 	check(FTCacheDirectory);
@@ -107,7 +113,14 @@ FSlateTextShaper::FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, 
 	check(FontCache);
 }
 
-FShapedGlyphSequenceRef FSlateTextShaper::ShapeBidirectionalText(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod TextShapingMethod) const
+void FSlateTextShaper::FlushCache()
+{
+#if WITH_HARFBUZZ
+	HarfBuzzFontCache.Flush();
+#endif
+}
+
+FShapedGlyphSequenceRef FSlateTextShaper::ShapeBidirectionalText(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod TextShapingMethod)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateShapeBidirectionalText);
 
@@ -123,7 +136,7 @@ FShapedGlyphSequenceRef FSlateTextShaper::ShapeBidirectionalText(const TCHAR* In
 	return FinalizeTextShaping(MoveTemp(GlyphsToRender), InFontInfo, InFontScale, FShapedGlyphSequence::FSourceTextRange(InTextStart, InTextLen));
 }
 
-FShapedGlyphSequenceRef FSlateTextShaper::ShapeUnidirectionalText(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod TextShapingMethod) const
+FShapedGlyphSequenceRef FSlateTextShaper::ShapeUnidirectionalText(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod TextShapingMethod)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateShapeUnidirectionalText);
 
@@ -132,7 +145,7 @@ FShapedGlyphSequenceRef FSlateTextShaper::ShapeUnidirectionalText(const TCHAR* I
 	return FinalizeTextShaping(MoveTemp(GlyphsToRender), InFontInfo, InFontScale, FShapedGlyphSequence::FSourceTextRange(InTextStart, InTextLen));
 }
 
-void FSlateTextShaper::PerformTextShaping(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod TextShapingMethod, TArray<FShapedGlyphEntry>& OutGlyphsToRender) const
+void FSlateTextShaper::PerformTextShaping(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod TextShapingMethod, TArray<FShapedGlyphEntry>& OutGlyphsToRender)
 {
 	check(InTextDirection != TextBiDi::ETextDirection::Mixed);
 
@@ -322,11 +335,15 @@ FShapedGlyphSequenceRef FSlateTextShaper::FinalizeTextShaping(TArray<FShapedGlyp
 
 void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, TArray<FShapedGlyphEntry>& OutGlyphsToRender) const
 {
+	SCOPE_CYCLE_COUNTER(STAT_PerformKerningOnlyTextShaping);
+
 	// We need to work out the correct FFontData for everything so that we can build accurate FShapedGlyphFaceData for rendering later on
 	TArray<FKerningOnlyTextSequenceEntry, TInlineAllocator<4>> KerningOnlyTextSequence;
 
 	// Step 1) Split the text into sections that are using the same font face (composite fonts may contain different faces for different character ranges)
 	{
+		SCOPE_CYCLE_COUNTER(STAT_SplitByFontFace);
+
 		// Data used while detecting font face boundaries
 		int32 SplitStartIndex = InTextStart;
 		int32 RunningTextIndex = InTextStart;
@@ -395,6 +412,8 @@ void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const 
 
 	// Step 2) Now we use the font cache to get the size for each character, and kerning for each character pair
 	{
+		SCOPE_CYCLE_COUNTER(STAT_TextSequencesProcessing);
+
 		OutGlyphsToRender.Reserve(OutGlyphsToRender.Num() + InTextLen);
 		for (const FKerningOnlyTextSequenceEntry& KerningOnlyTextSequenceEntry : KerningOnlyTextSequence)
 		{
@@ -425,9 +444,10 @@ void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const 
 
 			FreeTypeUtils::ApplySizeAndScale(KerningOnlyTextSequenceEntry.FaceAndMemory->GetFace(), InFontInfo.Size, FinalFontScale);
 			const FFontRasterizationSettings FontRasterizationSettings = KerningOnlyTextSequenceEntry.FontDataPtr->GetFontRasterizationSettings();
+			const uint32 FontRenderSize = FreeTypeUtils::ComputeFontPixelSize(InFontInfo.Size, FinalFontScale);
 			TSharedRef<FShapedGlyphFaceData> ShapedGlyphFaceData = MakeShared<FShapedGlyphFaceData>(KerningOnlyTextSequenceEntry.FaceAndMemory, GlyphFlags, InFontInfo.Size, FinalFontScale, InFontInfo.GetClampSkew(), FontRasterizationSettings.Mode, FontRasterizationSettings.DistanceFieldPpem);
-			TSharedPtr<FFreeTypeKerningCache> KerningCache = FTCacheDirectory->GetKerningCache(KerningOnlyTextSequenceEntry.FaceAndMemory->GetFace(), FT_KERNING_DEFAULT, InFontInfo.Size, FinalFontScale);
-			TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = FTCacheDirectory->GetAdvanceCache(KerningOnlyTextSequenceEntry.FaceAndMemory->GetFace(), GlyphFlags, InFontInfo.Size, FinalFontScale);
+			TSharedPtr<FFreeTypeKerningCache> KerningCache = FTCacheDirectory->GetKerningCache(KerningOnlyTextSequenceEntry.FaceAndMemory->GetFace(), FT_KERNING_DEFAULT, FontRenderSize);
+			TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = FTCacheDirectory->GetAdvanceCache(KerningOnlyTextSequenceEntry.FaceAndMemory->GetFace(), GlyphFlags, FontRenderSize);
 
 			for (int32 SequenceCharIndex = 0; SequenceCharIndex < KerningOnlyTextSequenceEntry.TextLength; ++SequenceCharIndex)
 			{
@@ -499,11 +519,12 @@ void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const 
 
 #if WITH_HARFBUZZ
 
-void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, TArray<FShapedGlyphEntry>& OutGlyphsToRender) const
+void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, TArray<FShapedGlyphEntry>& OutGlyphsToRender)
 {
+	SCOPE_CYCLE_COUNTER(STAT_PerformHarfBuzzTextShaping);
+
 	// HarfBuzz can only shape data that uses the same font face, reads in the same direction, and uses the same script so we need to split the given text...
-	TArray<FHarfBuzzTextSequenceEntry, TInlineAllocator<4>> HarfBuzzTextSequence;
-	hb_unicode_funcs_t* HarfBuzzUnicodeFuncs = hb_unicode_funcs_get_default();
+	TArray<FHarfBuzzTextSequenceEntry, TInlineAllocator<12>> HarfBuzzTextSequence;
 
 	GraphemeBreakIterator->SetString(InText + InTextStart, InTextLen);
 
@@ -512,6 +533,8 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 
 	// Step 1) Split the text into sections that are using the same font face (composite fonts may contain different faces for different character ranges)
 	{
+		SCOPE_CYCLE_COUNTER(STAT_SplitByFontFace);
+
 		// Data used while detecting font face boundaries
 		int32 SplitStartIndex = InTextStart;
 		int32 RunningTextIndex = InTextStart;
@@ -596,71 +619,76 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 		AppendPendingFontDataToSequence();
 	}
 
-	// Step 2) Split the font face sections by their their script code
-	for (FHarfBuzzTextSequenceEntry& HarfBuzzTextSequenceEntry : HarfBuzzTextSequence)
+	// Step 2) Split the font face sections by their script code
 	{
-		// Data used while detecting script code boundaries
-		int32 SplitStartIndex = HarfBuzzTextSequenceEntry.TextStartIndex;
-		int32 RunningTextIndex = HarfBuzzTextSequenceEntry.TextStartIndex;
-		TOptional<hb_script_t> RunningHarfBuzzScript;
+		SCOPE_CYCLE_COUNTER(STAT_SplitByScript);
+		hb_unicode_funcs_t* HarfBuzzUnicodeFuncs = hb_unicode_funcs_get_default();
 
-		auto StartNewPendingTextSequence = [&](const hb_script_t InHarfBuzzScript)
+		for (FHarfBuzzTextSequenceEntry& HarfBuzzTextSequenceEntry : HarfBuzzTextSequence)
 		{
-			SplitStartIndex = RunningTextIndex;
-			RunningHarfBuzzScript = InHarfBuzzScript;
-		};
+			// Data used while detecting script code boundaries
+			int32 SplitStartIndex = HarfBuzzTextSequenceEntry.TextStartIndex;
+			int32 RunningTextIndex = HarfBuzzTextSequenceEntry.TextStartIndex;
+			TOptional<hb_script_t> RunningHarfBuzzScript;
 
-		auto AppendPendingTextToSequence = [&]()
-		{
-			if (RunningHarfBuzzScript.IsSet())
+			auto StartNewPendingTextSequence = [&](const hb_script_t InHarfBuzzScript)
 			{
-				HarfBuzzTextSequenceEntry.SubSequence.Emplace(
-					SplitStartIndex,					// InStartIndex
-					RunningTextIndex - SplitStartIndex,	// InLength
-					RunningHarfBuzzScript.GetValue()	// InHarfBuzzScript
-					);
+				SplitStartIndex = RunningTextIndex;
+				RunningHarfBuzzScript = InHarfBuzzScript;
+			};
 
-				RunningHarfBuzzScript.Reset();
-			}
-		};
-
-		auto IsSpecialCharacter = [](const hb_script_t InHarfBuzzScript) -> bool
-		{
-			// Characters in the common, inherited, and unknown scripts are allowed (and in the case of inherited, required) to merge with the script 
-			// of the character(s) that preceded them. This also helps to minimize shaping batches, as spaces are within the common script.
-			return InHarfBuzzScript == HB_SCRIPT_COMMON || InHarfBuzzScript == HB_SCRIPT_INHERITED || InHarfBuzzScript == HB_SCRIPT_UNKNOWN;
-		};
-
-		const int32 TextEndIndex = HarfBuzzTextSequenceEntry.TextStartIndex + HarfBuzzTextSequenceEntry.TextLength;
-		for (; RunningTextIndex < TextEndIndex; ++RunningTextIndex)
-		{
-			const hb_script_t CharHarfBuzzScript = hb_unicode_script(HarfBuzzUnicodeFuncs, InText[RunningTextIndex]);				
-
-			if (!RunningHarfBuzzScript.IsSet() || RunningHarfBuzzScript.GetValue() != CharHarfBuzzScript)
+			auto AppendPendingTextToSequence = [&]()
 			{
-				if (!RunningHarfBuzzScript.IsSet())
+				if (RunningHarfBuzzScript.IsSet())
 				{
-					// Always start a new run if we're currently un-set
-					StartNewPendingTextSequence(CharHarfBuzzScript);
+					HarfBuzzTextSequenceEntry.SubSequence.Emplace(
+						SplitStartIndex,					// InStartIndex
+						RunningTextIndex - SplitStartIndex,	// InLength
+						RunningHarfBuzzScript.GetValue()	// InHarfBuzzScript
+						);
+
+					RunningHarfBuzzScript.Reset();
 				}
-				else if (!IsSpecialCharacter(CharHarfBuzzScript))
+			};
+
+			auto IsSpecialCharacter = [](const hb_script_t InHarfBuzzScript) -> bool
+			{
+				// Characters in the common, inherited, and unknown scripts are allowed (and in the case of inherited, required) to merge with the script 
+				// of the character(s) that preceded them. This also helps to minimize shaping batches, as spaces are within the common script.
+				return InHarfBuzzScript == HB_SCRIPT_COMMON || InHarfBuzzScript == HB_SCRIPT_INHERITED || InHarfBuzzScript == HB_SCRIPT_UNKNOWN;
+			};
+
+			const int32 TextEndIndex = HarfBuzzTextSequenceEntry.TextStartIndex + HarfBuzzTextSequenceEntry.TextLength;
+			for (; RunningTextIndex < TextEndIndex; ++RunningTextIndex)
+			{
+				const hb_script_t CharHarfBuzzScript = hb_unicode_script(HarfBuzzUnicodeFuncs, InText[RunningTextIndex]);
+
+				if (!RunningHarfBuzzScript.IsSet() || RunningHarfBuzzScript.GetValue() != CharHarfBuzzScript)
 				{
-					if (IsSpecialCharacter(RunningHarfBuzzScript.GetValue()))
+					if (!RunningHarfBuzzScript.IsSet())
 					{
-						// If we started our run on a special character, we need to swap the script type to the non-special type as soon as we can
-						RunningHarfBuzzScript = CharHarfBuzzScript;
-					}
-					else
-					{
-						// Transitioned a non-special character; end the current run and create a new one
-						AppendPendingTextToSequence();
+						// Always start a new run if we're currently un-set
 						StartNewPendingTextSequence(CharHarfBuzzScript);
 					}
+					else if (!IsSpecialCharacter(CharHarfBuzzScript))
+					{
+						if (IsSpecialCharacter(RunningHarfBuzzScript.GetValue()))
+						{
+							// If we started our run on a special character, we need to swap the script type to the non-special type as soon as we can
+							RunningHarfBuzzScript = CharHarfBuzzScript;
+						}
+						else
+						{
+							// Transitioned a non-special character; end the current run and create a new one
+							AppendPendingTextToSequence();
+							StartNewPendingTextSequence(CharHarfBuzzScript);
+						}
+					}
 				}
 			}
-		}
 
-		AppendPendingTextToSequence();
+			AppendPendingTextToSequence();
+		}
 	}
 
 	if (InTextDirection == TextBiDi::ETextDirection::RightToLeft)
@@ -672,8 +700,11 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 
 	// Step 3) Now we use HarfBuzz to shape each font data sequence using its FreeType glyph
 	{
+		SCOPE_CYCLE_COUNTER(STAT_TextSequencesProcessing);
+
 		hb_buffer_t* HarfBuzzTextBuffer = hb_buffer_create();
 		const FStringView InTextView = InText; // This will do a strlen, so do it once at the start
+		const bool bUseLetterSpacing = !bBypassLetterSpacing && InFontInfo.LetterSpacing != 0;
 
 		for (const FHarfBuzzTextSequenceEntry& HarfBuzzTextSequenceEntry : HarfBuzzTextSequence)
 		{
@@ -683,15 +714,15 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 			}
 
 #if WITH_FREETYPE
-			const bool bHasKerning = FT_HAS_KERNING(HarfBuzzTextSequenceEntry.FaceAndMemory->GetFace()) != 0 || (!bBypassLetterSpacing && InFontInfo.LetterSpacing != 0);
+			const bool bHasKerning = FT_HAS_KERNING(HarfBuzzTextSequenceEntry.FaceAndMemory->GetFace()) != 0 || bUseLetterSpacing;
 #else  // WITH_FREETYPE
 			const bool bHasKerning = false;
 #endif // WITH_FREETYPE
 
 			// Letter spacing should scale proportional to font size / 1000 (to roughly mimic Photoshop tracking)
-			const int32 LetterSpacingScaledAsInt = (!bBypassLetterSpacing && InFontInfo.LetterSpacing != 0) ? InFontInfo.LetterSpacing * InFontInfo.Size / 1000 : 0;
+			const int32 LetterSpacingScaledAsInt = bUseLetterSpacing ? InFontInfo.LetterSpacing * InFontInfo.Size / 1000 : 0;
 			ensure(LetterSpacingScaledAsInt <= std::numeric_limits<int16>::max());
-			const int16 LetterSpacingScaled = (!bBypassLetterSpacing && InFontInfo.LetterSpacing != 0) ? (int16)(LetterSpacingScaledAsInt) : 0;
+			const int16 LetterSpacingScaled = bUseLetterSpacing ? (int16)(LetterSpacingScaledAsInt) : 0;
 
 			const hb_feature_t HarfBuzzFeatures[] = {
 				{ HB_TAG('k','e','r','n'), bHasKerning, 0, uint32(-1) },
@@ -703,7 +734,7 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 			SlateFontRendererUtils::AppendGlyphFlags(*HarfBuzzTextSequenceEntry.FaceAndMemory, *HarfBuzzTextSequenceEntry.FontDataPtr, GlyphFlags);
 			const float FinalFontScale = InFontScale * HarfBuzzTextSequenceEntry.SubFontScalingFactor;
 
-			hb_font_t* HarfBuzzFont = HarfBuzzFontFactory.CreateFont(*HarfBuzzTextSequenceEntry.FaceAndMemory, GlyphFlags, InFontInfo, FinalFontScale);
+			hb_font_t* HarfBuzzFont = HarfBuzzFontCache.CreateFont(*HarfBuzzTextSequenceEntry.FaceAndMemory, GlyphFlags, InFontInfo, FinalFontScale);
 			if (!HarfBuzzFont)
 			{
 				continue;
@@ -716,14 +747,13 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 																									InFontInfo.GetClampSkew(),
 																									FontRasterizationSettings.Mode,
 																									FontRasterizationSettings.DistanceFieldPpem);
+			const uint32 FontRenderSize = FreeTypeUtils::ComputeFontPixelSize(InFontInfo.Size, FinalFontScale);
 			TSharedPtr<FFreeTypeKerningCache> KerningCache = FTCacheDirectory->GetKerningCache(HarfBuzzTextSequenceEntry.FaceAndMemory->GetFace(), 
 																							   FT_KERNING_DEFAULT,
-																							   InFontInfo.Size, 
-																							   FinalFontScale);
+																							   FontRenderSize);
 			TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = FTCacheDirectory->GetAdvanceCache(HarfBuzzTextSequenceEntry.FaceAndMemory->GetFace(), 
 																							   GlyphFlags,
-																							   InFontInfo.Size, 
-																							   FinalFontScale);
+																							   FontRenderSize);
 
 			for (const FHarfBuzzTextSequenceEntry::FSubSequenceEntry& HarfBuzzTextSubSequenceEntry : HarfBuzzTextSequenceEntry.SubSequence)
 			{
@@ -734,7 +764,10 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 				hb_buffer_set_script(HarfBuzzTextBuffer, HarfBuzzTextSubSequenceEntry.HarfBuzzScript);
 
 				HarfBuzzUtils::AppendStringToBuffer(InTextView, HarfBuzzTextSubSequenceEntry.StartIndex, HarfBuzzTextSubSequenceEntry.Length, HarfBuzzTextBuffer);
-				hb_shape(HarfBuzzFont, HarfBuzzTextBuffer, HarfBuzzFeatures, HarfBuzzFeaturesCount);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_HarfBuzzNativeShape);
+					hb_shape(HarfBuzzFont, HarfBuzzTextBuffer, HarfBuzzFeatures, HarfBuzzFeaturesCount);
+				}
 
 				uint32 HarfBuzzGlyphCount = 0;
 				hb_glyph_info_t* HarfBuzzGlyphInfos = hb_buffer_get_glyph_infos(HarfBuzzTextBuffer, &HarfBuzzGlyphCount);
@@ -907,9 +940,9 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 
 #endif // WITH_HARFBUZZ
 
-bool FSlateTextShaper::InsertSubstituteGlyphs(const TCHAR* InText, const int32 InCharIndex, const TSharedRef<FShapedGlyphFaceData>& InShapedGlyphFaceData, const TSharedRef<FFreeTypeAdvanceCache>& AdvanceCache, TArray<FShapedGlyphEntry>& OutGlyphsToRender, const int16 InLetterSpacingScaled) const
+bool FSlateTextShaper::InsertSubstituteGlyphs(const TCHAR* InText, const int32 InCharIndex, const TSharedRef<FShapedGlyphFaceData>& InShapedGlyphFaceData, const TSharedRef<FFreeTypeAdvanceCache>& AdvanceCache, TArray<FShapedGlyphEntry>& OutGlyphsToRender, const int16 InLetterSpacingScaled)
 {
-	auto GetSpecifiedGlyphIndexAndAdvance = [this, &InShapedGlyphFaceData, &AdvanceCache](TCHAR Char, uint32& OutSpaceGlyphIndex, int16& OutSpaceXAdvance)
+	auto GetSpecifiedGlyphIndexAndAdvance = [&InShapedGlyphFaceData, &AdvanceCache](TCHAR Char, uint32& OutSpaceGlyphIndex, int16& OutSpaceXAdvance)
 	{
 		OutSpaceGlyphIndex = 0;
 		OutSpaceXAdvance = 0;

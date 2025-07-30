@@ -47,19 +47,52 @@ void AppendStringToBuffer(const FStringView InString, const int32 InStartIndex, 
 
 } // namespace HarfBuzzUtils
 
-class FHarfBuzzFontFactory
+class FHarfBuzzFontCache
 {
 public:
-	FHarfBuzzFontFactory(FFreeTypeCacheDirectory* InFTCacheDirectory);
-	~FHarfBuzzFontFactory();
+	FHarfBuzzFontCache(FFreeTypeCacheDirectory* InFTCacheDirectory);
+	~FHarfBuzzFontCache();
 
 #if WITH_HARFBUZZ
 	/** Create a HarfBuzz font from the given face - must be destroyed with hb_font_destroy when done */
-	hb_font_t* CreateFont(const FFreeTypeFace& InFace, const uint32 InGlyphFlags, const FSlateFontInfo& InFontInfo, const float InFontScale) const;
+	hb_font_t* CreateFont(const FFreeTypeFace& InFace, const uint32 InGlyphFlags, const FSlateFontInfo& InFontInfo, const float InFontScale);
+
 #endif // WITH_HARFBUZZ
+	/** Clear the cache containing all harfbuzz fonts */
+	void Flush();
 
 private:
 	FFreeTypeCacheDirectory* FTCacheDirectory;
+
+#if WITH_HARFBUZZ && WITH_FREETYPE
+	class FFontKey
+	{
+	public:
+		FFontKey(FT_Face InFace, const int32 InFlags);
+
+		bool operator==(const FFontKey& Other) const
+		{
+			return Face == Other.Face
+				&& Flags == Other.Flags;
+		}
+
+		bool operator!=(const FFontKey& Other) const
+		{
+			return !(*this == Other);
+		}
+
+		friend inline uint32 GetTypeHash(const FFontKey& Key)
+		{
+			return Key.KeyHash;
+		}
+
+	private:
+		FT_Face Face;
+		const int32 Flags;
+		uint32 KeyHash;
+	};
+	TMap<FFontKey, hb_face_t*> HarfBuzzFontCacheMap;
+#endif // WITH_HARFBUZZ && WITH_FREETYPE
 
 #if WITH_HARFBUZZ
 	hb_font_funcs_t* CustomHarfBuzzFuncs;

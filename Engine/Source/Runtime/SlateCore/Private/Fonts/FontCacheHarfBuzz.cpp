@@ -7,6 +7,17 @@
 #include "Trace/SlateMemoryTags.h"
 #include "Fonts/FontUtils.h"
 
+#if WITH_FREETYPE && WITH_HARFBUZZ
+DECLARE_CYCLE_STAT(TEXT("Create font"), STAT_HarfBuzzFontCache_ApplyFont, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_nominal_glyphs"), STAT_HarfBuzzFontFunctions_get_nominal_glyphs, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_advances"), STAT_HarfBuzzFontFunctions_get_glyph_h_advances, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_advances"), STAT_HarfBuzzFontFunctions_get_glyph_v_advances, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_origin"), STAT_HarfBuzzFontFunctions_get_glyph_v_origin, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_kerning"), STAT_HarfBuzzFontFunctions_get_glyph_h_kerning, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_extents"), STAT_HarfBuzzFontFunctions_get_glyph_extents, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_contour_point"), STAT_HarfBuzzFontFunctions_get_glyph_contour_point, STATGROUP_Slate);
+#endif // #if WITH_FREETYPE && WITH_HARFBUZZ
+
 #if WITH_HARFBUZZ
 
 extern "C"
@@ -104,23 +115,26 @@ hb_user_data_key_t UserDataKey;
 
 struct FUserData
 {
-	FUserData(const float InFontSize, const float InFontScale, FFreeTypeCacheDirectory* InFTCacheDirectory, const hb_font_extents_t& InHarfBuzzFontExtents)
-		: FontSize(InFontSize)
-		, FontScale(InFontScale)
+	FUserData(uint32 InRenderSize, FFreeTypeCacheDirectory* InFTCacheDirectory, FT_Face InFreeTypeFace, int32 InFreeTypeFlags)
+		: RenderSize(InRenderSize)
 		, FTCacheDirectory(InFTCacheDirectory)
-		, HarfBuzzFontExtents(InHarfBuzzFontExtents)
+		, HarfBuzzFontExtents()
+		, FreeTypeFace(InFreeTypeFace)
+		, FreeTypeFlags(InFreeTypeFlags)
 	{
+		FMemory::Memzero(HarfBuzzFontExtents);
 	}
 
-	float FontSize;
-	float FontScale;
+	uint32 RenderSize;
 	FFreeTypeCacheDirectory* FTCacheDirectory;
 	hb_font_extents_t HarfBuzzFontExtents;
+	FT_Face FreeTypeFace;
+	int32 FreeTypeFlags;
 };
 
-void* CreateUserData(const float InFontSize, const float InFontScale, FFreeTypeCacheDirectory* InFTCacheDirectory, const hb_font_extents_t& InHarfBuzzFontExtents)
+FUserData* CreateUserData(uint32 InRenderSize, FFreeTypeCacheDirectory* InFTCacheDirectory, FT_Face InFreeTypeFace, int32 InFreeTypeFlags)
 {
-	return new FUserData(InFontSize, InFontScale, InFTCacheDirectory, InHarfBuzzFontExtents);
+	return new FUserData(InRenderSize, InFTCacheDirectory, InFreeTypeFace, InFreeTypeFlags);
 }
 
 void DestroyUserData(void* UserData)
@@ -131,21 +145,6 @@ void DestroyUserData(void* UserData)
 
 namespace Internal
 {
-
-FORCEINLINE FT_Face get_ft_face(hb_font_t* InFont)
-{
-	hb_font_t* FontParent = hb_font_get_parent(InFont);
-	check(FontParent);
-	return hb_ft_font_get_face(FontParent);
-}
-
-FORCEINLINE int32 get_ft_flags(hb_font_t* InFont)
-{
-	hb_font_t* FontParent = hb_font_get_parent(InFont);
-	check(FontParent);
-	return hb_ft_font_get_load_flags(FontParent);
-}
-
 hb_bool_t get_font_h_extents(hb_font_t* InFont, void* InFontData, hb_font_extents_t* OutMetrics, void* InUserData)
 {
 	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
@@ -155,7 +154,11 @@ hb_bool_t get_font_h_extents(hb_font_t* InFont, void* InFontData, hb_font_extent
 
 unsigned int get_nominal_glyphs(hb_font_t* InFont, void* InFontData, unsigned int InCount, const hb_codepoint_t *InUnicodeCharBuffer, unsigned int InUnicodeCharBufferStride, hb_codepoint_t *OutGlyphIndexBuffer, unsigned int InGlyphIndexBufferStride, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_nominal_glyphs);
+
+	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
 
 	const uint8* UnicodeCharRawBuffer = (const uint8*)InUnicodeCharBuffer;
 	uint8* GlyphIndexRawBuffer = (uint8*)OutGlyphIndexBuffer;
@@ -195,9 +198,12 @@ hb_bool_t get_nominal_glyph(hb_font_t* InFont, void* InFontData, hb_codepoint_t 
 
 void get_glyph_h_advances(hb_font_t* InFont, void* InFontData, unsigned int InCount, const hb_codepoint_t* InGlyphIndexBuffer, unsigned int InGlyphIndexBufferStride, hb_position_t* OutAdvanceBuffer, unsigned int InAdvanceBufferStride, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const int32 FreeTypeFlags = get_ft_flags(InFont);
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_h_advances);
+
 	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+	const int32 FreeTypeFlags = UserDataPtr->FreeTypeFlags;
 
 	int ScaleMultiplier = 1;
 	{
@@ -213,7 +219,7 @@ void get_glyph_h_advances(hb_font_t* InFont, void* InFontData, unsigned int InCo
 
 	const uint8* GlyphIndexRawBuffer = (const uint8*)InGlyphIndexBuffer;
 	uint8* AdvanceRawBuffer = (uint8*)OutAdvanceBuffer;
-	TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = UserDataPtr->FTCacheDirectory->GetAdvanceCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = UserDataPtr->FTCacheDirectory->GetAdvanceCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->RenderSize);
 
 	for (unsigned int ItemIndex = 0; ItemIndex < InCount; ++ItemIndex)
 	{
@@ -245,9 +251,12 @@ hb_position_t get_glyph_h_advance(hb_font_t* InFont, void* InFontData, hb_codepo
 
 void get_glyph_v_advances(hb_font_t* InFont, void* InFontData, unsigned int InCount, const hb_codepoint_t* InGlyphIndexBuffer, unsigned int InGlyphIndexBufferStride, hb_position_t* OutAdvanceBuffer, unsigned int InAdvanceBufferStride, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const int32 FreeTypeFlags = get_ft_flags(InFont);
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_v_advances);
+
 	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+	const int32 FreeTypeFlags = UserDataPtr->FreeTypeFlags;
 
 	int ScaleMultiplier = 1;
 	{
@@ -263,7 +272,7 @@ void get_glyph_v_advances(hb_font_t* InFont, void* InFontData, unsigned int InCo
 
 	const uint8* GlyphIndexRawBuffer = (const uint8*)InGlyphIndexBuffer;
 	uint8* AdvanceRawBuffer = (uint8*)OutAdvanceBuffer;
-	TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = UserDataPtr->FTCacheDirectory->GetAdvanceCache(FreeTypeFace, FreeTypeFlags | FT_LOAD_VERTICAL_LAYOUT, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	TSharedRef<FFreeTypeAdvanceCache> AdvanceCache = UserDataPtr->FTCacheDirectory->GetAdvanceCache(FreeTypeFace, FreeTypeFlags | FT_LOAD_VERTICAL_LAYOUT, UserDataPtr->RenderSize);
 
 	for (unsigned int ItemIndex = 0; ItemIndex < InCount; ++ItemIndex)
 	{
@@ -296,11 +305,14 @@ hb_position_t get_glyph_v_advance(hb_font_t* InFont, void* InFontData, hb_codepo
 
 hb_bool_t get_glyph_v_origin(hb_font_t* InFont, void* InFontData, hb_codepoint_t InGlyphIndex, hb_position_t* OutX, hb_position_t* OutY, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const int32 FreeTypeFlags = get_ft_flags(InFont);
-	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_v_origin);
 
-	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+	const int32 FreeTypeFlags = UserDataPtr->FreeTypeFlags;
+
+	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->RenderSize);
 	FFreeTypeGlyphCache::FCachedGlyphData CachedGlyphData;
 	if (GlyphCache->FindOrCache(InGlyphIndex, CachedGlyphData))
 	{
@@ -330,10 +342,13 @@ hb_bool_t get_glyph_v_origin(hb_font_t* InFont, void* InFontData, hb_codepoint_t
 
 hb_position_t get_glyph_h_kerning(hb_font_t* InFont, void* InFontData, hb_codepoint_t InLeftGlyphIndex, hb_codepoint_t InRightGlyphIndex, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_h_kerning);
 
-	TSharedPtr<FFreeTypeKerningCache> KerningCache = UserDataPtr->FTCacheDirectory->GetKerningCache(FreeTypeFace, FT_KERNING_DEFAULT, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+
+	TSharedPtr<FFreeTypeKerningCache> KerningCache = UserDataPtr->FTCacheDirectory->GetKerningCache(FreeTypeFace, FT_KERNING_DEFAULT, UserDataPtr->RenderSize);
 	if (KerningCache)
 	{
 		FT_Vector KerningVector;
@@ -348,11 +363,14 @@ hb_position_t get_glyph_h_kerning(hb_font_t* InFont, void* InFontData, hb_codepo
 
 hb_bool_t get_glyph_extents(hb_font_t* InFont, void* InFontData, hb_codepoint_t InGlyphIndex, hb_glyph_extents_t* OutExtents, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const int32 FreeTypeFlags = get_ft_flags(InFont);
-	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_extents);
 
-	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+	const int32 FreeTypeFlags = UserDataPtr->FreeTypeFlags;
+
+	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->RenderSize);
 	FFreeTypeGlyphCache::FCachedGlyphData CachedGlyphData;
 	if (GlyphCache->FindOrCache(InGlyphIndex, CachedGlyphData))
 	{
@@ -385,11 +403,14 @@ hb_bool_t get_glyph_extents(hb_font_t* InFont, void* InFontData, hb_codepoint_t 
 
 hb_bool_t get_glyph_contour_point(hb_font_t* InFont, void* InFontData, hb_codepoint_t InGlyphIndex, unsigned int InPointIndex, hb_position_t* OutX, hb_position_t* OutY, void* InUserData)
 {
-	FT_Face FreeTypeFace = get_ft_face(InFont);
-	const int32 FreeTypeFlags = get_ft_flags(InFont);
-	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+//Too verbose for now, but will help in subsequent optimization
+//	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontFunctions_get_glyph_contour_point);
 
-	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->FontSize, UserDataPtr->FontScale);
+	const FUserData* UserDataPtr = static_cast<FUserData*>(hb_font_get_user_data(InFont, &UserDataKey));
+	FT_Face FreeTypeFace = UserDataPtr->FreeTypeFace;
+	const int32 FreeTypeFlags = UserDataPtr->FreeTypeFlags;
+
+	TSharedRef<FFreeTypeGlyphCache> GlyphCache = UserDataPtr->FTCacheDirectory->GetGlyphCache(FreeTypeFace, FreeTypeFlags, UserDataPtr->RenderSize);
 	FFreeTypeGlyphCache::FCachedGlyphData CachedGlyphData;
 	if (GlyphCache->FindOrCache(InGlyphIndex, CachedGlyphData))
 	{
@@ -410,7 +431,7 @@ hb_bool_t get_glyph_contour_point(hb_font_t* InFont, void* InFontData, hb_codepo
 
 #endif // WITH_FREETYPE && WITH_HARFBUZZ
 
-FHarfBuzzFontFactory::FHarfBuzzFontFactory(FFreeTypeCacheDirectory* InFTCacheDirectory)
+FHarfBuzzFontCache::FHarfBuzzFontCache(FFreeTypeCacheDirectory* InFTCacheDirectory)
 	: FTCacheDirectory(InFTCacheDirectory)
 {
 	check(FTCacheDirectory);
@@ -440,8 +461,10 @@ FHarfBuzzFontFactory::FHarfBuzzFontFactory(FFreeTypeCacheDirectory* InFTCacheDir
 #endif // WITH_HARFBUZZ
 }
 
-FHarfBuzzFontFactory::~FHarfBuzzFontFactory()
+FHarfBuzzFontCache::~FHarfBuzzFontCache()
 {
+	Flush();
+
 #if WITH_HARFBUZZ
 	hb_font_funcs_destroy(CustomHarfBuzzFuncs);
 	CustomHarfBuzzFuncs = nullptr;
@@ -450,58 +473,86 @@ FHarfBuzzFontFactory::~FHarfBuzzFontFactory()
 
 #if WITH_HARFBUZZ
 
-hb_font_t* FHarfBuzzFontFactory::CreateFont(const FFreeTypeFace& InFace, const uint32 InGlyphFlags, const FSlateFontInfo& InFontInfo, const float InFontScale) const
+#if WITH_FREETYPE
+FHarfBuzzFontCache::FFontKey::FFontKey(FT_Face InFace, const int32 InFlags)
+: Face(InFace)
+, Flags(InFlags)
+, KeyHash(0)
 {
+	KeyHash = GetTypeHash(Face);
+	KeyHash = HashCombine(KeyHash, GetTypeHash(Flags));
+}
+#endif //WITH_FREETYPE
+
+// Shaping the glyph can be a very complex process, requiring many lookup to take the right decisions. Harfbuzz is using a caching system internally to avoid recomputing everything each time
+// it shapes a text. In order to take advantage of it, it's really important to not recreate hb_font from scratch for each shape process, but unfortunately keeping all the hb_fonts in memory, with their cache,
+// use too much memory. That's why the following function is keeping the hb_face (which is size agnostic and still keep the cache system of harfbuzz) in a cache, then for each call,
+// it create the hb_font from the cached hb_face on the fly. This way, we speed up the shaping a lot thanks to the harfbuzz cache, while keeping memory low (because we don't keep 
+// a font for each face and size combination).
+hb_font_t* FHarfBuzzFontCache::CreateFont(const FFreeTypeFace& InFace, const uint32 InGlyphFlags, const FSlateFontInfo& InFontInfo, const float InFontScale)
+{
+	check(IsInGameThread()); //Would need some lock in map access if we got MT with that.
+
 	hb_font_t* HarfBuzzFont = nullptr;
 
 #if WITH_FREETYPE
+	SCOPE_CYCLE_COUNTER(STAT_HarfBuzzFontCache_ApplyFont);
+
 	FT_Face FreeTypeFace = InFace.GetFace();
-	FreeTypeUtils::ApplySizeAndScale(FreeTypeFace, InFontInfo.Size, InFontScale);
+	const uint32 FontRenderSize = FreeTypeUtils::ComputeFontPixelSize(InFontInfo.Size, InFontScale);
+	FreeTypeUtils::ApplySizeAndScale(FreeTypeFace, FontRenderSize);
 
-	hb_font_extents_t HarfBuzzFontExtents;
-	FMemory::Memzero(HarfBuzzFontExtents);
-
-	// Create a sub-font from the default FreeType implementation so we can override some font functions to provide low-level caching
+	FFontKey FontKey(FreeTypeFace, InGlyphFlags);
+	hb_face_t*& CacheEntry = HarfBuzzFontCacheMap.FindOrAdd(FontKey);
+	if (CacheEntry == nullptr)
 	{
-		hb_font_t* HarfBuzzFTFont = hb_ft_font_create(FreeTypeFace, nullptr);
-		hb_ft_font_set_load_flags(HarfBuzzFTFont, InGlyphFlags);
-
-		// The default FreeType implementation doesn't apply the font scale, so we have to do that ourselves (in 16.16 space for maximum precision)
-		{
-			int HarfBuzzFTFontXScale = 0;
-			int HarfBuzzFTFontYScale = 0;
-			hb_font_get_scale(HarfBuzzFTFont, &HarfBuzzFTFontXScale, &HarfBuzzFTFontYScale);
-
-			// Cache the font extents
-			const bool IsAscentDescentOverridenEnabled = UE::Slate::FontUtils::IsAscentDescentOverrideEnabled(InFontInfo.FontObject);
-			HarfBuzzFontExtents.ascender = InFace.GetAscender(IsAscentDescentOverridenEnabled);
-			HarfBuzzFontExtents.descender = InFace.GetDescender(IsAscentDescentOverridenEnabled);
-			HarfBuzzFontExtents.line_gap = InFace.GetScaledHeight(IsAscentDescentOverridenEnabled) - (HarfBuzzFontExtents.ascender - HarfBuzzFontExtents.descender);
-			if (HarfBuzzFTFontYScale < 0)
-			{
-				HarfBuzzFontExtents.ascender = -HarfBuzzFontExtents.ascender;
-				HarfBuzzFontExtents.descender = -HarfBuzzFontExtents.descender;
-				HarfBuzzFontExtents.line_gap = -HarfBuzzFontExtents.line_gap;
-			}
-		}
-
-		HarfBuzzFont = hb_font_create_sub_font(HarfBuzzFTFont);
-		
-		hb_font_destroy(HarfBuzzFTFont);
+		hb_face_t* HarfBuzzFace = hb_ft_face_create(FreeTypeFace,nullptr);
+		CacheEntry = HarfBuzzFace;
 	}
+
+	HarfBuzzFont = hb_font_create(CacheEntry);
+
+	//The HarfBuzz face doesn't store the size information about the freetype face, so we need to provide the info to the font itself, as it needs it).
+	const int HarfBuzzFontXScale = (int)(((uint64_t)FreeTypeFace->size->metrics.x_scale * (uint64_t)FreeTypeFace->units_per_EM + (1u << 15)) >> 16);
+	const int HarfBuzzFontYScale = (int)(((uint64_t)FreeTypeFace->size->metrics.y_scale * (uint64_t)FreeTypeFace->units_per_EM + (1u << 15)) >> 16);
+	hb_font_set_scale(HarfBuzzFont, HarfBuzzFontXScale, HarfBuzzFontYScale);
 
 	hb_font_set_funcs(HarfBuzzFont, CustomHarfBuzzFuncs, nullptr, nullptr);
 
-	hb_font_set_user_data(
-		HarfBuzzFont, 
-		&HarfBuzzFontFunctions::UserDataKey, 
-		HarfBuzzFontFunctions::CreateUserData(InFontInfo.Size, InFontScale, FTCacheDirectory, HarfBuzzFontExtents),
-		&HarfBuzzFontFunctions::DestroyUserData, 
-		true
-		);
+	HarfBuzzFontFunctions::FUserData* UserData = HarfBuzzFontFunctions::CreateUserData(FontRenderSize, FTCacheDirectory, FreeTypeFace, InGlyphFlags);
+
+	// Apply the current settings of the font to the cache in order to allow harfbuzz to retrieve those values back when shaping the text.
+	hb_font_extents_t& HarfBuzzFontExtents = UserData->HarfBuzzFontExtents;
+
+	// Cache the font extents
+	const bool bIsAscentDescentOverrideEnabled = UE::Slate::FontUtils::IsAscentDescentOverrideEnabled(InFontInfo.FontObject);
+	HarfBuzzFontExtents.ascender = InFace.GetAscender(bIsAscentDescentOverrideEnabled);
+	HarfBuzzFontExtents.descender = InFace.GetDescender(bIsAscentDescentOverrideEnabled);
+	HarfBuzzFontExtents.line_gap = InFace.GetScaledHeight(bIsAscentDescentOverrideEnabled) - (HarfBuzzFontExtents.ascender - HarfBuzzFontExtents.descender);
+	if (HarfBuzzFontYScale < 0)
+	{
+		HarfBuzzFontExtents.ascender = -HarfBuzzFontExtents.ascender;
+		HarfBuzzFontExtents.descender = -HarfBuzzFontExtents.descender;
+		HarfBuzzFontExtents.line_gap = -HarfBuzzFontExtents.line_gap;
+	}
+
+	hb_font_set_user_data(HarfBuzzFont,	&HarfBuzzFontFunctions::UserDataKey, UserData, &HarfBuzzFontFunctions::DestroyUserData,	true);
+
 #endif // WITH_FREETYPE
 
 	return HarfBuzzFont;
 }
 
 #endif // WITH_HARFBUZZ
+
+void FHarfBuzzFontCache::Flush()
+{
+#if WITH_HARFBUZZ
+	for (TTuple<FFontKey, hb_face_t*>& Entry : HarfBuzzFontCacheMap)
+	{
+		hb_face_destroy(Entry.Value);
+	}
+	HarfBuzzFontCacheMap.Empty();
+#endif // WITH_HARFBUZZ
+}
+

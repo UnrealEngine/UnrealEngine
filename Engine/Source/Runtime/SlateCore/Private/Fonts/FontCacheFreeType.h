@@ -75,12 +75,6 @@ FT_F26Dot6 Ceil26Dot6(const FT_F26Dot6 InValue);
 FT_F26Dot6 Round26Dot6(const FT_F26Dot6 InValue);
 
 /**
- * Determine the (optionally rounded) pixel size (the number of pixels per em square dimensions) 
- * from a font size in points (72 points per inch) and an arbitrary ui scaling at a resolution of 96 dpi.
- */
-FT_F26Dot6 Determine26Dot6Ppem(const float InFontSize, const float InFontScale, const bool InRoundPpem);
-
-/**
  * The EmScale maps design space distances relative to the em square (with resolution of InEmSize units),
  * to absolute 1/64th pixels distances in the device pixel plane (with a resolution of 96 dpi) with 
  * a character size of InPpem.
@@ -88,9 +82,9 @@ FT_F26Dot6 Determine26Dot6Ppem(const float InFontSize, const float InFontScale, 
 FT_Fixed DetermineEmScale(const uint16 InEmSize, const FT_F26Dot6 InPpem);
 
 /**
-* Determine the (optionally rounded) Ppem and then from it determine the EmScale, in one call.
+* Determine the rounded Ppem and then from it determine the EmScale, in one call.
 */
-FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const float InFontSize, const float InFontScale, const bool InRoundPpem);
+FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const float InFontSize, const float InFontScale);
 
 
 /**
@@ -424,7 +418,7 @@ class FFreeTypeGlyphCache
 {
 public:
 #if WITH_FREETYPE
-	FFreeTypeGlyphCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale);
+	FFreeTypeGlyphCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize);
 
 	struct FCachedGlyphData
 	{
@@ -455,7 +449,7 @@ class FFreeTypeAdvanceCache
 public:
 #if WITH_FREETYPE
 	FFreeTypeAdvanceCache();
-	FFreeTypeAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale);
+	FFreeTypeAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize);
 
 	bool FindOrCache(const uint32 InGlyphIndex, FT_Fixed& OutCachedAdvance);
 #endif // WITH_FREETYPE
@@ -479,7 +473,7 @@ class FFreeTypeKerningCache
 {
 public:
 #if WITH_FREETYPE
-	FFreeTypeKerningCache(FT_Face InFace, const int32 InKerningFlags, const float InFontSize, const float InFontScale);
+	FFreeTypeKerningCache(FT_Face InFace, const int32 InKerningFlags, const uint32 InFontRenderSize);
 
 	/**
 	 * Retrieve the kerning vector for a given pair of glyphs.
@@ -526,7 +520,7 @@ private:
 
 	FT_Face Face;
 	const int32 KerningFlags;
-	const int32 FontRenderSize;
+	const uint32 FontRenderSize;
 	TMap<FKerningPair, FT_Vector> KerningMap;
 #endif // WITH_FREETYPE
 };
@@ -544,19 +538,19 @@ public:
 	 * Retrieve the glyph cache for a given set of font parameters.
 	 * @return A reference to the font glyph cache.
 	 */
-	TSharedRef<FFreeTypeGlyphCache> GetGlyphCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale);
+	TSharedRef<FFreeTypeGlyphCache> GetGlyphCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize);
 
 	/**
 	 * Retrieve the advance cache for a given set of font parameters.
 	 * @return A reference to the font advance cache.
 	 */
-	TSharedRef<FFreeTypeAdvanceCache> GetAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale);
+	TSharedRef<FFreeTypeAdvanceCache> GetAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize);
 
 	/**
 	 * Retrieve the kerning cache for a given set of font parameters.
 	 * @return A pointer to the font kerning cache, invalid if the font does not perform kerning.
 	 */
-	TSharedPtr<FFreeTypeKerningCache> GetKerningCache(FT_Face InFace, const int32 InKerningFlags, const float InFontSize, const float InFontScale);
+	TSharedPtr<FFreeTypeKerningCache> GetKerningCache(FT_Face InFace, const int32 InKerningFlags, const uint32 InFontRenderSize);
 #endif // WITH_FREETYPE
 
 	void FlushCache();
@@ -567,10 +561,10 @@ private:
 	class FFontKey
 	{
 	public:
-		FFontKey(FT_Face InFace, const int32 InFlags, const float InFontSize, const float InFontScale)
+		FFontKey(FT_Face InFace, const int32 InFlags, const uint32 InFontRenderSize)
 			: Face(InFace)
 			, Flags(InFlags)
-			, FontRenderSize(FreeTypeUtils::ComputeFontPixelSize(InFontSize, InFontScale))
+			, FontRenderSize(InFontRenderSize)
 			, KeyHash(0)
 		{
 			KeyHash = GetTypeHash(Face);
@@ -598,7 +592,7 @@ private:
 	private:
 		FT_Face Face;
 		const int32 Flags;
-		const int32 FontRenderSize;
+		const uint32 FontRenderSize;
 		uint32 KeyHash;
 	};
 

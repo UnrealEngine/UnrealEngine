@@ -4,6 +4,7 @@
 #include "Fonts/FontCache.h"
 #include "Internationalization/IBreakIterator.h"
 #include "Internationalization/BreakIterator.h"
+#include "Trace/SlateMemoryTags.h"
 
 FShapedGlyphSequencePtr FShapedTextCache::FindShapedText(const FCachedShapedTextKey& InKey) const
 {
@@ -236,6 +237,8 @@ int8 ShapedTextCacheUtil::GetShapedGlyphKerning(const FShapedTextCacheRef& InSha
 
 FShapedGlyphSequenceRef ShapedTextCacheUtil::GetShapedTextSubSequence(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InTextRange, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection)
 {
+	LLM_SCOPE_BYTAG(UI_Text);
+
 	// Get the shaped text for the entire run and try and make a sub-sequence from it - this can help minimize the amount of text shaping that needs to be done when drawing text
 	FShapedGlyphSequencePtr ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText);
 

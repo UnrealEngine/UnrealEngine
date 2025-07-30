@@ -303,7 +303,8 @@ int8 FSlateFontRenderer::GetKerning(const FFontData& InFontData, const float InS
 	{
 		const FT_UInt FirstIndex = FT_Get_Char_Index(FontFace, First);
 		const FT_UInt SecondIndex = FT_Get_Char_Index(FontFace, Second);
-		TSharedPtr<FFreeTypeKerningCache> KerningCache = GetKerningCache(InFontData, InSize, InScale);
+		const uint32 FontRenderSize = FreeTypeUtils::ComputeFontPixelSize(InSize, InScale);
+		TSharedPtr<FFreeTypeKerningCache> KerningCache = GetKerningCache(InFontData, FontRenderSize);
 		if (KerningCache)
 		{
 			FT_Vector KerningVector;
@@ -318,11 +319,11 @@ int8 FSlateFontRenderer::GetKerning(const FFontData& InFontData, const float InS
 	return 0;
 }
 
-TSharedPtr<FFreeTypeKerningCache> FSlateFontRenderer::GetKerningCache(const FFontData& InFontData, const float InSize, const float InScale) const
+TSharedPtr<FFreeTypeKerningCache> FSlateFontRenderer::GetKerningCache(const FFontData& InFontData, const uint32 FontRenderSize) const
 {
 #if WITH_FREETYPE
 	FT_Face FontFace = GetFontFace(InFontData);
-	return FTCacheDirectory->GetKerningCache(FontFace, FT_KERNING_DEFAULT, InSize, InScale);
+	return FTCacheDirectory->GetKerningCache(FontFace, FT_KERNING_DEFAULT, FontRenderSize);
 #else
 	return nullptr;
 #endif // WITH_FREETYPE

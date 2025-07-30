@@ -105,12 +105,11 @@ public:
 	/**
 	 * Retrieves the kerning cache object used to retrieve kerning amounts between glyphs
 	 *
-	 * @param InFontData	The font that used to draw the string with the first and second characters
-	 * @param InSize		The size of the font to draw
-	 * @param InScale		The scale at which the font is being drawn
+	 * @param InFontData		The font that used to draw the string with the first and second characters
+	 * @param InFontRenderSize	The final size of the font to render (including scaling)
 	 * @return A pointer object referring to the kerning cache matching the given parameters, invalid/null if no kerning is performed
 	 */
-	TSharedPtr<FFreeTypeKerningCache> GetKerningCache(const FFontData& InFontData, const float InSize, const float InScale) const;
+	TSharedPtr<FFreeTypeKerningCache> GetKerningCache(const FFontData& InFontData, const uint32 InFontRenderSize) const;
 
 	/**
 	 * Whether or not the specified character, within the specified font, can be loaded with the specified maximum font fallback level

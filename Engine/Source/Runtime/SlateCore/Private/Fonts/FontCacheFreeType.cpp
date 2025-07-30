@@ -106,25 +106,14 @@ FT_F26Dot6 Round26Dot6(const FT_F26Dot6 InValue)
 	return Floor26Dot6(InValue + 32);
 }
 
-FT_F26Dot6 Determine26Dot6Ppem(const float InFontSize, const float InFontScale, const bool InRoundPpem) //TODO: this function is very similar to ComputeFontPixelSize. Merge both?
-{
-	FT_F26Dot6 Ppem = static_cast<FT_F26Dot6>(::FT_MulFix((ConvertPixelTo26Dot6<FT_Long>(FMath::Max(0.f, InFontSize)) * (FT_Long)FontConstants::RenderDPI + 36) / 72,
-														  ConvertPixelTo16Dot16<FT_Long>(FMath::Max(0.f, InFontScale))));
-	if (InRoundPpem)
-	{
-		Ppem = Round26Dot6(Ppem);
-	}
-	return Ppem;
-}
-
 FT_Fixed DetermineEmScale(const uint16 InEmSize, const FT_F26Dot6 InPpem)
 {
 	return static_cast<FT_Fixed>(::FT_DivFix(InPpem, static_cast<FT_Long>(FMath::Max(uint16{1}, InEmSize))));
 }
 
-FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const float InFontSize, const float InFontScale, const bool InRoundPpem)
+FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const uint32 InRenderSize)
 {
-	return DetermineEmScale(InEmSize, Determine26Dot6Ppem(InFontSize, InFontScale, InRoundPpem));
+	return DetermineEmScale(InEmSize, ConvertPixelTo26Dot6<FT_F26Dot6>(InRenderSize));
 }
 
 uint32 ComputeFontPixelSize(float InFontSize, float InFontScale)
@@ -730,10 +719,10 @@ private:
 	FT_Size PreviousSize;
 };
 
-FFreeTypeGlyphCache::FFreeTypeGlyphCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale)
+FFreeTypeGlyphCache::FFreeTypeGlyphCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize)
 	: Face(InFace)
 	, LoadFlags(InLoadFlags)
-	, FontRenderSize(FreeTypeUtils::ComputeFontPixelSize(InFontSize,InFontScale))
+	, FontRenderSize(InFontRenderSize)
 	, GlyphDataMap()
 {
 }
@@ -779,18 +768,18 @@ bool FFreeTypeGlyphCache::FindOrCache(const uint32 InGlyphIndex, FCachedGlyphDat
 FFreeTypeAdvanceCache::FFreeTypeAdvanceCache()
 	: Face(0)
 	, LoadFlags(0)
-	, FontRenderSize(0.f)
+	, FontRenderSize(0)
 	, AdvanceMap()
 {
 	// invalid cache always returns false
 }
 
-FFreeTypeAdvanceCache::FFreeTypeAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale)
+FFreeTypeAdvanceCache::FFreeTypeAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize)
 	: Face(InFace)
 	, LoadFlags(InLoadFlags)
 	, FontRenderSize((0 != (InLoadFlags & FT_LOAD_NO_SCALE))
-			   ? static_cast<int32>(FreeTypeUtils::DeterminePpemAndEmScale(InFace->units_per_EM, InFontSize, InFontScale, true))
-			   : FreeTypeUtils::ComputeFontPixelSize(InFontSize, InFontScale)) // compute once the EmScale and keep in FontSize when caching unscaled advances
+			   ? static_cast<uint32>(FreeTypeUtils::DeterminePpemAndEmScale(InFace->units_per_EM, InFontRenderSize))
+			   : InFontRenderSize) // compute once the EmScale and keep in FontSize when caching unscaled advances
 	, AdvanceMap()
 {
 	check(((LoadFlags & FT_LOAD_NO_SCALE) == 0) || FreeTypeUtils::IsFaceEligibleForSdf(Face));
@@ -845,12 +834,12 @@ bool FFreeTypeAdvanceCache::FindOrCache(const uint32 InGlyphIndex, FT_Fixed& Out
 }
 
 
-FFreeTypeKerningCache::FFreeTypeKerningCache(FT_Face InFace, const int32 InKerningFlags, const float InFontSize, const float InFontScale)
+FFreeTypeKerningCache::FFreeTypeKerningCache(FT_Face InFace, const int32 InKerningFlags, const uint32 InFontRenderSize)
 	: Face(InFace)
 	, KerningFlags(InKerningFlags)
 	, FontRenderSize(InKerningFlags == FT_KERNING_UNSCALED ?
-			   static_cast<int32>(FreeTypeUtils::DeterminePpemAndEmScale(InFace->units_per_EM, InFontSize, InFontScale, true)) : 
-			   FreeTypeUtils::ComputeFontPixelSize(InFontSize, InFontScale)) // compute once the EmScale and keep in FontSize when caching unscaled advances
+			   static_cast<uint32>(FreeTypeUtils::DeterminePpemAndEmScale(InFace->units_per_EM, InFontRenderSize)) :
+			   InFontRenderSize) // compute once the EmScale and keep in FontSize when caching unscaled advances
 	, KerningMap()
 {
 	check(Face);
@@ -906,34 +895,34 @@ bool FFreeTypeKerningCache::FindOrCache(const uint32 InFirstGlyphIndex, const ui
 	return false;
 }
 
-TSharedRef<FFreeTypeGlyphCache> FFreeTypeCacheDirectory::GetGlyphCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale)
+TSharedRef<FFreeTypeGlyphCache> FFreeTypeCacheDirectory::GetGlyphCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize)
 {
-	const FFontKey Key(InFace, InLoadFlags, InFontSize, InFontScale);
+	const FFontKey Key(InFace, InLoadFlags, InFontRenderSize);
 	TSharedPtr<FFreeTypeGlyphCache>& Entry = GlyphCacheMap.FindOrAdd(Key);
 	if (!Entry)
 	{
-		Entry = MakeShared<FFreeTypeGlyphCache>(InFace, InLoadFlags, InFontSize, InFontScale);
+		Entry = MakeShared<FFreeTypeGlyphCache>(InFace, InLoadFlags, InFontRenderSize);
 	}
 	return Entry.ToSharedRef();
 }
 
-TSharedRef<FFreeTypeAdvanceCache> FFreeTypeCacheDirectory::GetAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const float InFontSize, const float InFontScale)
+TSharedRef<FFreeTypeAdvanceCache> FFreeTypeCacheDirectory::GetAdvanceCache(FT_Face InFace, const int32 InLoadFlags, const uint32 InFontRenderSize)
 {
 	if (!InFace || ((InLoadFlags & FT_LOAD_NO_SCALE) != 0 && !FreeTypeUtils::IsFaceEligibleForSdf(InFace)))
 	{
 		checkNoEntry(); // the slate clients can't reach these caches. Reaching this point is an internal error.
 		return InvalidAdvanceCache.ToSharedRef();
 	}
-	const FFontKey Key(InFace, InLoadFlags, InFontSize, InFontScale);
+	const FFontKey Key(InFace, InLoadFlags, InFontRenderSize);
 	TSharedPtr<FFreeTypeAdvanceCache>& Entry = AdvanceCacheMap.FindOrAdd(Key);
 	if (!Entry)
 	{
-		Entry = MakeShared<FFreeTypeAdvanceCache>(InFace, InLoadFlags, InFontSize, InFontScale);
+		Entry = MakeShared<FFreeTypeAdvanceCache>(InFace, InLoadFlags, InFontRenderSize);
 	}
 	return Entry.ToSharedRef();
 }
 
-TSharedPtr<FFreeTypeKerningCache> FFreeTypeCacheDirectory::GetKerningCache(FT_Face InFace, const int32 InKerningFlags, const float InFontSize, const float InFontScale)
+TSharedPtr<FFreeTypeKerningCache> FFreeTypeCacheDirectory::GetKerningCache(FT_Face InFace, const int32 InKerningFlags, const uint32 InFontRenderSize)
 {
 	// Check if this font has kerning as not all fonts do.
 	// We also can't perform kerning between two separate font faces
@@ -941,11 +930,11 @@ TSharedPtr<FFreeTypeKerningCache> FFreeTypeCacheDirectory::GetKerningCache(FT_Fa
 	{
 		if ((InKerningFlags != FT_KERNING_UNSCALED || FreeTypeUtils::IsFaceEligibleForSdf(InFace)))
 		{
-			const FFontKey Key(InFace, InKerningFlags, InFontSize, InFontScale);
+			const FFontKey Key(InFace, InKerningFlags, InFontRenderSize);
 			TSharedPtr<FFreeTypeKerningCache>& Entry = KerningCacheMap.FindOrAdd(Key);
 			if (!Entry)
 			{
-				Entry = MakeShared<FFreeTypeKerningCache>(InFace, InKerningFlags, InFontSize, InFontScale);
+				Entry = MakeShared<FFreeTypeKerningCache>(InFace, InKerningFlags, InFontRenderSize);
 			}
 			return Entry;
 		}
