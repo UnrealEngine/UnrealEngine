@@ -2067,6 +2067,8 @@ void FLowLevelMemTracker::TickInternal()
 	// On some Android devices total used mem (VmRss + VmSwap) does not include GPU memory allocations
 	// and so it's going to be lower than TrackedTotal
 	const int64 PlatformProcessMemory = FMath::Max((int64)PlatformStats.UsedPhysical, TrackedTotal);
+
+	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformMMIO), (int64)PlatformStats.RssFile, false);
 #else
 	const int64 PlatformProcessMemory = static_cast<int64>(PlatformStats.UsedPhysical);
 #endif
@@ -2269,6 +2271,8 @@ void FLowLevelMemTracker::PublishDataPerFrame(const TCHAR* LogName)
 
 void FLowLevelMemTracker::InitialiseProgramSize()
 {
+	// On Android we report ProgramSize via AndroidMemoryProbeTick
+#if !PLATFORM_ANDROID
 	if (!ProgramSize)
 	{
 		FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
@@ -2277,6 +2281,7 @@ void FLowLevelMemTracker::InitialiseProgramSize()
 		GetTracker(ELLMTracker::Platform)->TrackMemory(ELLMTag::ProgramSizePlatform, ProgramSize, ELLMAllocType::System);
 		GetTracker(ELLMTracker::Default)->TrackMemory(ELLMTag::ProgramSize, ProgramSize, ELLMAllocType::System);
 	}
+#endif
 }
 
 void FLowLevelMemTracker::SetProgramSize(uint64 InProgramSize)

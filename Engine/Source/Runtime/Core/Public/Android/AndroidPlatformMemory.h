@@ -16,6 +16,7 @@ struct FPlatformMemoryStats : public FGenericPlatformMemoryStats
 	FGenericPlatformMemoryStats::EMemoryPressureStatus GetMemoryPressureStatus() const;
 	uint64 VMSwap = 0;
 	uint64 VMRss = 0;
+	uint64 RssFile = 0;
 };
 
 /**
@@ -100,6 +101,10 @@ struct FAndroidPlatformMemory : public FGenericPlatformMemory
 	// called when OS (via JNI) reports memory trouble, triggers MemoryWarningHandler callback on game thread if set.
 	enum class EOSMemoryStatusCategory { OSTrim };
 	static CORE_API void UpdateOSMemoryStatus(EOSMemoryStatusCategory OSMemoryStatusCategory, int value);
+
+	static void AndroidMemoryProbeStart();
+	static void AndroidMemoryProbeStop();
+	static void AndroidMemoryProbeTick();
 };
 
 typedef FAndroidPlatformMemory FPlatformMemory;

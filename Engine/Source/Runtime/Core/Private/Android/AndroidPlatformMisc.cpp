@@ -625,12 +625,16 @@ void FAndroidMisc::PlatformInit()
 	InitCpuThermalSensor();
 
 	AndroidScudoMemoryTrace::Init();
+
+	FAndroidPlatformMemory::AndroidMemoryProbeStart();
 }
 
 extern void AndroidThunkCpp_DismissSplashScreen();
 
 void FAndroidMisc::PlatformTearDown()
 {
+	FAndroidPlatformMemory::AndroidMemoryProbeStop();
+
 #if (STATS || ENABLE_STATNAMEDEVENTS)
 	StopTraceMarkers();
 #endif
