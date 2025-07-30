@@ -31,11 +31,11 @@ FNavigationConfig::FNavigationConfig()
 	// By default, enter, space, and gamepad accept are all counted as accept
 	KeyActionRules.Emplace(EKeys::Enter, EUINavigationAction::Accept);
 	KeyActionRules.Emplace(EKeys::SpaceBar, EUINavigationAction::Accept);
-	KeyActionRules.Emplace(EKeys::Virtual_Accept, EUINavigationAction::Accept);
+	KeyActionRules.Emplace(EKeys::Virtual_Gamepad_Accept.GetVirtualKey(), EUINavigationAction::Accept);
 
 	// By default, escape and gamepad back count as leaving current scope
 	KeyActionRules.Emplace(EKeys::Escape, EUINavigationAction::Back);
-	KeyActionRules.Emplace(EKeys::Virtual_Back, EUINavigationAction::Back);
+	KeyActionRules.Emplace(EKeys::Virtual_Gamepad_Back.GetVirtualKey(), EUINavigationAction::Back);
 }
 
 FNavigationConfig::~FNavigationConfig()

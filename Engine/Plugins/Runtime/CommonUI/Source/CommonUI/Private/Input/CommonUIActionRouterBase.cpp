@@ -598,7 +598,7 @@ ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEven
 			// A hold action was in progress but quickly aborted, so we want to generate a press action now for any normal bindings that are interested
 			if (!ProcessNormalInputFunc(ActionRouter, IE_Pressed))
 			{
-				if (Key == EKeys::Virtual_Accept && ActionRouter.AnalogCursor.IsValid())
+				if (Key == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && ActionRouter.AnalogCursor.IsValid())
 				{
 					// If Virtual_Accept is bound to a Hold action, the Pressed event for it will not trigger a simulated click
 					// but when a hold action is canceled fast enough, we want to trigger any "normal" actions bound to the same key

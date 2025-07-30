@@ -52,7 +52,7 @@ bool FAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEv
 		}
 
 		// Bottom face button is a click
-		if (Key == EKeys::Virtual_Accept)
+		if (Key == EKeys::Virtual_Gamepad_Accept.GetVirtualKey())
 		{
 			if (!InKeyEvent.IsRepeat())
 			{
@@ -98,7 +98,7 @@ bool FAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEven
 		}
 
 		// Bottom face button is a click
-		if (Key == EKeys::Virtual_Accept && !InKeyEvent.IsRepeat())
+		if (Key == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && !InKeyEvent.IsRepeat())
 		{
 			if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(InKeyEvent))
 			{

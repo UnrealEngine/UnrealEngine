@@ -122,10 +122,10 @@ ENUM_RANGE_BY_COUNT(EUINavigation, EUINavigation::Num);
 UENUM(BlueprintType)
 enum class EUINavigationAction : uint8
 {
-	/** Accept, normally acts like a mouse click. Corresponds to Virtual_Accept key */
+	/** Accept, normally acts like a mouse click. Corresponds to Virtual_Gamepad_Accept key */
 	Accept,
 
-	/** Back/Cancel, normally acts like escape. Corresponds to Virtual_Back key */
+	/** Back/Cancel, normally acts like escape. Corresponds to Virtual_Gamepad_Back key */
 	Back,
 
 	/** Number of navigation actions */

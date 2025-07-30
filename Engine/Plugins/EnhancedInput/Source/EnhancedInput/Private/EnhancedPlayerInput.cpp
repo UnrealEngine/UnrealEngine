@@ -397,6 +397,12 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 				}
 			}
 		}
+		// Virtual Keys have different values which are set at runtime depending on the platform. We need to make sure
+		// that we are grabbing the actual FKey name that it represents
+		else if (Mapping.Key.IsVirtual())
+		{
+			KeyState = GetKeyState(Mapping.Key.GetVirtualKey());
+		}
 		else
 		{
 			KeyState = GetKeyState(Mapping.Key);

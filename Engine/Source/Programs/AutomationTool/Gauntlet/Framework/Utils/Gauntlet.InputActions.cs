@@ -533,11 +533,7 @@ namespace Gauntlet.Utils
 		public static FKey ValveIndex_Right_Trackpad_Down = new FKey("ValveIndex_Right_Trackpad_Down");
 		public static FKey ValveIndex_Right_Trackpad_Left = new FKey("ValveIndex_Right_Trackpad_Left");
 		public static FKey ValveIndex_Right_Trackpad_Right = new FKey("ValveIndex_Right_Trackpad_Right");
-
-		/*FKey Virtual_Accept;
-		FKey Virtual_Back;
-
-		FKey Invalid;*/
+		
 		public EKeys()
 		{
 			UnrealTargetPlatform.TryParse(Globals.Params.ParseValue("Platform", "Win64"), out UnrealTargetPlatform Platform);

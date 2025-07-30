@@ -413,9 +413,16 @@ const FKey EKeys::Invalid(NAME_None);
 const FName EKeys::NAME_GamepadCategory("Gamepad");
 const FName EKeys::NAME_MouseCategory("Mouse");
 const FName EKeys::NAME_KeyboardCategory("Key");
+const FName EKeys::NAME_VirtualCategory("Virtual");
 
+// Create the virtual FKeys from the platform specified versions of their keys
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FKey EKeys::Virtual_Accept = FPlatformInput::GetGamepadAcceptKey();
 const FKey EKeys::Virtual_Back = FPlatformInput::GetGamepadBackKey();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+const FKey EKeys::Virtual_Gamepad_Accept("Virtual_Gamepad_Accept");
+const FKey EKeys::Virtual_Gamepad_Back("Virtual_Gamepad_Back");
 
 bool EKeys::bInitialized = false;
 TMap<FKey, TSharedPtr<FKeyDetails>> EKeys::InputKeys;
@@ -451,6 +458,7 @@ void FKeyDetails::CommonInit(const uint32 InKeyFlags)
 	bIsBindableToActions = ((~InKeyFlags & EKeyFlags::NotActionBindableKey) != 0) && ((~InKeyFlags & EKeyFlags::Deprecated) != 0);
 	bIsDeprecated = ((InKeyFlags & EKeyFlags::Deprecated) != 0);
 	bIsGesture = ((InKeyFlags & EKeyFlags::Gesture) != 0);
+	bIsVirtual = ((InKeyFlags & EKeyFlags::Virtual) != 0);
 
 	if ((InKeyFlags & EKeyFlags::ButtonAxis) != 0)
 	{
@@ -479,7 +487,11 @@ void FKeyDetails::CommonInit(const uint32 InKeyFlags)
 	// Set up default menu categories
 	if (MenuCategory.IsNone())
 	{
-		if (IsGamepadKey())
+		if (IsVirtual())
+		{
+			MenuCategory = EKeys::NAME_VirtualCategory;
+		}
+		else if (IsGamepadKey())
 		{
 			MenuCategory = EKeys::NAME_GamepadCategory;
 		}
@@ -511,6 +523,7 @@ void EKeys::Initialize()
 	}
 
 	AddMenuCategoryDisplayInfo(NAME_GamepadCategory, LOCTEXT("GamepadSubCategory", "Gamepad"), TEXT("GraphEditor.PadEvent_16x"));
+	AddMenuCategoryDisplayInfo(NAME_VirtualCategory, LOCTEXT("VirtualSubCategory", "Virtual"), TEXT("GraphEditor.PadEvent_16x"));
 	AddMenuCategoryDisplayInfo(NAME_MouseCategory, LOCTEXT("MouseSubCategory", "Mouse"), TEXT("GraphEditor.MouseEvent_16x"));
 	AddMenuCategoryDisplayInfo(NAME_KeyboardCategory, LOCTEXT("KeyboardSubCategory", "Keyboard"), TEXT("GraphEditor.KeyEvent_16x"));
 
@@ -708,6 +721,10 @@ void EKeys::Initialize()
 	AddKey(FKeyDetails(EKeys::Gamepad_LeftThumbstick, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&EKeys::GetGamepadDisplayName, EKeys::Gamepad_LeftThumbstick)), FKeyDetails::GamepadKey));
 	AddKey(FKeyDetails(EKeys::Gamepad_RightThumbstick, TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&EKeys::GetGamepadDisplayName, EKeys::Gamepad_RightThumbstick)), FKeyDetails::GamepadKey));
 
+	// The virtual accept and back keys represent platform specific actions which may have different bindings per-platform.
+	AddVirtualKey(FKeyDetails(EKeys::Virtual_Gamepad_Accept, LOCTEXT("Virtual_Gamepad_Accept_Key", "Virtual Gamepad Accept"), FKeyDetails::GamepadKey | FKeyDetails::Virtual, EKeys::NAME_VirtualCategory), FPlatformInput::GetGamepadAcceptKey());
+	AddVirtualKey(FKeyDetails(EKeys::Virtual_Gamepad_Back, LOCTEXT("Virtual_Gamepad_Back_Key", "Virtual Gamepad Back"), FKeyDetails::GamepadKey | FKeyDetails::Virtual, EKeys::NAME_VirtualCategory), FPlatformInput::GetGamepadBackKey());
+	
 	AddMenuCategoryDisplayInfo("Motion", LOCTEXT("MotionSubCateogry", "Motion"), TEXT("GraphEditor.KeyEvent_16x"));
 
 	AddKey(FKeyDetails(EKeys::Tilt, LOCTEXT("Tilt", "Tilt"), FKeyDetails::Axis3D, "Motion"));
@@ -989,6 +1006,23 @@ void EKeys::AddPairedKey(const FKeyDetails& PairedKeyDetails, FKey KeyX, FKey Ke
 		PairedKeyDetails.GetKey(),
 		FPairedKeyDetails{ GetKeyDetails(KeyX), GetKeyDetails(KeyY) }
 	); 
+}
+
+void EKeys::AddVirtualKey(const FKeyDetails& VirtualKeyDetails, const FKey& VirtualKeyValue)
+{
+	// Validate the given virtual key meets all the necessary conditions.
+	if (!ensureMsgf(VirtualKeyDetails.IsVirtual(), TEXT("Paired key '%s' must be marked as a virtual key"), *VirtualKeyDetails.GetKey().ToString()) ||
+		!ensureMsgf(InputKeys.Contains(VirtualKeyValue), TEXT("Failed to locate key '%s' for virtual key creation. Make sure you've bound it with AddKey before calling AddVirtualKey."), *VirtualKeyValue.ToString())
+		)
+	{
+		return;
+	}
+	
+	// Add the basic paired key information
+	AddKey(VirtualKeyDetails);
+
+	// Set up the virtual FKey value to be the one that was provided
+	InputKeys[VirtualKeyDetails.GetKey()]->VirtualKeyValue = VirtualKeyValue;
 }
 
 void EKeys::GetAllKeys(TArray<FKey>& OutKeys)
@@ -1337,6 +1371,12 @@ bool FKey::IsAnalog() const
 	return (KeyDetails.IsValid() ? KeyDetails->IsAnalog() : false);
 }
 
+bool FKey::IsVirtual() const
+{
+	ConditionalLookupKeyDetails();
+	return (KeyDetails.IsValid() ? KeyDetails->IsVirtual() : false);
+}
+
 bool FKey::IsBindableInBlueprints() const
 {
 	ConditionalLookupKeyDetails();
@@ -1396,12 +1436,25 @@ FKey FKey::GetPairedAxisKey() const
 	return (KeyDetails.IsValid() ? KeyDetails->GetPairedAxisKey() : FKey());
 }
 
+FKey FKey::GetVirtualKey() const
+{
+	ConditionalLookupKeyDetails();
+	return (KeyDetails.IsValid() ? KeyDetails->GetVirtualKey() : FKey());
+}
+
 void FKey::ConditionalLookupKeyDetails() const
 {
 	if (!KeyDetails.IsValid())
 	{
 		KeyDetails = EKeys::GetKeyDetails(*this);
 	}
+}
+
+bool FKey::IsSameResolvedKey(const FKey& Other) const
+{
+	// If a key is virtual, then it's FName will be different from what "KeyName" is.
+	// If it is not virtual, then GetVirtualKey simply returns the normal Key implementation
+	return GetVirtualKey() == Other.GetVirtualKey();
 }
 
 bool FKey::SerializeFromMismatchedTag(struct FPropertyTag const& Tag, FStructuredArchive::FSlot Slot)

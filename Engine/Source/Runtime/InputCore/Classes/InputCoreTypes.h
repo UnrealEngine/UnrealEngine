@@ -80,6 +80,7 @@ struct FKey
 	INPUTCORE_API bool IsAxis3D() const;
 	INPUTCORE_API bool IsDigital() const;
 	INPUTCORE_API bool IsAnalog() const;
+	INPUTCORE_API bool IsVirtual() const;
 	INPUTCORE_API bool IsBindableInBlueprints() const;
 	INPUTCORE_API bool ShouldUpdateAxisWithoutSamples() const;
 	INPUTCORE_API bool IsBindableToActions() const;
@@ -91,6 +92,13 @@ struct FKey
 	INPUTCORE_API FName GetMenuCategory() const;
 	INPUTCORE_API EPairedAxis GetPairedAxis() const;
 	INPUTCORE_API FKey GetPairedAxisKey() const;
+	INPUTCORE_API FKey GetVirtualKey() const;
+
+	/**
+	 * @param Other		The key to compare against
+	 * @return			True if this FKey's name or its virtual key name (if it has one) is the same as the other.
+	 */
+	INPUTCORE_API bool IsSameResolvedKey(const FKey& Other) const;
 
 	INPUTCORE_API bool SerializeFromMismatchedTag(struct FPropertyTag const& Tag, FStructuredArchive::FSlot Slot);
 	INPUTCORE_API bool ExportTextItem(FString& ValueStr, FKey const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
@@ -156,6 +164,14 @@ struct FKeyDetails
 		// Gesture input types such as Flick, Pinch, and Rotate
 		Gesture					 = 1 << 12,
 
+		// A key is "Virtual" if it is an abstract key whose actual value may change dependent on the platform.
+		// For example, the standard "Accept" button on some platforms may be Gamepad_FaceButton_Down, while on
+		// other platforms it may be Gamepad_FaceButton_Right.
+		//
+		// Virtual keys are typically the most useful when it comes to building UI related code because they allow you 
+		// to create experiences and screens displayed to the end user which are consistent with the platform's UI.
+		Virtual					 = 1 << 13,
+
 		NoFlags                  = 0,
 	};
 
@@ -177,6 +193,7 @@ struct FKeyDetails
 	inline bool IsBindableToActions() const { return bIsBindableToActions != 0; }
 	inline bool IsGesture() const { return bIsGesture != 0; }
 	inline bool IsDeprecated() const { return bIsDeprecated != 0; }
+	inline bool IsVirtual() const { return bIsVirtual != 0; }
 	inline FName GetMenuCategory() const { return MenuCategory; }
 	INPUTCORE_API FText GetDisplayName(const bool bLongDisplayName = true) const;
 	inline const FKey& GetKey() const { return Key; }
@@ -184,6 +201,11 @@ struct FKeyDetails
 	// Key pairing
 	inline EPairedAxis GetPairedAxis() const { return PairedAxis; }
 	inline const FKey& GetPairedAxisKey() const { return PairedAxisKey; }
+	
+	/**
+	 * For virtual Keys, this will return the virtual key value. For non-virtual keys, it will return the "normal" key for easier checking
+	 */
+	inline const FKey& GetVirtualKey() const { return bIsVirtual ? VirtualKeyValue : Key; }
 
 private:
 	friend struct EKeys;
@@ -205,6 +227,11 @@ private:
 	EPairedAxis PairedAxis = EPairedAxis::Unpaired;		// Paired axis identifier. Lets this key know which axis it represents on the PairedAxisKey
 	FKey		PairedAxisKey;							// Paired axis reference. This is the FKey representing the final paired vector axis. Note: NOT the other key in the pairing.
 
+	/**
+	 * The actual FKey which should be used at runtime for virtual FKeys
+	 */
+	FKey VirtualKeyValue;
+
 	FName MenuCategory;
 
 	uint8 bIsModifierKey : 1;
@@ -215,6 +242,7 @@ private:
 	uint8 bShouldUpdateAxisWithoutSamples : 1;
 	uint8 bIsBindableToActions : 1;
 	uint8 bIsDeprecated : 1;
+	uint8 bIsVirtual : 1;
 	uint8 bIsGesture : 1;
 	EInputAxisType AxisType;
 
@@ -653,8 +681,14 @@ struct EKeys
 	static INPUTCORE_API const FKey ValveIndex_Right_Trackpad_Right;
 
 	// Virtual buttons that use other buttons depending on the platform
+
+	UE_DEPRECATED(5.7, "Use Virtual_Gamepad_Accept.GetVirtualKey() instead")
 	static INPUTCORE_API const FKey Virtual_Accept;
+	UE_DEPRECATED(5.7, "Use Virtual_Gamepad_Back.GetVirtualKey() instead")
 	static INPUTCORE_API const FKey Virtual_Back;
+	
+	static INPUTCORE_API const FKey Virtual_Gamepad_Accept;
+	static INPUTCORE_API const FKey Virtual_Gamepad_Back;
 
 	static INPUTCORE_API const FKey Invalid;
 
@@ -669,11 +703,13 @@ struct EKeys
 	static INPUTCORE_API const FName NAME_KeyboardCategory;
 	static INPUTCORE_API const FName NAME_GamepadCategory;
 	static INPUTCORE_API const FName NAME_MouseCategory;
+	static INPUTCORE_API const FName NAME_VirtualCategory;
 
 	static INPUTCORE_API void Initialize();
 	static INPUTCORE_API void AddKey(const FKeyDetails& KeyDetails);
 	// Map the two provided keys to the X and Y axes of the paired key
 	static INPUTCORE_API void AddPairedKey(const FKeyDetails& PairedKeyDetails, FKey KeyX, FKey KeyY);
+	static INPUTCORE_API void AddVirtualKey(const FKeyDetails& VirtualKeyDetails, const FKey& VirtualKeyValue);
 	static INPUTCORE_API void GetAllKeys(TArray<FKey>& OutKeys);
 	static INPUTCORE_API TSharedPtr<FKeyDetails> GetKeyDetails(const FKey Key);
 	static INPUTCORE_API void RemoveKeysWithCategory(const FName InCategory);
