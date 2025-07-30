@@ -31,11 +31,6 @@ struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeWeakExecutionContext;
 
-namespace UE::StateTree::InstanceData
-{
-	struct FEvaluationScopeInstanceContainer;
-}
-
 namespace UE::StateTree::ExecutionContext
 {
 	UE_API bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage);
@@ -1452,21 +1447,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FStateTreeIndex16 BaseIndex;
 	};
 	TArray<FCollectedExternalDataCache> CollectedExternalCache;
+
 	bool bActiveExternalDataCollected = false;
-
-	/** Holds the container. Multiple instances with the same state tree can occur in a recursive call. */
-	struct FEvaluationScopeDataCache
-	{
-		UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer* Container;
-		TObjectKey<UStateTree> StateTree;
-	};
-
-	static constexpr int32 ExpectedEvaluationScopeCacheLength = 4;
-	/** Data view of the evaluation scope instance data. */
-	TArray<FEvaluationScopeDataCache, TInlineAllocator<ExpectedEvaluationScopeCacheLength>> EvaluationScopeInstanceCaches;
-
-	UE_API void PushEvaluationScopeInstanceContainer(UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer& Container, const FStateTreeExecutionFrame& Frame);
-	UE_API void PopEvaluationScopeInstanceContainer(UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer& Container);
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "CompletedStateRunStatus is not used.")

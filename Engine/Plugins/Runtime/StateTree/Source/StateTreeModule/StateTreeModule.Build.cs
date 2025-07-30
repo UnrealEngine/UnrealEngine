@@ -8,8 +8,6 @@ namespace UnrealBuildTool.Rules
 		{
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
-			bAllowUETypesInNamespaces = true;
-
 			PublicIncludePaths.AddRange(
 				new string[] {
 				}

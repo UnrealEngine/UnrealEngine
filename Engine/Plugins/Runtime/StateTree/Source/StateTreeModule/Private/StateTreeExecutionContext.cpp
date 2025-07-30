@@ -2482,24 +2482,6 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 		check(!ContextAndExternalDataViews.IsEmpty());
 		return ContextAndExternalDataViews[Handle.GetIndex()];
 
-	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
-	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
-	{
-		// The data can be accessed in any of the caches (depends on how the binding was constructed), but it is most likely on top of the stack.
-		for (int32 Index = EvaluationScopeInstanceCaches.Num() - 1; Index >= 0; --Index)
-		{
-			if (EvaluationScopeInstanceCaches[Index].StateTree == CurrentFrame.StateTree)
-			{
-				if (FStateTreeDataView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
-				{
-					return *Result;
-				}
-			}
-		}
-		checkf(false, TEXT("The evaluation scope instance data needs to be constructed before you can access it."));
-		return nullptr;
-	}
-
 	case EStateTreeDataSourceType::ExternalData:
 		check(!ContextAndExternalDataViews.IsEmpty());
 		return ContextAndExternalDataViews[CurrentFrame.ExternalDataBaseIndex.Get() + Handle.GetIndex()];
@@ -2796,21 +2778,6 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	case EStateTreeDataSourceType::ContextData:
 		return true;
 
-	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
-	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
-		// The data can be accessed in any of the caches (depends on how the binding was constructed), but it is most likely on top of the stack.
-		for (int32 Index = EvaluationScopeInstanceCaches.Num() - 1; Index >= 0; --Index)
-		{
-			if (EvaluationScopeInstanceCaches[Index].StateTree == CurrentFrame.StateTree)
-			{
-				if (FStateTreeDataView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-
 	case EStateTreeDataSourceType::ExternalData:
 		return CurrentFrame.ExternalDataBaseIndex.IsValid()
 			&& ContextAndExternalDataViews.IsValidIndex(CurrentFrame.ExternalDataBaseIndex.Get() + Handle.GetIndex());
@@ -2876,10 +2843,6 @@ FStateTreeDataView FStateTreeExecutionContext::GetTemporaryDataView(const FState
 	case EStateTreeDataSourceType::ExternalGlobalParameterData:
 		checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
 		return {};
-	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
-	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
-		ensureMsgf(false, TEXT("The evaluation scope instance data needs to be constructed before you can access it."));
-		return {};
 
 	default:
 		return UE::StateTree::InstanceData::Private::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
@@ -2894,19 +2857,6 @@ FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FState
 		return FStateTreeDataView(Wrapper->InstanceObject);
 	}
 	return NewInstance;
-}
-
-void FStateTreeExecutionContext::PushEvaluationScopeInstanceContainer(UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer& Container, const FStateTreeExecutionFrame& Frame)
-{
-	EvaluationScopeInstanceCaches.Emplace(&Container, Frame.StateTree);
-}
-
-void FStateTreeExecutionContext::PopEvaluationScopeInstanceContainer(UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer& Container)
-{
-	if (ensure(EvaluationScopeInstanceCaches.Num() > 0 && EvaluationScopeInstanceCaches.Last().Container == &Container))
-	{
-		EvaluationScopeInstanceCaches.Pop();
-	}
 }
 
 void FStateTreeExecutionContext::CopyAllBindingsOnActiveInstances(const ECopyBindings CopyType)
@@ -3010,47 +2960,15 @@ bool FStateTreeExecutionContext::CopyBatchWithValidation(const FStateTreeExecuti
 	return CopyBatchInternal<bOnActiveInstances>(ParentFrame, CurrentFrame, TargetView, BindingsBatch);
 }
 
-namespace UE::StateTree::ExecutionContext::Private
-{
-	void InitPropertyFunctions(UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer& Container, TNotNull<const UStateTree*> StateTree, int32 FuncBegin, int32 FuncEnd)
-	{
-		for (int32 FuncIndex = FuncBegin; FuncIndex != FuncEnd; ++FuncIndex)
-		{
-			const FStateTreePropertyFunctionBase& Func = StateTree->GetNodes()[FuncIndex].Get<const FStateTreePropertyFunctionBase>();
-			if (Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
-				|| Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
-			{
-				Container.Add(Func.InstanceDataHandle, StateTree->GetDefaultEvaluationScopeInstanceData().GetStruct(Func.InstanceTemplateIndex.Get()));
-			}
-		}
-	}
-}
-
 template<bool bOnActiveInstances>
 bool FStateTreeExecutionContext::CopyBatchInternal(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch)
 {
-	using namespace UE::StateTree::InstanceData;
-	using namespace UE::StateTree::ExecutionContext::Private;
-
 	const FPropertyBindingCopyInfoBatch& Batch = CurrentFrame.StateTree->PropertyBindings.Super::GetBatch(BindingsBatch);
 	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
 
-	FEvaluationScopeInstanceContainer EvaluationScopeContainer;
-	bool bEvaluationScopeContainerPushed = false;
 	if (Batch.PropertyFunctionsBegin != Batch.PropertyFunctionsEnd)
 	{
 		check(Batch.PropertyFunctionsBegin.IsValid() && Batch.PropertyFunctionsEnd.IsValid());
-
-		const FEvaluationScopeInstanceContainer::FMemoryRequirement& MemoryRequirement = CurrentFrame.StateTree->PropertyFunctionEvaluationScopeMemoryRequirements[BindingsBatch.Get()];
-		if (MemoryRequirement.Size > 0)
-		{
-			void* FunctionBindingMemory = FMemory_Alloca_Aligned(MemoryRequirement.Size, MemoryRequirement.Alignment);
-			EvaluationScopeContainer = FEvaluationScopeInstanceContainer(FunctionBindingMemory, MemoryRequirement);
-			PushEvaluationScopeInstanceContainer(EvaluationScopeContainer, CurrentFrame);
-			InitPropertyFunctions(EvaluationScopeContainer, CurrentFrame.StateTree, Batch.PropertyFunctionsBegin.Get(), Batch.PropertyFunctionsEnd.Get());
-			bEvaluationScopeContainerPushed = true;
-		}
-
 		if constexpr (bOnActiveInstances)
 		{
 			EvaluatePropertyFunctionsOnActiveInstances(ParentFrame, CurrentFrame, FStateTreeIndex16(Batch.PropertyFunctionsBegin), Batch.PropertyFunctionsEnd.Get() - Batch.PropertyFunctionsBegin.Get());
@@ -3077,16 +2995,9 @@ bool FStateTreeExecutionContext::CopyBatchInternal(const FStateTreeExecutionFram
 				bSucceed = false;
 				break;
 			}
-
 			bSucceed &= CurrentFrame.StateTree->PropertyBindings.Super::CopyProperty(Copy, SourceView, TargetView);
 		}
 	}
-
-	if (bEvaluationScopeContainerPushed)
-	{
-		PopEvaluationScopeInstanceContainer(EvaluationScopeContainer);
-	}
-
 	return bSucceed;
 }
 
@@ -4692,10 +4603,10 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 
 	int32 Level = 0;
 
-	for (int32 Index = 0; Index < ConditionsNum; Index++)
-	{
-		const int32 ConditionIndex = ConditionsOffset + Index;
-		const FStateTreeConditionBase& Cond = CurrentFrame.StateTree->Nodes[ConditionIndex].Get<const FStateTreeConditionBase>();
+		for (int32 Index = 0; Index < ConditionsNum; Index++)
+		{
+			const int32 ConditionIndex = ConditionsOffset + Index;
+			const FStateTreeConditionBase& Cond = CurrentFrame.StateTree->Nodes[ConditionIndex].Get<const FStateTreeConditionBase>();
 		checkf(Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
 			|| Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject,
 			TEXT("Condition only support SharedInstanceData"));
@@ -4910,6 +4821,12 @@ void FStateTreeExecutionContext::EvaluatePropertyFunctionsInternal(const FStateT
 		}
 
 		Func.Execute(*this);
+
+		// Reset copied properties that might contain object references.
+		if (Func.BindingsBatch.IsValid())
+		{
+			CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Func.BindingsBatch, FuncInstanceView);
+		}
 	}
 }
 

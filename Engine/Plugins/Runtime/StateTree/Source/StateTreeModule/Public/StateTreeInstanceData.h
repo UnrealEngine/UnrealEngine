@@ -5,7 +5,6 @@
 #include "StructUtils/InstancedStructContainer.h"
 #include "Debugger/StateTreeRuntimeValidation.h"
 #include "StateTreeEvents.h"
-#include "StateTreeInstanceContainer.h"
 #include "StateTreeTypes.h"
 #include "StateTreeExecutionTypes.h"
 #include "Misc/MTAccessDetector.h"
@@ -44,6 +43,21 @@ namespace UE::StateTree::InstanceData
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
 }
+
+/** Wrapper class to store an object amongst the structs. */
+USTRUCT()
+struct FStateTreeInstanceObjectWrapper
+{
+	GENERATED_BODY()
+
+	FStateTreeInstanceObjectWrapper() = default;
+	FStateTreeInstanceObjectWrapper(UObject* Object)
+		: InstanceObject(Object)
+	{}
+	
+	UPROPERTY()
+	TObjectPtr<UObject> InstanceObject = nullptr;
+};
 
 /**
  * Holds temporary instance data created during state selection.

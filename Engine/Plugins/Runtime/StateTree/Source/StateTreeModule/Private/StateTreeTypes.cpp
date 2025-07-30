@@ -144,28 +144,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 //////////////////////////////////////////////////////////////////////////
 // FStateTreeDataHandle
 
-bool FStateTreeDataHandle::IsObjectSource() const
-{
-	return Source == EStateTreeDataSourceType::GlobalInstanceDataObject
-		|| Source == EStateTreeDataSourceType::ActiveInstanceDataObject
-		|| Source == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject;
-}
-
-FStateTreeDataHandle FStateTreeDataHandle::ToObjectSource() const
-{
-	switch (Source)
-	{
-	case EStateTreeDataSourceType::GlobalInstanceData:
-		return FStateTreeDataHandle(EStateTreeDataSourceType::GlobalInstanceDataObject, Index, StateHandle);
-	case EStateTreeDataSourceType::ActiveInstanceData:
-		return FStateTreeDataHandle(EStateTreeDataSourceType::ActiveInstanceDataObject, Index, StateHandle);
-	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
-		return FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceDataObject, Index, StateHandle);
-	default:
-		return *this;
-	}
-}
-
 FString FStateTreeDataHandle::Describe() const
 {
 	switch (Source)
@@ -184,10 +162,6 @@ FString FStateTreeDataHandle::Describe() const
 		return FString::Printf(TEXT("Shared[%d]"), Index);
 	case EStateTreeDataSourceType::SharedInstanceDataObject:
 		return FString::Printf(TEXT("SharedObj[%d]"), Index);
-	case EStateTreeDataSourceType::EvaluationScopeInstanceData:
-		return FString::Printf(TEXT("EvalScope[%d]"), Index);
-	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
-		return FString::Printf(TEXT("EvalScopeObj[%d]"), Index);
 	case EStateTreeDataSourceType::ContextData:
 		return FString::Printf(TEXT("Context[%d]"), Index);
 	case EStateTreeDataSourceType::GlobalParameterData:
