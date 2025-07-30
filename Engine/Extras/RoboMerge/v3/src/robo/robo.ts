@@ -155,6 +155,12 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 100
 	},
 
+	helpPageURL: {
+		match: /^-helpPageURL=(.+)$/,
+		env: 'HELP_PAGE_URL',
+		dflt: '/help'
+	},
+
 	// Sentry environment designation -- use 'PROD' to enable Sentry bug tracking
 	epicEnv: {
 		match: /^(-epicEnv)$/,

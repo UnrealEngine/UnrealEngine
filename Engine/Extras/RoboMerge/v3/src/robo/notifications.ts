@@ -805,9 +805,11 @@ export class BotNotifications implements BotEventHandler {
 		// Start collecting our attachments
 		let attachCollection : SlackAttachment[] = []
 		
+		const helpURL = args.helpPageURL != '/help' ? args.helpPageURL : `${this.externalRobomergeUrl}/help`
+
 		// General information
 		attachCollection.push({
-			text: `To learn more about robomerge and how to resolve blockages, please review the <${this.externalRobomergeUrl}/help|robomerge help page>.`,
+			text: `To learn more about robomerge and how to resolve blockages, please review the <${helpURL}|robomerge help page>.`,
 			mrkdwn_in: ["text"]
 		})
 

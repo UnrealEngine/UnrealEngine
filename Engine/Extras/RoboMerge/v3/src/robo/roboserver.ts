@@ -47,6 +47,11 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'ROBO_USE_AUTH_IN_DEV',
 			dflt: false
 		},
+		helpPageURL: {
+			match: /^(-helpPageURL)$/,
+			env: 'HELP_PAGE_URL',
+			dflt: '/help'
+		},
 		oktaSignIn: {
 			match: /^(-oktaSignIn)$/,
 			parse: str => str === "false" ? false : true,
@@ -434,6 +439,11 @@ class RoboWebApp implements AppInterface {
 			ldap: ENVIRONMENT.ldapSignIn
 		};
 		return signIn;
+	}
+
+	@Handler('GET', '/helpPageURL')
+	async helpPageURL() {
+		return ENVIRONMENT.helpPageURL
 	}
 
 	@SecureHandler('PUT', '/api/control/verbose/*')

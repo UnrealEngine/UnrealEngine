@@ -9,6 +9,7 @@
 
 // Global user information map
 let robomergeUser
+let helpPageURL = '/help'
 
 window.showNodeLastChanges = false
 window.allowNodeReconsiders = false
@@ -437,7 +438,7 @@ function generateRobomergeHeader(createSignedInUserDiv = true) {
 
 	const bigHelpButton = $('<button>')
 		.addClass('btn btn-outline-dark big-help')
-		.click(function() { window.location.href='/help' })
+		.click(function() { window.open(helpPageURL, "_blank") })
 		.html('<strong>Help Page</strong>')
 	topright.append(bigHelpButton)
 
@@ -562,13 +563,13 @@ function generateRobomergeFooter() {
 
 	let helpButton = $('<button id="helpButton">')
 	helpButton.addClass("btn btn-sm btn-outline-dark")
-	helpButton.click(function() { window.location.href='/help' })
+	helpButton.click(function() { window.open(helpPageURL, "_blank") })
 	helpButton.html('<strong>Help Page</strong>')
 	rightButtonDiv.append(helpButton)
 
 	let contactButton = $('<button id="contactButton">')
 	contactButton.addClass("btn btn-sm btn-outline-dark")
-	contactButton.click(function() { window.location.href='/contact' })
+	contactButton.click(function() { window.open('/contact', "_blank") })
 	contactButton.html('Contact Us')
 	rightButtonDiv.append(contactButton)
 	
@@ -1939,6 +1940,10 @@ function preprocessData(data) {
  ***********************/
 
 const onLoginPage = window.location.pathname === "/login"
+
+$(async () => {
+	helpPageURL = await $.get('/helpPageURL')
+})
 
 // Define some standard header and footer for our pages
 generateRobomergeHeader(!onLoginPage)
