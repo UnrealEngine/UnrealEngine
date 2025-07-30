@@ -484,9 +484,6 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 			TOptional<FString> Contents = BrowserWindow->GetResourceContent(Frame, Request);
 			if(Contents.IsSet())
 			{
-				Contents.GetValue().ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
-				Contents.GetValue().ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-
 				// pass the text we'd like to come back as a response to the request post data
 				CefRefPtr<CefPostData> PostData = CefPostData::Create();
 				CefRefPtr<CefPostDataElement> Element = CefPostDataElement::Create();
