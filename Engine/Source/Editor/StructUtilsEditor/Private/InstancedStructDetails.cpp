@@ -114,7 +114,7 @@ uint8* FInstancedStructProvider::GetValueBaseAddress(uint8* ParentValueAddress, 
 
 void FInstancedStructProvider::EnumerateInstances(TFunctionRef<bool(const UScriptStruct* ScriptStruct, uint8* Memory, UPackage* Package)> InFunc) const
 {
-	if (!StructProperty.IsValid())
+	if (!StructProperty.IsValid() || !StructProperty->IsValidHandle())
 	{
 		return;
 	}

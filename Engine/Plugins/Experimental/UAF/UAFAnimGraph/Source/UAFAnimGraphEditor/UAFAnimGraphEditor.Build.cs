@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"UAFAnimGraph",
 					"UAFAnimGraphUncookedOnly",
 					"Settings",
+					"StructUtilsEditor",
 					"WorkspaceEditor", 
 					"EditorWidgets", 
 					"MessageLog", 
