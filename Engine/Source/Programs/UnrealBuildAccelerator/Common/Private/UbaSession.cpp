@@ -1493,11 +1493,13 @@ namespace uba
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
-		ParseBinary(temp3, ToView(applicationDir), info, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
+		if (!ParseBinary(temp3, ToView(applicationDir), info, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
 					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths);
-			}, errorStr);
+			}, errorStr))
+			return m_logger.Error(TC("Failed to parse binary %s for imports"), temp3.data);
+
 		if (errorStr.count)
 			return m_logger.Error(errorStr.data);
 

@@ -2743,7 +2743,7 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 					importedModules.emplace_back(import, isKnown);
 			}, error))
 		{
-			UBA_ASSERTF(false, L"Failed to find imports for binary %ls (%ls)", filePath.data, originalName);
+			FatalError(9887, L"Failed to find imports for binary %s (%s)", filePath.data, originalName);
 		}
 	}
 	for (auto& importedModule : importedModules)
