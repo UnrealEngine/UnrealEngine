@@ -188,6 +188,7 @@ namespace UE::Audio::Insights
 			TFunctionRef<bool(const IDashboardDataTreeViewEntry& /*InEntry*/, const bool /*bInCheckChildren*/)> IsMuteSoloFunc);
 
 		UE_API void ToggleMuteSoloEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const EMuteSoloMode InMuteSoloMode);
+		UE_API void MuteSoloFilteredEntries();
 
 		UE_API TArray<TObjectPtr<UObject>> GetSelectedEditableAssets() const;
 #else
@@ -254,6 +255,9 @@ namespace UE::Audio::Insights
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;
 		bool bDisplayAmpPeakInDb = true;
+		bool bIsMuteFilteredMode = false;
+		bool bIsSoloFilteredMode = false;
+
 		TOptional<FSoundDashboardVisibleColumns> VisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
