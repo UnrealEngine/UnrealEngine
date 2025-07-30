@@ -86,7 +86,7 @@ TEST_CASE("FunctionPointer.TFunction")
 					MyFunc();
 				}
 
-				MyFunc.CheckCallable();
+				check(MyFunc);
 
 				MyFunc.Reset();
 			});
@@ -109,7 +109,7 @@ TEST_CASE("FunctionPointer.TFunction")
 					MyFunc();
 				}
 
-				MyFunc.CheckCallable();
+				check(MyFunc);
 
 				MyFunc.Reset();
 			});
@@ -135,7 +135,7 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 					MyFunc();
 				}
 
-				MyFunc.CheckCallable();
+				check(MyFunc);
 
 				MyFunc.Reset();
 			});
@@ -158,7 +158,7 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 					MyFunc();
 				}
 
-				MyFunc.CheckCallable();
+				check(MyFunc);
 
 				MyFunc.Reset();
 			});

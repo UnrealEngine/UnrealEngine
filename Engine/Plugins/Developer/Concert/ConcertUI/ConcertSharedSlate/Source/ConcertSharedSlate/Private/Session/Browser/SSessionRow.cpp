@@ -20,9 +20,9 @@ void SSessionRow::Construct(const FArguments& InArgs, TSharedPtr<FConcertSession
 	HighlightText = InArgs._HighlightText;
 	IsSelected = InArgs._IsSelected;
 
-	DoubleClickFunc.CheckCallable();
-	RenameFunc.CheckCallable();
-	IsDefaultSession.CheckCallable();
+	check(DoubleClickFunc);
+	check(RenameFunc);
+	check(IsDefaultSession);
 
 	// Construct base class
 	SMultiColumnTableRow<TSharedPtr<FConcertSessionTreeItem>>::Construct(FSuperRowType::FArguments().Padding(InArgs._Padding), InOwnerTableView);

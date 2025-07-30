@@ -15,7 +15,6 @@ TSharedPtr<IWaveformTransformationRenderer> FWaveformTransformationRenderLayerFa
 
 	if (Instantiator)
 	{
-		Instantiator->CheckCallable();
 		OutRenderer = (*Instantiator)();
 
 		if (OutRenderer)

@@ -379,7 +379,6 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage;
 
-	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
@@ -421,7 +420,6 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 {
 	using namespace UE::Editor::DataStorage;
 
-	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
@@ -441,7 +439,6 @@ bool UEditorDataStorage::BatchAddRow(
 {
 	using namespace UE::Editor::DataStorage;
 
-	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
@@ -468,7 +465,6 @@ bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
 	using namespace UE::Editor;
 	using namespace UE::Editor::DataStorage;
 
-	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
 		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);

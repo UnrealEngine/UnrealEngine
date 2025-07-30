@@ -23,9 +23,9 @@ void SNewSessionRow::Construct(const FArguments& InArgs, TSharedPtr<FConcertSess
 	HighlightText = InArgs._HighlightText;
 	DefaultServerURL = InArgs._DefaultServerURL;
 
-	GetServersFunc.CheckCallable();
-	AcceptFunc.CheckCallable();
-	DeclineFunc.CheckCallable();
+	check(GetServersFunc);
+	check(AcceptFunc);
+	check(DeclineFunc);
 
 	// Construct base class
 	SMultiColumnTableRow<TSharedPtr<FConcertSessionTreeItem>>::Construct(FSuperRowType::FArguments().Padding(InArgs._Padding), InOwnerTableView);

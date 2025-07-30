@@ -298,6 +298,13 @@ namespace UE::Core::Private::Function
 		}
 	};
 
+#if DO_CHECK
+	// Move all of the assert code out of line.
+	// This takes a void* to avoid multiple template instantiations - the caller should
+	// explicitly cast the Callable function pointer to void* to call this function.
+	CORE_API void CheckCallable(void* Callable);
+#endif
+
 	/**
 	 * A class which defines an operator() which will own storage of a callable and invoke the TFunctionRefCaller::Call function on it.
 	 */
@@ -390,7 +397,7 @@ namespace UE::Core::Private::Function
 		TFunctionRefBase& operator=(TFunctionRefBase&&) = delete;
 		TFunctionRefBase& operator=(const TFunctionRefBase&) = delete;
 
-		// Move all of the assert code out of line
+		UE_DEPRECATED(5.7, "CheckCallable should not be called - use check(Func) instead, and for a TFunctionRef there's no need to check.")
 		FORCENOINLINE void CheckCallable() const
 		{
 			checkf(Callable, TEXT("Attempting to call an unbound TFunction!"));
@@ -401,7 +408,7 @@ namespace UE::Core::Private::Function
 #if DO_CHECK
 			if constexpr (StorageType::bCanBeNull)
 			{
-				CheckCallable();
+				UE::Core::Private::Function::CheckCallable((void*)Callable);
 			}
 #endif
 			return Callable(Storage.GetPtr(), Params...);

@@ -22,8 +22,8 @@ void SSaveRestoreSessionRow::Construct(const FArguments& InArgs, TSharedPtr<FCon
 	DeclineFunc = InArgs._OnDeclineFunc;
 	HighlightText = InArgs._HighlightText;
 
-	AcceptFunc.CheckCallable();
-	DeclineFunc.CheckCallable();
+	check(AcceptFunc);
+	check(DeclineFunc);
 
 	// Construct base class
 	SMultiColumnTableRow<TSharedPtr<FConcertSessionTreeItem>>::Construct(FSuperRowType::FArguments().Padding(InArgs._Padding), InOwnerTableView);
