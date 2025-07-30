@@ -48,8 +48,13 @@ namespace ChaosTest
 
 			CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep"), false);
 			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableBool());
-
+			PartialSleepDefault = CVarPartialSleeping->GetBool();
 			CVarPartialSleeping->Set(bPartialSleeping);
+		}
+
+		~FGraphEvolutionTest()
+		{
+			CVarPartialSleeping->Set(PartialSleepDefault);
 		}
 
 		// Connect all the particles in a chain
@@ -114,6 +119,7 @@ namespace ChaosTest
 		int32 TickCount;
 
 		IConsoleVariable* CVarPartialSleeping;
+		bool PartialSleepDefault;
 	};
 
 	// Veryify that the Null Constraint mockup is working as intended. We can create the container and constraints, and they are correctly bound to the evolution
@@ -1589,6 +1595,12 @@ namespace ChaosTest
 
 		if (Test.CVarPartialSleeping->GetBool())
 		{
+			// Turn off mommentum propagation to test level-based waking only
+			IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+			check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+			const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+			CVarMomentumPropagation->Set(0);
+
 			Test.MakeChain();
 			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 
@@ -1643,6 +1655,8 @@ namespace ChaosTest
 			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+
+			CVarMomentumPropagation->Set(MomentumPropagationDefault);
 		}
 	}
 
@@ -1659,6 +1673,12 @@ namespace ChaosTest
 
 		if (Test.CVarPartialSleeping->GetBool())
 		{
+			// Turn off mommentum propagation to test level-based waking only
+			IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+			check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+			const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+			CVarMomentumPropagation->Set(0);
+
 			Test.MakeChain();
 			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 
@@ -1713,6 +1733,8 @@ namespace ChaosTest
 			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+
+			CVarMomentumPropagation->Set(MomentumPropagationDefault);
 		}
 	}
 
@@ -1738,6 +1760,12 @@ namespace ChaosTest
 		FGraphEvolutionTest Test(7, GetParam());
 		if (Test.CVarPartialSleeping->GetBool())
 		{
+			// Turn off mommentum propagation to test level-based waking only
+			IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+			check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+			const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+			CVarMomentumPropagation->Set(0);
+
 			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
@@ -1810,6 +1838,8 @@ namespace ChaosTest
 			EXPECT_FALSE(Test.ConstraintHandles[7]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+
+			CVarMomentumPropagation->Set(MomentumPropagationDefault);
 		}
 	}
 
@@ -1835,6 +1865,12 @@ namespace ChaosTest
 		FGraphEvolutionTest Test(7, GetParam());
 		if (Test.CVarPartialSleeping->GetBool())
 		{
+			// Turn off mommentum propagation to test level-based waking only
+			IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+			check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+			const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+			CVarMomentumPropagation->Set(0);
+
 			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
@@ -1917,6 +1953,8 @@ namespace ChaosTest
 			EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[12]->IsSleeping());
+
+			CVarMomentumPropagation->Set(MomentumPropagationDefault);
 		}
 	}
 
@@ -1939,6 +1977,12 @@ namespace ChaosTest
 	//                 Ak
 	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToBlockWithoutSpacingSleeping)
 	{
+		// Turn off mommentum propagation to test level-based waking only
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(0);
+
 		FGraphEvolutionTest Test(10, GetParam());
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 
@@ -2031,6 +2075,8 @@ namespace ChaosTest
 		EXPECT_TRUE(Test.ConstraintHandles[13]->IsSleeping());
 		EXPECT_TRUE(Test.ConstraintHandles[14]->IsSleeping());
 		EXPECT_TRUE(Test.ConstraintHandles[15]->IsSleeping());
+
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
 	// Test validating the wake-up propagation for a rectangular block wall without lateral spacing.
@@ -2062,6 +2108,12 @@ namespace ChaosTest
 	//                 As
 	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToBlockWithoutSpacingAwake)
 	{
+		// Turn off mommentum propagation to test level-based waking only
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(0);
+
 		FGraphEvolutionTest Test(10, GetParam());
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
 
@@ -2198,6 +2250,8 @@ namespace ChaosTest
 			EXPECT_FALSE(Test.ConstraintHandles[14]->IsSleeping());
 			EXPECT_FALSE(Test.ConstraintHandles[15]->IsSleeping());
 		}
+
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
 	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepCounterReset)
@@ -2419,9 +2473,72 @@ namespace ChaosTest
 			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
 			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
 			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
-			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
 			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
 		}
+	}
+
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_MomentumPropagation)
+	{
+		const bool bEnablePartialSleep = true;
+		const FRealSingle MomentumPropagation = GetParam() ? 0.5f : 0.025f;
+
+		IConsoleVariable* CVarMomentumPropagation = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), false);
+		check(CVarMomentumPropagation && CVarMomentumPropagation->IsVariableFloat());
+		const FRealSingle MomentumPropagationDefault = CVarMomentumPropagation->GetFloat();
+		CVarMomentumPropagation->Set(MomentumPropagation);
+
+		FGraphEvolutionTest Test(5, bEnablePartialSleep);
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		Test.AdvanceUntilSleeping();
+
+		// Explicitly wake up one of the top particle
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Dynamic);
+		Test.Advance();
+
+		// One the particle explicitly woken and the particle next to it are awake.
+		// Momentum of the woken particle is zero, i.e. no momentum propagation.
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+
+		Test.AdvanceUntilSleeping();
+
+		// Explicitly wake up one of the particles and add an impulse
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Dynamic);
+		FParticleDynamics Dynamics;
+		Dynamics.SetAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetLinearImpulseVelocity(FVec3(0, 0.1, 0));
+		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+		Test.ParticleHandles[4]->SetDynamics(Dynamics);
+		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[4]);
+
+		Test.Advance();
+
+		if (GetParam())
+		{
+			// All particles wake up, momentum is propagated through
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		}
+		else
+		{
+			// Only the first two particles wake up, momentum is too small to be propagated through
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		}
+		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());

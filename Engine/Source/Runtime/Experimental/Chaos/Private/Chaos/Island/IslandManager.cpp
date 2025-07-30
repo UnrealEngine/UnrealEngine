@@ -67,6 +67,10 @@ namespace Chaos::CVars
 	bool bChaosSolverWakeOnMovingOnly = true;
 	FAutoConsoleVariableRef CVarChaosSolverWakeOnMovingOnly(TEXT("p.Chaos.Solver.Sleep.WakeOnMovingOnly"), bChaosSolverWakeOnMovingOnly, TEXT("[EXPERIMENTAL] Only newly detected constraints connected to a moving particle will trigger wake-up event (partial island sleep only)."));
 
+	/** Cvar to enable/disable momentum propagation through the constraint graph (partial island sleeping only) */
+	FRealSingle bChaosSolverMomentumPropagation = 0.25f;
+	FAutoConsoleVariableRef CVarChaosSolverMomentumPropagation(TEXT("p.Chaos.Solver.Sleep.MomentumPropagation"), bChaosSolverMomentumPropagation, TEXT("[EXPERIMENTAL] Ratio of the impact momentum transferred from one sleeping particle to another through a constraint during partial wake event (partial island sleeping only, 0 to disable, 1 to propagate with dissipation).[def:0.25]"));
+
 	/** Cvar to override the sleep counter threshold if necessary */
 	int32 ChaosSolverCollisionDefaultSleepCounterThreshold = 20;
 	FAutoConsoleVariableRef CVarChaosSolverCollisionDefaultSleepCounterThreshold(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), ChaosSolverCollisionDefaultSleepCounterThreshold, TEXT("Default counter threshold for sleeping.[def:20]"));
@@ -308,6 +312,15 @@ namespace Chaos::Private
 			Rigid.SetVSmooth(FMath::Lerp(Rigid.VSmooth(), VImp, SmoothRate));
 			Rigid.SetWSmooth(FMath::Lerp(Rigid.WSmooth(), WImp, SmoothRate));
 		}
+	}
+
+	// Validate that the number of elements in NodeQueue and MomentumQueue is compatible with the wake algorithm.
+	// a) bChaosSolverMomentumPropagation <= 0.0f: No momentum information is stored.
+	// b) bChaosSolverMomentumPropagation > 0.0f: Both queues must have the same number of elements.
+	inline void ValidateWakeQueues(TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue)
+	{
+		check((CVars::bChaosSolverMomentumPropagation > 0.0f && NodeQueue.Num() == MomentumQueue.Num())
+			|| (CVars::bChaosSolverMomentumPropagation <= 0.0f && MomentumQueue.Num() == 0));
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2655,7 +2668,12 @@ namespace Chaos::Private
 	{
 		TArray<FGeometryParticleHandle*> ParticlesToWakeUp; // Particles which will be woken up after processing all partial wake events.
 		TArray<FPBDIslandParticle*> NodeQueue;				// Queue of island nodes to be traversed by partial waking.
+		TArray<FPBDParticleMomentumSq> MomentumQueue;		// Linear and angular momentum of island nodes in NodeQueue.
 		NodeQueue.Reserve(Island->Nodes.Num());
+		if (CVars::bChaosSolverMomentumPropagation > 0.0f)
+		{
+			MomentumQueue.Reserve(Island->Nodes.Num());
+		}
 
 		// Phase 1 - Waking triggered by new constraints
 		// Step 1a - Find trigger particles (i.e. particles connected to new constraints with significant motion)
@@ -2667,21 +2685,21 @@ namespace Chaos::Private
 				{
 					FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
 					FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
-
 					if (Node0 && !Node0->Flags.bWasProcessed)
 					{
-						ProcessTriggerParticle(Node0, NodeQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
+						ProcessTriggerParticle(Node0, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
 						Node0->Flags.bWasProcessed = true;
 					}
 					if (Node1 && !Node1->Flags.bWasProcessed)
 					{
-						ProcessTriggerParticle(Node1, NodeQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
+						ProcessTriggerParticle(Node1, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ !CVars::bChaosSolverWakeOnMovingOnly);
 						Node1->Flags.bWasProcessed = true;
 					}
 				}
 			}
 		}
 		const int32 NumNodesConstraintWake = NodeQueue.Num();
+		ValidateWakeQueues(NodeQueue, MomentumQueue);
 		bool bResetEdgeFlags = false;
 
 		// Step 1b - Propagate wake event
@@ -2695,20 +2713,23 @@ namespace Chaos::Private
 		}
 		else // Otherwise, propagate the partial wake event through the constraint graph.
 		{
-			bResetEdgeFlags = PropagatePartialIslandWake(NodeQueue, ParticlesToWakeUp, NumNodesConstraintWake, /*bTriggerNodesAlwaysPropagate=*/ false);
+			bResetEdgeFlags = PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesConstraintWake, /*bTriggerNodesAlwaysPropagate=*/ false);
 		}
 
 		// Phase 2 - Waking triggered by particle state changes
 		// Step 2a - Find trigger particles (i.e. particles which were just woken up the user) 
 		NodeQueue.Reset();
+		MomentumQueue.Reset();
 		for (FPBDIslandParticle* Node : Island->Nodes)
 		{
 			if (Node->Flags.bWasUpdated)
 			{
-				ProcessTriggerParticle(Node, NodeQueue, /*bAlwaysTrigger=*/ true);
+				ProcessTriggerParticle(Node, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ true);
 			}
 		}
 		const int32 NumNodesNodeWake = NodeQueue.Num();
+		ValidateWakeQueues(NodeQueue, MomentumQueue);
+
 
 		// Step 2b - Propagate wake event
 		// Partial island wake disabled, but at least one trigger particle found? Then, perform a full island wake.
@@ -2726,14 +2747,14 @@ namespace Chaos::Private
 			{
 				ResetEdgeFlags(Island);
 			}
-			PropagatePartialIslandWake(NodeQueue, ParticlesToWakeUp, NumNodesNodeWake, /*bTriggerNodesAlwaysPropagate=*/ true);
+			PropagatePartialIslandWake(NodeQueue, MomentumQueue, ParticlesToWakeUp, NumNodesNodeWake, /*bTriggerNodesAlwaysPropagate=*/ true);
 		}
 
 		// Phase 3 - Wake up all relevant particles and reset sleep counter
-		WakeUpParticles(ParticlesToWakeUp);
+		WakeUpParticles(ParticlesToWakeUp, /*bResetSleepCounter=*/ false);
 	}
 
-	bool FPBDIslandManager::PropagatePartialIslandWake(TArray<FPBDIslandParticle*>& NodeQueue,
+	bool FPBDIslandManager::PropagatePartialIslandWake(TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue,
 		TArray<FGeometryParticleHandle*>& ParticlesToWakeUp, const int32 NumNodesInQueue, const bool bTriggerNodesAlwaysPropagate)
 	{
 		bool bResetEdgeFlags = false;
@@ -2753,15 +2774,25 @@ namespace Chaos::Private
 					if ((OtherNode != nullptr) && OtherNode->Flags.bIsDynamic)
 					{
 						// Wake and propagate always to the next constraint if
-						// 1) We process one of the trigger nodes and propagate through a new constraint (if bTriggerNodesAlwaysPropagate == false).
-						// 2) We propagate upward (away from kinematic) and bChaosSolverLevelBasedWake is enabled.
 						const bool bIsTriggerNode = NodeIndex < NumNodesInQueue;
-						const bool bPropagateThrough = bIsTriggerNode && (Edge->Flags.bIsNew || bTriggerNodesAlwaysPropagate);
+						const bool bIsConfirmedPropagation = bIsTriggerNode && (Edge->Flags.bIsNew || bTriggerNodesAlwaysPropagate);
 						const bool bIsUpwardPropagation = OtherNode->Level >= Edge->Level;	// Propagation upward through the levels, i.e. away from closest kinematic
-						if (bPropagateThrough || bIsUpwardPropagation)
+
+						// 1) We process one of the trigger nodes and propagate through a new constraint (if bTriggerNodesAlwaysPropagate == false).
+						// 2) We propagate upward in the constraint graph levels (away from kinematic).
+						if (bIsConfirmedPropagation || bIsUpwardPropagation)
 						{
-							ProcessParticleWake(OtherNode, NodeQueue[NodeIndex], NodeQueue, ParticlesToWakeUp, /*bAlwaysPropagate=*/ true);
+							const FPBDParticleMomentumSq* NodeMomentum = MomentumQueue.IsEmpty() ? nullptr : &MomentumQueue[NodeIndex];
+							ProcessParticleWake(OtherNode, NodeQueue[NodeIndex], NodeMomentum, NodeQueue, MomentumQueue, ParticlesToWakeUp, /*bAlwaysPropagate=*/ true);
 						}
+						// 3) We propagate the impact momentum of the trigger particle through the constraint graph.
+						else if (CVars::bChaosSolverMomentumPropagation > 0.0f)
+						{
+							check(!MomentumQueue.IsEmpty());
+							ProcessParticleWake(OtherNode, NodeQueue[NodeIndex], &MomentumQueue[NodeIndex], NodeQueue, MomentumQueue, ParticlesToWakeUp, /*bAlwaysPropagate=*/ false);
+						}
+
+						ValidateWakeQueues(NodeQueue, MomentumQueue);
 					}
 				}
 			}
@@ -2769,7 +2800,7 @@ namespace Chaos::Private
 		return bResetEdgeFlags;
 	}
 
-	bool FPBDIslandManager::ProcessTriggerParticle(FPBDIslandParticle* Node, TArray<FPBDIslandParticle*>& NodeQueue, const bool bAlwaysTrigger)
+	bool FPBDIslandManager::ProcessTriggerParticle(FPBDIslandParticle* Node, TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue, const bool bAlwaysTrigger)
 	{
 		const auto IsMoving = [](FPBDIslandParticle* Node) -> bool
 			{
@@ -2812,6 +2843,57 @@ namespace Chaos::Private
 				return Node && !!Node->Flags.bIsDynamic;
 			};
 
+		const auto ComputeLinearMomentumSq = [](const FPBDIslandParticle* Node) -> FRealSingle
+			{
+				if (Node == nullptr)
+				{
+					return FRealSingle(0);
+				}
+				const FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+				if (Rigid == nullptr)
+				{
+					return FRealSingle(0);
+				}
+
+				// Use the smoothed velocity to check for motion, unless it is zero (i.e. was never set).
+				FVec3f V = Rigid->VSmooth();
+				if (V.SizeSquared() == 0)
+				{
+					// Use the regular velocity from the last time step
+					V = Rigid->GetPreV();
+				}
+				const FRealSingle Mass = FRealSingle(Rigid->M());
+				const FVec3f LinearMomentum = Mass * V;
+				return LinearMomentum.SizeSquared();
+			};
+
+		const auto ComputeAngularMomentumSq = [](const FPBDIslandParticle* Node)->FRealSingle
+			{
+				if (Node == nullptr)
+				{
+					return FRealSingle(0);
+				}
+				const FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+				if (Rigid == nullptr)
+				{
+					return FRealSingle(0);
+				}
+
+				// Use the smoothed velocity to check for motion, unless it is zero (i.e. was never set).
+				FVec3f W = Rigid->WSmooth();
+				if (W.SizeSquared() == 0)
+				{
+					// Use the regular velocity from the last time step
+					W = Rigid->GetPreW();
+				}
+
+				// Compute the magnitude of the angular momentum in body-space (equivalent and more efficient)
+				const FMatrix33 Transform = (Rigid->GetR() * Rigid->RotationOfMass()).ToMatrix().GetTransposed();
+				const FVec3f WLocal = Transform * W;
+				const FVec3f AngularMomentum = Rigid->I() * WLocal;
+				return AngularMomentum.SizeSquared();
+			};
+
 		// Stop wake-up event if the node or particle is empty
 		if (Node == nullptr)
 		{
@@ -2835,8 +2917,15 @@ namespace Chaos::Private
 		// The particle must be awake to trigger a partial wake-up event.
 		if (bIsAwake)
 		{
+			// Add node to the queue if (a) above the motion wake threshold or (b) always triggering.
 			if (bAlwaysTrigger || IsMoving(Node))
 			{
+				if (CVars::bChaosSolverMomentumPropagation > 0.0f)
+				{
+					const FRealSingle LinearMomentumSq = ComputeLinearMomentumSq(Node);
+					const FRealSingle AngularMomentumSq = ComputeAngularMomentumSq(Node);
+					MomentumQueue.Add(FPBDParticleMomentumSq(LinearMomentumSq, AngularMomentumSq));
+				}
 				NodeQueue.Add(Node);
 				return true;
 			}
@@ -2845,7 +2934,9 @@ namespace Chaos::Private
 		return false;
 	}
 
-	bool FPBDIslandManager::ProcessParticleWake(FPBDIslandParticle* Node, const FPBDIslandParticle* OtherNode, TArray<FPBDIslandParticle*>& NodeQueue, TArray<FGeometryParticleHandle*>& WakeUpQueue, const bool bAlwaysPropagate)
+	bool FPBDIslandManager::ProcessParticleWake(FPBDIslandParticle* Node, const FPBDIslandParticle* OtherNode, const FPBDParticleMomentumSq* OtherMomentumSq,
+		TArray<FPBDIslandParticle*>& NodeQueue, TArray<FPBDParticleMomentumSq>& MomentumQueue, TArray<FGeometryParticleHandle*>& WakeUpQueue,
+		const bool bAlwaysPropagate)
 	{
 		const auto IsAwake = [](const FPBDIslandParticle* Node) -> bool
 			{
@@ -2870,6 +2961,7 @@ namespace Chaos::Private
 
 		const bool bIsAwake = IsAwake(Node);
 		const bool bIsDynamic = IsDynamic(Node);
+		const int32 SleepCounterValue = 0;
 
 		// Stop wake-up event if the particle is not dynamic
 		if (!bIsDynamic)
@@ -2877,15 +2969,56 @@ namespace Chaos::Private
 			return false;
 		}
 
-		// Otherwise, the particle is added to the node queue and woken up if needed.
-		NodeQueue.Add(Node);
-		Rigid->SetSleepCounter(0); // Force reset in partial wake events to prevent immediate re-sleep
-		if (!bIsAwake)
+		// No need for momentum computation, if momentum propagation disabled and we always propagate to the next particle.
+		if (CVars::bChaosSolverMomentumPropagation <= 0.0f && bAlwaysPropagate)
 		{
-			Node->Flags.bIsSleeping = false;
-			WakeUpQueue.Add(Rigid);
+			NodeQueue.Add(Node);
+			Rigid->SetSleepCounter(int8(SleepCounterValue)); // Force reset in partial wake events to prevent immediate re-sleep
+			if (!bIsAwake)
+			{
+				Node->Flags.bIsSleeping = false;
+				WakeUpQueue.Add(Rigid);
+			}
+			return true;
 		}
-		return true;
+
+		// Compute the minimum momentum required to make the particle move significantly.
+		// Approximation of the squared angular momentum using the smallest inertia diagonal in body-space
+		// This gives us the lower bound of when to consider the particle to be moving.
+		// linear: ||p||^2 = m^2 v^2
+		// angular: ||L||^2 = w^T I^2 w ~= w^2 * I_min^2
+		const FRealSingle LinearMomentumSq = FMath::Square(FRealSingle(Rigid->M())) * Node->WakeLinearThresholdSq;
+		const FRealSingle AngularMomentumSq = FMath::Square(FRealSingle(Rigid->I().Min())) * Node->WakeAngularThresholdSq;
+
+		// Other momentum needed to perform momentum propagation
+		if (CVars::bChaosSolverMomentumPropagation > 0.0f && OtherMomentumSq)
+		{
+			const FRealSingle ReceivedLinearMomentumSq = OtherMomentumSq->Linear;
+			const FRealSingle ReceivedAngularMomentumSq = OtherMomentumSq->Angular;
+
+			if (bAlwaysPropagate
+				|| ReceivedLinearMomentumSq > LinearMomentumSq
+				|| ReceivedAngularMomentumSq > AngularMomentumSq)
+			{
+				// NOTE: Since we deal with the squared momentum, we also square the propagation discount factor.
+				// @todo (Chaos): It would be great to use the direction of the momentum as opposed to the absolute value. 
+				// For contacts, if the received momentum acts in the opposing direction of the relative position of the particle,
+				// there is no need to propagate the wake through the particle.
+				const FRealSingle ResidualLinearMomentumSq = ReceivedLinearMomentumSq * FMath::Square(CVars::bChaosSolverMomentumPropagation);
+				const FRealSingle ResidualAngularMomentumSq = ReceivedAngularMomentumSq * FMath::Square(CVars::bChaosSolverMomentumPropagation);
+
+				MomentumQueue.Add(FPBDParticleMomentumSq(ResidualLinearMomentumSq, ResidualAngularMomentumSq));
+				NodeQueue.Add(Node);
+				Rigid->SetSleepCounter(int8(SleepCounterValue)); // Force reset in partial wake events to prevent immediate re-sleep
+				if (!bIsAwake)
+				{
+					Node->Flags.bIsSleeping = false;
+					WakeUpQueue.Add(Rigid);
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void FPBDIslandManager::SyncConstraintSleepStateToParticles(FPBDIsland* Island)
