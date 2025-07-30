@@ -35,7 +35,8 @@ public class LearningAgentsTrainingEditor : ModuleRules
 				"SlateCore",
 				"EditorStyle",
 				"PropertyEditor",
-				"UnrealEd"
+				"UnrealEd",
+				"UMG"
 			});
 
 		DynamicallyLoadedModuleNames.AddRange(
