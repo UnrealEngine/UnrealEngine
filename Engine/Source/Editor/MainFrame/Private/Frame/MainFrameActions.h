@@ -39,6 +39,7 @@ public:
 	TSharedPtr< FUICommandInfo > OpenIDE;
 	TSharedPtr< FUICommandInfo > RefreshCodeProject;
 	TSharedPtr< FUICommandInfo > ZipUpProject;
+	TSharedPtr< FUICommandInfo > OpenCurrentProjectDirectory;
 	TSharedPtr< FUICommandInfo > LocalizeProject;
 	TArray< TSharedPtr< FUICommandInfo > > SwitchProjectCommands;
 
@@ -245,6 +246,9 @@ public:
 
 	/** Zips up the project */
 	static void ZipUpProject();
+
+	/** Opens up the project directory */
+	static void OpenCurrentProjectDirectory();
 
 	/** Opens the Project Localization Dashboard */
 	static void LocalizeProject();

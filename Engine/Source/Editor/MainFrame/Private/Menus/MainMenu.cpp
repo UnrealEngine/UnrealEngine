@@ -547,6 +547,7 @@ void FMainMenu::RegisterFileProjectMenu()
 
 
 		Section.AddMenuEntry(FMainFrameCommands::Get().ZipUpProject);
+		Section.AddMenuEntry(FMainFrameCommands::Get().OpenCurrentProjectDirectory);
 
 		if (FMainFrameActionCallbacks::RecentProjects.Num() > 0)
 		{

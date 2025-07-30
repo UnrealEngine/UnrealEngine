@@ -144,6 +144,9 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( ZipUpProject, "Zip Project", "Zips the project into a zip file.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction(ZipUpProject, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ZipUpProject ), DefaultExecuteAction);
 
+	UI_COMMAND(OpenCurrentProjectDirectory, "Open Current Project Directory", "Opens the current project's directory in explorer.", EUserInterfaceActionType::Button, FInputChord());
+	ActionList->MapAction(OpenCurrentProjectDirectory, FExecuteAction::CreateStatic(&FMainFrameActionCallbacks::OpenCurrentProjectDirectory), DefaultExecuteAction);
+
 	//UI_COMMAND( LocalizeProject, "Localize Project...", "Opens the dashboard for managing project localization data.", EUserInterfaceActionType::Button, FInputChord() );
 	//ActionList->MapAction( LocalizeProject, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::LocalizeProject ), DefaultExecuteAction );
 
@@ -546,6 +549,12 @@ void FMainFrameActionCallbacks::ZipUpProject()
 				LOCTEXT("ZipTaskShortName", "Zip Project Task"), FAppStyle::GetBrush(TEXT("MainFrame.CookContent")), nullptr, IUATHelperModule::UatTaskResultCallack(), FPaths::GetPath(FinalFileName));
 		}
 	}
+}
+
+void FMainFrameActionCallbacks::OpenCurrentProjectDirectory()
+{
+	FString ProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	FPlatformProcess::ExploreFolder(*ProjectDirectory);
 }
 
 void FMainFrameActionCallbacks::SwitchProjectByIndex(int32 ProjectIndex)
