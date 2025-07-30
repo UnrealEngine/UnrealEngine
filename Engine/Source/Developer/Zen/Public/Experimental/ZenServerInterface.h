@@ -171,15 +171,6 @@ namespace Private
 {
 	UE_API bool IsLocalAutoLaunched(FStringView InstanceURL);
 	UE_API bool GetLocalDataCachePathOverride(FString& OutDataPath);
-
-	// For testing purposes only.
-	//
-	// This is a bit of a hack, to avoid issues in unit tests where we attempt to remove a copied binary when
-	// testing install in link mode, or vice versa. During unit tests, we need to run those installations sandboxed
-	// to their own install directory so as not to interfere with an actual running zenserver that is being
-	// used outside of the unit tests.
-	UE_API FString GetLocalInstallPathOverride();
-	UE_API void SetLocalInstallPathOverride(const FString& Path);
 }
 
 class FZenServiceInstance;

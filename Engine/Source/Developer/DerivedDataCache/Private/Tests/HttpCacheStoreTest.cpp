@@ -618,12 +618,6 @@ bool FHttpCacheStoreTest::RunTest(const FString& Parameters)
 	ILegacyCacheStore* TestBackend = GetTestBackend();
 
 #if UE_HTTPCACHESTORETEST_USE_ZEN
-	Zen::Private::SetLocalInstallPathOverride(*FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTestInstall")));
-	ON_SCOPE_EXIT
-	{
-		Zen::Private::SetLocalInstallPathOverride(TEXT(""));
-	};
-
 	using namespace UE::Zen;
 	FServiceSettings ZenUpstreamTestServiceSettings;
 	FServiceAutoLaunchSettings& ZenUpstreamTestAutoLaunchSettings = ZenUpstreamTestServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
