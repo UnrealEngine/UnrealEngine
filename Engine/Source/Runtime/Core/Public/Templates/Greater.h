@@ -17,7 +17,7 @@
 template <typename T = void>
 struct TGreater
 {
-	UE_REWRITE constexpr bool operator()(const T& A, const T& B) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(const T& A, const T& B) const
 	{
 		if constexpr (requires { { B < A } -> UE::CSameAs<bool>; })
 		{
@@ -34,7 +34,7 @@ template <>
 struct TGreater<void>
 {
 	template <typename T, typename U>
-	UE_REWRITE constexpr bool operator()(T&& A, U&& B) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(T&& A, U&& B) const
 	{
 		if constexpr (requires { { Forward<U>(B) < Forward<T>(A) } -> UE::CSameAs<bool>; })
 		{

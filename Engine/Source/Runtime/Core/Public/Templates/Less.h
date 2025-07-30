@@ -17,7 +17,7 @@
 template <typename T /*= void */>
 struct TLess
 {
-	UE_REWRITE constexpr bool operator()(const T& A, const T& B) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(const T& A, const T& B) const
 	{
 		if constexpr (requires { { A < B } -> UE::CSameAs<bool>; })
 		{
@@ -34,7 +34,7 @@ template <>
 struct TLess<void>
 {
 	template <typename T, typename U>
-	UE_REWRITE constexpr bool operator()(T&& A, U&& B) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(T&& A, U&& B) const
 	{
 		if constexpr (requires { { Forward<T>(A) < Forward<U>(B) } -> UE::CSameAs<bool>; })
 		{

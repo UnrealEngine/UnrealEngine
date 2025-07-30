@@ -16,7 +16,7 @@
 template <typename T = void>
 struct TEqualTo
 {
-	UE_REWRITE constexpr bool operator()(const T& Lhs, const T& Rhs) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(const T& Lhs, const T& Rhs) const
 	{
 		if constexpr (requires { { Lhs == Rhs } -> UE::CSameAs<bool>; })
 		{
@@ -33,7 +33,7 @@ template <>
 struct TEqualTo<void>
 {
 	template <typename T, typename U>
-	UE_REWRITE constexpr bool operator()(T&& Lhs, U&& Rhs) const
+	[[nodiscard]] UE_REWRITE constexpr bool operator()(T&& Lhs, U&& Rhs) const
 	{
 		if constexpr (requires { { Forward<T>(Lhs) == Forward<U>(Rhs) } -> UE::CSameAs<bool>; })
 		{
