@@ -93,6 +93,10 @@
 #	define UE_MBC_UPDATE_STATS(x)
 #endif
 
+#ifndef UE_MBC_LOG_LARGE_ALLOCATION
+#	define UE_MBC_LOG_LARGE_ALLOCATION 0
+#endif
+
 CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
 
 extern CORE_API float GMallocBinnedFlushThreadCacheMaxWaitTime;
@@ -412,6 +416,12 @@ protected:
 		// this is expected not to return
 		FPlatformMemory::OnOutOfMemory(Size, Alignment);
 	}
+
+#if UE_MBC_LOG_LARGE_ALLOCATION
+		void LogLargeAllocation(SIZE_T Size) const;
+#else
+		void LogLargeAllocation(SIZE_T Size) const {};
+#endif
 };
 
 template <class AllocType, int NumSmallPools, int MaxSmallPoolSize>

@@ -11,6 +11,10 @@
 #include "Templates/UnrealTemplate.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#if UE_MBC_LOG_LARGE_ALLOCATION
+	#include "HAL/PlatformStackWalk.h"
+#endif
+
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 CSV_DEFINE_CATEGORY(MallocBinned, false);
@@ -617,5 +621,66 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 	FMalloc::GetAllocatorStats(OutStats);
 }
 #endif	//~UE_MBC_ALLOCATOR_STATS
+
+#if UE_MBC_LOG_LARGE_ALLOCATION
+
+static int32 GLogLargeAllocationSizeInMB = 0;
+static FAutoConsoleVariableRef CVarLogLargeAllocationSizeInMB(
+	TEXT("MallocBinned.LogLargeAllocationInMB"),
+	GLogLargeAllocationSizeInMB,
+	TEXT("Log large memory allocations and their callstacks if the allocation size exceeds the specified MB threshold (default is 0, meaning no allocations are logged)."));
+
+void FMallocBinnedCommonBase::LogLargeAllocation(SIZE_T Size) const
+{
+	if (GLogLargeAllocationSizeInMB <= 0)
+	{
+		return;
+	}
+
+	const int32 AllocationSizeInMB = int32((Size / 1024) / 1024);
+
+	if (AllocationSizeInMB < GLogLargeAllocationSizeInMB)
+	{
+		return;
+	}
+
+	static bool bInFunction = false;
+	if (bInFunction)
+	{
+		return;
+	}
+
+	TGuardValue<bool> GuardInFunction(bInFunction, true);
+
+	// Grab callstack
+	static constexpr int32 MaxCallStackDepth = 16;
+	static constexpr int32 CallStackEntriesToSkipCount = 2;
+
+	uint64 FullCallStack[MaxCallStackDepth + CallStackEntriesToSkipCount] = { 0 };
+	FPlatformStackWalk::CaptureStackBackTrace(&FullCallStack[0], MaxCallStackDepth + CallStackEntriesToSkipCount);
+
+	// Skip first n entries as they are inside the allocator.
+	uint64* CallStack = &FullCallStack[CallStackEntriesToSkipCount];
+
+	UE_LOG(LogMemory, Log, TEXT("Allocating %d MB - 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx"),
+		   AllocationSizeInMB,
+		   CallStack[0],
+		   CallStack[1],
+		   CallStack[2],
+		   CallStack[3],
+		   CallStack[4],
+		   CallStack[5],
+		   CallStack[6],
+		   CallStack[7],
+		   CallStack[8],
+		   CallStack[9],
+		   CallStack[10],
+		   CallStack[11],
+		   CallStack[12],
+		   CallStack[13],
+		   CallStack[14],
+		   CallStack[15]);
+}
+#endif
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS

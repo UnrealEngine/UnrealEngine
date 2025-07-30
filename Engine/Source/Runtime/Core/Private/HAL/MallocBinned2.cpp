@@ -630,6 +630,7 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 		UE::TUniqueLock Lock(ExternalAllocMutex);
 
 		// Use OS for non-pooled allocations.
+		LogLargeAllocation(AlignedSize);
 		Result = CachedOSPageAllocator.Allocate(AlignedSize, 0, &ExternalAllocMutex);
 		if (!Result)
 		{
