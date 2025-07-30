@@ -6,11 +6,9 @@
 #include "Input/NavigationMetadata.h"
 #include "Extensions/UIComponent.h"
 #include "UObject/ObjectMacros.h"
-#include "Widgets/SWidget.h"
 
 #include "NavigationUIComponent.generated.h"
 
-class SWidget;
 class UUserWidget;
 
 /**

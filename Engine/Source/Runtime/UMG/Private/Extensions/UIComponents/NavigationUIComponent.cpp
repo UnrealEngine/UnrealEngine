@@ -38,8 +38,8 @@ namespace UE::NavigationUIComponent::Private
 			{
 				Widget = UserWidget->GetCachedWidget().ToSharedRef();
 
-				UWidgetTree* WidgetTree = UserWidget != nullptr ? UserWidget->WidgetTree : nullptr;
-				if(TObjectPtr<UWidget> RootWidget = WidgetTree != nullptr ? WidgetTree->RootWidget : nullptr)
+				TObjectPtr<UWidgetTree> WidgetTree = (UserWidget != nullptr) ? UserWidget->WidgetTree : nullptr;
+				if(TObjectPtr<UWidget> RootWidget = (WidgetTree != nullptr) ? WidgetTree->RootWidget : nullptr)
 				{
 					Widget = RootWidget->GetCachedWidget().ToSharedRef();
 				}
@@ -99,15 +99,15 @@ void UNavigationUIComponent::HandleNavigationTransition(const FNavigationTransit
 
 	switch (NavigationTransition.Direction)
 	{
-	case ENavigationTransitionDirection::Incoming:
-	{
-		OnNavigationEnteredDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
-		break;
-	}
-	case ENavigationTransitionDirection::Outgoing:
-	{
-		OnNavigationExitedDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
-		break;
-	}
+		case ENavigationTransitionDirection::Incoming:
+		{
+			OnNavigationEnteredDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
+			break;
+		}
+		case ENavigationTransitionDirection::Outgoing:
+		{
+			OnNavigationExitedDelegate.ExecuteIfBound(NavigationTransition.Type, OldFocusedWidgetObject, NewFocusedWidgetObject);
+			break;
+		}
 	}
 }

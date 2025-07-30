@@ -15,7 +15,8 @@
 
 enum class ENavigationTransitionDirection
 {
-	Incoming, Outgoing
+	Incoming, 
+	Outgoing
 };
 
 struct FNavigationTransition
