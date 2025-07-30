@@ -113,8 +113,4 @@ void FTimecodeRegressionRecordSetup::SetupEngineEnvironmentForRecording()
 		RecordData.Emplace(DefaultTimestep, Private::CreateTimecodeEstimator(CurrentTimecodeProvider));
 	}
 }
-
-
 }
-
-#undef LOCTEXT_NAMESPACE

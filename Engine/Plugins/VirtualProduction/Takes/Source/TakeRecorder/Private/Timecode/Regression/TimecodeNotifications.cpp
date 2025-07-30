@@ -179,7 +179,7 @@ static UClass* AskUserToSelectCustomTimestep()
 					"If the engine hitches, timecode evaluation will jump by the length of the frame."))
 				.SetButtonRole(SCustomDialog::EButtonRole::Cancel),
 			SCustomDialog::FButton(LOCTEXT("FixedTimeStep.DisableCVar.Title", "Disable workflow"))
-				.SetToolTipText(LOCTEXT("FixedTimeStep.Skip.Tooltip", "Executes TakeRecorder.EnableHitchlessTimecode 0 to disable hitchless setup"))
+				.SetToolTipText(LOCTEXT("FixedTimeStep.DisableCVar.Tooltip", "Executes TakeRecorder.EnableHitchlessTimecode 0 to disable hitchless setup"))
 				.SetOnClicked(FSimpleDelegate::CreateLambda([]
 				{
 					IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TakeRecorder.EnableHitchlessTimecode"));
