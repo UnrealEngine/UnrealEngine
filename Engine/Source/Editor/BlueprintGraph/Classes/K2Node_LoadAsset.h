@@ -73,4 +73,22 @@ protected:
 	virtual const FName& GetOutputPinName() const override;
 };
 
+UCLASS(MinimalAPI)
+class UK2Node_LoadAssets : public UK2Node_LoadAsset
+{
+	GENERATED_BODY()
+public:
+	// UEdGraphNode interface
+	virtual void AllocateDefaultPins() override;
+	virtual FText GetTooltipText() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	// End of UEdGraphNode interface
+
+protected:
+	virtual FName NativeFunctionName() const override;
+
+	virtual const FName& GetInputPinName() const override;
+	virtual const FName& GetOutputPinName() const override;
+};
+
 #undef UE_API

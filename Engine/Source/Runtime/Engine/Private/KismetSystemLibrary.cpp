@@ -45,6 +45,7 @@
 #include "Commandlets/Commandlet.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/TextProperty.h"
+#include "UObject/SoftObjectPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetSystemLibrary)
 
@@ -3158,6 +3159,98 @@ void UKismetSystemLibrary::LoadAssetClass(const UObject* WorldContextObject, TSo
 
 		// We always spawn a new load even if this node already queued one, the outside node handles this case
 		FLoadAssetClassAction* NewAction = new FLoadAssetClassAction(AssetClass.ToSoftObjectPath(), OnLoaded, LatentInfo);
+		LatentManager.AddNewAction(LatentInfo.CallbackTarget, LatentInfo.UUID, NewAction);
+	}
+}
+
+void UKismetSystemLibrary::LoadAssets(const UObject* WorldContextObject, TArray<TSoftObjectPtr<UObject>> Assets, FOnAssetsLoaded OnLoaded, FLatentActionInfo LatentInfo)
+{
+	struct FLoadAssetsAction : public FPendingLatentAction
+	{
+	public:
+
+		TArray<FSoftObjectPath> SoftObjectPaths;
+		FStreamableManager StreamableManager;
+		TSharedPtr<FStreamableHandle> Handle;
+		FName ExecutionFunction;
+		int32 OutputLink;
+		FWeakObjectPtr CallbackTarget;
+		UKismetSystemLibrary::FOnAssetsLoaded OnLoadedCallback;
+
+		FLoadAssetsAction(const TArray<FSoftObjectPath>& InSoftObjectPaths, UKismetSystemLibrary::FOnAssetsLoaded InOnLoadedCallback, const FLatentActionInfo& InLatentInfo)
+			: SoftObjectPaths(InSoftObjectPaths)
+			, ExecutionFunction(InLatentInfo.ExecutionFunction)
+			, OutputLink(InLatentInfo.Linkage)
+			, CallbackTarget(InLatentInfo.CallbackTarget)
+			, OnLoadedCallback(InOnLoadedCallback)
+
+		{
+			Handle = StreamableManager.RequestAsyncLoad(SoftObjectPaths);
+		}
+
+		virtual ~FLoadAssetsAction()
+		{
+			if (Handle.IsValid())
+			{
+				Handle->ReleaseHandle();
+			}
+		}
+
+		virtual void UpdateOperation(FLatentResponse& Response) override
+		{
+			const bool bLoaded = !Handle.IsValid() || Handle->HasLoadCompleted() || Handle->WasCanceled();
+			if (bLoaded)
+			{
+				OnLoaded();
+			}
+			Response.FinishAndTriggerIf(bLoaded, ExecutionFunction, OutputLink, CallbackTarget);
+		}
+
+#if WITH_EDITOR
+		virtual FString GetDescription() const override
+		{
+			FString AggregatedSoftObjectPaths;
+
+			for (auto Path = SoftObjectPaths.CreateConstIterator(); Path; ++Path)
+			{
+				AggregatedSoftObjectPaths.Append(Path->ToString());
+
+				if (*Path != SoftObjectPaths.Last())
+				{
+					AggregatedSoftObjectPaths.Append("\n");
+				}
+			}
+
+			return FString::Printf(TEXT("Load Assets Action: %s"), *AggregatedSoftObjectPaths);
+		}
+#endif
+
+		void OnLoaded() 
+		{
+			TArray<UObject*> LoadedObjects;
+
+			for (FSoftObjectPath& Path : SoftObjectPaths)
+			{
+				LoadedObjects.Add(Path.ResolveObject());
+			}
+
+			OnLoadedCallback.ExecuteIfBound(LoadedObjects);
+		}
+	};
+
+	if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		FLatentActionManager& LatentManager = World->GetLatentActionManager();
+
+		TArray<FSoftObjectPath> SoftObjectPathsToLoad;
+
+		for (TSoftObjectPtr<UObject> SoftObjectPtr : Assets)
+		{
+			SoftObjectPathsToLoad.Add(SoftObjectPtr.ToSoftObjectPath());
+		}
+
+		// We always spawn a new load even if this node already queued one, the outside node handles this case
+		FLoadAssetsAction* NewAction = new FLoadAssetsAction(SoftObjectPathsToLoad, OnLoaded, LatentInfo);
 		LatentManager.AddNewAction(LatentInfo.CallbackTarget, LatentInfo.UUID, NewAction);
 	}
 }
