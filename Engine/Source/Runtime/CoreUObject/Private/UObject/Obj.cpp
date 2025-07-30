@@ -5743,6 +5743,7 @@ void StaticExit()
 	FDeferredMessageLog::Cleanup();	
 	CleanupLinkerAnnotations();
 	CleanupCachedArchetypes();
+	UE::RemoteObject::Private::ShutdownRemoteObjects();
 
 	UE_LOG(LogExit, Log, TEXT("Object subsystem successfully closed.") );
 }

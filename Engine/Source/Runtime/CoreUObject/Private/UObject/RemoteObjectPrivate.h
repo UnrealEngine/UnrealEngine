@@ -20,6 +20,11 @@ namespace UE::RemoteObject::Private
 	void InitRemoteObjects();
 
 	/**
+	* Frees memory associated with remote objects subsystems
+	*/
+	void ShutdownRemoteObjects();
+
+	/**
 	* Marks object memory as remote and creates its stub
 	*/
 	void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId);

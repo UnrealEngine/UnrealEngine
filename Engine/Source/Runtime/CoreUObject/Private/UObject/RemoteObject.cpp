@@ -75,6 +75,14 @@ public:
 	using Super::begin;
 	using Super::end;
 
+	virtual ~FRemoteObjectStubMap()
+	{
+		for (TPair<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>& Pair : *this)
+		{
+			delete Pair.Value;
+		}
+	}
+
 	UE::RemoteObject::Handle::FRemoteObjectStub*& FindOrAdd(FRemoteObjectId Id)
 	{		
 		return Super::FindOrAdd(UE::RemoteObject::Private::FRemoteIdLocalizationHelper::GetLocalized(Id));
@@ -307,6 +315,12 @@ void InitRemoteObjects()
 	// We rely on garbage elimination begin disabled because we don't allow it inside of borrowed objects
 	checkf(UObjectBaseUtility::IsGarbageEliminationEnabled() == false, TEXT("Remote object support requires garbage elimination to be disabled"));
 #endif
+}
+
+void ShutdownRemoteObjects()
+{
+	delete ObjectMaps;
+	ObjectMaps = nullptr;
 }
 
 void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)
