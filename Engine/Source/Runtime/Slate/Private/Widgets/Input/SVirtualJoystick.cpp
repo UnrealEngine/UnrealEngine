@@ -557,6 +557,9 @@ void SVirtualJoystick::SetJoystickVisibility(const bool bInVisible, const bool b
 	}
 
 	bVisible = bInVisible;
+
+	//Update slate visibility - we still want to tick, so we use HitTestInvisible to avoid blocking other UI
+	SetVisibility(bVisible ? EVisibility::Visible : EVisibility::HitTestInvisible);
 }
 
 void SVirtualJoystick::AddControl(const FControlInfo& Control)
