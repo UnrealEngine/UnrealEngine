@@ -44,6 +44,15 @@ namespace Gauntlet
 			public string fileName { get; set; }
 		}
 
+
+		public delegate string SummaryLineDelegate();
+		/// <summary>
+		/// Delegate called when the Horde step summary is generated.
+		/// Returned string is appended as a line to the summary report.
+		/// </summary>
+		/// <returns></returns>
+		public static SummaryLineDelegate OnStepSummary;
+
 		public static void AddJobBuildMetaData(IBuildSource buildSource)
 		{
 			try
@@ -65,7 +74,14 @@ namespace Gauntlet
 			}
 		}
 
-		public static void GenerateSummary(string ArtifactPath)
+		public static string GenerateArtifactLink(string ArtifactPath)
+		{
+			// file:// is attractive here, and file://\\computer\share\folder\file.txt does work ok in Chrome, but it does not Firefox
+			// so, lacking a uniform way to link to a network filesystem, just put the path here as static text and escaped for markdown
+			return $"* **Netshare Artifacts**: {System.Text.RegularExpressions.Regex.Replace(ArtifactPath, @"([|\\*\+])", @"\$1")}";
+		}
+
+		public static void GenerateSummary()
 		{
 			try
 			{
@@ -74,25 +90,29 @@ namespace Gauntlet
 					return;
 				}
 
-				string LogFolder = CommandUtils.CmdEnv.LogFolder;
-
-				string MarkdownFilename = "GauntletStepDetails.md";
-
 				StringBuilder Markdown = new StringBuilder();
 
-				// file:// is attractive here, and file://\\computer\share\folder\file.txt does work ok in Chrome, but it does not Firefox
-				// so, lacking a uniform way to link to a network filesystem, just put the path here as static text and escaped for markdown
-				Markdown.Append($"* **Netshare Artifacts**: {System.Text.RegularExpressions.Regex.Replace(ArtifactPath, @"([|\\*\+])", @"\$1")}");
+				foreach (SummaryLineDelegate callback in OnStepSummary.GetInvocationList())
+				{
+					Markdown.AppendLine(callback());
+				}
 				// detect if any testdata was generated
 				if (Globals.Params.ParseParam("UseTestDataV2")
 					&& Directory.GetFiles(Path.Combine(CommandUtils.CmdEnv.EngineSavedFolder, "TestData"), "*.json", SearchOption.TopDirectoryOnly).Any())
 				{
-					Markdown.Append($"\n* **Test Results**: [Open report](/test-automation?job={JobId}&step={StepId})");
+					Markdown.AppendLine($"* **Test Results**: [Open report](/test-automation?job={JobId}&step={StepId})");
 				}
-				File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown.ToString());
 
-				JobStepReport report = new JobStepReport() { name="Gauntlet Step Details", fileName=MarkdownFilename };
-				File.WriteAllText(Path.Combine(LogFolder, "GauntletStepDetails.report.json"), JsonSerializer.Serialize(report));
+				if (Markdown.Length > 0)
+				{
+					string LogFolder = CommandUtils.CmdEnv.LogFolder;
+					string MarkdownFilename = "GauntletStepDetails.md";
+
+					File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown.ToString());
+
+					JobStepReport report = new JobStepReport() { name = "Gauntlet Step Details", fileName = MarkdownFilename };
+					File.WriteAllText(Path.Combine(LogFolder, "GauntletStepDetails.report.json"), JsonSerializer.Serialize(report));
+				}
 			}
 			catch (Exception Ex)
 			{

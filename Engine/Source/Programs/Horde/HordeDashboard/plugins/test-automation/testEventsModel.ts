@@ -31,7 +31,9 @@ export enum EventLevel {
 /// Known property types
 export enum LogPropertyType {
     ImageCompare = "Image Compare",
-    Artifacts = "Artifacts"
+    Artifacts = "Artifacts",
+    EmbeddedHTML = "Embedded HTML",
+    URLLink = "URL"
 }
 
 /// Image Compare detailed properties
@@ -63,4 +65,22 @@ export type ImageCompare = {
 /// Artifacts detailed properties
 export type Artifacts = {
     [Key in string]: string | undefined;
+}
+
+/// Embedded html detailed properties
+export type EmbeddedHTML = {
+    "$type": LogPropertyType.EmbeddedHTML;
+    "$text": string;
+
+    //** The path to the html artifact */
+    path: string;
+}
+
+/// URL Link detailed properties
+export type URLLink = {
+    "$type": LogPropertyType.URLLink;
+    "$text": string;
+
+    //** the url link  */
+    href: string;
 }

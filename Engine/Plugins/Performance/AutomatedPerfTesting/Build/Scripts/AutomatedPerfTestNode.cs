@@ -12,11 +12,11 @@ using UnrealBuildBase;	// for Unreal.RootDirectory
 using UnrealBuildTool;	// for UnrealTargetPlatform
 
 using static AutomationTool.CommandUtils;
-using UE;
-using System.Configuration;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
+using static Gauntlet.HordeReport.AutomatedTestSessionData;
+using AutomatedTestSessionData = Gauntlet.HordeReport.AutomatedTestSessionData;
 
 namespace AutomatedPerfTest
 {
@@ -488,7 +488,7 @@ namespace AutomatedPerfTest
 				string PRSReportName = "PRS Report Upload";
 
 				AddTestReportArtifacts(Result, Report, ArtifactReportName, UtraceLocation, FileFilter);
-				AddLinkToReport(Result, Report, PRSReportName, PRSReportLink);
+				AddLinkToReport(Report, PRSReportName, PRSReportLink);
 			}
 
 			return Report;
@@ -931,26 +931,45 @@ namespace AutomatedPerfTest
 			}
 		}
 
-		private void AddTestReportArtifacts(TestResult Result, ITestReport Report, string TestName, string OutputPath, string FileFilter)
+		private void AddTestReportArtifacts(TestResult Result, ITestReport Report, string ArtifactName, string OutputPath, string FileFilter)
 		{
-			foreach (string AbsoluteFilePath in FindFiles(FileFilter, true, OutputPath))
+			// Attach Report Info
+			if (Report is AutomatedTestSessionData SessionReport)
 			{
-				// Create a report per file found that successfully creates a Report of Type SimpleTestReport 
-				if (CreateSimpleReportForHorde(Result) is not HordeReport.SimpleTestReport ChildReport)
+				TestEventStream Stream = SessionReport.GetEventStream();
+				string[] FoundFiles = FindFiles(FileFilter, true, OutputPath);
+				List<string> HTMLFiles = FoundFiles.Where(F => F.EndsWith(".html", StringComparison.OrdinalIgnoreCase)).ToList();
+				List<string> FilteredFiles = FoundFiles.Except(HTMLFiles).ToList();
+				if (HTMLFiles.Any())
 				{
-					continue;
+					foreach (string AbsoluteFilePath in HTMLFiles)
+					{
+						string EntryName = Path.GetFileName(AbsoluteFilePath);
+						string RelativePath = Path.GetRelativePath(OutputPath, AbsoluteFilePath);
+						EmbeddedHTMLFile EmbeddedFile = new EmbeddedHTMLFile(EntryName, RelativePath, OutputPath);
+						Stream.AddArtifact(DateTime.UtcNow, Microsoft.Extensions.Logging.LogLevel.Information, $"{{{EmbeddedFile.Token}}}", EmbeddedFile);
+					}
 				}
-
-				string BaseFileName = Path.GetFileName(AbsoluteFilePath);
-
-				// Setup Report Info
-				ChildReport.AttachArtifact(AbsoluteFilePath, BaseFileName);
-				ChildReport.TestName = TestName;
-
-				// TODO: UE-305553
-				ChildReport.URLLink = $"/api/v2/artifacts/{Context.WorkerJobID}/file?path={BaseFileName}&inline=true";				
-
-				AttachHordeReport(Report, ChildReport);
+				if (FilteredFiles.Any())
+				{
+					Dictionary<string, string> Files = new Dictionary<string, string>();
+					foreach (string AbsoluteFilePath in FilteredFiles)
+					{
+						string EntryName = Path.GetFileName(AbsoluteFilePath);
+						string RelativePath = Path.GetRelativePath(OutputPath, AbsoluteFilePath);
+						Files.Add(EntryName, RelativePath);
+					}
+					ArtifactFiles ArtifactFiles = new ArtifactFiles(ArtifactName, Files, OutputPath);
+					Stream.AddArtifact(DateTime.UtcNow, Microsoft.Extensions.Logging.LogLevel.Information, $"{{{ArtifactFiles.Token}}}", ArtifactFiles);
+				}
+			}
+			else
+			{
+				foreach (string AbsoluteFilePath in FindFiles(FileFilter, true, OutputPath))
+				{
+					string BaseFileName = Path.GetFileName(AbsoluteFilePath);
+					Report.AttachArtifact(AbsoluteFilePath, BaseFileName);
+				}
 			}
 		}
 

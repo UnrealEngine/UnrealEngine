@@ -332,28 +332,8 @@ namespace Gauntlet
 			// Tear down accounts
 			TeardownAccounts();
 
-			// If only running a single unreal test node, we'll direct the summary artifact link to the specific test
-			string ArtifactPath = Globals.LogDir;
-			if(AllTestNodes.Count == 1)
-			{
-				try
-				{
-					// Can't read UnrealTestNode artifact path without some ugly reflection, attempt dynamic property read instead
-					dynamic UnrealTestNode = AllTestNodes.First();
-					string UnrealArtifactPath = UnrealTestNode.ArtifactPath;
-					if (!string.IsNullOrEmpty(UnrealArtifactPath))
-					{
-						ArtifactPath = UnrealArtifactPath;
-					}
-				}
-				catch
-				{
-					// Type isn't UnrealTestNode, use default behavior
-				}
-			}
-
-			// Generate Horde summary for CIS test (maybe want to use a delegate here)
-			Horde.GenerateSummary(ArtifactPath);
+			// Generate Horde summary for CIS test
+			Horde.GenerateSummary();
 
 			return AllTestsPassed ? ExitCode.Success : ExitCode.Error_TestFailure;
 		}

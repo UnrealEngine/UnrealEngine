@@ -1,5 +1,5 @@
-import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
-import { Artifacts, EventEntry, EventLevel, ImageCompare, LogPropertyType } from "./testEventsModel";
+import { Checkbox, DefaultButton, DirectionalHint, FontIcon, HoverCard, HoverCardType, Image, IPlainCardProps, Link, mergeStyles, mergeStyleSets, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
+import { Artifacts, EmbeddedHTML, EventEntry, EventLevel, ImageCompare, LogPropertyType, URLLink } from "./testEventsModel";
 import { TestPhaseOutcome } from "./api";
 import { memo, useCallback, useEffect, useState } from "react";
 import { ArtifactFactory, DeviceRef, TestPhaseStatus } from "./testData";
@@ -79,6 +79,16 @@ export const getEventStyling = () => {
                 }
             }
         },
+        artifactLinks: {
+            borderRadius: 6,
+            padding: '2px 6px',
+            backgroundColor: dashboard.darktheme ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.3)",
+            selectors: {
+                ':active,:hover': {
+                    backgroundColor: dashboard.darktheme ? "rgba(255, 255, 255, 0.3)" : "rgba(0, 0, 0, 0.2)"
+                }
+            }
+        },
     });
 
     return eventStyles;
@@ -102,6 +112,15 @@ const EventTypeChooser = (property: string | number | Record<string, string | nu
     switch (property["$type"]) {
         case LogPropertyType.ImageCompare:
             return <ImageComparer key={`ic-${property["$text"]}`} imageCompare={property as ImageCompare} phase={phase} />
+
+        case LogPropertyType.EmbeddedHTML:
+            return <EmbeddedHTMLWidget key={`e-html-${property["$text"]}`} embeddedHTML={property as EmbeddedHTML} phase={phase} />
+
+        case LogPropertyType.Artifacts:
+            return <ArtifactsWidget key={`a-${property["$text"]}`} artifacts={property as Artifacts} phase={phase} />
+
+        case LogPropertyType.URLLink:
+            return <URLLinkWidget key={`link-${property['$text']}`} url={property as URLLink} phase={phase} />
     }
 
     return;
@@ -192,6 +211,11 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                             if (imageCompare.difference_report) artifacts.push(imageCompare.difference_report);
                             break;
 
+                        case LogPropertyType.EmbeddedHTML:
+                            const embeddedHTML = property as EmbeddedHTML;
+                            if (embeddedHTML.path) artifacts.push(embeddedHTML.path);
+                            break;
+
                         case LogPropertyType.Artifacts:
                             const artifactsProp = property as Artifacts
                             Object.entries(artifactsProp).forEach(([key, value]) => {
@@ -269,6 +293,78 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                 }
             </Stack>
 }
+
+/// Artifacts widget
+type ArtifactLink = { name: string, href: string }
+const getArtifactLinks = async (artifacts: Artifacts, factory: ArtifactFactory): Promise<ArtifactLink[]> => {
+    const links: ArtifactLink[] = [];
+    for (const [key, value] of Object.entries(artifacts)) {
+        if (key.startsWith('$') || !value) continue;
+        const href = await factory.getLink(value);
+        links.push({name: key, href: href});
+    }
+
+    return links;
+}
+
+const ArtifactsWidget: React.FC<{artifacts: Artifacts, phase: TestPhaseStatus}> = memo(({artifacts, phase}) => {
+    const [artifactsInfo, setArtifactsInfo] = useState<ArtifactLink[] | undefined>(undefined);
+
+    const eventStyles = getEventStyling();
+
+    useEffect(() => {
+        const phaseArtifacts = phase.artifacts;
+        !!phaseArtifacts && getArtifactLinks(artifacts, phaseArtifacts).then(info => setArtifactsInfo(info));
+    }, [artifacts, phase])
+
+    return  <Stack styles={{ root: { paddingLeft: 16, width: '100%' } }}>
+                <Stack><Text variant="medium"><span style={{ fontWeight: "bold" }}>{artifacts['$type']}: </span>{artifacts['$text']}</Text></Stack>
+                {artifactsInfo &&
+                    <Stack horizontal tokens={{childrenGap: 6}}>
+                        {artifactsInfo.map(item => 
+                                <Stack className={eventStyles.artifactLinks}>
+                                    <Link href={item.href} target="_blank">{item.name}</Link>
+                                </Stack>
+                            )
+                        }
+                    </Stack>
+                }
+            </Stack>
+});
+
+/// Embedded HTML widget
+const getEmbeddedHTMLLink = async (artifact: EmbeddedHTML, factory: ArtifactFactory): Promise<string> => {
+    return await factory.getLink(artifact.path);
+}
+
+const EmbeddedHTMLWidget: React.FC<{embeddedHTML: EmbeddedHTML, phase: TestPhaseStatus}> = memo(({embeddedHTML, phase}) => {
+    const [artifactInfo, setArtifactInfo] = useState<string | undefined>(undefined);
+
+    useEffect(() => {
+        const phaseArtifacts = phase.artifacts;
+        !!phaseArtifacts && getEmbeddedHTMLLink(embeddedHTML, phaseArtifacts).then(info => setArtifactInfo(info));
+    }, [embeddedHTML, phase])
+
+        const borderColor = dashboard.darktheme ? "#4D4C4B" : "#6D6C6B";
+
+    return  <Stack styles={{ root: { paddingLeft: 16, width: '100%' } }}>
+                {artifactInfo &&
+                    <Stack style={{borderWidth: 1, borderColor: borderColor, borderStyle: 'solid', padding: 4, margin: 1}} grow>
+                        <iframe style={{resize: 'vertical'}} src={artifactInfo}/>
+                    </Stack>
+                }
+            </Stack>
+});
+
+/// URL link widget
+const URLLinkWidget: React.FC<{url: URLLink, phase: TestPhaseStatus}> = memo(({url, phase}) => {
+    const eventStyles = getEventStyling();
+    return <Stack styles={{ root: { paddingLeft: 16 } }} horizontal>
+                <Stack className={eventStyles.artifactLinks}>
+                    <Link href={url.href} target="_blank">{url.$text}</Link>
+                </Stack>
+            </Stack>
+})
 
 /// Image comparison widget
 const missingImage = "/images/missing-image.png";

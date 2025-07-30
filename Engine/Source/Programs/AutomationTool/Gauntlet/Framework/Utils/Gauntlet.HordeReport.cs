@@ -83,7 +83,7 @@ namespace Gauntlet
 				}
 				else
 				{
-					if(ArtifactProcessedHashes.Contains(ArtifactHash))
+					if (ArtifactProcessedHashes.Contains(ArtifactHash))
 					{
 						// already processed
 						return true;
@@ -141,11 +141,11 @@ namespace Gauntlet
 
 			public void AttachDependencyReport(object InReport, string Key = null)
 			{
-				if(ExtraReports == null)
+				if (ExtraReports == null)
 				{
 					ExtraReports = new Dictionary<string, object>();
 				}
-				if(InReport is BaseHordeReport InHordeReport)
+				if (InReport is BaseHordeReport InHordeReport)
 				{
 					Key = InHordeReport.GetTestDataKey(Key);
 				}
@@ -169,7 +169,7 @@ namespace Gauntlet
 			/// <returns></returns>
 			public virtual string GetTestDataKey(string BaseKey = null)
 			{
-				if(BaseKey == null)
+				if (BaseKey == null)
 				{
 					return Type;
 				}
@@ -518,8 +518,8 @@ namespace Gauntlet
 					// copy artifacts
 					foreach (Artifact TestArtifact in OutputTestResultDetailed.Artifacts)
 					{
-						
-						string[] ArtifactPaths= { TestArtifact.Files.Difference, TestArtifact.Files.Approved, TestArtifact.Files.Unapproved };
+
+						string[] ArtifactPaths = { TestArtifact.Files.Difference, TestArtifact.Files.Approved, TestArtifact.Files.Unapproved };
 						foreach (string ArtifactPath in ArtifactPaths)
 						{
 							if (!string.IsNullOrEmpty(ArtifactPath) && AttachArtifact(Path.Combine(ReportPath, ArtifactPath), ArtifactPath)) { ArtifactsCount++; }
@@ -725,7 +725,7 @@ namespace Gauntlet
 			}
 			public class TestResultData
 			{
- 				public List<TestEvent> Events
+				public List<TestEvent> Events
 				{
 					get { return Result.Events; }
 					set { Result.Events = value; }
@@ -863,7 +863,7 @@ namespace Gauntlet
 			{
 				TestResult CurrentTest = GetCurrentTest();
 				TestEvent Event = CurrentTest.NewEvent(InDateTime, InType, InMessage, InTag, InContext);
-				if(InType == EventType.Error)
+				if (InType == EventType.Error)
 				{
 					IndexTestError(Event.Hash, CurrentTest.TestUID, InMessage, InTag);
 				}
@@ -998,7 +998,7 @@ namespace Gauntlet
 								string ArtifactFilePath = IntArtifactEntry.Files.GetValueOrDefault("difference");
 								if (!IsInfo && !string.IsNullOrEmpty(ArtifactFilePath))
 								{
-									if(!OutTestPassResults.AddArtifactToLastEvent(
+									if (!OutTestPassResults.AddArtifactToLastEvent(
 										"difference",
 										Path.Combine(InReportPath, ArtifactFilePath),
 										ArtifactFilePath
@@ -1010,7 +1010,7 @@ namespace Gauntlet
 								ArtifactFilePath = IntArtifactEntry.Files.GetValueOrDefault("approved");
 								if (!IsInfo && !string.IsNullOrEmpty(ArtifactFilePath))
 								{
-									if(!OutTestPassResults.AddArtifactToLastEvent(
+									if (!OutTestPassResults.AddArtifactToLastEvent(
 										"approved",
 										Path.Combine(InReportPath, ArtifactFilePath),
 										ArtifactFilePath
@@ -1023,7 +1023,7 @@ namespace Gauntlet
 								if (!string.IsNullOrEmpty(ArtifactFilePath))
 								{
 									string AbsoluteLocation = Path.Combine(InReportPath, ArtifactFilePath);
-									if(!OutTestPassResults.AddArtifactToLastEvent(
+									if (!OutTestPassResults.AddArtifactToLastEvent(
 										"unapproved",
 										AbsoluteLocation,
 										ArtifactFilePath
@@ -1049,7 +1049,7 @@ namespace Gauntlet
 											foreach (string JsonFile in JsonMetadataFiles)
 											{
 												string JsonArtifactName = RelativeLocation + "/" + Path.GetFileName(JsonFile);
-												if(!OutTestPassResults.AddArtifactToLastEvent("json metadata", JsonFile, JsonArtifactName))
+												if (!OutTestPassResults.AddArtifactToLastEvent("json metadata", JsonFile, JsonArtifactName))
 												{
 													FailedToAttached.Add(JsonArtifactName);
 												}
@@ -1057,9 +1057,9 @@ namespace Gauntlet
 										}
 									}
 								}
-								if(FailedToAttached.Count() > 0)
+								if (FailedToAttached.Count() > 0)
 								{
-									foreach(var Item in FailedToAttached)
+									foreach (var Item in FailedToAttached)
 									{
 										OutTestPassResults.AddEvent(EventType.Warning, string.Format("Failed to attached Artifact {0}.", Item));
 									}
@@ -1230,7 +1230,7 @@ namespace Gauntlet
 			public AutomatedTestSessionData(string InKey, string InName = null) : base()
 			{
 				Key = InKey;
-				Data = new TestSession(string.IsNullOrEmpty(InName)? InKey : InName, this);
+				Data = new TestSession(string.IsNullOrEmpty(InName) ? InKey : InName, this);
 				CurrentPhase = null;
 			}
 
@@ -1549,7 +1549,7 @@ namespace Gauntlet
 				TestPhase Phase = GetPhase(Key);
 				if (Phase == null)
 				{
-					throw new AutomationException("Could not find Phase '{0}'", Key); 
+					throw new AutomationException("Could not find Phase '{0}'", Key);
 				}
 				CurrentPhase = Phase;
 			}
@@ -1696,7 +1696,7 @@ namespace Gauntlet
 						MessageTemplate.ParsePropertyValues(Format, Args, Properties);
 						Message = MessageTemplate.Render(Format, Properties);
 					}
-					Logging.EventId EventId = Level == Logging.LogLevel.Critical? KnownLogEvents.Gauntlet_FatalEvent : KnownLogEvents.Gauntlet_TestEvent;
+					Logging.EventId EventId = Level == Logging.LogLevel.Critical ? KnownLogEvents.Gauntlet_FatalEvent : KnownLogEvents.Gauntlet_TestEvent;
 					LogEvent Event = new LogEvent(Time, Level, EventId, Message, Format, Properties, null);
 					AddEvent(Event);
 				}
@@ -1762,6 +1762,24 @@ namespace Gauntlet
 						Params.Add(string.Join("\n", Event.Callstack));
 					}
 					AddEvent(Event.Time, Level, Message, Args: Params.ToArray());
+				}
+
+				/// <summary>
+				/// Add URL link
+				/// </summary>
+				/// <param name="Time"></param>
+				/// <param name="Level"></param>
+				/// <param name="Name"></param>
+				/// <param name="URL"></param>
+				public virtual void AddURLLink(DateTime Time, Logging.LogLevel Level, string Name, string URL)
+				{
+					string Token = TestLogValueTypes.url.ToLower();
+					var Properties = new Dictionary<string, object>() { { Token, TestLogValue.CreateURLLink(Name, URL) } };
+					string Format = $"{{{Token}}}";
+					string LogMessage = MessageTemplate.Render(Format, Properties);
+					LogEvent Event = new LogEvent(Time, Level, KnownLogEvents.Gauntlet_TestEvent, LogMessage, Format, Properties, null);
+
+					AddEvent(Event);
 				}
 
 				/// <summary>
@@ -1885,6 +1903,10 @@ namespace Gauntlet
 				// Log entry
 				public static readonly Utf8String Type = new Utf8String("$type");
 				public static readonly Utf8String Text = new Utf8String("$text");
+				// Generic artifacts
+				public static readonly string artifacts = "Artifacts";
+				// Embedded HTML
+				public static readonly string embeddedHtml = "Embedded HTML";
 				// Image compare
 				public static readonly string imageCompare = "Image Compare";
 				public static readonly string unapproved = "unapproved";
@@ -1893,6 +1915,9 @@ namespace Gauntlet
 				public static readonly string approvedMetadata = "approved_metadata";
 				public static readonly string difference = "difference";
 				public static readonly string differenceReport = "difference_report";
+				// URL link
+				public static readonly string url = "URL";
+
 			}
 
 			/// <summary>
@@ -1914,6 +1939,14 @@ namespace Gauntlet
 				public override string ToString()
 				{
 					return Text;
+				}
+
+				/// <summary>
+				/// Utility function to create log value for URL link
+				/// </summary>
+				public static TestLogValue CreateURLLink(string Text, string URL)
+				{
+					return new TestLogValue(TestLogValueTypes.url, Text, new Dictionary<Utf8String, object>() { { new Utf8String("href"), URL } });
 				}
 			}
 
@@ -1968,6 +2001,9 @@ namespace Gauntlet
 					Files = new(InFiles);
 					RootPath = InRootPath;
 				}
+
+				public ArtifactFiles(string InName, Dictionary<string, string> InFiles, string InRootPath)
+					: this(TestLogValueTypes.artifacts, InName, InFiles, InRootPath) { }
 
 				private bool AttachFileTo(ref string FilePath, AutomatedTestSessionData Report)
 				{
@@ -2042,6 +2078,15 @@ namespace Gauntlet
 						Files.Add(TestLogValueTypes.differenceReport, Path.Combine(Path.GetDirectoryName(FilePath), "Report.json"));
 					}
 				}
+			}
+
+			/// <summary>
+			/// Utility object to attached Embedded HTML file and generate related event properties
+			/// </summary>
+			public class EmbeddedHTMLFile : ArtifactFiles, ILogArtifact
+			{
+				public EmbeddedHTMLFile(string InName, string InFile, string InRootPath)
+					: base(TestLogValueTypes.embeddedHtml, InName, new Dictionary<string, string>() { { "path", InFile } }, InRootPath) { }
 			}
 
 			private static Logging.LogLevel EventTypeToLogLevel(EventType Type)
