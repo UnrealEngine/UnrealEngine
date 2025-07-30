@@ -59,13 +59,18 @@ public:
 		FName PropertyValidationName;
 		FString DisplayName;
 		bool bIsTransform;
+		bool bLocalSpace;
 
 		FPropertyWidgetInfo()
 			: PropertyIndex(INDEX_NONE)
 			, bIsTransform(false)
+			, bLocalSpace(true)
 		{
 		}
 
+		/**
+		 * Returns the appropriate color, and transform of the widget in local space
+		 */
 		void GetTransformAndColor(UObject* BestSelectedItem, bool bIsSelected, FTransform& OutLocalTransform, FString& OutValidationMessage, FColor& OutDrawColor) const;
 	};
 
@@ -79,6 +84,8 @@ public:
 	static UNREALED_API const FName MD_MakeEditWidget;
 	/** Specifies a function used for validation of the current value of a property.  The function returns a string that is empty if the value is valid, or contains an error description if the value is invalid */
 	static UNREALED_API const FName MD_ValidateWidgetUsing;
+	/** If the value of a UPROPERTY's edit widget's transform or translation is stored on the property in local space (defaults true) */
+	static UNREALED_API const FName MD_WidgetLocalSpace;
 	/** Returns true if this structure can support creating a widget in the editor */
 	static UNREALED_API bool CanCreateWidgetForStructure(const UStruct* InPropStruct);
 	/** Returns true if this property can support creating a widget in the editor */
@@ -103,15 +110,18 @@ protected:
 
 	/** Finds the best item to display widgets for (preferring selected components over selected actors) */
 	UNREALED_API virtual UObject* GetItemToTryDisplayingWidgetsFor(FTransform& OutWidgetToWorld) const;
-
+	
 	/** Name of the property currently being edited */
 	FString EditedPropertyName;
 
 	/** If the property being edited is an array property, this is the index of the element we're currently dealing with */
 	int32 EditedPropertyIndex;
 
-	/** Indicates  */
+	/** Indicates the property being edited is a transform */
 	bool bEditedPropertyIsTransform;
+
+	/** World or local space */
+	bool bLocalSpace;
 
 	/** The current axis that is being dragged on the widget. */
 	EAxisList::Type CurrentWidgetAxis;
