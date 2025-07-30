@@ -312,7 +312,7 @@ bool FAssetDataDiscoveryCache::TryReadCacheFile()
 				TEXT("Version mismatch for AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
 				*Filename);
 		}
-		if (bCacheCorrupt)
+		else if (bCacheCorrupt)
 		{
 			UE_LOG(LogAssetRegistry, Warning,
 				TEXT("Corrupt AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
