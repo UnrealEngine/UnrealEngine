@@ -14,7 +14,7 @@ class Info {
     }
     update(branch, getId) {
         const edgeId = (alias) => branch.def.name + '->' + getId(alias);
-        // shuld really do the same for default and block assets
+        // should really do the same for default and block assets
         this.filteredEdges = new Set([...this.filteredEdges, ...branch.def.graphFilteredTargets.map(edgeId)]);
         this.forcedEdges = new Set([...this.forcedEdges, ...branch.def.forceFlowTo.map(edgeId)]);
         this.defaultDests = new Set([...this.defaultDests, ...branch.def.defaultFlow.map(edgeId)]);

@@ -36,9 +36,6 @@ export class TestEdgeReconsider extends FunctionalTest {
 			this.reconsider('Main', this.revisionCl, 'Dev-Perkin'),
 			this.reconsider('Main', this.conflictingRevisionCl, 'Dev-Posie')
 		])
-
-			// this.reconsider('Main', this.revisionCl, 'Dev-Perkin')
-			// .then(() => this.reconsider('Main', this.conflictingRevisionCl, 'Dev-Posie'))
 	}
 
 	verify() {
