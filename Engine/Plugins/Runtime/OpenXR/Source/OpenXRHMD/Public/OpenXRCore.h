@@ -46,7 +46,7 @@ constexpr const TCHAR* OpenXRReferenceSpaceTypeToString(XrReferenceSpaceType e)
 // condition of the ensure, which appears in the log before the message. Because of the implicit capture the paramters of x are available.  Then we build the message of the ensure including both x and the XRES_Result. Then return the result of the ensure.
 // Call this lambda immediately, thats the last two parentheses.
 // Sample usage: if (XR_ENSURE(xrStringToPath(Instance, PathString, &Path))) {...}
-// Sample usage2: XrResult ResultForLater; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
+// Sample usage2: XrResult ResultForLater = XR_ERROR_VALIDATION_FAILURE; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
 #if DO_CHECK
 #define XR_ENSURE(xrCall) \
 	[&] () -> bool \

@@ -3492,7 +3492,7 @@ bool FOpenXRHMD::ReadNextEvent(XrEventDataBuffer* buffer)
 	// It is sufficient to clear just the XrEventDataBuffer header to XR_TYPE_EVENT_DATA_BUFFER
 	XrEventDataBaseHeader* baseHeader = reinterpret_cast<XrEventDataBaseHeader*>(buffer);
 	*baseHeader = { XR_TYPE_EVENT_DATA_BUFFER };
-	XrResult Result;
+	XrResult Result = XR_ERROR_VALIDATION_FAILURE;
 	XR_ENSURE(Result = xrPollEvent(Instance, buffer));
 	if (Result == XR_SUCCESS)
 	{

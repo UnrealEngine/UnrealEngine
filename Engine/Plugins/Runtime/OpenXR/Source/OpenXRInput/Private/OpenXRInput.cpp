@@ -394,7 +394,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 					UE_LOG(LogHMD, Warning, TEXT("BuildActions tried to AddProfile: '%s' Path: '%s', but it looks like the path creation failed. Profile not added. Look above for path related error messages."), ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
 					return;
 				}
-				Profiles.Add(Profile, FInteractionProfile(Path, true));
+				Profiles.Add(Profile, FInteractionProfile(Path, HasHaptics));
 			};
 		//AddProfile("MalformedPathTest", "MALFORMEDPATH *!,/", false); // malformed path, should fail with XR_ERROR_PATH_FORMAT_INVALID = -21
 		AddProfile("SimpleController", "/interaction_profiles/khr/simple_controller", true);
