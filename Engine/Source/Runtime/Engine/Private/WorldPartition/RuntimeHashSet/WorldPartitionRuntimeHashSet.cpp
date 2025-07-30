@@ -1193,6 +1193,33 @@ void UWorldPartitionRuntimeHashSet::ForEachHLODLayer(TFunctionRef<bool(FName, FN
 	}
 }
 
+int32 UWorldPartitionRuntimeHashSet::ComputeHLODHierarchyDepth() const
+{
+	int32 MaxHLODDepth = 0;
+	for (const FRuntimePartitionDesc& RuntimePartition : RuntimePartitions)
+	{
+		if (RuntimePartition.MainLayer)
+		{
+			for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartition.HLODSetups)
+			{
+				for (const TObjectPtr<const UHLODLayer>& HLODLayer : HLODSetup.HLODLayers)
+				{
+					const UHLODLayer* CurrentHLODLayer = HLODLayer;
+					int32 CurrentHLODDepth = 0;
+					while (CurrentHLODLayer)
+					{
+						CurrentHLODDepth++;
+						CurrentHLODLayer = CurrentHLODLayer->GetParentLayer();
+					}
+					MaxHLODDepth = FMath::Max(MaxHLODDepth, CurrentHLODDepth);
+				}
+			}
+		}
+	}
+	
+	return MaxHLODDepth;
+}
+
 UWorldPartitionRuntimeHashSet::FCellUniqueId UWorldPartitionRuntimeHashSet::GetCellUniqueId(const URuntimePartition::FCellDescInstance& InCellDescInstance) const
 {
 	FCellUniqueId CellUniqueId;

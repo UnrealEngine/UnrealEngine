@@ -203,13 +203,13 @@ bool UWorldPartitionHLODsBuilder::ShouldProcessAdditionalWorlds(UWorld* InWorld,
 			FString FolderPath, PackagePrefix;
 			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
 
-			WorldPartitionRuntimeHashSet->ForEachHLODLayer([&FolderPath, &PackagePrefix, &OutPackageNames](FName RuntimePartitionName, FName HLODSetupName, int32 HLODSetupIndex)
+			int32 HLODDepth = WorldPartitionRuntimeHashSet->ComputeHLODHierarchyDepth();
+
+			for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
 			{
 				const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
 				OutPackageNames.Add(HLODLevelPackageName);
-
-				return true;
-			});
+			}
 
 			return true;
 		}
