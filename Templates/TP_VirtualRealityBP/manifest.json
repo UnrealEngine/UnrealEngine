@@ -87,6 +87,12 @@
 			]
 		},
 		{
+			"MountName": "XRMannequins",
+			"DetailLevels": [
+				"Standard"
+			]
+		},
+		{
 			"MountName": "VRSpectator",
 			"DetailLevels": [
 				"Standard"
