@@ -3017,7 +3017,11 @@ namespace UE::StateTree::ExecutionContext::Private
 		for (int32 FuncIndex = FuncBegin; FuncIndex != FuncEnd; ++FuncIndex)
 		{
 			const FStateTreePropertyFunctionBase& Func = StateTree->GetNodes()[FuncIndex].Get<const FStateTreePropertyFunctionBase>();
-			Container.Add(Func.InstanceDataHandle, StateTree->GetDefaultEvaluationScopeInstanceData().GetStruct(Func.InstanceTemplateIndex.Get()));
+			if (Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+				|| Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+			{
+				Container.Add(Func.InstanceDataHandle, StateTree->GetDefaultEvaluationScopeInstanceData().GetStruct(Func.InstanceTemplateIndex.Get()));
+			}
 		}
 	}
 }
@@ -3038,7 +3042,7 @@ bool FStateTreeExecutionContext::CopyBatchInternal(const FStateTreeExecutionFram
 		check(Batch.PropertyFunctionsBegin.IsValid() && Batch.PropertyFunctionsEnd.IsValid());
 
 		const FEvaluationScopeInstanceContainer::FMemoryRequirement& MemoryRequirement = CurrentFrame.StateTree->PropertyFunctionEvaluationScopeMemoryRequirements[BindingsBatch.Get()];
-		if (ensure(MemoryRequirement.Size > 0))
+		if (MemoryRequirement.Size > 0)
 		{
 			void* FunctionBindingMemory = FMemory_Alloca_Aligned(MemoryRequirement.Size, MemoryRequirement.Alignment);
 			EvaluationScopeContainer = FEvaluationScopeInstanceContainer(FunctionBindingMemory, MemoryRequirement);

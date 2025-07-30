@@ -1704,8 +1704,8 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	StructDesc.Name = FuncEditorNode.GetName();
 	StructDesc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
 
-	const FStateTreeDataHandle DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, EvaluationScopeStructs.Num());
-	FInstancedStruct* CreatedNode = CreateNode(nullptr, FuncEditorNode, StructDesc, DataHandle, EvaluationScopeStructs);
+	TArray<FInstancedStruct>& InstancedStructContainer = SharedInstanceStructs;
+	FInstancedStruct* CreatedNode = CreateNodeWithSharedInstanceData(nullptr, FuncEditorNode, StructDesc);
 	if (CreatedNode == nullptr)
 	{
 		return false;
@@ -1721,9 +1721,9 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	check(BindableStruct);
 
 	FStateTreeDataView InstanceView;
-	check(EvaluationScopeStructs.IsValidIndex(Function->InstanceTemplateIndex.Get()));
+	check(InstancedStructContainer.IsValidIndex(Function->InstanceTemplateIndex.Get()));
 
-	FInstancedStruct& Instance = EvaluationScopeStructs[Function->InstanceTemplateIndex.Get()];
+	FInstancedStruct& Instance = InstancedStructContainer[Function->InstanceTemplateIndex.Get()];
 	if (FStateTreeInstanceObjectWrapper* ObjectWrapper = Instance.GetMutablePtr<FStateTreeInstanceObjectWrapper>())
 	{
 		check(FuncEditorNode.InstanceObject->GetClass() == ObjectWrapper->InstanceObject->GetClass());

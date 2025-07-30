@@ -1076,8 +1076,12 @@ bool UStateTree::PatchBindings()
 			for (int32 FuncIndex = FuncsBegin; FuncIndex < FuncsEnd; ++FuncIndex)
 			{
 				const FStateTreePropertyFunctionBase& Func = Nodes[FuncIndex].Get<const FStateTreePropertyFunctionBase>();
-				const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Func.InstanceTemplateIndex.Get());
-				CopyBatchFunctionRequirement.Add(DefaultInstanceView.GetScriptStruct());
+				if (Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+					|| Func.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+				{
+					const FConstStructView DefaultInstanceView = DefaultEvaluationScopeInstanceData.GetStruct(Func.InstanceTemplateIndex.Get());
+					CopyBatchFunctionRequirement.Add(DefaultInstanceView.GetScriptStruct());
+				}
 			}
 		}
 
