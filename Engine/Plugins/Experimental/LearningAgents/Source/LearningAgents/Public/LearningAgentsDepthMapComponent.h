@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "CollisionQueryParams.h"
 #include "LearningAgentsDepthMapComponent.generated.h"
 
 #define UE_API LEARNINGAGENTS_API
@@ -29,10 +30,13 @@ struct FDepthMapConfig
 	float MaxDistance = 1500.0f;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	FVector FrustumOffset = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
 	bool bInvertEncoding = false;
 };
 
-UCLASS(BlueprintType, Blueprintable, Category = "LearningAgents")
+UCLASS(BlueprintType, Blueprintable, ClassGroup = (LearningAgents), meta = (BlueprintSpawnableComponent), config=Engine)
 class ULearningAgentsDepthMapComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -40,14 +44,17 @@ class ULearningAgentsDepthMapComponent : public UActorComponent
 public:
 	UE_API ULearningAgentsDepthMapComponent();
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
+	bool bDrawDepthFrustum = false;
+
+	UPROPERTY(Config, BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
 	FDepthMapConfig DepthMapConfig;
 
 	// If specified as a positive integer, each tick will only update a batch of the depth rays in order to improve performance.
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	UPROPERTY(Config, BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
 	int32 DepthRaysBatchSize = 0;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
+	UPROPERTY(Config, BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
 	TEnumAsByte<ECollisionChannel> CollisionChannel = ECollisionChannel::ECC_WorldStatic;
 
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
@@ -59,6 +66,12 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	// Set as class variable for perf
+	FCollisionObjectQueryParams CollisionObjectQueryParams;
+
+	// Set as class variable for perf
+	FCollisionQueryParams CollisionQueryParams;
+
 	int32 BatchCastingCounter = 0;
 	
 	TArray<float> DepthMapFlatArray;
@@ -67,11 +80,13 @@ private:
 
 	void GenerateDepthMapDirections();
 
-	float CastDepthRay(const FVector RayDirection);
+	float CastDepthRay(const FVector& RayStartWorld, const FVector& RayEndWorld) const;
 	
 	void BatchUpdateDepthMap();
 
-	float EncodeDepthValue(const float DepthValue);
+	float EncodeDepthValue(const float DepthValue) const;
+
+	void DebugDrawCornerRays();
 };
 
 #undef UE_API

@@ -3,9 +3,9 @@
 #include "LearningAgentsDepthMapComponent.h"
 #include "LearningLog.h"
 #include "GameFramework/Actor.h"
-#include "CollisionQueryParams.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "DrawDebugHelpers.h"
 
 ULearningAgentsDepthMapComponent::ULearningAgentsDepthMapComponent()
 {
@@ -21,6 +21,11 @@ void ULearningAgentsDepthMapComponent::TickComponent(float DeltaTime, ELevelTick
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	BatchUpdateDepthMap();
+
+	if (bDrawDepthFrustum)
+	{
+		DebugDrawCornerRays();
+	}
 }
 
 void ULearningAgentsDepthMapComponent::BeginPlay()
@@ -28,8 +33,12 @@ void ULearningAgentsDepthMapComponent::BeginPlay()
 	Super::BeginPlay();
 
 	const int32 Size = DepthMapConfig.Height * DepthMapConfig.Width;
-	DepthMapFlatArray.SetNumUninitialized(Size);
-	DepthMapDirections.SetNumUninitialized(Size);
+	DepthMapFlatArray.SetNumZeroed(Size);
+	DepthMapDirections.SetNumZeroed(Size);
+
+	CollisionObjectQueryParams.AddObjectTypesToQuery(CollisionChannel);
+	CollisionQueryParams.AddIgnoredActor(GetOwner());
+
 	GenerateDepthMapDirections();
 }
 
@@ -53,7 +62,7 @@ void ULearningAgentsDepthMapComponent::GenerateDepthMapDirections()
 	}
 }
 
-float ULearningAgentsDepthMapComponent::CastDepthRay(const FVector RayDirection)
+float ULearningAgentsDepthMapComponent::CastDepthRay(const FVector& RayStartWorld, const FVector& RayEndWorld) const
 {
 	TObjectPtr<AActor> OwnerActor = GetOwner();
 	TObjectPtr<UWorld> World = GetWorld();
@@ -72,37 +81,84 @@ float ULearningAgentsDepthMapComponent::CastDepthRay(const FVector RayDirection)
 		return EncodeDepthValue(0.0f);
 	}
 
-	const FTransform RayTransform = OwnerActor->GetActorTransform();
-	const FVector RayStartWorld = RayTransform.TransformPosition(FVector::ZeroVector);
-	const FVector RayEndWorld = RayTransform.TransformPosition(RayDirection * DepthMapConfig.MaxDistance);
-
-	FCollisionObjectQueryParams ObjectQueryParams;
-	ObjectQueryParams.AddObjectTypesToQuery(CollisionChannel);
-
-	FCollisionQueryParams TraceParams;
-	TraceParams.AddIgnoredActor(GetOwner());
-
 	FHitResult TraceHit;
-	const bool bHit = World->LineTraceSingleByObjectType(TraceHit, RayStartWorld, RayEndWorld, ObjectQueryParams, TraceParams);
+	const bool bHit = World->LineTraceSingleByObjectType(TraceHit, RayStartWorld, RayEndWorld, CollisionObjectQueryParams, CollisionQueryParams);
 
 	return EncodeDepthValue(bHit ? 1.0f - TraceHit.Distance / DepthMapConfig.MaxDistance : 0.0f);
 }
 
 void ULearningAgentsDepthMapComponent::BatchUpdateDepthMap()
 { 
+	TObjectPtr<AActor> OwnerActor = GetOwner();
+	TObjectPtr<UWorld> World = GetWorld();
+
+	if (!OwnerActor)
+	{
+		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid owner actor."));
+		return;
+	}
+	if (!World)
+	{
+		UE_LOG(LogLearning, Error, TEXT("Cannot Cast Depth Ray due to invalid world object."));
+		return;
+	}
+
 	const int32 Size = DepthMapDirections.Num();
 
 	int32 Start = BatchCastingCounter;
 	int32 End = (DepthRaysBatchSize > 0) ? FMath::Min(Start + DepthRaysBatchSize, Size): Size;
 	BatchCastingCounter = (End == Size) ? 0 : End;
 
+	const FTransform RayTransform = OwnerActor->GetActorTransform();
+	const FVector RayStartWorld = RayTransform.TransformPosition(FVector::ZeroVector) + DepthMapConfig.FrustumOffset;
+
 	for (int32 i = Start; i < End; i++)
 	{
-		DepthMapFlatArray[i] = CastDepthRay(DepthMapDirections[i]);
+		const FVector RayEndWorld = RayTransform.TransformPosition(DepthMapDirections[i] * DepthMapConfig.MaxDistance) + DepthMapConfig.FrustumOffset;
+		DepthMapFlatArray[i] = CastDepthRay(RayStartWorld, RayEndWorld);
 	}
 }
 
-float ULearningAgentsDepthMapComponent::EncodeDepthValue(const float DepthValue)
+float ULearningAgentsDepthMapComponent::EncodeDepthValue(const float DepthValue) const
 {
 	return DepthMapConfig.bInvertEncoding ? 1.0f - DepthValue : DepthValue;
+}
+
+void ULearningAgentsDepthMapComponent::DebugDrawCornerRays()
+{
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || !World) return;
+
+	const int32 W = DepthMapConfig.Width;
+	const int32 H = DepthMapConfig.Height;
+	const FVector Origin = Owner->GetActorLocation() + DepthMapConfig.FrustumOffset;
+
+	// Four corners of the depth map
+	const int32 TopLeft = 0;
+	const int32 TopRight = W - 1;
+	const int32 BottomLeft = (H - 1) * W;
+	const int32 BottomRight = H * W - 1;
+	const int32 Center = H / 2 * W + W / 2;
+
+	const TArray<int32> Indices = { TopLeft, TopRight, BottomLeft, BottomRight, Center };
+
+	const FTransform RayTransform = Owner->GetActorTransform();
+	const FVector RayStartWorld = RayTransform.TransformPosition(FVector::ZeroVector) + DepthMapConfig.FrustumOffset;
+
+	for (int32 Idx : Indices)
+	{
+		const FVector RayEndWorld = RayTransform.TransformPosition(DepthMapDirections[Idx] * DepthMapConfig.MaxDistance) + DepthMapConfig.FrustumOffset;
+
+		DrawDebugLine(
+			World,
+			RayStartWorld,
+			RayEndWorld,
+			FColor::Yellow,
+			false,
+			PrimaryComponentTick.TickInterval,
+			0, 
+			1.0f
+		);
+	}
 }

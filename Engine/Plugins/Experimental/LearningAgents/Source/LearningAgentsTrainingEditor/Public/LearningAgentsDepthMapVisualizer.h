@@ -28,7 +28,7 @@ private:
 	void OnCanvasRenderTargetUpdate(UCanvas* Canvas, int32 Width, int32 Height);
 };
 
-UCLASS(BlueprintType, Blueprintable, Category = "LearningAgents")
+UCLASS(Blueprintable, ClassGroup = (LearningAgents), meta = (BlueprintSpawnableComponent))
 class ULearningAgentsDepthMapVisualizerComponent : public UActorComponent
 {
 	GENERATED_BODY()
