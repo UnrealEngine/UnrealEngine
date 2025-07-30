@@ -65,6 +65,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Remove Outside Spline Amount", EditCondition = "bMatchSpline"))
 	float RemoveOutsideSplineAmount = 50.;
 
+	UPROPERTY(EditAnywhere, Category = "Simulation")
+	bool bDisableCPUThrottling = true;
+
 	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source River Water Bodies"))
 	TArray<TSoftObjectPtr<AWaterBody>> SourceRiverWaterBodies;
 
@@ -98,13 +101,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Smoothing Cutoff"))
 	float SmoothingCutoff = 500.f;
 
-	UPROPERTY(EditAnywhere, Category = "Shallow Water")
+	UPROPERTY()
+	bool bUseVirtualTextures = true;
+
+	UPROPERTY()
+	FVector2D SimRes;
+
+	UPROPERTY()
+	float  SimDx;
+
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
 	
-	UPROPERTY(EditAnywhere, Category = "Shallow Water")
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedFoamTexture;
 
-	UPROPERTY(EditAnywhere, Category = "Shallow Water")
+	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceNormalTexture;
 
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
@@ -154,10 +166,14 @@ public:
 
 	UE_API void Bake();
 
+	UE_API void InitializeVirtualTexture(TObjectPtr<UTexture2D> InTexture);
+
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UFUNCTION()
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
+
+	UE_API bool ShouldDisableCPUThrottling() { return true; }
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "Shallow Water River")
@@ -184,7 +200,8 @@ protected:
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
 
 	UE_API bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
-	
+	UE_API void ConvertToVirtualTextures();
+
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
@@ -202,10 +219,14 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2D> NormalDetailRT;
 
+	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
+
 	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
 
 	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray);
+	
+	
 };
 
 UCLASS(MinimalAPI, BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
