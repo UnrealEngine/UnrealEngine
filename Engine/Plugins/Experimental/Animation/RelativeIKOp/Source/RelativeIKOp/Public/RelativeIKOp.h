@@ -17,6 +17,45 @@ struct FIKRetargetRunIKRigOp;
 class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
 
+// Debug info for individual body pair contributions
+struct FDebugRelativeTargetPairSpace
+{
+	FVector PairTarget;
+	
+	FVector PairRangeStart;
+	FVector PairRangeEnd;
+	
+	FDoubleInterval FeasibleRange;
+};
+
+// Debug draw info for goal (with individual pair goal targets)
+struct FDebugDrawTargetGoal
+{
+	FVector Goal;
+	TArray<FVector> PairTargets;
+};
+
+// Used to hold all debug draw info for convenience
+struct FDebugRelativeIKDrawInfo
+{
+	// Source/target vert pair info
+	TArray<TTuple<FVector,FVector>> SourcePairVerts;
+	TArray<TTuple<FVector,FVector>> TargetPairVerts;
+
+	// Body coordinates
+	TArray<FTransform> SourceBodyTfms;
+	TArray<FTransform> TargetBodyTfms;
+
+	// Intersect info
+	TArray<FTransform> TargetIntersectTfms;
+	TArray<TTuple<FVector,double>> TestSpheres;
+
+	// Debug info for pair contributions
+	TArray<FDebugRelativeTargetPairSpace> PairContrib;
+	// Final goal points with contributions
+	TArray<FDebugDrawTargetGoal> TargetGoals;
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
 struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 {
@@ -33,6 +72,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
+
+	// Physics body source -> target name mapping 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping")
+	TMap<FName,FName> BodyMapping;
 
 	// Physics body names that should maintain relative spatial relationships with ContactBodies 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Pairs")
@@ -92,14 +135,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawBodyCoords = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawDomainBodies = false;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawContactBodies = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawIntersectTest = false;
+	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	// bool bDebugDrawDomainBodies = false;
+	//
+	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	// bool bDebugDrawContactBodies = false;
+	//
+	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	// bool bDebugDrawIntersectTest = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestDistContactAlpha = true;
@@ -148,10 +191,16 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 
 private:
 	void UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
-	void UpdateBoneMaps(FName BoneName);
+	void UpdateAllBoneMaps(FName SourceBoneName);
+	void UpdateTargetBoneMap(FName TargetBoneName);
 	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
 	void PreUpdateRelativeIKNotifyInfo();
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo, float AnimStart, float AnimEnd);
+
+	FName ApplyBodyMap(FName BodyName);
+	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
+	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
+	// void FixupSphereIntersections();
 
 	static double CalcLineSphereIntersect(const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
 	static double CalcIntersectionDelta(const FVector&  TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
@@ -162,11 +211,11 @@ private:
 	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
 	static FTransform GetBodyTransform(const UPhysicsAsset* PhysAsset, FName BoneName);
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
+	
 	static double GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade = 200.0);
 
 #if WITH_EDITOR
 public:
-	// TODO: Update DebugDraw API to provide source transform as well
 	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
@@ -174,19 +223,10 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	TArray<TTuple<FVector,FVector>> DebugDrawSourcePairVerts;
-	TArray<TTuple<FVector,FVector>> DebugDrawTargetPairVerts;
-
-	TArray<FTransform> DebugDrawSourceBodyTfms;
-	TArray<FTransform> DebugDrawTargetBodyTfms;
-	TArray<FTransform> DebugDrawIntersectTfms;
-	TArray<TTuple<FVector,double>> DebugDrawTestSpheres;
-
-	TArray<TTuple<FVector,FVector,FVector,FVector,FVector>> DebugDrawTargetContrib;
-	TArray<TTuple<FVector,TArray<FVector>>> DebugDrawGoals;
+	// Collection of all debug structures
+	FDebugRelativeIKDrawInfo DebugDrawInfo;
 	
 	static UE_API FCriticalSection DebugDataMutex;
-	// Add debug draw data
 #endif
 private:
 	
@@ -206,8 +246,8 @@ private:
 	TArray<FName> TargetBoneNames;
 
 	// Array of body-vert indices affecting each joint goal (for weighted averaging)
-	TArray<TArray<int32>> CacheBodyEffectVertIdx;
-	TArray<FName> CacheEffectBones;
+	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
+	TArray<FName> CacheSourceEffectBones;
 	TArray<double> FrameBoneWeights;
 	TArray<FVector> FrameBoneTargets;
 
@@ -216,6 +256,9 @@ private:
 	TMap<FName, const FResolvedBoneChain*> CacheBoneChains;
 	TMap<FName,int32> CacheSourceSkelIndices;
 	TMap<FName,int32> CacheTargetSkelIndices;
+	// Additional per-frame ik cache maps for length lookup
+	TMap<FName,double> CacheChainLengthMap;
+	TMap<FName,FVector> CacheChainStartMap;
 	
 	FAnimMontageInstance* MontageInstance = nullptr;
 };
