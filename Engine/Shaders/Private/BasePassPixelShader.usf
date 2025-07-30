@@ -241,15 +241,18 @@ bool ManualDepthTestEqual(float4 SvPosition, float PSDeviceZWithOffset)
 }
 
 /** Calculates lighting for translucency. */
-float3 GetTranslucencyVolumeLighting(
+void GetTranslucencyVolumeLighting(
 	FMaterialPixelParameters MaterialParameters, 
 	FPixelMaterialInputs PixelMaterialInputs,
 	FBasePassInterpolantsVSToPS BasePassInterpolants, 
 	FGBufferData GBuffer, 
-	float IndirectIrradiance)
+	float IndirectIrradiance,
+	out float3 DiffuseLighting,
+	out float3 SpecularLighting)
 {
 	float4 VolumeLighting;
-	float3 InterpolatedLighting = 0;
+	DiffuseLighting = 0;
+	SpecularLighting = 0;
 	
 	float3 LightingPositionOffset = MaterialParameters.LightingPositionOffset;
 
@@ -268,22 +271,62 @@ float3 GetTranslucencyVolumeLighting(
 
 	#if TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL
 
-		GetVolumeLightingDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), BasePassInterpolants.DirectionalLightingVector, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+		GetVolumeLightingDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), BasePassInterpolants.DirectionalLightingVector, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
 	#elif TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL
 
-		GetVolumeLightingNonDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), GBuffer.DiffuseColor, InterpolatedLighting, VolumeLighting);
+		GetVolumeLightingNonDirectional(float4(BasePassInterpolants.AmbientLightingVector, 1), GBuffer.DiffuseColor, DiffuseLighting, VolumeLighting);
 
 	#elif TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME
 	
 		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+		GetVolumeLightingDirectional(AmbientLightingVector, DirectionalLightingVector, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
 	#elif TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
 
 		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		GetVolumeLightingNonDirectional(AmbientLightingVector, GBuffer.DiffuseColor, InterpolatedLighting, VolumeLighting);
+		GetVolumeLightingNonDirectional(AmbientLightingVector, GBuffer.DiffuseColor, DiffuseLighting, VolumeLighting);
+
+	#elif TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+	
+		if (TranslucencyLightingForwardUsingVolume)
+		{
+			float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+			float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+			FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
+			
+			GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
+
+			const float3 MaxDirection = GetMaximumDirection(GetLuminance(TranslucentLighting));
+
+			// TODO: need more accurate transfer coefficients to approximate specular with.
+			FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(MaxDirection, /*Exponent*/ 0.0f); 
+
+			const float3 Color = max(float3(0,0,0), DotSH(TranslucentLighting, TransferSH));
+
+			FDeferredLightData LightData = (FDeferredLightData)0;
+			LightData.Color				= Color;
+			LightData.FalloffExponent	= 0;
+			LightData.Direction			= MaxDirection;
+			LightData.DistanceFadeMAD	= 0;
+			LightData.bRadialLight		= false;
+			LightData.SpecularScale		= 1.0f;
+			LightData.DiffuseScale		= 0.0f;
+			LightData.ShadowedBits		= 1;
+			LightData.HairTransmittance	= InitHairTransmittanceData();
+			LightData.SourceRadius		= 0;
+			LightData.SoftSourceRadius	= 0;
+			LightData.IESAtlasIndex		= -1;
+			LightData.LightFunctionAtlasLightIndex = 0;
+			LightData.bAffectsTranslucentLighting = true;
+			LightData.ShadowMapChannelMask = 0;
+
+			float SurfaceShadow = 1.0f;
+			FDeferredLightingSplit ApproximateLighting = GetDynamicLightingSplit(MaterialParameters.WorldPosition_CamRelative, -MaterialParameters.CameraVector, GBuffer, 1, LightData, /*LightAttenuation*/ 1.0f, /*Dither*/ 0.0f, uint2(0,0), SurfaceShadow);
+
+			SpecularLighting += ApproximateLighting.SpecularLighting.rgb;
+		}
 
 	#endif
 
@@ -344,12 +387,10 @@ float3 GetTranslucencyVolumeLighting(
 			float3 SelfShadowingCorrection = TranslucentSelfShadow.DirectionalLightColor.rgb * VolumeLighting.a * (1 - SelfShadowing);
 				
 			// Combine backscattering and directional light self shadowing
-			InterpolatedLighting = (BackscatteredLighting + GBuffer.DiffuseColor * max(VolumeLighting.rgb - SelfShadowingCorrection, 0));
+			DiffuseLighting = (BackscatteredLighting + GBuffer.DiffuseColor * max(VolumeLighting.rgb - SelfShadowingCorrection, 0));
 		}
 
 	#endif
-
-	return InterpolatedLighting;
 }
 
 #endif
@@ -1325,42 +1366,65 @@ void FPixelShaderInOut_MainPS(
 
 				#if FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
-					float3 DirectionalLightAtmosphereTransmittance = 1.0f;
-
-					#if NEEDS_BASEPASS_PIXEL_FOGGING && PROJECT_SUPPORT_SKY_ATMOSPHERE
-					const uint LightIndex = 0;
-					if (ResolvedView.AtmosphereLightDiscCosHalfApexAngle_PPTrans[LightIndex].y > 0.0f)
+					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+					if (!TranslucencyLightingForwardUsingVolume)
+					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					{
-						// Only when using forward shading, we can evaluate per pixel atmosphere transmittance.
-						const float3 PlanetCenterToTranslatedWorldPos = (GetTranslatedWorldPosition(MaterialParameters) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
-						DirectionalLightAtmosphereTransmittance = GetAtmosphereTransmittance(
-							PlanetCenterToTranslatedWorldPos, ResolvedView.AtmosphereLightDirection[LightIndex].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
-							View.TransmittanceLutTexture, SkyAtmTransmittanceSharedSampler);
-					}
-					#endif // NEEDS_BASEPASS_PIXEL_FOGGING && PROJECT_SUPPORT_SKY_ATMOSPHERE
+						float3 DirectionalLightAtmosphereTransmittance = 1.0f;
 
-					#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
-					const bool bSkipMainDirLightVirtualShadowMapEvaluation = SingleLayerWater.bMainDirectionalLightVSMFiltering;
-					const bool bSeparateWaterMainDirLightLuminance = (SINGLE_LAYER_WATER_SEPARATED_MAIN_LIGHT > 0) && SingleLayerWater.bSeparateMainDirLightLuminance;
-					#else
-					const bool bSkipMainDirLightVirtualShadowMapEvaluation = false;
-					const bool bSeparateWaterMainDirLightLuminance = false;
-					#endif
+						#if NEEDS_BASEPASS_PIXEL_FOGGING && PROJECT_SUPPORT_SKY_ATMOSPHERE
+						const uint LightIndex = 0;
+						if (ResolvedView.AtmosphereLightDiscCosHalfApexAngle_PPTrans[LightIndex].y > 0.0f)
+						{
+							// Only when using forward shading, we can evaluate per pixel atmosphere transmittance.
+							const float3 PlanetCenterToTranslatedWorldPos = (GetTranslatedWorldPosition(MaterialParameters) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
+							DirectionalLightAtmosphereTransmittance = GetAtmosphereTransmittance(
+								PlanetCenterToTranslatedWorldPos, ResolvedView.AtmosphereLightDirection[LightIndex].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
+								View.TransmittanceLutTexture, SkyAtmTransmittanceSharedSampler);
+						}
+						#endif // NEEDS_BASEPASS_PIXEL_FOGGING && PROJECT_SUPPORT_SKY_ATMOSPHERE
 
-					FDeferredLightingSplit ForwardDirectLighting = GetForwardDirectLightingSplit(
-						In.SvPosition.xy,
-						GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, Dither, 
-						DirectionalLightCloudShadow, DirectionalLightAtmosphereTransmittance, DirectionalLightShadow,
-						bSeparateWaterMainDirLightLuminance, SeparatedWaterMainDirLightLuminance,
-						bSkipMainDirLightVirtualShadowMapEvaluation);
+						#if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
+						const bool bSkipMainDirLightVirtualShadowMapEvaluation = SingleLayerWater.bMainDirectionalLightVSMFiltering;
+						const bool bSeparateWaterMainDirLightLuminance = (SINGLE_LAYER_WATER_SEPARATED_MAIN_LIGHT > 0) && SingleLayerWater.bSeparateMainDirLightLuminance;
+						#else
+						const bool bSkipMainDirLightVirtualShadowMapEvaluation = false;
+						const bool bSeparateWaterMainDirLightLuminance = false;
+						#endif
+
+						FDeferredLightingSplit ForwardDirectLighting = GetForwardDirectLightingSplit(
+							In.SvPosition.xy,
+							GridIndex, MaterialParameters.WorldPosition_CamRelative, MaterialParameters.CameraVector, GBuffer, NearestResolvedDepthScreenUV, MaterialParameters.PrimitiveId, EyeIndex, Dither, 
+							DirectionalLightCloudShadow, DirectionalLightAtmosphereTransmittance, DirectionalLightShadow,
+							bSeparateWaterMainDirLightLuminance, SeparatedWaterMainDirLightLuminance,
+							bSkipMainDirLightVirtualShadowMapEvaluation);
 					
-					#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-						DiffuseColor += ForwardDirectLighting.DiffuseLighting.rgb;
-						ColorSeparateSpecular += ForwardDirectLighting.SpecularLighting.rgb;
-					#else
-						Color += ForwardDirectLighting.DiffuseLighting.rgb;
-						Color += ForwardDirectLighting.SpecularLighting.rgb;
-					#endif
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							DiffuseColor += ForwardDirectLighting.DiffuseLighting.rgb;
+							ColorSeparateSpecular += ForwardDirectLighting.SpecularLighting.rgb;
+						#else
+							Color += ForwardDirectLighting.DiffuseLighting.rgb;
+							Color += ForwardDirectLighting.SpecularLighting.rgb;
+						#endif
+					}
+					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+					else
+					{
+						float3 TLVDiffuseLighting;
+						float3 TLVSpecularLighting;
+						GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
+						DiffuseColor += TLVDiffuseLighting;
+						ColorSeparateSpecular += TLVSpecularLighting;
+					
+						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+							DiffuseColor += TLVDiffuseLighting;
+							ColorSeparateSpecular += TLVSpecularLighting;
+						#else
+							Color += TLVDiffuseLighting;
+							Color += TLVSpecularLighting;
+						#endif
+					}
+					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 				#endif
 			#endif
 				// No IBL for water in deferred: that is skipped because it is done in the water composite pass. It should however be applied when using forward shading in order to get reflection without the water composite pass.
@@ -1478,10 +1542,14 @@ void FPixelShaderInOut_MainPS(
 #if !SUBSTRATE_ENABLED
 
 	// Volume lighting for lit translucency
-#if (MATERIAL_SHADINGMODEL_DEFAULT_LIT || MATERIAL_SHADINGMODEL_SUBSURFACE) && (MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE) && !FORWARD_SHADING
+#if (MATERIAL_SHADINGMODEL_DEFAULT_LIT || MATERIAL_SHADINGMODEL_SUBSURFACE) && (MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE) && !FORWARD_SHADING && !TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 	if (GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE)
 	{
-		Color += GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance);
+		float3 TLVDiffuseLighting;
+		float3 TLVSpecularLighting;
+		GetTranslucencyVolumeLighting(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, GBuffer, IndirectIrradiance, TLVDiffuseLighting, TLVSpecularLighting);
+		Color += TLVDiffuseLighting;
+		Color += TLVSpecularLighting;
 	}
 #endif
 

@@ -1262,6 +1262,7 @@ FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FR
 	}
 
 	Parameters.TranslucencyLightingRandomPositionOffsetRadius = GetTranslucencyLightingVolumePositionOffsetRadius();
+	Parameters.TranslucencyLightingForwardUsingVolume = MegaLights::IsEnabled(*View.Family) && MegaLights::UseTranslucencyVolume();
 
 	return Parameters;
 }
