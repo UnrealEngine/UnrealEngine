@@ -15,13 +15,17 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"UnrealEd",
-					"GameProjectGeneration",
-					"DesktopPlatform",
 					"AssetRegistry",
 					"AssetTools",
 					"CoreUObject",
-					"SourceControl"
+					"DesktopPlatform",
+					"EditorScriptingUtilities",
+					"Engine",
+					"GameProjectGeneration",
+					"GameplayTags",
+					"SourceControl",
+					"SubobjectDataInterface",
+					"UnrealEd"
 				}
 			);
 		}
