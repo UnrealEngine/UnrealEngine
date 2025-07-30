@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+using System.IO;
 
 namespace UnrealBuildTool.Rules
 {
@@ -6,11 +7,18 @@ namespace UnrealBuildTool.Rules
 	{
 		public DataflowEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePaths.AddRange(
+				new string[] {
+					Path.Combine(GetModuleDirectory("GeometryCacheEd"), "Private"),
+					Path.Combine(GetModuleDirectory("SkeletalMeshModelingTools"), "Private")
+				}
+			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"TedsOutliner",
+					"SkeletalMeshModelingTools"
 				}
 			);
 
@@ -90,7 +98,11 @@ namespace UnrealBuildTool.Rules
 					"StructUtilsEditor",
 					"MessageLog",
 					"AppFramework",
-					"SkeletalMeshDescription"
+					"SkeletalMeshDescription",
+					"SequencerWidgets",
+					"TimeManagement",
+					"GeometryCacheEd",
+					"WidgetRegistration",
 				}
 			);
 		}

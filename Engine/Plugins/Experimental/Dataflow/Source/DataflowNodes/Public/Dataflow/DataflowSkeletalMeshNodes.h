@@ -24,8 +24,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowBoneSelectionChangedNotifyDelegate,
 /** Debug draw skeleton object to debug skeletal meshes */
 struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 {
-	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton) :
-		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton)
+	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const bool bBonesVisible = true) :
+		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), bBonesVisible(bBonesVisible)
 	{}
 	
 	/** Populate dataflow elements */
@@ -46,6 +46,9 @@ private :
 	
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;
+
+	/** Boolean to make the bones visible or not */
+	bool bBonesVisible = true;
 };
 
 USTRUCT()

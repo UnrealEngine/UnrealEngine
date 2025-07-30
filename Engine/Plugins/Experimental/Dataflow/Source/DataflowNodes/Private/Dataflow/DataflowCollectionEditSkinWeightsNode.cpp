@@ -5,7 +5,7 @@
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
 #include "Dataflow/CollectionRenderingPatternUtility.h"
-
+#include "DataflowCollectionSkeletalMeshUtils.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "MeshConversionOptions.h"
 #include "SkeletalMeshAttributes.h"
@@ -15,8 +15,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Materials/Material.h"
-#include "MaterialDomain.h"
 
 #if WITH_EDITOR
 #include "StaticToSkeletalMeshConverter.h"
@@ -28,91 +26,6 @@
 
 namespace UE::Dataflow::Private
 {
-
-static bool CreateSkeletalMesh(USkeletalMesh* SkeletalMesh, const TArray<UE::Geometry::FDynamicMesh3>& DynamicMeshes, const FReferenceSkeleton& ReferenceSkeleton)
-{
-#if WITH_EDITOR
-	TArray<const FMeshDescription*> MeshDescriptions;
-
-#if WITH_EDITORONLY_DATA
-	SkeletalMesh->PreEditChange(nullptr);
-	SkeletalMesh->GetImportedModel()->LODModels.Empty();
-#endif
-	SkeletalMesh->SetNumSourceModels(0);
-
-	TArray<FMeshDescription> LocalDescriptions;
-	for (const UE::Geometry::FDynamicMesh3& DynamicMesh : DynamicMeshes)
-	{
-		// Create a mesh description
-		FMeshDescription& MeshDescription = LocalDescriptions.AddDefaulted_GetRef();
-	
-		// Add skeletal mesh attributes to the mesh description
-		FSkeletalMeshAttributes Attributes(MeshDescription);
-		Attributes.Register();
-
-		// Convert dynamic mesh to the mesh description
-		FConversionToMeshDescriptionOptions ConverterOptions;
-		FDynamicMeshToMeshDescription Converter(ConverterOptions);
-		Converter.Convert(&DynamicMesh, MeshDescription, false);
-
-		// Add the created description to the list
-		MeshDescriptions.Add(&MeshDescription);
-	}
-
-	TArray<FSkeletalMaterial> Materials;
-	TConstArrayView<FSkeletalMaterial> MaterialView;
-
-	// ensure there is at least one material
-	if (MaterialView.IsEmpty())
-	{
-		Materials.Add( UMaterial::GetDefaultMaterial(MD_Surface));
-		MaterialView = Materials;
-	}
-
-	static constexpr bool bRecomputeTangents = false;
-	static constexpr bool bRecomputeNormals = false;
-	static constexpr bool bCacheOptimize = false;
-
-	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-		SkeletalMesh, MeshDescriptions, MaterialView, ReferenceSkeleton, bRecomputeNormals, bRecomputeTangents, bCacheOptimize))
-	{
-		return false;
-	}
-	return true;
-#else
-	return false;
-#endif
-}
-
-static bool BuildSkeletalMeshes(TArray<TObjectPtr<USkeletalMesh>>& SkeletalMeshes, 
-	const TSharedPtr<const FManagedArrayCollection>& RenderCollection, const TObjectPtr<USkeleton>& ObjectSkeleton)
-{
-	if(RenderCollection.IsValid() && ObjectSkeleton)
-	{
-		GeometryCollection::Facades::FRenderingFacade Facade(*RenderCollection);
-		if(Facade.IsValid())
-		{
-			bool bValidSkeletalMeshes = true;
-			const int32 NumGeometry = Facade.NumGeometry();
-
-			if(NumGeometry == SkeletalMeshes.Num())
-			{
-				for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
-				{
-					UE::Geometry::FDynamicMesh3 DynamicMesh;
-					UE::Dataflow::Conversion::RenderingFacadeToDynamicMesh(Facade, MeshIndex, DynamicMesh);
-
-					if(!CreateSkeletalMesh(SkeletalMeshes[MeshIndex], {DynamicMesh}, ObjectSkeleton->GetReferenceSkeleton()))
-					{
-						bValidSkeletalMeshes = false;
-					}
-				}
-			}
-			return bValidSkeletalMeshes;
-		}
-	}
-	return false;
-}
 	
 template<typename ScalarType, typename VectorType, int32 NumComponents>
 bool SetAttributeValues(FManagedArrayCollection& SelectedCollection,
@@ -286,7 +199,8 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 			SkeletalMeshes.Reset();
 			for(int32 GeometryIndex = 0; GeometryIndex < NumGeometry; ++GeometryIndex)
 			{
-				FString SkeletalMeshName = FString("SK_DataflowSkeletalMesh_") + FString::FromInt(GeometryIndex);
+				const FString GeometryName = RenderingFacade.GetGeometryName()[GeometryIndex];
+				FString SkeletalMeshName = GeometryName.IsEmpty() ? FString("SK_DataflowSkeletalMesh_") + FString::FromInt(GeometryIndex) : GeometryName;
 				SkeletalMeshName = MakeUniqueObjectName(NodeOwner, USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
 				SkeletalMeshes.Add(NewObject<USkeletalMesh>(NodeOwner, FName(*SkeletalMeshName), RF_Transient));
 			}

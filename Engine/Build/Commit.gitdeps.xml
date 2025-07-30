@@ -104766,6 +104766,7 @@
     <File Name="Engine/Plugins/Experimental/ControlRigPhysics/Content/Slate/Solver_16.svg" Hash="a9cd3194f42671a86d46a976c59fe74e04e487d9" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/DataflowAsset_16.svg" Hash="6d16a79667b4f1124fedb5ff607514b34f549655" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/DataflowAsset_64.svg" Hash="6d16a79667b4f1124fedb5ff607514b34f549655" />
+    <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_EditSkeleton.svg" Hash="cc008af6692e77562e24c2d370e27270a940c64a" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_FreezeNode_24x.png" Hash="f17b33531dc2affa18f9fb29743384a919d8ff8b" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_FreezeNode_32x.png" Hash="90b3f9538d26f75c2bea7f03b22cb559ffa3c031" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_SelectEdge_20x.png" Hash="f7bfbf84e423ea81e9a40aa927d6e3f463734942" />

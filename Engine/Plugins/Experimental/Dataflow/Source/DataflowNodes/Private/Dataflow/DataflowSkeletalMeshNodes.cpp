@@ -137,28 +137,30 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 	{
 		OnBoneSelectionChanged.Broadcast(BoneNames);
 	}
+	if(bBonesVisible)
+	{
+		FSkelDebugDrawConfig DrawConfig;
+		DrawConfig.bUseMultiColorAsDefaultColor = true;
+		DrawConfig.BoneDrawMode = EBoneDrawMode::Selected;
+		DrawConfig.BoneDrawSize = 1.f;
+		DrawConfig.bAddHitProxy = true;
+		DrawConfig.bForceDraw = true;
+		DrawConfig.DefaultBoneColor = FLinearColor(0.0f,0.0f,0.025f,1.0f);
+		DrawConfig.AffectedBoneColor = FLinearColor(1.0f,1.0f,1.0f,1.0f);
+		DrawConfig.SelectedBoneColor = FLinearColor(0.2f,1.0f,0.2f,1.0f);
+		DrawConfig.ParentOfSelectedBoneColor = FLinearColor(0.85f,0.45f,0.12f,1.0f);
 	
-	FSkelDebugDrawConfig DrawConfig;
-	DrawConfig.bUseMultiColorAsDefaultColor = true;
-	DrawConfig.BoneDrawMode = EBoneDrawMode::Selected;
-	DrawConfig.BoneDrawSize = 1.f;
-	DrawConfig.bAddHitProxy = true;
-	DrawConfig.bForceDraw = true;
-	DrawConfig.DefaultBoneColor = FLinearColor(0.0f,0.0f,0.025f,1.0f);
-	DrawConfig.AffectedBoneColor = FLinearColor(1.0f,1.0f,1.0f,1.0f);
-	DrawConfig.SelectedBoneColor = FLinearColor(0.2f,1.0f,0.2f,1.0f);
-	DrawConfig.ParentOfSelectedBoneColor = FLinearColor(0.85f,0.45f,0.12f,1.0f);
-	
-	SkeletalDebugRendering::DrawBones(
-		PDI, FVector::Zero(),
-		RequiredBones,
-		ReferenceSkeleton,
-		WorldTransforms,
-		SelectedBones,
-		BoneColors,
-		HitProxies,
-		DrawConfig
-	);
+		SkeletalDebugRendering::DrawBones(
+			PDI, FVector::Zero(),
+			RequiredBones,
+			ReferenceSkeleton,
+			WorldTransforms,
+			SelectedBones,
+			BoneColors,
+			HitProxies,
+			DrawConfig
+		);
+	}
 }
 
 void FGetSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const

@@ -5,6 +5,8 @@
 #include "AssetEditorModeManager.h"
 #include "AttributeEditorTool.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
+#include "SkeletalMeshEditorUtils.h"
+#include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
@@ -64,7 +66,7 @@ UDataflowEditorMode::UDataflowEditorMode()
 {
 	Info = FEditorModeInfo(
 		EM_DataflowEditorModeId,
-		LOCTEXT("DataflowEditorModeName", "Dataflow"),
+		LOCTEXT("DataflowEditorModeName", "Dataflow Toolbox"),
 		FSlateIcon(),
 		false);
 }
@@ -89,6 +91,8 @@ void UDataflowEditorMode::Enter()
 
 	// Register gizmo ContextObject for use inside interactive tools
 	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
+	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
+	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(GetInteractiveToolsContext());
 
 	// Initialize view mode to a default
 	ConstructionViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);

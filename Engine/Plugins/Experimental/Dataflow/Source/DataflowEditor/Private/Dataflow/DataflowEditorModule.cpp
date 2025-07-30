@@ -28,7 +28,9 @@
 #include "PropertyEditorModule.h"
 #include "EditorModeRegistry.h"
 #include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
+#include "Dataflow/DataflowCollectionEditSkeletonBonesNode.h"
 #include "DataflowEditorTools/DataflowEditorSkinWeightsPaintTool.h"
+#include "DataflowEditorTools/DataflowEditorEditSkeletonBonesTool.h"
 #include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
 #include "Dataflow/DataflowColorRamp.h"
 #include "Dataflow/DataflowColorRampCustomization.h"
@@ -77,6 +79,23 @@ namespace UE::Dataflow::Private
 		}
 	};
 
+	class FDataflowEditorEditSkeletonBonesToolActionCommands : public TInteractiveToolCommands<FDataflowEditorEditSkeletonBonesToolActionCommands>
+	{
+	public:
+		FDataflowEditorEditSkeletonBonesToolActionCommands() : 
+			TInteractiveToolCommands<FDataflowEditorEditSkeletonBonesToolActionCommands>(
+				TEXT("DataflowEditorEditSkeletonBonesToolContext"),
+				LOCTEXT("DataflowEditorEditSkeletonBonesToolContext", "Dataflow skeleton edit Tool Context"),
+				NAME_None,
+				FAppStyle::GetAppStyleSetName())
+		{}
+
+		virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override
+		{
+			ToolCDOs.Add(GetMutableDefault<UDataflowEditorEditSkeletonBonesTool>());
+		}
+	};
+
 	class FDataflowToolActionCommandBindings : public UE::Dataflow::FDataflowToolRegistry::IDataflowToolActionCommands
 	{
 	public:
@@ -84,6 +103,7 @@ namespace UE::Dataflow::Private
 		{
 			FDataflowEditorWeightMapPaintToolActionCommands::Register();
 			FDataflowEditorSkinWeightPaintToolActionCommands::Register();
+			FDataflowEditorEditSkeletonBonesToolActionCommands::Register();
 		}
 
 		virtual void UnbindActiveCommands(const TSharedPtr<FUICommandList>& UICommandList) const override
@@ -93,6 +113,9 @@ namespace UE::Dataflow::Private
 
 			checkf(FDataflowEditorSkinWeightPaintToolActionCommands::IsRegistered(), TEXT("Expected SkinWeightPaintTool actions to have been registered"));
 			FDataflowEditorSkinWeightPaintToolActionCommands::Get().UnbindActiveCommands(UICommandList);
+
+			checkf(FDataflowEditorEditSkeletonBonesToolActionCommands::IsRegistered(), TEXT("Expected SkeletonEditTool actions to have been registered"));
+			FDataflowEditorEditSkeletonBonesToolActionCommands::Get().UnbindActiveCommands(UICommandList);
 		}
 
 		virtual void BindCommandsForCurrentTool(const TSharedPtr<FUICommandList>& UICommandList, UInteractiveTool* Tool) const override
@@ -106,6 +129,11 @@ namespace UE::Dataflow::Private
 			{
 				checkf(FDataflowEditorSkinWeightPaintToolActionCommands::IsRegistered(), TEXT("Expected SkinWeightPaintTool actions to have been registered"));
 				FDataflowEditorSkinWeightPaintToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
+			}
+			if (ExactCast<UDataflowEditorEditSkeletonBonesTool>(Tool))
+			{
+				checkf(FDataflowEditorEditSkeletonBonesToolActionCommands::IsRegistered(), TEXT("Expected SkeletonEditTool actions to have been registered"));
+				FDataflowEditorEditSkeletonBonesToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
 			}
 		}
 	};
@@ -145,6 +173,10 @@ void FDataflowEditorModule::StartupModule()
 	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType(), 
 		NewObject<UDataflowEditorSkinWeightsPaintToolBuilder>(), Actions,
 		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.EditSkinWeights")), LOCTEXT("AddSkinWeightNodeButtonText", "Edit Skin Weights"));
+
+	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionEditSkeletonBonesNode::StaticType(), 
+		NewObject<UDataflowEditorEditSkeletonBonesToolBuilder>(), Actions,
+		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.EditSkeletonBones")), LOCTEXT("AddSkeletonEditNodeButtonText", "Edit Skeleton Bones"));
 		
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCorrectSkinWeightsNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetSkinningSelectionNode);
@@ -179,6 +211,7 @@ void FDataflowEditorModule::ShutdownModule()
 	UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionAddScalarVertexPropertyNode::StaticType());
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType());
+	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionEditSkeletonBonesNode::StaticType());
 
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);
