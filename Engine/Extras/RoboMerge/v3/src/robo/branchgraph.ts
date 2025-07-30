@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { setDefault } from '../common/helper';
+import { setDefault, setDifference, setIntersection, setUnion } from '../common/helper';
 import { BranchSpec } from '../common/perforce';
-import { Branch, BranchGraphInterface, EditableBranch } from './branch-interfaces';
+import { BlockAssetType, Branch, BranchGraphInterface, EditableBranch } from './branch-interfaces';
 import { BotConfig, BranchDefs, BranchGraphDefinition, EdgeOptions, EdgeProperties } from './branchdefs';
 import { NodeOptions, calculateStream } from './branchdefs';
 
@@ -238,7 +238,7 @@ if (botname === '__TEST__') {
 			forceFlowTo: [], // will compute
 			defaultFlow: options.defaultFlow || [],
 			macros: options.macros,
-			blockAssetTargets: new Set<string>(),
+			blockAssetTargets: new Map<string, BlockAssetType>(),
 			graphFilteredTargets: new Set<string>(),
 			enabled: !options.disabled,
 			allowDeadend: !options.disallowDeadend,
@@ -277,58 +277,81 @@ if (botname === '__TEST__') {
 			branch.stream = streamResult.stream
 		}
 
-		// make sure flowsTo and defaultFlow are all upper case
-		for (let i=0; i<branch.flowsTo.length; ++i) {
-			branch.flowsTo[i] = branch.flowsTo[i].toUpperCase()
+		const processBranchArray = function(arr: string[], propName: string) {
+			const uniqueValues = new Set<string>()
+			const duplicateValues: string[] = []
+			for (const i in arr) {
+				arr[i] = arr[i].toUpperCase()
+				if (uniqueValues.has(arr[i])) {
+					duplicateValues.push(arr[i])
+				} else {
+					uniqueValues.add(arr[i])
+				}
+			}
+			if (duplicateValues.length > 0) {
+				throw new Error(`Found duplicate entries [${duplicateValues.join(', ')}] in ${propName}`)
+			}
+			return uniqueValues
 		}
 
-		if (options.blockAssetFlow) {
-			for (const flow of options.blockAssetFlow) {
-				const flowUpper = flow.toUpperCase()
-				if (branch.flowsTo.indexOf(flowUpper) === -1) {
-					throw new Error(`Block asset flow '${flow}' not in flowsTo list`)
-				}
-				branch.blockAssetTargets.add(flowUpper)
+		const FlowsToBranches = processBranchArray(branch.flowsTo, 'flowsTo')
+
+		const checkMissingFlowsTo = function(branches: Set<string>, msgPrefix: string) {
+			const MissingFlowsTo = setDifference(branches, FlowsToBranches)
+			if (MissingFlowsTo.size == 1) {
+				throw new Error(`${msgPrefix} '${[...MissingFlowsTo][0]}' not in flowsTo list`)
+			} else if (MissingFlowsTo.size > 1) {
+				throw new Error(`${msgPrefix}s [${[...MissingFlowsTo].join(', ')}] not in flowsTo list`)
 			}
+		}
+
+		let BlockAssetFlowBranches: Set<string>|null = null
+		if (options.blockAssetFlow) {
+			BlockAssetFlowBranches = processBranchArray(options.blockAssetFlow, 'blockAssetFlow')
+			checkMissingFlowsTo(BlockAssetFlowBranches, "Block asset flow")
+			BlockAssetFlowBranches.forEach(v => branch.blockAssetTargets.set(v, 'all'))
+		}
+
+		if (options.blockAssetReconsider) {
+			const BlockAssetReconsiderBranches = processBranchArray(options.blockAssetReconsider, 'blockAssetReconsider')
+			checkMissingFlowsTo(BlockAssetReconsiderBranches, "Block asset reconsider")
+			if (BlockAssetFlowBranches) {
+				const DuplicateBlockAssets = setIntersection(BlockAssetReconsiderBranches, BlockAssetFlowBranches)
+				if (DuplicateBlockAssets.size == 1) {
+					throw new Error(`Block asset reconsider '${[...DuplicateBlockAssets][0]}' already in block asset flow list`)
+				} else if (DuplicateBlockAssets.size > 1) {
+					throw new Error(`Block asset reconsiders [${[...DuplicateBlockAssets].join(', ')}] already in block asset flow list`)
+				}
+			}
+			BlockAssetReconsiderBranches.forEach(v => branch.blockAssetTargets.set(v, 'reconsider'))
 		}
 
 		if (options.graphFilteredEdges) {
-			for (const filtered of options.graphFilteredEdges) {
-				const flowUpper = filtered.toUpperCase()
-				if (branch.flowsTo.indexOf(flowUpper) === -1) {
-					throw new Error(`Graph filtered edge '${filtered}' not in flowsTo list`)
-				}
-				branch.graphFilteredTargets.add(flowUpper)
-
-			}
+			branch.graphFilteredTargets = processBranchArray(options.graphFilteredEdges, 'graphFilteredEdges')
+			checkMissingFlowsTo(branch.graphFilteredTargets, "Graph filtered edge")
 		}
 
-		for (let i=0; i<branch.defaultFlow.length; ++i) {
-			branch.defaultFlow[i] = branch.defaultFlow[i].toUpperCase()
-		}
+		const DefaultFlowBranches = processBranchArray(branch.defaultFlow, 'defaultFlow')
 
 		// apply forced merge targets
-		const forceFlow = (options.forceAll ? options.flowsTo : options.forceFlowTo) || []
-		for (const target of forceFlow) {
-			const upperTarget = target.toUpperCase()
-
-			// make sure anything in force is in flowsTo
-			if (branch.flowsTo.indexOf(upperTarget) < 0) {
-				throw new Error(`Cannot force ${branch.name} to flow to ${upperTarget} because it is not in the flowsTo list`)
+		{
+			const forceFlow = (options.forceAll ? options.flowsTo : options.forceFlowTo) || []
+			const ForceFlowBranches = processBranchArray(forceFlow, 'forceFlowTo')
+			const MissingFlowsTo = setDifference(ForceFlowBranches, FlowsToBranches)
+			if (MissingFlowsTo.size == 1) {
+				throw new Error(`Cannot force ${branch.name} to flow to '${[...MissingFlowsTo][0]}' because it is not in the flowsTo list`)
+			} else if (MissingFlowsTo.size > 1) {
+				throw new Error(`Cannot force ${branch.name} to flow to [${[...MissingFlowsTo].join(', ')}] because they are not in the flowsTo list`)
 			}
-			branch.forceFlowTo.push(upperTarget)
-
-			// make sure anything in forceFlowTo also exists in defaultFlow
-			if (branch.defaultFlow.indexOf(upperTarget) < 0) {
-				branch.defaultFlow.push(upperTarget)
-			}
+			branch.forceFlowTo = [...ForceFlowBranches]
+			branch.defaultFlow = [...setUnion(ForceFlowBranches, DefaultFlowBranches)]
 		}
 
 		// add to branches
 		this.branches.push(branch)
 
 		// add to names
-		this.names.set(name.toUpperCase(), branch)
+		this.names.set(nameUpper, branch)
 
 // alias problem: we're storing flows by name provided, which may be an alias
 //	- works, because above just checks names (e.g. flowsTo and forceFlow)

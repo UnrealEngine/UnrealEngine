@@ -44,11 +44,12 @@ import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
 import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
 import { TestChain } from './tests/test-chain'
+import { TestEdgeBlockAssetsReconsider } from './tests/test-edge-block-assets-reconsider'
 import { TestEdgeGate } from './tests/test-edge-gate'
+import { TestEdgeReconsider } from './tests/test-edge-reconsider'
 import { TestFlags } from './tests/test-flags'
 import { TestGate } from './tests/test-gate'
 import { TestReconsider } from './tests/test-reconsider'
-import { TestEdgeReconsider } from './tests/test-edge-reconsider'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
 
@@ -228,7 +229,8 @@ async function go() {
 		new ExcludeDescriptions(p4), // 50
 
 		new ExcludeDescriptionsPerEdge(p4),
-		new SkipIfUnchanged(p4)
+		new SkipIfUnchanged(p4),
+		new TestEdgeBlockAssetsReconsider(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

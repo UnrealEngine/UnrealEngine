@@ -102,6 +102,7 @@ for both node and edge.
 |`forcePause`               |ne|            | |If flag set, pause - applies each restart| |
 |`additionalSlackChannelForBlockages` |e |  | |Single extra Slack channel               | |
 |`blockAssetFlow`           |n |`[]`        | |Reject any integrations containing assets to these targets   | |
+|`blockAssetReconsider`     |n |`[]`        | |Reject reconsider requests containing assets to these targets   | |
 |`graphFilteredEdges`       |n |`[]`        | |By default these edges will not be displayed on the graph  | |
 |`integrationMethod`        |e |normal      | |For skip if unchanged                    | |
 |`disallowSkip`             |e |            | |Remove skip option from UI               | |

@@ -1627,7 +1627,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			for (const action of info.targets) {
 				if (action.mergeMode === 'normal' && !action.flags.has('disregardassetblock')) {
 
-					for (const blockTargetName of this.branch.blockAssetTargets) {
+					for (const [blockTargetName, blockType] of this.branch.blockAssetTargets) {
 						if (this._getBranch(blockTargetName) === action.branch) {
 
 							const edge = this.getImmediateEdge(action.branch)
@@ -1635,7 +1635,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 								throw new Error('Missing edge! ' + action.branch.name)
 							}
 
-							if (info.userRequest || info.cl > edge.lastCl) {
+							if (info.userRequest || (blockType == 'all' && info.cl > edge.lastCl)) {
 								blockAssetEdges.push([edge, action])
 							}
 							break

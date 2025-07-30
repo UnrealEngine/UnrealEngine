@@ -106,6 +106,7 @@ export interface BranchGraphInterface {
 	getBranchNames(): string[]
 }
 
+export type BlockAssetType = 'all' | 'reconsider'
 export type EditableBranch = BranchBase & {
 	bot?: NodeBotInterface
 	parent: BranchGraphInterface
@@ -119,7 +120,7 @@ export type EditableBranch = BranchBase & {
 	forcedDownstream?: string[]
 	enabled: boolean
 	visibility: string[] | string
-	blockAssetTargets: Set<string>
+	blockAssetTargets: Map<string, BlockAssetType>
 	graphFilteredTargets: Set<string>
 	allowDeadend: boolean
 

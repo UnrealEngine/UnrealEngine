@@ -150,6 +150,7 @@ type RobomergeBranchOptions = {
 	forceAll: boolean
 	visibility: string[] | string
 	blockAssetFlow: string[]
+	blockAssetReconsider: string[]
 	disallowDeadend: boolean
 
 	streamDepot: string

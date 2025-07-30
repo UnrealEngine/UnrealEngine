@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { setDifference } from '../common/helper'
+import { setDifference, setIntersection } from '../common/helper'
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
 
@@ -116,6 +116,7 @@ const nodeOptionFieldsPrototype = {
 	forceAll: false,
 	visibility: '' as string[] | string,
 	blockAssetFlow: [''],
+	blockAssetReconsider: [''],
 	graphFilteredEdges: [''],
 	disallowDeadend: false,
 
@@ -539,10 +540,20 @@ export class BranchDefs {
 				validationErrors.push(`'${def.name}' force flows but does not flow to '${missingFlow}'`)
 			}
 
-			const blockAsset = validateBranchArray(def.blockAssetFlow, def.name, 'blockAssetFlow')
-			const missingBlockAsset = setDifference(blockAsset, flowsTo)
-			for (const missingFlow of missingBlockAsset) {
+			const blockAssetFlow = validateBranchArray(def.blockAssetFlow, def.name, 'blockAssetFlow')
+			const missingBlockAssetFlows = setDifference(blockAssetFlow, flowsTo)
+			for (const missingFlow of missingBlockAssetFlows) {
 				validationErrors.push(`'${def.name}' blocks assets but does not flow to '${missingFlow}'`)
+			}
+
+			const blockAssetReconsider = validateBranchArray(def.blockAssetReconsider, def.name, 'blockAssetReconsider')
+			const missingBlockAssetReconsiders = setDifference(blockAssetReconsider, flowsTo)
+			for (const missingFlow of missingBlockAssetReconsiders) {
+				validationErrors.push(`'${def.name}' blocks asset reconsiders but does not flow to '${missingFlow}'`)
+			}
+			const overlappingBlockAssets = setIntersection(blockAssetReconsider, blockAssetFlow)
+			for (const overlappingBlock of overlappingBlockAssets) {
+				validationErrors.push(`'${def.name}' blocks asset reconsiders to '${overlappingBlock}' but already blocks all asset flow`)
 			}
 
 			const filteredEdges = validateBranchArray(def.graphFilteredEdges, def.name, 'graphFilteredEdges')
