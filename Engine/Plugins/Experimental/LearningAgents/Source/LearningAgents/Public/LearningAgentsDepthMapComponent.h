@@ -44,7 +44,7 @@ class ULearningAgentsDepthMapComponent : public UActorComponent
 public:
 	UE_API ULearningAgentsDepthMapComponent();
 
-	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
+	UPROPERTY(Config, BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
 	bool bDrawDepthFrustum = false;
 
 	UPROPERTY(Config, BlueprintReadWrite, EditDefaultsOnly, Category = "LearningAgents")
