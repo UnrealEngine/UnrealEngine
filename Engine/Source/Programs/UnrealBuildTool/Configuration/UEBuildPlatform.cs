@@ -1421,24 +1421,6 @@ namespace UnrealBuildTool
 		{
 			if (Rules.Name == "BuildSettings") // Put list of platforms in BuildSettings since this array will vary depending on what platforms machine has installed
 			{
-				if (!Rules.FilesToGenerate.ContainsKey("RHIStaticShaderPlatformNames.gen.h"))
-				{
-					Rules.FilesToGenerate.TryAdd("RHIStaticShaderPlatformNames.gen.h", 
-						[
-							"#pragma once",
-							"#include \"HAL/Platform.h\"",
-							"struct FStaticNameMapEntry { const TCHAR* Name; const TCHAR* Platform; const int Enum; };",
-							"extern BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[];"
-						]);
-					Rules.FilesToGenerate.Add("RHIStaticShaderPlatformNames.gen.cpp", new List<string>([
-						"#include \"RHIStaticShaderPlatformNames.gen.h\"",
-						"BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[] = ",
-						"{",
-						"	{ nullptr, nullptr, 0 },",
-						"};"
-						]));
-				}
-
 				if (Target.bNeedsExtraShaderFormats || Target.Platform == Platform)
 				{
 					List<string> content2 = (List<string>)Rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"];

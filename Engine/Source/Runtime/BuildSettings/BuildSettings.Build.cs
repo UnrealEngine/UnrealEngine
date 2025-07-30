@@ -5,6 +5,7 @@ using UnrealBuildTool;
 using System;
 using System.Linq;
 using Microsoft.Extensions.Logging;
+using System.Collections.Generic;
 
 public class BuildSettings : ModuleRules
 {
@@ -63,6 +64,24 @@ public class BuildSettings : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			bDisableAutoRTFMInstrumentation = true;
+		}
+
+		if (!FilesToGenerate.ContainsKey("RHIStaticShaderPlatformNames.gen.h"))
+		{
+			FilesToGenerate.TryAdd("RHIStaticShaderPlatformNames.gen.h",
+				[
+					"#pragma once",
+							"#include \"HAL/Platform.h\"",
+							"struct FStaticNameMapEntry { const TCHAR* Name; const TCHAR* Platform; const int Enum; };",
+							"extern BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[];"
+				]);
+			FilesToGenerate.Add("RHIStaticShaderPlatformNames.gen.cpp", new List<string>([
+				"#include \"RHIStaticShaderPlatformNames.gen.h\"",
+						"BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[] = ",
+						"{",
+						"	{ nullptr, nullptr, 0 },",
+						"};"
+				]));
 		}
 	}
 
