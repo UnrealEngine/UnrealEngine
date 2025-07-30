@@ -9,13 +9,11 @@ namespace UE::Interchange
 {
 	struct FAnalyticsHelper
 	{
-	private:
-		//Analytics Attributes to share with the Translators. (to be sent when Import is finished)
-		TMap<FString, TArray<FAnalyticsEventAttribute>> AnalyticsAttributes;
-		FCriticalSection CriticalSection;
-
 	public:
 		INTERCHANGEENGINE_API void AppendThreadSafe(const FString& Identifier, const TArray<FAnalyticsEventAttribute>& ToAdd);
+
+		// Remove all the event attributes if the identifier matches.
+		INTERCHANGEENGINE_API void ClearAnalyticsEventData(const FString& Identifier);
 
 		//Make sure it is safe to call this directly.
 		INTERCHANGEENGINE_API void Add(const FString& Identifier, const FAnalyticsEventAttribute& Entry);
@@ -25,5 +23,10 @@ namespace UE::Interchange
 		INTERCHANGEENGINE_API void AddThreadSafe(const FString& Identifier, const FAnalyticsEventAttribute& Entry);
 
 		INTERCHANGEENGINE_API void SendAnalytics();
+
+	private:
+		//Analytics Attributes to share with the Translators. (to be sent when Import is finished)
+		TMap<FString, TArray<FAnalyticsEventAttribute>> AnalyticsAttributes;
+		FCriticalSection CriticalSection;
 	};
 };

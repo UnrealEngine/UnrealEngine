@@ -13,6 +13,12 @@ namespace UE::Interchange
 		Analytics.Append(ToAdd);
 	}
 
+	void FAnalyticsHelper::ClearAnalyticsEventData(const FString& Identifier)
+	{
+		FScopeLock ScopeLock(&CriticalSection);
+		AnalyticsAttributes.Remove(Identifier);
+	}
+
 	//Make sure it is safe to call this directly.
 	void FAnalyticsHelper::Add(const FString& Identifier, const FAnalyticsEventAttribute& Entry)
 	{
