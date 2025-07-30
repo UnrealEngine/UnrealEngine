@@ -646,7 +646,7 @@ void UAnimDetailsProxyBase::PropagonateValues()
 	}
 }
 
-FText UAnimDetailsProxyBase::GetDisplayNameText() const
+FText UAnimDetailsProxyBase::GetDisplayNameText(const EElementNameDisplayMode ElementNameDisplayMode) const
 {
 	if(!DisplayName.IsEmpty())
 	{
@@ -657,7 +657,7 @@ FText UAnimDetailsProxyBase::GetDisplayNameText() const
 	const FRigControlElement* ControlElement = WeakControlRig.IsValid() ? GetControlElement() : nullptr;
 	if (Hierarchy && ControlElement)
 	{
-		return Hierarchy->GetDisplayNameForUI(ControlElement);
+		return Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 	}
 	else if (const UObject* BoundObject = SequencerItem.GetBoundObject())
 	{

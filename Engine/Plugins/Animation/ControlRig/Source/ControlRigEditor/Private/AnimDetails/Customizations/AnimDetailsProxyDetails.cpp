@@ -53,7 +53,8 @@ namespace UE::ControlRigEditor
 		FText DisplayNameText;
 		if (AllProxies.Num() == 1 && AllProxies[0])
 		{
-			DisplayNameText = AllProxies[0]->GetDisplayNameText();
+			// Always use the long name for the category
+			DisplayNameText = AllProxies[0]->GetDisplayNameText(EElementNameDisplayMode::ForceLong);
 			AllProxies[0]->UpdatePropertyDisplayNames(DetailBuilder);
 		}
 		else

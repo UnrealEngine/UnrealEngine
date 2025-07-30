@@ -2,6 +2,7 @@
 
 #include "AnimDetailsProxyFloat.h"
 
+#include "AnimDetails/AnimDetailsSettings.h"
 #include "ControlRig.h"
 #include "DetailLayoutBuilder.h"
 #include "MovieSceneCommonHelpers.h"
@@ -15,10 +16,13 @@ FName UAnimDetailsProxyFloat::GetCategoryName() const
 
 void UAnimDetailsProxyFloat::UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder)
 {
+	// Use the short name as the property display name when displaying control rig elements
+	constexpr EElementNameDisplayMode NameDisplayMode = EElementNameDisplayMode::ForceShort;
+
 	TSharedPtr<IPropertyHandle> ValuePropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyFloat, Float), GetClass());
 	if (ValuePropertyHandle.IsValid())
 	{
-		ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText());
+		ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
 	}
 
 	if (bIsIndividual)
@@ -27,7 +31,7 @@ void UAnimDetailsProxyFloat::UpdatePropertyDisplayNames(IDetailLayoutBuilder& De
 		ValuePropertyHandle = DetailBuilder.GetProperty(FName(*PropertyPath), GetClass());
 		if (ValuePropertyHandle.IsValid())
 		{
-			ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText());
+			ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
 		}
 	}
 	else if (SequencerItem.IsValid())

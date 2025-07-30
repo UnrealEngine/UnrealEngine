@@ -60,7 +60,7 @@ public:
 	void PropagonateValues();
 
 	/** Returns the display name for this proxy as text */
-	FText GetDisplayNameText() const;
+	FText GetDisplayNameText(const EElementNameDisplayMode ElementNameDisplayMode = EElementNameDisplayMode::Auto) const;
 
 	/** Sets a key from current values in sequencer */
 	void SetKey(const IPropertyHandle& KeyedPropertyHandle);
@@ -153,4 +153,3 @@ private:
 	/** Current interaction scopes */
 	TMap<FRigControlElement*, TSharedRef<FControlRigInteractionScope>> InteractionScopes;
 };
-

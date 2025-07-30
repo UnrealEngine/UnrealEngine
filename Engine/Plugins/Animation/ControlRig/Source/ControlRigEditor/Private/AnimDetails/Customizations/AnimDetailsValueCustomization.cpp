@@ -110,7 +110,24 @@ namespace UE::ControlRigEditor
 			}
 
 			const FName PropertyName = ChildHandle->GetProperty()->GetFName();
-			const FText PropertyDisplayText = ChildHandle->GetPropertyDisplayName();
+			const FText PropertyDisplayText = [&ChildHandle, this]()
+				{
+					// Draw the proxy display name if the property has only one child.
+					// This aviods issues where multi-editing would show the non-customized property name when multi editing.
+					if (SortedChildHandles.Num() == 1)
+					{
+						TArray<UObject*> OuterObjects;
+						ChildHandle->GetOuterObjects(OuterObjects);
+
+						UAnimDetailsProxyBase* FirstProxy = OuterObjects.IsEmpty() ? nullptr : Cast<UAnimDetailsProxyBase>(OuterObjects[0]);
+						if (FirstProxy)
+						{
+							return FirstProxy->GetDisplayNameText();
+						}
+					}
+					
+					return ChildHandle->GetPropertyDisplayName();
+				}();
 
 			const TSharedRef<SWidget> ValueWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
 			
