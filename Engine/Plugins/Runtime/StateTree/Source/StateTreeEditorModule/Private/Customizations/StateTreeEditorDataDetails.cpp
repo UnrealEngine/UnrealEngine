@@ -10,6 +10,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeSchema.h"
 #include "Styling/StyleColors.h"
@@ -42,6 +43,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}
 	}
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
+	const UStateTreeEditorSchema* EditorSchema = EditorData ? EditorData->EditorSchema.Get() : nullptr;
 
 	// Common category
 	IDetailCategoryBuilder& CommonCategory = DetailBuilder.EditCategory(TEXT("Common"), LOCTEXT("EditorDataDetailsCommon", "Common"));
@@ -236,7 +238,15 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		/*SortOrder*/4);
 	UE::StateTreeEditor::EditorNodeUtils::MakeArrayItems(GlobalTasksCategory, GlobalTasksProperty);
 
-	// Refresh the UI when the Schema changes.	
+	// Extensions
+	if (EditorSchema && !EditorSchema->AllowExtensions())
+	{
+		TSharedPtr<IPropertyHandle> ExtensionsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Extensions));
+		check(ExtensionsProperty.IsValid());
+		DetailBuilder.EditCategory(ExtensionsProperty->GetDefaultCategoryName()).SetCategoryVisibility(false);
+	}
+
+	// Refresh the UI when the Schema changes.
 	TSharedPtr<IPropertyHandle> SchemaProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema));
 	check(SchemaProperty.IsValid());
 	SchemaProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyUtilities = WeakPropertyUtilities] ()

@@ -6,6 +6,7 @@
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorDataExtension.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeExtension.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEvaluatorBase.h"
@@ -2696,9 +2697,18 @@ bool FStateTreeCompiler::NotifyInternalPost()
 		FStateTreeCompilerLog& Log;
 	};
 
-	if (EditorData->Extensions.Num())
+	if (EditorData->EditorSchema || EditorData->Extensions.Num() > 0)
 	{
 		FPostInternalContextImpl Context = FPostInternalContextImpl(StateTree, EditorData, Log);
+
+		if (EditorData->EditorSchema)
+		{
+			if (!EditorData->EditorSchema->HandlePostInternalCompile(Context))
+			{
+				Log.Reportf(EMessageSeverity::Error, TEXT("The schema failed compilation. See log for more info."));
+				return false;
+			}
+		}
 
 		for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
 		{

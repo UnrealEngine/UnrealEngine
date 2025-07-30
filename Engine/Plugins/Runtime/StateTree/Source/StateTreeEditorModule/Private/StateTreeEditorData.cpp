@@ -209,7 +209,11 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 		const FName MemberName = MemberProperty->GetFName();
 		if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema)
 			|| MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, EditorSchema))
-		{			
+		{
+			if (EditorSchema && !EditorSchema->AllowExtensions())
+			{
+				Extensions.Reset();
+			}
 			UE::StateTree::Delegates::OnSchemaChanged.Broadcast(*StateTree);
 		}
 		else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag))
