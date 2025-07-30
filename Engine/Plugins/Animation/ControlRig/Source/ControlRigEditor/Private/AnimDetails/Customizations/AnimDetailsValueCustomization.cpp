@@ -122,7 +122,7 @@ namespace UE::ControlRigEditor
 						UAnimDetailsProxyBase* FirstProxy = OuterObjects.IsEmpty() ? nullptr : Cast<UAnimDetailsProxyBase>(OuterObjects[0]);
 						if (FirstProxy)
 						{
-							return FirstProxy->GetDisplayNameText();
+							return FirstProxy->GetDisplayNameText(EElementNameDisplayMode::ForceShort);
 						}
 					}
 					
