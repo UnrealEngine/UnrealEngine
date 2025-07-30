@@ -23,7 +23,7 @@ namespace UE::Net
 	{
 		class FNetRefHandleManager;
 		class FNetExportContext;
-		struct FPendingBatches;
+		struct FPendingBatchHolder;
 		typedef uint32 FInternalNetRefIndex;
 	}
 }
@@ -73,7 +73,7 @@ public:
 	bool IsNetRefHandleBroken(FNetRefHandle Handle, bool bMustBeRegistered) const;
 
 	// Returns true of the provided NetRefHandle or one of its outers is pending async loading.
-	bool IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatches& PendingBatches) const;
+	bool IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatchHolder& PendingBatchHolder) const;
 
 	// Returns true of the provided NetRefHandle was assigned via PreRegisterObjectReferenceHandle or AddPreregisteredReference.
 	bool IsNetRefHandlePreRegistered(FNetRefHandle NetRefHandle) const;

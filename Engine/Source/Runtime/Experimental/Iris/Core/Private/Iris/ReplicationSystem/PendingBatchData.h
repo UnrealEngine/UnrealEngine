@@ -7,6 +7,8 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 
+#include "Templates/UniquePtr.h"
+
 namespace UE::Net::Private
 {
 
@@ -66,13 +68,66 @@ struct FPendingBatchData
 	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Invalid;
 };
 
-struct FPendingBatches
-{
-	FPendingBatchData* Find(FNetRefHandle NetRefHandle) { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Owner == NetRefHandle; });}
-	const FPendingBatchData* Find(FNetRefHandle NetRefHandle) const { return PendingBatches.FindByPredicate([&NetRefHandle](const FPendingBatchData& Entry) { return Entry.Owner == NetRefHandle; });}
-	bool GetHasPendingBatches() const { return !PendingBatches.IsEmpty(); }
+typedef TUniquePtr<FPendingBatchData> FPendingBatchDataPtr;
 
-	TArray<FPendingBatchData> PendingBatches;
+struct FPendingBatchHolder
+{
+public:
+
+	bool Contains(FNetRefHandle NetRefHandle) const
+	{
+		return PendingBatches.Contains(NetRefHandle);
+	}
+
+	FPendingBatchData* Find(FNetRefHandle NetRefHandle)
+	{
+		FPendingBatchDataPtr* Ptr = PendingBatches.Find(NetRefHandle);
+		return Ptr ? Ptr->Get() : nullptr;
+	}
+
+	const FPendingBatchData* Find(FNetRefHandle NetRefHandle) const
+	{
+		const FPendingBatchDataPtr* Ptr = PendingBatches.Find(NetRefHandle);
+		return Ptr ? Ptr->Get() : nullptr;
+	}
+
+	FPendingBatchData* FindOrCreate(FNetRefHandle NetRefHandle)
+	{
+		FPendingBatchDataPtr* Ptr = PendingBatches.Find(NetRefHandle);
+		return Ptr ? Ptr->Get() : CreatePendingBatch(NetRefHandle);
+	}
+
+	void Remove(FNetRefHandle NetRefHandle)
+	{
+		PendingBatches.Remove(NetRefHandle);
+	}
+	
+	bool IsEmpty() const
+	{
+		return PendingBatches.IsEmpty();
+	}
+
+	int32 Num() const
+	{
+		return PendingBatches.Num();
+	}
+
+	auto CreateConstIterator() const
+	{
+		return PendingBatches.CreateConstIterator();
+	}
+
+	void Empty()
+	{
+		PendingBatches.Empty();
+	}
+
+private:
+
+	FPendingBatchData* CreatePendingBatch(FNetRefHandle Owner);
+
+	TMap<FNetRefHandle, FPendingBatchDataPtr> PendingBatches;
 };
 
-}
+} // namespace UE::Net::Private
+

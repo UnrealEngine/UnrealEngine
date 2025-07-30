@@ -221,9 +221,6 @@ private:
 	// If async loading is enabled this function will verify if we can resolve all PendingMustBeMappedReferences
 	FPendingBatchData* UpdateUnresolvedMustBeMappedReferences(FNetRefHandle OwnerHandle, TArray<FNetRefHandle>& MustBeMappedReferences, EIrisAsyncLoadingPriority InIrisAsyncLoadingPriority);
 
-	FPendingBatchData* CreatePendingBatch(FNetRefHandle Owner);
-	FPendingBatchData* FindOrCreatePendingBatch(FNetRefHandle Owner);
-
 	// Returns true if the object assigned to this handle has been instantiated locally
 	bool DoesParentExist(FNetRefHandle ObjectHandle) const;
 
@@ -282,7 +279,7 @@ private:
 	TMultiMap<FNetRefHandle, uint32> ResolvedDynamicHandleToDependents;
 
 	// We do not expect to have many objects in this state
-	FPendingBatches PendingBatches;
+	FPendingBatchHolder PendingBatchHolder;
 
 	// We do not expect many objects to be broken
 	TArray<FNetRefHandle> BrokenObjects;

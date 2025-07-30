@@ -736,13 +736,13 @@ bool FObjectReferenceCache::IsNetRefHandlePreRegistered(FNetRefHandle RefHandle)
 	return CacheObjectPtr ? CacheObjectPtr->bIsPreRegistered : false;
 }
 
-bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatches& PendingBatches) const
+bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatchHolder& PendingBatchHolder) const
 {
 	// Check Outer chain
 	while (NetRefHandle.IsValid())
 	{
 		// Need lambda to figure this one out
-		if (PendingBatches.Find(NetRefHandle))
+		if (PendingBatchHolder.Contains(NetRefHandle))
 		{
 			return true;
 		}
