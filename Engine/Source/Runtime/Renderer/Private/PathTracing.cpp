@@ -1479,6 +1479,8 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RandomSequenceSpaceFillingCurve)
 		SHADER_PARAMETER(int32, DebugMode)
 		SHADER_PARAMETER(int32, SamplesPerPixel)
+		SHADER_PARAMETER(int32, SampleIndex)
+		SHADER_PARAMETER(float, SampleBlendFactor)
 		SHADER_PARAMETER(int32, MaxBounces)
 		SHADER_PARAMETER(int32, EnableEmissive)
 		SHADER_PARAMETER(uint32, MarkovChainStateGridSize)
@@ -3539,68 +3541,89 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MarkovChainStateGrid), 0);
 		}
 
-		FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
-		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
-		PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
-		PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
-		PassParameters->UsePathGuiding = CVarPathTracingVisualizeIndirectGuiding.GetValueOnRenderThread();
-		PassParameters->MarkovChainStateGrid = GraphBuilder.CreateUAV(MarkovChainStateGrid);
-		PassParameters->MarkovChainStateGridSize = MarkovChainStateGridHashSize;
-		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
-		PassParameters->DebugMode = DebugMode;
-
-		PassParameters->SamplesPerPixel = CVarPathTracingVisualizeSamplesPerPixel.GetValueOnRenderThread();
-		PassParameters->MaxBounces = CVarPathTracingVisualizeMaxBounces.GetValueOnRenderThread();
-		PassParameters->EnableEmissive = CVarPathTracingVisualizeEnableEmissive.GetValueOnRenderThread();
-		SetLightParameters(
-			GraphBuilder,
-			Scene,
-			View,
-			true,
-			false,
-			&PassParameters->SkylightParameters,
-			&PassParameters->LightGridParameters,
-			&PassParameters->SceneVisibleLightCount,
-			&PassParameters->SceneLightCount,
-			&PassParameters->SceneLights
-		);				
-
-		PassParameters->RWSceneDiffuseColor = GraphBuilder.CreateUAV(DiffuseColorTexture);
-		PassParameters->RWSceneSpecularColor = GraphBuilder.CreateUAV(SpecularColorTexture);
-		PassParameters->RWSceneNormal = GraphBuilder.CreateUAV(NormalTexture);
-		PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
-		PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
-
-		PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
-		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
-
 		const bool bUsePrimaryRays = DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
-		const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-		FPathTracingDebugRG::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
-		PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
-		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
-		ClearUnusedGraphResources(RayGenShader, PassParameters);
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("Path Tracing Visualize"),
-		  	PassParameters,
-		  	ERDGPassFlags::Compute,
-			[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
-			{
-				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-				SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
-				
-				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), PassParameters->NaniteRayTracing->GetRHI(), RHICmdList);
+		const int SamplesPerPixel = bUsePrimaryRays ? FMath::Max(CVarPathTracingVisualizeSamplesPerPixel.GetValueOnRenderThread(), 1) : 1;
 
-				RHICmdList.RayTraceDispatch(
-					View.MaterialRayTracingData.PipelineState,
-					RayGenShader.GetRayTracingShader(),
-					View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
-					DispatchResX, DispatchResY
-				);
-			});
+		FPathTracingDebugRG::FParameters* FirstPassParameters = nullptr;
+		for (int SampleIndex = 0; SampleIndex < SamplesPerPixel; SampleIndex++)
+		{
+			// TODO: can we do better than making a new set of parameters per sample?
+			FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
+			if (FirstPassParameters == nullptr)
+			{
+				PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
+				PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
+				PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+				PassParameters->UsePathGuiding = CVarPathTracingVisualizeIndirectGuiding.GetValueOnRenderThread();
+				PassParameters->MarkovChainStateGrid = GraphBuilder.CreateUAV(MarkovChainStateGrid);
+				PassParameters->MarkovChainStateGridSize = MarkovChainStateGridHashSize;
+				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+				PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
+				PassParameters->DebugMode = DebugMode;
+
+				PassParameters->SamplesPerPixel = SamplesPerPixel;
+				PassParameters->MaxBounces = CVarPathTracingVisualizeMaxBounces.GetValueOnRenderThread();
+				PassParameters->EnableEmissive = CVarPathTracingVisualizeEnableEmissive.GetValueOnRenderThread();
+				{
+					SetLightParameters(
+						GraphBuilder,
+						Scene,
+						View,
+						true,
+						false,
+						&PassParameters->SkylightParameters,
+						&PassParameters->LightGridParameters,
+						&PassParameters->SceneVisibleLightCount,
+						&PassParameters->SceneLightCount,
+						&PassParameters->SceneLights
+					);
+				}
+
+				PassParameters->RWSceneDiffuseColor = GraphBuilder.CreateUAV(DiffuseColorTexture);
+				PassParameters->RWSceneSpecularColor = GraphBuilder.CreateUAV(SpecularColorTexture);
+				PassParameters->RWSceneNormal = GraphBuilder.CreateUAV(NormalTexture);
+				PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
+				PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
+
+				PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
+				PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+				PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+
+				FirstPassParameters = PassParameters;
+			}
+			else
+			{
+				// Already made one set of parameters, re-use it
+				*PassParameters = *FirstPassParameters;
+			}
+			PassParameters->SampleIndex = SampleIndex;
+			PassParameters->SampleBlendFactor = 1.0f / (SampleIndex + 1);
+			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
+			FPathTracingDebugRG::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
+			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
+			TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
+			ClearUnusedGraphResources(RayGenShader, PassParameters);
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("Path Tracing Visualize [%d/%d]", SampleIndex + 1, SamplesPerPixel),
+				PassParameters,
+				ERDGPassFlags::Compute,
+				[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
+				{
+					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
+					SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
+				
+					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), PassParameters->NaniteRayTracing->GetRHI(), RHICmdList);
+
+					RHICmdList.RayTraceDispatch(
+						View.MaterialRayTracingData.PipelineState,
+						RayGenShader.GetRayTracingShader(),
+						View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
+						DispatchResX, DispatchResY
+					);
+				}
+			);
+		}
 
 		{
 			FPathTracingCopyDepthPS::FParameters* DisplayParameters = GraphBuilder.AllocParameters<FPathTracingCopyDepthPS::FParameters>();

@@ -50,6 +50,8 @@ uint UsePathGuiding;
 
 int DebugMode;
 int SamplesPerPixel;
+int SampleIndex;
+float SampleBlendFactor;
 int MaxBounces;
 int EnableEmissive;
 
@@ -300,20 +302,8 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
 			const float LinearZ = dot(TranslatedWorldPos, ViewZ);
 			Result.Z = ConvertToDeviceZ(LinearZ);
-			Result.Radiance.a = 0; // opaque alpha (we aren't handling translucency right now)
-			// G-Buffer like data for denoisers
-			Result.WorldNormal = PackedPayload.UnpackWorldNormal();
-#if PATHTRACING_SUBSTRATE_PAYLOAD
-			float4 RoughnessData = PackedPayload.UnpackRoughnessAniso();
-			Result.Roughness = lerp(RoughnessData.x, RoughnessData.y, RoughnessData.z); // mix both lobes to get an average value
-			float3 DiffuseColor = PackedPayload.UnpackDiffuseColor();
-			float3 SpecularColor = PackedPayload.UnpackSpecularColor();
-#else
-			Result.Roughness = PackedPayload.UnpackRoughness();
-			Result.DiffuseColor = PackedPayload.UnpackBaseColor() * (1 - PackedPayload.UnpackMetallic());
-			Result.SpecularColor = lerp(0.08 * PackedPayload.UnpackSpecular(), PackedPayload.UnpackBaseColor(), PackedPayload.UnpackMetallic());
-#endif
 			Result.LinearDepth = LinearZ;
+			Result.Radiance.a = 0; // opaque alpha (we aren't handling translucency right now)
 		}
 
 		// Add radiance (emissive surfaces)
@@ -326,6 +316,34 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 		// Compute direct lighting
 		FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, Ray);
 		AdjustPayloadAfterUnpack(Payload, true);
+		FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, Ray.Direction);
+		if (any(SSS.Weight > 0))
+		{
+			// If the material has a valid SSS lobe, just merge it into diffuse for now
+			Payload.DiffuseColor += SSS.Color;
+		}
+		float DenoiserContrib = DenoiserAOVWeight(PathRoughness);
+		if (DenoiserContrib > 0)
+		{
+			float3 DenoiserThroughput = PathThroughput * DenoiserContrib;
+
+			// G-Buffer like data for denoisers
+#if PATHTRACING_SUBSTRATE_PAYLOAD
+			float4 RoughnessData = PackedPayload.UnpackRoughnessAniso();
+			float Roughness = lerp(RoughnessData.x, RoughnessData.y, RoughnessData.z); // mix both lobes to get an average value
+			DenoiserThroughput *= Payload.WeightV * Payload.BSDFOpacity * lerp(1.0, Payload.TransmittanceN, Payload.CoverageAboveAlongN);
+#else
+			float Roughness = Payload.Roughness;
+#endif
+			float NormThroughput = Luminance(DenoiserThroughput);
+			float3 DiffuseColor = Payload.DiffuseColor;
+			float3 SpecularColor = Payload.SpecularColor;
+
+			Result.DiffuseColor += DenoiserThroughput * Payload.DiffuseColor;
+			Result.SpecularColor += DenoiserThroughput * Payload.SpecularColor * DenoiserRoughnessWeight(Roughness, PathRoughness);
+			Result.Roughness += NormThroughput * Roughness;
+			Result.WorldNormal += NormThroughput* PackedPayload.UnpackWorldNormal();
+		}
 
 		// Generate main random number for direct+indirect sampling
 		float4 RandSample = RandSequence.Get4D();
@@ -801,32 +819,21 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	const FRayDesc CameraRay = CreatePrimaryRay(ViewportUV);
 
 #if PATH_TRACER_PRIMARY_RAYS
-	FPathTracingResult Result = (FPathTracingResult) 0;
-	
-	// TODO: launch separate kernels and accumulate instead?
-	LOOP
-	for (int SampleIndex = 0; SampleIndex < SamplesPerPixel; SampleIndex++)
+	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex, SampleIndex);
+	if (SampleIndex > 0)
 	{
-		FPathTracingResult SampleResult = PathTracingDebugCore(CameraRay, LaunchIndex, SampleIndex);
-
-		Result.Radiance += SampleResult.Radiance;
-		Result.Z = max(SampleResult.Z, Result.Z); // inverted Z so larger numbers are closer
-
+		// Blend with previous value
+		Result.Radiance = lerp(RWSceneColor[DispatchIdx], Result.Radiance, SampleBlendFactor);
+		Result.Z = max(RWSceneDepth[DispatchIdx], Result.Z); // Device Z is inverted so larger numbers are closer
+	
 		// G-Buffer like data for denoisers
-		Result.LinearDepth += SampleResult.LinearDepth;
-		Result.DiffuseColor += SampleResult.DiffuseColor;
-		Result.SpecularColor += SampleResult.SpecularColor;
-		Result.WorldNormal += SampleResult.WorldNormal;
-		Result.Roughness += SampleResult.Roughness;
+		// NOTE: averaging here is not strictly necessary, but will be useful for stochastic situations
+		Result.LinearDepth   = lerp(RWSceneLinearDepth[DispatchIdx]			, Result.LinearDepth	, SampleBlendFactor); // TODO: would it be better to use min? only makes a difference in stochastic cases
+		Result.DiffuseColor  = lerp(RWSceneDiffuseColor[DispatchIdx].xyz	, Result.DiffuseColor	, SampleBlendFactor);
+		Result.SpecularColor = lerp(RWSceneSpecularColor[DispatchIdx].xyz	, Result.SpecularColor	, SampleBlendFactor);
+		Result.WorldNormal   = lerp(RWSceneNormal[DispatchIdx].xyz			, Result.WorldNormal	, SampleBlendFactor); // TODO: should we normalize? only makes a difference in stochastic cases
+		Result.Roughness     = lerp(RWSceneRoughness[DispatchIdx]			, Result.Roughness		, SampleBlendFactor);
 	}
-	const float NormalizationFactor = 1.0 / SamplesPerPixel;
-	Result.Radiance *= NormalizationFactor;
-	Result.LinearDepth *= NormalizationFactor;
-	Result.DiffuseColor *= NormalizationFactor;
-	Result.SpecularColor *= NormalizationFactor;
-	Result.WorldNormal = normalize(Result.WorldNormal); // averaged normal better?
-	Result.Roughness *= NormalizationFactor;
-
 #else
 	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 #endif
