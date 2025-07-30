@@ -95,6 +95,19 @@ NETWORK_TEST_CLASS(IrisStateTest, "TestFramework.CQTest.Experimental.Network")
 			.UntilClients([this](DerivedState& State) { SharedNumber++;  return ++State.IndependentNumber > 4; })
 			.Then([this]() { ASSERT_THAT(AreEqual(15, SharedNumber)); });
 	}
+
+	TEST_METHOD(Network_WithClients_ClientConnectionsAreFilledIn)
+	{
+		Network
+			.ThenServer([this](DerivedState& State) {
+				ASSERT_THAT(AreEqual(State.ClientCount, 3));
+				ASSERT_THAT(AreEqual(State.ClientConnections.Num(), 3));
+				for (int32 ClientIndex = 0; ClientIndex < State.ClientConnections.Num(); ++ ClientIndex)
+				{
+					ASSERT_THAT(IsNotNull(State.ClientConnections[ClientIndex]));
+				}
+			});
+	}
 };
 
 NETWORK_TEST_CLASS(IrisReplicationTest, "TestFramework.CQTest.Experimental.Network")
@@ -294,6 +307,10 @@ NETWORK_TEST_CLASS(IrisLateJoinTest, "TestFramework.CQTest.Experimental.Network"
 		.ThenServer([this](DerivedState& ServerState) {
 			ASSERT_THAT(AreEqual(ServerState.ClientCount, 2));
 			ASSERT_THAT(AreEqual(ServerState.ClientConnections.Num(), 2));
+			for (int32 ClientIndex = 0; ClientIndex < ServerState.ClientConnections.Num(); ++ClientIndex)
+			{
+				ASSERT_THAT(IsNotNull(ServerState.ClientConnections[ClientIndex]));
+			}
 		});
 	}
 

@@ -224,10 +224,10 @@ void FBasePIENetworkComponent::SetPacketSettings() const
 	}
 }
 
-void FBasePIENetworkComponent::ConnectClientsToServer() 
+void FBasePIENetworkComponent::ConnectClientsToServer()
 {
 	auto& ServerConnections = ServerState->World->GetNetDriver()->ClientConnections;
-	for(int32 ClientIndex = ServerState->ClientConnections.Num(); ClientIndex < ServerState->ClientCount; ClientIndex++)
+	for(int32 ClientIndex = 0; ClientIndex < ServerState->ClientCount; ClientIndex++)
 	{
 		const int32 ClientLocalPort = ClientStates[ClientIndex]->World->GetNetDriver()->GetLocalAddr()->GetPort();
 		TObjectPtr<UNetConnection>* ServerConnection = ServerConnections.FindByPredicate([ClientLocalPort](UNetConnection* ClientConnection) {
