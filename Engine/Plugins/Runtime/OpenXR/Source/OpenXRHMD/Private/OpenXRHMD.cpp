@@ -2259,7 +2259,7 @@ bool FOpenXRHMD::OnStereoTeardown()
 	}
 	else
 	{
-		XR_ENSURE(Result);
+		XR_ENSURE_WITH_CALLINFO(Result, "xrRequestExitSession");
 	}
 
 	FCoreDelegates::VRHeadsetRecenter.RemoveAll(this);
@@ -3492,9 +3492,9 @@ bool FOpenXRHMD::ReadNextEvent(XrEventDataBuffer* buffer)
 	// It is sufficient to clear just the XrEventDataBuffer header to XR_TYPE_EVENT_DATA_BUFFER
 	XrEventDataBaseHeader* baseHeader = reinterpret_cast<XrEventDataBaseHeader*>(buffer);
 	*baseHeader = { XR_TYPE_EVENT_DATA_BUFFER };
-	const XrResult xr = xrPollEvent(Instance, buffer);
-	XR_ENSURE(xr);
-	if (xr == XR_SUCCESS)
+	XrResult Result;
+	XR_ENSURE(Result = xrPollEvent(Instance, buffer));
+	if (Result == XR_SUCCESS)
 	{
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 		{

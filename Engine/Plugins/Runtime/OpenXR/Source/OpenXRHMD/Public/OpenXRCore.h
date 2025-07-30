@@ -37,13 +37,36 @@ constexpr const TCHAR* OpenXRReferenceSpaceTypeToString(XrReferenceSpaceType e)
 	}
 }
 
+// In order to get the parameters that are in x (whatever they are) I need to implicitly capture everything.  This is quite dangerous in a lambda that is going to 
+// be passed off somewhere, but this lambda is being immediately used inline.
+// I find this a bit obtuse to read, so what this does:
+// Define a macro with one parameter, intended to be an openxr api call and parameters, eg: "xrStringToPath(Instance, PathString, &Path)".
+// Define a lamba with no parameters, implicit capture by reference, returning a bool.
+// In the body of the lambda ensureMsgf with the condition of the ensure calling the function and assigning its return to XRES_Result then use the comma operator and test the result.  This means that the function is in the
+// condition of the ensure, which appears in the log before the message. Because of the implicit capture the paramters of x are available.  Then we build the message of the ensure including both x and the XRES_Result. Then return the result of the ensure.
+// Call this lambda immediately, thats the last two parentheses.
+// Sample usage: if (XR_ENSURE(xrStringToPath(Instance, PathString, &Path))) {...}
+// Sample usage2: XrResult ResultForLater; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
 #if DO_CHECK
-#define XR_ENSURE(x) [] (XrResult Result) \
+#define XR_ENSURE(xrCall) \
+	[&] () -> bool \
 	{ \
-		return ensureMsgf(XR_SUCCEEDED(Result), TEXT("OpenXR call failed with result %s"), OpenXRResultToString(Result)); \
-	} (x)
+		XrResult XRES_Result; \
+		return ensureMsgf((XRES_Result = xrCall, XR_SUCCEEDED(XRES_Result)), TEXT("XR call %hs failed with result: %s"), #xrCall, OpenXRResultToString(XRES_Result)); \
+	} ()
 #else
-#define XR_ENSURE(x) XR_SUCCEEDED(x)
+#define XR_ENSURE(xrCall) XR_SUCCEEDED(xrCall)
+#endif
+
+// To handle cases where we have an XrResult as a variable, and want an ensure for a function we called earlier.  Must manually provide call info text.
+// Sample usage: bool Success = XR_ENSURE_RESULT(Result, "xrRequestExitSession");
+#if DO_CHECK
+#define XR_ENSURE_WITH_CALLINFO(xrCall, xrCallInfoText) [] (XrResult Result) \
+	{ \
+		return ensureMsgf(XR_SUCCEEDED(Result), TEXT("XR call %hs failed with result %s"), #xrCallInfoText, OpenXRResultToString(Result)); \
+	} (xrCall)
+#else
+#define XR_ENSURE_WITH_CALLINFO(xrCall, xrCallInfoText) XR_SUCCEEDED(xrCall)
 #endif
 
 inline FQuat ToFQuat(XrQuaternionf Quat)
@@ -198,6 +221,8 @@ public:
 	 * @return FName representing the path
 	 */
 	FName ToName() const;
+
+	XrPath ToXRPath() const { return Path; }
 
 	operator bool() const { return Path != XR_NULL_PATH; }
 	operator XrPath() const { return Path; }

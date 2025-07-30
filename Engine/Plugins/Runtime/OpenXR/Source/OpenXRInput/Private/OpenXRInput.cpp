@@ -81,10 +81,10 @@ FOpenXRInputPlugin::~FOpenXRInputPlugin()
 
 void FOpenXRInputPlugin::StartupModule()
 {
-	IOpenXRInputPlugin::StartupModule();
-
 	// Note: XRSystem may be null, for example in the editor.  But we still need the input device to enumerate sources.
 	InputDevice = MakeShared<FOpenXRInput>(GEngine->XRSystem.Get());
+
+	IOpenXRInputPlugin::StartupModule();
 }
 
 FOpenXRInputPlugin::FOpenXRAction::FOpenXRAction(XrActionSet InActionSet,
@@ -385,12 +385,25 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 
 	// Generate a map of all supported interaction profiles to store suggested bindings
 	TMap<FString, FInteractionProfile> Profiles;
-	Profiles.Add("SimpleController", FInteractionProfile(FOpenXRPath("/interaction_profiles/khr/simple_controller"), true));
-	Profiles.Add("Vive", FInteractionProfile(FOpenXRPath("/interaction_profiles/htc/vive_controller"), true));
-	Profiles.Add("MixedReality", FInteractionProfile(FOpenXRPath("/interaction_profiles/microsoft/motion_controller"), true));
-	Profiles.Add("OculusGo", FInteractionProfile(FOpenXRPath("/interaction_profiles/oculus/go_controller"), false));
-	Profiles.Add("OculusTouch", FInteractionProfile(FOpenXRPath("/interaction_profiles/oculus/touch_controller"), true));
-	Profiles.Add("ValveIndex", FInteractionProfile(FOpenXRPath("/interaction_profiles/valve/index_controller"), true));
+	{
+		auto AddProfile = [&Profiles](const char* const Profile, const char* const PathChars, bool HasHaptics)
+			{
+				FOpenXRPath Path = FOpenXRPath(PathChars);
+				if (XR_NULL_PATH == Path.ToXRPath())
+				{
+					UE_LOG(LogHMD, Warning, TEXT("BuildActions tried to AddProfile: '%s' Path: '%s', but it looks like the path creation failed. Profile not added. Look above for path related error messages."), ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
+					return;
+				}
+				Profiles.Add(Profile, FInteractionProfile(Path, true));
+			};
+		//AddProfile("MalformedPathTest", "MALFORMEDPATH *!,/", false); // malformed path, should fail with XR_ERROR_PATH_FORMAT_INVALID = -21
+		AddProfile("SimpleController", "/interaction_profiles/khr/simple_controller", true);
+		AddProfile("Vive", "/interaction_profiles/htc/vive_controller", true);
+		AddProfile("MixedReality", "/interaction_profiles/microsoft/motion_controller", true);
+		AddProfile("OculusGo", "/interaction_profiles/oculus/go_controller", false);
+		AddProfile("OculusTouch", "/interaction_profiles/oculus/touch_controller", true);
+		AddProfile("ValveIndex", "/interaction_profiles/valve/index_controller", true);
+	}
 
 	// Query extension plugins for input key overrides
 	for (IOpenXRExtensionPlugin* Plugin : OpenXRHMD->GetExtensionPlugins())

@@ -20,8 +20,7 @@ FOpenXRPath::FOpenXRPath(const char* PathString)
 	XrInstance Instance = IOpenXRHMDModule::Get().GetInstance();
 	if (ensure(Instance != XR_NULL_HANDLE))
 	{
-		XrResult Result = xrStringToPath(Instance, PathString, &Path);
-		check(XR_SUCCEEDED(Result));
+		XR_ENSURE(xrStringToPath(Instance, PathString, &Path));
 	}
 }
 
