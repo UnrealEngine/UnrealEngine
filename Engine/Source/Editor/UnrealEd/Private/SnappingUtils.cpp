@@ -22,6 +22,15 @@
 #include "ViewportSnappingModule.h"
 #include "ActorGroupingUtils.h"
 
+namespace SnappingUtilsLocals
+{
+	static bool bAlwaysSnapPercentageBasedScaleToGrid = true;
+	static FAutoConsoleVariableRef CVarAlwaysSnapPercentageBasedScaleToGrid(
+		TEXT("Editor.AlwaysSnapPercentageBasedScale"),
+		bAlwaysSnapPercentageBasedScaleToGrid,
+		TEXT("When true (default), grid snapping is always used when scaling an object with Percentage based scaling, regardless of snap state."));
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FEditorViewportSnapping
 
@@ -494,6 +503,23 @@ bool FSnappingUtils::SnapLocationToNearestVertex(FVector& Location, const FVecto
 void FSnappingUtils::SnapScale(FVector& Point, const FVector& GridBase)
 {
 	IViewportSnappingModule::GetSnapManager()->SnapScale(Point, GridBase);
+}
+
+void FSnappingUtils::AdjustPercentageBasedScale(FVector& InOutScale)
+{
+	// If we are scaling, we need to change the scaling factor a bit to properly align to grid
+	if (!InOutScale.IsNearlyZero() && GEditor->UsePercentageBasedScaling())
+	{
+		// In both cases, the scale is assumed to be in the 0-100 range and is adjusted to 0-1
+		if (SnappingUtilsLocals::bAlwaysSnapPercentageBasedScaleToGrid)
+		{
+			InOutScale *= ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
+		}
+		else
+		{
+			InOutScale /= 100.0f;
+		}
+	}
 }
 
 void FSnappingUtils::SnapPointToGrid(FVector& Point, const FVector& GridBase)

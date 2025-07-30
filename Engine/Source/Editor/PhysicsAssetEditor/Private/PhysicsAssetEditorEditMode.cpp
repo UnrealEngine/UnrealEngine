@@ -26,6 +26,7 @@
 #include "Engine/Font.h"
 
 #include "SceneView.h"
+#include "SnappingUtils.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorEditMode"
 
@@ -1212,7 +1213,7 @@ void FPhysicsAssetEditorEditMode::ModifyPrimitiveSize(int32 BodyIndex, EAggColli
 		FVector ModifiedSize = DeltaSize;
 		if (GEditor->UsePercentageBasedScaling())
 		{
-			ModifiedSize = DeltaSize * ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
+			FSnappingUtils::AdjustPercentageBasedScale(ModifiedSize);
 		}
 
 		AggGeom->ConvexElems[PrimIndex].ScaleElem(ModifiedSize, MinPrimSize);

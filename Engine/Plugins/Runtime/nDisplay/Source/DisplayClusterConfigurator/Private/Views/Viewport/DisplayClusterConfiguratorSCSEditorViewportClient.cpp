@@ -35,6 +35,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "SKismetInspector.h"
+#include "SnappingUtils.h"
 
 FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorSCSEditorViewportClient(
 	TWeakPtr<FBlueprintEditor>& InBlueprintEditorPtr, FPreviewScene* InPreviewScene,
@@ -541,10 +542,7 @@ bool FDisplayClusterConfiguratorSCSEditorViewportClient::InputWidgetDelta(FViewp
 				// (mirrored from Level Editor VPC) - we don't scale components when we only have a very small scale change
 				if (!Scale.IsNearlyZero())
 				{
-					if (GEditor->UsePercentageBasedScaling())
-					{
-						ModifiedScale = Scale * ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
-					}
+					FSnappingUtils::AdjustPercentageBasedScale(ModifiedScale);
 				}
 				else
 				{

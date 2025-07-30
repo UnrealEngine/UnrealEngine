@@ -63,6 +63,7 @@
 #include "AssetEditorModeManager.h"
 #include "StaticMeshEditorViewportClient.h"
 #include "AdvancedPreviewScene.h"
+#include "SnappingUtils.h"
 
 #define LOCTEXT_NAMESPACE "StaticMeshEditor"
 
@@ -1446,10 +1447,7 @@ void FStaticMeshEditor::ScaleSelectedPrims(const FVector& InScale)
 	FKAggregateGeom* AggGeom = &StaticMesh->GetBodySetup()->AggGeom;
 
 	FVector ModifiedScale = InScale;
-	if (GEditor->UsePercentageBasedScaling())
-	{
-		ModifiedScale = InScale * ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
-	}
+	FSnappingUtils::AdjustPercentageBasedScale(ModifiedScale);
 
 	//Multiply in estimated size of the mesh so scaling of sphere, box and sphyl is similar speed to other scaling
 	float SimplePrimitiveScaleSpeedFactor = static_cast<float>( StaticMesh->GetBounds().SphereRadius );

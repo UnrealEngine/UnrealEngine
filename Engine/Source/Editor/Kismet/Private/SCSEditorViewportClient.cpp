@@ -60,6 +60,7 @@
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ShowFlags.h"
+#include "SnappingUtils.h"
 #include "StaticMeshResources.h"
 #include "SubobjectData.h"
 #include "SubobjectDataSubsystem.h"
@@ -521,10 +522,7 @@ bool FSCSEditorViewportClient::InputWidgetDelta( FViewport* InViewport, EAxisLis
 				// (mirrored from Level Editor VPC) - we don't scale components when we only have a very small scale change
 				if (!Scale.IsNearlyZero())
 				{
-					if (GEditor->UsePercentageBasedScaling())
-					{
-						ModifiedScale = Scale * ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
-					}
+					FSnappingUtils::AdjustPercentageBasedScale(ModifiedScale);
 				}
 				else
 				{

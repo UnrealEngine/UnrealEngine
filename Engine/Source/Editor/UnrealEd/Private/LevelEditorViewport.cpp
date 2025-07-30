@@ -4528,12 +4528,7 @@ void FLevelEditorViewportClient::ApplyDeltaToSelectedElements(const FTransform& 
 
 	{
 		FVector AdjustedScale = ModifiedDeltaTransform.GetScale3D();
-
-		// If we are scaling, we need to change the scaling factor a bit to properly align to grid
-		if (GEditor->UsePercentageBasedScaling() && !AdjustedScale.IsNearlyZero())
-		{
-			AdjustedScale *= ((GEditor->GetScaleGridSize() / 100.0f) / GEditor->GetGridSize());
-		}
+		FSnappingUtils::AdjustPercentageBasedScale(AdjustedScale);
 
 		ModifiedDeltaTransform.SetScale3D(AdjustedScale);
 	}

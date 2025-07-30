@@ -97,6 +97,14 @@ public:
 	static UNREALED_API void SnapScale( FVector& Point, const FVector& GridBase );
 
 	/**
+	 * Adjusts the given scale value for percentage based scaling, if enabled
+	 * The input should be 0-100, and the output will be adjusted to be 0-1
+	 *
+	 * @param InOutScale	The scale value to adjust
+	 */
+	static UNREALED_API void AdjustPercentageBasedScale( FVector& InOutScale );
+
+	/**
 	 * Snaps a point value to the positional grid
 	 *
 	 * @param Point	The point to snap.  This value will be modified to account for snapping
