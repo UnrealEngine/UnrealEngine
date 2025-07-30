@@ -1,0 +1,222 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Framework/Ticker/AvaTickerComponent.h"
+#include "Misc/EnumerateRange.h"
+
+namespace UE::Avalanche::Private
+{
+	/** For each vector component returns 1 if positive, -1 if negative and 0 if 0. */
+	FVector GetSignVector(const FVector& InVector)
+	{
+		// Not using FVector::GetSignVector as it only returns +1 or -1
+		return FVector(FMath::Sign(InVector.X), FMath::Sign(InVector.Y), FMath::Sign(InVector.Z));
+	}
+}
+
+FAvaTickerElement::FAvaTickerElement(AActor* InActor)
+	: Actor(InActor)
+{
+}
+
+bool FAvaTickerElement::operator==(const FAvaTickerElement& InOther) const
+{
+	return Actor == InOther.Actor;
+}
+
+void FAvaTickerElement::SetVisibility(bool bInVisible)
+{
+	Actor->SetActorHiddenInGame(!bInVisible);
+#if WITH_EDITOR
+	Actor->SetIsTemporarilyHiddenInEditor(!bInVisible);
+#endif
+}
+
+FVector FAvaTickerElement::GetElementLocation() const
+{
+	return Actor->GetActorLocation();
+}
+
+void FAvaTickerElement::SetLocation(const FVector& InLocation)
+{
+	Actor->SetActorLocation(InLocation, /*bSweep*/false, /*OutSweepHitResult*/nullptr, ETeleportType::ResetPhysics);
+}
+
+void FAvaTickerElement::Displace(const FVector& InDisplacement)
+{
+	Actor->AddActorWorldOffset(InDisplacement);
+}
+
+void FAvaTickerElement::Destroy()
+{
+	Actor->Destroy();
+}
+
+void FAvaTickerElement::GetBounds(FVector& OutOrigin, FVector& OutExtents) const
+{
+	constexpr bool bOnlyCollidingComponents = false;
+	constexpr bool bIncludeFromChildActors = true;
+	Actor->GetActorBounds(bOnlyCollidingComponents, OutOrigin, OutExtents, bIncludeFromChildActors);
+}
+
+UAvaTickerComponent::UAvaTickerComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+}
+
+void UAvaTickerComponent::QueueActor(AActor* InActor)
+{
+	if (!InActor)
+	{
+		return;
+	}
+
+	FAvaTickerElement Element(InActor);
+	Element.SetVisibility(/*bVisible*/false);
+	QueuedElements.AddUnique(MoveTemp(Element));
+}
+
+void UAvaTickerComponent::SetStartLocation(const FVector& InStartLocation)
+{
+	StartLocation = InStartLocation;
+}
+
+void UAvaTickerComponent::SetDestroyDistance(double InDestroyDistance)
+{
+	DestroyDistance = InDestroyDistance;
+}
+
+void UAvaTickerComponent::SetVelocity(const FVector& InVelocity)
+{
+	Velocity = InVelocity;
+}
+
+void UAvaTickerComponent::SetPadding(double InPadding)
+{
+	Padding = InPadding;
+}
+
+void UAvaTickerComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InThisTickFunction)
+{
+	Super::TickComponent(InDeltaTime, InTickType, InThisTickFunction);
+	TryDequeueElement();
+	UpdateActiveElements(InDeltaTime);
+}
+
+FVector UAvaTickerComponent::GetWorldStartLocation() const
+{
+	return GetComponentTransform().TransformPosition(StartLocation);
+}
+
+FVector UAvaTickerComponent::GetWorldDisplacement() const
+{
+	return GetComponentTransform().TransformVector(Velocity.GetSafeNormal() * DestroyDistance);
+}
+
+FVector UAvaTickerComponent::GetWorldVelocity() const
+{
+	// Todo: Consider giving an option whether to scale the velocity or not?
+	return GetComponentTransform().TransformVectorNoScale(Velocity);
+}
+
+void UAvaTickerComponent::TryDequeueElement()
+{
+	using namespace UE::Avalanche;
+
+	if (QueuedElements.IsEmpty())
+	{
+		return;
+	}
+
+	const FAvaTickerElement& Element = QueuedElements[0];
+
+	FVector ElementOrigin;
+	FVector ElementExtents;
+	Element.GetBounds(ElementOrigin, ElementExtents);
+
+	const FVector WorldStartLocation = GetWorldStartLocation();
+	const FVector NormalizedVelocity = GetWorldVelocity().GetSafeNormal();
+
+	// Switch the sign extents so that it can be projected onto the velocity direction
+	const FVector SignedExtents = ElementExtents * Private::GetSignVector(NormalizedVelocity);
+	const FVector StartExtentsToOrigin = -1.0 * (ElementOrigin + NormalizedVelocity * SignedExtents.ProjectOnTo(NormalizedVelocity).Length());
+	const FVector OriginToLocation = Element.GetElementLocation() - ElementOrigin;
+
+	// Check if the last active element is in the way
+	if (!ActiveElements.IsEmpty())
+	{
+		FVector TargetOrigin;
+		FVector TargetExtents;
+		ActiveElements.Last().GetBounds(TargetOrigin, TargetExtents);
+
+		// Check if the queued element bounds is clear from any overlap with the last active element's bounds
+		if (FBox::BuildAABB(WorldStartLocation + StartExtentsToOrigin, ElementExtents).Overlap(FBox::BuildAABB(TargetOrigin, TargetExtents)).IsValid)
+		{
+			return;
+		}
+	}
+
+	FVector ElementStartLocation = WorldStartLocation + StartExtentsToOrigin + OriginToLocation;
+
+	// Add padding in the opposite direction of world velocity
+	ElementStartLocation += -1.0 * NormalizedVelocity * Padding;
+
+	FAvaTickerElement DequeuedElement = MoveTemp(QueuedElements[0]);
+	QueuedElements.RemoveAt(0);
+
+	DequeuedElement.SetLocation(ElementStartLocation);
+	DequeuedElement.SetVisibility(/*bVisible*/true);
+
+	ActiveElements.Add(MoveTemp(DequeuedElement));
+}
+
+void UAvaTickerComponent::UpdateActiveElements(float InDeltaTime)
+{
+	using namespace UE::Avalanche;
+
+	if (ActiveElements.IsEmpty())
+	{
+		return;
+	}
+
+	const FVector WorldVelocity = GetWorldVelocity();
+	const FVector Displacement = WorldVelocity * InDeltaTime;
+
+	for (FAvaTickerElement& ActiveElement : ActiveElements)
+	{
+		ActiveElement.Displace(Displacement);
+	}
+
+	const FVector WorldStartLocation = GetWorldStartLocation();
+	const FVector NormalizedVelocity = WorldVelocity.GetSafeNormal();
+	const double DistanceSquared = GetWorldDisplacement().SquaredLength();
+
+	int32 IndexRangeToRemove = INDEX_NONE;
+
+	// Find the last active element that is more than the given distance away from 
+	for (TEnumerateRef<FAvaTickerElement> ActiveElement : EnumerateRange(ActiveElements))
+	{
+		FVector ElementOrigin;
+		FVector ElementExtents;
+		ActiveElement->GetBounds(ElementOrigin, ElementExtents);
+
+		// Switch the sign extents so that it can be projected onto the velocity direction
+		const FVector SignedExtents = ElementExtents * Private::GetSignVector(NormalizedVelocity);
+		const FVector EndExtents = ElementOrigin + (-1.0 * NormalizedVelocity * SignedExtents.ProjectOnTo(NormalizedVelocity).Length());
+		if (FVector::DistSquared(WorldStartLocation, EndExtents) >= DistanceSquared)
+		{
+			IndexRangeToRemove = ActiveElement.GetIndex();
+		}
+		else
+		{
+			// The elements coming after will all still be within range
+			break;
+		}
+	}
+
+	while (IndexRangeToRemove-- >= 0)
+	{
+		ActiveElements[0].Destroy();
+		ActiveElements.RemoveAt(0);
+	}
+}
