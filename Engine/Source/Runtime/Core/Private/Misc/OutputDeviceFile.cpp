@@ -164,6 +164,7 @@ FAsyncWriter::FAsyncWriter(FArchive& InAr, FAsyncWriter::EThreadNameOption NameO
 	, BufferEndPos(0)
 	, LastArchiveFlushTime(0.0)
 {
+	constexpr int32 InitialBufferSize = 128 * 1024;
 	Buffer.AddUninitialized(InitialBufferSize);
 
 	float CommandLineInterval = 0.0;
@@ -190,7 +191,8 @@ FAsyncWriter::FAsyncWriter(FArchive& InAr, FAsyncWriter::EThreadNameOption NameO
 				WriterName = FString::Printf(TEXT("FAsyncWriter_%llu"), ++AsyncWriterCount);
 			}
 
-			FPlatformAtomics::InterlockedExchangePtr((void**)&Thread, FForkProcessHelper::CreateForkableThread(this, *WriterName, 0, TPri_BelowNormal));
+			int32 StackSize = 32 * 1024;
+			FPlatformAtomics::InterlockedExchangePtr((void**)&Thread, FForkProcessHelper::CreateForkableThread(this, *WriterName, StackSize, TPri_BelowNormal));
 		}
 	}
 }
@@ -340,8 +342,9 @@ FOutputDeviceFile::FOutputDeviceFile( const TCHAR* InFilename, bool bInDisableBa
 , OnFileOpenedFn(MoveTemp(FileOpenedCallback))
 , AppendIfExists(bInAppendIfExists)
 , Dead(false)
-, CategoryInclusionInternal(nullptr)
+, bCreatingWriter(false)
 , bDisableBackup(bInDisableBackup)
+, CategoryInclusionInternal(nullptr)
 {
 	if( InFilename )
 	{
@@ -462,6 +465,13 @@ bool FOutputDeviceFile::CreateWriter(uint32 MaxAttempts)
 	{
 		return true;
 	}
+
+	// Ignore re-entrant calls to CreateWriter because that will create and leak a writer.
+	if (bCreatingWriter)
+	{
+		return true;
+	}
+	TGuardValue<bool> SerializingScope(bCreatingWriter, true);
 
 	// Make log filename.
 	if (!Filename[0])

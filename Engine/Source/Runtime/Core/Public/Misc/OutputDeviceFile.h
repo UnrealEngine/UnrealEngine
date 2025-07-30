@@ -29,11 +29,6 @@ class FRunnableThread;
 */
 class FAsyncWriter : public FRunnable, public FSingleThreadRunnable, public FArchive
 {
-	enum EConstants
-	{
-		InitialBufferSize = 128 * 1024
-	};
-
 	/** Thread to run the worker FRunnable on. Serializes the ring buffer to disk. */
 	volatile FRunnableThread* Thread;
 	/** Stops this thread */
@@ -186,14 +181,15 @@ private:
 	TCHAR Filename[1024];
 	bool AppendIfExists;
 	bool Dead;
+	bool bCreatingWriter;
+
+	/** If true, existing files will not be backed up */
+	bool bDisableBackup;
 
 	/** Internal data for category inclusion. Must be declared inside CPP file as it uses a TSet<FName> */
 	struct FCategoryInclusionInternal;
 
 	TUniquePtr<FCategoryInclusionInternal> CategoryInclusionInternal;
-
-	/** If true, existing files will not be backed up */
-	bool		bDisableBackup;
 
 	CORE_API void WriteRaw(const TCHAR* C);
 
