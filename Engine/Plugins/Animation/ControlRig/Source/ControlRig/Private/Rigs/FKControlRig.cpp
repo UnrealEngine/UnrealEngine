@@ -123,7 +123,7 @@ bool UFKControlRig::Execute_Internal(const FName& InEventName)
 		{
 			Hierarchy->StorePoseForTrace(TEXT("UFKControlRig::BeginExecuteUnits"));
 		}
-		Hierarchy->bRecordTransformsAtRuntime = false;
+		Hierarchy->bRecordInstructionsAtRuntime = false;
 	}
 #endif	
 
@@ -298,7 +298,7 @@ void UFKControlRig::Initialize(bool bInitRigUnits /*= true*/)
 #if WITH_EDITOR
 	if(URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		Hierarchy->bRecordTransformsAtRuntime = false;
+		Hierarchy->bRecordInstructionsAtRuntime = false;
 	}
 #endif // WITH_EDITOR
 

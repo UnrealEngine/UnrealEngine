@@ -2,58 +2,76 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/Map.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "RigDependencyRecords.h"
 
 #define UE_API CONTROLRIG_API
 
-class URigHierarchy;
+class UControlRig;
 class URigVM;
 
 /**
- * IDependenciesProvider provides an interface for constructing and passing elements dependencies to functions that need to perform dependency tests.
+ * IRigDependenciesProvider provides an interface for constructing and passing elements dependencies to functions that need to perform dependency tests.
  * This is currently mainly used to ensure that certain rig elements are not dependent on each other (parent switching, constraints ordering, etc.) 
  */
 
-struct IDependenciesProvider
+struct IRigDependenciesProvider
 {
-	virtual ~IDependenciesProvider() = default;
-	virtual const TMap<int32, TArray<int32>>& GetDependencies() const = 0;
+	virtual ~IRigDependenciesProvider() = default;
+	virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const = 0;
 };
 
 /**
- * FNoDependenciesProvider is the default dependency provider (no dependency at all) 
+ * FEmptyRigDependenciesProvider is the default dependency provider (no dependency at all) 
  */
 
-struct FNoDependenciesProvider : public IDependenciesProvider
+struct FEmptyRigDependenciesProvider : public IRigDependenciesProvider
 {
-	virtual ~FNoDependenciesProvider() override = default;
-	UE_API virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
+	virtual ~FEmptyRigDependenciesProvider() override = default;
+	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
 };
 
 /**
- * FRigVMDependenciesProvider builds a dependency map based on the provided RigVM's instructions
+ * FRigDependenciesProviderForVM builds a dependency map based on the provided RigVM's instructions
  */
 
-struct FRigVMDependenciesProvider : public IDependenciesProvider
+struct FRigDependenciesProviderForVM : public IRigDependenciesProvider
 {
-	FRigVMDependenciesProvider() = default;
-	UE_API FRigVMDependenciesProvider(const URigHierarchy* InHierarchy, URigVM* InVM, FName InEventName = NAME_None);
-	virtual ~FRigVMDependenciesProvider() override = default;
+	FRigDependenciesProviderForVM() = default;
+	UE_API FRigDependenciesProviderForVM(UControlRig* InControlRig, FName InEventName = NAME_None);
+	virtual ~FRigDependenciesProviderForVM() override = default;
 	
-	UE_API virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
-	
-private:
-		
-	TWeakObjectPtr<const URigHierarchy> WeakHierarchy = nullptr;
-	TWeakObjectPtr<URigVM> WeakRigVM = nullptr;
+	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
+
+	UE_API UControlRig* GetControlRig() const;
+
+protected:
+
+	TWeakObjectPtr<UControlRig> WeakControlRig = nullptr;
 	FName EventName = NAME_None;
 	
-	mutable TMap<int32, TArray<int32>> CachedDependencies;
+	mutable TRigHierarchyDependencyMap CachedDependencies;
 	mutable uint32 TopologyHash = 0;
+};
+
+/**
+ * FRigDependenciesProviderForControlRig builds a dependency map based on the provided rig.
+ * This works both for graph based control rigs or modular control rigs.
+ */
+
+struct FRigDependenciesProviderForControlRig : public FRigDependenciesProviderForVM
+{
+	FRigDependenciesProviderForControlRig() = default;
+	UE_API FRigDependenciesProviderForControlRig(UControlRig* InControlRig, FName InEventName = NAME_None);
+	virtual ~FRigDependenciesProviderForControlRig() override = default;
+	
+	UE_API virtual const TRigHierarchyDependencyMap& GetRigHierarchyDependencies() const override;
+
+protected:
+
+	TMap<FName, TSharedPtr<FRigDependenciesProviderForVM>> ModuleDependencyProviders;
 };
 
 #undef UE_API

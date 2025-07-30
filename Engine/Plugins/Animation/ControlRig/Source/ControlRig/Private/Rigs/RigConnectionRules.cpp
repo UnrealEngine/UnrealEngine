@@ -341,9 +341,9 @@ FRigElementResolveResult FRigChildOfPrimaryConnectionRule::Resolve(const FRigBas
 		}
 	}
 
-	static const FNoDependenciesProvider NoDependencyProvider;
+	static const FEmptyRigDependenciesProvider EmptyRigDependenciesProvider;
 	if(!InRuleInput.GetHierarchy()->IsParentedTo(
-		const_cast<FRigBaseElement*>(InTarget), const_cast<FRigTransformElement*>(PrimaryTarget), NoDependencyProvider))
+		const_cast<FRigBaseElement*>(InTarget), const_cast<FRigTransformElement*>(PrimaryTarget), EmptyRigDependenciesProvider))
 	{
 		Result.SetInvalidTarget(FText::FromString(FString::Printf(IsNotAChildOfFormat, *InTarget->GetKey().ToString())));
 	}

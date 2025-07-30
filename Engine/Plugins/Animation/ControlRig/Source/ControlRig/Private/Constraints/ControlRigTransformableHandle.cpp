@@ -408,7 +408,7 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 			if (InControlRig && InRigHierarchy)
 			{
 #if WITH_EDITOR
-				const FRigVMDependenciesProvider SameModuleDependencyProvider(InRigHierarchy, InControlRig->GetVM());
+				const FRigDependenciesProviderForControlRig SameModuleDependencyProvider(InControlRig);
 				return InRigHierarchy->IsParentedTo(ControlElement, PossibleParent, SameModuleDependencyProvider);
 #else
 				return InRigHierarchy->IsParentedTo(ControlElement, PossibleParent);

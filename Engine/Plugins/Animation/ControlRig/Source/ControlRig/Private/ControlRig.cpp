@@ -114,7 +114,7 @@ void UControlRig::ResetRecordedTransforms(const FName& InEventName)
 {
 	if(const URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		if(Hierarchy->bRecordTransformsAtRuntime)
+		if(Hierarchy->bRecordInstructionsAtRuntime)
 		{
 			bool bResetRecordedTransforms = SupportsEvent(InEventName);
 			if(InEventName == FRigUnit_PostBeginExecution::EventName ||
@@ -125,8 +125,9 @@ void UControlRig::ResetRecordedTransforms(const FName& InEventName)
 			
 			if(bResetRecordedTransforms)
 			{
-				Hierarchy->ReadTransformsAtRuntime.Reset();
-				Hierarchy->WrittenTransformsAtRuntime.Reset();
+				FControlRigExecuteContext& PublicData = GetRigVMExtendedExecuteContext().GetPublicData<FControlRigExecuteContext>();
+				PublicData.ReadRecords.Reset();
+				PublicData.WrittenRecords.Reset();
 			}
 		}
 	}
@@ -585,7 +586,7 @@ void UControlRig::Evaluate_AnyThread()
 				if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
 				{
 #if WITH_EDITOR
-					FRigVMDependenciesProvider DependencyProvider(Hierarchy, GetVM());
+					FRigDependenciesProviderForControlRig DependencyProvider(this);
 					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren, DependencyProvider, nullptr);
 #else
 					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
@@ -1111,21 +1112,21 @@ bool UControlRig::Execute(const FName& InEventName)
 		Hierarchy->UpdateReferences(&PublicContext);
 
 #if WITH_EDITOR
-		bool bRecordTransformsAtRuntime = true;
+		bool bRecordInstructionsAtRuntime = true;
 		if(const UObject* Outer = GetOuter())
 		{
 			if(Outer->IsA<UControlRigComponent>())
 			{
-				bRecordTransformsAtRuntime = false;
+				bRecordInstructionsAtRuntime = false;
 			}
 		}
 		
 		if (IsNativeRig())
 		{
-			bRecordTransformsAtRuntime = false;
+			bRecordInstructionsAtRuntime = false;
 		}
 		
-		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordTransformsAtRuntime, bRecordTransformsAtRuntime);
+		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordInstructionsAtRuntime, bRecordInstructionsAtRuntime);
 		ResetRecordedTransforms(InEventName);
 #endif
 	}
@@ -2402,7 +2403,7 @@ void UControlRig::SwitchToParent(const FRigElementKey& InElementKey, const FRigE
 	else
 	{
 #if WITH_EDITOR
-		FRigVMDependenciesProvider DependenciesProvider(DynamicHierarchy, GetVM());
+		FRigDependenciesProviderForControlRig DependenciesProvider(this);
 		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren, DependenciesProvider, nullptr);
 #else
 		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren);

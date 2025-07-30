@@ -229,17 +229,26 @@ FString FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(URigHierarchy* I
 	{
 		if(UControlRig* CR = InHierarchy->GetTypedOuter<UControlRig>())
 		{
-			URigVM* VM = CR->GetVM();
+			const FRigDependenciesProviderForControlRig DependenciesProvider(CR, InEventName);
+			TRigHierarchyDependencyMap Dependencies = DependenciesProvider.GetRigHierarchyDependencies();
 
-			URigHierarchy::TElementDependencyMap Dependencies = InHierarchy->GetDependenciesForVM(VM, InEventName);
-
-			for(const URigHierarchy::TElementDependencyMapPair& Dependency : Dependencies)
+			for(const TRigHierarchyDependencyMapPair& Dependency : Dependencies)
 			{
-				const int32 TargetElementIndex = Dependency.Key;
-				
-				for(const int32 SourceElementIndex : Dependency.Value)
+				if (!Dependency.Key.IsElement())
 				{
-					FName EdgeName = *FString::Printf(TEXT("Dependency_%d_%d"), SourceElementIndex, TargetElementIndex);
+					continue;
+				}
+				
+				const int32 TargetElementIndex = Dependency.Key.Index;
+				
+				for(const FRigHierarchyRecord SourceElementRecord : Dependency.Value)
+				{
+					if (!SourceElementRecord.IsElement())
+					{
+						continue;
+					}
+					
+					FName EdgeName = *FString::Printf(TEXT("Dependency_%d_%d"), SourceElementRecord.Index, TargetElementIndex);
 					if(Graph.FindEdge(EdgeName) != INDEX_NONE)
 					{
 						continue;
@@ -248,7 +257,7 @@ FString FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(URigHierarchy* I
 					const TOptional<FLinearColor> EdgeColor = FLinearColor::Gray;
 					TOptional<EVisualGraphStyle> Style = EVisualGraphStyle::Dashed;
 
-					const FName SourceNodeName = Local::GetNodeNameForElementIndex(SourceElementIndex);
+					const FName SourceNodeName = Local::GetNodeNameForElementIndex(SourceElementRecord.Index);
 					const FName TargetNodeName = Local::GetNodeNameForElementIndex(TargetElementIndex);
 					const int32 SourceNodeIndex = Graph.FindNode(SourceNodeName);
 					const int32 TargetNodeIndex = Graph.FindNode(TargetNodeName);

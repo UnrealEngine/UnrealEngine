@@ -932,7 +932,7 @@ void SControlRigEditModeTools::HandleActiveSpaceChanged(URigHierarchy* InHierarc
 			if (ControlRig.IsValid() && ControlRig->GetHierarchy() == InHierarchy)
 			{
 				FString FailureReason;
-				FRigVMDependenciesProvider DependencyProvider(InHierarchy, ControlRig->GetVM());
+				FRigDependenciesProviderForControlRig DependencyProvider(ControlRig.Get());
 				if(!InHierarchy->CanSwitchToParent(InControlKey, InSpaceKey, DependencyProvider, &FailureReason))
 				{
 					// notification

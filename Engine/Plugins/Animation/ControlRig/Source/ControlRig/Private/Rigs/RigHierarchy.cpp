@@ -138,7 +138,7 @@ URigHierarchy::URigHierarchy()
 , bAllowNameSpaceWhenSanitizingName(false)
 , ExecuteContext(nullptr)
 #if WITH_EDITOR
-, bRecordTransformsAtRuntime(true)
+, bRecordInstructionsAtRuntime(true)
 #endif
 , ElementKeyRedirector(nullptr)
 , ElementBeingDestroyed(nullptr)
@@ -3839,7 +3839,7 @@ bool URigHierarchy::SetParentWeightArray(FRigBaseElement* InChild,  const TArray
 	return false;
 }
 
-bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
+bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	InParent = PreprocessParentElementKeyForSpaceSwitching(InChild, InParent);
 
@@ -3906,14 +3906,14 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 	return true;
 }
 
-bool URigHierarchy::SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
+bool URigHierarchy::SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	InParent = PreprocessParentElementKeyForSpaceSwitching(InChild, InParent);
 	return SwitchToParent(Find(InChild), Find(InParent), bInitial, bAffectChildren, InDependencyProvider, OutFailureReason);
 }
 
 bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bInitial,
-	bool bAffectChildren, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
+	bool bAffectChildren, const IRigDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	FRigHierarchyEnableControllerBracket EnableController(this, true);
 
@@ -3931,19 +3931,22 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 	}
 
 	// rely on the VM's dependency map if there's currently an available context.
-	const IDependenciesProvider* DependencyProviderPtr = &InDependencyProvider;
+	const IRigDependenciesProvider* DependencyProviderPtr = &InDependencyProvider;
 
 #if WITH_EDITOR
 	// Keep this in function scope, since we might be taking a pointer to it.
-	FRigVMDependenciesProvider DependencyProviderFromVM;
+	FRigDependenciesProviderForControlRig DependencyProviderFromVM;
 	{
 		UE::TScopeLock Lock(ExecuteContextLock);
-		if(ExecuteContext != nullptr && DependencyProviderPtr->GetDependencies().IsEmpty())
+		if(ExecuteContext != nullptr && DependencyProviderPtr->GetRigHierarchyDependencies().IsEmpty())
 		{
 			if(ExecuteContext->VM)
 			{
-				DependencyProviderFromVM = FRigVMDependenciesProvider(this, ExecuteContext->VM);
-				DependencyProviderPtr = &DependencyProviderFromVM;
+				if(UControlRig* Rig = Cast<UControlRig>(GetOuter()))
+				{
+					DependencyProviderFromVM = FRigDependenciesProviderForControlRig(Rig);
+					DependencyProviderPtr = &DependencyProviderFromVM;
+				}
 			}
 		}
 	}
@@ -4955,22 +4958,25 @@ FTransform URigHierarchy::GetTransform(FRigTransformElement* InTransformElement,
 
 #if WITH_EDITOR
 	{
-		if(bRecordTransformsAtRuntime)
+		if(bRecordInstructionsAtRuntime)
 		{
 			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext != nullptr)
 			{
-				ReadTransformsAtRuntime.Emplace(
-					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
+				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
+				PublicData.ReadRecords.Emplace(
+					PublicData.GetInstructionIndex(),
 					ExecuteContext->GetSlice().GetIndex(),
 					InTransformElement->GetIndex(),
-					InTransformType
+					InTransformType,
+					VMName
 				);
 			}			
 		}
 	}
 	
-	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordTransformsAtRuntime, false);
+	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordInstructionsAtRuntime, false);
 	
 #endif
 	
@@ -5115,18 +5121,20 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 
 	// lock execute context scope
 	{
-		if(bRecordTransformsAtRuntime)
+		if(bRecordInstructionsAtRuntime)
 		{
 			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
-				const FRigVMExecuteContext& PublicData = ExecuteContext->GetPublicData<>();
+				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 				const FRigVMSlice& Slice = ExecuteContext->GetSlice();
-				WrittenTransformsAtRuntime.Emplace(
+				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
+				PublicData.WrittenRecords.Emplace(
 					PublicData.GetInstructionIndex(),
 					Slice.GetIndex(),
 					InTransformElement->GetIndex(),
-					InTransformType
+					InTransformType,
+					VMName
 				);
 
 				// if we are setting a control / null parent after a child here - let's let the user know
@@ -5139,9 +5147,9 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 						{
 							for (FRigBaseElement* Child : GetChildren(InTransformElement))
 							{
-								const bool bChildFound = WrittenTransformsAtRuntime.ContainsByPredicate([Child](const TInstructionSliceElement& Entry) -> bool
+								const bool bChildFound = PublicData.WrittenRecords.ContainsByPredicate([Child](const FInstructionRecord& Record) -> bool
 								{
-									return Entry.Get<2>() == Child->GetIndex();
+									return Record.ElementIndex == Child->GetIndex();
 								});
 
 								if(bChildFound)
@@ -5169,7 +5177,7 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 		}
 	}
 	
-	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordTransformsAtRuntime, false);
+	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordInstructionsAtRuntime, false);
 	
 #endif
 
@@ -5298,22 +5306,26 @@ FTransform URigHierarchy::GetControlOffsetTransform(FRigControlElement* InContro
 
 	// lock execute context scope
 	{
-		if(bRecordTransformsAtRuntime) 
+		if(bRecordInstructionsAtRuntime) 
 		{
 			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
-				ReadTransformsAtRuntime.Emplace(
-					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
+				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
+
+				PublicData.ReadRecords.Emplace(
+					PublicData.GetInstructionIndex(),
 					ExecuteContext->GetSlice().GetIndex(),
 					InControlElement->GetIndex(),
-					InTransformType
+					InTransformType,
+					VMName
 				);
 			}
 		}
 	}
 	
-	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordTransformsAtRuntime, false);
+	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordInstructionsAtRuntime, false);
 	
 #endif
 
@@ -5391,22 +5403,25 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 
 	// lock execute context scope
 	{
-		if(bRecordTransformsAtRuntime)
+		if(bRecordInstructionsAtRuntime)
 		{
 			UE::TScopeLock Lock(ExecuteContextLock);
 			if (ExecuteContext)
 			{
-				WrittenTransformsAtRuntime.Emplace(
-					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+				const FControlRigExecuteContext& PublicData = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
+				const FName VMName = PublicData.GetRigModuleInstance() ? PublicData.GetRigModuleInstance()->Name : NAME_None;
+				PublicData.WrittenRecords.Emplace(
+					PublicData.GetInstructionIndex(),
 					ExecuteContext->GetSlice().GetIndex(),
 					InControlElement->GetIndex(),
-					InTransformType
+					InTransformType,
+					VMName
 				);
 			}
 		}
 	}
 	
-	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordTransformsAtRuntime, false);
+	TGuardValue<bool> RecordTransformsPerInstructionGuard(bRecordInstructionsAtRuntime, false);
 	
 #endif
 
@@ -6282,17 +6297,17 @@ FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKe
 	return FRigHierarchyKey();
 }
 
-bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IDependenciesProvider& InDependencyProvider) const
+bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider) const
 {
 	ElementDependencyVisited.Reset();
-	if(!InDependencyProvider.GetDependencies().IsEmpty())
+	if(!InDependencyProvider.GetRigHierarchyDependencies().IsEmpty())
 	{
 		ElementDependencyVisited.SetNumZeroed(Elements.Num());
 	}
 	return IsDependentOn(InChild, InParent, InDependencyProvider, true);
 }
 
-bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology) const
+bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IRigDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology) const
 {
 	if((InDependent == nullptr) || (InDependency == nullptr))
 	{
@@ -6376,14 +6391,19 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	}
 
 	// check the optional dependency map
-	const TElementDependencyMap& DependencyMap = InDependencyProvider.GetDependencies();
-	if(const TArray<int32>* DependentIndicesPtr = DependencyMap.Find(InDependent->GetIndex()))
+	const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
+	if(const TArray<FRigHierarchyRecord>* DependentRecordsPtr = DependencyMap.Find(InDependent->GetIndex()))
 	{
-		const TArray<int32>& DependentIndices = *DependentIndicesPtr;
-		for(const int32 DependentIndex : DependentIndices)
+		const TArray<FRigHierarchyRecord>& DependentRecords = *DependentRecordsPtr;
+		for(const FRigHierarchyRecord& DependentRecord : DependentRecords)
 		{
-			ensure(Elements.IsValidIndex(DependentIndex));
-			if(IsDependentOn(Elements[DependentIndex], InDependency, InDependencyProvider, false))
+			if (!DependentRecord.IsElement())
+			{
+				continue;
+			}
+			
+			ensure(Elements.IsValidIndex(DependentRecord.Index));
+			if(IsDependentOn(Elements[DependentRecord.Index], InDependency, InDependencyProvider, false))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(bIsOnActualTopology)
@@ -8238,173 +8258,6 @@ FName URigHierarchy::GetUniqueName(const FName& InName, TFunction<bool(const FNa
 	}
 	return Name;
 }
-
-#if WITH_EDITOR
-
-URigHierarchy::TElementDependencyMap URigHierarchy::GetDependenciesForVM(const URigVM* InVM, FName InEventName) const
-{
-	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
-	check(InVM);
-
-	if(InEventName.IsNone())
-	{
-		InEventName = FRigUnit_BeginExecution().GetEventName();
-	}
-
-	URigHierarchy::TElementDependencyMap Dependencies;
-	const FRigVMInstructionArray Instructions = InVM->GetByteCode().GetInstructions();
-
-	// if the VM doesn't implement the given event
-	if(!InVM->ContainsEntry(InEventName))
-	{
-		return Dependencies;
-	}
-
-	// only represent instruction for a given event
-	const int32 EntryIndex = InVM->GetByteCode().FindEntryIndex(InEventName);
-	const int32 EntryInstructionIndex = InVM->GetByteCode().GetEntry(EntryIndex).InstructionIndex;
-
-	TMap<FRigVMOperand, TArray<int32>> OperandToInstructions;
-
-	for(int32 InstructionIndex = EntryInstructionIndex; InstructionIndex < Instructions.Num(); InstructionIndex++)
-	{
-		// early exit since following instructions belong to another event
-		if(Instructions[InstructionIndex].OpCode == ERigVMOpCode::Exit)
-		{
-			break;
-		}
-
-		const FRigVMOperandArray InputOperands = InVM->GetByteCode().GetInputOperands(InstructionIndex);
-		for(const FRigVMOperand InputOperand : InputOperands)
-		{
-			const FRigVMOperand InputOperandNoRegisterOffset(InputOperand.GetMemoryType(), InputOperand.GetRegisterIndex());
-			OperandToInstructions.FindOrAdd(InputOperandNoRegisterOffset).Add(InstructionIndex);
-		}
-	}
-
-	typedef TTuple<int32, int32> TInt32Tuple;
-	TArray<TArray<TInt32Tuple>> ReadTransformPerInstruction, WrittenTransformsPerInstruction;
-	
-	// Find the max instruction index
-	{
-		/** TODO: UE-207320
-		 * This function needs to be rewritten to account for modular rigs. Rig Hierarchies will have reads/writes coming from
-		 * different VMs, so we cannot depend on the algorithm used in this function to find dependencies. */
-		
-		int32 MaxInstructionIndex = Instructions.Num();
-		for(int32 RecordType = 0; RecordType < 2; RecordType++)
-		{
-			const TArray<TInstructionSliceElement>& Records = RecordType == 0 ? ReadTransformsAtRuntime : WrittenTransformsAtRuntime; 
-			for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
-			{
-				const TInstructionSliceElement& Record = Records[RecordIndex];
-				const int32& InstructionIndex = Record.Get<0>();
-				MaxInstructionIndex = FMath::Max(MaxInstructionIndex, InstructionIndex);
-			}
-		}
-		ReadTransformPerInstruction.AddZeroed(MaxInstructionIndex+1);
-		WrittenTransformsPerInstruction.AddZeroed(MaxInstructionIndex+1);
-	}
-
-	// fill lookup tables per instruction / element
-	for(int32 RecordType = 0; RecordType < 2; RecordType++)
-	{
-		const TArray<TInstructionSliceElement>& Records = RecordType == 0 ? ReadTransformsAtRuntime : WrittenTransformsAtRuntime; 
-		TArray<TArray<TInt32Tuple>>& PerInstruction = RecordType == 0 ? ReadTransformPerInstruction : WrittenTransformsPerInstruction;
-
-		for(int32 RecordIndex = 0; RecordIndex < Records.Num(); RecordIndex++)
-		{
-			const TInstructionSliceElement& Record = Records[RecordIndex];
-			const int32& InstructionIndex = Record.Get<0>();
-			const int32& SliceIndex = Record.Get<1>();
-			const int32& TransformIndex = Record.Get<2>();
-			PerInstruction[InstructionIndex].Emplace(SliceIndex, TransformIndex);
-		}
-	}
-
-	// for each read transform on an instruction
-	// follow the operands to the next instruction affected by it
-	TArray<TInt32Tuple> FilteredTransforms;
-	TArray<int32> InstructionsToVisit;
-
-	for(int32 InstructionIndex = EntryInstructionIndex; InstructionIndex < Instructions.Num(); InstructionIndex++)
-	{
-		// early exit since following instructions belong to another event
-		if(Instructions[InstructionIndex].OpCode == ERigVMOpCode::Exit)
-		{
-			break;
-		}
-
-		const TArray<TInt32Tuple>& ReadTransforms = ReadTransformPerInstruction[InstructionIndex];
-		if(ReadTransforms.IsEmpty())
-		{
-			continue;
-		}
-
-		FilteredTransforms.Reset();
-
-		for(int32 ReadTransformIndex = 0; ReadTransformIndex < ReadTransforms.Num(); ReadTransformIndex++)
-		{
-			const TInt32Tuple& ReadTransform = ReadTransforms[ReadTransformIndex];
-			
-			InstructionsToVisit.Reset();
-			InstructionsToVisit.Add(InstructionIndex);
-
-			for(int32 InstructionToVisitIndex = 0; InstructionToVisitIndex < InstructionsToVisit.Num(); InstructionToVisitIndex++)
-			{
-				const int32 InstructionToVisit = InstructionsToVisit[InstructionToVisitIndex];
-
-				const TArray<TInt32Tuple>& WrittenTransforms = WrittenTransformsPerInstruction[InstructionToVisit];
-				for(int32 WrittenTransformIndex = 0; WrittenTransformIndex < WrittenTransforms.Num(); WrittenTransformIndex++)
-				{
-					const TInt32Tuple& WrittenTransform = WrittenTransforms[WrittenTransformIndex];
-
-					// for the first instruction in this pass let's only care about
-					// written transforms which have not been read before
-					if(InstructionToVisitIndex == 0)
-					{
-						if(ReadTransforms.Contains(WrittenTransform))
-						{
-							continue;
-						}
-					}
-					
-					FilteredTransforms.AddUnique(WrittenTransform);
-				}
-
-				FRigVMOperandArray OutputOperands = InVM->GetByteCode().GetOutputOperands(InstructionToVisit);
-				for(const FRigVMOperand OutputOperand : OutputOperands)
-				{
-					const FRigVMOperand OutputOperandNoRegisterOffset(OutputOperand.GetMemoryType(), OutputOperand.GetRegisterIndex());
-
-					if(const TArray<int32>* InstructionsWithInputOperand = OperandToInstructions.Find(OutputOperandNoRegisterOffset))
-					{
-						for(int32 InstructionWithInputOperand : *InstructionsWithInputOperand)
-						{
-							InstructionsToVisit.AddUnique(InstructionWithInputOperand);
-						}
-					}
-				}
-			}
-		}
-		
-		for(const TInt32Tuple& ReadTransform : ReadTransforms)
-		{
-			for(const TInt32Tuple& FilteredTransform : FilteredTransforms)
-			{
-				// only create dependencies for reads and writes that are on the same slice
-				if(ReadTransform != FilteredTransform && ReadTransform.Get<0>() == FilteredTransform.Get<0>())
-				{
-					Dependencies.FindOrAdd(FilteredTransform.Get<1>()).AddUnique(ReadTransform.Get<1>());
-				}
-			}
-		}
-	}
-
-	return Dependencies;
-}
-
-#endif
 
 void URigHierarchy::UpdateVisibilityOnProxyControls()
 {

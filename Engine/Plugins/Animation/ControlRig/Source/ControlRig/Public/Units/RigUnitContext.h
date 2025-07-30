@@ -9,6 +9,7 @@
 #include "Animation/AttributesRuntime.h"
 #include "ControlRigAssetUserData.h"
 #include "RigVMCore/RigVMExecuteContext.h"
+#include "Rigs/RigDependencyRecords.h"
 #include "RigUnitContext.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -240,6 +241,9 @@ public:
 	FRigUnitContext UnitContext;
 	URigHierarchy* Hierarchy;
 	UControlRig* ControlRig;
+	
+	mutable TArray<FInstructionRecord> ReadRecords;
+	mutable TArray<FInstructionRecord> WrittenRecords;
 
 #if WITH_EDITOR
 	virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage) const override

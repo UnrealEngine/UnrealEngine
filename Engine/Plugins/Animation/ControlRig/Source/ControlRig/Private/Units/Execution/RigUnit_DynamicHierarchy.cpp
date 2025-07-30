@@ -215,7 +215,7 @@ FRigUnit_SwitchParent_Execute()
 		default:
 		{
 			FString FailureReason;
-			static const FNoDependenciesProvider NoDependencyProvider;
+			static const FEmptyRigDependenciesProvider NoDependencyProvider;
 			if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, false, true, NoDependencyProvider, &FailureReason))
 			{
 				if(!FailureReason.IsEmpty())

@@ -169,9 +169,6 @@ class URigHierarchy : public UObject
 
 public:
 
-	typedef TMap<int32, TArray<int32>> TElementDependencyMap;
-	typedef TPair<int32, TArray<int32>> TElementDependencyMapPair;
-	typedef TTuple<int32, int32, int32, ERigTransformType::Type> TInstructionSliceElement;
 	inline static const FLazyName TagMetadataName = TEXT("Tags");
 	inline static const FLazyName ShortModuleNameMetadataName_Deprecated = TEXT("ShortModuleName");
 	inline static const FLazyName DesiredNameMetadataName = TEXT("DesiredName");
@@ -3591,7 +3588,7 @@ public:
 	CONTROLRIG_API bool CanSwitchToParent(
 		FRigElementKey InChild,
 		FRigElementKey InParent,
-		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
 		FString* OutFailureReason = nullptr);
 
 	/**
@@ -3607,14 +3604,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
 	bool SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial = false, bool bAffectChildren = true)
 	{
-		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, FNoDependenciesProvider(), nullptr);
+		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, FEmptyRigDependenciesProvider(), nullptr);
 	}
 
 	CONTROLRIG_API bool SwitchToParent(FRigElementKey InChild,
 		FRigElementKey InParent,
 		bool bInitial,
 		bool bAffectChildren,
-		const IDependenciesProvider& InDependencyProvider,
+		const IRigDependenciesProvider& InDependencyProvider,
 		FString* OutFailureReason);
 
 	/**
@@ -3633,7 +3630,7 @@ public:
 		FRigBaseElement* InParent,
 		bool bInitial = false,
 		bool bAffectChildren = true,
-		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
 		FString* OutFailureReason = nullptr);
 
 	/**
@@ -3719,7 +3716,7 @@ public:
 	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider()) const
+    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider()) const
 	{
 		if(Elements.IsValidIndex(InChildIndex) && Elements.IsValidIndex(InParentIndex))
 		{
@@ -4451,7 +4448,7 @@ public:
 	 */
 	CONTROLRIG_API bool IsParentedTo(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
-		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider()) const;
+		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider()) const;
 
 private:
 	/**
@@ -4464,7 +4461,7 @@ private:
 	 */
 	CONTROLRIG_API bool IsDependentOn(FRigBaseElement* InDependent,
 		FRigBaseElement* InDependency,
-		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
 		bool bIsOnActualTopology = true) const;
 
 public:
@@ -5309,12 +5306,7 @@ private:
 	const FRigVMExtendedExecuteContext* ExecuteContext;
 
 #if WITH_EDITOR
-	mutable bool bRecordTransformsAtRuntime;
-	mutable TArray<TInstructionSliceElement> ReadTransformsAtRuntime;
-	mutable TArray<TInstructionSliceElement> WrittenTransformsAtRuntime;
-public:
-
-	CONTROLRIG_API TElementDependencyMap GetDependenciesForVM(const URigVM* InVM, FName InEventName = NAME_None) const;
+	mutable bool bRecordInstructionsAtRuntime;
 
 private:
 

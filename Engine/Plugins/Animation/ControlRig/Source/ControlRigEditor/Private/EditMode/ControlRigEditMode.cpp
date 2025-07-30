@@ -3468,7 +3468,7 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 			{
 				constexpr bool bInitial = false, bAffectChildren = true;
 				const FTransform Transform = InHierarchy->GetGlobalTransform(InControlKey);
-				FRigVMDependenciesProvider DependenciesProvider(InHierarchy, RuntimeRig->GetVM());
+				FRigDependenciesProviderForControlRig DependenciesProvider(RuntimeRig);
 				FString OutFailureReason;
 				if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, bInitial, bAffectChildren, DependenciesProvider, &OutFailureReason))
 				{
@@ -6775,7 +6775,7 @@ FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UCo
 		NewDependency.WeakHierarchy = Hierarchy;
 
 		// NOTE: this is not enough for modular rigs since there are several VMs
-		const FRigVMDependenciesProvider DependencyProvider(Hierarchy, InControlRig->GetVM());
+		const FRigDependenciesProviderForControlRig DependencyProvider(InControlRig);
 		
 		for (int32 Index = 0; Index < SelectedControls.Num(); ++Index)
 		{
