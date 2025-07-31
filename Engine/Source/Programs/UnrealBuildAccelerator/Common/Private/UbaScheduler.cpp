@@ -169,8 +169,12 @@ namespace uba
 		m_cancelled = true;
 		m_updateThreadWakeup.Set();
 		m_updateThread.Wait();
-		m_cacheWorkManager->FlushWork(60*1000);
-		delete m_cacheWorkManager;
+		if (m_cacheWorkManager)
+		{
+			m_cacheWorkManager->FlushWork(60*1000);
+			delete m_cacheWorkManager;
+			m_cacheWorkManager = nullptr;
+		}
 		m_session.WaitOnAllTasks();
 		SkipAllQueued();
 		Cleanup();
