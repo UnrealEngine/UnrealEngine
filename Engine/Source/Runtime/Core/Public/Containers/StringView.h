@@ -6,6 +6,7 @@
 #include "Concepts/CharType.h"
 #include "Concepts/CompatibleCharType.h"
 #include "Concepts/CompatibleStringViewable.h"
+#include "Concepts/ConvertibleTo.h"
 #include "Concepts/NotCVRefTo.h"
 #include "Concepts/StringViewable.h"
 #include "Containers/StringFwd.h" // IWYU pragma: export
@@ -17,7 +18,6 @@
 #include "Misc/ReverseIterate.h"
 #include "Misc/UEOps.h"
 #include "String/Find.h"
-#include "Templates/Requires.h"
 #include "Templates/UnrealTemplate.h"
 #include "Traits/ElementType.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
@@ -461,28 +461,19 @@ public:
 		return this->Compare(Rhs, ESearchCase::IgnoreCase) < 0;
 	}
 
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
+	template <UE::CConvertibleTo<TStringView> CharRangeType>
 	[[nodiscard]] UE_REWRITE auto UEOpEquals(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateEquals(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
+	template <UE::CConvertibleTo<TStringView> CharRangeType>
 	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs)
 	{
 		return TStringView::PrivateLess(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
+	template <UE::CConvertibleTo<TStringView> CharRangeType>
 	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs)
 	{
 		return TStringView::PrivateGreater(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
@@ -812,3 +803,7 @@ template <UE::CStringViewable OtherRangeType>
 {
 	return Compare(MakeStringView(Other), SearchCase);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Templates/Requires.h"
+#endif
