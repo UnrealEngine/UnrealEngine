@@ -3623,7 +3623,6 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 	const bool bHasSustained = CommonStates.Contains(ArgsTargetState);
 
 	bool bContinue = true;
-	int32 PreviousFrameIndex = INDEX_NONE;
 	FStateTreeTransitionResult CurrentTransition = Transition;
 
 	auto ExitPreviousFrame = [this, &Exec, &ArgsSelectedFrames, &CurrentTransition](const int32 FrameIndex, const bool bCallExit)
@@ -3647,7 +3646,8 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 			}
 		};
 
-	for (int32 FrameIndex = Exec.ActiveFrames.Num() - 1; bContinue && FrameIndex >= 0; --FrameIndex)
+	int32 FrameIndex = Exec.ActiveFrames.Num() - 1;
+	for (; bContinue && FrameIndex >= 0; --FrameIndex)
 	{
 		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
 		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
@@ -3676,13 +3676,6 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 			{
 				// this is the last sustained
 				bContinue = false;
-			}
-
-			// If the owning state 
-			if (PreviousFrameIndex != INDEX_NONE)
-			{
-				ExitPreviousFrame(PreviousFrameIndex, true);
-				PreviousFrameIndex = INDEX_NONE;
 			}
 
 			const bool bIsStateSustained = bIsStateCommon;
@@ -3789,12 +3782,8 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnExited);
 		}
 
-		PreviousFrameIndex = FrameIndex;
-	}
-
-	if (PreviousFrameIndex != INDEX_NONE)
-	{
-		ExitPreviousFrame(PreviousFrameIndex, bContinue);
+		// The previous frame is not in the new
+		ExitPreviousFrame(FrameIndex, bContinue);
 	}
 }
 
