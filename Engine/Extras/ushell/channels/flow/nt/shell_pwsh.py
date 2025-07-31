@@ -30,7 +30,6 @@ class _Shell(object):
         cmd_tree = system.get_command_tree()
         tree_root = cmd_tree.get_root_node()
         run_py_path = os.path.abspath(__file__ + "/../../core/system/run.py")
-        manifest = f"{working_dir}/manifest"
         start_dir = os.getcwd()
 
         with open(cookie, "wt") as out:
@@ -90,7 +89,7 @@ function Get-Daemon {{
             "-Xutf8",
             "-Esu",
             "`"{run_py_path}`"",
-            "`"{working_dir}/manifest`"",
+            "`"{working_dir}`"",
             "`$complete",
             "--daemon"
         )

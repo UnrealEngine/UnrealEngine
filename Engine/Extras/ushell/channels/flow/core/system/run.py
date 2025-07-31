@@ -43,10 +43,12 @@ def main(args):
     sys.path.append(os.path.abspath(__file__ + "/../"))
     import flow.system
 
-    manifest, *args = args
+    # Determine the core manifest
+    manifest_dir, *args = args
+    manifest = manifest_dir + "/manifest"
 
     # Traverse the command tree using the given arguments
-    working_dir = os.path.dirname(manifest) + "/"
+    working_dir = manifest_dir + "/"
     system = flow.system.System(working_dir)
     cmd_tree = system.get_command_tree()
     tree_node, tail_args = cmd_tree.find(iter(args))

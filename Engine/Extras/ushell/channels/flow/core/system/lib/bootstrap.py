@@ -459,14 +459,13 @@ def _create_shims(manifest):
     builder = shims.Builder(shims_dir)
     builder.clean()
 
-    manifest_path = Path().resolve()
-    manifest_path = manifest_path.parent / manifest_path.name.split("$")[0]
-    manifest_path /= "manifest"
-    manifest_path = str(manifest_path)
+    manifest_dir = Path().resolve()
+    manifest_dir = manifest_dir.parent / manifest_dir.name.split("$")[0]
+    manifest_dir = str(manifest_dir)
 
     # Create command shims
     run_py = os.path.abspath(__file__ + "/../../run.py")
-    args_prefix = ("-Xutf8", "-Esu", run_py, manifest_path)
+    args_prefix = ("-Xutf8", "-Esu", run_py, manifest_dir)
     for name in (x for x in manifest["cmd_tree"] if isinstance(x, str)):
         builder.create_python_shim(name, *args_prefix, name)
 

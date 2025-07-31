@@ -31,7 +31,7 @@ def _main():
 
     # Run the '$boot' command
     import run
-    ret = run.main((f"{inst_dir}/manifest", "$boot", *sys.argv[1:]))
+    ret = run.main((str(inst_dir), "$boot", *sys.argv[1:]))
     raise SystemExit(ret)
 
 

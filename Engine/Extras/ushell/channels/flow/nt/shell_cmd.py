@@ -55,10 +55,7 @@ class _Shell(object):
     def _add_clink_lua(self):
         system = self.get_system()
         working_dir = system.get_working_dir()
-
         lua_path = working_dir + "complete.clink.lua"
-        if not system.is_path_stale(lua_path):
-            return
 
         cmd_tree = system.get_command_tree()
         tree_root = cmd_tree.get_root_node()
@@ -70,7 +67,7 @@ class _Shell(object):
         lua.write("}\n")
 
         run_py_path = os.path.abspath(__file__ + "/../../core/system/run.py")
-        cmd = rf'"{sys.executable}" -Xutf8 -Esu "{run_py_path}" "{working_dir}/manifest" $complete --daemon'
+        cmd = rf'"{sys.executable}" -Xutf8 -Esu "{run_py_path}" "{working_dir}" $complete --daemon'
         cmd = cmd.replace("\\", "/")
         lua.write(f"local py_server_cmd = '{cmd}'")
 

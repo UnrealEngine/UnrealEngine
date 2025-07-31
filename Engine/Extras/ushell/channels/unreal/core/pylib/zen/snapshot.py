@@ -343,22 +343,7 @@ class _Base(zen.cmd.ZenUtilityBaseCmd):
 
         return self.build_index
 
-    def complete_changelist(self, prefix):
-        context = self.get_unreal_context()
-        engine = context.get_engine()
-        version = engine.get_info()
-        if version:
-            branch_name = version["BranchName"]
-            project_name = context.get_project().get_name()
-
-            changelists = self.get_build_index().get_available_changelists(project_name, self.args.platform, branch_name, self.args.runtime, self.get_cook_flavor())
-            for changelist in changelists:
-                yield changelist
-
-    def complete_runtime(self, prefix):
-        yield "client"
-        yield "server"
-        yield "game"
+    complete_runtime = ("client", "server", "game")
 
     def complete_platform(self, prefix):
         context = self.get_unreal_context()
