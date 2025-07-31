@@ -34,6 +34,8 @@ int FOnlineServicesEOSGSModule::GetRegistryPriority()
 
 void FOnlineServicesEOSGSModule::StartupModule()
 {
+	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesInterface"));
+
 	const bool bEnableEOSSplitPlugins = FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins"));
 	if (bEnableEOSSplitPlugins)
 	{
@@ -41,7 +43,6 @@ void FOnlineServicesEOSGSModule::StartupModule()
 		return;
 	}
 
-	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesInterface"));
 	FModuleManager::Get().LoadModuleChecked(TEXT("EOSShared"));
 
 	FOnlineServicesRegistry::Get().RegisterServicesFactory(EOnlineServices::Epic, MakeUnique<FOnlineServicesFactoryEOSGS>(), GetRegistryPriority());
