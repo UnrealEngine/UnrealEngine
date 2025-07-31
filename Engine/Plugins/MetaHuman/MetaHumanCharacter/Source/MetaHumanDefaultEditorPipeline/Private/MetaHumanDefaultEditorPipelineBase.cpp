@@ -11,6 +11,7 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCharacterTextureUtils.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "MetaHumanDefaultPipelineBase.h"
@@ -162,7 +163,7 @@ struct FCharacterPipelineData
 	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
 	TArray<UTexture2D*> FaceBakedNormalsTextures;
 	UTexture2D* FollicleMap = nullptr;
-	TArray<UTexture2D*> BodyHiddenFaceMaps;
+	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
 	
 	// Each time a material parameter (or set of material parameters) is changed on a face mesh LOD,
 	// the entry of the index of that LOD should be incremented in this array.
@@ -465,6 +466,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		OuterForGeneratedAssets,
 		CharacterPipelineData);
 
+	// A temporary texture that is used to store the result of combining multiple hidden face maps
+	TStrongObjectPtr<UTexture2D> CombinedHiddenFaceMap;
+
 	// Process Character and skel mesh slots
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 	{
@@ -560,17 +564,59 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				if (GeneratedAssets.BodyMesh
 					&& PipelineData.BodyHiddenFaceMaps.Num() > 0)
 				{
-					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(GeneratedAssets.BodyMesh);
 
-					const int32 NumLODs = GeneratedAssets.BodyMesh->GetLODNum();
-
-					for (UTexture2D* HiddenFaceMap : PipelineData.BodyHiddenFaceMaps)
+					UTexture2D* HiddenFaceMapToUse = nullptr;
+					if (PipelineData.BodyHiddenFaceMaps.Num() == 1)
 					{
-						check(HiddenFaceMap);
+						HiddenFaceMapToUse = PipelineData.BodyHiddenFaceMaps[0];
+					}
+					else
+					{
+						// FLODUtilities::StripLODGeometry takes a long time, so if there are 
+						// multiple maps we combine them so that StripLODGeometry only has to be 
+						// called once.
+
+						if (!CombinedHiddenFaceMap)
+						{
+							CombinedHiddenFaceMap = TStrongObjectPtr<UTexture2D>(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
+						}
+
+						FText FailureReason;
+						if (UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(CombinedHiddenFaceMap.Get(), PipelineData.BodyHiddenFaceMaps, FailureReason))
+						{
+							HiddenFaceMapToUse = CombinedHiddenFaceMap.Get();
+						}
+						else
+						{
+							TArray<FString> HiddenFaceMapNames;
+							Algo::Transform(PipelineData.BodyHiddenFaceMaps, HiddenFaceMapNames, 
+								[](TNotNull<UTexture2D*> Map)
+								{
+									return Map->GetPathName();
+								});
+
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to combine hidden face maps: {HiddenFaceMapNames}: {Reason}",
+								FString::Join(HiddenFaceMapNames, TEXT(", ")), FailureReason.ToString());
+							
+							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+							return;
+						}
+					}
+
+					if (HiddenFaceMapToUse)
+					{
+						FScopedSkeletalMeshPostEditChange ScopedPostEditChange(GeneratedAssets.BodyMesh);
+						const int32 NumLODs = GeneratedAssets.BodyMesh->GetLODNum();
 
 						for (int32 LODIndex = 0; LODIndex < NumLODs; LODIndex++)
 						{
-							FLODUtilities::StripLODGeometry(GeneratedAssets.BodyMesh, LODIndex, HiddenFaceMap, 0.1f);
+							if (!FLODUtilities::StripLODGeometry(GeneratedAssets.BodyMesh, LODIndex, HiddenFaceMapToUse, UE::MetaHuman::CharacterTextureUtils::HiddenFaceMapPixelValueThreshold))
+							{
+								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to remove hidden geometry from {Mesh}", GeneratedAssets.BodyMesh->GetPathName());
+							
+								OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+								return;
+							}
 						}
 					}
 				}
@@ -1254,9 +1300,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						if (OutfitEditorPipeline->BodyHiddenFaceMap
 							&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
 						{
-							// TODO: Limiting BodyHiddenFaceMaps to one item since StripLODGeometry will crash when we use
-							// multiple face removal maps that applies to overlapping indices.
-							if (Pair.Value.BodyHiddenFaceMaps.IsEmpty())
+							if (OutfitEditorPipeline->BodyHiddenFaceMap->Source.IsValid())
 							{
 								Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
 								if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
@@ -1267,7 +1311,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 							}
 							else
 							{
-								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Currently only one body hidden face map is allowed, ignoring {WardrobeItem}", GetFullNameSafe(Item.WardrobeItem));
+								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Hidden face map {Texture} from Wardrobe Item {WardrobeItem} has no source data and can't be used",
+									OutfitEditorPipeline->BodyHiddenFaceMap->GetPathName(), Item.WardrobeItem->GetPathName());
 							}
 						}
 					}

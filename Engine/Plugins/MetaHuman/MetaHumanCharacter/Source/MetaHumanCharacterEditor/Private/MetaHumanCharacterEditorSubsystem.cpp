@@ -26,6 +26,7 @@
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCharacterTextureUtils.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
@@ -4459,14 +4460,47 @@ void UMetaHumanCharacterEditorSubsystem::SetClothingVisibilityState(TNotNull<UMe
 
 void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
+	check(CharacterDataMap.Contains(InCharacter));
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
 	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacter->GetInternalCollection()->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
 
 	TObjectPtr<UTexture2D> BodyHiddenFacesMask = nullptr;
-	if (AssemblyStruct->ClothData.Num() > 0)
+
+	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
+	for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothOutput : AssemblyStruct->ClothData)
 	{
-		BodyHiddenFacesMask = AssemblyStruct->ClothData[0].BodyHiddenFaceMap;
+		if (ClothOutput.BodyHiddenFaceMap)
+		{
+			BodyHiddenFaceMaps.Add(ClothOutput.BodyHiddenFaceMap);
+		}
 	}
-	CharacterDataMap[InCharacter]->BodyHiddenFaceMap = BodyHiddenFacesMask;
+
+	if (BodyHiddenFaceMaps.Num() > 0)
+	{
+		if (BodyHiddenFaceMaps.Num() == 1)
+		{
+			BodyHiddenFacesMask = BodyHiddenFaceMaps[0];
+		}
+		else
+		{
+			if (!CharacterData->TempCombinedBodyHiddenFaceMap)
+			{
+				CharacterData->TempCombinedBodyHiddenFaceMap = NewObject<UTexture2D>(this, NAME_None, RF_Transient);
+			}
+
+			FText FailureReason;
+			if (UE::MetaHuman::CharacterTextureUtils::TryCombineHiddenFaceMaps(CharacterData->TempCombinedBodyHiddenFaceMap, BodyHiddenFaceMaps, FailureReason))
+			{
+				BodyHiddenFacesMask = CharacterData->TempCombinedBodyHiddenFaceMap;
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to combine hidden face maps for {Character}: {Reason}", InCharacter->GetName(), FailureReason.ToString());
+			}
+		}
+	}
+	CharacterData->BodyHiddenFaceMap = BodyHiddenFacesMask;
 
 	UpdateCharacterPreviewMaterialBodyHiddenFacesMask(InCharacter);
 }

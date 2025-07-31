@@ -25,6 +25,7 @@ class ITargetPlatform;
 class UControlRigBlueprint;
 class UMetaHumanCharacterEditorPipelineSpecification;
 class UMetaHumanCharacterInstance;
+class UTexture2D;
 
 namespace UE::MetaHuman
 {

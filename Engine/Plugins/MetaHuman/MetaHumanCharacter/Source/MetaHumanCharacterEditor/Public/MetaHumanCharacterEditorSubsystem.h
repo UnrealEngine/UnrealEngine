@@ -249,6 +249,10 @@ struct FMetaHumanCharacterEditorData
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 
+	// A temporary texture used to combine multiple hidden face maps into one for the character preview
+	UPROPERTY()
+	TObjectPtr<UTexture2D> TempCombinedBodyHiddenFaceMap;
+
 	UPROPERTY()
 	bool bClothingVisible = true;
 
