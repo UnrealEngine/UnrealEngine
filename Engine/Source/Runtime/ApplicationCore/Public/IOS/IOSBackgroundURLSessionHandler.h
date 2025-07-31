@@ -61,7 +61,7 @@ public:
 	static FOnDownloadCompleted OnDownloadCompleted;
 	
 	// Will be invoked from didFinishCollectingMetrics
-	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnDownloadMetrics, const uint64 /*DownloadId*/, const int32 /*TotalBytesDownloaded*/, const float /*DownloadDuration*/, const int64_t /* DownloadStartTime*/, const int64_t /*DownloadEndTime*/);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDownloadMetrics, const uint64 /*DownloadId*/, const int32 /*TotalBytesDownloaded*/, const float /*DownloadDuration*/)
 	static FOnDownloadMetrics OnDownloadMetrics;
 
 	// Will be invoked from handleEventsForBackgroundURLSession application delegate. Needs to be registered very early, e.g. from static constructor.

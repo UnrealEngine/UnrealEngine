@@ -47,8 +47,8 @@ public:
 	BACKGROUNDHTTP_API virtual void SetRequestPriority(EBackgroundHTTPPriority NewPriority) override;
 	
 	BACKGROUNDHTTP_API virtual void NotifyNotificationObjectOfComplete(const bool bWasSuccess);
-	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration, const FDateTime& FetchStartTimeUTC, const FDateTime& FetchEndTimeUTC);
-	BACKGROUNDHTTP_API virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration, const FDateTime& FetchStartTimeUTC, const FDateTime& FetchEndTimeUTC) override;
+	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration);
+	BACKGROUNDHTTP_API virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration) override;
 	
 protected:
 	UE::FMutex DownloadCompleteMutex;
@@ -64,8 +64,6 @@ protected:
 	{
 		int32 TotalBytesDownloaded;
 		float DownloadDuration;
-		FDateTime FetchStartTimeUTC;
-		FDateTime FetchEndTimeUTC;
 	};
 	
 	TOptional<FDownloadMetricsInfo> OptionalMetricsInfo;

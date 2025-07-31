@@ -80,7 +80,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 		{
 			UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo OnRequestMetrics() is NOT bound - RequestID:%s"), *GetRequestID());
 		}
-		OnRequestMetrics().ExecuteIfBound(SharedThis(this), OptionalMetricsInfo->TotalBytesDownloaded, OptionalMetricsInfo->DownloadDuration, OptionalMetricsInfo->FetchStartTimeUTC, OptionalMetricsInfo->FetchEndTimeUTC);
+		OnRequestMetrics().ExecuteIfBound(SharedThis(this), OptionalMetricsInfo->TotalBytesDownloaded, OptionalMetricsInfo->DownloadDuration);
 		OptionalMetricsInfo.Reset();
 	}
 	else
@@ -103,19 +103,17 @@ void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bWasSuc
 	}
 }
 
-void FBackgroundHttpRequestImpl::SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration, const FDateTime& FetchStartTimeUTC, const FDateTime& FetchEndTimeUTC)
+void FBackgroundHttpRequestImpl::SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration)
 {
-	NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration, FetchStartTimeUTC, FetchEndTimeUTC);
+	NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration);
 }
 
-void FBackgroundHttpRequestImpl::NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration, const FDateTime& FetchStartTimeUTC, const FDateTime& FetchEndTimeUTC)
+void FBackgroundHttpRequestImpl::NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration)
 {
 	ensureAlwaysMsgf(!OptionalMetricsInfo.IsSet(), TEXT("Overwriting metrics data!!!"));
 	OptionalMetricsInfo = {
 		.TotalBytesDownloaded = TotalBytesDownloaded,
-		.DownloadDuration = DownloadDuration,
-		.FetchStartTimeUTC = FetchStartTimeUTC,
-		.FetchEndTimeUTC = FetchEndTimeUTC
+		.DownloadDuration = DownloadDuration
 	};
 }
 

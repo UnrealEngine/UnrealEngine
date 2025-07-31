@@ -364,8 +364,8 @@ bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgrou
 			//First send progress update for the file size so anything monitoring this download knows we are about to update this progress
 			Request->OnProgressUpdated().ExecuteIfBound(Request, ExistingFileSize, ExistingFileSize);
 
-			//Now complete with this response data.  Since we have no time data fill everything in with zeros
-			Request->SetMetrics(ExistingFileSize, 0.0f, FDateTime::FromUnixTimestamp(0), FDateTime::FromUnixTimestamp(0));
+			//Now complete with this completed response data
+			Request->SetMetrics(ExistingFileSize, 0.0f);
 			Request->CompleteWithExistingResponseData(NewResponseWithExistingFile);
 		}
 	}

@@ -1271,16 +1271,14 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 
 		long DownloadDuration = -1;
-		long DownloadFinishTime = System.currentTimeMillis();
-
 		if (DownloadDesc.DownloadStartTime > 0)
 		{
-			long ElapsedDownloadTime = DownloadFinishTime - DownloadDesc.DownloadStartTime;
+			long ElapsedDownloadTime = System.currentTimeMillis() - DownloadDesc.DownloadStartTime;
 
 			DownloadDuration = ElapsedDownloadTime - DownloadDesc.TotalPausedTime;
 		}
 
-		DownloadDesc.ProgressListener.OnDownloadMetrics(DownloadDesc.RequestID, DownloadDesc.TotalDownloadedBytes, DownloadDuration, DownloadDesc.DownloadStartTime, DownloadFinishTime);
+		DownloadDesc.ProgressListener.OnDownloadMetrics(DownloadDesc.RequestID, DownloadDesc.TotalDownloadedBytes, DownloadDuration);
 
 		DownloadDesc.ProgressListener.OnDownloadComplete(DownloadDesc.RequestID, DownloadDesc.DestinationLocation, CompleteReasonToSend);
 		

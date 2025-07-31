@@ -138,7 +138,7 @@ void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 Downl
 	}
 }
 
-void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 DownloadId, const int32 TotalBytesDownloaded, const float DownloadDuration, const int64_t DownloadStartTimeUTC, const int64_t DownloadEndTimeUTC)
+void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 DownloadId, const int32 TotalBytesDownloaded, const float DownloadDuration)
 {
 	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
 	for (FBackgroundHttpRequestPtr& GenericRequest : ActiveRequests)
@@ -148,9 +148,7 @@ void FApplePlatformBackgroundHttpManager::OnDownloadMetrics(const uint64 Downloa
 		{
 			if (Request->GetInternalDownloadId() == DownloadId)
 			{
-				FDateTime FetchStartTimeUTC = FDateTime::FromUnixTimestampDecimal((double)DownloadStartTimeUTC / 1000.0f);
-				FDateTime FetchEndTimeUTC = FDateTime::FromUnixTimestampDecimal((double)DownloadEndTimeUTC / 1000.0f);
-				Request->NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration, FetchStartTimeUTC, FetchEndTimeUTC);
+				Request->NotifyRequestMetricsAvailable(TotalBytesDownloaded, DownloadDuration);
 				return;
 			}
 		}

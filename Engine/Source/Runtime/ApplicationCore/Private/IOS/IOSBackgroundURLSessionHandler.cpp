@@ -1030,8 +1030,7 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 			// Calculate and log download speed
             if (responseDuration > 0 && metric.countOfResponseBodyBytesReceived > 0) {
 				
-				FBackgroundURLSessionHandler::OnDownloadMetrics.Broadcast((uint64)task.taskIdentifier, (int32)metric.countOfResponseBodyBytesReceived, (float)responseDuration, 
-					(int64_t)round([metric.responseStartDate timeIntervalSince1970] * 1000.0), (int64_t)round([metric.responseEndDate timeIntervalSince1970] * 1000.0));
+				FBackgroundURLSessionHandler::OnDownloadMetrics.Broadcast((uint64)task.taskIdentifier, (int32)metric.countOfResponseBodyBytesReceived, (float)responseDuration);
 				
 #if !UE_BUILD_SHIPPING
 				// bytes per second
