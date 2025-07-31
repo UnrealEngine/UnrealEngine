@@ -39,7 +39,7 @@ private:
 	const UEdGraphSchema* GetSchema() const;
 	bool TryToSnapDataflow(FPendingSnap& PendingSnap);
 	bool TryToSnapControlflow(FPendingSnap& PendingSnap);
-	bool TrySnapTo(TSharedRef<SGraphPin> PinToSnapTo, FPendingSnap& SnapState, UEdGraphPin* PinOnMovingNode);
+	bool TrySnapTo(UEdGraphPin* OtherPin, UEdGraphPin* PinOnMovingNode);
 	void SnapControlFlowPeer(FPendingSnap& SnapState, TSharedRef<SGraphPin> PinToSnapTo, UEdGraphPin* PinOnMovingNode);
 	
 	void ClearAllSnaps(TSharedRef<SGraphNode> OnNode);
