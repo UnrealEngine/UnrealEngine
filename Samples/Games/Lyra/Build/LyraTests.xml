@@ -93,6 +93,8 @@
 	<!-- Common Setting Overrides -->
 	<Property Name="GauntletSettingsFile" Value="$(RootDir)/Samples/Games/Lyra/Build/GauntletSettings.xml" />
 
+	<Property Name="NullOSSPlatforms" Value="Android" />
+
 	<!-- This will declare an aggregate called BuildAndTest Lyra -->
 	<Include Script="../../../../Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 

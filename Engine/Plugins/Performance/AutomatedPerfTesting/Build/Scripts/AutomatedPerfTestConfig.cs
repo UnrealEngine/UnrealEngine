@@ -71,10 +71,10 @@ namespace AutomatedPerfTest
 		public bool WaitForAttach;
 
 		/// <summary>
-		/// Whether to use the null online subsystem implementation
+		/// List of '+' separated platforms on which to use the null online subsystem service
 		/// </summary>
-		[AutoParamWithNames(false, "AutomatedPerfTest.NullOSS")]
-		public bool NullOSS;
+		[AutoParamWithNames("AutomatedPerfTest.NullOSSPlatforms")]
+		public string NullOSSPlatforms;
 
 		/// <summary>
 		/// Whether to run the test with -llm

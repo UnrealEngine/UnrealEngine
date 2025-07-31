@@ -844,7 +844,7 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("waitforattach");
 			}
 
-			if (Config.NullOSS)
+			if (!String.IsNullOrEmpty(Config.NullOSSPlatforms) && Config.NullOSSPlatforms.Split("+").Contains(Context.GetRoleContext(UnrealTargetRole.Client).Platform.ToString()))
 			{
 				ClientRole.CommandLineParams.Add("ini:Engine:[OnlineSubsystem]:DefaultPlatformService=Null");
 			}
