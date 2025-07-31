@@ -867,6 +867,25 @@ TOptional<TRange<FFrameTime>> UMovieSceneSequencePlayer::GetPauseRange(const FFr
 	return TOptional<TRange<FFrameTime>>();
 }
 
+TOptional<FFrameTime> UMovieSceneSequencePlayer::GetPauseTimeForNewPosition(const FFrameTime& NewPosition) const
+{
+	TOptional<TRange<FFrameTime>> PauseRange = GetPauseRange(NewPosition);
+
+	if (PauseRange.IsSet())
+	{
+		if (bReversePlayback)
+		{
+			return PauseRange.GetValue().GetLowerBoundValue();
+		}
+		else
+		{
+			return PauseRange.GetValue().GetUpperBoundValue();
+		}
+	}
+
+	return TOptional<FFrameTime>();
+}
+
 UMovieSceneEntitySystemLinker* UMovieSceneSequencePlayer::ConstructEntitySystemLinker()
 {
 	if (ensure(TickManager && RegisteredTickInterval.IsSet()) && !EnumHasAnyFlags(Sequence->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation))
@@ -1238,8 +1257,8 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 	}
 
 	// If we should pause during this evaluation, we'll handle that below.
-	const TOptional<TRange<FFrameTime>> PauseRange = GetPauseRange(NewPosition);
-	if (!PauseRange.IsSet() && Method == EUpdatePositionMethod::Play && ShouldStopOrLoop(NewPosition))
+	const TOptional<FFrameTime> PauseAtTime = GetPauseTimeForNewPosition(NewPosition);
+	if (!PauseAtTime.IsSet() && Method == EUpdatePositionMethod::Play && ShouldStopOrLoop(NewPosition))
 	{
 		// The actual start time taking into account reverse playback
 		FFrameTime StartTimeWithReversed = bReversePlayback ? GetLastValidTime() : StartTime;
@@ -1359,10 +1378,15 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 	}
 	else
 	{
-		// If the desired evaluation will take us past where we want to go we need to use a clipped range provided by the PauseRange, otherwise use the normal one.
-		FMovieSceneEvaluationRange Range = PauseRange.IsSet() 
-			? FMovieSceneEvaluationRange(PauseRange.GetValue(), PlayPosition.GetOutputRate(), bReversePlayback ? EPlayDirection::Backwards : EPlayDirection::Forwards)
-			: UpdatePlayPosition(PlayPosition, NewPosition, Method, bReversePlayback);
+		// If the desired evaluation will take us past where we want to go we need to use a clipped range provided by PauseAtTime, otherwise use the normal one.
+		FFrameTime ActualNewPosition = PauseAtTime.IsSet() ?
+			FFrameRate::TransformTime(PauseAtTime.GetValue(), PlayPosition.GetOutputRate(), PlayPosition.GetInputRate()) :
+			NewPosition;
+		FMovieSceneEvaluationRange Range = UpdatePlayPosition(
+				PlayPosition,
+				ActualNewPosition,
+				Method,
+				bReversePlayback);
 
 		UMovieSceneSequence* MovieSceneSequence = RootTemplateInstance.GetSequence(MovieSceneSequenceID::Root);
 		const bool bIsSequenceBlocking = MovieSceneSequence ? EnumHasAnyFlags(MovieSceneSequence->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation) : false;
@@ -1381,7 +1405,7 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 		// Now that the evaluation has taken place we call Pause (to trigger delegates, etc.), however if we're running the evaluation
 		// as async we actually need to queue a latent action to do it so that it happens after the data is actually updated. We can't
 		// use the QueueLatentAction inside of Pause() because IsEvaluating() is only set during actual evaluation so it won't be set yet.
-		if (PauseRange.IsSet())
+		if (PauseAtTime.IsSet())
 		{
 			if (Args.bIsAsync)
 			{
