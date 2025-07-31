@@ -244,6 +244,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bSaveSnapshots = false;
 
+	/** The iterations interval to save new networks snapshot. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
+	int32 IterationsPerSnapshot = 1000;
+
 	/** If true, MLflow will be used for experiment tracking. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bUseMLflow = false;
