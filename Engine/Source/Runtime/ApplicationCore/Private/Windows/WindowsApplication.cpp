@@ -1588,19 +1588,33 @@ bool FWindowsApplication::IsCursorDirectlyOverSlateWindow() const
 	return false;
 }
 
-bool FWindowsApplication::StaticGetCursorPosition(POINT& OutSursorPos)
+bool FWindowsApplication::StaticGetCursorPosition(POINT& OutCursorPos)
 {
-	return WindowsApplication ? WindowsApplication->GetCursorPosition(OutSursorPos) : false;
+	return WindowsApplication ? WindowsApplication->GetCursorPosition(OutCursorPos) : false;
 }
 
-bool FWindowsApplication::GetCursorPosition(POINT& OutSursorPos)
+bool FWindowsApplication::GetCursorPosition(POINT& OutCursorPos)
 {
 	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-	OutSursorPos = AsyncCursorPos;
+	OutCursorPos = AsyncCursorPos;
 	return bAsyncCursorPosValid;
 }
 
-void FWindowsApplication::SetCapture(const TSharedPtr< FGenericWindow >& InWindow)
+void FWindowsApplication::ForceUpdateAsyncCursor(POINT position, HWND windowUnder)
+{
+	if (WindowsApplication == nullptr)
+	{
+		return;
+	}
+	FRWScopeLock Lock(WindowsApplication->AsyncCursorRWLock, SLT_Write);
+	if (WindowsApplication->bAsyncCursorPosValid)
+	{
+		WindowsApplication->AsyncCursorWindowHandle = windowUnder;
+		WindowsApplication->AsyncCursorPos = position;
+	}
+}
+
+void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
 {
 	HWND DesiredCaptureHandle = (InWindow.IsValid() ? (HWND)InWindow->GetOSWindowHandle() : NULL);
 

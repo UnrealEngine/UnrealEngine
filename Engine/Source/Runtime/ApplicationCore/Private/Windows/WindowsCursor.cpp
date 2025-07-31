@@ -241,7 +241,16 @@ FVector2D FWindowsCursor::GetPosition() const
 
 void FWindowsCursor::SetPosition( const int32 X, const int32 Y )
 {
-	::SetCursorPos( X, Y );
+	if (::SetCursorPos(X, Y))
+	{
+		POINT newPosition;
+		if (!::GetCursorPos(&newPosition))
+		{
+			return;
+		}
+		HWND newWindow = ::WindowFromPoint(newPosition);
+		FWindowsApplication::ForceUpdateAsyncCursor(newPosition, newWindow);
+	}
 }
 
 void FWindowsCursor::SetType( const EMouseCursor::Type InNewCursor )
