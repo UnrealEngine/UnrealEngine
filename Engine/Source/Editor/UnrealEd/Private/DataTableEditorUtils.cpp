@@ -498,6 +498,7 @@ uint8* FDataTableEditorUtils::AddRow(UDataTable* DataTable, FName RowName)
 
 	// Add to row map
 	DataTable->AddRowInternal(RowName, RowData);
+	DataTable->HandleDataTableChanged(RowName);
 	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
 	return RowData;
 }
