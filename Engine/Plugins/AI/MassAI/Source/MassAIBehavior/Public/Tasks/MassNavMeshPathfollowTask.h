@@ -34,7 +34,7 @@ struct FMassNavMeshPathFollowTaskInstanceData
 	
 	/** Maximum width of the corridor to use. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
-    float CorridorWidth = 300.f;
+    float CorridorWidth = 600.f;
 
 	/** Amount to offset corridor sides from navmesh borders. Used to keep movement away for navmesh borders. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
