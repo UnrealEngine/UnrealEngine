@@ -844,6 +844,10 @@ void URigVMBlueprint::Serialize(FArchive& Ar)
 		for (UEdGraph* EdGraph : EdGraphs)
 		{
 			EdGraph->Schema = GetRigVMEdGraphSchemaClass();
+			if (URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(EdGraph))
+			{
+				RigVMEdGraph->CachedModelGraph.Reset();
+			}
 		}
 
 		if (Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::AddVariantToRigVMAssets)
