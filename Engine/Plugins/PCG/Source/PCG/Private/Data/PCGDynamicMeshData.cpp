@@ -10,7 +10,6 @@
 
 #include "UDynamicMesh.h"
 #include "Components/DynamicMeshComponent.h"
-#include "GeometryScript/MeshQueryFunctions.h"
 #include "Helpers/PCGHelpers.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
@@ -170,15 +169,20 @@ const UE::Geometry::FDynamicMeshOctree3& UPCGDynamicMeshData::GetDynamicMeshOctr
 
 const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPrimitiveData::CreatePointData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDynamicMeshData::CreatePointData);
 
 	check(DynamicMesh);
 
-	FGeometryScriptVectorList VerticesList;
-	bool Dummy;
-	UGeometryScriptLibrary_MeshQueryFunctions::GetAllVertexPositions(DynamicMesh, VerticesList, /*bSkipGaps=*/false, /*bHasVertexIDGaps=*/Dummy);
+	TArray<FVector> Vertices;
 
-	TArray<FVector>& Vertices = *VerticesList.List.Get();
+	DynamicMesh->ProcessMesh([&Vertices](const FDynamicMesh3& ReadMesh)
+		{
+			Vertices.Init(FVector::ZeroVector, ReadMesh.MaxVertexID());
+			for (int32 vid : ReadMesh.VertexIndicesItr())
+			{
+				Vertices[vid] = static_cast<FVector>(ReadMesh.GetVertex(vid));
+			}
+		});
 
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	Data->SetNumPoints(Vertices.Num());

@@ -11,8 +11,6 @@
 
 #include "PCGDynamicMeshData.generated.h"
 
-#define UE_API PCGGEOMETRYSCRIPTINTEROP_API
-
 struct FPCGContext;
 class UDynamicMesh;
 class UDynamicMeshComponent;
@@ -24,10 +22,10 @@ class UPCGDynamicMeshData : public UPCGSpatialData
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGDynamicMeshData(const FObjectInitializer& ObjectInitializer);
+	PCG_API UPCGDynamicMeshData(const FObjectInitializer& ObjectInitializer);
 	
-	UE_API void Initialize(UDynamicMesh* InMesh, bool bCanTakeOwnership = false, const TArray<UMaterialInterface*>& InOptionalMaterials = {});
-	UE_API void Initialize(UE::Geometry::FDynamicMesh3&& InMesh, const TArray<UMaterialInterface*>& InOptionalMaterials = {});
+	PCG_API void Initialize(UDynamicMesh* InMesh, bool bCanTakeOwnership = false, const TArray<UMaterialInterface*>& InOptionalMaterials = {});
+	PCG_API void Initialize(UE::Geometry::FDynamicMesh3&& InMesh, const TArray<UMaterialInterface*>& InOptionalMaterials = {});
 
 	/**
 	 * Initialize the dynamic mesh data from an input dynamic mesh object.
@@ -40,30 +38,30 @@ public:
 	
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::DynamicMesh; }
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 	// ~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 3; }
-	UE_API virtual FBox GetBounds() const override;
-	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	// TODO needs an implementation to support projection
 	//virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const;
 	//~End UPCGSpatialData interface
 
-	UE_API const UE::Geometry::FDynamicMeshOctree3& GetDynamicMeshOctree() const;
+	PCG_API const UE::Geometry::FDynamicMeshOctree3& GetDynamicMeshOctree() const;
 	
 	UDynamicMesh* GetMutableDynamicMesh() { bDynamicMeshBoundsAreDirty = true; bDynamicMeshOctreeIsDirty = true; return DynamicMesh; }
 	const UDynamicMesh* GetDynamicMesh() const { return DynamicMesh; }
 
 	UFUNCTION(BlueprintCallable, Category="DynamicMesh")
-	UE_API void SetMaterials(const TArray<UMaterialInterface*>& InMaterials);
+	PCG_API void SetMaterials(const TArray<UMaterialInterface*>& InMaterials);
 	
 	TArray<TObjectPtr<UMaterialInterface>>& GetMutableMaterials() { return Materials; }
 	const TArray<TObjectPtr<UMaterialInterface>>& GetMaterials() const { return Materials; }
 
 	// Copy the mesh of the data into the component and set the materials.
-	UE_API void InitializeDynamicMeshComponentFromData(UDynamicMeshComponent* InComponent) const;
+	PCG_API void InitializeDynamicMeshComponentFromData(UDynamicMeshComponent* InComponent) const;
 
 protected:
 	// ~Begin UPCGData interface
@@ -71,17 +69,17 @@ protected:
 	// ~End UPCGData interface
 
 	// ~Begin UPCGSpatialData interface
-	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	PCG_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 public:
-	UE_API virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds) const override;
-	UE_API virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	PCG_API virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds) const override;
+	PCG_API virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialData interface
 
 private:
 	// const but will set the mutable CachedBounds
-	UE_API void ResetBounds() const;
+	void ResetBounds() const;
+	const UPCGBasePointData* ToBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
-	UE_API const UPCGBasePointData* ToBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category="DynamicMesh")
 	TObjectPtr<UDynamicMesh> DynamicMesh;
