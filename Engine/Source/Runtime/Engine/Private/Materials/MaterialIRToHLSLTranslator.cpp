@@ -1548,11 +1548,31 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 
+	ENoOp LowerTextureMaterialType(EMaterialValueType TextureType, bool bForResourceDeclarations = false)
+	{
+		switch (TextureType)
+		{
+		case MCT_Texture2D: Printer << TEXTVIEW("Texture2D"); break;
+		case MCT_TextureCube: Printer << TEXTVIEW("TextureCube"); break;
+		case MCT_Texture2DArray: Printer << TEXTVIEW("Texture2DArray"); break;
+		case MCT_TextureCubeArray: Printer << TEXTVIEW("TextureCubeArray"); break;
+		case MCT_VolumeTexture: Printer << (bForResourceDeclarations ? TEXTVIEW("VolumeTexture") : TEXTVIEW("Texture3D")); break;
+		case MCT_TextureExternal: Printer << TEXTVIEW("Texture2D");
+		}
+		return NoOp;
+	}
+
+	void LowerTextureType(const MIR::FTextureObject* TextureObject)
+	{
+		check(TextureObject->Texture);
+		LowerTextureMaterialType(TextureObject->Texture->GetMaterialType());
+	}
+
 	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
 		switch (TextureRead->TextureObject->Type.GetKind())
 		{
-			case MIR::ETypeKind::Texture2D: Printer << TEXTVIEW("Texture2D"); break;
+			case MIR::ETypeKind::Texture2D: LowerTextureType(TextureRead->TextureObject->As<MIR::FTextureObject>()); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -1780,17 +1800,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 	ENoOp LowerTextureReference(EMaterialValueType TextureType, int32 TextureParameterIndex)
 	{
-		Printer << TEXTVIEW("Material.");
-
-		switch (TextureType)
-		{
-			case MCT_Texture2D: Printer << TEXTVIEW("Texture2D_"); break;
-			case MCT_TextureVirtual: Printer << TEXTVIEW("VirtualTexturePhysical_"); break;
-			default: UE_MIR_UNREACHABLE();
-		}
-
-		Printer << TextureParameterIndex;
-
+		Printer << TEXTVIEW("Material.") << LowerTextureMaterialType(TextureType, true) << TEXTVIEW("_") << TextureParameterIndex;
 		return NoOp;
 	}
 	

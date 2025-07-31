@@ -90,7 +90,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 	switch (Type)
 	{
 		case MCT_VoidStatement: return FType::MakeVoid();
-		case MCT_Float: return FType::MakeFloatScalar();
+		case MCT_Float: return FType::MakeFloatScalar(); // MCT_Float represents any scalar or vector, but GetMaterialTypeFromInputType() maps FunctionInput_Scalar to MCT_Float instead of MCT_Float1, so interpret it as a scalar here
 		case MCT_Float1: return FType::MakeFloatScalar();
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);

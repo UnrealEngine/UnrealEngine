@@ -887,10 +887,11 @@ FValueRef FEmitter::ConstantDouble(TDouble InX)
 /*--------------------- Other non-instruction values emission ---------------------*/
 
 FValueRef FEmitter::Poison()
-{ 	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
- 	{
- 		UE_DEBUG_BREAK();
- 	}
+{
+	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
+	{
+		UE_DEBUG_BREAK();
+	}
 	return FPoison::Get();
 }
 
@@ -910,25 +911,10 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
-	switch (Texture->GetMaterialType())
-	{
-		case MCT_Texture2D:
-		case MCT_TextureVirtual:
-		{
-			FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture2D());
-			Proto.Texture = Texture;
-			Proto.SamplerType = SamplerType;
-			return EmitPrototype(*this, Proto);
-		}
-		break;
-
-		default:
-		{
-			Error(TEXT("Only 2D and Virtual Textures are supported for now."));
-		}
-		break;
-	}
-	return Poison();
+	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture2D());
+	Proto.Texture = Texture;
+	Proto.SamplerType = SamplerType;
+	return EmitPrototype(*this, Proto);
 }
 
 FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType)
@@ -1587,6 +1573,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 		case BO_Add: return A + B;
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
+		case BO_MatrixMultiply: return A * B; // mul() is also supported for scalars
 		case BO_Divide: return A / B;
 		case BO_Min: return FMath::Min<T>(A, B);
 		case BO_Max: return FMath::Max<T>(A, B);
@@ -2331,7 +2318,10 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 				return FType::MakePoison();
 			}
 
-			return FType::MakePrimitive(FirstArgumentType.GetPrimitive().ScalarKind, FirstArgumentType.GetPrimitive().NumRows, SecondArgumentType.GetPrimitive().NumColumns);
+			FPrimitive LhsPrimitiveType = FirstArgumentType.GetPrimitive();
+			FPrimitive RhsPrimitiveType = SecondArgumentType.GetPrimitive();
+
+			return FType::MakePrimitive(LhsPrimitiveType.ScalarKind, LhsPrimitiveType.NumRows, RhsPrimitiveType.NumColumns);
 		}
 	}
 
@@ -2342,7 +2332,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 // 	op(v, w) == [op(v_0, w_0), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
 {
-	return Op != BO_Dot && Op != BO_Cross;
+	return Op != BO_Dot && Op != BO_Cross && Op != BO_MatrixMultiply;
 }
 
 // Tries to fold the operator by applying the operator componentwise on arguments components.
@@ -3726,8 +3716,8 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 		case VK_Scalar:
 		{
-			FScalar* AsCast = Value->As<FScalar>();
-			return Cast(AnalyticalPartialDerivative(AsCast->Arg, Axis), AsCast->Type);
+			FScalar* AsScalar = Value->As<FScalar>();
+			return Cast(AnalyticalPartialDerivative(AsScalar->Arg, Axis), AsScalar->Type);
 		}
 
 		case VK_InlineHLSL:

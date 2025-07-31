@@ -2,6 +2,8 @@
 
 #if WITH_EDITOR
 
+#include "MaterialExpressionsIR.h"
+
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -1248,7 +1250,7 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 	}
 }
 
-static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture)
+static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType)
 {
 	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
 	if (!TexCoords)
@@ -1269,15 +1271,23 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 	} 
 	else
 	{
-		// Determine if automatic view mip bias should be used, by trying ot acquire a its input as a static boolean.
+		// Determine if automatic view mip bias should be used, by trying to acquire a its input as a static boolean.
 		bool bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
 	
+		// If not 2D texture, disable AutomaticViewMipBias.
+		if (!(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint)))
+		{
+			bAutomaticViewMipBias = false;
+		}
+
 		UE_MIR_CHECKPOINT(Em);
 
 		// Get the mip value level (either through the expression input or using the given constant if disconnected).
-		FValueRef MipValue = (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
-			? Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue))
-			: Em.Poison();
+		FValueRef MipValue;
+		if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+		{
+			MipValue = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
+		}
 
 		switch (Expr->MipValueMode)
 		{
@@ -1341,7 +1351,7 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	BuildTextureSampleExpression(Em, this, TextureValue);
+	BuildTextureSampleExpression(Em, this, TextureValue, Texture->GetMaterialType());
 }
 
 static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
@@ -1365,9 +1375,15 @@ static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpress
 
 void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
 {
+	FString ErrorMessage;
+	if (!TextureIsValid(Texture, ErrorMessage))
+	{
+		Em.Error(ErrorMessage);
+		return;
+	}
 	FValueRef ParameterValue = BuildTextureObjectParameter(Em, this);
 	UE_MIR_CHECKPOINT(Em);
-	BuildTextureSampleExpression(Em, this, ParameterValue);
+	BuildTextureSampleExpression(Em, this, ParameterValue, Texture->GetMaterialType());
 }
 
 void UMaterialExpressionTextureSampleParameterCube::Build(MIR::FEmitter& Em)
@@ -1457,19 +1473,24 @@ static FValueRef EmitFixedExternalCode(MIR::FEmitter& Em, FName InExternalCodeId
 	return Em.InlineHLSL(MaterialExternalCodeRegistry::Get().FindExternalCode(InExternalCodeIdentifier), {}, MIR::EValueFlags::SubstituteTags);
 }
 
+static FValueRef EmitMatrixCastTo3x3(MIR::FEmitter& Em, FValueRef MatrixValue)
+{
+	return Em.InlineHLSL(MIR::FType::MakeFloat(3, 3), MatrixValue->Type.IsDouble() ? TEXTVIEW("DFToFloat3x3($0)") : TEXTVIEW("(float3x3)$0"), { MatrixValue });
+}
+
 static FValueRef EmitMatrixMultiply(MIR::FEmitter& Em, FValueRef VectorValue, FValueRef MatrixValue, bool bHasWComponent)
 {
 	return bHasWComponent
-		? Em.Swizzle(Em.Multiply(VectorValue, MatrixValue), MIR::FSwizzleMask::XYZ())  // mul(Float4(V, 1.0), V).xyz
-		: Em.Multiply(VectorValue, Em.Cast(MatrixValue, MIR::FType::MakeFloat(3, 3))); // mul(V, (Float3x3)M)
+		? Em.Swizzle(Em.MatrixMultiply(VectorValue, MatrixValue), MIR::FSwizzleMask::XYZ())  // mul(Float4(V, 1.0), V).xyz
+		: Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixValue)); // mul(V, (Float3x3)M)
 }
 
 static FValueRef EmitMultiplyTransposeMatrix(MIR::FEmitter& Em, FValueRef MatrixValue, FValueRef VectorValue, bool bHasWComponent)
 {
 	// TODO: this should be removed when the Transpose operator is added to the translator.
 	return bHasWComponent
-		? Em.Swizzle(Em.Multiply(MatrixValue, VectorValue), MIR::FSwizzleMask::XYZ())  // mul(M, Float4(V, 1.0)).xyz
-		: Em.Multiply(Em.Cast(MatrixValue, MIR::FType::MakeFloat(3, 3)), VectorValue); // mul((Float3x3)M, V)
+		? Em.Swizzle(Em.MatrixMultiply(MatrixValue, VectorValue), MIR::FSwizzleMask::XYZ())  // mul(M, Float4(V, 1.0)).xyz
+		: Em.MatrixMultiply(EmitMatrixCastTo3x3(Em, MatrixValue), VectorValue); // mul((Float3x3)M, V)
 }
 
 static FValueRef EmitMultiplyTranslatedMatrix(MIR::FEmitter& Em, FValueRef VectorValue, FValueRef MatrixPreTranslation, bool bHasWComponent)
@@ -1483,8 +1504,7 @@ static FValueRef EmitMultiplyTranslatedMatrix(MIR::FEmitter& Em, FValueRef Vecto
 	else
 	{
 		// mul(V, DFToFloat3x3(M))
-		MatrixPreTranslation = Em.InlineHLSL(MIR::FType::MakeFloat(3, 3), TEXTVIEW("DFToFloat3x3($0)"), { MatrixPreTranslation });
-		return Em.MatrixMultiply(VectorValue, MatrixPreTranslation);
+		return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixPreTranslation));
 	}
 }
 
