@@ -152,6 +152,9 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestIntersectionFixup = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bTestBodyRotInvariance = true;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goal Op"))
@@ -209,7 +212,8 @@ private:
 	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
 
 	static FTransform CalcReferenceShapeScale3D(FKShapeElem* ShapeElem);
-	static FTransform GetBodyTransform(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static FTransform GetBodyRotation(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static FTransform GetBodyTransformInvariant(const UPhysicsAsset* PhysAsset, FName BoneName);
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 	
 	static double GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade = 200.0);
