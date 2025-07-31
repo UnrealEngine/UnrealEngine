@@ -310,97 +310,6 @@ const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacte
 	return OverriddenInstanceParameters;
 }
 
-// Same as FInstancedPropertyBag::CopyMatchingValuesByID, except that it matches by name.
-//
-// This function will be moved into FInstancedPropertyBag pending code review
-static void CopyMatchingValuesByName(const FInstancedPropertyBag& SourceBag, FInstancedPropertyBag& TargetBag)
-{
-	const FConstStructView Source = SourceBag.GetValue();
-	FStructView Target = TargetBag.GetMutableValue();
-
-	if (!Source.IsValid() || !Target.IsValid())
-	{
-		return;
-	}
-
-	const UPropertyBag* SourceBagStruct = Cast<const UPropertyBag>(Source.GetScriptStruct());
-	const UPropertyBag* TargetBagStruct = Cast<const UPropertyBag>(Target.GetScriptStruct());
-
-	if (!SourceBagStruct || !TargetBagStruct)
-	{
-		return;
-	}
-
-	// Iterate over source and copy to target if possible. Source is expected to usually have less items.
-	for (const FPropertyBagPropertyDesc& SourceDesc : SourceBagStruct->GetPropertyDescs())
-	{
-		const FPropertyBagPropertyDesc* PotentialTargetDesc = TargetBagStruct->FindPropertyDescByName(SourceDesc.Name);
-		if (PotentialTargetDesc == nullptr
-			|| PotentialTargetDesc->CachedProperty == nullptr
-			|| SourceDesc.CachedProperty == nullptr)
-		{
-			continue;
-		}
-
-		const FPropertyBagPropertyDesc& TargetDesc = *PotentialTargetDesc;
-		void* TargetAddress = Target.GetMemory() + TargetDesc.CachedProperty->GetOffset_ForInternal();
-		const void* SourceAddress = Source.GetMemory() + SourceDesc.CachedProperty->GetOffset_ForInternal();
-			
-		if (TargetDesc.CompatibleType(SourceDesc))
-		{
-			TargetDesc.CachedProperty->CopyCompleteValue(TargetAddress, SourceAddress);
-		}
-		else if (TargetDesc.ContainerTypes.Num() == 0
-				&& SourceDesc.ContainerTypes.Num() == 0)
-		{
-			if (TargetDesc.IsNumericType() && SourceDesc.IsNumericType())
-			{
-				// Try to convert numeric types.
-				if (TargetDesc.IsNumericFloatType())
-				{
-					const TValueOrError<double, EPropertyBagResult> Result = SourceBag.GetValueDouble(SourceDesc);
-					if (!Result.HasError() && Result.HasValue())
-					{
-						TargetBag.SetValueDouble(TargetDesc, Result.GetValue());
-					}
-				}
-				else
-				{
-					if (TargetDesc.IsUnsignedNumericType())
-					{
-						const TValueOrError<uint64, EPropertyBagResult> Result = SourceBag.GetValueUInt64(SourceDesc);
-						if (!Result.HasError() && Result.HasValue())
-						{
-							TargetBag.SetValueUInt64(TargetDesc, Result.GetValue());
-						}
-					}
-					else
-					{
-						const TValueOrError<int64, EPropertyBagResult> Result = SourceBag.GetValueInt64(SourceDesc);
-						if (!Result.HasError() && Result.HasValue())
-						{
-							TargetBag.SetValueInt64(TargetDesc, Result.GetValue());
-						}
-					}
-				}
-			}
-			else if ((TargetDesc.IsObjectType() && SourceDesc.IsObjectType())
-				|| (TargetDesc.IsClassType() && SourceDesc.IsClassType()))
-			{
-				// Try convert between compatible objects and classes.
-				const UClass* TargetObjectClass = Cast<const UClass>(TargetDesc.ValueTypeObject);
-				const UClass* SourceObjectClass = Cast<const UClass>(SourceDesc.ValueTypeObject);
-				if (SourceObjectClass && TargetObjectClass && SourceObjectClass->IsChildOf(TargetObjectClass))
-				{
-					const FObjectPropertyBase* TargetProp = CastFieldChecked<FObjectPropertyBase>(TargetDesc.CachedProperty);
-					const FObjectPropertyBase* SourceProp = CastFieldChecked<FObjectPropertyBase>(SourceDesc.CachedProperty);
-					TargetProp->SetObjectPropertyValue(TargetAddress, SourceProp->GetObjectPropertyValue(SourceAddress));
-				}
-			}
-		}
-	}
-}
-
 FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	const FInstancedPropertyBag* AssemblyParameters = AssemblyInstanceParameters.Find(ItemPath);
@@ -416,7 +325,7 @@ FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersF
 	}
 
 	FInstancedPropertyBag Result = *AssemblyParameters;
-	CopyMatchingValuesByName(*OverriddenParameters, Result);
+	Result.CopyMatchingValuesByName(*OverriddenParameters);
 	return Result;
 }
 
@@ -452,7 +361,7 @@ void UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPal
 			}
 
 			// Copy over the property values
-			CopyMatchingValuesByName(NewParameters, OverriddenParameters);
+			OverriddenParameters.CopyMatchingValuesByName(NewParameters);
 		}
 	}
 	else
@@ -547,7 +456,7 @@ void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaH
 		// If this path gets hit a lot, we could cache this on a transient member variable.
 		FInstancedPropertyBag TempParameters = *AssemblyParameters;
 
-		CopyMatchingValuesByName(*OverriddenParameters, TempParameters);
+		TempParameters.CopyMatchingValuesByName(*OverriddenParameters);
 		
 		ParameterPipeline->SetInstanceParameters(*AssemblyParameterContext, TempParameters);
 	}
