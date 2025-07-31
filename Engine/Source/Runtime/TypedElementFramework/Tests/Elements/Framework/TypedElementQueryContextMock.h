@@ -4,6 +4,7 @@
 
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
+#include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 #include "Templates/FunctionFwd.h"
 
 namespace UE::Editor::DataStorage::Queries
@@ -24,7 +25,7 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
-#define CapabilityStart(Capability) Capability, 
+#define CapabilityStart(Capability, Flags) Capability, 
 #define CapabilityEnd(Capability)
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
@@ -113,7 +114,7 @@ namespace UE::Editor::DataStorage::Queries
 			return MockFunction(Capability, Function)(ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4); \
 		}
 
-#define CapabilityStart(Capability) 
+#define CapabilityStart(Capability, Flags) 
 #define CapabilityEnd(Capability)
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"

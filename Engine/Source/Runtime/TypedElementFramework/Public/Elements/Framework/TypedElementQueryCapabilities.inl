@@ -8,9 +8,9 @@
 /**
  * Capability to provide information about the currently active row.
  */
-CapabilityStart(SingleRowInfo)
+CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
 	/*
-	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster
+	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
 	ConstFunction1(SingleRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
@@ -19,7 +19,7 @@ CapabilityStart(SingleRowInfo)
 
 #if defined(WithWrappers)
 	/*
-	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster
+	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
 	template<TColumnType... ColumnTypes>
@@ -33,7 +33,7 @@ CapabilityEnd(SingleRowInfo)
 /**
  * Capability to provide information about the currently active batch.
  */
-CapabilityStart(RowBatchInfo)
+CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/** Returns the number of rows in the current batch. */
 	ConstFunction0(RowBatchInfo, uint32, GetBatchRowCount)
 	/** Returns an view with the rows used by this batch. */
@@ -47,6 +47,20 @@ CapabilityStart(RowBatchInfo)
 	bool CurrentBatchTableHasColumns() const
 	{
 		return this->CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	template<typename CallbackType, typename... Args>
+	void ForEachRow(CallbackType&& Callback, TBatch<Args>... Batches)
+	{
+		uint32 RowCount = this->GetBatchRowCount();
+		TTuple<Args*...> AddressTuple = MakeTuple(Batches.GetData()...);
+		for (uint32 Index = 0; Index < RowCount; ++Index)
+		{
+			AddressTuple.ApplyBefore([&](Args*&... Pointers)
+				{
+					Callback((*Pointers++)...);
+				});
+		}
 	}
 #endif
 CapabilityEnd(RowBatchInfo)

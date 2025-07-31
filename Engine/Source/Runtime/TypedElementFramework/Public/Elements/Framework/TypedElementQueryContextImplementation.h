@@ -6,7 +6,7 @@
 #include "Elements/Framework/TypedElementQueryContract.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
-
+#include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 
 #define ArgTypeName(Type, Name) Type Name
 
@@ -22,7 +22,7 @@
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) const override;
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const override;
 
-#define CapabilityStart(Capability)
+#define CapabilityStart(Capability, Flags)
 #define CapabilityEnd(Capability)
 
 #define WithWrappers 1

@@ -27,6 +27,16 @@ namespace UE::Editor::DataStorage::Queries
 		CurrentRow = Row;
 	}
 
+	bool FQueryContext_DirectSingleApi::NextBatch()
+	{
+		return false; // Only operates on a single row, so there are no more batches.
+	}
+
+	bool FQueryContext_DirectSingleApi::NextRow()
+	{
+		return false; // Only operates on a single row, so there are no more rows.
+	}
+
 	void FQueryContext_DirectSingleApi::GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
 	{
 		const void** ColumnsDataIt = ColumnsData.GetData();
@@ -44,6 +54,21 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			*ColumnsDataIt++ = DataStorage.GetColumnData(CurrentRow, ColumnType);
 		}
+	}
+
+	uint32 FQueryContext_DirectSingleApi::GetBatchRowCount() const
+	{
+		return 1;
+	}
+
+	TConstArrayView<RowHandle> FQueryContext_DirectSingleApi::GetBatchRowHandles() const
+	{
+		return TConstArrayView<RowHandle>(&CurrentRow, 1);
+	}
+
+	bool FQueryContext_DirectSingleApi::CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*> Columns) const
+	{
+		return CurrentRowHasColumns(Columns);
 	}
 
 } // namespace UE::Editor::DataStorage::Queries

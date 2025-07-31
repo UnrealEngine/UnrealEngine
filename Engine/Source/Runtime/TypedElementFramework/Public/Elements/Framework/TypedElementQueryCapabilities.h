@@ -5,12 +5,20 @@
 #include <type_traits>
 #include "Containers/ContainersFwd.h"
 #include "DataStorage/Handles.h"
+#include "Misc/EnumClassFlags.h"
 #include "UObject/NameTypes.h"
 
 class UScriptStruct;
 
 namespace UE::Editor::DataStorage::Queries
 {
+	enum class EContextCapabilityFlags
+	{
+		SupportsSingle = 1 << 0,
+		SupportsBatch = 1 << 1
+	};
+	ENUM_CLASS_FLAGS(EContextCapabilityFlags)
+
 	/** 
 	 * Class fragments used to composite a context.
 	 * A query context is created by combining various context capabilities together. Users can request a query context
@@ -38,12 +46,13 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) const = 0;
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const = 0;
 
-#define CapabilityStart(Capability) \
+#define CapabilityStart(InCapability, InFlags) \
 	template<typename Base> \
-	struct I##Capability : Base \
+	struct I##InCapability : Base \
 	{ \
-		inline static const FName Name = #Capability ; \
-		virtual ~I##Capability () override = default;
+		inline static const FName Name = #InCapability ; \
+		static constexpr EContextCapabilityFlags Flags = InFlags; \
+		virtual ~I##InCapability () override = default;
 
 #define CapabilityEnd(Capability) \
 	}; \

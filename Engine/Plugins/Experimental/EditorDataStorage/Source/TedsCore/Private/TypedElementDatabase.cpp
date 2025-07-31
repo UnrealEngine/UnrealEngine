@@ -582,6 +582,15 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 
 	if (ActiveEditorEntityManager)
 	{
+		struct FQueryResult : TResult<bool>
+		{
+			bool bResult = true;
+			virtual void Add(bool ResultValue) override
+			{
+				bResult = ResultValue;
+			}
+		};
+
 		QueryContext_DirectSingleApi Context(*this);
 		Context.CheckCompatiblity(Filter);
 
@@ -589,7 +598,9 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 		for (RowHandle Row : Input)
 		{
 			Context.GetContextImplementation().SetCurrentRow(Row);
-			if (Filter.Call<EFunctionCallConfig::VerifyColumns>(Context, Context.GetContextImplementation()) == bAcceptedResult)
+			FQueryResult QueryResult;
+			Filter.Call<EFunctionCallConfig::VerifyColumns>(QueryResult, Context, Context.GetContextImplementation());
+			if (QueryResult.bResult == bAcceptedResult)
 			{
 				Result.Add(Row);
 			}

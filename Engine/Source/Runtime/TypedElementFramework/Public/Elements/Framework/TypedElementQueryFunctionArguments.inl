@@ -28,39 +28,86 @@ namespace UE::Editor::DataStorage::Queries::Private
 	template<EArgumentFlags TypeFlag>
 	constexpr int32 TArgumentInfo<Args...>::FirstIndexOfType()
 	{
-		return FirstIndexOfTypeImpl<TypeFlag, 0, Args...>();
-	}
-
-	template<typename... Args>
-	void TArgumentInfo<Args...>::SetContext(ArgumentList& Arguments, IContextContract& Contract)
-	{
-		Arguments.template Get<ContextIndex>() = typename TTupleElement<ContextIndex, ArgumentList>::Type(Contract);
+		if constexpr (sizeof...(Args) > 0)
+		{
+			return FirstIndexOfTypeImpl<TypeFlag, 0, Args...>();
+		}
+		else
+		{
+			return INDEX_NONE;
+		}
 	}
 
 	template<typename... Args>
 	template<EArgumentFlags Flags>
-	constexpr int32 TArgumentInfo<Args...>::CountColumns()
+	constexpr int32 TArgumentInfo<Args...>::CountFlags()
 	{
 		return (0 + ... + (EnumHasAllFlags(TArgument<Args>::Flags, Flags) ? 1 : 0));
 	}
 
 	template<typename... Args>
+	template<typename T>
+	void TArgumentInfo<Args...>::SetResult(ArgumentList& Arguments, TResult<T>& Result)
+	{
+		if constexpr (ResultIndex >= 0)
+		{
+			SetResultUnguarded<ResultIndex>(Arguments, Result);
+		}
+	}
+
+	template<typename... Args>
+	constexpr int32 TArgumentInfo<Args...>::CountResults()
+	{
+		return CountFlags<EArgumentFlags::Type_Result>();
+	}
+
+	template<typename... Args>
+	void TArgumentInfo<Args...>::SetContext(ArgumentList& Arguments, IContextContract& Contract)
+	{
+		if constexpr (ContextIndex >= 0)
+		{
+			SetContextUnguarded<ContextIndex>(Arguments, Contract);
+		}
+	}
+
+	template<typename... Args>
+	constexpr int32 TArgumentInfo<Args...>::CountContexts()
+	{
+		return CountFlags<EArgumentFlags::Type_Context>();
+	}
+	
+	template<typename... Args>
+	void TArgumentInfo<Args...>::SetFlowControl(ArgumentList& Arguments, EFlowControl& FlowControl)
+	{
+		if constexpr (FlowIndex >= 0)
+		{
+			SetFlowControlUnguarded<FlowIndex>(Arguments, FlowControl);
+		}
+	}
+
+	template<typename... Args>
+	constexpr int32 TArgumentInfo<Args...>::CountFlowControls()
+	{
+		return CountFlags<EArgumentFlags::Type_FlowControl>();
+	}
+
+	template<typename... Args>
 	constexpr int32 TArgumentInfo<Args...>::CountConstColumns()
 	{
-		return CountColumns<EArgumentFlags::IsConst | EArgumentFlags::Type_Column>();
+		return CountFlags<EArgumentFlags::IsConst | EArgumentFlags::Type_Column>();
 	}
 			
 	template<typename... Args>
 	constexpr int32 TArgumentInfo<Args...>::CountMutableColumns()
 	{
-		return CountColumns<EArgumentFlags::IsMutable | EArgumentFlags::Type_Column>();
+		return CountFlags<EArgumentFlags::IsMutable | EArgumentFlags::Type_Column>();
 	}
 
 	template<typename... Args>
 	template<EArgumentFlags Flags>
 	TConstArrayView<const UScriptStruct*> TArgumentInfo<Args...>::ListColumns()
 	{
-		constexpr int32 ColumnCount = CountColumns<Flags>();
+		constexpr int32 ColumnCount = CountFlags<Flags>();
 		if constexpr (ColumnCount > 0)
 		{
 			static TConstArrayView<const UScriptStruct*> Result =
@@ -124,5 +171,40 @@ namespace UE::Editor::DataStorage::Queries::Private
 					Arguments.template Get<typename ArgumentType::ArgumentType>() = static_cast<typename ArgumentType::PointerCastType>(*ColumnIt++);
 				}
 			}(), ...);
+	}
+
+	template<typename... Args>
+	void TArgumentInfo<Args...>::IncrementColumns(ArgumentList& Arguments)
+	{
+		([&] {
+			using ArgumentType = TArgument<Args>;
+			if constexpr (EnumHasAllFlags(ArgumentType::Flags, EArgumentFlags::SingleArgument | EArgumentFlags::Type_Column))
+			{
+				Arguments.template Get<typename ArgumentType::ArgumentType>().Increment();
+			}
+			}(), ...);
+	}
+
+	template<typename... Args>
+	template<int32 Index, typename T>
+	void TArgumentInfo<Args...>::SetResultUnguarded(ArgumentList& Arguments, TResult<T>& Result)
+	{
+		static_assert(std::is_same_v<T, typename TIndexToArgInfo<Index, Args...>::BaseType>, 
+			"Result type used doesn't match the result type in the function's arguments.");
+		Arguments.template Get<Index>() = &Result;
+	}
+
+	template<typename... Args>
+	template<int32 Index>
+	void TArgumentInfo<Args...>::SetContextUnguarded(ArgumentList& Arguments, IContextContract& Contract)
+	{
+		Arguments.template Get<Index>() = typename TTupleElement<Index, ArgumentList>::Type(Contract);
+	}
+
+	template<typename... Args>
+	template<int32 Index>
+	void TArgumentInfo<Args...>::SetFlowControlUnguarded(ArgumentList& Arguments, EFlowControl& FlowControl)
+	{
+		Arguments.template Get<Index>() = &FlowControl;
 	}
 } // namespace UE::Editor::DataStorage::Queries::Private

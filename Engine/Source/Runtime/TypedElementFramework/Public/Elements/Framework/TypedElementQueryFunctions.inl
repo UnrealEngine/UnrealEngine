@@ -71,52 +71,102 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			using Base = TFunctionInfoSelection<FunctorType<FunctionType>, FunctionType>::Type;
 			
-			static constexpr bool bIsValidQueryFunction = Base::bIsValidQueryFunction;
 			using ReturnType = typename Base::ReturnType;
-
 			using ArgumentInfo = typename Base::ArgumentInfo;
 			using ContextType = typename ArgumentInfo::ContextType;
+
+			static constexpr bool bIsValidQueryFunction = 
+				Base::bIsValidQueryFunction &&
+				(ArgumentInfo::bIsSingle || ArgumentInfo::bIsBatch);
+			static constexpr bool bIsSingleRowProcessor = ArgumentInfo::bIsSingle;
+
+			template<typename RequestedReturnType>
+			static constexpr void StaticValidation()
+			{
+				static_assert(bIsValidQueryFunction, "The provided function is not compatible with a query callback. "
+					"One or more arguments are possibly incompatible.");
+
+				static_assert(ArgumentInfo::CountContexts() <= 1, "Only zero or one context can be added as an argument.");
+				static_assert(ArgumentInfo::CountFlowControls() <= 1, "Only zero or one flow control arguments can be added.");
+
+				if constexpr (std::is_same_v<RequestedReturnType, void>)
+				{
+					static_assert(ArgumentInfo::ResultIndex == INDEX_NONE,
+						"The query function being build has no return value and can't therefore accept a TResult.");
+					static_assert(std::is_same_v<ReturnType, void>,
+						"The return type of the provided query is expected to be void.");
+				}
+				else
+				{
+					if constexpr (bIsSingleRowProcessor)
+					{
+						if constexpr (ArgumentInfo::ResultIndex >= 0)
+						{
+							static_assert(ArgumentInfo::CountResults() == 1, "Only one TResult can be present.");
+							static_assert(std::is_same_v<typename ArgumentInfo::ResultType, RequestedReturnType>,
+								"The type used for TResult is not compatible with the result type expected for the query function.");
+							static_assert(std::is_same_v<ReturnType, void>,
+								"The return type of the provided query is expected to be void when a TResult is provided.");
+						}
+						else
+						{
+							static_assert(std::is_convertible_v<ReturnType, RequestedReturnType>,
+								"The type returned is not compatible with the result type expected for the query function.");
+						}
+					}
+					else
+					{
+						static_assert(ArgumentInfo::ResultIndex >= 0,
+							"Batch processing a function that expects a result it's required that a TResult is used.");
+						static_assert(ArgumentInfo::CountResults() == 1, "Only one TResult can be present.");
+						static_assert(std::is_same_v<typename ArgumentInfo::ResultType, RequestedReturnType>,
+							"The type used for TResult is not compatible with the result type expected for the query function.");
+						static_assert(std::is_same_v<ReturnType, void>, 
+							"The return type of the provided query is expected to be void for batch processing functions.");
+					}
+				}
+			}
+
+			template<typename RequestedReturnType>
+			static constexpr void SetupResult(TQueryFunction<RequestedReturnType>& Result)
+			{
+				if constexpr (!std::is_same_v<void, ContextType>)
+				{
+					Result.Capabilities = IContextContract::SupportedCapabilitiesList<typename ContextType::Capabilities>();
+				}
+				Result.ConstColumnTypes = ArgumentInfo::ListConstColumns();
+				Result.MutableColumnTypes = ArgumentInfo::ListMutableColumns();
+				Result.bIsSingleRowProcessor = bIsSingleRowProcessor;
+			}
 		};
 	}
 
 	template<typename ReturnType>
 	template<EFunctionCallConfig Config>
-	ReturnType TQueryFunction<ReturnType>::Call(IContextContract& Contract, IQueryFunctionResponse& Response)
+	void TQueryFunctionBase<ReturnType>::CallInternal(TResult<ReturnType>& Result, IContextContract& Contract, IQueryFunctionResponse& Response)
 	{
-		const void** ConstColumnsData = static_cast<const void**>(alloca(sizeof(void*) * ConstColumnTypes.Num()));
-		void** MutableColumnsData = static_cast<void**>(alloca(sizeof(void*) * MutableColumnTypes.Num()));
-
-		Response.GetConstColumns(TArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()), ConstColumnTypes);
-		Response.GetMutableColumns(TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()), MutableColumnTypes);
-
-		if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyColumns))
-		{
-			bool bMissingColumn = false;
-			for (const void* Column : TArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()))
+		auto Specialization = [](IQueryFunctionResponse& Response, TArrayView<const void*> ConstColumns, TArrayView<void*> MutableColumns)
 			{
-				bMissingColumn = bMissingColumn || Column == nullptr;
-			}
-			for (void* Column : TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()))
-			{
-				bMissingColumn = bMissingColumn || Column == nullptr;
-			}
-			if (bMissingColumn)
-			{
-				if constexpr (std::is_same_v<void, ReturnType>)
+				if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyColumns))
 				{
-					return;
+					bool bMissingColumn = false;
+					for (const void* Column : ConstColumns)
+					{
+						bMissingColumn = bMissingColumn || Column == nullptr;
+					}
+					for (void* Column : MutableColumns)
+					{
+						bMissingColumn = bMissingColumn || Column == nullptr;
+					}
+					return !bMissingColumn;
 				}
 				else
 				{
-					return ReturnType{};
+					return true;
 				}
-			}
-		}
+			};
 
-		return Function(
-			Contract,
-			TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
-			TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
+		Function(Result, Contract, Response, Specialization);
 	}
 
 	template<typename ReturnType, typename FunctionType>
@@ -124,35 +174,71 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		using FunctionInfo = Private::TFunctionInfo<FunctionType>;
 		using ArgumentInfo = typename FunctionInfo::ArgumentInfo;
-		using ContextType = typename FunctionInfo::ContextType;
-
-		static_assert(FunctionInfo::bIsValidQueryFunction, "The provided function is not compatible with a query callback. "
-			"Likely errors are missing a query context or having incompatible arguments.");
-		static_assert(std::is_convertible_v<typename FunctionInfo::ReturnType, ReturnType>,
-			"The result of the provided function is not compatible with the query function that's being constructed.");
-
+		
 		TQueryFunction<ReturnType> Result;
-		if constexpr (!std::is_same_v<void, ContextType>)
-		{
-			Result.Capabilities = IContextContract::SupportedCapabilitiesList<typename ContextType::Capabilities>();
-		}
-		Result.ConstColumnTypes = ArgumentInfo::ListConstColumns();
-		Result.MutableColumnTypes = ArgumentInfo::ListMutableColumns();
+		FunctionInfo::template StaticValidation<ReturnType>();
+		FunctionInfo::SetupResult(Result);
+
 		Result.Function =
-			[Callback = Forward<FunctionType>(Function)]
-			(IContextContract& Contract, TConstArrayView<const void*> ConstColumns, TConstArrayView<void*> MutableColumns)
+			[Callback = Forward<FunctionType>(Function)](
+				TResult<ReturnType>& QueryResult, 
+				IContextContract& Contract, 
+				IQueryFunctionResponse& Response, 
+				TQueryFunction<ReturnType>::FunctionSpecializationCallback Specialization)
 			{
 				using ArgumentList = typename ArgumentInfo::ArgumentList;
 
-				ArgumentList Arguments;
-				if constexpr (!std::is_same_v<void, ContextType>)
-				{
-					ArgumentInfo::SetContext(Arguments, Contract);
-				}
-				ArgumentInfo::SetConstColumns(Arguments, ConstColumns);
-				ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
+				TConstArrayView<const UScriptStruct*> ConstColumnTypes = ArgumentInfo::ListConstColumns();
+				TConstArrayView<const UScriptStruct*> MutableColumnTypes = ArgumentInfo::ListMutableColumns();
 
-				return Arguments.ApplyBefore(Callback);
+				const void** ConstColumnsData = static_cast<const void**>(FMemory_Alloca(sizeof(void*) * ConstColumnTypes.Num()));
+				void** MutableColumnsData = static_cast<void**>(FMemory_Alloca(sizeof(void*) * MutableColumnTypes.Num()));
+
+				TArrayView<const void*> ConstColumns(ConstColumnsData, ConstColumnTypes.Num());
+				TArrayView<void*> MutableColumns(MutableColumnsData, MutableColumnTypes.Num());
+
+				EFlowControl Flow = EFlowControl::Continue;
+
+				ArgumentList Arguments;
+				ArgumentInfo::SetResult(Arguments, QueryResult);
+				ArgumentInfo::SetContext(Arguments, Contract);
+				ArgumentInfo::SetFlowControl(Arguments, Flow);
+
+				do
+				{
+					Response.GetConstColumns(ConstColumns, ConstColumnTypes);
+					Response.GetMutableColumns(MutableColumns, MutableColumnTypes);
+
+					if (Specialization(Response, ConstColumns, MutableColumns))
+					{
+						ArgumentInfo::SetConstColumns(Arguments, ConstColumns);
+						ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
+
+						if constexpr (FunctionInfo::bIsSingleRowProcessor)
+						{
+							do
+							{
+								if constexpr (ArgumentInfo::ResultIndex >= 0 || std::is_same_v<ReturnType, void>)
+								{
+									Arguments.ApplyBefore(Callback);
+								}
+								else
+								{
+									QueryResult.Add(Arguments.ApplyBefore(Callback));
+								}
+								ArgumentInfo::IncrementColumns(Arguments);
+							} while (Flow == EFlowControl::Continue && Response.NextRow());
+						}
+						else
+						{
+							Arguments.ApplyBefore(Callback);
+						}
+					}
+					else
+					{
+						break;
+					}
+				} while (Flow == EFlowControl::Continue && Response.NextBatch());
 			};
 		return Result;
 	}

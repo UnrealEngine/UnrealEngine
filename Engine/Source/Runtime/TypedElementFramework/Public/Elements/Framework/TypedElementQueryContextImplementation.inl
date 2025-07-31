@@ -123,20 +123,8 @@ namespace UE::Editor::DataStorage::Queries
 		CallFunction(Capability, Return, Function, ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4 ) \
 	}
 
-#define CapabilityStart(Capability)
+#define CapabilityStart(Capability, Flags)
 #define CapabilityEnd(Capability)
-
-
-#define CallFunction(Capability, ReturnValue, FunctionName, ...) \
-	if constexpr (SupportsCapability< Capability >()) \
-	{ \
-		return Implementation.FunctionName( __VA_ARGS__ ); \
-	} \
-	else \
-	{ \
-		checkf(false, TEXT("Function '" #FunctionName "' in capability '" #Capability"' is not supported by the current query context implementation.")); \
-		return ReturnValue {} ; \
-	}
 
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 

@@ -5,6 +5,7 @@
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
+#include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 
 namespace UE::Editor::DataStorage::Queries::Private
 {
@@ -65,7 +66,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const \
 	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3 , ArgName Arg4); }
 
-#define CapabilityStart(Capability) \
+#define CapabilityStart(Capability, Flags) \
 	template<typename... Capabilities> \
 	struct TForwarder< Capability , Capabilities...> : TForwarder<Capabilities...> \
 	{ \

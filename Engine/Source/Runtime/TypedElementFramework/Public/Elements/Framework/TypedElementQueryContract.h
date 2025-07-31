@@ -96,7 +96,7 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
-#define CapabilityStart(Capability) , I##Capability
+#define CapabilityStart(Capability, Flags) , I##Capability
 #define CapabilityEnd(Capability)
 
 	/** 
