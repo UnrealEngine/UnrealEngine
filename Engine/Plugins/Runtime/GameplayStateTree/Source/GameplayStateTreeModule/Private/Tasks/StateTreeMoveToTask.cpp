@@ -83,7 +83,7 @@ void FStateTreeMoveToTask::ExitState(FStateTreeExecutionContext& Context, const 
 UAITask_MoveTo* FStateTreeMoveToTask::PrepareMoveToTask(FStateTreeExecutionContext& Context, AAIController& Controller, UAITask_MoveTo* ExistingTask, FAIMoveRequest& MoveRequest) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	UAITask_MoveTo* MoveTask = ExistingTask ? ExistingTask : UAITask::NewAITask<UAITask_MoveTo>(Controller, *InstanceData.TaskOwner);
+	UAITask_MoveTo* MoveTask = ExistingTask ? ExistingTask : UAITask::NewAITask<UAITask_MoveTo>(Controller, *InstanceData.TaskOwner, EAITaskPriority::High);
 	if (MoveTask)
 	{
 		MoveTask->SetUp(&Controller, MoveRequest);
