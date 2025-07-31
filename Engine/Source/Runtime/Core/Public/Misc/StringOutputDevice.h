@@ -45,14 +45,19 @@ public:
 		return FString::operator+=(Other);
 	}
 
-	bool UEOpEquals(const FString& Rhs) const
+	UE_REWRITE bool UEOpEquals(const FString& Rhs) const
 	{
 		return FString::UEOpEquals(Rhs);
 	}
 
-	bool UEOpLessThan(const FString& Rhs) const
+	UE_REWRITE bool UEOpLessThan(const FString& Rhs) const
 	{
 		return FString::UEOpLessThan(Rhs);
+	}
+
+	UE_REWRITE bool UEOpGreaterThan(const FString& Rhs) const
+	{
+		return Rhs.UEOpLessThan(*this);
 	}
 };
 

@@ -430,6 +430,7 @@ private:
 	static bool PrivateEquals(TStringView Lhs, const CharType* Rhs);
 	static bool PrivateEquals(TStringView Lhs, TStringView Rhs);
 	static bool PrivateLess(TStringView Lhs, TStringView Rhs);
+	static bool PrivateGreater(TStringView Lhs, TStringView Rhs);
 
 	template <UE::CCharType OtherCharType>
 	inline bool PrivateEquals(const OtherCharType* Other, ESearchCase::Type SearchCase) const;
@@ -464,7 +465,7 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	[[nodiscard]] inline auto UEOpEquals(CharRangeType&& Rhs) const
+	[[nodiscard]] UE_REWRITE auto UEOpEquals(CharRangeType&& Rhs) const
 	{
 		return TStringView::PrivateEquals(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
@@ -473,12 +474,21 @@ public:
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	[[nodiscard]] inline auto UEOpLessThan(CharRangeType&& Rhs)
+	[[nodiscard]] UE_REWRITE auto UEOpLessThan(CharRangeType&& Rhs)
 	{
 		return TStringView::PrivateLess(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
-	[[nodiscard]] inline bool UEOpEquals(const CharType* Rhs) const
+	template <
+		typename CharRangeType
+		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
+	>
+	[[nodiscard]] UE_REWRITE auto UEOpGreaterThan(CharRangeType&& Rhs)
+	{
+		return TStringView::PrivateGreater(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
+	}
+
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(const CharType* Rhs) const
 	{
 		return TStringView::PrivateEquals(*this, Rhs);
 	}
@@ -781,6 +791,12 @@ template <UE::CCharType CharType>
 [[nodiscard]] inline bool TStringView<CharType>::PrivateLess(TStringView Lhs, TStringView Rhs)
 {
 	return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
+}
+
+template <UE::CCharType CharType>
+[[nodiscard]] inline bool TStringView<CharType>::PrivateGreater(TStringView Lhs, TStringView Rhs)
+{
+	return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) > 0;
 }
 
 template <UE::CCharType CharType>

@@ -906,6 +906,20 @@ public:
 	}
 
 	/**
+	 * Lexicographically test whether the left string is > the right string
+	 *
+	 * @param Lhs String to compare against.
+	 * @param Rhs String to compare against.
+	 * @return true if the left string is lexicographically > the right string, otherwise false
+	 * @note case insensitive
+	 */
+	template <typename CharType>
+	[[nodiscard]] UE_FORCEINLINE_HINT bool UEOpGreaterThan(const CharType* Rhs) const
+	{
+		return FPlatformString::Stricmp(**this, Rhs) > 0;
+	}
+
+	/**
 	 * Lexicographically test whether the left string is == the right string
 	 *
 	 * @param Lhs String to compare against.
