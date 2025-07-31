@@ -1273,26 +1273,14 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 	for (const FSharedOnDemandContainer& Container : RequestedContainers)
 	{
-		if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::StreamOnDemand))
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand) == false)
 		{
-			if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
-			{
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container flag 'StreamOnDemand' from mount option"));
-				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
-			}
+			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Does not have either a 'StreamOnDemand' or 'InstallOnDemand' EOnDemandContainerFlags flag");
 		}
-		else if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::InstallOnDemand))
-		{
-			if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
-			{
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container flag 'InstallOnDemand' from mount option"));
-				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
-			}
 
-			if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::WithSoftReferences))
-			{
-				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
-			}
+		if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::WithSoftReferences))
+		{
+			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
 		}
 
 		if (const FIoStatus Status = SetupHostGroup(Container, Args); !Status.IsOk())
@@ -1696,7 +1684,9 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	}
 
 	// This path will be removed once the HTTP I/O dispatcher is on by default
-	if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+	// StreamOnDemand (IAS) uses a different default hostgroup in this code path so if the MountArgs are requesting 'Default' we need
+	// to route that to the IAS default instead.
+	if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand) && MountArgs.HostGroupName == TEXT("Default"))
 	{
 		//TODO: Remove this special case for streaming containers
 		Container->HostGroupName	= FName("DefaultOnDemand");
