@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VulkanRHIPrivate.h"
+#include "VulkanContext.h"
 
 static VkImageViewType GetVkImageViewTypeForDimensionSRV(FRHIViewDesc::EDimension DescDimension, VkImageViewType TextureViewType)
 {
@@ -24,10 +25,10 @@ FVulkanShaderResourceView::FVulkanShaderResourceView(FRHICommandListBase& RHICmd
 	, FVulkanLinkedView(InDevice, GetVkDescriptorTypeForViewDesc(InViewDesc))
 {
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
-		{
-			LinkHead(GetBaseResource()->LinkedViews);
-			UpdateView();
-		});
+	{
+		LinkHead(GetBaseResource()->LinkedViews);
+		UpdateView({});
+	});
 
 	RHICmdList.RHIThreadFence(true);
 }
@@ -42,7 +43,7 @@ FVulkanViewableResource* FVulkanShaderResourceView::GetBaseResource() const
 	return ResourceCast(GetTexture());
 }
 
-void FVulkanShaderResourceView::UpdateView()
+void FVulkanShaderResourceView::UpdateView(const FVulkanContextArray& Contexts)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanSRVUpdateTime);
@@ -61,16 +62,16 @@ void FVulkanShaderResourceView::UpdateView()
 			{
 			case FRHIViewDesc::EBufferType::Raw:
 			case FRHIViewDesc::EBufferType::Structured:
-				InitAsStructuredBufferView(Buffer, Info.OffsetInBytes, Info.SizeInBytes);
+				InitAsStructuredBufferView(Contexts, Buffer, Info.OffsetInBytes, Info.SizeInBytes);
 				break;
 
 			case FRHIViewDesc::EBufferType::Typed:
 				check(VKHasAllFlags(Buffer->GetBufferUsageFlags(), VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT));
-				InitAsTypedBufferView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);
+				InitAsTypedBufferView(Contexts, Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);
 				break;
 
 			case FRHIViewDesc::EBufferType::AccelerationStructure:
-				InitAsAccelerationStructureView(Buffer, Info.OffsetInBytes, Info.SizeInBytes);
+				InitAsAccelerationStructureView(Contexts, Buffer, Info.OffsetInBytes, Info.SizeInBytes);
 				break;
 
 			default:
@@ -107,7 +108,7 @@ void FVulkanShaderResourceView::UpdateView()
 		VulkanViewDesc.NumArraySlices = ArrayNum;
 		VulkanViewDesc.bUseIdentitySwizzle = false;
 		VulkanViewDesc.ImageUsageFlags = ImageUsageFlags;
-		InitAsTextureView(Texture->Image, VulkanViewDesc);
+		InitAsTextureView(Contexts, Texture->Image, VulkanViewDesc);
 	}
 }
 

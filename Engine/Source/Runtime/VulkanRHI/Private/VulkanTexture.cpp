@@ -970,35 +970,38 @@ void FVulkanDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (Device->SupportsBindless() && TextureRef && TextureRef->IsBindless())
 	{
-		RHICmdList.EnqueueLambda(TEXT("FVulkanDynamicRHI::RHIUpdateTextureReference"), [TextureRef, InNewTexture](FRHICommandListBase& ExecutingCmdList)
-		{
-			FVulkanTexture* NewVulkanTexture = ResourceCast(InNewTexture ? InNewTexture : FRHITextureReference::GetDefaultTexture());
-			FVulkanTextureReference* VulkanTextureReference = ResourceCast(TextureRef);
+		// Workaround for a crash bug where FRHITextureReferences are deleted before this command is executed on the RHI thread.
+		// Take a reference on the FRHITextureReference object to keep it alive.
+		// @todo dev-pr - This should be refactored out when we eventually remove FRHITextureReference.
+		TRefCountPtr<FVulkanTextureReference> Ref = ResourceCast(TextureRef);
 
-			FVulkanShaderResourceView* VulkanTextureRefSRV = VulkanTextureReference->BindlessView;
-			FRHIDescriptorHandle DestHandle = VulkanTextureRefSRV->GetBindlessHandle();
-
-			if (DestHandle.IsValid())
+		RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("FVulkanDynamicRHI::RHIUpdateTextureReference"),
+			[TextureRef = MoveTemp(Ref), NewTexture = ResourceCast(InNewTexture ? InNewTexture : FRHITextureReference::GetDefaultTexture())](const FVulkanContextArray& Contexts)
 			{
-				checkf(VulkanTextureRefSRV->IsInitialized(), TEXT("TextureReference should always be created with a view of the default texture at least"));
+				FVulkanShaderResourceView* VulkanTextureRefSRV = TextureRef->BindlessView;
+				FRHIDescriptorHandle DestHandle = VulkanTextureRefSRV->GetBindlessHandle();
 
-				const FRHITextureDesc& Desc = NewVulkanTexture->GetDesc();
+				if (DestHandle.IsValid())
+				{
+					checkf(VulkanTextureRefSRV->IsInitialized(), TEXT("TextureReference should always be created with a view of the default texture at least"));
 
-				VulkanTextureRefSRV->Invalidate();
+					const FRHITextureDesc& Desc = NewTexture->GetDesc();
 
-				FVulkanTextureViewDesc VulkanViewDesc;
-				VulkanViewDesc.ViewType = NewVulkanTexture->GetViewType();
-				VulkanViewDesc.AspectFlags = NewVulkanTexture->GetPartialAspectMask();
-				VulkanViewDesc.UEFormat = Desc.Format;
-				VulkanViewDesc.Format = NewVulkanTexture->ViewFormat;
-				VulkanViewDesc.FirstMip = 0u;
-				VulkanViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
-				VulkanViewDesc.ArraySliceIndex = 0u;
-				VulkanViewDesc.NumArraySlices = NewVulkanTexture->GetNumberOfArrayLevels();
-				VulkanViewDesc.bUseIdentitySwizzle = !NewVulkanTexture->SupportsSampling();
-				VulkanTextureRefSRV->InitAsTextureView(NewVulkanTexture->Image, VulkanViewDesc);
-			}
-		});
+					VulkanTextureRefSRV->Invalidate();
+
+					FVulkanTextureViewDesc VulkanViewDesc;
+					VulkanViewDesc.ViewType = NewTexture->GetViewType();
+					VulkanViewDesc.AspectFlags = NewTexture->GetPartialAspectMask();
+					VulkanViewDesc.UEFormat = Desc.Format;
+					VulkanViewDesc.Format = NewTexture->ViewFormat;
+					VulkanViewDesc.FirstMip = 0u;
+					VulkanViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
+					VulkanViewDesc.ArraySliceIndex = 0u;
+					VulkanViewDesc.NumArraySlices = NewTexture->GetNumberOfArrayLevels();
+					VulkanViewDesc.bUseIdentitySwizzle = !NewTexture->SupportsSampling();
+					VulkanTextureRefSRV->UpdateTextureView(Contexts, NewTexture->Image, VulkanViewDesc);
+				}
+			});
 	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
@@ -1962,46 +1965,53 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 #endif // PLATFORM_ANDROID
 
 
-void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
+static FVulkanTextureViewDesc CreateTextureViewDesc(FVulkanTexture* Texture, VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
 {
-	const FRHITextureDesc& Desc = GetDesc();
-	const VkImageViewType ViewType = GetViewType();
-	const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	const bool bIsSRGB = EnumHasAllFlags(Desc.Flags, TexCreate_SRGB);
+	const FRHITextureDesc& Desc = Texture->GetDesc();
+	const VkDescriptorType DescriptorType = Texture->SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	const bool bHasUAVFormat = (Desc.UAVFormat != PF_Unknown) && (Desc.UAVFormat != Desc.Format);
-	const bool bRemoveStorageBit = (bIsSRGB || (bHasUAVFormat && !UE::PixelFormat::HasCapabilities(Desc.Format, EPixelFormatCapabilities::UAV)));
-	if (bRemoveStorageBit)
+
+	if (EnumHasAllFlags(Desc.Flags, ETextureCreateFlags::SRGB) || (bHasUAVFormat && !UE::PixelFormat::HasCapabilities(Desc.Format, EPixelFormatCapabilities::UAV)))
 	{
 		ViewUsageFlags = (ViewUsageFlags & ~VK_IMAGE_USAGE_STORAGE_BIT);
 	}
 
-	const bool bUseIdentitySwizzle = 
+	const bool bUseIdentitySwizzle =
 		(DescriptorType != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) ||
-		(ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
+		(Texture->ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
 
 	FVulkanTextureViewDesc ViewDesc;
-	ViewDesc.ViewType = GetViewType();
-	ViewDesc.AspectFlags = FullAspectMask;
+	ViewDesc.ViewType = Texture->GetViewType();
+	ViewDesc.AspectFlags = Texture->GetFullAspectMask();
 	ViewDesc.UEFormat = Desc.Format;
-	ViewDesc.Format = ViewFormat;
+	ViewDesc.Format = Texture->ViewFormat;
 	ViewDesc.FirstMip = 0;
 	ViewDesc.NumMips = FMath::Max(Desc.NumMips, (uint8)1u);
 	ViewDesc.ArraySliceIndex = 0;
-	ViewDesc.NumArraySlices = GetNumberOfArrayLevels();
+	ViewDesc.NumArraySlices = Texture->GetNumberOfArrayLevels();
 	ViewDesc.bUseIdentitySwizzle = bUseIdentitySwizzle;
 	ViewDesc.ImageUsageFlags = ViewUsageFlags;
 	ViewDesc.SamplerYcbcrConversion = SamplerYcbcrConversion;
 
-	if ((Image != VK_NULL_HANDLE) && (ViewType != VK_IMAGE_VIEW_TYPE_MAX_ENUM))
+	return ViewDesc;
+}
+
+void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
+{
+	if (Image != VK_NULL_HANDLE && GetViewType() != VK_IMAGE_VIEW_TYPE_MAX_ENUM)
 	{
+		const FVulkanTextureViewDesc ViewDesc = CreateTextureViewDesc(this, ViewUsageFlags, SamplerYcbcrConversion);
+		const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+
 		if (DefaultView)
 		{
 			DefaultView->Invalidate();
-			DefaultView->InitAsTextureView(Image, ViewDesc);
+			DefaultView->CreateTextureView(Image, ViewDesc);
 		}
 		else
 		{
-			DefaultView = (new FVulkanView(*Device, DescriptorType))->InitAsTextureView(Image, ViewDesc);
+			DefaultView = new FVulkanView(*Device, DescriptorType);
+			DefaultView->CreateTextureView(Image, ViewDesc);
 		}
 
 		if (FullAspectMask == PartialAspectMask)
@@ -2010,18 +2020,65 @@ void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrC
 		}
 		else
 		{
-			ViewDesc.AspectFlags = PartialAspectMask;
-			ViewDesc.bUseIdentitySwizzle = false;
-			ViewDesc.SamplerYcbcrConversion = VK_NULL_HANDLE;
+			FVulkanTextureViewDesc PartialViewDesc = ViewDesc;
+
+			PartialViewDesc.AspectFlags = PartialAspectMask;
+			PartialViewDesc.bUseIdentitySwizzle = false;
+			PartialViewDesc.SamplerYcbcrConversion = VK_NULL_HANDLE;
 
 			if (PartialView)
 			{
 				PartialView->Invalidate();
-				PartialView->InitAsTextureView(Image, ViewDesc);
+				PartialView->CreateTextureView(Image, PartialViewDesc);
 			}
 			else
 			{
-				PartialView = (new FVulkanView(*Device, DescriptorType))->InitAsTextureView(Image, ViewDesc);
+				PartialView = new FVulkanView(*Device, DescriptorType);
+				PartialView->CreateTextureView(Image, PartialViewDesc);
+			}
+		}
+	}
+}
+
+void FVulkanTexture::UpdateViews(const FVulkanContextArray& Contexts, VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
+{
+	if (Image != VK_NULL_HANDLE && GetViewType() != VK_IMAGE_VIEW_TYPE_MAX_ENUM)
+	{
+		const FVulkanTextureViewDesc ViewDesc = CreateTextureViewDesc(this, ViewUsageFlags, SamplerYcbcrConversion);
+		const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+
+		if (DefaultView)
+		{
+			DefaultView->Invalidate();
+			DefaultView->UpdateTextureView(Contexts, Image, ViewDesc);
+		}
+		else
+		{
+			DefaultView = new FVulkanView(*Device, DescriptorType);
+			DefaultView->CreateTextureView(Image, ViewDesc);
+		}
+
+		if (FullAspectMask == PartialAspectMask)
+		{
+			PartialView = DefaultView;
+		}
+		else
+		{
+			FVulkanTextureViewDesc PartialViewDesc = ViewDesc;
+
+			PartialViewDesc.AspectFlags = PartialAspectMask;
+			PartialViewDesc.bUseIdentitySwizzle = false;
+			PartialViewDesc.SamplerYcbcrConversion = VK_NULL_HANDLE;
+
+			if (PartialView)
+			{
+				PartialView->Invalidate();
+				PartialView->UpdateTextureView(Contexts, Image, PartialViewDesc);
+			}
+			else
+			{
+				PartialView = new FVulkanView(*Device, DescriptorType);
+				PartialView->CreateTextureView(Image, PartialViewDesc);
 			}
 		}
 	}
@@ -2042,7 +2099,8 @@ FVulkanView* FVulkanTexture::FindOrAddInternalView(const FVulkanTextureViewDesc&
 	FVulkanView*& VulkanView = InternalViews.FindOrAdd(ViewDesc.GetHash(), nullptr);
 	if (!VulkanView)
 	{
-		VulkanView = (new FVulkanView(*Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))->InitAsTextureView(Image, ViewDesc);
+		VulkanView = new FVulkanView(*Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+		VulkanView->CreateTextureView(Image, ViewDesc);
 	}
 	return VulkanView;
 }
@@ -2111,9 +2169,9 @@ void FVulkanTexture::AliasTextureResources(FTextureRHIRef& SrcTextureRHI)
 	DefaultLayout = SrcTexture->DefaultLayout;
 }
 
-void FVulkanTexture::UpdateLinkedViews()
+void FVulkanTexture::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 {
-	InitViews(ImageUsageFlags);
+	UpdateViews(Contexts, ImageUsageFlags);
 
 	const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
 	if (bRenderTarget)
@@ -2121,16 +2179,16 @@ void FVulkanTexture::UpdateLinkedViews()
 		Device->NotifyDeletedImage(Image, true);
 	}
 
-	for (auto& Pair : InternalViews)
+	for (TPair<uint32, FVulkanView*>& Pair : InternalViews)
 	{
 		delete Pair.Value;
 	}
 	InternalViews.Reset();
 
-	FVulkanViewableResource::UpdateLinkedViews();
+	FVulkanViewableResource::UpdateLinkedViews(Contexts);
 }
 
-void FVulkanTexture::Move(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& NewAllocation)
+void FVulkanTexture::Move(FVulkanDevice& InDevice, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& NewAllocation)
 {
 	const uint64 Size = GetMemorySize();
 	static uint64 TotalSize = 0;
@@ -2147,15 +2205,15 @@ void FVulkanTexture::Move(FVulkanDevice& InDevice, FVulkanCommandListContext& Co
 	checkf(bRenderTarget || bUAV, TEXT("Surface must be a RenderTarget or a UAV in order to be moved.  UEFlags=0x%x"), (int32)UEFlags);
 	checkf(Tiling == VK_IMAGE_TILING_OPTIMAL, TEXT("Tiling [%s] is not supported for move, only VK_IMAGE_TILING_OPTIMAL"), VK_TYPE_TO_STRING(VkImageTiling, Tiling));
 
-	InternalMoveSurface(InDevice, Context, NewAllocation);
+	InternalMoveSurface(InDevice, *Contexts[ERHIPipeline::Graphics], NewAllocation);
 	
 	// Swap in the new allocation for this surface
 	Allocation.Swap(NewAllocation);
 
-	UpdateLinkedViews();
+	UpdateLinkedViews(Contexts);
 }
 
-void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& Context)
+void FVulkanTexture::Evict(FVulkanDevice& InDevice, const FVulkanContextArray& Contexts)
 {
 	check(AliasedTexture == nullptr); //can't evict textures we don't own
 	const uint64 Size = GetMemorySize();
@@ -2190,7 +2248,7 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 			checkNoEntry();
 		}
 
-		InternalMoveSurface(InDevice, Context, HostAllocation);
+		InternalMoveSurface(InDevice, *Contexts[ERHIPipeline::Graphics], HostAllocation);
 
 		// Delete the original allocation and swap in the new host allocation
 		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
@@ -2198,7 +2256,7 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 
 		VULKAN_SET_DEBUG_NAME(InDevice, VK_OBJECT_TYPE_IMAGE, Image, TEXT("(FVulkanTexture*)0x%p [hostimage]"), this);
 
-		UpdateLinkedViews();
+		UpdateLinkedViews(Contexts);
 	}
 }
 

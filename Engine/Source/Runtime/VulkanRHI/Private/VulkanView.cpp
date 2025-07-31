@@ -4,6 +4,7 @@
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanDevice.h"
 #include "VulkanLLM.h"
+#include "VulkanContext.h"
 
 uint32 FVulkanTextureViewDesc::GetHash() const
 {
@@ -136,7 +137,7 @@ void FVulkanView::Invalidate()
 	Storage.Get<FInvalidatedState>().bInitialized = bIsInitialized;
 }
 
-FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanBuffer* Buffer, EPixelFormat UEFormat, uint32 InOffset, uint32 InSize)
+void FVulkanView::InitAsTypedBufferView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, EPixelFormat UEFormat, uint32 InOffset, uint32 InSize)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -184,12 +185,10 @@ FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanBuffer* Buffer, EPixelFor
 	INC_DWORD_STAT(STAT_VulkanNumBufferViews);
 	// :todo-jn: the buffer view is actually not needed in bindless anymore
 
-	Device.GetBindlessDescriptorManager()->UpdateTexelBuffer(BindlessHandle, DescriptorType, ViewInfo, bImmediateUpdate);
-
-	return this;
+	Device.GetBindlessDescriptorManager()->UpdateTexelBuffer(Contexts, BindlessHandle, DescriptorType, ViewInfo, bImmediateUpdate);
 }
 
-FVulkanView* FVulkanView::InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
+void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -279,12 +278,20 @@ FVulkanView* FVulkanView::InitAsTextureView(VkImage InImage, const FVulkanTextur
 	}
 
 	const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-	Device.GetBindlessDescriptorManager()->UpdateImage(BindlessHandle, DescriptorType, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
-
-	return this;
+	Device.GetBindlessDescriptorManager()->UpdateImage(Contexts, BindlessHandle, DescriptorType, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
 }
 
-FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize)
+void FVulkanView::CreateTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
+{
+	InitAsTextureView({}, InImage, ViewDesc);
+}
+
+void FVulkanView::UpdateTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
+{
+	InitAsTextureView(Contexts, InImage, ViewDesc);
+}
+
+void FVulkanView::InitAsStructuredBufferView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -307,12 +314,10 @@ FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint
 
 	SBV.Size = InSize;
 
-	Device.GetBindlessDescriptorManager()->UpdateBuffer(BindlessHandle, DescriptorType, Buffer->GetHandle(), TotalOffset, InSize, bImmediateUpdate);
-
-	return this;
+	Device.GetBindlessDescriptorManager()->UpdateBuffer(Contexts, BindlessHandle, DescriptorType, Buffer->GetHandle(), TotalOffset, InSize, bImmediateUpdate);
 }
 
-FVulkanView* FVulkanView::InitAsAccelerationStructureView(FVulkanBuffer* Buffer, uint32 Offset, uint32 Size)
+void FVulkanView::InitAsAccelerationStructureView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, uint32 Offset, uint32 Size)
 {
 	check(GetViewType() == EType::Null);
 	Storage.Emplace<FAccelerationStructureView>();
@@ -327,18 +332,16 @@ FVulkanView* FVulkanView::InitAsAccelerationStructureView(FVulkanBuffer* Buffer,
 
 	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAccelerationStructureKHR(Device.GetHandle(), &CreateInfo, VULKAN_CPU_ALLOCATOR, &ASV.Handle));
 
-	Device.GetBindlessDescriptorManager()->UpdateAccelerationStructure(BindlessHandle, ASV.Handle);
-
-	return this;
+	Device.GetBindlessDescriptorManager()->UpdateAccelerationStructure(Contexts, BindlessHandle, ASV.Handle, true);
 }
 
 //
 // FVulkanViewableResource
 
-void FVulkanViewableResource::UpdateLinkedViews()
+void FVulkanViewableResource::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 {
 	for (FVulkanLinkedView* View = LinkedViews; View; View = View->Next())
 	{
-		View->UpdateView();
+		View->UpdateView(Contexts);
 	}
 }

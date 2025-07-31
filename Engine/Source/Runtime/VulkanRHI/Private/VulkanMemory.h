@@ -33,6 +33,8 @@ class FVulkanQueue;
 class FVulkanCommandBuffer;
 class FVulkanTexture;
 
+struct FVulkanContextArray;
+
 using FVulkanSyncPoint = FGraphEvent;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
@@ -102,8 +104,8 @@ class FVulkanEvictable
 public:
 	virtual bool CanMove() const { return false; }
 	virtual bool CanEvict() const { return false; }
-	virtual void Evict(FVulkanDevice& Device, FVulkanCommandListContext& Context) { checkNoEntry(); }
-	virtual void Move(FVulkanDevice& Device, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& Allocation) { checkNoEntry(); }
+	virtual void Evict(FVulkanDevice& Device, const FVulkanContextArray& Contexts) { checkNoEntry(); }
+	virtual void Move(FVulkanDevice& Device, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& Allocation) { checkNoEntry(); }
 	virtual FVulkanTexture* GetEvictableTexture() { return nullptr; }
 };
 
@@ -598,9 +600,9 @@ namespace VulkanRHI
 	protected:
 		void SetIsDefragging(bool bInIsDefragging){ bIsDefragging = bInIsDefragging; }
 		void DumpFullHeap();
-		int32 DefragTick(FVulkanDevice& Device, FVulkanCommandListContext& Context, FVulkanResourceHeap* Heap, uint32 Count);
+		int32 DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count);
 		bool CanDefrag();
-		uint64 EvictToHost(FVulkanDevice& Device, FVulkanCommandListContext& Context);
+		uint64 EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
 		void SetFreePending(FVulkanAllocation& Allocation);
 		void FreeInternalData(int32 Index);
 		int32 AllocateInternalData();
@@ -683,8 +685,8 @@ namespace VulkanRHI
 			return MemoryTypeIndex;
 		}
 
-		uint64 EvictOne(FVulkanDevice& Device, FVulkanCommandListContext& Context);
-		void DefragTick(FVulkanDevice& Device, FVulkanCommandListContext& Context, uint32 Count);
+		uint64 EvictOne(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
+		void DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, uint32 Count);
 		void DumpMemory(FResourceHeapStats& Stats);
 
 		void SetDefragging(FVulkanSubresourceAllocator* Allocator);
@@ -790,7 +792,7 @@ namespace VulkanRHI
 		bool ReleaseSubresourceAllocator(FVulkanSubresourceAllocator* SubresourceAllocator);
 
 
-		void ReleaseFreedPages(FVulkanCommandListContext& Context);
+		void ReleaseFreedPages(const FVulkanContextArray& Contexts);
 		void DumpMemory(bool bFullDump = true);
 
 

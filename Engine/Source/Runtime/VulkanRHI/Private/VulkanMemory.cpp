@@ -1683,7 +1683,7 @@ namespace VulkanRHI
 		ReleasePage(InPage);
 	}
 
-	uint64 FVulkanResourceHeap::EvictOne(FVulkanDevice& Device, FVulkanCommandListContext& Context)
+	uint64 FVulkanResourceHeap::EvictOne(FVulkanDevice& Device, const FVulkanContextArray& Contexts)
 	{
 		FScopeLock ScopeLock(&PagesLock);
 		for(int32 Index = MAX_BUCKETS - 2; Index >= 0; Index--)
@@ -1694,7 +1694,7 @@ namespace VulkanRHI
 				FVulkanSubresourceAllocator* Allocator = Pages[Index2];
 				if (!Allocator->bIsEvicting && Allocator->GetSubresourceAllocatorFlags() & VulkanAllocationFlagsCanEvict)
 				{
-					return Allocator->EvictToHost(Device, Context);
+					return Allocator->EvictToHost(Device, Contexts);
 				}
 			}
 		}
@@ -1740,7 +1740,7 @@ namespace VulkanRHI
 		return Allocator->GetIsDefragging();
 	}
 
-	void FVulkanResourceHeap::DefragTick(FVulkanDevice& Device, FVulkanCommandListContext& Context, uint32 Count)
+	void FVulkanResourceHeap::DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, uint32 Count)
 	{
 		SCOPED_NAMED_EVENT(FVulkanSubresourceAllocator_DefragTick, FColor::Cyan);
 
@@ -1834,7 +1834,7 @@ namespace VulkanRHI
 			{
 				VULKAN_LOGMEMORY(TEXT("Defragging heap [%d] Max %6.2fMB Free %6.2fMB   %2d"), CurrentDefragTarget->AllocatorIndex, MaxSize / (1024.f*1024.f), FreeSpace / (1024.f * 1024.f), DefragCountDown);
 			}
-			if (CurrentDefragTarget->DefragTick(Device, Context, this, Count) > 0)
+			if (CurrentDefragTarget->DefragTick(Device, Contexts, this, Count) > 0)
 			{
 				DefragCountDown = 3;
 			}
@@ -2267,7 +2267,7 @@ namespace VulkanRHI
 		DeviceMemoryManager->TrimMemory(bImmediately);
 	}
 
-	void FMemoryManager::ReleaseFreedPages(FVulkanCommandListContext& Context)
+	void FMemoryManager::ReleaseFreedPages(const FVulkanContextArray& Contexts)
 	{
 		auto CanDefragHeap = [](FVulkanResourceHeap* Heap)
 		{
@@ -2343,7 +2343,7 @@ namespace VulkanRHI
 		if(BestEvictHeap && ((GVulkanEvictOnePage || UpdateEvictThreshold(true)) && PrimaryHeapIndex >= 0))
 		{
 			GVulkanEvictOnePage = 0;
-			PendingEvictBytes += BestEvictHeap->EvictOne(Device, Context);
+			PendingEvictBytes += BestEvictHeap->EvictOne(Device, Contexts);
 		}
 
 #if !PLATFORM_ANDROID
@@ -2359,7 +2359,7 @@ namespace VulkanRHI
 			{
 				DumpMemory();
 			}
-			BestDefragHeap->DefragTick(Device, Context, Count);
+			BestDefragHeap->DefragTick(Device, Contexts, Count);
 
 			if(GVulkanDefragOnce)
 			{
@@ -4130,7 +4130,7 @@ namespace VulkanRHI
 	// One tick of incremental defrag. This will move max Count_ allocations from this suballocator to other SubAllocators on the same Heap
 	// This will eventually free up the page, which can then be released
 	// Returns # of allocations moved.
-	int32 FVulkanSubresourceAllocator::DefragTick(FVulkanDevice& Device, FVulkanCommandListContext& Context, FVulkanResourceHeap* Heap, uint32 Count_)
+	int32 FVulkanSubresourceAllocator::DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count_)
 	{
 		LastDefragFrame = GFrameNumberRenderThread;
 		int32 DefragCount = 0;
@@ -4190,7 +4190,7 @@ namespace VulkanRHI
 
 								//Move the Rendertarget to the new allocation
 								//Function swaps the old allocation into the Allocation object
-								Texture->Move(Device, Context, Allocation);
+								Texture->Move(Device, Contexts, Allocation);
 								DefragCount++;
 								Device.GetMemoryManager().FreeVulkanAllocation(Allocation);
 
@@ -4219,7 +4219,7 @@ namespace VulkanRHI
 		return DefragCount;
 	}
 
-	uint64 FVulkanSubresourceAllocator::EvictToHost(FVulkanDevice& Device, FVulkanCommandListContext& Context)
+	uint64 FVulkanSubresourceAllocator::EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts)
 	{
 		FScopeLock ScopeLock(&SubresourceAllocatorCS);
 		bIsEvicting = true;
@@ -4234,7 +4234,7 @@ namespace VulkanRHI
 					FVulkanEvictable* Texture = Alloc.AllocationOwner;
 					if (Texture->CanEvict())
 					{
-						Texture->Evict(Device, Context);
+						Texture->Evict(Device, Contexts);
 					}
 				}
 				break;

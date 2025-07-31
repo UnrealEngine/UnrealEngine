@@ -298,19 +298,15 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			AllocateMemory(NewAlloc);
 			NewAlloc.Alloc.Disown();
 
-			RHICmdList.EnqueueLambda(TEXT("FVulkanBuffer::Lock"), [Buffer = this, NewAlloc](FRHICommandListBase& CmdList)
-			{
-				UpdateVulkanBufferStats(Buffer->GetDesc(), Buffer->CurrentBufferAlloc.Alloc.Size, false);
-				Buffer->CurrentBufferAlloc.Alloc.Free(Buffer->Device);
-				Buffer->CurrentBufferAlloc = NewAlloc;
-				Buffer->CurrentBufferAlloc.Alloc.Own();
-				Buffer->UpdateLinkedViews();
-			});
-
-			if (RHICmdList.IsTopOfPipe())
-			{
-				RHICmdList.RHIThreadFence(true);
-			}
+			RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("FVulkanBuffer::Lock"),
+				[Buffer = this, NewAlloc](const FVulkanContextArray& Contexts)
+				{
+					UpdateVulkanBufferStats(Buffer->GetDesc(), Buffer->CurrentBufferAlloc.Alloc.Size, false);
+					Buffer->CurrentBufferAlloc.Alloc.Free(Buffer->Device);
+					Buffer->CurrentBufferAlloc = NewAlloc;
+					Buffer->CurrentBufferAlloc.Alloc.Own();
+					Buffer->UpdateLinkedViews(Contexts);
+				});
 
 			Data = NewAlloc.HostPtr;
 			DataOffset = Offset;

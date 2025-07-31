@@ -1134,7 +1134,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		Context.FreeUnusedCmdBuffers(bTrimMemory);
 
 		Context.Device.GetStagingManager().ProcessPendingFree(false, true);
-		Context.Device.GetMemoryManager().ReleaseFreedPages(Context);
+		Context.Device.GetMemoryManager().ReleaseFreedPages(Contexts);
 		Context.Device.GetDeferredDeletionQueue().ReleaseResources();
 
 		if (UseVulkanDescriptorCache())
@@ -2074,8 +2074,8 @@ bool FVulkanDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineS
 
 void FVulkanDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos)
 {
-	RHICmdList.EnqueueLambda(TEXT("FVulkanDynamicRHI::RHIReplaceResources"),
-		[ReplaceInfos = MoveTemp(ReplaceInfos)](FRHICommandListBase& ExecutingCmdList)
+	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("FVulkanDynamicRHI::RHIReplaceResources"),
+		[ReplaceInfos = MoveTemp(ReplaceInfos)](const FVulkanContextArray& Contexts)
 		{
 			for (FRHIResourceReplaceInfo const& Info : ReplaceInfos)
 			{
@@ -2102,7 +2102,7 @@ void FVulkanDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 							Dst->ReleaseOwnership();
 						}
 
-						Dst->UpdateLinkedViews();
+						Dst->UpdateLinkedViews(Contexts);
 					}
 					break;
 
@@ -2127,8 +2127,6 @@ void FVulkanDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 			}
 		}
 	);
-
-	RHICmdList.RHIThreadFence(true);
 }
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING

@@ -381,7 +381,11 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 		ViewDesc.NumMips = 1;
 		ViewDesc.ArraySliceIndex = 0;
 		ViewDesc.NumArraySlices = 1;
-		TextureViews.Add((new FVulkanView(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))->InitAsTextureView(Images[Index], ViewDesc));
+
+		FVulkanView* NewView = new FVulkanView(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+		NewView->CreateTextureView(Images[Index], ViewDesc);
+
+		TextureViews.Add(NewView);
 
 		// Clear the swapchain to avoid a validation warning, and transition to PresentSrc
 		{

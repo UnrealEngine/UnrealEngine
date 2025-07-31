@@ -512,6 +512,11 @@ struct TVulkanResourceTraits<IRHIUploadContext>
 
 struct FVulkanContextArray : public TRHIPipelineArray<FVulkanCommandListContext*>
 {
+	FVulkanContextArray()
+		: TRHIPipelineArray(InPlace, nullptr)
+	{
+	}
+
 	FVulkanContextArray(FRHIContextArray const& Contexts)
 		: TRHIPipelineArray(InPlace, nullptr)
 	{

@@ -32,7 +32,7 @@ FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHIC
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 	{
 		LinkHead(GetBaseResource()->LinkedViews);
-		UpdateView();
+		UpdateView({});
 	});
 
 	RHICmdList.RHIThreadFence(true);
@@ -48,7 +48,7 @@ FVulkanViewableResource* FVulkanUnorderedAccessView::GetBaseResource() const
 	return ResourceCast(GetTexture());
 }
 
-void FVulkanUnorderedAccessView::UpdateView()
+void FVulkanUnorderedAccessView::UpdateView(const FVulkanContextArray& Contexts)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanUAVUpdateTime);
@@ -69,12 +69,12 @@ void FVulkanUnorderedAccessView::UpdateView()
 			{
 			case FRHIViewDesc::EBufferType::Raw:
 			case FRHIViewDesc::EBufferType::Structured:
-				InitAsStructuredBufferView(Buffer, Info.OffsetInBytes, Info.SizeInBytes);
+				InitAsStructuredBufferView(Contexts, Buffer, Info.OffsetInBytes, Info.SizeInBytes);
 				break;
 
 			case FRHIViewDesc::EBufferType::Typed:
 				check(VKHasAllFlags(Buffer->GetBufferUsageFlags(), VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT));
-				InitAsTypedBufferView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);
+				InitAsTypedBufferView(Contexts, Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);
 				break;
 
 			case FRHIViewDesc::EBufferType::AccelerationStructure:
@@ -111,7 +111,7 @@ void FVulkanUnorderedAccessView::UpdateView()
 		VulkanViewDesc.ArraySliceIndex = ArrayFirst;
 		VulkanViewDesc.NumArraySlices = ArrayNum;
 		VulkanViewDesc.bUseIdentitySwizzle = true;
-		InitAsTextureView(Texture->Image, VulkanViewDesc);
+		InitAsTextureView(Contexts, Texture->Image, VulkanViewDesc);
 	}
 }
 

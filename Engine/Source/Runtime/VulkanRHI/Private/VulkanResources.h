@@ -33,6 +33,7 @@ class FVulkanShaderResourceView;
 class FVulkanUnorderedAccessView;
 class FVulkanRenderQuery;
 class FVulkanDynamicRHI;
+struct FVulkanContextArray;
 
 using FVulkanSyncPoint = FGraphEvent;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
@@ -501,18 +502,15 @@ public:
 	FStructuredBufferView      const& GetStructuredBufferView     () const { return Storage.Get<FStructuredBufferView     >(); }
 	FAccelerationStructureView const& GetAccelerationStructureView() const { return Storage.Get<FAccelerationStructureView>(); }
 
-	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
-	FVulkanView* InitAsTypedBufferView(
-		  FVulkanBuffer* Buffer
-		, EPixelFormat Format
-		, uint32 InOffset
-		, uint32 InSize);
-
-	FVulkanView* InitAsTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
+	void CreateTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
+	void UpdateTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
-	FVulkanView* InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize);
-	FVulkanView* InitAsAccelerationStructureView(FVulkanBuffer* Buffer, uint32 Offset, uint32 Size);
+	void InitAsTypedBufferView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, EPixelFormat Format, uint32 InOffset, uint32 InSize);
+
+	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
+	void InitAsStructuredBufferView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize);
+	void InitAsAccelerationStructureView(const FVulkanContextArray& Contexts, FVulkanBuffer* Buffer, uint32 Offset, uint32 Size);
 
 	// No moving or copying
 	FVulkanView(FVulkanView     &&) = delete;
@@ -529,6 +527,9 @@ public:
 	{
 		return DescriptorType;
 	}
+
+protected:
+	void InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 private:
 	FVulkanDevice& Device;
@@ -550,7 +551,7 @@ protected:
 	}
 
 public:
-	virtual void UpdateView() = 0;
+	virtual void UpdateView(const FVulkanContextArray& Contexts) = 0;
 };
 
 class FVulkanViewableResource
@@ -568,7 +569,7 @@ public:
 
 	// @todo convert views owned by the texture into proper
 	// FVulkanView instances, then remove 'virtual' from this class
-	virtual void UpdateLinkedViews();
+	virtual void UpdateLinkedViews(const FVulkanContextArray& Contexts);
 
 private:
 	friend FVulkanShaderResourceView;
@@ -628,8 +629,8 @@ public:
 	// FVulkanEvictable interface.
 	bool CanMove() const override { return false; }
 	bool CanEvict() const override { return false; }
-	void Evict(FVulkanDevice& Device, FVulkanCommandListContext& Context) override; ///evict to system memory
-	void Move(FVulkanDevice& Device, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& NewAllocation) override; //move to a full new allocation
+	void Evict(FVulkanDevice& Device, const FVulkanContextArray& Contexts) override; ///evict to system memory
+	void Move(FVulkanDevice& Device, const FVulkanContextArray& Contexts, VulkanRHI::FVulkanAllocation& NewAllocation) override; //move to a full new allocation
 	FVulkanTexture* GetEvictableTexture() override { return CanEvict() ? this : nullptr; }
 
 	bool GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) const;
@@ -768,7 +769,7 @@ public:
 
 	const FVulkanCpuReadbackBuffer* GetCpuReadbackBuffer() const { return CpuReadbackBuffer; }
 
-	virtual void UpdateLinkedViews() override;
+	virtual void UpdateLinkedViews(const FVulkanContextArray& Contexts) override;
 
 	FVulkanDevice* const Device;
 	VkImage Image = VK_NULL_HANDLE;
@@ -795,6 +796,7 @@ private:
 
 	static const VkImageUsageFlags DefaultImageUsageFlags = 0;
 	void InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion = VK_NULL_HANDLE);
+	void UpdateViews(const FVulkanContextArray& Contexts, VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion = VK_NULL_HANDLE);
 
 	VkImageTiling Tiling = VK_IMAGE_TILING_MAX_ENUM;
 	VulkanRHI::FVulkanAllocation Allocation;
@@ -979,7 +981,7 @@ public:
 	FVulkanUnorderedAccessView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc);
 
 	FVulkanViewableResource* GetBaseResource() const;
-	void UpdateView() override;
+	void UpdateView(const FVulkanContextArray& Contexts) override;
 
 	virtual FRHIDescriptorHandle GetBindlessHandle() const override
 	{
@@ -996,7 +998,7 @@ public:
 	FVulkanShaderResourceView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc);
 
 	FVulkanViewableResource* GetBaseResource() const;
-	void UpdateView() override;
+	void UpdateView(const FVulkanContextArray& Contexts) override;
 
 	virtual FRHIDescriptorHandle GetBindlessHandle() const override
 	{

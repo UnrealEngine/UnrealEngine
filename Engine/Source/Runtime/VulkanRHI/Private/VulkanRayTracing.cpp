@@ -735,17 +735,22 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 		check(InBufferOffset % GRHIRayTracingAccelerationStructureAlignment == 0);
 
 		View = MakeUnique<FVulkanView>(Device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-		VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->InitAsAccelerationStructureView(
+		View->InitAsAccelerationStructureView(
+			{},
 			AccelerationStructureBuffer
 			, InBufferOffset
 			//, SizeInfo.ResultSize
 			// TODO: Using whole remaining size instead of SizeInfo.ResultSize reintroduces a validation error but use of SizeInfo.ResultSize broke RT on Adreno.
 			, InBuffer->GetSize() - InBufferOffset
-		)->GetAccelerationStructureView().Handle;
+		);
+
+#if VULKAN_USE_DEBUG_NAMES
+		VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle;
 
 		FString DebugNameString = Initializer.DebugName.ToString();
 		DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
 		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+#endif
 	}
 }
 
