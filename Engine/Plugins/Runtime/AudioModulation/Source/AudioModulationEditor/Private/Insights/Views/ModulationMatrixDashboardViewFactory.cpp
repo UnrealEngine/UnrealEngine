@@ -381,7 +381,7 @@ namespace AudioModulationEditor
 		{
 			const FModulationMatrixDashboardEntry& ModulationMatrixEntry = FModulationMatrixDashboardViewFactoryPrivate::CastEntry(Entry);
 
-			return !ModulationMatrixEntry.DisplayName.Contains(FilterString) && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::BusFinalValues;
+			return ModulationMatrixEntry.DisplayName.Contains(FilterString) || ModulationMatrixEntry.EntryType == EModulationMatrixEntryType::BusFinalValues;
 		});
 	}
 

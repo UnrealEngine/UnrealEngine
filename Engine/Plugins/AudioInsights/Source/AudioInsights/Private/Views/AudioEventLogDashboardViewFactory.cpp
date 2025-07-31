@@ -197,11 +197,11 @@ namespace UE::Audio::Insights
 			{
 				if (EventLogEntry.GetDisplayName().ToString().Contains(FilterString) || EventLogEntry.ActorName.Contains(FilterString))
 				{
-					return false;
+					return true;
 				}
 			}
 
-			return true;
+			return false;
 		});
 	}
 

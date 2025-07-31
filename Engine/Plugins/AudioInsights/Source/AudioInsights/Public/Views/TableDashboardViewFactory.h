@@ -100,7 +100,7 @@ namespace UE::Audio::Insights
 					{
 						auto FilterEntry = [this, &IsFiltered](const typename TableProviderType::FEntryPair& Pair)
 						{
-							return !IsFiltered((const IDashboardDataViewEntry&)(*Pair.Value));
+							return IsFiltered((const IDashboardDataViewEntry&)(*Pair.Value));
 						};
 						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
 					}

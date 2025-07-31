@@ -150,7 +150,7 @@ namespace UE::Audio::Insights
 		{
 			const FSubmixDashboardEntry& SubmixEntry = static_cast<const FSubmixDashboardEntry&>(Entry);
 			
-			return !SubmixEntry.GetDisplayName().ToString().Contains(FilterString);
+			return SubmixEntry.GetDisplayName().ToString().Contains(FilterString);
 		});
 	}
 

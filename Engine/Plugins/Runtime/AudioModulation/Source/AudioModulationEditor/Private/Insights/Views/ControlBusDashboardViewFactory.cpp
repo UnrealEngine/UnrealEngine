@@ -71,12 +71,8 @@ namespace AudioModulationEditor
 		FTraceTableDashboardViewFactory::FilterEntries<FControlBusTraceProvider>([&FilterString](const IDashboardDataViewEntry& Entry)
 		{
 			const FControlBusDashboardEntry& ControlBusEntry = ControlBusPrivate::CastEntry(Entry);
-			if (ControlBusEntry.DisplayName.Contains(FilterString))
-			{
-				return false;
-			}
 
-			return true;
+			return ControlBusEntry.DisplayName.Contains(FilterString);
 		});
 	}
 

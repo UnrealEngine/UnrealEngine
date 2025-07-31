@@ -56,12 +56,8 @@ namespace UE::Audio::Insights
 		FTraceTableDashboardViewFactory::FilterEntries<FVirtualLoopTraceProvider>([&FilterString](const IDashboardDataViewEntry& Entry)
 		{
 			const FVirtualLoopDashboardEntry& VirtualLoopEntry = static_cast<const FVirtualLoopDashboardEntry&>(Entry);
-			if (VirtualLoopEntry.GetDisplayName().ToString().Contains(FilterString))
-			{
-				return false;
-			}
 
-			return true;
+			return VirtualLoopEntry.GetDisplayName().ToString().Contains(FilterString);
 		});
 	}
 

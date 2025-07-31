@@ -400,7 +400,7 @@ namespace UE::Audio::Insights
 		{
 			const FAudioBusAssetDashboardEntry& AudioBusEntry = static_cast<const FAudioBusAssetDashboardEntry&>(Entry);
 			
-			return !AudioBusEntry.GetDisplayName().ToString().Contains(FilterString);
+			return AudioBusEntry.GetDisplayName().ToString().Contains(FilterString);
 		});
 	}
 
