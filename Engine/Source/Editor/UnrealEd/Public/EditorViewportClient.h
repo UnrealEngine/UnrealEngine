@@ -40,6 +40,7 @@ class UActorFactory;
 class UTypedElementViewportInteraction;
 enum class EViewStatusForScreenPercentage;
 struct FGizmoState;
+struct FViewportClientNavigationHelper;
 
 /** Delegate called by FEditorViewportClient to check its visibility */
 DECLARE_DELEGATE_RetVal( bool, FViewportStateGetter );
@@ -1598,6 +1599,11 @@ public:
 	inline bool GetIsCurrentLevelEditingFocus() const								{ return bIsCurrentLevelEditingFocus; }
 	inline void SetIsCurrentLevelEditingFocus(bool bInIsCurrentLevelEditingFocus)	{ bIsCurrentLevelEditingFocus = bInIsCurrentLevelEditingFocus; }
 
+	FViewportClientNavigationHelper* GetViewportNavigationHelper() const
+	{
+		return ViewportNavigationHelper;
+	}
+
 protected:
 	/** Invalidates the viewport widget (if valid) to register its active timer */
 	UNREALED_API void InvalidateViewportWidget();
@@ -1953,6 +1959,12 @@ protected:
 	
 	/** Current cached impulse state */
 	FCameraControllerUserImpulseData* CameraUserImpulseData;
+
+	/**
+	 * Can be used to add location, rotation, and FOV deltas to the viewport camera.
+	 * Should be used by ITF-based Viewport Interactions to control the camera.
+	 */
+	FViewportClientNavigationHelper* ViewportNavigationHelper;
 
 	/** When we have LOD locking, it's slow to force redraw of other viewports, so we delay invalidates to reduce the number of redraws */
 	double TimeForForceRedraw;

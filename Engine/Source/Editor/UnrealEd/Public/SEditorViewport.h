@@ -16,6 +16,8 @@ class FSceneViewport;
 class FUICommandList;
 class IPreviewProfileController;
 class SViewport;
+class UModeManagerInteractiveToolsContext;
+class UViewportInteractionsBehaviorSource;
 struct FSlateBrush;
 struct FToolMenuContext;
 
@@ -272,6 +274,23 @@ protected:
 	UNREALED_API virtual UWorld* GetWorld() const;
 
 	/**
+	 * Override this function to add the desired viewport interactions for this editor.
+	 * Requires virtual function GetModeManagerInteractiveToolsContext to return a valid UModeManagerInteractiveToolsContext
+	 */
+	UNREALED_API virtual void OnRegisterViewportInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
+	{
+	}
+
+	/**
+	 * Override to return the Mode Manager Interactive Tools Context for your specific SEditorViewport. Required by
+	 * OnRegisterViewportInteractions in order to obtain a valid UViewportInteractionsBehaviorSource
+	 */
+	UNREALED_API virtual UModeManagerInteractiveToolsContext* GetModeManagerInteractiveToolsContext()
+	{
+		return nullptr;
+	}
+
+	/**
 	 * Called when surface snapping has been enabled/disabled
 	 */
 	static UNREALED_API void OnToggleSurfaceSnap();
@@ -336,6 +355,12 @@ private:
 
 	/** Gets the visibility of the active viewport border */
 	UNREALED_API EVisibility GetActiveBorderVisibility() const;
+
+	/**
+	 * Will register ITF viewport interactions, if OnRegisterViewportInteractions is overridden in your SEditorViewport
+	 */
+	void RegisterViewportInteractions();
+
 private:
 	/** The handle to the active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;

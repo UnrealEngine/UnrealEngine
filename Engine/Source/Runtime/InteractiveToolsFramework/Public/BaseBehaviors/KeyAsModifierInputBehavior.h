@@ -70,3 +70,17 @@ protected:
 	/** Modifier set for this behavior, internally initialized with check on ModifierKey */
 	FInputBehaviorModifierStates Modifiers;
 };
+
+/**
+ * A version of UKeyAsModifierInputBehavior for mouse buttons
+ */
+UCLASS(MinimalAPI)
+class UMouseButtonAsModifierInputBehavior : public UKeyAsModifierInputBehavior
+{
+	GENERATED_BODY()
+
+	virtual EInputDevices GetSupportedDevices() override
+	{
+		return EInputDevices::Mouse;
+	}
+};

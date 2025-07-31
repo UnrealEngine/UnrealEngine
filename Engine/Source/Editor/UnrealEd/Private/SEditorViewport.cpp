@@ -37,6 +37,7 @@
 #endif
 #include "LevelEditorViewport.h"
 #include "SEditorViewportGridPanel.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
@@ -58,6 +59,9 @@ SEditorViewport::~SEditorViewport()
 	Client.Reset();
 
 	check( SceneViewport.IsUnique() );
+
+	// This might be removed once ITF viewport interactions become the default, and legacy ones are removed/deactivated - responds to dedicated CVar
+	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
 }
 
 void SEditorViewport::Construct( const FArguments& InArgs )
@@ -291,6 +295,14 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	// The following RequestUpdateDPIScale() call marks the DPI value for refresh.
 	// This ensures CachedDPIScale value can be properly retrieved at the right time, once the Widget is fully setup and its parent window can be accessed.
 	GetViewportClient()->RequestUpdateDPIScale();
+
+	// Register the Editor-specific viewport interactions
+	RegisterViewportInteractions();
+
+	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default AND CVar removed, it might not be needed anymore
+	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
+		this, &SEditorViewport::RegisterViewportInteractions
+	);
 }
 
 FReply SEditorViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -1148,6 +1160,17 @@ EVisibility SEditorViewport::GetActiveBorderVisibility() const
 	}
 
 	return BaseVisibility;
+}
+
+void SEditorViewport::RegisterViewportInteractions()
+{
+	if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = GetModeManagerInteractiveToolsContext())
+	{
+		if (UViewportInteractionsBehaviorSource* InteractionsBehaviorSource = InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
+		{
+			OnRegisterViewportInteractions(InteractionsBehaviorSource);
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

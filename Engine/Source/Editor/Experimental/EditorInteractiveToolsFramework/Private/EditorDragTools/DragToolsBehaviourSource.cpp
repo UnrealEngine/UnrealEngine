@@ -17,20 +17,6 @@
 
 namespace UE::Editor::DragTools
 {
-	// In case New TRS Gizmos are enabled, we need Mouse Drag + Key modifier Drag Tools Behaviors to be processed before
-	// the Gizmo ones, otherwise Drag Behaviors will never be triggered. See:
-	// * UTransformGizmo::SetupBehaviors()			[DEFAULT_GIZMO_PRIORITY]
-	// * UTransformGizmo::SetupIndirectBehaviors()	[DEFAULT_GIZMO_PRIORITY - 1]
-	static constexpr int HANDLED_BEFORE_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 3;
-
-	// Conversely, tools which are activated with just mouse buttons input (no key modifiers, mouse drag behavior only) need to be processed after Gizmo Behaviors
-	static constexpr int HANDLED_AFTER_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1;
-
-	static constexpr int FRUSTUM_SELECT_PRIORITY = HANDLED_BEFORE_GIZMO_PRIORITY;
-	static constexpr int VIEWPORT_CHANGE_PRIORITY = HANDLED_BEFORE_GIZMO_PRIORITY;
-	static constexpr int BOX_SELECT_PRIORITY = HANDLED_AFTER_GIZMO_PRIORITY;
-	static constexpr int MEASURE_PRIORITY = VIEWPORT_CHANGE_PRIORITY + 1;
-
 	// Used to group Viewport Change behaviors inside the BehaviorSet and remove them if needed
 	static const FString ViewportChangeBehaviorGroup = TEXT("ViewportChange");
 
@@ -58,6 +44,9 @@ namespace UE::Editor::DragTools
 
 void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
 {
+	// Used to reach priority settings
+	using namespace UE::Editor::DragTools;
+
 	if (!InInteractiveToolsContext)
 	{
 		return;
@@ -84,7 +73,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		// Add drag input behavior
 		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 		MouseBehavior->Initialize(BoxSelectTool.Get());
-		MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::BOX_SELECT_PRIORITY);
+		MouseBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
 		BehaviorSet->Add(MouseBehavior);
 
 		// Register modifier listeners
@@ -98,7 +87,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		KeyModifierInputBehavior->Initialize(
 			BoxSelectTool.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
 		);
-		KeyModifierInputBehavior->SetDefaultPriority(UE::Editor::DragTools::BOX_SELECT_PRIORITY);
+		KeyModifierInputBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
 		BehaviorSet->Add(KeyModifierInputBehavior);
 
 		BoxSelectTool->OnActivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::BoxSelect);
@@ -115,7 +104,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		// Add drag input behavior
 		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 		MouseBehavior->Initialize(FrustumSelectTool.Get());
-		MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::FRUSTUM_SELECT_PRIORITY);
+		MouseBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
 		MouseBehavior->SetUseLeftMouseButton();
 		BehaviorSet->Add(MouseBehavior);
 
@@ -130,7 +119,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		KeyModifierInputBehavior->Initialize(
 			FrustumSelectTool.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
 		);
-		KeyModifierInputBehavior->SetDefaultPriority(UE::Editor::DragTools::FRUSTUM_SELECT_PRIORITY);
+		KeyModifierInputBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
 		BehaviorSet->Add(KeyModifierInputBehavior);
 
 		FrustumSelectTool->OnActivateTool().AddUObject(
@@ -150,7 +139,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		// Add drag input behavior
 		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 		MouseBehavior->Initialize(MeasureTool.Get());
-		MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::MEASURE_PRIORITY);
+		MouseBehavior->SetDefaultPriority(MEASURE_PRIORITY);
 		MouseBehavior->SetUseMiddleMouseButton();
 		BehaviorSet->Add(MouseBehavior);
 
@@ -176,7 +165,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		KeyModifierInputBehavior->Initialize(
 			DuplicateDragSelection.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
 		);
-		KeyModifierInputBehavior->SetDefaultPriority(UE::Editor::DragTools::HANDLED_BEFORE_GIZMO_PRIORITY);
+		KeyModifierInputBehavior->SetDefaultPriority(DUPLICATE_SELECTION_PRIORITY);
 
 		BehaviorSet->Add(KeyModifierInputBehavior);
 	}
@@ -187,7 +176,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 
 		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
 		KeyModifierInputBehavior->Initialize(MoveCameraWithObject.Get(), UE::Editor::DragTools::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
-		KeyModifierInputBehavior->SetDefaultPriority(UE::Editor::DragTools::HANDLED_BEFORE_GIZMO_PRIORITY);
+		KeyModifierInputBehavior->SetDefaultPriority(HANDLED_BEFORE_VIEWPORT_INTERACTIONS);
 
 		BehaviorSet->Add(KeyModifierInputBehavior);
 	}
@@ -304,6 +293,9 @@ void UDragToolsBehaviorSource::RenderTools(const FSceneView* InSceneView, FCanva
 
 void UDragToolsBehaviorSource::ActivateViewportChangeTool()
 {
+	// Used to reach priority settings
+	using namespace UE::Editor::DragTools;
+
 	// If tool is already active, ignore
 	if (DragTools.Contains(EDragTool::ViewportChange))
 	{
@@ -333,7 +325,7 @@ void UDragToolsBehaviorSource::ActivateViewportChangeTool()
 			// Add drag input behavior
 			UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 			MouseBehavior->Initialize(ViewportChangeTool.Get());
-			MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::VIEWPORT_CHANGE_PRIORITY);
+			MouseBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
 			MouseBehavior->SetUseMiddleMouseButton();
 			BehaviorSet->Add(MouseBehavior, this, UE::Editor::DragTools::ViewportChangeBehaviorGroup);
 
@@ -342,7 +334,7 @@ void UDragToolsBehaviorSource::ActivateViewportChangeTool()
 			KeyModifierInputBehavior->Initialize(
 				ViewportChangeTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
 			);
-			KeyModifierInputBehavior->SetDefaultPriority(UE::Editor::DragTools::VIEWPORT_CHANGE_PRIORITY);
+			KeyModifierInputBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
 			BehaviorSet->Add(KeyModifierInputBehavior, this, UE::Editor::DragTools::ViewportChangeBehaviorGroup);
 
 			ViewportChangeTool->OnActivateTool().AddUObject(

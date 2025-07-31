@@ -48,6 +48,7 @@ class UMaterialInterface;
 class UObject;
 class USelection;
 class UTypedElementSelectionSet;
+class UViewportInteractionsBehaviorSource;
 struct FToolBuilderState;
 
 /**
@@ -368,13 +369,34 @@ public:
 	}
 
 	/**
+	 * Enable ITF Input tools support (e.g. Viewport Interactions as camera movement and selection)
+	 */
+	void SetInputToolsEnabled(bool bInEnabled)
+	{
+		bUsesViewportInteractions = bInEnabled;
+	}
+
+	/**
 	 * Are Drag Tools supported? e.g. Marquee Select
 	 * Enable/Disable support by using SetDragToolsEnabled(...)
 	 */
 	bool UsesDragTools() const
 	{
 		return bUsesDragTools;
-	};
+	}
+
+	/**
+	 * Are Viewport Interactions supported? e.g. camera movements, commands, clicking, etc
+	 */
+	bool UsesViewportInteractions() const
+	{
+		return bUsesViewportInteractions;
+	}
+
+	/**
+	 * Return the current Input Tools Behavior Source - nullptr if not enabled
+	 */
+	UE_API UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource();
 
 protected:
 	/**
@@ -383,9 +405,19 @@ protected:
 	UE_API void RegisterDragTools();
 
 	/**
+	 * Activating Viewport Interactions if current Mode Manager requires them
+	 */
+	void RegisterViewportInteractions();
+
+	/**
 	 * Deactivating Drag Tools
 	 */
 	UE_API void UnregisterDragTools();
+
+	/**
+	 * Deactivating Viewport Interactions
+	 */
+	void UnregisterViewportInteractions();
 
 	/**
 	 * Responding to Mode Changes in order to deactivate/activate Drag Tools accordingly
@@ -416,7 +448,11 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UDragToolsBehaviorSource> DragToolsBehaviorSource;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;
+
 	bool bUsesDragTools = false;
+	bool bUsesViewportInteractions = false;
 };
 
 
