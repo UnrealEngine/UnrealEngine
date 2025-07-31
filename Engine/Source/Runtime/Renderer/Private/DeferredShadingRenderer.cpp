@@ -3361,9 +3361,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			RenderSingleLayerWater(GraphBuilder, Views, SceneTextures, SingleLayerWaterPrePassResult, bShouldRenderVolumetricCloud, SceneWithoutWaterTextures, LumenFrameTemporaries, bIsCameraUnderWater);
 
-			// Replace main depth texture with the output of the SLW depth prepass which contains the scene + water.
-			// Note: Stencil now has all water bits marked with 1. As long as no other passes after this point want to read the depth buffer,
-			// a stencil clear should not be necessary here.
+			// Replace main depth texture with the output of the SLW depth prepass which contains the scene + water. Stencil is cleared to 0.
 			if (SingleLayerWaterPrePassResult)
 			{
 				SceneTextures.Depth = SingleLayerWaterPrePassResult->DepthPrepassTexture;
