@@ -10,18 +10,17 @@ namespace UE::StateTree::InstanceData
 
 void FInstanceContainer::Init(TNotNull<UObject*> InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args)
 {
-	//Private::AppendToInstanceStructContainer(InstanceStructs, InOwner, InStructs, Args.bDuplicateWrappedObject);
+	Private::AppendToInstanceStructContainer(InstanceStructs, InOwner, InStructs, Args.bDuplicateWrappedObject);
 }
 
 void FInstanceContainer::Init(TNotNull<UObject*> InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args)
 {
-	//Private::AppendToInstanceStructContainer(InstanceStructs, InOwner, InStructs, Args.bDuplicateWrappedObject);
+	Private::AppendToInstanceStructContainer(InstanceStructs, InOwner, InStructs, Args.bDuplicateWrappedObject);
 }
 
 bool FInstanceContainer::AreAllInstancesValid() const
 {
-	//return Private::AreAllInstancesValid(InstanceStructs);
-	return true;
+	return Private::AreAllInstancesValid(InstanceStructs);
 }
 
 } // namespace UE::StateTree::InstanceData
