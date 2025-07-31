@@ -273,20 +273,34 @@ namespace UnrealBuildTool
 						}).ToList();
 					}
 
-					// Add PCH source file dependencies for clang or clang-cl
-					if (a.bIsClangCompiler)
-					{
-						// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
-						List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;
+					// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
+					List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;
 
-						ExplicitInputFiles?.AddRange(a.PrerequisiteActions
-								.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch")))
-								.SelectMany(Prereq => Prereq.PrerequisiteItems, (_, PrereqFile) => PrereqFile.AbsolutePath)
-								.Where(Path => Path.EndsWith(".cpp"))
-								.Select(Path => new Dictionary<string, object>()
-								{
-									["filename"] = Path
-								}));
+					ExplicitInputFiles?.AddRange(a.PrerequisiteActions
+						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch") || Produced.AbsolutePath.EndsWith(".pch")))
+						.SelectMany(Prereq => Prereq.PrerequisiteItems, (_, PrereqFile) => PrereqFile.AbsolutePath)
+						.Where(Path => Path.EndsWith(".cpp"))
+						.Select(Path => new Dictionary<string, object>()
+						{
+							["filename"] = Path
+						}));
+
+					// When using clang-cl, any time the PCH is included we need to include the corresponding .cpp file.
+					// This is because the AST in the PCH file references this file and without it we get a "malformed
+					// or corrupted AST file" error stating it could not find the .cpp file.
+					//
+					// The file is tiny and harmless to include when not using clang-cl.
+					List<Dictionary<string, object>>? PrecompiledDependencies = ExplicitInputFiles?.Select(File => File["filename"].ToString())
+						.Where(Path => Path != null && Path.EndsWith(".h.pch"))
+						.Select(Path => Path!.Replace(".h.pch", ".cpp"))
+						.Select(Path => new Dictionary<string, object>()
+						{
+							["filename"] = Path
+						}).ToList();
+
+					if (PrecompiledDependencies != null)
+					{
+						ExplicitInputFiles?.AddRange(PrecompiledDependencies);
 					}
 
 					string CommandDescription = String.IsNullOrWhiteSpace(a.CommandDescription) ? a.ActionType.ToString() : a.CommandDescription;
