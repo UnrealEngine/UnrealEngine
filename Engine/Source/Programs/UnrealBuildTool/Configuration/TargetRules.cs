@@ -2002,6 +2002,7 @@ namespace UnrealBuildTool
 		[CommandLine("-VFS", Value = "true")]
 		[CommandLine("-NoVFS", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bUseVFS")]
 		[RequiresUniqueBuildEnvironment]
 		public bool bUseVFS { get; set; }
 
