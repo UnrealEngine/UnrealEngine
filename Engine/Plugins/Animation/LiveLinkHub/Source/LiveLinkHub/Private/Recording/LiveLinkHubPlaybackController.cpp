@@ -769,7 +769,8 @@ TArray<FLiveLinkSubjectKey> FLiveLinkHubPlaybackController::GetPlaybackSubjects(
 
 	return Subjects.FilterByPredicate([this] (const FLiveLinkSubjectKey& SubjectKey)
 	{
-		return Client->GetSourceSettings(SubjectKey.Source)->IsA<ULiveLinkHubPlaybackSourceSettings>();
+		const UObject* SourceSettings = Client->GetSourceSettings(SubjectKey.Source);
+		return SourceSettings && SourceSettings->IsA<ULiveLinkHubPlaybackSourceSettings>();
 	});
 }
 
