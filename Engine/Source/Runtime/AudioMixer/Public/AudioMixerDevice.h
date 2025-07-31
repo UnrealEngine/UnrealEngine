@@ -409,6 +409,9 @@ namespace Audio
 
 		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
 		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
+
+		void StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
+		void StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		TArray<USoundSubmix*> RequiredSubmixes;
