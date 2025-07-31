@@ -1935,6 +1935,13 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 				return Result;
 			};
 
+			// Avoid shadowed reference values (not directly imported) - callers should advance
+			// @todo - IDOs will need to capture the referenced instance to help avoid data loss
+			if (Operation.IsSet() && Operation.GetValue() == EOverriddenPropertyOperation::SubObjectsShadowing)
+			{
+				return Str;
+			}
+
 			// Handle modifying overridable operations on arrays
 			if (Operation.IsSet() && Operation.GetValue() != EOverriddenPropertyOperation::Replace)
 			{
