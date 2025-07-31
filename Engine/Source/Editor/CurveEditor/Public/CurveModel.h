@@ -445,12 +445,16 @@ public:
 	UE_API TOptional<FKeyHandle> AddKey(const FKeyPosition& NewKeyPosition, const FKeyAttributes& InAttributes);
 
 
-	/**
-	 * Get a multicast delegate, fired when modifications are made to this curve
-	 */
+	/** Get a multicast delegate, fired when modifications are made to this curve */
 	FORCEINLINE FSimpleMulticastDelegate& OnCurveModified()
 	{
 		return CurveModifiedDelegate;
+	}
+
+	/** @return Multicast delegate invoked after the color is changed. */
+	FORCEINLINE FSimpleMulticastDelegate& OnPostColorChanged()
+	{
+		return PostColorChangedDelegate;
 	}
 
 	/**
@@ -558,15 +562,10 @@ public:
 		return ChannelName;
 	}
 
-	/**
-	 */
-	FORCEINLINE void SetColor(const FLinearColor& InColor, bool bInModify = true)
+	FORCEINLINE void SetColor(const FLinearColor& InColor)
 	{
 		Color = InColor;
-		if (bInModify)
-		{
-			Modify(); //will make sure the cache get's recreated
-		}
+		PostColorChangedDelegate.Broadcast();
 	}
 
 	/**
@@ -686,6 +685,9 @@ protected:
 
 	/** Multicast delegate broadcast on curve modification */
 	FSimpleMulticastDelegate CurveModifiedDelegate;
+
+	/** Invokes by SetColor */
+	FSimpleMulticastDelegate PostColorChangedDelegate;
 
 private:
 

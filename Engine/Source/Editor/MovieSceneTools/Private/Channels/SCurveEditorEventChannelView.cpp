@@ -37,7 +37,6 @@ void SCurveEditorEventChannelView::Construct(const FArguments& InArgs, TWeakPtr<
 	bAllowModelViewTransforms = false;
 	OutputMin = -0.5;
 	OutputMax =  0.5;
-	WeakCurveEditor = InCurveEditor;
 	SortBias = 25;
 
 	SInteractiveCurveEditorView::Construct(InArgs, InCurveEditor);

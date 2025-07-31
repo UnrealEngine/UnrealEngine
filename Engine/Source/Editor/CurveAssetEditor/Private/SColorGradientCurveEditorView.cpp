@@ -19,7 +19,7 @@ void SColorGradientCurveEditorView::Construct(const FArguments& InArgs, TSharedR
 	bInteractive = 0;
 	bAutoSize = 1;
 	bAllowEmpty = 1;
-	WeakCurveEditor = InCurveEditor;
+	InitCurveEditorReference(InCurveEditor);
 
 	ChildSlot
 	[

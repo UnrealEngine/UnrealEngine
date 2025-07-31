@@ -72,7 +72,7 @@ namespace UE::CurveEditor
 		 * Invalidates the cache for specified view and curve model IDs and causes an update on cached data.
 		 * The cache may perform updates that are not instantly relevant asynchronously. To update data synchronous use UpdateCurveDrawParamSynchonous instead.
 		 */
-		UE_API void Invalidate(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveModelID>& ModelIDs = TArray<FCurveModelID>());
+		UE_API void Invalidate(const TSharedRef<SCurveEditorView>& CurveEditorView, TConstArrayView<FCurveModelID> ModelIDs = {});
 
 		/**
 		 * Returns how the curve cache has changed since it was last generated.
@@ -97,7 +97,7 @@ namespace UE::CurveEditor
 		UE_API void UpdateCurveCacheFlags(const TSharedRef<SCurveEditorView>& CurveEditorView);
 
 		/** Draws the curves, possibly async */
-		UE_API void DrawCurves(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveModelID>& ModelIDs = TArray<FCurveModelID>());
+		UE_API void DrawCurves(const TSharedRef<SCurveEditorView>& CurveEditorView, TConstArrayView<FCurveModelID> ModelIDs = {});
 
 		/** Updates curve draw params, possibly async */
 		UE_API void UpdateCurveDrawParams(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveDrawParamsHandle>& CurveDrawParamsHandles);

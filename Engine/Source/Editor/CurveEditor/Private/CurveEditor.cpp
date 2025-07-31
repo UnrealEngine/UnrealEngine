@@ -40,6 +40,7 @@
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
 #include "Misc/KeyPasteArgs.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "SCurveEditor.h" // for access to LogCurveEditor
@@ -240,6 +241,10 @@ FCurveModelID FCurveEditor::AddCurve(TUniquePtr<FCurveModel>&& InCurve)
 	{
 		ChildCurves.Add(CurveId, AddCurve(MoveTemp(Child)));
 	}
+
+	// Trigger OnCurveColorsChangedDelegate when any of the colors are changed...
+	// Convenience so external systems do not need to listen to all curves individually.
+	Curve->OnPostColorChanged().AddSP(this, &FCurveEditor::HandleCurveColorChanged, CurveId);
 
 	++ActiveCurvesSerialNumber;
 	if (IsBroadcasting())
@@ -2178,63 +2183,78 @@ void FCurveEditor::UpdateGeometry(const FGeometry& CurrentGeometry)
 
 void FCurveEditor::SetRandomCurveColorsForSelected()
 {
-	TSet<FCurveModelID> CurveModelIDs = GetSelectionFromTreeAndKeys();
+	const TArray<FCurveModelID> CurveModelIDs = GetSelectionFromTreeAndKeys().Array();
 	if (CurveModelIDs.Num() == 0)
 	{
 		return;
 	}
 
+	// Calling FCurveModel::SetColor below triggers FCurveEditor's own delegate (set up in AddCurve) so skip those and trigger
+	// OnCurveColorsChangedDelegate once at the end.
+	SuspendBroadcast();
+	ON_SCOPE_EXIT{ ResumeBroadcast(); };
+	
 	for (const FCurveModelID& CurveModelID : CurveModelIDs)
 	{
 		if (FCurveModel* Curve = FindCurve(CurveModelID))
 		{
+			const FLinearColor Color = UCurveEditorSettings::GetNextRandomColor();
+			Curve->SetColor(Color);
+			
 			UObject* Object = nullptr;
 			FString Name;
 			Curve->GetCurveColorObjectAndName(&Object, Name);
 			if (Object)
 			{
-				FLinearColor Color = UCurveEditorSettings::GetNextRandomColor();
 				Settings->SetCustomColor(Object->GetClass(), Name, Color);
-				Curve->SetColor(Color);
 			}
 		}
 	}
+
+	OnCurveColorsChangedDelegate.Broadcast(CurveModelIDs);
 }
 
 void FCurveEditor::SetCurveColorsForSelected()
 {
-	TSet<FCurveModelID> CurveModelIDs = GetSelectionFromTreeAndKeys();
+	const TArray<FCurveModelID> CurveModelIDs = GetSelectionFromTreeAndKeys().Array();
 	if (CurveModelIDs.Num() == 0)
 	{
 		return;
 	}
-
-	TWeakPtr<FCurveEditor> WeakSelf = AsShared();
-
+	
 	FColorPickerArgs PickerArgs;
 	PickerArgs.bUseAlpha = false;
-	PickerArgs.InitialColor = FindCurve(*CurveModelIDs.CreateIterator())->GetColor();
-	PickerArgs.OnColorCommitted.BindLambda([WeakSelf, CurveModelIDs](FLinearColor NewColor)
+	PickerArgs.InitialColor = FindCurve(CurveModelIDs[0])->GetColor();
+	PickerArgs.OnColorCommitted.BindLambda([WeakSelf = AsShared().ToWeakPtr(), CurveModelIDs](FLinearColor NewColor)
 	{
-		if (TSharedPtr<FCurveEditor> Self = WeakSelf.Pin())
+		if (const TSharedPtr<FCurveEditor> Self = WeakSelf.Pin())
 		{
 			for (const FCurveModelID& CurveModelID : CurveModelIDs)
 			{
 				if (FCurveModel* Curve = Self->FindCurve(CurveModelID))
 				{
+					Curve->SetColor(NewColor);
+					
 					UObject* Object = nullptr;
 					FString Name;
 					Curve->GetCurveColorObjectAndName(&Object, Name);
 					if (Object)
 					{
 						Self->Settings->SetCustomColor(Object->GetClass(), Name, NewColor);
-						Curve->SetColor(NewColor);
 					}
 				}
+				
+				// This causes a redraw
+				Self->OnCurveColorsChangedDelegate.Broadcast(CurveModelIDs);
 			}
 		}
 	});
-		
+
+	// Calling FCurveModel::SetColor below triggers FCurveEditor's own delegate (set up in AddCurve) so skip those and trigger
+	// OnCurveColorsChangedDelegate once at the end.
+	SuspendBroadcast();
+	ON_SCOPE_EXIT{ ResumeBroadcast(); };
+
 	OpenColorPicker(PickerArgs);
 }
 
@@ -2676,6 +2696,14 @@ void FCurveEditor::OnAxisSnappingChanged()
 	if (Panel.IsValid())
 	{
 		Panel->UpdateAxisSnapping();
+	}
+}
+
+void FCurveEditor::HandleCurveColorChanged(FCurveModelID CurveId)
+{
+	if (IsBroadcasting())
+	{
+		OnCurveColorsChangedDelegate.Broadcast(TConstArrayView<FCurveModelID>(&CurveId, 1));
 	}
 }
 

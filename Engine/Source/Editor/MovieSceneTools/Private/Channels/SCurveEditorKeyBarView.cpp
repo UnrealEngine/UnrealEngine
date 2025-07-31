@@ -44,7 +44,6 @@ void SCurveEditorKeyBarView::Construct(const FArguments& InArgs, TWeakPtr<FCurve
 
 	OutputMin = -0.5;
 	OutputMax =  0.5;
-	WeakCurveEditor = InCurveEditor;
 	SortBias = 25;
 
 	SInteractiveCurveEditorView::Construct(InArgs, InCurveEditor);

@@ -19,7 +19,7 @@ namespace UE::CurveEditor
 		GCurveEditorUseCurveCachePool,
 		TEXT("Enables improved curve editor performance by using a curve cache pool"));
 
-	void FCurveDrawParamsCache::Invalidate(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveModelID>& ModelIDs)
+	void FCurveDrawParamsCache::Invalidate(const TSharedRef<SCurveEditorView>& CurveEditorView, TConstArrayView<FCurveModelID> ModelIDs)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCurveDrawParamsCache::Invalidate);
 
@@ -305,7 +305,7 @@ namespace UE::CurveEditor
 		}
 	}
 
-	void FCurveDrawParamsCache::DrawCurves(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveModelID>& ModelIDs)
+	void FCurveDrawParamsCache::DrawCurves(const TSharedRef<SCurveEditorView>& CurveEditorView, TConstArrayView<FCurveModelID> ModelIDs)
 	{
 		if (!WeakCurveEditor.IsValid())
 		{

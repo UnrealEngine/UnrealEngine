@@ -342,6 +342,10 @@ public:
 	UE_API void UpdateCustomAxes();
 
 protected:
+
+	/** Inits this view with the curve editor and sets up required callbacks. */
+	UE_API void InitCurveEditorReference(const TSharedRef<FCurveEditor>& InCurveEditor);
+	
 	/** Gets info about the curves being drawn. Converts actual curves into an abstract series of lines/points/handles/etc. */
 	UE_DEPRECATED(5.6, "Instead use the CurveDrawParamsCache, use FCurveDrawParamsCache::GetCurveDrawParamsSynchronous to get Curve Draw Parms as with this function.")
 	UE_API void GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParams);

@@ -417,6 +417,19 @@ void SCurveEditorView::UpdateCustomAxes()
 	bNeedsDefaultGridLinesV = bHasAnyDefaultAxesV;
 }
 
+void SCurveEditorView::InitCurveEditorReference(const TSharedRef<FCurveEditor>& InCurveEditor)
+{
+	WeakCurveEditor = InCurveEditor;
+	
+	// When the curve colors are changed, issue a redraw.
+	InCurveEditor->OnCurveColorsChangedDelegate.AddSPLambda(this, [this](TConstArrayView<FCurveModelID> Curves)
+	{
+		// The cache does not save any info about colors so it cannot detect them changing... we'll just set the dirty flag and trigger a refresh.
+		CurveDrawParamsCache->CurveCacheFlags = UE::CurveEditor::FCurveDrawParamsCache::ECurveCacheFlags::UpdateAll;
+		RefreshRetainer();
+	});
+}
+
 void SCurveEditorView::FrameVertical(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID)
 {
 	if (!bFixedOutputBounds && InOutputMin < InOutputMax)

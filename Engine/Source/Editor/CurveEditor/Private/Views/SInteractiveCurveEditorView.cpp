@@ -122,17 +122,15 @@ public:
 
 void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor)
 {
-
 	FixedHeight = InArgs._FixedHeight;
 	BackgroundTint = InArgs._BackgroundTint;
 	MaximumCapacity = InArgs._MaximumCapacity;
 	bAutoSize = InArgs._AutoSize;
-
-	WeakCurveEditor = InCurveEditor;
+	
+	const TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
+	check(CurveEditorPin);
+	InitCurveEditorReference(CurveEditorPin.ToSharedRef());
 	{
-		TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
-		check(CurveEditorPin);
-
 		CurveDrawParamsCache->Invalidate(SharedThis(this));
 		
 		CurveEditorPin->OnActiveToolChangedDelegate.AddSP(this, &SInteractiveCurveEditorView::OnCurveEditorToolChanged);

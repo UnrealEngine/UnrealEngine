@@ -35,7 +35,7 @@ namespace CurveViewerConstants
 
 void SCurveViewerPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor)
 {
-	WeakCurveEditor = InCurveEditor;
+	InitCurveEditorReference(InCurveEditor);
 	CurveThickness = InArgs._CurveThickness;
 
 	InCurveEditor->SetView(SharedThis(this));

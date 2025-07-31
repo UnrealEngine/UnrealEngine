@@ -61,6 +61,7 @@ struct FGeometry;
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnCurveArrayChanged, FCurveModel*, bool /*displayed*/,const FCurveEditor*);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurveColorsChanged, TConstArrayView<FCurveModelID>); 
 
 /** Enums to describe supported tangent types, by default support all but smart auto*/
 enum class ECurveEditorTangentTypes : int32
@@ -121,6 +122,10 @@ public:
 
 	/** Delegate that is invoked when a tool becomes active. Also fired when the tool goes inactive. */
 	FOnActiveToolChanged OnActiveToolChangedDelegate;
+
+	/** Delegate that is invoked when the curve colors are changed. */
+	FOnCurveColorsChanged OnCurveColorsChangedDelegate;
+	
 public:
 
 	/**
@@ -760,6 +765,9 @@ protected:
 private:
 	/** Cached physical size of the panel representing this editor */
 	FVector2D CachedPhysicalSize;
+
+	/** Invoked when a curve's color changes (FCurveModel::SetColor is called). */
+	void HandleCurveColorChanged(FCurveModelID CurveId);
 
 public:
 	/**
