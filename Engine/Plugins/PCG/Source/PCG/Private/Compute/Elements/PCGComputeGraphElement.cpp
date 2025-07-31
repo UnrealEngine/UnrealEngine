@@ -258,10 +258,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			const UPCGSettings* ProducerSettings = DataProvider->GetProducerSettings();
-			const bool bDataProviderDebugged = ProducerSettings && ProducerSettings->ShouldExecuteOnGPU() && ProducerSettings->bDebug;
-
-			if (DataProvider->IsExportRequired() || bDataProviderDebugged)
+			if (DataProvider->IsExportRequired())
 			{
 				Context->ProvidersWithBufferExports.Add(DataProvider);
 
