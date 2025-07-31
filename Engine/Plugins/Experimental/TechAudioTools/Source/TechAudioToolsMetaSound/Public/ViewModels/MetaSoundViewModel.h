@@ -3,14 +3,11 @@
 #pragma once
 
 #include "MetasoundFrontendDocumentBuilder.h"
-#include "MetasoundGeneratorHandle.h"
 #include "MVVMViewModelBase.h"
 
 #include "MetaSoundViewModel.generated.h"
 
 #define UE_API TECHAUDIOTOOLSMETASOUND_API
-
-TECHAUDIOTOOLSMETASOUND_API DECLARE_LOG_CATEGORY_EXTERN(LogTechAudioToolsMetaSound, Log, All);
 
 class UMetaSoundBuilderBase;
 class UMetaSoundInputViewModel;
@@ -26,19 +23,19 @@ class UMetaSoundViewModel : public UMVVMViewModelBase
 {
 	GENERATED_BODY()
 
-private:
+protected:
 	// True if this MetaSound Viewmodel has been initialized.
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MetaSound Viewmodel", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsInitialized", Category = "MetaSound Viewmodel", meta = (AllowPrivateAccess))
 	bool bIsInitialized = false;
 
 	// True if the initialized MetaSound is a preset.
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MetaSound Viewmodel", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsPreset", Category = "MetaSound Viewmodel", meta = (AllowPrivateAccess))
 	bool bIsPreset = false;
 
 public:
-	// Returns the object name of the initialized builder as text.
+	// Returns the object name of the initialized builder.
 	UFUNCTION(BlueprintCallable, FieldNotify, Category = "MetaSound Viewmodel")
-	UE_API FText GetBuilderNameAsText() const;
+	UE_API FString GetBuilderName() const { return Builder.GetName(); }
 
 	// Contains MetaSound Input Viewmodels for each input of the initialized MetaSound.
 	UFUNCTION(BlueprintCallable, FieldNotify, DisplayName = "Get Input Viewmodels", Category = "MetaSound Viewmodel")
@@ -60,27 +57,54 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound Viewmodel")
 	UE_API virtual void Reset();
 
-	// Returns a reference to the initialized MetaSound's Builder.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound Viewmodel")
-	UMetaSoundBuilderBase* GetBuilder() const { return Builder; }
-
 	bool IsInitialized() const { return bIsInitialized; }
-	void SetIsInitialized(const bool bInIsInitialized) { UE_MVVM_SET_PROPERTY_VALUE(bIsInitialized, bInIsInitialized); }
+	bool IsPreset() const { return bIsPreset; }
+
+	UE_API void SetIsInitialized(const bool bInIsInitialized);
+
+	UE_API void SetInputName(const FName& OldName, const FName& NewName) const;
+	UE_API void SetInputDataType(const FName& InputName, const FName& DataType) const;
+	UE_API void SetInputDefaultLiteral(const FName& InputName, const FMetasoundFrontendLiteral& DefaultLiteral) const;
+	UE_API void SetInputOverridesDefault(const FName& InputName, bool bOverridesDefault) const;
+	UE_API void SetInputIsConstructorPin(const FName& InputName, bool bIsConstructorPin) const;
+
+	UE_API void SetOutputName(const FName& OldName, const FName& NewName) const;
+	UE_API void SetOutputDataType(const FName& OutputName, const FName& DataType) const;
+	UE_API void SetOutputIsConstructorPin(const FName& OutputName, bool bIsConstructorPin) const;
+
+	UFUNCTION()
+	UE_API void OnInputAdded(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnInputRemoved(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnInputNameChanged(FName OldName, FName NewName);
+	UFUNCTION()
+	UE_API void OnInputDataTypeChanged(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnInputDefaultChanged(FName VertexName, FMetasoundFrontendLiteral LiteralValue, FName PageName);
+	UFUNCTION()
+	UE_API void OnInputInheritsDefaultChanged(FName VertexName, bool bInheritsDefault);
+	UFUNCTION()
+	UE_API void OnInputIsConstructorPinChanged(FName VertexName, bool bIsConstructorPin);
+
+	UFUNCTION()
+	UE_API void OnOutputAdded(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnOutputRemoved(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnOutputNameChanged(FName OldName, FName NewName);
+	UFUNCTION()
+	UE_API void OnOutputDataTypeChanged(FName VertexName, FName DataType);
+	UFUNCTION()
+	UE_API void OnOutputIsConstructorPinChanged(FName VertexName, bool bIsConstructorPin);
 
 protected:
-	UE_API virtual void InitializeProperties(const FMetasoundFrontendDocument& FrontendDocument);
-	UE_API virtual void ResetProperties();
-
-	// Called upon initialization. Creates viewmodel instances for all inputs and outputs of the initialized MetaSound.
 	UE_API void CreateMemberViewModels();
+	UE_API virtual UMetaSoundInputViewModel* CreateInputViewModel(const FMetasoundFrontendClassInput& InInput);
+	UE_API virtual UMetaSoundOutputViewModel* CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput);
 
-	// Creates a single MetaSoundInputViewModel instance for the given input.
-	UE_API virtual void CreateInputViewModel(const FMetasoundFrontendClassInput& InInput);
-    UE_API virtual UMetaSoundInputViewModel* CreateInputViewModelInstance();
-
-	// Creates a single MetaSoundOutputViewModel instance for the given output.
-	UE_API void CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput);
-	UE_API virtual UMetaSoundOutputViewModel* CreateOutputViewModelInstance();
+	virtual TSubclassOf<UMetaSoundInputViewModel> GetInputViewModelClass() const;
+	virtual TSubclassOf<UMetaSoundOutputViewModel> GetOutputViewModelClass() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaSoundBuilderBase> Builder;
@@ -103,48 +127,60 @@ class UMetaSoundInputViewModel : public UMVVMViewModelBase
 
 protected:
 	// True if this MetaSoundInputViewModel has been initialized.
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter = "IsInitialized", Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	bool bIsInitialized = false;
 
-	// Sets the name of the initialized MetaSound input.
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, FieldNotify, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	// The name of the initialized MetaSound input.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, FieldNotify, Getter, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	FName InputName;
 
-	// Returns the data type of the initialized MetaSound input.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	// The data type of the initialized MetaSound input.
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	FName DataType;
 
 	// True if the initialized MetaSound input is an array.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter = "SetIsArray", Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsArray", Setter = "SetIsArray", Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	bool bIsArray;
 
+	// True if the initialized MetaSound input is a constructor pin.
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsConstructorPin", Setter = "SetIsConstructorPin", Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	bool bIsConstructorPin;
+
 	// The MetaSound Literal belonging to the initialized MetaSound input.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	FMetasoundFrontendLiteral Literal;
 
 	// Returns the Literal Type belonging to the initialized MetaSound input.
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category = "MetaSound Input", meta = (AllowPrivateAccess))
 	EMetasoundFrontendLiteralType LiteralType;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UMetaSoundBuilderBase> Builder;
+	// True if the initialized MetaSound input overrides its value from a parent graph.
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "OverridesDefault", Setter = "SetOverridesDefault", Category = "MetaSound Input", meta = (AllowPrivateAccess))
+	bool bOverridesDefault;
 
 public:
-	UE_API virtual void InitializeInput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassInput& InInput);
-	UE_API virtual void ResetInput();
-
+	bool IsInitialized() const { return bIsInitialized; }
 	FName GetInputName() const { return InputName; }
+	FName GetDataType() const { return DataType; }
+	bool IsArray() const { return DataType.ToString().EndsWith(METASOUND_DATA_TYPE_NAME_ARRAY_TYPE_SPECIFIER); }
+	bool IsConstructorPin() const { return bIsConstructorPin; }
+	FMetasoundFrontendLiteral GetLiteral() const { return Literal; }
+	EMetasoundFrontendLiteralType GetLiteralType() const { return Literal.GetType(); }
+	bool OverridesDefault() const { return bOverridesDefault; }
 
 	UE_API void SetIsInitialized(const bool bInIsInitialized);
-	UE_API void SetInputName(const FName& InInputName);
+	UE_API void SetInputName(const FName& NewName);
 	UE_API void SetDataType(const FName& InDataType);
-	UE_API void SetIsArray(const bool bInIsArray);
-
-	// Returns the value of this input's MetaSound Literal as a text value.
-	UFUNCTION(BlueprintCallable, FieldNotify, Category = "Audio|MetaSound Input Viewmodel")
-	UE_API FText GetLiteralValueAsText() const;
-
+	UE_API void SetIsArray(bool bInIsArray);
+	UE_API void SetIsConstructorPin(bool bInIsConstructorPin);
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
+	UE_API void SetOverridesDefault(bool bInOverridesDefaultValue);
+
+	UE_API void OnInputNameChanged(const FName& NewName);
+	UE_API void OnInputDataTypeChanged(const FName& NewDataType);
+	UE_API void OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName);
+	UE_API void OnInputInheritsDefaultChanged(const bool bInheritsDefault);
+	UE_API void OnInputIsConstructorPinChanged(const bool bNewIsConstructorPin);
 };
 
 /**
@@ -161,39 +197,38 @@ protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "MetaSound Output", meta = (AllowPrivateAccess))
 	bool bIsInitialized = false;
 
-	// Sets the name of the initialized MetaSound output.
+	// The name of the initialized MetaSound output.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, FieldNotify, Setter, Category = "MetaSound Output", meta = (AllowPrivateAccess))
 	FName OutputName;
 
-	// Returns the data type of the initialized MetaSound output.
+	// The data type of the initialized MetaSound output.
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Output", meta = (AllowPrivateAccess))
 	FName DataType;
 
 	// True if the initialized MetaSound output is an array.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter = "SetIsArray", Category = "MetaSound Output", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsArray", Setter = "SetIsArray", Category = "MetaSound Output", meta = (AllowPrivateAccess))
 	bool bIsArray;
 
-	// The MetaSound Output belonging to the initialized MetaSound output.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, DisplayName = "MetaSound Output", Category = "MetaSound Output", meta = (AllowPrivateAccess))
-	FMetaSoundOutput MetaSoundOutput;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMetaSoundBuilderBase> Builder;
+	// True if the initialized MetaSound output is a constructor pin.
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsConstructorPin", Setter = "SetIsConstructorPin", Category = "MetaSound Output", meta = (AllowPrivateAccess))
+	bool bIsConstructorPin;
 
 public:
-	UE_API virtual void InitializeOutput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassOutput& InOutput);
-	UE_API virtual void ResetOutput();
-
+	bool IsInitialized() const { return bIsInitialized; }
 	FName GetOutputName() const { return OutputName; }
+	FName GetDataType() const { return DataType; }
+	bool IsArray() const { return DataType.ToString().EndsWith(METASOUND_DATA_TYPE_NAME_ARRAY_TYPE_SPECIFIER); }
+	bool IsConstructorPin() const { return bIsConstructorPin; }
 
 	UE_API void SetIsInitialized(const bool bInIsInitialized);
-	UE_API void SetOutputName(const FName& InOutputName);
+	UE_API void SetOutputName(const FName& NewName) const;
 	UE_API void SetDataType(const FName& InDataType);
-	UE_API void SetIsArray(const bool bInIsArray);
-	UE_API void SetMetaSoundOutput(const FMetaSoundOutput& InMetaSoundOutput);
+	UE_API void SetIsArray(bool bInIsArray);
+	UE_API void SetIsConstructorPin(bool bInIsConstructorPin);
 
-	UFUNCTION()
-	UE_API void OnOutputValueChanged(FName InOutputName, const FMetaSoundOutput& InOutput);
+	UE_API void OnOutputNameChanged(const FName& NewName);
+	UE_API void OnOutputDataTypeChanged(const FName& NewDataType);
+	UE_API void OnOutputIsConstructorPinChanged(const bool bNewIsConstructorPin);
 };
 
 #undef UE_API

@@ -6,9 +6,9 @@
 
 #include "MetaSoundEditorViewModel.generated.h"
 
-class UMetaSoundEditorBuilderListener;
+#define UE_API TECHAUDIOTOOLSMETASOUNDEDITOR_API
 
-TECHAUDIOTOOLSMETASOUNDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogTechAudioToolsMetaSoundEditor, Log, All);
+class UMetaSoundEditorBuilderListener;
 
 /**
  * Editor viewmodel for MetaSounds. Creates MetaSoundEditorBuilderListener bindings upon initialization, allowing changes made to assets in the
@@ -21,89 +21,103 @@ class UMetaSoundEditorViewModel : public UMetaSoundViewModel
 
 protected:
 	// Sets the display name of the initialized MetaSound.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter = "SetMetaSoundDisplayName", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter = "SetMetaSoundDisplayName", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	FText DisplayName;
 
 	// Sets the description of the initialized MetaSound.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter = "SetMetaSoundDescription", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter = "SetMetaSoundDescription", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	FText Description;
 
 	// Sets the author of the initialized MetaSound.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	FString Author;
 
 	// Sets the keywords of the initialized MetaSound.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	TArray<FText> Keywords;
 
 	// Sets the category hierarchy of the initialized MetaSound.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter, Setter, Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	TArray<FText> CategoryHierarchy;
 
 	// Sets the initialized MetaSound asset as deprecated.
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Setter = "SetIsDeprecated", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Getter = "IsDeprecated", Setter = "SetIsDeprecated", Category = "MetaSound Viewmodel|Metadata", meta = (AllowPrivateAccess))
 	bool bIsDeprecated = false;
 
 public:
-	virtual bool IsEditorOnly() const override;
-	virtual UWorld* GetWorld() const override;
+	virtual bool IsEditorOnly() const override { return true; }
 
 	virtual void InitializeMetaSound(const TScriptInterface<IMetaSoundDocumentInterface> InMetaSound) override;
 	virtual void Initialize(UMetaSoundBuilderBase* InBuilder) override;
 	virtual void Reset() override;
 
-	virtual void InitializeProperties(const FMetasoundFrontendDocument& FrontendDocument) override;
-	virtual void ResetProperties() override;
+	FText GetDisplayName() const { return DisplayName; }
+	FText GetDescription() const { return Description; };
+	FString GetAuthor() const { return Author; };
+	TArray<FText> GetKeywords() const { return Keywords; };
+	TArray<FText> GetCategoryHierarchy() const { return CategoryHierarchy; };
+	bool IsDeprecated() const { return bIsDeprecated; };
 
-	void SetMetaSoundDisplayName(const FText& InDisplayName);
-	void SetMetaSoundDescription(const FText& InDescription);
-	void SetAuthor(const FString& InAuthor);
-	void SetKeywords(const TArray<FText>& InKeywords);
-	void SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy);
-	void SetIsDeprecated(const bool bInIsDeprecated);
+	UE_API void SetMetaSoundDisplayName(const FText& InDisplayName);
+	UE_API void SetMetaSoundDescription(const FText& InDescription);
+	UE_API void SetAuthor(const FString& InAuthor);
+	UE_API void SetKeywords(const TArray<FText>& InKeywords);
+	UE_API void SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy);
+	UE_API void SetIsDeprecated(bool bInIsDeprecated);
+
+	UE_API void SetInputDisplayName(const FName& InputName, const FText& InDisplayName) const;
+	UE_API void SetInputDescription(const FName& InputName, const FText& InDescription) const;
+	UE_API void SetInputSortOrderIndex(const FName& InputName, int32 InSortOrderIndex) const;
+	UE_API void SetInputIsAdvancedDisplay(const FName& InputName, bool bInIsAdvancedDisplay) const;
+
+	UE_API void SetOutputDisplayName(const FName& OutputName, const FText& InDisplayName) const;
+	UE_API void SetOutputDescription(const FName& OutputName, const FText& InDescription) const;
+	UE_API void SetOutputSortOrderIndex(const FName& OutputName, int32 InSortOrderIndex) const;
+	UE_API void SetOutputIsAdvancedDisplay(const FName& OutputName, bool bInIsAdvancedDisplay) const;
+
+	UFUNCTION()
+	void OnDisplayNameChanged(const FText NewDisplayName) { UE_MVVM_SET_PROPERTY_VALUE(DisplayName, NewDisplayName); }
+	UFUNCTION()
+	void OnDescriptionChanged(const FText NewDescription) { UE_MVVM_SET_PROPERTY_VALUE(Description, NewDescription); }
+	UFUNCTION()
+	void OnAuthorChanged(const FString NewAuthor) { UE_MVVM_SET_PROPERTY_VALUE(Author, NewAuthor); }
+	UFUNCTION()
+	void OnKeywordsChanged(const TArray<FText> NewKeywords) { UE_MVVM_SET_PROPERTY_VALUE(Keywords, NewKeywords); }
+	UFUNCTION()
+	void OnCategoryHierarchyChanged(const TArray<FText> NewCategoryHierarchy) { UE_MVVM_SET_PROPERTY_VALUE(CategoryHierarchy, NewCategoryHierarchy); }
+	UFUNCTION()
+	void OnIsDeprecatedChanged(const bool bNewIsDeprecated) { UE_MVVM_SET_PROPERTY_VALUE(bIsDeprecated, bNewIsDeprecated); }
+
+	UFUNCTION()
+	void OnInputDisplayNameChanged(FName InputName, FText InDisplayName);
+	UFUNCTION()
+	void OnInputDescriptionChanged(FName InputName, FText InDescription);
+	UFUNCTION()
+	void OnInputSortOrderIndexChanged(FName InputName, int32 InSortOrderIndex);
+	UFUNCTION()
+	void OnInputIsAdvancedDisplayChanged(FName InputName, bool bInIsAdvancedDisplay);
+
+	UFUNCTION()
+	void OnOutputDisplayNameChanged(FName OutputName, const FText InDisplayName);
+	UFUNCTION()
+	void OnOutputDescriptionChanged(FName OutputName, const FText InDescription);
+	UFUNCTION()
+	void OnOutputSortOrderIndexChanged(FName OutputName, int32 InSortOrderIndex);
+	UFUNCTION()
+	void OnOutputIsAdvancedDisplayChanged(FName OutputName, bool bInIsAdvancedDisplay);
 
 protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaSoundEditorBuilderListener> BuilderListener;
 
-	virtual void CreateInputViewModel(const FMetasoundFrontendClassInput& InInput) override;
-    virtual UMetaSoundInputViewModel* CreateInputViewModelInstance() override;
-    virtual UMetaSoundOutputViewModel* CreateOutputViewModelInstance() override;
+	virtual UMetaSoundInputViewModel* CreateInputViewModel(const FMetasoundFrontendClassInput& InInput) override;
+	virtual UMetaSoundOutputViewModel* CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput) override;
+
+	virtual TSubclassOf<UMetaSoundInputViewModel> GetInputViewModelClass() const override;
+	virtual TSubclassOf<UMetaSoundOutputViewModel> GetOutputViewModelClass() const override;
 
 	void BindDelegates();
 	void UnbindDelegates();
-
-	// Called when a new MetaSound input has been added to the initialized MetaSound.
-	UFUNCTION()
-	void OnInputAdded(FName VertexName, FName DataType);
-
-	// Called when a MetaSound input has been removed from the initialized MetaSound.
-	UFUNCTION()
-	void OnInputRemoved(FName VertexName, FName DataType);
-
-	// Called when the name of an input on the initialized MetaSound has changed.
-	UFUNCTION()
-	void OnInputNameChanged(FName OldName, FName NewName);
-
-	// Called when an input's data type has changed.
-	UFUNCTION()
-	void OnInputDataTypeChanged(FName VertexName, FName DataType);
-
-	// Called when a new MetaSound output has been added to the initialized MetaSound.
-	UFUNCTION()
-	void OnOutputAdded(FName VertexName, FName DataType);
-
-	// Called when a MetaSound output has been removed from the initialized MetaSound.
-	UFUNCTION()
-	void OnOutputRemoved(FName VertexName, FName DataType);
-
-	// Called when the name of an output on the initialized MetaSound has changed.
-	UFUNCTION()
-	void OnOutputNameChanged(FName OldName, FName NewName);
-
-	// Called when an output's data type has changed.
-	UFUNCTION()
-	void OnOutputDataTypeChanged(FName VertexName, FName DataType);
 };
 
 /**
@@ -132,25 +146,22 @@ protected:
 	bool bIsAdvancedDisplay;
 
 public:
-	virtual bool IsEditorOnly() const override;
-	virtual UWorld* GetWorld() const override;
-
-	virtual void InitializeInput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassInput& InInput) override;
-	virtual void ResetInput() override;
+	virtual bool IsEditorOnly() const override { return true; }
 
 	FText GetInputDisplayName() const { return InputDisplayName; }
 	FText GetInputDescription() const { return InputDescription; }
 	int32 GetSortOrderIndex() const { return SortOrderIndex; }
 	bool IsAdvancedDisplay() const { return bIsAdvancedDisplay; }
 
-	void SetInputDisplayName(const FText& InDisplayName);
-	void SetInputDescription(const FText& InDescription);
-	void SetSortOrderIndex(const int32 InSortOrderIndex);
-	void SetIsAdvancedDisplay(const bool bInIsAdvancedDisplay);
+	UE_API void SetInputDisplayName(const FText& InDisplayName);
+	UE_API void SetInputDescription(const FText& InDescription);
+	UE_API void SetSortOrderIndex(int32 InSortOrderIndex);
+	UE_API void SetIsAdvancedDisplay(bool bInIsAdvancedDisplay);
 
-	// Called when the default value of an input has been changed on the initialized MetaSound.
-	UFUNCTION()
-	void OnInputDefaultChanged(FName VertexName, FMetasoundFrontendLiteral LiteralValue, FName PageName);
+	void OnInputDisplayNameChanged(const FText& NewDisplayName) { UE_MVVM_SET_PROPERTY_VALUE(InputDisplayName, NewDisplayName); }
+	void OnInputDescriptionChanged(const FText& NewDescription) { UE_MVVM_SET_PROPERTY_VALUE(InputDescription, NewDescription); }
+	void OnInputSortOrderIndexChanged(const int32 NewSortOrderIndex) { UE_MVVM_SET_PROPERTY_VALUE(SortOrderIndex, NewSortOrderIndex); }
+	void OnInputIsAdvancedDisplayChanged(const bool bNewIsAdvancedDisplay) { UE_MVVM_SET_PROPERTY_VALUE(bIsAdvancedDisplay, bNewIsAdvancedDisplay); }
 };
 
 /**
@@ -179,19 +190,22 @@ protected:
 	bool bIsAdvancedDisplay;
 
 public:
-	virtual bool IsEditorOnly() const override;
-	virtual UWorld* GetWorld() const override;
-
-	virtual void InitializeOutput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassOutput& InOutput) override;
-	virtual void ResetOutput() override;
+	virtual bool IsEditorOnly() const override { return true; }
 
 	FText GetOutputDisplayName() const { return OutputDisplayName; }
 	FText GetOutputDescription() const { return OutputDescription; }
 	int32 GetSortOrderIndex() const { return SortOrderIndex; }
 	bool IsAdvancedDisplay() const { return bIsAdvancedDisplay; }
 
-	void SetOutputDisplayName(const FText& InDisplayName);
-	void SetOutputDescription(const FText& InDescription);
-	void SetSortOrderIndex(const int32 InSortOrderIndex);
-	void SetIsAdvancedDisplay(const bool bInIsAdvancedDisplay);
+	UE_API void SetOutputDisplayName(const FText& InDisplayName);
+	UE_API void SetOutputDescription(const FText& InDescription);
+	UE_API void SetSortOrderIndex(int32 InSortOrderIndex);
+	UE_API void SetIsAdvancedDisplay(bool bInIsAdvancedDisplay);
+
+	void OnOutputDisplayNameChanged(const FText& NewDisplayName) { UE_MVVM_SET_PROPERTY_VALUE(OutputDisplayName, NewDisplayName); }
+	void OnOutputDescriptionChanged(const FText& NewDescription) { UE_MVVM_SET_PROPERTY_VALUE(OutputDescription, NewDescription); }
+	void OnOutputSortOrderIndexChanged(const int32 NewSortOrderIndex) { UE_MVVM_SET_PROPERTY_VALUE(SortOrderIndex, NewSortOrderIndex); }
+	void OnOutputIsAdvancedDisplayChanged(const bool NewIsAdvancedDisplay) { UE_MVVM_SET_PROPERTY_VALUE(bIsAdvancedDisplay, NewIsAdvancedDisplay); }
 };
+
+#undef UE_API

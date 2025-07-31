@@ -18,6 +18,7 @@ public class TechAudioToolsMetaSoundEditor : ModuleRules
 				"MetasoundFrontend",
 				"ModelViewViewModel",
 				"ModelViewViewModelEditor",
+				"TechAudioTools",
 				"TechAudioToolsMetaSound",
 				"UnrealEd",
             }

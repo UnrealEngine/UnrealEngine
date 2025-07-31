@@ -15,14 +15,19 @@ public class TechAudioToolsMetaSound : ModuleRules
 				"MetasoundEngine",
 				"MetasoundFrontend",
 				"ModelViewViewModel",
+				"SlateCore",
+				"TechAudioTools",
             }
         );
 
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+	            "AudioExtensions",
                 "CoreUObject",
                 "Engine",
+                "Slate",
+                "UMG",
             }
         );
     }

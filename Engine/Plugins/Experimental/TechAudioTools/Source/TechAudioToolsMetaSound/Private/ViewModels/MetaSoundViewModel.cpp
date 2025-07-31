@@ -6,36 +6,10 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundOutputSubsystem.h"
-#include "MetasoundSettings.h"
+#include "TechAudioToolsLog.h"
+#include "ViewModels/MetaSoundViewModelConversionFunctions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaSoundViewModel)
-
-DEFINE_LOG_CATEGORY(LogTechAudioToolsMetaSound);
-
-namespace TechAudioTools::MetaSoundViewModel
-{
-	FName GetAdjustedDataType(const FName& CurrentDataType, const bool bIsArray)
-	{
-		const FString DataTypeString = CurrentDataType.ToString();
-		if (bIsArray)
-		{
-			// Append the suffix if it isn't already there
-			return DataTypeString.EndsWith(TEXT(":Array")) ? CurrentDataType : FName(DataTypeString + TEXT(":Array"));
-		}
-		else
-		{
-			// Split on ':' and keep the base data type
-			FString BaseDataType;
-			DataTypeString.Split(TEXT(":"), &BaseDataType, nullptr);
-			return FName(BaseDataType);
-		}
-	}
-} // TechAudioTools::MetaSoundViewModel
-
-FText UMetaSoundViewModel::GetBuilderNameAsText() const
-{
-	return FText::FromString(GetNameSafe(Builder));
-}
 
 TArray<UMetaSoundInputViewModel*> UMetaSoundViewModel::GetInputViewModels() const
 {
@@ -69,7 +43,7 @@ void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 
 	if (!InBuilder)
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Unable to initialize MetaSoundViewModel. Builder was null.");
+		UE_LOGFMT(LogTechAudioTools, Warning, "Unable to initialize MetaSoundViewModel. Builder was null.");
 		return;
 	}
 
@@ -78,7 +52,7 @@ void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = InBuilder->GetConstBuilder();
 	const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
 
-	InitializeProperties(FrontendDocument);
+	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, FrontendDocument.RootGraph.PresetOptions.bIsPreset);
 
 	CreateMemberViewModels();
 	SetIsInitialized(true);
@@ -87,7 +61,7 @@ void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 void UMetaSoundViewModel::Reset()
 {
 	SetIsInitialized(false);
-	ResetProperties();
+	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, false);
 	Builder = nullptr;
 
 	InputViewModels.Empty();
@@ -97,103 +71,367 @@ void UMetaSoundViewModel::Reset()
 	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
 }
 
-void UMetaSoundViewModel::InitializeProperties(const FMetasoundFrontendDocument& FrontendDocument)
+void UMetaSoundViewModel::SetIsInitialized(const bool bInIsInitialized)
 {
-	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, FrontendDocument.RootGraph.PresetOptions.bIsPreset);
+	UE_MVVM_SET_PROPERTY_VALUE(bIsInitialized, bInIsInitialized);
 }
 
-void UMetaSoundViewModel::ResetProperties()
+void UMetaSoundViewModel::SetInputName(const FName& OldName, const FName& NewName) const
 {
-	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, false);
-}
-
-void UMetaSoundViewModel::CreateMemberViewModels()
-{
-	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
-	const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
-
-	for (const FMetasoundFrontendClassInput& Input : FrontendDocument.RootGraph.GetDefaultInterface().Inputs)
+	if (OldName == NewName)
 	{
-		CreateInputViewModel(Input);
+		return;
 	}
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetInputViewModels);
 
-	for (const FMetasoundFrontendClassOutput& Output : FrontendDocument.RootGraph.GetDefaultInterface().Outputs)
+	if (InputViewModels.Contains(NewName))
 	{
-		CreateOutputViewModel(Output);
+		UE_LOGFMT(LogTechAudioTools, Warning, "Cannot set input name '{NewName}'. An input already exists with that name.", NewName);
+		return;
 	}
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
+
+	if (UMetaSoundViewModelConversionFunctions::IsInterfaceMember(NewName))
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Cannot set input name '{NewName}'. Name already belongs to an interface.", NewName);
+		return;
+	}
+
+	if (Builder)
+	{
+		EMetaSoundBuilderResult Result;
+		Builder->SetGraphInputName(OldName, NewName, Result);
+	}
 }
 
-void UMetaSoundViewModel::CreateInputViewModel(const FMetasoundFrontendClassInput& InInput)
+void UMetaSoundViewModel::SetInputDataType(const FName& InputName, const FName& DataType) const
 {
-	UMetaSoundInputViewModel* InputViewModel = CreateInputViewModelInstance();
-	check(InputViewModel);
+	if (!Metasound::Frontend::IDataTypeRegistry::Get().IsRegistered(DataType))
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set data type for {InputName}. '{DataType}' is not a registered data type.", InputName, DataType);
+		return;
+	}
 
-	InputViewModel->InitializeInput(Builder.Get(), InInput);
-	InputViewModels.Emplace(InInput.Name, InputViewModel);
+	if (Builder)
+	{
+		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+		DocumentBuilder.SetGraphInputDataType(InputName, DataType);
+	}
+}
 
-	// Prevent spamming field notify broadcasts while we're still initializing.
-	if (bIsInitialized)
+void UMetaSoundViewModel::SetInputDefaultLiteral(const FName& InputName, const FMetasoundFrontendLiteral& DefaultLiteral) const
+{
+	if (Builder)
+	{
+		EMetaSoundBuilderResult Result;
+		Builder->SetGraphInputDefault(InputName, DefaultLiteral, Result);
+	}
+}
+
+void UMetaSoundViewModel::SetInputOverridesDefault(const FName& InputName, const bool bOverridesDefault) const
+{
+	if (Builder)
+	{
+		const bool bInheritsDefaultValue = !bOverridesDefault;
+		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+		DocumentBuilder.SetGraphInputInheritsDefault(InputName, bInheritsDefaultValue);
+	}
+}
+
+void UMetaSoundViewModel::SetInputIsConstructorPin(const FName& InputName, const bool bIsConstructorPin) const
+{
+	if (const UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(InputName))
+	{
+		const FName DataType = InputViewModel->GetDataType();
+		if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
+		{
+			UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set bIsConstructorPin on {InputName}. Data type '{DataType}' cannot be a constructor pin.", InputName, DataType);
+			return;
+		}
+	}
+
+	if (Builder)
+	{
+		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+		const EMetasoundFrontendVertexAccessType AccessType = bIsConstructorPin ? EMetasoundFrontendVertexAccessType::Value : EMetasoundFrontendVertexAccessType::Reference;
+		DocumentBuilder.SetGraphInputAccessType(InputName, AccessType);
+	}
+}
+
+void UMetaSoundViewModel::SetOutputName(const FName& OldName, const FName& NewName) const
+{
+	if (OldName == NewName)
+	{
+		return;
+	}
+
+	if (OutputViewModels.Contains(NewName))
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Cannot set output name '{NewName}'. An output already exists with that name.", NewName);
+		return;
+	}
+
+	if (UMetaSoundViewModelConversionFunctions::IsInterfaceMember(NewName))
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Cannot set output name '{NewName}'. Name already belongs to an interface.", NewName);
+		return;
+	}
+
+	if (Builder)
+	{
+		EMetaSoundBuilderResult Result;
+		Builder->SetGraphOutputName(OldName, NewName, Result);
+	}
+}
+
+void UMetaSoundViewModel::SetOutputDataType(const FName& OutputName, const FName& DataType) const
+{
+	if (!Metasound::Frontend::IDataTypeRegistry::Get().IsRegistered(DataType))
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set data type for {OutputName}. Data type '{DataType}' is not a registered data type.", OutputName, DataType);
+		return;
+	}
+
+	if (Builder)
+	{
+		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+		DocumentBuilder.SetGraphOutputDataType(OutputName, DataType);
+	}
+}
+
+void UMetaSoundViewModel::SetOutputIsConstructorPin(const FName& OutputName, const bool bIsConstructorPin) const
+{
+	if (const UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(OutputName))
+	{
+		const FName DataType = OutputViewModel->GetDataType();
+		if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
+		{
+			UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set bIsConstructorPin on {OutputName}. Data type '{DataType}' cannot be a constructor pin.", OutputName, DataType);
+			return;
+		}
+	}
+
+	if (Builder)
+	{
+		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+		const EMetasoundFrontendVertexAccessType AccessType = bIsConstructorPin ? EMetasoundFrontendVertexAccessType::Value : EMetasoundFrontendVertexAccessType::Reference;
+		DocumentBuilder.SetGraphOutputAccessType(OutputName, AccessType);
+	}
+}
+
+void UMetaSoundViewModel::OnInputAdded(const FName VertexName, FName DataType)
+{
+	if (Builder)
+	{
+		const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
+		const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
+		for (const FMetasoundFrontendClassInput& Input : FrontendDocument.RootGraph.GetDefaultInterface().Inputs)
+		{
+			if (Input.Name == VertexName)
+			{
+				if (UMetaSoundInputViewModel* InputViewModel = CreateInputViewModel(Input))
+				{
+					InputViewModel->SetIsInitialized(true);
+					UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetInputViewModels);
+				}
+				return;
+			}
+		}
+	}
+}
+
+void UMetaSoundViewModel::OnInputRemoved(const FName VertexName, FName DataType)
+{
+	if (InputViewModels.Remove(VertexName))
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetInputViewModels);
 	}
 }
 
-UMetaSoundInputViewModel* UMetaSoundViewModel::CreateInputViewModelInstance()
+void UMetaSoundViewModel::OnInputNameChanged(const FName OldName, const FName NewName)
 {
-	return NewObject<UMetaSoundInputViewModel>(this, UMetaSoundInputViewModel::StaticClass());
+	if (UMetaSoundInputViewModel* InputViewModel = Cast<UMetaSoundInputViewModel>(InputViewModels.FindAndRemoveChecked(OldName)))
+	{
+		InputViewModels.Emplace(NewName, MoveTemp(InputViewModel));
+		InputViewModel->OnInputNameChanged(NewName);
+	}
 }
 
-void UMetaSoundViewModel::CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput)
+void UMetaSoundViewModel::OnInputDataTypeChanged(const FName VertexName, const FName DataType)
 {
-	UMetaSoundOutputViewModel* OutputViewModel = CreateOutputViewModelInstance();
-	check(OutputViewModel);
+	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	{
+		InputViewModel->OnInputDataTypeChanged(DataType);
+	}
+}
 
-	OutputViewModel->InitializeOutput(Builder.Get(), InOutput);
-	OutputViewModels.Emplace(InOutput.Name, OutputViewModel);
+void UMetaSoundViewModel::OnInputDefaultChanged(const FName VertexName, FMetasoundFrontendLiteral LiteralValue, const FName PageName)
+{
+	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	{
+		InputViewModel->OnInputDefaultChanged(LiteralValue, PageName);
+	}
+}
 
-	if (bIsInitialized)
+void UMetaSoundViewModel::OnInputInheritsDefaultChanged(const FName VertexName, const bool bInheritsDefault)
+{
+	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	{
+		InputViewModel->OnInputInheritsDefaultChanged(bInheritsDefault);
+	}
+}
+
+void UMetaSoundViewModel::OnInputIsConstructorPinChanged(const FName VertexName, const bool bIsConstructorPin)
+{
+	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	{
+		InputViewModel->OnInputIsConstructorPinChanged(bIsConstructorPin);
+	}
+}
+
+void UMetaSoundViewModel::OnOutputAdded(const FName VertexName, FName DataType)
+{
+	if (Builder)
+	{
+		const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
+		const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
+		for (const FMetasoundFrontendClassOutput& Output : FrontendDocument.RootGraph.GetDefaultInterface().Outputs)
+		{
+			if (Output.Name == VertexName)
+			{
+				if (UMetaSoundOutputViewModel* OutputViewModel = CreateOutputViewModel(Output))
+				{
+					OutputViewModel->SetIsInitialized(true);
+					UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
+				}
+				return;
+			}
+		}
+	}
+}
+
+void UMetaSoundViewModel::OnOutputRemoved(const FName VertexName, FName DataType)
+{
+	if (OutputViewModels.Remove(VertexName))
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
 	}
 }
 
-UMetaSoundOutputViewModel* UMetaSoundViewModel::CreateOutputViewModelInstance()
+void UMetaSoundViewModel::OnOutputNameChanged(const FName OldName, const FName NewName)
 {
-	return NewObject<UMetaSoundOutputViewModel>(this, UMetaSoundOutputViewModel::StaticClass());
+	if (UMetaSoundOutputViewModel* OutputViewModel = OutputViewModels.FindAndRemoveChecked(OldName))
+	{
+		OutputViewModels.Emplace(NewName, MoveTemp(OutputViewModel));
+		OutputViewModel->OnOutputNameChanged(NewName);
+	}
 }
 
-void UMetaSoundInputViewModel::InitializeInput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassInput& InInput)
+void UMetaSoundViewModel::OnOutputDataTypeChanged(const FName VertexName, const FName DataType)
 {
-	ResetInput();
-	Builder = InBuilder;
-
-	UE_MVVM_SET_PROPERTY_VALUE(InputName, InInput.Name);
-	UE_MVVM_SET_PROPERTY_VALUE(DataType, InInput.TypeName);
-
-	if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Frontend::FindPreferredPage(InInput.GetDefaults(), UMetaSoundSettings::GetPageOrder()); ensure(Default))
+	if (UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(VertexName))
 	{
-		const FMetasoundFrontendLiteral& DefaultLiteral = Default->Literal;
+		OutputViewModel->OnOutputDataTypeChanged(DataType);
+	}
+}
 
-		UE_MVVM_SET_PROPERTY_VALUE(LiteralType, DefaultLiteral.GetType());
-		UE_MVVM_SET_PROPERTY_VALUE(Literal, DefaultLiteral);
-		UE_MVVM_SET_PROPERTY_VALUE(bIsArray, DefaultLiteral.IsArray());
+void UMetaSoundViewModel::OnOutputIsConstructorPinChanged(const FName VertexName, const bool bIsConstructorPin)
+{
+	if (UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(VertexName))
+	{
+		OutputViewModel->OnOutputIsConstructorPinChanged(bIsConstructorPin);
+	}
+}
+
+void UMetaSoundViewModel::CreateMemberViewModels()
+{
+	if (!Builder)
+	{
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to create member viewmodels. Builder was null.");
+		return;
 	}
 
-	SetIsInitialized(true);
+	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
+	const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
+
+	for (const FMetasoundFrontendClassInput& Input : FrontendDocument.RootGraph.GetDefaultInterface().Inputs)
+	{
+		if (UMetaSoundInputViewModel* InputViewModel = CreateInputViewModel(Input))
+		{
+			InputViewModel->SetIsInitialized(true);
+		}
+	}
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetInputViewModels);
+
+	for (const FMetasoundFrontendClassOutput& Output : FrontendDocument.RootGraph.GetDefaultInterface().Outputs)
+	{
+		if (UMetaSoundOutputViewModel* OutputViewModel = CreateOutputViewModel(Output))
+		{
+			OutputViewModel->SetIsInitialized(true);
+		}
+	}
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
 }
 
-void UMetaSoundInputViewModel::ResetInput()
+UMetaSoundInputViewModel* UMetaSoundViewModel::CreateInputViewModel(const FMetasoundFrontendClassInput& InInput)
 {
-	SetIsInitialized(false);
-	Builder = nullptr;
+	if (UMetaSoundInputViewModel* InputViewModel = NewObject<UMetaSoundInputViewModel>(this, GetInputViewModelClass()))
+	{
+		FName PageName;
+		FMetasoundFrontendLiteral DefaultLiteral;
+		if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Frontend::FindPreferredPage(InInput.GetDefaults(), UMetaSoundSettings::GetPageOrder()))
+		{
+			if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+			{
+				if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(Default->PageID))
+				{
+					PageName = PageSettings->Name;
+				}
+			}
 
-	UE_MVVM_SET_PROPERTY_VALUE(InputName, FName());
-	UE_MVVM_SET_PROPERTY_VALUE(DataType, FName());
-	UE_MVVM_SET_PROPERTY_VALUE(LiteralType, EMetasoundFrontendLiteralType::Invalid);
-	UE_MVVM_SET_PROPERTY_VALUE(Literal, FMetasoundFrontendLiteral());
-	UE_MVVM_SET_PROPERTY_VALUE(bIsArray, false);
+			DefaultLiteral = Default->Literal;
+		}
+
+		bool bInheritsDefault = false;
+		if (Builder)
+		{
+			const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
+			const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
+			bInheritsDefault = FrontendDocument.RootGraph.PresetOptions.InputsInheritingDefault.Contains(InInput.Name);
+		}
+
+		InputViewModel->OnInputNameChanged(InInput.Name);
+		InputViewModel->OnInputDataTypeChanged(InInput.TypeName);
+		InputViewModel->OnInputDefaultChanged(DefaultLiteral, PageName);
+		InputViewModel->OnInputInheritsDefaultChanged(bInheritsDefault);
+		InputViewModel->OnInputIsConstructorPinChanged(InInput.AccessType == EMetasoundFrontendVertexAccessType::Value);
+
+		return InputViewModels.Emplace(InInput.Name, InputViewModel);
+	}
+
+	return nullptr;
+}
+
+UMetaSoundOutputViewModel* UMetaSoundViewModel::CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput)
+{
+	if (UMetaSoundOutputViewModel* OutputViewModel = NewObject<UMetaSoundOutputViewModel>(this, GetOutputViewModelClass()))
+	{
+		OutputViewModel->OnOutputNameChanged(InOutput.Name);
+		OutputViewModel->OnOutputDataTypeChanged(InOutput.TypeName);
+		OutputViewModel->OnOutputIsConstructorPinChanged(InOutput.AccessType == EMetasoundFrontendVertexAccessType::Value);
+
+		return OutputViewModels.Emplace(InOutput.Name, OutputViewModel);
+	}
+
+	return nullptr;
+}
+
+TSubclassOf<UMetaSoundInputViewModel> UMetaSoundViewModel::GetInputViewModelClass() const
+{
+	return UMetaSoundInputViewModel::StaticClass();
+}
+
+TSubclassOf<UMetaSoundOutputViewModel> UMetaSoundViewModel::GetOutputViewModelClass() const
+{
+	return UMetaSoundOutputViewModel::StaticClass();
 }
 
 void UMetaSoundInputViewModel::SetIsInitialized(const bool bInIsInitialized)
@@ -201,91 +439,96 @@ void UMetaSoundInputViewModel::SetIsInitialized(const bool bInIsInitialized)
 	UE_MVVM_SET_PROPERTY_VALUE(bIsInitialized, bInIsInitialized);
 }
 
-void UMetaSoundInputViewModel::SetInputName(const FName& InInputName)
+void UMetaSoundInputViewModel::SetInputName(const FName& NewName)
 {
-	if (!Builder)
-	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set input name {new} for {old}. Builder was null.", InInputName, InputName);
-		return;
-	}
-
 	const FName OldName = InputName;
-	if (UE_MVVM_SET_PROPERTY_VALUE(InputName, InInputName))
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
 	{
-		EMetaSoundBuilderResult Result;
-		Builder->SetGraphInputName(OldName, InInputName, Result);
-
-		if (Result != EMetaSoundBuilderResult::Succeeded)
-		{
-			UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set input name {new} for {old}. Builder was null.", InInputName, InputName);
-		}
+		MetaSoundViewModel->SetInputName(OldName, NewName);
 	}
 }
 
 void UMetaSoundInputViewModel::SetDataType(const FName& InDataType)
 {
-	if (!Builder)
+	if (!Metasound::Frontend::IDataTypeRegistry::Get().IsRegistered(InDataType))
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set data type for {input}. Builder was null.", InputName);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DataType);
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set data type for {InputName}. '{InDataType}' is not a registered data type.", InputName, InDataType);
 		return;
 	}
 
-	FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
-	if (!DocumentBuilder.IsValid())
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set data type for {input}. DocumentBuilder was invalid.", InputName);
-		return;
-	}
-
-	if (UE_MVVM_SET_PROPERTY_VALUE(DataType, InDataType))
-	{
-		DocumentBuilder.SetGraphInputDataType(InputName, InDataType);
+		MetaSoundViewModel->SetInputDataType(InputName, InDataType);
 	}
 }
 
 void UMetaSoundInputViewModel::SetIsArray(const bool bInIsArray)
 {
-	if (UE_MVVM_SET_PROPERTY_VALUE(bIsArray, bInIsArray))
+	if (UMetaSoundViewModelConversionFunctions::IsArrayType(DataType))
 	{
-		SetDataType(TechAudioTools::MetaSoundViewModel::GetAdjustedDataType(DataType, bInIsArray));
+		SetDataType(TechAudioTools::MetaSound::GetAdjustedDataType(DataType, bInIsArray));
 	}
 }
 
-FText UMetaSoundInputViewModel::GetLiteralValueAsText() const
+void UMetaSoundInputViewModel::SetIsConstructorPin(const bool bInIsConstructorPin)
 {
-	return FText::FromString(Literal.ToString());
+	if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(bIsConstructorPin);
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set bIsConstructorPin on {InputName}. Data type '{DataType}' cannot be a constructor pin.", InputName, DataType);
+		return;
+	}
+
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
+	{
+		MetaSoundViewModel->SetInputIsConstructorPin(InputName, bInIsConstructorPin);
+	}
 }
 
 void UMetaSoundInputViewModel::SetLiteral(const FMetasoundFrontendLiteral& InLiteral)
 {
-	if (!Builder)
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set literal for {input}. Builder was null.", InputName);
-		return;
-	}
-
-	if (UE_MVVM_SET_PROPERTY_VALUE(Literal, InLiteral))
-	{
-		EMetaSoundBuilderResult Result;
-		Builder->SetGraphInputDefault(InputName, InLiteral, Result);
-		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetLiteralValueAsText);
+		MetaSoundViewModel->SetInputDefaultLiteral(InputName, InLiteral);
 	}
 }
 
-void UMetaSoundOutputViewModel::InitializeOutput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassOutput& InOutput)
+void UMetaSoundInputViewModel::SetOverridesDefault(const bool bInOverridesDefaultValue)
 {
-	ResetOutput();
-	Builder = InBuilder;
-
-	UE_MVVM_SET_PROPERTY_VALUE(OutputName, InOutput.Name);
-	UE_MVVM_SET_PROPERTY_VALUE(DataType, InOutput.TypeName);
-	SetMetaSoundOutput(FMetaSoundOutput());
-	SetIsInitialized(true);
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
+	{
+		MetaSoundViewModel->SetInputOverridesDefault(InputName, bInOverridesDefaultValue);
+	}
 }
 
-void UMetaSoundOutputViewModel::ResetOutput()
+void UMetaSoundInputViewModel::OnInputNameChanged(const FName& NewName)
 {
-	SetMetaSoundOutput(FMetaSoundOutput());
+	UE_MVVM_SET_PROPERTY_VALUE(InputName, NewName);
+}
+
+void UMetaSoundInputViewModel::OnInputDataTypeChanged(const FName& NewDataType)
+{
+	if (UE_MVVM_SET_PROPERTY_VALUE(DataType, NewDataType))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(LiteralType);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(bIsArray);
+	}
+}
+
+void UMetaSoundInputViewModel::OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(Literal, LiteralValue);
+}
+
+void UMetaSoundInputViewModel::OnInputInheritsDefaultChanged(const bool bInheritsDefault)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bOverridesDefault, !bInheritsDefault);
+}
+
+void UMetaSoundInputViewModel::OnInputIsConstructorPinChanged(const bool bNewIsConstructorPin)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bIsConstructorPin, bNewIsConstructorPin);
 }
 
 void UMetaSoundOutputViewModel::SetIsInitialized(const bool bInIsInitialized)
@@ -293,66 +536,67 @@ void UMetaSoundOutputViewModel::SetIsInitialized(const bool bInIsInitialized)
 	UE_MVVM_SET_PROPERTY_VALUE(bIsInitialized, bInIsInitialized);
 }
 
-void UMetaSoundOutputViewModel::SetOutputName(const FName& InOutputName)
+void UMetaSoundOutputViewModel::SetOutputName(const FName& NewName) const
 {
-	if (!Builder)
-	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set output name for {output}. Builder was null.", OutputName);
-		return;
-	}
-
 	const FName OldName = OutputName;
-	if (UE_MVVM_SET_PROPERTY_VALUE(OutputName, InOutputName))
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
 	{
-		EMetaSoundBuilderResult Result;
-		Builder->SetGraphOutputName(OldName, InOutputName, Result);
-
-		if (Result != EMetaSoundBuilderResult::Succeeded)
-		{
-			UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set output name for {output}", OutputName);
-		}
+		MetaSoundViewModel->SetOutputName(OldName, NewName);
 	}
 }
 
 void UMetaSoundOutputViewModel::SetDataType(const FName& InDataType)
 {
-	if (!Builder)
+	if (!Metasound::Frontend::IDataTypeRegistry::Get().IsRegistered(InDataType))
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set data type for {output}. Builder was null.", OutputName);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DataType);
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set data type for {OutputName}. '{InDataType}' is not a registered data type.", OutputName, InDataType);
 		return;
 	}
 
-	FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
-	if (!DocumentBuilder.IsValid())
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
 	{
-		UE_LOGFMT(LogTechAudioToolsMetaSound, Log, "Failed to set data type for {output}. DocumentBuilder was invalid.", OutputName);
-		return;
-	}
-
-	if (UE_MVVM_SET_PROPERTY_VALUE(DataType, InDataType))
-	{
-		DocumentBuilder.SetGraphOutputDataType(OutputName, InDataType);
+		MetaSoundViewModel->SetOutputDataType(OutputName, InDataType);
 	}
 }
 
 void UMetaSoundOutputViewModel::SetIsArray(const bool bInIsArray)
 {
-	if (UE_MVVM_SET_PROPERTY_VALUE(bIsArray, bInIsArray))
+	if (UMetaSoundViewModelConversionFunctions::IsArrayType(DataType))
 	{
-		SetDataType(TechAudioTools::MetaSoundViewModel::GetAdjustedDataType(DataType, bInIsArray));
+		SetDataType(TechAudioTools::MetaSound::GetAdjustedDataType(DataType, bInIsArray));
 	}
 }
 
-void UMetaSoundOutputViewModel::SetMetaSoundOutput(const FMetaSoundOutput& InMetaSoundOutput)
+void UMetaSoundOutputViewModel::SetIsConstructorPin(const bool bInIsConstructorPin)
 {
-	MetaSoundOutput = InMetaSoundOutput;
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MetaSoundOutput);
+	if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(bIsConstructorPin);
+		UE_LOGFMT(LogTechAudioTools, Warning, "Failed to set bIsConstructorPin on {OutputName}. '{DataType}' cannot be a constructor pin.", OutputName, DataType);
+		return;
+	}
+
+	if (const UMetaSoundViewModel* MetaSoundViewModel = Cast<UMetaSoundViewModel>(GetOuter()))
+	{
+		MetaSoundViewModel->SetOutputIsConstructorPin(OutputName, bInIsConstructorPin);
+	}
 }
 
-void UMetaSoundOutputViewModel::OnOutputValueChanged(const FName InOutputName, const FMetaSoundOutput& InOutput)
+void UMetaSoundOutputViewModel::OnOutputNameChanged(const FName& NewName)
 {
-	if (OutputName == InOutputName)
+	UE_MVVM_SET_PROPERTY_VALUE(OutputName, NewName);
+}
+
+void UMetaSoundOutputViewModel::OnOutputDataTypeChanged(const FName& NewDataType)
+{
+	if (UE_MVVM_SET_PROPERTY_VALUE(DataType, NewDataType))
 	{
-		SetMetaSoundOutput(InOutput);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(bIsArray);
 	}
+}
+
+void UMetaSoundOutputViewModel::OnOutputIsConstructorPinChanged(const bool bNewIsConstructorPin)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bIsConstructorPin, bNewIsConstructorPin);
 }
