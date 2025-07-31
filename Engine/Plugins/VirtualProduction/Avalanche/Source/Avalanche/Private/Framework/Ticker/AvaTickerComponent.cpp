@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Ticker/AvaTickerComponent.h"
+#include "AvaTickerSceneProxy.h"
 #include "Misc/EnumerateRange.h"
 
 namespace UE::Avalanche::Private
@@ -86,6 +87,7 @@ UAvaTickerComponent::UAvaTickerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
+	bHiddenInGame = true;
 }
 
 void UAvaTickerComponent::QueueActor(AActor* InActor)
@@ -120,6 +122,17 @@ void UAvaTickerComponent::SetPadding(double InPadding)
 	Padding = InPadding;
 }
 
+FPrimitiveSceneProxy* UAvaTickerComponent::CreateSceneProxy()
+{
+	return new UE::Avalanche::FTickerSceneProxy(this);
+}
+
+FBoxSphereBounds UAvaTickerComponent::CalcBounds(const FTransform& InLocalToWorld) const
+{
+	const FVector HalfDestroyDisplacement = 0.5 * Velocity.GetSafeNormal() * DestroyDistance;
+	return FBoxSphereBounds(FBox::BuildAABB(StartLocation + HalfDestroyDisplacement, HalfDestroyDisplacement)).TransformBy(InLocalToWorld);
+}
+
 void UAvaTickerComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InThisTickFunction)
 {
 	Super::TickComponent(InDeltaTime, InTickType, InThisTickFunction);
@@ -132,7 +145,7 @@ FVector UAvaTickerComponent::GetWorldStartLocation() const
 	return GetComponentTransform().TransformPosition(StartLocation);
 }
 
-FVector UAvaTickerComponent::GetWorldDisplacement() const
+FVector UAvaTickerComponent::GetWorldDestroyDisplacement() const
 {
 	return GetComponentTransform().TransformVector(Velocity.GetSafeNormal() * DestroyDistance);
 }
@@ -213,7 +226,7 @@ void UAvaTickerComponent::UpdateActiveElements(float InDeltaTime)
 
 	const FVector WorldStartLocation = GetWorldStartLocation();
 	const FVector NormalizedVelocity = WorldVelocity.GetSafeNormal();
-	const double DistanceSquared = GetWorldDisplacement().SquaredLength();
+	const double DistanceSquared = GetWorldDestroyDisplacement().SquaredLength();
 
 	int32 IndexRangeToRemove = INDEX_NONE;
 
@@ -227,7 +240,11 @@ void UAvaTickerComponent::UpdateActiveElements(float InDeltaTime)
 		// Switch the sign extents so that it can be projected onto the velocity direction
 		const FVector SignedExtents = ElementExtents * Private::GetSignVector(NormalizedVelocity);
 		const FVector EndExtents = ElementOrigin + (-1.0 * NormalizedVelocity * SignedExtents.ProjectOnTo(NormalizedVelocity).Length());
-		if (FVector::DistSquared(WorldStartLocation, EndExtents) >= DistanceSquared)
+
+		// Ensure that the end extents has passed the destroy distance by checking distance
+		// while also preventing cases where an actors extents are large so that its end extents are at a distance larger than the destroy distance
+		if (FVector::DistSquared(WorldStartLocation, EndExtents) >= DistanceSquared
+			&& FVector::DotProduct(EndExtents - WorldStartLocation, NormalizedVelocity) >= 0)
 		{
 			IndexRangeToRemove = ActiveElement.GetIndex();
 		}

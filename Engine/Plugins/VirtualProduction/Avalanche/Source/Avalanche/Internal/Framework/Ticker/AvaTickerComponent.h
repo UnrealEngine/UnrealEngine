@@ -89,6 +89,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ticker")
 	UE_API void SetPadding(double InPadding);
 
+	//~ Begin UPrimitiveComponent
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	//~ End UPrimitiveComponent
+
+	//~ Begin USceneComponent
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& InLocalToWorld) const override;
+	//~ End USceneComponent
+
 	//~ Begin UActorComponent
 	UE_API virtual void TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InThisTickFunction) override;
 	//~ End UActorComponent
@@ -97,8 +105,8 @@ protected:
 	/** Retrieves the start location transformed to World Space */
 	FVector GetWorldStartLocation() const;
 
-	/** Retrieves the displacement transformed to World Space */
-	FVector GetWorldDisplacement() const;
+	/** Retrieves the destroy displacement transformed to World Space */
+	FVector GetWorldDestroyDisplacement() const;
 
 	/** Retrieves the velocity transformed to World Space */
 	FVector GetWorldVelocity() const;
@@ -110,11 +118,11 @@ protected:
 	void UpdateActiveElements(float InDeltaTime);
 
 	/** Elements being moved by this ticker */
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TArray<FAvaTickerElement> ActiveElements;
 
 	/** Elements currently hidden, awaiting to become available */
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TArray<FAvaTickerElement> QueuedElements;
 
 	/** The start location (in local space) where active elements start at */
@@ -131,7 +139,7 @@ protected:
 
 	/** Padding between the active ticker elements */
 	UPROPERTY(EditAnywhere, Category="Ticker", meta=(AllowPrivateAccess="true"))
-	double Padding = 0.0;
+	double Padding = 30.0;
 };
 
 #undef UE_API
