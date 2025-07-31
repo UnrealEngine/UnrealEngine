@@ -21,7 +21,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
 
 FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath)
 	: FilePath(InFilePath)
-{}
+{
+	// Replace any backslashes to avoid escape code issues while logging the file path
+	FilePath = FilePath.Replace(TEXT("\\"), TEXT("/"));
+}
 
 UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract()
 {
