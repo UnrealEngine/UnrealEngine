@@ -173,15 +173,18 @@ struct FSmartObjectValidationContext
 			}
 		}
 
-		if (!ValidationFilterClass.Get())
+		if (ValidationFilterClass.Get())
 		{
-			UE_VLOG_UELOG(LogOwner, LogSmartObject, Warning,
-				TEXT("%hs: Invalid validation filter for user actor %s."),
-				__FUNCTION__, *GetNameSafe(Request.UserActor));
-			return false;
+			ValidationFilter = ValidationFilterClass.GetDefaultObject();
 		}
-	
-		ValidationFilter = ValidationFilterClass.GetDefaultObject();
+		else
+		{
+			UE_VLOG_UELOG(LogOwner, LogSmartObject, Log,
+				TEXT("%hs: no validation filter provided for user actor %s, using default filter"),
+				__FUNCTION__, *GetNameSafe(Request.UserActor));
+			ValidationFilter = GetDefault<USmartObjectSlotValidationFilter>();
+		}
+
 		check(ValidationFilter);
 		ValidationParams = &ValidationFilter->GetValidationParams(Request.LocationType);
 
