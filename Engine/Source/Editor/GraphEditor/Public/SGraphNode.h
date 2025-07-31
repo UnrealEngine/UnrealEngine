@@ -186,7 +186,7 @@ public:
 	UE_API virtual FLinearColor GetNodeTitleTextColor() const;
 
 	/** @return the tooltip to display when over the node */
-	UE_API FText GetNodeTooltip() const;
+	UE_API virtual FText GetNodeTooltip() const;
 	
 	/** @return the node being observed by this widget*/
 	UE_API UEdGraphNode* GetNodeObj() const;

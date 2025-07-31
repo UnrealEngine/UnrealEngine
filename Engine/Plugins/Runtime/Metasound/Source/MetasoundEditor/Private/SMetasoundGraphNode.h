@@ -51,6 +51,7 @@ namespace Metasound::Editor
 		virtual TSharedRef<SWidget> CreateNodeContentArea() override;
 		virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
 		virtual const FSlateBrush* GetNodeBodyBrush() const override;
+		virtual FText GetNodeTooltip() const override;
 		virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 		virtual EVisibility IsAddPinButtonVisible() const override;
 		virtual FReply OnAddPin() override;

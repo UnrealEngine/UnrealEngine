@@ -688,6 +688,32 @@ namespace Metasound
 			return FAppStyle::GetBrush("Graph.Node.Body");
 		}
 
+		FText SMetaSoundGraphNode::GetNodeTooltip() const
+		{
+			FText TooltipText = FText::GetEmpty();
+			if (GraphNode)
+			{
+				// Don't show if pin already displaying interactive tooltip
+				for (UEdGraphPin* Pin : GraphNode->GetAllPins())
+				{
+					TSharedPtr<SGraphPin> PinWidget = FindWidgetForPin(Pin);
+
+					if (PinWidget.IsValid() && PinWidget->HasInteractiveTooltip())
+					{
+						return TooltipText;
+					}
+				}
+
+				TooltipText = GraphNode->GetTooltipText();
+				if (TooltipText.IsEmpty())
+				{
+					TooltipText = GraphNode->GetNodeTitle(ENodeTitleType::FullTitle);
+				}
+			}
+
+			return TooltipText;
+		}
+
 		EVisibility SMetaSoundGraphNode::IsAddPinButtonVisible() const
 		{
 			EVisibility DefaultVisibility = SGraphNode::IsAddPinButtonVisible();
