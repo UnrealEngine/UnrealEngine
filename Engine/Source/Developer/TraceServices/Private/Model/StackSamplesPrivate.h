@@ -45,8 +45,6 @@ private:
 	TSharedPtr<FStackSamplesTimeline> Timeline;
 	TArray<uint64> LastSampleStack;
 	double LastSampleTime = 0.0;
-	uint32 NumSamples = 0;
-	int32 MaxStackSize = 0;
 };
 
 class FStackSamplesProvider
@@ -81,9 +79,10 @@ public:
 	virtual void EndEdit() const override { Lock.EndWrite(GStackSamplesProviderLockState); }
 	virtual void EditAccessCheck() const override { Lock.WriteAccessCheck(GStackSamplesProviderLockState); }
 
+	void SetSamplingInterval(uint32 Microseconds);
 	void AddThreadName(uint32 SystemThreadId, uint32 SystemProcessId, FStringView Name);
 	void AddStackSample(uint32 SystemThreadId, double Time, uint32 Count, const uint64* Addresses);
-	void SetSamplingInterval(uint32 Microseconds);
+	double OnAnalysisEnd();
 
 	bool UpdatePendingTimers();
 
@@ -110,11 +109,12 @@ private:
 	TMap<uint32, FStackSampleFrame*> StackFramesByTimerId; // TimerId --> FStackSampleFrame*
 	TArray<FStackSampleFrame*> PendingTimers;
 
-	uint32 UnknownTimerId = 0;
-	uint32 TotalNumSamples = 0;
-
-	uint32 SamplingIntervalUsec = 0;// [microseconds]
 	double MaxSampleDuration = 0.0;// [seconds]
+	uint32 SamplingIntervalUsec = 0;// [microseconds]
+
+	int32 MaxStackSize = 0;
+	uint64 TotalNumFrames = 0;
+	uint64 TotalNumSamples = 0;
 };
 
 } // namespace TraceServices

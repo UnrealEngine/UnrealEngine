@@ -23,6 +23,7 @@ void FPlatformEventTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Cont
 {
 	auto& Builder = Context.InterfaceBuilder;
 
+	Builder.RouteEvent(RouteId_Settings, "PlatformEvent", "Settings");
 	Builder.RouteEvent(RouteId_ContextSwitch, "PlatformEvent", "ContextSwitch");
 	Builder.RouteEvent(RouteId_StackSample, "PlatformEvent", "StackSample");
 	Builder.RouteEvent(RouteId_ThreadName, "PlatformEvent", "ThreadName");
@@ -30,6 +31,17 @@ void FPlatformEventTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Cont
 
 void FPlatformEventTraceAnalyzer::OnAnalysisEnd()
 {
+	double MaxEndTime = 0.0;
+	{
+		TraceServices::FProviderEditScopeLock ScopedLock(StackSamplesProvider);
+		MaxEndTime = StackSamplesProvider.OnAnalysisEnd();
+	}
+	if (MaxEndTime > 0.0)
+	{
+		FAnalysisSessionEditScope _(Session);
+		Session.UpdateDurationSeconds(MaxEndTime);
+	}
+
 	int32 TryCount = 10;
 	while (TryCount > 0)
 	{
@@ -48,6 +60,17 @@ bool FPlatformEventTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FO
 
 	switch (RouteId)
 	{
+
+	case RouteId_Settings:
+	{
+		const auto& EventData = Context.EventData;
+		uint32 SamplingIntervalUsec = EventData.GetValue<uint32>("SamplingInterval");
+		{
+			TraceServices::FProviderEditScopeLock ScopedLock(StackSamplesProvider);
+			StackSamplesProvider.SetSamplingInterval(SamplingIntervalUsec);
+		}
+		break;
+	}
 
 	case RouteId_ContextSwitch:
 	{

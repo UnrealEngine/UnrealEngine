@@ -27,6 +27,7 @@ public:
 private:
 	enum : uint16
 	{
+		RouteId_Settings,
 		RouteId_ContextSwitch,
 		RouteId_StackSample,
 		RouteId_ThreadName,

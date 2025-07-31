@@ -8,6 +8,7 @@
 
 // TraceServices
 #include "AnalysisServicePrivate.h"
+#include "Common/Utils.h"
 #include "TraceServices/Model/Modules.h"
 
 namespace TraceServices
@@ -25,6 +26,12 @@ FStackSamplesProvider::FStackSamplesProvider(IAnalysisSession& InSession)
 
 FStackSamplesProvider::~FStackSamplesProvider()
 {
+}
+
+void FStackSamplesProvider::SetSamplingInterval(uint32 Microseconds)
+{
+	SamplingIntervalUsec = Microseconds;
+	MaxSampleDuration = (double)Microseconds / 1000000.0; // [seconds]
 }
 
 uint32 FStackSamplesProvider::GetStackFrameCount() const
@@ -147,12 +154,6 @@ FStackSampleFrame& FStackSamplesProvider::GetOrAddStackFrame(uint64 Address)
 	return NewStackFrame;
 }
 
-void FStackSamplesProvider::SetSamplingInterval(uint32 Microseconds)
-{
-	SamplingIntervalUsec = Microseconds;
-	MaxSampleDuration = (double)Microseconds / 1000000.0; // [seconds]
-}
-
 void FStackSamplesProvider::AddStackSample(uint32 SystemThreadId, double Time, uint32 Count, const uint64* Addresses)
 {
 	EditAccessCheck();
@@ -183,20 +184,10 @@ void FStackSamplesProvider::AddStackSample(uint32 SystemThreadId, double Time, u
 	const int32 LastSampleStackSize = Thread.LastSampleStack.Num();
 	const int32 NewSampleStackSize = Callstack.Num();
 
-	if (NewSampleStackSize > Thread.MaxStackSize)
-	{
-		Thread.MaxStackSize = NewSampleStackSize;
-	}
-
-	// Ensure positive time values.
-	if (!ensure(Time >= 0.0))
-	{
-		Time = 0.0;
-	}
-
 	// Ensure monotonic increase of time values.
 	if (!ensure(Time >= Thread.LastSampleTime))
 	{
+		UE_LOG(LogTraceServices, Warning, TEXT("[StackSampling] Time should increase monotonically (SysThreadId=0x%X, Time=%f < %f)!"), SystemThreadId, Time, Thread.LastSampleTime);
 		Time = Thread.LastSampleTime;
 	}
 
@@ -246,7 +237,10 @@ void FStackSamplesProvider::AddStackSample(uint32 SystemThreadId, double Time, u
 	}
 
 	Thread.LastSampleTime = Time;
-	Thread.NumSamples++;
+
+	// Update stats...
+	MaxStackSize = FMath::Max(MaxStackSize, NewSampleStackSize);
+	TotalNumFrames += static_cast<uint32>(NewSampleStackSize);
 	TotalNumSamples++;
 }
 
@@ -347,6 +341,33 @@ bool FStackSamplesProvider::UpdatePendingTimers()
 	}
 
 	return PendingTimers.Num() > 0;
+}
+
+double FStackSamplesProvider::OnAnalysisEnd()
+{
+	EditAccessCheck();
+
+	double MaxEndTime = 0.0;
+
+	for (FStackSamplesProviderThread* Thread : Timelines)
+	{
+		check(Thread->Timeline);
+
+		const double LastSampleEndTime = Thread->LastSampleTime + MaxSampleDuration / 2;
+		MaxEndTime = FMath::Max(MaxEndTime, LastSampleEndTime);
+
+		for (int32 Index = Thread->LastSampleStack.Num(); Index > 0; --Index)
+		{
+			Thread->Timeline->AppendEndEvent(LastSampleEndTime);
+		}
+		Thread->LastSampleStack.Reset();
+	}
+
+	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] max stack size: %d frames"), MaxStackSize);
+	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] Analysis completed (%llu timers, %d timelines, %llu threads, %llu stack samples, %llu stack frames)."),
+		StackFrames.Num(), Timelines.Num(), Threads.Num(), TotalNumSamples, TotalNumFrames);
+
+	return MaxEndTime;
 }
 
 FName GetStackSamplesProviderName()
