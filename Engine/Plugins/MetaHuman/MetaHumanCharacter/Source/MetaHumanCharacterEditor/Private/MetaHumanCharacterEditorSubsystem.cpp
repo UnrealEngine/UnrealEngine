@@ -240,6 +240,9 @@ namespace UE::MetaHuman
 			// Handles authentication requests waiting to be processed
 			ServiceAuthentication::TickAuthClient();
 
+			// Update tasks in the task graph as MH service request uses AsyncTask to defer callbacks onto the game thread
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
 			// Waits a little bit to give time for background tasks to finish
 			FPlatformProcess::Sleep(DeltaTime);
 		}
