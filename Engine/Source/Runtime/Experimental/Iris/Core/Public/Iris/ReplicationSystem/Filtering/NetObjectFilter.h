@@ -41,6 +41,8 @@ enum class ENetFilterStatus : uint32
 	Allow,
 };
 
+IRISCORE_API const TCHAR* LexToString(ENetFilterStatus Status);
+
 } // end namespace UE::Net
 
 /**

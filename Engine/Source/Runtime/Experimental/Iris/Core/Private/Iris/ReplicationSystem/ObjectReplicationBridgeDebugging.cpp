@@ -347,6 +347,24 @@ TArray<FNetRefHandle> FindNetRefHandlesFromArg(UReplicationSystem* RepSystem, co
 			}
 		}
 	}
+	
+	if (const FString* FindById = Args.FindByPredicate([](const FString& Str) { return Str.Contains(TEXT("FindById=")); }))
+	{
+		FString IdSubString;
+		constexpr bool bShouldStopOnSeperator = false;
+		FParse::Value(**FindById, TEXT("FindById="), IdSubString, bShouldStopOnSeperator);
+
+		TArray<FString> StringIds;
+		IdSubString.ParseIntoArray(StringIds, TEXT(","));
+
+		for (FString& StringId : StringIds)
+		{
+			StringId.TrimStartAndEndInline();
+			const int64 HandleId = FCString::Atoi64(*StringId);
+			const FNetRefHandle Handle = FNetRefHandleManager::MakeNetRefHandle(HandleId, RepSystem->GetId());
+			NetRefHandles.Emplace(Handle);
+		}
+	}
 
 	return NetRefHandles;
 }
@@ -1277,19 +1295,6 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 
 	if (GetReplicationSystem()->IsServer())
 	{
-		// World location
-		if (const TOptional<FWorldLocations::FWorldInfo> WorldInfo = WorldLocations.GetWorldInfo(ObjectIndex))
-		{
-			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: %s | CullDistance: %f"), *WorldInfo->WorldLocation.ToCompactString(), WorldInfo->CullDistance);
-		}
-		else
-		{
-			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: None"));
-		}
-
-		// Filter Info
-		UE_LOG(LogIris, Display, TEXT("\tFilterInfo: %s"), *Filtering.PrintFilterObjectInfo(ObjectIndex, ConnectionId));
-
 		// Connection info
 		if (const FReplicationConnection* Connection = Connections.GetConnection(ConnectionId))
 		{
@@ -1330,10 +1335,49 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 			UE_LOG(LogIris, Display, TEXT("\tNo valid connection with id: %u"), ConnectionId);
 		}
 
-		// Dependents
+		// World location
+		if (const TOptional<FWorldLocations::FWorldInfo> WorldInfo = WorldLocations.GetWorldInfo(ObjectIndex))
 		{
-			UE_LOG(LogIris, Display, TEXT("\tChildDependents: %d objects"), NetRefHandleManager->GetDependentObjectInfos(ObjectIndex).Num());
-			UE_LOG(LogIris, Display, TEXT("\tParentDependents: %d objects"), NetRefHandleManager->GetDependentObjectParents(ObjectIndex).Num());
+			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: %s | CullDistance: %f"), *WorldInfo->WorldLocation.ToCompactString(), WorldInfo->CullDistance);
+		}
+		else
+		{
+			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: None"));
+		}
+
+		// Filter Info
+		UE_LOG(LogIris, Display, TEXT("\tFilterInfo: %s"), *Filtering.PrintFilterObjectInfo(ObjectIndex, ConnectionId));
+
+		// Child Dependents
+		{
+			const TArrayView<const FDependentObjectInfo> DependentInfos = NetRefHandleManager->GetDependentObjectInfos(ObjectIndex);
+			
+			UE_CLOG(!DependentInfos.IsEmpty(), LogIris, Display, TEXT("\tChildDependents: %d childs"), DependentInfos.Num());
+			for (int32 i=0; i < DependentInfos.Num(); ++i)
+			{
+				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s (%s)"), i, *NetRefHandleManager->PrintObjectFromIndex(DependentInfos[i].NetRefIndex), LexToString(DependentInfos[i].SchedulingHint));
+			}
+
+		}
+
+		// Parent Dependents
+		{
+			const TArrayView<const FInternalNetRefIndex> ParentDependents = NetRefHandleManager->GetDependentObjectParents(ObjectIndex);
+			UE_CLOG(!ParentDependents.IsEmpty(), LogIris, Display, TEXT("\tParentDependents: %d parents"), ParentDependents.Num());
+			for (int32 i = 0; i < ParentDependents.Num(); ++i)
+			{
+				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s"), i, *NetRefHandleManager->PrintObjectFromIndex(ParentDependents[i]));
+			}
+		}
+
+		// Creation dependencies
+		{
+			TConstArrayView<const FInternalNetRefIndex> CreationDependencies = NetRefHandleManager->GetCreationDependencies(ObjectIndex);
+			UE_CLOG(!CreationDependencies.IsEmpty(), LogIris, Display, TEXT("\tCreationDependencies: %d parents"), CreationDependencies.Num());
+			for (int32 i=0; i < CreationDependencies.Num(); i++)
+			{
+				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s"), i, *NetRefHandleManager->PrintObjectFromIndex(CreationDependencies[i]));
+			}
 		}
 	}
 	else
@@ -1359,7 +1403,7 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 	UE_LOG(LogIris, Display, TEXT("################ Stopped Printing debug info for: %s ################"), *NetRefHandleManager->PrintObjectFromNetRefHandle(NetRefHandle));
 
 	// Log dependents if requested
-	if (GetReplicationSystem()->IsServer() && !EnumHasAnyFlags(PrintTraits, EPrintDebugInfoTraits::NoDependents))
+	if (GetReplicationSystem()->IsServer() && EnumHasAnyFlags(PrintTraits, EPrintDebugInfoTraits::WithDependents))
 	{
 		const TArrayView<const FDependentObjectInfo> ChildDependents = NetRefHandleManager->GetDependentObjectInfos(ObjectIndex);
 		for (const FDependentObjectInfo& DependentInfo : ChildDependents)

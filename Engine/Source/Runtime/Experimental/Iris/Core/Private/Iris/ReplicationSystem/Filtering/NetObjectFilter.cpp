@@ -7,6 +7,31 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectFilter)
 
+namespace UE::Net
+{
+	const TCHAR* LexToString(ENetFilterStatus Status)
+	{
+		switch(Status)
+		{
+			case ENetFilterStatus::Disallow:
+			{
+				return TEXT("Disallow");
+			} break;
+		
+			case ENetFilterStatus::Allow:
+			{
+				return TEXT("Allow");
+			} break;
+
+			default:
+			{
+				ensure(false);
+				return TEXT("Missing");
+			} break;
+		}
+	}
+}
+
 UNetObjectFilter::UNetObjectFilter()
 {
 }

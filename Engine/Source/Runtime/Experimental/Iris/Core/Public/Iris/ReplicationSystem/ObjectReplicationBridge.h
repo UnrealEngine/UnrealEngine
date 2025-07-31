@@ -266,8 +266,8 @@ public:
 		Default = 0x0000,
 		// Do not print the entire protocol state when this is set 
 		NoProtocolState = 0x0001,
-		// Do not automatically print the debug information of child dependents
-		NoDependents = 0x0002,
+		// Also print the debug information of child dependents
+		WithDependents = 0x0002,
 	};
 
 	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp

@@ -353,6 +353,8 @@ private:
 	FNetBitArray ObjectsWithDirtyOwner;
 
 	FNetBitArray ObjectsWithOwnerFilter;
+
+	//$TODO: This should be a on-demand data allocation. Very few objects have an owner and the memory usage would be minimal
 	TArray<uint16> ObjectIndexToOwningConnection;
 
 	// For non-owner filtered objects

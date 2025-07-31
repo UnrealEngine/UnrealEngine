@@ -2774,12 +2774,88 @@ TArrayView<FNetObjectFilteringInfo> FReplicationFiltering::GetNetObjectFiltering
 
 FString FReplicationFiltering::PrintFilterObjectInfo(FInternalNetRefIndex ObjectIndex, uint32 ConnectionId) const
 {
-	// $IRIS TODO: Print info if the object is part of a non-dynamic filter.
+	// $IRIS TODO: Support printing filter info for subobjects
+
+	TStringBuilder<512> PrintBuilder;
+
+	if (ValidConnections.IsBitSet(ConnectionId))
+	{
+		if (HasOwnerFilter(ObjectIndex))
+		{
+			const uint32 OwningConnection = ObjectIndexToOwningConnection[ObjectIndex];
+			const bool bIsOwner = (ConnectionId == OwningConnection);
+			
+			PrintBuilder.Appendf(TEXT("\r\t OwnerFilter to connectionId:%u | %s"), ConnectionId, bIsOwner?TEXT("relevant"):TEXT("not relevant"));
+		}
+		else if (HasConnectionFilter(ObjectIndex))
+		{
+			const PerObjectInfoIndexType ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
+			const FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
+
+			ENetFilterStatus FilterStatus = GetConnectionFilterStatus(*ObjectInfo, ConnectionId);
+
+			PrintBuilder.Appendf(TEXT("\r\t ConnectionFilter to connectionId:%u | %s"), ConnectionId, LexToString(FilterStatus));
+		}
+
+		const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
+
+		const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = Groups->GetGroupIndexesOfNetObject(ObjectIndex);
+
+		// List of objects excluded to this connection via a group
+		const FNetBitArray& GroupExcludedObjects = ConnectionInfo.GroupExcludedObjects;
+
+		// Is Excluded via group
+		if (GroupExcludedObjects.IsBitSet(ObjectIndex))
+		{
+			PrintBuilder.Append(TEXT("\r\t ExclusionGroups:"));
+			for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
+			{
+				if (ExclusionFilterGroups.GetBit(GroupIndex))
+				{
+					const FNetObjectGroup* Group = Groups->GetGroupFromIndex(GroupIndex);
+					check(Group);
+					const FPerObjectInfo* ConnectionState = GetPerObjectInfo(GroupInfos[GroupIndex].ConnectionStateIndex);
+					check(ConnectionState);
+					
+					ENetFilterStatus FilterStatus = GetConnectionFilterStatus(*ConnectionState, ConnectionId);
+					if (FilterStatus == ENetFilterStatus::Disallow)
+					{
+						PrintBuilder.Appendf(TEXT(" | %s status: %s"), ToCStr(Group->GroupName.ToString()), LexToString(FilterStatus));
+					}
+				}
+			}
+		}
+
+		// List of objects included to this connection via a group
+		const FNetBitArray& GroupIncludedObjects = ConnectionInfo.GroupIncludedObjects;
+
+		// Is Included via group
+		if (GroupIncludedObjects.IsBitSet(ObjectIndex))
+		{
+			PrintBuilder.Append(TEXT("\r\t InclusionGroups:"));
+			for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
+			{
+				if (InclusionFilterGroups.GetBit(GroupIndex))
+				{
+					const FNetObjectGroup* Group = Groups->GetGroupFromIndex(GroupIndex);
+					check(Group);
+					const FPerObjectInfo* ConnectionState = GetPerObjectInfo(GroupInfos[GroupIndex].ConnectionStateIndex);
+					check(ConnectionState);
+					
+					ENetFilterStatus FilterStatus = GetConnectionFilterStatus(*ConnectionState, ConnectionId);
+					if (FilterStatus == ENetFilterStatus::Allow)
+					{
+						PrintBuilder.Appendf(TEXT(" | %s status: %s"), ToCStr(Group->GroupName.ToString()), LexToString(FilterStatus));
+					}
+				}
+			}
+		}
+	}
 
 	const uint8 DynamicFilterIndex = ObjectIndexToDynamicFilterIndex[ObjectIndex];
 	if (DynamicFilterIndex == InvalidDynamicFilterIndex)
 	{
-		return TEXT("[NoDynamicFilter]");
+		return FString::Printf(TEXT("[NoDynamicFilter] %s"), PrintBuilder.ToString());
 	}
 
 	const FFilterInfo& FilterInfo = DynamicFilterInfos[DynamicFilterIndex];
@@ -2787,7 +2863,7 @@ FString FReplicationFiltering::PrintFilterObjectInfo(FInternalNetRefIndex Object
 	if (!FilterInfo.Filter->GetFilteredObjects().IsBitSet(ObjectIndex))
 	{
 		ensureMsgf(false, TEXT("Problem with Filter configs for %s.  DynamicIndex %u Filter %s but not in FilteredObjects list"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), DynamicFilterIndex, *FilterInfo.Name.ToString());
-		return TEXT("[WrongSettings]");
+		return FString::Printf(TEXT("[WrongFilter Setting!] %s"), PrintBuilder.ToString());
 	}
 
 	UNetObjectFilter::FDebugInfoParams DebugParams;
@@ -2796,7 +2872,10 @@ FString FReplicationFiltering::PrintFilterObjectInfo(FInternalNetRefIndex Object
 	DebugParams.ConnectionId = ConnectionId;
 	DebugParams.View = Connections->GetReplicationView(ConnectionId);
 
-	return FString::Printf(TEXT("FilterName: %s (%s) | %s"), *FilterInfo.Name.ToString(), *FilterInfo.Filter->GetClass()->GetName(), *FilterInfo.Filter->PrintDebugInfoForObject(DebugParams, ObjectIndex));
+	return FString::Printf(TEXT("[DynamicFilter]: %s (%s)\r\t %s%s"), 
+						   *FilterInfo.Name.ToString(), *FilterInfo.Filter->GetClass()->GetName(),
+						   *FilterInfo.Filter->PrintDebugInfoForObject(DebugParams, ObjectIndex),
+						   PrintBuilder.ToString());
 }
 
 void FReplicationFiltering::BuildObjectsInFilterList(FNetBitArrayView OutObjectsInFilter, FName FilterName) const
