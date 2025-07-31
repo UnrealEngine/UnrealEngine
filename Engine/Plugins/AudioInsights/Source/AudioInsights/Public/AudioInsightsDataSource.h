@@ -31,13 +31,4 @@ namespace UE::Audio::Insights
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> Children;
 		bool bIsExpanded = false;
 	};
-
-	class IAudioMeterableEntry
-	{
-	public:
-		virtual ~IAudioMeterableEntry() = default;
-
-		virtual int32 GetNumChannels() const = 0;
-		virtual const TArray<float>& GetEnvelopeValues() const = 0;
-	};
 } // namespace UE::Audio::Insights

@@ -101,7 +101,7 @@ namespace UE::Audio::Insights
 			{
 				if (const ::Audio::FMixerDevice* MixerDevice = static_cast<const ::Audio::FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId)))
 				{
-					SubmixDashboardEntry->NumChannels = MixerDevice->GetNumDeviceChannels();
+					SubmixDashboardEntry->AudioMeterInfo->NumChannels = MixerDevice->GetNumDeviceChannels();
 				}
 			}
 

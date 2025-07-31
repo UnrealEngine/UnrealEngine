@@ -2,13 +2,14 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SAudioMeterWidget;
 
 namespace UE::Audio::Insights
 {
-	class IAudioMeterableEntry;
+	struct FAudioMeterInfo;
 
 	class SAudioMeterView : public SCompoundWidget
 	{
@@ -21,11 +22,13 @@ namespace UE::Audio::Insights
 			SLATE_ARGUMENT(FSlateColor, NameTextColor)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, const TSharedPtr<IAudioMeterableEntry>& InAudioMeterableEntry);
+		void Construct(const FArguments& InArgs, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo);
 
-		void SetAudioMeterChannelInfo(const TSharedRef<IAudioMeterableEntry>& InAudioMeterableEntry);
+		void SetAudioMeterChannelInfo(const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo);
+		void SetName(const FText& InName);
 
 	protected:
 		TSharedPtr<SAudioMeterWidget> AudioMeterWidget;
+		FText NameText;
 	};
 } // namespace UE::Audio::Insights

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Providers/AudioMeterProvider.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
@@ -113,7 +114,12 @@ namespace UE::Audio::Insights
 
 	struct FSubmixDashboardEntry : public IObjectDashboardEntry
 	{
-		FSubmixDashboardEntry() = default;
+		FSubmixDashboardEntry()
+			: AudioMeterInfo(MakeShared<FAudioMeterInfo>())
+		{
+
+		}
+
 		virtual ~FSubmixDashboardEntry() = default;
 
 		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
@@ -124,9 +130,9 @@ namespace UE::Audio::Insights
 		uint32 SubmixId = INDEX_NONE;
 		double Timestamp = 0.0;
 
+		TSharedRef<FAudioMeterInfo> AudioMeterInfo;
+
 		FString Name;
-		int32 NumChannels = 0;
 		bool bHasActivity = false;
-		TArray<float> EnvelopeValues;
 	};
 } // namespace UE::Audio::Insights

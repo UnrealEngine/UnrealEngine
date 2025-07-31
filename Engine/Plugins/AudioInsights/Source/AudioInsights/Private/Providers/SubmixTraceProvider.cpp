@@ -190,7 +190,7 @@ namespace UE::Audio::Insights
 			{
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 				EntryRef.Name = Msg.Name;
-				EntryRef.NumChannels = Msg.NumChannels;
+				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
 			}
 		});
 #endif // !WITH_EDITOR
@@ -220,7 +220,7 @@ namespace UE::Audio::Insights
 			{
 				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
 
-				EntryRef.EnvelopeValues = Msg.EnvelopeValues;
+				EntryRef.AudioMeterInfo->EnvelopeValues = Msg.EnvelopeValues;
 				EntryRef.Timestamp = Msg.Timestamp;
 			}
 		});
@@ -365,7 +365,7 @@ namespace UE::Audio::Insights
 				Entry->Timestamp = SubmixLoadedCachedMessage.Timestamp;
 
 				Entry->Name = *SubmixLoadedCachedMessage.Name;
-				Entry->NumChannels = SubmixLoadedCachedMessage.NumChannels;
+				Entry->AudioMeterInfo->NumChannels = SubmixLoadedCachedMessage.NumChannels;
 			});
 		}
 

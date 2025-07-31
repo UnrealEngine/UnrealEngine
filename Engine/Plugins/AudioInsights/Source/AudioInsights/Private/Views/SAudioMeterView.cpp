@@ -4,6 +4,7 @@
 
 #include "AudioInsightsDataSource.h"
 #include "DSP/Dsp.h"
+#include "Providers/AudioMeterProvider.h"
 #include "SAudioMeterWidget.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -15,35 +16,31 @@ namespace UE::Audio::Insights
 {
 	namespace SAudioMeterViewPrivate
 	{
-		const TAttribute<TArray<FAudioMeterChannelInfo>> CreateMeterChannelInfoAttribute(const TSharedPtr<IAudioMeterableEntry>& InAudioMeterableEntry)
+		const TAttribute<TArray<FAudioMeterChannelInfo>> CreateMeterChannelInfoAttribute(const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo)
 		{
-			return TAttribute<TArray<FAudioMeterChannelInfo>>::Create([InAudioMeterableEntry]()
+			return TAttribute<TArray<FAudioMeterChannelInfo>>::Create([InAudioMeterInfo]()
 				{
 					TArray<FAudioMeterChannelInfo> MeterChannelInfo;
 
-					if (InAudioMeterableEntry.IsValid())
+					const TArray<float>& EnvelopeValues = InAudioMeterInfo->EnvelopeValues;
+
+					if (!EnvelopeValues.IsEmpty())
 					{
-						const TArray<float>& EnvelopeValues = InAudioMeterableEntry->GetEnvelopeValues();
+						MeterChannelInfo.Reserve(EnvelopeValues.Num());
 
-						if (!EnvelopeValues.IsEmpty())
+						for (const float EnvelopeValue : EnvelopeValues)
 						{
-							MeterChannelInfo.Reserve(EnvelopeValues.Num());
-
-							for (const float EnvelopeValue : EnvelopeValues)
-							{
-								MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), -160.0f, -160.0f);
-							}
+							MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), -160.0f, -160.0f);
 						}
-						else
-						{
-							const int32 NumChannels = InAudioMeterableEntry->GetNumChannels();
+					}
+					else
+					{
+						const int32 NumChannels = InAudioMeterInfo->NumChannels;
 							
-							for (int32 Index = 0; Index < NumChannels; ++Index)
-							{
-								MeterChannelInfo.Emplace(-160.0f, -160.0f, -160.0f);
-							}
+						for (int32 Index = 0; Index < NumChannels; ++Index)
+						{
+							MeterChannelInfo.Emplace(-160.0f, -160.0f, -160.0f);
 						}
-
 					}
 
 					return MeterChannelInfo;
@@ -51,9 +48,11 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void SAudioMeterView::Construct(const SAudioMeterView::FArguments& InArgs, const TSharedPtr<IAudioMeterableEntry>& InAudioMeterableEntry)
+	void SAudioMeterView::Construct(const SAudioMeterView::FArguments& InArgs, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo)
 	{
 		using namespace SAudioMeterViewPrivate;
+
+		NameText = InArgs._NameText;
 
 		ChildSlot
 		[
@@ -87,7 +86,7 @@ namespace UE::Audio::Insights
 						.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
 						.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
 						.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
-						.MeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterableEntry))
+						.MeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterInfo))
 					]
 				]
 				// Height padding
@@ -101,7 +100,10 @@ namespace UE::Audio::Insights
 				.FillHeight(0.1)
 				[
 					SNew(STextBlock)
-					.Text(InArgs._NameText)
+					.Text_Lambda([this]()
+					{
+						return NameText;
+					})
 					.Justification(ETextJustify::Center)
 					.ColorAndOpacity(InArgs._NameTextColor)
 				]
@@ -115,11 +117,16 @@ namespace UE::Audio::Insights
 		];
 	}
 
-	void SAudioMeterView::SetAudioMeterChannelInfo(const TSharedRef<IAudioMeterableEntry>& InAudioMeterableEntry)
+	void SAudioMeterView::SetAudioMeterChannelInfo(const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo)
 	{
 		using namespace SAudioMeterViewPrivate;
 
-		AudioMeterWidget->SetMeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterableEntry));
+		AudioMeterWidget->SetMeterChannelInfo(CreateMeterChannelInfoAttribute(InAudioMeterInfo));
+	}
+
+	void SAudioMeterView::SetName(const FText& InName)
+	{
+		NameText = InName;
 	}
 } // namespace UE::Audio::Insights
 
