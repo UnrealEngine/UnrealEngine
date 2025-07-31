@@ -1032,6 +1032,29 @@ float FSpline::GetDistanceAtParameter(float Parameter) const
 	}
 }
 
+FQuat FSpline::GetOrientation(int32 Index) const
+{
+	return GetOrientation(GetParameterAtIndex(Index));
+}
+
+void FSpline::SetOrientation(int32 Index, const FQuat& InOrientation)
+{
+	if (Index < 0 || Index >= GetNumControlPoints())
+	{
+		return;
+	}
+	
+	// Store rotation which transforms the world up vector to the local up vector.
+	SetRotation(Index, FQuat::FindBetween(FVector::UpVector, InOrientation.GetUpVector()));
+
+	// Align tangents with rotation, preserving magnitude.
+	const float InTangentMag = GetInTangent(Index).Length();
+	const float OutTangentMag = GetOutTangent(Index).Length();
+	const FVector NewTangent = InOrientation.GetForwardVector().GetSafeNormal();
+	SetInTangent(Index, InTangentMag * NewTangent);
+	SetOutTangent(Index, OutTangentMag * NewTangent);
+}
+
 FVector FSpline::Evaluate(float Param) const
 {
 	switch (CurrentImplementation)
@@ -1097,6 +1120,19 @@ FVector FSpline::EvaluateScale(float Param) const
 	case 1: return LegacyData->EvaluateScale(Param);
 	case 2: return NewData->EvaluateScale(Param);
 	}	
+}
+
+FQuat FSpline::GetOrientation(float Param) const
+{
+	FQuat Rotation = EvaluateRotation(Param);
+	Rotation.Normalize();
+
+	FVector Direction = EvaluateDerivative(Param);
+	Direction = Direction.GetSafeNormal();
+
+	const FVector UpVector = Rotation.RotateVector(FVector::UpVector);
+	
+	return FRotationMatrix::MakeFromXZ(Direction, UpVector).ToQuat();
 }
 
 bool FSpline::HasAttributeChannel(FName AttributeName) const
@@ -1508,6 +1544,16 @@ float FSpline::GetSplineLength() const
 	}
 }
 
+int32 FSpline::GetNumSegments() const
+{
+	switch (CurrentImplementation)
+	{
+	default: return 0;
+	case 1: return LegacyData->GetSplinePointsPosition().bIsLooped ? LegacyData->GetNumControlPoints() : FMath::Max(0, LegacyData->GetNumControlPoints() - 1);
+	case 2: return NewData->GetSpline().GetNumberOfSegments();
+	}
+}
+
 int32 FSpline::GetNumControlPoints() const
 {
 	switch (CurrentImplementation)
@@ -1548,6 +1594,17 @@ void FSpline::ResetScale()
 	}
 }
 
+void FSpline::SetClosedLoop(bool bClosed)
+{
+	CachedUpdateSplineParams.bClosedLoop = bClosed;
+	UpdateSpline();
+}
+
+bool FSpline::IsClosedLoop() const
+{
+	return CachedUpdateSplineParams.bClosedLoop;
+}
+
 void FSpline::UpdateSpline(const FUpdateSplineParams& InParams)
 {
 	switch (CurrentImplementation)
@@ -1557,7 +1614,13 @@ void FSpline::UpdateSpline(const FUpdateSplineParams& InParams)
     case 2: NewData->UpdateSpline(InParams); break;
     }
 
+	CachedUpdateSplineParams = InParams;
 	++Version;
+}
+
+void FSpline::UpdateSpline()
+{
+	UpdateSpline(CachedUpdateSplineParams);
 }
 
 TSharedPtr<TSplineInterface<FVector>> FSpline::GetSplineInterface() const
@@ -2017,6 +2080,7 @@ FSplinePoint FNewSpline::GetPoint(int32 Index) const
     	return Point;
     }
 
+	Point.InputKey = GetParameterAtIndex(Index);
     Point.Position = GetSpline().GetValue(Index);
 	Point.ArriveTangent = GetSpline().GetTangentIn(Index);
     Point.LeaveTangent = GetSpline().GetTangentOut(Index);

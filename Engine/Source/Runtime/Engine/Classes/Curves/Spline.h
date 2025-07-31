@@ -59,6 +59,9 @@ struct FSpline
 	ENGINE_API float GetParameterAtIndex(int32 Index) const;
 	ENGINE_API float GetParameterAtDistance(float Distance) const;
 	ENGINE_API float GetDistanceAtParameter(float Parameter) const;
+
+	ENGINE_API FQuat GetOrientation(int32 Index) const;
+	ENGINE_API void SetOrientation(int32 Index, const FQuat& InOrientation);
 	
 	/* Parameter Interface */
 
@@ -67,6 +70,8 @@ struct FSpline
 	ENGINE_API FQuat EvaluateRotation(float Param) const;
 	ENGINE_API FVector EvaluateScale(float Param) const;
 
+	ENGINE_API FQuat GetOrientation(float Param) const;
+	
 	/* Attribute Interface */
 
 	// Non-Templated functions
@@ -118,6 +123,9 @@ struct FSpline
 
 	/** Returns total length along this spline */
 	ENGINE_API float GetSplineLength() const;
+
+	/** Returns the total number of segments on this spline. */
+	ENGINE_API int32 GetNumSegments() const;
 	
 	/** Returns the total number of control points on this spline. */
 	ENGINE_API int32 GetNumControlPoints() const;
@@ -131,6 +139,9 @@ struct FSpline
 	/** Reset the scale attribute channel to default values. */
 	ENGINE_API void ResetScale();
 
+	ENGINE_API void SetClosedLoop(bool bClosed);
+	ENGINE_API bool IsClosedLoop() const;
+	
 	struct FUpdateSplineParams
 	{
 		bool bClosedLoop = false;
@@ -138,11 +149,14 @@ struct FSpline
 		int32 ReparamStepsPerSegment = 10;
 		bool bLoopPositionOverride = false;
 		float LoopPosition = 0.0f;
-		const FVector Scale3D = FVector(1.0f);
+		FVector Scale3D = FVector(1.0f);
 	};
 	
 	/** Update the spline's internal data according to the passed-in params. */
 	ENGINE_API void UpdateSpline(const FUpdateSplineParams& InParams);
+
+	/** Update the spline's internal data according to the most recently used update params (or default params if never updated). */
+	ENGINE_API void UpdateSpline();
 
 	ENGINE_API TSharedPtr<UE::Geometry::Spline::TSplineInterface<FVector>> GetSplineInterface() const;
 
@@ -165,6 +179,8 @@ private:
 	
 	uint32 Version;
 
+	FUpdateSplineParams CachedUpdateSplineParams;
+	
 	// probably better implemented as a TSharedPtr<ISplineInterface> or something
 	struct {													// Invalid when CurrentImplementation is 0 or 3.
 		TSharedPtr<FLegacySpline> LegacyData;					// Valid when CurrentImplementation is 1.
