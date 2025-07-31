@@ -2,8 +2,6 @@
 
 #if WITH_EDITOR
 
-#include "MaterialExpressionsIR.h"
-
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
