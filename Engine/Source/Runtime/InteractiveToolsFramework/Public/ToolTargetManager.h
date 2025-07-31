@@ -49,6 +49,11 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void AddTargetFactory(UToolTargetFactory* Factory);
 
 	/**
+	 * Remove existing ToolTargetFactories by predicate
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void RemoveTargetFactoriesByPredicate(TFunctionRef<bool(UToolTargetFactory*)> Predicate);
+
+	/**
 	 * Find the first ToolTargetFactory that passes the Predicate function
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual UToolTargetFactory* FindFirstFactoryByPredicate(TFunctionRef<bool(UToolTargetFactory*)> Predicate);

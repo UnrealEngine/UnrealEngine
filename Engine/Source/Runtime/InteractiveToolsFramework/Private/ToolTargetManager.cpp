@@ -59,6 +59,10 @@ void UToolTargetManager::AddTargetFactory(UToolTargetFactory* Factory)
 	Factories.Add(Factory);
 }
 
+void UToolTargetManager::RemoveTargetFactoriesByPredicate(TFunctionRef<bool(UToolTargetFactory*)> Predicate)
+{
+	Factories.RemoveAll(Predicate);
+}
 
 UToolTargetFactory* UToolTargetManager::FindFirstFactoryByPredicate(TFunctionRef<bool(UToolTargetFactory*)> Predicate)
 {
