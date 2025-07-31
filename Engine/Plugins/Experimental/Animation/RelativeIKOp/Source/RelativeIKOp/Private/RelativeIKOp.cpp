@@ -415,16 +415,9 @@ void FIKRetargetRelativeIKOp::Run(
 
 FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName)
 {
-	if (Settings.BodyMapping.IsEmpty())
+	if (Settings.BodyMapping.IsEmpty() || !Settings.BodyMapping.Contains(BodyName))
 	{
 		return BodyName;
-	}
-
-	// TODO: Debug-only logging of issues
-	if (!Settings.BodyMapping.Contains(BodyName))
-	{
-		// UE_LOG(LogAnimation, Warning, TEXT("Body name in baked data but not in mapping: %s"), *BodyName.ToString());
-		return NAME_None;
 	}
 
 	return Settings.BodyMapping[BodyName];
