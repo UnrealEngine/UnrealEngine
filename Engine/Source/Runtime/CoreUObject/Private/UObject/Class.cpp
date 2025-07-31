@@ -2704,18 +2704,28 @@ FTopLevelAssetPath UStruct::GetStructPathName() const
 	return FTopLevelAssetPath(GetOuter()->GetFName(), GetFName());
 }
 
-void UStruct::InstanceSubobjectTemplates( TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph )
+void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
 	// in the reflink chain as a result, unless they are otherwise explicitly excluded through the instance graph.
 	const bool bUsesDynamicInstancing = Owner->GetClass()->ShouldUseDynamicSubobjectInstancing();
-	for ( FProperty* Property = RefLink; Property != NULL; Property = Property->NextRef )
+	for (FProperty* Property = RefLink; Property != nullptr; Property = Property->NextRef)
 	{
-		if ((bUsesDynamicInstancing || Property->ContainsInstancedObjectProperty() || Property->HasAnyPropertyFlags(CPF_AllowSelfReference)) &&
-			(!InstanceGraph || !InstanceGraph->IsPropertyInSubobjectExclusionList(Property)))
+		const bool bPropertySupportsInstancing =
+			bUsesDynamicInstancing || 
+			Property->ContainsInstancedObjectProperty() || 
+			Property->HasAnyPropertyFlags(CPF_AllowSelfReference)
+		;
+
+		const bool bPropertyInExclusionList =
+			InstanceGraph && 
+			InstanceGraph->IsPropertyInSubobjectExclusionList(Property)
+		;
+
+		if (bPropertySupportsInstancing && !bPropertyInExclusionList)
 		{
-			Property->InstanceSubobjects( Property->ContainerPtrToValuePtr<uint8>(Data), (uint8*)Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData), Owner, InstanceGraph );
+			Property->InstanceSubobjects(Property->ContainerPtrToValuePtr<uint8>(Data), Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData), Owner, InstanceGraph);
 		}
 	}
 }
