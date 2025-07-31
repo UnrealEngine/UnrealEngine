@@ -329,7 +329,14 @@ namespace uba
 			}
 
 			if (err.IsEmpty())
+			{
+				// Ok, this is a bit hacky putting this here.. but theory is that process could have exited and exit message is still in the shared memory
+				// We've seen builds on the farm that has a successful process but also error below
+				if (m_readEvent.IsSet(0))
+					return true;
+
 				err.Appendf(TC("ERROR: Process %llu %s (%s) not active but did not get exit message. Received %u messages (GetExitCodeProcess returned 0x%x)"), u64(m_nativeProcessHandle), m_startInfo.GetDescription(), m_realApplication.c_str(), m_messageCount, exitCode);
+			}
 			LogLine(false, err.data, LogEntryType_Error);
 			m_nativeProcessExitCode = UBA_EXIT_CODE(666);
 		}
