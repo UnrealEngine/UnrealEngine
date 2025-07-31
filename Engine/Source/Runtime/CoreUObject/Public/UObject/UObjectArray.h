@@ -1430,6 +1430,22 @@ public:
 		mutable FUObjectItem* CurrentObject;
 	};
 
+	/** Locks the mutex protecting the list of delete listeners */
+	void LockUObjectDeleteListeners()
+	{
+#if THREADSAFE_UOBJECTS
+		UObjectDeleteListenersCritical.Lock();
+#endif
+	}
+
+	/** Unlocks the mutex protecting the list of delete listeners */
+	void UnlockUObjectDeleteListeners()
+	{
+#if THREADSAFE_UOBJECTS
+		UObjectDeleteListenersCritical.Unlock();
+#endif
+	}
+
 private:
 
 	//typedef TStaticIndirectArrayThreadSafeRead<UObjectBase, 8 * 1024 * 1024 /* Max 8M UObjects */, 16384 /* allocated in 64K/128K chunks */ > TUObjectArray;
