@@ -365,13 +365,13 @@ private:
 	FVector2f Position;
 	FVector2f LocalSize;
 	int32 LayerId;
-	FClipStateHandle ClipStateHandle;
 	float Scale;
+	FClipStateHandle ClipStateHandle;
+	ESlateBatchDrawFlag BatchFlags;
 	int8 SceneIndex;
 	ESlateDrawEffect DrawEffects;
 	EElementType ElementType;
 	// Misc data
-	ESlateBatchDrawFlag BatchFlags;
 	uint8 bIsCached : 1;
 };
 
