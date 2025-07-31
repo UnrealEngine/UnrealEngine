@@ -567,10 +567,9 @@ FD3D12DescriptorHeap* FD3D12DescriptorHeapManager::AllocateHeap(const TCHAR* InD
 	{
 		if (GlobalHeap.HandlesHeapAllocationsWithFlags(InHeapType, InHeapFlags))
 		{
-			uint32 Offset = 0;
-			if (GlobalHeap.Allocate(InNumDescriptors, Offset))
+			if (TOptional<FRHIDescriptorAllocation> Allocation = GlobalHeap.Allocate(InNumDescriptors))
 			{
-				return new FD3D12DescriptorHeap(GlobalHeap.GetHeap(), Offset, InNumDescriptors);
+				return new FD3D12DescriptorHeap(GlobalHeap.GetHeap(), Allocation->StartIndex, Allocation->Count);
 			}
 
 			// TODO: handle running out of space
@@ -610,7 +609,7 @@ void FD3D12DescriptorHeapManager::ImmediateFreeHeap(FD3D12DescriptorHeap* InHeap
 		{
 			if (GlobalHeap.IsHeapAChild(InHeap))
 			{
-				GlobalHeap.Free(InHeap->GetOffset(), InHeap->GetNumDescriptors());
+				GlobalHeap.Free(FRHIDescriptorAllocation(InHeap->GetOffset(), InHeap->GetNumDescriptors()));
 				InHeap->Release();
 				return;
 			}
