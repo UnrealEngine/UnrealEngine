@@ -21,6 +21,13 @@ struct FSequenceDirectorPlaybackCapability : public IPlaybackCapability
 {
 	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, FSequenceDirectorPlaybackCapability)
 
+public:
+
+	FSequenceDirectorPlaybackCapability() {}
+	FSequenceDirectorPlaybackCapability(bool bInUseStrongCache) : bUseStrongCache(bInUseStrongCache) {}
+
+public:
+
 	/** Remove all director blueprint instances */
 	MOVIESCENE_API void ResetDirectorInstances();
 
@@ -45,6 +52,11 @@ private:
 		TSortedMap<FMovieSceneSequenceID, TObjectPtr<UObject>> DirectorInstances;
 	};
 	TUniquePtr<FDirectorInstanceCache> Cache;
+
+	/** An alternative cache using weak-pointers. */
+	TSortedMap<FMovieSceneSequenceID, TWeakObjectPtr<UObject>> WeakCache;
+
+	bool bUseStrongCache = true;
 };
 
 }  // namespace UE::MovieScene

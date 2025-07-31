@@ -31,6 +31,7 @@ void FSequenceDirectorPlaybackCapability::ResetDirectorInstances()
 	{
 		Cache->DirectorInstances.Reset();
 	}
+	WeakCache.Reset();
 }
 
 void FSequenceDirectorPlaybackCapability::InvalidateCachedData(UMovieSceneEntitySystemLinker* Linker)
@@ -40,12 +41,14 @@ void FSequenceDirectorPlaybackCapability::InvalidateCachedData(UMovieSceneEntity
 
 UObject* FSequenceDirectorPlaybackCapability::GetOrCreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceIDRef SequenceID)
 {
-	if (!Cache)
+	if (bUseStrongCache && !Cache)
 	{
 		Cache = MakeUnique<FDirectorInstanceCache>();
 	}
 
-	UObject* ExistingDirectorInstance = Cache->DirectorInstances.FindRef(SequenceID);
+	UObject* ExistingDirectorInstance = bUseStrongCache ?
+		Cache->DirectorInstances.FindRef(SequenceID).Get() :
+		WeakCache.FindRef(SequenceID).Get();
 #if WITH_EDITOR
 	if (ExistingDirectorInstance)
 	{
@@ -79,7 +82,14 @@ UObject* FSequenceDirectorPlaybackCapability::GetOrCreateDirectorInstance(TShare
 
 	if (NewDirectorInstance)
 	{
-		Cache->DirectorInstances.Add(SequenceID, NewDirectorInstance);
+		if (bUseStrongCache)
+		{
+			Cache->DirectorInstances.Add(SequenceID, NewDirectorInstance);
+		}
+		else
+		{
+			WeakCache.Add(SequenceID, NewDirectorInstance);
+		}
 	}
 
 	return NewDirectorInstance;
