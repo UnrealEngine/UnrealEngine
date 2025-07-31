@@ -12,10 +12,6 @@
 #include "AnimationEditorPreviewScene.h"
 #include "PersonaModule.h"
 
-#ifndef CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR  // TODO: Decide whether to keep the detail view cloth selector after nvcloth has been removed
-	#define CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR 1
-#endif
-
 struct FAssetData;
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
@@ -90,17 +86,6 @@ private:
 	// Reinitialize the preview controller in the preview scene.
 	void ReinitializePreviewController();
 
-#if CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR
-	// Make the widget of each item in the preview cloth factory combo box
-	TSharedRef<SWidget> MakeClothingSimulationFactoryWidget(TSharedPtr<TSubclassOf<class UClothingSimulationFactory>> Item) const;
-
-	// Called when the cloth factory combo box selection changes, when a new parameter type is selected
-	void OnClothingSimulationFactorySelectionChanged(TSharedPtr<TSubclassOf<class UClothingSimulationFactory>> Item, ESelectInfo::Type SelectInfo) const;
-
-	// Delegate for getting the current preview cloth factory class name as text
-	FText GetCurrentClothingSimulationFactoryText() const;
-#endif  // #if CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR
-
 private:
 	/** Cached skeleton name to check for asset registry tags */
 	FString SkeletonName;
@@ -122,11 +107,6 @@ private:
 
 	/** This is list of class available to filter asset by. This list doesn't change once loaded, so only collect once */
 	static TArray<FTopLevelAssetPath> AvailableClassNameList;
-
-#if CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR
-	/** List of available cloth simulation factories. */
-	TArray<TSharedPtr<TSubclassOf<class UClothingSimulationFactory>>> ClothSimulationFactoryList;
-#endif  // #if CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR
 
 	// Our layout builder (cached so we can refresh)
 	IDetailLayoutBuilder* MyDetailLayout;
