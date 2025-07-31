@@ -1000,6 +1000,7 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 			}
 
 			RuntimePartitionHLODSetup.PartitionLayer->Name = RuntimePartitionHLODSetup.Name;
+			RuntimePartitionHLODSetup.RowDisplayName = RuntimePartitionHLODSetup.PartitionLayer->Name;
 		}
 		else
 		{
@@ -1156,6 +1157,9 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 					HLODSetup.PartitionLayer->Name = HLODSetup.Name;
 				}
 
+				// Row display name (used as title when showing as an array item) must match the partition name
+				HLODSetup.RowDisplayName = HLODSetup.Name;
+
 				// Make sure that HLOD partitions settings are updated to match the main layer settings
 				HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartition.MainLayer);
 			}
@@ -1168,8 +1172,9 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 			FRuntimePartitionHLODSetup& PersistentHLODSetup = RuntimePartition.HLODSetups.Emplace_GetRef();
 			PersistentHLODSetup.PartitionLayer = NewObject<URuntimePartitionPersistent>(this, NAME_None);
 			PersistentHLODSetup.PartitionLayer->LoadingRange = 0;
-			PersistentHLODSetup.PartitionLayer->Name = "Non-Spatially Loaded HLODs";
-			PersistentHLODSetup.Name = PersistentHLODSetup.PartitionLayer->Name;
+			PersistentHLODSetup.PartitionLayer->Name = NAME_None;
+			PersistentHLODSetup.Name = NAME_None;
+			PersistentHLODSetup.RowDisplayName = "Non-Spatially Loaded HLODs";
 			PersistentHLODSetup.HLODLayers = MoveTemp(PersistentHLODLayers);
 			PersistentHLODSetup.bIsSpatiallyLoaded = false;
 		}

@@ -65,6 +65,11 @@ void FRuntimePartitionHLODSetupDetails::CustomizeChildren(TSharedRef<IPropertyHa
 				}
 			}
 		}
+		else if (ChildHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FRuntimePartitionHLODSetup, RowDisplayName))
+		{
+			// Property is only used as the "TitlePropery" when showing as an array item
+			bShouldAddProperty = false;
+		}
 		
 		if (bShouldAddProperty)
 		{

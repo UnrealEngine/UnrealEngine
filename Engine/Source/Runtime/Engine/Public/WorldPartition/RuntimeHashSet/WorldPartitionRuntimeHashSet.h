@@ -38,6 +38,10 @@ struct FRuntimePartitionHLODSetup
 	/** Associated HLOD Layer objects */
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, DisplayName = "HLOD Layers To Include")
 	TArray<TObjectPtr<const UHLODLayer>> HLODLayers;
+
+	/** Used as the "TitlePropery" when showing as an array item */
+	UPROPERTY(Transient, VisibleAnywhere, Category = RuntimeSettings)
+	FName RowDisplayName;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Instanced, Meta = (NoResetToDefault))
@@ -68,7 +72,7 @@ struct FRuntimePartitionDesc
 	TObjectPtr<URuntimePartition> MainLayer;
 
 	/** HLOD setups used by this partition, one for each layers in the hierarchy */
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayName = "HLOD Partitions", EditCondition = "MainLayer != nullptr", HideEditConditionToggle, TitleProperty="Name"))
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (DisplayName = "HLOD Partitions", EditCondition = "MainLayer != nullptr", HideEditConditionToggle, TitleProperty="RowDisplayName"))
 	TArray<FRuntimePartitionHLODSetup> HLODSetups;
 
 #if WITH_EDITOR
