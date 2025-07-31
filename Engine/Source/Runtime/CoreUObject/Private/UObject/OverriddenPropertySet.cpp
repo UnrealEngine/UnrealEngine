@@ -180,8 +180,10 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 	checkf(OverriddenPortTextPropertyPath, TEXT("Expecting an overridden port text path"));
 
 	const FArchiveSerializedPropertyChain CurrentPropertyChain = OverriddenPortTextPropertyPath->ToSerializedPropertyChain();
-	const EOverriddenPropertyOperation Operation = GetOverriddenPropertyOperation(PortFlags, &CurrentPropertyChain, nullptr, DataPtr, DefaultValue);
-	return Operation;
+	const EOverriddenPropertyOperation Operation = GetOverriddenPropertyOperation(PortFlags,  &CurrentPropertyChain, nullptr, DataPtr, DefaultValue);
+
+	// For now lets not support subobject shadow serialization until the copy and paste support loose property or placeholder
+	return Operation != EOverriddenPropertyOperation::SubObjectsShadowing ? Operation : EOverriddenPropertyOperation::None;
 }
 
 FPropertyVisitorPath* FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath()

@@ -286,29 +286,14 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								// we need to check the object's type against the type that we're about to instance below. If there's a mismatch, rename
 								// the existing object out of the way, as subobject recycling will assert in that case. Any serialized data will be lost.
 								UObject* ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
-								if (ExistingObject)
+								if (ExistingObject
+									&& !ExistingObject->GetClass()->IsChildOf(SourceSubobject->GetClass()))
 								{
-									if (!ExistingObject->HasAnyFlags(RF_NeedLoad)
-										&& SourceSubobject->IsA(ExistingObject->GetClass()))
-									{
-										if (SourceSubobject->GetClass() == ExistingObject->GetClass())
-										{
-											InstancedSubobject = ExistingObject;
-										}
-										else
-										{
-											// Use the serialized instance data to construct a new object of the correct source type.
-											SourceSubobject = ExistingObject;
-										}
-									}
-									else
-									{
-										// Keep the existing base name and scope in case some other property was overridden and serialized this reference.
-										// If nothing else winds up referencing this object after load, the export will be garbage collected (which would
-										// happen whether or not we renamed the object below - that is being done in order to free up the name for instancing).
-										FName NewName = MakeUniqueObjectName(SubobjectOuter, ExistingObject->GetClass(), SubobjectName);
-										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors);
-									}
+									// Keep the existing base name and scope in case some other property was overridden and serialized this reference.
+									// If nothing else winds up referencing this object after load, the export will be garbage collected (which would
+									// happen whether or not we renamed the object below - that is being done in order to free up the name for instancing).
+									FName NewName = MakeUniqueObjectName(SubobjectOuter, ExistingObject->GetClass(), SubobjectName);
+									ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors);
 								}
 							}
 
