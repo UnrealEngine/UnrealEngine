@@ -159,6 +159,21 @@ int32 FIKRigSkeleton::GetChildIndices(const int32 ParentBoneIndex, TArray<int32>
 	return Children.Num();
 }
 
+void FIKRigSkeleton::GetChildrenIndicesRecursive(const int32 BoneIndex, TArray<int32>& OutChildren) const
+{
+	const int32 LastBranchIndex = GetCachedEndOfBranchIndex(BoneIndex);
+	if (LastBranchIndex == INDEX_NONE)
+	{
+		// no children (leaf bone)
+		return;
+	}
+	
+	for (int32 ChildBoneIndex = BoneIndex + 1; ChildBoneIndex <= LastBranchIndex; ChildBoneIndex++)
+	{
+		OutChildren.Add(ChildBoneIndex);
+	}
+}
+
 int32 FIKRigSkeleton::GetCachedEndOfBranchIndex(const int32 InBoneIndex) const
 {
 	if (!CachedEndOfBranchIndices.IsValidIndex(InBoneIndex))

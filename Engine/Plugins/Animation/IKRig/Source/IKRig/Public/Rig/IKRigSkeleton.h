@@ -86,6 +86,8 @@ struct FIKRigSkeleton
 	UE_API int32 GetParentIndexThatIsNotExcluded(const int32 BoneIndex) const;
 
 	UE_API int32 GetChildIndices(const int32 ParentBoneIndex, TArray<int32>& Children) const;
+
+	UE_API void GetChildrenIndicesRecursive(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 	
 	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 
