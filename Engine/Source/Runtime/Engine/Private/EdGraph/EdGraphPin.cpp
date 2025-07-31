@@ -676,6 +676,20 @@ void UEdGraphPin::BreakLinkTo(UEdGraphPin* ToPin, bool bAlwaysMarkDirty)
 				// Ensure that the other pin links to us but ignore it if our parent is invalid or being destroyed
 				ensureAlwaysMsgf(ToPin->LinkedTo.Contains(this), TEXT("%s"), *GetLinkInfoString(LOCTEXT("BreakLinkTo", "BreakLinkTo").ToString(), LOCTEXT("NotLinked", "not reciprocally linked with pin").ToString(), ToPin));
 			}
+			
+#if WITH_EDITORONLY_DATA
+			// update snapping state - if any:
+			if(bHasSnappedParent && ToPin->bHasSnappedChild)
+			{
+				ToPin->bHasSnappedChild = false;
+				bHasSnappedParent = false;
+			}
+			else if(bHasSnappedChild && ToPin->bHasSnappedParent)
+			{
+				bHasSnappedChild = false;
+				ToPin->bHasSnappedParent = false;
+			}
+#endif//WITH_EDITORONLY_DATA
 
 			LinkedTo.Remove(ToPin);
 		}

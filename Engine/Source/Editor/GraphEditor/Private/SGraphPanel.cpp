@@ -1100,7 +1100,7 @@ void SGraphPanel::GetAllPins(TSet< TSharedRef<SWidget> >& AllPins)
 	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
 	{
 		TSharedRef<SGraphNode> ChildNode = StaticCastSharedRef<SGraphNode>(Children[ChildIndex]);
-		ChildNode->GetPins(AllPins);
+		ChildNode->GetPinsIncludingSnappedChildren(AllPins);
 	}
 }
 

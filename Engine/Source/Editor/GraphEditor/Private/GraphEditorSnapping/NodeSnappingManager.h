@@ -66,6 +66,17 @@ private:
 	TSet<UEdGraphNode*> MovingNodes;
 	TSet<UEdGraphNode*> ModifiedNodes; // track modification to make sure we don't modify after mutating
 
+	// A list of uncommitted connections, which will be created only if the final state of the 
+	// drag operation leaves them in connected positions. This is meant to facilitate connecting
+	// nodes by dragging them on top of eachother/compatible pins. We use FEdGraphPinReference
+	// for persistent references to visible pins across node refreshes:
+	struct FPendingConnection
+	{
+		FEdGraphPinReference DraggingPin;
+		FEdGraphPinReference StablePin;
+	};
+	TArray<FPendingConnection> UncommittedConnections;
+
 	float TotalMouseDelta;
 
 	bool bIsActivelyDragging;

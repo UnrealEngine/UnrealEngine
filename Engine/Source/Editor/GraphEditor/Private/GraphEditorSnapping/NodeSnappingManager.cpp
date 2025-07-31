@@ -154,18 +154,17 @@ bool ConnectAndSnap(UEdGraphPin* PinA, UEdGraphPin* PinB)
 {
 	check(PinA && PinB);
 
-	// @todo: if the pins are snapped to anything unsnap them - do i need symmetrical 
-	// pin snaps?
-
 	// if the pins are not connected then connect them:
+	bool bMadeNewConnection = false;
 	if(!PinA->LinkedTo.Contains(PinB))
 	{
-		GetDefault<UEdGraphSchema_K2>()->TryCreateConnection(PinA, PinB);
+		bMadeNewConnection = GetDefault<UEdGraphSchema_K2>()->TryCreateConnection(PinA, PinB);
 	}
 	
-	if(!PinA->LinkedTo.Contains(PinB))
+	if(bMadeNewConnection && !PinA->LinkedTo.Contains(PinB))
 	{
-		return false;
+		ensure(false); // TryCreateConnection lied - relatively complicated function so lets be defensive
+		bMadeNewConnection = false;
 	}
 
 	// execution pins should snap in execution order - data pins
@@ -191,11 +190,12 @@ bool ConnectAndSnap(UEdGraphPin* PinA, UEdGraphPin* PinB)
 
 	if(FirstPin->GetSnappedChildPin() == SecondPin)
 	{
-		return true;
+		// already connected, nothing more to do
+		return bMadeNewConnection;
 	}
 
 	FirstPin->SetSnappedChild(SecondPin);
-	return true;
+	return bMadeNewConnection;
 }
 
 void ForEachDirectlySnappedNode(UEdGraphNode* Node, TFunctionRef<void(UEdGraphNode*)> FTor)
@@ -393,6 +393,18 @@ void FNodeSnappingManager::UpdateDrag(const FGeometry& MyGeometry, const FPointe
 	const bool bCursorInDeadZone = TotalMouseDelta <= FSlateApplication::Get().GetDragTriggerDistance();
 	
 	// reset snap data for the nodes we're moving, we want to recalculate it:
+	for(const FPendingConnection& UncommittedConnection : UncommittedConnections)
+	{
+		UEdGraphPin* DraggingPinResolved = UncommittedConnection.DraggingPin.Get();
+		UEdGraphPin* StablePinResolved = UncommittedConnection.StablePin.Get();
+
+		if(DraggingPinResolved && StablePinResolved)
+		{
+			GetSchema()->BreakSinglePinLink(DraggingPinResolved, StablePinResolved);
+		}
+	}
+	UncommittedConnections.Reset();
+
 	for(UEdGraphNode* Node : MovingNodes)
 	{
 		// reset snapped state - a moving node
@@ -549,6 +561,7 @@ void FNodeSnappingManager::ResetDragManager()
 	RootDragNode = nullptr;
 	MovingNodes.Reset();
 	ModifiedNodes.Reset();
+	UncommittedConnections.Reset();
 	TotalMouseDelta = 0.f;
 	bIsActivelyDragging = false;
 }
@@ -595,14 +608,21 @@ bool FNodeSnappingManager::TryToSnapDataflow(FPendingSnap& PendingSnap)
 	{
 		return false;
 	}
+	UEdGraphPin* DestGraphPin = DestPin->GetPinObj();
 	const FPinConnectionResponse Response = GetSchema()->CanCreateConnection(
-		DestPin->GetPinObj(), PinToMatchForSnap);
+		DestGraphPin, PinToMatchForSnap);
 	if( Response.Response == ECanCreateConnectionResponse::CONNECT_RESPONSE_DISALLOW )
 	{
 		return false;
 	}
 
-	return TrySnapTo(DestPin.ToSharedRef(), PendingSnap, PinToMatchForSnap);
+	bool bCreatedConnection = TrySnapTo(DestPin.ToSharedRef(), PendingSnap, PinToMatchForSnap);
+	if(bCreatedConnection)
+	{
+		UncommittedConnections.Add({DestGraphPin, PinToMatchForSnap});
+	}
+
+	return true;
 }
 
 bool FNodeSnappingManager::TryToSnapControlflow(FPendingSnap& PendingSnap)
@@ -642,8 +662,7 @@ bool FNodeSnappingManager::TrySnapTo(TSharedRef<SGraphPin> PinToSnapTo, FPending
 	UEdGraphPin* OtherPin = PinToSnapTo->GetPinObj();
 	check(OtherPin && OtherPin != PinOnMovingNode);
 	ModifySafe(OtherPin);
-	UE::Private::ConnectAndSnap(PinOnMovingNode, OtherPin);
-	return true;
+	return UE::Private::ConnectAndSnap(PinOnMovingNode, OtherPin);
 }
 
 void FNodeSnappingManager::SnapControlFlowPeer(FPendingSnap& SnapState, TSharedRef<SGraphPin> PinToSnapTo, UEdGraphPin* PinOnMovingNode)
