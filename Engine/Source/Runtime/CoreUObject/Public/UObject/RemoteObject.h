@@ -7,6 +7,7 @@
 #include "UObject/ObjectMacros.h"
 
 class UObject;
+class UClass;
 
 /**
  * Remote objects are unique UObjects that are referenced by a local server instance but their memory is actually owned by (exists on) another server.
@@ -88,6 +89,29 @@ namespace UE::RemoteObject::Handle
 		return HashCombine(::GetTypeHash(Key.PhysicsServerId.GetIdNumber()), ::GetTypeHash(Key.PhysicsLocalIslandId));
 	}
 
+	/**
+	* Structure that holds a pointer to a native class or to a pathname of a class on disk (Blueprint etc)
+	*/
+	struct FRemoteObjectClass
+	{
+		UPTRINT PathNameOrClass = 0;
+
+		FRemoteObjectClass() = default;
+		COREUOBJECT_API explicit FRemoteObjectClass(UClass* InClass);
+
+		bool IsNative() const
+		{
+			return !(PathNameOrClass & 1);
+		}
+
+		bool IsValid() const
+		{
+			return !!PathNameOrClass;
+		}
+		
+		COREUOBJECT_API UClass* GetClass() const;
+	};
+
 	// Structure that holds basic information about a remote object
 	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC
 	struct FRemoteObjectStub
@@ -95,6 +119,7 @@ namespace UE::RemoteObject::Handle
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
 		FName Name;
+		FRemoteObjectClass Class;
 
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;

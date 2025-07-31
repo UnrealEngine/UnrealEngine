@@ -412,7 +412,15 @@ namespace UE::CoreUObject::Private
 		}
 		else
 		{
-			Obj = ResolveObjectHandle(Handle);
+			const UE::RemoteObject::Handle::FRemoteObjectStub* Stub = Handle.ToStub();
+			if (UClass* Class = Stub->Class.GetClass())
+			{
+				return Class;
+			}
+			else
+			{
+				Obj = ResolveObjectHandle(Handle);
+			}
 		}
 		return Obj != nullptr ? UE::CoreUObject::Private::GetClass(Obj) : nullptr;
 #else

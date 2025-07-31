@@ -100,11 +100,21 @@ public:
 class FRemoteObjectMaps
 {
 	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
+	// Maps remote object id to to a stub. Note that at the moment stubs are never destroyed (this is required by FRemoteObjectHandlePrivate)
 	FRemoteObjectStubMap RemoteObjects;
-	TMap<FRemoteObjectId, FRemoteObjectPathName> AssetPaths;
+	// Maps remote object id to to a pathname. Note that at the moment these pathnames are never destroyed (this is required by FRemoteObjectClass)
+	TMap<FRemoteObjectId, FRemoteObjectPathName*> AssetPaths;
 
 public:
 
+	virtual ~FRemoteObjectMaps()
+	{
+		for (TPair<FRemoteObjectId, FRemoteObjectPathName*>& Pair : AssetPaths)
+		{
+			delete Pair.Value;
+		}
+
+	}
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId Id)
 	{
 		using namespace UE::RemoteObject::Handle;
@@ -148,6 +158,11 @@ public:
 			FRemoteServerId ObjectServerId = Stub->Id.GetServerId();
 			Stub->OwningServerId = ObjectServerId.IsValid() ? ObjectServerId : FRemoteServerId::GetLocalServerId();
 		}
+		else if (!Stub->Class.IsValid())
+		{
+			// Always make sure we store the object class in the stub (it's possible the stub was created only with a remote id in which case the class wouldn't be stored)
+			Stub->Class = FRemoteObjectClass(Object->GetClass());
+		}
 
 		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 		checkf(ObjectItem, TEXT("Attempting to get a serial number for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
@@ -172,16 +187,21 @@ public:
 #endif
 	}
 
-	void StoreAssetPath(UObject* InObject)
+	FRemoteObjectPathName* StoreAssetPath(UObject* InObject)
 	{
 		FRemoteObjectId ObjectId(InObject);
-		FRemoteObjectPathName& Path = AssetPaths.FindOrAdd(ObjectId);
-		Path = FRemoteObjectPathName(InObject);
+		FRemoteObjectPathName*& Path = AssetPaths.FindOrAdd(ObjectId);
+		if (!Path)
+		{
+			Path = new FRemoteObjectPathName(InObject);
+		}
+		return Path;
 	}
 
 	FRemoteObjectPathName* FindAssetPath(FRemoteObjectId ObjectId)
 	{
-		return AssetPaths.Find(ObjectId);
+		FRemoteObjectPathName** PathName = AssetPaths.Find(ObjectId);
+		return PathName ? *PathName : nullptr;
 	}
 
 	/**
@@ -447,14 +467,53 @@ bool IsSafeToMigrateObjects()
 namespace UE::RemoteObject::Handle
 {
 
+FRemoteObjectClass::FRemoteObjectClass(UClass* InClass)
+{
+	checkf(InClass, TEXT("FRemoteClassStub requires a valid class"));
+	
+	if (InClass->IsNative())
+	{
+		// Native classes are never GC'd so we can just store a raw pointer to a class object
+		PathNameOrClass = UPTRINT(InClass);
+	}
+	else
+	{
+		// Blueprints and Verse classes are assets that can be GC'd after an object of such class is sent to another server
+		// Since we don't want a strong reference to an asset class we store a pathname instead (here we take advantage of the fact that pathnames are never destroyed, see FRemoteObjectMaps)
+		// We could cache the class object here for faster access but it wouldn't remove the requirement of storing its pathname (because the class may get GC'd and we want to be able to load it)
+		// An alternative to this approach would be to store the class object's remote id but that would require one more lookup (id -> pathname)
+		// It's also important to keep this structure small so that FRemoteObjectStub is also small because stubs are never destroyed atm
+		PathNameOrClass = UPTRINT(UE::RemoteObject::Private::ObjectMaps->StoreAssetPath(InClass)) | 1;
+	}
+}
+
+UClass* FRemoteObjectClass::GetClass() const
+{
+	if (IsNative())
+	{
+		return reinterpret_cast<UClass*>(PathNameOrClass);
+	}
+	else
+	{
+		const FRemoteObjectPathName* PathName = reinterpret_cast<const FRemoteObjectPathName*>(PathNameOrClass & ~UPTRINT(1));
+		// Resolve() will first attempt to find the class in memory and if it doesn't exist, load it.
+		return Cast<UClass>(PathName->Resolve());
+	}
+}
+
 FRemoteObjectStub::FRemoteObjectStub(UObject* Object)
 {
 	using namespace UE::CoreUObject::Private;
 
-	Id = FObjectHandleUtils::GetRemoteId(Object);
-	if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
+	if (Object)
 	{
-		OuterId = FObjectHandleUtils::GetRemoteId(Outer);
+		Id = FObjectHandleUtils::GetRemoteId(Object);
+		Class = FRemoteObjectClass(Object->GetClass());
+
+		if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
+		{
+			OuterId = FObjectHandleUtils::GetRemoteId(Outer);
+		}
 	}
 }
 
