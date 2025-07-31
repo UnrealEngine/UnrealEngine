@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ChaosCloth/ChaosClothConstraints.h"
+#include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/ArrayCollectionArray.h"
 #include "Chaos/SoftsSimulationSpace.h"
@@ -429,6 +430,14 @@ namespace Chaos
 		FPerSolverFieldSystem& GetPerSolverField() { return PerSolverField; }
 		const FPerSolverFieldSystem& GetPerSolverField() const { return PerSolverField; }
 		// ---- End of the Field interface ----
+
+		// Solver Properties
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(NumIterations, int32);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(MaxNumIterations, int32);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(NumSubsteps, int32);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(DynamicSubstepDeltaTime, float);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(EnableNumSelfCollisionSubsteps, bool);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(NumSelfCollisionSubsteps, int32);
 
 	private:
 		void Reset();

@@ -163,6 +163,10 @@ public:
 
 	CHAOS_API void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions);
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(EdgeSpringStiffness, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(EdgeSpringWarpScale, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(EdgeSpringWeftScale, float);
+
 private:
 
 	void InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
@@ -176,9 +180,9 @@ private:
 	TArray<FSolverReal> BaseDists; // Without Warp/Weft Scale applied
 	TArray<FSolverVec2> WarpWeftScaleBaseMultipliers;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringStiffness, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringWarpScale, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringWeftScale, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(EdgeSpringStiffness, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(EdgeSpringWarpScale, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(EdgeSpringWeftScale, float);
 };
 
 class FPBDBendingSpringConstraints final : public FPBDSpringConstraints
@@ -233,10 +237,12 @@ public:
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BendingSpringStiffness, float);
+
 private:
 	using FPBDSpringConstraints::ParticleCount;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(BendingSpringStiffness, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BendingSpringStiffness, float);
 };
 
 }  // End namespace Chaos::Softs

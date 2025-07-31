@@ -204,10 +204,10 @@ int32 FChaosClothAssetSimulationBaseConfigNode::AddPropertyHelper(
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	int32 KeyIndex = Properties.GetKeyIndex(PropertyName.ToString());
+	int32 KeyIndex = Properties.GetKeyNameIndex(PropertyName);
 	if (KeyIndex == INDEX_NONE)
 	{
-		KeyIndex = Properties.AddProperty(PropertyName.ToString());
+		KeyIndex = Properties.AddProperty(PropertyName);
 	}
 	else if (bWarnDuplicateProperty && !Properties.IsLegacy(KeyIndex))  // Only warns of duplicates when the property hasn't been set using a legacy Chaos config
 	{
@@ -221,7 +221,7 @@ int32 FChaosClothAssetSimulationBaseConfigNode::AddPropertyHelper(
 	// Check for similar properties
 	for (const FName& SimilarPropertyName : SimilarPropertyNames)
 	{
-		const int32 SimilarPropertyKeyIndex = Properties.GetKeyIndex(SimilarPropertyName.ToString());
+		const int32 SimilarPropertyKeyIndex = Properties.GetKeyNameIndex(SimilarPropertyName);
 		if (SimilarPropertyKeyIndex != INDEX_NONE && !Properties.IsLegacy(SimilarPropertyKeyIndex))  // Only warns of overrides when the property hasn't been set using a legacy Chaos config
 		{
 			Private::LogAndToastSimilarProperty(*this, PropertyName, SimilarPropertyName);
@@ -339,7 +339,7 @@ void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::OverrideProperti
 {
 	for (const FName& PropertyName : PropertyNames)
 	{
-		const int32 PropertyKeyIndex = Properties.GetKeyIndex(PropertyName.ToString());
+		const int32 PropertyKeyIndex = Properties.GetKeyNameIndex(PropertyName);
 		if (PropertyKeyIndex != INDEX_NONE)
 		{
 			Properties.SetValue(PropertyKeyIndex, bPropertyValue);
@@ -355,7 +355,7 @@ void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::OverrideProperti
 	}
 	for (const FName& PropertyName : PropertyNames)
 	{
-		const int32 PropertyKeyIndex = Properties.GetKeyIndex(PropertyName.ToString());
+		const int32 PropertyKeyIndex = Properties.GetKeyNameIndex(PropertyName);
 		if (PropertyKeyIndex != INDEX_NONE)
 		{
 			if (OverrideType == EChaosClothAssetConstraintOverrideType::Override)
@@ -378,7 +378,7 @@ void FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::OverrideProperti
 	}
 	for (const FName& PropertyName : PropertyNames)
 	{
-		const int32 PropertyKeyIndex = Properties.GetKeyIndex(PropertyName.ToString());
+		const int32 PropertyKeyIndex = Properties.GetKeyNameIndex(PropertyName);
 		if (PropertyKeyIndex != INDEX_NONE)
 		{
 			if (OverrideType == EChaosClothAssetConstraintOverrideType::Override)

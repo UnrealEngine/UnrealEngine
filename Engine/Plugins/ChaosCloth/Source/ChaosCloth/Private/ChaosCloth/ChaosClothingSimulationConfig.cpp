@@ -2,8 +2,19 @@
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosClothConfig.h"
 #include "Chaos/CollectionPropertyFacade.h"
-#include "Chaos/PBDLongRangeConstraints.h"  // For Tether modes
-#include "Chaos/PBDBendingConstraintsBase.h" // For ERestAngleConstructionType
+
+#include "ChaosCloth/ChaosClothingSimulationCloth.h"
+#include "ChaosCloth/ChaosClothingSimulationSolver.h"
+#include "Chaos/PBDAnimDriveConstraint.h"
+#include "Chaos/PBDAxialSpringConstraints.h"
+#include "Chaos/PBDBendingConstraints.h"
+#include "Chaos/PBDCollisionSpringConstraints.h"
+#include "Chaos/PBDLongRangeConstraints.h"
+#include "Chaos/PBDSelfCollisionSphereConstraints.h"
+#include "Chaos/PBDSphericalConstraint.h"
+#include "Chaos/PBDSpringConstraints.h"
+#include "Chaos/PBDTriangleMeshCollisions.h"
+#include "Chaos/VelocityField.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 namespace Chaos
@@ -40,9 +51,9 @@ namespace Chaos
 		// Solver properties
 		if (ClothSharedConfig)
 		{
-			Property->AddValue(TEXT("NumIterations"), ClothSharedConfig->IterationCount, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("MaxNumIterations"), ClothSharedConfig->MaxIterationCount, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("NumSubsteps"), ClothSharedConfig->SubdivisionCount, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationSolver::NumIterationsName, ClothSharedConfig->IterationCount, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationSolver::MaxNumIterationsName, ClothSharedConfig->MaxIterationCount, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationSolver::NumSubstepsName, ClothSharedConfig->SubdivisionCount, AnimatablePropertyFlags);
 		}
 
 		// Cloth properties
@@ -64,15 +75,15 @@ namespace Chaos
 					MassValue = ClothConfig->Density;
 					break;
 				}
-				Property->AddValue(TEXT("MassMode"), (int32)ClothConfig->MassMode, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
-				Property->AddValue(TEXT("MassValue"), MassValue, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
-				Property->AddValue(TEXT("MinPerParticleMass"), ClothConfig->MinPerParticleMass, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
+				Property->AddValue(FClothingSimulationCloth::MassModeName, (int32)ClothConfig->MassMode, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
+				Property->AddValue(FClothingSimulationCloth::MassValueName, MassValue, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
+				Property->AddValue(FClothingSimulationCloth::MinPerParticleMassName, ClothConfig->MinPerParticleMass, NonAnimatablePropertyFlags | ECollectionPropertyFlags::Intrinsic);
 			}
 
 			// Edge constraint
 			if (ClothConfig->EdgeStiffnessWeighted.Low > 0.f || ClothConfig->EdgeStiffnessWeighted.High > 0.f)
 			{
-				const int32 EdgeSpringStiffnessIndex = Property->AddProperty(TEXT("EdgeSpringStiffness"), AnimatablePropertyFlags);
+				const int32 EdgeSpringStiffnessIndex = Property->AddProperty(Softs::FPBDEdgeSpringConstraints::EdgeSpringStiffnessName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(EdgeSpringStiffnessIndex, ClothConfig->EdgeStiffnessWeighted.Low, ClothConfig->EdgeStiffnessWeighted.High);
 				Property->SetStringValue(EdgeSpringStiffnessIndex, TEXT("EdgeStiffness"));
 			}
@@ -83,26 +94,26 @@ namespace Chaos
 			{
 				if (ClothConfig->bUseBendingElements)
 				{
-					const int32 BendingElementStiffnessIndex = Property->AddProperty(TEXT("BendingElementStiffness"), AnimatablePropertyFlags);
+					const int32 BendingElementStiffnessIndex = Property->AddProperty(Softs::FPBDBendingConstraints::BendingElementStiffnessName, AnimatablePropertyFlags);
 					Property->SetWeightedValue(BendingElementStiffnessIndex, ClothConfig->BendingStiffnessWeighted.Low, ClothConfig->BendingStiffnessWeighted.High);
 					Property->SetStringValue(BendingElementStiffnessIndex, TEXT("BendingStiffness"));
 
-					Property->AddValue(TEXT("BucklingRatio"), ClothConfig->BucklingRatio, AnimatablePropertyFlags);
+					Property->AddValue(Softs::FPBDBendingConstraints::BucklingRatioName, ClothConfig->BucklingRatio, AnimatablePropertyFlags);
 
-					const int32 BucklingStiffnessIndex = Property->AddProperty(TEXT("BucklingStiffness"), AnimatablePropertyFlags);
+					const int32 BucklingStiffnessIndex = Property->AddProperty(Softs::FPBDBendingConstraints::BucklingStiffnessName, AnimatablePropertyFlags);
 					Property->SetWeightedValue(BucklingStiffnessIndex, ClothConfig->BucklingStiffnessWeighted.Low, ClothConfig->BucklingStiffnessWeighted.High);
 					Property->SetStringValue(BucklingStiffnessIndex, TEXT("BucklingStiffness"));
 
-					const int32 RestAngleTypeIndex = Property->AddProperty(TEXT("RestAngleType"), NonAnimatablePropertyFlags);
+					const int32 RestAngleTypeIndex = Property->AddProperty(Softs::FPBDBendingConstraints::RestAngleTypeName, NonAnimatablePropertyFlags);
 					Property->SetValue(RestAngleTypeIndex, (int32)Chaos::Softs::FPBDBendingConstraintsBase::ERestAngleConstructionType::FlatnessRatio);
 
-					const int32 FlatnessRatioIndex = Property->AddProperty(TEXT("FlatnessRatio"), NonAnimatablePropertyFlags);
+					const int32 FlatnessRatioIndex = Property->AddProperty(Softs::FPBDBendingConstraints::FlatnessRatioName, NonAnimatablePropertyFlags);
 					Property->SetWeightedValue(FlatnessRatioIndex, ClothConfig->FlatnessRatio.Low, ClothConfig->FlatnessRatio.High);
 					Property->SetStringValue(FlatnessRatioIndex, TEXT("FlatnessRatio"));
 				}
 				else  // Not using bending elements
 				{
-					const int32 BendingSpringStiffnessIndex = Property->AddProperty(TEXT("BendingSpringStiffness"), AnimatablePropertyFlags);
+					const int32 BendingSpringStiffnessIndex = Property->AddProperty(Softs::FPBDBendingSpringConstraints::BendingSpringStiffnessName, AnimatablePropertyFlags);
 					Property->SetWeightedValue(BendingSpringStiffnessIndex, ClothConfig->BendingStiffnessWeighted.Low, ClothConfig->BendingStiffnessWeighted.High);
 					Property->SetStringValue(BendingSpringStiffnessIndex, TEXT("BendingStiffness"));
 				}
@@ -111,7 +122,7 @@ namespace Chaos
 			// Area constraint
 			if (ClothConfig->AreaStiffnessWeighted.Low > 0.f || ClothConfig->AreaStiffnessWeighted.High > 0.f)
 			{
-				const int32 AreaSpringStiffnessIndex = Property->AddProperty(TEXT("AreaSpringStiffness"), AnimatablePropertyFlags);
+				const int32 AreaSpringStiffnessIndex = Property->AddProperty(Softs::FPBDAreaSpringConstraints::AreaSpringStiffnessName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(AreaSpringStiffnessIndex, ClothConfig->AreaStiffnessWeighted.Low, ClothConfig->AreaStiffnessWeighted.High);
 				Property->SetStringValue(AreaSpringStiffnessIndex, TEXT("AreaStiffness"));
 			}
@@ -119,13 +130,13 @@ namespace Chaos
 			// Long range attachment
 			if (ClothConfig->TetherStiffness.Low > 0.f || ClothConfig->TetherStiffness.High > 0.f)
 			{
-				Property->AddValue(TEXT("UseGeodesicTethers"), ClothConfig->bUseGeodesicDistance, NonAnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::UseGeodesicTethersName, ClothConfig->bUseGeodesicDistance, NonAnimatablePropertyFlags);
 
-				const int32 TetherStiffnessIndex = Property->AddProperty(TEXT("TetherStiffness"), AnimatablePropertyFlags);
+				const int32 TetherStiffnessIndex = Property->AddProperty(Softs::FPBDLongRangeConstraints::TetherStiffnessName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(TetherStiffnessIndex, ClothConfig->TetherStiffness.Low, ClothConfig->TetherStiffness.High);
 				Property->SetStringValue(TetherStiffnessIndex, TEXT("TetherStiffness"));
 
-				const int32 TetherScaleIndex = Property->AddProperty(TEXT("TetherScale"), AnimatablePropertyFlags);
+				const int32 TetherScaleIndex = Property->AddProperty(Softs::FPBDLongRangeConstraints::TetherScaleName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(TetherScaleIndex, ClothConfig->TetherScale.Low, ClothConfig->TetherScale.High);
 				Property->SetStringValue(TetherScaleIndex, TEXT("TetherScale"));
 			}
@@ -133,118 +144,117 @@ namespace Chaos
 			// AnimDrive
 			if (ClothConfig->AnimDriveStiffness.Low > 0.f || ClothConfig->AnimDriveStiffness.High > 0.f)
 			{
-				const int32 AnimDriveStiffnessIndex = Property->AddProperty(TEXT("AnimDriveStiffness"), AnimatablePropertyFlags);
+				const int32 AnimDriveStiffnessIndex = Property->AddProperty(Softs::FPBDAnimDriveConstraint::AnimDriveStiffnessName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(AnimDriveStiffnessIndex, ClothConfig->AnimDriveStiffness.Low, ClothConfig->AnimDriveStiffness.High);
 				Property->SetStringValue(AnimDriveStiffnessIndex, TEXT("AnimDriveStiffness"));
 
-				const int32 AnimDriveDampingIndex = Property->AddProperty(TEXT("AnimDriveDamping"), AnimatablePropertyFlags);
+				const int32 AnimDriveDampingIndex = Property->AddProperty(Softs::FPBDAnimDriveConstraint::AnimDriveDampingName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(AnimDriveDampingIndex, ClothConfig->AnimDriveDamping.Low, ClothConfig->AnimDriveDamping.High);
 				Property->SetStringValue(AnimDriveDampingIndex, TEXT("AnimDriveDamping"));
 			}
 
 			// Gravity
 			{
-				Property->AddValue(TEXT("GravityScale"), ClothConfig->GravityScale, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("UseGravityOverride"), ClothConfig->bUseGravityOverride, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("GravityOverride"), FVector3f(ClothConfig->Gravity), AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::GravityScaleName, ClothConfig->GravityScale, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::UseGravityOverrideName, ClothConfig->bUseGravityOverride, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::GravityOverrideName, FVector3f(ClothConfig->Gravity), AnimatablePropertyFlags);
 			}
 
 			// Velocity scale
 			{
-				Property->AddValue(TEXT("VelocityScaleSpace"), (int32)ClothConfig->VelocityScaleSpace, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("LinearVelocityScale"), FVector3f(ClothConfig->LinearVelocityScale), AnimatablePropertyFlags);
-				Property->AddValue(TEXT("AngularVelocityScale"), ClothConfig->AngularVelocityScale, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("FictitiousAngularScale"), ClothConfig->FictitiousAngularScale, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::VelocityScaleSpaceName, (int32)ClothConfig->VelocityScaleSpace, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::LinearVelocityScaleName, FVector3f(ClothConfig->LinearVelocityScale), AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::AngularVelocityScaleName, ClothConfig->AngularVelocityScale, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::FictitiousAngularScaleName, ClothConfig->FictitiousAngularScale, AnimatablePropertyFlags);
 
 				static const FVector3f DefaultLinearClamp = { TNumericLimits<float>::Max(), TNumericLimits<float>::Max(), TNumericLimits<float>::Max() };
-				Property->AddValue(TEXT("MaxLinearVelocity"), ClothConfig->bEnableLinearVelocityClamping ? ClothConfig->MaxLinearVelocity : DefaultLinearClamp, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("MaxLinearAcceleration"), ClothConfig->bEnableLinearAccelerationClamping ? ClothConfig->MaxLinearAcceleration : DefaultLinearClamp, AnimatablePropertyFlags);
-				Property->AddValue(TEXT("MaxAngularVelocity"), ClothConfig->bEnableAngularVelocityClamping ? ClothConfig->MaxAngularVelocity : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
-				Property->AddValue(TEXT("MaxAngularAcceleration"), ClothConfig->bEnableAngularAccelerationClamping ? ClothConfig->MaxAngularAcceleration : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::MaxLinearVelocityName, ClothConfig->bEnableLinearVelocityClamping ? ClothConfig->MaxLinearVelocity : DefaultLinearClamp, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::MaxLinearAccelerationName, ClothConfig->bEnableLinearAccelerationClamping ? ClothConfig->MaxLinearAcceleration : DefaultLinearClamp, AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::MaxAngularVelocityName, ClothConfig->bEnableAngularVelocityClamping ? ClothConfig->MaxAngularVelocity : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
+				Property->AddValue(FClothingSimulationCloth::MaxAngularAccelerationName, ClothConfig->bEnableAngularAccelerationClamping ? ClothConfig->MaxAngularAcceleration : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
 			}
 
 			// Aerodynamics
-			Property->AddValue(TEXT("UsePointBasedWindModel"), ClothConfig->bUsePointBasedWindModel, NonAnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::UsePointBasedWindModelName, ClothConfig->bUsePointBasedWindModel, NonAnimatablePropertyFlags);
 			{
-				const int32 DragIndex = Property->AddProperty(TEXT("Drag"), AnimatablePropertyFlags);
+				const int32 DragIndex = Property->AddProperty(Softs::FVelocityAndPressureField::DragName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(DragIndex, ClothConfig->Drag.Low, ClothConfig->Drag.High);
 				Property->SetStringValue(DragIndex, TEXT("Drag"));
 
 				if (ClothConfig->bEnableOuterDrag)
 				{
-					const int32 OuterDragIndex = Property->AddProperty(TEXT("OuterDrag"), AnimatablePropertyFlags);
+					const int32 OuterDragIndex = Property->AddProperty(Softs::FVelocityAndPressureField::OuterDragName, AnimatablePropertyFlags);
 					Property->SetWeightedValue(OuterDragIndex, ClothConfig->OuterDrag.Low, ClothConfig->OuterDrag.High);
 					Property->SetStringValue(OuterDragIndex, TEXT("OuterDrag"));
 				}
 
-				const int32 LiftIndex = Property->AddProperty(TEXT("Lift"), AnimatablePropertyFlags);
+				const int32 LiftIndex = Property->AddProperty(Softs::FVelocityAndPressureField::LiftName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(LiftIndex, ClothConfig->Lift.Low, ClothConfig->Lift.High);
 				Property->SetStringValue(LiftIndex, TEXT("Lift"));
 
 				if (ClothConfig->bEnableOuterLift)
 				{
-					const int32 OuterLiftIndex = Property->AddProperty(TEXT("OuterLift"), AnimatablePropertyFlags);
+					const int32 OuterLiftIndex = Property->AddProperty(Softs::FVelocityAndPressureField::OuterLiftName, AnimatablePropertyFlags);
 					Property->SetWeightedValue(OuterLiftIndex, ClothConfig->OuterLift.Low, ClothConfig->OuterLift.High);
 					Property->SetStringValue(OuterLiftIndex, TEXT("OuterLift"));
 				}
 
 				constexpr float AirDensity = 1.225f;  // Air density in kg/m^3
-				Property->AddValue(TEXT("FluidDensity"), AirDensity, AnimatablePropertyFlags);
+				Property->AddValue(Softs::FVelocityAndPressureField::FluidDensityName, AirDensity, AnimatablePropertyFlags);
 
-				Property->AddValue(TEXT("WindVelocity"), FVector3f(0.f), AnimatablePropertyFlags);  // Wind velocity must exist to be animatable
+				Property->AddValue(Softs::FVelocityAndPressureField::WindVelocityName, FVector3f(0.f), AnimatablePropertyFlags);  // Wind velocity must exist to be animatable
 			}
 
 			// Pressure
 			{
-				const int32 PressureIndex = Property->AddProperty(TEXT("Pressure"), AnimatablePropertyFlags);
+				const int32 PressureIndex = Property->AddProperty(Softs::FVelocityAndPressureField::PressureName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(PressureIndex, ClothConfig->Pressure.Low, ClothConfig->Pressure.High);
 				Property->SetStringValue(PressureIndex, TEXT("Pressure"));
 			}
 
 			// Damping
-			Property->AddValue(TEXT("DampingCoefficient"), ClothConfig->DampingCoefficient, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("LocalDampingCoefficient"), ClothConfig->LocalDampingCoefficient, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::DampingCoefficientName, ClothConfig->DampingCoefficient, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::LocalDampingCoefficientName, ClothConfig->LocalDampingCoefficient, AnimatablePropertyFlags);
 
 			// Collision
-			Property->AddValue(TEXT("CollisionThickness"), ClothConfig->CollisionThickness, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("FrictionCoefficient"), ClothConfig->FrictionCoefficient, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("UseCCD"), ClothConfig->bUseCCD, AnimatablePropertyFlags);
-			Property->AddValue(TEXT("UseSelfCollisions"), ClothConfig->bUseSelfCollisions, NonAnimatablePropertyFlags);
-			Property->AddValue(TEXT("SelfCollisionThickness"), ClothConfig->SelfCollisionThickness, NonAnimatablePropertyFlags);
-			Property->AddValue(TEXT("UseSelfIntersections"), ClothConfig->bUseSelfIntersections, NonAnimatablePropertyFlags);
-			Property->AddValue(TEXT("SelfCollisionFriction"), ClothConfig->SelfCollisionFriction, NonAnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::CollisionThicknessName, ClothConfig->CollisionThickness, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::FrictionCoefficientName, ClothConfig->FrictionCoefficient, AnimatablePropertyFlags);
+			Property->AddValue(FClothingSimulationCloth::UseCCDName, ClothConfig->bUseCCD, AnimatablePropertyFlags);
+			Property->AddValue(Softs::FPBDCollisionSpringConstraints::UseSelfCollisionsName, ClothConfig->bUseSelfCollisions, NonAnimatablePropertyFlags);
+			Property->AddValue(Softs::FPBDCollisionSpringConstraints::SelfCollisionThicknessName, ClothConfig->SelfCollisionThickness, NonAnimatablePropertyFlags);
+			Property->AddValue(Softs::FPBDTriangleMeshCollisions::UseSelfIntersectionsName, ClothConfig->bUseSelfIntersections, NonAnimatablePropertyFlags);
+			Property->AddValue(Softs::FPBDCollisionSpringConstraints::SelfCollisionFrictionName, ClothConfig->SelfCollisionFriction, NonAnimatablePropertyFlags);
 
 			if (ClothConfig->bUseSelfCollisionSpheres)
 			{
-				Property->AddValue(TEXT("SelfCollisionSphereRadius"), ClothConfig->SelfCollisionSphereRadius, NonAnimatablePropertyFlags);
-				Property->AddValue(TEXT("SelfCollisionSphereStiffness"), ClothConfig->SelfCollisionSphereStiffness, AnimatablePropertyFlags);
-				static const FString SelfCollisionSphereSetName(TEXT("SelfCollisionSphereSetName"));
-				Property->AddStringValue(SelfCollisionSphereSetName, SelfCollisionSphereSetName, NonAnimatablePropertyFlags);
+				Property->AddValue(Softs::FPBDSelfCollisionSphereConstraints::SelfCollisionSphereRadiusName, ClothConfig->SelfCollisionSphereRadius, NonAnimatablePropertyFlags);
+				Property->AddValue(Softs::FPBDSelfCollisionSphereConstraints::SelfCollisionSphereStiffnessName, ClothConfig->SelfCollisionSphereStiffness, AnimatablePropertyFlags);
+				Property->AddStringValue(Softs::FPBDSelfCollisionSphereConstraints::SelfCollisionSphereSetNameName, Softs::FPBDSelfCollisionSphereConstraints::SelfCollisionSphereSetNameName.ToString(), NonAnimatablePropertyFlags);
 			}
 
 			// Max distance
 			{
-				const int32 MaxDistanceIndex = Property->AddProperty(TEXT("MaxDistance"), AnimatablePropertyFlags);
+				const int32 MaxDistanceIndex = Property->AddProperty(Softs::FPBDSphericalConstraint::MaxDistanceName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(MaxDistanceIndex, 0.f, 1.f);  // Backward compatibility with legacy mask must use a unit range since the multiplier is in the mask
 				Property->SetStringValue(MaxDistanceIndex, TEXT("MaxDistance"));
 			}
 
 			// Backstop
 			{
-				const int32 BackstopDistanceIndex = Property->AddProperty(TEXT("BackstopDistance"), AnimatablePropertyFlags);
+				const int32 BackstopDistanceIndex = Property->AddProperty(Softs::FPBDSphericalBackstopConstraint::BackstopDistanceName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(BackstopDistanceIndex, 0.f, 1.f);  // Backward compatibility with legacy mask must use a unit range since the multiplier is in the mask
 				Property->SetStringValue(BackstopDistanceIndex, TEXT("BackstopDistance"));
 
-				const int32 BackstopRadiusIndex = Property->AddProperty(TEXT("BackstopRadius"), AnimatablePropertyFlags);
+				const int32 BackstopRadiusIndex = Property->AddProperty(Softs::FPBDSphericalBackstopConstraint::BackstopRadiusName, AnimatablePropertyFlags);
 				Property->SetWeightedValue(BackstopRadiusIndex, 0.f, 1.f);  // Backward compatibility with legacy mask must use a unit range since the multiplier is in the mask
 				Property->SetStringValue(BackstopRadiusIndex, TEXT("BackstopRadius"));
 
-				Property->AddValue(TEXT("UseLegacyBackstop"), ClothConfig->bUseLegacyBackstop, NonAnimatablePropertyFlags);
+				Property->AddValue(Softs::FPBDSphericalBackstopConstraint::UseLegacyBackstopName, ClothConfig->bUseLegacyBackstop, NonAnimatablePropertyFlags);
 			}
 		}
 
 		// Mark this as a potential legacy config, but leave the behavior control to the client code (usually means constraint are removed with 0 stiffness, or missing weight maps)
-		Property->AddValue(TEXT("UseLegacyConfig"), bUseLegacyConfig, NonAnimatablePropertyFlags);
+		Property->AddValue(UseLegacyConfigName, bUseLegacyConfig, NonAnimatablePropertyFlags);
 	}
 
 	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)

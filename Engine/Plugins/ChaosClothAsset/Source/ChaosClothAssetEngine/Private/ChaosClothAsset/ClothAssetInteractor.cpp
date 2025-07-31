@@ -11,104 +11,104 @@ namespace UE::Chaos::ClothAsset::Private
 	// the property that is actually used by the solver is used here.
 
 	// SimulationBendingConfigNode
-	static const TArray<FString> BendingStiffnessWarpAliases =
+	static const TArray<FName> BendingStiffnessWarpAliases =
 	{
 		TEXT("XPBDAnisoBendingStiffnessWarp"),
 	};
-	static const TArray<FString> BendingStiffnessWeftAliases =
+	static const TArray<FName> BendingStiffnessWeftAliases =
 	{
 		TEXT("XPBDAnisoBendingStiffnessWeft"),
 	};
-	static const TArray<FString> BendingStiffnessBiasAliases =
+	static const TArray<FName> BendingStiffnessBiasAliases =
 	{
 		TEXT("XPBDAnisoBendingStiffnessBias"),
 	};
-	static const TArray<FString> BendingDampingAliases =
+	static const TArray<FName> BendingDampingAliases =
 	{
 		TEXT("XPBDAnisoBendingDamping"),
 		TEXT("XPBDBendingElementDamping"),
 		TEXT("XPBDBendingSpringDamping"),
 	};
-	static const TArray<FString> BucklingRatioAliases =
+	static const TArray<FName> BucklingRatioAliases =
 	{
 		TEXT("XPBDAnisoBucklingRatio"),
 		TEXT("XPBDBucklingRatio"),
 		TEXT("BucklingRatio"),
 	};
-	static const TArray<FString> BucklingStiffnessWarpAliases =
+	static const TArray<FName> BucklingStiffnessWarpAliases =
 	{
 		TEXT("XPBDAnisoBucklingStiffnessWarp"),
 	};
-	static const TArray<FString> BucklingStiffnessWeftAliases =
+	static const TArray<FName> BucklingStiffnessWeftAliases =
 	{
 		TEXT("XPBDAnisoBucklingStiffnessWeft"),
 	};
-	static const TArray<FString> BucklingStiffnessBiasAliases =
+	static const TArray<FName> BucklingStiffnessBiasAliases =
 	{
 		TEXT("XPBDAnisoBucklingStiffnessBias"),
 	};
-	static const TArray<FString> BendingStiffnessAliases =
+	static const TArray<FName> BendingStiffnessAliases =
 	{
 		TEXT("XPBDBendingElementStiffness"),
 		TEXT("BendingElementStiffness"),
 		TEXT("XPBDBendingSpringStiffness"),
 		TEXT("BendingSpringStiffness"),
 	};
-	static const TArray<FString> BucklingStiffnessAliases =
+	static const TArray<FName> BucklingStiffnessAliases =
 	{
 		TEXT("XPBDBucklingStiffness"),
 		TEXT("BucklingStiffness"),
 	};
 
 	// SimulationStretchConfigNode
-	static const TArray<FString> StretchStiffnessWarpAliases =
+	static const TArray<FName> StretchStiffnessWarpAliases =
 	{
 		TEXT("XPBDAnisoStretchStiffnessWarp"),
 		TEXT("XPBDAnisoSpringStiffnessWarp"),
 	};
-	static const TArray<FString> StretchStiffnessWeftAliases =
+	static const TArray<FName> StretchStiffnessWeftAliases =
 	{
 		TEXT("XPBDAnisoStretchStiffnessWeft"),
 		TEXT("XPBDAnisoSpringStiffnessWeft"),
 	};
-	static const TArray<FString> StretchStiffnessBiasAliases =
+	static const TArray<FName> StretchStiffnessBiasAliases =
 	{
 		TEXT("XPBDAnisoStretchStiffnessBias"),
 		TEXT("XPBDAnisoSpringStiffnessBias"),
 	};
-	static const TArray<FString> StretchDampingAliases =
+	static const TArray<FName> StretchDampingAliases =
 	{
 		TEXT("XPBDAnisoStretchDamping"),
 		TEXT("XPBDEdgeSpringDamping"),
 		TEXT("XPBDAnisoSpringDamping"),
 	};
-	static const TArray<FString> StretchStiffnessAliases =
+	static const TArray<FName> StretchStiffnessAliases =
 	{
 		TEXT("XPBDEdgeSpringStiffness"),
 		TEXT("EdgeSpringStiffness"),
 	};
-	static const TArray<FString> StretchWarpScaleAliases =
+	static const TArray<FName> StretchWarpScaleAliases =
 	{
 		TEXT("XPBDAnisoStretchWarpScale"),
 		TEXT("XPBDAnisoSpringWarpScale"),
 		TEXT("EdgeSpringWarpScale"),
 		TEXT("AreaSpringWarpScale"),
 	};
-	static const TArray<FString> StretchWeftScaleAliases =
+	static const TArray<FName> StretchWeftScaleAliases =
 	{
 		TEXT("XPBDAnisoStretchWeftScale"),
 		TEXT("XPBDAnisoSpringWeftScale"),
 		TEXT("EdgeSpringWeftScale"),
 		TEXT("AreaSpringWeftScale"),
 	};
-	static const TArray<FString> AreaStiffnessAliases =
+	static const TArray<FName> AreaStiffnessAliases =
 	{
 		TEXT("XPBDAreaSpringStiffness"),
 		TEXT("AreaSpringStiffness"),
 	};
 	
 
-	static const TMap<FString, TArray<FString>> Aliases =
+	static const TMap<FName, TArray<FName>> Aliases =
 	{
 		{TEXT("BendingStiffnessWarp"), BendingStiffnessWarpAliases},
 		{TEXT("BendingStiffnessWeft"), BendingStiffnessWeftAliases},
@@ -132,22 +132,22 @@ namespace UE::Chaos::ClothAsset::Private
 
 
 	template<typename T>
-	static T GetValueWithAlias(TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FString& PropertyName, const T& DefaultValue, const TFunctionRef<T(int32 KeyIndex)>& GetValue)
+	static T GetValueWithAlias(TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FName& PropertyName, const T& DefaultValue, const TFunctionRef<T(int32 KeyIndex)>& GetValue)
 	{
 		check(PropertyFacade);
 		{
-			const int32 KeyIndex = PropertyFacade->GetKeyIndex(PropertyName);
+			const int32 KeyIndex = PropertyFacade->GetKeyNameIndex(PropertyName);
 			if (KeyIndex != INDEX_NONE)
 			{
 				return GetValue(KeyIndex);
 			}
 		}
 
-		if (const TArray<FString>* FoundAliases = Aliases.Find(PropertyName))
+		if (const TArray<FName>* FoundAliases = Aliases.Find(PropertyName))
 		{
-			for (const FString& FoundAlias : *FoundAliases)
+			for (const FName& FoundAlias : *FoundAliases)
 			{
-				const int32 KeyIndex = PropertyFacade->GetKeyIndex(FoundAlias);
+				const int32 KeyIndex = PropertyFacade->GetKeyNameIndex(FoundAlias);
 				if (KeyIndex != INDEX_NONE)
 				{
 					return GetValue(KeyIndex);
@@ -158,12 +158,12 @@ namespace UE::Chaos::ClothAsset::Private
 		return DefaultValue;
 	}
 
-	void SetValueWithAlias(TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FString& PropertyName, const TFunctionRef<void(const FString&)>& SetValue)
+	void SetValueWithAlias(TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FName& PropertyName, const TFunctionRef<void(const FName&)>& SetValue)
 	{
 		check(PropertyFacade);
-		if (const TArray<FString>* FoundAliases = Aliases.Find(PropertyName))
+		if (const TArray<FName>* FoundAliases = Aliases.Find(PropertyName))
 		{
-			for (const FString& FoundAlias : *FoundAliases)
+			for (const FName& FoundAlias : *FoundAliases)
 			{
 				SetValue(FoundAlias);
 			}
@@ -189,11 +189,11 @@ void UChaosClothAssetInteractor::ResetProperties()
 	CollectionPropertyFacades.Reset();
 }
 
-TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) const
+TArray<FName> UChaosClothAssetInteractor::GetAllPropertyNames(int32 LODIndex) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 
-	TSet<FString> Keys;
+	TSet<FName> Keys;
 	if (LODIndex == INDEX_NONE)
 	{
 		for (int32 Index = 0; Index < CollectionPropertyFacades.Num(); ++Index)
@@ -206,14 +206,14 @@ TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) con
 					Keys.Reserve(PropertyFacade->Num() + Aliases.Num());
 					for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
 					{
-						Keys.Add(PropertyFacade->GetKey(KeyIndex));
+						Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
 					}
 				}
 				else
 				{
 					for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
 					{
-						Keys.Add(PropertyFacade->GetKey(KeyIndex));
+						Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
 					}
 				}
 			}
@@ -228,15 +228,15 @@ TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) con
 				Keys.Reserve(PropertyFacade->Num());
 				for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
 				{
-					Keys.Add(PropertyFacade->GetKey(KeyIndex));
+					Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
 				}
 			}
 		}
 	}
 
-	for (TMap<FString, TArray<FString>>::TConstIterator AliasIter = Aliases.CreateConstIterator(); AliasIter; ++AliasIter)
+	for (TMap<FName, TArray<FName>>::TConstIterator AliasIter = Aliases.CreateConstIterator(); AliasIter; ++AliasIter)
 	{
-		for (const FString& OtherName : AliasIter.Value())
+		for (const FName& OtherName : AliasIter.Value())
 		{
 			if (Keys.Contains(OtherName))
 			{
@@ -247,7 +247,20 @@ TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) con
 	return Keys.Array();
 }
 
-float UChaosClothAssetInteractor::GetFloatValue(const FString& PropertyName, int32 LODIndex, float DefaultValue) const
+TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	const TArray<FName> PropertyNames = GetAllPropertyNames(LODIndex);
+	TArray<FString> Result;
+	Result.Reserve(PropertyNames.Num());
+	for (const FName& Name : PropertyNames)
+	{
+		Result.Emplace(Name.ToString());
+	}
+	return Result;
+}
+
+float UChaosClothAssetInteractor::GetFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -264,7 +277,7 @@ float UChaosClothAssetInteractor::GetFloatValue(const FString& PropertyName, int
 	return DefaultValue;
 }
 
-float UChaosClothAssetInteractor::GetLowFloatValue(const FString& PropertyName, int32 LODIndex, float DefaultValue) const
+float UChaosClothAssetInteractor::GetLowFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -281,7 +294,7 @@ float UChaosClothAssetInteractor::GetLowFloatValue(const FString& PropertyName, 
 	return DefaultValue;
 }
 
-float UChaosClothAssetInteractor::GetHighFloatValue(const FString& PropertyName, int32 LODIndex, float DefaultValue) const
+float UChaosClothAssetInteractor::GetHighFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -298,7 +311,7 @@ float UChaosClothAssetInteractor::GetHighFloatValue(const FString& PropertyName,
 	return DefaultValue;
 }
 
-FVector2D UChaosClothAssetInteractor::GetWeightedFloatValue(const FString& PropertyName, int32 LODIndex, FVector2D DefaultValue) const
+FVector2D UChaosClothAssetInteractor::GetWeightedFloatPropertyValue(const FName& PropertyName, int32 LODIndex, FVector2D DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -315,7 +328,7 @@ FVector2D UChaosClothAssetInteractor::GetWeightedFloatValue(const FString& Prope
 	return DefaultValue;
 }
 
-int32 UChaosClothAssetInteractor::GetIntValue(const FString& PropertyName, int32 LODIndex, int32 DefaultValue) const
+int32 UChaosClothAssetInteractor::GetIntPropertyValue(const FName& PropertyName, int32 LODIndex, int32 DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -332,7 +345,7 @@ int32 UChaosClothAssetInteractor::GetIntValue(const FString& PropertyName, int32
 	return DefaultValue;
 }
 
-FVector UChaosClothAssetInteractor::GetVectorValue(const FString& PropertyName, int32 LODIndex, FVector DefaultValue) const
+FVector UChaosClothAssetInteractor::GetVectorPropertyValue(const FName& PropertyName, int32 LODIndex, FVector DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -349,7 +362,7 @@ FVector UChaosClothAssetInteractor::GetVectorValue(const FString& PropertyName, 
 	return DefaultValue;
 }
 
-FString UChaosClothAssetInteractor::GetStringValue(const FString& PropertyName, int32 LODIndex, const FString& DefaultValue) const
+FString UChaosClothAssetInteractor::GetStringPropertyValue(const FName& PropertyName, int32 LODIndex, const FString& DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (CollectionPropertyFacades.IsValidIndex(LODIndex))
@@ -366,7 +379,7 @@ FString UChaosClothAssetInteractor::GetStringValue(const FString& PropertyName, 
 	return DefaultValue;
 }
 
-void UChaosClothAssetInteractor::SetFloatValue(const FString& PropertyName, int32 LODIndex, float Value)
+void UChaosClothAssetInteractor::SetFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -376,7 +389,7 @@ void UChaosClothAssetInteractor::SetFloatValue(const FString& PropertyName, int3
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, Value](const FString& Name)
+					[&PropertyFacade, Value](const FName& Name)
 					{
 						PropertyFacade->SetValue(Name, Value);
 					});
@@ -388,7 +401,7 @@ void UChaosClothAssetInteractor::SetFloatValue(const FString& PropertyName, int3
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, Value](const FString& Name)
+				[&PropertyFacade, Value](const FName& Name)
 				{
 					PropertyFacade->SetValue(Name, Value);
 				});
@@ -396,7 +409,7 @@ void UChaosClothAssetInteractor::SetFloatValue(const FString& PropertyName, int3
 	}
 }
 
-void UChaosClothAssetInteractor::SetLowFloatValue(const FString& PropertyName, int32 LODIndex, float Value)
+void UChaosClothAssetInteractor::SetLowFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -406,7 +419,7 @@ void UChaosClothAssetInteractor::SetLowFloatValue(const FString& PropertyName, i
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, Value](const FString& Name)
+					[&PropertyFacade, Value](const FName& Name)
 					{
 						PropertyFacade->SetLowValue(Name, Value);
 					});
@@ -418,7 +431,7 @@ void UChaosClothAssetInteractor::SetLowFloatValue(const FString& PropertyName, i
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, Value](const FString& Name)
+				[&PropertyFacade, Value](const FName& Name)
 				{
 					PropertyFacade->SetLowValue(Name, Value);
 				});
@@ -426,7 +439,7 @@ void UChaosClothAssetInteractor::SetLowFloatValue(const FString& PropertyName, i
 	}
 }
 
-void UChaosClothAssetInteractor::SetHighFloatValue(const FString& PropertyName, int32 LODIndex, float Value)
+void UChaosClothAssetInteractor::SetHighFloatPropertyValue(const FName& PropertyName, int32 LODIndex, float Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -436,7 +449,7 @@ void UChaosClothAssetInteractor::SetHighFloatValue(const FString& PropertyName, 
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, Value](const FString& Name)
+					[&PropertyFacade, Value](const FName& Name)
 					{
 						PropertyFacade->SetHighValue(Name, Value);
 					});
@@ -448,7 +461,7 @@ void UChaosClothAssetInteractor::SetHighFloatValue(const FString& PropertyName, 
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, Value](const FString& Name)
+				[&PropertyFacade, Value](const FName& Name)
 				{
 					PropertyFacade->SetHighValue(Name, Value);
 				});
@@ -456,7 +469,7 @@ void UChaosClothAssetInteractor::SetHighFloatValue(const FString& PropertyName, 
 	}
 }
 
-void UChaosClothAssetInteractor::SetWeightedFloatValue(const FString& PropertyName, int32 LODIndex, FVector2D Value)
+void UChaosClothAssetInteractor::SetWeightedFloatPropertyValue(const FName& PropertyName, int32 LODIndex, FVector2D Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -466,7 +479,7 @@ void UChaosClothAssetInteractor::SetWeightedFloatValue(const FString& PropertyNa
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, &Value](const FString& Name)
+					[&PropertyFacade, &Value](const FName& Name)
 					{
 						PropertyFacade->SetWeightedFloatValue(Name, FVector2f(Value));
 					});
@@ -478,7 +491,7 @@ void UChaosClothAssetInteractor::SetWeightedFloatValue(const FString& PropertyNa
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, &Value](const FString& Name)
+				[&PropertyFacade, &Value](const FName& Name)
 				{
 					PropertyFacade->SetWeightedFloatValue(Name, FVector2f(Value));
 				});
@@ -486,7 +499,7 @@ void UChaosClothAssetInteractor::SetWeightedFloatValue(const FString& PropertyNa
 	}
 }
 
-void UChaosClothAssetInteractor::SetIntValue(const FString& PropertyName, int32 LODIndex, int32 Value)
+void UChaosClothAssetInteractor::SetIntPropertyValue(const FName& PropertyName, int32 LODIndex, int32 Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -496,7 +509,7 @@ void UChaosClothAssetInteractor::SetIntValue(const FString& PropertyName, int32 
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, Value](const FString& Name)
+					[&PropertyFacade, Value](const FName& Name)
 					{
 						PropertyFacade->SetValue(Name, Value);
 					});
@@ -508,7 +521,7 @@ void UChaosClothAssetInteractor::SetIntValue(const FString& PropertyName, int32 
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, Value](const FString& Name)
+				[&PropertyFacade, Value](const FName& Name)
 				{
 					PropertyFacade->SetValue(Name, Value);
 				});
@@ -516,7 +529,7 @@ void UChaosClothAssetInteractor::SetIntValue(const FString& PropertyName, int32 
 	}
 }
 
-void UChaosClothAssetInteractor::SetVectorValue(const FString& PropertyName, int32 LODIndex, FVector Value)
+void UChaosClothAssetInteractor::SetVectorPropertyValue(const FName& PropertyName, int32 LODIndex, FVector Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -526,7 +539,7 @@ void UChaosClothAssetInteractor::SetVectorValue(const FString& PropertyName, int
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, &Value](const FString& Name)
+					[&PropertyFacade, &Value](const FName& Name)
 					{
 						PropertyFacade->SetValue(Name, FVector3f(Value));
 					});
@@ -538,7 +551,7 @@ void UChaosClothAssetInteractor::SetVectorValue(const FString& PropertyName, int
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, &Value](const FString& Name)
+				[&PropertyFacade, &Value](const FName& Name)
 				{
 					PropertyFacade->SetValue(Name, FVector3f(Value));
 				});
@@ -546,7 +559,7 @@ void UChaosClothAssetInteractor::SetVectorValue(const FString& PropertyName, int
 	}
 }
 
-void UChaosClothAssetInteractor::SetStringValue(const FString& PropertyName, int32 LODIndex, const FString& Value)
+void UChaosClothAssetInteractor::SetStringPropertyValue(const FName& PropertyName, int32 LODIndex, const FString& Value)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 	if (LODIndex == INDEX_NONE)
@@ -556,7 +569,7 @@ void UChaosClothAssetInteractor::SetStringValue(const FString& PropertyName, int
 			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[Index].Pin())
 			{
 				SetValueWithAlias(PropertyFacade, PropertyName,
-					[&PropertyFacade, &Value](const FString& Name)
+					[&PropertyFacade, &Value](const FName& Name)
 					{
 						PropertyFacade->SetStringValue(Name, Value);
 					});
@@ -568,7 +581,7 @@ void UChaosClothAssetInteractor::SetStringValue(const FString& PropertyName, int
 		if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = CollectionPropertyFacades[LODIndex].Pin())
 		{
 			SetValueWithAlias(PropertyFacade, PropertyName,
-				[&PropertyFacade, &Value](const FString& Name)
+				[&PropertyFacade, &Value](const FName& Name)
 				{
 					PropertyFacade->SetStringValue(Name, Value);
 				});

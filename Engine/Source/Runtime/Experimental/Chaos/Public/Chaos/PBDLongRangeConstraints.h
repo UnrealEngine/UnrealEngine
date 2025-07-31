@@ -99,6 +99,9 @@ public:
 	template<typename SolverParticlesOrRange>
 	CHAOS_API void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(TetherStiffness, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(TetherScale, float);
+
 private:
 	using Base::MinTetherScale;
 	using Base::MaxTetherScale;
@@ -108,8 +111,8 @@ private:
 	using Base::ParticleOffset;
 	using Base::ParticleCount;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(TetherStiffness, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(TetherScale, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(TetherStiffness, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(TetherScale, float);
 };
 
 }  // End namespace Chaos::Softs

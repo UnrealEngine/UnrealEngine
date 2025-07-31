@@ -469,17 +469,17 @@ void FClothingSimulation::UpdateSimulationFromSharedSimConfig()
 
 void FClothingSimulation::SetNumIterations(int32 InNumIterations)
 {
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(TEXT("NumIterations"), InNumIterations);
+	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::NumIterationsName, InNumIterations);
 }
 
 void FClothingSimulation::SetMaxNumIterations(int32 MaxNumIterations)
 {
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(TEXT("MaxNumIterations"), MaxNumIterations);
+	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::MaxNumIterationsName, MaxNumIterations);
 }
 
 void FClothingSimulation::SetNumSubsteps(int32 InNumSubsteps)
 {
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(TEXT("NumSubsteps"), InNumSubsteps);
+	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::NumSubstepsName, InNumSubsteps);
 }
 
 bool FClothingSimulation::ShouldSimulate() const

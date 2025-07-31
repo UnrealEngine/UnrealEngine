@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothConstraints.h"
+#include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
 #include "ChaosCloth/ChaosClothComplexColliders.h"
@@ -870,9 +871,7 @@ void FClothConstraints::CreateSelfCollisionConstraints(const Softs::FCollectionP
 	const TMap<FString, const TSet<int32>*>& FaceSets,
 	const TMap<FString, TConstArrayView<int32>>& FaceIntMaps, const FTriangleMesh& TriangleMesh)
 {
-	const bool bUseSelfCollisions = ConfigProperties.GetValue<bool>(TEXT("UseSelfCollisions"));
-
-	if (bUseSelfCollisions)
+	if (Softs::FPBDCollisionSpringConstraints::IsEnabled(ConfigProperties))
 	{
 		SelfCollisionInit = MakeShared<Softs::FPBDTriangleMeshCollisions>(
 			ParticleOffset,
@@ -1355,10 +1354,10 @@ void FClothConstraints::CreateMaxDistanceConstraints(
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 	Softs::FSolverReal MeshScale)
 {
-	if (ConfigProperties.GetValue("UseLegacyConfig", false))
+	if (ConfigProperties.GetValue(FClothingSimulationConfig::UseLegacyConfigName, false))
 	{
 		FString MaxDistanceString = TEXT("MaxDistance");
-		MaxDistanceString = ConfigProperties.GetStringValue(MaxDistanceString, MaxDistanceString);  // Uses the same string for both the default weight map name and the property name
+		MaxDistanceString = Softs::FPBDSphericalConstraint::GetMaxDistanceString(ConfigProperties, MaxDistanceString);  // Uses the same string for both the default weight map name and the property name
 		const TConstArrayView<FRealSingle> MaxDistances = WeightMaps.FindRef(MaxDistanceString);
 		if (MaxDistances.Num() != NumParticles)
 		{
@@ -1385,12 +1384,12 @@ void FClothConstraints::CreateBackstopConstraints(
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 	Softs::FSolverReal MeshScale)
 {
-	if (ConfigProperties.GetValue("UseLegacyConfig", false))
+	if (ConfigProperties.GetValue(FClothingSimulationConfig::UseLegacyConfigName, false))
 	{
 		FString BackstopRadiusString = TEXT("BackstopRadius");
 		FString BackstopDistanceString = TEXT("BackstopDistance");
-		BackstopRadiusString = ConfigProperties.GetStringValue(BackstopRadiusString, BackstopRadiusString);        // Uses the same string for both the default weight map name and the property name
-		BackstopDistanceString = ConfigProperties.GetStringValue(BackstopDistanceString, BackstopDistanceString);  //
+		BackstopRadiusString = Softs::FPBDSphericalBackstopConstraint::GetBackstopRadiusString(ConfigProperties, BackstopRadiusString);        // Uses the same string for both the default weight map name and the property name
+		BackstopDistanceString = Softs::FPBDSphericalBackstopConstraint::GetBackstopDistanceString(ConfigProperties, BackstopDistanceString);  //
 		const TConstArrayView<FRealSingle> BackstopRadiuses = WeightMaps.FindRef(BackstopRadiusString);
 		const TConstArrayView<FRealSingle> BackstopDistances = WeightMaps.FindRef(BackstopDistanceString);
 

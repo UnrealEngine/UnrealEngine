@@ -801,23 +801,23 @@ void FDataflowSetSkinningSelectionNode::Evaluate(UE::Dataflow::FContext& Context
 
 		if(CorrectionType == ESkinWeightsCorrectionType::Prune)
 		{
-			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+			PropertyFacade.AddStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString()), SelectionMapKeyValue.Attribute);
 		}
 		else if(CorrectionType == ESkinWeightsCorrectionType::Relax)
 		{
-			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+			PropertyFacade.AddStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString()), SelectionMapKeyValue.Attribute);
 		}
 		else if(CorrectionType == ESkinWeightsCorrectionType::Hammer)
 		{
-			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+			PropertyFacade.AddStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString()), SelectionMapKeyValue.Attribute);
 		}
 		else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
 		{
-			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+			PropertyFacade.AddStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString()), SelectionMapKeyValue.Attribute);
 		}
 		else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
 		{
-			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+			PropertyFacade.AddStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString()), SelectionMapKeyValue.Attribute);
 		}
 
 		SetValue(Context, MoveTemp(*OutCollection), &Collection);
@@ -872,23 +872,23 @@ void FDataflowGetSkinningSelectionNode::Evaluate(UE::Dataflow::FContext& Context
 
 			if(CorrectionType == ESkinWeightsCorrectionType::Prune)
 			{
-				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString());
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString()));
 			}
 			else if(CorrectionType == ESkinWeightsCorrectionType::Relax)
 			{
-				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString());
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString()));
 			}
 			else if(CorrectionType == ESkinWeightsCorrectionType::Hammer)
 			{
-				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString());
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString()));
 			}
 			else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
 			{
-				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString());
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString()));
 			}
 			else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
 			{
-				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString());
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(FName(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString()));
 			}
 			SetValue(Context, MoveTemp(SelectionMapKeyValue), &SelectionMapKey);
 		}

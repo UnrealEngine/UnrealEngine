@@ -188,6 +188,9 @@ namespace Chaos::Softs
 			}
 		}
 
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AnimDriveStiffness, float);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AnimDriveDamping, float);
+
 	private:
 
 
@@ -220,8 +223,8 @@ namespace Chaos::Softs
 		FPBDStiffness Stiffness;
 		FPBDStiffness Damping;
 
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AnimDriveStiffness, float);
-		UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AnimDriveDamping, float);
+		UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(AnimDriveStiffness, float);
+		UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(AnimDriveDamping, float);
 	};
 
 }  // End namespace Chaos::Softs

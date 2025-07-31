@@ -10,6 +10,7 @@
 #include "Chaos/SoftsEvolution.h"
 #include "Chaos/PBDEvolution.h"
 #include "Chaos/PBDFlatWeightMap.h"
+#include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/MLLevelset.h" 
 #include "Chaos/SkinnedTriangleMesh.h"
@@ -1471,22 +1472,21 @@ void FClothingSimulationSolver::SetWindVelocity(const TVec3<FRealSingle>& InWind
 
 int32 FClothingSimulationSolver::GetNumIterations() const
 {
-	return Config ?
-		Config->GetProperties(SolverLOD).GetValue<int32>(TEXT("NumIterations"), ClothingSimulationSolverDefault::NumIterations) :
+	return Config ? GetNumIterations(Config->GetProperties(SolverLOD), ClothingSimulationSolverDefault::NumIterations) :
 		ClothingSimulationSolverDefault::NumIterations;
 }
 
 int32 FClothingSimulationSolver::GetMaxNumIterations() const
 {
 	return Config ?
-		Config->GetProperties(SolverLOD).GetValue<int32>(TEXT("MaxNumIterations"), ClothingSimulationSolverDefault::MaxNumIterations) :
+		GetMaxNumIterations(Config->GetProperties(SolverLOD), ClothingSimulationSolverDefault::MaxNumIterations) :
 		ClothingSimulationSolverDefault::MaxNumIterations;
 }
 
 int32 FClothingSimulationSolver::GetNumSubsteps() const
 {
 	return Config ?
-		Config->GetProperties(SolverLOD).GetValue<int32>(TEXT("NumSubsteps"), ClothingSimulationSolverDefault::NumSubsteps) :
+		GetNumSubsteps(Config->GetProperties(SolverLOD), ClothingSimulationSolverDefault::NumSubsteps) :
 		ClothingSimulationSolverDefault::NumSubsteps;
 }
 
@@ -2150,18 +2150,17 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 			check(Config);
 			const Softs::FCollectionPropertyFacade& Properties = Config->GetProperties(SolverLOD);
 
-			const int32 ConfigNumSubsteps = FMath::Max(
-				Properties.GetValue<int32>(TEXT("NumSubsteps"), ClothingSimulationSolverDefault::NumSubsteps),
+			const int32 ConfigNumSubsteps = FMath::Max(GetNumSubsteps(Properties, ClothingSimulationSolverDefault::NumSubsteps),
 				ClothingSimulationSolverDefault::MinNumSubsteps);
 
-			const Softs::FSolverReal ConfigDynamicSubstepDeltaTime = Properties.GetValue<float>(TEXT("DynamicSubstepDeltaTime"), ClothingSimulationSolverDefault::DynamicSubstepDeltaTime); //  This is in ms
+			const Softs::FSolverReal ConfigDynamicSubstepDeltaTime = GetDynamicSubstepDeltaTime(Properties, ClothingSimulationSolverDefault::DynamicSubstepDeltaTime); //  This is in ms
 
 			// Calculate NumSubsteps for dynamic substepping.
 			NumUsedSubsteps = ConfigDynamicSubstepDeltaTime > (Softs::FSolverReal)0.f ? FMath::Clamp(FMath::RoundToInt32(DeltaTime * 1000.f / ConfigDynamicSubstepDeltaTime), 1, ConfigNumSubsteps) : ConfigNumSubsteps;
 
-			const bool bConfigEnableNumSelfCollisionSubsteps = Properties.GetValue<bool>(TEXT("EnableNumSelfCollisionSubsteps"), ClothingSimulationSolverDefault::bEnableNumSelfCollisionSubsteps);
+			const bool bConfigEnableNumSelfCollisionSubsteps = GetEnableNumSelfCollisionSubsteps(Properties, ClothingSimulationSolverDefault::bEnableNumSelfCollisionSubsteps);
 
-			const int32 ConfigNumSelfCollisionSubsteps = bConfigEnableNumSelfCollisionSubsteps ? FMath::Clamp(Properties.GetValue<int32>(TEXT("NumSelfCollisionSubsteps"), ClothingSimulationSolverDefault::NumSelfCollisionSubsteps), ClothingSimulationSolverDefault::MinNumSubsteps, NumUsedSubsteps) : NumUsedSubsteps;
+			const int32 ConfigNumSelfCollisionSubsteps = bConfigEnableNumSelfCollisionSubsteps ? FMath::Clamp(GetNumSelfCollisionSubsteps(Properties, ClothingSimulationSolverDefault::NumSelfCollisionSubsteps), ClothingSimulationSolverDefault::MinNumSubsteps, NumUsedSubsteps) : NumUsedSubsteps;
 
 			const int32 NumSubstepsPerSelfCollisionSubstep = (NumUsedSubsteps - 1) / ConfigNumSelfCollisionSubsteps + 1;
 
@@ -2173,11 +2172,11 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 			else
 			{
 				const int32 ConfigMaxNumIterations = FMath::Max(
-					Properties.GetValue<int32>(TEXT("MaxNumIterations"), ClothingSimulationSolverDefault::MaxNumIterations),
+					GetMaxNumIterations(Properties, ClothingSimulationSolverDefault::MaxNumIterations),
 					ClothingSimulationSolverDefault::MinNumIterations);
 
 				const int32 ConfigNumIterations = FMath::Clamp(
-					Properties.GetValue<int32>(TEXT("NumIterations"), ClothingSimulationSolverDefault::NumIterations),
+					GetNumIterations(Properties, ClothingSimulationSolverDefault::NumIterations),
 					ClothingSimulationSolverDefault::MinNumIterations,
 					ConfigMaxNumIterations);
 

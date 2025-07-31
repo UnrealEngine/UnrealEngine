@@ -48,7 +48,7 @@ void FChaosClothAssetCollectionQueryNode::Evaluate(UE::Dataflow::FContext& Conte
 		bool bBooleanPropertyResult = bBooleanPropertyValue;
 		if (PropertyFacade.IsValid())
 		{
-			bBooleanPropertyResult = PropertyFacade.GetValue(BooleanPropertyName, bBooleanPropertyValue);
+			bBooleanPropertyResult = PropertyFacade.GetValue(FName(BooleanPropertyName), bBooleanPropertyValue);
 		}
 		SetValue(Context, bBooleanPropertyResult, &bBooleanPropertyValue);
 	}

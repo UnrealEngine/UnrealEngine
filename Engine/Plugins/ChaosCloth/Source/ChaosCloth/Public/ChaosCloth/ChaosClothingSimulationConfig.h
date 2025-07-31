@@ -95,6 +95,8 @@ namespace Chaos
 			}
 		}
 
+		inline static const FName UseLegacyConfigName = TEXT("UseLegacyConfig");
+
 	private:
 		bool bIsLegacySingleLOD = false;
 		TArray<TSharedPtr<FManagedArrayCollection>> PropertyCollections;

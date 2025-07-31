@@ -16,7 +16,7 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-	static void LogAndToastDifferentWeightMapNames(const FDataflowNode& DataflowNode, const FString& PropertyName, const FString& InWeightMapName, const FString& OutWeightMapName, const FString& WeightMapName)
+	static void LogAndToastDifferentWeightMapNames(const FDataflowNode& DataflowNode, const FName& PropertyName, const FString& InWeightMapName, const FString& OutWeightMapName, const FString& WeightMapName)
 	{
 		using namespace UE::Chaos::ClothAsset;
 
@@ -26,7 +26,7 @@ namespace UE::Chaos::ClothAsset::Private
 			LOCTEXT(
 				"DifferentWeightMapNamesDetails",
 				"Two identical Cloth Collection properties '{0}' are being merged but have different weight map names '{1}' and '{2}'. The weight map named '{3}' will be used in the resulting merge."),
-			FText::FromString(PropertyName),
+			FText::FromName(PropertyName),
 			FText::FromString(OutWeightMapName),
 			FText::FromString(InWeightMapName),
 			FText::FromString(WeightMapName));
@@ -78,7 +78,7 @@ namespace UE::Chaos::ClothAsset::Private
 		bool bAppendedCloth,
 		const FCollectionClothConstFacade& InClothFacade, FCollectionClothFacade& OutClothFacade,
 		const FVector2f& InPropertyBounds, const FVector2f& OutPropertyBounds,
-		const FVector2f& PropertyBounds, const FString& PropertyName,
+		const FVector2f& PropertyBounds, const FName& PropertyName,
 		const FString& InWeightMapName, const FString& OutWeightMapName, TMap<FString,FMergedProperty>& MergedPropertyMaps)
 	{
 		const FMergedProperty MergedProperty = {OutWeightMapName + FString(TEXT("_")) + InWeightMapName,
@@ -92,15 +92,15 @@ namespace UE::Chaos::ClothAsset::Private
 				return MergedPropertyMap.Key;
 			}
 		}
-		FString WeightMapName = PropertyName;
+		FString WeightMapName = PropertyName.ToString();
 		int32 WeightMapCount = 0;
 		
 		// the weight map could already been stored on the out collection and linked to different bounds
 		// coming from the out collection itself or from previous merge with in collection
 		// Since we don't want to break them we need to create a new one on the first available slot
-		while(OutClothFacade.GetWeightMap(FName(WeightMapName)).Num() > 0)
+		while(OutClothFacade.GetWeightMap(PropertyName).Num() > 0)
 		{
-			WeightMapName = PropertyName;
+			WeightMapName = PropertyName.ToString();
 			WeightMapName.AppendInt(++WeightMapCount);
 		}
 		
@@ -197,7 +197,7 @@ namespace UE::Chaos::ClothAsset::Private
 		::Chaos::Softs::FEmbeddedSpringFacade& OutSpringFacade,
 		const FConstraintMergeData& ConstraintMergeData,
 		const FVector2f& InPropertyBounds, const FVector2f& OutPropertyBounds,
-		const FVector2f& PropertyBounds, const FString& PropertyName)
+		const FVector2f& PropertyBounds, const FName& PropertyName)
 	{
 		if (PropertyBounds[0] == PropertyBounds[1])
 		{
@@ -205,30 +205,29 @@ namespace UE::Chaos::ClothAsset::Private
 			return;
 		}
 		using namespace ::Chaos::Softs;
-		const FName PropertyNameName(*PropertyName);
 
 
 		TArrayView<float> WeightMap;
 		TConstArrayView<float> InWeightMap;
-		if (VertexSpringConstraintPropertyNames.Contains(PropertyNameName))
+		if (VertexSpringConstraintPropertyNames.Contains(PropertyName))
 		{
 			FEmbeddedSpringConstraintFacade OutConstraintFacade = OutSpringFacade.GetSpringConstraint(ConstraintMergeData.VertexSpringConstraintIndex);
 			check(ConstraintMergeData.OtherVertexSpringConstraintIndex != INDEX_NONE);
 			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherVertexSpringConstraintIndex);
 
-			if (PropertyNameName == FName(TEXT("VertexSpringExtensionStiffness")))
+			if (PropertyName == FName(TEXT("VertexSpringExtensionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetExtensionStiffness();
 				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
 			}
-			else if (PropertyNameName == FName(TEXT("VertexSpringCompressionStiffness")))
+			else if (PropertyName == FName(TEXT("VertexSpringCompressionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetCompressionStiffness();
 				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
 			}
 			else
 			{
-				check(PropertyNameName == FName(TEXT("VertexSpringDamping")));
+				check(PropertyName == FName(TEXT("VertexSpringDamping")));
 				WeightMap = OutConstraintFacade.GetDamping();
 				InWeightMap = InConstraintFacade.GetDampingConst();
 			}
@@ -238,25 +237,25 @@ namespace UE::Chaos::ClothAsset::Private
 			FillWeightMap(WeightMap.Left(OutNumSprings), WeightMap.Left(OutNumSprings), PropertyBounds, OutPropertyBounds);
 			FillWeightMap(WeightMap.Right(InNumSprings), InWeightMap, PropertyBounds, InPropertyBounds);
 		}
-		else if (VertexFaceSpringConstraintPropertyNames.Contains(PropertyNameName))
+		else if (VertexFaceSpringConstraintPropertyNames.Contains(PropertyName))
 		{
 			FEmbeddedSpringConstraintFacade OutConstraintFacade = OutSpringFacade.GetSpringConstraint(ConstraintMergeData.VertexFaceSpringConstraintIndex);
 			check(ConstraintMergeData.OtherVertexFaceSpringConstraintIndex != INDEX_NONE);
 			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherVertexFaceSpringConstraintIndex);
 
-			if (PropertyNameName == FName(TEXT("VertexFaceSpringExtensionStiffness")))
+			if (PropertyName == FName(TEXT("VertexFaceSpringExtensionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetExtensionStiffness();
 				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
 			}
-			else if (PropertyNameName == FName(TEXT("VertexFaceSpringCompressionStiffness")))
+			else if (PropertyName == FName(TEXT("VertexFaceSpringCompressionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetCompressionStiffness();
 				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
 			}
 			else
 			{
-				check(PropertyNameName == FName(TEXT("VertexFaceSpringDamping")));
+				check(PropertyName == FName(TEXT("VertexFaceSpringDamping")));
 				WeightMap = OutConstraintFacade.GetDamping();
 				InWeightMap = InConstraintFacade.GetDampingConst();
 			}
@@ -272,19 +271,19 @@ namespace UE::Chaos::ClothAsset::Private
 			check(ConstraintMergeData.OtherFaceSpringConstraintIndex != INDEX_NONE);
 			FEmbeddedSpringConstraintFacade InConstraintFacade = InSpringFacade.GetSpringConstraintConst(ConstraintMergeData.OtherFaceSpringConstraintIndex);
 
-			if (PropertyNameName == FName(TEXT("FaceSpringExtensionStiffness")))
+			if (PropertyName == FName(TEXT("FaceSpringExtensionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetExtensionStiffness();
 				InWeightMap = InConstraintFacade.GetExtensionStiffnessConst();
 			}
-			else if (PropertyNameName == FName(TEXT("FaceSpringCompressionStiffness")))
+			else if (PropertyName == FName(TEXT("FaceSpringCompressionStiffness")))
 			{
 				WeightMap = OutConstraintFacade.GetCompressionStiffness();
 				InWeightMap = InConstraintFacade.GetCompressionStiffnessConst();
 			}
 			else
 			{
-				check(PropertyNameName == FName(TEXT("FaceSpringDamping")));
+				check(PropertyName == FName(TEXT("FaceSpringDamping")));
 				WeightMap = OutConstraintFacade.GetDamping();
 				InWeightMap = InConstraintFacade.GetDampingConst();
 			}
@@ -302,7 +301,7 @@ namespace UE::Chaos::ClothAsset::Private
 			  const int32 InKeyIndex,
 			  const int32 OutKeyIndex,
 			  const ::Chaos::Softs::ECollectionPropertyFlags InPropertyFlags,
-			  const FString& PropertyName)
+			  const FName& PropertyName)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// TODO: GetFlags needs to return an ECollectionPropertyFlags, not an uint8, but the uint8 getter needs to be deprecated first
@@ -327,15 +326,18 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 			if(!ensure(OutPropertyFacade.IsIntrinsic(OutKeyIndex) == InPropertyFacade.IsIntrinsic(InKeyIndex)))
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in intrinsic flag onto %s property"), *PropertyName);
+				const FString PropertyNameString = PropertyName.ToString();
+				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in intrinsic flag onto %s property"), *PropertyNameString);
 			}
 			if(!ensure(OutPropertyFacade.IsLegacy(OutKeyIndex) == InPropertyFacade.IsLegacy(InKeyIndex)))
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in legacy flag onto %s property"), *PropertyName);
+				const FString PropertyNameString = PropertyName.ToString();
+				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in legacy flag onto %s property"), *PropertyNameString);
 			}
 			if(!ensure(OutPropertyFacade.IsInterpolable(OutKeyIndex) == InPropertyFacade.IsInterpolable(InKeyIndex)))
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in interpolable flag onto %s property"), *PropertyName);
+				const FString PropertyNameString = PropertyName.ToString();
+				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in interpolable flag onto %s property"), *PropertyNameString);
 			}
 		}
 		return PropertyFlags;
@@ -362,8 +364,8 @@ namespace UE::Chaos::ClothAsset::Private
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Get the matching output key for the given input one 
-			const FString& InPropertyKey = InPropertyFacade.GetKey(InKeyIndex);
-			int32 OutKeyIndex = OutPropertyFacade.GetKeyIndex(InPropertyKey);
+			const FName& InPropertyKey = InPropertyFacade.GetKeyName(InKeyIndex);
+			int32 OutKeyIndex = OutPropertyFacade.GetKeyNameIndex(InPropertyKey);
 
 			// We first check if the output key exists into the output facade
 			bool bOverrideProperty = true;
@@ -382,7 +384,7 @@ namespace UE::Chaos::ClothAsset::Private
 					OutPropertyFacade.SetFlags(OutKeyIndex, PropertyFlags);
 					OutPropertyFacade.SetWeightedFloatValue(OutKeyIndex, PropertyBounds);
 
-					if (IsSpringConstraintProperty(FName(*InPropertyKey)))
+					if (IsSpringConstraintProperty(InPropertyKey))
 					{
 						UpdateSpringConstraintWeights(bAppendedCloth, InSpringFacade, OutSpringFacade, ConstraintMergeData, InPropertyBounds, OutPropertyBounds, PropertyBounds, InPropertyKey);
 					}

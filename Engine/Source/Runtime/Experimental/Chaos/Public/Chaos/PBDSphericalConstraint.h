@@ -108,6 +108,8 @@ public:
 	void SetScale(FSolverReal InScale) { Scale = InScale; }
 	FSolverReal GetScale() const { return Scale; }
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(MaxDistance, float);
+
 private:
 
 	template<bool bHasMaxDistance, typename SolverParticlesOrRange>
@@ -153,7 +155,7 @@ private:
 	FSolverReal MaxDistanceBase = (FSolverReal)0.;
 	FSolverReal MaxDistanceRange = (FSolverReal)1.;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(MaxDistance, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(MaxDistance, float);
 };
 
 class FPBDSphericalBackstopConstraint final
@@ -326,6 +328,10 @@ public:
 		return SphereOffsetDistances.Num() == ParticleCount ? BackstopDistanceBase + BackstopDistanceRange * SphereOffsetDistances[ConstraintIndex] : BackstopDistanceBase;
 	}
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopDistance, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
+
 private:
 
 	template<bool bHasBackstopDistance, bool bHasBackstopRadius, typename SolverParticlesOrRange>
@@ -424,9 +430,9 @@ private:
 	bool bEnabled = true;
 	bool bUseLegacyBackstop = false;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(BackstopDistance, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BackstopDistance, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
 };
 
 }  // End namespace Chaos::Softs

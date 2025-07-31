@@ -9,12 +9,19 @@ namespace Chaos::Softs
 	{
 		// Attribute groups, predefined data member of the collection
 		static const FName PropertyGroup("Property");
-		static const FName KeyName("Key");  // Property key, name to look for
+		static const FName KeyNameName("KeyName");  // Property key, name to look for
 		static const FName LowValueName("LowValue");  // Boolean, 24 bit integer (max 16777215), float, or vector value, or value of the lowest weight on the weight map if any
 		static const FName HighValueName("HighValue");  // Boolean, 24 bit integer (max 16777215), float, or vector value of the highest weight on the weight map if any
 		static const FName StringValueName("StringValue");  // String value, or weight map name, ...etc.
 		static const FName FlagsName("Flags");  // Whether this property is enabled, animatable, ...etc.
+
+		// Previous name for String-based Key
+		static const FName KeyName("Key");
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FCollectionPropertyConstFacade::~FCollectionPropertyConstFacade() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FCollectionPropertyConstFacade::FCollectionPropertyConstFacade(const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection)
 		: ManagedArrayCollection(InManagedArrayCollection)
@@ -31,7 +38,7 @@ namespace Chaos::Softs
 	bool FCollectionPropertyConstFacade::IsValid() const
 	{
 		return
-			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup) &&
+			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup) &&
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup) &&
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup) &&
 			ManagedArrayCollection->HasAttribute(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup) &&
@@ -40,7 +47,7 @@ namespace Chaos::Softs
 
 	void FCollectionPropertyConstFacade::UpdateArrays()
 	{
-		KeyArray = GetArray<FString>(PropertyFacadeNames::KeyName);
+		KeyNameArray = GetArray<FName>(PropertyFacadeNames::KeyNameName);
 		LowValueArray = GetArray<FVector3f>(PropertyFacadeNames::LowValueName);
 		HighValueArray = GetArray<FVector3f>(PropertyFacadeNames::HighValueName);
 		StringValueArray = GetArray<FString>(PropertyFacadeNames::StringValueName);
@@ -51,11 +58,11 @@ namespace Chaos::Softs
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionPropertyConstFacade_RebuildKeyIndices);
 		// Create a fast access search map (although it might only be faster for a large enough number of properties)
-		const int32 NumKeys = KeyArray.Num();
-		KeyIndices.Empty(NumKeys);
+		const int32 NumKeys = KeyNameArray.Num();
+		KeyNameIndices.Empty(NumKeys);
 		for (int32 Index = 0; Index < NumKeys; ++Index)
 		{
-			KeyIndices.Emplace(KeyArray[Index], Index);
+			KeyNameIndices.Emplace(KeyNameArray[Index], Index);
 		}
 	}
 
@@ -155,8 +162,8 @@ namespace Chaos::Softs
 			const int32 NumInKeys = InPropertyFacade.Num();
 			for (int32 InKeyIndex = 0; InKeyIndex < NumInKeys; ++InKeyIndex)
 			{
-				const FString& PropertyName = InPropertyFacade.GetKey(InKeyIndex);
-				const int32 PropertyIndex = GetKeyIndex(PropertyName);
+				const FName& PropertyName = InPropertyFacade.GetKeyName(InKeyIndex);
+				const int32 PropertyIndex = GetKeyNameIndex(PropertyName);
 				if (PropertyIndex == INDEX_NONE)
 				{
 					continue;
@@ -180,7 +187,7 @@ namespace Chaos::Softs
 	void FCollectionPropertyMutableFacade::DefineSchema()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionPropertyMutableFacade_DefineSchema);
-		GetManagedArrayCollection()->AddAttribute<FString>(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
+		GetManagedArrayCollection()->AddAttribute<FName>(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
 		GetManagedArrayCollection()->AddAttribute<FVector3f>(PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup);
 		GetManagedArrayCollection()->AddAttribute<FVector3f>(PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup);
 		GetManagedArrayCollection()->AddAttribute<FString>(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup);
@@ -190,7 +197,7 @@ namespace Chaos::Softs
 		RebuildKeyIndices();
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddProperty(const FString& Key, bool bEnabled, bool bAnimatable, bool bIntrinsic)
+	int32 FCollectionPropertyMutableFacade::AddProperty(const FName& Key, bool bEnabled, bool bAnimatable, bool bIntrinsic)
 	{
 		const ECollectionPropertyFlags Flags =
 			(bEnabled ? ECollectionPropertyFlags::Enabled : ECollectionPropertyFlags::None) |
@@ -199,7 +206,7 @@ namespace Chaos::Softs
 		return AddProperty(Key, Flags);
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddProperty(const FString& Key, ECollectionPropertyFlags Flags)
+	int32 FCollectionPropertyMutableFacade::AddProperty(const FName& Key, ECollectionPropertyFlags Flags)
 	{
 		const int32 Index = GetManagedArrayCollection()->AddElements(1, PropertyFacadeNames::PropertyGroup);
 
@@ -207,17 +214,17 @@ namespace Chaos::Softs
 		UpdateArrays();
 
 		// Setup the new element's default value and enable the property by default
-		GetKeyArray()[Index] = Key;
+		GetKeyNameArray()[Index] = Key;
 		GetLowValueArray()[Index] = GetHighValueArray()[Index] = FVector3f::ZeroVector;
 		GetFlagsArray()[Index] = Flags;
 
 		// Update search map
-		KeyIndices.Emplace(KeyArray[Index], Index);
+		KeyNameIndices.Emplace(KeyNameArray[Index], Index);
 
 		return Index;
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddProperties(const TArray<FString>& Keys, bool bEnabled, bool bAnimatable, bool bIntrinsic)
+	int32 FCollectionPropertyMutableFacade::AddProperties(const TArray<FName>& Keys, bool bEnabled, bool bAnimatable, bool bIntrinsic)
 	{
 		const ECollectionPropertyFlags Flags =
 			(bEnabled ? ECollectionPropertyFlags::Enabled : ECollectionPropertyFlags::None) |
@@ -227,7 +234,7 @@ namespace Chaos::Softs
 		return AddProperties(Keys, Flags);
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddProperties(const TArray<FString>& Keys, ECollectionPropertyFlags Flags)
+	int32 FCollectionPropertyMutableFacade::AddProperties(const TArray<FName>& Keys, ECollectionPropertyFlags Flags)
 	{
 		if (const int32 NumProperties = Keys.Num())
 		{
@@ -239,12 +246,12 @@ namespace Chaos::Softs
 			for (int32 Index = StartIndex; Index < NumProperties + StartIndex; ++Index)
 			{
 				// Setup the new elements' default value and enable the property by default
-				GetKeyArray()[Index] = Keys[Index - StartIndex];
+				GetKeyNameArray()[Index] = Keys[Index - StartIndex];
 				GetLowValueArray()[Index] = GetHighValueArray()[Index] = FVector3f::ZeroVector;
 				GetFlagsArray()[Index] = Flags;
 
 				// Update search map
-				KeyIndices.Emplace(KeyArray[Index], Index);
+				KeyNameIndices.Emplace(KeyNameArray[Index], Index);
 			}
 
 			return StartIndex;
@@ -261,7 +268,7 @@ namespace Chaos::Softs
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionPropertyMutableFacade_Copy);
 
-		if (InManagedArrayCollection.HasAttribute(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup) &&
+		if (InManagedArrayCollection.HasAttribute(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup) &&
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup) &&
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup) &&
 			InManagedArrayCollection.HasAttribute(PropertyFacadeNames::StringValueName, PropertyFacadeNames::PropertyGroup) &&
@@ -269,15 +276,15 @@ namespace Chaos::Softs
 		{
 			// Compare keys
 			bool bKeyIndicesMatch = false;
-			const TManagedArray<FString>* InKeyManagedArray = InManagedArrayCollection.FindAttributeTyped<FString>(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
-			const TManagedArray<FString>* OrigKeyManagedArray = GetManagedArrayCollection()->FindAttributeTyped<FString>(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
+			const TManagedArray<FName>* InKeyManagedArray = InManagedArrayCollection.FindAttributeTyped<FName>(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
+			const TManagedArray<FName>* OrigKeyManagedArray = GetManagedArrayCollection()->FindAttributeTyped<FName>(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
 			if (InKeyManagedArray && OrigKeyManagedArray && InKeyManagedArray->Num() == OrigKeyManagedArray->Num())
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FCollectionPropertyMutableFacade_Copy_CompareKeys);
 				bKeyIndicesMatch = true;
 				for (int32 Index = 0; Index < OrigKeyManagedArray->Num(); ++Index)
 				{
-					if (!(*InKeyManagedArray)[Index].Equals((*OrigKeyManagedArray)[Index], ESearchCase::CaseSensitive))
+					if ((*InKeyManagedArray)[Index] != (*OrigKeyManagedArray)[Index])
 					{
 						bKeyIndicesMatch = false;
 						break;
@@ -286,7 +293,7 @@ namespace Chaos::Softs
 			}
 			if (!bKeyIndicesMatch)
 			{
-				GetManagedArrayCollection()->CopyAttribute(InManagedArrayCollection, PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
+				GetManagedArrayCollection()->CopyAttribute(InManagedArrayCollection, PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
 			}
 			GetManagedArrayCollection()->CopyAttribute(InManagedArrayCollection, PropertyFacadeNames::LowValueName, PropertyFacadeNames::PropertyGroup);
 			GetManagedArrayCollection()->CopyAttribute(InManagedArrayCollection, PropertyFacadeNames::HighValueName, PropertyFacadeNames::PropertyGroup);
@@ -333,9 +340,9 @@ namespace Chaos::Softs
 				const int32 NumInKeys = InPropertyFacade.Num();
 				for (int32 InKeyIndex = 0; InKeyIndex < NumInKeys; ++InKeyIndex)
 				{
-					const FString& PropertyName = InPropertyFacade.GetKey(InKeyIndex);
+					const FName& PropertyName = InPropertyFacade.GetKeyName(InKeyIndex);
 					const ECollectionPropertyFlags PropertyFlags = InPropertyFacade.GetFlags(InKeyIndex);
-					int32 NewPropertyIndex = GetKeyIndex(PropertyName);
+					int32 NewPropertyIndex = GetKeyNameIndex(PropertyName);
 					if (NewPropertyIndex == INDEX_NONE)
 					{
 						if (bAppendNewProperties)
@@ -367,7 +374,7 @@ namespace Chaos::Softs
 				TArray<int32> KeyIndicesToRemove;
 				for (int32 ExistingKeyIndex = 0; ExistingKeyIndex < PrevNumKeys; ++ExistingKeyIndex)
 				{
-					if (InPropertyFacade.GetKeyIndex(GetKey(ExistingKeyIndex)) == INDEX_NONE)
+					if (InPropertyFacade.GetKeyNameIndex(GetKeyName(ExistingKeyIndex)) == INDEX_NONE)
 					{
 						if (bRemoveMissingProperties)
 						{
@@ -390,31 +397,55 @@ namespace Chaos::Softs
 		}
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddWeightedFloatValue(const FString& Key, const FVector2f& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic)
+	int32 FCollectionPropertyMutableFacade::AddWeightedFloatValue(const FName& Key, const FVector2f& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic)
 	{
 		const int32 KeyIndex = AddProperty(Key, bEnabled, bAnimatable, bIntrinsic);
 		SetWeightedFloatValue(KeyIndex, Value);
 		return KeyIndex;
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddWeightedFloatValue(const FString& Key, const FVector2f& Value, ECollectionPropertyFlags Flags)
+	int32 FCollectionPropertyMutableFacade::AddWeightedFloatValue(const FName& Key, const FVector2f& Value, ECollectionPropertyFlags Flags)
 	{
 		const int32 KeyIndex = AddProperty(Key, Flags);
 		SetWeightedFloatValue(KeyIndex, Value);
 		return KeyIndex;
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddStringValue(const FString& Key, const FString& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic)
+	int32 FCollectionPropertyMutableFacade::AddStringValue(const FName& Key, const FString& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic)
 	{
 		const int32 KeyIndex = AddProperty(Key, bEnabled, bAnimatable, bIntrinsic);
 		SetStringValue(Key, Value);
 		return KeyIndex;
 	}
 
-	int32 FCollectionPropertyMutableFacade::AddStringValue(const FString& Key, const FString& Value, ECollectionPropertyFlags Flags)
+	int32 FCollectionPropertyMutableFacade::AddStringValue(const FName& Key, const FString& Value, ECollectionPropertyFlags Flags)
 	{
 		const int32 KeyIndex = AddProperty(Key, Flags);
 		SetStringValue(Key, Value);
 		return KeyIndex;
+	}
+
+	void FCollectionPropertyMutableFacade::PostSerialize(const FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			if (const TManagedArray<FString>* const InKeyArray = ManagedArrayCollection->FindAttributeTyped<FString>(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup))
+			{
+				if (KeyNameArray.IsEmpty())
+				{
+					// This is an old property facade using string rather than name-based keys. Transfer strings over to names.
+					GetManagedArrayCollection()->AddAttribute<FName>(PropertyFacadeNames::KeyNameName, PropertyFacadeNames::PropertyGroup);
+					UpdateArrays();
+					check(InKeyArray->Num() == KeyNameArray.Num());
+					for (int32 Index = 0; Index < KeyNameArray.Num(); ++Index)
+					{
+						GetKeyNameArray()[Index] = FName((*InKeyArray)[Index]);
+					}
+					RebuildKeyIndices();
+				}
+
+				GetManagedArrayCollection()->RemoveAttribute(PropertyFacadeNames::KeyName, PropertyFacadeNames::PropertyGroup);
+			}
+		}
 	}
 }  // End namespace Chaos::Softs

@@ -1084,25 +1084,25 @@ namespace UE::Chaos::ClothAsset::Private
 		FCollectionPropertyConstFacade InProperties(InClothCollection);
 
 		// Reconstruct KinematicVertexSet
-		const FString MaxDistanceString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, MaxDistance);
+		const FName MaxDistanceName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, MaxDistance);
 		const FName KinematicVertices3DName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, KinematicVertices3D);
-		if (InProperties.GetKeyIndex(MaxDistanceString) != INDEX_NONE)
+		if (InProperties.GetKeyNameIndex(MaxDistanceName) != INDEX_NONE)
 		{
-			const FName MaxDistanceMapName(InProperties.GetStringValue(MaxDistanceString, MaxDistanceString));
+			const FName MaxDistanceMapName(InProperties.GetStringValue(MaxDistanceName, MaxDistanceName.ToString()));
 			OutSelectionFacade.FindOrAddSelectionSet(KinematicVertices3DName, ClothCollectionGroup::SimVertices3D) =
-				FClothGeometryTools::GenerateKinematicVertices3D(OutClothCollection, MaxDistanceMapName, InProperties.GetWeightedFloatValue(MaxDistanceString, FVector2f(0.f, 1.f)), NAME_None);
+				FClothGeometryTools::GenerateKinematicVertices3D(OutClothCollection, MaxDistanceMapName, InProperties.GetWeightedFloatValue(MaxDistanceName, FVector2f(0.f, 1.f)), NAME_None);
 		}
 
 		// Reconstruct collision spheres
-		const FString SelfCollisionSphereStiffnessString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereStiffness);
-		const FString SelfCollisionSphereRadiusString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadius);
-		const FString SelfCollisionSphereRadiusCullMultiplierString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadiusCullMultiplier);
-		const FString SelfCollisionSphereSetNameString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereSetName);
+		const FName SelfCollisionSphereStiffnessName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereStiffness);
+		const FName SelfCollisionSphereRadiusName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadius);
+		const FName SelfCollisionSphereRadiusCullMultiplierName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadiusCullMultiplier);
+		const FName SelfCollisionSphereSetNameName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereSetName);
 
-		if (InProperties.GetKeyIndex(SelfCollisionSphereStiffnessString) != INDEX_NONE)
+		if (InProperties.GetKeyNameIndex(SelfCollisionSphereStiffnessName) != INDEX_NONE)
 		{
-			const float SelfCollisionSphereRadius = InProperties.GetValue<float>(SelfCollisionSphereRadiusString);
-			const float SelfCollisionSphereRadiusCullMultiplier = InProperties.GetValue<float>(SelfCollisionSphereRadiusCullMultiplierString);
+			const float SelfCollisionSphereRadius = InProperties.GetValue<float>(SelfCollisionSphereRadiusName);
+			const float SelfCollisionSphereRadiusCullMultiplier = InProperties.GetValue<float>(SelfCollisionSphereRadiusCullMultiplierName);
 			const float CullDiameterSq = FMath::Square(SelfCollisionSphereRadius * SelfCollisionSphereRadiusCullMultiplier * 2.f);
 
 			if (OutClothFacade.IsValid() && CullDiameterSq > 0.f)
@@ -1111,7 +1111,7 @@ namespace UE::Chaos::ClothAsset::Private
 				TSet<int32> VertexSet;
 				FClothGeometryTools::SampleVertices(SimPositions, CullDiameterSq, VertexSet);
 
-				const FName SelectionSetName(*InProperties.GetStringValue(SelfCollisionSphereSetNameString, SelfCollisionSphereSetNameString));
+				const FName SelectionSetName(*InProperties.GetStringValue(SelfCollisionSphereSetNameName, SelfCollisionSphereSetNameName.ToString()));
 				OutSelectionFacade.FindOrAddSelectionSet(SelectionSetName, ClothCollectionGroup::SimVertices3D) = VertexSet;
 			}
 		}
@@ -1120,26 +1120,24 @@ namespace UE::Chaos::ClothAsset::Private
 
 		// v1 (weight map)
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const FString FixedEndWeightMapString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, FixedEndWeightMap);
-		if (InProperties.GetKeyIndex(FixedEndWeightMapString) != INDEX_NONE)
+		const FName FixedEndWeightMapName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, FixedEndWeightMap);
+		static const FName UseGeodesicTethersName(TEXT("UseGeodesicTethers"), EFindName::FNAME_Find);
+		check(UseGeodesicTethersName != NAME_None);
+		if (InProperties.GetKeyNameIndex(FixedEndWeightMapName) != INDEX_NONE)
 		{
-			FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, bUseGeodesicTethers);
-			UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
-			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
-			const FName FixedEndWeightMap(InProperties.GetStringValue(FixedEndWeightMapString));
+			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersName);
+			const FName FixedEndWeightMap(InProperties.GetStringValue(FixedEndWeightMapName));
 
 			UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethers(OutClothCollection, FixedEndWeightMap, bUseGeodesicTethers);
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-			// v2 (vertex set)
-			const FString FixedEndSetString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, FixedEndSet);
-		if (InProperties.GetKeyIndex(FixedEndSetString) != INDEX_NONE)
+		// v2 (vertex set)
+		const FName FixedEndSetName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, FixedEndSet);
+		if (InProperties.GetKeyNameIndex(FixedEndSetName) != INDEX_NONE)
 		{
 			// Regenerate using the Kinematic vertices.
-			FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, bUseGeodesicTethers);
-			UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
-			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
+			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersName);
 			UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromSelectionSet(OutClothCollection, KinematicVertices3DName, bUseGeodesicTethers);
 		}
 	}

@@ -83,7 +83,7 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 			for (int32 PropertyIndex = 0; PropertyIndex < Property0.Num(); ++PropertyIndex)
 			{
-				if (Property0.GetKey(PropertyIndex) != Property1.GetKey(PropertyIndex))
+				if (Property0.GetKeyName(PropertyIndex) != Property1.GetKeyName(PropertyIndex))
 				{
 					return false;
 				}

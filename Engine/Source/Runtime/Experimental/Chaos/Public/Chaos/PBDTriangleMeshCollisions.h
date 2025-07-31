@@ -190,7 +190,7 @@ public:
 
 	static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 	{
-		return PropertyCollection.IsEnabled(FName(TEXT("SelfCollisionStiffness")).ToString(), false);  // Don't use UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME here, SelfCollisionStiffness is only needed for activation
+		return GetUseSelfCollisions(PropertyCollection, false);
 	}
 
 	FPBDTriangleMeshCollisions(
@@ -403,6 +403,9 @@ public:
 	// for debug draw purposes.
 	const TArray<FContourMinimizationIntersection>& GetPostStepContourMinimizationIntersections() const { return PostStepContourMinimizationIntersections; }
 	const TArray<TArray<FBarycentricPoint>>& GetPostStepIntersectionContourPoints() const { return PostStepIntersectionContourPoints; }
+
+
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseSelfIntersections, bool);
 private:
 
 	FTriangleSubMesh CollidableSubMesh;
@@ -439,7 +442,8 @@ private:
 	TArray<FContourMinimizationIntersection> PostStepContourMinimizationIntersections;
 	TArray<TArray<FBarycentricPoint>> PostStepIntersectionContourPoints;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UseSelfIntersections, bool);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseSelfCollisions, bool);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(UseSelfIntersections, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UseGlobalIntersectionAnalysis, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UseContourMinimization, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(NumContourMinimizationPostSteps, int32);

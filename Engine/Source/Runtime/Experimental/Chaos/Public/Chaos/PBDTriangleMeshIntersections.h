@@ -14,7 +14,7 @@ class FPBDTriangleMeshIntersections
 public:
 	static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 	{
-		return PropertyCollection.IsEnabled(FName(TEXT("SelfCollisionStiffness")).ToString(), false);  // Don't use UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME here, SelfCollisionStiffness is only needed for activation
+		return FPBDTriangleMeshCollisions::IsEnabled(PropertyCollection);
 	}
 
 	FPBDTriangleMeshIntersections(

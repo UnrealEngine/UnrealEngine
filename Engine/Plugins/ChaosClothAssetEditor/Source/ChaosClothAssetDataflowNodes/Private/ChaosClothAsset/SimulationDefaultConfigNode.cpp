@@ -5,9 +5,11 @@
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosCloth/ChaosClothConfig.h"
+#include "ChaosCloth/ChaosClothingSimulationCloth.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "Chaos/CollectionPropertyFacade.h"
-#include "Chaos/PBDLongRangeConstraints.h"  // For Tether modes
+#include "Chaos/PBDLongRangeConstraints.h"
+#include "Chaos/PBDSphericalConstraint.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -67,10 +69,10 @@ void FChaosClothAssetSimulationDefaultConfigNode::Evaluate(UE::Dataflow::FContex
 				// Generate tethers
 				const FCollectionPropertyConstFacade& Properties = ClothingSimulationConfig.GetProperties(0);
 				constexpr bool bUseGeodesicTethersDefault = true;
-				const bool bUseGeodesicTethers = Properties.GetValue<bool>(TEXT("UseGeodesicTethers"), bUseGeodesicTethersDefault);
+				const bool bUseGeodesicTethers = Properties.GetValue<bool>(FClothingSimulationCloth::UseGeodesicTethersName, bUseGeodesicTethersDefault);
 				// Use the "MaxDistance" weight map to generate tethers. This follows legacy behavior.
-				static const FName MaxDistanceName(TEXT("MaxDistance"));
-				const FVector2f MaxDistanceValue = Properties.GetWeightedFloatValue(TEXT("MaxDistance"), FVector2f(0.f, 1.f));
+				const FName& MaxDistanceName = FPBDSphericalConstraint::MaxDistanceName;
+				const FVector2f MaxDistanceValue = Properties.GetWeightedFloatValue(MaxDistanceName, FVector2f(0.f, 1.f));
 
 				UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethers(ClothCollection, MaxDistanceName, bUseGeodesicTethers, MaxDistanceValue);
 			}

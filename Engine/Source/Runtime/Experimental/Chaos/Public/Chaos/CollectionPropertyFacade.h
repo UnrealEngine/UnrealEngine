@@ -32,6 +32,14 @@ namespace Chaos::Softs
 	template<> struct TIsWeightedType<float> { static constexpr bool Value = true; };
 	template<> struct TIsWeightedType<FVector3f> { static constexpr bool Value = true; };
 
+	/** Helper to disambiguate new FName based keys from deprecated FString-based keys.*/
+	template<typename T> struct TIsStringAndNameConvertibleType { static constexpr bool Value = false; };
+	template<> struct TIsStringAndNameConvertibleType<FString> { static constexpr bool Value = true; };
+	template<> struct TIsStringAndNameConvertibleType<const FString&> { static constexpr bool Value = true; };
+	template<> struct TIsStringAndNameConvertibleType<const WIDECHAR*> { static constexpr bool Value = true; };
+	template<> struct TIsStringAndNameConvertibleType<const ANSICHAR*> { static constexpr bool Value = true; };
+	template<> struct TIsStringAndNameConvertibleType<const UTF8CHAR*> { static constexpr bool Value = true; };
+
 	/**
 	 * Defines common API for reading simulation properties data and metadata.
 	 * This is mainly used for the cloth simulation properties to provide
@@ -41,7 +49,7 @@ namespace Chaos::Softs
 	{
 	public:
 		CHAOS_API explicit FCollectionPropertyConstFacade(const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection);
-		virtual ~FCollectionPropertyConstFacade() = default;
+		CHAOS_API virtual ~FCollectionPropertyConstFacade();
 
 		FCollectionPropertyConstFacade() = delete;
 		FCollectionPropertyConstFacade(const FCollectionPropertyConstFacade&) = delete;
@@ -54,14 +62,18 @@ namespace Chaos::Softs
 		CHAOS_API bool IsValid() const;
 
 		/** Return the number of properties in this collection. */
-		int32 Num() const { return KeyIndices.Num(); }
+		int32 Num() const { return KeyNameIndices.Num(); }
 
 		/** Return the property index for the specified key if it exists, or INDEX_NONE otherwise. */
-		int32 GetKeyIndex(const FString& Key) const { const int32* const Index = KeyIndices.Find(Key); return Index ? *Index : INDEX_NONE; }
+		int32 GetKeyNameIndex(const FName& Key) const { const int32* const Index = KeyNameIndices.Find(Key); return Index ? *Index : INDEX_NONE; }
+		UE_DEPRECATED(5.7, "Use GetKeyNameIndex instead")
+		int32 GetKeyIndex(const FString& Key) const { const int32* const Index = KeyNameIndices.Find(FName(Key)); return Index ? *Index : INDEX_NONE; }
 
 		/** Return the property name (key) for the specified index. */
 		//~ Values access per index, fast, no check, index must be valid (0 <= KeyIndex < Num())
-		const FString& GetKey(int32 KeyIndex) const { return GetValue<const FString&>(KeyIndex, KeyArray); }
+		const FName& GetKeyName(int32 KeyIndex) const { return GetValue<const FName&>(KeyIndex, KeyNameArray); }
+		UE_DEPRECATED(5.7, "Use GetKeyName instead")
+		FString GetKey(int32 KeyIndex) const { return GetValue<const FName&>(KeyIndex, KeyNameArray).ToString(); }
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
 		T GetLowValue(int32 KeyIndex) const { return GetValue<T>(KeyIndex, LowValueArray); }
@@ -91,82 +103,188 @@ namespace Chaos::Softs
 
 		//~ Values access per key
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		T GetLowValue(const FString& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		T GetLowValue(const FName& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->T { return GetLowValue<T>(KeyIndex); }, Default, OutKeyIndex);
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		T GetHighValue(const FString& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		T GetHighValue(const FName& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->T { return GetHighValue<T>(KeyIndex); }, Default, OutKeyIndex);
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		TPair<T, T> GetWeightedValue(const FString& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		TPair<T, T> GetWeightedValue(const FName& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->TPair<T, T> { return GetWeightedValue<T>(KeyIndex); }, MakeTuple(Default, Default), OutKeyIndex);
 		}
 
-		FVector2f GetWeightedFloatValue(const FString& Key, const float& Default = 0.f, int32* OutKeyIndex = nullptr) const
+		FVector2f GetWeightedFloatValue(const FName& Key, const float& Default = 0.f, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->FVector2f { return GetWeightedFloatValue(KeyIndex); }, FVector2f(Default), OutKeyIndex);
 		}
 
-		FVector2f GetWeightedFloatValue(const FString& Key, const FVector2f& Default, int32* OutKeyIndex = nullptr) const
+		FVector2f GetWeightedFloatValue(const FName& Key, const FVector2f& Default, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->FVector2f { return GetWeightedFloatValue(KeyIndex); }, Default, OutKeyIndex);
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		T GetValue(const FString& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		T GetValue(const FName& Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->T { return GetValue<T>(KeyIndex); }, Default, OutKeyIndex);
 		}
 
-		FString GetStringValue(const FString& Key, const FString& Default = "", int32* OutKeyIndex = nullptr) const
+		FString GetStringValue(const FName& Key, const FString& Default = "", int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->FString { return GetStringValue(KeyIndex); }, Default, OutKeyIndex);
 		}
 
-		ECollectionPropertyFlags GetFlags(const FString& Key, uint8 Default = 0, int32* OutKeyIndex = nullptr) const
+		ECollectionPropertyFlags GetFlags(const FName& Key, uint8 Default = 0, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->ECollectionPropertyFlags { return GetFlags(KeyIndex); }, (ECollectionPropertyFlags)Default, OutKeyIndex);
 		}
 
-		bool IsEnabled(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsEnabled(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsEnabled(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
-		bool IsAnimatable(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsAnimatable(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsAnimatable(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
-		bool IsLegacy(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsLegacy(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsLegacy(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
-		bool IsIntrinsic(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsIntrinsic(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsIntrinsic(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
-		bool IsStringDirty(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsStringDirty(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsStringDirty(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
-		bool IsDirty(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsDirty(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsDirty(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 		
-		bool IsInterpolable(const FString& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		bool IsInterpolable(const FName& Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
 		{
 			return SafeGet(Key, [this](int32 KeyIndex)->bool { return IsInterpolable(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+		
+		//~ Deprecated string key versions: Values access per key
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		T GetLowValue(const StringType Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->T { return GetLowValue<T>(KeyIndex); }, Default, OutKeyIndex);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		T GetHighValue(const StringType Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->T { return GetHighValue<T>(KeyIndex); }, Default, OutKeyIndex);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		TPair<T, T> GetWeightedValue(const StringType Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->TPair<T, T> { return GetWeightedValue<T>(KeyIndex); }, MakeTuple(Default, Default), OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		FVector2f GetWeightedFloatValue(const StringType Key, const float& Default = 0.f, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->FVector2f { return GetWeightedFloatValue(KeyIndex); }, FVector2f(Default), OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		FVector2f GetWeightedFloatValue(const StringType Key, const FVector2f& Default, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->FVector2f { return GetWeightedFloatValue(KeyIndex); }, Default, OutKeyIndex);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		T GetValue(const StringType Key, const T& Default = T(0), int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->T { return GetValue<T>(KeyIndex); }, Default, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		FString GetStringValue(const StringType Key, const FString& Default = "", int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->FString { return GetStringValue(KeyIndex); }, Default, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		ECollectionPropertyFlags GetFlags(const StringType Key, uint8 Default = 0, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->ECollectionPropertyFlags { return GetFlags(KeyIndex); }, (ECollectionPropertyFlags)Default, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsEnabled(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsEnabled(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsAnimatable(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsAnimatable(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsLegacy(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsLegacy(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsIntrinsic(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsIntrinsic(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsStringDirty(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsStringDirty(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsDirty(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsDirty(KeyIndex); }, bDefault, OutKeyIndex);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		bool IsInterpolable(const StringType Key, bool bDefault = false, int32* OutKeyIndex = nullptr) const
+		{
+			return SafeGet(FName(Key), [this](int32 KeyIndex)->bool { return IsInterpolable(KeyIndex); }, bDefault, OutKeyIndex);
 		}
 
 		friend ::uint32 GetTypeHash(const Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade)
@@ -174,7 +292,7 @@ namespace Chaos::Softs
 			uint32 Hash = 0;
 			if (PropertyFacade.IsValid())
 			{
-				Hash = GetArrayHash(PropertyFacade.KeyArray.GetData(), PropertyFacade.KeyArray.Num(), Hash);
+				Hash = GetArrayHash(PropertyFacade.KeyNameArray.GetData(), PropertyFacade.KeyNameArray.Num(), Hash);
 				Hash = GetArrayHash(PropertyFacade.LowValueArray.GetData(), PropertyFacade.LowValueArray.Num(), Hash);
 				Hash = GetArrayHash(PropertyFacade.HighValueArray.GetData(), PropertyFacade.HighValueArray.Num(), Hash);
 				Hash = GetArrayHash(PropertyFacade.StringValueArray.GetData(), PropertyFacade.StringValueArray.Num(), Hash);
@@ -182,6 +300,7 @@ namespace Chaos::Softs
 			}
 			return Hash;
 		}
+
 
 	protected:
 		// No init constructor for FCollectionPropertyFacade
@@ -194,14 +313,21 @@ namespace Chaos::Softs
 		CHAOS_API void RebuildKeyIndices();
 
 		template<typename CallableType, typename ReturnType>
-		ReturnType SafeGet(const FString& Key, CallableType&& Callable, ReturnType Default, int32* OutKeyIndex) const
+		ReturnType SafeGet(const FName& Key, CallableType&& Callable, ReturnType Default, int32* OutKeyIndex) const
 		{
-			const int32 KeyIndex = GetKeyIndex(Key);
+			const int32 KeyIndex = GetKeyNameIndex(Key);
 			if (OutKeyIndex)
 			{
 				*OutKeyIndex = KeyIndex;
 			}
 			return KeyIndex != INDEX_NONE ? Callable(KeyIndex) : Default;
+		}
+
+		template<typename CallableType, typename ReturnType, typename StringKeyType UE_REQUIRES(TIsStringAndNameConvertibleType<StringKeyType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		ReturnType SafeGet(const StringKeyType Key, CallableType&& Callable, ReturnType Default, int32* OutKeyIndex) const
+		{
+			return SafeGet(FName(Key), Callable, Default, OutKeyIndex);
 		}
 
 		template<typename T, typename ElementType>
@@ -214,24 +340,31 @@ namespace Chaos::Softs
 
 		// Attribute groups, predefined data member of the collection
 		static CHAOS_API const FName PropertyGroup;
-		static CHAOS_API const FName KeyName;  // Property key, name to look for
+		static CHAOS_API const FName KeyNameName;  // Property key, name to look for
 		static CHAOS_API const FName LowValueName;  // Boolean, 24 bit integer (max 16777215), float, or vector value, or value of the lowest weight on the weight map if any
 		static CHAOS_API const FName HighValueName;  // Boolean, 24 bit integer (max 16777215), float, or vector value of the highest weight on the weight map if any
 		static CHAOS_API const FName StringValueName;  // String value, or weight map name, ...etc.
 		static CHAOS_API const FName FlagsName;  // Whether this property is enabled, animatable, ...etc.
 
 		// Property Group array views
-		TConstArrayView<FString> KeyArray;
+		TConstArrayView<FName> KeyNameArray;
 		TConstArrayView<FVector3f> LowValueArray;
 		TConstArrayView<FVector3f> HighValueArray;
 		TConstArrayView<FString> StringValueArray;
 		TConstArrayView<uint8> FlagsArray;
 
 		// Key to index search map
-		TMap<FString, int32> KeyIndices;
+		TMap<FName, int32> KeyNameIndices;
 
 		// Property collection
 		TSharedPtr<const FManagedArrayCollection> ManagedArrayCollection;
+
+		UE_DEPRECATED(5.7, "Use KeyNameName instead")
+		static CHAOS_API const FName KeyName;
+		UE_DEPRECATED(5.7, "Use KeyNameArray instead")
+		TConstArrayView<FString> KeyArray;
+		UE_DEPRECATED(5.7, "Use KeyNameIndices instead")
+		TMap<FString, int32> KeyIndices;
 	};
 
 	/**
@@ -286,82 +419,181 @@ namespace Chaos::Softs
 
 		//~ Values set per key
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 SetLowValue(const FString& Key, const T& Value)
+		int32 SetLowValue(const FName& Key, const T& Value)
 		{
 			return SafeSet(Key, [this, &Value](int32 KeyIndex) { SetLowValue(KeyIndex, Value); });
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 SetHighValue(const FString& Key, const T& Value)
+		int32 SetHighValue(const FName& Key, const T& Value)
 		{
 			return SafeSet(Key, [this, &Value](int32 KeyIndex) { SetHighValue(KeyIndex, Value); });
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 SetWeightedValue(const FString& Key, const T& LowValue, const T& HighValue)
+		int32 SetWeightedValue(const FName& Key, const T& LowValue, const T& HighValue)
 		{
 			return SafeSet(Key, [this, &LowValue, &HighValue](int32 KeyIndex) { SetWeightedValue(KeyIndex, LowValue, HighValue); });
 		}
 
-		int32 SetWeightedFloatValue(const FString& Key, const FVector2f& Value)
+		int32 SetWeightedFloatValue(const FName& Key, const FVector2f& Value)
 		{
 			return SafeSet(Key, [this, &Value](int32 KeyIndex) { SetWeightedFloatValue(KeyIndex, Value); });
 		}
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 SetValue(const FString& Key, const T& Value)
+		int32 SetValue(const FName& Key, const T& Value)
 		{
 			return SafeSet(Key, [this, &Value](int32 KeyIndex) { SetValue(KeyIndex, Value); });
 		}
 
-		int32 SetStringValue(const FString& Key, const FString& Value)
+		int32 SetStringValue(const FName& Key, const FString& Value)
 		{
 			return SafeSet(Key, [this, &Value](int32 KeyIndex) { SetStringValue(KeyIndex, Value); });
 		}
 
-		int32 SetFlags(const FString& Key, ECollectionPropertyFlags Flags)
+		int32 SetFlags(const FName& Key, ECollectionPropertyFlags Flags)
 		{
 			return SafeSet(Key, [this, Flags](int32 KeyIndex) { SetFlags(KeyIndex, Flags); });
 		}
 
-		int32 SetEnabled(const FString& Key, bool bEnabled)
+		int32 SetEnabled(const FName& Key, bool bEnabled)
 		{
 			return SafeSet(Key, [this, bEnabled](int32 KeyIndex) { SetEnabled(KeyIndex, bEnabled); });
 		}
 
-		int32 SetAnimatable(const FString& Key, bool bAnimatable)
+		int32 SetAnimatable(const FName& Key, bool bAnimatable)
 		{
 			return SafeSet(Key, [this, bAnimatable](int32 KeyIndex) { SetAnimatable(KeyIndex, bAnimatable); });
 		}
 
-		int32 SetLegacy(const FString& Key, bool bLegacy)
+		int32 SetLegacy(const FName& Key, bool bLegacy)
 		{
 			return SafeSet(Key, [this, bLegacy](int32 KeyIndex) { SetLegacy(KeyIndex, bLegacy); });
 		}
 
 		/** Set the intrinsic flag for this property. This flag cannot be removed and implies non Animatable. */
-		int32 SetIntrinsic(const FString& Key)
+		int32 SetIntrinsic(const FName& Key)
 		{
 			return SafeSet(Key, [this](int32 KeyIndex) { SetIntrinsic(KeyIndex); });
 		}
 
-		int32 SetDirty(const FString& Key)
+		int32 SetDirty(const FName& Key)
 		{
 			return SafeSet(Key, [this](int32 KeyIndex) { SetDirty(KeyIndex); });
 		}
 
-		int32 SetStringDirty(const FString& Key)
+		int32 SetStringDirty(const FName& Key)
 		{
 			return SafeSet(Key, [this](int32 KeyIndex) { SetStringDirty(KeyIndex); });
 		}
 		
-		int32 SetInterpolable(const FString& Key)
+		int32 SetInterpolable(const FName& Key)
 		{
 			return SafeSet(Key, [this](int32 KeyIndex) { SetInterpolable(KeyIndex); });
 		}
 
-		CHAOS_API void ClearDirtyFlags();
+		//~ Deprecated string key versions: Values set per key
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetLowValue(const StringType Key, const T& Value)
+		{
+			return SafeSet(FName(Key), [this, &Value](int32 KeyIndex) { SetLowValue(KeyIndex, Value); });
+		}
 
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetHighValue(const StringType Key, const T& Value)
+		{
+			return SafeSet(FName(Key), [this, &Value](int32 KeyIndex) { SetHighValue(KeyIndex, Value); });
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetWeightedValue(const StringType Key, const T& LowValue, const T& HighValue)
+		{
+			return SafeSet(FName(Key), [this, &LowValue, &HighValue](int32 KeyIndex) { SetWeightedValue(KeyIndex, LowValue, HighValue); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetWeightedFloatValue(const StringType Key, const FVector2f& Value)
+		{
+			return SafeSet(FName(Key), [this, &Value](int32 KeyIndex) { SetWeightedFloatValue(KeyIndex, Value); });
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value && TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetValue(const StringType Key, const T& Value)
+		{
+			return SafeSet(FName(Key), [this, &Value](int32 KeyIndex) { SetValue(KeyIndex, Value); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetStringValue(const StringType Key, const FString& Value)
+		{
+			return SafeSet(FName(Key), [this, &Value](int32 KeyIndex) { SetStringValue(KeyIndex, Value); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetFlags(const StringType Key, ECollectionPropertyFlags Flags)
+		{
+			return SafeSet(FName(Key), [this, Flags](int32 KeyIndex) { SetFlags(KeyIndex, Flags); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetEnabled(const StringType Key, bool bEnabled)
+		{
+			return SafeSet(FName(Key), [this, bEnabled](int32 KeyIndex) { SetEnabled(KeyIndex, bEnabled); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetAnimatable(const StringType Key, bool bAnimatable)
+		{
+			return SafeSet(FName(Key), [this, bAnimatable](int32 KeyIndex) { SetAnimatable(KeyIndex, bAnimatable); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetLegacy(const StringType Key, bool bLegacy)
+		{
+			return SafeSet(FName(Key), [this, bLegacy](int32 KeyIndex) { SetLegacy(KeyIndex, bLegacy); });
+		}
+
+		/** Set the intrinsic flag for this property. This flag cannot be removed and implies non Animatable. */
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetIntrinsic(const StringType Key)
+		{
+			return SafeSet(FName(Key), [this](int32 KeyIndex) { SetIntrinsic(KeyIndex); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetDirty(const StringType Key)
+		{
+			return SafeSet(FName(Key), [this](int32 KeyIndex) { SetDirty(KeyIndex); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetStringDirty(const StringType Key)
+		{
+			return SafeSet(FName(Key), [this](int32 KeyIndex) { SetStringDirty(KeyIndex); });
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SetInterpolable(const StringType Key)
+		{
+			return SafeSet(FName(Key), [this](int32 KeyIndex) { SetInterpolable(KeyIndex); });
+		}
+
+		CHAOS_API void ClearDirtyFlags();
 		CHAOS_API void UpdateProperties(const TSharedPtr<const FManagedArrayCollection>& InManagedArrayCollection);
 
 	protected:
@@ -370,18 +602,32 @@ namespace Chaos::Softs
 
 		// Access to a writeable ManagedArrayCollection is protected, use an FPropertyCollectionMutableAdapter if needed to get a non const pointer
 		TSharedPtr<FManagedArrayCollection> GetManagedArrayCollection() { return ConstCastSharedPtr<FManagedArrayCollection>(ManagedArrayCollection); }
-
-		const TArrayView<FString>& GetKeyArray() { return reinterpret_cast<TArrayView<FString>&>(KeyArray); }
+		const TArrayView<FName>& GetKeyNameArray() { return reinterpret_cast<TArrayView<FName>&>(KeyNameArray); }
 		const TArrayView<FVector3f>& GetLowValueArray() { return reinterpret_cast<TArrayView<FVector3f>&>(LowValueArray); }
 		const TArrayView<FVector3f>& GetHighValueArray() { return reinterpret_cast<TArrayView<FVector3f>&>(HighValueArray); }
 		const TArrayView<FString>& GetStringValueArray() { return reinterpret_cast<TArrayView<FString>&>(StringValueArray); }
 		const TArrayView<ECollectionPropertyFlags>& GetFlagsArray() { return reinterpret_cast<const TArrayView<ECollectionPropertyFlags>&>(FlagsArray); }
 
+		UE_DEPRECATED(5.7, "Use GetKeyNameArray instead")
+		const TArrayView<FString>& GetKeyArray() 
+		{ 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return reinterpret_cast<TArrayView<FString>&>(KeyArray); 
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
 	private:
-		template<typename CallableType>
-		int32 SafeSet(const FString& Key, CallableType&& Callable)
+		template<typename CallableType, typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 SafeSet(const StringType Key, CallableType&& Callable)
 		{
-			const int32 KeyIndex = GetKeyIndex(Key);
+			return SafeSet(FName(Key), Callable);
+		}
+
+		template<typename CallableType>
+		int32 SafeSet(const FName& Key, CallableType&& Callable)
+		{
+			const int32 KeyIndex = GetKeyNameIndex(Key);
 			if (KeyIndex != INDEX_NONE)
 			{
 				Callable(KeyIndex);
@@ -428,16 +674,52 @@ namespace Chaos::Softs
 		CHAOS_API void DefineSchema();
 
 		/** Add a single property, and return its index. */
-		CHAOS_API int32 AddProperty(const FString& Key, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		CHAOS_API int32 AddProperty(const FName& Key, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddProperty(const StringType Key, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			return AddProperty(FName(Key), Flags);
+		}
 
 		/** Add a single property, and return its index. */
-		CHAOS_API int32 AddProperty(const FString& Key, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		CHAOS_API int32 AddProperty(const FName& Key, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddProperty(const StringType Key, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false)
+		{
+			return AddProperty(FName(Key), bEnabled, bAnimatable, bIntrinsic);
+		}
 
 		/** Add new properties, and return the index of the first added property. */
-		CHAOS_API int32 AddProperties(const TArray<FString>& Keys, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		CHAOS_API int32 AddProperties(const TArray<FName>& Keys, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Keys version of this method")
+		int32 AddProperties(const TArray<StringType>& InKeys, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			TArray<FName> Keys;
+			Keys.Reserve(Keys.Num());
+			for (const StringType& Key : InKeys)
+			{
+				Keys.Emplace(FName(Key));
+			}
+			return AddProperties(Keys, Flags);
+		}
 
 		/** Add new properties, and return the index of the first added property. */
-		CHAOS_API int32 AddProperties(const TArray<FString>& Keys, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		CHAOS_API int32 AddProperties(const TArray<FName>& Keys, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Keys version of this method")
+		int32 AddProperties(const TArray<StringType>& InKeys, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false)
+		{
+			TArray<FName> Keys;
+			Keys.Reserve(Keys.Num());
+			for (const StringType& Key : InKeys)
+			{
+				Keys.Emplace(FName(Key));
+			}
+			return AddProperties(Keys, bEnabled, bAnimatable, bIntrinsic);
+		}
 
 		/**
 		 * Append all properties and values from an existing collection to this property collection.
@@ -465,20 +747,79 @@ namespace Chaos::Softs
 
 		//~ Add values
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		inline int32 AddWeightedValue(const FString& Key, const T& LowValue, const T& HighValue, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		inline int32 AddWeightedValue(const FName& Key, const T& LowValue, const T& HighValue, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		inline int32 AddWeightedValue(const FString& Key, const T& LowValue, const T& HighValue, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		inline int32 AddWeightedValue(const FName& Key, const T& LowValue, const T& HighValue, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
 
-		CHAOS_API int32 AddWeightedFloatValue(const FString& Key, const FVector2f& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
-		CHAOS_API int32 AddWeightedFloatValue(const FString& Key, const FVector2f& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic = false);
+		CHAOS_API int32 AddWeightedFloatValue(const FName& Key, const FVector2f& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		CHAOS_API int32 AddWeightedFloatValue(const FName& Key, const FVector2f& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic = false);
 
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 AddValue(const FString& Key, const T& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled) { return AddWeightedValue(Key, Value, Value, Flags); }
+		int32 AddValue(const FName& Key, const T& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled) { return AddWeightedValue(Key, Value, Value, Flags); }
 		template<typename T UE_REQUIRES(TIsWeightedType<T>::Value)>
-		int32 AddValue(const FString& Key, const T& Value, bool bEnabled, bool bAnimatable = false) { return AddWeightedValue(Key, Value, Value, bEnabled, bAnimatable); }
+		int32 AddValue(const FName& Key, const T& Value, bool bEnabled, bool bAnimatable = false) { return AddWeightedValue(Key, Value, Value, bEnabled, bAnimatable); }
 
-		CHAOS_API int32 AddStringValue(const FString& Key, const FString& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
-		CHAOS_API int32 AddStringValue(const FString& Key, const FString& Value, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+		CHAOS_API int32 AddStringValue(const FName& Key, const FString& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled);
+		CHAOS_API int32 AddStringValue(const FName& Key, const FString& Value, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false);
+
+		//~ Deprecated string key versions: Add values
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value&& TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddWeightedValue(const StringType Key, const T& LowValue, const T& HighValue, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			return AddWeightedValue(FName(Key), LowValue, HighValue, Flags);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value&& TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddWeightedValue(const StringType Key, const T& LowValue, const T& HighValue, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false)
+		{
+			return AddWeightedValue(FName(Key), LowValue, HighValue, bEnabled, bAnimatable, bIntrinsic);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddWeightedFloatValue(const StringType Key, const FVector2f& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			return AddWeightedFloatValue(FName(Key), Value, Flags);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddWeightedFloatValue(const StringType Key, const FVector2f& Value, bool bEnabled, bool bAnimatable, bool bIntrinsic = false)
+		{
+			return AddWeightedFloatValue(FName(Key), Value, bEnabled, bAnimatable, bIntrinsic);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value&& TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddValue(const StringType Key, const T& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			return AddWeightedValue(FName(Key), Value, Value, Flags);
+		}
+
+		template<typename T, typename StringType UE_REQUIRES(TIsWeightedType<T>::Value&& TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddValue(const StringType Key, const T& Value, bool bEnabled, bool bAnimatable = false)
+		{ 
+			return AddWeightedValue(FName(Key), Value, Value, bEnabled, bAnimatable); 
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddStringValue(const StringType Key, const FString& Value, ECollectionPropertyFlags Flags = ECollectionPropertyFlags::Enabled)
+		{
+			return AddStringValue(FName(Key), Value, Flags);
+		}
+
+		template<typename StringType UE_REQUIRES(TIsStringAndNameConvertibleType<StringType>::Value)>
+		UE_DEPRECATED(5.7, "Use FName Key version of this method")
+		int32 AddStringValue(const StringType Key, const FString& Value, bool bEnabled, bool bAnimatable = false, bool bIntrinsic = false)
+		{
+			return AddStringValue(FName(Key), Value, bEnabled, bAnimatable, bIntrinsic);
+		}
+
+		CHAOS_API void PostSerialize(const FArchive& Ar);
 	};
 
 	template<typename T>
@@ -492,7 +833,7 @@ namespace Chaos::Softs
 	}
 
 	template<typename T UE_REQUIRES_DEFINITION(TIsWeightedType<T>::Value)>
-	inline int32 FCollectionPropertyMutableFacade::AddWeightedValue(const FString& Key, const T& LowValue, const T& HighValue, ECollectionPropertyFlags Flags)
+	inline int32 FCollectionPropertyMutableFacade::AddWeightedValue(const FName& Key, const T& LowValue, const T& HighValue, ECollectionPropertyFlags Flags)
 	{
 		const int32 KeyIndex = AddProperty(Key, Flags);
 		SetWeightedValue(KeyIndex, LowValue, HighValue);
@@ -500,7 +841,7 @@ namespace Chaos::Softs
 	}
 
 	template<typename T UE_REQUIRES_DEFINITION(TIsWeightedType<T>::Value)>
-	inline int32 FCollectionPropertyMutableFacade::AddWeightedValue(const FString& Key, const T& LowValue, const T& HighValue, bool bEnabled, bool bAnimatable, bool bIntrinsic)
+	inline int32 FCollectionPropertyMutableFacade::AddWeightedValue(const FName& Key, const T& LowValue, const T& HighValue, bool bEnabled, bool bAnimatable, bool bIntrinsic)
 	{
 		const int32 KeyIndex = AddProperty(Key, bEnabled, bAnimatable, bIntrinsic);
 		SetWeightedValue(KeyIndex, LowValue, HighValue);
@@ -511,107 +852,106 @@ namespace Chaos::Softs
 // Use this macro to add shorthands for property getters without a key index
 #define UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
 	inline static const FName PropertyName##Name = TEXT(#PropertyName); \
-	static bool Is##PropertyName##Enabled(const FCollectionPropertyConstFacade& InPropertyCollection, bool bDefault) \
+	static bool Is##PropertyName##Enabled(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, bool bDefault) \
 	{ \
-		return InPropertyCollection.IsEnabled(PropertyName##Name.ToString(), bDefault); \
+		return InPropertyCollection.IsEnabled(PropertyName##Name, bDefault); \
 	} \
-	static bool Is##PropertyName##Animatable(const FCollectionPropertyConstFacade& InPropertyCollection, bool bDefault) \
+	static bool Is##PropertyName##Animatable(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, bool bDefault) \
 	{ \
-		return InPropertyCollection.IsAnimatable(PropertyName##Name.ToString(), bDefault); \
+		return InPropertyCollection.IsAnimatable(PropertyName##Name, bDefault); \
 	} \
-	static Type GetLow##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
+	static Type GetLow##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
 	{ \
-		return InPropertyCollection.GetLowValue<Type>(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetLowValue<Type>(PropertyName##Name, Default); \
 	} \
-	static Type GetHigh##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
+	static Type GetHigh##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
 	{ \
-		return InPropertyCollection.GetHighValue<Type>(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetHighValue<Type>(PropertyName##Name, Default); \
 	} \
-	static TPair<Type, Type> GetWeighted##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
+	static TPair<Type, Type> GetWeighted##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
 	{ \
-		return InPropertyCollection.GetWeightedValue<Type>(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetWeightedValue<Type>(PropertyName##Name, Default); \
 	} \
-	static FVector2f GetWeightedFloat##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const float& Default) \
+	static FVector2f GetWeightedFloat##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const float& Default) \
 	{ \
-		return InPropertyCollection.GetWeightedFloatValue(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetWeightedFloatValue(PropertyName##Name, Default); \
 	} \
-	static FVector2f GetWeightedFloat##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const FVector2f& Default) \
+	static FVector2f GetWeightedFloat##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const FVector2f& Default) \
 	{ \
-		return InPropertyCollection.GetWeightedFloatValue(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetWeightedFloatValue(PropertyName##Name, Default); \
 	} \
-	static Type Get##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
+	static Type Get##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const Type& Default) \
 	{ \
-		return InPropertyCollection.GetValue<Type>(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetValue<Type>(PropertyName##Name, Default); \
 	} \
-	static FString Get##PropertyName##String(const FCollectionPropertyConstFacade& InPropertyCollection, const FString& Default) \
+	static FString Get##PropertyName##String(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection, const FString& Default) \
 	{ \
-		return InPropertyCollection.GetStringValue(PropertyName##Name.ToString(), Default); \
+		return InPropertyCollection.GetStringValue(PropertyName##Name, Default); \
 	} \
 
-// Use this macro to add shorthands for property getters and direct access through the declared key index
-#define UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
-	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
-	Type GetLow##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+// Use this macro to add shorthands for property getters and direct access through the declared key index. 
+#define UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
+	Type GetLow##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetLowValue<Type>(PropertyName##Index); \
 	} \
-	Type GetHigh##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	Type GetHigh##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetHighValue<Type>(PropertyName##Index); \
 	} \
-	TPair<Type, Type> GetWeighted##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	TPair<Type, Type> GetWeighted##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetWeightedValue<Type>(PropertyName##Index); \
 	} \
-	FVector2f GetWeightedFloat##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	FVector2f GetWeightedFloat##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetWeightedFloatValue(PropertyName##Index); \
 	} \
-	Type Get##PropertyName(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	Type Get##PropertyName(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetValue<Type>(PropertyName##Index); \
 	} \
-	const FString& Get##PropertyName##String(const FCollectionPropertyConstFacade& InPropertyCollection) \
+	const FString& Get##PropertyName##String(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.GetStringValue(PropertyName##Index); \
 	} \
-	bool Is##PropertyName##Enabled(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	bool Is##PropertyName##Enabled(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.IsEnabled(PropertyName##Index); \
 	} \
-	bool Is##PropertyName##Animatable(const FCollectionPropertyConstFacade& InPropertyCollection) const\
+	bool Is##PropertyName##Animatable(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const\
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.IsAnimatable(PropertyName##Index); \
 	} \
-	bool Is##PropertyName##Dirty(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	bool Is##PropertyName##Dirty(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.IsDirty(PropertyName##Index); \
 	} \
-	bool Is##PropertyName##StringDirty(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	bool Is##PropertyName##StringDirty(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
-		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())); \
+		checkSlow(PropertyName##Index == InPropertyCollection.GetKeyNameIndex(PropertyName##Name)); \
 		checkf(PropertyName##Index != INDEX_NONE, TEXT("The default value getter that sets the property index must be called once prior to calling this function.")); \
 		return InPropertyCollection.IsStringDirty(PropertyName##Index); \
 	} \
-	bool Is##PropertyName##Mutable(const FCollectionPropertyConstFacade& InPropertyCollection) const \
+	bool Is##PropertyName##Mutable(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) const \
 	{ \
 		return PropertyName##Index != INDEX_NONE && \
 			InPropertyCollection.IsAnimatable(PropertyName##Index) && (InPropertyCollection.IsDirty(PropertyName##Index)); \
@@ -620,7 +960,13 @@ namespace Chaos::Softs
 	{ \
 		int32 Index = INDEX_NONE; \
 		explicit F##PropertyName##Index(EForceInit) : Index(INDEX_NONE) {} \
-		explicit F##PropertyName##Index(const FCollectionPropertyConstFacade& InPropertyCollection) : Index(InPropertyCollection.GetKeyIndex(PropertyName##Name.ToString())) {} \
+		explicit F##PropertyName##Index(const ::Chaos::Softs::FCollectionPropertyConstFacade& InPropertyCollection) : Index(InPropertyCollection.GetKeyNameIndex(PropertyName##Name)) {} \
 		operator int32() const { return Index; } \
 	} PropertyName##Index;
+
+
+// Use this macro to add both indexless and indexed property getters.
+#define UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(PropertyName, Type) \
 

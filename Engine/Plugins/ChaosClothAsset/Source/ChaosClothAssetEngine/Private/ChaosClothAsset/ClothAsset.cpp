@@ -123,6 +123,11 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 					ClothCollection->Serialize(Ar);
+					
+					// Property Facade may need to upgrade
+					::Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
+					PropertyFacade.PostSerialize(Ar);
+
 					ClothCollections.Emplace(MoveTemp(ClothCollection));
 				}
 			}

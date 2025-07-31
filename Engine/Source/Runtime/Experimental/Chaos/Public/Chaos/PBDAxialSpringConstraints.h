@@ -152,6 +152,10 @@ public:
 
 	CHAOS_API void ApplyProperties(const FSolverReal Dt, const int32 NumIterations);
 
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AreaSpringStiffness, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AreaSpringWarpScale, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AreaSpringWeftScale, float);
+
 private:
 
 	void InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
@@ -169,9 +173,9 @@ private:
 	TArray<FSolverReal> BaseDists; // Without Warp/Weft Scale applied
 	TArray<FSolverVec2> WarpWeftScaleBaseMultipliers;
 
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringStiffness, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringWarpScale, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringWeftScale, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(AreaSpringStiffness, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(AreaSpringWarpScale, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(AreaSpringWeftScale, float);
 };
 
 }  // End namespace Chaos::Softs
