@@ -559,14 +559,31 @@ void FPoseSearchContinuingProperties::InitFrom(const FPoseSearchBlueprintResult&
 // UPoseSearchLibrary
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
+
 void UPoseSearchLibrary::TraceMotionMatching(
-		UE::PoseSearch::FSearchContext& SearchContext,
-		const UE::PoseSearch::FSearchResult& SearchResult,
-		float ElapsedPoseSearchTime,
-		float DeltaTime,
-		bool bSearch,
-		float WantedPlayRate,
-		EPoseSearchInterruptMode InterruptMode)
+	UE::PoseSearch::FSearchContext& SearchContext,
+	const UE::PoseSearch::FSearchResult& SearchResult,
+	float ElapsedPoseSearchTime,
+	float DeltaTime,
+	bool bSearch,
+	float WantedPlayRate,
+	EPoseSearchInterruptMode InterruptMode)
+{
+	using namespace UE::PoseSearch;
+	FSearchResults_Single SearchResults;
+	if (bSearch && SearchResult.IsValid())
+	{
+		SearchResults.UpdateWith(SearchResult);
+	}
+	TraceMotionMatching(SearchContext, SearchResults, ElapsedPoseSearchTime, WantedPlayRate, InterruptMode);
+}
+
+void UPoseSearchLibrary::TraceMotionMatching(
+	UE::PoseSearch::FSearchContext& SearchContext,
+	const UE::PoseSearch::ISearchResults& SearchResults,
+	float ElapsedPoseSearchTime,
+	float WantedPlayRate,
+	EPoseSearchInterruptMode InterruptMode)
 {
 	using namespace UE::PoseSearch;
 
@@ -649,7 +666,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	TArray<uint64, TInlineAllocator<64>> DatabaseIds;
 	int32 DbEntryIdx = 0;
-	const int32 CurrentPoseIdx = bSearch && SearchResult.PoseCost.IsValid() ? SearchResult.PoseIdx : INDEX_NONE;
+
 	TraceState.DatabaseEntries.SetNum(SearchContext.GetBestPoseCandidatesMap().Num());
 	for (TPair<const UPoseSearchDatabase*, FSearchContext::FBestPoseCandidates> DatabaseBestPoseCandidates : SearchContext.GetBestPoseCandidatesMap())
 	{
@@ -672,14 +689,21 @@ void UPoseSearchLibrary::TraceMotionMatching(
 			PoseEntry.DbPoseIdx = PoseCandidate.PoseIdx;
 			PoseEntry.Cost = PoseCandidate.Cost;
 			PoseEntry.PoseCandidateFlags = PoseCandidate.PoseCandidateFlags;
-			if (CurrentPoseIdx == PoseCandidate.PoseIdx && SearchResult.Database.Get() == Database)
+			
+			// looking for PoseCandidate/Database in SearchResults
+			if (SearchResults.IterateOverSearchResults([&PoseCandidate, Database](const FSearchResult& SearchResult)
+				{
+					return PoseCandidate.PoseIdx == SearchResult.PoseIdx && Database == SearchResult.Database.Get();
+				}))
 			{
+				// if found PoseCandidate is a Valid_CurrentPose
 				check(EnumHasAnyFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::Valid_Pose | EPoseCandidateFlags::Valid_ContinuingPose));
-
 				EnumAddFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::Valid_CurrentPose);
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				TraceState.CurrentDbEntryIdx = DbEntryIdx;
 				TraceState.CurrentPoseEntryIdx = DbEntry.PoseEntries.Add(PoseEntry);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
@@ -692,6 +716,21 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	DatabaseIds.Sort();
 	SearchId = HashCombineFast(SearchId, GetTypeHash(DatabaseIds));
+
+	// @todo: instead of using the SearchResult (the best search result with the lowest cost) to calculate velocities etc, 
+	//        shouldn't we aggregate the values from all the SearchResults (using SearchResults.IterateOverSearchResults)?
+	const FSearchResult SearchResult = SearchResults.GetBestResult();
+	const float AssetTime = SearchResult.IsValid() ? SearchResult.GetAssetTime() : 0.f;
+
+	// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
+	float DeltaTime = FiniteDelta;
+	if (SearchContext.GetContexts()[0]->ObjectParams.Num() > 0)
+	{
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
+		{
+			DeltaTime = AnimInstance->GetDeltaSeconds();
+		}
+	}
 
 	if (DeltaTime > SMALL_NUMBER)
 	{
@@ -714,7 +753,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				TraceState.SimAngularVelocity += FMath::RadiansToDegrees(SimDelta.GetRotation().GetAngle()) / (DeltaTime * NumRoles);
 			}
 		}
-
+		
 		const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset();
 		const UPoseSearchDatabase* CurrentResultDatabase = SearchResult.Database.Get();
 		if (SearchIndexAsset && CurrentResultDatabase)
@@ -727,14 +766,14 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity,FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 
 				const float TimeStep = DeltaTime * WantedPlayRate;
-				const FTransform PrevRoot = Sampler.ExtractRootTransform(SearchResult.GetAssetTime());
-				const FTransform CurrRoot = Sampler.ExtractRootTransform(SearchResult.GetAssetTime() + TimeStep);
+				const FTransform PrevRoot = Sampler.ExtractRootTransform(AssetTime);
+				const FTransform CurrRoot = Sampler.ExtractRootTransform(AssetTime + TimeStep);
 				const FTransform RootMotionTransformDelta = PrevRoot.GetRelativeTransform(CurrRoot);
 				TraceState.AnimLinearVelocity = RootMotionTransformDelta.GetTranslation().Size() / DeltaTime;
 				TraceState.AnimAngularVelocity = FMath::RadiansToDegrees(RootMotionTransformDelta.GetRotation().GetAngle()) / DeltaTime;
 
 				// Need another root motion extraction for non-playrate version in case acceleration isn't the same.
-				const FTransform CurrRootNoTimescale = Sampler.ExtractRootTransform(SearchResult.GetAssetTime() + DeltaTime);
+				const FTransform CurrRootNoTimescale = Sampler.ExtractRootTransform(AssetTime + DeltaTime);
 				const FTransform RootMotionTransformDeltaNoTimescale = PrevRoot.GetRelativeTransform(CurrRootNoTimescale);
 				TraceState.AnimLinearVelocityNoTimescale = RootMotionTransformDeltaNoTimescale.GetTranslation().Size() / DeltaTime;
 				TraceState.AnimAngularVelocityNoTimescale = FMath::RadiansToDegrees(RootMotionTransformDeltaNoTimescale.GetRotation().GetAngle()) / DeltaTime;
@@ -744,7 +783,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	}
 
 	TraceState.ElapsedPoseSearchTime = ElapsedPoseSearchTime;
-	TraceState.AssetPlayerTime = SearchResult.GetAssetTime();
+	TraceState.AssetPlayerTime = AssetTime;;
 	TraceState.DeltaTime = DeltaTime;
 
 	TraceState.RecordingTime = RecordingTime;
@@ -1388,18 +1427,7 @@ void UPoseSearchLibrary::MotionMatch(
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
-
-	// collecting all the possible continuing pose search (it could be multiple searches, but most likely only one)
-	float DeltaSeconds = FiniteDelta;
-	if (SearchContext.GetContexts()[0]->ObjectParams.Num() > 0)
-	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
-		{
-			DeltaSeconds = AnimInstance->GetDeltaSeconds();
-		}
-	}
-
-	TraceMotionMatching(SearchContext, SearchResult, 0.f, DeltaSeconds, true, 1.f, ContinuingProperties.InterruptMode);
+	TraceMotionMatching(SearchContext, SearchResults, 0.f, 1.f, ContinuingProperties.InterruptMode);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 	// restoring the asset to consider array view

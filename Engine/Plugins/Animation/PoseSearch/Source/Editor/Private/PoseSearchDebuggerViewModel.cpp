@@ -47,7 +47,9 @@ const UPoseSearchDatabase* FDebuggerViewModel::GetCurrentDatabase() const
 {
 	if (const FTraceMotionMatchingStateMessage* State = GetMotionMatchingState())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State->GetCurrentDatabase();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	return nullptr;
 }

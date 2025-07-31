@@ -225,7 +225,7 @@ void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 
 /////////////////////////////////////////////////////
 // FSearchResults_Single
-void FSearchResults_Single::UpdateWith(FSearchResult& SearchResult)
+void FSearchResults_Single::UpdateWith(const FSearchResult& SearchResult)
 {
 	check(SearchResult.IsValid());
 	if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
@@ -253,6 +253,11 @@ bool FSearchResults_Single::ShouldPerformSearch(float SearchMinimumCost) const
 	return SingleSearchResult.PoseCost > SearchMinimumCost;
 }
 
+bool FSearchResults_Single::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
+{
+	return IterateOverSearchResultsFunction(SingleSearchResult);
+}
+
 /////////////////////////////////////////////////////
 // FSearchResults_Multi
 FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
@@ -262,7 +267,7 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 	SearchResults.Reserve(MaxNumberOfWantedResults);
 }
 
-void FSearchResults_Multi::UpdateWith(FSearchResult& SearchResult)
+void FSearchResults_Multi::UpdateWith(const FSearchResult& SearchResult)
 {
 	check(SearchResult.IsValid());
 	if (SearchResults.Num() < MaxNumberOfWantedResults)
@@ -323,9 +328,21 @@ bool FSearchResults_Multi::ShouldPerformSearch(float SearchMinimumCost) const
 	return SearchResults.Last().PoseCost > SearchMinimumCost;
 }
 
+bool FSearchResults_Multi::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
+{
+	for (const FSearchResult& SearchResult : SearchResults)
+	{
+		if (IterateOverSearchResultsFunction(SearchResult))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 /////////////////////////////////////////////////////
 // FSearchResults_AssetBests
-void FSearchResults_AssetBests::UpdateWith(FSearchResult& SearchResult)
+void FSearchResults_AssetBests::UpdateWith(const FSearchResult& SearchResult)
 {
 	check(SearchResult.IsValid());
 	if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
@@ -369,6 +386,18 @@ FSearchResult FSearchResults_AssetBests::GetBestResult() const
 bool FSearchResults_AssetBests::ShouldPerformSearch(float SearchMinimumCost) const
 {
 	return true;
+}
+
+bool FSearchResults_AssetBests::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
+{
+	for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
+	{
+		if (IterateOverSearchResultsFunction(SourceAssetIdxToBestSearchResultPair.Value))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace UE::PoseSearch

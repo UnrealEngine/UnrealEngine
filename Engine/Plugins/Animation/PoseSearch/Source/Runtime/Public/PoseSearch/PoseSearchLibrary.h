@@ -161,12 +161,21 @@ class UPoseSearchLibrary : public UBlueprintFunctionLibrary
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
 
+	// deprecate in favor of TraceMotionMatching using ISearchResults once we settle on ISearchResults API signatures
 	static void TraceMotionMatching(
 		UE::PoseSearch::FSearchContext& SearchContext,
 		const UE::PoseSearch::FSearchResult& SearchResult,
 		float ElapsedPoseSearchTime,
 		float DeltaTime,
 		bool bSearch,
+		float WantedPlayRate,
+		EPoseSearchInterruptMode InterruptMode);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	static void TraceMotionMatching(
+		UE::PoseSearch::FSearchContext& SearchContext,
+		const UE::PoseSearch::ISearchResults& SearchResults,
+		float ElapsedPoseSearchTime,
 		float WantedPlayRate,
 		EPoseSearchInterruptMode InterruptMode);
 

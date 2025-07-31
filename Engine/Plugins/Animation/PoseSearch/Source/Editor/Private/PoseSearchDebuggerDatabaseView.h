@@ -115,7 +115,6 @@ private:
 		/** Widget for displaying the list of row objects */
 		TSharedPtr<SListView<TSharedRef<FDebuggerDatabaseRowData>>> ListView;
 
-		// @TODO: Explore options for active row other than displaying array of 1 element
 		/** List of row objects */
 		TArray<TSharedRef<FDebuggerDatabaseRowData>> Rows;
 

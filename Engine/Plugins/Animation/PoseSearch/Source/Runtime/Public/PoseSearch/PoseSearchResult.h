@@ -122,22 +122,27 @@ struct FSearchResult : FDatabasePoseIdx
 struct ISearchResults
 {
 	virtual ~ISearchResults() {}
-	virtual void UpdateWith(FSearchResult& SearchResult) = 0;
+	virtual void UpdateWith(const FSearchResult& SearchResult) = 0;
 	virtual void FinalizeResults() = 0;
 	virtual FSearchResult GetBestResult() const = 0;
 
 	// every search will ask FSearchResults if it should perform the search, knowing that its minimum cost will be SearchMinimumCost:
 	// it's up to this method to perform early out optimizations if the holded results are already good enough fo skip the search
 	virtual bool ShouldPerformSearch(float SearchMinimumCost) const = 0;
+
+	// calls IterateOverSearchResultsFunction for each FSearchResult this ISearchResults is holding
+	// is IterateOverSearchResultsFunction returns true, the iteration will stop and IterateOverSearchResults will return true otherwise will return false (useful to implement contains / find methods)
+	virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const = 0;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
 struct FSearchResults_Single : public ISearchResults
 {
-	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
 	POSESEARCH_API virtual void FinalizeResults() override;
 	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
 	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
 
 private:
 	FSearchResult SingleSearchResult;
@@ -147,10 +152,11 @@ private:
 struct FSearchResults_Multi : public ISearchResults
 {
 	POSESEARCH_API explicit FSearchResults_Multi(int32 InMaxNumberOfWantedResults = 1);
-	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
 	POSESEARCH_API virtual void FinalizeResults() override;
 	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
 	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
 
 private:
 	// @todo: evaluate a max heap instead (using AlgoImpl::HeapSiftUp / AlgoImpl::HeapSiftDown)
@@ -162,10 +168,11 @@ private:
 // Experimental, this feature might be removed without warning, not for production use
 struct FSearchResults_AssetBests : public ISearchResults
 {
-	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
 	POSESEARCH_API virtual void FinalizeResults() override;
 	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
 	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
 
 	typedef TMap<int32, FSearchResult, TInlineSetAllocator<16, TMemStackSetAllocator<>>> FMap;
 	const FMap& GetSourceAssetIdxToBestSearchResult() const { return SourceAssetIdxToBestSearchResult; }

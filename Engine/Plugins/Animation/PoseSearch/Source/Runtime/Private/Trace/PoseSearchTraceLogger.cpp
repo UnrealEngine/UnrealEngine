@@ -80,8 +80,10 @@ FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateMessage& State)
 	Ar << State.Roles;
 	Ar << State.DatabaseEntries;
 	Ar << State.PoseHistories;	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Ar << State.CurrentDbEntryIdx;
 	Ar << State.CurrentPoseEntryIdx;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// InterruptMode has been introduced with AddedInterruptModeToDebugger version
 	if (Ar.CustomVer(FPoseSearchCustomVersion::GUID) >= FPoseSearchCustomVersion::AddedInterruptModeToDebugger)
@@ -110,24 +112,29 @@ void FTraceMotionMatchingStateMessage::Output()
 const UPoseSearchDatabase* FTraceMotionMatchingStateMessage::GetCurrentDatabase() const
 {
 	const UPoseSearchDatabase* Database = nullptr;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DatabaseEntries.IsValidIndex(CurrentDbEntryIdx))
 	{
 		Database = GetObjectFromId<UPoseSearchDatabase>(DatabaseEntries[CurrentDbEntryIdx].DatabaseId);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Database;
 }
 
 int32 FTraceMotionMatchingStateMessage::GetCurrentDatabasePoseIndex() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const FTraceMotionMatchingStatePoseEntry* PoseEntry = GetCurrentPoseEntry())
 	{
 		return PoseEntry->DbPoseIdx;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return INDEX_NONE;
 }
 
 const FTraceMotionMatchingStatePoseEntry* FTraceMotionMatchingStateMessage::GetCurrentPoseEntry() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DatabaseEntries.IsValidIndex(CurrentDbEntryIdx))
 	{
 		const FTraceMotionMatchingStateDatabaseEntry& DbEntry = DatabaseEntries[CurrentDbEntryIdx];
@@ -136,6 +143,7 @@ const FTraceMotionMatchingStatePoseEntry* FTraceMotionMatchingStateMessage::GetC
 			return &DbEntry.PoseEntries[CurrentPoseEntryIdx];
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
 }
 

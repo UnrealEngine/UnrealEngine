@@ -63,6 +63,14 @@ POSESEARCH_API FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateDatab
  */
 struct FTraceMotionMatchingStateMessage : public FTraceMessage
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FTraceMotionMatchingStateMessage() = default;
+	FTraceMotionMatchingStateMessage(const FTraceMotionMatchingStateMessage& Other) = default;
+	FTraceMotionMatchingStateMessage(FTraceMotionMatchingStateMessage&& Other) = default;
+	FTraceMotionMatchingStateMessage& operator=(const FTraceMotionMatchingStateMessage& Other) = default;
+	FTraceMotionMatchingStateMessage& operator=(FTraceMotionMatchingStateMessage&& Other) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Amount of time since the last pose switch */
 	float ElapsedPoseSearchTime = 0.f;
 
@@ -89,10 +97,10 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 
 	TArray<UE::PoseSearch::FArchivedPoseHistory> PoseHistories;
 
-	/** Index of the current database in DatabaseEntries */
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
 	int32 CurrentDbEntryIdx = INDEX_NONE;
 
-	/** Index of the current pose in DatabaseEntries[CurrentDbEntryIdx].PoseEntries */
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
 	int32 CurrentPoseEntryIdx = INDEX_NONE;
 
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
@@ -100,8 +108,11 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 	/** Output the current state info to the logger */
 	UE_API void Output();
 
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
 	UE_API const UPoseSearchDatabase* GetCurrentDatabase() const;
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
 	UE_API int32 GetCurrentDatabasePoseIndex() const;
+	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
 	UE_API const FTraceMotionMatchingStatePoseEntry* GetCurrentPoseEntry() const;
 
 	template<typename T>

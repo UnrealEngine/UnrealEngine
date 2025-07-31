@@ -271,9 +271,16 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 		TArray<const UObject*, TInlineAllocator<128>> AssetsToConsider;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
-			if (const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(IndexData.Index))
+			const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(IndexData.Index);
+			if (ensure(Asset))
 			{
-				AssetsToConsider.Add(Asset->GetAnimationAsset());
+				const UObject* AnimationAsset = Asset->GetAnimationAsset();
+#if DO_CHECK && WITH_EDITOR
+				// making sure InternalDatabase and the OuterChooser are still in synch
+				const UObject* ReferencedObject = GetReferencedObject(IndexData.Index);
+				check(ReferencedObject == AnimationAsset);
+#endif // DO_CHECK && WITH_EDITOR
+				AssetsToConsider.Add(AnimationAsset);
 			}
 		}
 
