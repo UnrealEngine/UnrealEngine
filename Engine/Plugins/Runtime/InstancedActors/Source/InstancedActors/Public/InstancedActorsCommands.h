@@ -15,17 +15,29 @@ namespace UE::InstancedActors
 	 */
 	INSTANCEDACTORS_API FMassTagBitSet& GetDetailedLODTags();
 
-	/** Adds GetDetailedLODTags() to an entity, effectively enabling DetailedLOD processing on it */
-	struct FEnableDetailedLODCommand : public FMassCommandChangeTags
+	struct FBulkLODTagsChangeCommandBase : public FMassCommandChangeTags
 	{
+		using FMassCommandChangeTags::FMassCommandChangeTags;
 		using Super = FMassCommandChangeTags;
+		void Add(TNotNull<UInstancedActorsData*> InstanceData, EInstancedActorsBulkLOD NewLOD);
+
+	protected:
+		virtual void Execute(FMassEntityManager& EntityManager) const override;
+		virtual void Reset() override;
+		mutable TArray<TPair<TWeakObjectPtr<UInstancedActorsData>, EInstancedActorsBulkLOD>> IADataToNotify;
+	};
+
+	/** Adds GetDetailedLODTags() to an entity, effectively enabling DetailedLOD processing on it */
+	struct FEnableDetailedLODCommand : public FBulkLODTagsChangeCommandBase 
+	{
+		using Super = FBulkLODTagsChangeCommandBase;
 		FEnableDetailedLODCommand();
 	};
 
 	/** Removes GetDetailedLODTags() from an entity, effectively enabling BatchLOD processing on it */
-	struct FEnableBatchLODCommand : public FMassCommandChangeTags
+	struct FEnableBatchLODCommand : public FBulkLODTagsChangeCommandBase 
 	{
-		using Super = FMassCommandChangeTags;
+		using Super = FBulkLODTagsChangeCommandBase;
 		FEnableBatchLODCommand();
 	};
 }
