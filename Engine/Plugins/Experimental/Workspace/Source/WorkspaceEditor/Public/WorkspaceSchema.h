@@ -30,4 +30,7 @@ public:
 
 	// Called after loading workspace state. InWorkspaceState is an instanced struct that holds user-defined persistent workspace state. Struct is not guaranteed to be valid.
 	virtual void OnLoadWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, const FInstancedStruct& InWorkspaceState) const {}
+
+	// Whether workspaces using this schema can spawn viewport tabs.
+	virtual bool SupportsViewport() const { return false; };
 };

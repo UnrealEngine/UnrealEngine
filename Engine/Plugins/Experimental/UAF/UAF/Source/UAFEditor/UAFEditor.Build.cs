@@ -57,7 +57,8 @@ namespace UnrealBuildTool.Rules
 					"GameplayInsights",
 					"Projects",
 					"Persona",
-					"DeveloperSettings"
+					"DeveloperSettings",
+					"AdvancedPreviewScene"
 				}
 			);
 		}

@@ -20,10 +20,15 @@
 #include "AssetEditorModeManager.h"
 #include "Selection.h"
 #include "EditorModeManager.h"
+#include "SAssetEditorViewport.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "SGraphDocument.h"
 #include "WorkspaceSchema.h"
 #include "WorkspaceTabPayload.h"
+#include "AdvancedPreviewScene.h"
+#include "WorkspaceAssetViewportClient.h"
+#include "WorkspaceViewportController.h"
+#include "Viewports.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
@@ -113,7 +118,7 @@ void FWorkspaceEditor::CreateWidgets()
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
 
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v2")
+	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v3")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -133,6 +138,7 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetSizeCoefficient(0.5f)
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::TopLeftDocumentArea, ETabState::ClosedTab)
+					->AddTab(FBaseAssetToolkit::ViewportTabID, ETabState::OpenedTab)
 				)
 				->Split
 				(
@@ -240,6 +246,12 @@ void FWorkspaceEditor::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolk
 	HostedToolkits.Add(Toolkit);
 
 	RegenerateMenusAndToolbars();
+}
+
+void FWorkspaceEditor::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Workspace);
+	Collector.AddReferencedObject(SceneDescription);
 }
 
 void FWorkspaceEditor::RestoreEditedObjectState()
@@ -528,6 +540,7 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 		LastDocument.Reset();
 	}
 
+	ReinitViewportScene();
 	OnFocusedDocumentChangedDelegate.Broadcast(Document);
 }
 
@@ -580,7 +593,37 @@ const FWorkspaceDocument& FWorkspaceEditor::GetFocusedWorkspaceDocument() const
 	static FWorkspaceDocument EmptyDocument;
 	return EmptyDocument;
 }
+	
+void FWorkspaceEditor::ReinitViewportScene()
+{
+	if (ActiveViewportController)
+	{
+		ActiveViewportController->OnExit();
+		ActiveViewportController = nullptr;
+	}
 
+	const FSoftObjectPath AssetPath = GetFocusedWorkspaceDocument().Export.GetFirstAssetPath();
+
+	if (AssetPath.IsValid())
+	{
+		if (UObject* AssetObject = AssetPath.TryLoad())
+		{
+			FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+			ActiveViewportController = WorkspaceEditorModule.CreateViewportController(AssetObject->GetClass());
+
+			if (ActiveViewportController)
+			{
+				IWorkspaceViewportController::FViewportContext ViewportContext;
+				ViewportContext.PreviewScene = static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
+				ViewportContext.OutlinerObject = AssetObject;
+				ViewportContext.SceneDescription = SceneDescription;
+				
+				ActiveViewportController->OnEnter(ViewportContext);
+			}
+		}
+	}
+}
+	
 void FWorkspaceEditor::BindCommands()
 {
 	const FWorkspaceAssetEditorCommands& Commands = FWorkspaceAssetEditorCommands::Get();
@@ -645,6 +688,11 @@ void FWorkspaceEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabM
 	if (WorkspaceEditorModule.OnRegisterTabsForEditor().IsBound())
 	{
 		WorkspaceEditorModule.OnRegisterTabsForEditor().Broadcast(TabFactories, InTabManager, StaticCastSharedPtr<IWorkspaceEditor>(this->AsShared().ToSharedPtr()));
+	}
+
+	if (!GetSchema()->SupportsViewport())
+	{
+		InTabManager->UnregisterTabSpawner(ViewportTabID);
 	}
 }
 
@@ -918,6 +966,48 @@ void FWorkspaceEditor::RemoveEditingObject(UObject* Object)
 		SetFocusedDocument(EmptyDocument);
 	}
 }
+
+AssetEditorViewportFactoryFunction FWorkspaceEditor::GetViewportDelegate()
+{
+	return [this](FAssetEditorViewportConstructionArgs InArgs)
+		{
+			TSharedRef<SAssetEditorViewport> Viewport = SNew(SAssetEditorViewport, InArgs)
+				.EditorViewportClient(ViewportClient);
+
+			return Viewport;
+		};
+}
+	
+TSharedPtr<FEditorViewportClient> FWorkspaceEditor::CreateEditorViewportClient() const
+{
+	FAdvancedPreviewScene* NewPreviewScene = new FAdvancedPreviewScene(FPreviewScene::ConstructionValues());
+	
+	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(NewPreviewScene);
+
+	TSharedPtr<FEditorViewportClient> EditorViewportClient = MakeShared<FWorkspaceAssetViewportClient>(EditorModeManager.Get(), NewPreviewScene);
+	EditorViewportClient->ViewportType = LVT_Perspective;
+	EditorViewportClient->bSetListenerPosition = false;
+	EditorViewportClient->SetViewLocation(FVector(0.0f, 400.0f, 200.0f));
+	EditorViewportClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
+	EditorViewportClient->SetRealtime(true);
+	EditorViewportClient->SetViewMode(VMI_Lit);
+	EditorViewportClient->ToggleOrbitCamera(true);
+
+	return EditorViewportClient;
+}
+
+void FWorkspaceEditor::SetSceneDescription(TObjectPtr<UWorkspaceViewportSceneDescription> InSceneDescription)
+{
+	SceneDescription = InSceneDescription;
+
+	SceneDescription->GetOnConfigChanged().AddSP(this, &FWorkspaceEditor::ReinitViewportScene);
+}
+	
+UWorkspaceViewportSceneDescription* FWorkspaceEditor::GetSceneDescription() const
+{
+	return SceneDescription;
+}
+	
 }
 
 #undef LOCTEXT_NAMESPACE

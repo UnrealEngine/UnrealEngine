@@ -40,6 +40,12 @@ private:
 	virtual FOnExtendTabs& OnExtendTabs() override { return ExtendTabsForEditor; }
 	virtual FOnExtendToolMenuContext& OnExtendToolMenuContext() override { return ExtendToolMenuContext; }
 	virtual TSharedPtr<IWorkspacePicker> CreateWorkspacePicker(const IWorkspacePicker::FConfig& Config) const override;
+	virtual void RegisterViewportControllerFactory(const UClass* InClassPath, const FWorkspaceViewportControllerFactory InControllerFactory) override;
+	virtual void UnregisterViewportControllerFactory(const UClass* InClassPath) override;
+
+	// Create a new viewport controller for a given asset class if a controller has been registered
+	// * Can return nullptr
+	TUniquePtr<IWorkspaceViewportController> CreateViewportController(const UClass* InClassPath) const;
 
 	// Find an existing registered object document type. Note this redirects based on FObjectDocumentArgs::OnRedirectWorkspaceContext
 	const FObjectDocumentArgs* FindObjectDocumentType(const FWorkspaceDocument& Document) const;
@@ -58,6 +64,8 @@ private:
 
 	TMap<FTopLevelAssetPath, FObjectDocumentArgs> ObjectDocumentArgs;
 
+	TMap<FName, FWorkspaceViewportControllerFactory> ViewportControllerFactories;
+	
 	TMap<FName, TSet<FTopLevelAssetPath>> DocumentAreaMap;
 
 	TMap<FTopLevelAssetPath, FDocumentSubObjectArgs> DocumentSubObjectArgs; 

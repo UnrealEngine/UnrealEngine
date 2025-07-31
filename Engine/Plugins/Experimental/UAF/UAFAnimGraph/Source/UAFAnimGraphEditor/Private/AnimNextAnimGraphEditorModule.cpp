@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AdvancedPreviewScene.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -11,6 +12,7 @@
 #include "PropertyEditorModule.h"
 #include "TraitStackEditor.h"
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "AnimGraphViewportController.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -40,6 +42,8 @@
 #include "RewindDebugger/EvaluationProgramTrack.h"
 #include "RewindDebugger/SequenceInfoTrack.h"
 #include "PersonaModule.h"
+#include "Component/AnimNextComponent.h"
+#include "Engine/PreviewMeshCollection.h"
 #include "Graph/AnimNextGraphPanelPinFactory.h"
 #include "Templates/UAFGraphNodeTemplate.h"
 #include "Factory/AnimNextFactoryParams.h"
@@ -117,7 +121,12 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			}));
 
 		WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFAnimGraph.AnimNextAnimationGraph")), AnimNextAnimationGraphDocumentArgs);
-		
+
+		WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextAnimationGraph::StaticClass(), []()
+			{
+				return MakeUnique<FAnimGraphViewportController>();
+			});
+
 /*		WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
 		{
 			TSharedRef<FTraitEditorTabSummoner> TraitEditorTabSummoner = MakeShared<FTraitEditorTabSummoner>(InEditorPtr);
@@ -171,6 +180,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			if(UObjectInitialized())
 			{
 				WorkspaceEditorModule.UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextAnimationGraphOutlinerData::StaticStruct()->GetFName()));
+				WorkspaceEditorModule.UnregisterViewportControllerFactory(UAnimNextAnimationGraph::StaticClass());
 			}
 		}
 

@@ -357,6 +357,26 @@ TSharedPtr<IWorkspaceOutlinerItemDetails> FWorkspaceEditorModule::GetOutlinerIte
 	TSharedPtr<IWorkspaceOutlinerItemDetails>* FoundDetails = OutlinerItemDetails.Find(InItemDetailsId);
 	return FoundDetails ? *FoundDetails : nullptr;
 }
+
+void FWorkspaceEditorModule::RegisterViewportControllerFactory(const UClass* InClassPath, const FWorkspaceViewportControllerFactory InControllerFactory)
+{
+	ViewportControllerFactories.Add(InClassPath->GetFName(), InControllerFactory);	
+}
+	
+void FWorkspaceEditorModule::UnregisterViewportControllerFactory(const UClass* InClassPath)
+{
+	ViewportControllerFactories.Remove(InClassPath->GetFName());
+}
+	
+TUniquePtr<IWorkspaceViewportController> FWorkspaceEditorModule::CreateViewportController(const UClass* InClassPath) const
+{
+	if (const FWorkspaceViewportControllerFactory* ControllerFactory = ViewportControllerFactories.Find(InClassPath->GetFName()))
+	{
+		return (*ControllerFactory)();
+	}
+	return nullptr;
+}
+
 }
 
 IMPLEMENT_MODULE(UE::Workspace::FWorkspaceEditorModule, WorkspaceEditor);

@@ -6,6 +6,7 @@
 
 #define UE_API WORKSPACEEDITOR_API
 
+class UWorkspaceViewportSceneDescription;
 class UWorkspaceAssetEditor;
 class UWorkspaceSchema;
 class UWorkspace;
@@ -100,6 +101,12 @@ public:
 
 	// Name of EditorToolkit, used for testing against FAssetEditorToolkit::GetToolkitFName 
 	static FName GetWorkspaceEditorToolkitName() { return FName("WorkspaceEditor"); }
+
+	// Set a new scene description config
+	virtual void SetSceneDescription(TObjectPtr<UWorkspaceViewportSceneDescription> InSceneDescription) = 0;
+
+	// Get the current scene description config
+	virtual UWorkspaceViewportSceneDescription* GetSceneDescription() const = 0;
 };
 
 }

@@ -11,6 +11,7 @@
 #include "Modules/ModuleInterface.h"
 #include "IWorkspaceOutlinerItemDetails.h"
 #include "IWorkspacePicker.h"
+#include "WorkspaceViewportController.h"
 
 #define UE_API WORKSPACEEDITOR_API
 
@@ -21,6 +22,7 @@ class FTabManager;
 class FWorkflowAllowedTabSet;
 class IDetailCustomization;
 class FLayoutExtender;
+class FAdvancedPreviewScene;
 
 struct FSlateBrush;
 struct FTopLevelAssetPath;
@@ -271,6 +273,13 @@ public:
 	virtual FOnExtendToolMenuContext& OnExtendToolMenuContext() = 0;
 
 	virtual TSharedPtr<IWorkspacePicker> CreateWorkspacePicker(const IWorkspacePicker::FConfig& Config) const = 0;
+
+	// Register a viewport controller factory for a given asset class
+	// * Viewport controllers are created per viewport
+	virtual void RegisterViewportControllerFactory(const UClass* InClass, const FWorkspaceViewportControllerFactory InControllerFactory) = 0;
+
+	// Unregister the viewport controller factory for a given asset class
+	virtual void UnregisterViewportControllerFactory(const UClass* InClass) = 0;
 };
 
 }

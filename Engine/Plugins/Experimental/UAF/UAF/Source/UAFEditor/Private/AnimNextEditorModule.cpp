@@ -75,6 +75,8 @@
 #include "UAFStyle.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "UAF/Viewport/SceneDescriptionTab.h"
+#include "UAF/Viewport/SystemViewportController.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 #include "Wizard/AssetWizard.h"
 
@@ -182,6 +184,10 @@ void FAnimNextEditorModule::StartupModule()
 			TSharedRef<FAnimNextFindAndReplaceTabSummoner> FindAndReplaceTabSummoner = MakeShared<FAnimNextFindAndReplaceTabSummoner>(InEditorPtr);
 			TabFactories.RegisterFactory(FindAndReplaceTabSummoner);
 			FindAndReplaceTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+			TSharedRef<FUAFViewportSceneDescriptionTabSummoner> ViewportSceneDescriptionTabSummoner = MakeShared<FUAFViewportSceneDescriptionTabSummoner>(InEditorPtr);
+			TabFactories.RegisterFactory(ViewportSceneDescriptionTabSummoner);
+			ViewportSceneDescriptionTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 		});
 
 	WorkspaceEditorModule.OnExtendTabs().AddLambda([](FLayoutExtender& InLayoutExtender, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
@@ -499,6 +505,11 @@ void FAnimNextEditorModule::StartupModule()
 	{
 		return MakeShared<FAssetCompilationHandler>(InAsset);
 	}));
+
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextModule::StaticClass(), []()
+	{
+		return MakeUnique<FSystemViewportController>();
+	});
 }
 
 void FAnimNextEditorModule::ShutdownModule()

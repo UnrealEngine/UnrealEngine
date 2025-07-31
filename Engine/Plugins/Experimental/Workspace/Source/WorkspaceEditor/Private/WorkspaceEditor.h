@@ -23,12 +23,12 @@ class IStructureDetailsView;
 
 namespace UE::Workspace
 {
-
 struct FGraphDocumentSummoner;
 struct FWorkspaceTabSummoner;
 struct FAssetDocumentSummoner;
 class FWorkspaceEditorModule;
 class SWorkspaceView;
+class IWorkspaceViewportController;
 
 namespace WorkspaceModes
 {
@@ -73,7 +73,9 @@ private:
 	virtual void RegisterToolbar() override;
 	virtual bool ShouldReopenEditorForSavedAsset(const UObject* Asset) const override;
 	virtual void RemoveEditingObject(UObject* Object) override;
-
+	virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
+	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	
 	// FAssetEditorToolkit interface
 	virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
 	virtual bool CanSaveAsset() const override;
@@ -85,10 +87,7 @@ private:
 	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-	{
-		Collector.AddReferencedObject(Workspace);
-	}
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FWorkspaceEditor");
@@ -113,6 +112,10 @@ private:
 	virtual UObject* GetWorkspaceAsset() const override;
 	virtual FString GetPackageName() const override;
 	virtual const FWorkspaceDocument& GetFocusedWorkspaceDocument() const override;
+	virtual void SetSceneDescription(TObjectPtr<UWorkspaceViewportSceneDescription> InSceneDescription) override;
+	virtual UWorkspaceViewportSceneDescription* GetSceneDescription() const override;
+	
+	void ReinitViewportScene();
 
 	void HandleOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports);
 
@@ -173,6 +176,9 @@ private:
 	TSharedPtr<FWorkspaceItem> EditorMenuCategory;
 
 	TOptional<FWorkspaceDocument> LastDocument;
+
+	TUniquePtr<IWorkspaceViewportController> ActiveViewportController;
+	TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
 };
 
 }

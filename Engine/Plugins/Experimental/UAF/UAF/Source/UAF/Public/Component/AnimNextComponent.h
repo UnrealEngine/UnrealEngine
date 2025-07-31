@@ -12,6 +12,11 @@
 
 #include "AnimNextComponent.generated.h"
 
+namespace UE::Workspace
+{
+	class IWorkspaceViewportController;
+}
+
 struct FAnimNextComponentInstanceData;
 class UAnimNextComponentWorldSubsystem;
 class UAnimNextModule;
@@ -27,6 +32,8 @@ namespace UE::UAF::UncookedOnly
 namespace UE::UAF::Editor
 {
 	class FAssetWizard;
+	class FSystemViewportController;
+	class FAnimGraphViewportController;
 }
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
@@ -210,6 +217,8 @@ private:
 	friend class UE::UAF::Editor::FAssetWizard;
 	// TODO ideally there would be a public API for the things FAnimMixerUtils does, so it wouldn't be necessary.
 	friend struct FAnimMixerUtils;
+	friend class UE::UAF::Editor::FSystemViewportController;
+	friend class UE::UAF::Editor::FAnimGraphViewportController;
 
 	// The UAF system that this component will run
 	UPROPERTY(EditAnywhere, Category="System", DisplayName="System")
