@@ -859,6 +859,7 @@ void SGraphNode::UpdateGraphNode()
 	//            |       |      | T (>) |
 	//            |_______|______|_______|
 	//
+	TSharedPtr<SVerticalBox> MainVerticalBox;
 	SetupErrorReporting();
 
 	TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
@@ -1013,7 +1014,7 @@ void SGraphNode::UpdateGraphNode()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)
 		[
-			SAssignNew(ControlFlowSequence, SVerticalBox)
+			SAssignNew(MainVerticalBox, SVerticalBox)
 			+SVerticalBox::Slot()
 			.AutoHeight()
 			[
@@ -1067,7 +1068,7 @@ void SGraphNode::UpdateGraphNode()
 			];
 	}
 
-	CreateBelowWidgetControls(ControlFlowSequence);
+	CreateBelowWidgetControls(MainVerticalBox);
 	CreatePinWidgets();
 	CreateInputSideAddButton(LeftNodeBox);
 	CreateOutputSideAddButton(RightNodeBox);

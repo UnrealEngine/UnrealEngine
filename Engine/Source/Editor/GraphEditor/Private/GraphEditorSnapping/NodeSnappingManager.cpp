@@ -656,11 +656,6 @@ void FNodeSnappingManager::SnapControlFlowPeer(FPendingSnap& SnapState, TSharedR
 
 	TSharedRef<SGraphNode> StartingNode = (PinToSnapTo->GetDirection() ==  EEdGraphPinDirection::EGPD_Input) ? 
 		NodeBeingDragged : NodeDroppedOn;
-		
-	if(!StartingNode->ControlFlowSequence)
-	{
-		return; // @todo: overcome SGraphNode copy paste - we can't snap to this
-	}
 	
 	// update the data model.. this is all we should really do here - but I have made some mistakes
 	ModifySafe(OtherPin);
@@ -819,6 +814,21 @@ void FNodeSnappingManager::UpdateSnapsFromModel(TSharedRef<SGraphNode> OnNode)
 				NodePosition += FVector2f(0.f, ParentNode->GetDesiredSizeForMarquee2f().Y);
 				SNodePanel::SNode::FNodeSet NodeFilter;
 				ChildNode->MoveTo(NodePosition, NodeFilter, false);
+			}
+
+			SNodePanel::SNode::FNodeSlot* CenterSlot = ParentNode->GetSlot(ENodeZone::Center);
+			if(!ParentNode->ControlFlowSequence.IsValid())
+			{
+				ParentNode->ControlFlowSequence = SNew(SVerticalBox)
+				 +SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CenterSlot->GetWidget()
+				];
+				ParentNode->GetOrAddSlot(ENodeZone::Center)
+					[
+						ParentNode->ControlFlowSequence.ToSharedRef()
+					];
 			}
 
 			ParentNode->ControlFlowSequence->AddSlot()
