@@ -203,21 +203,23 @@ TSharedRef<SWidget> UE::RCUIHelpers::GetTypeColorWidget(const FProperty* InPrope
 	const FLinearColor TypeColor = UE::RCUIHelpers::GetFieldClassTypeColor(InProperty);
 	const FText TooltipText = FText::FromName(UE::RCUIHelpers::GetFieldClassDisplayName(InProperty));
 
-	TSharedRef<SWidget> TypeColorWidget =
-			SNew(SBox)
-			.HeightOverride(5.f)
-			.HAlign(HAlign_Left)
-			.Padding(FMargin(5.f, 0.f))
-			.ToolTipText(TooltipText)
-			[
-				SNew(SBorder)
+	return GetTypeColorWidget(TypeColor, TooltipText);
+}
+
+TSharedRef<SWidget> UE::RCUIHelpers::GetTypeColorWidget(const FLinearColor& InTypeColor, const FText& InTypeDescription)
+{
+	return SNew(SBox)
+		.HeightOverride(5.f)
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(5.f, 0.f))
+		.ToolTipText(InTypeDescription)
+		[
+			SNew(SBorder)
 				.Visibility(EVisibility::Visible)
 				.BorderImage(FAppStyle::Get().GetBrush("NumericEntrySpinBox.Decorator"))
-				.BorderBackgroundColor(TypeColor)
+				.BorderBackgroundColor(InTypeColor)
 				.Padding(FMargin(5.0f, 0.0f, 0.0f, 0.f))
-			];
-
-	return TypeColorWidget;
+		];
 }
 
 UObject* UE::RCUIHelpers::GetEntityOwner(const TSharedPtr<const FRemoteControlEntity>& InEntity)

@@ -21,6 +21,7 @@ public class RemoteControlLogic : ModuleRules
 				"HTTP",
 				"ImageCore",
 				"RemoteControl",
+				"RemoteControlCommon",
 				"RenderCore",
 				"RHI",
 				"Serialization",

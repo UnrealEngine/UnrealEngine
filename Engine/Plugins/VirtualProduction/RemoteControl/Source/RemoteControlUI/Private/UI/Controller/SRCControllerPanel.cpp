@@ -6,6 +6,7 @@
 #include "Controller/RCCustomControllerUtilities.h"
 #include "Engine/Texture.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GraphEditorSettings.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Materials/MaterialInterface.h"
@@ -14,6 +15,7 @@
 #include "PropertyEditorModule.h"
 #include "RCControllerModel.h"
 #include "RCVirtualPropertyContainer.h"
+#include "RemoteControlCommon.h"
 #include "RemoteControlLogicConfig.h"
 #include "RemoteControlPreset.h"
 #include "SlateOptMacros.h"
@@ -37,6 +39,14 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "SRCControllerPanel"
+
+namespace UE::RemoteControl::UI::Private
+{
+	const FLazyName FRCControllerPropertyInfo::NonPropertyTypeName = TEXT("NonPropertyType");
+	const FLazyName FRCControllerPropertyInfo::CategoryName = TEXT("Category");
+	const FLazyName FRCControllerPropertyInfo::InitialDescriptionName = TEXT("InitialDescription");
+	const FString FRCControllerPropertyInfo::CategoryMeta = TEXT("Category");
+}
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -460,41 +470,15 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
 
-	// All structs
-	const FName DefaultStructName = TEXT("Structs");
-	FInstancedPropertyBag StructBag;
-	StructBag.AddProperty(DefaultStructName, EPropertyBagPropertyType::Struct, TBaseStructure<FVector2D>().Get());
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
 
-	if (const FPropertyBagPropertyDesc* StructBagPropertyDesc = StructBag.FindPropertyDescByName(DefaultStructName))
-	{
-		TSharedRef<SWidget> MenuItemWidget =
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Fill)
-			[
-				UE::RCUIHelpers::GetTypeColorWidget(StructBagPropertyDesc->CachedProperty)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin(6.f, 0.f))
-			[
-				SNew(STextBlock)
-				.Text(FText::FromName(DefaultStructName))
-			];
+	using namespace UE::RCCustomControllers;
 
-		FNewMenuDelegate Delegate = FNewMenuDelegate::CreateSP(this, &SRCControllerPanel::GetControllerMenuStructContentWidget);
-		MenuBuilder.AddSubMenu(MenuItemWidget, Delegate);
-	}
 
 	// All enums
-	const FName DefaultEnumName = TEXT("Enums");
-	FInstancedPropertyBag EnumBag;
-	EnumBag.AddProperty(DefaultEnumName, EPropertyBagPropertyType::Enum, StaticEnum<EStyleColor>());
-
-	if (const FPropertyBagPropertyDesc* EnumBagPropertyDesc = EnumBag.FindPropertyDescByName(DefaultEnumName))
 	{
+		const FText EnumsName = LOCTEXT("Enums", "Enums");
+
 		{
 			TSharedRef<SWidget> MenuItemWidget =
 				SNew(SHorizontalBox)
@@ -503,14 +487,14 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Fill)
 				[
-					UE::RCUIHelpers::GetTypeColorWidget(EnumBagPropertyDesc->CachedProperty)
+					UE::RCUIHelpers::GetTypeColorWidget(GraphEditorSettings->BytePinTypeColor, EnumsName)
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.Padding(FMargin(6.f, 0.f))
 				[
 					SNew(STextBlock)
-					.Text(FText::FromName(DefaultEnumName))
+					.Text(EnumsName)
 				];
 
 			FNewMenuDelegate Delegate = FNewMenuDelegate::CreateSP(this, &SRCControllerPanel::GetControllerMenuEnumContentWidget);
@@ -519,12 +503,9 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 	}
 
 	// String List
-	const FName DefaultStringName = TEXT("Strings");
-	FInstancedPropertyBag StringBag;
-	StringBag.AddProperty(DefaultStringName, EPropertyBagPropertyType::String);
-
-	if (const FPropertyBagPropertyDesc* StringBagPropertyDesc = StringBag.FindPropertyDescByName(DefaultStringName))
 	{
+		const FText StringListName = LOCTEXT("StringList", "String List");
+
 		TSharedRef<SWidget> MenuItemWidget =
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -532,14 +513,14 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Fill)
 			[
-				UE::RCUIHelpers::GetTypeColorWidget(StringBagPropertyDesc->CachedProperty)
+				UE::RCUIHelpers::GetTypeColorWidget(GraphEditorSettings->StringPinTypeColor, StringListName)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(FMargin(6.f, 0.f))
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("StringList", "String List"))
+				.Text(StringListName)
 			];
 
 		using namespace UE::RCCustomControllers;
@@ -550,6 +531,31 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 		PropertyInfo.CustomMetaData.Add(StringListControllerEntriesName, "New Entry");
 
 		FUIAction Action(FExecuteAction::CreateSP(this, &SRCControllerPanel::OnAddControllerClicked, PropertyInfo.Type, PropertyInfo));
+		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
+	}
+
+	// Category
+	{
+		const FText CategoryName = LOCTEXT("Category", "Category");
+
+		TSharedRef<SWidget> MenuItemWidget =
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Fill)
+			[
+				UE::RCUIHelpers::GetTypeColorWidget(GraphEditorSettings->Int64PinTypeColor, CategoryName)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(6.f, 0.f))
+			[
+				SNew(STextBlock)
+				.Text(CategoryName)
+			];
+
+		FUIAction Action(FExecuteAction::CreateSP(this, &SRCControllerPanel::OnAddCategoryClicked));
 		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
 
@@ -595,12 +601,6 @@ void SRCControllerPanel::GetControllerMenuStructContentWidget(FMenuBuilder& InMe
 			continue;
 		}
 
-		// Uncustomised structs do not show correctly.
-		if (!PropertyEditorModule.IsCustomizedStruct(Struct, FCustomPropertyTypeLayoutMap()))
-		{
-			continue;
-		}
-
 		Structs.Add(Struct);
 	}
 
@@ -624,7 +624,7 @@ void SRCControllerPanel::GetControllerMenuStructContentWidget(FMenuBuilder& InMe
 
 	InMenuBuilder.AddWidget(
 		SNew(SRCControllerTypeSelector, Types)
-			.OnTypeSelected(FRCControllerTypeBase::FOnTypeSelected::CreateSP(this, &SRCControllerPanel::OnAddControllerSelected)),
+		.OnTypeSelected(FRCControllerTypeBase::FOnTypeSelected::CreateSP(this, &SRCControllerPanel::OnAddControllerSelected)),
 		FText::GetEmpty(),
 		/* No Indent */ false
 	);
@@ -706,94 +706,108 @@ void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType I
 void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType InValueType, const UE::RemoteControl::UI::Private::FRCControllerPropertyInfo InControllerPropertyInfo, TSubclassOf<URCController> InControllerClass) const
 {
 	// Add to the asset
-	if (URemoteControlPreset* Preset = GetPreset())
+	URemoteControlPreset* Preset = GetPreset();
+
+	if (!Preset)
 	{
-		FScopedTransaction Transaction(LOCTEXT("AddController", "Add Controller"));
-		Preset->Modify();
+		return;
+	}
 
-		URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(InControllerClass, InValueType, InControllerPropertyInfo.ValueTypeObject);
+	FScopedTransaction Transaction(LOCTEXT("AddController", "Add Controller"));
+	Preset->Modify();
 
-		// Copy over the custom metadata of this property
-		for (const TPair<FName, FString>& Pair : InControllerPropertyInfo.CustomMetaData)
+	using namespace UE::RemoteControl::UI::Private;
+
+	FName InitialPropertyName = NAME_None;
+	
+	if (const FString* NonPropertyTypeValue = InControllerPropertyInfo.CustomMetaData.Find(FRCControllerPropertyInfo::NonPropertyTypeName))
+	{
+		if ((*NonPropertyTypeValue) == FRCControllerPropertyInfo::CategoryMeta)
+		{
+			InitialPropertyName = **NonPropertyTypeValue;
+		}
+	}
+
+	URCVirtualPropertyInContainer* NewVirtualProperty = Preset->AddController(URCController::StaticClass(), InValueType, InControllerPropertyInfo.ValueTypeObject, InitialPropertyName);
+
+	if (!NewVirtualProperty)
+	{
+		return;
+	}
+
+	// Copy over the custom metadata of this property
+	// Initial description should not be copied
+	for (const TPair<FName, FString>& Pair : InControllerPropertyInfo.CustomMetaData)
+	{
+		if (Pair.Key != FRCControllerPropertyInfo::InitialDescriptionName)
 		{
 			NewVirtualProperty->SetMetadataValue(Pair.Key, Pair.Value);
 		}
-
-		// Additional logic for Custom Controllers naming
-		if (UE::RCCustomControllers::IsCustomController(NewVirtualProperty))
-		{
-			const FName& NewControllerName = UE::RCCustomControllers::GetUniqueNameForController(NewVirtualProperty);
-			NewVirtualProperty->DisplayName = NewControllerName;
-		}
-
-		if (ControllerPanelList.IsValid())
-		{
-			NewVirtualProperty->DisplayIndex = ControllerPanelList->NumControllerItems();
-		}
-
-		// Refresh list
-		const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel();
-		check(RemoteControlPanel);
-		RemoteControlPanel->OnControllerAdded.Broadcast(NewVirtualProperty->PropertyName);
 	}
+
+	// Additional logic for Custom Controllers naming
+	if (UE::RCCustomControllers::IsCustomController(NewVirtualProperty))
+	{
+		const FName& NewControllerName = UE::RCCustomControllers::GetUniqueNameForController(NewVirtualProperty);
+		NewVirtualProperty->DisplayName = NewControllerName;
+	}
+
+	if (const FString* InitialDescription = InControllerPropertyInfo.CustomMetaData.Find(FRCControllerPropertyInfo::InitialDescriptionName))
+	{
+		if (!InitialDescription->IsEmpty())
+		{
+			NewVirtualProperty->Description = FText::FromString(*InitialDescription);
+		}
+	}
+
+	if (ControllerPanelList.IsValid())
+	{
+		NewVirtualProperty->DisplayIndex = ControllerPanelList->NumControllerItems();
+	}
+
+	// Refresh list
+	const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel();
+	check(RemoteControlPanel);
+	RemoteControlPanel->OnControllerAdded.Broadcast(NewVirtualProperty->PropertyName);
+}
+
+void SRCControllerPanel::OnAddCategoryClicked() const
+{
+	// Add to the asset
+	URemoteControlPreset* Preset = GetPreset();
+
+	if (!Preset)
+	{
+		return;
+	}
+
+	URCVirtualPropertyContainerBase* ControllerContainer = Preset->GetControllerContainer();
+
+	if (!ControllerContainer)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddCategory", "Add Category"));
+	ControllerContainer->Modify();
+
+	FRCVirtualPropertyCategory& NewCategory = ControllerContainer->Categories.AddDefaulted_GetRef();
+	NewCategory.Id = FGuid::NewGuid();
+	NewCategory.Name = LOCTEXT("NewCategory", "New Category");
+	
+	if (ControllerPanelList.IsValid())
+	{
+		NewCategory.DisplayIndex = ControllerPanelList->NumControllerItems();
+	}
+
+	// Refresh list
+	const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel();
+	check(RemoteControlPanel);
+	RemoteControlPanel->OnControllerAdded.Broadcast(*NewCategory.Id.ToString());
 }
 
 void SRCControllerPanel::OnAddControllerSelected(TSharedPtr<UE::RemoteControl::UI::Private::FRCControllerPropertyInfo> InControllerPropertyInfo) const
 {
-	if (UStruct* Struct = Cast<UStruct>(InControllerPropertyInfo->ValueTypeObject))
-	{
-		FInstancedPropertyBag Bag;
-		Bag.AddProperty("Default", EPropertyBagPropertyType::Struct, Struct);
-
-		TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(Bag.GetPropertyBagStruct(), Bag.GetMutableValue().GetMemory());
-
-		FPropertyRowGeneratorArgs Args;
-		Args.bShouldShowHiddenProperties = true;
-		TSharedRef<IPropertyRowGenerator> PropertyRowGenerator = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreatePropertyRowGenerator(Args);
-		PropertyRowGenerator->SetStructure(StructOnScope);
-
-		TArray<TSharedRef<IDetailTreeNode>> RootNodes = PropertyRowGenerator->GetRootTreeNodes();
-
-		bool bInvalidNodes = false;
-
-		for (const TSharedRef<IDetailTreeNode>& RootNode : RootNodes)
-		{
-			TArray<TSharedRef<IDetailTreeNode>> Children;
-			RootNode->GetChildren(Children);
-
-			for (const TSharedRef<IDetailTreeNode>& Child : Children)
-			{
-				TSharedPtr<IPropertyHandle> ChildHandle = Child->CreatePropertyHandle();
-
-				if (!ChildHandle.IsValid())
-				{
-					bInvalidNodes = true;
-					break;
-				}
-
-				if (ChildHandle->GetPropertyPath().Contains(TEXT("->")))
-				{
-					bInvalidNodes = true;
-					break;
-				}
-			}
-
-			if (bInvalidNodes)
-			{
-				break;
-			}
-		}
-
-		if (bInvalidNodes)
-		{
-			FMessageDialog::Open(
-				EAppMsgType::Ok,
-				LOCTEXT("InvalidNodesError", "This struct is not supported due to its customization.")
-			);
-			return;
-		}
-	}
-
 	OnAddControllerClicked(InControllerPropertyInfo->Type, *InControllerPropertyInfo);
 }
 

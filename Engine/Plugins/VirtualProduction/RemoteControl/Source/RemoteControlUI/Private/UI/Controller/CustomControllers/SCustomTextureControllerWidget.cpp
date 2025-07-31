@@ -21,7 +21,7 @@
 
 #define LOCTEXT_NAMESPACE "ExternalTextureControllerWidget"
 
-void SCustomTextureControllerWidget::Construct(const FArguments& InArgs, URCVirtualPropertyBase* InController, const TSharedPtr<IPropertyHandle>& InOriginalPropertyHandle)
+void SCustomTextureControllerWidget::Construct(const FArguments& InArgs, URCController* InController, const TSharedPtr<IPropertyHandle>& InOriginalPropertyHandle)
 {
 	if (!InOriginalPropertyHandle.IsValid())
 	{

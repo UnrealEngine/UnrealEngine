@@ -1,16 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SRCControllerItemRow.h"
+#include "SRCControllerPanelControllerRow.h"
 #include "Behaviour/Builtin/Bind/RCBehaviourBind.h"
 #include "Controller/RCController.h"
 #include "Controller/RCControllerUtilities.h"
+#include "Controller/RCCustomControllerUtilities.h"
 #include "RemoteControlPreset.h"
 #include "SRCControllerPanelList.h"
 #include "ScopedTransaction.h"
+#include "UI/Controller/SRCControllerPanel.h"
 #include "UI/RCUIHelpers.h"
 #include "UI/SRCPanelExposedEntity.h"
 
-#define LOCTEXT_NAMESPACE "SRCControllerItemRow"
+#define LOCTEXT_NAMESPACE "SRCControllerPanelControllerRow"
 
 const FLazyName FRCControllerColumns::TypeColor = TEXT("TypeColor");
 const FLazyName FRCControllerColumns::ControllerId = TEXT("Controller Id");
@@ -19,7 +21,8 @@ const FLazyName FRCControllerColumns::Value = TEXT("Controller Value");
 const FLazyName FRCControllerColumns::FieldId = TEXT("Controller Field Id");
 const FLazyName FRCControllerColumns::ValueTypeSelection = TEXT("Value Type Selection");
 
-void SRCControllerItemRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedRef<FRCControllerModel> InControllerItem, TSharedRef<SRCControllerPanelList> InControllerPanelList)
+void SRCControllerPanelControllerRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView,
+	TSharedRef<SRCControllerPanelList> InControllerPanelList, FRCControllerPanelListItem InControllerItem)
 {
 	ControllerItem = InControllerItem;
 	ControllerPanelListWeak = InControllerPanelList.ToWeakPtr();
@@ -27,62 +30,78 @@ void SRCControllerItemRow::Construct(const FArguments& InArgs, const TSharedRef<
 	FSuperRowType::Construct(FSuperRowType::FArguments()
 		.Style(InArgs._Style)
 		.Padding(4.5f)
-		.OnCanAcceptDrop(this, &SRCControllerItemRow::CanAcceptDrop)
-		.OnAcceptDrop(this, &SRCControllerItemRow::OnAcceptDrop)
+		.OnCanAcceptDrop(this, &SRCControllerPanelControllerRow::CanAcceptDrop)
+		.OnAcceptDrop(this, &SRCControllerPanelControllerRow::OnAcceptDrop)
 		, InOwnerTableView);
 }
 
-TSharedRef<SWidget> SRCControllerItemRow::GenerateWidgetForColumn(const FName& InColumnName)
+TSharedRef<SWidget> SRCControllerPanelControllerRow::GenerateWidgetForColumn(const FName& InColumnName)
 {
-	if (!ensure(ControllerItem.IsValid()))
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+
+	if (!ensure(ControllerModel.IsValid()))
 	{
 		return SNullWidget::NullWidget;
 	}
 
 	if (InColumnName == FRCControllerColumns::TypeColor)
 	{
-		if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
-		{
-			if (const FProperty* Property = Controller->GetProperty())
-			{
-				return UE::RCUIHelpers::GetTypeColorWidget(Property);
-			}
-		}
+		return SNew(SBox)
+			.HAlign(HAlign_Left)
+			[
+				GetTypeColorWidget()
+			];
 	}
 	else if (InColumnName == FRCControllerColumns::FieldId)
 	{
-		return ControllerItem->GetFieldIdWidget();
+		return ControllerModel->GetFieldIdWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::ValueTypeSelection)
 	{
-		return ControllerItem->GetTypeSelectionWidget();
+		return ControllerModel->GetTypeSelectionWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::ControllerId)
 	{
-		return ControllerItem->GetNameWidget();
+		return ControllerModel->GetNameWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::Description)
 	{
-		return ControllerItem->GetDescriptionWidget();
+		return ControllerModel->GetDescriptionWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::Value)
 	{
-		return ControllerItem->GetWidget();
+		return ControllerModel->GetWidget();
 	}
 	else if (const TSharedPtr<SRCControllerPanelList> ControlPanelList = ControllerPanelListWeak.Pin())
 	{
 		if (ControlPanelList->GetCustomColumns().Contains(InColumnName))
 		{
-			return ControllerItem->GetControllerExtensionWidget(InColumnName);
+			return ControllerModel->GetControllerExtensionWidget(InColumnName);
 		}
 	}
 	return SNullWidget::NullWidget;
 }
 
-TOptional<EItemDropZone> SRCControllerItemRow::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedRef<FRCControllerModel> InItem)
+TSharedPtr<FRCControllerModel> SRCControllerPanelControllerRow::GetControllerModel() const
 {
+	if (TSharedPtr<SRCControllerPanelList> ControllerPanelList = ControllerPanelListWeak.Pin())
+	{
+		return ControllerPanelList->FindControllerItemByListItem(ControllerItem);
+	}
+
+	return nullptr;
+}
+
+TOptional<EItemDropZone> SRCControllerPanelControllerRow::CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, FRCControllerPanelListItem InItem)
+{
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+	if (!ControllerModel.IsValid())
+	{
+		return TOptional<EItemDropZone>();
+	}
+
 	const TSharedPtr<SRCControllerPanelList> ControllerPanelList = ControllerPanelListWeak.Pin();
-	if (!ControllerPanelList.IsValid() || !ControllerItem.IsValid())
+	if (!ControllerPanelList.IsValid())
 	{
 		return TOptional<EItemDropZone>();
 	}
@@ -95,13 +114,19 @@ TOptional<EItemDropZone> SRCControllerItemRow::CanAcceptDrop(const FDragDropEven
 	}
 
 	// Dragging Controllers onto Controllers (Reordering). Only allow Above/Below re-ordering (no-onto support)
-	if (TSharedPtr<FRCControllerDragDrop> ControllerDragDrop = InDragDropEvent.GetOperationAs<FRCControllerDragDrop>())
+	if (TSharedPtr<FRCControllerPanelDragDrop> ControllerDragDrop = InDragDropEvent.GetOperationAs<FRCControllerPanelDragDrop>())
 	{
 		if (InDropZone == EItemDropZone::OntoItem)
 		{
 			return TOptional<EItemDropZone>();
 		}
-		return InDropZone;
+		
+		if (!ControllerDragDrop->GetItems().Contains(ControllerItem))
+		{
+			return InDropZone;
+		}
+
+		return TOptional<EItemDropZone>();
 	}
 
 	if (TSharedPtr<FExposedEntityDragDrop> EntityDragDrop = InDragDropEvent.GetOperationAs<FExposedEntityDragDrop>())
@@ -113,7 +138,7 @@ TOptional<EItemDropZone> SRCControllerItemRow::CanAcceptDrop(const FDragDropEven
 			{
 				if (TSharedPtr<const FRemoteControlField> RemoteControlField = Preset->GetExposedEntity<FRemoteControlField>(ExposedEntityId).Pin())
 				{
-					if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
+					if (URCController* Controller = Cast<URCController>(ControllerModel->GetVirtualProperty()))
 					{
 						const bool bAllowNumericInputAsStrings = true;
 						if (URCBehaviourBind::CanHaveActionForField(Controller, RemoteControlField.ToSharedRef(), bAllowNumericInputAsStrings))
@@ -145,9 +170,10 @@ TOptional<EItemDropZone> SRCControllerItemRow::CanAcceptDrop(const FDragDropEven
 	return TOptional<EItemDropZone>();
 }
 
-FReply SRCControllerItemRow::OnAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedRef<FRCControllerModel> InItem)
+FReply SRCControllerPanelControllerRow::OnAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, FRCControllerPanelListItem InItem)
 {
-	if (!ControllerItem.IsValid())
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+	if (!ControllerModel.IsValid())
 	{
 		return FReply::Unhandled();
 	}
@@ -166,15 +192,15 @@ FReply SRCControllerItemRow::OnAcceptDrop(const FDragDropEvent& InDragDropEvent,
 		return FReply::Unhandled();
 	}
 
-	if (TSharedPtr<FRCControllerDragDrop> ControllerDragDrop = InDragDropEvent.GetOperationAs<FRCControllerDragDrop>())
+	if (TSharedPtr<FRCControllerPanelDragDrop> ControllerDragDrop = InDragDropEvent.GetOperationAs<FRCControllerPanelDragDrop>())
 	{
 		FScopedTransaction Transaction(LOCTEXT("ReorderControllers", "Reorder Controllers"));
 
-		const int32 DropIndex = ControllerPanelList->GetDropIndex(ControllerItem, InDropZone);
-		if (!ControllerPanelList->ReorderControllerItems(ControllerDragDrop->ResolveControllers(), DropIndex))
+		if (!ControllerPanelList->ReorderItems(ControllerDragDrop->GetItems(), ControllerItem, InDropZone))
 		{
 			Transaction.Cancel();
 		}
+
 		return FReply::Handled();
 	}
 
@@ -202,16 +228,22 @@ FReply SRCControllerItemRow::OnAcceptDrop(const FDragDropEvent& InDragDropEvent,
 	return FReply::Unhandled();
 }
 
-void SRCControllerItemRow::CreateBindBehaviorsFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext)
+void SRCControllerPanelControllerRow::CreateBindBehaviorsFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext)
 {
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+	if (!ControllerModel.IsValid())
+	{
+		return;
+	}
+	
 	const TArray<FGuid>& DroppedFieldIds = InExposedEntityDragDrop.GetSelectedFieldsId();
 
-	if (!ControllerItem.IsValid() || DroppedFieldIds.IsEmpty())
+	if (!ControllerModel.IsValid() || DroppedFieldIds.IsEmpty())
 	{
 		return;
 	}
 
-	URCController* const Controller = Cast<URCController>(ControllerItem->GetVirtualProperty());
+	URCController* const Controller = Cast<URCController>(ControllerModel->GetVirtualProperty());
 	if (!Controller)
 	{
 		return;
@@ -247,8 +279,14 @@ void SRCControllerItemRow::CreateBindBehaviorsFromEntities(const FExposedEntityD
 	}
 }
 
-void SRCControllerItemRow::CreateControllersFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext)
+void SRCControllerPanelControllerRow::CreateControllersFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext)
 {
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+	if (!ControllerModel.IsValid())
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("AutoBindEntities", "Auto bind entities to controllers"));
 
 	const TArray<FGuid>& SelectedFieldIds = InExposedEntityDragDrop.GetSelectedFieldsId();
@@ -277,16 +315,29 @@ void SRCControllerItemRow::CreateControllersFromEntities(const FExposedEntityDra
 		return;
 	}
 
-	// Store the drop index prior to refresh
-	const int32 DropIndex = InContext.ControllerPanelList->GetDropIndex(ControllerItem, InContext.DropZone);
-
 	// Refresh panel list so that the controller models are created
 	InContext.ControllerPanelList->Reset();
 
 	// Reorder the controller items to match the target drop zone
 	{
+		const FRCControllerPanelListItem NewControllerItem = InContext.ControllerPanelList->FindListItemByControllerItem(ControllerModel.ToSharedRef());
 		const TArray<TSharedPtr<FRCControllerModel>> ControllersToMove = InContext.ControllerPanelList->FindControllerItemsByObject(CreatedControllers);
-		InContext.ControllerPanelList->ReorderControllerItems(ControllersToMove, DropIndex);
+
+		TArray<FRCControllerPanelListItem> ControllerItemsToMove;
+		ControllerItemsToMove.Reserve(CreatedControllers.Num());
+
+		for (const TSharedPtr<FRCControllerModel>& ControllerToMove : ControllersToMove)
+		{
+			if (ControllerToMove.IsValid())
+			{
+				if (const FRCControllerPanelListItem ControllerModelItem = InContext.ControllerPanelList->FindListItemByControllerItem(ControllerToMove.ToSharedRef()))
+				{
+					ControllerItemsToMove.Add(ControllerModelItem);
+				}
+			}
+		}
+
+		InContext.ControllerPanelList->ReorderItems(ControllerItemsToMove, NewControllerItem, EItemDropZone::BelowItem);
 	}
 
 	check(CreatedControllers.Num() == SourcePropertyEntities.Num());
@@ -299,7 +350,60 @@ void SRCControllerItemRow::CreateControllersFromEntities(const FExposedEntityDra
 	}
 }
 
-FReply SRCControllerItemRow::OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+TSharedRef<SWidget> SRCControllerPanelControllerRow::GetTypeColorWidget()
+{
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+
+	if (!ControllerModel.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	URCController* Controller = Cast<URCController>(ControllerModel->GetVirtualProperty());
+	
+	if (!Controller)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	using namespace UE::RCCustomControllers;
+	using namespace UE::RemoteControl::UI::Private;
+
+	if (const FProperty* Property = Controller->GetProperty())
+	{
+		return SNew(SBox)
+			.Padding(this, &SRCControllerPanelControllerRow::GetTypeColorPadding)
+			[
+				UE::RCUIHelpers::GetTypeColorWidget(Property)
+			];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+FMargin SRCControllerPanelControllerRow::GetTypeColorPadding() const
+{
+	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
+
+	if (!ControllerModel.IsValid())
+	{
+		return FMargin(0.f);
+	}
+
+	using namespace UE::RemoteControl::UI::Private;
+
+	if (URCController* Controller = Cast<URCController>(ControllerModel->GetVirtualProperty()))
+	{
+		if (!Controller->GetMetadataValue(FRCControllerPropertyInfo::CategoryName).IsEmpty())
+		{ 
+			return FMargin(10.f, 0.f, 0.f, 0.f);
+		}
+	}
+
+	return FMargin(0.f);
+}
+
+FReply SRCControllerPanelControllerRow::OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (FSuperRowType::OnDragDetected(InMyGeometry, InMouseEvent).IsEventHandled())
 	{
@@ -314,17 +418,18 @@ FReply SRCControllerItemRow::OnDragDetected(const FGeometry& InMyGeometry, const
 
 	if (InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		TSharedRef<FRCControllerDragDrop> ControllerDragDrop = MakeShared<FRCControllerDragDrop>(ControllerPanelList->GetSelectedControllers());
+		TSharedRef<FRCControllerPanelDragDrop> ControllerDragDrop = MakeShared<FRCControllerPanelDragDrop>(ControllerPanelList->GetSelectedItems());
 		return FReply::Handled().BeginDragDrop(ControllerDragDrop);
 	}
 	return FReply::Unhandled();
 }
 
-FReply SRCControllerItemRow::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SRCControllerPanelControllerRow::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (ControllerItem.IsValid())
+	if (TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel())
 	{
-		ControllerItem->EnterDescriptionEditingMode();
+		ControllerModel->EnterDescriptionEditingMode();
+		return FReply::Handled();
 	}
 	return FSuperRowType::OnMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
 }

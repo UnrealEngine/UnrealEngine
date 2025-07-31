@@ -1,21 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/Optional.h"
 #include "RCMultiController.h"
+#include "RCVirtualPropertyContainer.h"
 #include "UI/BaseLogicUI/SRCLogicPanelListBase.h"
+#include "UI/Controller/RCControllerPanelListItem.h"
 #include "UI/RemoteControlPanelStyle.h"
 #include "Widgets/Layout/SBorder.h"
 
 class FDragDropOperation;
 class FEditPropertyChain;
+class FRCCategoryModel;
 class FRCControllerModel;
 class FRCLogicModeBase;
 class IPropertyRowGenerator;
 class ITableBase;
 class ITableRow;
 class SDropTarget;
+class SRCControllerPanelControllerRow;
 class SRCControllerPanel;
 class SRemoteControlPanel;
 class STableViewBase;
@@ -23,31 +29,29 @@ class URCController;
 class URemoteControlPreset;
 enum class EItemDropZone;
 struct FRCPanelStyle;
-template <typename ItemType> class SListView;
+template <typename ItemType> class STreeView;
 
 /*
-* ~ FRCControllerDragDrop ~
-* Facilitates drag-drop operation for Controller row drag handles
+* ~ FRCControllerPanelDragDrop ~
+* Facilitates drag-drop operation
 */
-class FRCControllerDragDrop final : public FDecoratedDragDropOp
+class FRCControllerPanelDragDrop final : public FDecoratedDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FRCControllerDragDropOp, FDecoratedDragDropOp)
 
-	explicit FRCControllerDragDrop(const TArray<TSharedPtr<FRCControllerModel>>& InControllers)
-		: ControllersWeak(InControllers)
+	explicit FRCControllerPanelDragDrop(const TArray<FRCControllerPanelListItem>& InItems)
+		: Items(InItems)
 	{
 	}
 
-	TArray<TSharedPtr<FRCControllerModel>> ResolveControllers() const;
-
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override
+	TArray<FRCControllerPanelListItem> GetItems() const
 	{
-		FDecoratedDragDropOp::OnDrop(bDropWasHandled, MouseEvent);
+		return Items;
 	}
 
 private:
-	TArray<TWeakPtr<FRCControllerModel>> ControllersWeak;
+	TArray<FRCControllerPanelListItem> Items;
 };
 
 /*
@@ -83,6 +87,9 @@ public:
 	/** Deletes currently selected items from the list view */
 	virtual void DeleteSelectedPanelItems() override;
 
+	/** Returns the list items selected by the user (if any). */
+	TArray<FRCControllerPanelListItem> GetSelectedItems() const;
+
 	/** Returns the controllers selected by the user (if any). */
 	TArray<TSharedPtr<FRCControllerModel>> GetSelectedControllers() const;
 
@@ -97,11 +104,20 @@ public:
 
 	int32 NumControllerItems() const
 	{
-		return ControllerItems.Num();
+		return ControllerItems.Num() + CategoryItems.Num();
 	}
+
+	/** Finds a category by list item */
+	TSharedPtr<FRCCategoryModel> FindCategoryItemByListItem(const FRCControllerPanelListItem& InItem) const;
+
+	/** Finds a Controller UI model by list item */
+	TSharedPtr<FRCControllerModel> FindControllerItemByListItem(const FRCControllerPanelListItem& InItem) const;
 
 	/** Finds a Controller UI model by unique Id */
 	TSharedPtr<FRCControllerModel> FindControllerItemById(const FGuid& InId) const;
+
+	/** Finds a Controller UI model by unique Id */
+	TSharedPtr<FRCControllerModel> FindControllerItemByPropertyName(const FName& InPropertyName) const;
 
 	/** Finds the Controller UI models by unique Id */
 	TArray<TSharedPtr<FRCControllerModel>> FindControllerItemsById(TConstArrayView<FGuid> InIds);
@@ -109,14 +125,17 @@ public:
 	/** Finds the Controller UI models by their controllers */
 	TArray<TSharedPtr<FRCControllerModel>> FindControllerItemsByObject(TConstArrayView<URCController*> InControllers);
 
-	/** Finds the index of the controller item */
-	int32 GetDropIndex(const TSharedPtr<FRCControllerModel>& InItem, EItemDropZone InDropZone) const;
+	/** Finds the item by controller UI model */
+	FRCControllerPanelListItem FindListItemByControllerItem(const TSharedRef<FRCControllerModel>& InModel) const;
+
+	/** Finds the item by category id */
+	FRCControllerPanelListItem FindListItemByCategoryItem(const TSharedPtr<FRCCategoryModel>& InModel) const;
 
 	/**
 	 * Called to moves the given controller items to the given target index, pushing all other rows below
 	 * returns true if the operation was successful
 	 */
-	bool ReorderControllerItems(TConstArrayView<TSharedPtr<FRCControllerModel>> InItemsToMove, int32 InTargetIndex);
+	bool ReorderItems(TConstArrayView<FRCControllerPanelListItem> InItemsToMove, FRCControllerPanelListItem InDroppedOnItem, EItemDropZone InDropZone);
 
 	/** Requests the panel to refresh its contents from the latest list of Controllers */
 	void RequestRefresh()
@@ -128,7 +147,7 @@ public:
 	bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation);
 
 	/** Drag-Drop action delegate for the Controllers Panel List */
-	FReply OnControllerListViewDragDrop(TSharedPtr<FDragDropOperation> InDragDropOperation);
+	FReply OnControllerTreeViewDragDrop(TSharedPtr<FDragDropOperation> InDragDropOperation);
 
 	/** Fetches the Remote Control preset associated with the parent panel */
 	virtual URemoteControlPreset* GetPreset() override;
@@ -137,7 +156,7 @@ public:
 	void CreateBindBehaviourAndAssignTo(URCController* Controller, TSharedRef<const FRemoteControlProperty> InRemoteControlProperty, const bool bExecuteBind);
 
 	/** Whether the user's cursor is directly hovered over the List View */
-	bool IsListViewHovered();
+	bool IsTreeViewHovered();
 
 	/** Enable/disable MultiController Mode */
 	void SetMultiControllerMode(bool bIsUniqueModeOn);
@@ -154,10 +173,16 @@ public:
 	bool bIsAnyControllerItemEligibleForDragDrop = false;
 
 	/** OnGenerateRow delegate for the Actions List View */
-	TSharedRef<ITableRow> OnGenerateWidgetForList( TSharedPtr<FRCControllerModel> InItem, const TSharedRef<STableViewBase>& OwnerTable );
+	TSharedRef<ITableRow> OnGenerateWidgetForTree(FRCControllerPanelListItem InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Returns the row for a given item. */
+	bool IsItemCategoryExpanded(FRCControllerPanelListItem InItem) const;
+
+	/** Gets the children for categories. */
+	void OnGetChildren(FRCControllerPanelListItem InItem, TArray<FRCControllerPanelListItem>& OutChildren);
 	
 	/** OnSelectionChanged delegate for Actions List View */
-	void OnTreeSelectionChanged(TSharedPtr<FRCControllerModel> InItem , ESelectInfo::Type);
+	void OnTreeSelectionChanged(FRCControllerPanelListItem InItem , ESelectInfo::Type);
 
 	/** Selects the Controller UI item corresponding to a given Controller UObject */
 	void SelectController(URCController* InController);
@@ -192,7 +217,7 @@ public:
 	/** Creates a new Controller for the given Remote Control Property and also binds to it. Returns true if operation succeeded, false if nothing happened */
 	bool CreateAutoBindForProperty(TSharedPtr<const FRemoteControlProperty> InRemoteControlProperty);
 
-	/** The row generator used to represent each Controller as a row, when used with SListView */
+	/** The row generator used to represent each Controller as a row, when used with STreeView */
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
 
 	/** The currently selected Controller item (UI model) */
@@ -201,14 +226,26 @@ public:
 	/** The parent Controller Panel widget */
 	TWeakPtr<SRCControllerPanel> ControllerPanelWeakPtr;
 
+	/** List of Category (UI model) active in this widget */
+	TArray<TSharedPtr<FRCCategoryModel>> CategoryItems;
+
 	/** List of Controllers (UI model) active in this widget */
 	TArray<TSharedPtr<FRCControllerModel>> ControllerItems;
 
-	/** List View widget for representing our Controllers List */
-	TSharedPtr<SListView<TSharedPtr<FRCControllerModel>>> ListView;
+	/** List of Controllers (UI model) that are in the root category */
+	TArray<FRCControllerPanelListItem> RootItems;
+
+	/** Tree View widget for representing our Controllers List */
+	TSharedPtr<STreeView<FRCControllerPanelListItem>> TreeView;
 	
 	/** Refreshes the list from the latest state of the model */
 	virtual void Reset() override;
+
+	/** Updates the root item set from ControllerItems */
+	void UpdateRootItems();
+
+	/** Called to update metadata when things are removed. */
+	void OnItemRemoved(const FRCControllerPanelListItem& InRemovedItem);
 
 	/** Handles broadcasting of a successful remove item operation. */
 	virtual void BroadcastOnItemRemoved() override;
@@ -216,10 +253,10 @@ public:
 	/** Removes the given Controller UI model item from the list of UI models */
 	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel) override;
 
-	/** Set the visibility of the List header the Value Type Column used for MultiControllers */
+	/** Set the visibility of the Tree header the Value Type Column used for MultiControllers */
 	void ShowValueTypeHeaderColumn(bool bInShowColumn);
 
-	/** Set the visibility of the List header the Field Id Column */
+	/** Set the visibility of the Tree header the Field Id Column */
 	void ShowFieldIdHeaderColumn(bool bInShowColumn);
 
 	/** Add a custom column */

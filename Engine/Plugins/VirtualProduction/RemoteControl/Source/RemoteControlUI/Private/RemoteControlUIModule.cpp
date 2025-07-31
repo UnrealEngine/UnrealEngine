@@ -9,6 +9,7 @@
 #include "Commands/RemoteControlCommands.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Controller/RCController.h"
 #include "Controller/RCCustomControllerUtilities.h"
 #include "DetailRowMenuContext.h"
 #include "DetailTreeNode.h"
@@ -38,8 +39,8 @@
 #include "UI/Action/SRCActionPanel.h"
 #include "UI/Behaviour/Builtin/Conditional/SRCBehaviourConditional.h"
 #include "UI/Behaviour/SRCBehaviourPanel.h"
-#include "UI/Controller/CustomControllers/SCustomTextureControllerWidget.h"
 #include "UI/Controller/CustomControllers/SCustomStringListControllerWidget.h"
+#include "UI/Controller/CustomControllers/SCustomTextureControllerWidget.h"
 #include "UI/Customizations/FPassphraseCustomization.h"
 #include "UI/Customizations/NetworkAddressCustomization.h"
 #include "UI/Customizations/RCAssetPathElementCustomization.h"
@@ -54,6 +55,7 @@
 #include "UI/SRCPanelExposedField.h"
 #include "UI/SRemoteControlPanel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "RemoteControlUI"
 
@@ -1220,13 +1222,14 @@ TSharedPtr<SWidget> FRemoteControlUIModule::CreateCustomControllerWidget(URCVirt
 {
 	TSharedPtr<SWidget> CustomControllerWidget;
 	const FString& CustomName = UE::RCCustomControllers::GetCustomControllerTypeName(InController);
+	
 	if (CustomName == UE::RCCustomControllers::CustomTextureControllerName)
 	{
-		CustomControllerWidget = SNew(SCustomTextureControllerWidget, InController, InOriginalPropertyHandle);
+		CustomControllerWidget = SNew(SCustomTextureControllerWidget, Cast<URCController>(InController), InOriginalPropertyHandle);
 	}
 	else if (CustomName == UE::RCCustomControllers::CustomStringListControllerName)
 	{
-		CustomControllerWidget = SNew(SCustomStringListControllerWidget, InController, InOriginalPropertyHandle);
+		CustomControllerWidget = SNew(SCustomStringListControllerWidget, Cast<URCController>(InController), InOriginalPropertyHandle);
 	}
 
 	return CustomControllerWidget;

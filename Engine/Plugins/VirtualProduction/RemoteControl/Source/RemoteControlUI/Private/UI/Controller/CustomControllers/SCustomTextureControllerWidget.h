@@ -6,7 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class IPropertyHandle;
-class URCVirtualPropertyBase;
+class URCController;
 class UTexture2D;
 
 class SCustomTextureControllerWidget : public SCompoundWidget
@@ -22,7 +22,7 @@ public:
 	 * Constructs this widget with InArgs
 	 * @param InOriginalPropertyHandle Original PropertyHandle of this CustomWidget
 	 */
-	void Construct(const FArguments& InArgs, URCVirtualPropertyBase* InController, const TSharedPtr<IPropertyHandle>& InOriginalPropertyHandle);
+	void Construct(const FArguments& InArgs, URCController* InController, const TSharedPtr<IPropertyHandle>& InOriginalPropertyHandle);
 
 private:
 	/** Handle toggling Texture Controller type change: External vs. Internal */

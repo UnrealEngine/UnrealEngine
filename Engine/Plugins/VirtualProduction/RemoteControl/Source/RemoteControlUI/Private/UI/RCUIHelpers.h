@@ -63,6 +63,15 @@ namespace UE::RCUIHelpers
 	*/
 	TSharedRef<SWidget> GetTypeColorWidget(const FProperty* InProperty);
 
+	/**
+	* GetTypeColorWidget
+	*
+	* Generates a Type Color widget which provides a color coding guide for the user given a desired color
+	* Used to provide a consistent look for the type color widget across various Remote Control Logic panels
+	* This is the direct version which takes a color and description, instead of extracting them from a property.
+	*/
+	TSharedRef<SWidget> GetTypeColorWidget(const FLinearColor& InTypeColor, const FText& InTypeDescription);
+
 	/** Retrieves the entity owner for a given entity. If the entity is bound to an actor's subobject, the actor will be returned. */
 	UObject* GetEntityOwner(const TSharedPtr<const FRemoteControlEntity>& InEntity);
 
