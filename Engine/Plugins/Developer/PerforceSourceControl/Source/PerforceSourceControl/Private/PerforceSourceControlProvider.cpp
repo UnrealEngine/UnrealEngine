@@ -551,7 +551,7 @@ ECommandResult::Type FPerforceSourceControlProvider::Execute( const FSourceContr
 		Command->bAutoDelete = false;
 		Command->Files = AbsoluteFiles;
 		Command->StatusBranchNames = StatusBranchNames;
-		Command->ContentRoot = ContentRoot;
+		Command->ContentRoots = ContentRoots;
 		Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 		Command->Changelist = Changelist;
 		return ExecuteSynchronousCommand(*Command, InOperation->GetInProgressString(), true);
@@ -562,7 +562,7 @@ ECommandResult::Type FPerforceSourceControlProvider::Execute( const FSourceContr
 		Command->bAutoDelete = true;
 		Command->Files = AbsoluteFiles;
 		Command->StatusBranchNames = StatusBranchNames;
-		Command->ContentRoot = ContentRoot;
+		Command->ContentRoots = ContentRoots;
 		Command->OperationCompleteDelegate = InOperationCompleteDelegate;
 		Command->Changelist = Changelist;
 		return IssueCommand(*Command, false);
@@ -881,7 +881,7 @@ bool FPerforceSourceControlProvider::TryToDownloadFileFromBackgroundThread(const
 	Command.bAutoDelete = false;
 	Command.Files = SourceControlHelpers::AbsoluteFilenames(InFiles);
 	Command.StatusBranchNames = StatusBranchNames;
-	Command.ContentRoot = ContentRoot;
+	Command.ContentRoots = ContentRoots;
 
 	// DoWork will use a shared connection, we need to call DoThreadedWork to make sure that 
 	// we use our own connection for this background thread.
@@ -1154,8 +1154,13 @@ bool FPerforceSourceControlProvider::QueryStateBranchConfig(const FString& Confi
 
 void FPerforceSourceControlProvider::RegisterStateBranches(const TArray<FString>& BranchNames, const FString& ContentRootIn)
 {
+	return RegisterStateBranches(BranchNames, TArray<FString> { ContentRootIn });
+}
+
+void FPerforceSourceControlProvider::RegisterStateBranches(const TArray<FString>& BranchNames, const TArray<FString>& ContentRootsIn)
+{
 	StatusBranchNames = BranchNames;
-	ContentRoot = ContentRootIn;
+	ContentRoots = ContentRootsIn;
 }
 
 int32 FPerforceSourceControlProvider::GetStateBranchIndex(const FString& BranchName) const

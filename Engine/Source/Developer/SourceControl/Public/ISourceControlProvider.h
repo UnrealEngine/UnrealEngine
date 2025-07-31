@@ -222,6 +222,13 @@ public:
 	virtual void RegisterStateBranches(const TArray<FString>& BranchNames, const FString& ContentRoot) = 0;
 
 	/**
+	* Register branches to query for state in addition to the current branch
+	* @param	BranchNames			Names of the branches to query
+	* @param	ContentRoots		Paths to the content roots for branch mapping
+	*/
+	SOURCECONTROL_API virtual void RegisterStateBranches( const TArray<FString>& BranchNames, const TArray<FString>& ContentRoots );
+
+	/**
 	*Gets the state index of the specified branch, higher index branches are generally closer to releases
 	* @param	BranchName			Names of the branches to query
 	* @return	the index of the specified branch

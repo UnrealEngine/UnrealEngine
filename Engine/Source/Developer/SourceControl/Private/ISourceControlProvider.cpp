@@ -27,6 +27,15 @@ ECommandResult::Type ISourceControlProvider::Login(const FString& InPassword, EC
 	return Execute(ConnectOperation, InConcurrency, InOperationCompleteDelegate);
 }
 
+void ISourceControlProvider::RegisterStateBranches(const TArray<FString>& BranchNames, const TArray<FString>& ContentRoots)
+{
+	if (ContentRoots.Num() > 0)
+	{
+		ensureMsgf(ContentRoots.Num() >= 1, TEXT("This provider does not support multiple content roots, only using the first provided root (%s)"), *ContentRoots[0]);
+		RegisterStateBranches(BranchNames, ContentRoots[0]);
+	}
+}
+
 ECommandResult::Type ISourceControlProvider::GetState(const TArray<UPackage*>& InPackages, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage)
 {
 	TArray<FString> Files = SourceControlHelpers::PackageFilenames(InPackages);

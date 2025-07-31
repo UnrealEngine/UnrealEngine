@@ -1142,7 +1142,7 @@ bool FPerforceSyncWorker::UpdateStates() const
 	return UpdateCachedStates(GetSCCProvider(), OutResults);
 }
 
-static void ParseBranchModificationResults(const FP4RecordSet& InRecords, const TArray<FText>& ErrorMessages, const FString& ContentRoot, TMap<FString, FBranchModification>& BranchModifications)
+static void ParseBranchModificationResults(const FP4RecordSet& InRecords, const TArray<FText>& ErrorMessages, const TArray<FString>& ContentRoots, TMap<FString, FBranchModification>& BranchModifications)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforce::ParseBranchModificationResults);
 
@@ -1165,11 +1165,16 @@ static void ParseBranchModificationResults(const FP4RecordSet& InRecords, const 
 		// Get the content filename and add to branch states
 		FString CurrentBranch(TEXT("*CurrentBranch"));
 		FString Branch, BranchFile;
-		if (DepotFileName.Split(ContentRoot, &Branch, &BranchFile))
+		for (const FString& ContentRoot : ContentRoots)
 		{
-			// Sanitize names
-			Branch.RemoveFromEnd(FString(TEXT("/")));
-			BranchFile.RemoveFromStart(FString(TEXT("/")));
+			if (DepotFileName.Split(ContentRoot, &Branch, &BranchFile))
+			{
+				// Sanitize names
+				Branch.RemoveFromEnd(FString(TEXT("/")));
+				BranchFile.RemoveFromStart(FString(TEXT("/")));
+
+				break;
+			}
 		}
 
 		if (!Branch.Len() || !BranchFile.Len())
@@ -1229,7 +1234,7 @@ static void ParseBranchModificationResults(const FP4RecordSet& InRecords, const 
 	}
 }
 
-static void ParseUpdateStatusResults(const FP4RecordSet& InRecords, const TArray<FText>& ErrorMessages, TArray<FPerforceSourceControlState>& OutStates, const FString& ContentRoot, TMap<FString, FBranchModification>& BranchModifications)
+static void ParseUpdateStatusResults(const FP4RecordSet& InRecords, const TArray<FText>& ErrorMessages, TArray<FPerforceSourceControlState>& OutStates, const TArray<FString>& ContentRoots, TMap<FString, FBranchModification>& BranchModifications)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceUpdateStatusWorker::ParseUpdateStatusResults);
 
@@ -1249,16 +1254,21 @@ static void ParseUpdateStatusResults(const FP4RecordSet& InRecords, const TArray
 
 		FString Branch;
 		FString FileName(ClientFile);
-		if (DepotFileName.Split(ContentRoot, &Branch, &FileName))
+		for (const FString& ContentRoot : ContentRoots)
 		{
-			// Sanitize
-			Branch.RemoveFromEnd(FString(TEXT("/")));
-			FileName.RemoveFromStart(FString(TEXT("/")));
-
-			// Add to branch modifications if not currently recorded
-			if (FileName.Len() && !BranchModifications.Contains(FileName))
+			if (DepotFileName.Split(ContentRoot, &Branch, &FileName))
 			{
-				BranchModifications.Add(FileName, FBranchModification(Branch, FileName, FString(TEXT("none")), 0, 0));
+				// Sanitize
+				Branch.RemoveFromEnd(FString(TEXT("/")));
+				FileName.RemoveFromStart(FString(TEXT("/")));
+
+				// Add to branch modifications if not currently recorded
+				if (FileName.Len() && !BranchModifications.Contains(FileName))
+				{
+					BranchModifications.Add(FileName, FBranchModification(Branch, FileName, FString(TEXT("none")), 0, 0));
+				}
+
+				break;
 			}
 		}
 
@@ -1325,11 +1335,16 @@ static void ParseUpdateStatusResults(const FP4RecordSet& InRecords, const TArray
 		FString Branch;
 		FString BranchFile;
 
-		if (DepotFileName.Split(ContentRoot, &Branch, &BranchFile))
+		for (const FString& ContentRoot : ContentRoots)
 		{
-			// Sanitize
-			Branch.RemoveFromEnd(FString(TEXT("/")));
-			BranchFile.RemoveFromStart(FString(TEXT("/")));
+			if (DepotFileName.Split(ContentRoot, &Branch, &BranchFile))
+			{
+				// Sanitize
+				Branch.RemoveFromEnd(FString(TEXT("/")));
+				BranchFile.RemoveFromStart(FString(TEXT("/")));
+
+				break;
+			}
 		}
 
 		State.State = EPerforceState::ReadOnly;
@@ -1912,7 +1927,7 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 			Parameters.Add(TEXT("-Or"));
 
 			// Get the branches of interest for status updates
-			const FString& ContentRoot = InCommand.ContentRoot;
+			const TArray<FString>& ContentRoots = InCommand.ContentRoots;
 			const TArray<FString>& StatusBranches = InCommand.StatusBranchNames;
 
 			// Mandatory parameters (the list of files to stat):
@@ -1927,19 +1942,22 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 				{
 					for (const FString& Branch : StatusBranches)
 					{
-						// Check the status branch for updates
-						FString BranchFile;
-						if (File.Split(ContentRoot, nullptr, &BranchFile))
+						for (const FString& ContentRoot : ContentRoots)
 						{
-							// Ignore collection files when querying status branches
-							FString Ext = FPaths::GetExtension(BranchFile, true);
-							if (Ext.Compare(TEXT(".collection"), ESearchCase::IgnoreCase) == 0)
+							// Check the status branch for updates
+							FString BranchFile;
+							if (File.Split(ContentRoot, nullptr, &BranchFile))
 							{
-								continue;
+								// Ignore collection files when querying status branches
+								FString Ext = FPaths::GetExtension(BranchFile, true);
+								if (Ext.Compare(TEXT(".collection"), ESearchCase::IgnoreCase) == 0)
+								{
+									continue;
+								}
+
+								TArray<FStringFormatArg> Args = { Branch, ContentRoot, BranchFile };
+								Parameters.Add(FString::Format(TEXT("{0}/{1}{2}"), Args));
 							}
-							
-							TArray<FStringFormatArg> Args = { Branch, ContentRoot, BranchFile };
-							Parameters.Add(FString::Format(TEXT("{0}/{1}{2}"), Args));
 						}
 					}
 				}
@@ -1973,12 +1991,12 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 
 				FP4RecordSet RevisionRecords;
 				InCommand.bCommandSuccessful &= Connection.RunCommand(TEXT("fstat"), RevisionParameters, RevisionRecords, nullptr, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped, Flags);
-				ParseBranchModificationResults(RevisionRecords, InCommand.ResultInfo.ErrorMessages, ContentRoot, BranchModifications);
+				ParseBranchModificationResults(RevisionRecords, InCommand.ResultInfo.ErrorMessages, ContentRoots, BranchModifications);
 			}
 
 			FP4RecordSet Records;
 			InCommand.bCommandSuccessful &= Connection.RunCommand(TEXT("fstat"), Parameters, Records, nullptr, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped, Flags);
-			ParseUpdateStatusResults(Records, InCommand.ResultInfo.ErrorMessages, OutStates, ContentRoot, BranchModifications);
+			ParseUpdateStatusResults(Records, InCommand.ResultInfo.ErrorMessages, OutStates, ContentRoots, BranchModifications);
 			RemoveRedundantErrors(InCommand, TEXT(" - no such file(s)."), false);
 			RemoveRedundantErrors(InCommand, TEXT("' is not under client's root '"));
 			RemoveRedundantErrors(InCommand, TEXT(" - file(s) not in client view"), false);

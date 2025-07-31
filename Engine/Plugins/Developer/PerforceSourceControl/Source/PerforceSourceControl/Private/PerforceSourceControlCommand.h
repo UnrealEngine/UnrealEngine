@@ -109,7 +109,7 @@ public:
 	/** Branch names for status queries */
 	TArray< FString > StatusBranchNames;
 
-	/** Content root for branch mapping */
-	FString ContentRoot;
+	/** Content roots for branch mapping */
+	TArray<FString> ContentRoots;
 
 };
