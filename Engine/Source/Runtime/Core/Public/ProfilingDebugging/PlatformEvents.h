@@ -40,6 +40,7 @@ public:
 	CORE_API static void Stop();
 	CORE_API static void OnTraceChannelUpdated(const FString& ChannelName, bool bIsEnabled);
 
+	CORE_API static void OutputSettings(uint32 SamplingIntervalUsec);
 	CORE_API static void OutputContextSwitch(uint64 StartTime, uint64 EndTime, uint32 ThreadId, uint8 CoreNumber);
 	CORE_API static void OutputStackSample(uint64 Time, uint32 ThreadId, const uint64* Addresses, uint32 AddressCount);
 	CORE_API static void OutputThreadName(uint32 ThreadId, uint32 ProcessId, const TCHAR* Name, uint32 NameLen);

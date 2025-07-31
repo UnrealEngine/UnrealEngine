@@ -117,7 +117,9 @@ void FPlatformEvents::TraceEventCallback(PEVENT_RECORD Event)
 		// Recent updates of ETW changes the size of the payload somewhat.
 		constexpr uint32 UserDataSizeOld = sizeof(FContextSwitchEvent) - 4;
 		constexpr uint32 UserDataSizeNew = sizeof(FContextSwitchEvent);
-		if (Payload == nullptr || (Event->UserDataLength != UserDataSizeOld && Event->UserDataLength != UserDataSizeNew))
+		if (Payload == nullptr ||
+			(Event->UserDataLength != UserDataSizeOld &&
+			 Event->UserDataLength != UserDataSizeNew))
 		{
 			return;
 		}
@@ -176,15 +178,23 @@ void FPlatformEvents::TraceEventCallback(PEVENT_RECORD Event)
 	else if (Opcode == FStackWalkEvent::Type)
 	{
 		const FStackWalkEvent* Payload = (const FStackWalkEvent*)Event->UserData;
-		if (Payload == nullptr || Payload->ProcessId != CurrentProcessId || Event->UserDataLength < sizeof(FStackWalkEvent))
+		if (Payload == nullptr ||
+			Payload->ProcessId != CurrentProcessId ||
+			Event->UserDataLength < sizeof(FStackWalkEvent))
 		{
 			return;
 		}
 
 		uint32 Count = (Event->UserDataLength - sizeof(FStackWalkEvent)) / sizeof(uint64);
 
-		// sometimes stack walk from ETW gives a call-stack that is fully in kernel address space
-		// so if all addresses have a high bit set, then ignore this call stack
+		// Sometimes we get call stack with only one or two entries, which obviously is not very useful.
+		//if (Count <= 2)
+		//{
+		//	return;
+		//}
+
+		// Sometimes stack walk from ETW gives a call-stack that is fully in kernel address space.
+		// So, if all addresses have a high bit set, then ignore this call stack.
 		bool bValid = false;
 		for (uint32 Index = 0; Index < Count; Index++)
 		{
@@ -195,9 +205,7 @@ void FPlatformEvents::TraceEventCallback(PEVENT_RECORD Event)
 				break;
 			}
 		}
-
-		// sometimes we get call stack with only one or two entries, which obviously is not very useful
-		if (bValid && Count > 2)
+		if (bValid)
 		{
 			FPlatformEventsTrace::OutputStackSample(Payload->TimeStamp, Payload->ThreadId, Payload->Stack, Count);
 		}
@@ -537,6 +545,8 @@ void FPlatformEvents::StopETW()
 
 void FPlatformEventsTrace::Init(uint32 SamplingIntervalUsec)
 {
+	FPlatformEventsTrace::OutputSettings(SamplingIntervalUsec);
+
 	GPlatformEvents = new FPlatformEvents(SamplingIntervalUsec);
 }
 
