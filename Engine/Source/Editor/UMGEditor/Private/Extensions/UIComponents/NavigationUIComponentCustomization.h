@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "Layout/Visibility.h"
 #include "WidgetBlueprintEditor.h"
 #include "IPropertyTypeCustomization.h"
