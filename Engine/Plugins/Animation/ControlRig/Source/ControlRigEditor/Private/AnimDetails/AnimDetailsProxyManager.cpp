@@ -16,7 +16,6 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyVector2D.h"
 #include "ControlRig.h"
 #include "EditMode/ControlRigEditMode.h"
-#include "EditMode/ControlRigEditModeSettings.h"
 #include "EditorModeManager.h"
 #include "ISequencer.h"
 #include "LevelEditorViewport.h"
@@ -216,8 +215,6 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 	{
 		if (!EditMode->AreEditingControlRigDirectly())
 		{
-			const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
-
 			TMap<UControlRig*, TArray<FRigElementKey>> ControlRigToSelectedKeysMap;
 			EditMode->GetAllSelectedControls(ControlRigToSelectedKeysMap);
 

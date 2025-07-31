@@ -481,7 +481,11 @@ void UAnimDetailsSelection::PropagonateSelectionToCurveEditor()
 					}
 
 					TArray<UMovieSceneSection*> SectionsToKey;
-					UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(Sequencer.Get());
+
+					// Calling GetAnimLayers without testing HasAnimLayers will create Anim Layers in current version, avoid this
+					UAnimLayers* AnimLayers = UAnimLayers::HasAnimLayers(Sequencer.Get()) ? 
+						UAnimLayers::GetAnimLayers(Sequencer.Get()) : 
+						nullptr;
 					if (AnimLayers)
 					{
 						SectionsToKey = AnimLayers->GetSelectedLayerSections();
