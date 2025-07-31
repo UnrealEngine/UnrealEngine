@@ -75,6 +75,11 @@ public:
 	SLATE_EVENT(FOnSetTime, SetSelectionEndTime)
 	/** Retrieve the frame rate for the recording. */
 	SLATE_EVENT(FOnGetFrame, GetFrameRate)
+
+	/** Delegate fired when scrubbing starts. */
+	SLATE_EVENT(FSimpleDelegate, OnScrubbingStart)
+	/** Delegate fired when scrubbing ends. */
+	SLATE_EVENT(FSimpleDelegate, OnScrubbingEnd)
 	
 	/** Get the view range (visible selection range). */
 	SLATE_EVENT(FOnSetDoubleRange, SetViewRange)
@@ -261,6 +266,12 @@ private:
 
 	/** Retrieve the frame rate. */
 	FOnGetFrame OnGetFrameRate;
+
+	/** Delegate triggered when scrubbing starts. */
+	FSimpleDelegate OnScrubbingStartDelegate;
+
+	/** Delegate triggered when scrubbing stops. */
+	FSimpleDelegate OnScrubbingEndDelegate;
 
 	/** The number interface for displaying the correct frame format. */
 	TSharedPtr<FFrameNumberInterface> NumberInterface;

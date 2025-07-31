@@ -9,8 +9,9 @@
 #include "Implementations/LiveLinkUAssetRecordingPlayer.h"
 #include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubLog.h"
-#include "LiveLinkRecording.h"
+#include "LiveLinkHubPlaybackSourceSettings.h"
 #include "LiveLinkPreset.h"
+#include "LiveLinkRecording.h"
 #include "LiveLinkTypes.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/RunnableThread.h"
@@ -168,7 +169,9 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 		.IsInReverse_Raw(this, &FLiveLinkHubPlaybackController::IsPlayingInReverse)
 		.IsLooping_Raw(this, &FLiveLinkHubPlaybackController::IsLooping)
 		.OnSetLooping_Raw(this, &FLiveLinkHubPlaybackController::SetLooping)
-		.GetFrameRate_Raw(this, &FLiveLinkHubPlaybackController::GetFrameRate);
+		.GetFrameRate_Raw(this, &FLiveLinkHubPlaybackController::GetFrameRate)
+		.OnScrubbingStart_Raw(this, &FLiveLinkHubPlaybackController::OnScrubbingStart)
+		.OnScrubbingEnd_Raw(this, &FLiveLinkHubPlaybackController::OnScrubbingEnd);
 }
 
 void FLiveLinkHubPlaybackController::StartPlayback()
@@ -184,6 +187,9 @@ void FLiveLinkHubPlaybackController::ResumePlayback()
 {
 	bIsPlaying = true;
 	bIsPaused = false;
+
+	UnpausePlaybackSubjects();
+
 	FQualifiedFrameTime CurrentTime = GetCurrentTime();
 
 	// Clamp to selection start/end.
@@ -348,6 +354,7 @@ void FLiveLinkHubPlaybackController::RestartPlayback()
 void FLiveLinkHubPlaybackController::PausePlayback()
 {
 	bIsPaused = true;
+	PausePlaybackSubjects();
 }
 
 void FLiveLinkHubPlaybackController::StopPlayback()
@@ -483,6 +490,11 @@ void FLiveLinkHubPlaybackController::GoToTime(FQualifiedFrameTime InTime)
 	// Stop needs to occur to restart playback.
 	StopPlayback();
 
+	for (const FLiveLinkSubjectKey& SubjectKey : GetPlaybackSubjects())
+	{
+		Client->ClearSubjectsFrames_AnyThread(SubjectKey);
+	}
+
 	const double TimeDouble = InTime.AsSeconds();
 	
 	PlaybackStartTime -= TimeDouble;
@@ -543,6 +555,7 @@ FFrameRate FLiveLinkHubPlaybackController::GetFrameRate() const
 
 	return FFrameRate(60, 1);
 }
+
 UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> FLiveLinkHubPlaybackController::GetBufferedFrameRanges() const
 {
 	return RecordingPlayer->GetBufferedFrameRanges();
@@ -729,5 +742,49 @@ void FLiveLinkHubPlaybackController::OnPausePlayback()
 	if (ensureAlways(IsInPlayback() && !IsPaused()))
 	{
 		PausePlayback();
+	}
+}
+
+void FLiveLinkHubPlaybackController::OnScrubbingStart()
+{
+	bStartedScrubbingPaused = IsPaused();
+
+	if (!IsPaused())
+	{
+		PausePlayback();
+	}
+}
+
+void FLiveLinkHubPlaybackController::OnScrubbingEnd()
+{
+	if (!bStartedScrubbingPaused)
+	{
+		BeginPlayback(false);
+	}
+}
+
+TArray<FLiveLinkSubjectKey> FLiveLinkHubPlaybackController::GetPlaybackSubjects() const
+{
+	TArray<FLiveLinkSubjectKey> Subjects = Client->GetSubjects(false, false);
+
+	return Subjects.FilterByPredicate([this] (const FLiveLinkSubjectKey& SubjectKey)
+	{
+		return Client->GetSourceSettings(SubjectKey.Source)->IsA<ULiveLinkHubPlaybackSourceSettings>();
+	});
+}
+
+void FLiveLinkHubPlaybackController::PausePlaybackSubjects() const
+{
+	for (const FLiveLinkSubjectKey& Subject : GetPlaybackSubjects())
+	{
+		Client->PauseSubject_AnyThread(Subject.SubjectName);
+	}
+}
+
+void FLiveLinkHubPlaybackController::UnpausePlaybackSubjects() const
+{
+	for (const FLiveLinkSubjectKey& Subject : GetPlaybackSubjects())
+	{
+		Client->UnpauseSubject_AnyThread(Subject.SubjectName);
 	}
 }

@@ -105,6 +105,7 @@ public:
 	/** Retrieve the current framerate. */
 	FFrameRate GetFrameRate() const;
 
+
 	/** Retrieve buffered frame range. */
 	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> GetBufferedFrameRanges() const;
 	
@@ -210,6 +211,21 @@ private:
 	/** Handles the user clicking the pause button to resume playback. */
 	void OnPausePlayback();
 
+	/** Handles pausing the recording while we're scrubbing. */
+	void OnScrubbingStart();
+
+	/** Handles resuming the recording when we end scrubbing. */
+	void OnScrubbingEnd();
+
+	/** Get all playback subjects. */
+	TArray<FLiveLinkSubjectKey> GetPlaybackSubjects() const;
+
+	/** Pauses all playback subjects. */
+	void PausePlaybackSubjects() const;
+
+	/** Unpauses all playback subjects. */
+	void UnpausePlaybackSubjects() const;
+
 private:
 	/** If the system has established a connection with the client. */
 	bool bIsReady = false;
@@ -267,4 +283,7 @@ private:
 
 	/** The last sent static frame index. Used to ensure we only send static data when necessary. */
 	TMap<FLiveLinkSubjectKey, int32> LastStaticFrameIndex;
+
+	/** Keeps track of whether the recording was paused when starting to scrub to ensure we don't pause if we scrub while playing. */
+	bool bStartedScrubbingPaused = false;
 };

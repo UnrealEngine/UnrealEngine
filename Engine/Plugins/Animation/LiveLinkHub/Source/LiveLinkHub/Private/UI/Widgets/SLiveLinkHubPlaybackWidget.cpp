@@ -56,6 +56,9 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 
 	OnGetFrameRate = InArgs._GetFrameRate;
 
+	OnScrubbingStartDelegate = InArgs._OnScrubbingStart;
+	OnScrubbingEndDelegate = InArgs._OnScrubbingEnd;
+
 	OnGetFrameBufferRanges = InArgs._GetBufferRanges;
 
 	const TAttribute<EFrameNumberDisplayFormats> GetDisplayFormatAttr = MakeAttributeSP(this, &SLiveLinkHubPlaybackWidget::GetDisplayFormat);
@@ -97,6 +100,8 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 					.ViewRange(this, &SLiveLinkHubPlaybackWidget::GetViewRange)
 					.OnViewRangeChanged(this, &SLiveLinkHubPlaybackWidget::SetViewRange)
 					.ClampRange(this, &SLiveLinkHubPlaybackWidget::GetClampRange)
+					.OnBeginScrubberMovement_Lambda([this]() { OnScrubbingStartDelegate.ExecuteIfBound(); })
+					.OnEndScrubberMovement_Lambda([this]() { OnScrubbingEndDelegate.ExecuteIfBound(); })
 					.OnScrubPositionChanged_Lambda(
 						[this](double NewScrubTime, bool bIsScrubbing)
 								{

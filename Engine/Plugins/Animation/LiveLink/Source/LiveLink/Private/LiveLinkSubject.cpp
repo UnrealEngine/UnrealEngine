@@ -85,8 +85,9 @@ void FLiveLinkSubject::Update()
 		if (HasValidFrameSnapshot())
 		{
 			FrameSnapshot.FrameData.GetBaseData()->WorldTime = FPlatformTime::Seconds();
+			// Only return if we have a valid snapshot. Otherwise we'll try to recreate it, since it may have been cleared.
+			return;
 		}
-		return;
 	}
 
 	if (GetMode() == ELiveLinkSourceMode::EngineTime)

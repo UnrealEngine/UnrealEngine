@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ILiveLinkSource.h"
+#include "LiveLinkHubPlaybackSourceSettings.h"
 #include "LiveLinkSourceSettings.h"
 
 class ILiveLinkClient;
@@ -59,6 +60,11 @@ public:
 	virtual FText GetSourceStatus() const override
 	{
 		return NSLOCTEXT("LiveLinkPlaybackSource", "PlaybackSourceStatus", "Playback");
+	}
+
+	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const 
+	{
+		return ULiveLinkHubPlaybackSourceSettings::StaticClass();
 	}
 	//~ End ILiveLinkSource interface
 
