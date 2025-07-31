@@ -26,6 +26,9 @@ namespace uba
 		void operator=(const AtomicU64& o) { store(o); }
 	};
 
+	template<typename T>
+	void AtomicMax(Atomic<T>& target, T value);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class CriticalSection
@@ -180,6 +183,15 @@ namespace uba
 	};
 	template<typename Lambda>
 	ScopeGuard<Lambda> MakeGuard(Lambda&& lambda) { return ScopeGuard<Lambda>(std::move(lambda)); }
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	template<typename T>
+	void AtomicMax(Atomic<T>& target, T value)
+	{
+		T current = target.load(std::memory_order_relaxed);
+		while (current < value && !target.compare_exchange_weak(current, value, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

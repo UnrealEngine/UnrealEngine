@@ -14,8 +14,11 @@ namespace uba
 	class Process;
 	class RootPaths;
 	class SessionServer;
+	class WorkManagerImpl;
 	struct NextProcessInfo;
 	struct ProcessStartInfoHolder;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct SchedulerCreateInfo
 	{
@@ -36,6 +39,8 @@ namespace uba
 		ConfigTable* processConfigs = nullptr;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct EnqueueProcessInfo
 	{
 		EnqueueProcessInfo(const ProcessStartInfo& i) : info(i) {}
@@ -55,6 +60,8 @@ namespace uba
 
 		u32 cacheBucketId = 0; // Bucket that cache should be fetched from. Zero means that it will not fetch anything
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class Scheduler
 	{
@@ -85,18 +92,27 @@ namespace uba
 		float GetProcessWeightThatCanRunRemotelyNow();
 
 	private:
+		struct CacheFetchInfo;
 		struct ExitProcessInfo;
 		struct ProcessStartInfo2;
 
-		enum ProcessStatus : u8
+		enum RunStatus : u8
 		{
-			ProcessStatus_QueuedForCache,
-			ProcessStatus_DownloadingFromCache,
-			ProcessStatus_QueuedForRun,
-			ProcessStatus_Running,
-			ProcessStatus_Success,
-			ProcessStatus_Failed,
-			ProcessStatus_Skipped,
+			RunStatus_QueuedForRun,
+			RunStatus_Running,
+			RunStatus_Success,
+			RunStatus_Failed,
+			RunStatus_Skipped,
+		};
+
+		enum CacheStatus : u8
+		{
+			CacheStatus_QueuedForTest,
+			CacheStatus_Testing,
+			CacheStatus_QueuedForDownload,
+			CacheStatus_Downloading,
+			CacheStatus_Success,
+			CacheStatus_Failed,
 		};
 
 		UBA_NOINLINE void ThreadLoop();
@@ -106,15 +122,18 @@ namespace uba
 		void HandleCacheMissed(u32 processIndex);
 		void RemoteSlotAvailable(bool isCrossArchitecture);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
-		u32 PopProcess(bool isLocal, ProcessStatus& outPrevStatus);
+		bool CanRun();
+		u32 PopCache();
+		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus);
+		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal);
 		bool HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode);
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
 		void SkipProcess(ProcessStartInfo2& info);
+		void UpdateStatusHitMissCount();
 		void UpdateQueueCounter(int offset);
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
-		void FlushFinishedDownloadThreads();
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
@@ -125,19 +144,23 @@ namespace uba
 			ProcessStartInfo2* info;
 			u32* dependencies;
 			u32 dependencyCount;
-			ProcessStatus status;
+			CacheStatus cacheStatus;
+			RunStatus runStatus;
 			bool canDetour;
 			bool canExecuteRemotely;
 		};
 
 		Futex m_processEntriesLock;
 		Vector<ProcessEntry> m_processEntries;
-		u32 m_processEntriesStart = 0;
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
-		Event m_updateThreadLoop;
-		Thread m_thread;
+		Event m_updateThreadWakeup;
+		Thread m_updateThread;
+		u32 m_processEntriesRunStart = 0;
+
+		u32 m_processEntriesCacheStart = 0;
+
 		Atomic<bool> m_loop;
 		bool m_enableProcessReuse;
 		bool m_forceRemote;
@@ -149,6 +172,7 @@ namespace uba
 
 		float m_activeLocalProcessWeight = 0.0f;
 		u32 m_activeCacheQueries = 0;
+		Atomic<u32> m_activeCacheDownloads;
 
 		Atomic<u32> m_totalProcesses;
 		Atomic<u32> m_queuedProcesses;
@@ -163,12 +187,14 @@ namespace uba
 		Vector<RootPaths*> m_rootPaths;
 		bool m_writeToCache;
 
-		List<Thread> m_cacheDownloadThreads;
+		WorkManagerImpl* m_cacheWorkManager = nullptr;
 		List<Thread> m_finishedRemoteProcessThreads;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
 
 #if 0

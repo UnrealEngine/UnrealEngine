@@ -37,6 +37,8 @@
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct CacheClient::DowngradedLogger : public LoggerWithWriter
 	{
 		DowngradedLogger(Atomic<bool>& c, LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix), connected(c) {}
@@ -59,6 +61,7 @@ namespace uba
 		table.GetValueAsBool(useCacheHit, TC("UseCacheHit"));
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct CacheClient::Bucket
 	{
@@ -89,6 +92,57 @@ namespace uba
 		u32 casKeyTableSizeSent = 0;
 		Atomic<u32> casKeyTableSizeMaxToSend;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct CacheClient::FetchScope
+	{
+		FetchScope(Session& session, bool& success, u8* memory, const tchar* desc) : m_session(session), m_success(success), m_memory(memory)
+		,	storageStatsScope(storageStats)
+		,	kernelStatsScope(kernelStats)
+		{
+			m_fetchId = m_session.CreateProcessId();
+			m_session.GetTrace().CacheBeginFetch(m_fetchId, desc);
+		}
+
+		~FetchScope()
+		{
+			BinaryWriter writer(m_memory, 0, SendMaxSize);
+			cacheStats.Write(writer);
+			storageStats.Write(writer);
+			kernelStats.Write(writer);
+			m_session.GetTrace().CacheEndFetch(m_fetchId, m_success, m_memory, writer.GetPosition());
+
+			KernelStats::GetGlobal().Add(kernelStats);
+			m_session.GetStorage().AddStats(storageStats);
+		}
+
+		Session& m_session;
+		bool& m_success;
+		u8* m_memory;
+		u32 m_fetchId;
+
+		CacheFetchStats cacheStats;
+		StorageStats storageStats;
+		KernelStats kernelStats;
+
+		StorageStatsScope storageStatsScope;
+		KernelStatsScope kernelStatsScope;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	CacheClient::FetchContext::FetchContext(const ProcessStartInfo& i, Session& s, RootsHandle rh, MessagePriority p) : info(i), priority(p)
+	{
+		s.PopulateLocalToIndexRoots(rootPaths, rh);
+	}
+
+	CacheClient::FetchContext::FetchContext(const ProcessStartInfo& i, const RootPaths& rp) : info(i), priority(HasPriority)
+	{
+		rootPaths = rp;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	CacheClient::CacheClient(const CacheClientCreateInfo& info)
 	:	m_logger(info.writer, TC("UbaCacheClient"))
@@ -492,14 +546,28 @@ namespace uba
 
 	bool CacheClient::FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info)
 	{
-		RootPaths rootPaths;
-		m_session.PopulateLocalToIndexRoots(rootPaths, rootsHandle);
-		return FetchFromCache(outResult, rootPaths, bucketId, info);
+		FetchContext context(info, m_session, rootsHandle, HasPriority);
+		if (!FetchEntryFromCache(outResult, context, bucketId))
+			return false;
+		if (!outResult.hit)
+			return false;
+		return FetchFilesFromCache(outResult, context);
 	}
 
 	bool CacheClient::FetchFromCache(CacheResult& outResult, const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info)
 	{
+		FetchContext context(info, rootPaths);
+		if (!FetchEntryFromCache(outResult, context, bucketId))
+			return false;
+		if (!outResult.hit)
+			return false;
+		return FetchFilesFromCache(outResult, context);
+	}
+
+	bool CacheClient::FetchEntryFromCache(CacheResult& outResult, FetchContext& context, u32 bucketId)
+	{
 		outResult.hit = false;
+		outResult.logLines.clear();
 
 		if (!m_connected)
 			return false;
@@ -510,17 +578,8 @@ namespace uba
 		TrackWorkScope tws;
 		#endif
 
-		CacheFetchStats cacheStats;
-		StorageStats storageStats;
-		KernelStats kernelStats;
-		auto kg = MakeGuard([&]() { KernelStats::GetGlobal().Add(kernelStats); m_storage.AddStats(storageStats); });
-
-		StorageStatsScope __(storageStats);
-		KernelStatsScope _(kernelStats);
-
-		CasKey cmdKey = GetCmdKey(rootPaths, info, m_reportCacheKey, bucketId);
-		if (cmdKey == CasKeyZero)
-			return false;
+		auto& rootPaths = context.rootPaths;
+		auto& info = context.info;
 
 #if PLATFORM_MAC
 		u8* memory = (u8*)malloc(SendMaxSize);
@@ -529,19 +588,14 @@ namespace uba
 		u8 memory[SendMaxSize];
 #endif
 
-		u32 fetchId = m_session.CreateProcessId();
-		m_session.GetTrace().CacheBeginFetch(fetchId, info.GetDescription());
 		bool success = false;
-		auto tg = MakeGuard([&]()
-			{
-				BinaryWriter writer(memory, 0, SendMaxSize);
-				cacheStats.Write(writer);
-				storageStats.Write(writer);
-				kernelStats.Write(writer);
-				m_session.GetTrace().CacheEndFetch(fetchId, success, memory, writer.GetPosition());
-			});
+		FetchScope scope(m_session, success, memory, info.GetDescription());
+		auto& cacheStats = scope.cacheStats;
 
-		auto subtractTimer = MakeGuard([&](){ cacheStats.testEntry.time -= (cacheStats.fetchCasTable.time + cacheStats.normalizeFile.time); });
+
+		CasKey cmdKey = GetCmdKey(rootPaths, info, m_reportCacheKey, bucketId);
+		if (cmdKey == CasKeyZero)
+			return false;
 
 		BinaryReader reader(memory, 0, SendMaxSize);
 
@@ -555,7 +609,7 @@ namespace uba
 			TimerScope ts(cacheStats.fetchEntries);
 			// Fetch entries.. server will provide as many as fits. TODO: Should it be possible to ask for more entries?
 			StackBinaryWriter<32> writer;
-			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchEntries, writer, HasPriority);
+			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchEntries, writer, context.priority);
 			writer.Write7BitEncoded(MakeId(bucket.id));
 			writer.WriteCasKey(cmdKey);
 			if (!msg.Send(reader))
@@ -605,9 +659,6 @@ namespace uba
 					}
 					cachedIsMatch = &insres.first->second;
 				}
-
-				if (!FetchCasTable(tws, bucket, cacheStats, casKeyOffset))
-					return false;
 
 				StringBuffer<MaxPath> path;
 				if (!GetLocalPathAndCasKey(bucket, rootPaths, path, cacheCasKey, bucket.serverCasKeyTable, bucket.serverPathTable, casKeyOffset))
@@ -678,28 +729,78 @@ namespace uba
 			};
 
 
-		struct Range
-		{
-			u32 begin;
-			u32 end;
-		};
-		Vector<Range> sharedMatchingRanges;
+		u64 sharedSize = reader.Read7BitEncoded();
+		const u8* sharedPos = reader.GetPositionData();
+		reader.Skip(sharedSize);
 
-		const u8* sharedLogLines;
-		u64 sharedLogLinesSize;
+		u64 sharedLogLinesSize = reader.Read7BitEncoded();
+		const u8* sharedLogLines = reader.GetPositionData();
+		reader.Skip(sharedLogLinesSize);
+
+		// Calculate max caskey offset and fetch tables (faster to do in one call)
+		u64 maxCasKeyOffset = 0;
+		{
+			BinaryReader sharedReader(sharedPos, 0, sharedSize);
+			while (sharedReader.GetLeft())
+				maxCasKeyOffset = Max(maxCasKeyOffset, sharedReader.Read7BitEncoded());
+
+			BinaryReader entryReader(reader.GetPositionData(), 0, reader.GetLeft());
+			for (u32 i=0; i!=entryCount; ++i)
+			{
+				entryReader.Read7BitEncoded(); // Id
+				u64 extraSize = entryReader.Read7BitEncoded();
+				BinaryReader extraReader(entryReader.GetPositionData(), 0, extraSize);
+				while (extraReader.GetLeft())
+					maxCasKeyOffset = Max(maxCasKeyOffset, extraReader.Read7BitEncoded());
+				entryReader.Skip(extraSize);
+				entryReader.Skip(entryReader.Read7BitEncoded()); // Skip ranges
+				entryReader.Skip(entryReader.Read7BitEncoded()); // Skip outs
+				entryReader.ReadByte(); // Skip log lines type
+			}
+			if (!FetchCasTable(tws, bucket, cacheStats, u32(maxCasKeyOffset)))
+				return false;
+		}
+
+		// Calculate max path offset and fetch path table
+		{
+			u64 maxPathTableOffset = 0;
+			BinaryReader casKeyReader(bucket.serverCasKeyTable.GetMemory(), 0, bucket.serverCasKeyTableSize);
+			BinaryReader sharedReader(sharedPos, 0, sharedSize);
+			while (sharedReader.GetLeft())
+			{
+				casKeyReader.SetPosition(sharedReader.Read7BitEncoded());
+				maxPathTableOffset = Max(maxPathTableOffset, casKeyReader.Read7BitEncoded());
+			}
+
+			BinaryReader entryReader(reader.GetPositionData(), 0, reader.GetLeft());
+			for (u32 i=0; i!=entryCount; ++i)
+			{
+				entryReader.Read7BitEncoded(); // Id
+				u64 extraSize = entryReader.Read7BitEncoded();
+				BinaryReader extraReader(entryReader.GetPositionData(), 0, extraSize);
+				while (extraReader.GetLeft())
+				{
+					casKeyReader.SetPosition(extraReader.Read7BitEncoded());
+					maxPathTableOffset = Max(maxPathTableOffset, casKeyReader.Read7BitEncoded());
+				}
+				entryReader.Skip(extraSize);
+				entryReader.Skip(entryReader.Read7BitEncoded()); // Skip ranges
+				entryReader.Skip(entryReader.Read7BitEncoded()); // Skip outs
+				entryReader.ReadByte(); // Skip log lines type
+			}
+			if (!FetchPathTable(tws, bucket, cacheStats, u32(maxPathTableOffset)))
+				return false;
+		}
+
+		struct Range { u32 begin; u32 end; };
+		Vector<Range> sharedMatchingRanges;
 
 		// Create ranges out of shared offsets that matches local state
 		{
 			UBA_TRACE_FETCH_HINT("TestSharedMatch")
 			TimerScope ts(cacheStats.testEntry);
-			u64 sharedSize = reader.Read7BitEncoded();
 
-			BinaryReader sharedReader(reader.GetPositionData(), 0, sharedSize);
-			reader.Skip(sharedSize);
-
-			sharedLogLinesSize = reader.Read7BitEncoded();
-			sharedLogLines = reader.GetPositionData();
-			reader.Skip(sharedLogLinesSize);
+			BinaryReader sharedReader(sharedPos, 0, sharedSize);
 
 			u32 rangeBegin = 0;
 
@@ -752,7 +853,6 @@ namespace uba
 			UBA_TRACE_FETCH_HINT("TestEntriesMatch")
 			--cacheStats.testEntry.count; // Remove the shared one
 
-			BinaryReader entryReader(reader.GetPositionData(), 0, reader.GetLeft());
 			u32 entryIndex = 0;
 			for (; entryIndex!=entryCount; ++entryIndex)
 			{
@@ -803,8 +903,6 @@ namespace uba
 						continue;
 				}
 
-				subtractTimer.Execute();
-
 				#if UBA_TRACE_FETCH_CACHE
 				addStoreKeyHint();
 				#endif
@@ -821,38 +919,9 @@ namespace uba
 				if (!ReportUsedEntry(outResult.logLines, logLinesType == LogLinesType_Owned, bucket, cmdKey, entryId))
 					return false;
 
-				// Fetch output files from cache (and some files need to be "denormalized" before written to disk
-
-				Vector<u32> casKeyOffsets;
-
 				while (outputsReader.GetLeft())
-					casKeyOffsets.push_back(u32(outputsReader.Read7BitEncoded()));
-
-				UBA_TRACE_FETCH_HINT("FetchTableAndFiles")
-
-				if (!casKeyOffsets.empty())
-				{
-					Atomic<bool> fetchSuccess = true;
-					m_storage.m_workManager.ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](const WorkContext&, auto& it)
-						{
-							u32 casKeyOffset = *it;
-							if (!FetchCasTable(tws, bucket, cacheStats, casKeyOffset))
-							{
-								fetchSuccess = false;
-								return;
-							}
-
-							KernelStatsScope _(kernelStats);
-
-							UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
-							TimerScope fts(cacheStats.fetchOutput);
-							if (!FetchFile(bucket, rootPaths, info, cacheStats, storageStats, casKeyOffset))
-								fetchSuccess = false;
-
-						}, AsView(TC("CacheFetchOutput")));
-					if (!fetchSuccess)
-						return false;
-				}
+					context.casKeyOffsets.push_back(u32(outputsReader.Read7BitEncoded()));
+				context.bucket = &bucket;
 
 				outResult.hit = true;
 				success = true;
@@ -864,6 +933,60 @@ namespace uba
 			m_logger.Info(TC("Cache miss on %s because of mismatch of %s (entry: %u, local: %s cache: %s bucket: %u)"), info.GetDescription(), miss.path.data(), miss.entryIndex, CasKeyString(miss.local).str, CasKeyString(miss.cache).str, bucketId);
 
 		return false;
+	}
+
+	bool CacheClient::FetchFilesFromCache(CacheResult& outResult, FetchContext& context)
+	{
+		UBA_ASSERT(context.bucket);
+		auto& bucket = *context.bucket;
+
+		if (context.casKeyOffsets.empty())
+			return true;
+
+		#if UBA_TRACE_FETCH_CACHE
+		TrackWorkScope tws(m_client, AsView(TC("FetchFromCache")));
+		#else
+		TrackWorkScope tws;
+		#endif
+
+		bool success = false;
+		u8 memory[1024];
+		FetchScope scope(m_session, success, memory, context.info.GetDescription());
+
+		// Make sure caskey/path tables has enough data
+		{
+			u64 maxCasKeyOffset = 0;
+			for (u64 offset : context.casKeyOffsets)
+				maxCasKeyOffset = Max(maxCasKeyOffset, offset);
+			if (!FetchCasTable(tws, bucket, scope.cacheStats, u32(maxCasKeyOffset)))
+				return false;
+
+			u64 maxPathTableOffset = 0;
+			BinaryReader casKeyReader(bucket.serverCasKeyTable.GetMemory(), 0, bucket.serverCasKeyTableSize);
+			for (u64 offset : context.casKeyOffsets)
+			{
+				casKeyReader.SetPosition(offset);
+				maxPathTableOffset = Max(maxPathTableOffset, casKeyReader.Read7BitEncoded());
+			}
+			if (!FetchPathTable(tws, bucket, scope.cacheStats, u32(maxPathTableOffset)))
+				return false;
+		}
+
+		// Go wide on multiple files
+		Atomic<bool> fetchSuccess = true;
+		m_storage.m_workManager.ParallelFor(u32(context.casKeyOffsets.size() - 1), context.casKeyOffsets, [&](const WorkContext&, auto& it)
+			{
+				KernelStatsScope _(scope.kernelStats);
+				UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
+				TimerScope fts(scope.cacheStats.fetchOutput);
+				if (!FetchFile(*context.bucket, context.rootPaths, context.info, scope.cacheStats, scope.storageStats, *it))
+					fetchSuccess = false;
+
+			}, AsView(TC("CacheFetchOutput")));
+
+		success = fetchSuccess;
+
+		return success;
 	}
 
 	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset)
@@ -1076,16 +1199,6 @@ namespace uba
 				m_client.PrintSummary(logger);
 			});
 		m_session.GetTrace().CacheSummary(writer.GetData(), writer.GetPosition());
-	}
-
-	template<typename T>
-	void AtomicMax(Atomic<T>& target, T value)
-	{
-		T current = target.load(std::memory_order_relaxed);
-		while (current < value && !target.compare_exchange_weak(current, value, std::memory_order_relaxed, std::memory_order_relaxed))
-		{
-			// current is updated by compare_exchange_weak
-		}
 	}
 
 	bool CacheClient::SendPathTable(Bucket& bucket, CacheSendStats& stats, u32 requiredPathTableSize)
@@ -1349,38 +1462,38 @@ namespace uba
 
 	bool CacheClient::FetchCasTable(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredCasTableOffset)
 	{
-		if (HasEnoughData(bucket, requiredCasTableOffset))
+		if (HasEnoughCasData(bucket, requiredCasTableOffset))
 			return true;
-		return FetchCasTable2(tws, bucket, stats, requiredCasTableOffset);
-	}
 
-	bool CacheClient::FetchCasTable2(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredCasTableOffset)
-	{
 		UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
 
 		if (requiredCasTableOffset > 256*1024*1024)
 			return m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);
 
 		TimerScope ts2(stats.fetchCasTable);
-		u32 requiredPathTableOffset = 0;
+
+		SCOPED_FUTEX(bucket.serverCasKeyTableNetworkLock, lock);
+		while (!HasEnoughCasData(bucket, requiredCasTableOffset))
 		{
-			SCOPED_FUTEX(bucket.serverCasKeyTableNetworkLock, lock);
-			while (!HasEnoughCasData(bucket, requiredCasTableOffset, requiredPathTableOffset))
-			{
-				if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
-					return false;
-				bucket.serverCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
-			}
+			if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
+				return false;
+			bucket.serverCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
 		}
+		return true;
+	}
+
+	bool CacheClient::FetchPathTable(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredPathTableOffset)
+	{
+		if (HasEnoughPathData(bucket, requiredPathTableOffset))
+			return true;
+
+		SCOPED_FUTEX(bucket.serverPathTableNetworkLock, lock);
+		while (!HasEnoughPathData(bucket, requiredPathTableOffset))
 		{
-			SCOPED_FUTEX(bucket.serverPathTableNetworkLock, lock);
-			while (!HasEnoughPathData(bucket, requiredPathTableOffset))
-			{
-				u32 targetSize = requiredPathTableOffset + 200;
-				if (!FetchCompactTable(bucket.id, bucket.serverPathTable, targetSize, CacheMessageType_FetchPathTable2))
-					return false;
-				bucket.serverPathTableSize = bucket.serverPathTable.GetSize();
-			}
+			u32 targetSize = requiredPathTableOffset + 200;
+			if (!FetchCompactTable(bucket.id, bucket.serverPathTable, targetSize, CacheMessageType_FetchPathTable2))
+				return false;
+			bucket.serverPathTableSize = bucket.serverPathTable.GetSize();
 		}
 		return true;
 	}
@@ -1439,17 +1552,7 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset)
-	{
-		u32 pathOffset;
-		if (!HasEnoughCasData(bucket, requiredCasTableOffset, pathOffset))
-			return false;
-		if (!HasEnoughPathData(bucket, pathOffset))
-			return false;
-		return true;
-	}
-
-	bool CacheClient::HasEnoughCasData(Bucket& bucket, u32 requiredCasTableOffset, u32& outPathOffset)
+	bool CacheClient::HasEnoughCasData(Bucket& bucket, u32 requiredCasTableOffset)
 	{
 		u32 tableSize = bucket.serverCasKeyTableSize;
 		// CasKeyTable is 7bitEncoded(pathoffset) + CasKey... path table offset is minimum 1 byte
@@ -1457,7 +1560,7 @@ namespace uba
 		if (neededSizeMin > tableSize)
 			return false;
 		BinaryReader r(bucket.serverCasKeyTable.GetMemory(), requiredCasTableOffset, tableSize);
-		outPathOffset = u32(r.Read7BitEncoded());
+		r.Read7BitEncoded();
 		u32 neededSize = u32(r.GetPosition()) + sizeof(CasKey);
 		return neededSize <= tableSize;
 	}
@@ -1685,4 +1788,6 @@ namespace uba
 				m_storage.ReportFileInfoWeak(fileNameKey, e.lastWritten, e.size);
 			});
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
