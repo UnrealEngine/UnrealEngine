@@ -11,7 +11,7 @@
 
 #include "MetaHumanInterchangeDnaTranslator.generated.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator2, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator, Log, All);
 
 class IDNAReader;
 
@@ -30,6 +30,10 @@ class FDnaMeshPayloadContext : public FDnaPayloadContextBase
 public:
 	virtual ~FDnaMeshPayloadContext() {}
 	virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
+	
+	/** Populates mesh description attributes with  static mesh data from the DNA reader for specified mesh */
+	INTERCHANGEDNA_API static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);	
+	
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) override;
 #endif
@@ -41,8 +45,6 @@ private:
 		, const FTransform& MeshGlobalTransform
 		, FMeshDescription& OutMeshDescription
 		, TArray<FString>& OutJointNames) const;
-	/** Populates mesh description attributes with  static mesh data from the DNA reader for specified mesh */
-	static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);
 };
 
 class FDnaMorphTargetPayloadContext : public FDnaPayloadContextBase
@@ -102,7 +104,6 @@ public:
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 
 	///* IInterchangeMeshPayloadInterface End */
-
 
 private:
 

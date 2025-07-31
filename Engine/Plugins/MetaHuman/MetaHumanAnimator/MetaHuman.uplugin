@@ -236,14 +236,6 @@
 			]
 		},
 		{
-			"Name": "DNAInterchange",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
-		},
-		{
 			"Name": "MeshTrackerInterface",
 			"Type": "Editor",
 			"LoadingPhase": "Default",

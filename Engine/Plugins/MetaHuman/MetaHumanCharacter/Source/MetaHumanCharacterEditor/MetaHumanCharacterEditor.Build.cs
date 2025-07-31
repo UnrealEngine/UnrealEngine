@@ -14,6 +14,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanCoreTechLib",
 			"RigLogicModule",
 			"MetaHumanSDKEditor",
+			"MetaHumanCoreTech"
 		});
 
 

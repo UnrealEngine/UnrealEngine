@@ -15,6 +15,7 @@
 #include "InterchangeDnaModule.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformFileManager.h"
+#include "MetaHumanCommonDataUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -114,7 +115,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 	if (InParameters == "MetaHumanCharacterIdentity_MH") // potentially extend this to other supported variants of MH going forward
 	{
 		// load a Skel Mesh with an embedded DNA
-		FString ExampleSkelMeshPath = TEXT("/MetaHumanCharacter/Face/IdentityTemplate/SKM_Face.dna");
+		FString ExampleSkelMeshPath = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 		FString MHCDataRelativePath = TEXT("/Content/Face/IdentityTemplate/");
 		FString MHCBodyDataRelativePath = TEXT("/Content/Body/IdentityTemplate/");
 		int32 ExpectedNumberOfPresets = 0;
@@ -152,7 +153,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 					if (!PluginDir.IsEmpty())
 					{
 						MHCDataPath = PluginDir + MHCDataRelativePath;
-						MHCBodyDataPath = PluginDir + MHCBodyDataRelativePath;
+						MHCBodyDataPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 						TArray<FVector3f> OrigHeadMeshVertices = GetHeadMeshVertices(DNAAsset);
 
 						bool bInitializedAPI = MetaHumanCharacterIdentity.Init(MHCDataPath, MHCBodyDataPath, DNAAsset, HeadOrientation);

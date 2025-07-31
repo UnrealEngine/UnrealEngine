@@ -45,9 +45,9 @@ public class MetaHumanControlsConversionTest : ModuleRules
 			"MetaHumanConfig",
 			"RigLogicModule",
 			"Json",
-			"DNAInterchange",
 			"Projects",
-			"MeshTrackerInterface",
+			"MeshTrackerInterface", 
+			"MetaHumanSDKRuntime",
 		});
 	}
 }

@@ -110511,10 +110511,7 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/DefaultArchetypeTexture/T_MetaHumanIdentity_Head_D.uasset" Hash="2bce334a77a02a7c9c6ae66a7d852c433a99fa54" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/DefaultArchetypeTexture/T_MetaHumanIdentity_Head_N.uasset" Hash="18898107a1a42a051bd4925aab03ced5bf05e582" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/DefaultArchetypeTexture/T_MetaHumanIdentity_Teeth_D.uasset" Hash="4d563fa650db882a430a595cc27c35849fe40a02" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_Archetype.ardna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_Archetype_Brows.json" Hash="6d910cc131d5ab190967331deb09cf162a6c9fce" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_Archetype_LODSettings.uasset" Hash="d20803e41108b1b43953cd8da63fcd187a2f8ec1" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_Archetype_Physics.uasset" Hash="dd59b581f408a13c8fce2e8be616fd457e8b468f" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_Archetype_Skeleton.uasset" Hash="d511ba2a2ed8c2cd499cbcfd171e20263b6815da" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_ControlBoard_CtrlRig.uasset" Hash="27367f973237595d423904e5601691008f295040" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Face_PostProcess_AnimBP.uasset" Hash="c5e70e5455800ae8439dfa5ef2323c57ec8c24be" />
@@ -110524,7 +110521,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/M_MetaHumanIdentity_Head.uasset" Hash="2ad82ad13d7922b4d068f4c9fc54c6510caad795" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/M_MetaHumanIdentity_Teeth.uasset" Hash="ca90e5893853c7079b1bbf7044ff24e11b162c9c" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/Neck_CtrlRig.uasset" Hash="1d0076ee9069df078c05550c38d4a040c00f89b3" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/IdentityTemplate/SkelCurves.txt" Hash="6bf97a16a8ba0c54f048621daf073779acced25a" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Localization/MetaHuman/MetaHuman.csv" Hash="21f281ee91cfede7c27ae51fd614e5cdc4e62a25" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Localization/MetaHuman/MetaHuman.locmeta" Hash="1cd362d4f28bd81f8ab60f30a4eb1bf8dabf49d1" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Localization/MetaHuman/MetaHuman.manifest" Hash="eb644ac621cb07aa1883e715cbd36ed69964ed3e" />
@@ -110774,10 +110770,8 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/Body_LODSettings_Low.uasset" Hash="17650bf6eddedd98c751e16beec257ad9d10f29d" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/Body_LODSettings_Medium.uasset" Hash="fc09485a6ea94334c01c56a075ad27e6450ca940" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/PHYS_Body.uasset" Hash="7c8a3ae435ae8d2ea8914805067516153e2fb9d3" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/SKM_Body.dna" Hash="ba32b5653ff4ad08b0ed69562ffc52158bb85aa2" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/SKM_Body.uasset" Hash="ae68869dc664397e6517c591bc3977d1685ae35b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/bodies_mask.json" Hash="5745eb0a5a8c58cf5a802ca083964aa72c634ff4" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/body_head_combined.dna" Hash="5a3a99bcaf061089bc030c8979dc41df1ad35733" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/body_joint_mapping.json" Hash="95fb16eb481da0eb0ef4e26bbe3ce87ae536d000" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/body_model.dna" Hash="10d6882ed3755491f0d4a59462ed072ab44ae3cd" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/IdentityTemplate/combined_lod_generation.binary" Hash="1d286bc5ad5605b13ebef48d153c258d5265f3a7" />
@@ -110824,8 +110818,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/Face_LODSettings_High.uasset" Hash="5a7d4929d5b16eb2543526b329eb1b823b6cf488" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/Face_LODSettings_Low.uasset" Hash="9fa169e16131ec1a4b4da62b13927a024325fbae" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/Face_LODSettings_Medium.uasset" Hash="52218e5b40ca7c3a002098a8f28c0d781dd94557" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/IdentityTemplate/MeshColorAsset.uasset" Hash="68d838a72b242861401c5c54301ab063e17802a4" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/IdentityTemplate/SKM_Face.dna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/IdentityTemplate/asset_generation.binary" Hash="dd0d447b1807cc035dba64dacfa0e799b482ffd1" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/IdentityTemplate/bounds_config.json" Hash="f70b5a7869366f2772a1ae0d4ed25127a9dfa4fe" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Face/IdentityTemplate/eyelashes_variants.binary" Hash="f42a333fb7bd767547c2cfc24b40739983dffc97" />
@@ -113318,6 +113310,9 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/UI/Viewport/ViewportLOD.png" Hash="a595ec06c21f0d4f913698cb7affc28477c691ae" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/UI/Viewport/ViewportQuality.png" Hash="0de3693c3d536173457d26d6ba51b8d02016aa43" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Body.dna" Hash="ba32b5653ff4ad08b0ed69562ffc52158bb85aa2" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Face.dna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/body_head_combined.dna" Hash="5a3a99bcaf061089bc030c8979dc41df1ad35733" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/GenericTracker/FaceDetector.uasset" Hash="37428830f6ebc5d3ab21347f75547632ee68f0a4" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/Localization/MetaHumanCoreTech/MetaHumanCoreTech.csv" Hash="b2491e5dd4f3efc8263f8b28761aafaef7e0e356" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/Localization/MetaHumanCoreTech/MetaHumanCoreTech.locmeta" Hash="5313e75da48eb0b45eab0454c3146936ced7e7df" />
@@ -113375,6 +113370,7 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanLiveLink/Resources/Icon128.png" Hash="3d3fba09c819c49c2b813a22cf47c6234904ee46" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/Character.svg" Hash="444d4d52eaf6c5e7abd2df3cc47cc398d10da884" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/Clothing.svg" Hash="64b2a108000708d2ad4f97113e6697b393cf9603" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/CommonAssets/Face/MeshColorAsset.uasset" Hash="68d838a72b242861401c5c54301ab063e17802a4" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/Groom.svg" Hash="af0f8dc3bf684246c4a6ade6b1444864a7a5aaa9" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/Localization/MetaHumanSDK/MetaHumanSDK.csv" Hash="b4930acb33204581027c38bb6757cd44bf6c321b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanSDK/Content/Localization/MetaHumanSDK/MetaHumanSDK.locmeta" Hash="8d9218f43670860c922b09071a13d00d318a27f0" />
@@ -179979,7 +179975,6 @@
     <Blob Hash="6bf58ffbe70ec4257f23cea524409c7f15b5e53b" Size="9999" PackHash="b209bdedceda3102cb2164fcc1d8a98045da6692" PackOffset="103223" />
     <Blob Hash="6bf62aae44e0fd41402c896cdd96fa351c246af0" Size="17160" PackHash="8d43e0154dfa2eeda2339befdef2695c813aa9e5" PackOffset="1898424" />
     <Blob Hash="6bf86e7019e2e96a03590f323a38aaedd12ecb72" Size="342312" PackHash="e50ad5ae571e2aa3723e55517bfb133c17448bb1" PackOffset="8" />
-    <Blob Hash="6bf97a16a8ba0c54f048621daf073779acced25a" Size="131350" PackHash="df1d8325a04c4e4fa2c02f84e53f45a2cde35b9c" PackOffset="1671371" />
     <Blob Hash="6bfa3459d760e14956a989376fba87d2ee6b0952" Size="129396" PackHash="d8e728313150da3abb9514be60cff8e366650555" PackOffset="1836160" />
     <Blob Hash="6bfa98e4be75830c7d8dfed4a4fad9b4fdb7a17c" Size="47392" PackHash="766408f76210dd85772951b57e0abf6131199161" PackOffset="1376968" />
     <Blob Hash="6bfad5aa28693833e224cf273f31ef6a973c111b" Size="2101060" PackHash="1adea21db6058101b6efea4d75d8bf6819b6be03" PackOffset="8" />
@@ -211977,7 +211972,6 @@
     <Blob Hash="d204ff958c931a5b0b61bb904d7f4cf35f3d2f95" Size="8602" PackHash="b884a40c90ca55667f10a95edfde0882d625f564" PackOffset="2078884" />
     <Blob Hash="d205fa076c106d0e06b57e573a05a00d2f0dcc07" Size="144543" PackHash="59629ced8e1bb280280fc80fef664eb0ba07d9ed" PackOffset="8" />
     <Blob Hash="d20689e1b99ce557fc64b85b943088279ff42373" Size="1369" PackHash="55c730f36f75fb5313395624797d1c8a05847bf4" PackOffset="916493" />
-    <Blob Hash="d20803e41108b1b43953cd8da63fcd187a2f8ec1" Size="150842" PackHash="df1d8325a04c4e4fa2c02f84e53f45a2cde35b9c" PackOffset="1016936" />
     <Blob Hash="d20aad1929d2cc594be617192af8653bbe8e1197" Size="4504" PackHash="79ad98cc7554513466db3bcf298ab0ee242eeb11" PackOffset="892087" />
     <Blob Hash="d20ab71ead2e8fac343c83205fa2b9f02ec8d7fd" Size="193168" PackHash="0ee7764e159ffe0a2fd942a81bcf36b8d3965128" PackOffset="676695" />
     <Blob Hash="d20c2afdaf1a15f43324ca75d2b6af9a57877d78" Size="10824" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1586559" />
@@ -215548,7 +215542,6 @@
     <Blob Hash="dd576fd78c65396b22a2707c026ab1f0b704e066" Size="8679" PackHash="bfc5b23c8c25f1c25e45f0441768e546f02dc0f4" PackOffset="2087160" />
     <Blob Hash="dd577aff30d077c4f41e013f0383dab7a9c66f79" Size="4842" PackHash="0ee7764e159ffe0a2fd942a81bcf36b8d3965128" PackOffset="290454" />
     <Blob Hash="dd585d363472a5db1f42b14a381e9377ed16bcd9" Size="37331" PackHash="f3b7b85a14b6fb2f9b5dcde637e36e6d9e8b76dc" PackOffset="764336" />
-    <Blob Hash="dd59b581f408a13c8fce2e8be616fd457e8b468f" Size="16662" PackHash="df1d8325a04c4e4fa2c02f84e53f45a2cde35b9c" PackOffset="1167778" />
     <Blob Hash="dd5b3396d8e630cc3d48420474d139675e62dd0a" Size="17928" PackHash="63cc5c61dcd6114a1fd639d32d2bbf1990b4745c" PackOffset="17242" />
     <Blob Hash="dd5b9894b6f3a91b969e03fe2b26fba45ad7f122" Size="41760" PackHash="ed34b3079f390a371c4ea89dd8f168172414f0f1" PackOffset="1984016" />
     <Blob Hash="dd5be0684dd494f3e1dd8d13dbd6dbc928e160b9" Size="10427" PackHash="a02f76abdfbb94b1f2a7dde8329c861aaf4b65ed" PackOffset="178160" />

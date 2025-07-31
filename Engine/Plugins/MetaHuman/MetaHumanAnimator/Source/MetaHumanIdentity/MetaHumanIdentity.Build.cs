@@ -52,9 +52,9 @@ public class MetaHumanIdentity : ModuleRules
 			"MetaHumanConfig",
 			"MetaHumanPipeline",
 			"CameraCalibrationCore",
-			"DNAInterchange",
+			"InterchangeDNA",
 			"CaptureDataCore",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
 		});
 
 		if (Target.Type == TargetType.Editor)

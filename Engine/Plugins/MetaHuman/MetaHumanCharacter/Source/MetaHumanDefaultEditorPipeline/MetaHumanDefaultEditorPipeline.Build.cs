@@ -23,6 +23,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
 			"MetaHumanSDKRuntime",
+			"MetaHumanCoreTech",
 			"TextureGraph",
 		});
 

@@ -61,6 +61,7 @@
 #include "Features/IModularFeatures.h"
 
 #include "FramePathResolver.h"
+#include "MetaHumanCommonDataUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformance)
 
@@ -2371,31 +2372,15 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 	{
 		if (ControlRigClass == nullptr)
 		{
-			const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-			TArray<FAssetData> FaceboardCRAssetData;
-			AssetRegistry.GetAssetsByPackageName(TEXT("/" UE_PLUGIN_NAME "/IdentityTemplate/Face_ControlBoard_CtrlRig"), FaceboardCRAssetData);
-			if (!FaceboardCRAssetData.IsEmpty())
+			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous();
+			if (UControlRigBlueprint* CRBlueprint = Cast<UControlRigBlueprint>(LoadedObject))
 			{
-				FAssetData& FaceboardControlRigAsset = FaceboardCRAssetData[0];
-				if (FaceboardControlRigAsset.IsValid())
-				{
-					if (FaceboardControlRigAsset.IsInstanceOf(UControlRigBlueprint::StaticClass()))
-					{
-						ControlRigClass = Cast<UControlRigBlueprint>(FaceboardControlRigAsset.GetAsset())->GetControlRigClass();
-					}
-					else if (FaceboardControlRigAsset.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
-					{
-						ControlRigClass = Cast<URigVMBlueprintGeneratedClass>(FaceboardControlRigAsset.GetAsset());
-					}
-					else
-					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Unsupported Face_ControlBoard_CtrlRig class"));
-					}
-				}
-				else
-				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Invalid Face_ControlBoard_CtrlRig asset"));
-				}
+				ControlRigClass = CRBlueprint->GetControlRigClass();
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Loaded object is not a UControlRigBlueprint: %s"), *FaceboardControlRigAsset.ToString());
 			}
 		}
 	}

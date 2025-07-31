@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCoreTechLibGlobals.h"
+#include "MetaHumanCommonDataUtils.h"
 
 #include "api/MetaHumanCreatorAPI.h"
 #include "Misc/Paths.h"
@@ -86,7 +87,7 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 	Impl->InternalDnaReader = BinaryDnaReader;	
 
 	// Load combined head and body dna
-	const FString CombinedDnaPath = InBodyMHCDataPath + TEXT("/body_head_combined.dna");
+	const FString CombinedDnaPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromFile(CombinedDnaPath, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;

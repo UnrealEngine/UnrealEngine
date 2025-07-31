@@ -14,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "IPlatformCrypto.h"
 #include "EncryptionContextOpenSSL.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "PlatformCryptoTypes.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/UObjectGlobals.h"
@@ -223,8 +224,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 		return false;
 	}
 
-	const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
-	const FString PathToDNA = PluginDir + TEXT("/IdentityTemplate/Face_Archetype.ardna");
+	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 	TObjectPtr<UDNAAsset> ArchetypeDnaAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
 	if (!ArchetypeDnaAsset)

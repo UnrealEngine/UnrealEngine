@@ -74,6 +74,7 @@
 #include "DNAReaderAdapter.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
+#include "MetaHumanCommonDataUtils.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -1854,12 +1855,12 @@ void UMetaHumanCharacterEditorSubsystem::EnableSkeletalPostProcessing(TNotNull<c
 
 	if (USkeletalMesh* FaceMesh = CharacterData->FaceMesh)
 	{
-		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(FaceMesh, TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"));
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
 	}
 
 	if (USkeletalMesh* BodyMesh = CharacterData->BodyMesh)
 	{
-		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(BodyMesh, TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess"));
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
 	}
 }
 
@@ -1869,12 +1870,12 @@ void UMetaHumanCharacterEditorSubsystem::DisableSkeletalPostProcessing(TNotNull<
 
 	if (USkeletalMesh* FaceMesh = CharacterData->FaceMesh)
 	{
-		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(FaceMesh, {});
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(FaceMesh, {});
 	}
 
 	if (USkeletalMesh* BodyMesh = CharacterData->BodyMesh)
 	{
-		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(BodyMesh, {});
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(BodyMesh, {});
 	}
 }
 
@@ -1906,7 +1907,9 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 	NewRigPath = FPackageName::GetLongPackagePath(NewRigPath);
 
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader);
+	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
+	
+	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel);
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
@@ -3848,9 +3851,11 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 		 const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Body");
 		 const FString AssetName = FString::Format(TEXT("SKM_0}_BodyMesh"), { InCharacter->GetName() });
 		 const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
-		
+
 		 FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-		 USkeletalMesh* BodyMesh = DNAImportModule.ImportSync(AssetName, FullPath, InBodyDNAReader, EMetaHumanImportDNAType::Body);
+		 USkeleton* BodySkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
+		
+		 USkeletalMesh* BodyMesh = DNAImportModule.ImportSync(AssetName, FullPath, InBodyDNAReader, BodySkel);
 		 FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyMesh, InBodyDNAReader, false /*bIsFace*/);
 
 		 CharacterData->BodyMesh = BodyMesh;
@@ -3944,7 +3949,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 		else
 		{
-			FString CombinedBodyModelPath = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
+			FString CombinedBodyModelPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
 			TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
 			if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(CombinedArchetypeDnaReader.Get(), &InBodyDna.Get()))
 			{
@@ -5380,7 +5385,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
 			if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, 0, OutVertices))
 			{
-				FString CombinedBodyModelPath = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
+				FString CombinedBodyModelPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
 				TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
 				FDNAToSkelMeshMap* DNAToSkelMeshMapCombined = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CombinedArchetypeDnaReader.Get(), 
 					TemplateSkeletalMesh);

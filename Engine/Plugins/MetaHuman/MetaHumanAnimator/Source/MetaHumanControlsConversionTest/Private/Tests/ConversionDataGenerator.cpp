@@ -5,6 +5,7 @@
 #include "DNAAsset.h"
 #include "DNAUtils.h"
 #include "DNAReader.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -15,8 +16,7 @@
 
 static dna::Reader* GetDnaBehaviorReader()
 {
-	const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
-	const FString PathToDNA = PluginDir + TEXT("/IdentityTemplate/Face_Archetype.ardna");
+	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 	TObjectPtr<UDNAAsset> DNAAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
 	dna::Reader* BehaviorReader = DNAAsset->GetBehaviorReader()->Unwrap();

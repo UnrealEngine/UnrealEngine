@@ -17,8 +17,11 @@
 #include "CaptureData.h"
 
 #include "Engine/SkeletalMesh.h"
-#include "DNAInterchangeModule.h"
+
 #include "SkeletalMeshAttributes.h"
+#include "DNAUtils.h"
+#include "MetaHumanCommonDataUtils.h"
+#include "InterchangeDnaModule.h"
 
 
 #if WITH_AUTOMATION_TESTS
@@ -127,9 +130,16 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 
 bool FMetaHumanIdentityTemplate2MHTest::RunTest(const FString& Parameters)
 {
-	FDNAInterchangeModule& DNAImportModule = FDNAInterchangeModule::GetModule();
+#if WITH_EDITOR
+	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	const FString OutputDir = FPaths::ProjectIntermediateDir() / "IdentityTest";
-	USkeletalMesh* PluginSkelMesh = DNAImportModule.ImportSync("Template_2MHMesh", "/Game/TestData/");
+
+	FString FaceDNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Face);
+	TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(FaceDNAPath);
+
+	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
+	
+	USkeletalMesh* PluginSkelMesh = DNAImportModule.ImportSync("Template_2MHMesh", "/Game/TestData/", FaceDnaReader, FaceSkel);
 	bool bIsOK = TestNotNull(TEXT("Valid Archetype"), PluginSkelMesh);
 
 	// Create a incompatible static mesh using a default editor object
@@ -141,7 +151,7 @@ bool FMetaHumanIdentityTemplate2MHTest::RunTest(const FString& Parameters)
 		LOAD_None,
 		NULL);
 
-#if WITH_EDITOR
+
 	// Test an incompatible static mesh fails
 	bIsOK = TestEqual(TEXT("Incompatible Static Mesh"), UMetaHumanIdentityFace::CheckTargetTemplateMesh(EditorCylinder), ETargetTemplateCompatibility::MismatchNumVertices);
 	// Test a compatible skeletal mesh succeeds

@@ -4,17 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
-#include "InterchangeDnaModule.generated.h"
 
 class IDNAReader;
 
-UENUM()
-enum class EMetaHumanImportDNAType : uint8
-{
-	Face,
-	Body,
-	Combined
-};
 
 class INTERCHANGEDNA_API FInterchangeDnaModule : public IModuleInterface
 {
@@ -26,7 +18,10 @@ public:
 
 	static FInterchangeDnaModule& GetModule();
 
-	/** DNAInterchangeModule implementation */
+	/** Set DNA asset user data and map joints for skeletal mesh */
+	void SetSkelMeshDNAData(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
-	class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, const EMetaHumanImportDNAType InImportDNAType = EMetaHumanImportDNAType::Face);
+	/** DNAInterchangeModule implementation */
+	class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TWeakObjectPtr<class USkeleton> InSkeleton);
+	
 };

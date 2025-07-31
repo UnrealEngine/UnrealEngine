@@ -65,6 +65,7 @@
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
+#include "MetaHumanCommonDataUtils.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -210,8 +211,8 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 
-	FaceSkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton'"));
-	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel'"));
+	FaceSkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
+	BodySkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
 }
 
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(

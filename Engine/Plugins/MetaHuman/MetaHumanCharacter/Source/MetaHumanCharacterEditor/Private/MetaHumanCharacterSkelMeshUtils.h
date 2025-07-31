@@ -115,8 +115,6 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh);
 
-	static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName);
-
 	static void EnableRecomputeTangents(TNotNull<USkeletalMesh*> InSkelMesh);
 
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
@@ -132,8 +130,6 @@ struct FMetaHumanCharacterSkelMeshUtils
 	static UDNAAsset* GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter);
 	
 	static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
-
-	static FString GetArchetypeDNAPath(const EMetaHumanImportDNAType InImportDNAType);
 
 	static class UPhysicsAsset* GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
 	static class USkeletalMeshLODSettings* GetFaceArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType);

@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class DNAInterchange : ModuleRules
+public class InterchangeDNA : ModuleRules
 {
-	public DNAInterchange(ReadOnlyTargetRules Target) : base(Target)
+	public InterchangeDNA(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[]
@@ -21,7 +21,6 @@ public class DNAInterchange : ModuleRules
 				"StaticMeshDescription",
 				"SkeletalMeshDescription",
 				"RigLogicLib",
-				
 			}
 		);	
 		

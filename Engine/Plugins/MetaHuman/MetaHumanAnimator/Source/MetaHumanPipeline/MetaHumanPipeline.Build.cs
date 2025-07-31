@@ -48,7 +48,7 @@ public class MetaHumanPipeline : ModuleRules
 			"MetaHumanConfig",
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanPlatform",
-			"CaptureDataCore"
+			"CaptureDataCore",
 		});
 
 		if (Target.Type == TargetType.Editor)

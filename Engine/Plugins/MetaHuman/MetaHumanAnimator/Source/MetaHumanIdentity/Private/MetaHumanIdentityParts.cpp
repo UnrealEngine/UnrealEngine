@@ -70,13 +70,15 @@
 #include "Exporters/StaticMeshExporterOBJ.h"
 #include "ObjectTools.h"
 #include "Dialogs/Dialogs.h"
+#include "InterchangeDnaModule.h"
 #endif
 
 #include "SkeletalMeshAttributes.h"
-
 #include "FramePathResolver.h"
 
-#include "DNAInterchangeModule.h"
+#include "MetaHumanCommonDataUtils.h"
+#include "Logging/StructuredLog.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanIdentityParts)
 
@@ -1888,8 +1890,7 @@ ETargetTemplateCompatibility UMetaHumanIdentityFace::CheckTargetTemplateMesh(con
 TSharedPtr<IDNAReader> UMetaHumanIdentityFace::GetPluginArchetypeDNAReader()
 {
 	TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-	const FString PluginContentDir = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir();
-	const FString PathToDNA = PluginContentDir / TEXT("IdentityTemplate/Face_Archetype.ardna");
+	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *PathToDNA))
 	{
@@ -1899,14 +1900,53 @@ TSharedPtr<IDNAReader> UMetaHumanIdentityFace::GetPluginArchetypeDNAReader()
 	return ArchetypeDnaReader;
 }
 
+void UMetaHumanIdentityFace::SetSkeletalMeshMaterials(const TNotNull<USkeletalMesh*> InSkelMesh) const
+{
+	TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
+	for (FSkeletalMaterial& Material : MeshMaterials)
+	{
+		const FString Name = Material.MaterialSlotName.ToString();
+		if(Name.Contains("head"))
+		{
+			UMaterialInterface* HeadMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHuman/IdentityTemplate/M_MetaHumanIdentity_Head.M_MetaHumanIdentity_Head"));
+			Material.MaterialInterface = HeadMaterial;
+		}
+		else if (Name.Contains("teeth"))
+		{
+			UMaterialInterface* TeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHuman/IdentityTemplate/M_MetaHumanIdentity_Teeth.M_MetaHumanIdentity_Teeth"));
+			Material.MaterialInterface = TeethMaterial;
+		}
+		else if (Name.Contains("eyeLeft") || Name.Contains("eyeRight"))
+		{
+			UMaterialInterface* EyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHuman/IdentityTemplate/M_MetaHumanIdentity_Eye.M_MetaHumanIdentity_Eye"));
+			Material.MaterialInterface = EyeMaterial;
+		}
+		else
+		{
+			UMaterialInterface* EmptyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHuman/IdentityTemplate/M_MetaHumanIdentity_Empty.M_MetaHumanIdentity_Empty"));
+			Material.MaterialInterface = EmptyMaterial;
+		}
+	}
+}
+
 USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString& InNewRigAssetName, const FString& InNewRigPath)
 {
-	FDNAInterchangeModule& DNAImportModule = FDNAInterchangeModule::GetModule();
-	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath))
+#if WITH_EDITOR
+	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
+	FString FaceDNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Face);
+	TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(FaceDNAPath);
+
+	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
+	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
 	{
+		DNAImportModule.SetSkelMeshDNAData(SkelMeshAsset, FaceDnaReader);
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());
+		SetSkeletalMeshMaterials(SkelMeshAsset);
 		return SkelMeshAsset;
 	}
 
+#endif
+	
 	return nullptr;
 }
 
@@ -1934,20 +1974,14 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		// Set the FaceBoard ControlRig as the default 
 		{
-			const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-			TArray<FAssetData> FaceboardCRAssetData;
-			AssetRegistry.GetAssetsByPackageName(TEXT("/" UE_PLUGIN_NAME "/IdentityTemplate/Face_ControlBoard_CtrlRig"), FaceboardCRAssetData);
-			if (!FaceboardCRAssetData.IsEmpty())
+			TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			if (!FaceboardControlRigAsset.IsNull())
 			{
-				FAssetData& FaceboardControlRigAsset = FaceboardCRAssetData[0];
-				if (FaceboardControlRigAsset.IsValid())
-				{
-					RigSkeletalMesh->SetDefaultAnimatingRig(FaceboardControlRigAsset.GetAsset());
-				}
-				else
-				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Invalid Face_ControlBoard_CtrlRig asset"));
-				}
+				RigSkeletalMesh->SetDefaultAnimatingRig(FaceboardControlRigAsset);
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanIdentity, Warning, "Invalid Face_ControlBoard_CtrlRig asset");
 			}
 		}
 

@@ -17,8 +17,9 @@
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
+#include "Logging/StructuredLog.h"
 
-DEFINE_LOG_CATEGORY(InterchangeDNATranslator2);
+DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 #define LOCTEXT_NAMESPACE "InterchangeDNATranslator"
 
 namespace UE::MetaHuman
@@ -95,6 +96,8 @@ namespace UE::MetaHuman
 	};
 }
 
+static constexpr const TCHAR* FaceColorMaskAssetPath = TEXT("/" UE_PLUGIN_NAME "/CommonAssets/Face/MeshColorAsset.MeshColorAsset");
+
 UMetaHumanInterchangeDnaTranslator::UMetaHumanInterchangeDnaTranslator()
 {
 }
@@ -140,7 +143,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 	FString FilePath = GetSourceData()->GetFilename();
 	if (!FPaths::FileExists(FilePath))
 	{
-		UE_LOG(InterchangeDNATranslator2, Error, TEXT("Temporary DNA file %s does not exist."), *FilePath);
+		UE_LOGFMT(InterchangeDNATranslator, Error, "Temporary DNA file {FilePath} does not exist.", *FilePath);
 		return false;
 	}
 
@@ -152,7 +155,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 
 	if (DNAReader == nullptr)
 	{
-		UE_LOG(InterchangeDNATranslator2, Error, TEXT("Failed to load temporary DNA file at %s."), *FilePath);
+		UE_LOGFMT(InterchangeDNATranslator, Error, "Failed to load temporary DNA file at {FilePath}.", *FilePath);
 		return false;
 	}
 
@@ -200,7 +203,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer, NAME_None);
 			if (!ensure(MeshNode))
 			{
-				UE_LOG(InterchangeDNATranslator2, Error, TEXT("Mesh node allocation failed when importing DNA."));
+				UE_LOGFMT(InterchangeDNATranslator, Error, "Mesh node allocation failed when importing DNA.");
 				return false;
 			}
 			// Creating a SkinnedMessNode.
@@ -370,7 +373,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		UInterchangeSceneNode* JointNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 		if (!ensure(JointNode))
 		{
-			UE_LOG(InterchangeDNATranslator2, Error, TEXT("Scene (joint) node allocation failed when importing DNA."));
+			UE_LOGFMT(InterchangeDNATranslator, Error, "Scene (joint) node allocation failed when importing DNA.");
 			return false;
 		}
 
@@ -653,8 +656,6 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	VertexIndexMapping.Init(0, VertexIndexMappingNum);
 	for (int32 i = 0; i < VertexIndexMappingNum; i++) {	VertexIndexMapping[i] = i;	}
 
-	TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
-
 	// Create vertices and initialize positions
 
 	TVertexAttributesRef<FVector3f> MeshPositions = Attributes.GetVertexPositions();
@@ -701,7 +702,8 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 		return FVector2f(InVector.X, 1.0f - InVector.Y);
 	};
 
-	UDNAMeshVertexColorDataAsset* ColorAsset = LoadObject<UDNAMeshVertexColorDataAsset>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Face/IdentityTemplate/MeshColorAsset.MeshColorAsset"));
+	TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
+	UDNAMeshVertexColorDataAsset* ColorAsset = LoadObject<UDNAMeshVertexColorDataAsset>(nullptr, FaceColorMaskAssetPath);
 	
 	for (int32 FaceIndex = 0; FaceIndex < NumOfFaces; ++FaceIndex)
 	{
@@ -730,8 +732,8 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 				auto ObjUVVal = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, VertexData.TextureCoordinate);
 				Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(FVector2f(ObjUVVal.U, ObjUVVal.V));
 			}
-
-			VertexColor[VertexInstanceID] = ColorAsset->GetColorByMeshAndIndex(MeshName, VertexID);			
+			
+			VertexColor[VertexInstanceID] = ColorAsset->GetColorByMeshAndIndex(MeshName, VertexID);
 		}
 
 		OutMeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIDs);
@@ -753,7 +755,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 {
 	if (DnaMeshIndex == INDEX_NONE)
 	{
-		UE_LOG(InterchangeDNATranslator2, Error, TEXT("Unknown mesh index for morph target import."));
+		UE_LOGFMT(InterchangeDNATranslator, Error, "Unknown mesh index for morph target import.");
 		return false;
 	}
 
@@ -785,7 +787,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 			FVertexID AddedVertexId = OutMorphTargetMeshDescription.CreateVertex();
 			if (AddedVertexId.GetValue() != RealVertexIndex)
 			{
-				UE_LOG(InterchangeDNATranslator2, Error, TEXT("Cannot create valid vertex for the morph target '{MorphTargetName}'."));
+				UE_LOGFMT(InterchangeDNATranslator, Error, "Cannot create valid vertex for the morph target '{MorphTargetName}'.");
 				return false;
 			}
 

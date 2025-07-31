@@ -29,6 +29,7 @@
 #include "NNEModelData.h"
 #include "DoesNNEAssetExist.h"
 #include "FramePathResolver.h"
+#include "MetaHumanCommonDataUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMHABenchmark, Log, All);
 
@@ -1567,7 +1568,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 
 					Color->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "HMC/Bot_Color/%04d.png");
 					Depth->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "HMC/Depth/%04d.exr");
-					TestHelper->NLS->DNAFile = PluginDir / "IdentityTemplate/Face_Archetype.ardna";
+					TestHelper->NLS->DNAFile = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 					FFileHelper::LoadFileToArray(TestHelper->NLS->BrowJSONData, *(PluginDir / "IdentityTemplate/Face_Archetype_Brows.json"));
 
 					TestHelper->NLS->Calibrations[0] = TestHelper->BotCamera;
@@ -1611,7 +1612,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessing->TrackingData = TrackingData;
 					PostProcessing->FrameData = FrameData;
 
-					PostProcessing->DNAFile = PluginDir / "IdentityTemplate/Face_Archetype.ardna";
+					PostProcessing->DNAFile = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 					PostProcessing->Calibrations.SetNum(2);
 
 					PostProcessing->Calibrations[0] = TestHelper->BotCamera;
@@ -1643,7 +1644,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 
 					PostProcessingFilter->FrameData = FrameData;
 
-					PostProcessingFilter->DNAFile = PluginDir / "IdentityTemplate/Face_Archetype.ardna";
+					PostProcessingFilter->DNAFile = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 
 					TestHelper->StartFrame = 0;
 					TestHelper->EndFrame = 10;

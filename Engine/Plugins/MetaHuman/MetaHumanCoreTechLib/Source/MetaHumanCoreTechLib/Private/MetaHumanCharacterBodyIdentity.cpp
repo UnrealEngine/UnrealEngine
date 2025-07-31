@@ -4,6 +4,7 @@
 #include "MetaHumanCoreTechLibGlobals.h"
 
 #include "MetaHumanCreatorBodyAPI.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "terse/archives/binary/InputArchive.h"
 #include "terse/archives/binary/OutputArchive.h"
 #include <nls/math/Math.h>
@@ -56,7 +57,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 
 	FString BodyPCAModelPath = InModelPath + TEXT("/body_model.dna");
 	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromFile(BodyPCAModelPath);
-	FString CombinedBodyArchetypeFilename = InModelPath + TEXT("/body_head_combined.dna");
+	FString CombinedBodyArchetypeFilename = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromFile(CombinedBodyArchetypeFilename);
 
 	FString PhysicsBodiesConfigPath = InModelPath + TEXT("/physics_bodies.json");

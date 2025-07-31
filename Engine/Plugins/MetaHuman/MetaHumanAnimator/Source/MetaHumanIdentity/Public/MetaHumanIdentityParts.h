@@ -454,6 +454,9 @@ private:
 	/** Loads default solvers for face fitting */
 	UE_API void LoadDefaultFaceFittingSolvers();
 
+	// Loads topology materials for skeletal mesh
+	UE_API void SetSkeletalMeshMaterials(const TNotNull<class USkeletalMesh*> InSkelMesh) const;
+
 	// Calls the interchange system to create skelmesh/skeleton assets from the archetype dna file in the plugin content
 	UE_API class USkeletalMesh* CreateFaceArchetypeSkelmesh(const FString& InNewRigAssetName, const FString& InNewRigPath);
 

@@ -33,6 +33,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "UI/Widgets/DNAImportDialogWidget.h"
+#include "MetaHumanCommonDataUtils.h"
 
 static FAutoConsoleCommand CVarImportDNA(
 	TEXT("MH.Import.DNA"),
@@ -746,43 +747,6 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(TNotNull<USkelet
 	InTargetSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
 }
 
-static FAssetData GetFirstAssetData(const FName& InPackageName)
-{
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	TArray<FAssetData> AnimBPData;
-	AssetRegistry.GetAssetsByPackageName(InPackageName, AnimBPData);
-	if (!AnimBPData.IsEmpty())
-	{
-		return AnimBPData[0];
-	}
-
-	return FAssetData();
-}
-
-void FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName)
-{
-	FAssetData AnimBPAsset = GetFirstAssetData(PackageName);
-	if (AnimBPAsset.IsValid())
-	{
-		if (AnimBPAsset.IsInstanceOf(UAnimBlueprint::StaticClass()))
-		{
-			// UE editor is going through this route
-			UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(AnimBPAsset.GetAsset());
-			InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
-		}
-		else if (AnimBPAsset.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
-		{
-			// Cooked UEFN seems to be going via this route
-			UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(AnimBPAsset.GetAsset());
-			InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP);
-		}
-	}
-	else
-	{
-		InSkelMesh->SetPostProcessAnimBlueprint(nullptr); 
-	}
-}
-
 void FMetaHumanCharacterSkelMeshUtils::EnableRecomputeTangents(TNotNull<USkeletalMesh*> InSkelMesh)
 {
 	// Code extracted from PersonaMeshDetails for Recompute Tangents update
@@ -829,23 +793,13 @@ void FMetaHumanCharacterSkelMeshUtils::EnableRecomputeTangents(TNotNull<USkeleta
 
 void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh)
 {
-	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
-	DNAAsset->SetBehaviorReader(InDNAReader);
-	DNAAsset->SetGeometryReader(InDNAReader);
-	if (DNAAsset)
-	{
-		InSkelMesh->AddAssetUserData(DNAAsset);
-	}
-
-	// Update bind pose. TODO: This should be moved to skeleton creation in Interchange.
-	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InSkelMesh));
-	FaceDnaToSkelMeshMap->MapJoints(InDNAReader.Get());
-	UE::MetaHuman::UpdateJoints(InSkelMesh, InDNAReader.Get(), &FaceDnaToSkelMeshMap.Get(), EMetaHumanCharacterOrientation::Y_UP);
+	FInterchangeDnaModule::GetModule().SetSkelMeshDNAData(InSkelMesh, InDNAReader);	
 	constexpr EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
 
 	if (bIsFaceMesh)
 	{
-		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"));
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(InSkelMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
+		
 		// Assign the physics asset to the newly create skeletal mesh
 		InSkelMesh->SetPhysicsAsset(GetFaceArchetypePhysicsAsset(TemplateType));
 
@@ -876,7 +830,7 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	}
 	else
 	{
-		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess"));
+		FMetaHumanCommonDataUtils::SetPostProcessAnimBP(InSkelMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
 		InSkelMesh->SetLODSettings(GetBodyArchetypeLODSettings(TemplateType));
 		InSkelMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
 	}
@@ -903,7 +857,18 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 										   const EMetaHumanImportDNAType InImportDNAType)
 {
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, InImportDNAType))
+
+	USkeleton* Skeleton = nullptr;
+	if (InImportDNAType == EMetaHumanImportDNAType::Face)
+	{
+		Skeleton = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
+	}
+	else if (InImportDNAType == EMetaHumanImportDNAType::Body)
+	{
+		Skeleton = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
+	}
+	
+	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, Skeleton))
 	{
 		// Interchange system doesn't make an asset transient when the transient path is supplied
 		if (InAssetPath.Contains("Engine/Transient") || InAssetPath.Contains("Engine.Transient"))
@@ -914,7 +879,7 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 		if (UE::MetaHuman::CVarMHCRebuildMeshDescriptionAfterInterchange.GetValueOnAnyThread())
 		{
 			// This seems to clear any extra allocated data for blend shapes in the mesh description during the interchange calls
-			FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(SkelMeshAsset);
+			UpdateMeshDescriptionFromLODModel(SkelMeshAsset);
 
 			// This frees around 1.5GB of memory after importing the mesh from DNA
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
@@ -929,7 +894,7 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader)
 {
 	USkeletalMesh* SkelMeshAsset = nullptr;
-	const FString DNAPath = GetArchetypeDNAPath(InImportDNAType);
+	const FString DNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(InImportDNAType);
 
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *DNAPath))
@@ -948,7 +913,7 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 
 UDNAAsset* FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter)
 {
-	const FString DNAPath = GetArchetypeDNAPath(InImportDNAType);
+	const FString DNAPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(InImportDNAType);
 	return GetDNAAssetFromFile(DNAPath, InOuter);
 }
 
@@ -972,28 +937,6 @@ FString FMetaHumanCharacterSkelMeshUtils::GetTransientArchetypeMeshAssetName(con
 	}
 
 	return ArchetypeAssetName;
-}
-
-FString FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(const EMetaHumanImportDNAType InImportDNAType)
-{
-	const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
-	FString DNAPath;
-
-	switch (InImportDNAType)
-	{
-	case EMetaHumanImportDNAType::Face:
-		DNAPath = PluginDir + TEXT("/Face/IdentityTemplate/SKM_Face.dna");
-		break;
-	case EMetaHumanImportDNAType::Body:
-		DNAPath = PluginDir + TEXT("/Body/IdentityTemplate/SKM_Body.dna");
-		break;
-	case EMetaHumanImportDNAType::Combined:
-		DNAPath = PluginDir + TEXT("/Body/IdentityTemplate/body_head_combined.dna");
-	default:
-		break;
-	}
-
-	return DNAPath;
 }
 
 UPhysicsAsset* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
@@ -1026,7 +969,12 @@ UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeDefaultA
 
 	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
-		FaceArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig'"));
+		const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetCharacterPluginFaceControlRigPath());
+
+		if (!FaceboardControlRigAsset.IsNull())
+		{
+			FaceArchetypeDefaultAnimatingRig = Cast<UControlRigBlueprint>(FaceboardControlRigAsset.LoadSynchronous());
+		}
 	}
 
 	return FaceArchetypeDefaultAnimatingRig;

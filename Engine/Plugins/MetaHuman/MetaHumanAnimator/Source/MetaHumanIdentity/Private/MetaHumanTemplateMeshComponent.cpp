@@ -16,7 +16,8 @@
 #include "Engine/StaticMesh.h"
 #include "DNAUtils.h"
 #include "MaterialDomain.h"
-#include "InterchangeDnaTranslator.h"
+#include "MetaHumanCommonDataUtils.h"
+#include "MetaHumanInterchangeDnaTranslator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanTemplateMeshComponent)
 
@@ -151,8 +152,8 @@ void UMetaHumanTemplateMeshComponent::LoadMeshAssets()
 	FittedTeethMesh->InitializeMesh();
 
 	bool bLoadedTemplateMeshFromDNA = false;
-	const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
-	const FString PathToDNA = PluginDir + TEXT("/IdentityTemplate/Face_Archetype.ardna");	
+	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
+	
 
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *PathToDNA))
@@ -165,10 +166,10 @@ void UMetaHumanTemplateMeshComponent::LoadMeshAssets()
 			FMeshDescription EyeRightMeshDescription;
 
 			// Populate mesh description from dna data. Mesh index for relevant geometries match layout in DNA file
-			UInterchangeDnaTranslator::PopulateStaticMeshDescription(HeadMeshDescription, *DNAReader.Get(), 0);
-			UInterchangeDnaTranslator::PopulateStaticMeshDescription(TeethMeshDescription, *DNAReader.Get(), 1);
-			UInterchangeDnaTranslator::PopulateStaticMeshDescription(EyeLeftMeshDescription, *DNAReader.Get(), 3);
-			UInterchangeDnaTranslator::PopulateStaticMeshDescription(EyeRightMeshDescription, *DNAReader.Get(), 4);
+			FDnaMeshPayloadContext::PopulateStaticMeshDescription(HeadMeshDescription, *DNAReader.Get(), 0);
+			FDnaMeshPayloadContext::PopulateStaticMeshDescription(TeethMeshDescription, *DNAReader.Get(), 1);
+			FDnaMeshPayloadContext::PopulateStaticMeshDescription(EyeLeftMeshDescription, *DNAReader.Get(), 3);
+			FDnaMeshPayloadContext::PopulateStaticMeshDescription(EyeRightMeshDescription, *DNAReader.Get(), 4);
 
 			FDynamicMesh3 HeadMesh;
 			FDynamicMesh3 TeethMesh;

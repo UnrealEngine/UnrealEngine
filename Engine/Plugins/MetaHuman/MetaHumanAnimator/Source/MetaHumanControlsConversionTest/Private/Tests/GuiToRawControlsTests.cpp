@@ -8,6 +8,7 @@
 #include "MetaHumanConfig.h"
 #include "DNAAsset.h"
 #include "DNAUtils.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "MetaHumanFaceTrackerInterface.h"
 #include "Features/IModularFeatures.h"
 
@@ -88,9 +89,8 @@ bool FGuiToRawControlsConversionTest::RunTest(const FString& InParameters)
 		
 		UMetaHumanConfig* DeviceConfig = LoadObject<UMetaHumanConfig>(GetTransientPackage(), TEXT("/" UE_PLUGIN_NAME "/Solver/iphone12.iphone12"));
 		check(DeviceConfig);
-
-		const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
-		const FString PathToDNA = PluginDir + TEXT("/IdentityTemplate/Face_Archetype.ardna");
+		
+		const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 		TObjectPtr<UDNAAsset> DNAAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
 		UTEST_NOT_NULL("DNAAsset should be valid", DNAAsset.Get());
 
