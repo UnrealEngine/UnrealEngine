@@ -447,7 +447,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"uint {0}_GetNumElements();\n"
 			"uint {0}_GetNumElements(uint DataIndex);\n"
 			"\n"
-			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (uint2)\n"
+			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (int)\n"
 			"\n"
 			"{type} {0}_Get{type}(uint DataIndex, uint ElementIndex, 'AttributeName');\n"
 			"\n"

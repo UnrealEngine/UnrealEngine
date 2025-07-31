@@ -164,7 +164,7 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetName"))
-			.AddReturnType(EShaderFundamentalType::Uint, 2) // Name represented by 2 uints
+			.AddReturnType(EShaderFundamentalType::Int) // Name represented by int
 			.AddParam(EShaderFundamentalType::Uint) // DataIndex
 			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
 			.AddParam(EShaderFundamentalType::Uint); // AttributeId
@@ -247,7 +247,7 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint) // DataIndex
 			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
 			.AddParam(EShaderFundamentalType::Uint) // AttributeId
-			.AddParam(EShaderFundamentalType::Uint, 2); // Name represented by 2 uints
+			.AddParam(EShaderFundamentalType::Int); // Name represented by int
 	}
 
 	// First Attribute Getters. Useful for overridable params. Currently not exposed to declarations and only called from compiler generated code.
@@ -294,7 +294,7 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetFirstAttributeAsName"))
-			.AddReturnType(EShaderFundamentalType::Uint, 2); // Name represented by 2 uints
+			.AddReturnType(EShaderFundamentalType::Int); // Name represented by int
 	}
 
 	// Atomics

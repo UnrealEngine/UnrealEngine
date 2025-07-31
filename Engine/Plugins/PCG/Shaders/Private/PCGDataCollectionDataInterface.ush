@@ -314,11 +314,10 @@ int GetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 	}
 }
 
-// TODO: left as uint2 which we locked into for 5.5.0. Future version should change this to int.
-uint2 GetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+int GetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	// Names are represented as ints.
-	return uint2((uint)GetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId), 0u);
+	// Names are currently put in the string table.
+	return GetStringKey_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
 }
 
 // #################### ATTRIBUTE SETTERS ##########################
@@ -432,11 +431,10 @@ void SetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int
 	SetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
 }
 
-// TODO: InValue left as uint2 which we locked into for 5.5.0. Future version should change this to int.
-void SetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, uint2 InValue)
+void SetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId, int InValue)
 {
 	// Names are represented as ints.
-	SetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, (int)InValue.x);
+	SetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId, InValue);
 }
 
 // #################### FIRST ATTRIBUTE GETTERS ##########################
@@ -544,11 +542,10 @@ int GetFirstAttributeAsStringKey_{DataInterfaceName}()
 	return GetFirstAttributeAsInt_{DataInterfaceName}();
 }
 
-// @todo_pcg: Left as uint2 which we locked into for 5.5.0. Future version should change this to int.
-uint2 GetFirstAttributeAsName_{DataInterfaceName}()
+int GetFirstAttributeAsName_{DataInterfaceName}()
 {
 	// Names are represented as ints.
-	return uint2((uint)GetFirstAttributeAsInt_{DataInterfaceName}(), 0u);
+	return GetFirstAttributeAsInt_{DataInterfaceName}();
 }
 
 // #################### ATOMICS ##########################
