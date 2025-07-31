@@ -9,6 +9,7 @@
 
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/UObjectIterator.h"

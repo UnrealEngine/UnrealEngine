@@ -6,6 +6,7 @@
 #include "AutomatedProfileGoTest.h"
 #include "AutomatedPerfTesting.h"
 #include "AutomatedPerfTestControllerBase.h"
+#include "Algo/Find.h"
 
 #include "CoreMinimal.h"
 #include "ContentStreaming.h"
