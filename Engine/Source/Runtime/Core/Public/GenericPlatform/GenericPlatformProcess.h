@@ -10,6 +10,7 @@
 #include "HAL/PlatformMisc.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 
 class FEvent;
 
@@ -90,7 +91,7 @@ struct TProcHandle
 public:
 
 	/** Default constructor. */
-	UE_FORCEINLINE_HINT TProcHandle()
+	UE_FORCEINLINE_HINT constexpr TProcHandle()
 		: Handle( InvalidHandleValue )
 	{ }
 
@@ -167,6 +168,45 @@ namespace UE::Profiling
 		double						AverageUtilization;
 		double						AverageIdleTime;
 	};
+}
+
+namespace UE::HAL
+{
+	struct FReadHandle
+	{
+		void* Value = nullptr;
+		
+		operator void*() const
+		{
+			return Value;
+		}
+	};
+	
+	struct FWriteHandle
+	{
+		void* Value = nullptr;
+		
+		operator void*() const
+		{
+			return Value;
+		}
+	};
+	
+	struct FProcessStartInfo
+	{
+		const TCHAR* Uri;
+		const TCHAR* Arguments = TEXT("");
+		const TCHAR* WorkingDirectory = nullptr;
+		int32 PriorityModifier = 0;
+		bool bDetached = false;
+		bool bHidden = false;
+		bool bInheritHandles = false;
+		FReadHandle StdIn;
+		FWriteHandle StdOut;
+		FWriteHandle StdErr = StdOut;
+	};
+	
+	enum struct EProcessId: uint32 {};
 }
 
 /**
@@ -535,6 +575,13 @@ struct FGenericPlatformProcess
 	 */
 	static CORE_API FProcHandle CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
 
+	/**
+	 * Creates a new process using StartInfo. The new process runs the specified executable file in the security context of the calling process.
+	 * @param StartInfo				The starting parameters 
+	 * @return	The process Handle and Id for use in other process functions
+	 */
+	static CORE_API TTuple<FProcHandle, UE::HAL::EProcessId> CreateProc(const UE::HAL::FProcessStartInfo& StartInfo);
+	
 	/**
 	 * Opens an existing process. 
 	 *

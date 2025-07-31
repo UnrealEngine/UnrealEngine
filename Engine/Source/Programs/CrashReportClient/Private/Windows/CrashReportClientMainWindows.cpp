@@ -31,6 +31,7 @@ void CopyDiagnosticFilesToClipboard(TConstArrayView<FString> Files)
 		GlobalMem = GlobalAlloc( GMEM_MOVEABLE, RequiredSize );
 		check(GlobalMem);
 		uint8* Data = (uint8*) GlobalLock( GlobalMem );
+		check(Data);
 		DROPFILES* Drop = (DROPFILES*)Data;
 		Drop->pFiles = sizeof(DROPFILES);
 		Drop->fWide = 1;
@@ -134,29 +135,30 @@ int WINAPI WinMain(_In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstance,
 			GetModuleFileName(NULL, RespawnExePathname, MAX_PATH);
 			FString RespawnExeArguments(Arguments);
 			RespawnExeArguments.Append(" -RespawnedInstance");
-			uint32 RespawnPid = 0;
+			UE::HAL::EProcessId RespawnPid;
 
 			// Respawn itself to sever the process grouping with the Editor. If the user kills the Editor process group in task manager,
 			// CRC will not die at the same time, will be able to capture the Editor exit code and send the MTBF report to correctly
 			// identify the Editor 'AbnormalShutdown' as 'Killed' instead.
-			FProcHandle Handle = FPlatformProcess::CreateProc(
-				RespawnExePathname,
-				*RespawnExeArguments,
-				true, false, false,
-				&RespawnPid, 0,
-				nullptr,
-				reinterpret_cast<void*>(ChildPipe), // Ensure the child process inherit this pipe handle that was previously inherited from its parent.
-				nullptr);
+			UE::HAL::FProcess Process
+			{
+				{
+					.Uri = RespawnExePathname,
+					.Arguments = *RespawnExeArguments,
+					.bDetached = true,
+					.bInheritHandles = true
+				},
+				RespawnPid
+			};
 
-			if (Handle.IsValid())
+			if (Process)
 			{
 				FString PidPathname = FString::Printf(TEXT("%sue-crc-pid-%d"), FPlatformProcess::UserTempDir(), MonitoredEditorPid);
 				if (TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*PidPathname, FILEWRITE_EvenIfReadOnly)))
 				{
-					*Ar << RespawnPid;
+					std::underlying_type_t<UE::HAL::EProcessId> Pid = std::underlying_type_t<UE::HAL::EProcessId>(RespawnPid);
+					*Ar << Pid;
 				}
-				
-				FPlatformProcess::CloseProc(Handle);
 			}
 		}
 		RequestEngineExit(TEXT("Respawn instance."));

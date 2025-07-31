@@ -205,7 +205,7 @@ bool FMacPlatformProcess::ExecProcess( const TCHAR* URL, const TCHAR* Params, in
 	const bool bLaunchHidden = false;
 	const bool bLaunchReallyHidden = bLaunchHidden;
 
-	FProcHandle ProcHandle = FPlatformProcess::CreateProcInternal(*ExecutableFileName, *CmdLineParams, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, NULL, 0, OptionalWorkingDirectory, PipeStdOutWrite, PipeStdErrWrite, nullptr);
+	FProcHandle ProcHandle = FPlatformProcess::CreateProcInternal(*ExecutableFileName, *CmdLineParams, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, NULL, 0, OptionalWorkingDirectory, PipeStdOutWrite, nullptr, PipeStdErrWrite, false);
 	if (ProcHandle.IsValid())
 	{
 		while (FPlatformProcess::IsProcRunning(ProcHandle))
@@ -288,18 +288,29 @@ bool FMacPlatformProcess::ExecProcess( const TCHAR* URL, const TCHAR* Params, in
 	return bInvoked;
 }
 
-FProcHandle FMacPlatformProcess::CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild)
+FProcHandle FMacPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild)
 {
-	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeWriteChild, PipeReadChild);
+	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeWriteChild, false);
 }
 
-FProcHandle FMacPlatformProcess::CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild)
+FProcHandle FMacPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild)
 {
-	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeStdErrChild, PipeReadChild);
+	return CreateProcInternal(URL, Parms, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessID, PriorityModifier, OptionalWorkingDirectory, PipeWriteChild, PipeReadChild, PipeStdErrChild, false);
 }
 
-FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeStdOutChild, void* PipeStdErrChild, void *PipeStdInChild)
+TTuple<FProcHandle, UE::HAL::EProcessId> FMacPlatformProcess::CreateProc(const UE::HAL::FProcessStartInfo& StartInfo)
 {
+	uint32 Id;
+	FProcHandle Handle = CreateProcInternal(StartInfo.Uri, StartInfo.Arguments, StartInfo.bDetached, false, StartInfo.bHidden, &Id, StartInfo.PriorityModifier, StartInfo.WorkingDirectory, StartInfo.StdOut, StartInfo.StdIn, StartInfo.StdErr, StartInfo.bInheritHandles);
+	return {Handle, UE::HAL::EProcessId{Id}};
+}
+
+FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeStdOutChild, void* PipeStdInChild, void* PipeStdErrChild, bool bInheritHandles)
+{
+	check(URL);
+	check(URL[0] != '\"');
+	check(Parms);
+
 	SCOPED_AUTORELEASE_POOL;
 
 	// @TODO bLaunchHidden bLaunchReallyHidden are not handled
@@ -465,7 +476,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 
 	posix_spawnattr_t SpawnAttr;
 	posix_spawnattr_init(&SpawnAttr);
-	short int SpawnFlags = 0;
+	short int SpawnFlags = !bInheritHandles ? POSIX_SPAWN_CLOEXEC_DEFAULT : 0;
 
 	// Makes spawned processes have its own unique group id so we can kill the entire group without killing the parent
 	SpawnFlags |= POSIX_SPAWN_SETPGROUP;
@@ -513,15 +524,48 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 	{
 		posix_spawn_file_actions_adddup2(&FileActions, [(NSFileHandle*)PipeStdOutChild fileDescriptor], STDOUT_FILENO);
 	}
+	else if (!bInheritHandles)
+	{
+		if (bLaunchDetached)
+		{
+			posix_spawn_file_actions_addopen(&FileActions, STDOUT_FILENO, "/dev/null", O_RDWR, 0);
+		}
+		else
+		{
+			posix_spawn_file_actions_addinherit_np(&FileActions, STDOUT_FILENO);
+		}
+	}
 
 	if (PipeStdErrChild)
 	{
 		posix_spawn_file_actions_adddup2(&FileActions, [(NSFileHandle*)PipeStdErrChild fileDescriptor], STDERR_FILENO);
 	}
+	else if (!bInheritHandles)
+	{
+		if (bLaunchDetached)
+		{
+			posix_spawn_file_actions_addopen(&FileActions, STDERR_FILENO, "/dev/null", O_RDWR, 0);
+		}
+		else
+		{
+			posix_spawn_file_actions_addinherit_np(&FileActions, STDERR_FILENO);
+		}
+	}
 
 	if (PipeStdInChild)
 	{
 		posix_spawn_file_actions_adddup2(&FileActions, [(NSFileHandle*)PipeStdInChild fileDescriptor], STDIN_FILENO);
+	}
+	else if (!bInheritHandles)
+	{
+		if (bLaunchDetached)
+		{
+			posix_spawn_file_actions_addopen(&FileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+		}
+		else
+		{
+			posix_spawn_file_actions_addinherit_np(&FileActions, STDIN_FILENO);
+		}
 	}
 
 	if (OptionalWorkingDirectory)
@@ -1279,8 +1323,15 @@ bool FMacPlatformProcess::CreatePipe( void*& ReadPipe, void*& WritePipe, bool bW
 	int pipefd[2];
 	pipe(pipefd);
 
-	// The read pipe should be non-blocking, but the write pipe SHOULD block
-	fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+	if (bWritePipeLocal)
+	{
+		fcntl(pipefd[1], F_SETFL, O_CLOEXEC);
+	}
+	else
+	{
+		// The read pipe should be non-blocking, but the write pipe SHOULD block
+		fcntl(pipefd[0], F_SETFL, O_CLOEXEC | O_NONBLOCK);
+	}
 
 	// create an NSFileHandle from the descriptor
 	ReadPipe = [[NSFileHandle alloc] initWithFileDescriptor: pipefd[0]];

@@ -13,7 +13,7 @@ struct FProcHandle : public TProcHandle<void*, nullptr>
 {
 public:
 	/** Default constructor. */
-	UE_FORCEINLINE_HINT FProcHandle()
+	UE_FORCEINLINE_HINT constexpr FProcHandle()
 		: TProcHandle()
 	{}
 

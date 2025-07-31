@@ -594,7 +594,7 @@ void UMovieGraphCommandLineEncoderNode::LaunchEncoder(const FEncoderParams& InPa
 	constexpr bool bLaunchHidden = true;
 	constexpr bool bLaunchReallyHidden = bLaunchHidden;
 	const FString ExecutableArg = FString::Format(TEXT("{Executable}"), InParams.NamedArguments);
-	const FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*ExecutableArg, *CommandToRun, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, PipeWrite, PipeRead);
+	const FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*ExecutableArg, *CommandToRun, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, PipeWrite);
 	if (ProcessHandle.IsValid())
 	{
 		FActiveJob& NewJob = ActiveEncodeJobs.AddDefaulted_GetRef();

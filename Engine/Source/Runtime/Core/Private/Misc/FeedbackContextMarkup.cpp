@@ -54,7 +54,7 @@ bool FFeedbackContextMarkup::PipeProcessOutput(const FText& Description, const F
 	Warn->BeginSlowTask(Description, true, true);
 
 	// Create the process
-	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*URL, *Params, false, true, true, NULL, 0, NULL, PipeWrite, PipeRead);
+	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*URL, *Params, false, true, true, NULL, 0, NULL, PipeWrite);
 	if(ProcessHandle.IsValid())
 	{
 		FString BufferedText;
@@ -99,8 +99,7 @@ bool FFeedbackContextMarkup::PipeProcessOutput(const FText& Description, const F
 	Warn->EndSlowTask();
 
 	// Close the pipes
-	FPlatformProcess::ClosePipe(0, PipeRead);
-	FPlatformProcess::ClosePipe(0, PipeWrite);
+	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 	return bRes;
 }
 

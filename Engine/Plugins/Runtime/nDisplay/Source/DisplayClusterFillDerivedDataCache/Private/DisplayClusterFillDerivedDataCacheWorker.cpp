@@ -55,7 +55,7 @@ FDisplayClusterFillDerivedDataCacheWorker::FDisplayClusterFillDerivedDataCacheWo
 	const bool bLaunchReallyHidden = false;
 	ProcessHandle = FPlatformProcess::CreateProc(
 		*CurrentExecutableName, *Arguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, &ProcessID,
-		0, nullptr, WritePipe, ReadPipe);
+		0, nullptr, WritePipe);
 	
 	Thread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FDisplayClusterFillDerivedDataCacheWorker")));
 }

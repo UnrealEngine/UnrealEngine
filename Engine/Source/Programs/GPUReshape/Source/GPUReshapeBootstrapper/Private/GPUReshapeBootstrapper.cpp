@@ -117,8 +117,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		nullptr,
 		0,
 		nullptr,
-		PipeWrite,
-		PipeRead
+		PipeWrite
 	);
 	
 	if (!Handle.IsValid())

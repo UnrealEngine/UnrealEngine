@@ -288,6 +288,12 @@ FProcHandle FGenericPlatformProcess::CreateProc( const TCHAR* URL, const TCHAR* 
 	return FProcHandle();
 }
 
+TTuple<FProcHandle, UE::HAL::EProcessId> FGenericPlatformProcess::CreateProc(const UE::HAL::FProcessStartInfo& StartInfo)
+{
+	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateProc not implemented on this platform"));
+	return {};
+}
+
 FProcHandle FGenericPlatformProcess::OpenProcess(uint32 ProcessID)
 {
 	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::OpenProcess not implemented on this platform"));

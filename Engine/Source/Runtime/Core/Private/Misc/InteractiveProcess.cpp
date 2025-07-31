@@ -24,7 +24,7 @@ static FORCEINLINE bool CreatePipeWrite(void*& ReadPipe, void*& WritePipe)
 
 	return true;
 #else
-	return FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
+	return FPlatformProcess::CreatePipe(ReadPipe, WritePipe, true);
 #endif // PLATFORM_WINDOWS
 }
 

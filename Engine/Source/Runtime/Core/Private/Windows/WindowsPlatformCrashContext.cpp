@@ -594,32 +594,39 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 	// Launch the crash reporter if the client exists
 	if (CreateCrashReportClientPath(CrashReporterClientPath, CR_CLIENT_MAX_PATH_LEN))
 	{
-		Handle = FPlatformProcess::CreateProc(
-			CrashReporterClientPath,
-			CrashReporterClientArgs,
-			true, false, false,
-			OutCrashReportClientProcessId, 0,
-			nullptr,
-			PipeChildInRead, //Pass this to allow inherit handles in child proc
-			nullptr);
-
-		DWORD pid = GetProcessId(Handle.Get());
-		UE_LOG(LogWindows, Log, TEXT("Started CrashReportClient (pid=%d)"), pid);
+		UE::HAL::EProcessId ProcessId;
+		UE::HAL::FProcess Process
+		{
+			{
+				.Uri = CrashReporterClientPath,
+				.Arguments = CrashReporterClientArgs,
+				.bDetached = true,
+				.bInheritHandles = true
+			},
+			ProcessId
+		};
+		
+		if (OutCrashReportClientProcessId)
+		{
+			*OutCrashReportClientProcessId = std::underlying_type_t<UE::HAL::EProcessId>(ProcessId);
+		}
+		
+		UE_LOG(LogWindows, Log, TEXT("Started CrashReportClient (pid=%d)"), std::underlying_type_t<UE::HAL::EProcessId>(ProcessId));
 
 		// The CRC instance launched above will respanwn itself to sever the link with the Editor process group. This way, if the user kills the Editor
 		// process group in TaskManager, CRC will not die at the same moment and will be able to capture the Editor exit code and send the session summary.
-		if (Handle.IsValid())
+		if (Process)
 		{
 			if (FEngineBuildSettings::IsSourceDistribution())
 			{
 				// Don't wait longer than n seconds for CRC to respawn. This is a workaround for people that did not recompile CrashReportClientEditor after updating/recompiling the Engine/Editor.
 				// This is for people that had compiled CRC prior 4.25.0 (13410773) and recompiled the Editor only after updating around 4.25.1.
-				::WaitForSingleObject(Handle.Get(), 3000);
+				::WaitForSingleObject(Process.NativeHandle(), 3000);
 			}
 			else // Distributed binaries (CRC is expected to be prebuilt).
 			{
 				// Wait for the intermediate CRC to respawn itself and exit.
-				::WaitForSingleObject(Handle.Get(), INFINITE);
+				::WaitForSingleObject(Process.NativeHandle(), INFINITE);
 			}
 			
 			// The respanwned CRC process writes its own PID to a file named by this process PID (by parsing the -MONITOR={PID} arguments)
@@ -633,8 +640,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 			// The file is not required anymore.
 			IFileManager::Get().Delete(*PidFilePathname, /*RequireExist*/false, /*EvenReadOnly*/true);
 
-			// Close the handle before reassigning it.
-			FPlatformProcess::CloseProc(Handle);
+			Process = nullptr;
 
 			// Acquire a handle on the final CRC instance responsible to handle the crash/reports, but forbid this process from terminating it in case we try to terminate it by accident (like a stomped handle that would terminate the wrong process)
 			// Use the minimum required access rights to avoid creating a SecuritySandbox bypass.

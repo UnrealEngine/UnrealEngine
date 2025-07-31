@@ -156,8 +156,7 @@ uint32 FWebAPILiquidJSProcess::Run()
 		nullptr,		/* OutProcessID */
 		0,				/* PriorityModifier */
 		*Root,			/* OptionalWorkingDirectory */
-		WritePipe,		/* PipeWriteChild */
-		ReadPipe		/* PipeReadChild */
+		WritePipe		/* PipeWriteChild */
 	);
 
 	if (!Process.IsValid())

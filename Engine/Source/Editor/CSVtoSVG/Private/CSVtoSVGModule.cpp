@@ -89,7 +89,7 @@ FFilePath GenerateSVG(const UCSVtoSVGArugments& Arguments, const TArray<FString>
 		return FFilePath();
 	}
 
-	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*CSVtoSVGExe, *CmdLine, true, false, false, nullptr, 0, nullptr, PipeWrite, PipeRead);
+	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*CSVtoSVGExe, *CmdLine, true, false, false, nullptr, 0, nullptr, PipeWrite);
 	if (ProcHandle.IsValid())
 	{
 		FString CSVtoCSVOutput;
@@ -115,9 +115,10 @@ FFilePath GenerateSVG(const UCSVtoSVGArugments& Arguments, const TArray<FString>
 			}
 		}
 
-		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 		FPlatformProcess::CloseProc(ProcHandle);
 	}
+
+	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 
 	return FFilePath();
 }

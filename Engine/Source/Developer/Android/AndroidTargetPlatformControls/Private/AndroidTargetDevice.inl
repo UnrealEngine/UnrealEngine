@@ -48,18 +48,7 @@ inline bool FAndroidTargetDevice::PowerOn()
 
 	if (FString AndroidHomeDirectory = FPlatformMisc::GetEnvironmentVariable(TEXT("ANDROID_HOME")); !AndroidHomeDirectory.IsEmpty())
 	{
-#if PLATFORM_WINDOWS
-		bool bLaunchDetached = false;
-#else
-		bool bLaunchDetached = true;
-#endif
-		FProcHandle Process = FPlatformProcess::CreateProc(*FPaths::Combine(AndroidHomeDirectory, TEXT("emulator"), TEXT("emulator")), *(TEXT("-avd ") + DeviceId.RightChop(4)), bLaunchDetached, false, true, nullptr, 0, nullptr, nullptr);
-
-		if (Process.IsValid())
-		{
-			FPlatformProcess::CloseProc(Process);
-			return true;
-		}
+		return bool{UE::HAL::FProcess{{.Uri = *FPaths::Combine(AndroidHomeDirectory, TEXT("emulator"), TEXT("emulator")), .Arguments = *(TEXT("-avd ") + DeviceId.RightChop(4)), .bDetached = true, .bHidden = true}}};
 	}
 
 	return false;

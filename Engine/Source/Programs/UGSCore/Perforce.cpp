@@ -100,7 +100,7 @@ struct FPerforceExe
 		const bool bWriting = !WriteChildText.IsEmpty();
 		if (bWriting)
 		{
-			FPlatformProcess::CreatePipe(ChildReadPipe, ParentWritePipe);
+			FPlatformProcess::CreatePipe(ChildReadPipe, ParentWritePipe, true);
 		}
 
 		FProcHandle P4Proc = FPlatformProcess::CreateProc(*GetPerforceExe(), *CommandLine, false, true, true, nullptr, 0, nullptr, ChildWritePipe, ChildReadPipe);
@@ -125,6 +125,8 @@ struct FPerforceExe
 			if (AbortEvent->Wait(FTimespan::Zero()))
 			{
 				FPlatformProcess::TerminateProc(P4Proc);
+				FPlatformProcess::ClosePipe(ParentReadPipe, ChildWritePipe);
+				FPlatformProcess::CloseProc(P4Proc);
 				return -1;
 			}
 		}
@@ -137,6 +139,9 @@ struct FPerforceExe
 		int ExitCode = -1;
 
 		const bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(P4Proc, &ExitCode);
+		
+		FPlatformProcess::CloseProc(P4Proc);
+		
 		if (bGotReturnCode)
 		{
 			return ExitCode;

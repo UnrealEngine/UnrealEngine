@@ -118,7 +118,7 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 	void* WritePipe = nullptr;
 	FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
 
-	FProcHandle Proc = FPlatformProcess::CreateProc(FileName, CommandLine, false, true, true, &ProcId, 0, nullptr, WritePipe, ReadPipe);
+	FProcHandle Proc = FPlatformProcess::CreateProc(FileName, CommandLine, false, true, true, &ProcId, 0, nullptr, WritePipe);
 
 	FString Output;
 	FString LatestOutput = FPlatformProcess::ReadPipe(ReadPipe);
@@ -130,6 +130,8 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 		if (AbortEvent->Wait(FTimespan::Zero()))
 		{
 			FPlatformProcess::TerminateProc(Proc);
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+			FPlatformProcess::CloseProc(Proc);
 			return -1;
 		}
 	}
@@ -142,6 +144,8 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 	int ExitCode = -1;
 	bool GotReturnCode = FPlatformProcess::GetProcReturnCode(Proc, &ExitCode);
 
+	FPlatformProcess::CloseProc(Proc);
+	
 	if (GotReturnCode)
 	{
 		return ExitCode;
@@ -157,7 +161,7 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 	void* WritePipe = nullptr;
 	FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
 
-	FProcHandle Proc = FPlatformProcess::CreateProc(FileName, CommandLine, false, true, true, &ProcId, 0, nullptr, WritePipe, ReadPipe);
+	FProcHandle Proc = FPlatformProcess::CreateProc(FileName, CommandLine, false, true, true, &ProcId, 0, nullptr, WritePipe);
 
 	FString LatestOutput = FPlatformProcess::ReadPipe(ReadPipe);
 	while (FPlatformProcess::IsProcRunning(Proc) || !LatestOutput.IsEmpty())
@@ -189,6 +193,8 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 		if (AbortEvent->Wait(FTimespan::Zero()))
 		{
 			FPlatformProcess::TerminateProc(Proc);
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+			FPlatformProcess::CloseProc(Proc);
 			return -1;
 		}
 	}
@@ -197,6 +203,8 @@ int FUtility::ExecuteProcess(const TCHAR* FileName, const TCHAR* CommandLine, co
 
 	int ExitCode = -1;
 	bool GotReturnCode = FPlatformProcess::GetProcReturnCode(Proc, &ExitCode);
+
+	FPlatformProcess::CloseProc(Proc);
 
 	if (GotReturnCode)
 	{

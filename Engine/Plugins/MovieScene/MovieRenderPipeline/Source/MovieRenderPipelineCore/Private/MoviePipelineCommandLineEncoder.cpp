@@ -326,7 +326,7 @@ void UMoviePipelineCommandLineEncoder::LaunchEncoder(const FEncoderParams& InPar
 	verify(FPlatformProcess::CreatePipe(PipeRead, PipeWrite));
 
 	FString ExecutableArg = FString::Format(TEXT("{Executable}"), InParams.NamedArguments);
-	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*ExecutableArg, *CommandLineArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, PipeWrite, PipeRead);
+	FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*ExecutableArg, *CommandLineArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, PipeWrite);
 	if (ProcessHandle.IsValid())
 	{
 		FActiveJob& NewJob = ActiveEncodeJobs.AddDefaulted_GetRef();
