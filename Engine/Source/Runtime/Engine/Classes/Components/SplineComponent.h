@@ -404,6 +404,7 @@ public:
 	/** Reset the spline to its default shape (a spline of two points) */
 	ENGINE_API void ResetToDefault();
 	ENGINE_API bool CanResetToDefault() const;
+	ENGINE_API static FSpline GetDefaultSpline();
 
 	/** Update the spline tangents and SplineReparamTable */
 	UFUNCTION(BlueprintCallable, Category = Spline)

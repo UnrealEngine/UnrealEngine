@@ -152,6 +152,11 @@ bool USplineComponent::CanResetToDefault() const
 	return Spline != CastChecked<USplineComponent>(GetArchetype())->Spline;
 }
 
+FSpline USplineComponent::GetDefaultSpline()
+{
+	return StaticClass()->GetDefaultObject<USplineComponent>()->Spline;
+}
+
 void USplineComponent::SetDefaultSpline()
 {
 	const FVector StartPoint(0.0, 0.0, 0.0);
@@ -2351,11 +2356,6 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_SplineSceneProxy_GetDynamicMeshElements);
 
-			if (IsSelected())
-			{
-				return;
-			}
-
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
 				if (VisibilityMap & (1 << ViewIndex))
@@ -2380,7 +2380,7 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
 			FPrimitiveViewRelevance Result;
-			Result.bDrawRelevance = bDrawDebug && !IsSelected() && IsShown(View) && View->Family->EngineShowFlags.Splines;
+			Result.bDrawRelevance = bDrawDebug && IsShown(View) && View->Family->EngineShowFlags.Splines;
 			Result.bDynamicRelevance = true;
 			Result.bShadowRelevance = IsShadowCast(View);
 			Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);
