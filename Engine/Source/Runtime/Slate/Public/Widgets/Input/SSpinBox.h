@@ -263,7 +263,7 @@ public:
 	/** See the Value attribute */
 	SLATE_API NumericType GetValue() const;
 
-	SLATE_API void SetValue(const TAttribute<NumericType>& InValueAttribute);
+	SLATE_API void SetValue(const TAttribute<NumericType>& InValueAttribute, const bool bShouldCommit = false);
 
 	/** See the MinValue attribute */
 	SLATE_API NumericType GetMinValue() const;
@@ -380,8 +380,9 @@ protected:
 	 * @param NewValue               Value resulting from the user's interaction
 	 * @param CommitMethod           Did the user type in the value or spin to it.
 	 * @param OriginalCommitInfo	 If the user typed in the value, information about the source of the commit
+	 * @param bShouldCommit          Should the value be committed (despite the CommitMethod parameter)
 	 */
-	SLATE_API void CommitValue(NumericType NewValue, double NewSpinValue, ECommitMethod CommitMethod, ETextCommit::Type OriginalCommitInfo);
+	SLATE_API void CommitValue(NumericType NewValue, double NewSpinValue, ECommitMethod CommitMethod, ETextCommit::Type OriginalCommitInfo, const bool bShouldCommit = false);
 
 	SLATE_API void NotifyValueCommitted(NumericType CurrentValue) const;
 
