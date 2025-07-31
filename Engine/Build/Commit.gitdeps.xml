@@ -145961,8 +145961,8 @@
     <File Name="Templates/TemplateResources/Standard/XRMannequins/Content/Textures/Quinn/T_Quinn_02_ASAOMASK_MSK.uasset" Hash="e19d6e3f2add80b1f4dca5d4e6499f68779b41b4" />
     <File Name="Templates/TemplateResources/Standard/XRMannequins/Content/Textures/Quinn/T_Quinn_02_CCRCCPlastic_MSK.uasset" Hash="e8b26d910d30f197d972019be0d9194f571c8154" />
     <File Name="Templates/TemplateResources/Standard/XRMannequins/Content/Textures/Shared/T_UE_Logo_M.uasset" Hash="1235545c7edd9ca25a548b4cf3518e7daf27d74d" />
-    <File Name="Templates/TemplateResources/Standard/XRMannequins/Media/VRSpectator.png" Hash="875cab42537c5ff52a3b8327a707bcd29f4c375c" />
-    <File Name="Templates/TemplateResources/Standard/XRMannequins/Media/VRSpectator_Preview.png" Hash="d99695a6ae40f5825a3be9076633b7a46a735653" />
+    <File Name="Templates/TemplateResources/Standard/XRMannequins/Media/XRMannequins.png" Hash="875cab42537c5ff52a3b8327a707bcd29f4c375c" />
+    <File Name="Templates/TemplateResources/Standard/XRMannequins/Media/XRMannequins_Preview.png" Hash="d99695a6ae40f5825a3be9076633b7a46a735653" />
     <File Name="cpp.hint" Hash="c0d2196d1c0e6d5edfdd020a52ec07407986f8ea" />
   </Files>
   <Blobs>

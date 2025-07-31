@@ -26,9 +26,9 @@
 	],
 	"ClassTypes": " ",
 	"Category": "SharedPack",
-	"Thumbnail": "VRSpectator.png",
+	"Thumbnail": "XRMannequins.png",
 	"Screenshots": [
-		"VRSpectator_Preview.png"
+		"XRMannequins_Preview.png"
 	],
 	"Ident": "XRMannequinsStandard",
 	"AdditionalFiles": {
