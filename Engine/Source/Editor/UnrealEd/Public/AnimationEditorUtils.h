@@ -34,9 +34,11 @@ class SCreateAnimationAssetDlg : public SWindow
 {
 public:
 	SLATE_BEGIN_ARGS(SCreateAnimationAssetDlg)
+		: _PrioritizeLastPathUsed(false)
 	{
 	}
 		SLATE_ARGUMENT(FText, DefaultAssetPath)
+		SLATE_ARGUMENT(bool, PrioritizeLastPathUsed)
 	SLATE_END_ARGS()
 
 		SCreateAnimationAssetDlg()
