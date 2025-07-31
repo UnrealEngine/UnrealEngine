@@ -1125,15 +1125,15 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 
 	const bool bAsyncInTick = Location == EEndOfFrameUpdateLocation::Async && bInTick;
 
-	if ((bAsyncInTick && ComponentsThatNeedEndOfFrameUpdate_AsyncTick.IsEmpty()) || !HasEndOfFrameUpdates())
-	{
-		return;
-	}
-
 	if (!bAsyncInTick)
 	{
 		// Allow systems to complete async work that could introduce additional components to end of frame updates
 		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Broadcast(this);
+	}
+
+	if ((bAsyncInTick && ComponentsThatNeedEndOfFrameUpdate_AsyncTick.IsEmpty()) || !HasEndOfFrameUpdates())
+	{
+		return;
 	}
 
 	const auto MergeArray = [](TArray<TObjectPtr<UActorComponent>>& Dst, TArray<TObjectPtr<UActorComponent>>& Src)
