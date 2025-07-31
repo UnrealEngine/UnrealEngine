@@ -381,7 +381,8 @@ public:
 	APPLICATIONCORE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
 	static bool StaticGetCursorPosition(POINT& OutSursorPos);
 	bool GetCursorPosition(POINT& OutSursorPos);
-	static void ForceUpdateAsyncCursor(POINT position, HWND windowUnder);
+	static void StaticForceUpdateAsyncCursor();
+	void ForceUpdateAsyncCursor();
 	APPLICATIONCORE_API virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
 	APPLICATIONCORE_API virtual void GetInitialDisplayMetrics( FDisplayMetrics& OutDisplayMetrics ) const override;
 	APPLICATIONCORE_API virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override;

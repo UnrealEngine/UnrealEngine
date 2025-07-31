@@ -1600,18 +1600,30 @@ bool FWindowsApplication::GetCursorPosition(POINT& OutCursorPos)
 	return bAsyncCursorPosValid;
 }
 
-void FWindowsApplication::ForceUpdateAsyncCursor(POINT position, HWND windowUnder)
+void FWindowsApplication::StaticForceUpdateAsyncCursor()
 {
-	if (WindowsApplication == nullptr)
+	if (WindowsApplication)
 	{
-		return;
+		WindowsApplication->ForceUpdateAsyncCursor();
 	}
-	FRWScopeLock Lock(WindowsApplication->AsyncCursorRWLock, SLT_Write);
-	if (WindowsApplication->bAsyncCursorPosValid)
-	{
-		WindowsApplication->AsyncCursorWindowHandle = windowUnder;
-		WindowsApplication->AsyncCursorPos = position;
-	}
+}
+
+void FWindowsApplication::ForceUpdateAsyncCursor()
+{
+	// Querying outside of the lock can cause reordering:
+	// - Query for cursor info here
+	// - Async task queries for cursor info and updates members under lock
+	// - Members are updated here under lock with stale info
+	// The reason we don't query under lock here is that Win32 calls from the game thread can enter our WndProc and access AsyncCursorRWLock recursively and hang.
+	// We could add lock tracking to avoid grabbing the recursive lock if allowing a little reordering turns out to be fatal.
+	POINT CursorPos;
+	const BOOL bCursorPosValid = ::GetCursorPos(&CursorPos);
+	const HWND CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
+
+	FRWScopeLock Lock(AsyncCursorRWLock, SLT_Write);
+	bAsyncCursorPosValid = bCursorPosValid;
+	AsyncCursorPos = CursorPos;
+	AsyncCursorWindowHandle = CursorWindowHandle;
 }
 
 void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
