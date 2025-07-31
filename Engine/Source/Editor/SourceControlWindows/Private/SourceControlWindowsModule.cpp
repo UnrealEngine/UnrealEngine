@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "ISourceControlWindowsModule.h"
 #include "ISourceControlModule.h"
+#include "SourceControlProviders.h"
 
 #include "Widgets/Docking/SDockTab.h"
 #include "Textures/SlateIcon.h"
@@ -145,7 +146,7 @@ bool FSourceControlWindowsModule::CanShowSnapshotHistoryTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == TEXT("Unreal Revision Control"));
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
 }
 
 void FSourceControlWindowsModule::ShowConflictResolutionTab()
@@ -160,7 +161,7 @@ bool FSourceControlWindowsModule::CanShowConflictResolutionTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == TEXT("Unreal Revision Control"));
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
 }
 
 void FSourceControlWindowsModule::SelectFiles(const TArray<FString>& Filenames)

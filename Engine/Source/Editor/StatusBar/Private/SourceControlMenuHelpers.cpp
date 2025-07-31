@@ -5,6 +5,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlWindowsModule.h"
+#include "SourceControlProviders.h"
 #include "SourceControlWindows.h"
 #include "UnsavedAssetsTrackerModule.h"
 #include "FileHelpers.h"
@@ -136,7 +137,7 @@ bool FSourceControlCommands::SubmitContent_IsVisible()
 		return false;
 	}
 
-	if (ISourceControlModule::Get().GetProvider().GetName() == TEXT("Unreal Revision Control"))
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 	{
 		return false;
 	}
@@ -151,7 +152,7 @@ bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
 
 bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 {
-	return ISourceControlModule::Get().GetProvider().GetName() == TEXT("Unreal Revision Control");
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
 }
 
 void FSourceControlCommands::ViewChangelists_Clicked()

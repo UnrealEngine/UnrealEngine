@@ -7,6 +7,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "DesktopPlatformModule.h"
 #include "ISourceControlModule.h"
+#include "SourceControlProviders.h"
 #include "IUndoHistoryEditorModule.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
@@ -661,7 +662,7 @@ void FMainMenu::RegisterToolsMenu()
 
 		// Access to the legacy 'Submit Files' dialog. Git / Subversion require this.
 		if (SourceControlModule.IsEnabled() && !SourceControlModule.GetProvider().UsesChangelists() &&
-			SourceControlModule.GetProvider().GetName() != TEXT("Unreal Revision Control"))
+			SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetUrcProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().SubmitContent,
@@ -691,7 +692,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().GetName() == TEXT("Unreal Revision Control"))
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ViewSnapshotHistory,

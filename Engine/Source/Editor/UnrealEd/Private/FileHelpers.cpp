@@ -91,6 +91,7 @@
 #include "PackageSourceControlHelper.h"
 #include "InterchangeManager.h"
 #include "SourceControlHelpers.h"
+#include "SourceControlProviders.h"
 #include "InterchangeProjectSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FileHelpers)
@@ -468,7 +469,7 @@ namespace FileDialogHelpers
 */
 static bool UseAlternateCheckoutWorkflow()
 {
-	if (ISourceControlModule::Get().GetProvider().GetName() == TEXT("Unreal Revision Control"))
+	if (ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 	{
 		if (const UEditorLoadingSavingSettings* Settings = GetDefault<UEditorLoadingSavingSettings>())
 		{
