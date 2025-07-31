@@ -59,7 +59,6 @@ public:
 
 	void RemoveExternalContent(const FString& VersePath, FRemoveExternalContentComplete CompleteCallback = FRemoveExternalContentComplete())
 	{
-		TArray<FString, TInlineAllocator<1>> VersePaths = { VersePath };
-		RemoveExternalContent(VersePaths, MoveTemp(CompleteCallback));
+		RemoveExternalContent(MakeArrayView(&VersePath, 1), MoveTemp(CompleteCallback));
 	}
 };
