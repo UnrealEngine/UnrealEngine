@@ -293,8 +293,21 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			ContinuingProperties.bIsPlayingAssetMirrored = ChooserPlayerSettings->bIsPlayingAssetMirrored;
 			ContinuingProperties.PlayingAssetBlendParameters = ChooserPlayerSettings->PlayingAssetBlendParameters;
 		}
-		const UE::PoseSearch::FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties);
+		FSearchResults_AssetBests SearchResults;
+		UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
 
+		// @todo: WIP
+		// SearchResults.GetSourceAssetIdxToBestSearchResult() contains the mapping between asset indes in the PSD and the frame with the best cost (SearchResult)
+		//for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
+		//{
+		//	if (const FSearchResult* SearchResult = SearchResults.GetSourceAssetIdxToBestSearchResult().Find(IndexData.Index))
+		//	{
+		//		IndexListOut.Push({ IndexData.Index, SearchResult->PoseCost });
+		//	}
+		//}
+
+		// @todo: shouldn't OutputStartTime, OutputCost, OutputMirror be arrays?
+		const FSearchResult SearchResult = SearchResults.GetBestResult();
 		if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
 			if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = SearchResult.Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
@@ -307,9 +320,9 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 				 	if (const FChooserParameterFloatBase* StartTime = OutputStartTime.GetPtr<FChooserParameterFloatBase>())
 				 	{
-				 		StartTime->SetValue(Context, SearchResult.AssetTime);
+				 		StartTime->SetValue(Context, SearchResult.GetAssetTime());
 				 	}
-				 			
+
 				 	if (const FChooserParameterFloatBase* Cost = OutputCost.GetPtr<FChooserParameterFloatBase>())
                     {
 						Cost->SetValue(Context, SearchResult.PoseCost);

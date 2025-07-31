@@ -295,6 +295,7 @@ public:
 		const FPoseSearchFutureProperties& Future,
 		FPoseSearchBlueprintResult& Result);
 
+	// deprecate in favor of MotionMatch with the ISearchResults parameter once we settle on ISearchResults API signatures
 	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
@@ -303,42 +304,57 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const FPoseSearchFutureProperties& Future,
 		const FPoseSearchEvent& EventToSearch);
-	
+
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API void MotionMatch(
+		const TArrayView<const UObject*> AnimContexts,
+		const TArrayView<const UE::PoseSearch::FRole> Roles,
+		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
+		const TArrayView<const UObject*> AssetsToSearch,
+		const FPoseSearchContinuingProperties& ContinuingProperties,
+		const FPoseSearchFutureProperties& Future,
+		const FPoseSearchEvent& EventToSearch,
+		UE::PoseSearch::ISearchResults& SearchResults);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	static UE_API void MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
 		const TArrayView<const UObject*> AssetsToSearch,
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const FPoseSearchFutureProperties& Future,
-		const FPoseSearchEvent& EventToSearch);
+		const FPoseSearchEvent& EventToSearch,
+		UE::PoseSearch::ISearchResults& SearchResults);
 			
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API void MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
 		const TArrayView<const UObject*> AssetsToSearch,
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const float DesiredPermutationTimeOffset,
-		const FPoseSearchEvent& EventToSearch);
+		const FPoseSearchEvent& EventToSearch,
+		UE::PoseSearch::ISearchResults& SearchResults);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API void MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
 		const TArrayView<const UObject*> AssetsToSearch,
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const float DesiredPermutationTimeOffset,
-		const FPoseSearchEvent& EventToSearch);
+		const FPoseSearchEvent& EventToSearch,
+		UE::PoseSearch::ISearchResults& SearchResults);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API void MotionMatch(
 		UE::PoseSearch::FSearchContext& SearchContext,
 		const TArrayView<const UObject*> AssetsToSearch,
-		const FPoseSearchContinuingProperties& ContinuingProperties);
+		const FPoseSearchContinuingProperties& ContinuingProperties,
+		UE::PoseSearch::ISearchResults& SearchResults);
 
 	static UE_API const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
 		const FName PoseHistoryName,

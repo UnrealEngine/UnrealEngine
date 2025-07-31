@@ -177,9 +177,11 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
 		}
 
+		FSearchResults_Single SearchResults;
 		FPoseSearchContinuingProperties ContinuingProperties;
 		ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, NextUpdateInterruptMode);
-		SearchResult = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties);
+		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+		SearchResult = SearchResults.GetBestResult();
 	}
 	else
 	{

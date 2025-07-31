@@ -185,9 +185,14 @@ struct FSearchContext
 	// if bUseCharacterSpaceVelocities is true, velocities will be computed in root bone space, rather than world space
 	UE_API FVector GetSampleVelocity(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, bool bUseCharacterSpaceVelocities = true, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FVector* SampleBoneVelocityWorldOverride = nullptr);
 
+	UE_DEPRECATED(5.7, "No longer necessary API")
 	UE_API void ResetCurrentBestCost();
+
+	UE_DEPRECATED(5.7, "No longer necessary API")
 	UE_API void UpdateCurrentBestCost(const FPoseSearchCost& PoseSearchCost);
-	float GetCurrentBestTotalCost() const { return CurrentBestTotalCost; }
+
+	UE_DEPRECATED(5.7, "No longer necessary API. Use the FSearchResult::PoseCost from UPoseSearchDatabase::Search if a search cost is needed")
+	float GetCurrentBestTotalCost() const { return MAX_FLT; }
 
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
@@ -328,8 +333,6 @@ private:
 
 	// mapping channel unique identifier (hash) to FCachedChannel
 	TMap<uint32, FCachedChannel, TInlineSetAllocator<PreallocatedCachedChannelDataNum, TMemStackSetAllocator<>>> CachedChannels;
-
-	float CurrentBestTotalCost = MAX_flt;
 
 	// @todo: add FPoseSearchContinuingProperties here and reconstuct the continuing pose FSearchResult for the previous frame from it
 	// Experimental, this feature might be removed without warning, not for production use

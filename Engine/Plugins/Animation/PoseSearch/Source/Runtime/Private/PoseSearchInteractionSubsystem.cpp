@@ -421,7 +421,7 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSe
 							// in case DatabaseAsset->GetAnimationAsset() is a blendspace, SearchResult->AssetTime is a normalized time in the interval [0,1] 
 							// so we need to convert the delta time in seconds to the asset normalized time before integrating SearchResult->AssetTime
 							const float NormalizedDeltaTime = DeltaSeconds / SearchIndexAsset->GetToRealTimeFactor();
-							SearchContext.PlayingAssetAccumulatedTime = SearchResult->AssetTime + NormalizedDeltaTime;
+							SearchContext.PlayingAssetAccumulatedTime = SearchResult->GetAssetTime() + NormalizedDeltaTime;
 							SearchContext.PlayingAsset = DatabaseAsset->GetAnimationAsset();
 							SearchContext.bIsPlayingAssetMirrored = SearchIndexAsset->IsMirrored();
 							SearchContext.PlayingAssetBlendParameters = SearchIndexAsset->GetBlendParameters();

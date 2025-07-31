@@ -118,16 +118,18 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 
 			const UObject* StitchDatabaseObj = StitchData.StitchDatabase.Get();
 			const UObject* AnimContext = ContextObject.Get();
-			const FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimContext, 1),
-				MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1), MakeArrayView(&StitchDatabaseObj, 1), ContinuingProperties, TimeToTarget, FPoseSearchEvent());
-
+			FSearchResults_Single SearchResults;
+			UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimContext, 1), MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1),
+				MakeArrayView(&StitchDatabaseObj, 1), ContinuingProperties, TimeToTarget, FPoseSearchEvent(), SearchResults);
+				
+			const FSearchResult SearchResult = SearchResults.GetBestResult();
 			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 			{
 				const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
 				{
 					MatchedAsset = Cast<UAnimationAsset>(DatabaseAnimationAssetBase->GetAnimationAsset());
-					MatchedAssetTime = SearchResult.AssetTime;
+					MatchedAssetTime = SearchResult.GetAssetTime();
 
 					// TODO: Add mirroring support
 					//ProviderResult.bMirrored = SearchIndexAsset->IsMirrored();

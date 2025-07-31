@@ -50,7 +50,8 @@ struct FSearchResult : FDatabasePoseIdx
 
 	// time of the associated GetSearchIndexAsset from this search. During continuing pose searches,
 	// AssetTime is resynchronized via UpdateWithNormalizedTime or UpdateWithRealTime, so it's not precisely the quantized time associated to PoseIdx
-	float AssetTime = 0.f;
+	UE_DEPRECATED(5.7, "AssetTime will be made private. Use GetAssetTime and SetAssetTime instead")
+	float AssetTime = MAX_flt;
 
 	// true if the search result is from a continuing pose search
 	bool bIsContinuingPoseSearch = false;
@@ -61,7 +62,18 @@ struct FSearchResult : FDatabasePoseIdx
 	int32 BestPosePos = 0;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSearchResult() = default;
+	FSearchResult(const FSearchResult& Other) = default;
+	FSearchResult(FSearchResult&& Other) = default;
+	FSearchResult& operator=(const FSearchResult& Other) = default;
+	FSearchResult& operator=(FSearchResult&& Other) = default;
+
+	static bool IsAssetTimeValid(float AssetTime) { return AssetTime != MAX_flt; }
+	bool IsAssetTimeValid() const { return IsAssetTimeValid(AssetTime); }
+	float GetAssetTime() const { check(IsAssetTimeValid(AssetTime)); return AssetTime; }
+	void SetAssetTime(float InAssetTime) { check(IsAssetTimeValid(InAssetTime)); AssetTime = InAssetTime; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Experimental, this feature might be removed without warning, not for production use
 	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 
@@ -96,12 +108,69 @@ struct FSearchResult : FDatabasePoseIdx
 		return static_cast<const FDatabasePoseIdx&>(*this) == static_cast<const FDatabasePoseIdx&>(Other) &&
 			PoseCost == Other.PoseCost &&
 			EventPoseIdx == Other.EventPoseIdx &&
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			AssetTime == Other.AssetTime &&
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bIsContinuingPoseSearch == Other.bIsContinuingPoseSearch;
 	}
 
 	// Experimental, this feature might be removed without warning, not for production use
 	void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+struct ISearchResults
+{
+	virtual ~ISearchResults() {}
+	virtual void UpdateWith(FSearchResult& SearchResult) = 0;
+	virtual void FinalizeResults() = 0;
+	virtual FSearchResult GetBestResult() const = 0;
+
+	// every search will ask FSearchResults if it should perform the search, knowing that its minimum cost will be SearchMinimumCost:
+	// it's up to this method to perform early out optimizations if the holded results are already good enough fo skip the search
+	virtual bool ShouldPerformSearch(float SearchMinimumCost) const = 0;
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FSearchResults_Single : public ISearchResults
+{
+	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void FinalizeResults() override;
+	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
+	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+
+private:
+	FSearchResult SingleSearchResult;
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FSearchResults_Multi : public ISearchResults
+{
+	POSESEARCH_API explicit FSearchResults_Multi(int32 InMaxNumberOfWantedResults = 1);
+	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void FinalizeResults() override;
+	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
+	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+
+private:
+	// @todo: evaluate a max heap instead (using AlgoImpl::HeapSiftUp / AlgoImpl::HeapSiftDown)
+	// SearchResults[0] is the best result (lowest FSearchResult::PoseCost), SearchResults.Last() is the worst result (higher FSearchResult::PoseCost)
+	TArray<FSearchResult, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> SearchResults;
+	int32 MaxNumberOfWantedResults = 1;
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FSearchResults_AssetBests : public ISearchResults
+{
+	POSESEARCH_API virtual void UpdateWith(FSearchResult& SearchResult) override;
+	POSESEARCH_API virtual void FinalizeResults() override;
+	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
+	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
+
+	typedef TMap<int32, FSearchResult, TInlineSetAllocator<16, TMemStackSetAllocator<>>> FMap;
+	const FMap& GetSourceAssetIdxToBestSearchResult() const { return SourceAssetIdxToBestSearchResult; }
+private:
+	FMap SourceAssetIdxToBestSearchResult;
 };
 
 } // namespace UE::PoseSearch

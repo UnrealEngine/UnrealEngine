@@ -78,14 +78,14 @@ public:
 			MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1), AssetsToSearch, ContinuingProperties, Future, FPoseSearchEvent());
 
 		UE::Anim::IPoseSearchProvider::FSearchResult ProviderResult;
-		if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+		if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
 			const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
 			{
 				ProviderResult.SelectedAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
 				ProviderResult.Dissimilarity = SearchResult.PoseCost;
-				ProviderResult.TimeOffsetSeconds = SearchResult.AssetTime;
+				ProviderResult.TimeOffsetSeconds = SearchResult.GetAssetTime();
 				ProviderResult.bIsFromContinuingPlaying = SearchResult.bIsContinuingPoseSearch;
 				ProviderResult.bMirrored = SearchIndexAsset->IsMirrored();
 				ProviderResult.BlendParameters = SearchIndexAsset->GetBlendParameters();

@@ -1178,15 +1178,10 @@ const UPoseSearchFeatureChannel* FSearchContext::GetCachedChannelData(uint32 Cha
 
 void FSearchContext::ResetCurrentBestCost()
 {
-	CurrentBestTotalCost = MAX_flt;
 }
 
 void FSearchContext::UpdateCurrentBestCost(const FPoseSearchCost& PoseSearchCost)
 {
-	if (PoseSearchCost < CurrentBestTotalCost)
-	{
-		CurrentBestTotalCost = PoseSearchCost;
-	};
 }
 
 TConstArrayView<float> FSearchContext::GetCachedQuery(const UPoseSearchSchema* Schema) const

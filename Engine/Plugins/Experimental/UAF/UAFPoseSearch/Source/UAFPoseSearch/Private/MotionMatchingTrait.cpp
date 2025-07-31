@@ -297,7 +297,9 @@ namespace UE::UAF
 
 					FPoseSearchContinuingProperties ContinuingProperties;
 					ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, SharedData->GetNextUpdateInterruptMode(Binding));
-					SearchResult = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties);
+					FSearchResults_Single SearchResults;
+					UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+					SearchResult = SearchResults.GetBestResult();
 				}
 				else
 				{

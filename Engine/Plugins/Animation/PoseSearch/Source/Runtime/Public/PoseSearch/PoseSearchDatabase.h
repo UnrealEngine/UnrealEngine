@@ -682,8 +682,15 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject
 	
+	// deprecate in favor of Search(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) once we settle on ISearchResults API signatures
 	UE_API UE::PoseSearch::FSearchResult Search(UE::PoseSearch::FSearchContext& SearchContext) const;
+	// deprecate in favor of SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) once we settle on ISearchResults API signatures
 	UE_API UE::PoseSearch::FSearchResult SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext) const;
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API void Search(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API void SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
 
 	UE_API bool Contains(const UObject* Object) const;
 
@@ -726,10 +733,10 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	UE_API UE::PoseSearch::FSearchResult SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE_API UE::PoseSearch::FSearchResult SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE_API UE::PoseSearch::FSearchResult SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE_API UE::PoseSearch::FSearchResult SearchEvent(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API void SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
+	UE_API void SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
+	UE_API void SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
+	UE_API void SearchEvent(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FSelectableAssetIdx;
 	UE_API void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, TConstArrayView<const UObject*> AssetsToConsider) const;

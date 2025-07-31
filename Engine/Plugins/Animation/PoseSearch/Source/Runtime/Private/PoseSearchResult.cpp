@@ -62,7 +62,9 @@ bool FSearchResult::DebugValidate() const
 		const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
 		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const float RealAssetTime = AssetTime * SearchIndexAsset.GetToRealTimeFactor();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const int32 RecalculatedPoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, Database->Schema->SampleRate);
 			if (RecalculatedPoseIdx != PoseIdx)
 			{
@@ -115,7 +117,9 @@ void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 #endif // WITH_EDITOR && DO_CHECK
 		
 		PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealTime, Database->Schema->SampleRate);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		AssetTime = NormalizedTime;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -160,7 +164,9 @@ void FSearchResult::UpdateWithRealTime(float RealTime)
 #endif // WITH_EDITOR && DO_CHECK
 
 		PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealTime, Database->Schema->SampleRate);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		AssetTime = NormalizedTime;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -191,7 +197,9 @@ float FSearchResult::CalculateTimeToEvent() const
 	const float PoseQuantizedTime = SearchIndexAsset.GetTimeFromPoseIndex(PoseIdx, Database->Schema->SampleRate);
 	// AssetTime is the current search result time, that differs from PoseQuantizedTime in case this search result is from a continuing pose search
 	// we calculate the QuantizationError as differnece between AssetTime and PoseQuantizedTime, time in seconds that this search result drifted away from the quantized time of the associated PoseIdx
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const float QuantizationError = AssetTime - PoseQuantizedTime;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// time to event can be negative if PoseIdx already passed EventPoseIdx and the asset is not looping
 	const float TimeToEvent = DeltaTimeBetweenPoseAndEvent - QuantizationError;
@@ -204,13 +212,163 @@ void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 	PoseIdx = BlueprintResult.SelectedDatabase ? BlueprintResult.SelectedDatabase->GetPoseIndex(BlueprintResult.SelectedAnim.Get(), BlueprintResult.SelectedTime, BlueprintResult.bIsMirrored, BlueprintResult.BlendParameters) : INDEX_NONE;
 	EventPoseIdx = INDEX_NONE;
 	Database = BlueprintResult.SelectedDatabase;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AssetTime = BlueprintResult.SelectedTime;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bIsContinuingPoseSearch = BlueprintResult.bIsContinuingPoseSearch;
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 	BruteForcePoseCost = FPoseSearchCost();
 	BestPosePos = 0;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+}
+
+/////////////////////////////////////////////////////
+// FSearchResults_Single
+void FSearchResults_Single::UpdateWith(FSearchResult& SearchResult)
+{
+	check(SearchResult.IsValid());
+	if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
+	{
+		SingleSearchResult = SearchResult;
+	}
+}
+
+void FSearchResults_Single::FinalizeResults()
+{
+	if (SingleSearchResult.IsValid() && !SingleSearchResult.IsAssetTimeValid())
+	{
+		SingleSearchResult.SetAssetTime(SingleSearchResult.Database->GetNormalizedAssetTime(SingleSearchResult.PoseIdx));
+		check(SingleSearchResult.DebugValidate());
+	}
+}
+
+FSearchResult FSearchResults_Single::GetBestResult() const
+{
+	return SingleSearchResult;
+}
+
+bool FSearchResults_Single::ShouldPerformSearch(float SearchMinimumCost) const
+{
+	return SingleSearchResult.PoseCost > SearchMinimumCost;
+}
+
+/////////////////////////////////////////////////////
+// FSearchResults_Multi
+FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
+	: MaxNumberOfWantedResults(InMaxNumberOfWantedResults)
+{
+	check(MaxNumberOfWantedResults > 0); // or else we need to refine the logic in UpdateWith
+	SearchResults.Reserve(MaxNumberOfWantedResults);
+}
+
+void FSearchResults_Multi::UpdateWith(FSearchResult& SearchResult)
+{
+	check(SearchResult.IsValid());
+	if (SearchResults.Num() < MaxNumberOfWantedResults)
+	{
+		SearchResults.Add(SearchResult);
+
+		// @todo: speed up this sort, since SearchResults started alreay sorted!
+		SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+			{
+				return A.PoseCost < B.PoseCost;
+			});
+	}
+	else
+	{
+		FSearchResult& WorstResult = SearchResults.Last();
+		if (SearchResult.PoseCost < WorstResult.PoseCost)
+		{
+			WorstResult = SearchResult;
+
+			// @todo: speed up this sort, since SearchResults started alreay sorted!
+			SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+				{
+					return A.PoseCost < B.PoseCost;
+				});
+		}
+	}
+}
+
+void FSearchResults_Multi::FinalizeResults()
+{
+	for (FSearchResult& SearchResult : SearchResults)
+	{
+		check(SearchResult.IsValid());
+		if (!SearchResult.IsAssetTimeValid())
+		{
+			SearchResult.SetAssetTime(SearchResult.Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
+			check(SearchResult.DebugValidate());
+		}
+	}
+}
+
+FSearchResult FSearchResults_Multi::GetBestResult() const
+{
+	if (!SearchResults.IsEmpty())
+	{
+		return SearchResults[0];
+	}
+	return FSearchResult();
+}
+
+bool FSearchResults_Multi::ShouldPerformSearch(float SearchMinimumCost) const
+{
+	if (SearchResults.IsEmpty())
+	{
+		return true;
+	}
+
+	return SearchResults.Last().PoseCost > SearchMinimumCost;
+}
+
+/////////////////////////////////////////////////////
+// FSearchResults_AssetBests
+void FSearchResults_AssetBests::UpdateWith(FSearchResult& SearchResult)
+{
+	check(SearchResult.IsValid());
+	if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+	{
+		FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
+		if (SearchResult.PoseCost < BestSearchResultForSourceAssetIdx.PoseCost)
+		{
+			BestSearchResultForSourceAssetIdx = SearchResult;
+		}
+	}
+}
+
+void FSearchResults_AssetBests::FinalizeResults()
+{
+	for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
+	{
+		FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
+		check(BestSearchResultForSourceAssetIdx.IsValid());
+		if (!BestSearchResultForSourceAssetIdx.IsAssetTimeValid())
+		{
+			BestSearchResultForSourceAssetIdx.SetAssetTime(BestSearchResultForSourceAssetIdx.Database->GetNormalizedAssetTime(BestSearchResultForSourceAssetIdx.PoseIdx));
+			check(BestSearchResultForSourceAssetIdx.DebugValidate());
+		}
+	}
+}
+
+FSearchResult FSearchResults_AssetBests::GetBestResult() const
+{
+	FSearchResult BestSearchResult;
+	for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
+	{
+		const FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
+		if (BestSearchResultForSourceAssetIdx.PoseCost < BestSearchResult.PoseCost)
+		{
+			BestSearchResult = BestSearchResultForSourceAssetIdx;
+		}
+	}
+	return BestSearchResult;
+}
+
+bool FSearchResults_AssetBests::ShouldPerformSearch(float SearchMinimumCost) const
+{
+	return true;
 }
 
 } // namespace UE::PoseSearch
@@ -231,7 +389,7 @@ bool FPoseSearchBlueprintResult::InitFrom(const UE::PoseSearch::FSearchResult& S
 #endif // WITH_EDITORONLY_DATA
 
 		SelectedAnim = DatabaseAsset->GetAnimationAsset();
-		SelectedTime = SearchResult.AssetTime;
+		SelectedTime = SearchResult.GetAssetTime();
 		bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
 		WantedPlayRate = InWantedPlayRate;
 		bLoop = SearchIndexAsset->IsLooping();

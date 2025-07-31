@@ -1046,7 +1046,9 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 
 		const UObject* AssetsToSearch[] = { Database };
 		// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, InteractionSearchContext.GetContinuingProperties());
+		FSearchResults_Single MotionMatchSearchResults;
+		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, InteractionSearchContext.GetContinuingProperties(), MotionMatchSearchResults);
+		PoseSearchResults[SearchIndex] = MotionMatchSearchResults.GetBestResult();
 	}
 		
 	InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
@@ -1090,7 +1092,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				check(DatabaseAnimationAssetBase);
 
 				Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
-				Result.SelectedTime = SearchResult.AssetTime;
+				Result.SelectedTime = SearchResult.GetAssetTime();
 				Result.bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
 				Result.bLoop = SearchIndexAsset->IsLooping();
 				Result.bIsMirrored = SearchIndexAsset->IsMirrored();
