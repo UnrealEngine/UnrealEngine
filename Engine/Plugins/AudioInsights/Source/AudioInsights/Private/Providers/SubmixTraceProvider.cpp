@@ -2,10 +2,13 @@
 
 #include "Providers/SubmixTraceProvider.h"
 
-#if !WITH_EDITOR
-#include "Common/PagedArray.h"
+#if WITH_EDITOR
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#else
 #include "Async/ParallelFor.h"
-#endif // !WITH_EDITOR
+#include "Common/PagedArray.h"
+#endif // WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -34,6 +37,20 @@ namespace UE::Audio::Insights
 	FSubmixTraceProvider::FSubmixTraceProvider()
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSubmixDashboardEntry>>(GetName_Static())
 	{
+#if WITH_EDITOR
+		SubmixAssetProvider.OnSubmixAssetAdded.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetAdded);
+		SubmixAssetProvider.OnSubmixAssetRemoved.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetRemoved);
+		SubmixAssetProvider.OnSubmixAssetListUpdated.BindRaw(this, &FSubmixTraceProvider::HandleOnSubmixAssetListUpdated);
+#endif // WITH_EDITOR
+	}
+
+	FSubmixTraceProvider::~FSubmixTraceProvider()
+	{
+#if WITH_EDITOR
+		SubmixAssetProvider.OnSubmixAssetAdded.Unbind();
+		SubmixAssetProvider.OnSubmixAssetRemoved.Unbind();
+		SubmixAssetProvider.OnSubmixAssetListUpdated.Unbind();
+#endif // WITH_EDITOR
 	}
 	
 	FName FSubmixTraceProvider::GetName_Static()
@@ -227,7 +244,92 @@ namespace UE::Audio::Insights
 		return true;
 	}
 
-#if !WITH_EDITOR
+#if WITH_EDITOR
+	void FSubmixTraceProvider::HandleOnSubmixAssetAdded(const TSharedPtr<FSubmixDashboardEntry>& InSubmixDashboardEntry)
+	{
+		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+
+			for (const FAudioDevice* AudioDevice : AudioDevices)
+			{
+				if (AudioDevice)
+				{
+					const TSharedPtr<FSubmixDashboardEntry>* FoundSubmixDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, InSubmixDashboardEntry->SubmixId);
+
+					if (FoundSubmixDashboardEntry == nullptr)
+					{
+						UpdateDeviceEntry(AudioDevice->DeviceID, InSubmixDashboardEntry->SubmixId, [&InSubmixDashboardEntry](TSharedPtr<FSubmixDashboardEntry>& Entry)
+						{
+							if (!Entry.IsValid())
+							{
+								Entry = InSubmixDashboardEntry;
+							}
+						});
+					}
+
+					OnSubmixAssetAdded.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	void FSubmixTraceProvider::HandleOnSubmixAssetRemoved(const uint32 InSubmixId)
+	{
+		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+
+			for (const FAudioDevice* AudioDevice : AudioDevices)
+			{
+				if (AudioDevice)
+				{
+					RemoveDeviceEntry(AudioDevice->DeviceID, InSubmixId);
+
+					OnSubmixAssetRemoved.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	void FSubmixTraceProvider::HandleOnSubmixAssetListUpdated(const TArray<TSharedPtr<FSubmixDashboardEntry>>& InSubmixAssetEntries)
+	{
+		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+
+		if (DeviceManager == nullptr)
+		{
+			return;
+		}
+
+		DeviceDataMap.Reset();
+
+		for (const FAudioDevice* AudioDevice : DeviceManager->GetAudioDevices())
+		{
+			if (AudioDevice == nullptr)
+			{
+				continue;
+			}
+
+			for (const auto& SubmixDashboardEntry : InSubmixAssetEntries)
+			{
+				const TSharedPtr<FSubmixDashboardEntry>* FoundSubmixDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, SubmixDashboardEntry->SubmixId);
+
+				if (FoundSubmixDashboardEntry == nullptr)
+				{
+					UpdateDeviceEntry(AudioDevice->DeviceID, SubmixDashboardEntry->SubmixId, [&SubmixDashboardEntry](TSharedPtr<FSubmixDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = SubmixDashboardEntry;
+						}
+					});
+				}
+			}
+		}
+
+		OnSubmixAssetListUpdated.ExecuteIfBound();
+	}
+#else
 	void FSubmixTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 	{
 		SessionCachedMessages = MakeUnique<FSubmixSessionCachedMessages>(InSession);
@@ -338,6 +440,6 @@ namespace UE::Audio::Insights
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 
 } // namespace UE::Audio::Insights

@@ -14,7 +14,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FSubmixDashboardViewFactory();
-		UE_API virtual ~FSubmixDashboardViewFactory() = default;
+		UE_API virtual ~FSubmixDashboardViewFactory();
 
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
@@ -28,6 +28,8 @@ namespace UE::Audio::Insights
 		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		UE_API virtual void SortTable() override;
+
+		UE_API void RequestListRefresh();
 
 		TSharedPtr<FSubmixTraceProvider> SubmixProvider;
 	};

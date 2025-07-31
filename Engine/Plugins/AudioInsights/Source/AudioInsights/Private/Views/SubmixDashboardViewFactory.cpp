@@ -6,6 +6,11 @@
 #include "Internationalization/Text.h"
 #include "Providers/SubmixTraceProvider.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif // WITH_EDITOR
+
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
 namespace UE::Audio::Insights
@@ -33,6 +38,21 @@ namespace UE::Audio::Insights
 
 		SortByColumn = "Name";
 		SortMode     = EColumnSortMode::Ascending;
+
+#if WITH_EDITOR
+		SubmixProvider->OnSubmixAssetAdded.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
+		SubmixProvider->OnSubmixAssetRemoved.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
+		SubmixProvider->OnSubmixAssetListUpdated.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
+#endif // WITH_EDITOR
+	}
+
+	FSubmixDashboardViewFactory::~FSubmixDashboardViewFactory()
+	{
+#if WITH_EDITOR
+		SubmixProvider->OnSubmixAssetAdded.Unbind();
+		SubmixProvider->OnSubmixAssetRemoved.Unbind();
+		SubmixProvider->OnSubmixAssetListUpdated.Unbind();
+#endif // WITH_EDITOR
 	}
 
 	FName FSubmixDashboardViewFactory::GetName() const
@@ -98,6 +118,22 @@ namespace UE::Audio::Insights
 					.Text(ValueText)
 					.OnDoubleClicked_Lambda([this, InRowData](const FGeometry& MyGeometry, const FPointerEvent& PointerEvent)
 					{
+#if WITH_EDITOR
+						if (GEditor)
+						{
+							const TSharedPtr<IObjectDashboardEntry> ObjectData = StaticCastSharedPtr<IObjectDashboardEntry>(InRowData.ToSharedPtr());
+							if (ObjectData.IsValid())
+							{
+								const TObjectPtr<UObject> Object = ObjectData->GetObject();
+								if (Object && Object->IsAsset())
+								{
+									GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+									return FReply::Handled();
+								}
+							}
+						}
+#endif // WITH_EDITOR
+
 						return FReply::Unhandled();
 					})
 				];
@@ -148,9 +184,9 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("SubmixDashboard_ActiveDisplayName", "Active"),
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
-						nullptr, /* GetIconName */
-						false,	 /* bDefaultHidden */
-						0.08f,	 /* FillWidth */
+						nullptr		/* GetIconName */,
+						false,		/* bDefaultHidden */
+						0.08f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Center
 					}
 				},
@@ -159,9 +195,9 @@ namespace UE::Audio::Insights
 					{
 						LOCTEXT("SubmixDashboard_NameColumnDisplayName", "Name"),
 						[](const IDashboardDataViewEntry& InData) { return CastEntry(InData).GetDisplayName(); },
-						nullptr, /* GetIconName */
-						false,	 /* bDefaultHidden */
-						0.92f,	 /* FillWidth */
+						nullptr		/* GetIconName */,
+						false,		/* bDefaultHidden */
+						0.92f,		/* FillWidth */
 						EHorizontalAlignment::HAlign_Left
 					}
 				}
@@ -222,6 +258,14 @@ namespace UE::Audio::Insights
 					return BData.GetDisplayName().CompareToCaseIgnored(AData.GetDisplayName()) < 0;
 				});
 			}
+		}
+	}
+
+	void FSubmixDashboardViewFactory::RequestListRefresh()
+	{
+		if (FilteredEntriesListView.IsValid())
+		{
+			FilteredEntriesListView->RequestListRefresh();
 		}
 	}
 } // namespace UE::Audio::Insights

@@ -6,13 +6,18 @@
 #include "Messages/SubmixTraceMessages.h"
 #include "UObject/NameTypes.h"
 
+#if WITH_EDITOR
+#include "Delegates/Delegate.h"
+#include "Providers/SubmixAssetProvider.h"
+#endif // WITH_EDITOR
+
 namespace UE::Audio::Insights
 {
 	class FSubmixTraceProvider : public TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSubmixDashboardEntry>>, public TSharedFromThis<FSubmixTraceProvider>
 	{
 	public:
 		FSubmixTraceProvider();
-		virtual ~FSubmixTraceProvider() = default;
+		virtual ~FSubmixTraceProvider();
 
 		static FName GetName_Static();
 		
@@ -20,17 +25,31 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
+#else
+		DECLARE_DELEGATE(FOnSubmixAssetsUpdated);
+		FOnSubmixAssetsUpdated OnSubmixAssetAdded;
+		FOnSubmixAssetsUpdated OnSubmixAssetRemoved;
+		FOnSubmixAssetsUpdated OnSubmixAssetListUpdated;
 #endif // !WITH_EDITOR
 
 	private:
 		virtual bool ProcessMessages() override;
 
-#if !WITH_EDITOR
+#if WITH_EDITOR
+		void HandleOnSubmixAssetAdded(const TSharedPtr<FSubmixDashboardEntry>& InSubmixDashboardEntry);
+		void HandleOnSubmixAssetRemoved(const uint32 InSubmixId);
+		void HandleOnSubmixAssetListUpdated(const TArray<TSharedPtr<FSubmixDashboardEntry>>& InSubmixAssetEntries);
+#else
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
 		TUniquePtr<FSubmixSessionCachedMessages> SessionCachedMessages;
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 
 		FSubmixMessages TraceMessages;
+
+#if WITH_EDITOR
+		FSubmixAssetProvider SubmixAssetProvider;
+#endif // WITH_EDITOR
+
 	};
 } // namespace UE::Audio::Insights
