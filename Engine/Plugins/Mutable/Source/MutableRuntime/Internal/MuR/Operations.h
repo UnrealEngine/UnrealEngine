@@ -121,6 +121,9 @@ namespace mu
         //! Apply component-wise arithmetic operations to two colours
         CO_ARITHMETIC,
 
+		//! Apply a Linear to sRGB color transformation on a given color vector.
+		CO_LINEARTOSRGB,
+
         //-----------------------------------------------------------------------------------------
         // Image operations
         //-----------------------------------------------------------------------------------------
@@ -507,6 +510,11 @@ namespace mu
             uint8 Operation;
 
 			ADDRESS A, B;
+		};
+
+		struct ColorArgs
+		{
+			ADDRESS Color;
 		};
 
 

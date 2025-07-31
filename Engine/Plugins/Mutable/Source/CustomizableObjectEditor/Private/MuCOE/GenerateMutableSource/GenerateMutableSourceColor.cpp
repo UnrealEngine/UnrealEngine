@@ -17,6 +17,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeColorParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorVariation.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeColorToSRGB.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSample.h"
@@ -29,6 +30,7 @@
 #include "MuT/NodeColourSwitch.h"
 #include "MuT/NodeColourTable.h"
 #include "MuT/NodeColourVariation.h"
+#include "MuT/NodeColorToSRGB.h"
 #include "MuT/NodeImageBinarise.h"
 
 
@@ -271,6 +273,17 @@ mu::Ptr<mu::NodeColour> GenerateMutableSourceColor(const UEdGraphPin* Pin, FMuta
 				mu::Ptr<mu::NodeColour> ChildNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 				ColorNode->Variations[VariationIndex].Colour = ChildNode;
 			}
+		}
+	}
+
+	else if (const UCustomizableObjectNodeColorToSRGB* TypedNodeColorToSRGB = Cast<UCustomizableObjectNodeColorToSRGB>(Node))
+	{
+		mu::Ptr<mu::NodeColorToSRGB> ColorNode = new mu::NodeColorToSRGB();
+		Result = ColorNode;
+
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColorToSRGB->GetInputPin()))
+		{
+			ColorNode->Color = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 		}
 	}
 

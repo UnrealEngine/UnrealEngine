@@ -6078,6 +6078,33 @@ namespace mu
             break;
         }
 
+		case EOpType::CO_LINEARTOSRGB:
+		{
+			OP::ColorArgs Args = Program.GetOpArgs<OP::ColorArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Color, Item));
+				break;
+
+			case 1:
+			{
+				FVector4f Color = Args.Color ? LoadColor(FCacheAddress(Args.Color, Item))
+					: FVector4f(0, 0, 0, 0);
+
+				ConvertLinearColorToSRGB(Color);
+
+				StoreColor(Item, Color);
+				break;
+			}
+
+			default: unimplemented();
+			}
+
+			break;
+		}
+
         default:
             check( false );
             break;

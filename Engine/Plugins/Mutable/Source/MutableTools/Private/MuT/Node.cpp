@@ -52,6 +52,7 @@
 #include "MuT/NodeColourArithmeticOperation.h"
 #include "MuT/NodeColourFromScalars.h"
 #include "MuT/NodeColourTable.h"
+#include "MuT/NodeColorToSRGB.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarVariation.h"
@@ -175,6 +176,7 @@ namespace mu
 	FNodeType NodeColourArithmeticOperation::StaticType = FNodeType(Node::EType::ColorArithmeticOperation, NodeColour::GetStaticType());
 	FNodeType NodeColourSampleImage::StaticType = FNodeType(Node::EType::ColorSampleImage, NodeColour::GetStaticType());
 	FNodeType NodeColourFromScalars::StaticType = FNodeType(Node::EType::ColorFromScalars, NodeColour::GetStaticType());
+	FNodeType NodeColorToSRGB::StaticType = FNodeType(Node::EType::ColorLinearToSRGB, NodeColour::GetStaticType());
 
 	FNodeType NodeMesh::StaticType = FNodeType(Node::EType::Mesh, Node::GetStaticType());
 	FNodeType NodeMeshConstant::StaticType = FNodeType(Node::EType::MeshConstant, NodeMesh::GetStaticType());

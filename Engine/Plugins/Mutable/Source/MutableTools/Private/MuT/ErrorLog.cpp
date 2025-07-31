@@ -260,6 +260,7 @@ namespace mu
 		TEXT("CO_SWIZZLE       "),
 		TEXT("CO_FROMSCALARS   "),
 		TEXT("CO_ARITHMETIC    "),
+		TEXT("CO_LINEARTOSRGB  "),
 
 		TEXT("IM_LAYER         "),
 		TEXT("IM_LAYERCOLOUR   "),

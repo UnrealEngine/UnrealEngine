@@ -760,7 +760,6 @@ namespace mu
             case EOpType::CO_PARAMETER:
             case EOpType::PR_PARAMETER:
 			case EOpType::IM_PARAMETER:
-			case EOpType::ME_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::MI_PARAMETER:
             {
@@ -769,7 +768,13 @@ namespace mu
                 Flags[ParamIndex] = true;
                 break;
             }
-
+			case EOpType::ME_PARAMETER:
+			{
+				OP::MeshParameterArgs args = Program.GetOpArgs<OP::MeshParameterArgs>(at);
+				OP::ADDRESS ParamIndex = args.variable;
+				Flags[ParamIndex] = true;
+				break;
+			}
             default:
                 break;
 

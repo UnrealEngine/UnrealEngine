@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuR/Types.h"
+#include "MathUtil.h"
 #include "Math/Matrix.h"
 #include "Math/IntVector.h"
 
@@ -76,6 +77,19 @@ namespace mu
 		return  (v0[0] <= v1[0]) && (v0[1] <= v1[1]);
 	}
 
+	/** Apply a Linear to sRGB color transformation on a given color vector. */
+	inline void ConvertLinearColorToSRGB(FVector4f& Color)
+	{
+		// Sourced from MPCDIUtils.ush
+		auto LinearToSRGBFloat = [](const float Color) -> float
+			{
+				return (Color <= 0.0031308f) ? Color * 12.92f : 1.055f * FMathf::Pow(Color, 1.0f / 2.4f) - 0.055f;
+			};
+
+		Color.X = LinearToSRGBFloat(Color.X);
+		Color.Y = LinearToSRGBFloat(Color.Y);
+		Color.Z = LinearToSRGBFloat(Color.Z);
+	}
 
 	//!
     template <class VECTOR>

@@ -76,6 +76,7 @@ namespace mu
 		{ EDataType::Color,			},	// CO_SWIZZLE
 		{ EDataType::Color,			},	// CO_FROMSCALARS
 		{ EDataType::Color,			},	// CO_ARITHMETIC
+		{ EDataType::Color,			},	// CO_LINEARTOSRGB
 
 		{ EDataType::Image,			},	// IM_LAYER
 		{ EDataType::Image,			},	// IM_LAYERCOLOUR
@@ -343,6 +344,13 @@ namespace mu
 			OP::ArithmeticArgs args = program.GetOpArgs<OP::ArithmeticArgs>(at);
             f(args.A);
             f(args.B);
+            break;
+        }
+		
+		case EOpType::CO_LINEARTOSRGB:
+        {
+			OP::ColorArgs Args = program.GetOpArgs<OP::ColorArgs>(at);
+            f(Args.Color);
             break;
         }
 

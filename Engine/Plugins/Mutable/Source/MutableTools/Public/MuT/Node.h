@@ -92,6 +92,7 @@ namespace mu
 			ColorArithmeticOperation,
 			ColorSwitch,
 			ColorVariation,
+			ColorLinearToSRGB,
 
 			Scalar,
 			ScalarConstant,

@@ -144,6 +144,7 @@ static const char* MutableNodeNames[] =
 	"ColorArithmeticOperation",
 	"ColorSwitch",
 	"ColorVariation",
+	"ColorToSRGB",
 
 	"Scalar",
 	"ScalarConstant",

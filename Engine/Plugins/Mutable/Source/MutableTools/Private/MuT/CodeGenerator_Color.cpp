@@ -20,6 +20,7 @@
 #include "MuT/ASTOpColorArithmetic.h"
 #include "MuT/ASTOpColorSampleImage.h"
 #include "MuT/ASTOpColorFromScalars.h"
+#include "MuT/ASTOpColorToSRGB.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
@@ -33,6 +34,7 @@
 #include "MuT/NodeColourSwitch.h"
 #include "MuT/NodeColourTable.h"
 #include "MuT/NodeColourVariation.h"
+#include "MuT/NodeColorToSRGB.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeMeshTable.h"
@@ -105,6 +107,11 @@ namespace mu
 		{
 			const NodeColourVariation* Variation = static_cast<const NodeColourVariation*>(Untyped.get());
 			GenerateColor_Variation(Result, Options, Variation);
+		}
+		else if (Untyped->GetType() == NodeColorToSRGB::GetStaticType())
+		{
+			const NodeColorToSRGB* ToSRGB = static_cast<const NodeColorToSRGB*>(Untyped.get());
+			GenerateColor_ToSRGB(Result, Options, ToSRGB);
 		}
 		else if (Untyped->GetType() == NodeColourTable::GetStaticType())
 		{
@@ -490,6 +497,21 @@ namespace mu
 		}
 
 		result.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateColor_ToSRGB(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorToSRGB>& Typed)
+	{
+		Ptr<ASTOpColorToSRGB> Op = new ASTOpColorToSRGB;
+		if (Typed->Color)
+		{
+			FColorGenerationResult ChildResult;
+			GenerateColor(ChildResult, Options, Typed->Color);
+			Op->Color = ChildResult.op;
+		}
+
+		result.op = Op;
 	}
 
 

@@ -1770,8 +1770,12 @@ namespace mu
 
 		TSharedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
 
-		// Create destination data
-		Result = Runner->CloneOrTakeOver(Source);
+		if (Source)
+		{
+			// Create destination data
+			Result = Runner->CloneOrTakeOver(Source);
+		}
+
 		return true;
 	}
 
