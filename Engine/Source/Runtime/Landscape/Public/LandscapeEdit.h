@@ -418,6 +418,11 @@ struct FHeightmapAccessor
 		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data);
 	}
 
+	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint16* Data)
+	{
+		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data, 0);
+	}
+
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, TMap<FIntPoint, uint16>& Data)
 	{
 		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data);
@@ -603,6 +608,11 @@ struct FAlphamapAccessor
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint8>& Data)
 	{
 		LandscapeEdit.GetWeightData(LayerInfo, X1, Y1, X2, Y2, Data);
+	}
+
+	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint8* Data)
+	{
+		LandscapeEdit.GetWeightData(LayerInfo, X1, Y1, X2, Y2, Data, 0);
 	}
 
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, TMap<FIntPoint, uint8>& Data)

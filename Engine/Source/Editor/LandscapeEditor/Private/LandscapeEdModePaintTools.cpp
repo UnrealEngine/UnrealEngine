@@ -863,10 +863,15 @@ public:
 				RuntimeDataAccessor.SetEditLayer(FGuid());
 
 				ValueType P00, P10, P01, P11;
-				RuntimeDataAccessor.GetDataFast(FlattenHeightX, FlattenHeightY, FlattenHeightX, FlattenHeightY, &P00);
-				RuntimeDataAccessor.GetDataFast(FlattenHeightX + 1, FlattenHeightY, FlattenHeightX + 1, FlattenHeightY, &P10);
-				RuntimeDataAccessor.GetDataFast(FlattenHeightX, FlattenHeightY + 1, FlattenHeightX, FlattenHeightY + 1, &P01);
-				RuntimeDataAccessor.GetDataFast(FlattenHeightX + 1, FlattenHeightY + 1, FlattenHeightX + 1, FlattenHeightY + 1, &P11);
+				// GetData will handle interpolation/extrapolation as needed if this samples outside valid landscape coords.
+				FIntPoint SampleCoords(FlattenHeightX, FlattenHeightY);
+				RuntimeDataAccessor.GetData(SampleCoords.X, SampleCoords.Y, SampleCoords.X, SampleCoords.Y, &P00);
+				SampleCoords = { FlattenHeightX + 1, FlattenHeightY };
+				RuntimeDataAccessor.GetData(SampleCoords.X, SampleCoords.Y, SampleCoords.X, SampleCoords.Y, &P10);
+				SampleCoords = { FlattenHeightX, FlattenHeightY + 1 };
+				RuntimeDataAccessor.GetData(SampleCoords.X, SampleCoords.Y, SampleCoords.X, SampleCoords.Y, &P01);
+				SampleCoords = { FlattenHeightX + 1, FlattenHeightY + 1 };
+				RuntimeDataAccessor.GetData(SampleCoords.X, SampleCoords.Y, SampleCoords.X, SampleCoords.Y, &P11);
 				// Release Texture Mips that will be Locked by the next SynchronousUpdateComponentVisibilityForHeight (inside the LayerDataCache.Read call)
 				RuntimeDataAccessor.Flush();
 				V00 = P00;
