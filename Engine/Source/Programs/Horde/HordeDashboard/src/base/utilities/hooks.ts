@@ -38,6 +38,10 @@ export function useQuery() {
 		return searchParams.getAll(key);
 	}
 
+	const getCopy = (): URLSearchParams => {
+		return new URLSearchParams(searchParams);
+	}
+
 	const set = (key: string, value: string) => {
 		const newParams = new URLSearchParams(searchParams);
 		newParams.set(key, value);
@@ -74,5 +78,5 @@ export function useQuery() {
 		}
 	}
 
-	return {get, getAll, set, has, clear, setCompressed, getCompressed, raw: {searchParams, setSearchParams}}
+	return {get, getAll, getCopy, set, has, clear, setCompressed, getCompressed, raw: {searchParams, setSearchParams}}
 }

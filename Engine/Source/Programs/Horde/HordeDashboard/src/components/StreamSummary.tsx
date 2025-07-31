@@ -651,8 +651,9 @@ const HealthPanelIssues: React.FC<{ desktopAlerts?: boolean }> = observer(({ des
       if (props) {
 
          const item = props!.item as HealthItem;
-         query.set("issue", item.issue.id.toString());
-         const href = `${location.pathname}?${query.toString()}`;
+         const newQuery = query.getCopy();
+         newQuery.set("issue", item.issue.id.toString());
+         const href = `${location.pathname}?${newQuery.toString()}`;
 
          return <Link to={href} className="job-item" onClick={() => setIssueHistory(true)}>
             <DetailsRow className={classes.detailsRow} {...props} />

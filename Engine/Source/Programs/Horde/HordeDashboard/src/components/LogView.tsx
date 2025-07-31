@@ -875,11 +875,11 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
             const issueId = item!.issueId!.toString();
 
-            query.set("issue", issueId);
-            query.toString();
+            const newQuery = query.getCopy();
+            newQuery.set("issue", issueId);
 
             // this href is for when log is copy/pasted, note that we need the onClick handler when on site, so don't reload page
-            const href = `${location.pathname}?${query.toString()}`;
+            const href = `${location.pathname}?${newQuery.toString()}`;
 
             const fontStyle = {
                fontFamily: "Horde Open Sans SemiBold, sans-serif, sans-serif", color: error ? errorButtonTextColor: warningButtonTextColor, fontSize: handler.fontSize, textDecoration: !item!.issue?.resolvedAt ? undefined : "line-through"

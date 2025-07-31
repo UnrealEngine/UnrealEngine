@@ -251,9 +251,9 @@ export const HealthPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ j
             summary = summary.slice(0, 100) + "...";
          }
 
-
-         query.set("issue", item.issue.id.toString());
-         const href = `${location.pathname}?${query.toString()}` + window.location.hash;
+         const newQuery = query.getCopy();
+         newQuery.set("issue", item.issue.id.toString());
+         const href = `${location.pathname}?${newQuery.toString()}` + window.location.hash;
 
          return <Link to={href} className="job-item" onClick={() => setIssueHistory(true)}><Stack horizontal disableShrink={true}>{<IssueStatusIcon issue={issue} />}<Text variant={textSize} style={{ textDecoration: !!issue.resolvedAt ? "line-through" : undefined }}>{`Issue ${issue.id} - ${summary}`}</Text></Stack></Link>;
       }
