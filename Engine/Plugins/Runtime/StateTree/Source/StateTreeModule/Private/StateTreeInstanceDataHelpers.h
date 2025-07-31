@@ -25,5 +25,22 @@ namespace UE::StateTree::InstanceData::Private
 		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
-} // namespace
 
+	/** @return true if all instances are valid. */
+	[[nodiscard]] bool AreAllInstancesValid(const FInstancedStructContainer& InstanceStructs);
+
+	/** Duplicates object, and tries to covert old BP classes (REINST_*) to their newer version. */
+	[[nodiscard]] TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate);
+
+	/** None generic code for AppendToInstanceStructContainer. Called after AppendToInstanceStructContainer to move code to cpp. */
+	void PostAppendToInstanceStructContainer(FInstancedStructContainer& InstanceStructs, TNotNull<UObject*> InOwner, bool bDuplicateWrappedObject, int32 StartIndex);
+
+	/** Appends new items to the instance, and moves existing data into the allocated instances. */
+	template<typename TOtherType>
+	void AppendToInstanceStructContainer(FInstancedStructContainer& InstanceStructs, TNotNull<UObject*> InOwner, TConstArrayView<TOtherType> InStructs, bool bDuplicateWrappedObject)
+	{
+		const int32 StartIndex = InstanceStructs.Num();
+		InstanceStructs.Append(InStructs);
+		PostAppendToInstanceStructContainer(InstanceStructs, InOwner, bDuplicateWrappedObject, StartIndex);
+	}
+} // namespace
