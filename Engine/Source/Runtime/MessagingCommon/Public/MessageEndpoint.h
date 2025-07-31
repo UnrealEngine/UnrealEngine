@@ -631,7 +631,7 @@ public:
 	template<typename MessageType>
 	void Publish(MessageType* Message, const TMap<FName, FString> Annotations)
 	{
-		Publish(Message, MessageType::StaticStruct(), Annotations, EMessageScope::Network, FTimespan::Zero(), FDateTime::MaxValue());
+		Publish(Message, MessageType::StaticStruct(), EMessageScope::Network, Annotations, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
 	/**
@@ -644,7 +644,7 @@ public:
 	template<typename MessageType>
 	void Publish(MessageType* Message, const TMap<FName, FString> Annotations, EMessageScope Scope)
 	{
-		Publish(Message, MessageType::StaticStruct(), Annotations, Scope, FTimespan::Zero(), FDateTime::MaxValue());
+		Publish(Message, MessageType::StaticStruct(), Scope, Annotations, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
 	/**
@@ -700,7 +700,7 @@ public:
 	template<typename MessageType>
 	void Publish(MessageType* Message, const TMap<FName, FString> Annotations, EMessageScope Scope, const FTimespan& Delay, const FDateTime& Expiration)
 	{
-		Publish(Message, MessageType::StaticStruct(), Annotations, Scope, Delay, Expiration);
+		Publish(Message, MessageType::StaticStruct(), Scope, Annotations, Delay, Expiration);
 	}
 
 	/**
