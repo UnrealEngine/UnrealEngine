@@ -219,6 +219,9 @@ struct FPCGDataCollectionDesc
 	/** Unpack a buffer of 8-bit uints to a data collection. */
 	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
 
+	/** Compute total number of processing elements. */
+	uint32 ComputeDataElementCount() const;
+
 	/** Compute total number of processing elements of the given type. */
 	uint32 ComputeDataElementCount(EPCGDataType InDataType) const;
 

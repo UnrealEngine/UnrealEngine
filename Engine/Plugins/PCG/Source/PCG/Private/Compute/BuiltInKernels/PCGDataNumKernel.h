@@ -19,7 +19,7 @@ public:
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 
 #if WITH_EDITOR
-	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
+	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGDataNum.usf"); }
 	virtual FString GetEntryPoint() const override { return TEXT("PCGDataNumCS"); }
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 #endif

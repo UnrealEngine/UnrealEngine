@@ -1830,6 +1830,11 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 	return EPCGUnpackDataCollectionResult::Success;
 }
 
+uint32 FPCGDataCollectionDesc::ComputeDataElementCount() const
+{
+	return ComputeDataElementCount(EPCGDataType::Any);
+}
+
 uint32 FPCGDataCollectionDesc::ComputeDataElementCount(EPCGDataType InDataType) const
 {
 	uint32 ElementCount = 0;
@@ -1838,14 +1843,7 @@ uint32 FPCGDataCollectionDesc::ComputeDataElementCount(EPCGDataType InDataType) 
 	{
 		if (!!(DataDesc.Type & InDataType))
 		{
-			if (!!(DataDesc.Type & EPCGDataType::BaseTexture))
-			{
-				ElementCount += DataDesc.ElementCount2D.X * DataDesc.ElementCount2D.Y;
-			}
-			else
-			{
-				ElementCount += DataDesc.ElementCount;
-			}
+			ElementCount += DataDesc.IsDomain2D() ? (DataDesc.ElementCount2D.X * DataDesc.ElementCount2D.Y) : DataDesc.ElementCount;
 		}
 	}
 
