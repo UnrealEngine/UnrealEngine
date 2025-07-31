@@ -32,6 +32,7 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -42,11 +43,65 @@ class UObject;
 
 #define LOCTEXT_NAMESPACE "InputSettingsDetails"
 
+namespace UE
+{
+	static void HandleInputDeprecationStatusChanged(UInputSettings* InputSettings, ECheckBoxState NewState, const FName MappingName)
+	{
+		if (!InputSettings)
+		{
+			return;
+		}
+		
+		const FScopedTransaction Transaction(LOCTEXT("DeprecateActionMappingGroup_Transaction", "Deprecate action mapping group"));
+		
+		InputSettings->Modify();
 
+		const bool bShouldBeDeprecated = NewState == ECheckBoxState::Checked;
+		InputSettings->SetActionMappingDeprecated(MappingName, bShouldBeDeprecated);
+
+		// Make sure to save out the default config file changes
+		InputSettings->SaveKeyMappings();
+		InputSettings->TryUpdateDefaultConfigFile();
+	}
+
+	static ECheckBoxState GetInputDeprecationCheckBoxState(UInputSettings* InputSettings, const FName MappingName)
+	{
+		if (InputSettings)
+		{
+			const bool bIsDeprecated = InputSettings->IsActionMappingDeprecated(MappingName);
+			return bIsDeprecated ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+
+		return ECheckBoxState::Undetermined;
+	}
+}
 
 ////////////////////////////////
 // FActionMappingsNodeBuilder //
 ////////////////////////////////
+
+FName InputSettingsDetails::FMappingSet::GetActionMappingName() const
+{
+	// Get the name of the mapping to deprecate
+	FName MappingName = NAME_None;
+	if (Mappings.Num() > 0)
+	{
+		Mappings[0]->GetChildHandle(GET_MEMBER_NAME_CHECKED(FInputActionKeyMapping, ActionName))->GetValue(MappingName);
+	}
+	
+	return MappingName;
+}
+
+FName InputSettingsDetails::FMappingSet::GetAxisMappingName() const
+{
+	FName MappingName = NAME_None;
+	if (Mappings.Num() > 0)
+	{
+		Mappings[0]->GetChildHandle(GET_MEMBER_NAME_CHECKED(FInputAxisKeyMapping, AxisName))->GetValue(MappingName);
+	}
+	return MappingName;
+}
+
 
 FActionMappingsNodeBuilder::FActionMappingsNodeBuilder( IDetailLayoutBuilder* InDetailLayoutBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle )
 	: DetailLayoutBuilder( InDetailLayoutBuilder )
@@ -155,6 +210,26 @@ void FActionMappingsNodeBuilder::GenerateChildContent( IDetailChildrenBuilder& C
 			[
 				RemoveButton
 			]
+			+SHorizontalBox::Slot()
+			.Padding(InputSettingsDetails::InputConstants::PropertyPadding)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("DeprecationLabel_Checkbox", "Is Deprecated"))
+			]
+			+SHorizontalBox::Slot()
+			.Padding(InputSettingsDetails::InputConstants::PropertyPadding)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.IsChecked(this, &FActionMappingsNodeBuilder::GetActionMappingCheckBoxState, MappingSet.GetActionMappingName())
+				.OnCheckStateChanged(this, &FActionMappingsNodeBuilder::OnDeprecationCheckboxChanged, MappingSet.GetActionMappingName())
+				.ToolTipText(LOCTEXT("DeprecateActionGroup", "If true, then this action mapping will be considered deprecated."))
+			]
 		];
 	
 		for (int32 MappingIndex = 0; MappingIndex < MappingSet.Mappings.Num(); ++MappingIndex)
@@ -247,6 +322,9 @@ void FActionMappingsNodeBuilder::RemoveActionMappingGroupButton_OnClick(const In
 {
 	const FScopedTransaction Transaction(LOCTEXT("RemoveActionMappingGroup_Transaction", "Remove Action Mapping Group"));
 
+	// Since this axis mapping has been removed, also remove it from the deprecation array
+	UE::HandleInputDeprecationStatusChanged(GetInputSettings(), ECheckBoxState::Unchecked, MappingSet.GetActionMappingName());
+	
 	TSharedPtr<IPropertyHandleArray> ActionMappingsArrayHandle = ActionMappingsPropertyHandle->AsArray();
 
 	TArray<int32> SortedIndices;
@@ -260,6 +338,28 @@ void FActionMappingsNodeBuilder::RemoveActionMappingGroupButton_OnClick(const In
 	{
 		ActionMappingsArrayHandle->DeleteItem(SortedIndices[Index]);
 	}
+}
+
+void FActionMappingsNodeBuilder::OnDeprecationCheckboxChanged(ECheckBoxState NewState, const FName MappingName)
+{
+	UE::HandleInputDeprecationStatusChanged(GetInputSettings(), NewState, MappingName);
+}
+
+ECheckBoxState FActionMappingsNodeBuilder::GetActionMappingCheckBoxState(const FName MappingName) const
+{
+	return UE::GetInputDeprecationCheckBoxState(GetInputSettings(), MappingName);
+}
+
+UInputSettings* FActionMappingsNodeBuilder::GetInputSettings() const
+{
+	TArray<UObject*> OuterObjects;
+	ActionMappingsPropertyHandle->GetOuterObjects(OuterObjects);
+
+	if (OuterObjects.Num() == 1)
+	{
+		return CastChecked<UInputSettings>(OuterObjects[0]);
+	}
+	return nullptr;
 }
 
 bool FActionMappingsNodeBuilder::GroupsRequireRebuild() const
@@ -445,6 +545,26 @@ void FAxisMappingsNodeBuilder::GenerateChildContent( IDetailChildrenBuilder& Chi
 			[
 				RemoveButton
 			]
+			+SHorizontalBox::Slot()
+			.Padding(InputSettingsDetails::InputConstants::PropertyPadding)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("DeprecationLabel_Checkbox", "Is Deprecated"))
+			]
+			+SHorizontalBox::Slot()
+			.Padding(InputSettingsDetails::InputConstants::PropertyPadding)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.IsChecked(this, &FAxisMappingsNodeBuilder::GetAxisMappingCheckBoxState, MappingSet.GetAxisMappingName())
+				.OnCheckStateChanged(this, &FAxisMappingsNodeBuilder::OnDeprecationCheckboxChanged, MappingSet.GetAxisMappingName())
+				.ToolTipText(LOCTEXT("DeprecateAxisGroup", "If true, then this axis mapping will be considered deprecated."))
+			]
 		];
 
 		for (int32 MappingIndex = 0; MappingIndex < MappingSet.Mappings.Num(); ++MappingIndex)
@@ -538,6 +658,9 @@ void FAxisMappingsNodeBuilder::RemoveAxisMappingGroupButton_OnClick(const InputS
 {
 	const FScopedTransaction Transaction(LOCTEXT("RemoveAxisMappingGroup_Transaction", "Remove Axis Mapping Group"));
 
+	// Since this axis mapping has been removed, also remove it from the deprecation array
+	UE::HandleInputDeprecationStatusChanged(GetInputSettings(), ECheckBoxState::Unchecked, MappingSet.GetAxisMappingName());
+	
 	TSharedPtr<IPropertyHandleArray> AxisMappingsArrayHandle = AxisMappingsPropertyHandle->AsArray();
 
 	TArray<int32> SortedIndices;
@@ -551,6 +674,28 @@ void FAxisMappingsNodeBuilder::RemoveAxisMappingGroupButton_OnClick(const InputS
 	{
 		AxisMappingsArrayHandle->DeleteItem(SortedIndices[Index]);
 	}
+}
+
+void FAxisMappingsNodeBuilder::OnDeprecationCheckboxChanged(ECheckBoxState NewState, const FName MappingName)
+{
+	UE::HandleInputDeprecationStatusChanged(GetInputSettings(), NewState, MappingName);
+}
+
+ECheckBoxState FAxisMappingsNodeBuilder::GetAxisMappingCheckBoxState(const FName MappingName) const
+{
+	return UE::GetInputDeprecationCheckBoxState(GetInputSettings(), MappingName);
+}
+
+UInputSettings* FAxisMappingsNodeBuilder::GetInputSettings() const
+{
+	TArray<UObject*> OuterObjects;
+	AxisMappingsPropertyHandle->GetOuterObjects(OuterObjects);
+
+	if (OuterObjects.Num() == 1)
+	{
+		return CastChecked<UInputSettings>(OuterObjects[0]);
+	}
+	return nullptr;
 }
 
 bool FAxisMappingsNodeBuilder::GroupsRequireRebuild() const

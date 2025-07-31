@@ -112,6 +112,12 @@ class UInputSettings
 	/** If enabled, virtual keyboards will have autocorrect enabled. Currently only supported on mobile devices. */
 	UPROPERTY(config, EditAnywhere, Category = "Virtual Keyboard (Mobile)")
 	uint8 bUseAutocorrect:1;
+	
+	/**
+	 * If true, then any input action or axis mappings which are marked as deprecated will throw a warning.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="Bindings")
+	uint8 bEnabledLegacyMappingDeprecationWarnings : 1;
 
 	/** 
 	 * Disables autocorrect for these operating systems, even if autocorrect is enabled. Use the format "[platform] [osversion]"
@@ -156,6 +162,15 @@ private:
 	/** List of Axis Mappings */
 	UPROPERTY(config, EditAnywhere, Category="Bindings")
 	TArray<struct FInputAxisKeyMapping> AxisMappings;
+
+	/**
+	 * List of FNames, where each name is either an Action or Axis mapping, which are marked as deprecated.
+	 * 
+	 * Deprecated action and axis mappings will trigger Blueprint compilation warnings and log warnings when bound
+	 * to in C++ code.
+	 */
+	UPROPERTY(config, VisibleAnywhere, Category="Bindings")
+	TSet<FName> DeprecatedActionAndAxisNames;
 
 	/** List of Speech Mappings */
 	UPROPERTY(config, EditAnywhere, Category = "Bindings")
@@ -237,6 +252,9 @@ public:
 	/** Populate a list of all defined action names */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	ENGINE_API void GetActionNames(TArray<FName>& ActionNames) const;
+
+	ENGINE_API bool IsActionMappingDeprecated(const FName ActionName) const;
+	ENGINE_API void SetActionMappingDeprecated(const FName ActionName, const bool bIsDeprecated);
 
 	/** Populate a list of all defined axis names */
 	UFUNCTION(BlueprintCallable, Category = Settings)

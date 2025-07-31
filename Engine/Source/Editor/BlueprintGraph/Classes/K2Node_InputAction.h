@@ -61,6 +61,9 @@ class UK2Node_InputAction : public UK2Node, public IK2Node_EventNodeInterface
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
+	UE_API virtual bool IsDeprecated() const override;
+	UE_API virtual bool HasDeprecatedReference() const override;
+	UE_API virtual FEdGraphNodeDeprecationResponse GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node Interface

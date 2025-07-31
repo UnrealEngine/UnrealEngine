@@ -45,6 +45,7 @@ UInputSettings::UInputSettings(const FObjectInitializer& ObjectInitializer)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bEnableDynamicComponentInputBinding(true)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	, bEnabledLegacyMappingDeprecationWarnings(true)
 	, DefaultViewportMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown)
 	, DefaultViewportMouseLockMode(EMouseLockMode::LockOnCapture)
 	, DefaultPlayerInputClass(UPlayerInput::StaticClass())
@@ -338,7 +339,23 @@ void UInputSettings::GetActionNames(TArray<FName>& ActionNames) const
 	{
 		ActionNames.AddUnique(SpeechMapping.GetActionName());
 	}
+}
 
+bool UInputSettings::IsActionMappingDeprecated(const FName ActionName) const
+{
+	return DeprecatedActionAndAxisNames.Contains(ActionName);
+}
+
+void UInputSettings::SetActionMappingDeprecated(const FName ActionName, const bool bIsDeprecated)
+{
+	if (bIsDeprecated)
+	{
+		DeprecatedActionAndAxisNames.Add(ActionName);
+	}
+	else
+	{
+		DeprecatedActionAndAxisNames.Remove(ActionName);
+	}
 }
 
 void UInputSettings::GetAxisNames(TArray<FName>& AxisNames) const

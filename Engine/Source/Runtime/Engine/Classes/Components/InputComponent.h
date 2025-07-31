@@ -908,6 +908,8 @@ public:
 	template<class UserClass>
 	FInputAxisBinding& BindAxis( const FName AxisName, UserClass* Object, typename FInputAxisHandlerSignature::TMethodPtr< UserClass > Func )
 	{
+		LogDeprecatedBindingWarning(AxisName);
+		
 		FInputAxisBinding AB( AxisName );
 		AB.AxisDelegate.BindDelegate(Object, Func);
 		AxisBindings.Emplace(MoveTemp(AB));
@@ -933,6 +935,8 @@ public:
 	 */
 	FInputAxisBinding& BindAxis( const FName AxisName )
 	{
+		LogDeprecatedBindingWarning(AxisName);
+		
 		FInputAxisBinding AB( AxisName );
 		AxisBindings.Emplace(MoveTemp(AB));
 		return AxisBindings.Last();
@@ -1058,7 +1062,14 @@ public:
 	}
 
 private:
-
+	
+	/**
+	 * Checks if the given action/axis binding name is deprecated. If it is, then log a warning.
+	 * 
+	 * @param BindingName The name of the 
+	 */
+	ENGINE_API static void LogDeprecatedBindingWarning(const FName BindingName);
+	
 	/** Retrieves the actions bound to the input component which are triggered by a given key. Requires that the internal key map has already been built. */
 	ENGINE_API void GetActionsBoundToKey(UPlayerInput* PlayerInput, FKey Key, TArray<TSharedPtr<FInputActionBinding>>& Actions) const;
 

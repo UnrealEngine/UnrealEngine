@@ -13,6 +13,7 @@
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
+#include "Styling/SlateTypes.h"
 
 class FDetailWidgetRow;
 class FText;
@@ -35,6 +36,8 @@ namespace InputSettingsDetails
 		FName SharedName;
 		IDetailGroup* DetailGroup;
 		TArray<TSharedRef<IPropertyHandle>> Mappings;
+		FName GetActionMappingName() const;
+		FName GetAxisMappingName() const;
 	};
 }
 
@@ -58,6 +61,11 @@ private:
 	void OnActionMappingNameCommitted(const FText& InName, ETextCommit::Type CommitInfo, const InputSettingsDetails::FMappingSet MappingSet);
 	void AddActionMappingToGroupButton_OnClick(const InputSettingsDetails::FMappingSet MappingSet);
 	void RemoveActionMappingGroupButton_OnClick(const InputSettingsDetails::FMappingSet MappingSet);
+
+	void OnDeprecationCheckboxChanged(ECheckBoxState NewState, const FName MappingName);
+	ECheckBoxState GetActionMappingCheckBoxState(const FName MappingName) const;
+	class UInputSettings* GetInputSettings() const;
+	
 
 	bool GroupsRequireRebuild() const;
 	void RebuildGroupedMappings();
@@ -103,6 +111,10 @@ private:
 	void OnAxisMappingNameCommitted(const FText& InName, ETextCommit::Type CommitInfo, const InputSettingsDetails::FMappingSet MappingSet);
 	void AddAxisMappingToGroupButton_OnClick(const InputSettingsDetails::FMappingSet MappingSet);
 	void RemoveAxisMappingGroupButton_OnClick(const InputSettingsDetails::FMappingSet MappingSet);
+
+	void OnDeprecationCheckboxChanged(ECheckBoxState NewState, const FName MappingName);
+	ECheckBoxState GetAxisMappingCheckBoxState(const FName MappingName) const;
+	class UInputSettings* GetInputSettings() const;
 
 	bool GroupsRequireRebuild() const;
 	void RebuildGroupedMappings();

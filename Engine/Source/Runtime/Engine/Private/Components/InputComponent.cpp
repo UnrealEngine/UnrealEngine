@@ -3,6 +3,7 @@
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
+#include "GameFramework/InputSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputComponent)
 
@@ -121,6 +122,15 @@ void UInputComponent::ClearBindingsForObject(UObject* InOwner)
 		{
 			CachedKeyToActionInfo.RemoveAtSwap(Index, EAllowShrinking::No);
 		}
+	}
+}
+
+void UInputComponent::LogDeprecatedBindingWarning(const FName BindingName)
+{
+	const UInputSettings* Settings = GetDefault<UInputSettings>();
+	if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(BindingName))
+	{
+		UE_LOG(LogPlayerInput, Warning, TEXT("Attempting to access a deprecated action/axis mapping '%s'"), *BindingName.ToString());
 	}
 }
 
@@ -243,6 +253,8 @@ bool UInputComponent::HasBindings( ) const
 
 FInputActionBinding& UInputComponent::AddActionBinding( FInputActionBinding InBinding )
 {
+	LogDeprecatedBindingWarning(InBinding.GetActionName());
+	
 	ActionBindings.Add(MakeShared<FInputActionBinding>(MoveTemp(InBinding)));
 	FInputActionBinding& Binding = *ActionBindings.Last().Get();
 	Binding.GenerateNewHandle();
@@ -314,6 +326,8 @@ void UInputComponent::RemoveActionBindingForHandle(const int32 Handle)
 
 void UInputComponent::RemoveActionBinding(const FInputActionBinding &BindingToRemove, const int32 BindingIndex)
 {
+	LogDeprecatedBindingWarning(BindingToRemove.GetActionName());
+	
 	// Potentially need to clear some pairings
 	if (BindingToRemove.bPaired)
 	{
@@ -357,6 +371,8 @@ void UInputComponent::RemoveActionBinding(const FInputActionBinding &BindingToRe
 
 void UInputComponent::RemoveActionBinding(FName InActionName, EInputEvent InKeyEvent)
 {
+	LogDeprecatedBindingWarning(InActionName);
+	
 	for (int32 ActionIdx = 0; ActionIdx < ActionBindings.Num(); ++ActionIdx)
 	{
 		const TSharedPtr<FInputActionBinding>& Binding = ActionBindings[ActionIdx];
@@ -390,6 +406,8 @@ void UInputComponent::ClearBindingValues()
 
 void UInputComponent::RemoveAxisBinding(FName AxisName)
 {
+	LogDeprecatedBindingWarning(AxisName);
+	
 	for (int32 AxisIdx = AxisBindings.Num() - 1; AxisIdx >= 0; --AxisIdx)
 	{
 		const FInputAxisBinding& Binding = AxisBindings[AxisIdx];

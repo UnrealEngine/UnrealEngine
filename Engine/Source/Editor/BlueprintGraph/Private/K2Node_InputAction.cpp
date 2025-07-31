@@ -129,6 +129,40 @@ bool UK2Node_InputAction::IsCompatibleWithGraph(UEdGraph const* Graph) const
 	return bIsCompatible;
 }
 
+bool UK2Node_InputAction::IsDeprecated() const
+{
+	const UInputSettings* Settings = GetDefault<UInputSettings>();
+	return Super::IsDeprecated() || (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(InputActionName));
+}
+
+bool UK2Node_InputAction::HasDeprecatedReference() const
+{
+	const bool bDeprecationWarningEnabled = GetDefault<UInputSettings>()->bEnabledLegacyMappingDeprecationWarnings;
+
+	if (!bDeprecationWarningEnabled)
+	{
+		return false;
+	}
+	
+	return GetDefault<UInputSettings>()->IsActionMappingDeprecated(InputActionName);	
+}
+
+FEdGraphNodeDeprecationResponse UK2Node_InputAction::GetDeprecationResponse(EEdGraphNodeDeprecationType DeprecationType) const
+{
+	FEdGraphNodeDeprecationResponse Response = Super::GetDeprecationResponse(DeprecationType);
+	
+	if (DeprecationType == EEdGraphNodeDeprecationType::NodeHasDeprecatedReference)
+	{
+		Response.MessageType = EEdGraphNodeDeprecationMessageType::Warning;
+
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("ActionName"), FText::FromName(InputActionName));
+		Response.MessageText = FText::Format(LOCTEXT("ActionMappingDeprecationWarning", "The Action Mapping '{ActionName}' has been deprecated."), Args);
+	}
+
+	return Response;
+}
+
 UEdGraphPin* UK2Node_InputAction::GetPressedPin() const
 {
 	return FindPin(TEXT("Pressed"));
@@ -285,8 +319,16 @@ void UK2Node_InputAction::GetMenuActions(FBlueprintActionDatabaseRegistrar& Acti
 			FEditorDelegates::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
 		}
 
+		const UInputSettings* Settings = GetDefault<UInputSettings>();
+
 		for (const FName& ActionName : ActionNames)
 		{
+			// Don't show any deprecated axis mappings in the BP action menu
+			if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(ActionName))
+			{
+				continue;
+			}
+			
 			UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
 			check(NodeSpawner != nullptr);
 
