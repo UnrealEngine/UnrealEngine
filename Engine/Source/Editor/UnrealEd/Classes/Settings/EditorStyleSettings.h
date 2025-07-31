@@ -186,6 +186,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Text, meta = (ConfigRestartRequired = true))
 	bool bEnableMiddleEllipsis = true;
 
+	/** Scale the size of the global asset picker */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (DisplayName = "Scale Asset Picker Widget Size", ClampMin = "0.75", ClampMax = "3.0", UIMin = "0.75", UIMax = "3.0"))
+	float AssetPickerSizeScale = 1.0f;
+
 public:
 
 	/**

@@ -19,6 +19,7 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorAsset.h"
 #include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
 #include "Widgets/Layout/SBox.h"
+#include "Settings/EditorStyleSettings.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -169,10 +170,16 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 
 		AssetPickerWidget = ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig);
 
+		// Adjust widget size by Editor Preferences AssetPickerSizeScale
+		const UEditorStyleSettings* EditorSettings = GetDefault<UEditorStyleSettings>();
+		const float AssetPickerSizeScale = EditorSettings->AssetPickerSizeScale;
+		float WidgetWidth = static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.X) * AssetPickerSizeScale;
+		float WidgetHeight = static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.Y) * AssetPickerSizeScale;
+
 		TSharedRef<SWidget> MenuContent =
 			SNew(SBox)
-			.WidthOverride(static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.X))
-			.HeightOverride(static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.Y))
+			.WidthOverride(WidgetWidth)
+			.HeightOverride(WidgetHeight)
 			[
 				AssetPickerWidget.ToSharedRef()
 			];
