@@ -23,6 +23,7 @@
 #include "ReflectionEnvironment.h"
 #include "RenderCore.h"
 #include "LocalFogVolumeRendering.h"
+#include "DistortionRendering.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(
@@ -377,7 +378,10 @@ void SetupMobileBasePassUniformParameters(
 	SetupMobileSSRParameters(GraphBuilder, View, BasePassParameters.SSRParams);
 
 	BasePassParameters.SceneColorCopyTexture = SystemTextures.White;
-	BasePassParameters.SceneColorCopySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();;
+	BasePassParameters.SceneColorCopySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	BasePassParameters.SceneDepthCopyTexture = SystemTextures.DepthDummy;
+	BasePassParameters.SceneDepthCopySampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	SetupDistortionParams(BasePassParameters.DistortionParams, View);
 
 #if WITH_DEBUG_VIEW_MODES
 	if (View.Family->UseDebugViewPS())

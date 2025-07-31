@@ -8,6 +8,15 @@
 #include "DistortionCommon.ush"
 #include "SingleLayerWaterCommon.ush"
 
+#ifndef SINGLE_LAYER_WATER_USE_REFRACTION_MASK
+#define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 1
+#endif
+
+// The deferred mobile renderer with support for SM5 creates a scene color copy with encoding to fit the data into RGB8
+#ifndef SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR
+#define SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR 0
+#endif
+
 #if SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_FULL && SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_TEXTURE && SINGLE_LAYER_WATER_SHADING_QUALITY != SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_BUFFER
 #error SINGLE_LAYER_WATER_SHADING_QUALITY has an invalid value!
 #endif
@@ -41,7 +50,9 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 	Texture2D SceneColorWithoutSingleLayerWaterTexture, SamplerState SceneColorWithoutSingleLayerWaterSampler,
 	float2 SceneWithoutSingleLayerWaterMinUV,
 	float2 SceneWithoutSingleLayerWaterMaxUV,
+	#if SINGLE_LAYER_WATER_USE_REFRACTION_MASK
 	Texture2D RefractionMaskTexture,
+	#endif
 #endif
 	float Specular, const float4 DistortionParams,
 	float3 SunIlluminance, float3 AmbiantIlluminance, float3 EnvBrdf,
@@ -105,7 +116,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		float2 DistortedUV = clamp(ViewportUV + BufferUVDistortion, SceneWithoutSingleLayerWaterMinUV, SceneWithoutSingleLayerWaterMaxUV);
 
 		float RefractionMask = 1.0f;
-#if SINGLE_LAYER_WATER_SHADING_QUALITY == SINGLE_LAYER_WATER_SHADING_QUALITY_FULL
+#if (SINGLE_LAYER_WATER_SHADING_QUALITY == SINGLE_LAYER_WATER_SHADING_QUALITY_FULL) && SINGLE_LAYER_WATER_USE_REFRACTION_MASK
 		{
 			// Gather the four refraction mask samples at the distorted UV to see if they are valid for refraction.
 			const float4 PackedRefractionMask4 = RefractionMaskTexture.Gather(SceneColorWithoutSingleLayerWaterSampler, DistortedUV);
@@ -221,6 +232,10 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 #else
 		// We use the pixel SvPosition instead of the scene one pre refraction/distortion to avoid those extra ALUs.
 		float3 BehindWaterSceneLuminance = SceneColorWithoutSingleLayerWaterTexture.SampleLevel(SceneColorWithoutSingleLayerWaterSampler, ViewportUV, 0).rgb;
+		#if SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR
+		// Undo the function in EncodeSceneColorForMaterialNode
+		BehindWaterSceneLuminance = pow(BehindWaterSceneLuminance.rgb, 4) * 10;
+		#endif
 		BehindWaterSceneLuminance = MeanTransmittanceToLightSources * ResolvedView.OneOverPreExposure * BehindWaterSceneLuminance;
 		BehindWaterSceneLuminance *= RefractionMask; // Multiply by refraction mask to essentially turn invalid refraction data black.
 #endif

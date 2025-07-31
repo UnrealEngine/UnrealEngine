@@ -56,8 +56,18 @@
 	#ifdef SINGLE_LAYER_WATER_SHADING_QUALITY
 	#undef SINGLE_LAYER_WATER_SHADING_QUALITY
 	#endif
-	// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_BUFFER in SingleLayerWaterCommon.ush!
-	#define SINGLE_LAYER_WATER_SHADING_QUALITY 2
+
+	#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+		// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_FULL in SingleLayerWaterCommon.ush!
+		#define SINGLE_LAYER_WATER_SHADING_QUALITY 0
+		// SINGLE_LAYER_WATER_SHADING_QUALITY_FULL normally uses a refraction mask texture which we don't have on mobile
+		#define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 0
+		// The SceneColorCopyTexture uses an encoding. SLW needs to know about this to undo it.		
+		#define SINGLE_LAYER_WATER_ENCODED_SCENE_COLOR 1
+	#else
+		// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_BUFFER in SingleLayerWaterCommon.ush!
+		#define SINGLE_LAYER_WATER_SHADING_QUALITY 2
+	#endif
 #endif
 
 // Enable Substrate. This define & include need to be defined before certains includes (i.e., DBufferDecalShared which uses them internally)
@@ -1191,22 +1201,38 @@ void Main(
 		WaterDiffuseIndirectIlluminance = lerp(WaterDiffuseIndirectIlluminance, PI, View.UnlitViewmodeMask);
 #endif
 
+#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+		const float4 SLWBufferBilinearUVMinMax = View.BufferSizeAndInvSize.zwzw * (ResolvedView.ViewRectMinAndSize.xyxy + float4(0.55f, 0.55f, ResolvedView.ViewRectMinAndSize.zw - 0.55f));
+#endif
+
 		half3 N = GBuffer.WorldNormal;
 		half3 V = MaterialParameters.CameraVector;
 		half NoV = saturate(abs(dot(N, V)) + 1e-5);
 		const float3 EnvBrdf = GetEnvBRDF(GBuffer.SpecularColor, GBuffer.Roughness, NoV);
 
-		const float4 NullDistortionParams = 1.0f;
 		WaterVolumeLightingOutput WaterLighting = EvaluateWaterVolumeLighting(
 			MaterialParameters, PixelMaterialInputs, ResolvedView,
-			DirectionalLightShadow, GBuffer.Specular, NullDistortionParams,
+			DirectionalLightShadow, 
+#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+			MobileBasePass.SceneDepthCopyTexture, MobileBasePass.SceneDepthCopySampler,
+			ResolvedView.BufferSizeAndInvSize.xy,
+			ResolvedView.BufferSizeAndInvSize.zw,
+			SceneColorCopyTexture, SceneColorCopySampler,
+			SLWBufferBilinearUVMinMax.xy,
+			SLWBufferBilinearUVMinMax.zw,
+#endif
+			GBuffer.Specular, MobileBasePass.DistortionParams,
 			SunIlluminance, WaterDiffuseIndirectIlluminance, EnvBrdf,
 			CameraIsUnderWater, WaterVisibility, EyeIndex,
 			bSeparateMainDirLightLuminance, SeparatedWaterMainDirLightLuminance);
 
 		// Accumulate luminance and occlude the background according to transmittance to view and mean transmittance to lights.
 		LightAccumulator_AddSplit(DirectLighting, WaterLighting.Luminance, 0.0f, WaterLighting.Luminance, 1.0f, false);
+#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+		Opacity = 1.0f;
+#else
 		Opacity = 1.0 - ((1.0 - Opacity) * dot(WaterLighting.WaterToSceneToLightTransmittance, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)));
+#endif
 #if MOBILE_EMULATION
 		DiffuseColorForIndirect += WaterLighting.Luminance;
 #endif

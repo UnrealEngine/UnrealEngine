@@ -67,6 +67,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileBasePassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FMobileScreenSpaceReflectionParams, SSRParams)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorCopyTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorCopySampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthCopyTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SceneDepthCopySampler)
+	SHADER_PARAMETER(FVector4f, DistortionParams)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 enum class EMobileBasePass
@@ -319,6 +322,7 @@ public:
 	TMobileBasePassPSBaseType() {}
 };
 
+typedef TArray<ELightMapPolicyType, TInlineAllocator<4>> FMobileLightMapPolicyTypeList;
 
 namespace MobileBasePass
 {
@@ -330,6 +334,8 @@ namespace MobileBasePass
 		bool bUsedDeferredShading,
 		bool bIsLitMaterial,
 		bool bIsTranslucent);
+
+	FMobileLightMapPolicyTypeList GetUniformLightMapPolicyTypeForPSOCollection(bool bLitMaterial, bool bTranslucent/*not used*/, bool bUsesDeferredShading, bool bCanReceiveCSM, bool bMovable);
 
 	bool GetShaders(
 		ELightMapPolicyType LightMapPolicyType,
@@ -358,8 +364,9 @@ public:
 		// We compile the point light shader combinations based on the project settings
 		const bool bIsLit = Parameters.MaterialParameters.ShadingModels.IsLit();
 		const bool bDeferredShadingEnabled = IsMobileDeferredShadingEnabled(Parameters.Platform);
-		const bool bIsTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters) || Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
-		const bool bMaterialUsesForwardShading = bIsLit && bIsTranslucent;
+		const bool bIsTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
+		const bool bIsSLW = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+		const bool bMaterialUsesForwardShading = bIsLit && (bIsTranslucent || bIsSLW);
 		// Translucent materials always support clustered shading on mobile deferred
 		const bool bForwardShading = !bDeferredShadingEnabled || bMaterialUsesForwardShading;
 
@@ -385,9 +392,10 @@ public:
 		const bool bMobileUsesShadowMaskTexture = MobileUsesShadowMaskTexture(Parameters.Platform);
 		const bool bEnableClusteredReflections = MobileForwardEnableClusteredReflections(Parameters.Platform);
 		const bool bDeferredShadingEnabled = IsMobileDeferredShadingEnabled(Parameters.Platform);
-		const bool bTranslucentMaterial = IsTranslucentBlendMode(Parameters.MaterialParameters) || Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+		const bool bTranslucentMaterial = IsTranslucentBlendMode(Parameters.MaterialParameters);
+		const bool bIsSLW = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 		const bool bIsLit = Parameters.MaterialParameters.ShadingModels.IsLit();
-		const bool bMaterialUsesForwardShading = bIsLit && bTranslucentMaterial;
+		const bool bMaterialUsesForwardShading = bIsLit && (bTranslucentMaterial || bIsSLW);
 		// Translucent materials always support clustered shading on mobile deferred
 		const bool bForwardShading = !bDeferredShadingEnabled || bMaterialUsesForwardShading;
 				

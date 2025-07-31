@@ -80,6 +80,8 @@
 #include "ViewData.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
+#include "DepthCopy.h"
+#include "SingleLayerWaterRendering.h"
 
 uint32 GetShadowQuality();
 
@@ -2421,6 +2423,24 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false, false);
 	}
 
+	const bool bSupportsSM5Nodes = MobileSupportsSM5MaterialNodes(ShaderPlatform);
+	const bool bShouldRenderFullSLW = bSupportsSM5Nodes && ShouldRenderSingleLayerWater(Views);
+	const bool bNeedsDepthCopy = bShouldRenderFullSLW;
+
+	FRDGTextureRef SceneDepthCopyTexture = nullptr;
+	if (bNeedsDepthCopy)
+	{
+		AddResolveSceneDepthPass(GraphBuilder, Views, SceneTextures.Depth);
+
+		SceneDepthCopyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource), TEXT("SceneDepthCopy"));
+
+		for (FRenderViewContext& ViewContext : RenderViews)
+		{
+			FViewInfo& View = *ViewContext.ViewInfo;
+			DepthCopy::AddViewDepthCopyPSPass(GraphBuilder, View, SceneTextures.Depth.Resolve, SceneDepthCopyTexture);
+		}
+	}
+
 	// Lighting and translucency
 	uint32 ViewIndex = 0;
 	for (FRenderViewContext& ViewContext : RenderViews)
@@ -2465,37 +2485,70 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
 
-		bool bSeparateTranslucyPass = MobileSupportsSM5MaterialNodes(ShaderPlatform) && !View.IsUnderwater();
+		bool bSeparateTranslucencyPass = bSupportsSM5Nodes;
 
 		GraphBuilder.AddPass(
-			bSeparateTranslucyPass ? RDG_EVENT_NAME("LightingAndFog") : RDG_EVENT_NAME("LightingAndTranslucency"),
+			bSeparateTranslucencyPass ? RDG_EVENT_NAME("LightingAndFog") : RDG_EVENT_NAME("LightingAndTranslucency"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, PassParameters, ViewContext, MobileSSRQuality, bSeparateTranslucyPass, &SortedLightSet](FRHICommandList& RHICmdList)
+			[this, PassParameters, ViewContext, MobileSSRQuality, bSeparateTranslucencyPass, &SortedLightSet](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
 
 				MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->BentNormalAOTexture);
 				RenderFog(RHICmdList, View);
 				
-				if (!bSeparateTranslucyPass)
+				if (!bSeparateTranslucencyPass)
 				{
 					RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &PassParameters->InstanceCullingDrawParams);
 				}
 			});
 
-		if (bSeparateTranslucyPass)
+		if (bSeparateTranslucencyPass)
 		{
 			const bool bShouldRenderTranslucency = ShouldRenderTranslucency(StandardTranslucencyPass, Views) && ViewFamily.EngineShowFlags.Translucency && (View.ParallelMeshDrawCommandPasses[StandardTranslucencyMeshPass] != nullptr);
+			const bool bShouldRenderWater = bShouldRenderFullSLW && View.bHasSingleLayerWaterMaterial;
 
-			if (bShouldRenderTranslucency)
+			if (bShouldRenderTranslucency || bShouldRenderWater)
 			{
-				FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false);
+				FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false, false);
 				if (SceneColorCopyTexture != nullptr)
 				{
 					BasePassParameters->SceneColorCopyTexture = SceneColorCopyTexture;
 				}
+				if (SceneDepthCopyTexture != nullptr)
+				{
+					BasePassParameters->SceneDepthCopyTexture = SceneDepthCopyTexture;
+				}
+			}
+			if (bShouldRenderWater)
+			{
+				auto* SLWPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+				*SLWPassParameters = *PassParameters;
+				// Only SceneColor and Depth
+				SLWPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(BasePassRenderTargets.DepthStencil.GetTexture(), ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
+				if (Scene->GPUScene.IsEnabled())
+				{
+					BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SingleLayerWaterPass, View, Scene->GPUScene, InstanceCullingManager, SLWPassParameters->InstanceCullingDrawParams);
+				}
+
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("SingleLayerWater"),
+					SLWPassParameters,
+					ERDGPassFlags::Raster,
+					[this, &View, SLWPassParameters](FRHICommandList& RHICmdList)
+					{
+						RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+
+						if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass])
+						{
+							Pass->Draw(RHICmdList, &SLWPassParameters->InstanceCullingDrawParams);
+						}
+					});
+			}
+			if (bShouldRenderTranslucency)
+			{
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("Translucency"),
 					PassParameters,
