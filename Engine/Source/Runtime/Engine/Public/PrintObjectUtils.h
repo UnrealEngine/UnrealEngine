@@ -98,7 +98,16 @@ UE_INTERNAL void PrintObjectIDO(UObject* Object, EPrintObjectFlag Flags = EPrint
  * @param Flags For specifying optional behaviors.
  * @param OutputDevice The output device to print to (can be NULL).
  */
-UE_INTERNAL void PrintClassDefaultObject(UClass* Class, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
+UE_INTERNAL void PrintClassDefaultObject(const UClass* Class, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
+
+/**
+ * Outputs a struct's type hierarchy.
+ *
+ * @param Struct The struct to use.
+ * @param Flags For specifying optional behaviors.
+ * @param OutputDevice The output device to print to (can be NULL).
+ */
+UE_INTERNAL void PrintStructHierarchy(const UStruct* Struct, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
 
 } // namespace UE
 

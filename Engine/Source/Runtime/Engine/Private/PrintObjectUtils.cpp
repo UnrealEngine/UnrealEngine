@@ -383,15 +383,13 @@ void PrintObjectIDO(UObject* Object, EPrintObjectFlag Flags, FOutputDevice* InOu
 	}
 }
 
-void PrintClassDefaultObject(UClass* Class, EPrintObjectFlag Flags, FOutputDevice* InOutputDevice)
+void PrintClassDefaultObject(const UClass* Class, EPrintObjectFlag Flags, FOutputDevice* InOutputDevice)
 {
 	FOutputDevice* OutputDevice = InOutputDevice ? InOutputDevice : GLog;
 	if (OutputDevice)
 	{
 		if (Class)
 		{
-			FString ClassPath = Class->GetPathName();
-
 			UObject* CDO = Class->GetDefaultObject(/*bCreateIfNeeded*/false);
 
 			bool bVerbose = EnumHasAnyFlags(Flags, EPrintObjectFlag::Verbose);
@@ -409,6 +407,35 @@ void PrintClassDefaultObject(UClass* Class, EPrintObjectFlag Flags, FOutputDevic
 		else
 		{
 			OutputDevice->Logf(TEXT("PrintClassDefaultObject: NULL class"));
+		}
+	}
+}
+
+void PrintStructHierarchy(const UStruct* Struct, EPrintObjectFlag Flags, FOutputDevice* InOutputDevice)
+{
+	FOutputDevice* OutputDevice = InOutputDevice ? InOutputDevice : GLog;
+	if (OutputDevice)
+	{
+		if (Struct)
+		{
+			bool bVerbose = EnumHasAnyFlags(Flags, EPrintObjectFlag::Verbose);
+
+			const UStruct* CurrentStruct = Struct;
+
+			TStringBuilder<16> PaddingBuilder;
+
+			while (CurrentStruct)
+			{
+				LogObjectState(CurrentStruct, OutputDevice, bVerbose, *PaddingBuilder);
+
+				CurrentStruct = CurrentStruct->GetSuperStruct();
+
+				PaddingBuilder.Append(TEXT("  "));
+			}
+		}
+		else
+		{
+			OutputDevice->Logf(TEXT("PrintStructHierarchy: NULL struct"));
 		}
 	}
 }
@@ -449,7 +476,7 @@ static void LogHelp(FOutputDevice& OutputDevice)
 
 FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectsInOuter(
 	TEXT("Obj.DumpObjectsInOuter"),
-	TEXT("Lists all objects under a specified parent (the parent object must be specified as a path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel)."),
+	TEXT("Lists all objects under a specified parent (the parent object must be specified as a name or path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel)."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
 		if (Args.Num() > 0)
@@ -498,7 +525,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectsWithName(
 
 FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectProperties(
 	TEXT("Obj.DumpProperties"),
-	TEXT("Lists the properties of an object (the object must be specified as a path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor). Pass InitState=true to iclude the properties' initialization state."),
+	TEXT("Lists the properties of an object (the object must be specified as a name or path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor). Pass InitState=true to iclude the properties' initialization state."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
 		if (Args.Num() > 0)
@@ -527,7 +554,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectProperties(
 
 FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectArchetype(
 	TEXT("Obj.DumpArchetype"),
-	TEXT("Outputs an object's archetype (the object must be specified as a path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)."),
+	TEXT("Outputs an object's archetype (the object must be specified as a name or path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
 		if (Args.Num() > 0)
@@ -556,7 +583,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectArchetype(
 
 FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintObjectIDO(
 	TEXT("Obj.DumpIDO"),
-	TEXT("Outputs an object's IDO (Instance Data Object) (the object must be specified as a path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)."),
+	TEXT("Outputs an object's IDO (Instance Data Object) (the object must be specified as a name or path, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor)."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
 		if (Args.Num() > 0)
@@ -608,6 +635,35 @@ FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintCDO(
 		else
 		{
 			OutputDevice.Logf(TEXT("PrintClassDefaultObject: no class name or path specified (example usage: Obj.DumpCDO MyActor)"));
+			LogHelp(OutputDevice);
+		}
+	}));
+
+FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandPrintStructHierarchy(
+	TEXT("Obj.DumpStructHierarchy"),
+	TEXT("Outputs a struct (or class) type hierarchy."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
+	{
+		if (Args.Num() > 0)
+		{
+			FString StructPath;
+			EPrintObjectFlag Flags;
+			ParseObjectIdAndFlags(Args, StructPath, Flags);
+
+			UStruct* Struct = FindFirstObjectSafe<UStruct>(*StructPath);
+
+			if (Struct)
+			{
+				PrintStructHierarchy(Struct, Flags, &OutputDevice);
+			}
+			else
+			{
+				OutputDevice.Logf(TEXT("PrintStructHierarchy: failed to find any types for path: '%s'"), *StructPath);
+			}
+		}
+		else
+		{
+			OutputDevice.Logf(TEXT("PrintStructHierarchy: no struct name or path specified (example usage: Obj.DumpStructHierarchy MyActor)"));
 			LogHelp(OutputDevice);
 		}
 	}));
