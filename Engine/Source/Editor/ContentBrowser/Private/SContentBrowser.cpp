@@ -2272,19 +2272,25 @@ void SContentBrowser::SetSelectedPaths(const TArray<FString>& FolderPaths, bool 
 {
 	if (FolderPaths.Num() > 0)
 	{
-		if (bNeedsRefresh)
-		{
-			LegacyContentSourceWidgets->PathViewPtr->Populate();
-			LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
-		}
-
 		TArray<FString> NormalizedFolderPaths = FolderPaths;
 		for (FString& NormalizedFolderPath : NormalizedFolderPaths)
 		{
 			FPaths::NormalizeDirectoryName(NormalizedFolderPath);
 		}
 
-		LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
+		if (bNeedsRefresh)
+		{
+			LegacyContentSourceWidgets->PathViewPtr->RequestPopulation(FSimpleMulticastDelegate::FDelegate::CreateSPLambda(this, [this, NormalizedFolderPaths]()
+				{
+					LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
+				}));
+			LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
+		}
+		else
+		{
+			LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
+		}
+
 		LegacyContentSourceWidgets->FavoritePathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
 		PathSelected(NormalizedFolderPaths[0]);
 	}

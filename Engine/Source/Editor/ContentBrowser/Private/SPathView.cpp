@@ -922,6 +922,11 @@ SPathView::FScopedSelectionChangedEvent::~FScopedSelectionChangedEvent()
 	}
 }
 
+bool SPathView::FScopedSelectionChangedEvent::IsInitialSelectionEmpty() const
+{
+	return InitialSelectionSet.IsEmpty();
+}
+
 TSet<FName> SPathView::FScopedSelectionChangedEvent::GetSelectionSet() const
 {
 	TSet<FName> SelectionSet;
@@ -1154,40 +1159,13 @@ void SPathView::Construct( const FArguments& InArgs )
 	];
 
 	CustomFolderPermissionList = InArgs._CustomFolderPermissionList;
+
 	// Add all paths currently gathered from the asset registry
-	Populate();
+	bInitialPopulationRequested = true;
 
-	for (const FName PathToExpand : GetDefaultPathsToExpand())
-	{
-		if (TSharedPtr<FTreeItem> FoundItem = TreeData->FindTreeItem(PathToExpand))
-		{
-			RecursiveExpandParents(FoundItem);
-			TreeViewPtr->SetItemExpansion(FoundItem, true);
-		}
-	}
+	DefaultPath = InArgs._DefaultPath;
+	bCreateDefaultPath = InArgs._CreateDefaultPath;
 
-	if (!InArgs._DefaultPath.IsEmpty() && InternalPathPassesBlockLists(InArgs._DefaultPath))
-	{
-		const FName VirtualPath = ContentBrowserData->ConvertInternalPathToVirtual(*InArgs._DefaultPath);
-		FName InternalPath;
-		if (ContentBrowserData->TryConvertVirtualPath(VirtualPath, InternalPath) != EContentBrowserPathType::Internal)
-		{
-			InternalPath = FName();
-		}
-		if (InArgs._CreateDefaultPath && !TreeData->FindTreeItem(VirtualPath))
-		{
-			const FString DefaultPathLeafName = FPaths::GetPathLeaf(VirtualPath.ToString());
-			TreeData->AddFolderItem(FContentBrowserItemData(nullptr,
-				EContentBrowserItemFlags::Type_Folder,
-				VirtualPath,
-				*DefaultPathLeafName,
-				FText(),
-				nullptr,
-				InternalPath));
-		}
-
-		SetSelectedPaths({ VirtualPath.ToString() });
-	}
 }
 
 void SPathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& InArgs)
@@ -1200,6 +1178,11 @@ void SPathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& 
 void SPathView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	Super::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (IsPopulationRequested())
+	{
+		Populate();
+	}
 
 	if (LastTreeDataVersion != TreeData->GetVersion())
 	{
@@ -1272,7 +1255,7 @@ void SPathView::PopulatePathViewFiltersMenu(UToolMenu* Menu)
 void SPathView::PluginPathFilterClicked(TSharedRef<FContentBrowserPluginFilter> Filter)
 {
 	SetPluginPathFilterActive(Filter, !IsPluginPathFilterInUse(Filter));
-	Populate();
+	bPopulationRequested = true;
 }
 
 bool SPathView::IsPluginPathFilterChecked(TSharedRef<FContentBrowserPluginFilter> Filter) const
@@ -1307,7 +1290,7 @@ void SPathView::ResetPluginPathFilters()
 		SetPluginPathFilterActive(Filter, false);
 	}
 
-	Populate();
+	bPopulationRequested = true;
 }
 
 bool SPathView::DisablePluginPathFiltersThatHideItems(TConstArrayView<FContentBrowserItem> Items)
@@ -1987,12 +1970,6 @@ EActiveTimerReturnType SPathView::SetFocusPostConstruct( double InCurrentTime, f
 	return EActiveTimerReturnType::Stop;
 }
 
-EActiveTimerReturnType SPathView::TriggerRepopulate(double InCurrentTime, float InDeltaTime)
-{
-	Populate();
-	return EActiveTimerReturnType::Stop;
-}
-
 TSharedPtr<SWidget> SPathView::MakePathViewContextMenu()
 {
 	if (!bAllowContextMenu || !OnGetItemContextMenu.IsBound())
@@ -2264,6 +2241,17 @@ FText SPathView::GetHighlightText() const
 	return TreeData->GetFolderPathTextFilter().GetRawFilterText();
 }
 
+void SPathView::RequestPopulation(FSimpleMulticastDelegate::FDelegate&& AfterPopulation)
+{
+	bPopulationRequested = true;
+
+	if (AfterPopulation.IsBound())
+	{
+		OnNextPopulate.Add(MoveTemp(AfterPopulation));
+	}
+}
+
+
 void SPathView::Populate(const bool bIsRefreshingFilter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPathView::Populate);
@@ -2279,15 +2267,38 @@ void SPathView::Populate(const bool bIsRefreshingFilter)
 	TreeData->FilterFullFolderTree();
 	TreeData->SortRootItems();
 
+	if (bPopulationForSettingChangeRequested)
+	{
+		PostPopulateHandleSettingChanged(!ScopedSelectionChangedEvent.IsInitialSelectionEmpty());
+	}
+
+	if (bInitialPopulationRequested)
+	{
+		PostInitialPopulation();
+	}
+
 	// Select any of our initial paths which aren't currently selected
-	if (Algo::AllOf(PendingInitialPaths, [this](FName VirtualPath) { 
+	if (Algo::AllOf(PendingInitialPaths, [this](FName VirtualPath) {
 		return ExplicitlyAddPathToSelection(VirtualPath);
-	}))
+		}))
 	{
 		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths as all are selected"), *WriteToString<256>(OwningContentBrowserName));
 		PendingInitialPaths.Reset();
 	}
+
+	SharedPostPopulate();
 }
+
+void SPathView::SharedPostPopulate()
+{
+	OnNextPopulate.Broadcast();
+	OnNextPopulate.Clear();
+
+	bPopulationRequested = false;
+	bInitialPopulationRequested = false;
+	bPopulationForSettingChangeRequested = false;
+}
+
 
 FReply SPathView::OnFolderDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
 {
@@ -2422,6 +2433,15 @@ bool SPathView::IsTreeItemSelected(TSharedPtr<FTreeItem> TreeItem) const
 
 void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUpdate> InUpdatedItems)
 {
+	if (IsPopulationRequested())
+	{
+		/**
+		 * Skip the data updates.
+		 * We are about to refresh the view from scratch.
+		 */
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPathView::HandleItemDataUpdated);
 
 	if (InUpdatedItems.Num() == 0)
@@ -2462,14 +2482,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 
 void SPathView::HandleItemDataRefreshed()
 {
-	// Populate immediately, as the path view must be up to date for Content Browser selection to work correctly
-	// and since it defaults to being hidden, it potentially won't be ticked to run this update latently
-	Populate();
-
-	/*
-	// The class hierarchy has changed in some way, so we need to refresh our set of paths
-	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SPathView::TriggerRepopulate));
-	*/
+	bPopulationRequested = true;
 }
 
 void SPathView::HandleItemDataDiscoveryComplete()
@@ -2498,56 +2511,102 @@ void SPathView::HandleSettingChanged(FName PropertyName)
 			*WriteToString<256>(PropertyName));
 		const bool bHadSelectedPath = TreeViewPtr->GetNumItemsSelected() > 0;
 
-		// Update our path view so that it can include/exclude the dev folder
-		Populate();
+		// Update our path view so that it can include/exclude the permitted folder
+		bPopulationForSettingChangeRequested = true;
+	}
+}
 
-		// If folder is no longer visible but we're inside it...
-		if (TreeViewPtr->GetNumItemsSelected() == 0 && bHadSelectedPath)
+void SPathView::PostPopulateHandleSettingChanged(bool bHadSelectedPath)
+{
+	// If folder is no longer visible but we're inside it...
+	if (TreeViewPtr->GetNumItemsSelected() == 0 && bHadSelectedPath)
+	{
+		for (const FName VirtualPath : GetDefaultPathsToSelect())
 		{
-			for (const FName VirtualPath : GetDefaultPathsToSelect())
+			if (TSharedPtr<FTreeItem> TreeItemToSelect = TreeData->FindTreeItem(VirtualPath))
 			{
-				if (TSharedPtr<FTreeItem> TreeItemToSelect = TreeData->FindTreeItem(VirtualPath))
-				{
-					TreeViewPtr->SetSelection(TreeItemToSelect);
-					break;
-				}
-			}
-		}
-
-		// If the dev or engine folder has become visible and we're inside it...
-		const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
-		bool bDisplayDev = ContentBrowserSettings->GetDisplayDevelopersFolder();
-		bool bDisplayEngine = ContentBrowserSettings->GetDisplayEngineFolder();
-		bool bDisplayPlugins = ContentBrowserSettings->GetDisplayPluginFolders();
-		bool bDisplayL10N = ContentBrowserSettings->GetDisplayL10NFolder();
-		// check to see if we have an instance config that overrides the default in UContentBrowserSettings
-		if (FContentBrowserInstanceConfig* EditorConfig = GetContentBrowserConfig())
-		{
-			bDisplayDev = EditorConfig->bShowDeveloperContent;
-			bDisplayEngine = EditorConfig->bShowEngineContent;
-			bDisplayPlugins = EditorConfig->bShowPluginContent;
-			bDisplayL10N = EditorConfig->bShowLocalizedContent;
-		}
-
-		if (bDisplayDev || bDisplayEngine || bDisplayPlugins || bDisplayL10N)
-		{
-			const TArray<FContentBrowserItem> NewSelectedItems = GetSelectedFolderItems();
-			if (NewSelectedItems.Num() > 0)
-			{
-				const FContentBrowserItem& NewSelectedItem = NewSelectedItems[0];
-
-				if ((bDisplayDev && ContentBrowserUtils::IsItemDeveloperContent(NewSelectedItem)) ||
-					(bDisplayEngine && ContentBrowserUtils::IsItemEngineContent(NewSelectedItem)) ||
-					(bDisplayPlugins && ContentBrowserUtils::IsItemPluginContent(NewSelectedItem)) ||
-					(bDisplayL10N && ContentBrowserUtils::IsItemLocalizedContent(NewSelectedItem))
-					)
-				{
-					// Refresh the contents
-					OnItemSelectionChanged.ExecuteIfBound(NewSelectedItem, ESelectInfo::Direct);
-				}
+				TreeViewPtr->SetSelection(TreeItemToSelect);
+				break;
 			}
 		}
 	}
+
+	// If the dev or engine folder has become visible and we're inside it...
+	const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
+	bool bDisplayDev = ContentBrowserSettings->GetDisplayDevelopersFolder();
+	bool bDisplayEngine = ContentBrowserSettings->GetDisplayEngineFolder();
+	bool bDisplayPlugins = ContentBrowserSettings->GetDisplayPluginFolders();
+	bool bDisplayL10N = ContentBrowserSettings->GetDisplayL10NFolder();
+	// check to see if we have an instance config that overrides the default in UContentBrowserSettings
+	if (FContentBrowserInstanceConfig* EditorConfig = GetContentBrowserConfig())
+	{
+		bDisplayDev = EditorConfig->bShowDeveloperContent;
+		bDisplayEngine = EditorConfig->bShowEngineContent;
+		bDisplayPlugins = EditorConfig->bShowPluginContent;
+		bDisplayL10N = EditorConfig->bShowLocalizedContent;
+	}
+
+	if (bDisplayDev || bDisplayEngine || bDisplayPlugins || bDisplayL10N)
+	{
+		const TArray<FContentBrowserItem> NewSelectedItems = GetSelectedFolderItems();
+		if (NewSelectedItems.Num() > 0)
+		{
+			const FContentBrowserItem& NewSelectedItem = NewSelectedItems[0];
+
+			if ((bDisplayDev && ContentBrowserUtils::IsItemDeveloperContent(NewSelectedItem)) ||
+				(bDisplayEngine && ContentBrowserUtils::IsItemEngineContent(NewSelectedItem)) ||
+				(bDisplayPlugins && ContentBrowserUtils::IsItemPluginContent(NewSelectedItem)) ||
+				(bDisplayL10N && ContentBrowserUtils::IsItemLocalizedContent(NewSelectedItem))
+				)
+			{
+				// Refresh the contents
+				OnItemSelectionChanged.ExecuteIfBound(NewSelectedItem, ESelectInfo::Direct);
+			}
+		}
+	}
+}
+
+void SPathView::PostInitialPopulation()
+{
+	for (const FName PathToExpand : GetDefaultPathsToExpand())
+	{
+		if (TSharedPtr<FTreeItem> FoundItem = TreeData->FindTreeItem(PathToExpand))
+		{
+			RecursiveExpandParents(FoundItem);
+			TreeViewPtr->SetItemExpansion(FoundItem, true);
+		}
+	}
+
+	if (!DefaultPath.IsEmpty() && InternalPathPassesBlockLists(DefaultPath))
+	{
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+		const FName VirtualPath = ContentBrowserData->ConvertInternalPathToVirtual(*DefaultPath);
+		FName InternalPath;
+		if (ContentBrowserData->TryConvertVirtualPath(VirtualPath, InternalPath) != EContentBrowserPathType::Internal)
+		{
+			InternalPath = FName();
+		}
+		if (bCreateDefaultPath && !TreeData->FindTreeItem(VirtualPath))
+		{
+			const FString DefaultPathLeafName = FPaths::GetPathLeaf(VirtualPath.ToString());
+			TreeData->AddFolderItem(FContentBrowserItemData(nullptr,
+				EContentBrowserItemFlags::Type_Folder,
+				VirtualPath,
+				*DefaultPathLeafName,
+				FText(),
+				nullptr,
+				InternalPath));
+		}
+
+		SetSelectedPaths({ VirtualPath.ToString() });
+	}
+
+	DefaultPath.Empty();
+}
+
+bool SPathView::IsPopulationRequested() const
+{
+	return bPopulationRequested || bPopulationForSettingChangeRequested || bInitialPopulationRequested;
 }
 
 TArray<FName> SPathView::GetDefaultPathsToSelect() const
@@ -2781,6 +2840,8 @@ void SFavoritePathView::Populate(const bool bIsRefreshingFilter)
 	TreeData->PopulateWithFavorites(CreateCompiledFolderFilter());
 	TreeData->SortRootItems();
 	TreeData->FilterFullFolderTree();
+
+	SharedPostPopulate();
 }
 
 void SFavoritePathView::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
