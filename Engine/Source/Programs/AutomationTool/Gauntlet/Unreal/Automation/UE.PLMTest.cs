@@ -313,7 +313,7 @@ namespace UE
 				bool bSuccess = CurrentAction.Run( RunningInstance, this );
 				if (!bSuccess)
 				{
-					Log.Error($"{CurrentAction} failed. Ending test");
+					ReportError($"{CurrentAction} failed. Ending test");
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.Failed);
 				}
