@@ -4,6 +4,7 @@
 
 #include "ChaosVDModule.h"
 #include "Containers/StringFwd.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/StoreClient.h"
 
@@ -12,6 +13,35 @@ class FChaosVDEngine;
 class FChaosVDTraceModule;
 
 namespace TraceServices { class IAnalysisSession; }
+
+namespace Chaos::VD
+{
+	/** Object that allows showing a progress bar in the status bar of the editor,
+	 * where the progress can be updated from any thread */
+	struct FAsyncProgressNotification : FTSTickerObjectBase
+	{
+		FAsyncProgressNotification(const FText& InMessage) : NotificationTitle(InMessage)
+		{
+		}
+
+
+		virtual ~FAsyncProgressNotification() override;
+
+		/** Updates the current progress
+		 * @param InCurrentProgress Value between 0 and 100, representing the progress we want to display
+		 */
+		void EnterProgress(int32 InCurrentProgress);
+
+	private:
+		virtual bool Tick(float DeltaTime) override;
+
+		float ElapsedTimeSinceLastUpdate = 0.0f;
+
+		FProgressNotificationHandle NotificationHandle;
+		std::atomic<int32> CurrentProgress = 0;
+		FText NotificationTitle;
+	};
+}
 
 /**
  * Structure containing info about a trace session used by Chaos Visual Debugger
