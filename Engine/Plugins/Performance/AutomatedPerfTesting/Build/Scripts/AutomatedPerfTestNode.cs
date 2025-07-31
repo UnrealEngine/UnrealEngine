@@ -716,43 +716,55 @@ namespace AutomatedPerfTest
 				return;
 			}
 
-			// Grab all the csv files that have valid metadata.
-			// We don't want to convert to binary in place as the legacy reports require the raw csv.
-			List<FileInfo> CsvFiles = ReportGenUtils.CollectValidCsvFiles(CSVPath);
-			if (CsvFiles.Count > 0)
+			FileInfo LogFileInfo = new FileInfo(ClientLogPath);
+			if (LogFileInfo.Exists)
 			{
-				// We only want to copy the latest file as the other will have already been copied when this was run for those iterations.
-				CsvFiles.SortBy(Info => Info.LastWriteTimeUtc);
-				FileInfo LatestCsvFile = CsvFiles.Last();
-
 				// Create a subdir for each pass as we want to store the csv and log together in the same dir to make it easier to find them later.
 				string PassDir = Path.Combine(ToOutputDir, "Logs");
 				Directory.CreateDirectory(PassDir);
 
-				FileInfo LogFileInfo = new FileInfo(ClientLogPath);
-				if (LogFileInfo.Exists)
-				{
-					string Guid = TestGuid.ToString();
-					string DestLogFile = $"CL{Context.BuildInfo.Changelist}-Pass{GetCurrentPass()}-{Guid.Substring(0, Guid.IndexOf("-"))}-{LogFileInfo.Name}";
-					string LogDestPath = Path.Combine(PassDir, DestLogFile);
-					Log.Info("Copying Log {ClientLogPath} To {LogDest}", ClientLogPath, LogDestPath);
-					LogFileInfo.CopyTo(LogDestPath, true);
-				}
-				else
-				{
-					Log.Warning("No log file was found at {ClientLogPath}", ClientLogPath);
-				}
-
-				string Extension = LatestCsvFile.Extension;
-				string OutputCSVFile = $"{LatestCsvFile.Name.Replace(Extension, "")}-Pass{GetCurrentPass()}{Extension}";
-				string CsvDestPath = Path.Combine(CSVDirectory.FullName, OutputCSVFile);
-				Log.Info("Copying Csv {CsvPath} To {CsvDestPath}", LatestCsvFile.FullName, CsvDestPath);
-				LatestCsvFile.CopyTo(CsvDestPath, true);
+				string Guid = TestGuid.ToString();
+				string DestLogFile = $"CL{Context.BuildInfo.Changelist}-Pass{GetCurrentPass()}-{Guid.Substring(0, Guid.IndexOf("-"))}-{LogFileInfo.Name}";
+				string LogDestPath = Path.Combine(PassDir, DestLogFile);
+				Log.Info("Copying Log {ClientLogPath} To {LogDest}", ClientLogPath, LogDestPath);
+				LogFileInfo.CopyTo(LogDestPath, true);
 			}
 			else
 			{
+				Log.Warning("No log file was found at {ClientLogPath}", ClientLogPath);
+			}
+
+			// Grab all the csv files that have valid metadata.
+			// We don't want to convert to binary in place as the legacy reports require the raw csv.
+			List<FileInfo> CsvFiles = ReportGenUtils.CollectValidCsvFiles(CSVPath);
+			if (!CopyCSVs(CsvFiles, CSVDirectory))
+			{
 				Log.Warning("No valid csv files found in {CSVPath}", CSVPath);
 			}
+		}
+
+		protected virtual bool CopyCSVs(List<FileInfo> CsvFiles, DirectoryInfo CSVDirectory)
+		{
+			if (CsvFiles.Count > 0)
+			{
+				// We only want to copy the latest file as the other will have
+				// already been copied when this was run for those iterations.
+				CsvFiles.SortBy(Info => Info.LastWriteTimeUtc);
+				FileInfo LatestCsvFile = CsvFiles.Last();
+				CopyCSV(LatestCsvFile, CSVDirectory);
+				return true;
+			}
+
+			return false;
+		}
+
+		protected void CopyCSV(FileInfo CSVFile, DirectoryInfo CSVDirectory)
+		{
+			string Extension = CSVFile.Extension;
+			string OutputCSVFile = $"{CSVFile.Name.Replace(Extension, "")}-Pass{GetCurrentPass()}{Extension}";
+			string CsvDestPath = Path.Combine(CSVDirectory.FullName, OutputCSVFile);
+			Log.Info("Copying Csv {CsvPath} To {CsvDestPath}", CSVFile.FullName, CsvDestPath);
+			CSVFile.CopyTo(CsvDestPath, true);
 		}
 		
 		protected virtual string GetSubtestName(TConfigClass Config)
@@ -796,8 +808,9 @@ namespace AutomatedPerfTest
 		{
 			TConfigClass Config = base.GetConfiguration();
 			Config.MaxDuration = Context.TestParams.ParseValue("MaxDuration", 60 * 60);  // 1 hour max
+			//Config.NoMCP = true;  
 
-			if(string.IsNullOrEmpty(Config.PerfOutputPath))
+			if (string.IsNullOrEmpty(Config.PerfOutputPath))
 			{
 				Config.PerfOutputPath = Path.Combine(Context.BuildInfo.ProjectPath.Directory.FullName, "Saved", "Performance");
 			}
@@ -885,6 +898,12 @@ namespace AutomatedPerfTest
 			if (Config.DoVideoCapture)
 			{
 				ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoVideoCapture");
+			}
+
+			if(Config.WaitForDebugger)
+			{
+				// Useful if you want to attach the debugger on the client
+				ClientRole.CommandLineParams.Add("WaitForDebugger");
 			}
 
 			return Config;
@@ -1441,6 +1460,120 @@ namespace AutomatedPerfTest
 		{
 			return GetNormalizedInsightsFileName(CSVFileName, "_Materials");
 		}
+	}
+
+	public abstract class AutomatedProfileGoTestNode<TConfigClass> : AutomatedPerfTestNode<TConfigClass>, IAutomatedPerfTest
+		where TConfigClass : AutomatedProfileGoTestConfig, new()
+	{
+		public AutomatedProfileGoTestNode(UnrealTestContext InContext) : base(InContext)
+		{
+			ProfileGoConfig = new ProfileGoConfig();
+			AutoParam.ApplyParamsAndDefaults(ProfileGoConfig, InContext.TestParams.AllArguments);
+		}
+
+		public List<string> GetTestsFromConfig()
+		{
+			List<string> List = new List<string>();
+			return List;
+		}
+
+		public override TConfigClass GetConfiguration()
+		{
+			TConfigClass Config = base.GetConfiguration();
+			string DefaultConfigPath = Path.Combine(Context.BuildInfo.ProjectPath.Directory.FullName, "Build", "ProfileGo", "ProfileGo.json"); 
+			UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, "ProfileGo");
+			if (Config.GetRequiredRoles(UnrealTargetRole.Client).Any())
+			{
+				foreach (UnrealTestRole ClientRole in Config.GetRequiredRoles(UnrealTargetRole.Client))
+				{
+					ClientRole.Controllers.Add("AutomatedProfileGoTest");
+
+					// Copy json config file if available. 
+					string ConfigFile = string.IsNullOrEmpty(ProfileGoConfig.ConfigFile) || !File.Exists(ProfileGoConfig.ConfigFile) ? DefaultConfigPath : ProfileGoConfig.ConfigFile;
+					if (File.Exists(ConfigFile))
+					{
+						if (PlatformTargetSupport.IsHostMountingSupported(Platform))
+						{
+							// If current device supports host mounting of files, update the path and use host mounting 
+							ProfileGoConfig.ConfigFile = PlatformTargetSupport.GetHostMountedPath(Platform, ConfigFile);
+							Log.Info($"Host Mountable Platform Detected. Updated ProfileGo Config File Path to: {ConfigFile} ");
+						}
+						else
+						{
+							Log.Info($"Copying Config File to Device: {ConfigFile}");
+							UnrealFileToCopy FileToCopy = new UnrealFileToCopy(ConfigFile, EIntendedBaseCopyDirectory.Profiling, Path.GetFileName(ConfigFile));
+							ClientRole.FilesToCopy.Add(FileToCopy);
+						}
+					}
+				}
+			}
+
+			ApplyProfileGoParams(Config);
+			Config.ProfileGoConfig = ProfileGoConfig;
+			return Config;
+		}
+
+		protected override string GetNormalizedInsightsFileName(string CSVFileName)
+		{
+			return GetNormalizedInsightsFileName(CSVFileName, "_ProfileGo");
+		}
+
+		protected virtual void ApplyProfileGoParams(TConfigClass Config)
+		{
+			// FYI: ProfileGo in APT is WIP and is subject to change.
+			// Applying default values if none available.
+			if (string.IsNullOrEmpty(ProfileGoConfig.Scenario))
+			{
+				ProfileGoConfig.Scenario = "Default";
+			}
+
+			if (string.IsNullOrEmpty(ProfileGoConfig.RunCommands))
+			{
+				ProfileGoConfig.RunCommands = "profileperfspinning,screenshotnamed,meshstats";
+			}
+
+			foreach (UnrealTestRole ClientRole in Config.RequiredRoles[UnrealTargetRole.Client])
+			{
+				if (string.IsNullOrEmpty(ProfileGoConfig.ConfigFile) == false) { ClientRole.CommandLineParams.Add("profilego.config", ProfileGoConfig.ConfigFile); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.ProfileGoCommand) == false) { ClientRole.CommandLineParams.Add("profilegocmd", ProfileGoConfig.ProfileGoCommand); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.Scenario) == false) { ClientRole.CommandLineParams.Add("profilego", ProfileGoConfig.Scenario); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.PreCmds) == false) { ClientRole.CommandLineParams.Add("profilego.precmds", ProfileGoConfig.PreCmds); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.RunCommands) == false) { ClientRole.CommandLineParams.Add("profilego.run", ProfileGoConfig.RunCommands); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.RunFirstCommands) == false) { ClientRole.CommandLineParams.Add("profilego.runfirst", ProfileGoConfig.RunFirstCommands); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.RunLastCommands) == false) { ClientRole.CommandLineParams.Add("profilego.runlast", ProfileGoConfig.RunLastCommands); }
+				if (string.IsNullOrEmpty(ProfileGoConfig.ExtraArgs) == false) { ClientRole.CommandLineParams.Add("profilego.extraargs", ProfileGoConfig.ExtraArgs); }
+				if (ProfileGoConfig.bUncapped) { ClientRole.CommandLineParams.Add("profilego.uncapped"); }
+				if (ProfileGoConfig.bExit) { ClientRole.CommandLineParams.Add("profilego.exit"); }
+				if (ProfileGoConfig.Settle > 0.0f) { ClientRole.CommandLineParams.Add("profilego.settle", ProfileGoConfig.Settle); }
+				if (ProfileGoConfig.bDisablePlayerInput) { ClientRole.CommandLineParams.Add("profilego.disableplayerinput"); }
+			}
+		}
+
+		protected override bool CopyCSVs(List<FileInfo> CsvFiles, DirectoryInfo CSVDirectory)
+		{
+			// For ProfileGo, each "scenario" can generate a CSV file, so we have
+			// to ensure we copy all valid CSVs to output directory
+			if(CsvFiles.Count == 0)
+			{
+				return false;
+			}
+
+			foreach (FileInfo CsvFile in CsvFiles)
+			{
+				CopyCSV(CsvFile, CSVDirectory);
+			}
+
+			return true;
+		}
+
+		private ProfileGoConfig ProfileGoConfig;
+	}
+
+	public class ProfileGoTest : AutomatedProfileGoTestNode<AutomatedProfileGoTestConfig>
+	{
+		public ProfileGoTest(UnrealTestContext InContext)
+			: base(InContext) { }
 	}
 
 	/// <summary>

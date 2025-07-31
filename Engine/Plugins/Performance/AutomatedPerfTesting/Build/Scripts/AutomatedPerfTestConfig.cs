@@ -138,6 +138,13 @@ namespace AutomatedPerfTest
 		public bool UseShippingInsights;
 
 		/// <summary>
+		/// If true, this will pass `-WaitForDebugger` to Client command line parameters. This is helpful for local 
+		/// testing and local dev iteration. 
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.WaitForDebugger")]
+		public bool WaitForDebugger;
+
+		/// <summary>
 		/// Used to find the report type and report graph xmls for generating local reports
 		/// Defaults to those provided in the AutomatedPerfTesting plugin
 		/// </summary>
@@ -247,5 +254,60 @@ namespace AutomatedPerfTest
 	
 	public class AutomatedMaterialPerfTestConfig : AutomatedPerfTestConfigBase
 	{
+	}
+	/// <summary>
+	/// ProfileGo Test config
+	/// </summary>
+	public class ProfileGoConfig 
+	{
+		[AutoParamWithNames("", "ProfileGoCmd")]
+		public string ProfileGoCommand;
+
+		[AutoParamWithNames("", "ProfileGo.Config")]
+		public string ConfigFile;
+
+		[AutoParamWithNames("Default", "ProfileGo")]
+		public string Scenario;
+
+		[AutoParamWithNames("", "ProfileGo.Precmds")]
+		public string PreCmds;
+
+		[AutoParamWithNames("", "ProfileGo.Run")]
+		public string RunCommands;
+
+		[AutoParamWithNames("", "ProfileGo.RunFirst")]
+		public string RunFirstCommands;
+
+		[AutoParamWithNames("", "ProfileGo.RunLast")]
+		public string RunLastCommands;
+
+		[AutoParamWithNames("", "ProfileGo.ExtraArgs")]
+		public string ExtraArgs;
+
+		[AutoParamWithNames(false, "ProfileGo.Uncapped")]
+		public bool bUncapped;
+
+		[AutoParamWithNames(true, "ProfileGo.Exit")]
+		public bool bExit;
+
+		[AutoParamWithNames(-1.0f, "ProfileGo.Settle")]
+		public float Settle;
+
+		[AutoParamWithNames(false, "ProfileGo.SkipSettle")]
+		public bool bSkipSettle;
+
+		[AutoParamWithNames(false, "ProfileGo.RetraceZ")]
+		public bool bRetraceZ;
+
+		[AutoParamWithNames(false, "ProfileGo.DisablePlayerInput")]
+		public bool bDisablePlayerInput;
+	}
+
+	/// <summary>
+	/// ProfileGo Test config
+	/// </summary>
+	public class AutomatedProfileGoTestConfig : AutomatedPerfTestConfigBase
+	{
+		public ProfileGoConfig ProfileGoConfig;
 	}
 }

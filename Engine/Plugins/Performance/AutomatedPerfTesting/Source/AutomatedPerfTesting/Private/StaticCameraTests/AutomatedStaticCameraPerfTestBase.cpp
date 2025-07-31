@@ -112,7 +112,7 @@ FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()
 	return GetTestID() + "_" + GetCurrentMap();
 }
 
-bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName)
+bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
@@ -125,7 +125,7 @@ bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName
 		{
 			CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
 		}
-		return Super::TryStartCSVProfiler(CSVFileName);
+		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
 	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))

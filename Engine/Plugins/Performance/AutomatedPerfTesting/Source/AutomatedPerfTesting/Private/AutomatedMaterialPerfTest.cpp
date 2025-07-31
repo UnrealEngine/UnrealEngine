@@ -107,7 +107,7 @@ FString UAutomatedMaterialPerfTest::GetTestID()
 	return Super::GetTestID() + "_Materials";
 }
 
-bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName)
+bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
@@ -116,7 +116,7 @@ bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName)
 		{
 			CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
 		}
-		return Super::TryStartCSVProfiler(CSVFileName);
+		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
 	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))

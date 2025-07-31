@@ -37,11 +37,15 @@ public class AutomatedPerfTesting : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Slate",
-				"SlateCore", "LevelSequence", "MovieScene", "DeveloperSettings"
+				"SlateCore", 
+				"LevelSequence", 
+				"MovieScene", 
+				"DeveloperSettings",        
+				"Json",
+				"JsonUtilities"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
-		
 		
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

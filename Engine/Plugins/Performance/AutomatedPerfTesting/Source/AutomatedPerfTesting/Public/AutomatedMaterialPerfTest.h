@@ -115,7 +115,7 @@ public:
 
 	UE_API virtual FString GetTestID() override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName) override;
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()

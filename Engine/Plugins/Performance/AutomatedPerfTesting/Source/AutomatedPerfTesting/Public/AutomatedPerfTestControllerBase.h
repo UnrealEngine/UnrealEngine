@@ -10,7 +10,9 @@
 
 #include "AutomatedPerfTestControllerBase.generated.h"
 
+#ifndef UE_API
 #define UE_API AUTOMATEDPERFTESTING_API
+#endif
 
 UENUM()
 enum class EAutomatedPerfTestCSVOutputMode : uint8
@@ -89,7 +91,7 @@ public:
 	UE_API bool TryStopInsightsTrace();
 
 	UE_API virtual bool TryStartCSVProfiler();
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName);
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
 	UE_API bool TryStopCSVProfiler();
 	
 	UE_API bool TryStartFPSChart();
@@ -104,6 +106,9 @@ public:
 	UE_API virtual void TriggerExitAfterDelay();
 	UE_API virtual void Exit();
 
+	UE_API virtual FString GetInsightsFilename();
+	UE_API virtual FString GetCSVFilename();
+
 	UE_API AGameModeBase* GetGameMode() const;
 
 	UE_API void TakeScreenshot(FString ScreenshotName);
@@ -111,7 +116,9 @@ public:
 	// you'll need to set this via your subclass if you want to customize the behavior otherwise it will default to a single CSV per session
 	UE_API void SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode);
 	UE_API EAutomatedPerfTestCSVOutputMode GetCSVOutputMode() const;
-	
+
+	UE_API void ConsoleCommand(const TCHAR* Cmd);
+
 protected:
 	// ~Begin UGauntletTestController Interface
 	UE_API virtual void OnInit() override;
@@ -124,12 +131,17 @@ protected:
 	UFUNCTION()
 	UE_API virtual void EndAutomatedPerfTest(const int32 ExitCode = 0);
 
+	void EndTestSuccess() { EndAutomatedPerfTest(0); }
+	void EndTestFailure() { EndAutomatedPerfTest(-1); }
+
 	UFUNCTION()
 	UE_API virtual void OnVideoRecordingFinalized(bool Succeeded, const FString& FilePath);
 	
 	UE_API virtual void UnbindAllDelegates();
 
 	UE_API void SetupGameModeInstance();
+
+	UE_API APlayerController* GetPlayerController();
 	
 	/* Profiling Functions */
 	UE_API void SetupProfiling();
@@ -138,9 +150,6 @@ protected:
 	UE_API void TeardownProfiling();
 	UE_API void MarkProfilingStart();
 	UE_API void MarkProfilingEnd();
-	
-	UE_API virtual FString GetInsightsFilename();
-	UE_API virtual FString GetCSVFilename();
 	/* End Profiling Functions*/
 
 private:

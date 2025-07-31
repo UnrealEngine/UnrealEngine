@@ -5,6 +5,7 @@
 #include "AutomatedPerfTesting.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "GameFramework/GameModeBase.h"
+#include "Engine/LocalPlayer.h"
 #include "AutomatedPerfTestInterface.h"
 #include "AutomatedPerfTestProjectSettings.h"
 #include "Misc/App.h"
@@ -205,7 +206,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
 	return TryStartCSVProfiler(GetCSVFilename());
 }
 
-bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName)
+bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
@@ -222,7 +223,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName)
 		CsvProfiler->SetMetadata(TEXT("ResX"), *FString::FromInt(GSystemResolution.ResX));
 		CsvProfiler->SetMetadata(TEXT("ResY"), *FString::FromInt(GSystemResolution.ResY));
 		
-		CsvProfiler->BeginCapture(-1, FString(), CSVFileName);
+		CsvProfiler->BeginCapture(Frames, DestinationFolder, CSVFileName);
 		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
 		
 		return CsvProfiler->IsCapturing();
@@ -438,6 +439,26 @@ void UAutomatedPerfTestControllerBase::SetupGameModeInstance()
 	{
 		IAutomatedPerfTestInterface::Execute_SetupTest(GameMode);
 	}
+}
+
+APlayerController* UAutomatedPerfTestControllerBase::GetPlayerController()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	if (ULocalPlayer* Player = GEngine->GetLocalPlayerFromControllerId(World, 0))
+	{
+		FLocalPlayerContext Context(Player);
+		if (APlayerController* Controller = Context.GetPlayerController())
+		{
+			return Controller;
+		}
+	}
+
+	return nullptr;
 }
 
 void UAutomatedPerfTestControllerBase::SetupProfiling()
@@ -682,4 +703,14 @@ void UAutomatedPerfTestControllerBase::UnbindAllDelegates()
 EAutomatedPerfTestCSVOutputMode UAutomatedPerfTestControllerBase::GetCSVOutputMode() const
 {
 	return CSVOutputMode;
+}
+
+void UAutomatedPerfTestControllerBase::ConsoleCommand(const TCHAR* Cmd)
+{
+	if (APlayerController* Controller = GetPlayerController())
+	{
+		Controller->ConsoleCommand(Cmd);
+	}
+
+	UE_LOG(LogAutomatedPerfTest, Display, TEXT("Issued ConsoleCommand '%s'"), Cmd);
 }

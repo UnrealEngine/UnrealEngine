@@ -9,5 +9,9 @@ class AAutomatedPerfTestStaticCamera : public ACameraActor
 {
 	GENERATED_BODY()
 
+public:
 	AAutomatedPerfTestStaticCamera(const FObjectInitializer& ObjectInitializer);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ProfileGo | Scenario", meta = (DefaultValue = "Default"))
+	FString Group;
 };

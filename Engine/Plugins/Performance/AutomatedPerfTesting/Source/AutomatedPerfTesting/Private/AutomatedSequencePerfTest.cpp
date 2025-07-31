@@ -211,7 +211,7 @@ void UAutomatedSequencePerfTest::Exit()
 	Super::Exit();
 }
 
-bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName)
+bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
@@ -224,7 +224,7 @@ bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName)
 		{
 			CsvProfiler->SetMetadata(TEXT("CameraCut"), *GetCameraCutID());
 		}
-		return Super::TryStartCSVProfiler(CSVFileName);
+		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
 	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))

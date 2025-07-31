@@ -2,9 +2,9 @@
 
 #include "AutomatedPerfTestSubsystem.h"
 
-#include "AutomatedPerfTestControllerBase.h"
 #include "GauntletModule.h"
 #include "Modules/ModuleManager.h"
+#include "AutomatedPerfTestControllerBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestSubsystem)
 

@@ -34,6 +34,7 @@
 		<mapping statName="llm" displayName="LLM"/>
 		<mapping statName="testbuildispreflight" displayName="Preflight"/>
 		<mapping statName="testbuildversion" displayName="Build Version"/>
+		<mapping statname="profilegoscenarioname" displayName="ProfileGo Scenario"/>
 	</statDisplayNameMappings>
 
 	<derivedMetadataMappings>
@@ -97,8 +98,8 @@
 			<filter>buildversion,Platform,DeviceProfile,scalabilitylevel,*</filter>
 		</summaryTable>
 
-		<summaryTable name="default" rowSort="buildversion,playlistid,Platform,deviceprofile,scalabilitylevel,TargetFPS">
-			<filter>Platform,DeviceProfile,scalabilitylevel,Report,Insights,Video,Horde Job,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,DynamicResolution*,RHI/Drawcalls*,Basic/TicksQueued*,Total Time*,Csv File,buildversion,config,playlistid,framecount*,syncloads</filter>
+		<summaryTable name="default" rowSort="buildversion,profilegoscenarioname,Platform,deviceprofile,scalabilitylevel,TargetFPS">
+			<filter>Platform,DeviceProfile,scalabilitylevel,Report,Insights,Video,Horde Job,profilegoscenarioname,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,DynamicResolution*,RHI/Drawcalls*,Basic/TicksQueued*,Total Time*,Csv File,buildversion,config,framecount*,syncloads</filter>
 		</summaryTable>
 
 		<!-- APT summary tables -->			
@@ -126,12 +127,12 @@
 			<filter>buildversion,Platform,DeviceProfile,scalabilitylevel, config,TargetFPS,testname,Report,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,extradevelopmentmemorymb,DynamicResolution*,RHI/Drawcalls*,Ticks/PlayerPawns*,Basic/TicksQueued*,Total Time*,framecount*,fmsglogf/fmsglogfcount avg,syncloads</filter>
 		</summaryTable>
 
-		<summaryTable name="autoPerfReportStandard" rowSort="buildversion,Platform,deviceprofile" scrollableFormatting="1" reverseSortRows="1">
-			<filter>buildversion,DeviceProfile,replayid,pgoenabled,config,count,testname,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,extradevelopmentmemorymb,DynamicResolution*,Total Time*,RHI/*,Basic/TicksQueued*,Ticks/Vehicles*,framecount*,Csv File,Report</filter>
+		<summaryTable name="autoPerfReportStandard" rowSort="buildversion,Platform,deviceprofile,profilegoscenarioname" scrollableFormatting="1" reverseSortRows="1">
+			<filter>buildversion,DeviceProfile,replayid,profilegoscenarioname,pgoenabled,config,count,testname,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,extradevelopmentmemorymb,DynamicResolution*,Total Time*,RHI/*,Basic/TicksQueued*,Ticks/Vehicles*,framecount*,Csv File,Report</filter>
 		</summaryTable>
 
 		<summaryTable name="autoPerfReportLlm" rowSort="buildversion" weightByColumn="total time (s)" scrollableFormatting="1" colorizeMode="auto" reverseSortRows="1">
-			<filter>buildversion,DeviceProfile,replayid,Report,Log Report,Csv File,Horde Job,Total Avg,TrackedTotal Avg,Untracked Avg,Textures Avg,Audio Avg,Meshes Avg,RenderTargets Avg,UObject Avg,Animation Avg,Shaders Avg,Filesystem Avg,Physics Avg</filter>
+			<filter>buildversion,DeviceProfile,replayid,profilegoscenarioname,Report,Log Report,Csv File,Horde Job,Total Avg,TrackedTotal Avg,Untracked Avg,Textures Avg,Audio Avg,Meshes Avg,RenderTargets Avg,UObject Avg,Animation Avg,Shaders Avg,Filesystem Avg,Physics Avg</filter>
 		</summaryTable>
 
 	</summaryTables>
@@ -142,6 +143,11 @@
 		     and override variable sets based on metadata (For eg. "deviceType=linux")  -->
 		<variableSet metadataQuery="buildtype=client">  
 			<var name="TargetFrameRate">${meta.targetframerate}</var>
+
+			<!-- Default Budgets-->
+			<var name="MvpBudget">3.5</var>
+			<var name="DrawCallsBudget">1000</var> 
+			<var name="HitchThreshold">100</var>
 		
 			<!-- Default ${TargetFrameRate} to 60 if not specified -->
 			<variableSet metadataQuery="targetframerate=0">			
@@ -285,7 +291,7 @@
 				<requiredmetadata key="targetframerate" allowedValues="60" stopIfKeyFound="1" ignoreIfKeyNotFound="1"/>
 			</autodetection>
 			
-			<metadataToShow>buildversion,platform,deviceprofile,csvfilename,rhiname,desktophwinfo,extradevelopmentmemorymb,testname,replayid,mapsequencecomboname</metadataToShow>
+			<metadataToShow>buildversion,platform,deviceprofile,profilegoscenarioname,csvfilename,rhiname,desktophwinfo,extradevelopmentmemorymb,testname,replayid,mapsequencecomboname</metadataToShow>
 
 			<summary type="fpschart" fps="60" hitchThreshold="60" useEngineHitchMetric="1">
 				<stats>Frametime,GameThreadtime,RenderThreadtime,RHIThreadTime,GPUtime,RHI/Drawcalls,DynamicResolutionPercentage,MemoryFreeMB(min),PhysicalUsedMB(max),Basic/TicksQueued,fmsglogf/fmsglogfcount</stats>
