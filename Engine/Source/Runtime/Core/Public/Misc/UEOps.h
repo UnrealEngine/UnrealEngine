@@ -94,7 +94,7 @@ template <typename LhsType, typename RhsType>
 	}
 	else
 	{
-		return Lhs.UEOpGreaterThan(Lhs);
+		return Lhs.UEOpGreaterThan(Rhs);
 	}
 }
 
