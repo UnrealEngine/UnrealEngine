@@ -1,0 +1,4 @@
+../../../Templates/TemplateResources/Standard/XRMannequins/FeaturePack/manifest.json
+../../../Templates/TemplateResources/Standard/XRMannequins/Config/config.ini
+../../../Templates/TemplateResources/Standard/XRMannequins/Media/VRSpectator.png
+../../../Templates/TemplateResources/Standard/XRMannequins/Media/VRSpectator_Preview.png
