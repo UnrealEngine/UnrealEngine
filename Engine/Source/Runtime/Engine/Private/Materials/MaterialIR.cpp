@@ -59,6 +59,8 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_PromoteSubstrateParameter: return TEXT("PromoteSubstrateParameter");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
+		case VK_Call: return TEXT("Call");
+		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
 		/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -120,7 +122,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_PromoteSubstrateParameter: return sizeof(FPromoteSubstrateParameter);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
-		/* invalid entries */
+		case VK_Call: return sizeof(FCall);
+		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
+			/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
 			UE_MIR_UNREACHABLE();
@@ -208,6 +212,19 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FHardwarePartialDerivative*>(this);
 			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
+		}
+
+		case VK_Call:
+		{
+			auto This = static_cast<const FCall*>(this);
+			return { This->Arguments, This->NumArguments };
+
+		}
+
+		case VK_CallParameterOutput:
+		{
+			auto This = static_cast<const FCallParameterOutput*>(this);
+			return { &This->Call, FCallParameterOutput::NumStaticUses };
 		}
 
 		default: UE_MIR_UNREACHABLE();
@@ -813,6 +830,22 @@ void FStageSwitch::SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg)
 	{
 		Args[i]= (i == Stage_Pixel) ? PixelStageArg : OtherStagesArg;
 	}
+}
+
+bool FFunction::Equals(const FFunction* Other) const
+{
+	return Kind == Other->Kind
+		&& Name == Other->Name
+		&& ReturnType == Other->ReturnType
+		&& NumInputOnlyParams == Other->NumInputOnlyParams
+		&& NumInputAndOutputParams == Other->NumInputAndOutputParams
+		&& NumParameters == Other->NumParameters
+		&& FMemory::Memcmp(Parameters, Other->Parameters, NumParameters * sizeof(FFunctionParameter)) == 0;
+}
+
+bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
+{
+	return FFunction::Equals(Other) && Code == Other->Code;
 }
 
 } // namespace MIR

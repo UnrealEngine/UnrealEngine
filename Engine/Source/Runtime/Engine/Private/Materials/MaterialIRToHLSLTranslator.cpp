@@ -228,6 +228,7 @@ static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
 	switch (Instr->Kind)
 	{
 		case MIR::VK_VTPageTableRead: return false;
+		case MIR::VK_Call: return false;
 		default: break;
 	}
 
@@ -262,7 +263,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	
 	// HLSL code for evaluating non-normal material attributes per stage
 	FString EvaluateOtherMaterialAttributesHLSL[MIR::NumStages];
-
 
 	void GeneratePixelAttributesHLSL()
 	{
@@ -336,7 +336,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
                 continue;
             }
             
-			if (Instr->NumUsers[CurrentStage] >= 1)
+			if (Instr->NumUsers[CurrentStage] >= 1 && !Instr->As<MIR::FCall>())
 			{
 				// Allocate a new local index for this instruction
 				uint32 LocalIndex = NumLocals++;
@@ -372,6 +372,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			if (SetMaterialOutput && SetMaterialOutput->Property == MP_Normal) 
 			{
 				EvaluateNormalMaterialAttributeHLSL[CurrentStage] = MoveTemp(Printer.Buffer);
+				Printer.Tabs = 1;
+				Printer << Indentation;
 			}
         }
 
@@ -380,30 +382,32 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		return NoOp;
 	}
 	
-	ENoOp LowerValue(const MIR::FValue* InValue)
+	ENoOp LowerValue(const MIR::FValue* Value)
 	{
-		if (const MIR::FInstruction* Instr = MIR::AsInstruction(InValue))
-		{
+		// Instruction results may be shared among other dependent instructions.
+		if (const MIR::FInstruction* Instr = MIR::AsInstruction(Value))
+		{ 
+			// If this instruction has only one user (dependant) and is foldable, then generate the full HLSL for the instruction in place.
 			if (Instr->NumUsers[CurrentStage] <= 1 && IsFoldable(Instr, CurrentStage))
 			{
 				Printer << LowerInstruction(Instr);
 			}
 			else
 			{
+				// Otherwise, this instruction has already been generated before, we emit a reference to the local that stores its result.
 				Printer << TEXTVIEW("_") << InstrToLocalIndex[Instr];
 			}
-
 			return NoOp;
 		}
 
-		switch (InValue->Kind)
+		switch (Value->Kind)
 		{
-			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
-			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
-			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(InValue)); break;
-			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(InValue)); break;
-			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
-			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
+			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
+			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(Value)); break;
+			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
+			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(Value)); break;
+			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
+			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -426,6 +430,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_PromoteSubstrateParameter: LowerPromoteSubstrateParameter(static_cast<const MIR::FPromoteSubstrateParameter*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
+			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
+			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	
@@ -1806,6 +1812,129 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 
+	void LowerCall(const MIR::FCall* Call)
+	{
+		int32 ParamLocal = NumLocals;
+		
+		// Generate locals to store the output and input-output parameters
+		for (int32 i = Call->Function->NumInputOnlyParams; i < Call->Function->NumParameters; ++i)
+		{
+			Printer << LowerType(Call->Function->Parameters[i].Type) << TEXT(" _") << (NumLocals++);
+			
+			if (i < Call->NumArguments)
+			{
+				Printer << TEXT(" = ") << LowerValue(Call->Arguments[i]);
+			}
+
+			Printer << EndOfStatement;
+		}
+
+		// Print the local that will store the result and assign it to the call to the custom function.
+		Printer << LowerType(Call->Function->ReturnType) << TEXT(" _") << NumLocals << TEXT(" = ") << TEXT("C") << Call->Function->UniqueId << TEXT("_") << Call->Function->Name;
+		
+		Printer << BeginArgs << TEXT("Parameters");
+
+		// Print function call arguments
+		for (int32 i = 0; i < Call->Function->NumParameters; ++i)
+		{
+			Printer << TEXT(", ");
+
+			// Outputs and input-output parameters are stored in special locals. Refer to them
+			if (i >= Call->Function->NumInputOnlyParams)
+			{
+				Printer << TEXT("_") << ParamLocal++;
+			}
+			else
+			{
+				// Input-only parameters instead can inline their value instead
+				Printer << LowerValue(Call->Arguments[i]);
+			}
+		}
+		Printer << EndArgs;
+
+		// Assign a local to the call result
+		InstrToLocalIndex.Add(Call, NumLocals++);
+	}
+
+	void LowerCallOutput(const MIR::FCallParameterOutput* CallOutput)
+	{
+		const MIR::FCall* Call = CallOutput->Call->As<MIR::FCall>();
+		int32 ParamIndex = InstrToLocalIndex[Call];
+
+		// Void functions don't use a local
+		if (!Call->Function->ReturnType.IsVoid())
+		{
+			ParamIndex -= 1;
+		}
+
+		// Compute the index of the local that stores the additional output parameter 
+		ParamIndex = ParamIndex - Call->Function->NumInputAndOutputParams + Call->Function->NumInputOnlyParams + CallOutput->Index;
+
+		Printer << TEXT("_") << ParamIndex;
+	}
+
+	ENoOp LowerType(const MIR::FType& Type)
+	{
+		if (TOptional<MIR::FPrimitive> PrimitiveType = Type.AsPrimitive())
+		{
+			if (PrimitiveType->IsDouble())
+			{
+				if (PrimitiveType->IsScalar())
+				{
+					Printer << TEXTVIEW("FWSScalar");
+				}
+				else if (PrimitiveType->IsRowVector())
+				{
+					Printer << TEXTVIEW("FWSVector") << PrimitiveType->NumComponents();
+				}
+				else if (PrimitiveType->bIsLWCInverseMatrix)
+				{
+					Printer << TEXTVIEW("FWSInverseMatrix");
+				}
+				else
+				{
+					Printer << TEXTVIEW("FWSMatrix");
+				}
+			}
+			else
+			{
+				switch (PrimitiveType->ScalarKind)
+				{
+					case MIR::EScalarKind::Bool:  Printer << TEXTVIEW("bool"); break;
+					case MIR::EScalarKind::Int:   Printer << TEXTVIEW("int"); break;
+					case MIR::EScalarKind::Float: Printer << TEXTVIEW("MaterialFloat"); break;
+				}
+
+				if (PrimitiveType->NumRows == 1 && PrimitiveType->NumColumns > 1)
+				{
+					Printer << PrimitiveType->NumColumns;
+				}
+				else if (PrimitiveType->IsMatrix())
+				{
+					Printer << PrimitiveType->NumRows << TEXTVIEW("x") << PrimitiveType->NumColumns;
+				}
+			}
+		}
+		else if (Type.IsVoid())
+		{
+			Printer << TEXTVIEW("void");
+		}
+		else if (Type.IsSubstrateData())
+		{
+			Printer << TEXTVIEW("FSubstrateData");
+		}
+		else if (Type.IsVTPageTableResult())
+		{
+			Printer << TEXTVIEW("VTPageTableResult");
+		}
+		else
+		{
+			UE_MIR_UNREACHABLE();
+		}
+
+		return NoOp;
+	}
+	
 	/* Finalization */
 
 	void GenerateTemplateStringParameters(TMap<FString, FString>& Params)
@@ -1899,68 +2028,73 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			);
 		}
 		Params.Add(TEXT("uniform_material_expressions"), MoveTemp(UniformMaterialExpressions));
-
 		Params.Add(TEXT("user_scene_texture_remap"), UE::MaterialTranslatorUtils::GenerateUserSceneTextureRemapHLSLDefines(Module->GetCompilationOutput()));
 	}
 	
-	ENoOp LowerType(const MIR::FType& Type)
+	// Generates the definitions of all the custom HLSL functions in the module and puts the resulting string
+	// into the "custom_functions" source template parameter.
+	void GenerateCustomFunctionsHLSL(TMap<FString, FString>& Params)
 	{
-		if (TOptional<MIR::FPrimitive> PrimitiveType = Type.AsPrimitive())
-		{
-			if (PrimitiveType->IsDouble())
-			{
-				if (PrimitiveType->IsScalar())
-				{
-					Printer << TEXTVIEW("FWSScalar");
-				}
-				else if (PrimitiveType->IsRowVector())
-				{
-					Printer << TEXTVIEW("FWSVector") << PrimitiveType->NumComponents();
-				}
-				else if (PrimitiveType->bIsLWCInverseMatrix)
-				{
-					Printer << TEXTVIEW("FWSInverseMatrix");
-				}
-				else
-				{
-					Printer << TEXTVIEW("FWSMatrix");
-				}
-			}
-			else
-			{
-				switch (PrimitiveType->ScalarKind)
-				{
-					case MIR::EScalarKind::Bool:  Printer << TEXTVIEW("bool"); break;
-					case MIR::EScalarKind::Int:   Printer << TEXTVIEW("int"); break;
-					case MIR::EScalarKind::Float: Printer << TEXTVIEW("MaterialFloat"); break;
-				}
+		Printer.Tabs = 0;
 
-				if (PrimitiveType->NumRows == 1 && PrimitiveType->NumColumns > 1)
-				{
-					Printer << PrimitiveType->NumColumns;
-				}
-				else if (PrimitiveType->IsMatrix())
-				{
-					Printer << PrimitiveType->NumRows << TEXTVIEW("x") << PrimitiveType->NumColumns;
-				}
+		for (const MIR::FFunctionHLSL* Function : Module->GetFunctionHLSLs())
+		{
+			// Print the user-specified defines
+			for (const MIR::FFunctionHLSLDefine& Define : Function->Defines)
+			{
+				Printer << TEXTVIEW("#ifndef ") << Define.Name << NewLine;
+				Printer << TEXTVIEW("\t#define ") << Define.Name << TEXTVIEW(" ") << Define.Value << NewLine;
+				Printer << TEXTVIEW("#endif") << NewLine;
 			}
-		}
-		else if (Type.IsSubstrateData())
-		{
-			Printer << TEXTVIEW("FSubstrateData");
-		}
-		else if (Type.IsVTPageTableResult())
-		{
-			Printer << TEXTVIEW("VTPageTableResult");
-		}
-		else
-		{
-			UE_MIR_UNREACHABLE();
+
+			// Print the user-specified include directives
+			for (FStringView Include : Function->Includes)
+			{
+				Printer << TEXTVIEW("#include \"") << Include << TEXTVIEW("\"") << NewLine;
+			}
+
+			// Write the custom function signature, for example "C5_MyCustomNode".
+			// - 'C' is only a "namespace" for custom functions
+			// - '5' is a unique id used to disambiguate distinct custom functions with the same name.
+			Printer << LowerType(Function->ReturnType) << TEXTVIEW(" C") << Function->UniqueId << TEXT("_") << Function->Name << BeginArgs << TEXT("FMaterialPixelParameters Parameters");
+			
+			// Write the parameter declarations
+			for (uint16 i = 0; i < Function->NumParameters; ++i)
+			{
+				Printer << TEXTVIEW(", ");
+
+				// Print the io keyword
+				Printer << (i < Function->NumInputOnlyParams ? TEXTVIEW("")
+						:  i < Function->NumInputAndOutputParams ? TEXTVIEW("inout ")
+						: TEXTVIEW("out "));
+
+				// Type and name
+				Printer << LowerType(Function->Parameters[i].Type) << TEXTVIEW(" ") << *Function->Parameters[i].Name.ToString();
+			}
+
+			Printer << EndArgs << NewLine << OpenBrace;
+			
+			// If the function does not contain a "return" keyword, add one.
+			bool bContainsReturn = Function->Code.Contains(TEXT("return"));
+			if (!bContainsReturn)
+			{
+				Printer << TEXT("return") << NewLine;
+			}
+			
+			// Write the function code
+			Printer << Function->Code << NewLine;
+
+			if (!bContainsReturn)
+			{
+				Printer << TEXT(";");
+			}
+
+			Printer << NewLine << CloseBrace << TEXTVIEW("\n\n");
 		}
 
-		return NoOp;
+		Params.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
 	}
-	
+
 	void GetShaderCompilerEnvironment(FShaderCompilerEnvironment& OutEnvironment)
 	{
 		const FMaterialCompilationOutput& CompilationOutput = Module->GetCompilationOutput();
@@ -2155,6 +2289,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 	Private.GenerateOtherStageHLSL(MIR::Stage_Pixel);
 	Private.GenerateOtherStageHLSL(MIR::Stage_Compute);
 	Private.GenerateTemplateStringParameters(OutParameters);
+	Private.GenerateCustomFunctionsHLSL(OutParameters);
 	Private.GetShaderCompilerEnvironment(OutEnvironment);
 }
 

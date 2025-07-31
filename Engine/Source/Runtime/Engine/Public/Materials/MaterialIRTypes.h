@@ -21,8 +21,8 @@ enum class ETypeKind : uint8
 
 	// Opaque Objects
 	
-	ParameterCollection,	// Material parameter collection object.
 	Texture2D,				// A 2D texture object.
+	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
 	VTPageTableResult,		// A virtual texture page table lookup result.
 };
@@ -203,6 +203,9 @@ struct FType
 	// Returns whether this is the poison type, indicating an error.
 	bool IsPoison() const { return Kind == ETypeKind::Poison; }
 	
+	// Returns whether this is the void type.
+	bool IsVoid() const { return Kind == ETypeKind::Void; }
+
 	// Returns true if the given type is a primitive that supports arithmetic operations.
 	bool IsPrimitive() const { return Is(ETypeKind::Primitive); }
 

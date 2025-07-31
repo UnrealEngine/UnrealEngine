@@ -198,32 +198,35 @@ static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
 	return Kind == MIR::VK_Operator;
 }
 
-/// Helper struct to wrap the state used during IR to text dumping.
+// Helper struct to wrap the state used during IR to text dumping.
 struct FDebugDumpIRState
 {
-	/// The module we are printing the IR for.
+	// The module we are printing the IR for.
 	const FMaterialIRModule* Module{};
 
-	/// Output string containing the generated result.
+	// Output string containing the generated result.
 	FString Out; 
 
-	/// String used for temporary operations. Clear before use.
+	// String used for temporary operations. Clear before use.
 	FString Temp;
 
-	/// Maps values to an incrementing id. Used to give values a "name" for future referencing (e.g. "%6")
+	// Maps values to an incrementing id. Used to give values a "name" for future referencing (e.g. "%6")
 	TMap<const FValue*, uint32> ValueToIdMap;
 
-	/// Counter used to assign an id to encountered values.
+	// Counter used to assign an id to encountered values.
 	uint32 InstrIdCounter = 0;
 
-	/// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
+	// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
 	TArray<TPair<uint32, const FValue*>> ReferencedParameters;
+	
+	// Array of encountered user HLSL functions.
+	TArray<const MIR::FFunctionHLSL*> ReferencedFunctionHLSLs;
 
-	/// Stage we're currently emitting to.
+	// Stage we're currently emitting to.
 	MIR::EStage CurrentStage;
 
-	/// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
-	/// to the left of printed instruction.
+	// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
+	// to the left of printed instruction.
 	void AppendBlock(const FBlock& Block, int32 Indentation)
 	{
 		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
@@ -294,7 +297,7 @@ struct FDebugDumpIRState
 		}
 	}
 
-	/// Appends extra information regarding the instruction.
+	// Appends extra information regarding the instruction.
 	void AppendInstructionProperties(const FInstruction* Instr)
 	{
 		if (const FSetMaterialOutput* SetMaterialOutput = Instr->As<FSetMaterialOutput>())
@@ -338,10 +341,22 @@ struct FDebugDumpIRState
 		{
 			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
 		}
+		else if (const FCall* Call = Instr->As<FCall>())
+		{
+			if (Call->Function->Kind == MIR::FFunctionKind::HLSL)
+			{
+				ReferencedFunctionHLSLs.AddUnique(static_cast<const MIR::FFunctionHLSL*>(Call->Function));
+				Out.Appendf(TEXT(" FunctionHLSL=\"%s\""), Call->Function->Name.GetData());
+			}
+		}
+		else if (const FCallParameterOutput* CallOutput = Instr->As<FCallParameterOutput>())
+		{
+			Out.Appendf(TEXT(" Output=\"%s\""), *CallOutput->Call->As<FCall>()->Function->GetOutputParameter(CallOutput->Index).Name.ToString());
+		}
 	}
 
-	/// Appends a reference to the specified value. This will look like "%x" if Value is an
-	/// instruction, otherwise it will inline information regarding the value.
+	// Appends a reference to the specified value. This will look like "%x" if Value is an
+	// instruction, otherwise it will inline information regarding the value.
 	void AppendValueReference(const FValue* Value)
 	{
 		if (ValueToIdMap.Contains(Value))
@@ -398,7 +413,7 @@ struct FDebugDumpIRState
 		}
 	}
 
-	/// Gets the instruction reference.
+	// Gets the instruction reference.
 	uint32 ReferenceInstruction(const FInstruction* Instr)
 	{
 		uint32 Id;
@@ -426,7 +441,7 @@ struct FDebugDumpIRState
 		Out += LeftColumn;
 	}
 
-	/// Prints the parameter recap section.
+	// Prints the parameter recap section.
 	void DumpReferencedParameters()
 	{
 		if (ReferencedParameters.IsEmpty())
@@ -462,6 +477,29 @@ struct FDebugDumpIRState
 			}
 		}
 	}
+
+	void DumpFunctionHLSLs()
+	{
+		if (ReferencedFunctionHLSLs.IsEmpty())
+		{
+			return;
+		}
+
+		Out.Append(TEXT("\n; Referenced user HLSL functions\n"));
+
+		for (const MIR::FFunctionHLSL* Function : ReferencedFunctionHLSLs)
+		{
+			Out.Appendf(TEXT("FunctionHLSL Name=\"C%d_%s\" ReturnType=\"%s\"\n"), Function->UniqueId, Function->Name.GetData(), *Function->ReturnType.GetSpelling());
+			for (int i = 0; i < Function->NumParameters; ++i)
+			{
+				const TCHAR* Keyword = (i < Function->NumInputOnlyParams) ? TEXT("In")
+					: (i < Function->NumInputAndOutputParams) ? TEXT("InOut")
+					: TEXT("Out");
+				
+				Out.Appendf(TEXT("\tParam %s Name=\"%s\" Type=\"%s\"\n"), Keyword, *Function->Parameters[i].Name.ToString(), *Function->Parameters[i].Type.GetSpelling());
+			}
+		}
+	}
 };
 
 FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
@@ -482,7 +520,7 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 
 	// Print referenced material parameters recap if any
 	State.DumpReferencedParameters();
-
+	State.DumpFunctionHLSLs();
 	return State.Out;
 }
 

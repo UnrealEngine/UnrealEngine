@@ -1746,12 +1746,9 @@ static void BuildTransformVectorBase(
 			OutputValue = Em.CastToScalarKind(OutputValue, MIR::EScalarKind::Double);
 		}
 	}
-	else
+	else if (OutputValue->Type.IsDouble())
 	{
-		if (OutputValue->Type.IsDouble())
-		{
-			OutputValue = Em.CastToFloatKind(OutputValue);
-		}
+		OutputValue = Em.CastToFloatKind(OutputValue);
 	}
 
 	Em.Output(0, OutputValue);
@@ -3127,6 +3124,141 @@ void UMaterialExpressionSphereMask::Build(MIR::FEmitter& Em)
 	FValueRef NegNormalizedDistance = Em.Subtract(Em.ConstantFloat(1.0f), NormalizeDistance);
 	FValueRef MaskUnclamped = Em.Multiply(NegNormalizedDistance, ArgInvHardness);
 	Em.Output(0, Em.Saturate(MaskUnclamped));
+}
+
+// Takes a description user string and turns it into a valid C/HLSL identifier.
+// Note: we allow the identifier to start by numbers.
+static FString DescriptionToIdentifier(FStringView Source)
+{
+	FString Out;
+	Out.Reserve(Source.Len());
+	// Append an underscore if the source starts by a igit
+	if (!Source.IsEmpty() && FChar::IsDigit(Source[0]))
+	{
+		Out.AppendChar('_');
+	}
+	for (TCHAR Ch : Source)
+	{
+		Out.AppendChar(FChar::IsAlnum(Ch) ? Ch : '_');
+	}
+	return Out;
+}
+
+// Custom material output to MIR type conversion.
+static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
+{
+	switch (Type) 
+	{
+		case CMOT_Float1: return MIR::FType::MakeFloatScalar();
+		case CMOT_Float2: return MIR::FType::MakeFloatVector(2);
+		case CMOT_Float3: return MIR::FType::MakeFloatVector(3);
+		case CMOT_Float4: return MIR::FType::MakeFloatVector(4);
+		case CMOT_MaterialAttributes: return MIR::FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
+void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
+{
+	// Convert the description to a valid HLSL identifier
+	FString Name = DescriptionToIdentifier(Description);
+
+	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() };
+
+	// Prepare a description of the user-defined HLSL function for the emitter.
+	MIR::FFunctionHLSLDesc FuncDesc;
+	FuncDesc.Name = Name;
+	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(OutputType);
+	FuncDesc.Code = Code;
+
+	// Turn each expression input into an input-only parameter.
+	for (FCustomInput const& Input : Inputs)
+	{
+		// Ignore input parameters with "None" name.
+		if (Input.InputName.IsNone())
+		{
+			continue;
+		}
+
+		// Read the input argument
+		InputArgs[FuncDesc.NumInputOnlyParams] = Em.Input(&Input.Input);
+
+		// Declare an input-only parameter
+		if (!FuncDesc.PushInputOnlyParameter(Input.InputName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
+		{
+			Em.Errorf(TEXT("Too many inputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			return;
+		}
+	}
+
+	// Some Input() call might have generated an error
+	UE_MIR_CHECKPOINT(Em);
+
+	// Turn each expression additional output into a output-only parameter.
+	for (FCustomOutput const& AdditionalOutput : AdditionalOutputs)
+	{
+		// Ignore output parameters with "None" name.
+		if (AdditionalOutput.OutputName.IsNone())
+		{
+			continue;
+		}
+
+		if (!FuncDesc.PushOutputOnlyParameter(AdditionalOutput.OutputName, CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType)))
+		{
+			Em.Errorf(TEXT("Too many input/outputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			return;
+		}
+	}
+
+	// Generate the array of additional defines
+	MIR::TTemporaryArray<MIR::FFunctionHLSLDefine> Defines{ AdditionalDefines.Num() };
+	for (int32 i = 0; i < AdditionalDefines.Num(); ++i)
+	{
+		if (AdditionalDefines[i].DefineName.IsEmpty())
+		{
+			Em.Errorf(TEXT("Define with index '%d' has no valid name."), i);
+		}
+
+		if (AdditionalDefines[i].DefineValue.IsEmpty())
+		{
+			Em.Errorf(TEXT("Define with index '%d' has no valid value."), i);
+		}
+
+		Defines[i] = { AdditionalDefines[i].DefineName, AdditionalDefines[i].DefineValue };
+	}
+	FuncDesc.Defines = Defines;
+
+	// Generate the array of additional includes
+	MIR::TTemporaryArray<FStringView> Includes{ IncludeFilePaths.Num() };
+	for (int32 i = 0; i < IncludeFilePaths.Num(); ++i)
+	{
+		if (IncludeFilePaths[i].IsEmpty())
+		{
+			Em.Errorf(TEXT("Define with index '%d' has no valid value."), i);
+		}
+
+		Includes[i] = IncludeFilePaths[i];
+	}
+
+	FuncDesc.Includes = Includes;
+
+	UE_MIR_CHECKPOINT(Em); // Make sure checks above did not fail
+
+	// Declare the HLSL function with the description we generated
+	const MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
+	
+	UE_MIR_CHECKPOINT(Em); // To guarantee a function was succesfully emitted.
+
+	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)FuncDesc.NumInputOnlyParams });
+
+	// Output the call return value through the first output pin
+	Em.Output(0, Call);
+
+	// Output the additional outputs through subsequent output pins
+	for (uint32 i = 0; i < Func->GetNumOutputParameters(); ++i)
+	{
+		Em.Output(i + 1, Em.CallParameterOutput(Call, i));
+	}
 }
 
 #endif // WITH_EDITOR

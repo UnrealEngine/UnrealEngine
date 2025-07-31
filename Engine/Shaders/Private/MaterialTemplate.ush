@@ -3539,6 +3539,8 @@ SHADER_DISABLE_WARNINGS
 
 %{uniform_material_expressions}
 
+%{custom_functions}
+
 SHADER_POP_WARNINGS_STATE
 
 #if USE_ANALYTIC_DERIVATIVES && TEXTURE_SAMPLE_DEBUG

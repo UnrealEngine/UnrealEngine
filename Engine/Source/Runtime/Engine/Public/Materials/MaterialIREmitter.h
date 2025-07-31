@@ -109,14 +109,57 @@ struct FValueRef
 	const FExpressionInput* Input{};
 };
 
-//
+// An assignment to a material aggregate attribute, used when constructing an aggregate instance.
 struct FAttributeAssignment
 {
-	//
+	// Then name of the assigned aggregate attribute.
 	FName Name;
 
-	//
+	// The value it is assigned to.
 	FValueRef Value;
+};
+
+// Describes a user-specified HLSL function.
+struct FFunctionHLSLDesc
+{
+	// The function name, used for debugging purposes and referenced in the generated HLSL. 
+	FStringView Name{};
+
+	// The function return type.
+	FType ReturnType{};
+
+	// The number of parameters that are input-only.
+	uint32 NumInputOnlyParams{};
+
+	// The number of input-output parameters after the input-only parameters.
+	uint32 NumInputOutputParams{};
+
+	// The number of output-only parameters after the input-output parameters.
+	uint32 NumOutputOnlyParams{};
+
+	// Array of descriptions of the function parameters.
+	FFunctionParameter Parameters[MIR::MaxNumFunctionParameters];
+
+	// The user-specified HLSL code inside the function body.
+	FStringView Code{};
+
+	// Array of user-specified defines to declare before this function.
+	TConstArrayView<FFunctionHLSLDefine> Defines;
+
+	// Array of user-specified #include directives to declare before this function.
+	TConstArrayView<FStringView> Includes;
+
+	// Pushes an input-only parameter and returns whether there was an available free parameter to push this one into.
+	bool PushInputOnlyParameter(FName Name, FType Type);
+	
+	// Pushes an input-output parameter and returns whether there was an available free parameter to push this one into.
+	bool PushInputOutputParameter(FName Name, FType Type);
+	
+	// Pushes an output-only parameter and returns whether there was an available free parameter to push this one into.
+	bool PushOutputOnlyParameter(FName Name, FType Type);
+
+	// Returns the total number of parameters.
+	uint32 GetNumParameters() const { return NumInputOnlyParams + NumInputOutputParams + NumOutputOnlyParams; }
 };
 
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
@@ -553,6 +596,17 @@ public:
 
 	// Emits an instruction that promotes a Substrate parameter, encoded as MCT_Substrate.
 	FValueRef PromoteSubstrateParameter();
+
+	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
+	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
+	const FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
+
+	// Emits a call to a specified user function using specified input arguments.
+	// Note that the InputArguments must provide an argument for *all* function input parameters (that is including the input-output ones).
+	FValueRef Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments);
+
+	// Emits an instruction that retrieves the output parameter value from a function call.
+	FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
 
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 

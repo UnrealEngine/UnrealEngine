@@ -16,8 +16,8 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Void: return TEXT("Void");
 		case ETypeKind::Primitive: return TEXT("Primitive");
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
-		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::Texture2D: return TEXT("Texture2D");
+		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
 		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
 		default: UE_MIR_UNREACHABLE();
@@ -90,11 +90,11 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 	switch (Type)
 	{
 		case MCT_VoidStatement: return FType::MakeVoid();
+		case MCT_Float: return FType::MakeFloatScalar();
 		case MCT_Float1: return FType::MakeFloatScalar();
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);
 		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_Float: return FType::MakeFloatVector(4);
 		case MCT_Texture2D: return FType::MakeTexture2D();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();

@@ -89,6 +89,9 @@ public:
 	// Returns the list of material parameter collections used by this material.
 	TConstArrayView<UMaterialParameterCollection*> GetParameterCollections() const { return ParameterCollections; }
 
+	// Returns the array of HLSL-defined user-functions in the module.
+	TConstArrayView<const MIR::FFunctionHLSL*> GetFunctionHLSLs() const { return FunctionHLSLs; };
+
 	// Stores a user-defined string and returns a view of it.
 	FStringView InternString(FStringView InString);
 
@@ -143,6 +146,9 @@ private:
 
 	// Parameter collections used by this material.
 	TArray<UMaterialParameterCollection*> ParameterCollections;
+
+	// Array of HLSL-defined user-functions in the module.
+	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

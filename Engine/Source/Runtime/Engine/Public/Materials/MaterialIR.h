@@ -124,6 +124,8 @@ enum EValueKind
 	VK_PromoteSubstrateParameter,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
+	VK_Call,
+	VK_CallParameterOutput,
 
 	VK_InstructionEnd,
 };
@@ -576,7 +578,7 @@ struct FInstruction : FValue
 	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex);
 };
 
-template <EValueKind TTypeKind, uint32 TNumStaticUses>
+template <EValueKind TTypeKind, uint32 TNumStaticUses = 0>
 struct TInstruction : FInstruction
 {
 	// The kind of this instruction.
@@ -961,6 +963,116 @@ struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1
 
 	// The direction of partial derivative
 	EDerivativeAxis Axis;
+};
+
+// Kind of user-specified function.
+enum class FFunctionKind
+{
+	HLSL,
+};
+
+// Describes a function parameter.
+struct FFunctionParameter
+{
+	// The parameter name (used as identifier).
+	FName Name;
+	
+	// The parameter type.
+	FType Type;
+};
+
+// Maximum number of parameters a user function can have.
+constexpr uint32 MaxNumFunctionParameters = 32;
+
+// Defines a user-specified function.
+struct FFunction
+{
+	// The kind of function this is.
+	FFunctionKind Kind;
+
+	// This function's name (could be used as identifier).
+	FStringView Name;
+
+	// The function return value type
+	FType ReturnType;
+
+	// Number of input-only parameters.
+	uint16 NumInputOnlyParams;
+
+	// Number of input-output parameters.
+	uint16 NumInputAndOutputParams;
+
+	// Total number of parameters (input-only + input-output + output-only)
+	uint16 NumParameters;
+
+	// A module-unique id assigned to this function to disambiguate it with other functions with identical name.
+	uint16 UniqueId;
+
+	// The parameters this function has (in order: input-only, then input-output, finally output-only).
+	FFunctionParameter Parameters[MaxNumFunctionParameters];
+
+	// Returns the number of output parameters (input-output + output-only).
+	uint32 GetNumOutputParameters() const { return NumParameters - NumInputOnlyParams; }
+
+	// Returns the input-output/output-only parameter with given index.
+	const FFunctionParameter& GetOutputParameter(uint32 Index) const { return Parameters[Index + NumInputOnlyParams]; }
+
+	// Returns whether parameter with specified index is input.
+	bool IsInputParameter(uint32 Index) const { return Index < NumInputAndOutputParams; }
+	
+	// Returns whether parameter with specified index is output.
+	bool IsOutputParameter(uint32 Index) const { return Index >= NumInputOnlyParams; }
+
+	// Whether this function equals specified (they have the same data).
+	bool Equals(const FFunction* Other) const;
+};
+
+// Describes an HLSL preprocessor define, .e.g "#define MyDefine 123"
+struct FFunctionHLSLDefine
+{
+	// The define name.
+	FStringView Name;
+	
+	// The define value.
+	FStringView Value;
+};
+
+// A user-function defined with user-provided HLSL code.
+struct FFunctionHLSL : FFunction
+{
+	// The HLSL code of the body of this function.
+	FStringView Code;
+
+	TConstArrayView<FFunctionHLSLDefine> Defines;
+
+	TConstArrayView<FStringView> Includes;
+
+	// Whether this function equals specified (they have the same data).
+	bool Equals(const FFunctionHLSL* Other) const;
+};
+
+// A call instruction to a user-function.
+struct FCall : TInstruction<VK_Call, 0>
+{
+	// The user-function to call.
+	const FFunction* Function;
+
+	// The arguments to pass to the function parameters.
+	FValue* Arguments[MaxNumFunctionParameters];
+	
+	// The number of arguments.
+	int NumArguments;
+
+};
+
+// Instruction that evaluates some user-function call output parameter result.
+struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
+{
+	// The function call.
+	FValue* Call;
+	
+	// The index of the output parameter to fetch the value from.
+	int32 	Index;
 };
 
 } // namespace MIR

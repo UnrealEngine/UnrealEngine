@@ -97,6 +97,15 @@ struct FEmitter::FPrivate
 	}
 };
 
+// Creates a copy of specified array using the Module allocator and returns it.
+template <typename T>
+TConstArrayView<T> MakeArrayCopy(FEmitter& Emitter, TConstArrayView<T> Array)
+{
+	T* Data = (T*)FEmitter::FPrivate::Allocate(Emitter, sizeof(T) * Array.Num(), alignof(T));
+	FMemory::Memcpy(Data, Array.GetData(), sizeof(T) * Array.Num());
+	return { Data, Array.Num() };
+}
+
 // Creates a “prototype” value of type T with the specified MIR type.
 // Emit this value later with a matching EmitPrototype() call, which returns the actual value instance
 // after potential deduplication.
@@ -223,6 +232,48 @@ FValueRef FValueRef::To(FValue* InValue) const
 FValueRef FValueRef::ToPoison() const
 {
 	return To(FPoison::Get());
+}
+
+/*--------------------------------- FFunctionHLSLDesc ---------------------------------*/
+
+bool FFunctionHLSLDesc::PushInputOnlyParameter(FName InName, FType InType)
+{
+	// You must input-only parameters first, before the others.
+	check(!NumInputOutputParams && !NumOutputOnlyParams);
+
+	if (GetNumParameters() == MIR::MaxNumFunctionParameters)
+	{
+		return false;
+	}
+
+	Parameters[NumInputOnlyParams++] = { InName, InType };
+	return true;
+}
+	
+bool FFunctionHLSLDesc::PushInputOutputParameter(FName InName, FType InType)
+{
+	checkf(!NumOutputOnlyParams, TEXT("You must input-output parameters before you push any output-only parameters."));
+
+	if (GetNumParameters() == MIR::MaxNumFunctionParameters)
+	{
+		return false;
+	}
+
+	Parameters[NumInputOnlyParams + NumInputOutputParams] = { InName, InType };
+	++NumInputOutputParams;
+	return true;
+}
+	
+bool FFunctionHLSLDesc::PushOutputOnlyParameter(FName InName, FType InType)
+{
+	if (GetNumParameters() == MIR::MaxNumFunctionParameters)
+	{
+		return false;
+	}
+
+	Parameters[NumInputOnlyParams + NumInputOutputParams + NumOutputOnlyParams] = { InName, InType };
+	++NumOutputOnlyParams;
+	return true;
 }
 
 /*----------------------------------- Error handling -----------------------------------*/
@@ -2866,6 +2917,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 	{
 		// Get the first component of value. We already know value's type is primitive, so this will return a scalar.
 		Value = Emitter.Subscript(Value, 0);
+
 		ValuePrimitiveType = Value->Type.GetPrimitive();
 		check(ValuePrimitiveType.IsScalar());
 		
@@ -3757,6 +3809,101 @@ FValueRef FEmitter::PromoteSubstrateParameter()
 {
 	FPromoteSubstrateParameter Prototype = MakePrototype<FPromoteSubstrateParameter>(FType::MakeSubstrateData());
 	return EmitPrototype(*this, Prototype);
+}
+
+const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
+{
+	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
+
+	FFunctionHLSL Prototype = {};
+	Prototype.Name = Desc.Name;
+	Prototype.ReturnType = Desc.ReturnType;
+	Prototype.Code = Desc.Code;
+	Prototype.NumInputOnlyParams = Desc.NumInputOnlyParams;
+	Prototype.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
+	Prototype.NumParameters = Prototype.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
+	Prototype.UniqueId = Module->FunctionHLSLs.Num();
+	Prototype.Defines = Desc.Defines;
+	Prototype.Includes = Desc.Includes;
+
+	// Copy over the parameter declarations from the description to the function prototype
+	for (uint32 i = 0; i < Prototype.NumParameters; ++i)
+	{
+		Prototype.Parameters[i] = Desc.Parameters[i];
+	}
+
+	// TODO: Optimize the lookup to be constant
+	for (const FFunctionHLSL* Function : Module->FunctionHLSLs)
+	{
+		if (Function->Equals(&Prototype))
+		{
+			return Function;
+		}
+	}
+
+	// Create the new MIR HLSL function instance and set it up
+	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
+	Function->Name = Module->InternString(Function->Name);
+	Function->Code = Desc.Code;
+	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
+	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
+
+	// Add it to the module list
+	Module->FunctionHLSLs.Push(Function);
+
+	return Function;
+}
+
+FValueRef FEmitter::Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments)
+{
+	if (!Function)
+	{
+		return Poison();
+	}
+
+	if (InputArguments.Num() != Function->NumInputAndOutputParams)
+	{
+		Errorf(TEXT("Function called with incorrect number of arguments. Expected %d but got %d."), Function->NumInputAndOutputParams, InputArguments.Num());
+		return Poison();
+	}
+
+	FCall Call = MakePrototype<FCall>(Function->ReturnType);
+	Call.Function = Function;
+	Call.NumArguments = InputArguments.Num();
+
+	for (int i = 0; i < InputArguments.Num(); ++i)
+	{
+		Call.Arguments[i] = InputArguments[i];
+	}
+
+	return EmitPrototype(*this, Call);
+}
+
+FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
+{
+	if (IsAnyNotValid(InCall))
+	{
+		return InCall.ToPoison();
+	}
+
+	FCall* Call = InCall->As<FCall>();
+	if (!Call)
+	{
+		Errorf(TEXT("Expected function call, found a '%s' value instead."), MIR::LexToString(InCall->Kind));
+		return InCall.ToPoison();
+	}
+	
+	if (ParameterIndex >= Call->Function->GetNumOutputParameters())
+	{
+		Errorf(InCall, TEXT("Invalid output index %d. Function has %d outputs."), ParameterIndex, Call->Function->GetNumOutputParameters());
+		return InCall.ToPoison();
+	}
+
+	FCallParameterOutput Proto = MakePrototype<FCallParameterOutput>(Call->Function->GetOutputParameter(ParameterIndex).Type);
+	Proto.Call = Call;
+	Proto.Index = ParameterIndex;
+
+	return EmitPrototype(*this, Proto);
 }
 
 void FEmitter::Initialize()
