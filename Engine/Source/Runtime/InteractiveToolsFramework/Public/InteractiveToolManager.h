@@ -229,6 +229,10 @@ public:
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ConfigureChangeTrackingMode(EToolChangeTrackingMode ChangeMode);
 
+	/**
+	 * Returns how tool changes emit change events. See EToolChangeTrackingMode for details.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual EToolChangeTrackingMode GetChangeTrackingMode() const;
 
 	//
 	// Functions that Tools can call to interact with Transactions API

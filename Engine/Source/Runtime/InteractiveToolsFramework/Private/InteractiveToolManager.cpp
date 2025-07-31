@@ -377,6 +377,10 @@ void UInteractiveToolManager::ConfigureChangeTrackingMode(EToolChangeTrackingMod
 	ActiveToolChangeTrackingMode = ChangeMode;
 }
 
+EToolChangeTrackingMode UInteractiveToolManager::GetChangeTrackingMode() const
+{
+	return ActiveToolChangeTrackingMode;
+}
 
 
 void UInteractiveToolManager::Tick(float DeltaTime)
