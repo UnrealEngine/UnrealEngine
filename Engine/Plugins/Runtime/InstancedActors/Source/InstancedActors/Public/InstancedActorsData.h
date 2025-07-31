@@ -107,29 +107,7 @@ public:
 		SharedSettings = InSharedSettings;
 	}
 
-	// This event virtual is public because it is called by InstancedActorsStationaryLODBatchProcessor
-	UE_API virtual void OnBulkLODChanged(EInstancedActorsBulkLOD NewBulkLOD)
-	{
-	}
-
 protected:
-
-	UE_API virtual void OnInitialize()
-	{
-	}
-
-	UE_API virtual void OnSpawnEntities()
-	{
-	}
-
-	UE_API virtual void OnDespawnEntities()
-	{
-	}
-
-	UE_API virtual void OnDeinitialize()
-	{
-	}
-
 	// Delimiting tag set to group sets of instances
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	FInstancedActorsTagSet AdditionalTags;

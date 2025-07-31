@@ -7,7 +7,6 @@
 #include "MassDistanceLODProcessor.h"
 #include "MassStationaryISMSwitcherProcessor.h"
 #include "InstancedActorsVisualizationProcessor.h"
-#include "InstancedActorsData.h"
 
 #ifndef INSTANCEDACTORS_AS_SMARTOBJECTS
 #define INSTANCEDACTORS_AS_SMARTOBJECTS 1
@@ -38,32 +37,6 @@ namespace UE::InstancedActors
 		>();
 
 		return DetailedLODTags;
-	}
-
-	void FBulkLODTagsChangeCommandBase::Add(TNotNull<UInstancedActorsData*> InstanceData, EInstancedActorsBulkLOD NewLOD)
-	{
-		Super::Add(InstanceData->Entities);
-		IADataToNotify.Emplace(InstanceData, NewLOD);
-	}
-
-	void FBulkLODTagsChangeCommandBase::Execute(FMassEntityManager& EntityManager) const
-	{
-		Super::Execute(EntityManager);
-
-		for (auto Pair : IADataToNotify)
-		{
-			UInstancedActorsData* IAData = Pair.Get<0>().Get();
-			const EInstancedActorsBulkLOD LOD = Pair.Get<1>();
-
-			// notify the data that it's LOD has changed
-			IAData->OnBulkLODChanged(LOD);
-		}
-	}
-
-	void FBulkLODTagsChangeCommandBase::Reset()
-	{
-		Super::Reset();
-		IADataToNotify.Reset();
 	}
 
 	FEnableDetailedLODCommand::FEnableDetailedLODCommand()

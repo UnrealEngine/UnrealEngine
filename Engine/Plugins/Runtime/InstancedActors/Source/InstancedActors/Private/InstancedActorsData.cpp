@@ -280,8 +280,6 @@ void UInstancedActorsData::Initialize()
 	CreateEntityTemplate(*ExemplarActor);
 
 	bHasEverInitialized = true;
-
-	OnInitialize();
 }
 
 void UInstancedActorsData::Deinitialize()
@@ -294,8 +292,6 @@ void UInstancedActorsData::Deinitialize()
 	}
 
 	CachedSetReplicatedActorRequests.Empty();
-
-	OnDeinitialize();
 }
 
 void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
@@ -419,8 +415,6 @@ void UInstancedActorsData::SpawnEntities()
 	}
 	// we can afford to release the memory, since this array is only ever expected to be used at IAD's boot up
 	CachedSetReplicatedActorRequests.Empty();
-
-	OnSpawnEntities();
 }
 
 void UInstancedActorsData::DespawnEntities()
@@ -516,8 +510,6 @@ void UInstancedActorsData::DespawnEntities()
 	// Reset delta list, if this actor gets recycled on the server we'll get another persistence update restoring the deltas,
 	// if its recycled on the client, the network shadow state is the CDO state so we'll get this replicated again from fresh.
 	InstanceDeltas.Reset(/*bMarkDirty*/ false);
-
-	OnDespawnEntities();
 }
 
 AInstancedActorsManager* UInstancedActorsData::GetManager() const
