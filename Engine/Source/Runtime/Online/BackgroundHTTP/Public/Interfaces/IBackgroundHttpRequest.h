@@ -35,8 +35,10 @@ DECLARE_DELEGATE_ThreeParams(FBackgroundHttpProgressUpdateDelegate, FBackgroundH
  * @param Request Background Http Request for which the metrics were calculated
  * @param TotalBytesDownloaded The count of bytes downloaded in this request
  * @param DownloadDuration The duration of the download in seconds
+ * @param FetchStartTimeUTC The start time of the download
+ * @param FetchEndTimeUTC The end time of the download
  */
-DECLARE_DELEGATE_ThreeParams(FBackgroundHttpRequestMetricsDelegate, FBackgroundHttpRequestPtr /* Request */, int32 /* TotalBytesDownloaded */, float /* DownloadDuration */);
+DECLARE_DELEGATE_FiveParams(FBackgroundHttpRequestMetricsDelegate, FBackgroundHttpRequestPtr /* Request */, int32 /* TotalBytesDownloaded */, float /* DownloadDuration */, FDateTime /* FetchStartTimeUTC*/, FDateTime /* FetchEndTimeUTC */);
 
 /**
  * Enum used to describe download priority. Higher priorities will be downloaded first.
@@ -169,7 +171,7 @@ public:
 	/**
 	 * Set metrics for analytics event
 	 */
-	virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration) {}
+	virtual void SetMetrics(const int32 TotalBytesDownloaded, const float DownloadDuration, const FDateTime& FetchStartTimeUTC, const FDateTime& FetchEndTimeUTC) {}
 
 	/**
 	* Called to begin processing the request.

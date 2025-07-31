@@ -34,5 +34,5 @@ private:
 	FDelegateHandle OnDownloadCompletedHandle;
 	FDelegateHandle OnDownloadMetricsHandle;
 	void OnDownloadCompleted(const uint64 DownloadId, const bool bSuccess);
-	void OnDownloadMetrics(const uint64 DownloadId, const int32 TotalBytesDownloaded, const float DownloadDuration);
+	void OnDownloadMetrics(const uint64 DownloadId, const int32 TotalBytesDownloaded, const float DownloadDuration, const int64_t DownloadStartDate, const int64_t DownloadEndDate);
 };

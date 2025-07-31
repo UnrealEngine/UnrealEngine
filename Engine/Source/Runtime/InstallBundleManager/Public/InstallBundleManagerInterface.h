@@ -96,6 +96,8 @@ struct FInstallBundleChunkDownloadInfo
 	FString ChunkName;
 	int32 ChunkFileSize;
 	float ChunkDownloadDuration;
+	FDateTime FetchStartTimeUTC;
+	FDateTime FetchEndTimeUTC;
 };
 
 using FInstallBundleSourceOrCache = TUnion<FInstallBundleSourceType, FName>;
