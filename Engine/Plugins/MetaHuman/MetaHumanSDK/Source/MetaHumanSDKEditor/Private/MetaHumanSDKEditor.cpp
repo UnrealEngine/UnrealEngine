@@ -59,7 +59,7 @@ void AnalyticsEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>&
 {
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanCharacter.") + EventName, Attributes);
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanSdk.") + EventName, Attributes);
 	}
 }
 }
