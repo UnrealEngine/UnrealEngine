@@ -98,7 +98,7 @@ int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& D
 	FIntRect BlitRect = Dest.Rect;
 	BlitRect.Clip(Src.Rect);
 	BlitRect.Clip(ClipRect);
-	if (BlitRect.IsEmpty())
+	if (BlitRect.Area() <= 0)
 	{
 		return 0;
 	}
@@ -118,7 +118,7 @@ int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& D
 		uint16* WriteEnd = Write + BlitSize.X;
 
 		check(Read >= SrcBuffer);
-		check(ReadEnd <= SrcBuffer + (Src.Stride * Src.BufferSize));
+		check(ReadEnd <= SrcBuffer + Src.BufferSize);
 		check(Read <= ReadEnd);
 		check(Write >= DestBuffer);
 		check(WriteEnd <= DestBuffer + Dest.BufferSize);

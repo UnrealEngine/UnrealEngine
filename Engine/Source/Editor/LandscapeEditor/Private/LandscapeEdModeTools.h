@@ -1068,9 +1068,6 @@ public:
 				TSet<ULandscapeComponent*> AffectedComponents;
 				LandscapeInfo->GetComponentsInRegion(DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, AffectedComponents);
 
-				UE_LOG(LogLandscapeTools, Warning, TEXT("IntRender (fr%u)   [%d, %d]-[%d, %d]  %d comps"), GFrameNumber,
-					DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, AffectedComponents.Num());
-
 				SynchronousUpdateComponentVisibilityForHeight(AffectedComponents, NewLayerVisibility);
 
 				if (bVisibilityChanged)

@@ -272,7 +272,7 @@ TAutoConsoleVariable<bool> CVarSilenceMergeBatchResolutionWarning(
 // TODO:  remove with IntermediateRender.
 TAutoConsoleVariable<bool> CVarLandscapeSelectiveRenderEditLayers(
 	TEXT("landscape.BatchedMerge.SelectiveRenderEditLayers"),
-	false,
+	true,
 	TEXT("When true, use SelectiveRenderEditLayers codepath instead of intermediate renders"));
 
 
@@ -8158,8 +8158,7 @@ bool ALandscape::PerformSelectiveRenderEditLayersHeightmapsCPU(const FUpdateLaye
 					check(BatchResult.SectionRect.Contains(ComponentRect));
 					
 					const FBlitBuffer2DDesc SrcDesc{ SrcBufferSize, BatchStride, BatchResult.SectionRect };
-					int32 CopiedValues = BlitHeightChannelsToUint16(Dest.GetData(), DestDesc, SrcData, SrcDesc, ComponentRect);
-					ensure(CopiedValues > 0);  
+					BlitHeightChannelsToUint16(Dest.GetData(), DestDesc, SrcData, SrcDesc, ComponentRect);
 				}
 
 				BatchResult.Readback.Unlock();
