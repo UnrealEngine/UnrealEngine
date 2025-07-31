@@ -1032,6 +1032,16 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 		}
 	}
 
+	for (const auto& KV : CpuStackSampleTracks)
+	{
+		const FCpuStackSampleTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime);
+			CompareAndAssignEvent(TimingEvent, TrackEvent);
+		}
+	}
+
 	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
 		TrackEvent = OldGpu1Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
@@ -1080,6 +1090,16 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 	for (const auto& KV : CpuTracks)
 	{
 		const FCpuTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
+			CompareAndAssignEvent(TimingEvent, TrackEvent);
+		}
+	}
+
+	for (const auto& KV : CpuStackSampleTracks)
+	{
+		const FCpuStackSampleTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
 			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
