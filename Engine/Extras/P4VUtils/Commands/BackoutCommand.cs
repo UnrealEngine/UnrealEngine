@@ -211,7 +211,7 @@ namespace P4VUtils.Commands
 				return 1;
 			}
 			string? ClientName = null;
-			if (Args.Length >= 2)
+			if (Args.Length > 2)
 			{
 				ClientName = Args[2];
 			}
