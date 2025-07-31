@@ -365,8 +365,7 @@ static bool RunZenUtility(const FString& UtilityPath, const FString& CommandLine
 		OutProcessID,
 		PriorityModifier,
 		nullptr,
-		PipeWriteChild,
-		PipeReadChild);
+		PipeWriteChild);
 
 	if (!ZenUtilProc.IsValid())
 	{
