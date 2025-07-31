@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGPin.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
@@ -24,23 +25,11 @@
 class UPCGTransformPointsKernel;
 
 #if WITH_EDITOR
-/**
- * TODO: This function might be interesting to factorized in the base PCGSettings class, or even into a UInterface so we have those boilerplate functions
- * already defined since most of those nodes would work with the default implementation.
- */
 void UPCGTransformPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter,
                                                 TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	FPCGComputeKernelParams KernelParams;
-	KernelParams.Settings = this;
-	KernelParams.bLogDescriptions = bDumpDataDescriptions;
-
-	UPCGTransformPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGTransformPointsKernel>(InObjectOuter);
-	Kernel->Initialize(KernelParams);
-	OutKernels.Add(Kernel);
-	
-	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
-	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::CreateKernel<UPCGTransformPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif // WITH_EDITOR
 

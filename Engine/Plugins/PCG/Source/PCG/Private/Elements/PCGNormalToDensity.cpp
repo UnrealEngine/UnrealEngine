@@ -3,6 +3,7 @@
 #include "Elements/PCGNormalToDensity.h"
 
 #include "PCGContext.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGNormalToDensityKernel.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -15,17 +16,8 @@
 #if WITH_EDITOR
 void UPCGNormalToDensitySettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	FPCGComputeKernelParams KernelParams;
-	KernelParams.Settings = this;
-	KernelParams.bLogDescriptions = bDumpDataDescriptions;
-
-	UPCGNormalToDensityKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGNormalToDensityKernel>(InObjectOuter);
-	Kernel->Initialize(KernelParams);
-	OutKernels.Add(Kernel);
-
-	// Connect node pins to kernel pins
-	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
-	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::CreateKernel<UPCGNormalToDensityKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif // WITH_EDITOR
 

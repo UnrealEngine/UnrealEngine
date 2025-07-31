@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 #include "Compute/PCGComputeKernel.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGCullPointsOutsideActorBoundsKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -29,16 +30,8 @@ FText UPCGCullPointsOutsideActorBoundsSettings::GetNodeTooltipText() const
 
 void UPCGCullPointsOutsideActorBoundsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	FPCGComputeKernelParams KernelParams;
-	KernelParams.Settings = this;
-	KernelParams.bLogDescriptions = bDumpDataDescriptions;
-
-	UPCGCullPointsOutsideActorBoundsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCullPointsOutsideActorBoundsKernel>(InObjectOuter);
-	Kernel->Initialize(KernelParams);
-	OutKernels.Add(Kernel);
-
-	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
-	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::CreateKernel<UPCGCullPointsOutsideActorBoundsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
 	// @todo_pcg: Inject a compaction kernel to automatically compact after culling. Perhaps with a threshold to only compact if 10%+ of points were culled?
 }

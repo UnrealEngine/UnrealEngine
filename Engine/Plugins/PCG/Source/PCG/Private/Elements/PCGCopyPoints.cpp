@@ -3,6 +3,7 @@
 #include "Elements/PCGCopyPoints.h"
 
 #include "PCGContext.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGCopyPointsAnalysisKernel.h"
@@ -25,31 +26,24 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 
 void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	FPCGComputeKernelParams KernelParams;
-	KernelParams.Settings = this;
-	KernelParams.bLogDescriptions = bDumpDataDescriptions;
-	KernelParams.bRequiresOverridableParams = true;
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
 
-	UPCGCopyPointsKernel* CopyKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
-	CopyKernel->Initialize(KernelParams);
-	OutKernels.Add(CopyKernel);
+	CreateParams.bRequiresOverridableParams = true;
+	CreateParams.NodeInputPinsToWire = { PCGCopyPointsConstants::SourcePointsLabel, PCGCopyPointsConstants::TargetPointsLabel };
 
-	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::SourcePointsLabel));
-	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::TargetPointsLabel));
-	OutEdges.Emplace(FPCGPinReference(CopyKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	UPCGComputeKernel* CopyKernel = PCGKernelHelpers::CreateKernel<UPCGCopyPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
 	if (bMatchBasedOnAttribute)
 	{
 		// Analysis kernel does not require any of the overridden properties used by the CopyPoints settings.
-		KernelParams.bRequiresOverridableParams = false;
+		CreateParams.bRequiresOverridableParams = false;
 		
-		UPCGCopyPointsAnalysisKernel* AnalysisKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsAnalysisKernel>(InObjectOuter);
-		AnalysisKernel->Initialize(KernelParams);
-		OutKernels.Add(AnalysisKernel);
+		// Don't wire analysis kernel to node output pin, wire manually to the copy kernel below.
+		CreateParams.NodeOutputPinsToWire.Empty();
 
-		// Connect to node pins and the copy kernel.
-		OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(AnalysisKernel, PCGCopyPointsConstants::SourcePointsLabel));
-		OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(AnalysisKernel, PCGCopyPointsConstants::TargetPointsLabel));
+		UPCGComputeKernel* AnalysisKernel = PCGKernelHelpers::CreateKernel<UPCGCopyPointsAnalysisKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+
+		// Wire analysis kernel to copy kernel.
 		OutEdges.Emplace(FPCGPinReference(AnalysisKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel));
 	}
 }

@@ -9,6 +9,7 @@
 #include "PCGPoint.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeSource.h"
+#include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGCustomHLSLKernel.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -296,24 +297,15 @@ bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 
 void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	FPCGComputeKernelParams KernelParams;
-	KernelParams.Settings = this;
-	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
 
-	UPCGCustomHLSLKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCustomHLSLKernel>(InObjectOuter);
-	Kernel->Initialize(KernelParams);
-	OutKernels.Add(Kernel);
+	CreateParams.NodeInputPinsToWire.Empty(InputPins.Num());
+	Algo::Transform(InputPins, CreateParams.NodeInputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
 
-	// Connect node pins to kernel pins
-	for (const FPCGPinProperties& Pin : InputPins)
-	{
-		OutEdges.Emplace(FPCGPinReference(Pin.Label), FPCGPinReference(Kernel, Pin.Label));
-	}
+	CreateParams.NodeOutputPinsToWire.Empty(OutputPins.Num());
+	Algo::Transform(OutputPins, CreateParams.NodeOutputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
 
-	for (const FPCGPinPropertiesGPU& Pin : OutputPins)
-	{
-		OutEdges.Emplace(FPCGPinReference(Kernel, Pin.Label), FPCGPinReference(Pin.Label));
-	}
+	PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif // WITH_EDITOR
 
