@@ -83,6 +83,11 @@ struct TTemporaryArray : public TArrayView<T>
 	{
 		return { TArrayView<T>::GetData(), TArrayView<T>::Num() };
 	}
+
+	void Zero()
+	{
+		FMemory::Memzero(TArrayView<T>::GetData(), sizeof(T) * TArrayView<T>::Num());
+	}
 };
 
 }
