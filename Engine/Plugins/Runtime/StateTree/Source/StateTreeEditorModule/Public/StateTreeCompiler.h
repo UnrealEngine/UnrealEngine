@@ -54,13 +54,13 @@ public:
 		: Log(InLog)
 	{
 	}
-	
+
+	UE_API bool Compile(TNotNull<UStateTree*> StateTree);
 	UE_API bool Compile(UStateTree& InStateTree);
-	
+
 private:
 	/** Resolves the state a transition points to, and the optional fallback for failing to enter the state. SourceState is nullptr for global tasks. */
 	bool ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const;
-
 	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
 	UStateTreeState* GetState(const FGuid& StateID) const;
 
@@ -110,14 +110,13 @@ private:
 
 private:
 	FStateTreeCompilerLog& Log;
-	UStateTree* StateTree = nullptr;
-	UStateTreeEditorData* EditorData = nullptr;
-	UStateTreeSchema* Schema = nullptr;
+	TObjectPtr<UStateTree> StateTree = nullptr;
+	TObjectPtr<UStateTreeEditorData> EditorData = nullptr;
 	TMap<FGuid, int32> IDToNode;
 	TMap<FGuid, int32> IDToState;
 	TMap<FGuid, int32> IDToTransition;
 	TMap<FGuid, const FStateTreeDataView > IDToStructValue;
-	TArray<UStateTreeState*> SourceStates;
+	TArray<TObjectPtr<UStateTreeState>> SourceStates;
 
 	TArray<FInstancedStruct> Nodes;
 	TArray<FInstancedStruct> InstanceStructs;
