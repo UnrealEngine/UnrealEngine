@@ -45,8 +45,9 @@ constexpr const TCHAR* OpenXRReferenceSpaceTypeToString(XrReferenceSpaceType e)
 // In the body of the lambda ensureMsgf with the condition of the ensure calling the function and assigning its return to XRES_Result then use the comma operator and test the result.  This means that the function is in the
 // condition of the ensure, which appears in the log before the message. Because of the implicit capture the paramters of x are available.  Then we build the message of the ensure including both x and the XRES_Result. Then return the result of the ensure.
 // Call this lambda immediately, thats the last two parentheses.
-// Sample usage: if (XR_ENSURE(xrStringToPath(Instance, PathString, &Path))) {...}
-// Sample usage2: XrResult ResultForLater = XR_ERROR_VALIDATION_FAILURE; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
+// Sample Usage: if (XR_ENSURE(xrStringToPath(Instance, PathString, &Path))) {...}
+// Sample Usage 2: XrResult ResultForLater = XR_ERROR_VALIDATION_FAILURE; if (XR_ENSURE(ResultForLater = xrStringToPath(Instance, PathString, &Path))) {...}
+// Note: in Sample Usage 2 we initialize ResultForLater and we might need to suppress static analysis with //-V547 where we use ResultForLater.
 #if DO_CHECK
 #define XR_ENSURE(xrCall) \
 	[&] () -> bool \

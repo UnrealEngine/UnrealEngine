@@ -3494,7 +3494,7 @@ bool FOpenXRHMD::ReadNextEvent(XrEventDataBuffer* buffer)
 	*baseHeader = { XR_TYPE_EVENT_DATA_BUFFER };
 	XrResult Result = XR_ERROR_VALIDATION_FAILURE;
 	XR_ENSURE(Result = xrPollEvent(Instance, buffer));
-	if (Result == XR_SUCCESS)
+	if (Result == XR_SUCCESS) //-V547  The macro above confuses static analasis into thinking this condition is always false.
 	{
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 		{
