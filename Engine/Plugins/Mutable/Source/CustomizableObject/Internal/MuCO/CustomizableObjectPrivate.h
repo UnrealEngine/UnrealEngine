@@ -1678,6 +1678,8 @@ enum class ECustomizableObjectVersions : int32
 
 	MaterialParameter,
 
+	AddLinearTosRGB,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
