@@ -50,6 +50,7 @@ public class MeshModelingToolsExp : ModuleRules
 				"RenderCore",
 				"InputCore",
 				"PhysicsCore",
+				"SlateCore",
 				// ... add private dependencies that you statically link with here ...
 			}
 		);

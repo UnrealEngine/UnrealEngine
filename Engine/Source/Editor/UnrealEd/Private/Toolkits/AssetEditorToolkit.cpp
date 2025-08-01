@@ -918,6 +918,11 @@ void FAssetEditorToolkit::SetAssetEditorModeManager(FAssetEditorModeManager* InM
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+FReply FAssetEditorToolkit::OnViewportDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	return FReply::Unhandled();
+}
+
 void FAssetEditorToolkit::RemoveEditingAsset(UObject* Asset)
 {
 	// Just close the editor tab if it's the last element

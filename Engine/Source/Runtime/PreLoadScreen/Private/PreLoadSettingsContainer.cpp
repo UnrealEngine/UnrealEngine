@@ -352,7 +352,7 @@ void FPreLoadSettingsContainerBase::BuildCustomFont(const FString& FontIdentifie
 			SubFont.Cultures.Append(Language);
 			for (EUnicodeBlockRange& BlockRange : BlockRangesForLanguage)
 			{
-				SubFont.CharacterRanges.Add(FUnicodeBlockRange::GetUnicodeBlockRange(BlockRange).Range);
+				SubFont.CharacterRanges.Add(FUnicodeBlockRange::GetUnicodeBlockRange(BlockRange).GetRange());
 			}
 
 			//Finally append actual font

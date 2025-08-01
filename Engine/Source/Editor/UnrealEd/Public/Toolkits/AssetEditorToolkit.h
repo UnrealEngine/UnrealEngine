@@ -315,7 +315,7 @@ public:
 	/** React to a Drag&Drop events from the viewport */
 	virtual void OnViewportDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) {}
 	virtual void OnViewportDragLeave(const FDragDropEvent& DragDropEvent) {}
-	virtual FReply OnViewportDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) { return FReply::Unhandled(); }
+	UNREALED_API virtual FReply OnViewportDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 protected:
 	friend class UAssetEditorToolkitMenuContext;

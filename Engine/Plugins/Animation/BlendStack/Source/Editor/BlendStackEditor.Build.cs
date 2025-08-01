@@ -26,6 +26,7 @@ public class BlendStackEditor : ModuleRules
 			new string[]
 			{
 				"BlueprintGraph",
+				"SlateCore",
 				"UnrealEd"
 			}
 		);

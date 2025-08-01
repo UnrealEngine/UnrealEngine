@@ -10,6 +10,16 @@
 /* FSlateSound interface
  *****************************************************************************/
 
+FSlateSound::FSlateSound()
+	: ResourceObject(nullptr)
+{
+}
+
+
+FSlateSound::FSlateSound(const FSlateSound&) = default;
+
+FSlateSound& FSlateSound::operator=(const FSlateSound&) = default;
+
 UObject* FSlateSound::GetResourceObject( ) const
 {
 	// We might still be holding a legacy resource name, in which case we need to test that first and load it if required

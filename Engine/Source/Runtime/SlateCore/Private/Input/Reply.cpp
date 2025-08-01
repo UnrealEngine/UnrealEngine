@@ -2,6 +2,35 @@
 
 #include "Input/Reply.h"
 
+FReply::FReply( bool bIsHandled )
+	: TReplyBase<FReply>(bIsHandled)
+	, RequestedMousePos()
+	, EventHandler(nullptr)
+	, MouseCaptor(nullptr)
+	, FocusRecipient(nullptr)
+	, MouseLockWidget(nullptr)
+	, DetectDragForWidget(nullptr)
+	, NavigationDestination(nullptr)
+	, DragDropContent(nullptr)
+	, FocusChangeReason(EFocusCause::SetDirectly)
+	, NavigationType(EUINavigation::Invalid)
+	, NavigationGenesis(ENavigationGenesis::User)
+	, NavigationSource(ENavigationSource::FocusedWidget)
+	, bReleaseMouseCapture(false)
+	, bSetUserFocus(false)
+	, bReleaseUserFocus(false)
+	, bAllUsers(false)
+	, bShouldReleaseMouseLock(false)
+	, bUseHighPrecisionMouse(false)
+	, bPreventThrottling(false)
+	, bEndDragDrop(false)
+{
+}
+
+FReply::FReply(const FReply&) = default;
+
+FReply& FReply::operator =(const FReply&) = default;
+
 FReply& FReply::SetMousePos(const FIntPoint& NewMousePos)
 {
 	this->RequestedMousePos = NewMousePos;

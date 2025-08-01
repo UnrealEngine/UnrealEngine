@@ -18,6 +18,11 @@
 
 #define LOCTEXT_NAMESPACE "EdGraph"
 
+FReply FEdGraphSchemaAction::OnDoubleClick(UBlueprint* InBlueprint)
+{
+	return FReply::Unhandled();
+}
+
 void FEdGraphSchemaAction::CosmeticUpdateCategory(FText NewCategory)
 {
 	Category = MoveTemp(NewCategory);
@@ -1173,10 +1178,25 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+FReply UEdGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction) const
+{
+	return FReply::Unhandled();
+}
+
+FReply UEdGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction, const FPointerEvent& MouseEvent) const
+{
+	return FReply::Unhandled();
+}
+
 void UEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const
 {
 	DisplayInfo.PlainName = FText::FromString( Graph.GetName() );
 	DisplayInfo.DisplayName = DisplayInfo.PlainName;
+}
+
+FReply UEdGraphSchema::TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const
+{
+	return FReply::Unhandled();
 }
 
 #if WITH_EDITOR

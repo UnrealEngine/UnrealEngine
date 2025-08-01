@@ -89,39 +89,39 @@ namespace CoreStyleConstants
 {
 	// Note, these sizes are in Slate Units.
 	// Slate Units do NOT have to map to pixels.
-	inline const UE::Slate::FDeprecateVector2DResult Icon5x16(5.0f, 16.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon6x8(6.0f, 8.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon8x4(8.0f, 4.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon16x4(16.0f, 4.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon8x8(8.0f, 8.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon4x4(4.0f, 4.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon10x10(10.0f, 10.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon12x12(12.0f, 12.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon12x16(12.0f, 16.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon14x14(14.0f, 14.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon16x16(16.0f, 16.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon18x18(18.0f, 18.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon20x20(20.0f, 20.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon22x22(22.0f, 22.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon24x24(24.0f, 24.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon25x25(25.0f, 25.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon26x26(26.0f, 26.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon32x32(32.0f, 32.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon40x40(40.0f, 40.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon64x64(64.0f, 64.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon36x24(36.0f, 24.0f);
-	inline const UE::Slate::FDeprecateVector2DResult Icon128x128(128.0f, 128.0f);
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon5x16;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon6x8;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon8x4;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon16x4;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon8x8;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon4x4;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon10x10;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon12x12;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon12x16;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon14x14;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon16x16;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon18x18;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon20x20;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon22x22;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon24x24;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon25x25;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon26x26;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon32x32;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon40x40;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon64x64;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon36x24;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon128x128;
 
 	// Common Margins
-	inline const FMargin DefaultMargins(8.f, 4.f);
+	extern SLATECORE_API const FMargin DefaultMargins;
 	// Buttons already have a built in (4., 2.) padding - adding to that a little
-	inline const FMargin ButtonMargins(12.f, 1.5f, 12.f, 1.5f);
+	extern SLATECORE_API const FMargin ButtonMargins;
 
-	inline const FMargin PressedButtonMargins(12.f, 2.5f, 12.f, 0.5f);
-	inline const FMargin ToggleButtonMargins(16.0f, 2.0f);
-	inline const FMargin ComboButtonMargin(8.f, 1.f, 8.f, 1.f);
-	inline const FMargin PressedComboButtonMargin(8.f, 2.f, 8.f, 0.f);
+	extern SLATECORE_API const FMargin PressedButtonMargins;
+	extern SLATECORE_API const FMargin ToggleButtonMargins;
+	extern SLATECORE_API const FMargin ComboButtonMargin;
+	extern SLATECORE_API const FMargin PressedComboButtonMargin;
 
-	inline const float InputFocusRadius = 4.f;
-	inline const float InputFocusThickness = 1.0f;
+	extern SLATECORE_API const float InputFocusRadius;
+	extern SLATECORE_API const float InputFocusThickness;
 }

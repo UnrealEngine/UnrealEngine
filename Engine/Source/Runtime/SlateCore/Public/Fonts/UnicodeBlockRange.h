@@ -11,7 +11,7 @@
 /** Enumeration of pre-defined Unicode block ranges that can be used to access entries from FUnicodeBlockRange */
 enum class EUnicodeBlockRange : uint16
 {
-#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, LOCTEXT_NAMESPACE, LOCTEXT_KEY, LOCTEXT_LITERAL) SYMBOLNAME,
+#define REGISTER_UNICODE_BLOCK_RANGE(LOWERBOUND, UPPERBOUND, SYMBOLNAME, LOCTEXT_KEY, LOCTEXT_LITERAL) SYMBOLNAME,
 #include "UnicodeBlockRange.inl"
 #undef REGISTER_UNICODE_BLOCK_RANGE
 };
@@ -22,11 +22,17 @@ struct FUnicodeBlockRange
 	/** Index enum of this block */
 	EUnicodeBlockRange Index;
 
-	/** Display name of this block */
-	FText DisplayName;
+	/** Display name key for this block. (Use GetDisplayName() method) */
+	const TCHAR* DisplayNameKey;
 
-	/** Range of this block */
-	FInt32Range Range;
+	/** Display name literal for this block. (Use GetDisplayName() method) */
+	const TCHAR* DisplayNameLiteral;
+
+	/** Range lower bound of this block. (Use GetRange() method) */
+	int32 RangeLower;
+
+	/** Range upper bound of this block. (Use GetRange() method) */
+	int32 RangeUpper;
 
 	/** Returns an array containing all of the pre-defined block ranges */
 	static SLATECORE_API TArrayView<const FUnicodeBlockRange> GetUnicodeBlockRanges();
@@ -34,6 +40,15 @@ struct FUnicodeBlockRange
 	/** Returns the block corresponding to the given enum */
 	static SLATECORE_API FUnicodeBlockRange GetUnicodeBlockRange(const EUnicodeBlockRange InBlockIndex);
 
-	/** Ctor. Forced to not be inlined to improve compile times */
-	FORCENOINLINE FUnicodeBlockRange(EUnicodeBlockRange Index, const TCHAR* Namespace, const TCHAR* Key, const TCHAR* Literal, int32 Lower, int32 Upper);
+	/** Resolve display name. */
+	FText GetDisplayName() const
+	{
+		return FText::AsLocalizable_Advanced(TEXT("UnicodeBlock"), DisplayNameKey, DisplayNameLiteral);
+	}
+
+	/** Resolve range. */
+	FInt32Range GetRange() const
+	{
+		return FInt32Range(FInt32Range::BoundsType::Inclusive(RangeLower), FInt32Range::BoundsType::Inclusive(RangeUpper));
+	}
 };

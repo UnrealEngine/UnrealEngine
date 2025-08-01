@@ -19,9 +19,13 @@ struct FSlateSound
 public:
 
 	/** Default constructor. */
-	FSlateSound( )
-		: ResourceObject(nullptr)
-	{ }
+	SLATECORE_API FSlateSound( );
+
+	/** Default copy constructor. */
+	SLATECORE_API FSlateSound(const FSlateSound&);
+
+	/** Default copy-assignment operator. */
+	SLATECORE_API FSlateSound& operator=(const FSlateSound&);
 
 public:
 

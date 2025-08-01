@@ -1524,7 +1524,7 @@ void SCharacterRangeEditor::Construct(const FArguments& InArgs)
 		{
 			RangeSelectionComboData.Emplace(MakeShared<FUnicodeBlockRange>(UnicodeBlockRange));
 
-			if(CurrentRangeSelection.IsSet() && CurrentRangeSelection->Range == UnicodeBlockRange.Range)
+			if(CurrentRangeSelection.IsSet() && CurrentRangeSelection->GetRange() == UnicodeBlockRange.GetRange())
 			{
 				CurrentRangeSelectionItem = RangeSelectionComboData.Last();
 			}
@@ -1740,7 +1740,7 @@ void SCharacterRangeEditor::CacheCurrentRangeSelection()
 	{
 		for(const FUnicodeBlockRange& UnicodeBlockRange : UnicodeBlockRanges)
 		{
-			if(UnicodeBlockRange.Range == *CharacterRangePtr)
+			if(UnicodeBlockRange.GetRange() == *CharacterRangePtr)
 			{
 				CurrentRangeSelection = UnicodeBlockRange;
 			}
@@ -1750,14 +1750,14 @@ void SCharacterRangeEditor::CacheCurrentRangeSelection()
 
 FText SCharacterRangeEditor::GetCurrentRangeSelectionDisplayName() const
 {
-	return CurrentRangeSelection.IsSet() ? CurrentRangeSelection->DisplayName : LOCTEXT("UnicodeBlock_CustomSelection", "Custom");
+	return CurrentRangeSelection.IsSet() ? CurrentRangeSelection->GetDisplayName() : LOCTEXT("UnicodeBlock_CustomSelection", "Custom");
 }
 
 void SCharacterRangeEditor::OnRangeSelectionComboOpening()
 {
 	RangeSelectionComboData.Sort([](const TSharedPtr<FUnicodeBlockRange>& One, const TSharedPtr<FUnicodeBlockRange>& Two)
 	{
-		return One->DisplayName.CompareTo(Two->DisplayName) < 0;
+		return One->GetDisplayName().CompareTo(Two->GetDisplayName()) < 0;
 	});
 
 	if(RangeSelectionCombo.IsValid())
@@ -1776,7 +1776,7 @@ void SCharacterRangeEditor::OnRangeSelectionChanged(TSharedPtr<FUnicodeBlockRang
 			const FScopedTransaction Transaction(LOCTEXT("UpdateCharacterRange", "Update Character Range"));
 			CompositeFontEditorPtr->GetFontObject()->Modify();
 
-			*CharacterRangePtr = InNewRangeSelection->Range;
+			*CharacterRangePtr = InNewRangeSelection->GetRange();
 			CurrentRangeSelection = *InNewRangeSelection;
 
 			CompositeFontEditorPtr->FlushCachedFont();
@@ -1787,8 +1787,8 @@ void SCharacterRangeEditor::OnRangeSelectionChanged(TSharedPtr<FUnicodeBlockRang
 TSharedRef<SWidget> SCharacterRangeEditor::MakeRangeSelectionWidget(TSharedPtr<FUnicodeBlockRange> InRangeSelection)
 {
 	return SNew(STextBlock)
-		.Text(InRangeSelection->DisplayName)
-		.ToolTipText(FText::Format(LOCTEXT("RangeSelectionTooltipFmt", "{0} ({1} - {2})"), InRangeSelection->DisplayName, FText::AsCultureInvariant(FString::Printf(TEXT("0x%04x"), InRangeSelection->Range.GetLowerBoundValue())), FText::AsCultureInvariant(FString::Printf(TEXT("0x%04x"), InRangeSelection->Range.GetUpperBoundValue()))));
+		.Text(InRangeSelection->GetDisplayName())
+		.ToolTipText(FText::Format(LOCTEXT("RangeSelectionTooltipFmt", "{0} ({1})"), InRangeSelection->GetDisplayName(), FText::AsCultureInvariant(FString::Printf(TEXT("0x%04x - 0x%04x"), InRangeSelection->RangeLower, InRangeSelection->RangeUpper))));
 }
 
 void SFontScalingFactorEditor::Construct(const FArguments& InArgs)

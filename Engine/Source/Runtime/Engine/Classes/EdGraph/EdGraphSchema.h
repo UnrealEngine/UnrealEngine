@@ -213,7 +213,7 @@ public:
 	}
 
 	/** Performs a double click on the action */
-	virtual FReply OnDoubleClick(UBlueprint* InBlueprint) { return FReply::Unhandled(); }
+	ENGINE_API virtual FReply OnDoubleClick(UBlueprint* InBlueprint);
 
 	// Updates the category of the *action* and refreshes the search text; does not change the persistent backing item
 	// (e.g., it will not actually move a user added variable or function to a new category)
@@ -1158,12 +1158,12 @@ class UEdGraphSchema : public UObject
 	 * Begins a drag and drop action to drag a graph action into another graph
 	 */
 	UE_DEPRECATED(5.0, "Use version that takes FPointerEvent instead.")
-	virtual FReply BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction) const { return FReply::Unhandled(); }
+	ENGINE_API virtual FReply BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction) const;
 
 	/*
 	* Begins a drag and drop action to drag a graph action into another graph
 	*/
-	virtual FReply BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction, const FPointerEvent& MouseEvent) const { return FReply::Unhandled(); }
+	ENGINE_API virtual FReply BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction> InAction, const FPointerEvent& MouseEvent) const;
 
 	/**
 	 * Gets display information for a graph
@@ -1186,7 +1186,7 @@ class UEdGraphSchema : public UObject
 	 * @param	InGraph				Graph to set the category for
 	 * @param	InCategory			Pipe "|" separated category for the graph.
 	 */
-	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const { return FReply::Unhandled(); }
+	ENGINE_API virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const;
 
 	/** Called when asset(s) are dropped onto a graph background. */
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")

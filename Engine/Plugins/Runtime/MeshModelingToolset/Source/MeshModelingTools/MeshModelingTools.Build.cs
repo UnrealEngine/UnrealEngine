@@ -32,6 +32,7 @@ public class MeshModelingTools : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"SlateCore",
 				// ... add private dependencies that you statically link with here ...
 			}
 		);

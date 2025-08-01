@@ -92,9 +92,6 @@ public:
 		, ColorTableId(InColorTableId)
 	{ }
 
-	~FSlateColor()
-	{ }
-
 public:
 
 	/**
