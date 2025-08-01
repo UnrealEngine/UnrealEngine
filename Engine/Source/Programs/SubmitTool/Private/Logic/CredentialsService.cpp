@@ -171,7 +171,7 @@ void FCredentialsService::GetOIDCToken()
 					ParseOIDCTokenData(FullOutput);
 					});
 
-				OIDCProcess = MakeUnique<FProcessWrapper>(TEXT("Oidc"), Parameters.OAuthTokenTool, FString::Printf(TEXT("%s"), *Parameters.OAuthArgs), OnCompleted, OutputLineProcess);
+				OIDCProcess = MakeUnique<FProcessWrapper>(TEXT("Oidc"), FConfiguration::SubstituteAndNormalizeFilename(Parameters.OAuthTokenTool), FString::Printf(TEXT("%s"), *Parameters.OAuthArgs), OnCompleted, OutputLineProcess);
 				OIDCProcess->Start(true);
 
 				if(!OIDCProcess.IsValid() || OIDCProcess->ExitCode != 0)
