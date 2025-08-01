@@ -4207,11 +4207,13 @@ private:
         // Require that the class doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*Class, "class");
 
+#if WITH_VERSE_BPVM
         EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, 
             [this, Class, DefinitionAst, ExprCtx]
             {
                 SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
             });
+#endif
 
         const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
 
@@ -11487,7 +11489,8 @@ private:
                 Move(Qualifier)));
 
             const bool bIsPredictsAccess =
-                _Context._Function
+                WITH_VERSE_BPVM
+                && _Context._Function
                 && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
                 && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
 
