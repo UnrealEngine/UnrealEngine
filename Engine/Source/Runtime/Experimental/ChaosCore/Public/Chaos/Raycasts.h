@@ -9,7 +9,7 @@ namespace Chaos::Raycasts
 	CHAOSCORE_API bool RayAabb(const TVector<FReal, d>& RayStart, const TVector<FReal, d>& RayDir, const FReal RayLength, const FReal RayThickness, const TVector<T, d>& AabbMin, const TVector<T, d>& AabbMax, FReal& OutTime, TVector<FReal, d>& OutPosition, TVector<FReal, d>& OutNormal, int32& OutFaceIndex);
 
 	template <typename T, int d>
-	FORCEINLINE bool RayAabb(const TVector<FReal, d>& RayStart, const TVector<FReal, d>& RayDir, const TVector<FReal, d>& InvRayDir, const bool* bRayParallel, const FReal RayLength, const FReal InvRayLength, const TVector<T, d>& AabbMin, const TVector<T, d>& AabbMax, FReal& OutEntryTime, FReal& OutExitTime)
+	FORCEINLINE bool RayAabb(const TVector<FReal, d>& RayStart, const TVector<FReal, d>& RayDir, const TVector<FReal, d>& InvRayDir, const bool* bRayParallel, const FReal RayLength, const TVector<T, d>& AabbMin, const TVector<T, d>& AabbMax, FReal& OutEntryTime, FReal& OutExitTime)
 	{
 		const TVector<FReal, d> StartToMin = TVector<FReal, d>(AabbMin) - RayStart;
 		const TVector<FReal, d> StartToMax = TVector<FReal, d>(AabbMax) - RayStart;
@@ -72,7 +72,7 @@ namespace Chaos::Raycasts
 	bool RaySphere(const TVector<T, d>& RayStart, const TVector<T, d>& RayDir, const T RayLength, const T RayThickness, const FVec3f& SphereCenter, const FRealSingle SphereRadius, T& OutTime, TVector<T, d>& OutPosition, TVector<T, d>& OutNormal)
 	{
 		ensure(FMath::IsNearlyEqual(RayDir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
-		ensure(RayLength > 0);
+		ensure(RayLength >= 0);
 
 		const T EffectiveRadius = RayThickness + SphereRadius;
 		const T EffectiveRadius2 = EffectiveRadius * EffectiveRadius;

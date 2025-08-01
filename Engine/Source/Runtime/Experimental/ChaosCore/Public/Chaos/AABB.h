@@ -214,22 +214,32 @@ namespace Chaos
 
 		CHAOSCORE_API bool Raycast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, TVector<FReal, d>& OutPosition, TVector<FReal, d>& OutNormal, int32& OutFaceIndex) const;
 
-		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutEntryTime, FReal& OutExitTime) const
+		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, FReal& OutEntryTime, FReal& OutExitTime) const
 		{
-			return Raycasts::RayAabb(StartPoint, Dir, InvDir, bParallel, Length, InvLength, MMin, MMax, OutEntryTime, OutExitTime);
+			return Raycasts::RayAabb(StartPoint, Dir, InvDir, bParallel, Length, MMin, MMax, OutEntryTime, OutExitTime);
 		}
 
-		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutTime, TVector<FReal, d>& OutPosition) const
+		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutEntryTime, FReal& OutExitTime) const
+		{
+			return RaycastFast(StartPoint, Dir, InvDir, bParallel, Length, OutEntryTime, OutExitTime);
+		}
+
+		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, FReal& OutTime, TVector<FReal, d>& OutPosition) const
 		{
 			FReal RayEntryTime;
 			FReal RayExitTime;
-			if (RaycastFast(StartPoint, Dir, InvDir, bParallel, Length, InvLength, RayEntryTime, RayExitTime))
+			if (RaycastFast(StartPoint, Dir, InvDir, bParallel, Length, RayEntryTime, RayExitTime))
 			{
 				OutTime = RayEntryTime;
 				OutPosition = StartPoint + RayEntryTime * Dir;
 				return true;
 			}
 			return false;
+		}
+
+		FORCEINLINE bool RaycastFast(const TVector<FReal, d>& StartPoint, const TVector<FReal, d>& Dir, const TVector<FReal, d>& InvDir, const bool* bParallel, const FReal Length, const FReal InvLength, FReal& OutTime, TVector<FReal, d>& OutPosition) const
+		{
+			return RaycastFast(StartPoint, Dir, InvDir, bParallel, Length, OutTime, OutPosition);
 		}
 
 		CHAOSCORE_API TVector<T, d> FindClosestPoint(const TVector<T, d>& StartPoint, const T Thickness = (T)0) const;

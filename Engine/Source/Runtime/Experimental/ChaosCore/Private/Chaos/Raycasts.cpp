@@ -182,7 +182,7 @@ namespace Chaos::Raycasts
 	{
 		ensure(FMath::IsNearlyEqual(CapsuleAxis.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
 		ensure(FMath::IsNearlyEqual(RayDir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
-		ensure(RayLength > 0);
+		ensure(RayLength >= 0);
 
 		const FReal R = CapsuleRadius + RayThickness;
 		const FReal R2 = R * R;
@@ -207,7 +207,6 @@ namespace Chaos::Raycasts
 			CapsuleBounds.Thicken(R);
 		}
 
-		FReal InvLength = 1.0f / RayLength;
 		FVec3 InvRayDir;
 		bool bParallel[3];
 		for (int32 Axis = 0; Axis < 3; ++Axis)
@@ -221,7 +220,7 @@ namespace Chaos::Raycasts
 		FReal RemovedLength = 0;
 		{
 			FReal OutBoundsTime;
-			bool bStartHit = CapsuleBounds.RaycastFast(RayStart, RayDir, InvRayDir, bParallel, RayLength, InvLength, OutBoundsTime, OutPosition);
+			bool bStartHit = CapsuleBounds.RaycastFast(RayStart, RayDir, InvRayDir, bParallel, RayLength, OutBoundsTime, OutPosition);
 			if (bStartHit == false)
 			{
 				return false;
