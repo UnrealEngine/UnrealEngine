@@ -77,7 +77,5 @@ private:
 	};
 	TArray<FPendingConnection> UncommittedConnections;
 
-	float TotalMouseDelta;
-
 	bool bIsActivelyDragging;
 };
