@@ -68,6 +68,9 @@ private:
 	/** Whether we are currently in a manipulation  */
 	bool bManipulating;	
 
+	/** Whether the preview animation should resume after the manipulating has ended */
+	bool bResumeAfterManipulating;
+
 	/** Whether we are currently in a transaction  */
 	bool bInTransaction;
 };

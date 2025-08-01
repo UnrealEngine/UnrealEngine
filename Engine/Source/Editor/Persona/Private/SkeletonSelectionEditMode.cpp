@@ -28,6 +28,7 @@ namespace SkeletonSelectionModeConstants
 
 FSkeletonSelectionEditMode::FSkeletonSelectionEditMode()
 	: bManipulating(false)
+	, bResumeAfterManipulating(false)
 	, bInTransaction(false)
 {
 	// Disable grid drawing for this mode as the viewport handles this
@@ -231,6 +232,14 @@ bool FSkeletonSelectionEditMode::StartTracking(FEditorViewportClient* InViewport
 			}
 
 			bManipulating = true;
+
+			UAnimPreviewInstance* PreviewInstance = PreviewMeshComponent && PreviewMeshComponent->IsPreviewOn() ? PreviewMeshComponent->PreviewInstance : nullptr;
+			if (PreviewInstance)
+			{
+				bResumeAfterManipulating = PreviewInstance->IsPlaying();
+				PreviewInstance->SetPlaying(false);
+			}
+
 			return true;
 		}
 	}
@@ -250,6 +259,22 @@ bool FSkeletonSelectionEditMode::EndTracking(FEditorViewportClient* InViewportCl
 		}
 
 		bManipulating = false;
+
+		if (bResumeAfterManipulating)
+		{
+			bResumeAfterManipulating = false;
+
+			const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
+			if (PreviewMeshComponent)
+			{
+				UAnimPreviewInstance* PreviewInstance = PreviewMeshComponent && PreviewMeshComponent->IsPreviewOn() ? PreviewMeshComponent->PreviewInstance : nullptr;
+				if (PreviewInstance)
+				{
+					PreviewInstance->SetPlaying(true);
+				}
+			}
+		}
+
 		return true;
 	}
 
