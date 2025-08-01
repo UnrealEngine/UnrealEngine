@@ -227,6 +227,9 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
+private:
+	void ResetDebugInfo();
+
 	// Collection of all debug structures
 	FDebugRelativeIKDrawInfo DebugDrawInfo;
 	

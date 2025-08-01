@@ -87,7 +87,10 @@ void FIKRetargetRelativeIKOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	// TODO: Reset/clear debug info structs here to
+#if WITH_EDITOR
+	ResetDebugInfo();
+#endif //WITH_EDITOR
+	
 	if (InProcessor.IsIKForcedOff())
 	{
 		return;
@@ -1078,6 +1081,21 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	// 			25, SDPG_Foreground, 0, 1.0);
 	// 	}
 	// }
+}
+
+void FIKRetargetRelativeIKOp::ResetDebugInfo()
+{
+	DebugDrawInfo.SourcePairVerts.Reset();
+	DebugDrawInfo.TargetPairVerts.Reset();
+	
+	DebugDrawInfo.SourceBodyTfms.Reset();
+	DebugDrawInfo.TargetBodyTfms.Reset();
+	
+	DebugDrawInfo.TargetIntersectTfms.Reset();
+	DebugDrawInfo.TestSpheres.Reset();
+	
+	DebugDrawInfo.PairContrib.Reset();
+	DebugDrawInfo.TargetGoals.Reset();
 }
 
 #endif //WITH_EDITOR
