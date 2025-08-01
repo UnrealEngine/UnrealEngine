@@ -354,6 +354,7 @@ namespace Chaos
 			, Mass((FReal)0.0)
 			, Proxy(nullptr)
 			, BoundingBox(FAABB3(FVec3((FReal)0.0), FVec3((FReal)0.0)))
+			, TransformGroupIndex(INDEX_NONE)
 		{}
 
 		UE_DEPRECATED(5.6, "Deprecated constructor")
