@@ -251,7 +251,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		return false; // override in child classes if supported
 	};
-PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
 
