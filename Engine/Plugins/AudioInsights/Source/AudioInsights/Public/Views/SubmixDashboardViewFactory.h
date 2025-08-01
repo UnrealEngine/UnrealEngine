@@ -32,6 +32,8 @@ namespace UE::Audio::Insights
 		UE_API void RequestListRefresh();
 
 		TSharedPtr<FSubmixTraceProvider> SubmixProvider;
+
+		TMap<uint32, bool> SubmixCheckboxCheckedStates;
 	};
 } // namespace UE::Audio::Insights
 
