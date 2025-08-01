@@ -367,11 +367,17 @@ void DenoiserTemporalCS(
 						FNeighborhood SpecularNeighborhood;
 						GetNeighborhood(GroupThreadId.xy, DiffuseLighting, SpecularLighting, DiffuseNeighborhood, SpecularNeighborhood, DebugContext);
 
+						// Disable neighborhood clamp
+						// Setting bounds to FLOAT_MAX instead of a branch generates code with much higher occupancy on console
+						if (!bLightingValid)
+						{
+							DiffuseNeighborhood.Extent = FLOAT_MAX;
+							SpecularNeighborhood.Extent = FLOAT_MAX;
+						}
+
 						// Clamp diffuse history
 						float DiffuseConfidence = 1.0f;
 						float3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
-
-						if (bLightingValid)
 						{
 							HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting);
 							ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, DiffuseNeighborhood.Center - DiffuseNeighborhood.Extent, DiffuseNeighborhood.Center + DiffuseNeighborhood.Extent);
@@ -383,11 +389,8 @@ void DenoiserTemporalCS(
 							ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting);
 						}
 
-						// Clamp specular history
 						float SpecularConfidence = 1.0f;
 						float3 ClampedHistorySpecularLighting = HistorySpecularLighting;
-
-						if (bLightingValid)
 						{
 							HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting);						
 							ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, SpecularNeighborhood.Center - SpecularNeighborhood.Extent, SpecularNeighborhood.Center + SpecularNeighborhood.Extent);
