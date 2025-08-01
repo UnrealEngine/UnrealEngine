@@ -429,7 +429,9 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 	}
 
 	FName Name(*NewString);
-	if(UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name))
+	// Cannot have two entries with matching names
+	UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name);
+	if(ExistingEntry && ExistingEntry != Entry)
 	{
 		OutErrorMessage = LOCTEXT("NameExistsError", "Variable name already exists in this asset");
 		return false;
