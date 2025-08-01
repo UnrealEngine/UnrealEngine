@@ -122,7 +122,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             }
         }
         else {
-            desc = await p4.describe(clToConsider.cl, 100)
+            desc.entries = (await p4.describe(clToConsider.cl, 100)).entries
         }
     }
 
