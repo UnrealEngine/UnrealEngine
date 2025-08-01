@@ -506,6 +506,7 @@ void SAnimSegmentsPanel::OnTrackDragDrop( TSharedPtr<FDragDropOperation> DragDro
 					if (IsValidToAdd(DroppedSequence))
 					{
 						AddAnimSegment(DroppedSequence, DataPos);
+						DataPos += DroppedSequence->GetPlayLength();
 					}
 					else
 					{
