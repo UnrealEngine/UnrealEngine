@@ -15,7 +15,7 @@ namespace UE::Core::Private
 
 struct FSharedRecursiveMutexLink
 {
-	static bool Owns(const FSharedRecursiveMutex* Mutex);
+	[[nodiscard]] static bool Owns(const FSharedRecursiveMutex* Mutex);
 	void Push(const FSharedRecursiveMutex* Mutex);
 	void Pop();
 
@@ -44,22 +44,22 @@ public:
 	FSharedRecursiveMutex(const FSharedRecursiveMutex&) = delete;
 	FSharedRecursiveMutex& operator=(const FSharedRecursiveMutex&) = delete;
 
-	inline bool IsLocked() const
+	[[nodiscard]] inline bool IsLocked() const
 	{
 		return !!(State.load(std::memory_order_relaxed) & LockCountMask);
 	}
 
-	UE_API bool TryLock();
+	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();
 
-	inline bool IsLockShared() const
+	[[nodiscard]] inline bool IsLockShared() const
 	{
 		return !!(State.load(std::memory_order_relaxed) & SharedLockCountMask);
 	}
 
 	// Use TSharedLock or TDynamicSharedLock to acquire a shared lock.
-	UE_API bool TryLockShared(Core::Private::FSharedRecursiveMutexLink& Link);
+	[[nodiscard]] UE_API bool TryLockShared(Core::Private::FSharedRecursiveMutexLink& Link);
 	UE_API void LockShared(Core::Private::FSharedRecursiveMutexLink& Link);
 	UE_API void UnlockShared(Core::Private::FSharedRecursiveMutexLink& Link);
 
@@ -165,7 +165,7 @@ public:
 		}
 	}
 
-	bool TryLock()
+	[[nodiscard]] bool TryLock()
 	{
 		check(!bLocked);
 		check(Mutex);
@@ -188,7 +188,7 @@ public:
 		Mutex->UnlockShared(Link);
 	}
 
-	inline bool OwnsLock() const
+	[[nodiscard]] inline bool OwnsLock() const
 	{
 		return bLocked;
 	}

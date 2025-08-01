@@ -28,12 +28,12 @@ public:
 	FMutex(const FMutex&) = delete;
 	FMutex& operator=(const FMutex&) = delete;
 
-	inline bool IsLocked() const
+	[[nodiscard]] inline bool IsLocked() const
 	{
 		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
 	}
 
-	inline bool TryLock()
+	[[nodiscard]] inline bool TryLock()
 	{
 		uint8 Expected = State.load(std::memory_order_relaxed);
 		return !(Expected & IsLockedFlag) &&

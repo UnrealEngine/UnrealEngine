@@ -25,7 +25,7 @@ public:
 	FWordMutex(const FWordMutex&) = delete;
 	FWordMutex& operator=(const FWordMutex&) = delete;
 
-	inline bool TryLock()
+	[[nodiscard]] inline bool TryLock()
 	{
 		UPTRINT Expected = 0;
 		return State.compare_exchange_strong(Expected, IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed);

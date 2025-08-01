@@ -124,7 +124,7 @@ struct FTransactionallySafeSharedMutexDefinition
 		}
 	}
 
-	bool TryLock()
+	[[nodiscard]] bool TryLock()
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{

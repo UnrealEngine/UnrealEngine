@@ -81,7 +81,7 @@ struct FTransactionallySafeMutex final
 		}
 	}
 
-	inline bool TryLock()
+	[[nodiscard]] inline bool TryLock()
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
@@ -154,7 +154,7 @@ struct FTransactionallySafeMutex final
 	 *   until the transaction fully succeeds or rolls back. Because of this, IsLocked may
 	 *   return true even after the mutex has been fully unlocked.
 	 */
-	bool IsLocked() const
+	[[nodiscard]] bool IsLocked() const
 	{
 		return State->MutexIsLocked();
 	}

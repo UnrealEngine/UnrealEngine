@@ -110,12 +110,12 @@ class TIntrusiveMutex
 	}
 
 public:
-	FORCEINLINE static bool IsLocked(const std::atomic<StateType>& State)
+	[[nodiscard]] FORCEINLINE static bool IsLocked(const std::atomic<StateType>& State)
 	{
 		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
 	}
 
-	FORCEINLINE static bool TryLock(std::atomic<StateType>& State)
+	[[nodiscard]] FORCEINLINE static bool TryLock(std::atomic<StateType>& State)
 	{
 		StateType Expected = State.load(std::memory_order_relaxed);
 		return !(Expected & IsLockedMask) &&

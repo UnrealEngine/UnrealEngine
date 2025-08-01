@@ -33,12 +33,12 @@ public:
 	{
 	}
 
-	inline bool IsLocked() const
+	[[nodiscard]] inline bool IsLocked() const
 	{
 		return TIntrusiveMutex<ParamsType>::IsLocked(State);
 	}
 
-	inline bool TryLock()
+	[[nodiscard]] inline bool TryLock()
 	{
 		return TIntrusiveMutex<ParamsType>::TryLock(State);
 	}

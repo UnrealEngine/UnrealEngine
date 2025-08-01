@@ -22,7 +22,7 @@ namespace UE
 class FRecursiveWordMutex final
 {
 public:
-	UE_API bool TryLock();
+	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();
 
