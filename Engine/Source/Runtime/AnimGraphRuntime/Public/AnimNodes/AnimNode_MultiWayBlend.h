@@ -86,5 +86,7 @@ public:
 private:
 	// process new weights and then return out
 	ANIMGRAPHRUNTIME_API void UpdateCachedAlphas();
+
+	friend class UAnimGraphNode_MultiWayBlend;
 };
 

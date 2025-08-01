@@ -34,6 +34,10 @@ class UAnimGraphNode_MultiWayBlend : public UAnimGraphNode_Base
 	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	// End of UK2Node interface
 
+	// Begin UObject interface
+	virtual void PostEditUndo() override;
+	// End of UObject interface
+
 private:
 	int32 RemovedPinArrayIndex;
 

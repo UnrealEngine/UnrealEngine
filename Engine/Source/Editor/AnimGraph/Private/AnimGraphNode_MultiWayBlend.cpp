@@ -61,6 +61,13 @@ void UAnimGraphNode_MultiWayBlend::GetNodeContextMenuActions(UToolMenu* Menu, UG
 	}
 }
 
+void UAnimGraphNode_MultiWayBlend::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	Node.UpdateCachedAlphas();
+}
+
 void UAnimGraphNode_MultiWayBlend::AddPinToBlendNode()
 {
 	FScopedTransaction Transaction(LOCTEXT("AddBlendMultiPin", "AddBlendMultiPin"));
