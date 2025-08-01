@@ -386,9 +386,6 @@ void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 			Solver->Solve(Skeleton, GoalContainer);
 		}
 	}
-
-	// make sure rotations are normalized coming out
-	Skeleton.NormalizeRotations(Skeleton.CurrentPoseGlobal);
 }
 
 void FIKRigProcessor::GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const
