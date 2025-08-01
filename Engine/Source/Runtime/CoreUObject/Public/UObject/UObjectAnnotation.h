@@ -1216,7 +1216,7 @@ public:
 	{
 		bool bProcessRegistration = false;
 		{
-			FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
+			UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 			bProcessRegistration = AddAnnotationInternal(Index, Annotation);
 		}
 
@@ -1230,7 +1230,7 @@ public:
 	{	
 		bool bProcessRegistration = false;
 		{
-			FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
+			UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 			bProcessRegistration = AddAnnotationInternal(Index, MoveTemp(Annotation));
 		}
 
@@ -1327,7 +1327,7 @@ public:
 	 */
 	void RemoveAnnotation(int32 Index)
 	{
-		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
+		UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		RemoveAnnotationInternal(Index);
 	}
 
@@ -1350,7 +1350,7 @@ public:
 	{
 		bool bProcessRegistration = false;
 		{
-			FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
+			UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 			bool bHadElements = (AnnotationArray.Num() > 0);
 			AnnotationArray.Empty();
 			if (bHadElements)
@@ -1393,7 +1393,7 @@ public:
 	inline TAnnotation GetAnnotation(int32 Index)
 	{
 		check(Index >= 0);
-		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_ReadOnly);
+		UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_ReadOnly);
 		if (Index < AnnotationArray.Num())
 		{
 			return AnnotationArray[Index];
@@ -1424,7 +1424,7 @@ public:
 	{
 		bool bProcessRegistration = false;
 		{
-			FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
+			UE::TRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 			if (Index >= AnnotationArray.Num())
 			{
 				bProcessRegistration = AddAnnotationInternal(Index, TAnnotation());
@@ -1450,7 +1450,7 @@ private:
 	 * Map from live objects to an annotation
 	 */
 	TArray<TAnnotation> AnnotationArray;
-	FRWLock AnnotationArrayCritical;
+	FTransactionallySafeRWLock AnnotationArrayCritical;
 
 	/**
 	 * Monitor registration to GUObjectArray/UObjectDeleteListener.

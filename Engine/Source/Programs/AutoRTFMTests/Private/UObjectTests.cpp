@@ -6,6 +6,7 @@
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
 #include "MyAutoRTFMTestObject.h"
+#include "MyAutoRTFMTestObjectWithSubObjects.h"
 #include "UObject/GCObject.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
@@ -1281,3 +1282,16 @@ TEST_CASE("FGCObject")
 	}
 }
 
+TEST_CASE("UObject.ObjectWithSubObject")
+{
+	UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObjectWithSubObjects* Object = nullptr;
+
+	bool bRetry = true;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		Object = NewObject<UMyAutoRTFMTestObjectWithSubObjects>(Outer, TEXT("WOWWEE"));
+		REQUIRE(Object);
+	});
+}
