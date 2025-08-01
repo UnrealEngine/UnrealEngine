@@ -189,6 +189,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 	UpdateTexturesTask.MakeDialog();
 
 	bool bNeedToUpdateFaceMaterial = false;
+	bool bHadAnyTextureData = false;
 
 	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
@@ -199,6 +200,8 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 		// We might have unused slots in the image array so we can skip them here
 		if (!PngData.IsEmpty())
 		{
+			bHadAnyTextureData = true;
+
 			// Returned image is expected to be a compressed png
 			FImage TextureImage;
 			if (FImageUtils::DecompressImage(PngData.GetData(), PngData.Num(), TextureImage))
@@ -261,6 +264,11 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 	for (TArray<uint8>& CachedHFAlbedoMap : InCharacterData->CachedHFAlbedoMaps)
 	{
 		CachedHFAlbedoMap.Empty();
+	}
+
+	if (!bHadAnyTextureData)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "No HF texture data was available, this is suspicious and might very well be a bug");
 	}
 
 	return bNeedToUpdateFaceMaterial;
