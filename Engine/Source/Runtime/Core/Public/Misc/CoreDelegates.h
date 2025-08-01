@@ -142,6 +142,12 @@ public:
 	// After a pakfile is mounted this is called
 	static CORE_API TTSMulticastDelegate<void(const IPakFile&)>& GetOnPakFileMounted2();
 
+	// Before a pakfile is unmounted this is called
+	static CORE_API TTSMulticastDelegate<void(const IPakFile&)>& GetOnPakFileUnmounting();
+
+	// After a pakfile is unmounted this is called
+	static CORE_API TTSMulticastDelegate<void(const IPakFile&)>& GetOnPakFileUnmounted();
+
 	// After a file is added this is called
 	static CORE_API TMulticastDelegate<void(const FString&)> NewFileAddedDelegate;
 

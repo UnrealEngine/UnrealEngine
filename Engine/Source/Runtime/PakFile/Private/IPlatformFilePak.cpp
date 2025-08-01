@@ -6199,6 +6199,7 @@ bool FPakPlatformFile::Unmount(const TCHAR* InPakFilename)
 
 	if (UnmountedPak)
 	{
+		FCoreDelegates::GetOnPakFileUnmounting().Broadcast(*UnmountedPak);
 		RemoveCachedPakSignaturesFile(*UnmountedPak->GetFilename());
 	}
 
@@ -6239,6 +6240,11 @@ bool FPakPlatformFile::Unmount(const TCHAR* InPakFilename)
 		{
 			UnmountedPak->SetIsMounted(false);
 		}
+	}
+
+	if (UnmountedPak)
+	{
+		FCoreDelegates::GetOnPakFileUnmounted().Broadcast(*UnmountedPak);
 	}
 	return UnmountedPak.IsValid() || bRemovedContainerFile;
 }

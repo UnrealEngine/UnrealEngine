@@ -42,6 +42,18 @@ TTSMulticastDelegate<void(const IPakFile&)>& FCoreDelegates::GetOnPakFileMounted
 	return Singleton;
 }
 
+TTSMulticastDelegate<void(const IPakFile&)>& FCoreDelegates::GetOnPakFileUnmounting()
+{
+	static TTSMulticastDelegate<void(const IPakFile&)> Singleton;
+	return Singleton;
+}
+
+TTSMulticastDelegate<void(const IPakFile&)>& FCoreDelegates::GetOnPakFileUnmounted()
+{
+	static TTSMulticastDelegate<void(const IPakFile&)> Singleton;
+	return Singleton;
+}
+
 TMulticastDelegate<void(const FString&)> FCoreDelegates::NewFileAddedDelegate;
 TMulticastDelegate<void()> FCoreDelegates::NoPakFilesMountedDelegate;
 
