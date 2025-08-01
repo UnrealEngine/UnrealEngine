@@ -4,7 +4,7 @@
 
 #include "CADKernelEngine.h"
 #if PLATFORM_DESKTOP
-#include "ParametricSurfaceData.h"
+#include "CADKernelEngineDefinitions.h"
 
 #include "IntVectorTypes.h"
 #include "StaticMeshAttributes.h"
