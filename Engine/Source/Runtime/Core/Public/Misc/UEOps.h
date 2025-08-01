@@ -70,6 +70,48 @@ template <typename LhsType>
 	return Lhs.UEOpEquals(nullptr);
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+	// On MSVC, operator!= isn't synthesized from operator== in some contexts.  This was found in a case of FObjectHandle:
+	//
+	// FObjectHandle NullObjectHandle = ...;
+	// FObjectHandle TestLateResolveUnsafeObjectHandle = ...;
+	// ...
+	// CHECK(NullObjectHandle != TestLateResolveUnsafeObjectHandle); // catch2\internal\catch_decomposer.hpp(219,9): error C2678: binary '!=': no operator found which takes a left-hand operand of type 'FObjectHandle' (or there is no acceptable conversion)
+	//
+	// These overloads exist to work around this issue - they'll just make overload resolution errors slightly worse.  When the following ticket is fixed, these overloads can be removed.
+	//
+	// https://developercommunity.visualstudio.com/t/Synthesised-operator-not-considered-in/10945932
+
+	template <typename LhsType, typename RhsType>
+		requires UE::Core::Private::CWithUEOpEquals<LhsType, RhsType> || UE::Core::Private::CWithUEOpEquals<RhsType, LhsType>
+	[[nodiscard]] UE_REWRITE constexpr bool operator!=(const LhsType& Lhs, const RhsType& Rhs)
+	{
+		if constexpr (UE::Core::Private::CWithUEOpEquals<LhsType, RhsType>)
+		{
+			return !Lhs.UEOpEquals(Rhs);
+		}
+		else
+		{
+			return !Rhs.UEOpEquals(Lhs);
+		}
+	}
+
+	template <typename LhsType>
+		requires UE::Core::Private::CWithUEOpEquals<LhsType, decltype(nullptr)>
+	[[nodiscard]] UE_REWRITE constexpr bool operator!=(const LhsType& Lhs, UE::Core::Private::FIncomplete* Rhs)
+	{
+		return !Lhs.UEOpEquals(nullptr);
+	}
+
+	template <typename RhsType>
+		requires UE::Core::Private::CWithUEOpEquals<RhsType, decltype(nullptr)>
+	[[nodiscard]] UE_REWRITE constexpr bool operator!=(UE::Core::Private::FIncomplete* Lhs, const RhsType& Rhs)
+	{
+		return !Rhs.UEOpEquals(nullptr);
+	}
+
+#endif
+
 template <typename LhsType, typename RhsType>
 	requires UE::Core::Private::CWithUEOpLessThan<LhsType, RhsType> || UE::Core::Private::CWithUEOpGreaterThan<RhsType, LhsType>
 [[nodiscard]] UE_REWRITE constexpr bool operator<(const LhsType& Lhs, const RhsType& Rhs)
