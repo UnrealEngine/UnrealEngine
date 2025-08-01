@@ -25,6 +25,7 @@
 
 DEFINE_LOG_CATEGORY(LogCook);
 DEFINE_LOG_CATEGORY(LogCookStats);
+DEFINE_LOG_CATEGORY(LogCookStatus);
 DEFINE_LOG_CATEGORY(LogCookList);
 
 FName LogCookName(TEXT("LogCook"));

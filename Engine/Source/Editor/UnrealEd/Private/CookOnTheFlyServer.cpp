@@ -9762,6 +9762,8 @@ void UCookOnTheFlyServer::CookByTheBookFinished()
 
 void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 {
+	UE_LOG(LogCookStatus, Display, TEXT("FinishedInternal: Start"));
+
 	using namespace UE::Cook;
 
 	check(IsInGameThread());
@@ -9804,8 +9806,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	};
 
-	UE_LOG(LogCook, Display, TEXT("Finishing up..."));
-
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
 		const double CurrentTime = FPlatformTime::Seconds();
@@ -9813,9 +9813,13 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		LastCookableObjectTickTime = CurrentTime;
 	}
 
+	UE_LOG(LogCookStatus, Display, TEXT("Waiting for AsyncFileWrites"));
 	UPackage::WaitForAsyncFileWrites();
+
+	UE_LOG(LogCookStatus, Display, TEXT("Waiting for BuildDefinitions"));
 	BuildDefinitions->Wait();
 	
+	UE_LOG(LogCookStatus, Display, TEXT("Waiting for DDC"));
 	GetDerivedDataCacheRef().WaitForQuiescence(true);
 	
 	bool bSaveAssetRegistry = !FParse::Param(FCommandLine::Get(), TEXT("SkipSaveAssetRegistry"));
@@ -9878,6 +9882,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			}
 		}
 	}
+
+	UE_LOG(LogCookStatus, Display, TEXT("Collecting cook information for all platforms"));
 
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
@@ -10089,6 +10095,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
+	UE_LOG(LogCookStatus, Display, TEXT("Shutting down shader library cooker & shader compilers"));
+
 	FString ActualLibraryName = GenerateShaderCodeLibraryName(LibraryName, IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
 	FShaderLibraryCooker::EndCookingLibrary(ActualLibraryName);
 	FShaderLibraryCooker::Shutdown();
@@ -10096,6 +10104,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 	if (CookByTheBookOptions->bGenerateDependenciesForMaps)
 	{
+		UE_LOG(LogCookStatus, Display, TEXT("Generating dependencies for maps"));
+
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(GenerateMapDependencies);
 		for (const ITargetPlatform* Platform : PlatformManager->GetSessionPlatforms())
 		{
@@ -10109,9 +10119,16 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
-	GenerateCachedEditorThumbnails();
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("CachedEditorThumbnails")))
+	{
+		UE_LOG(LogCookStatus, Display, TEXT("Generating editor thumbnails"));
+		GenerateCachedEditorThumbnails();
+	}
 
 	FinalizePackageStore();
+
+	UE_LOG(LogCookStatus, Display, TEXT("FinishedInternal: Done"));
 }
 
 void UCookOnTheFlyServer::ShutdownCookSession()
@@ -10283,11 +10300,6 @@ void UCookOnTheFlyServer::WriteMapDependencyGraph(const ITargetPlatform* TargetP
 
 void UCookOnTheFlyServer::GenerateCachedEditorThumbnails()
 {
-	if (!FParse::Param(FCommandLine::Get(), TEXT("CachedEditorThumbnails")))
-	{
-		return;
-	}
-
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(GenerateCachedEditorThumbnails);
 	for (const ITargetPlatform* Platform : PlatformManager->GetSessionPlatforms())
 	{
