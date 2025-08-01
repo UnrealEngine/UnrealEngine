@@ -3089,7 +3089,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("INDIRECT_ARGS_NUM_WORDS"), FInstanceCullingContext::IndirectArgsNumWords);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 
-		DynamicMeshBoundsModifyCompilationEnvironment(OutEnvironment);
+		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHZBShaderParameters, )

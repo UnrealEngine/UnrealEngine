@@ -208,11 +208,14 @@ FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
 	ECVF_RenderThreadSafe
 );
 
-bool GSkinCacheDynamicMeshBounds = false;
-FAutoConsoleVariableRef CVarSkinCacheDynamicMeshBounds(
+static int32 GSkinCacheDynamicMeshBounds = 2;
+static FAutoConsoleVariable CVarSkinCacheDynamicMeshBounds(
 	TEXT("r.SkinCache.DynamicMeshBounds"),
 	GSkinCacheDynamicMeshBounds,
-	TEXT("If enabled (default: off) skin cache will generate tight mesh bounds."),
+	TEXT("If enabled, skin cache will generate tight mesh bounds that are used during instance culling.\n")
+	TEXT(" 0 - disabled support compiled out of all shaders.\n")
+	TEXT(" 1 - enabled for all platforms that support atomic operations.\n")
+	TEXT(" 2 - auto (default), enabled for higher end platforms (currently those supporting Nanite).\n"),
 	ECVF_ReadOnly
 );
 
@@ -1092,7 +1095,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_INDEX_UINT16"), bBoneIndex16);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_WEIGHTS_UINT16"), bBoneWeights16);
 
-		DynamicMeshBoundsModifyCompilationEnvironment(OutEnvironment);
+		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Parameters.Platform) == ERHIFeatureSupport::RuntimeGuaranteed)
 		{
@@ -1264,11 +1267,16 @@ FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuil
 	return ShaderParameters;
 }
 
-void DynamicMeshBoundsModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
+static bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform)
 {
-	OutEnvironment.SetDefine(TEXT("ENABLE_DYNAMIC_MESH_BOUNDS"), GSkinCacheDynamicMeshBounds ? 1 : 0);
+	return GSkinCacheDynamicMeshBounds == 1 
+		|| (GSkinCacheDynamicMeshBounds == 2 && DoesPlatformSupportNanite(ShaderPlatform));
 }
 
+void DynamicMeshBoundsModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.SetDefine(TEXT("ENABLE_DYNAMIC_MESH_BOUNDS"), DoesPlatformSupportDynamicMeshBounds(Parameters.Platform) ? 1 : 0);
+}
 
 int32 FGPUSkinCache::AllocateDynamicMeshBoundsSlot(int32 NumSlots)
 {
@@ -1292,7 +1300,7 @@ FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequ
 	, ExtraRequiredMemory(0)
 	, FlushCounter(0)
 	, bRequiresMemoryLimit(bInRequiresMemoryLimit)
-	, DynamicMeshBoundsBuffer(GSkinCacheDynamicMeshBounds ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
+	, DynamicMeshBoundsBuffer(DoesPlatformSupportDynamicMeshBounds(GetFeatureLevelShaderPlatform(InFeatureLevel)) ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
 	, CurrentStagingBufferIndex(0)
 	, FeatureLevel(InFeatureLevel)
 	, World(InWorld)
@@ -1767,11 +1775,11 @@ ERHIPipeline FGPUSkinCache::GetDispatchPipeline(FRDGBuilder& GraphBuilder)
 
 struct FGPUSkinCache::FTaskData
 {
-	FTaskData(FRDGBuilder& GraphBuilder, ERHIPipeline InPipeline)
+	FTaskData(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, ERHIPipeline InPipeline)
 		: Pipeline(InPipeline)
 		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled() && !GNumDispatchesToCapture)
 	{
-		if (GSkinCacheDynamicMeshBounds && FSkeletalMeshUpdater::IsEnabled())
+		if (DoesPlatformSupportDynamicMeshBounds(ShaderPlatform) && FSkeletalMeshUpdater::IsEnabled())
 		{
 			DynamicMeshBoundsBlackboardStruct = &GraphBuilder.Blackboard.Create<FDynamicMeshBoundsBlackboardStruct>();
 		}
@@ -1847,7 +1855,7 @@ struct FGPUSkinCache::FTaskData
 
 UE::Tasks::FTask FGPUSkinCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline InPipeline)
 {
-	FTaskData* TaskData = &GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder, InPipeline);
+	FTaskData* TaskData = &GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), InPipeline);
 
 	TaskData->SetupTask = GraphBuilder.AddSetupTask([this, TaskData]
 	{
