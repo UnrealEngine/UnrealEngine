@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Views/AudioMetersPanelDashboardViewFactory.h"
+
+#include "AudioInsightsStyle.h"
+#include "Providers/AudioMeterProvider.h"
+#include "Views/SAudioMeterView.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+#define LOCTEXT_NAMESPACE "AudioInsights"
+
+namespace UE::Audio::Insights
+{
+	FAudioMetersPanelDashboardViewFactory::FAudioMetersPanelDashboardViewFactory()
+	{
+		FAudioMeterProvider::OnAddAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter);
+		FAudioMeterProvider::OnRemoveAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnRemoveAudioMeter);
+		FAudioMeterProvider::OnUpdateAudioMeterInfo.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnUpdateAudioMeterInfo);
+	}
+
+	FAudioMetersPanelDashboardViewFactory::~FAudioMetersPanelDashboardViewFactory()
+	{
+		FAudioMeterProvider::OnAddAudioMeter.Unbind();
+		FAudioMeterProvider::OnRemoveAudioMeter.Unbind();
+		FAudioMeterProvider::OnUpdateAudioMeterInfo.Unbind();
+	}
+
+	FName FAudioMetersPanelDashboardViewFactory::GetName() const
+	{
+		return "AudioMetersPanel";
+	}
+
+	FText FAudioMetersPanelDashboardViewFactory::GetDisplayName() const
+	{
+		return LOCTEXT("AudioDashboard_AudioMetersPanelTab_DisplayName", "Audio Meters");
+	}
+
+	EDefaultDashboardTabStack FAudioMetersPanelDashboardViewFactory::GetDefaultTabStack() const
+	{
+		return EDefaultDashboardTabStack::AudioMeters;
+	}
+
+	FSlateIcon FAudioMetersPanelDashboardViewFactory::GetIcon() const
+	{
+		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon.Submix");
+	}
+
+	TSharedRef<SWidget> FAudioMetersPanelDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
+	{
+		if (!AudioMeterWidgetsScrollBox.IsValid())
+		{
+			SAssignNew(AudioMeterWidgetsScrollBox, SScrollBox)
+			.Orientation(Orient_Horizontal)
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(AudioMeterWidgetsContainer, SHorizontalBox)
+			];
+		}
+
+		return AudioMeterWidgetsScrollBox.ToSharedRef();
+	}
+
+	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor)
+	{
+		const TSharedRef<SAudioMeterView>& AudioMeterView = AudioMeterViews.Emplace(InEntryId, SNew(SAudioMeterView, InAudioMeterInfo)
+			.NameText(InName)
+			.NameTextColor(InNameColor));
+
+		AudioMeterWidgetsContainer->AddSlot()
+		.AutoWidth()
+		.Padding(10.0f, 0.0f, 10.0f, 0.0f)
+		[
+			AudioMeterView
+		];
+
+		if (AudioMeterWidgetsScrollBox.IsValid())
+		{
+			AudioMeterWidgetsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
+	}
+
+	void FAudioMetersPanelDashboardViewFactory::HandleOnRemoveAudioMeter(const uint32 InEntryId)
+	{
+		if (TSharedRef<SAudioMeterView>* FoundAudioMeterView = AudioMeterViews.Find(InEntryId))
+		{
+			AudioMeterWidgetsContainer->RemoveSlot(*FoundAudioMeterView);
+			AudioMeterViews.Remove(InEntryId);
+		}
+
+		if (AudioMeterWidgetsScrollBox.IsValid())
+		{
+			AudioMeterWidgetsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
+	}
+
+	void FAudioMetersPanelDashboardViewFactory::HandleOnUpdateAudioMeterInfo(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName)
+	{
+		if (TSharedRef<SAudioMeterView>* FoundAudioMeterView = AudioMeterViews.Find(InEntryId))
+		{
+			(*FoundAudioMeterView)->SetAudioMeterChannelInfo(InAudioMeterInfo);
+			(*FoundAudioMeterView)->SetName(InName);
+
+			if (AudioMeterWidgetsScrollBox.IsValid())
+			{
+				AudioMeterWidgetsScrollBox->Invalidate(EInvalidateWidget::Layout);
+			}
+		}
+	}
+} // namespace UE::Audio::Insights
+
+#undef LOCTEXT_NAMESPACE

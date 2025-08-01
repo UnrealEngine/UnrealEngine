@@ -191,6 +191,7 @@ namespace UE::Audio::Insights
 
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
@@ -208,6 +209,12 @@ namespace UE::Audio::Insights
 				case EDefaultDashboardTabStack::Analysis:
 				{
 					AnalysisTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
+				case EDefaultDashboardTabStack::AudioMeters:
+				{
+					AudioMetersTabStack->AddTab(FactoryName, ETabState::OpenedTab);
 				}
 				break;
 
@@ -257,8 +264,21 @@ namespace UE::Audio::Insights
 						// Bottom
 						->Split
 						(
-							PlotsTabStack
-							->SetSizeCoefficient(0.42f)
+							// Top
+							FTabManager::NewSplitter()
+							->SetOrientation(Orient_Horizontal)
+							->SetSizeCoefficient(0.42f) // Row width
+							->Split
+							(
+								PlotsTabStack
+								->SetSizeCoefficient(0.5f)
+							)
+							// Bottom
+							->Split
+							(
+								AudioMetersTabStack
+								->SetSizeCoefficient(0.5f)
+							)
 						)
 					)
 				)
