@@ -93,6 +93,12 @@
 			]
 		},
 		{
+			"MountName": "XRFramework",
+			"DetailLevels": [
+				"Standard"
+			]
+		},
+		{
 			"MountName": "VRSpectator",
 			"DetailLevels": [
 				"Standard"
