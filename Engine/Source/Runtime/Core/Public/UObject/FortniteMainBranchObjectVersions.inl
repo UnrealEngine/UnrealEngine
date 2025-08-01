@@ -669,5 +669,9 @@ FORTNITE_MAIN_VERSION(CompositeActorSceneCaptureRefactor, 218)
 
 // Moved HLOD Layer properties to an editor only optional object
 FORTNITE_MAIN_VERSION(HLODLayerEditorOnlyObject, 219)
+
+// Deduplicated particle debug names serialization in the Chaos Visual Debugger
+FORTNITE_MAIN_VERSION(DeduplicatedDebugNameSerializationInCVD, 220)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

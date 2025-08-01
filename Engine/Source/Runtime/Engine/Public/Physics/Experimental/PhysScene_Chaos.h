@@ -15,6 +15,7 @@
 #include "Chaos/ContactModification.h"
 #include "Chaos/Real.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "Chaos/ChaosDebugNameDefines.h"
 #include "UObject/ObjectKey.h"
 
 #ifndef CHAOS_WITH_PAUSABLE_SOLVER
@@ -118,7 +119,7 @@ public:
 	using Super = FChaosScene;
 	
 	ENGINE_API FPhysScene_Chaos(AActor* InSolverActor=nullptr
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	, const FName& DebugName=NAME_None
 #endif
 );

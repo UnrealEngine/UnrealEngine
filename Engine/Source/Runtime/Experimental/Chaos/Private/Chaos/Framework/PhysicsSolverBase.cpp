@@ -262,7 +262,7 @@ namespace Chaos
 		}
 	}
 
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	void FPhysicsSolverBase::SetDebugName(const FName& Name)
 	{
 		DebugName = Name;
@@ -272,7 +272,7 @@ namespace Chaos
 
 	FName FPhysicsSolverBase::GetDebugName() const
 	{
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 		return DebugName;
 #else
 		return NAME_None;

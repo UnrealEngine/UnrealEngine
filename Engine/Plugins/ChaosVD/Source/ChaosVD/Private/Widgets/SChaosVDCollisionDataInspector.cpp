@@ -157,7 +157,7 @@ FText SChaosVDCollisionDataInspector::GetParticleName(EChaosVDParticlePairIndex 
 		{
 			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = ParticleActor->GetParticleData())
 			{
-				return FText::AsCultureInvariant(ParticleData->DebugName);
+				return FText::AsCultureInvariant(ParticleData->GetDebugName());
 			}
 		}
 	}

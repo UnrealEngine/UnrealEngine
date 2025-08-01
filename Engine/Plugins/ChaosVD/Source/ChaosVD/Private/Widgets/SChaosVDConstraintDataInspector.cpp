@@ -309,7 +309,7 @@ FText SChaosVDConstraintDataInspector::GetParticleName_Internal(int32 SolverID, 
 		{
 			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = ParticleActor->GetParticleData())
 			{
-				return FText::AsCultureInvariant(ParticleData->DebugName);
+				return FText::AsCultureInvariant(ParticleData->GetDebugName());
 			}
 		}
 	}

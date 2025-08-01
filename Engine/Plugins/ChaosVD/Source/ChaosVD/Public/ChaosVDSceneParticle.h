@@ -93,11 +93,8 @@ public:
 	FBox GetInflatedBoundingBox() const;
 	Chaos::TAABB<double, 3> GetChaosBoundingBox() const;
 
-	// BEGIN IChaosVDCollisionDataProvider Interface
 	TConstArrayView<TSharedPtr<FChaosVDParticlePairMidPhase>> GetCollisionData();
 	bool HasCollisionData();
-	FName GetProviderName();
-	// END IChaosVDCollisionDataProvider Interface
 
 	// BEGIN IChaosVDCharacterGroundConstraintDataProviderInterface
 	void GetCharacterGroundConstraintData(TArray<TSharedPtr<FChaosVDCharacterGroundConstraint>>& OutConstraintsFound);

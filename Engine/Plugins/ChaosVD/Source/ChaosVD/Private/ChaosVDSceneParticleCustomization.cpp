@@ -9,6 +9,7 @@
 #include "ChaosVDObjectDetailsTab.h"
 #include "ChaosVDSceneParticle.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -19,6 +20,7 @@
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -117,6 +119,16 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 			HandleSceneUpdated();
 
+			if (TSharedPtr<const FChaosVDParticleDataWrapper> ParticleData = SelectedParticleInstance->GetParticleData())
+			{
+				// If bHasDebugName it means this is an old CVD recording where we didn't have the metadata system (or that it was a particle without a valid name)
+				// In which case would be ok showing an empty metadata structure, even if it is an old CVD file
+				if (!ParticleData->HasLegacyDebugName())
+				{
+					AddExternalStructure(CachedParticleMetadata, DetailBuilder, FName("Particle Metadata"), LOCTEXT("ParticleMetadataStructName", "Particle Metadata"));
+				}
+			}
+
 			TSharedPtr<IPropertyHandle> InspectedDataPropertyHandlePtr;
 
 			if (TSharedPtr<FChaosVDInstancedMeshData> SelectedGeometryInstance = SelectedParticleInstance->GetSelectedMeshInstance().Pin())
@@ -173,6 +185,24 @@ void FChaosVDSceneParticleCustomization::HandleSceneUpdated()
 	{
 		TSharedPtr<const FChaosVDParticleDataWrapper> ParticleDataPtr = CurrentObservedParticle->GetParticleData();
 		CachedParticleData = ParticleDataPtr ? *ParticleDataPtr : FChaosVDParticleDataWrapper();
+
+		if (ParticleDataPtr)
+		{
+			CachedParticleData = *ParticleDataPtr;
+			if (const TSharedPtr<FChaosVDParticleMetadata>& MetadataInstance = ParticleDataPtr->GetMetadataInstance())
+			{
+				CachedParticleMetadata = *MetadataInstance;
+			}
+			else
+			{
+				CachedParticleMetadata = FChaosVDParticleMetadata();
+			}
+		}
+		else
+		{
+			CachedParticleData = FChaosVDParticleDataWrapper();
+			CachedParticleMetadata = FChaosVDParticleMetadata();
+		}
 	}
 }
 
@@ -249,6 +279,7 @@ void FChaosVDSceneParticleCustomization::ResetCachedView()
 	CurrentObservedParticle = nullptr;
 	CachedParticleData = FChaosVDParticleDataWrapper();
 	CachedGeometryDataInstanceCopy = FChaosVDMeshDataInstanceState();
+	CachedParticleMetadata = FChaosVDParticleMetadata();
 }
 
 void FChaosVDSceneParticleCustomization::RegisterCVDScene(const TSharedPtr<FChaosVDScene>& InScene)

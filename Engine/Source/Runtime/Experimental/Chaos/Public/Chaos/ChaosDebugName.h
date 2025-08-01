@@ -1,14 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ChaosDebugNameDefines.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API CHAOS_API
-
-#ifndef CHAOS_DEBUG_NAME
-#define CHAOS_DEBUG_NAME 0
-#endif
 
 namespace Chaos
 {

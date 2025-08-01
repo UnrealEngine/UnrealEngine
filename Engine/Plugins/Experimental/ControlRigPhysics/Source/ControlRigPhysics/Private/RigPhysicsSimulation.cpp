@@ -35,6 +35,7 @@
 #include "Chaos/PBDJointConstraintUtilities.h"
 #include "Chaos/Evolution/SimulationSpace.h"
 #include "Chaos/PBDCollisionConstraints.h"
+#include "Chaos/ChaosDebugNameDefines.h"
 
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -124,7 +125,7 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 
 	Simulation = MakeShared<ImmediatePhysics::FSimulation>();
 
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	FString SimName = TEXT("ControlRigPhysics-") + OwnerName.ToString();
 	Simulation->SetDebugName(FName(SimName));
 #endif

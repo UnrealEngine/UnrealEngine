@@ -528,6 +528,8 @@ public:
 			GeometryParticles = nullptr;
 			ParticleIdx = INDEX_NONE;
 			Type = EParticleType::Unknown;
+
+			CVD_TRACE_INVALIDATE_CACHED_PARTICLE_METADATA(this);
 		}
 	}
 

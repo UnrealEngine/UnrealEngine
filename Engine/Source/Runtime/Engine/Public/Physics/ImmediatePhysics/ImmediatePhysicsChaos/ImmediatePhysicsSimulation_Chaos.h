@@ -9,6 +9,7 @@
 #include "Chaos/Collision/CollisionVisitor.h"
 #include "Engine/EngineTypes.h"
 #include "Templates/UniquePtr.h"
+#include "Chaos/ChaosDebugNameDefines.h"
 
 namespace Chaos
 {
@@ -210,7 +211,7 @@ namespace ImmediatePhysics_Chaos
 		struct FImplementation;
 		TUniquePtr<FImplementation> Implementation;
 
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	public:
 		void SetDebugName(const FName& Name)
 		{

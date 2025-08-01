@@ -9,9 +9,17 @@
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVisualDebugger/ChaosVDTraceMacros.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
+#include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "Engine/Engine.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/Package.h"
+
 
 void FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage()
 {
@@ -149,6 +157,84 @@ bool FChaosVDEngineEditorBridge::BroadcastSessionStatus(float DeltaTime)
 	return true;
 }
 
+FChaosVDParticleMetadata FChaosVDEngineEditorBridge::GenerateParticleMetadata(const IPhysicsProxyBase* ParticleProxy, const Chaos::FGeometryParticleHandle* ParticleHandle)
+{
+	FChaosVDParticleMetadata Metadata;
+
+	if (!ParticleProxy)
+	{
+		return Metadata;
+	}
+
+	// This method is expected to be called from worker threads as we discover new particles that need to be traced.
+	// As we need to access their uobject owners to generate the name, we need to make sure these are not GC'd or wait until GC is done.
+	FGCScopeGuard GCLock;
+
+	if (UObject* ProxyOwner = ParticleProxy->GetOwner())
+	{
+		if (UPrimitiveComponent* OwnerAsPrimitiveComponent = Cast<UPrimitiveComponent>(ProxyOwner))
+		{
+			Metadata.ComponentName = ProxyOwner->GetFName();
+			Metadata.MapAssetPath = FTopLevelAssetPath(ProxyOwner->GetWorld());
+			Metadata.OwnerName = GetFNameSafe(OwnerAsPrimitiveComponent->GetOwner());
+
+			if (AActor* OwningActor = OwnerAsPrimitiveComponent->GetOwner())
+			{
+				Metadata.OwnerName = OwningActor->GetFName();
+				FSoftObjectPath ObjectPath = FSoftObjectPath(OwningActor->GetClass());
+				Metadata.OwnerAssetPath = ObjectPath.GetAssetPath();
+			}
+		}
+		else
+		{
+			Metadata.OwnerName = ProxyOwner->GetFName();
+		}
+
+		if (!Metadata.OwnerAssetPath.IsValid())
+		{
+			FSoftObjectPath ObjectPath = FSoftObjectPath(ProxyOwner);
+			Metadata.OwnerAssetPath = ObjectPath.GetAssetPath();
+		}
+	}
+
+	switch (ParticleProxy->GetType())
+	{
+	case EPhysicsProxyType::SingleParticleProxy:
+		{
+			const Chaos::FSingleParticlePhysicsProxy* AsSingleParticleProxy = static_cast<const Chaos::FSingleParticlePhysicsProxy*>(ParticleProxy);
+			if (Chaos::FPhysicsObjectHandle PhysicsObjectHandle = AsSingleParticleProxy->GetPhysicsObject())
+			{
+				// Currently only bodies corresponding to the skeletal mesh bones bodies set this value
+				Metadata.BoneName = PhysicsObjectHandle->GetBodyName();
+			}
+
+			break;
+		}
+	case EPhysicsProxyType::GeometryCollectionType:
+		{
+			if (ParticleHandle)
+			{
+				const FGeometryCollectionPhysicsProxy* AsGeometryCollectionProxy = static_cast<const FGeometryCollectionPhysicsProxy*>(ParticleProxy);
+				Metadata.Index = AsGeometryCollectionProxy->GetTransformGroupIndexFromHandle(ParticleHandle->CastToRigidParticle());
+			}
+			break;
+		}
+	case EPhysicsProxyType::ClusterUnionProxy: // These follow the same rules as Single particle proxies
+	case EPhysicsProxyType::NoneType:
+	case EPhysicsProxyType::StaticMeshType:
+	case EPhysicsProxyType::FieldType:
+	case EPhysicsProxyType::JointConstraintType:
+	case EPhysicsProxyType::SuspensionConstraintType:
+	case EPhysicsProxyType::CharacterGroundConstraintType:
+	case EPhysicsProxyType::Count:
+	default:
+		ensureMsgf(false, TEXT("Unsupported Proxy type"));
+		break;
+	}
+
+	return Metadata;
+}
+
 void FChaosVDEngineEditorBridge::Initialize()
 {
 	FChaosVDRuntimeModule& Module = FChaosVDRuntimeModule::Get();
@@ -161,6 +247,8 @@ void FChaosVDEngineEditorBridge::Initialize()
 	PostRecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterPostRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDPostRecordingStarted));
 	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStopped));
 	RecordingStartFailedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartFailedCallback(FChaosVDRecordingStartFailedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStartFailed));
+
+	FChaosVisualDebuggerTrace::RegisterExternalParticleDebugNameGenerator(Chaos::VD::FRecordingSessionState::FParticleMetaDataGeneratorDelegate::CreateStatic(&FChaosVDEngineEditorBridge::GenerateParticleMetadata));
 
 	Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().OnChannelStateChanged().AddRaw(this, &FChaosVDEngineEditorBridge::HandleDataChannelChanged);
 

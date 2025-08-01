@@ -130,6 +130,11 @@
 		FChaosVisualDebuggerTrace::InvalidateGeometryFromCache(ImplicitObjectPtr);
 	#endif
 
+	#ifndef CVD_TRACE_INVALIDATE_CACHED_PARTICLE_METADATA
+		#define CVD_TRACE_INVALIDATE_CACHED_PARTICLE_METADATA(ParticleHandlePtr) \
+		FChaosVisualDebuggerTrace::InvalidateParticleMetadataFromCache(ParticleHandlePtr);
+	#endif
+
 	#ifndef CVD_TRACE_SCOPED_SCENE_QUERY
 		#define CVD_TRACE_SCENE_QUERY_START(InputGeometry, GeometryOrientation, Start, End, TraceChannel, Params, ResponseParams, ObjectParams, QueryType, QueryMode, SolverID, bIsRetry) \
 		FChaosVisualDebuggerTrace::TraceSceneQueryStart(InputGeometry, GeometryOrientation, Start, End, TraceChannel, Params, ResponseParams, ObjectParams, QueryType, QueryMode, SolverID, bIsRetry);
@@ -289,6 +294,10 @@
 
 	#ifndef CVD_TRACE_INVALIDATE_CACHED_GEOMETRY
 		#define CVD_TRACE_INVALIDATE_CACHED_GEOMETRY(ImplicitObjectPtr)
+	#endif
+
+	#ifndef CVD_TRACE_INVALIDATE_CACHED_PARTICLE_METADATA
+		#define CVD_TRACE_INVALIDATE_CACHED_PARTICLE_METADATA(ParticleHandlePtr)
 	#endif
 
 	#ifndef CVD_TRACE_SCOPED_SCENE_QUERY

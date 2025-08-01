@@ -21,8 +21,10 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
+#include "Chaos/ChaosDebugNameDefines.h"
 #include "ChaosVDMemWriterReader.h"
 #include "ChaosVDRuntimeModule.h"
+#include "Containers/StripedMap.h"
 #include "DataWrappers/ChaosVDImplicitObjectDataWrapper.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
@@ -184,6 +186,104 @@ enum class EChaosVDTraceBinaryDataOptions
 };
 ENUM_CLASS_FLAGS(EChaosVDTraceBinaryDataOptions)
 
+struct FChaosVDParticleMetadata;
+
+namespace Chaos::VD
+{
+	template<typename TObjectID>
+	class FCachedObjectTraceIDByPtr
+	{
+	public:
+
+		template<typename ObjectType, typename HashProducer>
+		TObjectID FindOrProduceTraceObjectID(const ObjectType* ObjectPtr, const HashProducer& InHashProducer, bool& OutWasAlreadyCached)
+		{
+			if (ObjectPtr == nullptr)
+			{
+				return 0;
+			}
+
+			bool bHasCachedID = true;
+			TObjectID FoundID = CachedIDsByPtr.FindOrProduce(reinterpret_cast<const void*>(ObjectPtr), [&InHashProducer, &bHasCachedID]()
+			{
+				bHasCachedID = false;
+				return InHashProducer();
+			});
+
+			if (bHasCachedID)
+			{
+				OutWasAlreadyCached = true;
+				return FoundID;
+			}
+
+			return FoundID;
+		}
+
+		template<typename ObjectType>
+		void RemoveCachedTraceObjectID(const ObjectType* Implicit)
+		{
+			if (Implicit == nullptr)
+			{
+				return;
+			}
+
+			CachedIDsByPtr.Remove(reinterpret_cast<const void*>(Implicit));
+		}
+
+		void Reset()
+		{
+			CachedIDsByPtr.Reset();
+		}
+
+	private:
+
+		static constexpr int32 StripCount = 32;
+		TStripedMap<StripCount, const void*, TObjectID> CachedIDsByPtr;
+	};
+
+	struct FRecordingSessionState
+	{
+		FRecordingSessionState();
+
+		DECLARE_DELEGATE_RetVal_TwoParams(FChaosVDParticleMetadata, FParticleMetaDataGeneratorDelegate, const IPhysicsProxyBase*, const Chaos::FGeometryParticleHandle* ParticleHandle)
+		FParticleMetaDataGeneratorDelegate ExternalParticleMetadataGenerator;
+
+		FDelegateHandle RecordingStartedDelegateHandle;
+		FDelegateHandle RecordingStoppedDelegateHandle;
+		FDelegateHandle RecordingFullCaptureRequestedHandle;
+
+		TSet<int32> SolverIDsForDeltaRecording;
+		TSet<int32> RequestedFullCaptureSolverIDs;
+		TSharedRef<FChaosVDSerializableNameTable> CVDNameTable;
+
+		FBox TraceRelevancyVolume;
+
+		std::atomic<bool> bIsTracing;
+
+		FCachedObjectTraceIDByPtr<uint32> TracedGeometryHashCache;
+
+		FCachedObjectTraceIDByPtr<uint64> ParticleMetadataIDsCache;
+
+		FRWLock DeltaRecordingStatesLock;
+
+		uint64 GenerateUniqueID()
+		{
+			uint64 NewID = 0;
+			UE_AUTORTFM_OPEN
+			{
+				NewID = InternalGenericIDCounter++;
+			};
+
+			return NewID;
+		}
+
+		static constexpr uint64 InvalidUniqueID = 0; 
+
+		private:
+		std::atomic<uint64> InternalGenericIDCounter;
+	};
+}
+
 /** Class containing  all the Tracing logic to record data for the Chaos Visual Debugger tool */
 class FChaosVisualDebuggerTrace
 {
@@ -268,13 +368,36 @@ public:
 	 * The trace event is not tied to a particular Solver Frame/Step
 	 *  @param WrappedGeometryData Wrapper containing a ptr to the implicit and its ID
 	 */
+	UE_DEPRECATED(5.7, "Use the TraceImplicitObject version that takes a ptr to the implicit object itself")
 	static CHAOS_API void TraceImplicitObject(FChaosVDImplicitObjectWrapper WrappedGeometryData);
+
+	/**
+	 * Serializes a implicit object
+	 * The trace event is not tied to a particular Solver Frame/Step
+	 * @param GeometryPtr Geometry instance to trace
+	 * @return Hash of the traced geometry that will be used when the recording is loaded to match it to the correct piece of data
+	 */
+	static CHAOS_API uint32 TraceImplicitObject(Chaos::FImplicitObject* GeometryPtr);
+
+	/**
+	 * Gathers and serializes the debug name and other metadata for the provider particle once. Any subsequent calls will only return the existing hash for the debug name
+	 * The trace event is not tied to a particular Solver Frame/Step
+	 * @param InParticleHandle Handle to the particle from which we want to trace its debug name
+	 * @return Id of the traced particle metadata that will be used when the recording is loaded to match it to the correct piece of data
+	 */
+	static CHAOS_API uint64 TraceParticleMetadata(Chaos::FGeometryParticleHandle* InParticleHandle);
 
 	/**
 	 * Removes an implicit object from the serialized geometry IDs cache, to ensure we re-serialize it with any new changes
 	 *  @param CachedGeometryToInvalidate Ptr to the Geometry we want to invalidate from the cache
 	 */
 	static CHAOS_API void InvalidateGeometryFromCache(const Chaos::FImplicitObject* CachedGeometryToInvalidate);
+
+	/**
+	 * Removes the associated metadata id for a particle from the traced data IDs cache, to ensure we re-serialize it with any new changes
+	 *  @param InParticleToInvalidate Ptr to the particle we want to invalidate from the cache
+	 */
+	static CHAOS_API void InvalidateParticleMetadataFromCache(Chaos::FGeometryParticleHandle* InParticleToInvalidate);
 
 	/** Records a visit step of a scene query. This needs to me called within the scope of an inflight scene query
 	 * @param InputGeometry : Geometry used as input to perform the query we are recording
@@ -361,9 +484,8 @@ public:
 	 */
 	static FBox GetTraceRelevancyVolume()
 	{
-		return TraceRelevancyVolume;
+		return SessionState.TraceRelevancyVolume;
 	}
-
 
 	/**
 	 * Evaluates the provided bounds to see if it is withing the current relevancy volume, if any.
@@ -372,13 +494,13 @@ public:
 	 */
 	static bool IsInRelevancyVolume(const Chaos::FAABB3& InChaosBounds)
 	{
-		if (!TraceRelevancyVolume.IsValid)
+		if (!SessionState.TraceRelevancyVolume.IsValid)
 		{
 			// An invalid volume means we want to trace everything
 			return true;
 		}
 
-		return TraceRelevancyVolume.Intersect(FBox(InChaosBounds.Min(), InChaosBounds.Max()));
+		return SessionState.TraceRelevancyVolume.Intersect(FBox(InChaosBounds.Min(), InChaosBounds.Max()));
 	}
 
 	/**
@@ -388,13 +510,13 @@ public:
 	 */
 	static bool IsInRelevancyVolume(const FBox& InBounds)
 	{
-		if (!TraceRelevancyVolume.IsValid)
+		if (!SessionState.TraceRelevancyVolume.IsValid)
 		{
 			// An invalid volume means we want to trace everything
 			return true;
 		}
 
-		return TraceRelevancyVolume.Intersect(InBounds);
+		return SessionState.TraceRelevancyVolume.Intersect(InBounds);
 	}
 
 	/**
@@ -405,13 +527,13 @@ public:
 	 */
 	static bool IsInRelevancyVolume(const FVector& Center, double Radius)
 	{
-		if (!TraceRelevancyVolume.IsValid)
+		if (!SessionState.TraceRelevancyVolume.IsValid)
 		{
 			// An invalid volume means we want to trace everything
 			return true;
 		}
 	
-		return FMath::SphereAABBIntersection(Center, Radius * Radius, TraceRelevancyVolume);
+		return FMath::SphereAABBIntersection(Center, Radius * Radius, SessionState.TraceRelevancyVolume);
 	}
 
 	/**
@@ -421,13 +543,13 @@ public:
 	 */
 	static bool IsInRelevancyVolume(const Chaos::FVec3& InPosition)
 	{
-		if (!TraceRelevancyVolume.IsValid)
+		if (!SessionState.TraceRelevancyVolume.IsValid)
 		{
 			// An invalid volume means we want to trace everything
 			return true;
 		}
 
-		return FMath::PointBoxIntersection(InPosition, TraceRelevancyVolume);
+		return FMath::PointBoxIntersection(InPosition, SessionState.TraceRelevancyVolume);
 	}
 
 	/**
@@ -438,13 +560,13 @@ public:
 	 */
 	static bool IsInRelevancyVolume(const Chaos::FVec3& InStartPoint, const Chaos::FVec3& InEndPoint)
 	{
-		if (!TraceRelevancyVolume.IsValid)
+		if (!SessionState.TraceRelevancyVolume.IsValid)
 		{
 			// An invalid volume means we want to trace everything
 			return true;
 		}
 
-		return TraceRelevancyVolume.Intersect(FBox(FVector::Min(InStartPoint, InEndPoint), FVector::Max(InStartPoint, InEndPoint)));
+		return SessionState.TraceRelevancyVolume.Intersect(FBox(FVector::Min(InStartPoint, InEndPoint), FVector::Max(InStartPoint, InEndPoint)));
 	}
 
 	static bool IsInRelevancyVolume(const Chaos::FGeometryParticleHandle* InParticleHandle);
@@ -495,6 +617,8 @@ public:
 	 * @param EnabledDataChannelsOverrideList List of the only channels that should be enabled by default
 	 */
 	static CHAOS_API void OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList);
+
+	static CHAOS_API void RegisterExternalParticleDebugNameGenerator(const Chaos::VD::FRecordingSessionState::FParticleMetaDataGeneratorDelegate& InCallback);
 
 private:
 
@@ -550,19 +674,7 @@ private:
 	/** Setups the current Solver frame for a full capture if needed */
 	static void SetupForFullCaptureIfNeeded(int32 SolverID, bool& bOutFullCaptureRequested);
 
-	static FDelegateHandle RecordingStartedDelegateHandle;
-	static FDelegateHandle RecordingStoppedDelegateHandle;
-	static FDelegateHandle RecordingFullCaptureRequestedHandle;
-
-	static TSet<int32> SolverIDsForDeltaRecording;
-	static TSet<int32> RequestedFullCaptureSolverIDs;
-	static TSharedRef<FChaosVDSerializableNameTable> CVDNameTable;
-
-	static FBox TraceRelevancyVolume;
-
-	static std::atomic<bool> bIsTracing;
-
-	static FRWLock DeltaRecordingStatesLock;
+	static Chaos::VD::FRecordingSessionState SessionState;
 
 	friend class FChaosEngineModule;
 };
@@ -614,7 +726,7 @@ void FChaosVisualDebuggerTrace::GetCVDContext(T& ObjectWithContext, FChaosVDCont
 template <typename T>
 FString FChaosVisualDebuggerTrace::GetDebugName(T& ObjectWithDebugName)
 {
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	return ObjectWithDebugName.GetDebugName().ToString();
 #else
 	return FString("COMPILED OUT");

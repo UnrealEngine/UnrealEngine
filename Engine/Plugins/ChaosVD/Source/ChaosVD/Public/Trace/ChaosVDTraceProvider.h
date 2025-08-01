@@ -170,6 +170,9 @@ public:
 		return TypesFailedToSerialize;
 	}
 
+	void AddParticleMetadata(uint64 MetadaId, const TSharedPtr<FChaosVDParticleMetadata>& InMetadata);
+	TSharedPtr<FChaosVDParticleMetadata> GetParticleMetadata(uint64 MetadataId);
+
 private:
 	
 	int32 GetCurrentGameThreadTrackID() const
@@ -222,6 +225,8 @@ private:
 
 	bool bShouldTrimOutStartEmptyFrames = false;
 	int32 MaxGameFramesToQueueNum = 10;
+
+	TMap<uint64, TSharedPtr<FChaosVDParticleMetadata>> SerializedParticleMetadata;
 
 	friend class FChaosVDTraceAnalyzer;
 

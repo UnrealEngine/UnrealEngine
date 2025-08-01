@@ -85,6 +85,7 @@
 #include "Streaming/StreamingWorldSubsystemInterface.h"
 #include "Components/UnregisterComponentContext.h"
 #include "Misc/ScopeRWLock.h"
+#include "Chaos/ChaosDebugNameDefines.h"
 
 #if WITH_EDITOR
 	#include "DerivedDataCacheInterface.h"
@@ -6627,16 +6628,16 @@ bool UWorld::AreActorsInitialized() const
 
 void UWorld::CreatePhysicsScene(const AWorldSettings* Settings)
 {
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 	TStringBuilder<128> PhysicsSceneNameBuilder;
- 	PhysicsSceneNameBuilder.Appendf(TEXT("%s | World Type [%s]"), IsNetMode(NM_DedicatedServer) ? TEXT("Server Physics") : TEXT("Client Physics"), LexToString(WorldType));
+ 	PhysicsSceneNameBuilder.Appendf(TEXT("%s | %s | World Type [%s]"), IsNetMode(NM_DedicatedServer) ? TEXT("Server") : TEXT("Client"), *GetMapName(), LexToString(WorldType));
  
 	#if UE_WITH_REMOTE_OBJECT_HANDLE
  		PhysicsSceneNameBuilder.Appendf(TEXT(" | Remote Server ID [%s]"), *FRemoteServerId::GetLocalServerId().ToString());
 	#endif
 
 	const FName PhysicsName = FName(PhysicsSceneNameBuilder);
- 
+
 	FPhysScene* NewScene = new FPhysScene(nullptr, PhysicsName);
 #else
 	FPhysScene* NewScene = new FPhysScene(nullptr);

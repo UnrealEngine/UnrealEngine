@@ -61,6 +61,8 @@ private:
 	FChaosVDParticleDataWrapper CachedParticleData;
 	/* Copy of the last known particle data structure of a selected particle -  Used to avoid rebuild the layout every time we change frame in CVD */
 	FChaosVDMeshDataInstanceState CachedGeometryDataInstanceCopy;
+	/* Copy of the last known particle metadata data structure of a selected particle -  Used to avoid rebuild the layout every time we change frame in CVD */
+	FChaosVDParticleMetadata CachedParticleMetadata;
 	
 	TWeakPtr<FChaosVDScene> SceneWeakPtr = nullptr;
 

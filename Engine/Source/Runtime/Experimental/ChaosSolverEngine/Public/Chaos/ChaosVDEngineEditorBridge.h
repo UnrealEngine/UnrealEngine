@@ -5,9 +5,13 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
+#include "Chaos/ParticleHandleFwd.h"
+#include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/Platform.h"
 
+class UBodySetup;
+class IPhysicsProxyBase;
 class UGameInstance;
 
 namespace Chaos
@@ -57,6 +61,8 @@ private:
 	void SerializeCollisionChannelsNames();
 	
 	bool BroadcastSessionStatus(float DeltaTime);
+
+	static FChaosVDParticleMetadata GenerateParticleMetadata(const IPhysicsProxyBase* ParticleProxy, const Chaos::FGeometryParticleHandle* ParticleHandle);
 
 	FDelegateHandle RecordingStartedHandle;
 	FDelegateHandle PostRecordingStartedHandle;

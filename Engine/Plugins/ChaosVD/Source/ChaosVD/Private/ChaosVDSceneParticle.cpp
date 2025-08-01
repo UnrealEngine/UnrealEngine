@@ -201,12 +201,12 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 	const bool bStateChanged = !ParticleDataPtr || (ParticleDataPtr->ParticleDynamicsMisc.MObjectState != InRecordedData->ParticleDynamicsMisc.MObjectState);
 	// Particle name shouldn't change, but CVD keeps particle instances alive even when a particle is destroyed so they can be reused if a user scrubs back to a frame where the particle existed
 	// But it could also be the case that the particle ID was re-used, therefore the name could have changed as this is a new particle
-	const bool bHasNewName = !ParticleDataPtr || (ParticleDataPtr->DebugNameHash != InRecordedData->DebugNameHash);
+	const bool bHasNewName = !ParticleDataPtr || (ParticleDataPtr->MetadataId != InRecordedData->MetadataId);
 
 	static FString UnnamedParticle("UnnamedParticle");
 	if (bHasNewName)
 	{
-		SetDisplayName(InRecordedData->DebugName.IsEmpty() ? UnnamedParticle : InRecordedData->DebugName);
+		SetDisplayName(InRecordedData->GetDebugName().IsEmpty() ? UnnamedParticle : InRecordedData->GetDebugName());
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::TEDS);
 	}
 
@@ -225,7 +225,7 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 				if (!ensure(CurrentRootGeometry))
 				{
 					// We intentionally let the code continue, as passing down a null geometry  will take care of removing any existing mesh representation for this particle
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to find Geometry for Particle ID [%d] | Geometry Hash [%u] | Debug Name [%s]"), ParticleDataPtr->ParticleIndex, GeometryHash, *ParticleDataPtr->DebugName);
+					UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to find Geometry for Particle ID [%d] | Geometry Hash [%u] | Debug Name [%s]"), ParticleDataPtr->ParticleIndex, GeometryHash, *ParticleDataPtr->GetDebugName());
 				}
 			}
 			else
@@ -601,11 +601,6 @@ bool FChaosVDSceneParticle::HasCollisionData()
 	}
 
 	return false;
-}
-
-FName FChaosVDSceneParticle::GetProviderName()
-{
-	return ParticleDataPtr ? FName(ParticleDataPtr->DebugName) : NAME_None;
 }
 
 void FChaosVDSceneParticle::UpdateMeshInstancesSelectionState()

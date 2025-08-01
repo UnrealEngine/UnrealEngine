@@ -9,6 +9,7 @@
 #include "Compression/OodleDataCompressionUtil.h"
 #include "Containers/Ticker.h"
 #include "DataProcessors/ChaosVDCollisionChannelsInfoDataProcessor.h"
+#include "DataProcessors/ChaosVDParticleMetadataProcessor.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
 #include "Settings/ChaosVDGeneralSettings.h"
@@ -163,6 +164,21 @@ int32 FChaosVDTraceProvider::GetRemappedSolverID(int32 SolverID)
 	}
 
 	return RemappedSolverID;
+}
+
+void FChaosVDTraceProvider::AddParticleMetadata(uint64 MetadaId, const TSharedPtr<FChaosVDParticleMetadata>& InMetadata)
+{
+	if (!SerializedParticleMetadata.Contains(MetadaId))
+	{
+		SerializedParticleMetadata.Add(MetadaId, InMetadata);
+	}
+}
+
+TSharedPtr<FChaosVDParticleMetadata> FChaosVDTraceProvider::GetParticleMetadata(uint64 MetadataId)
+{
+	TSharedPtr<FChaosVDParticleMetadata>* MetadataInstance = SerializedParticleMetadata.Find(MetadataId);
+
+	return MetadataInstance ? *MetadataInstance : nullptr;
 }
 
 void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
@@ -497,6 +513,10 @@ void FChaosVDTraceProvider::RegisterDefaultDataProcessorsIfNeeded()
 	TSharedPtr<FChaosVDCollisionChannelsInfoDataProcessor> CollisionChannelsInfoDataProcessor = MakeShared<FChaosVDCollisionChannelsInfoDataProcessor>();
 	CollisionChannelsInfoDataProcessor->SetTraceProvider(AsShared());
 	RegisterDataProcessor(CollisionChannelsInfoDataProcessor);
+
+	TSharedPtr<FChaosVDParticleMetadataProcessor> ParticleMetadataProcessor = MakeShared<FChaosVDParticleMetadataProcessor>();
+	ParticleMetadataProcessor->SetTraceProvider(AsShared());
+	RegisterDataProcessor(ParticleMetadataProcessor);
 
 	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
 	{

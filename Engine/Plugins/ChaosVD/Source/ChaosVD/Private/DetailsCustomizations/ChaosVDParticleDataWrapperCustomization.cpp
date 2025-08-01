@@ -39,12 +39,17 @@ void FChaosVDParticleDataWrapperCustomization::CustomizeChildren(TSharedRef<IPro
 	{
 		TSharedPtr<IPropertyHandle> Handle = StructPropertyHandle->GetChildHandle(ChildIndex);
 
+		if (!Handle)
+		{
+			continue;
+		}
+
 		bool bIsParticleDataStruct = false;
 		if (FChaosVDDetailsCustomizationUtils::HasValidCVDWrapperData(Handle, bIsParticleDataStruct))
 		{
 			StructBuilder.AddProperty(Handle.ToSharedRef());
 		}
-		else if (!bIsParticleDataStruct) // If it is not a valid particle data but because it is not a data struct, just add the property anyways
+		else if (!bIsParticleDataStruct) // If it is not a valid particle data because it is not a data struct, just add the property anyways
 		{
 			StructBuilder.AddProperty(Handle.ToSharedRef());
 		}

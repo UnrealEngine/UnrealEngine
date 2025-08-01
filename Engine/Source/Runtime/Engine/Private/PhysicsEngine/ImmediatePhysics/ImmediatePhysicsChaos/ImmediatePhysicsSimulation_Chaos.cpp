@@ -371,7 +371,7 @@ namespace ImmediatePhysics_Chaos
 
 		Implementation = MakeUnique<FImplementation>();
 
-#if CHAOS_DEBUG_NAME
+#if CHAOS_SOLVER_DEBUG_NAME
 		DebugName = TEXT("RBAN");
 #endif
 
