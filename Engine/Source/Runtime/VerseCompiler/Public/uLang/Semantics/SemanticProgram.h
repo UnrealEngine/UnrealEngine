@@ -155,6 +155,8 @@ public:
     const CModule* GetModule() const { return &_Module; }
     CModule* GetModule() { return &_Module; }
     bool IsExplicitDefinition() const { return _bExplicitDefinition; }
+    bool HasAvailableAttribute() const { return _bHasAvailableAttribute; }
+    void SetHasAvailableAttribute() { _bHasAvailableAttribute = true; }
 
     // CScope interface
     virtual CSymbol GetScopeName() const override { return _Module.GetName(); }
@@ -167,6 +169,7 @@ public:
 private:
     CModule& _Module; // The module this part belongs to
     bool _bExplicitDefinition; // True for definition via module macro, false for definition via directory or VersePath component
+    bool _bHasAvailableAttribute = false; // True if an @available attribute was found on this specific part
 };
 
 /**

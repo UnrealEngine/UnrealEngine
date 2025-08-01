@@ -976,7 +976,7 @@ void CSemanticProgram::PopulateCoreAPI()
         // TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
         // TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
         // TODO: module-parts can retain their own @available versioning.
-        //_availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
 
         TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
         availableMinUploadedAtFNVersion->_NegativeType = _intType;

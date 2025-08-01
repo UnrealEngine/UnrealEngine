@@ -4065,6 +4065,18 @@ private:
         TArray<SAttribute> NameAttributes;
         SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
 
+        // For now, we only care that if a part has an @available attribute then it is the only part in
+        // the entire module. At some point, we'll need to track which parts are available at specific versions,
+        // but for now, we'll just mark the part has having the attribute for debugging purposes.
+        // The attribute is moved to the main module below.
+        if (GetBuiltInAttributeHack(DefAttributes, _Program->_availableClass, false) != nullptr)
+        {
+            Part->SetHasAvailableAttribute();
+
+            // Check that this part is the only part of the module
+            DeferredEnsureMultipartModulesDoNotUseAvailable(Part);
+        }
+
         if (!bOtherExplicitDefinitionExists)
         {
             DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
@@ -4129,6 +4141,18 @@ private:
         RequireUnambiguousDefinition(*Module, "module macro");
         ProcessQualifier(Part->GetParentScope(), Module, ExprArgs.MacroCallDefinitionContext->_Qualifier, DefinitionAst, ExprCtx);
         return ReplaceMapping(MacroCallAst, Move(DefinitionAst));
+    }
+
+    void DeferredEnsureMultipartModulesDoNotUseAvailable(const CModulePart* Part)
+    {
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Part]()
+            {
+                const CModule* Module = Part->GetModule();
+                if (Module && Module->GetParts().Num() > 1)
+                {
+                    AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("The @available attribute is not supported on modules with multiple parts."));
+                }
+            });
     }
 
     //-------------------------------------------------------------------------------------------------
