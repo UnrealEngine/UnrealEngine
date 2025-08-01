@@ -267,7 +267,7 @@ bool FSkeletonSelectionEditMode::EndTracking(FEditorViewportClient* InViewportCl
 			const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
 			if (PreviewMeshComponent)
 			{
-				UAnimPreviewInstance* PreviewInstance = PreviewMeshComponent && PreviewMeshComponent->IsPreviewOn() ? PreviewMeshComponent->PreviewInstance : nullptr;
+				TObjectPtr<UAnimPreviewInstance> PreviewInstance = (PreviewMeshComponent && PreviewMeshComponent->IsPreviewOn()) ? PreviewMeshComponent->PreviewInstance : nullptr;
 				if (PreviewInstance)
 				{
 					PreviewInstance->SetPlaying(true);
