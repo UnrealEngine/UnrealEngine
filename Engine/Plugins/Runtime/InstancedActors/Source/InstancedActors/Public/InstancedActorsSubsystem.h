@@ -190,30 +190,19 @@ public:
 	INSTANCEDACTORS_API virtual void Deinitialize() override;
 	//~ End USubsystem Overrides
 
-	struct FInstancedActorsDataTickInfo
+	struct FNextTickSharedFragment
 	{
-		TWeakObjectPtr<UInstancedActorsData> InstancedActorsData;		
+		FSharedStruct SharedStruct;
+		double NextTickTime = 0;
 
-		EInstancedActorsBulkLOD BulkLOD = EInstancedActorsBulkLOD::MAX;
-
-		double LastTickTime = 0.0;
-		double NextTickTime = 0.0;
+		bool operator<(const FNextTickSharedFragment& Other) const
+		{
+			return NextTickTime < Other.NextTickTime;
+		}
 	};
 
-	void SortInstancedActorsDataTickInfo();
-	bool InstancedActorsDataTickInfoIsEmpty() const
-	{
-		return SortedInstancedActorsDataInfo.IsEmpty();
-	}
-	
-	FInstancedActorsDataTickInfo* PeekInstancedActorsDataTickInfoTop();
-	void UpdateInstancedActorsDataTickInfoTop(double CurrentTime, double NextTickTime);
-	const FInstancedActorsDataTickInfo* GetInstancedActorsDataTickInfo(const UInstancedActorsData& InstancedActorsData) const;
-	INSTANCEDACTORS_API EInstancedActorsBulkLOD GetInstancedActorsDataBulkLOD(const UInstancedActorsData& InstancedActorsData) const;
-	
-	// operates on TArray for heap efficiency
-	void RegisterInstancedActorsData(TArray<TObjectPtr<UInstancedActorsData>> InstancedActorsDataArray);
-	void UnregisterInstancedActorsData(TArray<TObjectPtr<UInstancedActorsData>> InstancedActorsDataArray);
+	TArray<UInstancedActorsSubsystem::FNextTickSharedFragment>& GetTickableSharedFragments();
+	void UpdateAndResetTickTime(TConstStructView<FInstancedActorsDataSharedFragment> InstancedActorsDataSharedFragment);
 
 	TSubclassOf<AInstancedActorsManager> GetInstancedActorsManagerClass() const 
 	{ 
@@ -221,17 +210,16 @@ public:
 	}
 
 protected:
-	/** Container hosting tick data per IAData instance. */
-	TArray<FInstancedActorsDataTickInfo> InstancedActorsDataInfo;
-	/** Contains indices to InstancedActorsDataInfo that have been released and can be reused*/
-	TArray<int32> InstancedActorsDataInfoFreeIndicesStack;
+	/** 
+	 * Fetches all registered FInstancedActorsDataSharedFragment from the EntityManager and adds the missing ones to SortedSharedFragments
+	 * @param InstancedActorsDataSharedFragment optionally the function can check if given shared fragment is amongst 
+	 *	the newly added fragments
+	 * @param returns whether InstancedActorsDataSharedFragment has been found, or `true` if that param is not provided. 
+	 */
+	bool RegisterNewSharedFragmentsInternal(TConstStructView<FInstancedActorsDataSharedFragment> InstancedActorsDataSharedFragment = TConstStructView<FInstancedActorsDataSharedFragment>());
 
-	/** Maps specific IAD instances to indices to InstancedActorsDataInfo */
-	TMap<TObjectKey<UInstancedActorsData>, int32> RegisteredInstancedActorsDataMap;
-	/** The container storing a sorted queue of indices of InstancedActorsDataInfo, ordered by the NextTickTime */
-	TArray<int32> SortedInstancedActorsDataInfo;
-
-	bool bInstancedActorsDataInfoDirty = false;
+	/** The container storing a sorted queue of FSharedStruct instances, ordered by the NextTickTime */
+	TArray<FNextTickSharedFragment> SortedSharedFragments;
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 

@@ -318,6 +318,24 @@ private:
 	int32 ModifierVolumeID = INDEX_NONE;
 };
 
+/**
+ * Note that we don't really need this type to be a shared fragment. It's used to create FSharedStructs pointing at
+ * UInstancedActorsData and this data is fetched from MassEntityManager by UInstancedActorsStationaryLODBatchProcessor.
+ * @todo This will be addressed in the future by refactoring where this data is stored and how it's used.
+ */
+USTRUCT()
+struct FInstancedActorsDataSharedFragment : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UInstancedActorsData> InstanceData;
+
+	EInstancedActorsBulkLOD BulkLOD = EInstancedActorsBulkLOD::MAX;
+
+	double LastTickTime = 0.0;
+};
+
 USTRUCT()
 struct FInstancedActorsFragment : public FMassFragment
 {

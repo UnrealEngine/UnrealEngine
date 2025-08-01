@@ -228,10 +228,10 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 		auto ExecutionFunction = [Viewers = MakeArrayView((const FViewerInfo*)&Viewers[0], Viewers.Num()), &EntityManager, &Context
 			, LODChangingEntityQuery = &LODChangingEntityQuery, StaticMeshLODDistanceScale, CurrentTime
 			, DelayPerBulkLOD = MakeArrayView((const double*)&DelayPerBulkLOD[0], (int)EInstancedActorsBulkLOD::MAX)]
-			(UInstancedActorsSubsystem::FInstancedActorsDataTickInfo& InstancedActorsDataTickInfo) -> double
+			(FInstancedActorsDataSharedFragment& ManagerSharedFragment) -> double
 			{
 				double NextTickTime = CurrentTime + DelayPerBulkLOD[(int)EInstancedActorsBulkLOD::Off];
-				if (UInstancedActorsData* InstanceData = InstancedActorsDataTickInfo.InstancedActorsData.Get())
+				if (UInstancedActorsData* InstanceData = ManagerSharedFragment.InstanceData.Get())
 				{
 					const FInstancedActorsSettings& Settings = InstanceData->GetSettings<const FInstancedActorsSettings>();
 					
@@ -286,13 +286,13 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 					// Updates the time at which the FInstancedActorsDataSharedFragment will tick depending on its bulk LOD value
 					NextTickTime = CurrentTime + (DelayPerBulkLOD[(int)NewBulkLOD] * 0.95 + FMath::FRand() * 0.1);
 
-					if (const bool bHasBulkLODChanged = (InstancedActorsDataTickInfo.BulkLOD != NewBulkLOD))
+					if (const bool bHasBulkLODChanged = (ManagerSharedFragment.BulkLOD != NewBulkLOD))
 					{
 						// Decrements stats with current state, and then increments stats with the new one
 						{
-							AInstancedActorsManager::UpdateInstanceStats(InstanceData->NumInstances, InstancedActorsDataTickInfo.BulkLOD, false);
-							InstancedActorsDataTickInfo.BulkLOD = NewBulkLOD;
-							AInstancedActorsManager::UpdateInstanceStats(InstanceData->NumInstances, InstancedActorsDataTickInfo.BulkLOD, true);
+							AInstancedActorsManager::UpdateInstanceStats(InstanceData->NumInstances, ManagerSharedFragment.BulkLOD, false);
+							ManagerSharedFragment.BulkLOD = NewBulkLOD;
+							AInstancedActorsManager::UpdateInstanceStats(InstanceData->NumInstances, ManagerSharedFragment.BulkLOD, true);
 						}
 						// Toggles physics state for the IA's ISM depending on the new bulk LOD value.
 						// If enabled = physics on, else = physics off.				
@@ -341,7 +341,7 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 						}
 						// Toggles MassProcessors on/off depending on the bulk LOD, by pushing or removing tags that are used by those processor's queries.
 						// NOTE: Forcibly updates the mass LOD to off or low when bulk LOD is smaller than Detailed
-						if (InstancedActorsDataTickInfo.BulkLOD == EInstancedActorsBulkLOD::Detailed && InstanceData->CanHydrate())
+						if (ManagerSharedFragment.BulkLOD == EInstancedActorsBulkLOD::Detailed && InstanceData->CanHydrate())
 						{
 							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableDetailedLODCommand>(InstanceData, EInstancedActorsBulkLOD::Detailed);
 						}
@@ -349,7 +349,7 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 						{
 							// Force given LOD for all the hosted entities 
 							EMassLOD::Type NewLOD = EMassLOD::Off;
-							switch (InstancedActorsDataTickInfo.BulkLOD)
+							switch (ManagerSharedFragment.BulkLOD)
 							{
 							case EInstancedActorsBulkLOD::Detailed:
 								ensureMsgf(InstanceData->CanHydrate() == false, TEXT("This case is only valid for non-hydrating instance, broken for %s"), *GetNameSafe(InstanceData->ActorClass));
@@ -391,28 +391,18 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 				return NextTickTime;
 			};
 
-		InstancedActorSubsystem->SortInstancedActorsDataTickInfo();
-		while (!InstancedActorSubsystem->InstancedActorsDataTickInfoIsEmpty())
+		TArray<UInstancedActorsSubsystem::FNextTickSharedFragment>& SortedSharedFragments = InstancedActorSubsystem->GetTickableSharedFragments();
+		if (SortedSharedFragments.Num() > 0)
 		{
-			UInstancedActorsSubsystem::FInstancedActorsDataTickInfo* InstancedActorsDataTickInfo = InstancedActorSubsystem->PeekInstancedActorsDataTickInfoTop();
-			double NextTickTime = 0.0;
-			bool bShouldExit = false;
-			if (InstancedActorsDataTickInfo != nullptr)
+			while (SortedSharedFragments.HeapTop().NextTickTime < CurrentTime)
 			{
-				if (InstancedActorsDataTickInfo->NextTickTime >= CurrentTime)
-				{
-					bShouldExit = true;
-				}
+				UInstancedActorsSubsystem::FNextTickSharedFragment WrappedSharedFragment;
+				SortedSharedFragments.HeapPop(WrappedSharedFragment, EAllowShrinking::No);
+				FInstancedActorsDataSharedFragment& ManagerSharedFragment = WrappedSharedFragment.SharedStruct.Get<FInstancedActorsDataSharedFragment>();
 				
-				NextTickTime = ExecutionFunction(*InstancedActorsDataTickInfo);
-			}
-
-			// this will simply pop the heap's top if references are invalid, so we still need to call it
-			InstancedActorSubsystem->UpdateInstancedActorsDataTickInfoTop(CurrentTime, NextTickTime);
-
-			if (bShouldExit)
-			{
-				break;
+				ManagerSharedFragment.LastTickTime = CurrentTime;
+				WrappedSharedFragment.NextTickTime = ExecutionFunction(ManagerSharedFragment);
+				SortedSharedFragments.HeapPush(MoveTemp(WrappedSharedFragment));
 			}
 		}
 
@@ -437,7 +427,7 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 
 				if (DirtyRepresentationInstance.IsValid() 
 					// only the entities that are not "Detailed" require update, so we're filtering out accordingly
-					&& InstancedActorSubsystem->GetInstancedActorsDataBulkLOD(DirtyRepresentationInstance.GetInstanceActorDataChecked()) > EInstancedActorsBulkLOD::Detailed)
+					&& DirtyRepresentationInstance.GetInstanceActorDataChecked().GetBulkLOD() > EInstancedActorsBulkLOD::Detailed)
 				{
 					FMassEntityHandle DirtyEntity = DirtyRepresentationInstance.GetInstanceActorDataChecked().GetEntity(DirtyRepresentationInstance.GetInstanceIndex());
 					if (EntityManager.IsEntityValid(DirtyEntity))

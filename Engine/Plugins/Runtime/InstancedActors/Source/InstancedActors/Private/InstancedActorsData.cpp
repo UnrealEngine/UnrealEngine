@@ -408,7 +408,20 @@ void UInstancedActorsData::SpawnEntities()
 
 	// Now we've seeded Mass entity locations, we can free up now-superfluous InstanceTransforms
 	InstanceTransforms.Empty();
-	
+
+	if (UE::InstancedActors::CVars::bUpdateNextTickTimeFragments)
+	{
+		FInstancedActorsDataSharedFragment* AsShared = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>();
+		// our shared fragment was being ticked in the past, so it's possible it's scheduled to tick in quite some time
+		// while we need the update ASAP. We're letting the UInstancedActorsSubsystem know to reschedule it.
+		if (ensure(AsShared) && AsShared->LastTickTime > 0.0)
+		{
+			UInstancedActorsSubsystem* InstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
+			check(InstancedActorSubsystem);
+			InstancedActorSubsystem->UpdateAndResetTickTime(SharedInstancedActorDataStruct);
+		}
+	}
+
 	// only once we spawned entities we can apply the "SetReplicatedActor" that came in before this InstancedActorData was ready to receive them.
 	for (const FSetReplicatedActorRequests& Request : CachedSetReplicatedActorRequests)
 	{
@@ -506,6 +519,23 @@ void UInstancedActorsData::DespawnEntities()
 				InstanceTransform.SetToRelativeTransform(ManagerTransform);
 			}
 		}
+	}
+
+	// Reset the related shared fragments. Not removing it fully since the system doesn't support it yet and we are
+	// going to reuse it anyway the next time this IA Manager gets loaded
+
+	FInstancedActorsDataSharedFragment ManagerFragment;
+	ManagerFragment.InstanceData = this;
+	FSharedStruct SharedFragmentInstance = MassEntityManager.GetOrCreateSharedFragment(ManagerFragment);
+
+	FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>();
+	if (ensure(AsSharedManagerFragment) && AsSharedManagerFragment->InstanceData == this)
+	{
+		// decrement the stats before resetting
+		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
+
+		AsSharedManagerFragment->InstanceData = nullptr;
+		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
 	}
 
 	DEC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstances);
@@ -742,6 +772,16 @@ FMassEntityHandle UInstancedActorsData::GetEntity(FInstancedActorsInstanceIndex 
 		return Entities[InstanceIndex.GetIndex()];
 	}
 	return FMassEntityHandle();
+}
+
+void UInstancedActorsData::SetSharedInstancedActorDataStruct(FSharedStruct InSharedStruct)
+{
+	checkf(InSharedStruct.GetPtr<FInstancedActorsDataSharedFragment>(), TEXT("We expect only FInstancedActorsDataSharedFragment-base types here"));
+	checkf(SharedInstancedActorDataStruct.IsValid() == false 
+		|| InSharedStruct.GetMemory() == SharedInstancedActorDataStruct.GetMemory()
+		, TEXT("We don't expect to override this value"));
+
+	SharedInstancedActorDataStruct = TStructView<FInstancedActorsDataSharedFragment>(InSharedStruct.GetMemory());
 }
 
 FString UInstancedActorsData::GetDebugName(bool bCompact) const

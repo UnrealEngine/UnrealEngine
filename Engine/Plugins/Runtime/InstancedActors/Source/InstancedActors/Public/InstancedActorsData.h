@@ -76,6 +76,19 @@ public:
 
 	UE_API FMassEntityHandle GetEntity(FInstancedActorsInstanceIndex InstanceIndex) const;
 
+	UE_API void SetSharedInstancedActorDataStruct(FSharedStruct InSharedStruct);
+	
+	/** @return current Bulk LOD of this InstancedActorData instance */
+	EInstancedActorsBulkLOD GetBulkLOD() const
+	{
+		if (const FInstancedActorsDataSharedFragment* DataFragment = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>())
+		{
+			return DataFragment->BulkLOD;
+		}
+		ensureMsgf(bHasEverInitialized == false, TEXT("We expect to hit this path only if the IAD instance has not been initialized yet."));
+		return EInstancedActorsBulkLOD::MAX;
+	}
+
 	// Identifying integer, unique within outer IAM, used for identifying matching persistence records
 	// Incrementally assigned in GetOrCreateActorInstanceData
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
@@ -505,6 +518,9 @@ protected:
 	FBox CachedLocalBounds = FBox(ForceInit);
 
 private:
+	// Represents the shared fragment registered with MassEntityManager, that points back to this UInstancedActorsData instance
+	TStructView<FInstancedActorsDataSharedFragment> SharedInstancedActorDataStruct;
+
 	// List of FInstancedActorsDelta's to apply to instances, replicated via fast array replication to clients.
 	// Formed at runtime via player actions and persisted / restored by game's persistence system
 	// @see Serialize

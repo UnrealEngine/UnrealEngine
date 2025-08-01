@@ -359,8 +359,6 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 		check(InstanceData);
 		InstanceData->Initialize();
 	}
-	
-	InstancedActorSubsystem->RegisterInstancedActorsData(PerActorClassInstanceData);
 
 	// Run pending modifiers that can run pre-entity spawn
 	TryRunPendingModifiers();
@@ -394,8 +392,6 @@ void AInstancedActorsManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		check(InstanceData);
 		InstanceData->Deinitialize();
 	}
-	
-	InstancedActorSubsystem->UnregisterInstancedActorsData(PerActorClassInstanceData);
 
 	// Deregister with UInstancedActorsSubsystem
 	if (InstancedActorSubsystem)
@@ -1131,9 +1127,9 @@ bool AInstancedActorsManager::HasInstancesOfClass(const FBox& InQueryBounds, TSu
 	FScopedInstancedActorsIterationContext IterationContext;
 	bool bHasInstance = false;
 
-	auto InstancedActorDataMask = TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([=, InstancedActorSubsystem = InstancedActorSubsystem](const UInstancedActorsData& InstancedActorData)
+	auto InstancedActorDataMask = TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([=](const UInstancedActorsData& InstancedActorData)
 		{
-			return ((int(AllowedLODs) & (1 << int(InstancedActorSubsystem->GetInstancedActorsDataBulkLOD(InstancedActorData)))) != 0)
+			return ((int(AllowedLODs) & (1 << int(InstancedActorData.GetBulkLOD()))) != 0)
 				&& InstancedActorData.ActorClass->IsChildOf(ActorClass);
 		});
 

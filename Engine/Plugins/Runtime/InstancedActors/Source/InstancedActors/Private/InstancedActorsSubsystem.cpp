@@ -88,22 +88,6 @@ namespace InstancedActorsCVars
 #endif
 }
 
-namespace UE::InstancedActors
-{
-	struct FSortInstancedActorsDataTickInfoPredicate
-	{
-		FSortInstancedActorsDataTickInfoPredicate(TArray<UInstancedActorsSubsystem::FInstancedActorsDataTickInfo>& InInstancedActorsDataInfo)
-			: InstancedActorsDataInfo(InInstancedActorsDataInfo)
-		{}
-
-		bool operator()(int32 A, int32 B) const
-		{
-			return InstancedActorsDataInfo[A].NextTickTime < InstancedActorsDataInfo[B].NextTickTime;
-		}
-		TArray<UInstancedActorsSubsystem::FInstancedActorsDataTickInfo>& InstancedActorsDataInfo;
-	};
-}
-
 //-----------------------------------------------------------------------------
 // UInstancedActorsSubsystem
 //-----------------------------------------------------------------------------
@@ -919,135 +903,60 @@ FInstancedActorsVisualizationDesc UInstancedActorsSubsystem::CreateVisualDescrip
 	return FInstancedActorsVisualizationDesc::FromActor(ExemplarActor);
 }
 
-void UInstancedActorsSubsystem::SortInstancedActorsDataTickInfo()
-{
-	if (bInstancedActorsDataInfoDirty)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_SortInstancedActorsDataTickInfo);
-		Algo::Heapify(SortedInstancedActorsDataInfo, UE::InstancedActors::FSortInstancedActorsDataTickInfoPredicate(InstancedActorsDataInfo));
-		bInstancedActorsDataInfoDirty = false;
-	}
+TArray<UInstancedActorsSubsystem::FNextTickSharedFragment>& UInstancedActorsSubsystem::GetTickableSharedFragments()
+{	
+	RegisterNewSharedFragmentsInternal();
+	return SortedSharedFragments;
 }
 
-UInstancedActorsSubsystem::FInstancedActorsDataTickInfo* UInstancedActorsSubsystem::PeekInstancedActorsDataTickInfoTop()
+void UInstancedActorsSubsystem::UpdateAndResetTickTime(TConstStructView<FInstancedActorsDataSharedFragment> InstancedActorsDataSharedFragment)
 {
-	if (SortedInstancedActorsDataInfo.IsEmpty())
-	{
-		return nullptr;
-	}
-	
-	return &InstancedActorsDataInfo[SortedInstancedActorsDataInfo.HeapTop()];
-}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_UpdateTickableSharedFragments);
 
-void UInstancedActorsSubsystem::UpdateInstancedActorsDataTickInfoTop(double CurrentTime, double NextTickTime)
-{
-	if (SortedInstancedActorsDataInfo.IsEmpty())
+	const bool bParamStructFound = RegisterNewSharedFragmentsInternal(InstancedActorsDataSharedFragment);
+	if (bParamStructFound == false)
 	{
-		return;
-	}
-	
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_UpdateInstancedActorsDataTickInfoTop);
-
-	// heap pop
-	const int32 TickInfoIndex = SortedInstancedActorsDataInfo[0];
-	if (ensure(InstancedActorsDataInfo.IsValidIndex(TickInfoIndex)))
-	{
-		FInstancedActorsDataTickInfo& TickInfo = InstancedActorsDataInfo[TickInfoIndex];
-		SortedInstancedActorsDataInfo.RemoveAtSwap(0, 1, EAllowShrinking::No);
-		AlgoImpl::HeapSiftDown(SortedInstancedActorsDataInfo.GetData(), 0, SortedInstancedActorsDataInfo.Num(), FIdentityFunctor()
-			, UE::InstancedActors::FSortInstancedActorsDataTickInfoPredicate(InstancedActorsDataInfo));
-
-		if (RegisteredInstancedActorsDataMap.Contains(TickInfo.InstancedActorsData.Get()))
+		// we need to find the one. Naive implementation for now.
+		// starting from back in assumption stuff has been removed and re-added so the relevant data should be closer 
+		// to the back due to being at EMassLOD::Off level
+		for (int32 Index = SortedSharedFragments.Num() - 1; Index >= 0; --Index)
 		{
-			TickInfo.LastTickTime = CurrentTime;
-			TickInfo.NextTickTime = NextTickTime;
-
-			// heap push
-			SortedInstancedActorsDataInfo.Add(TickInfoIndex);
-			AlgoImpl::HeapSiftUp(SortedInstancedActorsDataInfo.GetData(), 0, SortedInstancedActorsDataInfo.Num() - 1, FIdentityFunctor()
-				, UE::InstancedActors::FSortInstancedActorsDataTickInfoPredicate(InstancedActorsDataInfo));
+			if (SortedSharedFragments[Index].SharedStruct == InstancedActorsDataSharedFragment)
+			{
+				FNextTickSharedFragment TickFragment = SortedSharedFragments[Index];
+				// setting to 0 will force update the very next time Batch LOD is being calculated. 
+				TickFragment.NextTickTime = 0;
+				SortedSharedFragments.HeapRemoveAt(Index, EAllowShrinking::No);
+				SortedSharedFragments.HeapPush(MoveTemp(TickFragment));
+				break;
+			}
 		}
 	}
 }
 
-const UInstancedActorsSubsystem::FInstancedActorsDataTickInfo* UInstancedActorsSubsystem::GetInstancedActorsDataTickInfo(const UInstancedActorsData& InstancedActorsData) const
+bool UInstancedActorsSubsystem::RegisterNewSharedFragmentsInternal(TConstStructView<FInstancedActorsDataSharedFragment> InstancedActorsDataSharedFragment)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_GetInstancedActorsDataTickInfo);
+	check(EntityManager);
+
+	const bool bParamStructProvided = InstancedActorsDataSharedFragment.IsValid();
+	// starting with !bParamStructProvided will result in short-circuiting the assignment operation below if InstancedActorsDataSharedFragment is empty
+	bool bParamStructFound = !bParamStructProvided;
+	TConstArrayView<FSharedStruct> AllSharedFragmentsOfType = EntityManager->GetSharedFragmentsOfType<FInstancedActorsDataSharedFragment>();
 	
-	const int32* FoundIndexPtr = RegisteredInstancedActorsDataMap.Find(&InstancedActorsData);
-	if (FoundIndexPtr == nullptr)
+	if (SortedSharedFragments.Num() < AllSharedFragmentsOfType.Num())
 	{
-		return nullptr;
+		// We add all of them at the front for immediate processing.
+		const int32 StartingIndex = SortedSharedFragments.Num();
+		const int32 NewItemsCount = (AllSharedFragmentsOfType.Num() - SortedSharedFragments.Num());
+		SortedSharedFragments.InsertDefaulted(0, NewItemsCount);
+		for (int32 NewIndex = 0; NewIndex < NewItemsCount; ++NewIndex)
+		{
+			SortedSharedFragments[NewIndex].SharedStruct = AllSharedFragmentsOfType[StartingIndex + NewIndex];
+			bParamStructFound = bParamStructFound || (AllSharedFragmentsOfType[StartingIndex + NewIndex] == InstancedActorsDataSharedFragment);
+		}
+		SortedSharedFragments.Heapify();
 	}
-	
-	return &InstancedActorsDataInfo[*FoundIndexPtr];
-}
+	check(SortedSharedFragments.Num() == AllSharedFragmentsOfType.Num());
 
-EInstancedActorsBulkLOD UInstancedActorsSubsystem::GetInstancedActorsDataBulkLOD(const UInstancedActorsData& InstancedActorsData) const
-{
-	if (const FInstancedActorsDataTickInfo* InstancedActorsDataTickInfo = GetInstancedActorsDataTickInfo(InstancedActorsData))
-	{
-		return InstancedActorsDataTickInfo->BulkLOD;
-	}
-
-	ensureMsgf(false, TEXT("We expect to hit this path only if the IAD instance has not been initialized yet."));
-	return EInstancedActorsBulkLOD::MAX;
-}
-
-void UInstancedActorsSubsystem::RegisterInstancedActorsData(TArray<TObjectPtr<UInstancedActorsData>> InstancedActorsDataArray)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_RegisterInstancedActorsData);
-	
-	for (TObjectPtr<UInstancedActorsData>& InstancedActorsDataPtr : InstancedActorsDataArray)
-	{
-		UInstancedActorsData* InstancedActorsData = InstancedActorsDataPtr.Get();		
-		if (InstancedActorsData == nullptr)
-		{
-			continue;
-		}
-	
-		if (RegisteredInstancedActorsDataMap.Contains(InstancedActorsData))
-		{
-			continue;
-		}
-
-		int32 Index = INDEX_NONE;
-		if (InstancedActorsDataInfoFreeIndicesStack.Num())
-		{
-			Index = InstancedActorsDataInfoFreeIndicesStack.Pop(EAllowShrinking::No);
-
-			InstancedActorsDataInfo[Index] = {.InstancedActorsData = InstancedActorsData};
-		}
-		else
-		{
-			Index = InstancedActorsDataInfo.Add({.InstancedActorsData = InstancedActorsData});
-		}
-
-		RegisteredInstancedActorsDataMap.Add(InstancedActorsData, Index);
-		SortedInstancedActorsDataInfo.Push(Index);
-		
-		bInstancedActorsDataInfoDirty = true;
-	}	
-}
-
-void UInstancedActorsSubsystem::UnregisterInstancedActorsData(TArray<TObjectPtr<UInstancedActorsData>> InstancedActorsDataArray)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem_UnregisterInstancedActorsData);
-	
-	for (TObjectPtr<UInstancedActorsData>& InstancedActorsDataPtr : InstancedActorsDataArray)
-	{
-		UInstancedActorsData* InstancedActorsData = InstancedActorsDataPtr.Get();
-		if (InstancedActorsData == nullptr)
-		{
-			continue;
-		}
-
-		int32 StoredIndex = INDEX_NONE;
-		if (RegisteredInstancedActorsDataMap.RemoveAndCopyValue(InstancedActorsData, StoredIndex))
-		{
-			InstancedActorsDataInfoFreeIndicesStack.Add(StoredIndex);
-		}
-
-		// no need to mark the sorted array as dirty. Invalid references will be checked at consumption time and not re-heapified
-	}
+	return bParamStructFound;
 }
