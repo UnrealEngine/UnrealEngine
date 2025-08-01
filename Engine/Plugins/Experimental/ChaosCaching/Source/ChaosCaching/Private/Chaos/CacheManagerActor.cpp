@@ -946,6 +946,11 @@ void AChaosCacheManager::FindOrAddObservedComponent(UPrimitiveComponent* InCompo
 {
 	if(InComponent != nullptr)
 	{
+		// we do not want to record transient component as they may not exists when we start recording 
+		if (InComponent->HasAnyFlags(RF_Transient))
+		{
+			return;
+		}
 		FObservedComponent* FoundComponent = FindObservedComponent(InComponent);
 		if(FObservedComponent* ObservedComponent = FoundComponent ? FoundComponent : &AddNewObservedComponent(InComponent))
 		{

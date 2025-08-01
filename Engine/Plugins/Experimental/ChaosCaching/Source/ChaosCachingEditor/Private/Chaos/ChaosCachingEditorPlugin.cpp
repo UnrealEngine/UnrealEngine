@@ -340,6 +340,12 @@ void IChaosCachingEditorPlugin::OnCreateCacheManager()
 
 				check(Manager);
 
+				// we do not want to record transient component as they may not exists when we start recording 
+				if (PrimitiveComp->HasAnyFlags(RF_Transient))
+				{
+					continue;
+				}
+
 				const FObservedComponent* Existing = Manager->FindObservedComponent(PrimitiveComp);
 
 				if(!Existing)
