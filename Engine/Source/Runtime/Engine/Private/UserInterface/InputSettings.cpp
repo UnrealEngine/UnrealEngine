@@ -213,6 +213,7 @@ void UInputSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 
 	const FName MemberPropertyName = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, ActionMappings) || MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, AxisMappings) ||
 		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, AxisConfig) || MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, SpeechMappings))
 	{
@@ -227,6 +228,7 @@ void UInputSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 	{
 		FPlatformApplicationMisc::EnableMotionData(bEnableMotionControls);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif
@@ -235,7 +237,6 @@ void UInputSettings::SaveKeyMappings()
 {
 	ActionMappings.Sort();
 	AxisMappings.Sort();
-	SpeechMappings.Sort();
 	SaveConfig();
 }
 
@@ -335,10 +336,12 @@ void UInputSettings::GetActionNames(TArray<FName>& ActionNames) const
 		ActionNames.AddUnique(ActionMapping.ActionName);
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (const FInputActionSpeechMapping& SpeechMapping : SpeechMappings)
 	{
 		ActionNames.AddUnique(SpeechMapping.GetActionName());
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UInputSettings::IsActionMappingDeprecated(const FName ActionName) const
@@ -409,7 +412,9 @@ FName UInputSettings::GetUniqueActionName(const FName BaseActionMappingName)
 		NewActionMappingName = FName(BaseActionMappingName, ++NewMappingCount);
 		bFoundUniqueName = true;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bFoundUniqueName = !(DoesActionExist(NewActionMappingName) || DoesSpeechExist(NewActionMappingName));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	} while (!bFoundUniqueName);
 
 	return NewActionMappingName;
@@ -461,11 +466,14 @@ const TArray <FInputAxisKeyMapping>& UInputSettings::GetAxisMappings() const
 	return AxisMappings;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const TArray <FInputActionSpeechMapping>& UInputSettings::GetSpeechMappings() const
 {
 	return SpeechMappings;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FMatchMappingByName
 {
 	FMatchMappingByName(const FName InName)
@@ -490,6 +498,7 @@ struct FMatchMappingByName
 
 	FName Name;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Finds unique action name based on existing action names */
 bool UInputSettings::DoesActionExist(const FName InActionName)
@@ -504,10 +513,12 @@ bool UInputSettings::DoesAxisExist(const FName InAxisName)
 }
 
 /** Finds unique axis name based on existing action names */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UInputSettings::DoesSpeechExist(const FName InSpeechName)
 {
 	return (SpeechMappings.FindByPredicate(FMatchMappingByName(InSpeechName)) != nullptr);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Get the member name for the details panel */
 const FName UInputSettings::GetActionMappingsPropertyName()

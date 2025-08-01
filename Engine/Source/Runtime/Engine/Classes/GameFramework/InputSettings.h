@@ -173,6 +173,7 @@ private:
 	TSet<FName> DeprecatedActionAndAxisNames;
 
 	/** List of Speech Mappings */
+	UE_DEPRECATED(5.7, "SpeechMappings are deprecated. These were only used by a now deprecated platform.")
 	UPROPERTY(config, EditAnywhere, Category = "Bindings")
 	TArray<struct FInputActionSpeechMapping> SpeechMappings;
 
@@ -278,14 +279,20 @@ public:
 	ENGINE_API const TArray <FInputActionKeyMapping>& GetActionMappings() const;
 	/** Ask for all the axis mappings */
 	ENGINE_API const TArray <FInputAxisKeyMapping>& GetAxisMappings() const;
+
 	/** Ask for all the speech mappings */
+	UE_DEPRECATED(5.7, "Speech Mappings are deprecated. These were only used by a now deprecated platform.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ENGINE_API const TArray <FInputActionSpeechMapping>& GetSpeechMappings() const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Finds unique action name based on existing action names */
 	ENGINE_API bool DoesActionExist(const FName InActionName);
 	/** Finds unique axis name based on existing action names */
 	ENGINE_API bool DoesAxisExist(const FName InAxisName);
+	
 	/** Finds unique speech name based on existing speech names */
+	UE_DEPRECATED(5.7, "Speech Mappings are deprecated. These were only used by a now deprecated platform.")
 	ENGINE_API bool DoesSpeechExist(const FName InSpeechName);
 
 

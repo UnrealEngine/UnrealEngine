@@ -270,8 +270,8 @@ struct FInputAxisKeyMapping
  *
  * @see https://docs.unrealengine.com/latest/INT/Gameplay/Input/index.html
  */
-USTRUCT( BlueprintType )
-struct FInputActionSpeechMapping
+USTRUCT(BlueprintType)
+struct UE_DEPRECATED(5.7, "Speech mappings are deprecated. These were only used by a now deprecated platform.") FInputActionSpeechMapping
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -301,6 +301,7 @@ private:
 	FName SpeechKeyword;
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool operator==(const FInputActionSpeechMapping& Other) const
 	{
 		return (   ActionName == Other.ActionName
@@ -325,6 +326,14 @@ public:
 		: ActionName(InActionName)
 		, SpeechKeyword(InSpeechKeyword)
 	{}
+	
+	~FInputActionSpeechMapping() = default;
+	FInputActionSpeechMapping(const FInputActionSpeechMapping&) = default;
+	FInputActionSpeechMapping(FInputActionSpeechMapping&&) = default;
+	FInputActionSpeechMapping& operator=(const FInputActionSpeechMapping&) = default;
+	FInputActionSpeechMapping& operator=(FInputActionSpeechMapping&&) = default;
+	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /** Paramaters to be considered when calling UPlayerInput::InputKey. */

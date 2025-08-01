@@ -879,6 +879,8 @@ void UPlayerInput::ForceRebuildingKeyMaps(const bool bRestoreDefaults)
 			AxisMappings = InputSettings->GetAxisMappings();
 			ActionMappings = InputSettings->GetActionMappings();
 
+			// Speech mappings are deprecated in 5.7
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			//append on speech action mappings
 			const TArray<FInputActionSpeechMapping>& SpeechMappings = InputSettings->GetSpeechMappings();
 			for (const FInputActionSpeechMapping& SpeechMapping : SpeechMappings)
@@ -887,6 +889,7 @@ void UPlayerInput::ForceRebuildingKeyMaps(const bool bRestoreDefaults)
 				ConvertedSpeechToActionMap.ActionName = SpeechMapping.GetActionName();
 				ConvertedSpeechToActionMap.Key = SpeechMapping.GetKeyName();
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
