@@ -32,10 +32,39 @@ DECLARE_STRUCTTYPEBITSET_EXPORTED(MASSENTITY_API, FMassSharedFragmentBitSet, FMa
 DECLARE_STRUCTTYPEBITSET_EXPORTED(MASSENTITY_API, FMassConstSharedFragmentBitSet, FMassConstSharedFragment);
 DECLARE_CLASSTYPEBITSET_EXPORTED(MASSENTITY_API, FMassExternalSubsystemBitSet, USubsystem);
 
+struct FMassArchetypeData;
+struct FMassEntityQuery;
+
 namespace UE::Mass
 {
 	template<typename T>
 	static constexpr bool TAlwaysFalse = false;
+
+	/**
+	 * FExecutionLimiter is used to limit the execution of a query to a set entity count.
+	 */
+	struct FExecutionLimiter
+	{
+		friend struct ::FMassArchetypeData;
+		friend struct ::FMassEntityQuery;
+
+		explicit FExecutionLimiter(int32 InEntityLimit)
+			: EntityLimit(InEntityLimit)
+			, ChunkIndex(INDEX_NONE)
+			, ArchetypeIndex(INDEX_NONE)
+			, MaxChunkIndex(INDEX_NONE)
+			, EntityCountRemaining(0)
+		{
+		}
+		
+		int32 EntityLimit;
+
+	private:
+		int32 ChunkIndex;
+		int32 ArchetypeIndex;
+		int32 MaxChunkIndex;
+		int32 EntityCountRemaining;
+	};
 }
 
 /** The type summarily describing a composition of an entity or an archetype. It contains information on both the

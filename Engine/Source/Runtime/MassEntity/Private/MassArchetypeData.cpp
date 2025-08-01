@@ -496,7 +496,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	RunContext.DebugSetColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
 
-	uint32 PrevSharedFragmentValuesHash = UINT32_MAX;
+	uint32 PrevSharedFragmentValuesHash = TNumericLimits<uint32>::Max();
 	for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 	{
 		FMassArchetypeChunk& Chunk = Chunks[ChunkIterator->ChunkIndex];
@@ -526,7 +526,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	}
 }
 
-void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping, const FMassChunkConditionFunction& ChunkCondition)
+void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping, const FMassChunkConditionFunction& ChunkCondition, UE::Mass::FExecutionLimiter* ExecutionLimiter)
 {
 	if (GetNumEntities() == 0)
 	{
@@ -538,10 +538,24 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	RunContext.DebugSetColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
 
-	uint32 PrevSharedFragmentValuesHash = UINT32_MAX;
-	for (FMassArchetypeChunk& Chunk : Chunks)
+	int32 ChunkIndex = 0;
+	int32 EntityCountRemaining = TNumericLimits<int32>::Max();
+	int32 MaxChunkIndex = Chunks.Num();
+
+	if (ExecutionLimiter)
 	{
-		if (Chunk.GetNumInstances())
+		ChunkIndex = FMath::Max(ExecutionLimiter->ChunkIndex, 0);
+		EntityCountRemaining = ExecutionLimiter->EntityCountRemaining;
+		MaxChunkIndex = FMath::Min(MaxChunkIndex, ExecutionLimiter->MaxChunkIndex);
+	}
+
+	uint32 PrevSharedFragmentValuesHash = TNumericLimits<uint32>::Max();
+	for (; ChunkIndex < MaxChunkIndex && EntityCountRemaining > 0; ChunkIndex++)
+	{
+		FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
+		const int32 EntityCount = Chunk.GetNumInstances();
+
+		if (EntityCount)
 		{
 			const uint32 SharedFragmentValuesHash = GetTypeHash(Chunk.GetSharedFragmentValues());
 			if (PrevSharedFragmentValuesHash != SharedFragmentValuesHash)
@@ -558,8 +572,17 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 			{
 				BindEntityRequirements(RunContext, RequirementMapping.EntityFragments, Chunk, 0, Chunk.GetNumInstances());
 				Function(RunContext);
+
+				EntityCountRemaining -= EntityCount;
 			}
 		}
+	}
+
+	if (ExecutionLimiter)
+	{
+		// set the limiter to continue on the next chunk if this archetype has unprocessed chunks
+		ExecutionLimiter->ChunkIndex = ++ChunkIndex;
+		ExecutionLimiter->EntityCountRemaining = EntityCountRemaining;
 	}
 }
 

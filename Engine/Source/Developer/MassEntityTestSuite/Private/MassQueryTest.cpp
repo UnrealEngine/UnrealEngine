@@ -950,6 +950,90 @@ struct FQueryTest_ExportHandles : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ExportHandles, "System.Mass.Query.ExportHandles");
 
+struct FQueryTest_ExecutionLimiter : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const int32 EntityLimit = 1;
+		const int32 CyclesToSaturate = 20; // no assumptions about chunk size, the minimum cycles will be the total entity count needing processing
+		const int32 FloatsArchetypeCreated = 7;
+		const int32 IntsArchetypeCreated = 11;
+		const int32 FloatsIntsArchetypeCreated = 13;
+		TArray<FMassEntityHandle> EntitiesCreated;
+		EntityManager->BatchCreateEntities(IntsArchetype, IntsArchetypeCreated, EntitiesCreated);
+		// clear to store only the float-related entities
+		EntitiesCreated.Reset();
+		EntityManager->BatchCreateEntities(FloatsArchetype, FloatsArchetypeCreated, EntitiesCreated);
+		EntityManager->BatchCreateEntities(FloatsIntsArchetype, FloatsIntsArchetypeCreated, EntitiesCreated);
+
+		int TotalProcessed = 0;
+		FMassExecutionContext ExecContext(*EntityManager.Get());
+		FMassEntityQuery Query(EntityManager.ToSharedRef(), { FTestFragment_Float::StaticStruct() });
+		// limit the execution to a single entity per cycle (this will process the entire chunk, but only one no matter how many entities it contains)
+		UE::Mass::FExecutionLimiter Limiter(EntityLimit);
+		Query.ForEachEntityChunk(ExecContext, Limiter, [&TotalProcessed](FMassExecutionContext& Context)
+			{
+				TotalProcessed += Context.GetNumEntities();
+				TArrayView<FTestFragment_Float> Floats = Context.GetMutableFragmentView<FTestFragment_Float>();
+
+				for (int32 i = 0; i < Context.GetNumEntities(); ++i)
+				{
+					Floats[i].Value = 13.f;
+				}
+			});
+
+		AITEST_TRUE("Limiter should prevent all entities from being processed", TotalProcessed < FloatsIntsArchetypeCreated + FloatsArchetypeCreated);
+		AITEST_TRUE("Limiter should process at least as many entities as requested", TotalProcessed >= EntityLimit);
+
+		// run a few iterations to ensure all entities are processed:
+		for (int i = 0; i < CyclesToSaturate; i++)
+		{
+			Query.ForEachEntityChunk(ExecContext, Limiter, [&TotalProcessed](FMassExecutionContext& Context)
+				{
+					TotalProcessed += Context.GetNumEntities();
+					TArrayView<FTestFragment_Float> Floats = Context.GetMutableFragmentView<FTestFragment_Float>();
+
+					for (int32 i = 0; i < Context.GetNumEntities(); ++i)
+					{
+						Floats[i].Value = 13.f;
+					}
+				});
+		}
+
+		for (FMassEntityHandle& Entity : EntitiesCreated)
+		{
+			const FTestFragment_Float& TestedFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entity);
+			AITEST_EQUAL("Every fragment value should have changed to the expected value", TestedFragment.Value, 13.f);
+		}
+
+		Limiter.EntityLimit = 1000000;
+		TotalProcessed = 0;
+		Query.ForEachEntityChunk(ExecContext, Limiter, [&TotalProcessed](FMassExecutionContext& Context)
+			{
+				TotalProcessed += Context.GetNumEntities();
+				TArrayView<FTestFragment_Float> Floats = Context.GetMutableFragmentView<FTestFragment_Float>();
+
+				for (int32 i = 0; i < Context.GetNumEntities(); ++i)
+				{
+					Floats[i].Value = 13.f;
+				}
+			});
+
+		AITEST_TRUE("All entities should be processed with a high enough limit", TotalProcessed == FloatsIntsArchetypeCreated + FloatsArchetypeCreated);
+
+		for (FMassEntityHandle& Entity : EntitiesCreated)
+		{
+			const FTestFragment_Float& TestedFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entity);
+			AITEST_EQUAL("Every fragment value should have changed to the expected value", TestedFragment.Value, 13.f);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ExecutionLimiter, "System.Mass.Query.ExecutionLimiter");
+
 } // FMassQueryTest
 
 #undef LOCTEXT_NAMESPACE

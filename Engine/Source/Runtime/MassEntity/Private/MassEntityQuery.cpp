@@ -267,7 +267,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			// do need those calculations.
 		CacheArchetypes();
 
-		// if there's a chunk collection set by the external code - usse that
+		// if there's a chunk collection set by the external code - use that
 		if (ExecutionContext.GetEntityCollection().IsEmpty() == false)
 		{
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
@@ -312,6 +312,100 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			}
 		}
 	}
+}
+
+void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContext, UE::Mass::FExecutionLimiter& Limiter, const FMassExecuteFunction& ExecuteFunction)
+{
+	UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH()
+
+	checkf(CachedEntityManager == ExecutionContext.GetSharedEntityManager() && CachedEntityManager.IsValid()
+		, TEXT("FMassEntityQuery needs to be initialized with a valid EntityManager and the execution context has to come from the same manager"));
+
+#if WITH_MASSENTITY_DEBUG
+	checkf(ExecutionContext.GetExecutionType() == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
+		, TEXT("ExecutionContextType mismatch, make sure all the queries run as part of processor execution are registered with some processor with a FMassEntityQuery::RegisterWithProcessor call"));
+#endif
+
+	FScopedEntityQueryContext ScopedQueryContext(*this, ExecutionContext);
+
+	if (ScopedQueryContext.IsSuccessfullySetUp() == false)
+	{
+		// required subsystems are not available, bail out.
+		return;
+	}
+
+	// FExecutionLimiter is not supported for use with manually set entity collections.
+	checkf(FMassFragmentRequirements::IsEmpty() == false, TEXT("FExecutionLimiter is not supported for use with manually set entity collections."));
+	checkf(ExecutionContext.GetEntityCollection().IsEmpty(), TEXT("FExecutionLimiter is not supported for use with manually set entity collections."));
+
+	// note that the following function will usually only resort to verifying that the data is up to date by
+	// checking the version number. In rare cases when it would result in non trivial cost we actually
+	// do need those calculations.
+	CacheArchetypes();
+
+	// it's important to set requirements after caching archetypes due to that call potentially sorting the requirements and the order is relevant here.
+	ExecutionContext.ApplyFragmentRequirements(*this);
+
+	// note that this checkSlow is here on purpose, for debugging purposes, not data verification purposes.
+	const int32 NumArchetypes = ValidArchetypes.Num();
+	checkSlow(OrderedArchetypeIndices.Num() == NumArchetypes);
+
+	if (NumArchetypes == 0)
+	{
+		return;
+	}
+
+	if (Limiter.ChunkIndex < 0 || Limiter.ArchetypeIndex < 0 || Limiter.ArchetypeIndex >= NumArchetypes)
+	{
+		Limiter.ArchetypeIndex = 0;
+		Limiter.ChunkIndex = 0;
+	}
+	const int32 StartingChunkIndex = Limiter.ChunkIndex;
+	const int32 StartingArchetypeIndex = Limiter.ArchetypeIndex;
+	Limiter.EntityCountRemaining = Limiter.EntityLimit;
+	Limiter.MaxChunkIndex = TNumericLimits<int32>::Max();
+	bool bLooped = false;
+	bool bDone = false;
+
+	do
+	{
+		const int32 ArchetypeIndex = OrderedArchetypeIndices[Limiter.ArchetypeIndex];
+		const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+
+		if (bLooped && StartingChunkIndex != 0)
+		{
+			// archetype was started past the first chunk so if we loop we need to process it again
+			// but stop before the starting chunk is reprocessed
+			Limiter.MaxChunkIndex = StartingChunkIndex;
+			bDone = true;
+		}
+
+		UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+
+		ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition, &Limiter);
+		ExecutionContext.ClearFragmentViews(*this);
+		
+		if (Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
+		{
+			// all chunks in the archetype were processed, so move to the next
+			Limiter.ChunkIndex = 0;
+			if (++Limiter.ArchetypeIndex >= NumArchetypes)
+			{
+				Limiter.ArchetypeIndex = 0;
+			}
+			if (Limiter.ArchetypeIndex == StartingArchetypeIndex)
+			{
+				if (StartingChunkIndex == 0)
+				{
+					// no need to process the starting archetype again because the initial pass hit all the chunks
+					bDone = true;
+				}
+				bLooped = true;
+			}
+		}
+		
+	} while (Limiter.EntityCountRemaining > 0 && !bDone);
 }
 
 void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
