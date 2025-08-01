@@ -8,6 +8,8 @@
 #include "VirtualTexturing.h"
 
 class FAllocatedVirtualTexture;
+class FRDGBuilder;
+class FRDGExternalAccessQueue;
 class FRHICommandListImmediate;
 class FVirtualTextureSystem;
 class FRHICommandListBase;
@@ -35,6 +37,8 @@ public:
 	static void QueuePackedAllocationRequests(FVirtualTextureSystem* InSystem, uint32 const* InRequests, uint32 InNumRequests, uint32 InFrame);
 	/** Update any allocations based on recent requests. */
 	void UpdateAllocations(FVirtualTextureSystem* InSystem, FRHICommandListImmediate& RHICmdList, uint32 InFrame);
+	/** Apply any page table updates. */
+	void ApplyPageTableUpdates(FVirtualTextureSystem* InSystem, FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);
 
 	//~ Begin IAdaptiveVirtualTexture Interface.
 	virtual IAllocatedVirtualTexture* GetAllocatedVirtualTexture() override;

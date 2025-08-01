@@ -2,6 +2,8 @@
 
 #include "AdaptiveVirtualTexture.h"
 
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "VT/AllocatedVirtualTexture.h"
 #include "VT/VirtualTexturePhysicalSpace.h"
 #include "VT/VirtualTextureScalability.h"
@@ -765,27 +767,8 @@ void FAdaptiveVirtualTexture::UpdateAllocations(FVirtualTextureSystem* InSystem,
 		}
 	}
 
-	// Update indirection texture
-	if (TextureUpdates.Num())
-	{
-		SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-
-		FVirtualTextureSpace* Space = InSystem->GetSpace(GetSpaceID());
-		FRHITexture* Texture = Space->GetPageTableIndirectionTexture()->GetReferencedTexture();
-
-		//todo[vt]: If we have more than 1 or 2 updates per frame then add a shader to batch updates.
-		RHICmdList.Transition({ FRHITransitionInfo(Texture, ERHIAccess::SRVMask, ERHIAccess::UAVCompute) }, ERHIPipeline::All, ERHIPipeline::Graphics);
-		for (FIndirectionTextureUpdate& TextureUpdate : TextureUpdates)
-		{
-			const FUpdateTextureRegion2D Region(TextureUpdate.X, TextureUpdate.Y, 0, 0, 1, 1);
-			RHIUpdateTexture2D((FRHITexture*)Texture, 0, Region, 4, (uint8*)&TextureUpdate.Value);
-		}
-		RHICmdList.Transition({ FRHITransitionInfo(Texture, ERHIAccess::UAVCompute, ERHIAccess::SRVMask) }, ERHIPipeline::Graphics, ERHIPipeline::All);
-	}
-
 	// Clear requests
 	RequestsToMap.Reset();
-	TextureUpdates.Reset();
 
 	// Release any producers
 	for (int32 ProducerIndex = ProducersToRelease.Num() - 1; ProducerIndex >= 0; ProducerIndex--)
@@ -794,5 +777,47 @@ void FAdaptiveVirtualTexture::UpdateAllocations(FVirtualTextureSystem* InSystem,
 		{
 			ProducersToRelease.RemoveAt(ProducerIndex, 1, EAllowShrinking::No);
 		}
+	}
+}
+
+/** RDG parameters for update pass. */
+BEGIN_SHADER_PARAMETER_STRUCT(FUpdateAdaptiveIndirectionTextureParameters, )
+	RDG_TEXTURE_ACCESS(IndirectionTexture, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
+
+void FAdaptiveVirtualTexture::ApplyPageTableUpdates(FVirtualTextureSystem* InSystem, FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue)
+{
+	if (TextureUpdates.Num())
+	{
+		FVirtualTextureSpace* Space = InSystem->GetSpace(GetSpaceID());
+		TRefCountPtr<IPooledRenderTarget> RenderTarget = Space->GetPageTableIndirectionRenderTarget();
+
+		FRDGTextureRef Texture = GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier);
+
+		FUpdateAdaptiveIndirectionTextureParameters* Parameters = GraphBuilder.AllocParameters<FUpdateAdaptiveIndirectionTextureParameters>();
+		Parameters->IndirectionTexture = Texture;
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("UpdateAdaptiveIndirectionTexture"),
+			Parameters,
+			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+			[Texture, MovedTextureUpdates = MoveTemp(TextureUpdates)](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+
+			// The texture is already in the correct state from RDG, so disable the automatic RHI transitions.
+			FRHICommandListScopedAllowExtraTransitions ScopedExtraTransitions(RHICmdList, false);
+
+			//todo[vt]: If we have more than 1 or 2 updates per frame then add a shader to batch updates.
+			for (FIndirectionTextureUpdate const& TextureUpdate : MovedTextureUpdates)
+			{
+				const FUpdateTextureRegion2D Region(TextureUpdate.X, TextureUpdate.Y, 0, 0, 1, 1);
+				RHICmdList.UpdateTexture2D(Texture->GetRHI(), 0, Region, 4, (uint8*)&TextureUpdate.Value);
+			}
+		});
+		
+		TextureUpdates.Reset();
+
+		ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask, ERHIPipeline::All);
 	}
 }

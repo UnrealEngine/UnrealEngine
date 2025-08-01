@@ -92,6 +92,11 @@ public:
 		return PageTableIndirection.TextureReferenceRHI.GetReference();
 	}
 
+	TRefCountPtr<IPooledRenderTarget> GetPageTableIndirectionRenderTarget() const
+	{
+		return PageTableIndirection.RenderTarget;
+	}
+
 	void				QueueUpdate( uint8 Layer, uint8 vLogSize, uint32 vAddress, uint8 vLevel, const FPhysicalTileLocation& pTileLocation);
 	void				AllocateTextures(FRDGBuilder& GraphBuilder);
 	void				FinalizeTextures(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);

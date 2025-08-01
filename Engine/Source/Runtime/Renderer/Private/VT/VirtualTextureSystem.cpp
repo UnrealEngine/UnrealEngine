@@ -2629,6 +2629,11 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRe
 			if (Spaces[ID])
 			{
 				Spaces[ID]->ApplyUpdates(this, GraphBuilder, ExternalAccessQueue);
+
+				if (FAdaptiveVirtualTexture* AdaptiveVT = AdaptiveVTs[ID])
+				{
+					AdaptiveVT->ApplyPageTableUpdates(this, GraphBuilder, ExternalAccessQueue);
+				}
 			}
 		}
 	}
