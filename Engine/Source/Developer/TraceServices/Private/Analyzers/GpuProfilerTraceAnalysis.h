@@ -57,7 +57,11 @@ private:
 
 	struct FErrorData
 	{
-		const uint32 NumMaxErrors = 100;
+		static constexpr uint32 NumMaxWarnings = 100;
+		static constexpr uint32 NumMaxErrors = 100;
+
+		uint32 NumWarnings = 0;
+		uint32 NumErrors = 0;
 
 		uint32 NumInterleavedEvents = 0;
 		uint32 NumInterleavedAndReversedEvents = 0;
@@ -94,8 +98,9 @@ private:
 	// The New GPU Profiler
 
 	uint32 Version = 0;
-	uint32 GpuWorkTimerId = ~0;
-	uint32 GpuWaitTimerId = ~0;
+	static constexpr uint32 InvalidTimerId = 0;
+	uint32 GpuWorkTimerId = InvalidTimerId;
+	uint32 GpuWaitTimerId = InvalidTimerId;
 	TMap<uint32, uint32> BreadcrumbSpecMap; // breadcrumb spec id --> GPU timer id
 	TMap<FString, uint32> BreadcrumbMap; // breadcrumb name --> GPU timer id
 	TMap<uint32, const TCHAR*> TimerMap; // GPU timer id --> persistent timer name
