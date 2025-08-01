@@ -2262,12 +2262,27 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	{
 		LightSceneInfo->Proxy->IESAtlasId = IESAtlas::AddTexture(IESTexture);
 	}
-
-	const EShaderPlatform ShaderPlatform = GetShaderPlatform();
-	const bool bAssignShadowMapChannel = IsForwardShadingEnabled(ShaderPlatform) ||  (IsMobilePlatform(ShaderPlatform) && MobileUsesShadowMaskTexture(ShaderPlatform));
-	if (bAssignShadowMapChannel && (LightSceneInfo->Proxy->CastsDynamicShadow() || LightSceneInfo->Proxy->GetLightFunctionMaterial()))
+		
+	if (LightSceneInfo->Proxy->CastsDynamicShadow())
 	{
-		AssignAvailableShadowMapChannelForLight(LightSceneInfo);
+		const EShaderPlatform ShaderPlatform = GetShaderPlatform();
+		bool bAssignShadowMapChannel = false;
+		if (IsMobilePlatform(ShaderPlatform))
+		{
+			if (IsStaticLightingAllowed() && MobileUsesShadowMaskTexture(ShaderPlatform))
+			{
+				AssignAvailableShadowMapChannelForLight(LightSceneInfo);
+			}
+			else
+			{
+				// Deferred and forward use single channel for shadows
+				LightSceneInfo->SetDynamicShadowMapChannel(0);
+			}
+		}
+		else if (IsForwardShadingEnabled(ShaderPlatform) || LightSceneInfo->Proxy->GetLightFunctionMaterial())
+		{
+			AssignAvailableShadowMapChannelForLight(LightSceneInfo);
+		}
 	}
 
 	ProcessAtmosphereLightAddition_RenderThread(LightSceneInfo);

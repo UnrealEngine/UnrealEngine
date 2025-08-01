@@ -470,11 +470,12 @@ RENDERCORE_API bool MobileAllowFramebufferFetch(const FStaticShaderPlatform Plat
 		const static IConsoleVariable* CVarAllowFramebufferFetchOpenGL = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowFramebufferFetchOpenGL"));
 		return CVarAllowFramebufferFetchOpenGL->GetBool();
 	}
-	else
+	else if (IsVulkanMobilePlatform(Platform) || IsMetalMobilePlatform(Platform))
 	{
 		static FShaderPlatformCachedIniValue<bool> MobileAllowFramebufferFetchIniValue(TEXT("r.Mobile.AllowFramebufferFetch"));
 		return MobileAllowFramebufferFetchIniValue.Get(Platform);
 	}
+	return false;
 }
 
 RENDERCORE_API bool MobileRequiresSceneDepthAux(const FStaticShaderPlatform Platform)
@@ -595,9 +596,10 @@ RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Plat
 {
 	const bool bMoveablePointOrSpotLightShadowsEnabled = (IsMobileMovableSpotlightShadowsEnabled(Platform) || FReadOnlyCVARCache::EnablePointLightShadows(Platform)) && MobileForwardEnableLocalLights(Platform);
 	const bool bMobileCapsuleShadowsEnabled = IsMobileCapsuleDirectShadowsEnabled(Platform);
+	const bool bForcedDepthPrepass = FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1; // In case forward has a forced depth-pre pass use use shadowmask
 	// Only distance field shadow needs to render shadow mask texture on mobile deferred, normal shadows need to be rendered separately because of handling lighting channels.
 	// Besides distance field shadow, with clustered lighting and shadow of local light enabled, shadows will render to shadow mask texture on mobile forward, lighting channels are handled in base pass shader.
-	return IsMobileDistanceFieldEnabled(Platform) || (!IsMobileDeferredShadingEnabled(Platform) && (bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabled));
+	return IsMobileDistanceFieldEnabled(Platform) || (!IsMobileDeferredShadingEnabled(Platform) && (bForcedDepthPrepass || bMobileCapsuleShadowsEnabled || bMoveablePointOrSpotLightShadowsEnabled));
 }
 
 // Whether to support more than 4 color attachments for GBuffer 
@@ -634,7 +636,14 @@ RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Plat
 
 RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platform)
 {
-	return IsStencilForLODDitherEnabled(Platform) || MobileUsesShadowMaskTexture(Platform) || IsMobileAmbientOcclusionEnabled(Platform) || IsUsingDBuffers(Platform) || FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1;
+	const bool bForcedDepthPrepass = (FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1 || IsUsingDBuffers(Platform) || IsStencilForLODDitherEnabled(Platform));
+	// Forward or single-pass deferred
+	if (!bForcedDepthPrepass && (!IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetch(Platform))) 
+	{
+		// Features that require full depth before lighting
+		return (MobileUsesShadowMaskTexture(Platform) || IsMobileAmbientOcclusionEnabled(Platform));
+	}
+	return bForcedDepthPrepass;
 }
 
 RENDERCORE_API bool MobileSupportsSM5MaterialNodes(const FStaticShaderPlatform Platform)

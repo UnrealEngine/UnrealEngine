@@ -584,7 +584,10 @@ void FMobileSceneRenderer::InitViews(
 
 	bShouldRenderVelocities = ShouldRenderVelocities();
 
-	bRequiresShadowProjections = MobileUsesShadowMaskTexture(ShaderPlatform)
+	static auto CVarMobileSupportInsetShadows = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.SupportInsetShadows"));
+	const bool bInsetShadows = (CVarMobileSupportInsetShadows != nullptr && CVarMobileSupportInsetShadows->GetInt() != 0);
+
+	bRequiresShadowProjections = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows)
 		&& ViewFamily.EngineShowFlags.Lighting
 		&& !Views[0].bIsReflectionCapture
 		&& !Views[0].bIsPlanarReflection
@@ -2360,6 +2363,9 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			});
 	}
 
+	SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::GBuffers;
+	SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
+
 	if (bShouldRenderHZB && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Target);
@@ -2413,14 +2419,18 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	}
 
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
-	if(bEnableDistanceFieldAO)
+	if (bEnableDistanceFieldAO)
 	{
-		SceneTextures.MobileSetupMode = 
-			EMobileSceneTextureSetupMode::SceneDepth |
-			EMobileSceneTextureSetupMode::GBuffers;
-		SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 		FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
 		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false, false);
+	}
+
+	if (bRequiresShadowProjections && !bIsFullDepthPrepassEnabled)
+	{
+		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderMobileShadowProjections);
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
+		RenderMobileShadowProjections(GraphBuilder);
 	}
 
 	const bool bSupportsSM5Nodes = MobileSupportsSM5MaterialNodes(ShaderPlatform);

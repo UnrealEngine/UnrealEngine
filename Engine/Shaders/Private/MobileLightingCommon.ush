@@ -269,20 +269,21 @@ FLightAccumulator GetTranslucencySHLighting(FGBufferData GBuffer, FDeferredLight
 
 FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, float4 SvPosition, inout half4 OutDynamicShadowFactors, inout half OutDynamicShadowing, uint EyeIndex)
 {
-#if USE_SHADOWMASKTEXTURE
+#if ENABLE_SHADOWMASKTEXTURE 
 	half4 PreviewShadowMapChannelMask = half4(1.0f, 0.0f, 0.0f, 0.0f);
-#if MOBILE_MULTI_VIEW
-	OutDynamicShadowFactors = Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(SvPositionToBufferUV(SvPosition), EyeIndex));
+	#if MOBILE_MULTI_VIEW
+		OutDynamicShadowFactors = Texture2DArraySample(MobileBasePass.ScreenSpaceShadowMaskTextureArray, MobileBasePass.ScreenSpaceShadowMaskSampler, float3(SvPositionToBufferUV(SvPosition), EyeIndex));
+	#else
+		OutDynamicShadowFactors = Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, SvPositionToBufferUV(SvPosition));
+	#endif
+		OutDynamicShadowFactors = DecodeLightAttenuation(OutDynamicShadowFactors);
+	#if ALLOW_STATIC_LIGHTING
+		PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask >> 4);
+		OutDynamicShadowing = dot(PreviewShadowMapChannelMask, OutDynamicShadowFactors);
+	#else
+		OutDynamicShadowing = OutDynamicShadowFactors.r;
+	#endif
 #else
-	OutDynamicShadowFactors = Texture2DSample(MobileBasePass.ScreenSpaceShadowMaskTexture, MobileBasePass.ScreenSpaceShadowMaskSampler, SvPositionToBufferUV(SvPosition));
-#endif
-	OutDynamicShadowFactors = DecodeLightAttenuation(OutDynamicShadowFactors);
-		
-	PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask >> 4);
-
-	OutDynamicShadowing = dot(PreviewShadowMapChannelMask, OutDynamicShadowFactors);
-#else
-
 	float  ShadowPositionZ = 0;
 	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, ScreenPosition.w, ShadowPositionZ);
 	OutDynamicShadowing = 1.0f;
@@ -613,7 +614,7 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 		uint LightType = UnpackLightType(LightSceneInfoExtraDataPacked);
 
 		half DynamicShadowing = 1.0f;
-#if USE_SHADOWMASKTEXTURE
+#if ENABLE_SHADOWMASKTEXTURE
 		if (LightType == LIGHT_TYPE_SPOT || LightType == LIGHT_TYPE_POINT)
 		{
 			half4 PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);

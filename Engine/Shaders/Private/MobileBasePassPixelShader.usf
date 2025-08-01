@@ -1179,7 +1179,7 @@ void Main(
 
 		half4 LocalLightDynamicShadowFactors = 1.0f;
 
-		#if USE_SHADOWMASKTEXTURE
+		#if ENABLE_SHADOWMASKTEXTURE
 			LocalLightDynamicShadowFactors = DynamicShadowFactors;
 		#endif
 		

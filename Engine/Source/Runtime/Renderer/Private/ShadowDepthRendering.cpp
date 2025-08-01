@@ -735,8 +735,8 @@ void FProjectedShadowInfo::SetStateForView(FRHICommandList& RHICmdList, bool bRe
 			true,
 			X + BorderSize,
 			Y + BorderSize,
-			X + ResolutionX,
-			Y + ResolutionY
+			X + ResolutionX + BorderSize,
+			Y + ResolutionY + BorderSize
 		);
 	}
 }
