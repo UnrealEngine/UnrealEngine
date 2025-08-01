@@ -351,40 +351,36 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 									RHSTerm = *InterfaceTerm;
 								}
 
+								if (const CastingUtils::FImplicitCastParams* CastParams = Context.ImplicitCastMap.Find(PinMatch))
 								{
-									const CastingUtils::FImplicitCastParams* CastParams =
-										Context.ImplicitCastMap.Find(PinMatch);
+									CastingUtils::InsertImplicitCastStatement(Context, *CastParams, RHSTerm);
 
-									if (CastParams)
+									FBPTerminal* ImplicitCastTerm = CastParams->TargetTerminal;
+									check(ImplicitCastTerm);
+
+									const bool bIsNonConstReference =
+										Property->HasAllPropertyFlags(CPF_OutParm | CPF_ReferenceParm) &&
+										!Property->HasAllPropertyFlags(CPF_ConstParm);
+
+									if (bIsNonConstReference)
 									{
-										FBPTerminal* ImplicitCastTerm =
-											CastingUtils::InsertImplicitCastStatement(Context, PinMatch, RHSTerm);
-										check(ImplicitCastTerm);
+										CastingUtils::FImplicitCastParams& InverseCastParams = ModifiedCastInputs.Emplace_GetRef(ImplicitCastTerm, *CastParams).Value;
 
-										bool bIsNonConstReference =
-											Property->HasAllPropertyFlags(CPF_OutParm | CPF_ReferenceParm) &&
-											!Property->HasAllPropertyFlags(CPF_ConstParm);
-
-										if (bIsNonConstReference)
+										const CastingUtils::FloatingPointCastType CastType = CastParams->Conversion.Type;
+										if (CastType == CastingUtils::FloatingPointCastType::FloatToDouble)
 										{
-											CastingUtils::FImplicitCastParams InverseCastParams = *CastParams;
-
-											if (CastParams->Conversion.Type == CastingUtils::FloatingPointCastType::FloatToDouble)
-											{
-												InverseCastParams.Conversion.Type = CastingUtils::FloatingPointCastType::DoubleToFloat;
-											}
-											else if (CastParams->Conversion.Type == CastingUtils::FloatingPointCastType::DoubleToFloat)
-											{
-												InverseCastParams.Conversion.Type = CastingUtils::FloatingPointCastType::FloatToDouble;
-											}
-
-											InverseCastParams.TargetTerminal = RHSTerm;
-
-											ModifiedCastInputs.Add(CastEntryT{ImplicitCastTerm, InverseCastParams});
+											InverseCastParams.Conversion.Type = CastingUtils::FloatingPointCastType::DoubleToFloat;
 										}
-
-										RHSTerm = ImplicitCastTerm;
+										else if (CastType == CastingUtils::FloatingPointCastType::DoubleToFloat)
+										{
+											InverseCastParams.Conversion.Type = CastingUtils::FloatingPointCastType::FloatToDouble;
+										}
+										InverseCastParams.TargetTerminal = RHSTerm;
 									}
+
+									Context.ImplicitCastMap.Remove(PinMatch);
+
+									RHSTerm = ImplicitCastTerm;
 								}
 
 								int32 ParameterIndex = RHSTerms.Add(RHSTerm);
