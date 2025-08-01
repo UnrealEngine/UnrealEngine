@@ -84,6 +84,8 @@ public:
 	
 	static_assert(MaxMipLevels <= 8, ">8 mips requires more PageFlags bits. See VSM_PAGE_FLAGS_BITS_PER_HMIP in PageAccessCommon.ush");
 
+	static EVSMStatSection::Type GetEnabledStatSections();
+
 	// TODO: Currently only used for these constants... probably rename the cache structure to virtual shadow map now instead
 private:
 	FVirtualShadowMap() {}

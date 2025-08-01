@@ -17,6 +17,12 @@
 #include "Shadows/ShadowScene.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Engine/Font.h"
+#include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "VirtualShadowMapCacheManager"
 CSV_DECLARE_CATEGORY_EXTERN(VSM);
 
@@ -156,8 +162,6 @@ FAutoConsoleVariableRef CVarVSMAllowScreenOverflowMessages(
 	TEXT("Can be used to disable on-screen VSM-related overflow messages. Even with the messages disabled, overflows will still be logged and can result in visual corruption."),
 	ECVF_RenderThreadSafe
 );
-
-extern TAutoConsoleVariable<int32> CVarVSMShowStats;
 
 static bool bDumpLightNaniteStats = false;
 static FAutoConsoleCommandWithArgsAndOutputDevice DumpLightNaniteStatsConsoleCommand(
@@ -885,13 +889,13 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 		{
 			uint32 Overlap = PageAreaDiags[Index];
 			uint32 PersistentPrimitiveId = PageAreaDiags[Index + 1];
-			int32 PrimtiveIndex = Scene.GetPrimitiveIndex(FPersistentPrimitiveIndex{ int32(PersistentPrimitiveId) });
-			if (Overlap > 0 && PrimtiveIndex != INDEX_NONE)
+			int32 PrimitiveIndex = Scene.GetPrimitiveIndex(FPersistentPrimitiveIndex{ int32(PersistentPrimitiveId) });
+			if (Overlap > 0 && PrimitiveIndex != INDEX_NONE)
 			{
 				if (RealTimeSeconds - LastLoggedPageOverlapAppTime[PersistentPrimitiveId] > 5.0f)
 				{
 					LastLoggedPageOverlapAppTime[PersistentPrimitiveId] = RealTimeSeconds;
-					UE_LOG(LogRenderer, Warning, TEXT("Non-Nanite VSM page overlap performance Warning, %d, %s, %s"), Overlap, *Scene.Primitives[PrimtiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly(), *Scene.Primitives[PrimtiveIndex]->GetFullnameForDebuggingOnly());
+					UE_LOG(LogRenderer, Warning, TEXT("Non-Nanite VSM page overlap performance Warning, %d, %s, %s"), Overlap, *Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly(), *Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly());
 				}
 				LargePageAreaItems.Add(PersistentPrimitiveId, FLargePageAreaItem{ Overlap, RealTimeSeconds });
 			}
@@ -899,10 +903,30 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 		auto ParseNPFDiagnostic = [&](uint32 VSMId, uint32 LightId, uint32 ClusterCount)
 		{
+			bool bPrintEntry = false;
+
 			if (ClusterCount > 0)
 			{
+				bPrintEntry = true;
+				NPFDiagnosticTimer.FindOrAdd(VSMId) = 180;
+			}
+			else
+			{
+				uint8* FramesRemaining = NPFDiagnosticTimer.Find(VSMId);
+				if (FramesRemaining != nullptr)
+				{
+					bPrintEntry = true;
+					if ((*FramesRemaining)-- == 0)
+					{
+						NPFDiagnosticTimer.Remove(VSMId);
+					}
+				}
+			}
+
+			if (bPrintEntry)
+			{
 				FString LightNameWithLevel;
-				if (LightId <= uint64(Scene.Lights.GetMaxIndex()))
+				if (Scene.Lights.IsValidIndex(LightId))
 				{
 					const FLightSceneInfo* LightSceneInfo = Scene.Lights[LightId].LightSceneInfo;
 					if (LightSceneInfo && LightSceneInfo->Proxy)
@@ -911,19 +935,6 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 					}
 				}
 				NPFDiagnosticMessages.Add(FString::Printf(TEXT("%8d | %48s | %12d"), VSMId, *LightNameWithLevel, ClusterCount));
-				NPFDiagnosticTimer.FindOrAdd(VSMId) = 180;
-			}
-			else
-			{
-				uint8* FramesRemaining = NPFDiagnosticTimer.Find(VSMId);
-				if (FramesRemaining != nullptr)
-				{
-					NPFDiagnosticMessages.Add(FString(TEXT("")));
-					if ((*FramesRemaining)-- == 0)
-					{
-						NPFDiagnosticTimer.Remove(VSMId);
-					}
-				}
 			}
 		};
 
@@ -997,15 +1008,6 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 		{
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation Active. Set r.Shadow.Virtual.AccumulateStats to 0 to stop."))));
 		}
-
-		if (CVarVSMShowStats.GetValueOnRenderThread() > 1)
-		{
-			for (const FString& Message : NPFDiagnosticMessages)
-			{
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(Message));
-			}
-			NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
-		}
 	});
 #endif
 }
@@ -1015,6 +1017,79 @@ FVirtualShadowMapArrayCacheManager::~FVirtualShadowMapArrayCacheManager()
 #if !UE_BUILD_SHIPPING
 	FRendererOnScreenNotification::Get().Remove(ScreenMessageDelegate);
 #endif
+}
+
+FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output)
+{
+#if !UE_BUILD_SHIPPING
+	if (Pass == EVSMVisualizationPostPass::PostEditorPrimitives && (FVirtualShadowMap::GetEnabledStatSections() & EVSMStatSection::Clusters))
+	{
+		if (!MonospaceFont)
+		{
+			FTopLevelAssetPath MonospaceFontPath = FTopLevelAssetPath("/Engine/EngineFonts/DroidSansMono.DroidSansMono");
+			MonospaceFont = LoadObject<UFont>(nullptr, *MonospaceFontPath.ToString());
+		}
+		
+		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("NPFDiagnostics"), View, Output,
+			[&](FCanvas& Canvas)
+			{
+				const float DPIScale = Canvas.GetDPIScale();
+				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
+				auto DrawColorTile = [&](float X, float Y, float Width, float Height, const FLinearColor& Color)
+				{
+					Canvas.DrawTile(X / DPIScale, Y / DPIScale, Width / DPIScale, Height / DPIScale, 0, 0, 0, 0, Color);
+				};
+
+				auto MeasureString = [&](FStringView Text, const UFont* Font = GetStatsFont())
+				{
+					FCanvasTextStringViewItem TextItem(FVector2D::ZeroVector, Text, Font, FLinearColor::Transparent);
+					
+					TextItem.bOutlined = true;
+					TextItem.OutlineColor = FLinearColor::Transparent;
+					Canvas.DrawItem(TextItem);
+					return TextItem.DrawnSize;
+				};
+
+				auto DrawString = [&](float X, float Y, FStringView Text, const FLinearColor& Color = FLinearColor::White, const UFont* Font = GetStatsFont())
+				{
+					FCanvasTextStringViewItem TextItem(FVector2D(X / DPIScale, Y / DPIScale), Text, Font, Color);
+					
+					TextItem.bOutlined = true;
+					TextItem.OutlineColor = FLinearColor::Black;
+					Canvas.DrawItem(TextItem);
+					return TextItem.DrawnSize;
+				};
+
+				FVector2D MessageBoxSize;
+				{
+					FIntPoint MessageBoxCharacters {0, NPFDiagnosticMessages.Num()};
+					for (const FString& Message : NPFDiagnosticMessages)
+					{
+						MessageBoxCharacters.X = FMath::Max(MessageBoxCharacters.X, Message.Len());
+					}
+
+					FVector2D CharSize = MeasureString(TEXT("A"), MonospaceFont);
+					MessageBoxSize = CharSize * MessageBoxCharacters + FVector2D(10, 10);
+				}
+				
+				int BaselineX = 10;
+				int BaselineY = Canvas.GetViewRect().Height() - (Canvas.GetViewRect().Height() / 3);
+				BaselineY = FMath::Min(BaselineY, Canvas.GetViewRect().Height() - (MessageBoxSize.Y + 10));
+				FLinearColor MessageBoxColor(0.1f, 0.1f, 0.1f, 0.4f);
+
+				DrawColorTile(BaselineX, BaselineY, MessageBoxSize.X, MessageBoxSize.Y, MessageBoxColor);
+				int Y = 0;
+				for (const FString& Message : NPFDiagnosticMessages)
+				{
+					Y += DrawString(BaselineX, BaselineY + Y, Message, FLinearColor::White, MonospaceFont).Y;
+				}
+			});
+		NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
+	}
+#endif
+
+	return Output;
 }
 
 #if !UE_BUILD_SHIPPING

@@ -109,11 +109,126 @@ TAutoConsoleVariable<int32> CVarBuildDynamicHZB(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarVSMShowStats(
-	TEXT("r.Shadow.Virtual.ShowStats"),
-	0,
-	TEXT("Show VSM statistics."),
+TAutoConsoleVariable<bool> CVarShowStatsVisible(
+	TEXT("r.Shadow.Virtual.ShowStats.Visible"),
+	false,
+	TEXT("Render VSM Stats to screen"),
 	ECVF_RenderThreadSafe
+);
+
+static EVSMStatSection::Type GVSMStatSectionsEnabled = EVSMStatSection::All;
+EVSMStatSection::Type FVirtualShadowMap::GetEnabledStatSections()
+{
+	if (!CVarShowStatsVisible.GetValueOnAnyThread())
+	{
+		return EVSMStatSection::None;
+	}
+
+	return GVSMStatSectionsEnabled;
+}
+
+static FAutoConsoleCommand CCmdVSMShowStats = FAutoConsoleCommand(
+	TEXT("r.Shadow.Virtual.ShowStats"),
+	TEXT("Show/hide VSM statistics.\n")
+	TEXT("Usage: ShowStats <0|1|basic|all>\n")
+	TEXT("Usage: ShowStats <section1,section2,...>\n")
+	TEXT("Sections:\n")
+	#define PRINT_LABEL_LINE(x) TEXT("       " #x "\n")
+	ENUMERATE_VSM_STAT_SECTIONS(PRINT_LABEL_LINE),
+	#undef PRINT_LABEL_LINE
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateStatic([](const TArray<FString>& Args, FOutputDevice& Output)
+	{
+		if (Args.Num() < 1)
+		{
+			if (!CVarShowStatsVisible.GetValueOnAnyThread())
+			{
+				Output.Log(TEXT("0"));
+			}
+			else if (GVSMStatSectionsEnabled == EVSMStatSection::All)
+			{
+				Output.Log(TEXT("1"));
+			}
+			else
+			{
+				FString FlagString;
+				#define CONCAT_FLAG_LABEL(x) if ((GVSMStatSectionsEnabled & EVSMStatSection::x ) > 0) { FlagString += TEXT( #x ); FlagString += TEXT(","); }
+				ENUMERATE_VSM_STAT_SECTIONS(CONCAT_FLAG_LABEL)
+				#undef CONCAT_FLAG_LABEL
+				Output.Log(FlagString);
+			}
+			return;
+		}
+
+		FString ValueString = Args[0];
+
+		if (ValueString == TEXT("0"))
+		{
+			CVarShowStatsVisible->Set(false);
+		}
+		else if (ValueString == TEXT("1"))
+		{
+			CVarShowStatsVisible->Set(true);
+		}
+		else if (ValueString == TEXT("basic"))
+		{
+			CVarShowStatsVisible->Set(true);
+			GVSMStatSectionsEnabled = EVSMStatSection::Basic;
+			
+		}
+		else if (ValueString == TEXT("all"))
+		{
+			CVarShowStatsVisible->Set(true);
+			GVSMStatSectionsEnabled = EVSMStatSection::All;
+		}
+		else
+		{
+			CVarShowStatsVisible->Set(true);
+
+			// Iterate over flags in comma-separated string
+			auto Tokenize = [](const FStringView& String, TCHAR Separator, TFunctionRef<void(const FStringView&)> Func)
+			{
+				FStringView RemainingString { String };
+				for (int TokenEnd; RemainingString.FindChar(Separator, TokenEnd);)
+				{
+					FStringView Token = RemainingString.SubStr(0, TokenEnd);
+					Func(Token);
+					RemainingString.RightChopInline(TokenEnd + 1);
+				}
+				if (RemainingString.Len() > 0)
+				{
+					Func(RemainingString);
+				}
+			};
+
+			EVSMStatSection::Type SectionsEnabled = EVSMStatSection::Basic;
+
+			// Match string to section flag and turn it on
+			auto ParseFlag = [&](EVSMStatSection::Type Flag, FString FlagLabel, FStringView Token)
+			{
+				if (Token.Equals(FlagLabel, ESearchCase::IgnoreCase))
+				{
+					SectionsEnabled = EVSMStatSection::Type(SectionsEnabled | Flag);
+					return true;
+				}
+				return false;
+			};
+
+			Tokenize(ValueString, ',', [&](const FStringView& Token)
+			{
+				#define PARSE_FLAG(x) ParseFlag(EVSMStatSection::x, TEXT(#x), Token) ||
+				bool bFlagValid = ENUMERATE_VSM_STAT_SECTIONS(PARSE_FLAG) 0;
+				#undef PARSE_FLAG
+
+				if(!bFlagValid)
+				{
+					FString TokenStr(Token);
+					Output.Logf(TEXT("Invalid argument '%s'"), *TokenStr);
+				}
+			});
+
+			GVSMStatSectionsEnabled = SectionsEnabled;
+		}
+	})
 );
 
 static TAutoConsoleVariable<float> CVarPageDilationBorderSizeDirectional(
@@ -1894,7 +2009,7 @@ bool FVirtualShadowMapArray::ShouldGenerateStats() const
 	constexpr bool bRunPageAreaDiagnostics = false;
 	constexpr bool bInsightsVSMChannelEnabled = false;
 #endif
-	return CVarVSMShowStats.GetValueOnRenderThread() || CacheManager->IsAccumulatingStats() || bRunPageAreaDiagnostics || IsCsvLogEnabled() || bInsightsVSMChannelEnabled;
+	return FVirtualShadowMap::GetEnabledStatSections() != EVSMStatSection::None || CacheManager->IsAccumulatingStats() || bRunPageAreaDiagnostics || IsCsvLogEnabled() || bInsightsVSMChannelEnabled;
 }
 
 bool FVirtualShadowMapArray::IsCsvLogEnabled() const
@@ -2968,7 +3083,7 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
 		ShaderPrint::RequestSpaceForTriangles(8192);
 
-		int ShowStatsValue = CVarVSMShowStats.GetValueOnRenderThread();
+		int ShowStatsValue = (int)FVirtualShadowMap::GetEnabledStatSections();
 		PassParameters->ShowStatsValue = ShowStatsValue;
 
 #if !UE_BUILD_SHIPPING
@@ -4482,13 +4597,23 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(FRDGBuilder& GraphBu
 
 #if !UE_BUILD_SHIPPING
 
-	if (!IsAllocated() || DebugVisualizationOutput.IsEmpty())
+	if (!IsAllocated())
 	{
 		return MoveTemp(FinalizeOutput(GraphBuilder, View, Output, OverrideOutput));
 	}
 
+	FScreenPassTextureViewport OutputViewport(Output);
+	FScreenPassRenderTarget OutputTarget(Output.Texture, OutputViewport.Rect, ERenderTargetLoadAction::ELoad);
+
+	if (CacheManager)
+	{
+		Output = CacheManager->AddVisualizePass(GraphBuilder, View, ViewIndex, Pass, SceneColor, OutputTarget);
+	}
+
+	bool VisualizeVSM = View.Family->EngineShowFlags.VisualizeVirtualShadowMap;
+
 	const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
-	if (!VisualizationData.IsActive())
+	if (!VisualizeVSM || !VisualizationData.IsActive() || DebugVisualizationOutput.IsEmpty())
 	{
 		return MoveTemp(FinalizeOutput(GraphBuilder, View, Output, OverrideOutput));
 	}
@@ -4496,8 +4621,6 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(FRDGBuilder& GraphBu
 	RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapsVisualization");
 
 	FScreenPassTextureViewport InputViewport(DebugVisualizationOutput[ViewIndex]->Desc.Extent);
-	FScreenPassTextureViewport OutputViewport(Output);
-	FScreenPassRenderTarget OutputTarget(Output.Texture, OutputViewport.Rect, ERenderTargetLoadAction::ELoad);
 
 	int ActiveModeId = VisualizationData.GetActiveModeID();
 	int VisualizeVirtualShadowMapId = VisualizeLight[ViewIndex].GetVirtualShadowMapId();

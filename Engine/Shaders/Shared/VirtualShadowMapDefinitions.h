@@ -172,11 +172,34 @@ inline uint GetMipLevelLocal(float Footprint, uint MipMode, float ShadowMapResol
 	return MipLevel;
 }
 
+struct EVSMStatSection
+{
+	enum Type
+	{
+		None = 0,
+		Basic = 1U << 0,
+
+		PhysicalPages = 1U << 1,
+		NonNanite = 1U << 2,
+		Clusters = 1U << 3,
+
+		MAX = 1U << 4,
+
+		All = (MAX - 1)
+	};
+};
+
+#define ENUMERATE_VSM_STAT_SECTIONS(op) \
+	op(PhysicalPages) \
+	op(NonNanite) \
+	op(Clusters) \
+
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
 using FVSMVisibleInstanceCmd = UE::HLSL::FVSMVisibleInstanceCmd;
 using FVSMCullingBatchInfo = UE::HLSL::FVSMCullingBatchInfo;
 using FNextVirtualShadowMapData = UE::HLSL::FNextVirtualShadowMapData;
+using EVSMStatSection = UE::HLSL::EVSMStatSection;
 
 #endif

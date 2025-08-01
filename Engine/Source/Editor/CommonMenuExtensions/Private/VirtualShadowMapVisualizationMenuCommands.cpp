@@ -144,17 +144,16 @@ void FVirtualShadowMapVisualizationMenuCommands::BindCommands(FUICommandList& Co
 		);
 	}
 
-	IConsoleVariable* ShowStatsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ShowStats"));
-	check(ShowStatsCVar);
+	IConsoleVariable* ShowStatsVisibleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ShowStats.Visible"));
+	check(ShowStatsVisibleCVar);
 	CommandList.MapAction(
 		ShowStatsCommand,
 		FExecuteAction::CreateLambda([=]()
 		{
-			bool bStatsVisible = ShowStatsCVar->GetInt() != 0;
-			ShowStatsCVar->Set(bStatsVisible ? 0 : 1);
+			ShowStatsVisibleCVar->Set(!ShowStatsVisibleCVar->GetBool());
 		}),
 		FCanExecuteAction::CreateLambda([]() { return true; }),
-		FIsActionChecked::CreateLambda([=]() { return ShowStatsCVar->GetInt() != 0; })
+		FIsActionChecked::CreateLambda([=]() { return ShowStatsVisibleCVar->GetBool(); })
 	);
 	CommandList.MapAction(
 		VisualizeNextLightCommand,
