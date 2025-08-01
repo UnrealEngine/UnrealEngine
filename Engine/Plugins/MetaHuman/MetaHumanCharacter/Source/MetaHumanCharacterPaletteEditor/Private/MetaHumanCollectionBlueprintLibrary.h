@@ -45,7 +45,9 @@ class UMetaHumanPaletteItemPathBlueprintLibrary : public UBlueprintFunctionLibra
 public:
 
 	/**
+	 * @brief Constructs a FMetaHumanPaletteItemPath from a FMetaHumanPaletteItemKey.
 	 * 
+	 * Exposed as a Make function for FMetaHumanPaletteItemPath
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Item Path", meta = (NativeMakeFunc))
 	static FMetaHumanPaletteItemPath MakeItemPath(const FMetaHumanPaletteItemKey& InItemKey);
