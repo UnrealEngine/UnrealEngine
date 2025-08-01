@@ -108,6 +108,9 @@ struct FConcertTakeInitializedEvent
 
 	UPROPERTY()
 	FTakeRecorderUserParameters Settings;
+
+	UPROPERTY()
+	FTakeRecorderProjectParameters Project;
 };
 
 USTRUCT()
