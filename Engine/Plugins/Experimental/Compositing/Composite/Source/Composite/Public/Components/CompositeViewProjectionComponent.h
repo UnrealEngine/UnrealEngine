@@ -14,7 +14,7 @@ class UMaterialParameterCollection;
 class UWorld;
 
 /** Component responsible for continuously updating the specified material parameter collection with a camera view projection matrix (to be used for texture projection in materials). */
-UCLASS(MinimalAPI, EditInlineNew, HideCategories = (Activation, Transform, Lighting, Rendering, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), ClassGroup = Composite, editinlinenew, meta = (BlueprintSpawnableComponent, DisplayName = "Camera View Projection"))
+UCLASS(MinimalAPI, EditInlineNew, HideCategories = (Activation, Transform, Lighting, Rendering, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), ClassGroup = Composite, meta = (BlueprintSpawnableComponent, DisplayName = "Camera View Projection"))
 class UCompositeViewProjectionComponent : public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -39,15 +39,15 @@ public:
 
 public:
 	/** Whether or not the component activates the view-projection matrix Material Parameter Collection update. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
 	bool bIsEnabled = true;
 
 	/** The Material Parameter Collection in which the view-projection matrix should be stored. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
 	TObjectPtr<UMaterialParameterCollection> MaterialParameterCollection;
 
 	/** Parameter name of the first element of the transform in the Material Parameter Collection set above.  Requires space for 4 vectors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraProjection")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
 	FName MatrixParameterName;
 
 public:

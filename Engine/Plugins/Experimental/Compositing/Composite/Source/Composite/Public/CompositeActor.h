@@ -85,12 +85,12 @@ private:
 	TObjectPtr<class UCompositeViewProjectionComponent> ViewProjectionComponent;
 
 	/** Whether or not the composite behavior is active. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "Composite", meta = (AllowPrivateAccess = true, DisplayPriority="0"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (AllowPrivateAccess = true, DisplayPriority="0"))
 	bool bIsEnabled;
 
 public:
 	/** Composite render (output) resolution. Currently only used for transient scene capture render targets. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	FIntPoint RenderResolution;
 
 private:
@@ -112,7 +112,7 @@ public:
 	bool bOverridesViewUserFlags;
 
 	/** Custom user flags value used to alter materials in the composite render pass. Set to one by default such that branching can be used in Lit materials. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
 	int32 ViewUserFlags;
 
 public:
