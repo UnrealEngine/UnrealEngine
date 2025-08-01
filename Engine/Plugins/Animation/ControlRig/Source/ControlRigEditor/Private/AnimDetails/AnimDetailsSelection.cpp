@@ -491,12 +491,15 @@ void UAnimDetailsSelection::PropagonateSelectionToCurveEditor()
 						SectionsToKey = AnimLayers->GetSelectedLayerSections();
 					}
 
-					// In any case add the base section, layers may exist but not hold any sections
-					UMovieSceneSection* BaseSection = ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) ?
-						ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) :
-						ControlRigParameterTrack->GetAllSections()[0];
+					// If nothing is selected in anim layers, select in the base layer
+					if (SectionsToKey.IsEmpty())
+					{
+						UMovieSceneSection* BaseSection = ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) ?
+							ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) :
+							ControlRigParameterTrack->GetAllSections()[0];
 
-					SectionsToKey.AddUnique(BaseSection);
+						SectionsToKey.Add(BaseSection);
+					}
 
 					for (UMovieSceneSection* SectionToKey : SectionsToKey)
 					{
