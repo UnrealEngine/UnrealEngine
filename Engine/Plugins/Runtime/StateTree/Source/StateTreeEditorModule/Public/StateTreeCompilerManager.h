@@ -17,6 +17,9 @@ class FCompilerManager final
 public:
 	static UE_API void Startup();
 	static UE_API void Shutdown();
+
+	static UE_API bool CompileSynchronously(TNotNull<UStateTree*> StateTree);
+	static UE_API bool CompileSynchronously(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log);
 	
 private:
 	FCompilerManager() = delete;

@@ -24,6 +24,7 @@ public:
 	UE_API UStateTreeEditingSubsystem();
 	UE_API virtual void BeginDestroy() override;
 	
+	UE_API TSharedPtr<FStateTreeViewModel> FindViewModel(TNotNull<const UStateTree*> InStateTree) const;
 	UE_API TSharedRef<FStateTreeViewModel> FindOrAddViewModel(TNotNull<UStateTree*> InStateTree);
 	
 	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree,  FStateTreeCompilerLog& InOutLog);
@@ -42,11 +43,13 @@ public:
 	static UE_API uint32 CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree);
 	
 private:
-	UE_API void HandlePostGarbageCollect();
+	void HandlePostGarbageCollect();
+	void HandlePostCompile(const UStateTree& InStateTree);
 
 protected:
 	TMap<FObjectKey, TSharedPtr<FStateTreeViewModel>> StateTreeViewModels;
 	FDelegateHandle PostGarbageCollectHandle;
+	FDelegateHandle PostCompileHandle;
 };
 
 #undef UE_API

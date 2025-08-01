@@ -63,11 +63,11 @@ extern UE_API FOnVisualThemeChanged OnVisualThemeChanged;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBreakpointsChanged, const UStateTree& /*StateTree*/);
 extern UE_API FOnBreakpointsChanged OnBreakpointsChanged;
 
-/** Called when compilation succeeds */
+/** Called when the state tree compiles. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostCompile, const UStateTree& /*StateTree*/);
 extern UE_API FOnPostCompile OnPostCompile;
 
-/** Request StateTree compilation. Works only in editor. */
+/** Request StateTree compilation. */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRequestCompile, UStateTree& /*StateTreeToCompile*/);
 extern UE_API FOnRequestCompile OnRequestCompile;
 

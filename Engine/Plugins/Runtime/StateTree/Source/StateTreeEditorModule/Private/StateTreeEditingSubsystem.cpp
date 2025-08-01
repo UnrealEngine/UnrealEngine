@@ -5,6 +5,7 @@
 #include "SStateTreeView.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeCompilerLog.h"
+#include "StateTreeCompilerManager.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorModule.h"
@@ -19,50 +20,35 @@
 UStateTreeEditingSubsystem::UStateTreeEditingSubsystem()
 {
 	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UStateTreeEditingSubsystem::HandlePostGarbageCollect);
+	PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeEditingSubsystem::HandlePostCompile);
 }
 
 void UStateTreeEditingSubsystem::BeginDestroy()
 {
+	UE::StateTree::Delegates::OnPostCompile.Remove(PostCompileHandle);
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 	Super::BeginDestroy();
 }
 
 bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
 {
-	ValidateStateTree(InStateTree);
-	
-	FStateTreeCompiler Compiler(InOutLog);
+	return UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(InStateTree, InOutLog);
+}
 
-	const bool bCompilationResult = Compiler.Compile(*InStateTree);
-	if(bCompilationResult)
+TSharedPtr<FStateTreeViewModel> UStateTreeEditingSubsystem::FindViewModel(TNotNull<const UStateTree*> InStateTree) const
+{
+	const FObjectKey StateTreeKey = InStateTree;
+	TSharedPtr<FStateTreeViewModel> ViewModelPtr = StateTreeViewModels.FindRef(StateTreeKey);
+	if (ViewModelPtr)
 	{
-		const uint32 EditorDataHash = CalculateStateTreeHash(InStateTree);
-
-		// Success
-		InStateTree->LastCompiledEditorDataHash = EditorDataHash;
-		UE::StateTree::Delegates::OnPostCompile.Broadcast(*InStateTree);
-		UE_LOG(LogStateTreeEditor, Log, TEXT("Compile StateTree '%s' succeeded."), *InStateTree->GetFullName());
-	}
-	else
-	{
-		// Make sure not to leave stale data on failed compile.
-		InStateTree->ResetCompiled();
-		InStateTree->LastCompiledEditorDataHash = 0;
-		
-		UE_LOG(LogStateTreeEditor, Error, TEXT("Failed to compile '%s', errors follow."), *InStateTree->GetFullName());
-		InOutLog.DumpToLog(LogStateTreeEditor);
-	}
-
-	// Notify the UI that something changed. Make sure to not request a new viewmodel. That way, we are not creating new viewmodel when cooking/PIE.
-	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
-	{
-		if (TSharedPtr<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->StateTreeViewModels.FindRef(FObjectKey(InStateTree)))
+		// The StateTree could be re-instantiated. Can occur when the object is destroyed and recreated in a pool or when reloaded in editor.
+		//The object might have the same pointer value or the same path but it's a new object and all weakptr are now invalid.
+		if (ViewModelPtr->GetStateTree() == InStateTree)
 		{
-			ViewModel->NotifyAssetChangedExternally();
+			return ViewModelPtr.ToSharedRef();
 		}
 	}
-
-	return bCompilationResult;
+	return nullptr;
 }
 
 TSharedRef<FStateTreeViewModel> UStateTreeEditingSubsystem::FindOrAddViewModel(TNotNull<UStateTree*> InStateTree)
@@ -331,5 +317,14 @@ void UStateTreeEditingSubsystem::HandlePostGarbageCollect()
 		{
 			It.RemoveCurrent();
 		}
+	}
+}
+
+void UStateTreeEditingSubsystem::HandlePostCompile(const UStateTree& InStateTree)
+{
+	// Notify the UI that something changed. Make sure to not request a new viewmodel. That way, we are not creating new viewmodel when cooking/PIE.
+	if (TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(&InStateTree))
+	{
+		ViewModel->NotifyAssetChangedExternally();
 	}
 }
