@@ -1731,6 +1731,10 @@ void SWidget::ArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildr
 
 void SWidget::Prepass_Internal(float InLayoutScaleMultiplier)
 {
+#if WITH_SLATE_DEBUGGING
+	FSlateDebugging::BeginWidgetPrepass.Broadcast(this);
+#endif
+
 	PrepassLayoutScaleMultiplierValue = InLayoutScaleMultiplier;
 	bPrepassLayoutScaleMultiplierSet = true;
 
@@ -1754,6 +1758,10 @@ void SWidget::Prepass_Internal(float InLayoutScaleMultiplier)
 		// Cache this widget's desired size.
 		CacheDesiredSize(GetPrepassLayoutScaleMultiplier());
 		bNeedsPrepass = false;
+#if WITH_SLATE_DEBUGGING
+		Debug_UpdateLastPrepassFrame();
+		FSlateDebugging::EndWidgetPrepass.Broadcast(this);
+#endif
 	}
 }
 

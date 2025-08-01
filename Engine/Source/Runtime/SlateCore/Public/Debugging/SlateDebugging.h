@@ -296,6 +296,14 @@ public:
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FEndWidgetPaint, const SWidget* /*Widget*/, const FSlateWindowElementList& /*OutDrawElements*/, int32 /*LayerId*/);
 	static SLATECORE_API FEndWidgetPaint EndWidgetPaint;
 
+	/** Called just before a widget starts its prepass. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FBeginWidgetPrepass, const SWidget* /*Widget*/);
+	static SLATECORE_API FBeginWidgetPrepass BeginWidgetPrepass;
+
+	/** Called after a widget finishes its prepass. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FEndWidgetPrepass, const SWidget* /*Widget*/);
+	static SLATECORE_API FEndWidgetPrepass EndWidgetPrepass;
+
 	/** Called once the window is drawn (including PaintDeferred). It can be used to draw additional debug info on top of the window. */
 	DECLARE_MULTICAST_DELEGATE_FourParams(FPaintDebugElements, const FPaintArgs& /*InArgs*/, const FGeometry& /*InAllottedGeometry*/, FSlateWindowElementList& /*InOutDrawElements*/, int32& /*InOutLayerId*/);
 	static SLATECORE_API FPaintDebugElements PaintDebugElements;

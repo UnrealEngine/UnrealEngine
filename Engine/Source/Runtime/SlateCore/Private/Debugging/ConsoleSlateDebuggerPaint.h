@@ -8,18 +8,11 @@
 #if WITH_SLATE_DEBUGGING
 
 #include "CoreMinimal.h"
+#include "ConsoleSlateDebuggerPassBase.h"
 #include "Debugging/ConsoleSlateDebuggerUtility.h"
 #include "Delegates/Delegate.h"
-#include "Input/Reply.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/DrawElements.h"
-
-struct FGeometry;
-class FPaintArgs;
-class FSlateRect;
-class FSlateWindowElementList;
-class SWidget;
-class SWindow;
 
 /**
  * Allows debugging the behavior of SWidget::Paint from the console.
@@ -27,68 +20,44 @@ class SWindow;
  *   Start - SlateDebugger.Paint.Start
  *   Stop  - SlateDebugger.Paint.Stop
  */
-class FConsoleSlateDebuggerPaint
+class FConsoleSlateDebuggerPaint : public FConsoleSlateDebuggerPassBase
 {
 public:
 	FConsoleSlateDebuggerPaint();
-	virtual ~FConsoleSlateDebuggerPaint();
 
-	void StartDebugging();
-	void StopDebugging();
-	bool IsEnabled() const { return bEnabled; }
+	virtual void LoadConfig() override;
+	virtual void SaveConfig() override;
 
-	void SaveConfig();
+protected:
+	virtual FString GetConfigSection() const override { return TEXT("SlateDebugger.Paint"); }
+	virtual FString GetNumberOfWidgetsUpdatedLogString(uint32 NumberOfWidgetsUpdatedThisFrame) const override
+	{
+		return FString::Printf(TEXT("%d widgets painted"), NumberOfWidgetsUpdatedThisFrame);
+	}
+	virtual FAutoConsoleVariableRef& GetEnabledCVar() override { return EnabledRefCVar; }
+	virtual void StartDebugging_Internal() override;
+	virtual void StopDebugging_Internal() override;
+	
+	virtual void AddUpdatedWidget(const SWidget& Widget, const FConsoleSlateDebuggerUtility::TSWindowId WindowId, bool bIncrementUpdateCount = true) override;
 
 private:
-	void HandleEnabled(IConsoleVariable* Variable);
-	void HandleLogOnce();
-	void HandleToggleWidgetNameList();
-	void HandleEndFrame();
 	void HandleEndWidgetPaint(const SWidget* Widget, const FSlateWindowElementList& OutDrawElements, int32 LayerId);
-	void HandlePaintDebugInfo(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements, int32& InOutLayerId);
 
 private:
-	bool bEnabled;
-	bool bEnabledCVarValue;
-
-	//~ Settings
-	bool bDisplayWidgetsNameList;
-	bool bUseWidgetPathAsName;
-	bool bDrawBox;
-	bool bDrawQuad;
-	bool bLogWidgetName;
-	bool bLogWidgetNameOnce;
 	bool bLogWarningIfWidgetIsPaintedMoreThanOnce;
-	bool bDebugGameWindowOnly;
-	FLinearColor DrawBoxColor;
-	FLinearColor DrawQuadColor;
-	FLinearColor DrawWidgetNameColor;
-	int32 MaxNumberOfWidgetInList;
-	float CacheDuration;
-	FName PIEWindowTag;
-
+	
 	//~ Console objects
+	FAutoConsoleVariableRef EnabledRefCVar;
 	FAutoConsoleCommand ShowPaintWidgetCommand;
 	FAutoConsoleCommand HidePaintWidgetCommand;
-	FAutoConsoleVariableRef EnabledRefCVar;
 	FAutoConsoleCommand LogPaintedWidgetOnceCommand;
-	FAutoConsoleCommand DisplayWidgetsNameListCommand;
-	FAutoConsoleVariableRef MaxNumberOfWidgetInListtRefCVar;
+	FAutoConsoleVariableRef EnableWidgetsNameListRefCVar;
+	FAutoConsoleCommand ToggleWidgetsNameListCommand;
+	FAutoConsoleVariableRef MaxNumberOfWidgetInListRefCVar;
 	FAutoConsoleVariableRef LogWarningIfWidgetIsPaintedMoreThanOnceRefCVar;
-	FAutoConsoleVariableRef OnlyGameWindow;
-
-	struct FPaintInfo 
-	{
-		FConsoleSlateDebuggerUtility::TSWindowId Window;
-		FVector2f PaintLocation;
-		FVector2f PaintSize;
-		FString WidgetName;
-		double LastPaint;
-		int32 PaintCount;
-	};
-
-	using TPaintedWidgetMap = TMap<FConsoleSlateDebuggerUtility::TSWidgetId, FPaintInfo>;
-	TPaintedWidgetMap PaintedWidgets;
+	FAutoConsoleVariableRef OnlyGameWindowRefCVar;
+	FAutoConsoleVariableRef DrawBorderEnabledRefCVar;
+	FAutoConsoleVariableRef DrawFillEnabledRefCVar;
 };
 
 #endif //WITH_SLATE_DEBUGGING

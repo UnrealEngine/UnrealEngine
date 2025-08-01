@@ -5,6 +5,7 @@
 #include "Debugging/ConsoleSlateDebuggerInvalidate.h"
 #include "Debugging/ConsoleSlateDebuggerInvalidationRoot.h"
 #include "Debugging/ConsoleSlateDebuggerPaint.h"
+#include "Debugging/ConsoleSlateDebuggerPrepass.h"
 #include "Debugging/ConsoleSlateDebuggerUpdate.h"
 #include "Debugging/ConsoleSlateDebuggerBreak.h"
 #include "Modules/ModuleInterface.h"
@@ -32,6 +33,9 @@ public:
 		SlateDebuggerInvalidate = MakeUnique<FConsoleSlateDebuggerInvalidate>();
 		SlateDebuggerInvalidationRoot = MakeUnique<FConsoleSlateDebuggerInvalidationRoot>();
 		SlateDebuggerPaint = MakeUnique<FConsoleSlateDebuggerPaint>();
+		SlateDebuggerPaint->LoadConfig();
+		SlateDebuggerPrepass = MakeUnique<FConsoleSlateDebuggerPrepass>();
+		SlateDebuggerPrepass->LoadConfig();
 		SlateDebuggerUpdate = MakeUnique<FConsoleSlateDebuggerUpdate>();
 		SlateDebuggerBreak = MakeUnique<FConsoleSlateDebuggerBreak>();
 #endif
@@ -43,6 +47,7 @@ private:
 	TUniquePtr<FConsoleSlateDebuggerInvalidate> SlateDebuggerInvalidate;
 	TUniquePtr<FConsoleSlateDebuggerInvalidationRoot> SlateDebuggerInvalidationRoot;
 	TUniquePtr<FConsoleSlateDebuggerPaint> SlateDebuggerPaint;
+	TUniquePtr<FConsoleSlateDebuggerPrepass> SlateDebuggerPrepass;
 	TUniquePtr<FConsoleSlateDebuggerUpdate> SlateDebuggerUpdate;
 	TUniquePtr<FConsoleSlateDebuggerBreak> SlateDebuggerBreak;
 #endif

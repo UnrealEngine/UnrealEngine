@@ -779,10 +779,18 @@ public:
 	{ 
 		return LastPaintFrame; 
 	}
+	uint32 Debug_GetLastPrepassFrame() const 
+	{ 
+		return LastPrepassFrame; 
+	}
 private:
 	void Debug_UpdateLastPaintFrame() 
 	{ 
 		LastPaintFrame = GFrameNumber; 
+	}
+	void Debug_UpdateLastPrepassFrame() 
+	{ 
+		LastPrepassFrame = GFrameNumber; 
 	}
 #endif // WITH_SLATE_DEBUGGING
 
@@ -1860,6 +1868,8 @@ private:
 #if WITH_SLATE_DEBUGGING
 	/** The last time this widget got painted. */
 	uint32 LastPaintFrame = 0;
+	/** The last time this widget got prepassed. */
+	uint32 LastPrepassFrame = 0;
 	/** Flag to help detect when we access an invalid Widget. */
 	uint8 Debug_DestroyedTag = 0xDC;
 #endif // WITH_SLATE_DEBUGGING

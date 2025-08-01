@@ -399,6 +399,10 @@ FSlateDebugging::FBeginWidgetPaint FSlateDebugging::BeginWidgetPaint;
 
 FSlateDebugging::FEndWidgetPaint FSlateDebugging::EndWidgetPaint;
 
+FSlateDebugging::FBeginWidgetPrepass FSlateDebugging::BeginWidgetPrepass;
+
+FSlateDebugging::FEndWidgetPrepass FSlateDebugging::EndWidgetPrepass;
+
 FSlateDebugging::FPaintDebugElements FSlateDebugging::PaintDebugElements;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

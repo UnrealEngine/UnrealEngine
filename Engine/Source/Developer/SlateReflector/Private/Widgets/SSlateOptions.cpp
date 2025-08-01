@@ -33,18 +33,51 @@ void SSlateOptions::Construct( const FArguments& InArgs )
 				TooltipText.AppendLine(FString(CVar->GetHelp()));
 				TooltipText.AppendLine(FString(ConsoleVariable));
 
-
 				MenuBuilder.AddMenuEntry(
 					Label,
 					TooltipText.ToText(),
 					Icon,
 					FUIAction(
-						FExecuteAction::CreateLambda([CVar]() { CVar->Set(!CVar->GetBool(), EConsoleVariableFlags::ECVF_SetByCode); }),
+						FExecuteAction::CreateLambda([CVar]()
+						{
+							// If the variable was changed in the command line, we might not be able to change it anymore from the UI so we remove the flag
+							CVar->ClearFlags(EConsoleVariableFlags::ECVF_SetByCommandline);
+							CVar->Set(!CVar->GetBool(), EConsoleVariableFlags::ECVF_SetByCode);
+						}),
 						FCanExecuteAction::CreateLambda([bCanEdit](){ return bCanEdit; }),
 						FGetActionCheckState::CreateLambda([CVar]() { return CVar->GetBool() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 					),
 					NAME_None,
 					EUserInterfaceActionType::ToggleButton);
+			}
+		}
+		static void AddSubMenuEntry(FMenuBuilder& MenuBuilder, const FSlateIcon& Icon, const FText& Label, const TCHAR* ConsoleVariable, const FNewMenuDelegate& InSubMenu, bool bCanEdit = true)
+		{
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(ConsoleVariable);
+			if (CVar)
+			{
+				FTextBuilder TooltipText;
+				TooltipText.AppendLine(FString(CVar->GetHelp()));
+				TooltipText.AppendLine(FString(ConsoleVariable));
+
+				MenuBuilder.AddSubMenu(
+					Label,
+					TooltipText.ToText(),
+					InSubMenu,
+					FUIAction(
+					FExecuteAction::CreateLambda([CVar]() {
+							// If the variable was changed in the command line, we might not be able to change it anymore from the UI so we remove the flag
+							CVar->ClearFlags(EConsoleVariableFlags::ECVF_SetByCommandline);
+							CVar->Set(!CVar->GetBool(), EConsoleVariableFlags::ECVF_SetByCode);
+						}),
+						FCanExecuteAction::CreateLambda([bCanEdit](){ return bCanEdit; }),
+						FGetActionCheckState::CreateLambda([CVar]() { return CVar->GetBool() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					),
+					NAME_None,
+					EUserInterfaceActionType::ToggleButton,
+					false,
+					Icon
+				);
 			}
 		}
 	};
@@ -70,6 +103,23 @@ void SSlateOptions::Construct( const FArguments& InArgs )
 
 	struct DebugLocal : Local
 	{
+		static void FillPaintSubmenu(FMenuBuilder& MenuBuilder)
+		{
+			FSlateIcon Icon(FWidgetReflectorStyle::GetStyleSetName(), "Icon.Empty");
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Paint_OnlyGameWindow", "Only Game Window"), TEXT("SlateDebugger.Paint.OnlyGameWindow"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Paint_ToggleWidgetNameList", "Toggle Widget Name List"), TEXT("SlateDebugger.Paint.EnableWidgetNameList"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Paint_Draw Border", "Draw Border"), TEXT("SlateDebugger.Paint.DrawBorder"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Paint_Draw Fill", "Draw Fill"), TEXT("SlateDebugger.Paint.DrawFill"));
+		}
+		static void FillPrepassSubmenu(FMenuBuilder& MenuBuilder)
+		{
+			FSlateIcon Icon(FWidgetReflectorStyle::GetStyleSetName(), "Icon.Empty");
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Prepass_OnlyGameWindow", "Only Game Window"), TEXT("SlateDebugger.Prepass.OnlyGameWindow"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Prepass_ToggleWidgetNameList", "Toggle Widget Name List"), TEXT("SlateDebugger.Prepass.EnableWidgetNameList"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Prepass_Draw Border", "Draw Border"), TEXT("SlateDebugger.Prepass.DrawBorder"));
+			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("Prepass_Draw Fill", "Draw Fill"), TEXT("SlateDebugger.Prepass.DrawFill"));
+		}
+		
 		static TSharedRef<SWidget> FillToolbar()
 		{
 			const bool bShouldCloseWindowAfterMenuSelection = true;
@@ -81,7 +131,8 @@ void SSlateOptions::Construct( const FArguments& InArgs )
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("InvalidationDebugging", "Show Invalidation"), TEXT("SlateDebugger.Invalidate.Enable"));
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("InvalidationRootDebugging", "Show Root Invalidation"), TEXT("SlateDebugger.InvalidationRoot.Enable"));
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("UpdateDebugging", "Show Update"), TEXT("SlateDebugger.Update.Enable"));
-			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("PaintDebugging", "Show Paint"), TEXT("SlateDebugger.Paint.Enable"));
+			AddSubMenuEntry(MenuBuilder, Icon, LOCTEXT("PaintDebugging", "Show Paint"), TEXT("SlateDebugger.Paint.Enable"), FNewMenuDelegate::CreateStatic(&FillPaintSubmenu));
+			AddSubMenuEntry(MenuBuilder, Icon, LOCTEXT("PrepassDebugging", "Show Prepass"), TEXT("SlateDebugger.Prepass.Enable"), FNewMenuDelegate::CreateStatic(&FillPrepassSubmenu));
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("ShowClipping", "Show Clipping"), TEXT("Slate.ShowClipping"));
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("DebugCulling", "Debug Culling"), TEXT("Slate.DebugCulling"));
 			AddMenuEntry(MenuBuilder, Icon, LOCTEXT("ShowHitTestGrid", "Show HitTestGrid"), TEXT("Slate.HitTestGridDebugging"));
