@@ -58,6 +58,13 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 
 bool UPCGSchedulingPolicyDistanceAndDirection::ShouldGenerate(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const
 {
+	// Filter out Gen sources based on network mode
+	const bool bIsLocal = InGenSource->IsLocal();
+	if ((NetworkMode == EPCGSchedulingPolicyNetworkMode::Client && !bIsLocal) || (NetworkMode == EPCGSchedulingPolicyNetworkMode::Server && bIsLocal))
+	{
+		return false;
+	}
+
 	if (!bUseFrustumCulling)
 	{
 		return true;
@@ -81,6 +88,13 @@ bool UPCGSchedulingPolicyDistanceAndDirection::ShouldGenerate(const IPCGGenSourc
 
 bool UPCGSchedulingPolicyDistanceAndDirection::ShouldCull(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const
 {
+	// Filter out Gen sources based on network mode
+	const bool bIsLocal = InGenSource->IsLocal();
+	if ((NetworkMode == EPCGSchedulingPolicyNetworkMode::Client && !bIsLocal) || (NetworkMode == EPCGSchedulingPolicyNetworkMode::Server && bIsLocal))
+	{
+		return true;
+	}
+
 	if (!bUseFrustumCulling)
 	{
 		// If frustum culling is not enabled, don't try cleaning up volumes within the cleanup radius.
@@ -124,7 +138,8 @@ bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGScheduling
 			&& DirectionWeight == Other->DirectionWeight
 			&& bUseFrustumCulling == Other->bUseFrustumCulling
 			&& GenerateBoundsModifier == Other->GenerateBoundsModifier
-			&& CleanupBoundsModifier == Other->CleanupBoundsModifier;
+			&& CleanupBoundsModifier == Other->CleanupBoundsModifier
+			&& NetworkMode == Other->NetworkMode;
 	}
 	else
 	{

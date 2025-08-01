@@ -60,3 +60,15 @@ void UPCGGenSourcePlayer::SetPlayerController(const APlayerController* InPlayerC
 {
 	PlayerController = InPlayerController;
 }
+
+bool UPCGGenSourcePlayer::IsLocal() const
+{
+	if (const APlayerController* PlayerControllerPtr = PlayerController.Get())
+	{
+		return PlayerControllerPtr->IsLocalController();
+	}
+	else
+	{
+		return false;
+	}
+}

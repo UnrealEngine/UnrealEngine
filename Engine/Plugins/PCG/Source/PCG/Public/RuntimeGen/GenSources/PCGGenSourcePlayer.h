@@ -31,6 +31,9 @@ public:
 	/** Returns the view frustum of this gen source. */
 	virtual TOptional<FConvexVolume> GetViewFrustum(bool bIs2DGrid) const override { return ViewFrustum; }
 
+	/** Returns true if this is a local gen source. (network) */
+	virtual bool IsLocal() const override;
+
 	TWeakObjectPtr<const APlayerController> GetPlayerController() const { return PlayerController; }
 	UE_API void SetPlayerController(const APlayerController* InPlayerController);
 

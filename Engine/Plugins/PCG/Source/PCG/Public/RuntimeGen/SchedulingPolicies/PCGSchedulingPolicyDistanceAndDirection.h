@@ -8,6 +8,14 @@
 
 class IPCGGenSourceBase;
 
+UENUM()
+enum class EPCGSchedulingPolicyNetworkMode : uint8
+{
+	Client UMETA(ToolTip = "Considers generation sources that return true to IsLocal(). Can be used for standalone or listen server clients."),
+	Server UMETA(ToolTip = "Considers genration sources that return false to IsLocal(). Can be used for dedicated server only generation."),
+	All UMETA(ToolTip = "Considers all generation sources.")
+};
+
 /**
  * SchedulingPolicyDistanceAndDirection uses distance from the generating volume 
  * and alignment with view direction to choose the most important volumes to generate.
@@ -56,4 +64,8 @@ public:
 	/** Multiplier to scale bounds by when comparing against the view frustum for clean up. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (ClampMin = 1.0f, EditCondition = "bShouldDisplayProperties && bUseFrustumCulling", EditConditionHides))
 	float CleanupBoundsModifier = 1.2f;
+
+	/** Client/Server policy mode will determine which generation sources to consider. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters")
+	EPCGSchedulingPolicyNetworkMode NetworkMode = EPCGSchedulingPolicyNetworkMode::All;
 };

@@ -22,15 +22,17 @@
 
 namespace PCGGenSourceManager
 {
-	static TAutoConsoleVariable<bool> CVarDedicatedServerRuntimeGenerationEnable(
-		TEXT("pcg.RuntimeGeneration.Server.Enable"),
-		true,
-		TEXT("Enable the RuntimeGeneration system on dedicated servers."));
+	enum class EPCGServerMode : int32
+	{
+		Disabled = 0,
+		Local,
+		All
+	};
 
-	static TAutoConsoleVariable<bool> CVarListenServerRuntimeGenerationEnable(
-		TEXT("pcg.RuntimeGeneration.ListenServer.Enable"),
-		true,
-		TEXT("Enable the RuntimeGeneration system on listen servers."));
+	static TAutoConsoleVariable<int32> CVarServerRuntimeGenerationMode(
+		TEXT("pcg.RuntimeGeneration.Server.Mode"),
+		2,
+		TEXT("Enable the RuntimeGeneration system on servers. (0 disabled, 1 local generation sources only (listen server), 2 all generation sources"));
 }
 
 FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
@@ -155,19 +157,21 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	// Gather Player controller sources
 	TSet<APlayerController*> CurrentControllers;
 
-	const bool bIsDedicatedServer = PCGHelpers::IsDedicatedServer(World);
-	const bool bIsListenServer = PCGHelpers::IsListenServer(World);
-	
-	if (InPCGWorldActor->bTreatPlayerControllersAsGenerationSources &&
-		((!bIsDedicatedServer && !bIsListenServer) 
-		|| (bIsDedicatedServer && PCGGenSourceManager::CVarDedicatedServerRuntimeGenerationEnable.GetValueOnAnyThread())
-		|| (bIsListenServer && PCGGenSourceManager::CVarListenServerRuntimeGenerationEnable.GetValueOnAnyThread())))
+	const bool bIsServer = PCGHelpers::IsListenServer(World) || PCGHelpers::IsDedicatedServer(World);
+	const int32 ServerMode = PCGGenSourceManager::CVarServerRuntimeGenerationMode.GetValueOnAnyThread();
+
+	if (InPCGWorldActor->bTreatPlayerControllersAsGenerationSources && (!bIsServer || ServerMode > 0))
 	{
 		// Update existing sources or add new ones
 		for (auto It = World->GetPlayerControllerIterator(); It; ++It)
 		{
 			APlayerController* PlayerController = It->Get();
 			if (!PlayerController)
+			{
+				continue;
+			}
+
+			if (bIsServer && ServerMode == static_cast<std::underlying_type_t<PCGGenSourceManager::EPCGServerMode>>(PCGGenSourceManager::EPCGServerMode::Local) && !PlayerController->IsLocalController())
 			{
 				continue;
 			}

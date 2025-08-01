@@ -35,6 +35,9 @@ public:
 
 	/** Returns the view frustum of this gen source. */
 	virtual TOptional<FConvexVolume> GetViewFrustum(bool bIs2DGrid) const { return TOptional<FConvexVolume>(); }
+
+	/** Returns true if this is a local gen source. (client-server specific) */
+	virtual bool IsLocal() const { return true; }
 };
 
 #undef UE_API
