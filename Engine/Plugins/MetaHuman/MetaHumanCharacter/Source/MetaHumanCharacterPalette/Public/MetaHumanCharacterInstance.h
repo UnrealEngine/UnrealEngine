@@ -109,6 +109,7 @@ public:
 	 * 
 	 * If ItemKey is NAME_None, no item will be selected for this slot.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Slots")
 	void SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey);
 	void SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey);
 
