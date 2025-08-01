@@ -749,6 +749,11 @@ const FMetasoundFrontendDocument& UMetaSoundBuilderDocument::GetConstDocument() 
 	return Document;
 }
 
+EMetasoundFrontendClassAccessFlags UMetaSoundBuilderDocument::GetDefaultAccessFlags() const
+{
+	return EMetasoundFrontendClassAccessFlags::None;
+}
+
 const UClass& UMetaSoundBuilderDocument::GetBaseMetaSoundUClass() const
 {
 	checkf(MetaSoundUClass, TEXT("BaseMetaSoundUClass must be set upon creation of UMetaSoundBuilderDocument instance"));
@@ -791,6 +796,31 @@ FMetaSoundFrontendDocumentBuilder::FMetaSoundFrontendDocumentBuilder(TScriptInte
 FMetaSoundFrontendDocumentBuilder::~FMetaSoundFrontendDocumentBuilder()
 {
 	FinishBuilding();
+}
+
+void FMetaSoundFrontendDocumentBuilder::AddAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags)
+{
+	GetDocumentChecked().RootGraph.Metadata.AddAccessFlags(AccessFlags);
+}
+
+void FMetaSoundFrontendDocumentBuilder::ClearAccessFlags()
+{
+	GetDocumentChecked().RootGraph.Metadata.ClearAccessFlags();
+}
+
+EMetasoundFrontendClassAccessFlags FMetaSoundFrontendDocumentBuilder::GetAccessFlags() const
+{
+	return GetDocumentChecked().RootGraph.Metadata.GetAccessFlags();
+}
+
+void FMetaSoundFrontendDocumentBuilder::RemoveAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags)
+{
+	GetDocumentChecked().RootGraph.Metadata.RemoveAccessFlags(AccessFlags);
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags)
+{
+	GetDocumentChecked().RootGraph.Metadata.SetAccessFlags(AccessFlags);
 }
 
 const FMetasoundFrontendClass* FMetaSoundFrontendDocumentBuilder::AddDependency(FMetasoundFrontendClass NewDependency)
@@ -1727,6 +1757,15 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphNode(co
 {
 	using FNodeRegistryKey = Metasound::Frontend::FNodeRegistryKey;
 
+	const EMetasoundFrontendClassAccessFlags AccessFlags = InGraphClass.Metadata.GetAccessFlags();
+	if (!EnumHasAnyFlags(AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node of graph class '%s': Class access flag '%s' not set."),
+			*InGraphClass.Metadata.GetClassName().ToString(),
+			*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+		return nullptr;
+	}
+
 	auto FinalizeNode = [](FMetasoundFrontendNode& InOutNode, const Metasound::Frontend::FNodeRegistryKey& ClassKey)
 	{
 #if WITH_EDITOR
@@ -1787,6 +1826,14 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassN
 			return nullptr;
 		}
 
+		if (!EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+				*InClassName.ToString(),
+				*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+			return nullptr;
+		}
+
 		// Dependency is considered "External" when looked up or added as a dependency to a graph
 		RegisteredClass.Metadata.SetType(EMetasoundFrontendClassType::External);
 		ClassKey = FNodeRegistryKey(RegisteredClass.Metadata);
@@ -1815,6 +1862,15 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByTempla
 
 	const FMetasoundFrontendClass& TemplateClass = InTemplate.GetFrontendClass();
 	checkf(TemplateClass.Metadata.GetType() == EMetasoundFrontendClassType::Template, TEXT("INodeTemplate ClassType must always be 'Template'"));
+
+	if (!EnumHasAnyFlags(TemplateClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new template node of class '%s': Class access flag '%s' not set."),
+			*InTemplate.GetClassName().ToString(),
+			*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
+		return nullptr;
+	}
+
 	const FMetasoundFrontendClass* Dependency = FindDependency(TemplateClass.Metadata);
 	if (!Dependency)
 	{
@@ -3821,6 +3877,9 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 			FModifyInterfaceOptions Options({ }, InitVersions);
 			ModifyInterfaces(MoveTemp(Options));
 		}
+
+		// 1d. Set default access flags as provided by document object class
+		SetAccessFlags(DocumentInterface->GetDefaultAccessFlags());
 	}
 }
 
@@ -4556,7 +4615,8 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNo
 	const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
 	if (const int32* NodeIndex = NodeCache.FindNodeIndex(InNodeID))
 	{
-		FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(PageID);
+		FMetasoundFrontendDocument& Document = GetDocumentChecked();
+		FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(PageID);
 		FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
 
 		auto IsVertex = [&InVertexID](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == InVertexID; };
@@ -4577,6 +4637,11 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNo
 				}
 
 				Node.InputLiterals.RemoveAtSwap(LiteralIndex, EAllowShrinking::No);
+
+#if WITH_EDITORONLY_DATA
+				Document.Metadata.ModifyContext.AddNodeIDModified(Node.GetID());
+#endif // WITH_EDITORONLY_DATA
+
 				if (LiteralIndex != LastIndex)
 				{
 					const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnNodeInputLiteralSet = NodeDelegates.OnNodeInputLiteralSet;
@@ -5923,7 +5988,10 @@ void FMetaSoundFrontendDocumentBuilder::SetCategoryHierarchy(const TArray<FText>
 
 void FMetaSoundFrontendDocumentBuilder::SetIsDeprecated(const bool bInIsDeprecated)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetIsDeprecated(bInIsDeprecated);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	DocumentDelegates->OnDocumentMetadataChanged.Broadcast();
 }
 
@@ -5980,7 +6048,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeInputDefault(const FGuid& InNodeI
 	using namespace Metasound::Frontend;
 
 	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-	FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(PageID);
+	FMetasoundFrontendDocument& Document = GetDocumentChecked();
+	FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(PageID);
 	const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
 	if (const int32* NodeIndex = NodeCache.FindNodeIndex(InNodeID))
 	{
@@ -6008,6 +6077,11 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeInputDefault(const FGuid& InNodeI
 
 			FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(PageID);
 			const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnNodeInputLiteralSet = NodeDelegates.OnNodeInputLiteralSet;
+
+#if WITH_EDITORONLY_DATA
+			Document.Metadata.ModifyContext.AddNodeIDModified(Node.GetID());
+#endif // WITH_EDITORONLY_DATA
+
 			OnNodeInputLiteralSet.Broadcast(*NodeIndex, VertexIndex, LiteralIndex);
 			return true;
 		}

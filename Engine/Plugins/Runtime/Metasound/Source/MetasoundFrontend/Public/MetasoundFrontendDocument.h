@@ -11,6 +11,7 @@
 #include "MetasoundOperatorData.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
+#include "Misc/EnumRange.h"
 #include "Misc/Guid.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
@@ -137,7 +138,36 @@ enum class EMetasoundFrontendVertexAccessType
 				//< or ambiguous accessor level (it is resolved during document pre-processing).
 };
 
-UENUM()
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EMetasoundFrontendClassAccessFlags : uint16
+{
+	None = 0 UMETA(Hidden),
+
+	// Class is marked as deprecated when referenced by
+	// MetaSounds in the editor.
+	Deprecated = 1 << 0,
+
+	// If set, MetaSound can be referenced by other MetaSounds in either
+	// editor or by builder API.
+	Referenceable = 1 << 1,
+
+	Default = Referenceable UMETA(Hidden)
+};
+
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::None) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::None), "Enum values must match");
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Deprecated) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Deprecated), "Enum values must match");
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Referenceable) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Referenceable), "Enum values must match");
+static_assert(static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Default) == static_cast<uint16>(Metasound::ENodeClassAccessFlags::Default), "Enum values must match");
+
+UE_API FString LexToString(const EMetasoundFrontendClassAccessFlags& InFlag);
+
+ENUM_CLASS_FLAGS(EMetasoundFrontendClassAccessFlags)
+
+ENUM_RANGE_BY_VALUES(EMetasoundFrontendClassAccessFlags,
+	EMetasoundFrontendClassAccessFlags::Deprecated,
+	EMetasoundFrontendClassAccessFlags::Referenceable)
+
+UENUM(MinimalAPI)
 enum class EMetasoundFrontendClassType : uint8
 {
 	// The MetaSound class is defined externally, in compiled code or in another document.
@@ -1517,11 +1547,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<FText> CategoryHierarchyTransient;
 
+	// If true, this node is deprecated and should not be used in new MetaSounds.
+	UPROPERTY(meta = (Deprecated = 5.7, DeprecationMessage = "Use Access Flags instead"))
+	bool bIsDeprecated = false;
 #endif // WITH_EDITORONLY_DATA
 
-	// If true, this node is deprecated and should not be used in new MetaSounds.
-	UPROPERTY(EditAnywhere, Category = Metasound)
-	bool bIsDeprecated = false;
+	UPROPERTY(EditAnywhere, Category = Metasound, meta = (Bitmask, BitmaskEnum = "/Script/MetasoundFrontend.EMetasoundFrontendClassAccessFlags"))
+	uint16 AccessFlags = static_cast<uint8>(EMetasoundFrontendClassAccessFlags::Referenceable);
 
 #if WITH_EDITORONLY_DATA
 	// If true, auto-update will manage (add and remove)
@@ -1546,6 +1578,11 @@ private:
 
 public:
 #if WITH_EDITOR
+	static FName GetAccessFlagsPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassMetadata, AccessFlags);
+	}
+
 	static FName GetAuthorPropertyName()
 	{
 		return GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassMetadata, Author);
@@ -1566,9 +1603,12 @@ public:
 		return GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassMetadata, Description);
 	}
 
+	UE_DEPRECATED(5.7, "Deprecated in favor of access flags")
 	static FName GetIsDeprecatedPropertyName()
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClassMetadata, bIsDeprecated);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	static FName GetKeywordsPropertyName()
@@ -1594,15 +1634,13 @@ public:
 
 	UE_API void SetClassName(const FMetasoundFrontendClassName& InClassName);
 
-	EMetasoundFrontendClassType GetType() const
-	{
-		return Type;
-	}
-
-	const FMetasoundFrontendVersionNumber& GetVersion() const
-	{
-		return Version;
-	}
+	UE_API EMetasoundFrontendClassType GetType() const;
+	UE_API const FMetasoundFrontendVersionNumber& GetVersion() const;
+	UE_API void AddAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags);
+	UE_API void ClearAccessFlags();
+	UE_API EMetasoundFrontendClassAccessFlags GetAccessFlags() const;
+	UE_API void RemoveAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags);
+	UE_API void SetAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags);
 
 #if WITH_EDITOR
 	const FText& GetDisplayName() const
@@ -1639,9 +1677,14 @@ public:
 	UE_API void SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy);
 	UE_API void SetDescription(const FText& InDescription);
 	UE_API void SetDisplayName(const FText& InDisplayName);
+
+	UE_DEPRECATED(5.7, "Use Add/Remove/Reset/Set/ClearAccessFlags instead")
 	UE_API void SetIsDeprecated(bool bInIsDeprecated);
+
 	UE_API void SetKeywords(const TArray<FText>& InKeywords);
 	UE_API void SetPromptIfMissing(const FText& InPromptIfMissing);
+
+
 
 	UE_API void SetSerializeText(bool bInSerializeText);
 #endif // WITH_EDITOR
@@ -1653,10 +1696,13 @@ public:
 		return ChangeID;
 	}
 
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "Use GetAccessFlags instead")
 	bool GetIsDeprecated() const
 	{
 		return bIsDeprecated;
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	void SetType(const EMetasoundFrontendClassType InType)
 	{

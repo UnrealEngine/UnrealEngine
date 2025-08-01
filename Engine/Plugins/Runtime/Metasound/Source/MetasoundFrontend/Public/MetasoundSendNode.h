@@ -125,7 +125,7 @@ namespace Metasound
 					// Then send & receive nodes do not work as expected, particularly 
 					// around multiple-consumer scenarios. Deprecate them to avoid
 					// metasound assets from relying on send & receive nodes. 
-					Info.bDeprecated = true;
+					EnumAddFlags(Info.AccessFlags, ENodeClassAccessFlags::Deprecated);
 
 					return Info;
 				};

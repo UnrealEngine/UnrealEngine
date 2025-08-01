@@ -13,6 +13,7 @@
 #include "Misc/AutomationTest.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
@@ -21,6 +22,7 @@
 #include "MetasoundVariableNodes.h"
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/AutomationCommon.h"
 
@@ -762,7 +764,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				continue;
 			}
-			else if (!bInIncludeDeprecatedNodes && NodeClass.Metadata.GetIsDeprecated())
+			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
 				// Optionally skip deprecated classes. 
 				continue;
@@ -795,7 +797,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				continue;
 			}
-			else if (!bInIncludeDeprecatedNodes && NodeClass.Metadata.GetIsDeprecated())
+			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
 				// Optionally skip deprecated classes. 
 				continue;

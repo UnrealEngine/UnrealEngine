@@ -14,7 +14,7 @@ namespace Metasound
 {
 	namespace Frontend
 	{
-		// Policy for finding all registered metasound classes. 
+		// Policy for finding all registered metasound classes that are not deprecated and referenceable. 
 		struct FFindAllClassesQueryPolicy
 		{
 			using ResultType = TArray<FMetasoundFrontendClass>;
@@ -83,7 +83,6 @@ namespace Metasound
 			virtual TArray<FMetasoundFrontendInterface> FindAllInterfaces(bool bInIncludeAllVersions) override;
 
 		private:
-
 			TSearchEngineQuery<FFindAllClassesQueryPolicy> FindAllClassesQuery;
 			TSearchEngineQuery<FFindAllClassesIncludingAllVersionsQueryPolicy> FindAllClassesIncludingAllVersionsQuery;
 			TSearchEngineQuery<FFindClassesWithNameUnsortedQueryPolicy> FindClassesWithNameUnsortedQuery;

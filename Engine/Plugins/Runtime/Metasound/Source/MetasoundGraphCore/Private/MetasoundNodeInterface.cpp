@@ -111,6 +111,128 @@ namespace Metasound
 		return *this != InvalidNodeClassName;
 	}
 
+	FNodeClassMetadata::FNodeClassMetadata()
+		: ClassName()
+		, MajorVersion(-1)
+		, MinorVersion(-1)
+		, DisplayName()
+		, Description()
+		, Author()
+		, PromptIfMissing()
+		, DefaultInterface()
+		, CategoryHierarchy()
+		, Keywords()
+		, DisplayStyle()
+		, AccessFlags(ENodeClassAccessFlags::Default)
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, bDeprecated(false)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+	{
+	}
+
+	FNodeClassMetadata::FNodeClassMetadata(const FNodeClassMetadata& InOther)
+		: ClassName(InOther.ClassName)
+		, MajorVersion(InOther.MajorVersion)
+		, MinorVersion(InOther.MinorVersion)
+		, DisplayName(InOther.DisplayName)
+		, Description(InOther.Description)
+		, Author(InOther.Author)
+		, PromptIfMissing(InOther.PromptIfMissing)
+		, DefaultInterface(InOther.DefaultInterface)
+		, CategoryHierarchy(InOther.CategoryHierarchy)
+		, Keywords(InOther.Keywords)
+		, DisplayStyle(InOther.DisplayStyle)
+		, AccessFlags(InOther.AccessFlags)
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, bDeprecated(InOther.bDeprecated)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+	{
+	}
+
+	FNodeClassMetadata::FNodeClassMetadata(
+		FNodeClassName InClassName,
+		int32 InMajorVersion,
+		int32 InMinorVersion,
+		FText InDisplayName,
+		FText InDescription,
+		FString InAuthor,
+		FText InPromptIfMissing,
+		FVertexInterface InDefaultInterface,
+		TArray<FText> InCategoryHierarchy,
+		TArray<FText> InKeywords,
+		FNodeDisplayStyle InDisplayStyle)
+		: ClassName(MoveTemp(InClassName))
+		, MajorVersion(InMajorVersion)
+		, MinorVersion(InMinorVersion)
+		, DisplayName(MoveTemp(InDisplayName))
+		, Description(MoveTemp(InDescription))
+		, Author(MoveTemp(InAuthor))
+		, PromptIfMissing(MoveTemp(InPromptIfMissing))
+		, DefaultInterface(MoveTemp(InDefaultInterface))
+		, CategoryHierarchy(MoveTemp(InCategoryHierarchy))
+		, Keywords(MoveTemp(InKeywords))
+		, DisplayStyle(MoveTemp(InDisplayStyle))
+		, AccessFlags(ENodeClassAccessFlags::Default)
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, bDeprecated(false)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+	{
+	}
+
+	FNodeClassMetadata& FNodeClassMetadata::operator=(const FNodeClassMetadata& InOther)
+	{
+		ClassName = InOther.ClassName;
+		MajorVersion = InOther.MajorVersion;
+		MinorVersion = InOther.MinorVersion;
+		DisplayName = InOther.DisplayName;
+		Description = InOther.Description;
+		Author = InOther.Author;
+		PromptIfMissing = InOther.PromptIfMissing;
+		DefaultInterface = InOther.DefaultInterface;
+		CategoryHierarchy = InOther.CategoryHierarchy;
+		Keywords = InOther.Keywords;
+		DisplayStyle = InOther.DisplayStyle;
+		AccessFlags = InOther.AccessFlags;
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bDeprecated = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+		return *this;
+	}
+
+	FNodeClassMetadata& FNodeClassMetadata::operator=(FNodeClassMetadata&& InOther)
+	{
+		ClassName = MoveTemp(InOther.ClassName);
+		MajorVersion = MoveTemp(InOther.MajorVersion);
+		MinorVersion = MoveTemp(InOther.MinorVersion);
+		DisplayName = MoveTemp(InOther.DisplayName);
+		Description = MoveTemp(InOther.Description);
+		Author = MoveTemp(InOther.Author);
+		PromptIfMissing = MoveTemp(InOther.PromptIfMissing);
+		DefaultInterface = MoveTemp(InOther.DefaultInterface);
+		CategoryHierarchy = MoveTemp(InOther.CategoryHierarchy);
+		Keywords = MoveTemp(InOther.Keywords);
+		DisplayStyle = MoveTemp(InOther.DisplayStyle);
+		AccessFlags = MoveTemp(InOther.AccessFlags);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bDeprecated = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+		return *this;
+	}
+
 	FNodeClassMetadata::~FNodeClassMetadata() = default;
 
 	const FNodeClassMetadata& FNodeClassMetadata::GetEmpty()

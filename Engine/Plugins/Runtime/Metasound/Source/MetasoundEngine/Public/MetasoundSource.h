@@ -319,6 +319,7 @@ public:
 
 	UE_API virtual const UClass& GetBaseMetaSoundUClass() const final override;
 	UE_API virtual const UClass& GetBuilderUClass() const final override;
+	UE_API virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const final override;
 
 protected:
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "

@@ -196,7 +196,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InOutputName);
-			Info.bDeprecated = true;
+			Info.AccessFlags = ENodeClassAccessFlags::Deprecated;
 
 			return Info;
 		};
@@ -331,7 +331,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InInputName);
-			Info.bDeprecated = true;
+			Info.AccessFlags = ENodeClassAccessFlags::Deprecated;
 
 			return Info;
 		};
@@ -436,7 +436,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InOutputName);
-			Info.bDeprecated = true;
+			Info.AccessFlags = ENodeClassAccessFlags::Deprecated;
 
 			return Info;
 		};
@@ -570,7 +570,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InInputName);
-			Info.bDeprecated = true;
+			Info.AccessFlags = ENodeClassAccessFlags::Deprecated;
 
 			return Info;
 		};

@@ -22,6 +22,7 @@ namespace Metasound::Frontend
 {
 	namespace ClassTagsPrivate
 	{
+		static const FLazyName AccessFlags = "AssetFlags";
 		static const FLazyName ClassVersion = "ClassVersion";
 
 #if WITH_EDITORONLY_DATA
@@ -169,6 +170,24 @@ namespace Metasound
 			InterfaceInfo = FMetaSoundClassInterfaceInfo(InAssetData, bSuccess);
 #endif // WITH_EDITORONLY_DATA
 
+			{
+				int32 AccessFlagsValue = 0;
+				const bool bFoundFlags = InAssetData.GetTagValue(ClassTagsPrivate::AccessFlags, AccessFlagsValue);
+				if (bFoundFlags)
+				{
+					AccessFlags = static_cast<EMetasoundFrontendClassAccessFlags>(AccessFlagsValue);
+				}
+				else
+				{
+					// When the referenceable flag was added, the prior document version assumed everything was referenceable.
+					// Therefore, we can reliably set this flag as that is the default that the document version process inevitably
+					// will upgrade the flag to.  Setting here enables caller to at least know it should be shown to end users or
+					// is available by default for referencing if out-of-date.
+					AccessFlags = EMetasoundFrontendClassAccessFlags::Referenceable;
+				}
+				bSuccess &= bFoundFlags;
+			}
+
 			bSuccess &= TryGetClassVersion(InAssetData, Version);
 			bIsValid = (uint8)(bSuccess);
 		}
@@ -178,6 +197,7 @@ namespace Metasound
 			using FAssetRegistryTag = UObject::FAssetRegistryTag;
 
 			OutContext.AddTag(FAssetRegistryTag(ClassTagsPrivate::ClassVersion, Version.ToString(), FAssetRegistryTag::TT_Alphabetical));
+			OutContext.AddTag(FAssetRegistryTag(ClassTagsPrivate::AccessFlags, FString::Printf(TEXT("%i"), (static_cast<uint8>(AccessFlags))), FAssetRegistryTag::TT_Hidden));
 
 #if WITH_EDITORONLY_DATA
 			if (!OutContext.IsCooking())
@@ -192,6 +212,7 @@ namespace Metasound
 			const FMetasoundFrontendDocument& Document = InDocInterface.GetConstDocument();
 			const FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
 
+			AccessFlags = Document.RootGraph.Metadata.GetAccessFlags();
 			ClassName = Document.RootGraph.Metadata.GetClassName();
 			Version = ClassMetadata.GetVersion();
 

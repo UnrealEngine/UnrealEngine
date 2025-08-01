@@ -251,6 +251,12 @@ namespace Metasound::Engine
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundAssetManager::AddOrUpdateFromObjectInternal);
 
+		// Don't add temporary assets used for diffing
+		if (UPackage* Package = InObject.GetPackage(); !Package || Package->HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			return FMetaSoundAssetKey::GetInvalid();
+		}
+
 		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InObject);
 		check(MetaSoundAsset);
 
@@ -1233,6 +1239,69 @@ namespace Metasound::Engine
 	}
 
 #if WITH_EDITORONLY_DATA
+	FMetaSoundAssetManager::FVersionAssetResults FMetaSoundAssetManager::SetAccessFlagsOnAssetsInFolders(const TArray<FString>& FolderPaths, EMetasoundFrontendClassAccessFlags Flags, bool bRecursePaths) const
+	{
+		TArray<FTopLevelAssetPath> ClassNames;
+		IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
+		{
+			ClassNames.Add(InClass.GetClassPathName());
+		});
+
+		FARFilter Filter;
+		Filter.ClassPaths = ClassNames;
+		Filter.bRecursivePaths = bRecursePaths;
+		Filter.bRecursiveClasses = true;
+		Algo::Transform(FolderPaths, Filter.PackagePaths, [](const FString& PackagePath)
+		{
+			return FName(*PackagePath);
+		});
+
+		FVersionAssetResults Results;
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+		if (AssetRegistryModule.Get().IsGathering())
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Asset Registry is still scanning, wait to update MetaSound AccessFlags in given folder(s) until initial scan is complete."));
+			return Results;
+		}
+
+		AssetRegistryModule.Get().EnumerateAssets(Filter, [&Flags, &Results](const FAssetData& AssetData)
+		{
+			using namespace Frontend;
+
+			const FTopLevelAssetPath PackagePath(AssetData.PackageName, AssetData.AssetName);
+			const FMetaSoundAssetClassInfo ClassInfo(AssetData);
+			if (ClassInfo.bIsValid)
+			{
+				if (ClassInfo.AccessFlags == Flags)
+				{
+					Results.PackagesUpToDate.Add(PackagePath);
+					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' already has given flag(s), skipping update."), *AssetData.GetFullName());
+					return true;
+				}
+			}
+
+			UObject* MetaSoundObject = AssetData.GetAsset();
+			FMetasoundAssetBase* MetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObject);
+			if (MetaSound)
+			{
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
+				constexpr bool bAlwaysMarkDirty = true;
+				MetaSoundObject->Modify(bAlwaysMarkDirty);
+				Results.PackagesToReserialize.Add(AssetData.GetPackage());
+				DocBuilder.SetAccessFlags(Flags);
+				UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' access flags updated."), *AssetData.GetFullName());
+				return true;
+			}
+
+			Results.FailedPackages.Add(PackagePath);
+			UE_LOG(LogMetaSound, Error, TEXT("MetaSound asset '%s' failed to load: asset AccessFlags not updated."), *AssetData.GetFullName());
+			return true;
+		});
+
+		return Results;
+	}
+
 	FMetaSoundAssetManager::FVersionAssetResults FMetaSoundAssetManager::VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths) const
 	{
 		TArray<FTopLevelAssetPath> ClassNames;

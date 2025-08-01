@@ -133,6 +133,11 @@ const FMetasoundFrontendDocument& UMetaSoundPatch::GetConstDocument() const
 	return RootMetaSoundDocument;
 }
 
+EMetasoundFrontendClassAccessFlags UMetaSoundPatch::GetDefaultAccessFlags() const
+{
+	return EMetasoundFrontendClassAccessFlags::Referenceable;
+}
+
 #if WITH_EDITOR
 void UMetaSoundPatch::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {

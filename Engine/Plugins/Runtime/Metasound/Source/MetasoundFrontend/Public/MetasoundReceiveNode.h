@@ -85,10 +85,10 @@ namespace Metasound
 					Info.CategoryHierarchy = { METASOUND_LOCTEXT("Metasound_TransmissionNodeCategory", "Transmission") };
 					Info.Keywords = { };
 
-					// Then send & receive nodes do not work as expected, particularly 
+					// Then send & receive nodes do not work as expected, particularly
 					// around multiple-consumer scenarios. Deprecate them to avoid
-					// metasound assets from relying on send & receive nodes. 
-					Info.bDeprecated = true; 
+					// metasound assets from relying on send & receive nodes.
+					EnumAddFlags(Info.AccessFlags, ENodeClassAccessFlags::Deprecated);
 
 					return Info;
 				};

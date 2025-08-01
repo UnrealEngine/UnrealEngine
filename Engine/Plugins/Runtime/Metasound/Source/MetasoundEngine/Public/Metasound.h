@@ -152,6 +152,7 @@ public:
 	UE_API virtual const UClass& GetBaseMetaSoundUClass() const final override;
 	UE_API virtual const UClass& GetBuilderUClass() const final override;
 	UE_API virtual const FMetasoundFrontendDocument& GetConstDocument() const override;
+	UE_API virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const final override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;

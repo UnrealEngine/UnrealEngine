@@ -828,6 +828,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		};
 
+		/** Versions document from 1.15 to 1.16. */
+		class FVersionDocument_1_16 : public FVersionDocumentTransform
+		{
+		public:
+			virtual ~FVersionDocument_1_16() = default;
+
+			FMetasoundFrontendVersionNumber GetTargetVersion() const override
+			{
+				return { 1, 16 };
+			}
+
+			void TransformInternal(FMetaSoundFrontendDocumentBuilder& OutBuilder) const override
+			{
+				const FMetasoundFrontendDocument& Document = OutBuilder.GetConstDocumentChecked();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (Document.RootGraph.Metadata.GetIsDeprecated())
+				{
+					OutBuilder.AddAccessFlags(EMetasoundFrontendClassAccessFlags::Deprecated);
+					OutBuilder.RemoveAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+		};
+
 		bool VersionBuilderDocument(FMetaSoundFrontendDocumentBuilder& Builder)
 		{
 			UObject& DocObject = Builder.CastDocumentObjectChecked<UObject>();
@@ -839,6 +864,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bWasUpdated |= FVersionDocument_1_13().Transform(Builder);
 			bWasUpdated |= FVersionDocument_1_14().Transform(Builder);
 			bWasUpdated |= FVersionDocument_1_15().Transform(Builder);
+			bWasUpdated |= FVersionDocument_1_16().Transform(Builder);
 
 			return bWasUpdated;
 		}

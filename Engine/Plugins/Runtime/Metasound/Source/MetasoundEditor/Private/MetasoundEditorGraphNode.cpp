@@ -1430,7 +1430,7 @@ void UMetasoundEditorGraphExternalNode::Validate(const FMetaSoundFrontendDocumen
 	FMetasoundFrontendClass RegisteredClass;
 	if (FMetasoundFrontendRegistryContainer::Get()->GetFrontendClassFromRegistered(FNodeRegistryKey(Metadata), RegisteredClass))
 	{
-		if (RegisteredClass.Metadata.GetIsDeprecated())
+		if (EnumHasAnyFlags(RegisteredClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated))
 		{
 			constexpr bool bIncludeNamespace = true;
 			OutResult.SetMessage(EMessageSeverity::Warning,

@@ -82,7 +82,7 @@ void UMetaSoundEditorBuilderListener::OnDocumentIsDeprecatedChanged()
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const bool bIsDeprecated = GraphClass.Metadata.GetIsDeprecated();
+		const bool bIsDeprecated = EnumHasAnyFlags(GraphClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated);
 
 		OnDocumentIsDeprecatedChangedDelegate.Broadcast(bIsDeprecated);
 	}

@@ -196,12 +196,6 @@ namespace Metasound::Frontend
 		static UE_API void Deinitialize();
 		static UE_API void Initialize(TUniquePtr<IMetaSoundAssetManager>&& InInterface);
 
-		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
-		UE_API virtual bool IsTesting() const;
-
-		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
-		static void Set(IMetaSoundAssetManager& InInterface) { checkNoEntry(); }
-
 		// Passed template function pointer to execute in certain contexts when a MetaSound object is either already
 		// loaded or has completed asynchronous load.  Due to some implementation restrictions when constructing
 		// FLoadPackageAsyncDelegate, this has to be a copyable function (vs. TUniqueFunction).
@@ -365,6 +359,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) = 0;
 
 #if WITH_EDITORONLY_DATA
+		// Sets all access flags to the provided flags for the given assets. Optionally, recurses the given paths.
+		// Populates the provided array with MetaSound packages whose document versions were out-of-date and consequently updated.
+		// Returns resulting assets that were updated and those not.
+		virtual FVersionAssetResults SetAccessFlagsOnAssetsInFolders(const TArray<FString>& FolderPaths, EMetasoundFrontendClassAccessFlags Flags, bool bRecursePaths) const = 0;
+
 		// Versions all MetaSound asset tags & documents found within the given folder paths. Optionally, recurses the given paths.
 		// Populates the provided array with MetaSound packages whose document versions were out-of-date and consequently updated.
 		// Returns resulting versioned and unversioned paths.

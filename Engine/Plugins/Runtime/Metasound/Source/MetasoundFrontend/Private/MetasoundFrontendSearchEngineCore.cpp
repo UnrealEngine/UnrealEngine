@@ -203,9 +203,13 @@ namespace Metasound::Frontend
 		{
 			if (InEntry.Value.IsType<FMetasoundFrontendClass>())
 			{
-				return !InEntry.Value.Get<FMetasoundFrontendClass>().Metadata.GetIsDeprecated();
+				const EMetasoundFrontendClassAccessFlags ThisAccessFlags = InEntry.Value.Get<FMetasoundFrontendClass>().Metadata.GetAccessFlags();
+				if (EnumHasAnyFlags(ThisAccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
+				{
+					return false;
+				}
 			}
-			return false;
+			return true;
 		}
 
 		class FMapNodeRegistrationEventsToClassAndMajorVersion : public IFrontendQueryMapStep

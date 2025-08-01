@@ -469,6 +469,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return bCanConnect;
 			}
 
+			virtual EMetasoundFrontendClassAccessFlags GetAccessFlags() const override
+			{
+				return ClassInfo.AccessFlags;
+			}
+
 			virtual FMetaSoundAssetKey GetAssetKey() const override
 			{
 				return FMetaSoundAssetKey(ClassInfo.ClassName, ClassInfo.Version);
@@ -596,6 +601,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return OutputTypeName == Input.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
 				});
 				return bCanConnect;
+			}
+
+			virtual EMetasoundFrontendClassAccessFlags GetAccessFlags() const override
+			{
+				return Class.Metadata.GetAccessFlags();
 			}
 
 			virtual FMetaSoundAssetKey GetAssetKey() const override
@@ -2378,6 +2388,12 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 
 	OutTooltipText = TEXT("Add MetaSound reference to Graph.");
 
+	const UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(HoverGraph);
+	const UObject& MetaSound = MetaSoundGraph->GetMetasoundChecked();
+
+	const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
+	check(MetaSoundAsset);
+
 	for (const FAssetData& Data : Assets)
 	{
 		UClass* AssetClass = Data.GetClass();
@@ -2390,33 +2406,36 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 			break;
 		}
 
-		const UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(HoverGraph);
-		const UObject& MetaSound = MetaSoundGraph->GetMetasoundChecked();
-
-		const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
-		check(MetaSoundAsset);
-
 		if (UObject* DroppedObject = Data.GetAsset())
 		{
 			FMetasoundAssetBase* DroppedMetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(DroppedObject);
+
+			const EMetasoundFrontendClassAccessFlags DroppedAccessFlags = DroppedMetaSoundAsset->GetConstDocumentChecked().RootGraph.Metadata.GetAccessFlags();
+			if (!EnumHasAnyFlags(DroppedAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+			{
+				OutOkIcon = false;
+				OutTooltipText = TEXT("Asset(s) do not contain access flag 'Reference' (see 'Access Flags'). Cannot reference provided MetaSound Asset.");
+				break;
+			}
+
 			if (!DroppedMetaSoundAsset)
 			{
 				OutOkIcon = false;
-				OutTooltipText = TEXT("Asset is not a valid MetaSound.");
+				OutTooltipText = TEXT("Asset(s) not (all) MetaSound(s) that can be referenced.");
 				break;
 			}
 
 			if (MetaSoundAsset->AddingReferenceCausesLoop(*DroppedMetaSoundAsset))
 			{
 				OutOkIcon = false;
-				OutTooltipText = TEXT("Cannot add an asset that would create a reference loop.");
+				OutTooltipText = TEXT("Cannot add asset(s) that would create a reference loop/loops.");
 				break;
 			}
 		}
 		else
 		{
 			OutOkIcon = false;
-			OutTooltipText = TEXT("Asset not found.");
+			OutTooltipText = TEXT("Asset(s) not found.");
 			break;
 		}
 	}
@@ -2488,6 +2507,12 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&
 		{
 			FMetasoundAssetBase* DroppedMetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(DroppedObject);
 			if (!DroppedMetaSoundAsset)
+			{
+				continue;
+			}
+
+			const EMetasoundFrontendClassAccessFlags DroppedAccessFlags = DroppedMetaSoundAsset->GetConstDocumentChecked().RootGraph.Metadata.GetAccessFlags();
+			if (!EnumHasAnyFlags(DroppedAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 			{
 				continue;
 			}
@@ -2692,6 +2717,12 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 			}
 		}
 
+		const EMetasoundFrontendClassAccessFlags AccessFlags = Result->GetAccessFlags();
+		if (!EnumHasAnyFlags(AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
+		{
+			return;
+		}
+
 		bool bCausesLoop = false;
 		auto IsMatchingKey = [&ParentAssetKey, &bCausesLoop](const FMetaSoundAssetKey& AssetKey)
 		{
@@ -2885,6 +2916,11 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 			TArray<FMetasoundFrontendClass> FrontendClasses = ISearchEngine::Get().FindAllClasses(bIncludeAllVersions);
 			for (const FMetasoundFrontendClass& Class : FrontendClasses)
 			{
+				if (Class.Metadata.GetClassName().Name.ToString() == TEXT("70A917764AC0FE5934B36E9B6BF74FFA"))
+				{
+					UE_LOG(LogMetasoundEditor, Warning, TEXT("found class \"%s\""), *Class.Metadata.GetDisplayName().ToString());
+				}
+
 				FoundKeys.Add(FNodeRegistryKey(Class.Metadata));
 				Results.Add(MakeUnique<SchemaPrivate::FRegistrySchemaQueryResult>(AssetManager, Class));
 			}

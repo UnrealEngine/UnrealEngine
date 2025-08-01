@@ -305,11 +305,6 @@ namespace Metasound::Frontend
 		check(!AssetManagerPrivate::Instance.IsValid());
 		AssetManagerPrivate::Instance = MoveTemp(InInterface);
 	}
-
-	bool IMetaSoundAssetManager::IsTesting() const
-	{
-		return false;
-	}
 } // namespace Metasound::Frontend
 
 FMetaSoundAssetKey::FMetaSoundAssetKey(const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion)

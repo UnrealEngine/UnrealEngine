@@ -39,7 +39,7 @@ void UMetaSoundEditorViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 	OnAuthorChanged(FrontendDocument.RootGraph.Metadata.GetAuthor());
 	OnKeywordsChanged(FrontendDocument.RootGraph.Metadata.GetKeywords());
 	OnCategoryHierarchyChanged(FrontendDocument.RootGraph.Metadata.GetCategoryHierarchy());
-	OnIsDeprecatedChanged(FrontendDocument.RootGraph.Metadata.GetIsDeprecated());
+	OnIsDeprecatedChanged(EnumHasAllFlags(FrontendDocument.RootGraph.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated));
 
 	BindDelegates();
 }
@@ -108,7 +108,14 @@ void UMetaSoundEditorViewModel::SetIsDeprecated(const bool bInIsDeprecated)
 	if (Builder && UE_MVVM_SET_PROPERTY_VALUE(bIsDeprecated, bInIsDeprecated))
 	{
 		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
-		DocumentBuilder.SetIsDeprecated(bInIsDeprecated);
+		if (bInIsDeprecated)
+		{
+			DocumentBuilder.AddAccessFlags(EMetasoundFrontendClassAccessFlags::Deprecated);
+		}
+		else
+		{
+			DocumentBuilder.RemoveAccessFlags(EMetasoundFrontendClassAccessFlags::Deprecated);
+		}
 	}
 }
 

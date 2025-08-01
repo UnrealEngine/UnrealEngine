@@ -190,6 +190,8 @@ namespace Metasound
 			UE_API bool InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber = { 0, 0 }) const;
 #endif // WITH_EDITORONLY_DATA
 
+			EMetasoundFrontendClassAccessFlags AccessFlags;
+
 			// If true, class info is valid and accurately reflects
 			// that from what was provided on construction. If false,
 			// info was constructed from AssetData that failed to

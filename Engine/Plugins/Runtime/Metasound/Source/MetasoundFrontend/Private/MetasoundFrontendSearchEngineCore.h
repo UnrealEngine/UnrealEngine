@@ -101,6 +101,8 @@ namespace Metasound
 			class FRemoveDeprecatedClasses : public IFrontendQueryFilterStep
 			{
 			public:
+				FRemoveDeprecatedClasses() = default;
+
 				virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
 			};
 
@@ -174,13 +176,13 @@ namespace Metasound
 		//			return MetaSoundClass;
 		//		}
 		// };
-		template<typename QueryPolicy>
+		template<typename QueryPolicy, typename... ArgTypes>
 		struct TSearchEngineQuery : public ISearchEngineQuery
 		{
 			using ResultType = typename QueryPolicy::ResultType;
 
-			TSearchEngineQuery()
-			: Query(QueryPolicy::CreateQuery())
+			TSearchEngineQuery(ArgTypes&&... Args)
+			: Query(QueryPolicy::CreateQuery(Forward<ArgTypes>(Args)...))
 			{
 			}
 

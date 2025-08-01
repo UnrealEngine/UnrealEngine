@@ -116,6 +116,9 @@ public:
 	// Returns the document
 	UE_API virtual const FMetasoundFrontendDocument& GetConstDocument() const override;
 
+	// Returns the default access flags utilized when document is initialized.
+	UE_API virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const final override;
+
 	// Returns temp path of builder document
 	UE_API virtual FTopLevelAssetPath GetAssetPathChecked() const override;
 
@@ -160,6 +163,12 @@ public:
 
 	// Call when the builder will no longer modify the IMetaSoundDocumentInterface
 	UE_API void FinishBuilding();
+
+	UE_API void AddAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags);
+	UE_API void ClearAccessFlags();
+	UE_API EMetasoundFrontendClassAccessFlags GetAccessFlags() const;
+	UE_API void RemoveAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags);
+	UE_API void SetAccessFlags(EMetasoundFrontendClassAccessFlags AccessFlags);
 
 	// Adds new dependency to MetaSound. Typically not necessary to call directly as dependencies are added automatically via registry when nodes are added, and can be removed when no longer referenced (see 'RemoveUnusedDependencies`).
 	UE_API const FMetasoundFrontendClass* AddDependency(FMetasoundFrontendClass NewDependency);
@@ -608,6 +617,8 @@ public:
 	UE_API void SetDescription(const FText& InDescription);
 	UE_API void SetKeywords(const TArray<FText>& InKeywords);
 	UE_API void SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy);
+
+	UE_DEPRECATED(5.7, "Use AccessFlags API calls with deprecation flag instead")
 	UE_API void SetIsDeprecated(const bool bInIsDeprecated);
 
 	UE_API void SetMemberMetadata(UMetaSoundFrontendMemberMetadata& NewMetadata);

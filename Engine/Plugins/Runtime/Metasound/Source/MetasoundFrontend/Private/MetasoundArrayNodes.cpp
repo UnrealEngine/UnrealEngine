@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetasoundArrayNodes.h"
+#include "Misc/EnumClassFlags.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundFrontend"
 
@@ -12,7 +13,7 @@ namespace Metasound
 		{
 			FNodeClassMetadata Metadata
 			{
-				FNodeClassName{FName("Array"), InOperatorName, InDataTypeName},
+				FNodeClassName { FName("Array"), InOperatorName, InDataTypeName },
 				MajorVersion, 
 				MinorVersion,
 				InDisplayName, 
@@ -22,9 +23,12 @@ namespace Metasound
 				InDefaultInterface,
 				{ METASOUND_LOCTEXT("ArrayCategory", "Array") },
 				{ METASOUND_LOCTEXT("MetasoundArrayKeyword", "Array") },
-				FNodeDisplayStyle{}, 
-				bIsDeprecated
 			};
+
+			if (bIsDeprecated)
+			{
+				EnumAddFlags(Metadata.AccessFlags, ENodeClassAccessFlags::Deprecated);
+			}
 
 			return Metadata;
 		}

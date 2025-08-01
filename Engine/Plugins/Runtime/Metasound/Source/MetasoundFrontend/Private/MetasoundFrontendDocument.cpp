@@ -288,6 +288,21 @@ void FMetasoundFrontendDocumentModifyContext::AddNodeIDsModified(const TSet<FGui
 }
 #endif // WITH_EDITORONLY_DATA
 
+FString LexToString(const EMetasoundFrontendClassAccessFlags& InFlags)
+{
+	switch (InFlags)
+	{
+		case EMetasoundFrontendClassAccessFlags::Deprecated:
+			return TEXT("Deprecated");
+
+		case EMetasoundFrontendClassAccessFlags::Referenceable:
+			return TEXT("Referenceable");
+
+		default:
+			return TEXT("Unset");
+	}
+}
+
 FMetasoundCommentNodeIntVector::FMetasoundCommentNodeIntVector(const FIntVector2& InValue)
 	: FIntVector2(InValue)
 {
@@ -944,6 +959,41 @@ FMetasoundFrontendClassInterface FMetasoundFrontendClassInterface::GenerateClass
 	return ClassInterface;
 }
 
+void FMetasoundFrontendClassMetadata::AddAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags)
+{
+	AccessFlags |= static_cast<uint16>(InAccessFlags);
+}
+
+void FMetasoundFrontendClassMetadata::ClearAccessFlags()
+{
+	AccessFlags = static_cast<uint16>(EMetasoundFrontendClassAccessFlags::None);
+}
+
+EMetasoundFrontendClassType FMetasoundFrontendClassMetadata::GetType() const
+{
+	return Type;
+}
+
+const FMetasoundFrontendVersionNumber& FMetasoundFrontendClassMetadata::GetVersion() const
+{
+	return Version;
+}
+
+EMetasoundFrontendClassAccessFlags FMetasoundFrontendClassMetadata::GetAccessFlags() const
+{
+	return static_cast<EMetasoundFrontendClassAccessFlags>(AccessFlags);
+}
+
+void FMetasoundFrontendClassMetadata::RemoveAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags)
+{
+	AccessFlags &= ~static_cast<uint16>(InAccessFlags);
+}
+
+void FMetasoundFrontendClassMetadata::SetAccessFlags(EMetasoundFrontendClassAccessFlags InAccessFlags)
+{
+	AccessFlags = static_cast<uint16>(InAccessFlags);
+}
+
 #if WITH_EDITOR
 void FMetasoundFrontendClassMetadata::SetAuthor(const FString& InAuthor)
 {
@@ -1180,8 +1230,7 @@ FMetasoundFrontendClassMetadata FMetasoundFrontendClassMetadata::GenerateClassMe
 	NewMetadata.SetAuthor(InNodeClassMetadata.Author);
 	NewMetadata.SetKeywords(InNodeClassMetadata.Keywords);
 	NewMetadata.SetCategoryHierarchy(InNodeClassMetadata.CategoryHierarchy);
-
-	NewMetadata.bIsDeprecated = InNodeClassMetadata.bDeprecated;
+	NewMetadata.AddAccessFlags(static_cast<EMetasoundFrontendClassAccessFlags>(InNodeClassMetadata.AccessFlags));
 #endif // WITH_EDITOR
 
 	return NewMetadata;

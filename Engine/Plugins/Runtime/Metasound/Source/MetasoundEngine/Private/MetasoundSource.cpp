@@ -438,6 +438,11 @@ const UClass& UMetaSoundSource::GetBuilderUClass() const
 	return *UMetaSoundSourceBuilder::StaticClass();
 }
 
+EMetasoundFrontendClassAccessFlags UMetaSoundSource::GetDefaultAccessFlags() const
+{
+	return EMetasoundFrontendClassAccessFlags::None;
+}
+
 const FMetasoundFrontendDocument& UMetaSoundSource::GetConstDocument() const
 {
 	return RootMetasoundDocument;

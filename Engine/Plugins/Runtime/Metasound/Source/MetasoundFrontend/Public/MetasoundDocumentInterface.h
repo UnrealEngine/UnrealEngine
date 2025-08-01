@@ -37,14 +37,6 @@ public:
 
 	// Returns read-only reference to the the MetaSoundFrontendDocument
 	// containing all MetaSound runtime & editor data.
-	UE_DEPRECATED(5.4, "Use GetConstDocument instead")
-	virtual const FMetasoundFrontendDocument& GetDocument() const 
-	{
-		return GetConstDocument();
-	}
-
-	// Returns read-only reference to the the MetaSoundFrontendDocument
-	// containing all MetaSound runtime & editor data.
 	virtual const FMetasoundFrontendDocument& GetConstDocument() const = 0;
 
 	// Returns the parent class registered with the MetaSound UObject registry.
@@ -52,6 +44,9 @@ public:
 
 	// Returns the builder class used to modify the given document.
 	virtual const UClass& GetBuilderUClass() const = 0;
+
+	// Returns the default access flags utilized when document is initialized.
+	virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const = 0;
 
 	// Conforms UProperty data outside the Frontend Document Model to the document's data.
 	// Returns whether or not object data was modified.

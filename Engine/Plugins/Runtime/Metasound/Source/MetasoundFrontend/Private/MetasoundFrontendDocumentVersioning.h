@@ -16,7 +16,7 @@ namespace Metasound::Frontend
 {
 	static FMetasoundFrontendVersionNumber GetMaxDocumentVersion()
 	{
-		return FMetasoundFrontendVersionNumber { 1, 15 };
+		return FMetasoundFrontendVersionNumber { 1, 16 };
 	}
 
 	bool ChangeIDComparisonEnabledInAutoUpdate();
