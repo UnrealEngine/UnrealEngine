@@ -65,6 +65,7 @@ namespace UE::UAF::Editor
 			];
 
 		TemplateConfig = GetMutableDefault<UUAFTemplateConfig>();
+		TemplateConfig->Reset();
 		TemplateConfig->OnOutputPathChanged.AddSP(this, &STemplatePicker::HandleOutputPathChanged);
 		
 		FDetailsViewArgs DetailsViewArgs;

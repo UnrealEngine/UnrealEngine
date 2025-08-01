@@ -49,6 +49,8 @@ public:
 
 	FSimpleMulticastDelegate OnOutputPathChanged;
 
+	void Reset();
+
 public:
 	TArray<FString> AssetNaming;
 };

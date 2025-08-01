@@ -13,3 +13,9 @@ void UUAFTemplateConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 		OnOutputPathChanged.Broadcast();
 	}
 }
+
+void UUAFTemplateConfig::Reset()
+{
+	OnOutputPathChanged.Clear();
+	AssetNaming.Empty();
+}
