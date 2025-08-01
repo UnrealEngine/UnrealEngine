@@ -1449,16 +1449,19 @@ TSharedPtr<SGraphNode> SGraphPanel::GetGraphNodeUnderMouse(const FGeometry& MyGe
 	FArrangedChildren ArrangedNodes(EVisibility::Visible);
 	this->ArrangeChildrenForContextMenuSummon(MyGeometry, ArrangedNodes);
 	FArrangedGraphNode ArrangedWidget = {};
-	const int32 HoveredNodeIndex = SWidget::FindChildUnderMouse(ArrangedNodes, MouseEvent);
-	if (HoveredNodeIndex != INDEX_NONE)
-	{
-		const FArrangedWidget& HoveredNode = ArrangedNodes[HoveredNodeIndex];
-		ArrangedWidget.Geometry = HoveredNode.Geometry;
-		ArrangedWidget.Widget = StaticCastSharedRef<SGraphNode>(HoveredNode.Widget);
-	}
-	else if (FNodeSnappingManager* SnapManager = GetSnappingManager())
+	if (FNodeSnappingManager* SnapManager = GetSnappingManager())
 	{
 		ArrangedWidget = SnapManager->GetGraphNodeUnderMouse(MyGeometry, MouseEvent);
+	}
+	else
+	{
+		const int32 HoveredNodeIndex = SWidget::FindChildUnderMouse(ArrangedNodes, MouseEvent);
+		if (HoveredNodeIndex != INDEX_NONE)
+		{
+			const FArrangedWidget& HoveredNode = ArrangedNodes[HoveredNodeIndex];
+			ArrangedWidget.Geometry = HoveredNode.Geometry;
+			ArrangedWidget.Widget = StaticCastSharedRef<SGraphNode>(HoveredNode.Widget);
+		}
 	}
 	
 	if (ArrangedWidget.Widget)

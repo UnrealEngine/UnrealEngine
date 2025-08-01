@@ -360,7 +360,7 @@ protected:
 
 	/** Image of pin */
 	TSharedPtr<SWidget> PinImage;
-	TSharedPtr<SBox> ValueWidgetWrapper;
+	TSharedPtr<SBox> SnappedDataNodeContainer;
 	TWeakPtr<SGraphNode> SnappedNode;
 
 	/** Label and value */

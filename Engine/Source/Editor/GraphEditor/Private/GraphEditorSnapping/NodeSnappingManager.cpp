@@ -48,22 +48,13 @@ UEdGraphPin* GetOnlyVisiblePinWithDirection( UEdGraphNode* Node, EEdGraphPinDire
 	return Result;
 }
 
-UEdGraphPin* GetFirstAndOnlyVisiblePin(UEdGraphNode* ForNode)
+UEdGraphPin* GetFirstAndOnlyVisibleOutputPin(UEdGraphNode* ForNode)
 {
-	const TArray<UEdGraphPin*>& Pins = ForNode->GetAllPins();
-	UEdGraphPin* Result = nullptr;
-	for(UEdGraphPin* Pin : Pins)
-	{
-		if(!Pin->bHidden)
-		{
-			if(Result)
-			{
-				return nullptr;
-			}
-			Result = Pin;
-		}
-	}
-	return Result;
+	return GetOnlyVisiblePinWithDirection(
+		ForNode, 
+		EEdGraphPinDirection::EGPD_Output, 
+		[](UEdGraphPin* Pin) { return true; }
+	);
 }
 
 UEdGraphPin* GetFirstAndOnlyVisibleExecInPin(UEdGraphNode* OnNode)
@@ -583,7 +574,7 @@ bool FNodeSnappingManager::TryToSnapDataflow(FPendingSnap& PendingSnap)
 	TSharedPtr<SGraphNode> NodeBeingSnapped = PendingSnap.NodeBeingDragged;
 	TSharedPtr<SGraphPanel> OwningPanelPinned = OwningPanel.Pin();
 	check(OwningPanelPinned);
-	UEdGraphPin* PinToMatchForSnap = UE::Private::GetFirstAndOnlyVisiblePin(NodeBeingSnapped->GetNodeObj());
+	UEdGraphPin* PinToMatchForSnap = UE::Private::GetFirstAndOnlyVisibleOutputPin(NodeBeingSnapped->GetNodeObj());
 	if(PinToMatchForSnap && PinToMatchForSnap->LinkedTo.Num() > 1)
 	{
 		PinToMatchForSnap = nullptr;
@@ -616,7 +607,8 @@ bool FNodeSnappingManager::TryToSnapDataflow(FPendingSnap& PendingSnap)
 	UEdGraphPin* DestGraphPin = DestPin->GetPinObj();
 	const FPinConnectionResponse Response = GetSchema()->CanCreateConnection(
 		DestGraphPin, PinToMatchForSnap);
-	if( Response.Response == ECanCreateConnectionResponse::CONNECT_RESPONSE_DISALLOW )
+	if( Response.Response != ECanCreateConnectionResponse::CONNECT_RESPONSE_MAKE && 
+		!DestGraphPin->LinkedTo.Contains(PinToMatchForSnap))
 	{
 		return false;
 	}

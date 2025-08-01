@@ -311,11 +311,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 					SAssignNew(ValueBox, SBox)
 					.Padding(0.0f)
 					[
-						SAssignNew(ValueWidgetWrapper, SBox)
-						.Padding(0.0f)
-						[
-							ValueWidget.ToSharedRef()
-						]
+						ValueWidget.ToSharedRef()
 					]
 				];
 
@@ -1549,24 +1545,30 @@ bool SGraphPin::HasInteractiveTooltip() const
 
 bool SGraphPin::SnapSGraphNode(TSharedRef<SGraphNode> Node)
 {
-	if(!ValueWidgetWrapper)
+	if(!SnappedDataNodeContainer)
 	{
-		return false;
+		const bool bIsInput = (GetDirection() == EGPD_Input);
+		LabelAndValue->AddSlot()
+			.Padding(bIsInput ? FMargin(5.f, 0.0f, 0.0f, 0.0f) : FMargin(0.0f, 0.0f, 5.f, 0.0f))
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(SnappedDataNodeContainer, SBox)
+				.Padding(0.0f)
+			];
 	}
 
-	ValueWidgetWrapper->SetContent(Node);
+	SnappedDataNodeContainer->SetContent(Node);
 	SnappedNode = Node;
 	return true;
 }
 
 void SGraphPin::ClearSnappedSGraphNode()
 {
-	if(ValueWidgetWrapper) // control flow snaps won't have a valud widget
+	if(SnappedDataNodeContainer) // control flow snaps won't have a valud widget
 	{
-		ValueWidgetWrapper->SetContent(ValueWidget.ToSharedRef());
+		SnappedDataNodeContainer->SetContent(SNullWidget::NullWidget);
 	}
 	SnappedNode.Reset();
-	//ValueWidgetWrapper->SetActiveWidgetIndex(0); // implicit
 }
 
 bool SGraphPin::IsSnapped() const
@@ -1605,7 +1607,7 @@ TSharedPtr<SGraphNode> SGraphPin::GetSnappedChildForPosition(const FGeometry& My
 			TSharedPtr<SGraphNode> HoveredNode = StaticCastSharedRef<SGraphNode>(
 				ArrangedPins[HoveredPinIndex].Widget);
 			OutPositionInNode = ArrangedPins[HoveredPinIndex].Geometry.AbsoluteToLocal(Position);
-			return HoveredNode;
+			return HoveredNode->GetSnappedChildForPosition(ArrangedPins[HoveredPinIndex].Geometry, Position, OutPositionInNode);
 		}
 	}
 	return nullptr;
