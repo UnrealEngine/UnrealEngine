@@ -151,6 +151,19 @@ namespace UE::CADKernel
 		};
 		static CADKERNELENGINE_API void ExtractGraphicsProperties(const A3DEntity* Entity, FGraphicsProperties& Result);
 
+		struct FMaterial
+		{
+			FColor Diffuse;
+			FColor Ambient;
+			FColor Specular;
+			float Shininess;
+			float Transparency = 0;
+		};
+
+		static CADKERNELENGINE_API bool ExtractMaterial(uint32 TechSoftMaterialIndex, const A3DGraphStyleData& GraphStyleData, FMaterial& ParsedMaterial);
+		static CADKERNELENGINE_API FColor GetColorAt(uint32 ColorIndex);
+		static CADKERNELENGINE_API TArray<uint32> GetStylesUsedOnFaces(A3DRiBrepModel* RepresentationItem);
+
 		static CADKERNELENGINE_API bool ParseRootBaseData(const A3DEntity* Entity, TMap<FString, FString>& MetaData, FString& UniqueID, FString& Label);
 		static CADKERNELENGINE_API void TraverseAttribute(const A3DMiscAttributeData& AttributeData, TMap<FString, FString>& OutMetaData);
 
