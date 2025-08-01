@@ -14,7 +14,7 @@
 #include "ILiveLinkClient.h"
 #include "Logging/StructuredLog.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorPreviewSettingsView"
 
 void SMetaHumanCharacterEditorPreviewSettingsView::Construct(const FArguments& InArgs)
 {

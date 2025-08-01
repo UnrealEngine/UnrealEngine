@@ -7,6 +7,8 @@
 
 #include "UObject/Package.h"
 
+#define LOCTEXT_NAMESPACE "MetaHumanWardrobeItem"
+
 #if WITH_EDITOR
 void UMetaHumanWardrobeItem::SetPipeline(TNotNull<UMetaHumanItemPipeline*> InPipeline)
 {
@@ -66,3 +68,5 @@ void UMetaHumanWardrobeItem::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	}
 }
 #endif // WITH_EDITOR
+
+#undef LOCTEXT_NAMESPACE

@@ -21,6 +21,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacter)
 
+#define LOCTEXT_NAMESPACE "MetaHumanCharacter"
+
 namespace UE::MetaHuman
 {
 	static TAutoConsoleVariable<bool> CVarMHCUseTextureCompression
@@ -593,3 +595,5 @@ FName UMetaHumanCharacter::GetThumbnailPathInPackage(const FString& InCharacterA
 }
 
 #endif // WITH_EDITOR
+
+#undef LOCTEXT_NAMESPACE

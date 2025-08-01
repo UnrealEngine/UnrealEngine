@@ -78,7 +78,7 @@ public:
 	UPROPERTY(Transient)
 	bool bAnimationControllerEnabled = true;
 
-	UPROPERTY(EditAnywhere, Category = "Animation")
+	UPROPERTY(EditAnywhere, DisplayName = "Animation Controller", Category = "Animation")
 	EMetaHumanCharacterAnimationController AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 
 	// Anim sequence Face Animation options 
@@ -90,7 +90,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && FaceAnimationType == EMetaHumanAnimationType::TemplateAnimation", EditConditionHides, GetOptions="GetTemplateAnimationOptions"))
 	FName FaceTemplateAnimation;
-	
 	
 	// Anim sequence Body Animation options
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation|BodyAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
@@ -108,10 +107,10 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::LiveLink", EditConditionHides))
 	FLiveLinkSubjectName LiveLinkSubjectName;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Grooms", DisplayName = "Preview")
+	UPROPERTY(EditAnywhere, Transient, DisplayName = "Preview", Category = "Grooms")
 	EMetaHumanPreviewAssemblyVisibility PreviewAssemblyGrooms = EMetaHumanPreviewAssemblyVisibility::Visible;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Outfit Clothing", DisplayName = "Preview")
+	UPROPERTY(EditAnywhere, Transient, DisplayName = "Preview", Category = "Outfit Clothing")
 	EMetaHumanPreviewAssemblyVisibility PreviewAssemblyClothing = EMetaHumanPreviewAssemblyVisibility::Visible;
 
 	UPROPERTY(Transient)
