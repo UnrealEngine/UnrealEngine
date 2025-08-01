@@ -219,10 +219,13 @@ void SPCGEditorGraphNodeCompact::UpdateGraphNode()
 	const TSharedRef<SVerticalBox> InnerVerticalBox =
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.MinHeight(Constants::CompactNodeSize)
-		.MaxHeight(Constants::CompactNodeSize)
+		.AutoHeight()
 		[
-			NodeContentOverlay
+			SNew(SBox)
+			.MinDesiredHeight(Constants::CompactNodeSize)
+			[
+				NodeContentOverlay
+			]
 		];
 
 	// Enabled state bar
