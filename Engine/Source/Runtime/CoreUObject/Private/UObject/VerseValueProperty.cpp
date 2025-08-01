@@ -76,10 +76,14 @@ FVRestValueProperty::~FVRestValueProperty()
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
 {
-	if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
+	// Convert type values.  `subtype` with class or interface upper bound and
+	// `subtype` variants use `FVerseClassProperty`, while all other type values
+	// use nullable `FObjectProperty`.  Note `FVerseClassProperty` inherits
+	// (transitively) from `FObjectProperty`.
+	if (FObjectProperty* TypeProperty = CastField<FObjectProperty>(Property))
 	{
 		UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container);
-		Verse::FNativeType NativeType(CastChecked<UClass>(Object));
+		Verse::FNativeType NativeType(CastChecked<UStruct>(Object));
 		return *NativeType.Type;
 	}
 

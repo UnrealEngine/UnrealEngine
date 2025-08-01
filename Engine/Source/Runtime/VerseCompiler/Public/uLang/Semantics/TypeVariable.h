@@ -85,7 +85,7 @@ public:
 
     virtual bool IsPersistable() const override { return false; }
 
-    virtual bool IsExplicitlyCastable() const
+    virtual bool IsExplicitlyCastable() const override
     {
         if (!_PositiveType)
         {
@@ -103,7 +103,7 @@ public:
         return false;
     }
 
-    virtual bool IsExplicitlyConcrete() const
+    virtual bool IsExplicitlyConcrete() const override
     {
         if (!_PositiveType)
         {
