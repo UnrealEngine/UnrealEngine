@@ -300,7 +300,7 @@ namespace UE::Learning
 			{
 				const int32 FrameDifference = GetEntryFrame(EntryIdx, FrameIdx) - Frame;
 
-				if (OutFrameDifference == INT32_MAX || FMath::Abs(FrameDifference) < OutFrameDifference)
+				if (OutFrameDifference == INT32_MAX || FMath::Abs(FrameDifference) < FMath::Abs(OutFrameDifference))
 				{
 					OutFrameDifference = FrameDifference;
 					OutEntryIdx = EntryIdx;
@@ -337,7 +337,7 @@ namespace UE::Learning
 				{
 					const int32 FrameDifference = EntryFrame - Frame;
 
-					if (OutFrameDifference == INT32_MAX || FMath::Abs(FrameDifference) < OutFrameDifference)
+					if (OutFrameDifference == INT32_MAX || FMath::Abs(FrameDifference) < FMath::Abs(OutFrameDifference))
 					{
 						OutFrameDifference = FrameDifference;
 						OutEntryIdx = EntryIdx;
