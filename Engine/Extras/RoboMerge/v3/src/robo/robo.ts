@@ -155,6 +155,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 100
 	},
 
+	runningFunctionalTests: {
+		match: /^(-runningFunctionalTests)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_RUNNING_FUNCTIONAL_TESTS',
+		dflt: false
+	},
+
 	helpPageURL: {
 		match: /^-helpPageURL=(.+)$/,
 		env: 'HELP_PAGE_URL',
