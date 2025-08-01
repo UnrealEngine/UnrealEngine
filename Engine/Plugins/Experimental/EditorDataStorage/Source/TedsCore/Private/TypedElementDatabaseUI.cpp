@@ -719,12 +719,13 @@ void UEditorDataStorageUi::ListWidgetPurposes(const WidgetPurposeCallback& Callb
 	using namespace UE::Editor::DataStorage::Queries;
 	
 	static QueryHandle PurposeQueryHandle =
-		Storage->RegisterQuery(Select().ReadOnly<FWidgetConstructorNameColumn, FWidgetPurposeColumn, FDescriptionColumn>().Compile());
+		Storage->RegisterQuery(Select().ReadOnly<FWidgetPurposeNameColumn, FWidgetPurposeColumn, FDescriptionColumn>().Compile());
 
 	Storage->RunQuery(PurposeQueryHandle, CreateDirectQueryCallbackBinding(
-		[Callback](const FWidgetConstructorNameColumn& NameColumn, const FWidgetPurposeColumn& PurposeColumn, const FDescriptionColumn& DescriptionColumn)
+		[Callback](const FWidgetPurposeNameColumn& NameColumn, const FWidgetPurposeColumn& PurposeColumn, const FDescriptionColumn& DescriptionColumn)
 	{
-			Callback(NameColumn.Name, PurposeColumn.PurposeType, DescriptionColumn.Description);
+		FPurposeInfo PurposeInfo(NameColumn);
+		Callback(PurposeInfo.ToString(), PurposeColumn.PurposeType, DescriptionColumn.Description);
 	}));
 }
 

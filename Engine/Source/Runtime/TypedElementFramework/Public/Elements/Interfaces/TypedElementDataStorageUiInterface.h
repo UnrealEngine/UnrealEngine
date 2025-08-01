@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage
 }
 
 class SWidget;
+struct FWidgetPurposeNameColumn;
 
 /**
  * Base class for Widget Constructors in TEDS.
@@ -370,8 +371,14 @@ namespace UE::Editor::DataStorage
 			TYPEDELEMENTFRAMEWORK_API FPurposeInfo(const FName& InLegacyPurposeName, EPurposeType InPurposeType, const FText& InDescription,
 				const FPurposeID& InParent = FPurposeID());
 
+			/** Create an FPurposeInfo struct using FWidgetPurposeNameColumn */
+			TYPEDELEMENTFRAMEWORK_API explicit FPurposeInfo(const FWidgetPurposeNameColumn& WidgetPurposeNameColumn);
+
 			/** Convert this PurposeInfo to a PurposeID that can be used to look up the purpose row */
 			TYPEDELEMENTFRAMEWORK_API FPurposeID GeneratePurposeID() const;
+
+			/** Convert this PurposeInfo to a human-readable name in the legacy format ("Namespace.Name.Frame") */
+			TYPEDELEMENTFRAMEWORK_API FName ToString() const;
 		};
 
 		using WidgetCreatedCallback = TFunctionRef<void(const TSharedRef<SWidget>& NewWidget, UE::Editor::DataStorage::RowHandle Row)>;

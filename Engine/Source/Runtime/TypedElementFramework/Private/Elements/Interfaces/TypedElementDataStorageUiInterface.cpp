@@ -410,7 +410,18 @@ UE::Editor::DataStorage::IUiProvider::FPurposeInfo::FPurposeInfo(const FName& In
 	ParentPurposeID = InParent;
 }
 
+UE::Editor::DataStorage::IUiProvider::FPurposeInfo::FPurposeInfo(const FWidgetPurposeNameColumn& WidgetPurposeNameColumn)
+	: FPurposeInfo(WidgetPurposeNameColumn.Namespace, WidgetPurposeNameColumn.Name, WidgetPurposeNameColumn.Frame)
+{
+	
+}
+
 UE::Editor::DataStorage::IUiProvider::FPurposeID UE::Editor::DataStorage::IUiProvider::FPurposeInfo::GeneratePurposeID() const
+{
+	return FMapKey(ToString());
+}
+
+FName UE::Editor::DataStorage::IUiProvider::FPurposeInfo::ToString() const
 {
 	// Create the unique ID from the purpose by combining the namespace, name and frame
 	FStringBuilderBase PurposeIDBuilder;
@@ -427,10 +438,9 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UE::Editor::DataStorage::IUiPro
 	{
 		Frame.AppendString(PurposeIDBuilder);
 		PurposeIDBuilder.Append(TEXT("."));
-
 	}
-	
-	return FMapKey(FName(PurposeIDBuilder));
+
+	return FName(PurposeIDBuilder);
 }
 
 
