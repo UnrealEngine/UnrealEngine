@@ -16,6 +16,7 @@ class ISequencer;
 class FStructOnScope;
 class UMovieSceneSection;
 class IPropertyTypeCustomization;
+class IStructureDetailsView;
 
 struct FKeyEditData
 {
@@ -61,6 +62,7 @@ private:
 	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
 	UE_API virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged) override;
 	UE_API virtual void PostUndo(bool bSuccess) override;
 	UE_API virtual void PostRedo(bool bSuccess) override;
 
@@ -68,6 +70,7 @@ private:
 	TAttribute<FKeyEditData> EditDataAttribute;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakPtr<ISequencer> WeakSequencer;
+	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 };
 
 #undef UE_API

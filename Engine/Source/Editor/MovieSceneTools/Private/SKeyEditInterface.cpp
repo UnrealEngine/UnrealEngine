@@ -16,6 +16,7 @@
 #include "Misc/FrameNumber.h"
 #include "Modules/ModuleManager.h"
 #include "IDetailCustomization.h"
+#include "IStructureDataProvider.h"
 #include "MovieSceneToolsModule.h"
 
 SKeyEditInterface::~SKeyEditInterface()
@@ -74,7 +75,7 @@ void SKeyEditInterface::Initialize()
 		StructureViewArgs.bShowInterfaces = false;
 	}
 
-	TSharedRef<IStructureDetailsView> StructureDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor")
+	StructureDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor")
 		.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, nullptr);
 
 	// register details customizations for this instance
@@ -82,7 +83,7 @@ void SKeyEditInterface::Initialize()
 	StructureDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("MovieSceneEvent", FOnGetPropertyTypeCustomizationInstance::CreateSP(this, &SKeyEditInterface::CreateEventCustomization));
 	StructureDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateSP(this, &SKeyEditInterface::CreateFrameNumberCustomization));
 
-	FMovieSceneToolsModule::Get().CustomizeKeyStructInstancedPropertyTypes(StructureDetailsView, WeakSection);
+	FMovieSceneToolsModule::Get().CustomizeKeyStructInstancedPropertyTypes(StructureDetailsView.ToSharedRef(), WeakSection);
 
 	StructureDetailsView->SetStructureData(NewEditData.KeyStruct);
 	StructureDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &SKeyEditInterface::OnFinishedChangingProperties, NewEditData.KeyStruct);
@@ -121,29 +122,6 @@ TSharedRef<IPropertyTypeCustomization> SKeyEditInterface::CreateEventCustomizati
 
 void SKeyEditInterface::OnFinishedChangingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> KeyStruct)
 {
-	if (KeyStruct->GetStruct()->IsChildOf(FMovieSceneKeyStruct::StaticStruct()))
-	{
-		if (UMovieSceneSection* Section = WeakSection.Get())
-		{
-			Section->Modify();
-		}
-
-		((FMovieSceneKeyStruct*)KeyStruct->GetStructMemory())->PropagateChanges(ChangeEvent);
-	}
-	else if (KeyStruct->GetStruct()->IsChildOf(FGeneratedMovieSceneKeyStruct::StaticStruct()))
-	{
-		if (UMovieSceneSection* Section = WeakSection.Get())
-		{
-			Section->Modify();
-		}
-
-		FGeneratedMovieSceneKeyStruct* GeneratedStruct = reinterpret_cast<FGeneratedMovieSceneKeyStruct*>(KeyStruct->GetStructMemory());
-		if (GeneratedStruct->OnPropertyChangedEvent)
-		{
-			GeneratedStruct->OnPropertyChangedEvent(ChangeEvent);
-		}
-	}
-
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer.IsValid())
 	{
@@ -156,6 +134,54 @@ void SKeyEditInterface::NotifyPreChange( FProperty* PropertyAboutToChange )
 	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
 		Section->Modify();
+	}
+}
+
+void SKeyEditInterface::NotifyPostChange(const FPropertyChangedEvent& ChangeEvent, class FEditPropertyChain* PropertyThatChanged)
+{
+	TSharedPtr<const class IStructureDataProvider> StructureProvider = StructureDetailsView->GetStructureProvider();
+	if (!StructureProvider)
+	{
+		return;
+	}
+
+	TArray<TSharedPtr<FStructOnScope>> KeyStructInstances;
+	StructureProvider->GetInstances(KeyStructInstances, FMovieSceneKeyStruct::StaticStruct());
+
+	for (const TSharedPtr<FStructOnScope>& KeyStruct : KeyStructInstances)
+	{
+		if (KeyStruct.IsValid() && KeyStruct->IsValid())
+		{
+			if (KeyStruct->GetStruct()->IsChildOf(FMovieSceneKeyStruct::StaticStruct()))
+			{
+				if (UMovieSceneSection* Section = WeakSection.Get())
+				{
+					Section->Modify();
+				}
+
+				((FMovieSceneKeyStruct*)KeyStruct->GetStructMemory())->PropagateChanges(ChangeEvent);
+			}
+		}
+	}
+
+	TArray<TSharedPtr<FStructOnScope>> GeneratedKeyStructInstances;
+	StructureProvider->GetInstances(GeneratedKeyStructInstances, FGeneratedMovieSceneKeyStruct::StaticStruct());
+
+	for (const TSharedPtr<FStructOnScope>& KeyStruct : GeneratedKeyStructInstances)
+	{
+		if (KeyStruct.IsValid() && KeyStruct->IsValid())
+		{
+			if (UMovieSceneSection* Section = WeakSection.Get())
+			{
+				Section->Modify();
+			}
+
+			FGeneratedMovieSceneKeyStruct* GeneratedStruct = reinterpret_cast<FGeneratedMovieSceneKeyStruct*>(KeyStruct->GetStructMemory());
+			if (GeneratedStruct->OnPropertyChangedEvent)
+			{
+				GeneratedStruct->OnPropertyChangedEvent(ChangeEvent);
+			}
+		}
 	}
 }
 
