@@ -752,7 +752,6 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
 		Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
 	}
-	bConstructed = true;
 #endif
 }
 
@@ -760,15 +759,33 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 void UMVVMViewClass::Destruct(UUserWidget* UserWidget)
 {
 #if WITH_EDITOR
-	if (bConstructed)
-#endif
+	if (UserWidget)
 	{
-		--ViewCounter;
-		ensure(ViewCounter >= 0);
-		if (ViewCounter == 0)
+		bool bIsAnyViewFromThisClass = false;
+		for (UUserWidgetExtension* Extension : UserWidget->GetExtensions(UMVVMView::StaticClass()))
 		{
-			BindingLibrary.Unload();
+			if (UMVVMView* View = Cast<UMVVMView>(Extension))
+			{
+				if (View->GetViewClass() == this)
+				{
+					bIsAnyViewFromThisClass = true;
+					break;
+				}
+			}
 		}
+
+		if (!bIsAnyViewFromThisClass)
+		{
+			return;
+		}
+	}
+#endif
+
+	--ViewCounter;
+	ensure(ViewCounter >= 0);
+	if (ViewCounter == 0)
+	{
+		BindingLibrary.Unload();
 	}
 
 #if WITH_EDITOR

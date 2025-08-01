@@ -105,7 +105,7 @@ void UMVVMView::Construct()
 #if WITH_EDITOR
 	if (GEditor)
 	{
-		if (GetWorld()->WorldType == EWorldType::Editor)
+		if (GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
 		{
 			FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
 			BlueprintPreCompileHandle = Module.OnBlueprintPreCompile.AddUObject(this, &UMVVMView::HandleBlueprintPreCompile);
@@ -129,7 +129,7 @@ void UMVVMView::Destruct()
 		BlueprintPreCompileHandle.Reset();
 	}
 
-	if (!GeneratedViewClass && GetWorld()->WorldType == EWorldType::Editor)
+	if (!GeneratedViewClass && (!GetWorld() || GetWorld()->WorldType == EWorldType::Editor))
 	{
 		return;
 	}

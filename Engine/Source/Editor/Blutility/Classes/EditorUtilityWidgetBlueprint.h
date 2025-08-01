@@ -112,6 +112,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UEditorUtilityWidget> CreatedUMGWidget;
 
+	FDelegateHandle OnBlueprintCompileHandle;
 };
 
 #undef UE_API
