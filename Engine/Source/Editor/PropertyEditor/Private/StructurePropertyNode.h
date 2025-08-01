@@ -116,11 +116,12 @@ public:
 				{
 					if (StructNode->StructProvider && StructNode->StructProvider->IsPropertyIndirection())
 					{
-						// Skip this and keep walking up to the next parent. This is assumed to be a struct that is pointed
+						// Skip this and keep walking up to the next complex parent. This is assumed to be a struct that is pointed
 						// to be a parent indirection.
 						// Note: in InstancedStruct case, will re-enter GetOwnerPackages during EnumerateInstances if calling GetInstances here.
 						// We want to avoid that otherwise it can cause poor performance as recursion branches into multiple recursions on each level.
 						Parent = ComplexParent->GetParentNode();
+						Parent = Parent ? Parent->FindComplexParent() : nullptr;
 						if (Parent == nullptr)
 						{
 							// If no owning property, then there is no package.
