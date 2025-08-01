@@ -188,19 +188,19 @@ namespace Metasound::Engine
 			return;
 		}
 
-		// Ignore requests to prime on assets with AccessFlag 'Referenceable' unset, deffering
-		// registration to initial execution if existing reference from another asset requires it.
-		const FMetaSoundAssetClassInfo ClassInfo(InAssetData);
-		if (!EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
-		{
-			return;
-		}
-
 		// If an object's class could not be found, ignore this asset.  This can hit for non-MetaSound assets
 		// and it is up to the system in charge of interacting with that asset or the loading behavior to
 		// report the failed load of the class.
 		const UClass* AssetClass = InAssetData.GetClass();
 		if (!AssetClass || !IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
+		{
+			return;
+		}
+
+		// Ignore requests to prime on assets with AccessFlag 'Referenceable' unset, deffering
+		// registration to initial execution if existing reference from another asset requires it.
+		const FMetaSoundAssetClassInfo ClassInfo(InAssetData);
+		if (!EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 		{
 			return;
 		}
