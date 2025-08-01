@@ -4,12 +4,15 @@
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ScopeLock.h"
+#include "HAL/IConsoleManager.h"
 
 #include "EOSShared.h"
 #include "eos_auth.h"
 #include "eos_sdk.h"
+#include "eos_connect.h"
 #include "IEOSSDKManager.h"
 
+#define USE_EOS_LOGGED_IN_CHECK 1
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanAuth, Log, All)
 
 namespace UE::MetaHuman::Authentication
@@ -24,7 +27,6 @@ namespace UE::MetaHuman::Authentication
 		EOS_EpicAccountId EpicAccountId = nullptr;
 		IEOSPlatformHandlePtr PlatformHandle = nullptr;
 		EEosEnvironmentType EnvironmentType = EEosEnvironmentType::Prod;
-
 		TSharedPtr<FClient> OuterClient;
 		uint64_t LoginFlags = 0;
 		
@@ -33,8 +35,16 @@ namespace UE::MetaHuman::Authentication
 		void LoginUsingAccountPortal(FCallbackContext* CallbackContext);
 		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
-		bool SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
+		bool TrySetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
 		void CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate);
+		FString GetLoggedInAccountId() const
+		{
+			char AccountIdBuffer[EOS_EPICACCOUNTID_MAX_LENGTH + 1] = {};
+			int32 AccountIdBufferLength = sizeof(AccountIdBuffer);
+			EOS_EpicAccountId_ToString(EpicAccountId, AccountIdBuffer, &AccountIdBufferLength);
+			AccountIdBuffer[AccountIdBufferLength - 1] = 0;
+			return ANSI_TO_TCHAR(AccountIdBuffer);
+		}
 		bool CheckedGetAuthHandle()
 		{
 			if (!PlatformHandle.IsValid())
@@ -65,17 +75,73 @@ namespace UE::MetaHuman::Authentication
 		}
 	};
 
-	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
+	class FScopedCallbackContext
 	{
-		// ensure cleanup on leaving this function 
-		TUniquePtr<FCallbackContext> CallbackContext; 
-		CallbackContext.Reset(FCallbackContext::Get(Data));
+	public:
+		template<typename T>
+		FScopedCallbackContext(const T* Info)		
+		{
+			Context.Reset(FCallbackContext::Get(Info));
+		}
+		FCallbackContext* Release()
+		{
+			return Context.Release();
+		}
 
-		FClientState* ClientState = CallbackContext->ClientState;
+		FCallbackContext* operator->()
+		{
+			return Context.operator->();
+		}
+	private:
+		TUniquePtr<FCallbackContext> Context;
+	};
+
+	void EOS_CALL CreateUserCallbackInfo(const EOS_Connect_CreateUserCallbackInfo* Info)
+	{
+		FScopedCallbackContext ScopedCallbackContext(Info);
+		if( FClientState* ClientState = ScopedCallbackContext->ClientState)
+		{
+			if (ClientState->OuterClient.IsValid())
+			{
+				if (Info->ResultCode == EOS_EResult::EOS_Success)
+				{
+					ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+				}
+			}
+		}
+	}
+
+	void EOS_CALL ConnectLoginCallbackFn(const EOS_Connect_LoginCallbackInfo* Info)
+	{
+		FScopedCallbackContext ScopedCallbackContext(Info);
+		FClientState* ClientState = ScopedCallbackContext->ClientState;
 		check(ClientState);
 		if (ClientState->OuterClient.IsValid())
 		{
-			const EOS_EResult ResultCode = Data->ResultCode;
+			if (Info->ResultCode == EOS_EResult::EOS_Success)
+			{
+				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+			}
+			else if (Info->ResultCode == EOS_EResult::EOS_InvalidUser)
+			{
+				EOS_Connect_CreateUserOptions Options = { };
+				Options.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
+				Options.ContinuanceToken = Info->ContinuanceToken;
+
+				EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
+				EOS_Connect_CreateUser(ConnectHandle, &Options, ScopedCallbackContext.Release(), CreateUserCallbackInfo);
+			}
+		}
+	}
+
+	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Info)
+	{
+		FScopedCallbackContext ScopedCallbackContext(Info);
+		FClientState* ClientState = ScopedCallbackContext->ClientState;
+		check(ClientState);
+		if (ClientState->OuterClient.IsValid())
+		{
+			const EOS_EResult ResultCode = Info->ResultCode;
 			switch (ResultCode)
 			{
 			case EOS_EResult::EOS_Success:
@@ -86,12 +152,33 @@ namespace UE::MetaHuman::Authentication
 					for (int32_t AccountIdx = 0; AccountIdx < AccountsCount; ++AccountIdx)
 					{
 						const EOS_EpicAccountId AccountId = EOS_Auth_GetLoggedInAccountByIndex(ClientState->AuthHandle, AccountIdx);
-						EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Data->LocalUserId);
+						EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Info->LocalUserId);
 						ClientState->EpicAccountId = AccountId;
 					}
 				}
 
-				CallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+				// Perform a "Connect" login to ensure a ProductUserID exists on the EOS back end for this user
+				EOS_Auth_Token* UserAuthTokenPtr = nullptr;
+				EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
+				CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
+				if (EOS_Auth_CopyUserAuthToken(ClientState->AuthHandle, &CopyTokenOptions, ClientState->EpicAccountId, &UserAuthTokenPtr) == EOS_EResult::EOS_Success)
+				{					
+					FString UserAuthToken = UserAuthTokenPtr->AccessToken;
+					const FTCHARToUTF8 Utf8UserAuthToken(*UserAuthToken);
+					EOS_Auth_Token_Release(UserAuthTokenPtr);
+
+					EOS_Connect_Credentials* Credentials = new EOS_Connect_Credentials;
+					Credentials->ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
+					Credentials->Token = Utf8UserAuthToken.Get();
+					Credentials->Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
+					EOS_Connect_LoginOptions LoginOptions = {};
+					LoginOptions.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
+					LoginOptions.Credentials = Credentials;
+					LoginOptions.UserLoginInfo = nullptr;
+					
+					EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
+					EOS_Connect_Login(ConnectHandle, &LoginOptions, ScopedCallbackContext.Release(), ConnectLoginCallbackFn);
+				}
 			}
 			break;
 			case EOS_EResult::EOS_Auth_PinGrantCode:
@@ -116,15 +203,15 @@ namespace UE::MetaHuman::Authentication
 			break;
 			default:
 			{
-				const FString Code = EOS_EResult_ToString(Data->ResultCode);
+				const FString Code = EOS_EResult_ToString(Info->ResultCode);
 				UE_LOGFMT(LogMetaHumanAuth, Display, "Login failed - error code: {ResultCode}", *Code);
 			}
 			break;
 			}
 
-			if (Data->ResultCode != EOS_EResult::EOS_Success)
+			if (Info->ResultCode != EOS_EResult::EOS_Success)
 			{
-				CallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
+				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
@@ -168,6 +255,20 @@ namespace UE::MetaHuman::Authentication
 		/* NOP but we need the callback for the EOS function to succeed */
 	}
 
+	static TAutoConsoleVariable<FString> CVarMhCloudUserEmail(
+		TEXT("MetaHuman.Cloud.Config.UserEmail"),
+		{},
+		TEXT("User email for login to MH Cloud, requires that MetaHuman.Cloud.Config.Password is also set"),
+		ECVF_Default
+	);
+
+	static TAutoConsoleVariable<FString> CVarMhCloudPassword(
+		TEXT("MetaHuman.Cloud.Config.Password"),
+		{},
+		TEXT("Password for login to MH Cloud, requires that MetaHuman.Cloud.Config.UserEmail is also set"),
+		ECVF_Default
+	);
+
 	void FClientState::LoginUsingPersist(FCallbackContext* CallbackContext)
 	{
 		if (!CheckedGetAuthHandle())
@@ -179,7 +280,24 @@ namespace UE::MetaHuman::Authentication
 		EOS_Auth_Credentials Credentials = { 0 };
 		Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
 
-		Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_PersistentAuth;
+		TAutoConsoleVariable<FString>* CloudUserEmailCvar = &CVarMhCloudUserEmail;
+
+		const FString UserEmail = CloudUserEmailCvar->GetValueOnAnyThread();
+		const FString Password = CVarMhCloudPassword.GetValueOnAnyThread();
+
+		if (!UserEmail.IsEmpty() && !Password.IsEmpty())
+		{
+			UE_LOGFMT(LogMetaHumanAuth, Display, "Logging in user from set CVars");
+			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_Password;
+			const FTCHARToUTF8 Utf8UserEmail(*UserEmail);
+			Credentials.Id = Utf8UserEmail.Get();
+			const FTCHARToUTF8 Utf8Password(*Password);
+			Credentials.Token = Utf8Password.Get();
+		}
+		else
+		{
+			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_PersistentAuth;
+		}
 
 		EOS_Auth_LoginOptions LoginOptions = { 0 };
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
@@ -211,6 +329,16 @@ namespace UE::MetaHuman::Authentication
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginCompleteCallbackFn);
 	}
+
+	struct FEosEnvironmentInitializationParams
+	{
+		FString ProductId;
+		FString SandboxId;
+		FString ClientId;
+		FString ClientSecret;
+		FString DeploymentId;
+		void* ReservedData;
+	};
 
 	void FClientState::Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReservedData)
 	{
@@ -289,7 +417,7 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::Logout(FOnLogoutCompleteDelegate&& InOnLogoutCompleteDelegate)
 	{
-		if (EpicAccountId != nullptr && PlatformHandle.IsValid())
+		if (PlatformHandle.IsValid() && EpicAccountId != nullptr)
 		{
 			// If we've just logged in with Persistent Auth
 			EOS_Auth_LogoutOptions LogoutOptions = {};
@@ -308,7 +436,7 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	bool FClientState::SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request)
+	bool FClientState::TrySetAuthHeaderForUser(TSharedRef<IHttpRequest> Request)
 	{
 		bool bWasSet = false;
 		// we need to lock this entire call so that we don't clash with logouts
@@ -337,16 +465,13 @@ namespace UE::MetaHuman::Authentication
 
 	void FClientState::CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
 	{
-		OnCheckLoggedInCompletedDelegate.ExecuteIfBound(CheckedGetAuthHandle() && EOS_Auth_GetLoggedInAccountsCount(AuthHandle) > 0);
-
 #if USE_EOS_LOGGED_IN_CHECK
-		if (EOS_Auth_GetLoggedInAccountsCount(AuthHandle) == 0)
+		if (CheckedGetAuthHandle() && EOS_Auth_GetLoggedInAccountsCount(AuthHandle) == 0)
 		{
 			EOS_Auth_Credentials Credentials = { 0 };
 			Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
-
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_PersistentAuth;
-
+			
 			EOS_Auth_LoginOptions LoginOptions = { 0 };
 			LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
 			LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
@@ -356,16 +481,23 @@ namespace UE::MetaHuman::Authentication
 
 			FCallbackContext* CallbackContext = new FCallbackContext;
 			CallbackContext->ClientState = this;
-			CallbackContext->OnLoginCompleteDelegate = FOnLoginCompleteDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate](TSharedRef<FClient>)
+			CallbackContext->OnLoginCompleteDelegate = FOnLoginCompleteDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate](TSharedRef<FClient> Client)
 				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true);
+					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true, Client->GetLoggedInAccountId());
 				});
 			CallbackContext->OnLoginFailedDelegate = FOnLoginFailedDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate]()
 				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false);
+					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false, {});
 				});
 			EOS_Auth_Login(AuthHandle, &LoginOptions, CallbackContext, LoginPersistCompleteCallbackFn);
 		}
+		else
+		{
+			// note that if the auth handle is 0 the account ID is just an empty string
+			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(AuthHandle != nullptr, GetLoggedInAccountId());
+		}
+#else
+		OnCheckLoggedInCompletedDelegate.ExecuteIfBound(CheckedGetAuthHandle() && EOS_Auth_GetLoggedInAccountsCount(AuthHandle) > 0);
 #endif // USE_EOS_LOGGED_IN_CHECK
 	}
 
@@ -374,12 +506,14 @@ namespace UE::MetaHuman::Authentication
 		ClientState = MakePimpl<FClientState>();
 	}
 
+#pragma optimize("",off)	
 	TSharedRef<FClient> FClient::CreateClient(EEosEnvironmentType EnvironmentType, void* InReserved)
 	{
 		TSharedRef<FClient> Client = MakeShared<FClient>(FClient::FPrivateToken());
 		Client->ClientState->Init(Client, EnvironmentType, InReserved);
 		return Client;
 	}
+#pragma optimize("",on)
 
 	void FClient::HasLoggedInUser(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
 	{
@@ -398,7 +532,12 @@ namespace UE::MetaHuman::Authentication
 
 	bool FClient::SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request)
 	{
-		return ClientState->SetAuthHeaderForUser(Request);
+		return ClientState->TrySetAuthHeaderForUser(Request);
+	}
+
+	FString FClient::GetLoggedInAccountId() const
+	{
+		return ClientState->GetLoggedInAccountId();
 	}
 
 	void FClient::Tick()

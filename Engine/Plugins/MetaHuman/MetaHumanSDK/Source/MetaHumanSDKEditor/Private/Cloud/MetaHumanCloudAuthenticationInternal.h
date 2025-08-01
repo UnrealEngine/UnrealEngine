@@ -11,7 +11,7 @@ namespace UE::MetaHuman::Authentication
 {
 	struct FClientState;
 
-	DECLARE_DELEGATE_OneParam(FOnCheckLoggedInCompletedDelegate, bool);
+	DECLARE_DELEGATE_TwoParams(FOnCheckLoggedInCompletedDelegate, bool, FString);
 	DECLARE_DELEGATE_OneParam(FOnLoginCompleteDelegate, TSharedRef<class FClient>);
 	DECLARE_DELEGATE(FOnLoginFailedDelegate);
 	DECLARE_DELEGATE_OneParam(FOnLogoutCompleteDelegate, TSharedRef<class FClient>);
@@ -37,8 +37,10 @@ namespace UE::MetaHuman::Authentication
 		// Set the authorization header for this user in the given request
 		// NOTE: this might block waiting for an in-progress authentication process
 		UE_API bool SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request);
+		// return the currently logged in user's account id, or ""
+		UE_API FString GetLoggedInAccountId() const;
 		// Tick client state to allow any background tasks to be completed. Useful for blocking calls that need to wait on the authentication flow
-		UE_API void Tick();
+		UE_API void Tick();		
 	private:
 		TPimplPtr<FClientState> ClientState;
 	};

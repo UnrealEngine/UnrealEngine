@@ -62,8 +62,8 @@ namespace UE::MetaHuman
 
 	namespace ServiceAuthentication
 	{
-		DECLARE_DELEGATE(FOnLoginCompleteDelegate);
-		DECLARE_DELEGATE_OneParam(FOnCheckHasLoggedInUserCompleteDelegate, bool);
+		DECLARE_DELEGATE_OneParam(FOnLoginCompleteDelegate, FString);
+		DECLARE_DELEGATE_TwoParams(FOnCheckHasLoggedInUserCompleteDelegate, bool, FString);
 		DECLARE_DELEGATE(FOnLoginFailedDelegate);
 		DECLARE_DELEGATE(FOnLogoutCompleteDelegate);
 

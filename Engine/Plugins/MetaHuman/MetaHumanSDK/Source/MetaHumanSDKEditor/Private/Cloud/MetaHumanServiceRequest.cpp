@@ -129,20 +129,20 @@ namespace UE::MetaHuman
 		{
 			CheckCreateClient();
 
-			if (bLoginStatusChecked)
+			if (false) //bLoginStatusChecked)
 			{
-				OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
+				OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, {});
 			}
 			else
 			{
 				bool bNotBusy = false;
 				if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 				{
-					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn)
+					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn, FString InUserId)
 						{
 							CompleteLogin(bUserLoggedIn);
+							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, InUserId);
 							bAuthBusy = false;
-							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
 						}));
 				}
 				else
@@ -157,7 +157,7 @@ namespace UE::MetaHuman
 						{
 							// move to the game task since most of the delegates for this deal with UI or Rendering in some form
 							AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]() {
-								OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
+								OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn, AuthClient->GetLoggedInAccountId());
 							});
 						}
 					});
@@ -191,7 +191,7 @@ namespace UE::MetaHuman
 				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
 					{
 						CompleteLogin(true);
-						LoginCompleteDelegate.ExecuteIfBound();
+						LoginCompleteDelegate.ExecuteIfBound(EosAuthClient->GetLoggedInAccountId());
 					}),
 				Authentication::FOnLoginFailedDelegate::CreateLambda([LoginFailedDelegate = MoveTemp(OnLoginFailedDelegate)]()
 					{

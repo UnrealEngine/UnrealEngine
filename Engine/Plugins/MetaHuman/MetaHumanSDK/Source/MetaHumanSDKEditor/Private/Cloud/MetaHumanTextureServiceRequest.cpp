@@ -150,6 +150,8 @@ namespace UE::MetaHuman
 						if (Data)
 						{
 							// in cache, use data directly 
+							HighFrequencyData->GetMutable(RequestParams.Type).SetNumUninitialized(Data.GetSize());
+							FMemory::Memcpy(HighFrequencyData->GetMutable(RequestParams.Type).GetData(), Data.GetData(), Data.GetSize());
 							
 							AsyncTask(ENamedThreads::Type::GameThread, 
 								[
@@ -196,7 +198,7 @@ namespace UE::MetaHuman
 											SharedFromThis,
 											Request = MoveTemp(Request)
 										]
-									(bool bIsLoggedIn)
+									(bool bIsLoggedIn, FString)
 										{
 											if (bIsLoggedIn)
 											{
