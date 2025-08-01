@@ -156,6 +156,11 @@ namespace Chaos
 		virtual bool CHAOSCACHING_API InitializeForPlayback(UPrimitiveComponent* InComponent, FObservedComponent& InObserved, float InTime);
 
 		/**
+		* Called from the game thread to finalize for a specific component
+		*/
+		virtual void FinalizeComponent(UPrimitiveComponent* InComponent, UChaosCache* InCache) {}
+
+		/**
 		 * Called by a cache observer when a component should be recorded to a cache through this adapter.
 		 * The time provided is the absolute time from the beginning of the cache recording that the adapter is
 		 * expected to record to. Almost always recording should be done from Record_PostSolve

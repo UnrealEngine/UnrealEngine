@@ -225,6 +225,9 @@ class UPrimitiveComponent;
 
 namespace Chaos
 {
+	// forward declaration to avoid adding EventManager.h
+	enum class EEventType : int32;
+
 	struct FCachedEventData
 	{
 		FCachedEventData()
@@ -255,6 +258,7 @@ namespace Chaos
 		virtual void				   SetRestState(UPrimitiveComponent* InComponent, UChaosCache* InCache, const FTransform& InRootTransform, Chaos::FReal InTime) const override;
 		virtual bool                   InitializeForRecord(UPrimitiveComponent* InComponent, UChaosCache* InCache) override;
 		virtual bool                   InitializeForPlayback(UPrimitiveComponent* InComponent, UChaosCache* InCache, float InTime) override;
+		virtual void				   FinalizeComponent(UPrimitiveComponent* InComponent, UChaosCache* InCache) override;
 		virtual void                   Record_PostSolve(UPrimitiveComponent* InComp, const FTransform& InRootTransform, FPendingFrameWrite& OutFrame, Chaos::FReal InTime) const override;
 		virtual void                   Playback_PreSolve(UPrimitiveComponent*								InComponent,
 												 UChaosCache*										InCache,
@@ -265,14 +269,24 @@ namespace Chaos
 		// End FComponentCacheAdapter interface
 
 	protected:
+
+		void RegisterEventHandler(FGeometryCollectionPhysicsProxy* Proxy);
+		void UnregisterEventHandler(FGeometryCollectionPhysicsProxy* Proxy);
 		void HandleBreakingEvents(const Chaos::FBreakingEventData& Event);
 		void HandleCollisionEvents(const Chaos::FCollisionEventData& Event);
 		void HandleTrailingEvents(const Chaos::FTrailingEventData& Event);
+
 	
 	private:
 		TArray<int32> GatherAllBreaksUpToTime(UChaosCache* InCache, float InTime) const;
 
-		
+		/** 
+		* List of the solvers we are currently listening for events for recording
+		* we need to track them because each of them owns a seperate unique event manager 
+		*/
+		using FSolverEventPair = TPair<Chaos::FPhysicsSolver*, Chaos::EEventType>;
+		TSet<FSolverEventPair> SolversListenedToForEvents;
+
 		TMap<IPhysicsProxyBase*, FCachedEventData> CachedData;
 		const FBreakingDataArray* BreakingDataArray;
 		const FCollisionDataArray* CollisionDataArray;

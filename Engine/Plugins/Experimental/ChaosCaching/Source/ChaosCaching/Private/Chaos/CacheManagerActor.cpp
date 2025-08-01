@@ -591,6 +591,18 @@ void AChaosCacheManager::EndEvaluate()
 
 	WaitForObservedComponentSolverTasks();
 
+	check(ActiveAdapters.IsEmpty() || ObservedComponents.Num() == ActiveAdapters.Num());
+
+	// finalize all components
+	for (int32 CompIndex = 0; CompIndex < ActiveAdapters.Num(); ++CompIndex)
+	{
+		if (Chaos::FComponentCacheAdapter* Adapter = ActiveAdapters[CompIndex])
+		{
+			FObservedComponent& Observed = ObservedComponents[CompIndex];
+			Adapter->FinalizeComponent(Observed.GetComponent(this), Observed.GetChaosCache());
+		}
+	}
+
 	// Build list of adapters for our observed components
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
 	TArray<Chaos::FComponentCacheAdapter*> Adapters = ModularFeatures.GetModularFeatureImplementations<Chaos::FComponentCacheAdapter>(Chaos::FComponentCacheAdapter::FeatureName);
