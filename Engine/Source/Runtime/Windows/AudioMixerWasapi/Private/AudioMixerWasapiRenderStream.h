@@ -55,7 +55,7 @@ namespace Audio
 		uint32 GetDefaultDevicePeriod() const { return DefaultDevicePeriod; }
 
 		/** COM pointer to the WASAPI audio client object. */
-		TComPtr<IAudioClient> AudioClient;
+		TComPtr<IAudioClient2> AudioClient;
 
 		/** COM pointer to the WASAPI render client object. */
 		TComPtr<IAudioRenderClient> RenderClient;

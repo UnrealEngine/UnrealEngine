@@ -42,12 +42,26 @@ namespace Audio
 			return false;
 		}
 
-		TComPtr<IAudioClient> TempAudioClient;
-		HRESULT Result = MMDevice->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, IID_PPV_ARGS_Helper(&TempAudioClient));
+		TComPtr<IAudioClient2> TempAudioClient;
+		HRESULT Result = MMDevice->Activate(__uuidof(IAudioClient2), CLSCTX_INPROC_SERVER, nullptr, IID_PPV_ARGS_Helper(&TempAudioClient));
 		if (FAILED(Result))
 		{
 			UE_LOG(LogAudioMixerWasapi, Error, TEXT("OpenAudioStream failed IMMDevice::Activate %s"), *AudioClientErrorToFString(Result));
 			return false;
+		}
+
+		AudioClientProperties ClientProperties = {};
+		ClientProperties.cbSize = sizeof(AudioClientProperties);
+		ClientProperties.bIsOffload = false;
+		ClientProperties.eCategory = AudioCategory_GameEffects;
+		ClientProperties.Options = AUDCLNT_STREAMOPTIONS_RAW;
+
+		// Set the stream type to RAW in order to avoid system audio enhancements
+		Result = TempAudioClient->SetClientProperties(&ClientProperties);
+		if (FAILED(Result))
+		{
+			// Not all clients support raw mode. Log warning and continue.
+			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("InitializeHardware failed SetClientProperties %s"), *AudioClientErrorToFString(Result));
 		}
 		
 		WAVEFORMATEX* MixFormat = nullptr;
