@@ -139,11 +139,12 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 
 			if (!MarkerTransformation->OnTransformationChanged.IsBound())
 			{
-				MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+				MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor](bool bModify)
 					{
 						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
 						{
-							PinnedEditor->UpdateTransformations();
+							PinnedEditor->UpdateTransformations(bModify);
+
 						}
 					});
 			}
@@ -168,11 +169,11 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 		{
 			if (!TrimFadeTransformation->OnTransformationChanged.IsBound())
 			{
-				TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+				TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor](bool bModify)
 					{
 						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
 						{
-							PinnedEditor->UpdateTransformations();
+							PinnedEditor->UpdateTransformations(bModify);
 						}
 					});
 			}
@@ -762,12 +763,35 @@ void FWaveformEditor::RegenerateTransformations()
 	UpdateTransportState();
 }
 
-void FWaveformEditor::UpdateTransformations()
+void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 {
 	check(TransportController);
+	check(SoundWave);
 
 	bool bIsPlaying = TransportController->IsPlaying();
-	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+
+	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
+	check(TransformationsProperty);
+
+	FEditPropertyChain PropertyChain;
+	PropertyChain.AddHead(TransformationsProperty);
+	PropertyChain.SetActivePropertyNode(TransformationsProperty);
+
+	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
+
+	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
+
+	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
+
+	//Update the content browser asset state to dirty
+	SoundWave->PostEditChange();
+	TransformationChainConfig = SoundWave->UpdateTransformations();
+
+	// Check if we do not want to mark the package dirty for a user facing change they would not expect to modify data such as selecting a loop region
+	if (!bMarkDirty && !bWasAlreadyDirty)
+	{
+		SoundWave->GetPackage()->ClearDirtyFlag();
+	}
 
 	if (bIsPlaying)
 	{
@@ -1756,11 +1780,11 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 
 		if (!MarkerTransformation->OnTransformationChanged.IsBound())
 		{
-			MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+			MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor](bool bModify)
 				{
 					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
 					{
-						PinnedEditor->UpdateTransformations();
+						PinnedEditor->UpdateTransformations(bModify);
 					}
 				});
 		}
@@ -1787,11 +1811,11 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	{
 		if (!TrimFadeTransformation->OnTransformationChanged.IsBound())
 		{
-			TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+			TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor](bool bModify)
 				{
 					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
 					{
-						PinnedEditor->UpdateTransformations();
+						PinnedEditor->UpdateTransformations(bModify);
 					}
 				});
 		}

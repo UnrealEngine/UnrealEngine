@@ -273,7 +273,7 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 		StrongTrimFade->PostEditChange();
 
 		EndTransaction();
-		StrongTrimFade->OnTransformationChanged.ExecuteIfBound();
+		StrongTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 
 		return FReply::Handled();
 	}
@@ -319,7 +319,7 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 		StrongTrimFade->PostEditChange();
 		
 		EndTransaction();
-		StrongTrimFade->OnTransformationChanged.ExecuteIfBound();
+		StrongTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 
 		return FReply::Handled();
 	}
@@ -426,7 +426,7 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonUp(SWidget& OwnerWi
 		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
 
 		EndTransaction();
-		StrongTrimFade->OnTransformationChanged.ExecuteIfBound();
+		StrongTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 
 		TrimFadeInteractionType = ETrimFadeInteractionType::None;
 		
@@ -573,7 +573,7 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 							}
 
 							PinnedTrimFade->PostEditChange();
-							PinnedTrimFade->OnTransformationChanged.ExecuteIfBound();
+							PinnedTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 						}
 
 						TSharedPtr<SWindow> LockedFadeModeMenuWindow = InWeakFadeModeMenuWindow.Pin();

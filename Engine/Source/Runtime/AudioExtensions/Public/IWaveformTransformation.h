@@ -163,8 +163,8 @@ public:
 	virtual bool IsEditorOnly() const override { return true; }
 
 
-	// Execute when the soundwave needs a recook to apply new transformation changes
-	DECLARE_DELEGATE(FOnTransformationChanged);
+	// Execute when the soundwave needs a recook to apply new transformation changes, bool flag if it should mark the file dirty
+	DECLARE_DELEGATE_OneParam(FOnTransformationChanged, bool);
 	FOnTransformationChanged OnTransformationChanged;
 
 	// Execute when only the rendering needs to be updated, but can wait for a recook

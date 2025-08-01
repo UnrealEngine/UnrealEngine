@@ -26,7 +26,8 @@ void UWaveformTransformationBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	OnTransformationChanged.ExecuteIfBound();
+	static const bool bMarkFileDirty = true;
+	OnTransformationChanged.ExecuteIfBound(bMarkFileDirty);
 }
 
 void UWaveformTransformationBase::NotifyPropertyChange(FProperty* Property)

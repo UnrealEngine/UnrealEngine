@@ -302,12 +302,12 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		if (Marker.CuePointID == MarkersArray->SelectedCue && Marker.IsLoopRegion() &&
 			(Marker.FramePosition + Marker.FrameLength < StartFrameOffset || Marker.FramePosition > StartFrameOffset + NumAvailableSamples))
 		{
-			MarkersArray->Modify();
+			MarkersArray->Modify(bMarkFileDirty);
 			MarkersArray->SelectedCue = INDEX_NONE;
 			
 			if (StrongMarkersTransformation->ResetLoopPreviewing())
 			{
-				StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound();
+				StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(true);
 			}
 
 			//End move transaction
@@ -317,7 +317,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 
 	if (StrongMarkersTransformation->AdjustLoopPreviewIfNotAligned())
 	{
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound();
+		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(true);
 	}
 
 	//Invalidate Marker pointer if it has been removed from the array
@@ -359,8 +359,6 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWi
 
 	if (MarkerInteractionType != EMarkerInteractionType::None)
 	{
-		MarkersArray->Modify();
-
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared()).PreventThrottling();
 	}
 
@@ -389,9 +387,11 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 
 	if (MarkerInteractionType != EMarkerInteractionType::None)
 	{
-		StrongMarkersTransformation->Modify();
+		bool bMarkDirty = MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleLeft || MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleRight;
+
+		StrongMarkersTransformation->Modify(bMarkDirty);
 		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
-		
+
 		// If we know it was an interaction that started a transaction, end the transaction
 		if (MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleLeft || MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleRight
 			|| MarkerInteractionType == EMarkerInteractionType::LoopHandle || MarkerInteractionType == EMarkerInteractionType::MarkerHandle)
@@ -401,14 +401,14 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 
 		MarkerInteractionType = EMarkerInteractionType::None;
 		
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound();
+		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(false);
 		
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	if (bHasTransformationChanged)
 	{
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound();
+		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(true);
 	}
 
 	return FReply::Unhandled();
@@ -614,12 +614,23 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint, false, LoopRegionPosition);
 			MarkersArray->SelectedCue = CuePoint.CuePointID;
 
+			SetActiveLoopRegion(MarkersArray->SelectedCue);
+
 			return true;
 		}
 	}
 
 	// MarkerPtr is set to null if there are no markers in range to handle cases where the mouse is not over any markers
 	MarkerInInteractionRange.SetMarkerInInteractionRange(nullptr);
+
+	if (MarkersArray->SelectedCue == INDEX_NONE)
+	{
+		StrongMarkersTransformation->ResetLoopPreviewing();
+	}
+	else
+	{
+		PreviewSelectedLoop();
+	}
 	
 	return false;
 }
@@ -650,7 +661,7 @@ void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID
 	check(StrongMarkersTransformation.IsValid());
 	check(MarkersArray != nullptr);
 
-	MarkersArray->Modify();
+	MarkersArray->Modify(false);
 	MarkersArray->SelectedCue = CuePointID;
 
 	check(TransformationWaveInfo.SampleRate > 0);
@@ -746,7 +757,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 		{
 			SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
 			BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ResizingMarker", "Resizing Marker"), StrongMarkersTransformation.Get());
-			MarkersArray->Modify();
+			MarkersArray->Modify(bMarkFileDirty);
 			return EMarkerInteractionType::ScrubbingMarkerHandleLeft;
 		}
 
@@ -754,7 +765,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 		{
 			SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
 			BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ResizingMarker", "Resizing Marker"), StrongMarkersTransformation.Get());
-			MarkersArray->Modify();
+			MarkersArray->Modify(bMarkFileDirty);
 			return EMarkerInteractionType::ScrubbingMarkerHandleRight;
 		}
 	}
@@ -762,7 +773,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 	if (SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry))
 	{
 		BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("MoveMarker", "Move Marker"), StrongMarkersTransformation.Get());
-		MarkersArray->Modify();
+		MarkersArray->Modify(bMarkFileDirty);
 		return EMarkerInteractionType::MarkerHandle;
 	}
 	
@@ -770,7 +781,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 	{
 		SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
 		BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("MoveLoop", "Move Loop"), StrongMarkersTransformation.Get());
-		MarkersArray->Modify();
+		MarkersArray->Modify(bMarkFileDirty);
 		return EMarkerInteractionType::LoopHandle;
 	}
 	else
@@ -885,7 +896,7 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 								GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ConvertMarkerToLoop", "Convert Marker To Loop"), LockedMarkers.Get());
 							}
 
-							LockedMarkers->Markers->Modify();
+							LockedMarkers->Markers->Modify(bMarkFileDirty);
 
 							if (CueToModify->FrameLength < MinLoopSize)
 							{

@@ -127,7 +127,7 @@ private:
 	UE_API void DeleteMarker();
 	UE_API void SkipToNextMarker(); // Skips the playhead to the next marker
 	UE_API void RegenerateTransformations();
-	UE_API void UpdateTransformations();
+	UE_API void UpdateTransformations(bool bMarkDirty = true);
 	UE_API void UpdateRenderElements();
 	UE_API void UpdateTransportState();
 

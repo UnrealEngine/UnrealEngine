@@ -96,7 +96,7 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 	}
 	else 
 	{
-		OnTransformationChanged.ExecuteIfBound();
+		OnTransformationChanged.ExecuteIfBound(true);
 	}
 }
 
@@ -311,7 +311,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 		GEditor->EndTransaction();
 	}
 
-	OnTransformationChanged.ExecuteIfBound();
+	OnTransformationChanged.ExecuteIfBound(true);
 }
 
 void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationControls Modification)
@@ -375,7 +375,7 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 		ResetLoopPreviewing();
 	}
 
-	OnTransformationChanged.ExecuteIfBound();
+	OnTransformationChanged.ExecuteIfBound(false);
 }
 
 int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing) const
@@ -527,7 +527,7 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 
 	if (bTransformationChanged)
 	{
-		OnTransformationChanged.ExecuteIfBound();
+		OnTransformationChanged.ExecuteIfBound(true);
 	}
 }
 

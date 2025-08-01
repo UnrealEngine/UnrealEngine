@@ -96,6 +96,7 @@ private:
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;
 
 	TStrongObjectPtr<UWaveformTransformationMarkers> StrongMarkersTransformation = nullptr;
+	static const bool bMarkFileDirty = false;
 
 	FDelegateHandle PopupHandle;
 	FDelegateHandle ApplicationActivationStateHandle;
