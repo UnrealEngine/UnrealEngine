@@ -377,8 +377,14 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	FlushRenderingCommands();
 }
 
-void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter) const
+void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RunCharacterEditorPipelineForPreview called with invalid character");
+		return;
+	}
+
 	if (!ensure(InCharacter->GetInternalCollection()))
 	{
 		// This should never be null, but avoid crashing if it is

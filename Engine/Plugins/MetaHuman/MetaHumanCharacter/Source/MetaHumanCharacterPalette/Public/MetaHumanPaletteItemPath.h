@@ -13,7 +13,7 @@
  * Collection or Wardrobe Item it belongs to, so to address a unique item takes a sequence of
  * FMetaHumanPaletteItemKeys: one for each level of nesting.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (HasNativeMake="/Script/MetaHumanCharacterPaletteEditor.MetaHumanPaletteItemPathBlueprintLibrary.MakeItemPath"))
 struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemPath
 {
 	GENERATED_BODY()

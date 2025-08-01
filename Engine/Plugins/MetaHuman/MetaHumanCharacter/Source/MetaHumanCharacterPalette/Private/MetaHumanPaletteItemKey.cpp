@@ -140,14 +140,3 @@ bool operator<(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey
 	return A.PrincipalAssetOrExternalWardrobeItem == B.PrincipalAssetOrExternalWardrobeItem
 		&& A.Variation.CompareIndexes(B.Variation) < 0;
 }
-
-
-bool UMetaHumanPaletteKeyBlueprintLibrary::ReferencesSameAsset(const FMetaHumanPaletteItemKey& InKey, const FMetaHumanPaletteItemKey& InOther)
-{
-	return InKey.ReferencesSameAsset(InOther);
-}
-
-FString UMetaHumanPaletteKeyBlueprintLibrary::ToAssetNameString(const FMetaHumanPaletteItemKey& InKey)
-{
-	return InKey.ToAssetNameString();
-}
