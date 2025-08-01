@@ -2131,11 +2131,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			let message = `While reconsidering CL#${pending.change.cl}`
 
-			if (failure.details) {
-				message += '\n' + failure.details 
-			}
-			else
-			{
+			if (!failure.details) {
 				message += '\n' + failure.description
 			}
 
@@ -2159,7 +2155,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 				
 				let emailAddress = await this.findEmail(owner)
-				this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm)
+				await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm)
 
 				if (failure.details) {
 					let file: SlackFile = {

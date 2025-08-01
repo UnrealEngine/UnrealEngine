@@ -320,7 +320,7 @@ export class SlackMessages {
 			dm.channel = channelId
 			// Add the channel/conversation ID to the messageOpts and proceed normally.
 			this.smLogger.info(`Creating direct message for ${emailAddress} (key: ${PersistedSlackMessages.generateKey(cl, branchArg, channelId)})`)
-			this.postOrUpdate(cl, branchArg, dm, persistMessage)
+			await this.postOrUpdate(cl, branchArg, dm, persistMessage)
 		}
 	}
 
@@ -331,7 +331,7 @@ export class SlackMessages {
 			return
 		}
 		file.channels = channelId
-		this.postFile(cl, branchArg, file)
+		await this.postFile(cl, branchArg, file)
 	}
 
 	findAll(cl: number, branchArg: BranchArg) {
