@@ -15,6 +15,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
+	"Hidden": true,
 	"Modules": [
 	],
 	"Plugins": [
