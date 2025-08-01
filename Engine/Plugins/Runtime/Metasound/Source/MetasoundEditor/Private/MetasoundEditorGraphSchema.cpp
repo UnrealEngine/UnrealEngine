@@ -2409,19 +2409,18 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 		if (UObject* DroppedObject = Data.GetAsset())
 		{
 			FMetasoundAssetBase* DroppedMetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(DroppedObject);
+			if (!DroppedMetaSoundAsset)
+			{
+				OutOkIcon = false;
+				OutTooltipText = TEXT("Asset(s) not (all) MetaSound(s) that can be referenced.");
+				break;
+			}
 
 			const EMetasoundFrontendClassAccessFlags DroppedAccessFlags = DroppedMetaSoundAsset->GetConstDocumentChecked().RootGraph.Metadata.GetAccessFlags();
 			if (!EnumHasAnyFlags(DroppedAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 			{
 				OutOkIcon = false;
 				OutTooltipText = TEXT("Asset(s) do not contain access flag 'Reference' (see 'Access Flags'). Cannot reference provided MetaSound Asset.");
-				break;
-			}
-
-			if (!DroppedMetaSoundAsset)
-			{
-				OutOkIcon = false;
-				OutTooltipText = TEXT("Asset(s) not (all) MetaSound(s) that can be referenced.");
 				break;
 			}
 
