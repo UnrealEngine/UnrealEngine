@@ -425,7 +425,14 @@ void FAppEntry::PlatformInit()
 	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 	FSystemResolution::RequestResolutionChange(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight, EWindowMode::Fullscreen);
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
-	AppDelegate.bPlatformInit = true;
+
+	dispatch_async(dispatch_get_main_queue(), ^{
+		AppDelegate.bPlatformInit = true;
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+		// Update rotation state now the game thread and taskgraph are ready
+		[AppDelegate didRotate:nil];
+#endif
+	});
 }
 
 extern TcpConsoleListener *ConsoleListener;

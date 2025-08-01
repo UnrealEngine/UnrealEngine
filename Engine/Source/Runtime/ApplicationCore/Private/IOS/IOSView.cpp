@@ -349,8 +349,11 @@ MTL::Device* GMetalDevice = nullptr;
 	// IOSApplication::OrientationChange calls into Slate which issues rendering commands
 	if(![IOSAppDelegate GetDelegate].bIsSuspended)
 	{
-		UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
-		FIOSApplication::OrientationChanged(CurrentOrientation);
+		if (!GIOSDelayRotationUntilPresent)
+		{
+			UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
+			FIOSApplication::OrientationChanged(CurrentOrientation);
+		}
 	}
 #endif
 }
@@ -1133,7 +1136,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
  {
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	const FIOSView* View = [AppDelegate IOSView];
-	extern bool GIOSDelayRotationUntilPresent;
 	if (GIOSDelayRotationUntilPresent && AppDelegate.bPlatformInit && View != nil && (int)View->LastFrameInterfaceOrientationMask != 0)
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: allowing %d\n"), (int)View->LastFrameInterfaceOrientationMask);

@@ -294,6 +294,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		SizeY = InSizeY;
 		Format = InFormat;
 		OrientationMask = CachedOrientationMask;
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FMetalViewport::Resize: OrientationMask %d"), OrientationMask);
 #endif
 	}
 #endif

@@ -22,6 +22,10 @@
 
 #ifndef SWIFT_IMPORT
 
+#if !PLATFORM_TVOS
+extern bool GIOSDelayRotationUntilPresent;
+#endif
+
 enum class EAudioFeature : uint8
 {
 	Playback, // Audio Not affected by the ringer switch

@@ -136,7 +136,6 @@ FPlatformRect FIOSWindow::GetScreenRect()
 		ScreenRect.Right = FMath::TruncToInt((Frame.origin.x + Frame.size.width) * Scale);
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-		extern bool GIOSDelayRotationUntilPresent;
 		if (GIOSDelayRotationUntilPresent)
 		{	
 			int32 WindowWidth = ScreenRect.Right - ScreenRect.Left;
