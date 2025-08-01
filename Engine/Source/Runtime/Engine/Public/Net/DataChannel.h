@@ -216,8 +216,7 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(BeaconAssignGUID, 27, UE::Net::FNetIDVariant); //
 DEFINE_CONTROL_CHANNEL_MESSAGE(BeaconNetGUIDAck, 28, FString); // server received NetGUIDAck from client, connection established successfully
 
 DEFINE_CONTROL_CHANNEL_MESSAGE(IrisProtocolMismatch, 29, uint64); // client has a different protocol hash from the server
-DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError, 30, UE::Net::ENetRefHandleError, uint64); // a specific handle caused an error and we want the remote connection to log all information it has on it
-DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithArray, 33, UE::Net::ENetRefHandleError, uint64, TArray<uint64>); // a specific handle caused 
+DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError, 30, UE::Net::ENetRefHandleError, uint64, TArray<uint64>); // a specific handle caused an error and we want the remote connection to log all information it has on it
 
 // Called in place of Join or JoinSplit during connection handshake, and will created a connection that has the following properties:
 //	* Won't spawn an instance of APawn.

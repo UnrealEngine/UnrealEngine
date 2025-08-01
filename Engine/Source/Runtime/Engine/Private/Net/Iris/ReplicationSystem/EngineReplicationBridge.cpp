@@ -808,23 +808,7 @@ void UEngineReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	}
 }
 
-void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId)
-{
-	if (NetDriver)
-	{
-		if (UNetConnection* ClientConnection = NetDriver->GetConnectionByHandle(UE::Net::FConnectionHandle(ConnectionId)))
-		{
-			uint64 RawHandleId = RefHandle.GetId();
-			FNetControlMessage<NMT_IrisNetRefHandleError>::Send(ClientConnection, ErrorType, RawHandleId);
-		}
-		else
-		{
-			UE_LOG(LogIris, Error, TEXT("UEngineReplicationBridge::SendErrorWithNetRefHandle could not find Connection for id:%u"), ConnectionId);
-		}
-	}
-}
-
-void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle)
+void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle)
 {
 	if (NetDriver)
 	{
@@ -834,12 +818,12 @@ void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleE
 
 			TArray<uint64> ArrayIds;
 			ArrayIds.Reserve(ExtraNetRefHandle.Num());
-			for(FNetRefHandle ExtraHandle : ExtraNetRefHandle)
+			for(const FNetRefHandle ExtraHandle : ExtraNetRefHandle)
 			{
 				ArrayIds.Emplace(ExtraHandle.GetId());
 			}
 
-			FNetControlMessage<NMT_IrisNetRefHandleErrorWithArray>::Send(ClientConnection, ErrorType, HandleId, ArrayIds);
+			FNetControlMessage<NMT_IrisNetRefHandleError>::Send(ClientConnection, ErrorType, HandleId, ArrayIds);
 		}
 		else
 		{

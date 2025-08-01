@@ -1759,7 +1759,6 @@ IMPLEMENT_CONTROL_CHANNEL_MESSAGE(BeaconAssignGUID);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(BeaconNetGUIDAck);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisProtocolMismatch);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError);
-IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithArray);
 
 void UControlChannel::Init( UNetConnection* InConnection, int32 InChannelIndex, EChannelCreateFlags CreateFlags )
 {
@@ -1988,22 +1987,8 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 		{
 			UE::Net::ENetRefHandleError NetRefHandleError = UE::Net::ENetRefHandleError::None;
 			uint64 NetRefHandleId = 0;
-			if (FNetControlMessage<NMT_IrisNetRefHandleError>::Receive(Bunch, NetRefHandleError, NetRefHandleId))
-			{
-#if UE_WITH_IRIS
-				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
-				{
-					IrisRepSystem->ReportErrorWithNetRefHandle(NetRefHandleError, NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId());
-				}
-#endif
-			}
-		}
-		else if (MessageType == NMT_IrisNetRefHandleErrorWithArray)
-		{
-			UE::Net::ENetRefHandleError NetRefHandleError = UE::Net::ENetRefHandleError::None;
-			uint64 NetRefHandleId = 0;
 			TArray<uint64> ExtraNetRefs;
-			if (FNetControlMessage<NMT_IrisNetRefHandleErrorWithArray>::Receive(Bunch, NetRefHandleError, NetRefHandleId, ExtraNetRefs))
+			if (FNetControlMessage<NMT_IrisNetRefHandleError>::Receive(Bunch, NetRefHandleError, NetRefHandleId, ExtraNetRefs))
 			{
 #if UE_WITH_IRIS
 				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
@@ -2108,9 +2093,6 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 					break;
 				case NMT_IrisNetRefHandleError:
 					FNetControlMessage<NMT_IrisNetRefHandleError>::Discard(Bunch);
-					break;
-				case NMT_IrisNetRefHandleErrorWithArray:
-					FNetControlMessage<NMT_IrisNetRefHandleErrorWithArray>::Discard(Bunch);
 					break;
 				case NMT_JoinNoPawn:
 					FNetControlMessage<NMT_JoinNoPawn>::Discard(Bunch);

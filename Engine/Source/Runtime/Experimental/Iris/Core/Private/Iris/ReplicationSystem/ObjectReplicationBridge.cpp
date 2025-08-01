@@ -109,13 +109,6 @@ static FAutoConsoleVariableRef CVarInvalidLocationWarnings(
 	TEXT("Chooses how to warn when we detect an invalid world location on a rootobject. 0=never warn. 1=warn once per class. 2=warn once per object. 3=warn on every update")
 );
 
-static int32 GEnsureNetRefHandleError = 0;
-static FAutoConsoleVariableRef CvarEnsureNetRefHandleError(
-	TEXT("net.Iris.EnsureNetRefHandleError"),
-	GEnsureNetRefHandleError,
-	TEXT("Chooses if we should ensure when a NetRefHandleError was reported. -1=never ensure. 0=always ensure. 1..X=ensure only for specific error type")
-);
-
 #if UE_BUILD_SHIPPING
 static bool bUseVerboseIrisCsvStats = false;
 #else
@@ -134,7 +127,25 @@ static FAutoConsoleVariableRef CVarUseVeryVerboseCsvStats(
 	bUseVeryVerboseIrisCsvStats,
 	TEXT("Whether to use very verbose per-class csv stats. This causes all untracked classes to get their own CSV stats. Will incur significant CSV bloat.")
 );
-#endif // !UE_BUILD_SHIPPING
+#endif
+
+#if DO_ENSURE
+static bool bLogBlockedByAsyncLoadingError = true;
+static FAutoConsoleVariableRef CVarLogBlockedByAsyncLoadingErrorr(
+	TEXT("net.Iris.Error.LogBlockedByAsyncLoading"),
+	bLogBlockedByAsyncLoadingError,
+	TEXT("Log and ensure on client reports of objects blocked by must be mapped references stuck in a async loading queue.")
+);
+#endif
+
+#if DO_ENSURE
+static bool bLogMissingParentsError = true;
+static FAutoConsoleVariableRef CVarLogMissingParentsError(
+	TEXT("net.Iris.Error.LogMissingParentsError"),
+	bLogMissingParentsError,
+	TEXT("Log and ensure on client reports of objects not spawning due to missing creation dependent parents.")
+);
+#endif
 
 namespace UE::Net::Private
 {
@@ -2645,115 +2656,147 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	}
 }
 
-void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId)
-{
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
-	// Ensure at the end so the log contains all the relevant information
-	ON_SCOPE_EXIT
-	{
-		if (GEnsureNetRefHandleError != -1 && (GEnsureNetRefHandleError==0 || EnumHasAnyFlags((ENetRefHandleError)GEnsureNetRefHandleError,ErrorType)))
-		{
-			// Use different calls for every error type to prevent only reporting the first error that occured.
-			switch(ErrorType)
-			{
-				case ENetRefHandleError::BitstreamCorrupted:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Bitstream corrupted reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-				case ENetRefHandleError::ReplicationDisabled:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Replication disabled for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-				case ENetRefHandleError::BlockedByMustBeMapped:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Replication blocked for %s due to ? unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-				default:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: %s reported for %s. This should not occur. Missing switch case or wrong error type used."), LexToString(ErrorType), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-			}
-		}
-	};
-
-	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
-	{
-		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnErrorWithNetRefHandleReported: %s from client %s for %s but object has no InternalIndex."), LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
-		return;
-	}
-
-	UE_LOG_BRIDGEID(LogIris, Error, TEXT("OnErrorWithNetRefHandleReported: %s from client %s. Problematic object was %s"),  LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex));
-}
-
 void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	// Ensure at the end so the log contains all the relevant information
-	ON_SCOPE_EXIT
+	switch(ErrorType)
 	{
-		if (GEnsureNetRefHandleError != -1 && (GEnsureNetRefHandleError == 0 || EnumHasAnyFlags((ENetRefHandleError)GEnsureNetRefHandleError,ErrorType)))
+		case ENetRefHandleError::BitstreamCorrupted:
 		{
-			// Use different calls for every error type to prevent only reporting the first error that occured.
-			switch (ErrorType)
-			{
-				case ENetRefHandleError::BitstreamCorrupted:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Bitstream corrupted reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-				case ENetRefHandleError::ReplicationDisabled:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Replication disabled for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-				case ENetRefHandleError::BlockedByMustBeMapped:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: Replication blocked for %s due to %d unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ExtraHandles.Num());
-				} break;
-				default:
-				{
-					ensureMsgf(false, TEXT("NetRefHandle error: %s reported for %s. This should not occur. Missing switch case or wrong error type used."), LexToString(ErrorType), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
-				} break;
-			}
-		}
-	};
-
-	// Print the blocked object
-	{
-		const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
-		if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+			OnErrorBitstreamCorrupted(RefHandle, ConnectionId);
+		} break;
+		
+		case ENetRefHandleError::ReplicationDisabled:
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnErrorWithNetRefHandleReported: %s from client %s for %s but object has no InternalIndex."), LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
-			return;
-		}
-
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("OnErrorWithNetRefHandleReported: %s for %s. Client: %s"), LexToString(ErrorType), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+			OnErrorCannotReplicateObject(RefHandle, ConnectionId);
+		} break;
+		
+		case ENetRefHandleError::BlockedByMustBeMapped:
+		{
+			OnErrorBlockedByAsyncLoading(RefHandle, ConnectionId, ExtraHandles);
+		} break;
+		
+		case ENetRefHandleError::BlockedByCreationParents:
+		{
+			OnErrorBlockedByParents(RefHandle, ConnectionId, ExtraHandles);
+		} break;
+		
+		default:
+		{
+			ensureMsgf(false, TEXT("Not implemented"));
+		} break;
 	}
 
-	// Make a custom printer for the specific error
-	auto PrintExtraObjectInfo = [&](FNetRefHandle ObjectHandle) -> FString
-	{
-		// Error specific message
-		if (ErrorType == ENetRefHandleError::BlockedByMustBeMapped)
-		{
-			return FString::Printf(TEXT("MustBeMapped reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(ObjectHandle), GetObjectReferenceCache()->GetObjectRelativePath(ObjectHandle));
-		}
-
-		// For not yet implemented errors
-		return FString::Printf(TEXT("Extra object: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(ObjectHandle));
-	};
-
-	// Print the extra objects sent with the error
-	for (FNetRefHandle ExtraHandle : ExtraHandles)
-	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("\t%s"), *PrintExtraObjectInfo(ExtraHandle));
-	}
-
-	// All all internal info we have on the blocked object
+	// Print all internal info we have on the blocked object
 	//PrintDebugInfoForNetRefHandle(RefHandle, ConnectionId, UObjectReplicationBridge::EPrintDebugInfoTraits::NoProtocolState);
+}
+
+void UObjectReplicationBridge::OnErrorBitstreamCorrupted(FNetRefHandle RefHandle, uint32 ConnectionId)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Bitstream corruption from unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+	}
+	else
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Bitstream corruption from object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+	}
+
+	ensureMsgf(false, TEXT("Bitstream corruption reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+}
+
+void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHandle, uint32 ConnectionId)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicate unmapped handle: %s. Reported by client: %s."), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+	}
+	else
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot replicated object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+	}
+
+	ensureMsgf(false, TEXT("Client disabled replication for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+}
+
+void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& MustBeMappedRefs)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+#if DO_ENSURE
+
+	if (!bLogBlockedByAsyncLoadingError)
+	{
+		return;
+	}
+
+	// A client cannot process incoming data for the Object because it has been waiting on the MustBeMappedRefs to be async loaded for too long (30secs by default)
+
+	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+
+	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Replication Blocked by AsyncLoading for unmapped handle: %s. Client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+	}
+	else
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Replication Blocked by AsyncLoading for: %s. Client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+	}
+	
+	for (FNetRefHandle MustBeMappedRef : MustBeMappedRefs)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("AsyncLoading reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(MustBeMappedRef), GetObjectReferenceCache()->GetObjectRelativePath(MustBeMappedRef));
+	}
+		
+	ensureMsgf(false, TEXT("Blocked by AsyncLoading error: Replication blocked for %s due to %d unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), MustBeMappedRefs.Num());
+
+#endif // DO_ENSURE
+}
+
+
+void UObjectReplicationBridge::OnErrorBlockedByParents(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& BlockedParents)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+#if DO_ENSURE
+
+	if (!bLogMissingParentsError)
+	{
+		return;
+	}
+
+	// A client cannot instantiate the Object because it has been waiting on the creation parents to be spawned for too long (default is 30secs)
+	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+	
+	if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot spawn unmapped object: %s. Reported by client: %s"), *RefHandle.ToString(), *PrintConnectionInfo(ConnectionId));
+	}
+	else
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client cannot spawn object: %s. Reported by client: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex), *PrintConnectionInfo(ConnectionId));
+	}
+
+	for (FNetRefHandle BlockedParent : BlockedParents)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Missing Creation Dependency Parent: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(BlockedParent));
+	}
+		
+	ensureMsgf(false, TEXT("Client cannot spawn: %s. Blocked by %d missing Parents."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), BlockedParents.Num());
+
+#endif // DO_ENSURE
 }
 
 TArray<uint32> UObjectReplicationBridge::FindConnectionsFromArgs(const TArray<FString>& Args) const

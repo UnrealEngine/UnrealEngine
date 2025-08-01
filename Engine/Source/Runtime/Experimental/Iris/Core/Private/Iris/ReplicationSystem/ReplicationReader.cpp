@@ -2254,7 +2254,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex);
 
-		// Before starting a potentially new batch we want to flush rpc:s and legacy callbacks belonging to the previous batch
+		// Before starting a potentially new batch we want to flush rpc's and legacy callbacks belonging to the previous batch
 		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
 		if (RootInternalIndex != LastDispatchedRootInternalIndex && NumObjectsPendingPostDistpatch)
 		{
@@ -2971,12 +2971,20 @@ void FReplicationReader::ProcessQueuedBatches()
 							   , NumUnknownParents
 							   , PendingBatchData->CreationDependentParents.Num());
 
+						TArray<FNetRefHandle> BlockedParents;
 						for (const FNetRefHandle CreationDependentParent : PendingBatchData->CreationDependentParents)
 						{
 							const bool bParentExists = DoesParentExist(CreationDependentParent);
 
 							UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: %s CreationDependent parent: %s ."), bParentExists?TEXT("Found"):TEXT("Waiting"), *NetRefHandleManager->PrintObjectFromNetRefHandle(CreationDependentParent));
+
+							if (!bParentExists)
+							{
+								BlockedParents.Add(CreationDependentParent);
+							}
 						}
+
+						ReplicationBridge->SendErrorWithNetRefHandle(ENetRefHandleError::BlockedByCreationParents, OwnerHandle, Parameters.ConnectionId, BlockedParents);
 					}
 
 					if (!bAllReferencesResolved)
@@ -3022,8 +3030,7 @@ void FReplicationReader::ProcessQueuedBatches()
 							FClientProfiler::RecordBlockedReplication(*BlockedObjectName, PendingBatchData->PendingMustBeMappedReferences.Num(), (float)BlockedTime);
 							#endif
 
-							ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::BlockedByMustBeMapped, OwnerHandle, Parameters.ConnectionId, PendingMustBeMapped);
-						
+							ReplicationBridge->SendErrorWithNetRefHandle(ENetRefHandleError::BlockedByMustBeMapped, OwnerHandle, Parameters.ConnectionId, PendingMustBeMapped);
 						}
 					}
 
