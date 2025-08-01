@@ -1214,9 +1214,16 @@ namespace AutomatedPerfTest
 			{
 				foreach (UnrealTestRole ClientRole in Config.GetRequiredRoles(UnrealTargetRole.Client))
 				{
-					UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+					UnrealTestRoleContext RoleContext = Context.GetRoleContext(UnrealTargetRole.Client);
+					UnrealTargetPlatform Platform = RoleContext.Platform;
 					if (Device.Platform == Platform && ClientRole.FilesToCopy.Any())
 					{
+						UnrealSessionRole Role = new(RoleContext.Type, Platform, RoleContext.Configuration);
+						UnrealAppConfig AppConfig = Context.BuildInfo.CreateConfiguration(Role);
+
+						// needed so AFS will work on CopyAdditional files
+						_ = Device.CreateAppInstall(AppConfig);
+
 						Device.CopyAdditionalFiles(ClientRole.FilesToCopy);
 					}
 				}

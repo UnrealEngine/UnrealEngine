@@ -433,7 +433,15 @@ namespace Gauntlet
 					FileInfo SourceFile = new FileInfo(FileToCopy.SourceFileLocation);
 					SourceFile.IsReadOnly = false;
 
-					CopyFileToDevice(InstallCache.AndroidPackageName, SourceFile.FullName, DestinationFile, InstallCache.ProjectFile, InstallCache.Configuration);
+					// InstallCache may be null so I'll add back the previous call in that case
+					if (InstallCache != null)
+					{
+						CopyFileToDevice(InstallCache.AndroidPackageName, SourceFile.FullName, DestinationFile, InstallCache.ProjectFile, InstallCache.Configuration);
+					}
+					else
+					{
+						CopyFileToDevice(null, SourceFile.FullName, DestinationFile);
+					}
 				}
 				else
 				{
