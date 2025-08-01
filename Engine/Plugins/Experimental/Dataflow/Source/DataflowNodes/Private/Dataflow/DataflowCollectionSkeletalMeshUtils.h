@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Dataflow/CollectionRenderingPatternUtility.h"
@@ -77,9 +77,9 @@ static bool CreateSkeletalMesh(USkeletalMesh* SkeletalMesh, const TArray<UE::Geo
 }
 
 static bool BuildSkeletalMeshes(TArray<TObjectPtr<USkeletalMesh>>& SkeletalMeshes, 
-	const TSharedPtr<const FManagedArrayCollection>& RenderCollection, const TObjectPtr<USkeleton>& ObjectSkeleton)
+	const TSharedPtr<const FManagedArrayCollection>& RenderCollection, const FReferenceSkeleton& ReferenceSkeleton)
 {
-	if(RenderCollection.IsValid() && ObjectSkeleton)
+	if(RenderCollection.IsValid())
 	{
 		GeometryCollection::Facades::FRenderingFacade Facade(*RenderCollection);
 		if(Facade.IsValid())
@@ -94,7 +94,7 @@ static bool BuildSkeletalMeshes(TArray<TObjectPtr<USkeletalMesh>>& SkeletalMeshe
 					UE::Geometry::FDynamicMesh3 DynamicMesh;
 					UE::Dataflow::Conversion::RenderingFacadeToDynamicMesh(Facade, MeshIndex, DynamicMesh);
 
-					if(!CreateSkeletalMesh(SkeletalMeshes[MeshIndex], {DynamicMesh}, ObjectSkeleton->GetReferenceSkeleton()))
+					if(!CreateSkeletalMesh(SkeletalMeshes[MeshIndex], {DynamicMesh}, ReferenceSkeleton))
 					{
 						bValidSkeletalMeshes = false;
 					}
@@ -106,5 +106,20 @@ static bool BuildSkeletalMeshes(TArray<TObjectPtr<USkeletalMesh>>& SkeletalMeshe
 	return false;
 }
 	
+static int32 ComputeHasFromRefSkeleton(const FReferenceSkeleton& ReferenceSkeleton)
+{
+	const TArray<FMeshBoneInfo>& BonesInfo = ReferenceSkeleton.GetRefBoneInfo();
+	int32 Hash = 0;
+	for (const FMeshBoneInfo& BoneInfo : BonesInfo)
+	{
+		Hash = HashCombine(Hash, 
+					HashCombine(
+						GetTypeHash(BoneInfo.Name), 
+						GetTypeHash(BoneInfo.ParentIndex)
+					));
+	}
+	return Hash;
+}
+
 }
 

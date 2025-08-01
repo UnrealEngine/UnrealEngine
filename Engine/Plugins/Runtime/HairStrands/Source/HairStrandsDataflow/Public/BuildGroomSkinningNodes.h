@@ -21,14 +21,7 @@ struct FTransferSkinWeightsGroomNode : public FDataflowNode
 
 public:
 	
-	FTransferSkinWeightsGroomNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-	: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterOutputConnection(&Collection, &Collection);
-		RegisterOutputConnection(&BoneIndicesKey);
-		RegisterOutputConnection(&BoneWeightsKey);
-	}
+	FTransferSkinWeightsGroomNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -40,7 +33,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** SkeletalMesh used to transfer the skinning weights. Will be stored onto the groom asset */
-	UPROPERTY(EditAnywhere, Category="Skeletal Mesh")
+	UPROPERTY(EditAnywhere, Category="Skeletal Mesh", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "SkeletalMesh"))
 	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
 	/** LOD used to transfer the weights */

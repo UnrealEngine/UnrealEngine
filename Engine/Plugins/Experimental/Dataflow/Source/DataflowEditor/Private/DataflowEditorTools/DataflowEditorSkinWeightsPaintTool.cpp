@@ -144,7 +144,7 @@ bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(TArray<TArray<int32
 				CurrentWeights.SetNumZeroed(SetupWeights.Num()); 
 				CurrentIndices.SetNumZeroed(SetupIndices.Num());
 						
-				SkinWeightNode->ExtractVertexWeights(SetupIndices, SetupWeights,
+				SkinWeightNode->ExtractVertexWeights(*DataflowContext, SetupIndices, SetupWeights,
 					TArrayView<TArray<int32>>(CurrentIndices), TArrayView<TArray<float>>(CurrentWeights));
 
 				return true;
@@ -202,7 +202,8 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 {
 	USkinWeightsPaintTool::OnShutdown(ShutdownType);
 
-	if(Target && ShutdownType == EToolShutdownType::Accept)
+	TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowEditorContextObject->GetDataflowContext();
+	if(DataflowContext && Target && ShutdownType == EToolShutdownType::Accept)
 	{
 		const int32 VertexOffset = GetVertexOffset();
 		if(VertexOffset != INDEX_NONE)
@@ -212,8 +213,8 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 
 			CurrentWeights.SetNumZeroed(SetupWeights.Num()); 
 			CurrentIndices.SetNumZeroed(SetupIndices.Num());
-						
-			SkinWeightNode->ExtractVertexWeights(SetupIndices, SetupWeights,
+					
+			SkinWeightNode->ExtractVertexWeights(*DataflowContext, SetupIndices, SetupWeights,
 				TArrayView<TArray<int32>>(CurrentIndices), TArrayView<TArray<float>>(CurrentWeights));
 			
 			if(FCleanedEditMesh* EditedMesh = EditedMeshes.Find(EMeshLODIdentifier::LOD0))
@@ -258,7 +259,7 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 					}
 				}
 			}
-			SkinWeightNode->ReportVertexWeights(SetupIndices, SetupWeights, CurrentIndices, CurrentWeights);
+			SkinWeightNode->ReportVertexWeights(*DataflowContext, SetupIndices, SetupWeights, CurrentIndices, CurrentWeights);
 			SkinWeightNode->Invalidate();
 
 			// Avoid rebuilding the skeletal mesh after updating the skin weights

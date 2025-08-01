@@ -174,6 +174,7 @@ FDataflowCollectionEditSkinWeightsNode::FDataflowCollectionEditSkinWeightsNode(c
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&BoneIndicesKey);
 	RegisterInputConnection(&BoneWeightsKey);
+	RegisterInputConnection(&SkeletalMesh);
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&BoneIndicesKey, &BoneIndicesKey);
 	RegisterOutputConnection(&BoneWeightsKey, &BoneWeightsKey);
@@ -205,9 +206,11 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 				SkeletalMeshes.Add(NewObject<USkeletalMesh>(NodeOwner, FName(*SkeletalMeshName), RF_Transient));
 			}
 		}
-		if(bNeedsConstruction)
+
+		TObjectPtr<USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh, SkeletalMesh);
+		if(bNeedsConstruction && InSkeletalMesh)
 		{
-			bValidSkeletalMeshes = UE::Dataflow::Private::BuildSkeletalMeshes(SkeletalMeshes, RenderCollection, ObjectSkeleton);
+			bValidSkeletalMeshes = UE::Dataflow::Private::BuildSkeletalMeshes(SkeletalMeshes, RenderCollection, InSkeletalMesh->GetRefSkeleton());
 			if(!bValidSkeletalMeshes)
 			{
 				SkeletalMeshes.Reset();
@@ -223,6 +226,14 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 				PrimitiveComponents.Add(SkeletalMeshComponent);
 			}
 		}
+	}
+}
+
+void FDataflowCollectionEditSkinWeightsNode::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FDataflowCollectionEditSkinWeightsNode, SkeletalMesh))
+	{
+		SkinWeights.Reset();
 	}
 }
 
@@ -249,7 +260,7 @@ void FDataflowCollectionEditSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Co
 				FinalIndices.SetNum(SetupIndices.Num());
 				FinalWeights.SetNum(SetupWeights.Num());
 				
-				ExtractVertexWeights(SetupIndices, SetupWeights, TArrayView<TArray<int32>>(FinalIndices.GetData(), FinalIndices.Num()),
+				ExtractVertexWeights(Context, SetupIndices, SetupWeights, TArrayView<TArray<int32>>(FinalIndices.GetData(), FinalIndices.Num()),
 				TArrayView<TArray<float>>(FinalWeights.GetData(), FinalWeights.Num()));
 
 				SetAttributeWeights(InCollection, BoneIndicesKeyValue, BoneWeightsKeyValue, FinalIndices, FinalWeights);
@@ -268,12 +279,26 @@ void FDataflowCollectionEditSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Co
 	}
 }
 
-void FDataflowCollectionEditSkinWeightsNode::ReportVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights)
+int32 FDataflowCollectionEditSkinWeightsNode::ComputeInputRefSkeletonHashFromInput(UE::Dataflow::FContext& Context) const
+{
+	const TObjectPtr<USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh, SkeletalMesh);
+	if (InSkeletalMesh)
+	{
+		return UE::Dataflow::Private::ComputeHasFromRefSkeleton(InSkeletalMesh->GetRefSkeleton());
+	}
+	return 0;
+}
+
+void FDataflowCollectionEditSkinWeightsNode::ReportVertexWeights(UE::Dataflow::FContext& Context, const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights)
 {
 	check(SetupWeights.Num() == FinalWeights.Num());
 	check(SetupWeights.Num() == SetupIndices.Num());
 	check(FinalWeights.Num() == FinalIndices.Num());
 	
+	// update ref skeletal hash for the current stored skinweights
+	SkinWeightsRefSkeletonHash = ComputeInputRefSkeletonHashFromInput(Context);
+
+	// update the weights themselves
 	SkinWeights.SetNumZeroed(FinalWeights.Num());
 	
 	for (int32 VertexIndex = 0, NumVertices = FinalWeights.Num(); VertexIndex < NumVertices; ++VertexIndex)
@@ -283,14 +308,17 @@ void FDataflowCollectionEditSkinWeightsNode::ReportVertexWeights(const TArray<TA
 	}
 }
 
-void FDataflowCollectionEditSkinWeightsNode::ExtractVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights,
+void FDataflowCollectionEditSkinWeightsNode::ExtractVertexWeights(UE::Dataflow::FContext& Context, const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights,
 	TArrayView<TArray<int32>> FinalIndices, TArrayView<TArray<float>> FinalWeights) const
 {
 	check(SetupWeights.Num() == FinalWeights.Num());
 	check(SetupWeights.Num() == SetupIndices.Num());
 	check(FinalWeights.Num() == FinalIndices.Num());
 
-	if(SkinWeights.Num() == FinalWeights.Num())
+	// we only returned the stored weight if they match the input refskeleton, other wise, returned the original weights
+	const int32 RefSkeletonHashFromInput = ComputeInputRefSkeletonHashFromInput(Context);
+
+	if(SkinWeights.Num() == FinalWeights.Num() && RefSkeletonHashFromInput == SkinWeightsRefSkeletonHash)
 	{
 		for (int32 VertexIndex = 0, NumVertices = FinalWeights.Num(); VertexIndex < NumVertices; ++VertexIndex)
 		{
@@ -389,10 +417,11 @@ void FDataflowCollectionEditSkinWeightsNode::DebugDraw(UE::Dataflow::FContext& C
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const
 {
-	if(ObjectSkeleton)
+	TObjectPtr<USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh, SkeletalMesh);
+	if(InSkeletalMesh)
 	{
 		TRefCountPtr<FDataflowDebugDrawSkeletonObject> SkeletonObject = MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-			DataflowRenderingInterface.ModifyDataflowElements(), ObjectSkeleton->GetReferenceSkeleton());
+			DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMesh->GetRefSkeleton());
 	
 		DataflowRenderingInterface.DrawObject(TRefCountPtr<IDataflowDebugDrawObject>(SkeletonObject));
 
@@ -410,13 +439,13 @@ bool FDataflowCollectionEditSkinWeightsNode::CanDebugDrawViewMode(const FName& V
 
 #endif
 
-int32 FDataflowCollectionEditSkinWeightsNode::GetSkeletalMeshOffset(const TObjectPtr<USkeletalMesh>& SkeletalMesh) const
+int32 FDataflowCollectionEditSkinWeightsNode::GetSkeletalMeshOffset(const TObjectPtr<USkeletalMesh>& InSkeletalMesh) const
 {
 #if WITH_EDITORONLY_DATA
 	int32 SkeletalMeshOffset = 0;
 	for(int32 SkeletalMeshIndex = 0, NumMeshes = SkeletalMeshes.Num(); SkeletalMeshIndex < NumMeshes; ++SkeletalMeshIndex)
 	{
-		if (SkeletalMeshes[SkeletalMeshIndex] == SkeletalMesh)
+		if (SkeletalMeshes[SkeletalMeshIndex] == InSkeletalMesh)
 		{
 			return SkeletalMeshOffset;
 		}

@@ -56,7 +56,7 @@ void FDataflowCollectionEditSkeletonBonesNode::AddPrimitiveComponents(UE::Datafl
 			}
 			if(bNeedsConstruction)
 			{
-				bValidSkeletalMeshes = UE::Dataflow::Private::BuildSkeletalMeshes(SkeletalMeshes, RenderCollection, TransientSkeleton);
+				bValidSkeletalMeshes = UE::Dataflow::Private::BuildSkeletalMeshes(SkeletalMeshes, RenderCollection, TransientSkeleton->GetReferenceSkeleton());
 				if(!bValidSkeletalMeshes)
 				{
 					SkeletalMeshes.Reset();

@@ -230,11 +230,22 @@ namespace UE::Groom::Private
 	}
 }
 
+FTransferSkinWeightsGroomNode::FTransferSkinWeightsGroomNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&SkeletalMesh);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&BoneIndicesKey);
+	RegisterOutputConnection(&BoneWeightsKey);
+	RegisterOutputConnection(&SkeletalMesh, &SkeletalMesh);
+}
+
 void FTransferSkinWeightsGroomNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	if (Out->IsA(&Collection))
 	{
-		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FManagedArrayCollection GroomCollection = GetValue(Context, &Collection);
 
 		if(CurvesType == EGroomCollectionType::Guides)
 		{
@@ -246,13 +257,17 @@ void FTransferSkinWeightsGroomNode::Evaluate(UE::Dataflow::FContext& Context, co
 		}
 		SetValue(Context, MoveTemp(GroomCollection), &Collection);
 	}
-	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
+	else if (Out->IsA(&BoneIndicesKey))
 	{
 		SetValue(Context, GetBoneIndicesKey(), &BoneIndicesKey);
 	}
-	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
+	else if (Out->IsA(&BoneWeightsKey))
 	{
 		SetValue(Context, GetBoneWeightsKey(), &BoneWeightsKey);
+	}
+	else if (Out->IsA(&SkeletalMesh))
+	{
+		SafeForwardInput(Context, &SkeletalMesh, &SkeletalMesh);
 	}
 }
 

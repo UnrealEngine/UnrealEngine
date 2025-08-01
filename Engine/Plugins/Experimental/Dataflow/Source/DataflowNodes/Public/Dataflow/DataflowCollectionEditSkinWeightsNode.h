@@ -62,8 +62,8 @@ public:
 	FCollectionAttributeKey BoneWeightsKey;
 
 	/** Skeletal mesh to extract the skeleton from for the skinning */
-	UPROPERTY(EditAnywhere, Category = "Skeleton Binding")
-	TObjectPtr<USkeleton> ObjectSkeleton = nullptr;
+	UPROPERTY(EditAnywhere, Category = "Skeleton Binding", meta = (DataflowInput))
+	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
 	/** Boolean to use a compressed format (FVector4f, FIntVector) to store the skin weights */
 	UPROPERTY(EditAnywhere, Category = "Skeleton Binding")
@@ -73,14 +73,21 @@ public:
 	UPROPERTY()
 	TArray<FDataflowSkinWeightData> SkinWeights;
 	
+	/** 
+	* Hash of the ref skeleton the stored skin weight are based on 
+	* This allow invalidating the SkinWeights when the ref skeleton does not match anymore instead of having broken weights
+	*/
+	UPROPERTY()
+	int32 SkinWeightsRefSkeletonHash;
+
 	/** Delegate to transfer the bone selection to the tool*/
 	FDataflowBoneSelectionChangedNotifyDelegate OnBoneSelectionChanged;
 
 	/** Report the vertex weights back onto the property ones */
-	UE_API void ReportVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights);
+	UE_API void ReportVertexWeights(UE::Dataflow::FContext& Context, const TArray<TArray<int32>>&SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights);
 
 	/** Extract the vertex weights back from the property ones */
-	UE_API void ExtractVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, TArrayView<TArray<int32>> FinalIndices, TArrayView<TArray<float>> FinalWeights) const;
+	UE_API void ExtractVertexWeights(UE::Dataflow::FContext& Context, const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, TArrayView<TArray<int32>> FinalIndices, TArrayView<TArray<float>> FinalWeights) const;
 
 	/** Fill the weight attribute values from the collection */
 	UE_API static bool FillAttributeWeights(const FManagedArrayCollection& SelectedCollection,
@@ -113,6 +120,7 @@ private:
 	//~ Begin FDataflowPrimitiveNode interface
 	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
 	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
 	UE_API virtual void AddPrimitiveComponents(UE::Dataflow::FContext& Context, const TSharedPtr<const FManagedArrayCollection> RenderCollection,
 		TObjectPtr<UObject> NodeOwner, TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents) override;
 	UE_API virtual void OnInvalidate() override;
@@ -124,6 +132,8 @@ private:
 		const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
 	//~ End FDataflowPrimitiveNode interface
+
+	int32 ComputeInputRefSkeletonHashFromInput(UE::Dataflow::FContext& Context) const;
 
 	/** Transient skeletal mesh built from dataflow render collection */
 	UPROPERTY(Transient)
