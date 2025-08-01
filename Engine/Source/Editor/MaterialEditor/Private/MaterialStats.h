@@ -26,6 +26,7 @@ struct FShaderStatsInfo
 	FContent InterpolatorsCount;
 	FContent TextureSampleCount;
 	FContent VirtualTextureLookupCount;
+	FContent VirtualTextureStackCount;
 	FContent ShaderCount;
 	FContent PreShaderCount;
 	FContent LWCUsage;
@@ -47,6 +48,9 @@ struct FShaderStatsInfo
 
 		VirtualTextureLookupCount.StrDescription = TEXT("Compiling...");
 		VirtualTextureLookupCount.StrDescriptionLong = TEXT("Compiling...");
+
+		VirtualTextureStackCount.StrDescription = TEXT("Compiling...");
+		VirtualTextureStackCount.StrDescriptionLong = TEXT("Compiling...");
 
 		ShaderCount.StrDescription = TEXT("Compiling...");
 		ShaderCount.StrDescriptionLong = TEXT("Compiling...");
@@ -76,6 +80,9 @@ struct FShaderStatsInfo
 
 		VirtualTextureLookupCount.StrDescription.Empty();
 		VirtualTextureLookupCount.StrDescriptionLong.Empty();
+
+		VirtualTextureStackCount.StrDescription.Empty();
+		VirtualTextureStackCount.StrDescriptionLong.Empty();
 
 		ShaderCount.StrDescription.Empty();
 		ShaderCount.StrDescriptionLong.Empty();

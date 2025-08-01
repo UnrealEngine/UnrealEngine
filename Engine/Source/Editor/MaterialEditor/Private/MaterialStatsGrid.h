@@ -86,6 +86,7 @@ enum class EShaderInfoType
 	InterpolatorsCount,
 	TextureSampleCount,
 	VirtualTextureLookupCount,
+	VirtualTextureStackCount,
 	ShaderCount,
 	PreShaderCount,
 	LWCUsage,
@@ -241,6 +242,15 @@ public:
 	void AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex) override;
 };
 
+/** this row will display the global number of virtual texture stacks present in the material for a specified platform */
+class FStatsGridRow_NumVirtualTextureStacks : public FStatsGridRow
+{
+public:
+	void CreateRow(TSharedPtr<FMaterialStats> StatsManager) override;
+
+	void AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex) override;
+};
+
 /** this row will display the total number of shaders present in the material for a specified platform */
 class FStatsGridRow_NumShaders : public FStatsGridRow
 {
@@ -292,6 +302,7 @@ class FMaterialStatsGrid
 		Interpolators,
 		TextureSamples,
 		VirtualTextureLookups,
+		VirtualTextureStacks,
 		Shaders,
 		PreShaders,
 		LWCUsage,
