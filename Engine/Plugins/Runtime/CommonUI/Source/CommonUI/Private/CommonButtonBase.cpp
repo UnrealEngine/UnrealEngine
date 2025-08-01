@@ -1634,7 +1634,10 @@ COMMONUI_API FReply UCommonButtonBase::HandleButtonDragOver(const FGeometry& MyG
 	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
 	if (NativeOp.IsValid())
 	{
-		NativeOnDragOver(MyGeometry, DragDropEvent, NativeOp->GetOperation());
+		if (NativeOnDragOver(MyGeometry, DragDropEvent, NativeOp->GetOperation()))
+		{
+			return FReply::Handled();
+		}
 	}
 
 	if (OnCommonButtonDragOver().IsBound())
@@ -1650,7 +1653,10 @@ COMMONUI_API FReply UCommonButtonBase::HandleButtonDrop(const FGeometry& MyGeome
 	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
 	if (NativeOp.IsValid())
 	{
-		NativeOnDrop(MyGeometry, DragDropEvent, NativeOp->GetOperation());
+		if (NativeOnDrop(MyGeometry, DragDropEvent, NativeOp->GetOperation()))
+		{
+			return FReply::Handled();	
+		}
 	}
 
 	if (OnCommonButtonDrop().IsBound())
@@ -1824,7 +1830,6 @@ void UCommonButtonBase::NativeOnReleased()
 
 void UCommonButtonBase::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
 {
-	BP_OnDragDetected();
 	if (OnButtonBaseDragDetected.IsBound())
 	{
 		OnButtonBaseDragDetected.Broadcast(this, InGeometry, OutOperation);
@@ -1834,7 +1839,6 @@ void UCommonButtonBase::NativeOnDragDetected(const FGeometry& InGeometry, const 
 
 void UCommonButtonBase::NativeOnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
-	BP_OnDragEnter();
 	if (OnButtonBaseDragEnter.IsBound())
 	{
 		OnButtonBaseDragEnter.Broadcast(this, InGeometry, InOperation);
@@ -1844,7 +1848,6 @@ void UCommonButtonBase::NativeOnDragEnter(const FGeometry& InGeometry, const FDr
 
 void UCommonButtonBase::NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
-	BP_OnDragLeave();
 	if (OnButtonBaseDragLeave.IsBound())
 	{
 		OnButtonBaseDragLeave.Broadcast(this, InOperation);
@@ -1854,7 +1857,6 @@ void UCommonButtonBase::NativeOnDragLeave(const FDragDropEvent& InDragDropEvent,
 
 bool UCommonButtonBase::NativeOnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
-	BP_OnDragOver();
 	if (OnButtonBaseDragOver.IsBound())
 	{
 		OnButtonBaseDragOver.Broadcast(this,InGeometry, InOperation);
@@ -1864,10 +1866,9 @@ bool UCommonButtonBase::NativeOnDragOver(const FGeometry& InGeometry, const FDra
 
 bool UCommonButtonBase::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
-	BP_OnDrop();
 	if (OnButtonBaseDrop.IsBound())
 	{
-		OnButtonBaseDragOver.Broadcast(this, InGeometry, InOperation);
+		OnButtonBaseDrop.Broadcast(this, InGeometry, InOperation);
 	}
 	return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 }

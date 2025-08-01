@@ -719,24 +719,14 @@ protected:
 	COMMONUI_API void BP_OnReleased();
 	COMMONUI_API virtual void NativeOnReleased();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Drag Detected"))
-	COMMONUI_API void BP_OnDragDetected();
 	COMMONUI_API virtual void NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation) override;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Drag Enter"))
-	COMMONUI_API void BP_OnDragEnter();
 	COMMONUI_API virtual void NativeOnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
-
-	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Drag Leave"))
-	COMMONUI_API void BP_OnDragLeave();
+	
 	COMMONUI_API virtual void NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Drag Over"))
-	COMMONUI_API void BP_OnDragOver();
 	COMMONUI_API virtual bool NativeOnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Drop"))
-	COMMONUI_API void BP_OnDrop();
 	COMMONUI_API virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Enabled"))
