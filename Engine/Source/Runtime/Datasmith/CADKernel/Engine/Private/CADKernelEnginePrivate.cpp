@@ -83,6 +83,11 @@ namespace UE::CADKernel::Private
 		return AddModelMesh(*ModelMesh, MeshWrapper);
 	}
 
+	bool ToRawData(TSharedPtr<UE::CADKernel::FModel>& Model, TArray<uint8>& RawDataOut)
+	{
+		return false;
+	}
+
 	bool GetFaceTrimmingCurves(const FModel& Model, const FTopologicalFace& Face, TArray<TArray<TArray<FVector>>>& CurvesOut)
 	{
 		using namespace UE::CADKernel;

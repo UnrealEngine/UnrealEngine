@@ -8,9 +8,8 @@ namespace UnrealBuildTool.Rules
 		public CADKernelEngine(ReadOnlyTargetRules Target)
 			: base(Target)
 		{
-			bEnableExceptions = true;
 			bUseUnity = false; // TechSoftLibrary.cpp cannot be compiled with the other cpp files.
-			OptimizeCode = CodeOptimization.Never;
+			//OptimizeCode = CodeOptimization.Never;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]

@@ -109,36 +109,26 @@ namespace UE::CADKernel
 		return true;
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& Mesh, bool bSkipDeletedFaces, bool bEmptyMesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& Mesh, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
 		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
-		}
-
-		if (bSkipDeletedFaces)
-		{
-			GetExistingFaceGroups(Mesh, Context.FaceGroupsToExtract);
 		}
 
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
 		return TechSoftUtilities::Tessellate(Representation, Context, *MeshWrapper, bEmptyMesh);
 	}
 
-	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh, bool bSkipDeletedFaces, bool bEmptyMesh)
+	bool FTechSoftUtilities::Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
 		if (!FTechSoftLibrary::Initialize())
 		{
 			return false;
-		}
-
-		if (bSkipDeletedFaces)
-		{
-			GetExistingFaceGroups(Mesh, Context.FaceGroupsToExtract);
 		}
 
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
@@ -443,7 +433,7 @@ namespace UE::CADKernel
 		return {};
 	}
 
-	bool FTechSoftUtilities::ToRawData(A3DRiRepresentationItem* Representation, int32 MaterialID, TArray<uint8>& RawDataOut)
+	bool TechSoftUtilities::ToRawData(A3DRiRepresentationItem* Representation, int32 MaterialID, TArray<uint8>& RawDataOut)
 	{
 		// See TechSoftUtils::SaveBodiesToPrcFile
 		// Set attributes on representation not ProductOccurence
@@ -477,11 +467,6 @@ namespace UE::CADKernel
 	TSharedPtr<UE::CADKernel::FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation, double Unit, double InGeometricTolerance)
 	{
 		return {};
-	}
-
-	bool FTechSoftUtilities::ToRawData(A3DRiRepresentationItem* Representation, int32 MaterialID, TArray<uint8>& RawDataOut)
-	{
-		return false;
 	}
 }
 #endif
