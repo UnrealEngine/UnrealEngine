@@ -1635,7 +1635,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 								throw new Error('Missing edge! ' + action.branch.name)
 							}
 
-							if (info.userRequest || (blockType == 'all' && info.cl > edge.lastCl)) {
+							if ((info.userRequest && (!info.forceStompChanges || blockType == 'all')) || (blockType == 'all' && info.cl > edge.lastCl)) {
 								blockAssetEdges.push([edge, action])
 							}
 							break
