@@ -25,6 +25,16 @@ IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 	return Subsystem;
 }
 
+#if WITH_EDITOR
+
+FPCGDynamicTrackingPriority IPCGGraphExecutionState::GetDynamicTrackingPriority() const
+{
+	ensureMsgf(false, TEXT("Please implement IPCGGraphExecutionState::GetDynamicTrackingPriority"));
+	return FPCGDynamicTrackingPriority();
+}
+
+#endif
+
 //////////////////////////////////////////////////////////////////////
 
 UPCGGraphExecutionSource::UPCGGraphExecutionSource(const FObjectInitializer& ObjectInitializer)

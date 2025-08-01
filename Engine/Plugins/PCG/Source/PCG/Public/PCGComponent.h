@@ -120,6 +120,7 @@ public:
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
 	
 	virtual bool IsRefreshInProgress() const override;
+	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
 #endif // WITH_EDITOR
 
 private:
@@ -355,6 +356,10 @@ public:
 	/** Marks the component to be not refreshed automatically when the landscape changes, even if it is used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayPriority = 451))
 	bool bIgnoreLandscapeTracking = false;
+
+	/** Tracking priority used to solve tracking dependencies between PCG Components. By default object path is used to create a default priority (order) but overriding this value gives control to the user. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Editing Settings", meta = (DisplayPriority = 452, ClampMin=0, UIMin=0))
+	int32 TrackingPriority = 0; 
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Transient, Category = Debug, meta = (NoResetToDefault))
 	bool bDirtyGenerated = false;

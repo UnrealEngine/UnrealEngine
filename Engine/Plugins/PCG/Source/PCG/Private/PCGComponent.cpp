@@ -4306,6 +4306,15 @@ bool FPCGComponentExecutionState::IsRefreshInProgress() const
 	check(Component);
 	return Component->IsRefreshInProgress();
 }
+
+FPCGDynamicTrackingPriority FPCGComponentExecutionState::GetDynamicTrackingPriority() const
+{
+	check(Component);
+
+	// Give user control over priority by making UPCGComponent::Priority the most significant part of the resulting priority
+	return static_cast<uint64>((static_cast<uint64>(Component->TrackingPriority) << 32) | GetTypeHash(Component->GetPathName()));
+}
+
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

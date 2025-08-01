@@ -1893,18 +1893,36 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 	TArray<const UObject*, TInlineAllocator<2>> ChangedObjects = { ChangedObject };
 	ChangedObjects.AddUnique(InOriginatingChangeObject);
 
+	TOptional<FPCGDynamicTrackingPriority> ChangedObjectDynamicTrackingPriority;
+	// @todo_pcg: Find a better way to get this info as this doesn't work for managed objects that were spawned under a different outer
+	if (AActor* OuterActor = InOriginatingChangeObject ? InOriginatingChangeObject->GetTypedOuter<AActor>() : nullptr)
+	{
+		TArray<UPCGComponent*> OriginatingComponents;
+		OuterActor->GetComponents<UPCGComponent>(OriginatingComponents);
+		for (UPCGComponent* OriginatingComponent : OriginatingComponents)
+		{
+			if (OriginatingComponent->IsAnyObjectManagedByResource(ChangedObjects))
+			{
+				ChangedObjectDynamicTrackingPriority = OriginatingComponent->GetExecutionState().GetDynamicTrackingPriority();
+				break;
+			}
+		}
+	}
+
 	// We discard the component if:
 	//   * It is null.
 	//   * It is one of the objects that changed.
 	//   * We should not refresh the owner and its owner is one of the objects that changed.
-	//   * It is generating and one of the objects that changed is managed by it (safe-guard, would probably induce an infinite loop).
+	//   * The objects that changed are managed by it (safe-guard, would probably induce an infinite loop).
+	//   * The objects that changed are managed by a lower tracking priority component.
 	//   * One of the objects that changed is ignored by its original component.
-	auto ShouldDiscardComponent = [&ChangedObjects, bInNoRefreshOwner](const UPCGComponent* InComponent)
+	auto ShouldDiscardComponent = [&ChangedObjects, &ChangedObjectDynamicTrackingPriority, bInNoRefreshOwner](const UPCGComponent* InComponent)
 	{
 		if (!InComponent
 			|| ChangedObjects.Contains(InComponent)
 			|| (bInNoRefreshOwner && ChangedObjects.Contains(InComponent->GetOwner()))
-			|| (InComponent->IsGenerating() && InComponent->IsAnyObjectManagedByResource(ChangedObjects)))
+			|| InComponent->IsAnyObjectManagedByResource(ChangedObjects)
+			|| (ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() > ChangedObjectDynamicTrackingPriority.GetValue()))
 		{
 			return true;
 		}

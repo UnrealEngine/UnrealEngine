@@ -23,6 +23,8 @@ namespace PCGUtils
 	class FExtraCapture;
 }
 
+using FPCGDynamicTrackingPriority = uint64;
+
 /**
 * Interface returned by a IPCGGraphExecutionSource that is queried / updated during execution of a PCG Graph.
 */
@@ -81,6 +83,9 @@ public:
 	virtual const FPCGGraphExecutionInspection& GetInspection() const = 0;
 
 	virtual FPCGGraphExecutionInspection& GetInspection() = 0;
+
+	/** Get an execution priority */
+	PCG_API virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const;
 
 	/** Register tracking dependencies, so ExecutionState can be updated when they change */
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) = 0;
