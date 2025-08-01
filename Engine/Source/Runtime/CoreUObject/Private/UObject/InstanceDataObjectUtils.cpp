@@ -382,7 +382,7 @@ namespace UE
 		TEXT("When enabled, IDOs will be constructed using an archetype chain")
 	);
 
-	bool bEnableIDOPlaceholderObjects = true;
+	bool bEnableIDOPlaceholderObjects = false;
 	FAutoConsoleVariableRef EnableIDOPlaceholderObjectsCVar(
 		TEXT("IDO.Placeholder.Enable"),
 		bEnableIDOPlaceholderObjects,
