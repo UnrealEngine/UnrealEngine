@@ -33,7 +33,7 @@ void FRHIDescriptorAllocator::Shutdown()
 	Capacity = 0;
 }
 
-void FRHIDescriptorAllocator::ResizeGrow(uint32 InNewNumDescriptors)
+FRHIDescriptorHandle FRHIDescriptorAllocator::ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorType InType)
 {
 	check(Capacity < InNewNumDescriptors);
 	
@@ -59,15 +59,37 @@ void FRHIDescriptorAllocator::ResizeGrow(uint32 InNewNumDescriptors)
 	}
 
 	Capacity = InNewNumDescriptors;
+
+	uint32 Index{};
+	verify(Allocate(1, Index))
+	return FRHIDescriptorHandle(InType, Index);
 }
 
-TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::Allocate(uint32 NumDescriptors)
+FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
+{
+	uint32 Index{};
+	if (Allocate(1, Index))
+	{
+		return FRHIDescriptorHandle(InType, Index);
+	}
+	return FRHIDescriptorHandle();
+}
+
+void FRHIDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
+{
+	if (InHandle.IsValid())
+	{
+		Free(InHandle.GetIndex(), 1);
+	}
+}
+
+bool FRHIDescriptorAllocator::Allocate(uint32 NumDescriptors, uint32& OutSlot)
 {
 	FScopeLock Lock(&CriticalSection);
-	return AllocateInternal(NumDescriptors);
+	return AllocateInternal(NumDescriptors, OutSlot);
 }
 
-TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(uint32 NumDescriptors)
+bool FRHIDescriptorAllocator::AllocateInternal(uint32 NumDescriptors, uint32& OutSlot)
 {
 	if (const uint32 NumRanges = Ranges.Num(); NumRanges > 0)
 	{
@@ -88,23 +110,22 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(ui
 				{
 					CurrentRange.First += NumDescriptors;
 				}
+				OutSlot = First;
 
 				RecordAlloc(NumDescriptors);
 
-				return FRHIDescriptorAllocation(First, NumDescriptors);
+				return true;
 			}
 			++Index;
 		} while (Index < NumRanges);
 	}
 
-	return TOptional<FRHIDescriptorAllocation>();
+	OutSlot = UINT_MAX;
+	return false;
 }
 
-void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
+void FRHIDescriptorAllocator::Free(uint32 Offset, uint32 NumDescriptors)
 {
-	const uint32 Offset = Allocation.StartIndex;
-	const uint32 NumDescriptors = Allocation.Count;
-
 	if (Offset == UINT_MAX || NumDescriptors == 0)
 	{
 		return;
@@ -206,23 +227,6 @@ void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 	}
 }
 
-FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
-{
-	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(1))
-	{
-		return FRHIDescriptorHandle(InType, Allocation->StartIndex);
-	}
-	return FRHIDescriptorHandle();
-}
-
-void FRHIDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
-{
-	if (InHandle.IsValid())
-	{
-		Free(FRHIDescriptorAllocation(InHandle.GetIndex(), 1));
-	}
-}
-
 bool FRHIDescriptorAllocator::GetAllocatedRange(FRHIDescriptorAllocatorRange& OutRange)
 {
 	const uint32 VeryFirstIndex = 0;
@@ -283,14 +287,14 @@ void FRHIHeapDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
 	}
 }
 
-TOptional<FRHIDescriptorAllocation> FRHIHeapDescriptorAllocator::Allocate(uint32 NumDescriptors)
+bool FRHIHeapDescriptorAllocator::Allocate(uint32 NumDescriptors, uint32& OutSlot)
 {
-	return FRHIDescriptorAllocator::Allocate(NumDescriptors);
+	return FRHIDescriptorAllocator::Allocate(NumDescriptors, OutSlot);
 }
 
-void FRHIHeapDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
+void FRHIHeapDescriptorAllocator::Free(uint32 Slot, uint32 NumDescriptors)
 {
-	FRHIDescriptorAllocator::Free(Allocation);
+	FRHIDescriptorAllocator::Free(Slot, NumDescriptors);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
