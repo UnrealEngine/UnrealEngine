@@ -235,6 +235,12 @@ ULocalPlayer::ULocalPlayer(const FObjectInitializer& ObjectInitializer)
 	PendingLevelPlayerControllerClass = APlayerController::StaticClass();
 }
 
+ULocalPlayer::ULocalPlayer(FVTableHelper& Helper)
+	: Super(Helper)
+	, SlateOperations(FReply::Unhandled())
+{
+}
+
 void ULocalPlayer::PlayerAdded(UGameViewportClient* InViewportClient, int32 InControllerID)
 {
 	ViewportClient = InViewportClient;
