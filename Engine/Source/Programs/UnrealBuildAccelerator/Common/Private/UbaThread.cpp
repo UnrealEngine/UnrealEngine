@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaThread.h"
+#include "UbaEnvironment.h"
 #include "UbaPlatform.h"
 
 #if PLATFORM_WINDOWS

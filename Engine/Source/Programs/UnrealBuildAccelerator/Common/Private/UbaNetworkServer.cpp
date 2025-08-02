@@ -4,6 +4,7 @@
 #include "UbaConfig.h"
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaEnvironment.h"
 #include "UbaPlatform.h"
 
 namespace uba

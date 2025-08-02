@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaEnvironment.h"
 #include "UbaEvent.h"
 #include "UbaHash.h"
 #include "UbaSynchronization.h"
