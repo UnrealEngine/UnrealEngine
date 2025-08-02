@@ -1832,7 +1832,8 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 		}
 	}
 
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+	if ((PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) == EPropertyChangeType::ValueSet
+	 && (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != EPropertyChangeType::Interactive)
 	{
 		UpdateTransportState();
 
