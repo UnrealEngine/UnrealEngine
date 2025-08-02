@@ -3,6 +3,7 @@
 #include "UbaSessionClient.h"
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
+#include "UbaEnvironment.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcess.h"
@@ -1314,7 +1315,7 @@ namespace uba
 
 		u64 memAvail;
 		u64 memTotal;
-		GetMemoryInfo(memAvail, memTotal);
+		GetMemoryInfo(m_logger, memAvail, memTotal);
 		float cpuLoad = UpdateCpuLoad();
 
 		m_cpuUsage = cpuLoad;
@@ -1914,7 +1915,7 @@ namespace uba
 
 			FlushDeadProcesses();
 
-			GetMemoryInfo(memAvail, memTotal);
+			GetMemoryInfo(m_logger, memAvail, memTotal);
 			m_memAvail = memAvail;
 			m_memTotal = memTotal;
 
@@ -1956,7 +1957,7 @@ namespace uba
 
 				if (!firstCall)
 				{
-					GetMemoryInfo(memAvail, memTotal);
+					GetMemoryInfo(m_logger, memAvail, memTotal);
 					m_memAvail = memAvail;
 					m_memTotal = memTotal;
 				}

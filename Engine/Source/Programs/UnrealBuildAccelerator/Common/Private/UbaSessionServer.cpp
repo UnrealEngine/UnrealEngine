@@ -3,6 +3,7 @@
 #include "UbaSessionServer.h"	
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
+#include "UbaEnvironment.h"
 #include "UbaNetworkServer.h"
 #include "UbaProcess.h"
 #include "UbaProcessStartInfoHolder.h"
@@ -209,7 +210,7 @@ namespace uba
 
 			u64 memAvail;
 			u64 memTotal;
-			if (GetMemoryInfo(memAvail, memTotal))
+			if (GetMemoryInfo(m_logger, memAvail, memTotal))
 			{
 				m_memAvail = memAvail;
 				m_memTotal = memTotal;
@@ -1958,7 +1959,8 @@ namespace uba
 
 			u64 memAvail;
 			u64 memTotal;
-			if (!GetMemoryInfo(memAvail, memTotal))
+			u64 maxPageFile;
+			if (!GetMemoryInfo(m_logger, memAvail, memTotal, &maxPageFile))
 				m_memRequiredToSpawn = 0;
 			m_memAvail = memAvail;
 
@@ -2006,7 +2008,7 @@ namespace uba
 						m_logger.Info(TC("       Also note, this is \"committed\" memory. Not memory in use. So you necessarily don't need more physical memory"));
 						MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
 						GlobalMemoryStatusEx(&memStatus);
-						m_logger.Info(TC("  MaxPage:   %s"), BytesToText(m_maxPageSize));
+						m_logger.Info(TC("  MaxPage:   %s"), BytesToText(maxPageFile));
 						m_logger.Info(TC("  TotalPhys: %s"), BytesToText(memStatus.ullTotalPhys));
 						m_logger.Info(TC("  AvailPhys: %s"), BytesToText(memStatus.ullAvailPhys));
 						m_logger.Info(TC("  TotalPage: %s"), BytesToText(memStatus.ullTotalPageFile));

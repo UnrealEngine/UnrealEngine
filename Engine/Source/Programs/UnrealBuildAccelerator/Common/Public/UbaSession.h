@@ -202,7 +202,6 @@ namespace uba
 		bool CreateProcessJobObject();
 		void EnsureDirectoryTableMemory(u64 neededSize);
 		void GetSystemInfo(StringBufferBase& out);
-		bool GetMemoryInfo(u64& outAvailable, u64& outTotal);
 		float UpdateCpuLoad();
 
 		bool HasVfs(RootsHandle handle) const;
@@ -335,7 +334,6 @@ namespace uba
 		StringBuffer<256> m_traceOutputFile;
 		u32 m_traceIntervalMs;
 		TString m_extraInfo;
-		u64 m_maxPageSize = ~u64(0);
 		u64 m_previousTotalCpuTime = 0;
 		u64 m_previousIdleCpuTime = 0;
 		float m_cpuLoad = 0;
