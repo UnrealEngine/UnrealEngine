@@ -120,7 +120,6 @@ namespace uba
 		Event m_readEvent;
 	#else
 		Futex m_comMemoryLock;
-		Atomic<bool> m_cancelled;
 		SharedEvent& m_cancelEvent;
 		SharedEvent& m_writeEvent;
 		SharedEvent& m_readEvent;
@@ -150,6 +149,7 @@ namespace uba
 		u32 m_nativeProcessExitCode = ~0u;
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
+		Atomic<bool> m_cancelled;
 		Atomic<bool> m_hasExited;
 		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
