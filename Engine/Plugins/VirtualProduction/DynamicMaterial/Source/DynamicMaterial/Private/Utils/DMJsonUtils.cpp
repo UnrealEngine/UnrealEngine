@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
-
 #include "Utils/DMJsonUtils.h"
+
+#if WITH_EDITOR
 
 #include "DMDefs.h"
 #include "Dom/JsonValue.h"
 #include "DynamicMaterialModule.h"
 #include "JsonObjectConverter.h"
 
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DMJsonUtils)
+
+#if WITH_EDITOR
 
 namespace UE::DynamicMaterial::Private
 {
