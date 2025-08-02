@@ -53,7 +53,7 @@ bool IsCursorWithinRenderBounds(TSharedRef<SWidget> Widget, FSlateApplication& S
 	{
 		// Cursor is outside window
 		TSharedPtr<SWindow> FocusedWindow = SlateApp.FindWidgetWindow(Widget);
-		if (FocusedWindow.IsValid())
+		if (!FocusedWindow.IsValid())
 		{
 			return true; // Widget is outside window, as there is no window
 		}
@@ -86,6 +86,11 @@ TOptional<FPointerEvent> GetSimulatedMouseEventForOffscreenFocusedWidget(const F
 
 	FWidgetPath WidgetPathNoPointer;
 	SlateApp.FindPathToWidget(FocusedWidget.ToSharedRef(), WidgetPathNoPointer);
+
+	if (!WidgetPathNoPointer.IsValid())
+	{
+		return TOptional<FPointerEvent>();
+	}
 
 	TArray<FWidgetAndPointer> WidgetAndPointers;
 	WidgetAndPointers.Reserve(WidgetPathNoPointer.Widgets.Num());
