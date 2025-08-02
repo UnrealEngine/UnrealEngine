@@ -9,7 +9,6 @@
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
@@ -245,12 +244,6 @@ public:
 
 	UPROPERTY()
 	TArray<FName> PredictsFunctionNames;
-
-	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
-
-	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
 
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */

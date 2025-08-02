@@ -21,10 +21,15 @@ FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const FName& InN
 }
 
 FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
-	: Super{InOwner, (const UECodeGen_Private::FClassPropertyParams&)Prop}
-	, bRequiresConcrete{Prop.bRequiresConcrete}
-	, bRequiresCastable{Prop.bRequiresCastable}
+	: Super(InOwner, (const UECodeGen_Private::FClassPropertyParams&)Prop)
 {
+	if (!PropertyClass)
+	{
+		PropertyClass = UClass::StaticClass();
+	}
+	MetaClass = Prop.MetaClassFunc ? Prop.MetaClassFunc() : nullptr;
+	bRequiresConcrete = Prop.bRequiresConcrete;
+	bRequiresCastable = Prop.bRequiresCastable;
 }
 
 void FVerseClassProperty::Serialize(FArchive& Ar)
@@ -41,24 +46,25 @@ const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, void*
 	if (Result)
 	{
 		void* Data = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
-		UObject* AssignedVersePropertyObject = GetObjectPropertyValue(Data);
-		UVerseClass* AssignedVersePropertyClass = Cast<UVerseClass>(AssignedVersePropertyObject);
-		// Validate constraints
-		if ((bRequiresConcrete && (!AssignedVersePropertyClass || !AssignedVersePropertyClass->IsConcrete()))
-			|| (bRequiresCastable && (!AssignedVersePropertyClass || !AssignedVersePropertyClass->IsExplicitlyCastable())))
+		if (UVerseClass* AssignedVersePropertyClass = dynamic_cast<UVerseClass*>(GetObjectPropertyValue(Data)))
 		{
-			ErrorText->Logf(TEXT("Invalid object '%s' specified for property '%s'"), *AssignedVersePropertyObject->GetFullName(), *GetName());
-			UObject* NullObj = nullptr;
+			// Validate constraints
+			if ((bRequiresConcrete && !AssignedVersePropertyClass->IsConcrete())
+				|| (bRequiresCastable && !AssignedVersePropertyClass->IsExplicitlyCastable()))
+			{
+				ErrorText->Logf(TEXT("Invalid object '%s' specified for property '%s'"), *AssignedVersePropertyClass->GetFullName(), *GetName());
+				UObject* NullObj = nullptr;
 
-			if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
-			{
-				SetValue_InContainer(ContainerOrPropertyPtr, NullObj);
+				if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
+				{
+					SetValue_InContainer(ContainerOrPropertyPtr, NullObj);
+				}
+				else
+				{
+					SetObjectPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), NullObj);
+				}
+				Result = nullptr;
 			}
-			else
-			{
-				SetObjectPropertyValue(PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType), NullObj);
-			}
-			Result = nullptr;
 		}
 	}
 
@@ -75,6 +81,7 @@ FString FVerseClassProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	ExtendedTypeText = TEXT("UVerseClass");
 	return TEXT("OBJECT");
 }
+
 
 bool FVerseClassProperty::SameType(const FProperty* Other) const
 {

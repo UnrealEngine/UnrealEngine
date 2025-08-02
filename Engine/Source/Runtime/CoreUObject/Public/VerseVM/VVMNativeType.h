@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #if WITH_VERSE_BPVM
@@ -46,35 +45,31 @@ public:
 	FNativeType() = delete;
 	FNativeType(EDefaultConstructNativeType) {}
 
-	FNativeType(UStruct* InType)
+	FNativeType(UClass* InType)
 		: Type(InType)
 	{
 	}
 
 	bool IsNullUnsafeDoNotUse() const { return !Type; }
 	bool IsEqualUnsafeDoNotUse(const FNativeType& Other) const { return Type == Other.Type; }
-	UStruct* AsUEStructNullableUnsafeDoNotUse() const { return Type.Get(); }
-	UClass* AsUEClassNullableUnsafeDoNotUse() const { return Cast<UClass>(AsUEStructNullableUnsafeDoNotUse()); }
+	UClass* AsUEClassNullableUnsafeDoNotUse() const { return Type; }
 	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }
 
 protected:
 	UClass* AsUEClassChecked() const
 	{
-		return CastChecked<UClass>(Type);
+		check(Type);
+		return Type;
 	}
 
 	bool IsTypeOf(UObject* Obj) const
 	{
-		if (UClass* Class = Cast<UClass>(Type))
-		{
-			return Obj->IsA(Class);
-		}
-		return false;
+		return Obj->IsA(Type);
 	}
 
 private:
-	// This class is used via FObjectProperty, so must be a thin wrapper around this pointer.
-	TObjectPtr<UStruct> Type;
+	// This class is used via FClassProperty, so must be a thin wrapper around this pointer.
+	TObjectPtr<UClass> Type;
 };
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -85,7 +80,7 @@ public:
 	FNativeType() = delete;
 	FNativeType(EDefaultConstructNativeType) {}
 
-	FNativeType(UStruct* InType)
+	FNativeType(UClass* InType)
 	{
 		AutoRTFM::Open([&] {
 			FAllocationContext Context = FAllocationContextPromise{};
@@ -98,10 +93,6 @@ public:
 			else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
 			{
 				VerseType = VerseClass->Class.Get();
-			}
-			else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(InType))
-			{
-				VerseType = VerseStruct->Class.Get();
 			}
 			else
 			{
@@ -116,7 +107,7 @@ public:
 	bool IsNullUnsafeDoNotUse() const { return !Type; }
 	bool IsEqualUnsafeDoNotUse(const FNativeType& Other) const { return Type == Other.Type; }
 
-	UStruct* AsUEStructNullableUnsafeDoNotUse() const
+	UClass* AsUEClassNullableUnsafeDoNotUse() const
 	{
 		UStruct* Result = nullptr;
 		AutoRTFM::Open([&] {
@@ -131,12 +122,7 @@ public:
 				}
 			});
 		});
-		return Result;
-	}
-
-	UClass* AsUEClassNullableUnsafeDoNotUse() const
-	{
-		return Cast<UClass>(AsUEStructNullableUnsafeDoNotUse());
+		return Cast<UClass>(Result);
 	}
 
 	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }

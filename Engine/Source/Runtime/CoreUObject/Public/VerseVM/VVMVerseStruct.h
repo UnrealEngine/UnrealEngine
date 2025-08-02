@@ -9,7 +9,6 @@
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
@@ -83,12 +82,6 @@ public:
 
 	UPROPERTY()
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
-
-	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
-
-	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	UPROPERTY()
