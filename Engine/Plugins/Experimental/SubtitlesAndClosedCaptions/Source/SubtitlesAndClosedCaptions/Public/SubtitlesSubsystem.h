@@ -87,7 +87,7 @@ private:
 public:
 	// GetActiveSubtitles returns the sorted array of queued subtitles. Higher priorities are earlier in the array.
 	// For equally-prioritized subtitles, the oldest one is first in this array.
-	UE_API const TArray<FActiveSubtitle>& GetActiveSubtitles() const
+	const TArray<FActiveSubtitle>& GetActiveSubtitles() const
 	{
 		return ActiveSubtitles;
 	}

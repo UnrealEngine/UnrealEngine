@@ -7,11 +7,13 @@
 
 #include "ViewportZoomInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 /**
  * Implements a viewport interaction to change the current zoom level, using either keyboard inputs or the mouse wheel
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportZoomInteraction
+UCLASS(MinimalAPI, Transient)
+class UViewportZoomInteraction
 	: public UViewportInteraction
 	, public IMouseWheelBehaviorTarget
 	, public IKeyInputBehaviorTarget
@@ -19,32 +21,32 @@ class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportZoomInteraction
 	GENERATED_BODY()
 
 public:
-	UViewportZoomInteraction();
+	UE_API UViewportZoomInteraction();
 
 	//~ Begin IMouseWheelBehaviorTarget
-	virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& InCurrentPos) override;
-	virtual void OnMouseWheelScrollUp(const FInputDeviceRay& InCurrentPos) override;
-	virtual void OnMouseWheelScrollDown(const FInputDeviceRay& InCurrentPos) override;
+	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& InCurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollUp(const FInputDeviceRay& InCurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollDown(const FInputDeviceRay& InCurrentPos) override;
 	//~ End IMouseWheelBehaviorTarget
 
 	//~ Begin IKeyInputBehaviorTarget
-	virtual void OnKeyPressed(const FKey& InKeyID) override;
-	virtual void OnKeyReleased(const FKey& InKeyID) override;
-	virtual void OnForceEndCapture() override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget
 
 	//~ Begin UViewportInteractionBase
-	virtual void Tick(float InDeltaTime) const override;
+	UE_API virtual void Tick(float InDeltaTime) const override;
 	//~ End UViewportInteractionBase
 
 private:
-	void OrthographicZoom(bool bInZoomIn, float InZoomMultiplier = 1.0f, bool bInForceZoomToCenter = false) const;
-	void PerspectiveZoom(bool bInZoomIn) const;
-	void MouseWheelZoom(bool bInZoomIn) const;
+	UE_API void OrthographicZoom(bool bInZoomIn, float InZoomMultiplier = 1.0f, bool bInForceZoomToCenter = false) const;
+	UE_API void PerspectiveZoom(bool bInZoomIn) const;
+	UE_API void MouseWheelZoom(bool bInZoomIn) const;
 
-	void OnClickPress(const FInputDeviceRay& InPressPos);
-	void OnClickRelease(const FInputDeviceRay& InReleasePos);
-	void OnClickDrag(const FInputDeviceRay& InDragPos);
+	UE_API void OnClickPress(const FInputDeviceRay& InPressPos);
+	UE_API void OnClickRelease(const FInputDeviceRay& InReleasePos);
+	UE_API void OnClickDrag(const FInputDeviceRay& InDragPos);
 
 	int16 ZoomDirection = 0;
 
@@ -54,3 +56,5 @@ private:
 
 	float LastZoomDragY;
 };
+
+#undef UE_API

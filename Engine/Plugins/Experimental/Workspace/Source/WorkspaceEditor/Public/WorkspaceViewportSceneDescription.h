@@ -6,17 +6,21 @@
 
 #include "WorkspaceViewportSceneDescription.generated.h"
 
-UCLASS()
-class WORKSPACEEDITOR_API UWorkspaceViewportSceneDescription : public UObject
+#define UE_API WORKSPACEEDITOR_API
+
+UCLASS(MinimalAPI)
+class UWorkspaceViewportSceneDescription : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	FSimpleMulticastDelegate& GetOnConfigChanged();
+	UE_API FSimpleMulticastDelegate& GetOnConfigChanged();
 
 protected:
-	void BroadcastOnConfigChanged();
+	UE_API void BroadcastOnConfigChanged();
 
 private:
 	FSimpleMulticastDelegate OnConfigChanged;
 };
+
+#undef UE_API

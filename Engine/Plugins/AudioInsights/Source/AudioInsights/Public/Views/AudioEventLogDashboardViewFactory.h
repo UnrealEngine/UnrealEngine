@@ -69,11 +69,11 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() override;
 
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
-		UE_API virtual bool ClearSelectionOnClick() const override { return true; }
+		virtual bool ClearSelectionOnClick() const override { return true; }
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
 
 #if WITH_EDITOR
-		UE_API virtual TSharedRef<SWidget> MakeAssetMenuBar() const override { return SNullWidget::NullWidget; }
+		virtual TSharedRef<SWidget> MakeAssetMenuBar() const override { return SNullWidget::NullWidget; }
 #endif // WITH_EDITOR
 
 	private:

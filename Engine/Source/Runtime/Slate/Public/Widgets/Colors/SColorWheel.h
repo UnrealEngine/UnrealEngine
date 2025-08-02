@@ -67,7 +67,7 @@ public:
 	 *
 	 * @param bShow
 	 */
-	SLATE_API void ShowSelector(bool bShow = true) { bShouldDrawSelector = bShow; }
+	void ShowSelector(bool bShow = true) { bShouldDrawSelector = bShow; }
 
 public:
 

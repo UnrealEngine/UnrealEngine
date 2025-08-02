@@ -121,7 +121,7 @@ public:
 	// Called in editor when a pin default value is changed, e.g. to be used to reconfigure the nodes appearance
 	UFUNCTION(BlueprintNativeEvent, Category = "UAF|Template")
 	UE_API void HandlePinDefaultValueChanged(UAnimNextController* Controller, URigVMPin* Pin) const;
-	UE_API virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const {}
+	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const {}
 
 	// Get a layout that assigns all trait pins to the default category
 	UFUNCTION(BlueprintCallable, Category = "UAF|Template")

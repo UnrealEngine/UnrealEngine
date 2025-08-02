@@ -4,7 +4,7 @@
 
 #include "FabWorkflow.h"
 
-class FAB_API IFabWorkflowFactory
+class IFabWorkflowFactory
 {
 public:
 	IFabWorkflowFactory() = default;

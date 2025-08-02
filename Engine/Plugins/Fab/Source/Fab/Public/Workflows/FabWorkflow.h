@@ -5,13 +5,15 @@
 #include "CoreMinimal.h"
 #include "FabWorkflow.generated.h"
 
+#define UE_API FAB_API
+
 struct FFabDownloadStats;
 class FFabDownloadRequest;
 class SNotificationItem;
 class SNotificationProgressWidget;
 
 USTRUCT()
-struct FAB_API FFabAssetMetadata
+struct FFabAssetMetadata
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ struct FAB_API FFabAssetMetadata
 	bool IsQuixel = false;
 };
 
-class FAB_API IFabWorkflow
+class IFabWorkflow
 {
 public:
 	DECLARE_DELEGATE(FOnFabWorkflowComplete);
@@ -79,12 +81,12 @@ protected:
 	virtual void CompleteWorkflow() { OnFabWorkflowComplete().ExecuteIfBound(); }
 	virtual void CancelWorkflow() { OnFabWorkflowCancel().ExecuteIfBound(); }
 
-	virtual void CreateDownloadNotification();
-	virtual void SetDownloadNotificationProgress(const float Progress) const;
-	virtual void ExpireDownloadNotification(bool bSuccess) const;
+	UE_API virtual void CreateDownloadNotification();
+	UE_API virtual void SetDownloadNotificationProgress(const float Progress) const;
+	UE_API virtual void ExpireDownloadNotification(bool bSuccess) const;
 
-	virtual void CreateImportNotification();
-	virtual void ExpireImportNotification(bool bSuccess) const;
+	UE_API virtual void CreateImportNotification();
+	UE_API virtual void ExpireImportNotification(bool bSuccess) const;
 
 public:
 	FString AssetId;
@@ -104,3 +106,5 @@ private:
 	FOnFabWorkflowComplete OnFabWorkflowCompleteDelegate;
 	FOnFabWorkflowCancel OnFabWorkflowCancelDelegate;
 };
+
+#undef UE_API

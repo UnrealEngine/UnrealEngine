@@ -6,28 +6,32 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "ViewportCameraSpeedMouseWheelInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 /**
  *
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportCameraSpeedMouseWheelInteraction
+UCLASS(MinimalAPI)
+class UViewportCameraSpeedMouseWheelInteraction
 	: public UViewportInteraction
 	, public IMouseWheelBehaviorTarget
 {
 	GENERATED_BODY()
 public:
 
-	UViewportCameraSpeedMouseWheelInteraction();
+	UE_API UViewportCameraSpeedMouseWheelInteraction();
 
 	//~ Begin IMouseWheelBehaviorTarget
-	virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos) override;
-	virtual void OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos) override;
-	virtual void OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos) override;
+	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos) override;
 	//~ Begin IMouseWheelBehaviorTarget
 
 	/**
  * Increments the current camera speed using the specified change factor, e.g. Speed += Speed * UpdateFactor
  * @param InUpdateFactor positive or negative factor
  */
-	void UpdateCameraSpeed(float InUpdateFactor) const;
+	UE_API void UpdateCameraSpeed(float InUpdateFactor) const;
 };
+
+#undef UE_API

@@ -104,18 +104,18 @@ struct FChaosMoverGroundSimState : public FMoverDataStructBase
 
 // Movement basis state, for any movement that is relative to a basis transform given in world coordinates
 USTRUCT(BlueprintType)
-struct CHAOSMOVER_API FChaosMovementBasis : public FMoverDataStructBase
+struct FChaosMovementBasis : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
 	// Implementation of FMoverDataStructBase
-	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-	virtual FMoverDataStructBase* Clone() const override;
-	virtual UScriptStruct* GetScriptStruct() const override;
-	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
-	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
-	virtual void Merge(const FMoverDataStructBase& From) override;
+	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual FMoverDataStructBase* Clone() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API virtual void Merge(const FMoverDataStructBase& From) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
 	FVector BasisLocation = FVector::ZeroVector;

@@ -762,7 +762,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// this method is called when the construction viewport render a specific output in the viewport 
 	// this allow the node to be able to set extra properties on the component or set it up differently 
-	DATAFLOWCORE_API virtual void OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const {};
+	virtual void OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const {};
 
 	bool HasValidConnections() const { return bHasValidConnections; }
 

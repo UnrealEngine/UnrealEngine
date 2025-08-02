@@ -11,6 +11,8 @@
 
 #include "MetaHumanInterchangeDnaTranslator.generated.h"
 
+#define UE_API INTERCHANGEDNA_API
+
 DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator, Log, All);
 
 class IDNAReader;
@@ -64,22 +66,22 @@ private:
 		, FMeshDescription& OutMorphTargetMeshDescription) const;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEDNA_API UMetaHumanInterchangeDnaTranslator : public UInterchangeTranslatorBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanInterchangeDnaTranslator : public UInterchangeTranslatorBase
 	, public IInterchangeMeshPayloadInterface
 {
 	GENERATED_BODY()
 public:
-	UMetaHumanInterchangeDnaTranslator();
+	UE_API UMetaHumanInterchangeDnaTranslator();
 
 	/** Begin UInterchangeTranslatorBase API*/
-	virtual bool IsThreadSafe() const override;
-	virtual EInterchangeTranslatorType GetTranslatorType() const override;
-	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
-	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
-	virtual void ReleaseSource() override;
-	virtual void ImportFinish() override;
+	UE_API virtual bool IsThreadSafe() const override;
+	UE_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
+	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	UE_API virtual void ReleaseSource() override;
+	UE_API virtual void ImportFinish() override;
 	/** End UInterchangeTranslatorBase API*/	
 
 	//////////////////////////////////////////////////////////////////////////
@@ -101,7 +103,7 @@ public:
 		Attributes.RegisterAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, MeshGlobalTransform);
 		return GetMeshPayloadData(PayLoadKey, Attributes);
 	}
-	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
+	UE_API virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 
 	///* IInterchangeMeshPayloadInterface End */
 
@@ -110,9 +112,11 @@ private:
 	TSharedPtr<IDNAReader> DNAReader;
 	mutable TMap<FString, TSharedPtr<FDnaPayloadContextBase>> PayloadContexts;
 
-	FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
-	FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const;
-	bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) const;
+	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
+	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const;
+	UE_API bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) const;
 
-	static const TArray<FString> DNAMissingJoints;
+	static UE_API const TArray<FString> DNAMissingJoints;
 };
+
+#undef UE_API

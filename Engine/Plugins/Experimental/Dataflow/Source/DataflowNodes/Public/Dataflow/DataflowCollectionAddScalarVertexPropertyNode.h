@@ -85,16 +85,16 @@ struct FDataflowVertexAttributeEditableNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 
-	UE_API FDataflowVertexAttributeEditableNode() {};
+	FDataflowVertexAttributeEditableNode() {};
 
 	UE_API FDataflowVertexAttributeEditableNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 public:
 	/** set the absolute vertex attribute values */
-	UE_API virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const { ensure(false); }
+	virtual void GetVertexAttributeValues(UE::Dataflow::FContext& Context, TArray<float>& OutValues) const { ensure(false); }
 
 	/** Get the absolute vertex attribute values */
-	UE_API virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) { ensure(false); }
+	virtual void SetVertexAttributeValues(UE::Dataflow::FContext& Context, const TArray<float>& InValues) { ensure(false); }
 };
 
 /** Scalar vertex properties. */

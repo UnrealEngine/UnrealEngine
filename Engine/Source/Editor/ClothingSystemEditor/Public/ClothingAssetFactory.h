@@ -61,7 +61,7 @@ public:
 
 	// Deprecated methods, cannot be removed because of them being virtual
 	UE_DEPRECATED(5.7, "Use CreateFromSupportedAsset instead.")
-	UE_API virtual UClothingAssetBase* CreateFromExistingCloth(USkeletalMesh* TargetMesh, USkeletalMesh* SourceMesh, UClothingAssetBase* SourceAsset) override
+	virtual UClothingAssetBase* CreateFromExistingCloth(USkeletalMesh* TargetMesh, USkeletalMesh* SourceMesh, UClothingAssetBase* SourceAsset) override
 	{
 		return static_cast<const UClothingAssetFactory*>(this)->CreateFromExistingCloth(TargetMesh, SourceMesh, SourceAsset);
 	}

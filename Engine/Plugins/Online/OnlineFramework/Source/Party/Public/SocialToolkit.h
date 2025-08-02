@@ -167,7 +167,7 @@ public:
 	bool Debug_IsRandomlyChangingPresence() const { return bDebug_IsRandomlyChangingUserPresence; }
 #endif
 
-	UE_API FName GetPresenceFrameworkInstance() const
+	FName GetPresenceFrameworkInstance() const
 	{
 		return PresenceFrameworkInstance;
 	}

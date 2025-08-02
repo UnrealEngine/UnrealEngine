@@ -88,7 +88,7 @@ public:
 
 	virtual UNiagaraDataChannelHandler* CreateHandler(UWorld* OwningWorld)const override;
 
-	[[nodiscard]] NIAGARA_API virtual TNDCAccessContextType GetAccessContextType()const override { return TNDCAccessContextType(FNDCAccessContext_GameplayBurst::StaticStruct()); }
+	[[nodiscard]] virtual TNDCAccessContextType GetAccessContextType()const override { return TNDCAccessContextType(FNDCAccessContext_GameplayBurst::StaticStruct()); }
 	[[nodiscard]] const FNDCGameplayBurstAttachmentSettings& GetAttachmentSettings()const{ return AttachmentSettings; }
 	[[nodiscard]] float GetGridCellSize()const { return CellSize; }
 

@@ -124,8 +124,8 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
-		UE_API virtual bool IsDebugDrawEnabled() const { return false; }
-		UE_API virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };
+		virtual bool IsDebugDrawEnabled() const { return false; }
+		virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };
 #endif // WITH_EDITOR
 
 		struct FColumnData
@@ -138,23 +138,23 @@ namespace UE::Audio::Insights
 			const EHorizontalAlignment Alignment = HAlign_Left;
 		};
 
-		UE_API virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
-		UE_API virtual void ProcessEntries(EProcessReason Reason) = 0;
+		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
+		virtual void ProcessEntries(EProcessReason Reason) = 0;
 
 		UE_API const FText& GetSearchFilterText() const;
 
-		UE_API virtual void SortTable() = 0;
-		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
+		virtual void SortTable() = 0;
+		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
 
-		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
-		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
+		virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
+		virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
 
 		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu();
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
-		UE_API virtual bool ClearSelectionOnClick() const { return false; }
+		virtual bool ClearSelectionOnClick() const { return false; }
 
-		UE_API virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
+		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
 
 		EProcessReason UpdateFilterReason = EProcessReason::None;

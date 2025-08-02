@@ -7,6 +7,8 @@
 
 #include "ViewportCameraTranslateInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FUICommandInfo;
 class UKeyInputBehavior;
 struct FViewportClientNavigationHelper;
@@ -14,34 +16,34 @@ struct FViewportClientNavigationHelper;
 /**
  * A viewport interaction used to Translate the camera using keyboard inputs while the camera is being moved using the mouse
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportCameraTranslateInteraction final
+UCLASS(MinimalAPI, Transient)
+class UViewportCameraTranslateInteraction final
 	: public UViewportInteraction
 	, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UViewportCameraTranslateInteraction();
+	UE_API UViewportCameraTranslateInteraction();
 
 	//~ Begin IKeyInputBehaviorTarget
-	virtual void OnKeyPressed(const FKey& InKeyID) override;
-	virtual void OnKeyReleased(const FKey& InKeyID) override;
-	virtual void OnForceEndCapture() override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget
 
 	//~ Begin UViewportInteraction
-	virtual void Tick(float InDeltaTime) const override;
+	UE_API virtual void Tick(float InDeltaTime) const override;
 	//~ End UViewportInteraction
 
 protected:
 	//~ Begin UViewportInteractionBase
-	virtual void OnCommandChordChanged() override;
-	virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
+	UE_API virtual void OnCommandChordChanged() override;
+	UE_API virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
 	//~ End UViewportInteractionBase
 
-	void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
-	TArray<FKey> GetKeys() const;
+	UE_API void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
+	UE_API TArray<FKey> GetKeys() const;
 
 private:
 	TWeakObjectPtr<UKeyInputBehavior> KeyInputBehaviorWeak;
@@ -53,3 +55,5 @@ private:
 	float WorldUpDownImpulse = 0.0f;
 	float LocalUpDownImpulse = 0.0f;
 };
+
+#undef UE_API

@@ -1345,7 +1345,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	GEOMETRYCOLLECTIONENGINE_API void ForceBrokenForCustomRenderer(bool bForceBroken);
 
-	GEOMETRYCOLLECTIONENGINE_API bool IsForceBrokenForCustomRenderer() const { return bForceBrokenForCustomRenderer; }
+	bool IsForceBrokenForCustomRenderer() const { return bForceBrokenForCustomRenderer; }
 
 	/** 
 	* blueprint function to set a specific root proxy local transform 

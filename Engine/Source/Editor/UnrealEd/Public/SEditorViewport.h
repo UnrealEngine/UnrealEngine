@@ -277,7 +277,7 @@ protected:
 	 * Override this function to add the desired viewport interactions for this editor.
 	 * Requires virtual function GetModeManagerInteractiveToolsContext to return a valid UModeManagerInteractiveToolsContext
 	 */
-	UNREALED_API virtual void OnRegisterViewportInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
+	virtual void OnRegisterViewportInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
 	{
 	}
 
@@ -285,7 +285,7 @@ protected:
 	 * Override to return the Mode Manager Interactive Tools Context for your specific SEditorViewport. Required by
 	 * OnRegisterViewportInteractions in order to obtain a valid UViewportInteractionsBehaviorSource
 	 */
-	UNREALED_API virtual UModeManagerInteractiveToolsContext* GetModeManagerInteractiveToolsContext()
+	virtual UModeManagerInteractiveToolsContext* GetModeManagerInteractiveToolsContext()
 	{
 		return nullptr;
 	}

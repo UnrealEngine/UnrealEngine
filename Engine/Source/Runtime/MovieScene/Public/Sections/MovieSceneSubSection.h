@@ -225,12 +225,12 @@ public:
 
 	MOVIESCENE_API void DeleteChannels(TArrayView<const FName> ChannelNames);
 
-	MOVIESCENE_API static const FName GetTranslationPropertyName()
+	static const FName GetTranslationPropertyName()
 	{
 		return GET_MEMBER_NAME_CHECKED(UMovieSceneSubSection, Translation);
 	}
 
-	MOVIESCENE_API static const FName GetRotationPropertyName()
+	static const FName GetRotationPropertyName()
 	{
 		return GET_MEMBER_NAME_CHECKED(UMovieSceneSubSection, Rotation);
 	}

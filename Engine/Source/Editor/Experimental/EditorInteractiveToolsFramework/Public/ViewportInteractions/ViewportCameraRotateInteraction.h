@@ -7,39 +7,41 @@
 
 #include "ViewportCameraRotateInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UKeyInputBehavior;
 struct FViewportClientNavigationHelper;
 
 /**
  * A viewport interaction to Rotate the camera using keyboard inputs. Only works while the camera is being controlled using the mouse
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportCameraRotateInteraction final
+UCLASS(MinimalAPI, Transient)
+class UViewportCameraRotateInteraction final
 	: public UViewportInteraction
 	, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UViewportCameraRotateInteraction();
+	UE_API UViewportCameraRotateInteraction();
 
 	//~ Begin IKeyInputBehaviorTarget
-	virtual void OnKeyPressed(const FKey& InKeyID) override;
-	virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
 	//~ End IKeyInputBehaviorTarget
 
 	//~ Begin UViewportInteraction
-	virtual void Tick(float InDeltaTime) const override;
+	UE_API virtual void Tick(float InDeltaTime) const override;
 	//~ End UViewportInteraction
 
 protected:
 	//~ Begin UViewportInteractionBase
-	virtual void OnCommandChordChanged() override;
-	virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
+	UE_API virtual void OnCommandChordChanged() override;
+	UE_API virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
 	//~ End UViewportInteractionBase
 
-	void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
-	TArray<FKey> GetKeys() const;
+	UE_API void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
+	UE_API TArray<FKey> GetKeys() const;
 
 private:
 	TWeakObjectPtr<UKeyInputBehavior> KeyInputBehaviorWeak;
@@ -47,3 +49,5 @@ private:
 	float RotatePitchImpulse = 0.0f;
 	float RotateYawImpulse = 0.0f;
 };
+
+#undef UE_API

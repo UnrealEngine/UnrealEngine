@@ -6,6 +6,8 @@
 #include "ViewportInteraction.h"
 #include "ViewportCommandsInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FUICommandInfo;
 class FUICommandList;
 class UKeyInputBehavior;
@@ -13,22 +15,22 @@ class UKeyInputBehavior;
 /**
  * A viewport interaction class used to add support for a list of FUICommandInfo Commands to the current viewport
  */
-UCLASS()
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportCommandsInteraction : public UViewportInteraction, public IKeyInputBehaviorTarget
+UCLASS(MinimalAPI)
+class UViewportCommandsInteraction : public UViewportInteraction, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UViewportCommandsInteraction();
+	UE_API UViewportCommandsInteraction();
 
 	/**
 	 * Sets which commands will be handled by this Command Interaction
 	 */
-	void SetCommands(const TSharedPtr<FUICommandList>& InEditorCommandList, const TArray<TSharedPtr<FUICommandInfo>>& InCommands);
+	UE_API void SetCommands(const TSharedPtr<FUICommandList>& InEditorCommandList, const TArray<TSharedPtr<FUICommandInfo>>& InCommands);
 
 	// ~ Begin IKeyInputBehaviorTarget
-	virtual void OnKeyPressed(const FKey& InKeyID) override;
-	virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
 	// ~ End IKeyInputBehaviorTarget
 
 	/** Set to true to execute commands on Press instead of Release */
@@ -36,20 +38,22 @@ public:
 
 protected:
 	// ~ Begin UViewportInteractionBase
-	virtual void OnCommandChordChanged() override;
-	virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
+	UE_API virtual void OnCommandChordChanged() override;
+	UE_API virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
 	// ~ End UViewportInteractionBase
 
 private:
-	TArray<FKey> GetKeys();
+	UE_API TArray<FKey> GetKeys();
 
-	void ExecuteCommand(const FKey& InKeyID);
-	bool MatchesCommandKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FKey& InKeyID) const;
+	UE_API void ExecuteCommand(const FKey& InKeyID);
+	UE_API bool MatchesCommandKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FKey& InKeyID) const;
 
-	bool CanBeActivated() const;
+	UE_API bool CanBeActivated() const;
 
 	TSharedPtr<FUICommandList> EditorCommandList;
 	TArray<TSharedPtr<FUICommandInfo>> Commands;
 
 	TWeakObjectPtr<UKeyInputBehavior> KeyInputBehaviorWeak;
 };
+
+#undef UE_API

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -109,19 +109,19 @@ public:
 
 	// Returns the range minimum of the source range.
 	UFUNCTION(BlueprintPure, Category = "Range")
-	TECHAUDIOTOOLS_API float GetSourceMin() const { return GetRange(ETechAudioToolsMappingEndpoint::Source).Min; }
+	float GetSourceMin() const { return GetRange(ETechAudioToolsMappingEndpoint::Source).Min; }
 
 	// Returns the range maximum of the source range.
 	UFUNCTION(BlueprintPure, Category = "Range")
-	TECHAUDIOTOOLS_API float GetSourceMax() const { return GetRange(ETechAudioToolsMappingEndpoint::Source).Max; }
+	float GetSourceMax() const { return GetRange(ETechAudioToolsMappingEndpoint::Source).Max; }
 
 	// Returns the range minimum of the display range.
 	UFUNCTION(BlueprintPure, Category = "Range")
-	TECHAUDIOTOOLS_API float GetDisplayMin() const { return GetRange(ETechAudioToolsMappingEndpoint::Display).Min; }
+	float GetDisplayMin() const { return GetRange(ETechAudioToolsMappingEndpoint::Display).Min; }
 
 	// Returns the range maximum of the display range.
 	UFUNCTION(BlueprintPure, Category = "Range")
-	TECHAUDIOTOOLS_API float GetDisplayMax() const { return GetRange(ETechAudioToolsMappingEndpoint::Display).Max; }
+	float GetDisplayMax() const { return GetRange(ETechAudioToolsMappingEndpoint::Display).Max; }
 
 	TECHAUDIOTOOLS_API float SourceToDisplay(float InSource) const;
 	TECHAUDIOTOOLS_API float DisplayToSource(float InDisplay) const;

@@ -4,15 +4,19 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API FAB_API
+
 class UFbxImportUI;
 class UInterchangePipelineStackOverride;
 
-class FAB_API FFabGenericImporter
+class FFabGenericImporter
 {
 private:
-	static UObject* GetImportOptions(const FString& SourceFile, UObject* const OptionsOuter);
-	static void CleanImportOptions(UObject* const Options);
+	static UE_API UObject* GetImportOptions(const FString& SourceFile, UObject* const OptionsOuter);
+	static UE_API void CleanImportOptions(UObject* const Options);
 
 public:
-	static void ImportAsset(const TArray<FString>& Sources, const FString& Destination, const TFunction<void(const TArray<UObject*>&)>& Callback);
+	static UE_API void ImportAsset(const TArray<FString>& Sources, const FString& Destination, const TFunction<void(const TArray<UObject*>&)>& Callback);
 };
+
+#undef UE_API

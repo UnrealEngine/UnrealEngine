@@ -5,23 +5,27 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
+#define UE_API INTERCHANGEDNA_API
+
 class IDNAReader;
 
 
-class INTERCHANGEDNA_API FInterchangeDnaModule : public IModuleInterface
+class FInterchangeDnaModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
-	static FInterchangeDnaModule& GetModule();
+	static UE_API FInterchangeDnaModule& GetModule();
 
 	/** Set DNA asset user data and map joints for skeletal mesh */
-	void SetSkelMeshDNAData(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
+	UE_API void SetSkelMeshDNAData(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
 	/** DNAInterchangeModule implementation */
-	class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TWeakObjectPtr<class USkeleton> InSkeleton);
+	UE_API class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TWeakObjectPtr<class USkeleton> InSkeleton);
 	
 };
+
+#undef UE_API

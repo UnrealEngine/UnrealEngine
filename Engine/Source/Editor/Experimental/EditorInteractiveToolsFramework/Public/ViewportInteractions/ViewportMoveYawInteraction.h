@@ -6,29 +6,33 @@
 
 #include "ViewportMoveYawInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UViewportInteractionsBehaviorSource;
 
 /**
  * Implements the LMB + Drag Horizontal plane move + Yaw interaction
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportMoveYawInteraction
+UCLASS(MinimalAPI, Transient)
+class UViewportMoveYawInteraction
 	: public UViewportDragInteraction
 {
 	GENERATED_BODY()
 
 public:
-	UViewportMoveYawInteraction();
+	UE_API UViewportMoveYawInteraction();
 
 	//~ Begin IClickDragBehaviorTarget
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
 	//~ End IClickDragBehaviorTarget
 
 	//~ Begin UViewportDragInteraction
-	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
-	virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input) override;
-	virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
+	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
+	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input) override;
+	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
 	//~ End UViewportDragInteraction
 };
+
+#undef UE_API

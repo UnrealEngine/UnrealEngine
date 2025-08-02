@@ -5,14 +5,18 @@
 #include "MouseWheelBehavior.h"
 #include "MouseWheelModifierInputBehavior.generated.h"
 
+#define UE_API INTERACTIVETOOLSFRAMEWORK_API
+
 /**
  * 
  */
-UCLASS()
-class INTERACTIVETOOLSFRAMEWORK_API UMouseWheelModifierInputBehavior : public UMouseWheelInputBehavior
+UCLASS(MinimalAPI)
+class UMouseWheelModifierInputBehavior : public UMouseWheelInputBehavior
 {
 	GENERATED_BODY()
 
 public:
-	virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState) override;
+	UE_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState) override;
 };
+
+#undef UE_API

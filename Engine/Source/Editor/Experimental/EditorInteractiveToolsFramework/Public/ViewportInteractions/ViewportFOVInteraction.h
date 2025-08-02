@@ -7,49 +7,53 @@
 
 #include "ViewportFOVInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class UKeyInputBehavior;
 
 /**
  * A viewport interaction used to change the camera Field of View using either keyboard inputs or the mouse wheel
  */
-UCLASS(Transient)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportFOVInteraction
+UCLASS(MinimalAPI, Transient)
+class UViewportFOVInteraction
 	: public UViewportInteraction
 	, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UViewportFOVInteraction();
-	virtual ~UViewportFOVInteraction() override;
+	UE_API UViewportFOVInteraction();
+	UE_API virtual ~UViewportFOVInteraction() override;
 
 	//~ Begin IKeyInputBehaviorTarget
-	virtual void OnKeyPressed(const FKey& InKeyID) override;
-	virtual void OnKeyReleased(const FKey& InKeyID) override;
-	virtual void OnForceEndCapture() override;
+	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override;
+	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override;
+	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget
 
 	//~ Begin UViewportInteraction
-	virtual void Tick(float InDeltaTime) const override;
-	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
+	UE_API virtual void Tick(float InDeltaTime) const override;
+	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 	//~ End UViewportInteraction
 
 protected:
 	//~ Begin UViewportInteractionBase
-	virtual void OnCommandChordChanged() override;
-	virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
+	UE_API virtual void OnCommandChordChanged() override;
+	UE_API virtual TArray<TSharedPtr<FUICommandInfo>> GetCommands() const override;
 	//~ End UViewportInteractionBase
 
-	void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
-	TArray<FKey> GetKeys() const;
-	TArray<FKey> GetNumpadKeys() const;
+	UE_API void UpdateKeyState(const FKey& InKeyID, bool bInIsPressed);
+	UE_API TArray<FKey> GetKeys() const;
+	UE_API TArray<FKey> GetNumpadKeys() const;
 
 private:
-	void OnMouseLookingChanged(bool bInIsMouseLooking);
-	void ResetImpulse();
+	UE_API void OnMouseLookingChanged(bool bInIsMouseLooking);
+	UE_API void ResetImpulse();
 
 	bool bUseNumpadKey = true;
 	float ZoomOutInImpulse = 0;
 
 	TWeakObjectPtr<UKeyInputBehavior> KeyInputBehaviorWeak;
 };
+
+#undef UE_API

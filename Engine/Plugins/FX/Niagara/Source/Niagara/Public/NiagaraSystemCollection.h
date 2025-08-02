@@ -5,35 +5,37 @@
 #include "Engine/DataAsset.h"
 #include "NiagaraSystemCollection.generated.h"
 
+#define UE_API NIAGARA_API
+
 class UNiagaraSystem;
 struct FStreamableHandle;
 
 
 //A collection of Niagara Systems that can be referenced and asynchronously loaded as needed.
 USTRUCT(BlueprintType)
-struct NIAGARA_API FNiagaraSystemCollectionData
+struct FNiagaraSystemCollectionData
 {
 	GENERATED_BODY();
 
-	void InitFromArray(TConstArrayView<TSoftObjectPtr<UNiagaraSystem>> InSystems);
+	UE_API void InitFromArray(TConstArrayView<TSoftObjectPtr<UNiagaraSystem>> InSystems);
 
 	int32 Num()const { return Systems.Num(); }
 
 	/** Triggers async loading of all systems in this collection. */
-	void LoadAsync()const;
+	UE_API void LoadAsync()const;
 
 	/** Triggers synchronous (blocking) loading of all systems in this collection. */
-	void LoadSynchronous()const;
+	UE_API void LoadSynchronous()const;
 
 	/** Release any currently loaded Niagara Systems. Cancel any pending loads. */
-	void Release();
+	UE_API void Release();
 
 	/** Returns the Systems as an array, Loading them if needed. */
-	const TArray<TObjectPtr<UNiagaraSystem>>& GetSystems()const;
+	UE_API const TArray<TObjectPtr<UNiagaraSystem>>& GetSystems()const;
 
 private:
 
-	void PostLoadSystems()const;
+	UE_API void PostLoadSystems()const;
 
 	UPROPERTY(EditAnywhere, Category = "Systems")
 	TArray<TSoftObjectPtr<UNiagaraSystem>> Systems;
@@ -81,3 +83,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Systems", meta=(ShowOnlyInnerProperties))
 	bool bLoadImmediately = true;
 };
+
+#undef UE_API

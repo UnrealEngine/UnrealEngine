@@ -26,11 +26,11 @@ public:
 	UE_API virtual bool GetAllowsShowFlagsCustomization() const override;
 	UE_API virtual bool GetAllowsCompositing() const override;
 	UE_API virtual bool GetForceLosslessCompression() const override;
-	UE_API virtual int32 GetNumSpatialSamples() const override { return SpatialSampleCount; }
-	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp() const  override { return 0; }
+	virtual int32 GetNumSpatialSamples() const override { return SpatialSampleCount; }
+	virtual int32 GetNumSpatialSamplesDuringWarmUp() const  override { return 0; }
 	// The ObjectID pass doesn't support any anti-aliasing so we force it to None so that their spatial samples turn into MRG-based camera jitter.
-	UE_API virtual bool GetOverrideAntiAliasing() const override { return true; }
-	UE_API virtual EAntiAliasingMethod GetAntiAliasingMethod() const override { return EAntiAliasingMethod::AAM_None; }
+	virtual bool GetOverrideAntiAliasing() const override { return true; }
+	virtual EAntiAliasingMethod GetAntiAliasingMethod() const override { return EAntiAliasingMethod::AAM_None; }
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphNode Interface

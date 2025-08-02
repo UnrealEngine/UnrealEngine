@@ -6,6 +6,8 @@
 #include "Estimation/TimecodeEstimator.h"
 #include "TimecodeRegressionProvider.generated.h"
 
+#define UE_API TIMEMANAGEMENT_API
+
 class UEngineCustomTimeStep;
 
 /**
@@ -17,8 +19,8 @@ class UEngineCustomTimeStep;
  * However, making that kind code change is risky so for now, we make systems that require it opt-in.
  * In the future, we can refactor UEngine to use FTimecodeEstimator directly and then we can remove UTimecodeRegressionProvider.
  */
-UCLASS()
-class TIMEMANAGEMENT_API UTimecodeRegressionProvider : public UTimecodeProvider
+UCLASS(MinimalAPI)
+class UTimecodeRegressionProvider : public UTimecodeProvider
 {
 	GENERATED_BODY()
 public:
@@ -34,21 +36,21 @@ public:
 	int32 NumSampledFrames = 60;
 
 	/** @return Whether InTimestep is supported for timecode regression (non-null & implements the IClockedTimeStep interface). */
-	static bool SupportsTimestep(UEngineCustomTimeStep* InTimestep);
+	static UE_API bool SupportsTimestep(UEngineCustomTimeStep* InTimestep);
 
 	/** Sets the actual time code provider. You must call this before registering with the engine, i.e. before Initialize() is called. */
-	void SetTimecodeImplementation(UTimecodeProvider* InTimecodeImpl);
+	UE_API void SetTimecodeImplementation(UTimecodeProvider* InTimecodeImpl);
 
 	//~ Begin UTimecodeProvider Interface
 	virtual bool FetchTimecode(FQualifiedFrameTime& OutFrameTime) override
 	{
 		return TimecodeImpl->FetchTimecode(OutFrameTime);
 	}
-	virtual void FetchAndUpdate() override;
-	virtual FQualifiedFrameTime GetQualifiedFrameTime() const override;
-	virtual ETimecodeProviderSynchronizationState GetSynchronizationState() const override;
-	virtual bool Initialize(UEngine* InEngine) override;
-	virtual void Shutdown(UEngine* InEngine) override;
+	UE_API virtual void FetchAndUpdate() override;
+	UE_API virtual FQualifiedFrameTime GetQualifiedFrameTime() const override;
+	UE_API virtual ETimecodeProviderSynchronizationState GetSynchronizationState() const override;
+	UE_API virtual bool Initialize(UEngine* InEngine) override;
+	UE_API virtual void Shutdown(UEngine* InEngine) override;
 	virtual bool SupportsAutoDetected() const override
 	{
 		return TimecodeImpl->SupportsAutoDetected();
@@ -85,5 +87,7 @@ private:
 	void OnCustomTimeStepChanged() { ReinitRegressionBuffer(); }
 
 	/** Clears the buffer if there is no custom time step. */
-	void ReinitRegressionBuffer();
+	UE_API void ReinitRegressionBuffer();
 };
+
+#undef UE_API

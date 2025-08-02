@@ -21,8 +21,8 @@ public:
 	SLATE_BEGIN_ARGS(SAudioMeterWidgetBase){}
 	SLATE_END_ARGS()
 
-	UE_API virtual TArray<FAudioMeterChannelInfo> GetMeterChannelInfo() const = 0;
-	UE_API virtual void SetMeterChannelInfo(const TAttribute<TArray<FAudioMeterChannelInfo>>& InMeterChannelInfo) = 0;
+	virtual TArray<FAudioMeterChannelInfo> GetMeterChannelInfo() const = 0;
+	virtual void SetMeterChannelInfo(const TAttribute<TArray<FAudioMeterChannelInfo>>& InMeterChannelInfo) = 0;
 
 	// The active timer registered to refresh the meter channel info
 	bool bIsActiveTimerRegistered = false;

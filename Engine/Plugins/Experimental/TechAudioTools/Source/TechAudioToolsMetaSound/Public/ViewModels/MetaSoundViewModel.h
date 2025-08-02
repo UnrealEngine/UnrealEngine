@@ -35,7 +35,7 @@ protected:
 public:
 	// Returns the object name of the initialized builder.
 	UFUNCTION(BlueprintCallable, FieldNotify, Category = "MetaSound Viewmodel")
-	UE_API FString GetBuilderName() const { return Builder.GetName(); }
+	FString GetBuilderName() const { return Builder.GetName(); }
 
 	// Contains MetaSound Input Viewmodels for each input of the initialized MetaSound.
 	UFUNCTION(BlueprintCallable, FieldNotify, DisplayName = "Get Input Viewmodels", Category = "MetaSound Viewmodel")

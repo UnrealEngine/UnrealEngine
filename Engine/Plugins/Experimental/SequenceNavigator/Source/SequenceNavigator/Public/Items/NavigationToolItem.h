@@ -85,8 +85,8 @@ public:
 	UE_API virtual FNavigationToolItemId GetItemId() const override final;
 	virtual bool CanBeTopLevel() const override { return false; }
 	virtual bool IsAllowedInTool() const override { return true; }
-	UE_API virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
-	UE_API virtual FText GetClassName() const override { return FText::GetEmpty(); }
+	virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
+	virtual FText GetClassName() const override { return FText::GetEmpty(); }
 
 	UE_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	UE_API virtual bool IsViewModeSupported(const ENavigationToolItemViewMode InViewMode, const INavigationToolView& InToolView) const override;

@@ -7,6 +7,8 @@
 
 #include "ViewportInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FEditorViewportClient;
 class FUICommandInfo;
 class FViewportCameraMover;
@@ -51,28 +53,28 @@ static FName SingleClick = TEXT("SingleClick");
  * Has some helper functions to check if Shift, Alt, Ctrl modifier keys and Mouse Button keys are down.
  * Tick can be used for code which needs to affect things like camera movements in Editor Viewport Client
  */
-UCLASS(Transient, Abstract)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction : public UObject
+UCLASS(MinimalAPI, Transient, Abstract)
+class UViewportInteraction : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UViewportInteraction();
+	UE_API UViewportInteraction();
 
-	bool IsShiftDown() const;
-	bool IsAltDown() const;
-	bool IsCtrlDown() const;
+	UE_API bool IsShiftDown() const;
+	UE_API bool IsAltDown() const;
+	UE_API bool IsCtrlDown() const;
 
-	bool IsLeftMouseButtonDown() const;
-	bool IsMiddleMouseButtonDown() const;
-	bool IsRightMouseButtonDown() const;
+	UE_API bool IsLeftMouseButtonDown() const;
+	UE_API bool IsMiddleMouseButtonDown() const;
+	UE_API bool IsRightMouseButtonDown() const;
 
-	bool IsAnyMouseButtonDown() const;
+	UE_API bool IsAnyMouseButtonDown() const;
 
-	bool IsMouseLooking() const;
+	UE_API bool IsMouseLooking() const;
 
-	void SetEnabled(bool bInEnabled);
-	bool IsEnabled() const;
+	UE_API void SetEnabled(bool bInEnabled);
+	UE_API bool IsEnabled() const;
 
 	virtual void Tick(float InDeltaTime) const
 	{
@@ -83,21 +85,21 @@ public:
 		return InputBehaviors;
 	}
 
-	FName GetInteractionName() const;
+	UE_API FName GetInteractionName() const;
 
 	/**
 	 * Initialization code which can be expanded by derived classes
 	 */
-	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource);
+	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource);
 
-	UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource() const;
+	UE_API UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource() const;
 
 	//~ Begin UObject
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ Edn UObject
 
 protected:
-	FEditorViewportClient* GetEditorViewportClient() const;
+	UE_API FEditorViewportClient* GetEditorViewportClient() const;
 
 	/**
 	 * Define what should happen to UInputBehavior(s) when an "observed" command chord changes
@@ -115,8 +117,8 @@ protected:
 		return {};
 	}
 
-	void RegisterInputBehavior(UInputBehavior* InBehavior);
-	void RegisterInputBehaviors(TArray<UInputBehavior*> InBehaviors);
+	UE_API void RegisterInputBehavior(UInputBehavior* InBehavior);
+	UE_API void RegisterInputBehaviors(TArray<UInputBehavior*> InBehaviors);
 
 	UPROPERTY()
 	TWeakObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;
@@ -132,10 +134,12 @@ protected:
 	TOptional<FName> InteractionName;
 
 private:
-	void OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo);
+	UE_API void OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInputBehavior>> InputBehaviors;
 
 	FDelegateHandle OnChordChangedDelegateHandle;
 };
+
+#undef UE_API

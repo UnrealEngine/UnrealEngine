@@ -8,7 +8,7 @@
 #include "MetaHumanDNAImportColorMap.generated.h"
 
 USTRUCT(BlueprintType)
-struct INTERCHANGEDNA_API FMeshVertexColorData
+struct FMeshVertexColorData
 {
 	GENERATED_BODY()
 
@@ -19,8 +19,8 @@ struct INTERCHANGEDNA_API FMeshVertexColorData
 	TArray<FLinearColor> Colors;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEDNA_API UDNAMeshVertexColorDataAsset : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UDNAMeshVertexColorDataAsset : public UDataAsset
 {
 	GENERATED_BODY()
 

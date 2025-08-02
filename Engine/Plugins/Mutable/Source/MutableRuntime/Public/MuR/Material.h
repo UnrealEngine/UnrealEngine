@@ -28,7 +28,7 @@ namespace mu
 		UE_API TSharedPtr<FMaterial> Clone() const;
 
 		// Resource interface
-		UE_API int32 GetDataSize() const override { return 0; };
+		int32 GetDataSize() const override { return 0; };
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface

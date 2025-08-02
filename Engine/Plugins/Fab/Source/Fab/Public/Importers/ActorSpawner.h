@@ -10,8 +10,10 @@
 
 #include "ActorSpawner.generated.h"
 
-UCLASS()
-class FAB_API UFabPlaceholderSpawner : public UActorFactory
+#define UE_API FAB_API
+
+UCLASS(MinimalAPI)
+class UFabPlaceholderSpawner : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
 
@@ -23,32 +25,34 @@ protected:
 	FOnActorSpawn OnActorSpawnDelegate;
 };
 
-UCLASS()
-class FAB_API UFabStaticMeshPlaceholderSpawner : public UFabPlaceholderSpawner
+UCLASS(MinimalAPI)
+class UFabStaticMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
-	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
-	virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
+	UE_API virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
+	UE_API virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	UE_API virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
 };
 
-UCLASS()
-class FAB_API UFabSkeletalMeshPlaceholderSpawner : public UFabPlaceholderSpawner
+UCLASS(MinimalAPI)
+class UFabSkeletalMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
-	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
-	virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
+	UE_API virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
+	UE_API virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	UE_API virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
 };
 
-UCLASS()
-class FAB_API UFabDecalPlaceholderSpawner : public UFabPlaceholderSpawner
+UCLASS(MinimalAPI)
+class UFabDecalPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
-	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
-	virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
+	UE_API virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
+	UE_API virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
+	UE_API virtual UObject* GetAssetFromActorInstance(AActor* Instance) override;
 };
+
+#undef UE_API

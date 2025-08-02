@@ -181,7 +181,7 @@ public:
 	bool KeepPreviousFrameData() const { return bKeepPreviousFrameData; }
 	
 	/** Returns the type for the Access Context used by this Data Channel. */
-	[[nodiscard]] NIAGARA_API virtual TNDCAccessContextType GetAccessContextType()const { return TNDCAccessContextType(FNDCAccessContextLegacy::StaticStruct()); }
+	[[nodiscard]] virtual TNDCAccessContextType GetAccessContextType()const { return TNDCAccessContextType(FNDCAccessContextLegacy::StaticStruct()); }
 	
 	/** Returns a pre allocated access context that you can use for accessing this data channel. Only safe to use from the game thread and it is not safe to hold onto this context after your access. */
 	[[nodiscard]] inline FNDCAccessContextInst& GetTransientAccessContext()const;

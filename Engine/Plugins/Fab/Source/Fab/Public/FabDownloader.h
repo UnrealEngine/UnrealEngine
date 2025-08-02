@@ -9,6 +9,8 @@
 
 #include "Interfaces/IHttpRequest.h"
 
+#define UE_API FAB_API
+
 namespace BpiLib
 {
 	class IBpiLib;
@@ -25,7 +27,7 @@ enum class FAB_API EFabDownloadType
 	BuildPatchRequest
 };
 
-struct FAB_API FFabDownloadStats
+struct FFabDownloadStats
 {
 	float PercentComplete = 0.0f;
 
@@ -42,32 +44,32 @@ struct FAB_API FFabDownloadStats
 	TArray<FString> DownloadedFiles;
 };
 
-class FAB_API FFabDownloadRequest
+class FFabDownloadRequest
 {
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadProgress, const FFabDownloadRequest*, const FFabDownloadStats&);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadComplete, const FFabDownloadRequest*, const FFabDownloadStats&);
 
 private:
-	FString GetFilenameFromURL(const FString& URL);
+	UE_API FString GetFilenameFromURL(const FString& URL);
 
-	void ExecuteHTTPRequest();
+	UE_API void ExecuteHTTPRequest();
 
-	static bool LoadBuildPatchServices();
-	void ExecuteBuildPatchRequest();
-	void OnManifestDownloaded(const FString& BaseURL);
+	static UE_API bool LoadBuildPatchServices();
+	UE_API void ExecuteBuildPatchRequest();
+	UE_API void OnManifestDownloaded(const FString& BaseURL);
 
-	void StartDownload();
+	UE_API void StartDownload();
 
 public:
-	FFabDownloadRequest(const FString& AssetID, const FString& InDownloadURL, const FString& InDownloadLocation,
+	UE_API FFabDownloadRequest(const FString& AssetID, const FString& InDownloadURL, const FString& InDownloadLocation,
 	                    EFabDownloadType InDownloadType = EFabDownloadType::HTTP);
 
 	~FFabDownloadRequest() = default;
 
-	void ExecuteRequest();
-	void Cancel();
+	UE_API void ExecuteRequest();
+	UE_API void Cancel();
 
-	static void ShutdownBpsModule();
+	static UE_API void ShutdownBpsModule();
 
 	const FFabDownloadStats& GetDownloadStats() { return DownloadStats; }
 
@@ -95,19 +97,21 @@ private:
 
 	TArray<uint8> ManifestData;
 	FTSTicker::FDelegateHandle BpsProgressTickerHandle;
-	static FTSTicker::FDelegateHandle BpsTickerHandle;
-	static TUniquePtr<BpiLib::IBpiLib> BuildPatchServices;
+	static UE_API FTSTicker::FDelegateHandle BpsTickerHandle;
+	static UE_API TUniquePtr<BpiLib::IBpiLib> BuildPatchServices;
 
 	friend class FFabDownloadQueue;
 };
 
-class FAB_API FFabDownloadQueue
+class FFabDownloadQueue
 {
 private:
-	static int32 DownloadQueueLimit;
-	static TSet<FFabDownloadRequest*> DownloadQueue;
-	static TQueue<FFabDownloadRequest*> WaitingQueue;
+	static UE_API int32 DownloadQueueLimit;
+	static UE_API TSet<FFabDownloadRequest*> DownloadQueue;
+	static UE_API TQueue<FFabDownloadRequest*> WaitingQueue;
 
 public:
-	static void AddDownloadToQueue(FFabDownloadRequest* DownloadRequest);
+	static UE_API void AddDownloadToQueue(FFabDownloadRequest* DownloadRequest);
 };
+
+#undef UE_API

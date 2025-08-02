@@ -355,7 +355,7 @@ namespace UE::Mass::Debug
 		 *
 		 * @return True if there are any breakpoints set in the mass debugger even if they're disabled (so the hit count can still increment).
 		 */
-		static MASSENTITY_API inline bool HasBreakpoint()
+		static inline bool HasBreakpoint()
 		{
 			return bHasBreakpoint;
 		}

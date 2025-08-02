@@ -4,18 +4,22 @@
 
 #include "CoreMinimal.h"
 
-class FAB_API FFabAssetsCache
+#define UE_API FAB_API
+
+class FFabAssetsCache
 {
 private:
-	static int64 CacheExpirationTimeoutInDays;
+	static UE_API int64 CacheExpirationTimeoutInDays;
 
 public:
-	static FString GetCacheLocation();
-	static TArray<FString> GetCachedAssets();
-	static int64 GetCacheSize();
-	static FText GetCacheSizeString();
-	static void ClearCache();
-	static bool IsCached(const FString& AssetId, int64 DownloadSize);
-	static FString GetCachedFile(const FString AssetId);
-	static FString CacheAsset(const FString& DownloadedAssetPath);
+	static UE_API FString GetCacheLocation();
+	static UE_API TArray<FString> GetCachedAssets();
+	static UE_API int64 GetCacheSize();
+	static UE_API FText GetCacheSizeString();
+	static UE_API void ClearCache();
+	static UE_API bool IsCached(const FString& AssetId, int64 DownloadSize);
+	static UE_API FString GetCachedFile(const FString AssetId);
+	static UE_API FString CacheAsset(const FString& DownloadedAssetPath);
 };
+
+#undef UE_API

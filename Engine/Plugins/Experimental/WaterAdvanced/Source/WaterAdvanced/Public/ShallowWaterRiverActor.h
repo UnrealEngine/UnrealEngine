@@ -173,7 +173,7 @@ public:
 	UFUNCTION()
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 
-	UE_API bool ShouldDisableCPUThrottling() { return true; }
+	bool ShouldDisableCPUThrottling() { return true; }
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "Shallow Water River")
