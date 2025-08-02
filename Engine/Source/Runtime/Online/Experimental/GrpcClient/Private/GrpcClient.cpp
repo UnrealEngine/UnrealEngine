@@ -3,6 +3,7 @@
 #include "GrpcClient.h"
 
 #include "GrpcClientModule.h"
+#include "Containers/BackgroundableTicker.h"
 
 const TCHAR* LexToString(EGrpcStatus Value)
 {
@@ -29,9 +30,14 @@ const TCHAR* LexToString(EGrpcStatus Value)
 	}
 }
 
+FGrpcAsyncManager::FGrpcAsyncManager()
+	: FTSTickerObjectBase(0.0f, FTSBackgroundableTicker::GetCoreTicker())
+{
+}
+
 void FGrpcAsyncManager::Start()
 {
-	Thread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("GrpcAsyncManager")));
+	Thread.Reset(FRunnableThread::Create(this, TEXT("GrpcAsyncManager")));
 }
 
 grpc::CompletionQueue& FGrpcAsyncManager::GetCompletionQueue()
@@ -49,20 +55,48 @@ uint32 FGrpcAsyncManager::Run()
 	{
 		if (CompletionQueue.Next(&Tag, &bOk))
 		{
-			FGrpcTag* GrpcTag = static_cast<FGrpcTag*>(Tag);
-			if (ActiveCalls.Contains(GrpcTag->Call))
-			{
-				TSharedPtr<FGrpcBaseCall> Call = ActiveCalls[GrpcTag->Call];
-				Call->HandleNext(Tag, bOk);
-			}
-			else
-			{
-				UE_LOG(LogGrpcClient, Warning, TEXT("GrpcAsyncManager - Received Tag (%x) for unmapped call"), Tag);
-			}
+			HandleNext(Tag, bOk);
 		}
 	}
 
 	return 0;
+}
+
+bool FGrpcAsyncManager::Tick(float DeltaTime)
+{
+	if (!Thread)
+	{
+		void *Tag;
+		bool bOk;
+
+		gpr_timespec Zero { 0, 0, GPR_CLOCK_MONOTONIC };
+		while (true)
+		{
+			grpc::CompletionQueue::NextStatus Status = CompletionQueue.AsyncNext(&Tag, &bOk, Zero);
+			if (Status != grpc::CompletionQueue::NextStatus::GOT_EVENT)
+			{
+				break;
+			}
+
+			HandleNext(Tag, bOk);
+		}
+	}
+
+	return true;
+}
+
+void FGrpcAsyncManager::HandleNext(void *Tag, bool bOk)
+{
+	FGrpcTag* GrpcTag = static_cast<FGrpcTag*>(Tag);
+	if (ActiveCalls.Contains(GrpcTag->Call))
+	{
+		TSharedPtr<FGrpcBaseCall> Call = ActiveCalls[GrpcTag->Call];
+		Call->HandleNext(Tag, bOk);
+	}
+	else
+	{
+		UE_LOG(LogGrpcClient, Warning, TEXT("GrpcAsyncManager - Received Tag (%x) for unmapped call"), Tag);
+	}
 }
 
 void FGrpcAsyncManager::Stop()
@@ -83,3 +117,4 @@ void FGrpcAsyncManager::Exit()
 
 	Thread->WaitForCompletion();
 }
+

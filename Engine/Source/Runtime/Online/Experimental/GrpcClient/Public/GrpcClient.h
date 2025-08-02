@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GrpcClientModule.h"
+#include "Containers/Ticker.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 
@@ -48,8 +49,11 @@ struct FGrpcTag
 
 class FGrpcAsyncManager 
 	: public FRunnable
+	, public FTSTickerObjectBase
 {
 public:
+	FGrpcAsyncManager();
+
 	void Start();
 
 	GRPCCLIENT_API grpc::CompletionQueue& GetCompletionQueue();
@@ -60,12 +64,19 @@ public:
 	virtual void Exit() override;
 	//~ End FRunnable Interface
 
+	//~ Begin FTSTickerObjectBase interface
+	virtual bool Tick(float DeltaTime) override;
+	//~ End FTSTickerObjectBase interface
+
 protected:
 	bool bIsRunning = false;
 	grpc::CompletionQueue CompletionQueue;
 	TUniquePtr<FRunnableThread> Thread;
 
 	TMap<void*, TSharedPtr<FGrpcBaseCall>> ActiveCalls;
+
+private:
+	void HandleNext(void* Tag, bool bOk);
 
 	friend class FGrpcClientCall;
 };
