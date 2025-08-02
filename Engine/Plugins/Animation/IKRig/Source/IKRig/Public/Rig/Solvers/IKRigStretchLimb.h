@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -99,11 +99,11 @@ struct FIKRigStretchLimbSolver : public FIKRigSolverBase
 	UE_API virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
 
 	// goal settings
-	UE_API virtual bool UsesCustomGoalSettings() const override { return false; };
+	virtual bool UsesCustomGoalSettings() const override { return false; };
 	
 	// start bone can be set on this solver
-	UE_API virtual bool UsesStartBone() const override { return true; };
-	UE_API virtual FName GetStartBone() const override { return Settings.StartBone; };
+	virtual bool UsesStartBone() const override { return true; };
+	virtual FName GetStartBone() const override { return Settings.StartBone; };
 	UE_API virtual void SetStartBone(const FName& InRootBoneName) override;
 
 #if WITH_EDITOR

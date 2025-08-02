@@ -7,6 +7,8 @@
 
 #include "AnimToTextureInstancePlaybackHelpers.generated.h"
 
+#define UE_API ANIMTOTEXTURE_API
+
 class UAnimToTextureDataAsset;
 
 USTRUCT(BlueprintType)
@@ -58,8 +60,8 @@ struct FAnimToTextureAutoPlayData
 };
 
 
-UCLASS()
-class ANIMTOTEXTURE_API UAnimToTextureInstancePlaybackLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAnimToTextureInstancePlaybackLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -70,14 +72,14 @@ public:
 	* @param bAutoPlay: if true, it will allocate the required CustomData for working with AutoPlayData. If false, FrameData will be allocated instead./
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool SetupInstancedMeshComponent(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 NumInstances, bool bAutoPlay);
+	static UE_API bool SetupInstancedMeshComponent(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 NumInstances, bool bAutoPlay);
 
 	/**
 	* Updates all instances with the given Transforms and AutoPlayData
 	* @param bMarkRenderStateDirty: if true, the change should be visible immediatelly. If you are updating many instances you should only set this to true for the last instance
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool BatchUpdateInstancesAutoPlayData(UInstancedStaticMeshComponent* InstancedMeshComponent,
+	static UE_API bool BatchUpdateInstancesAutoPlayData(UInstancedStaticMeshComponent* InstancedMeshComponent,
 		const TArray<FAnimToTextureAutoPlayData>& AutoPlayData, const TArray<FTransform>& Transforms, bool bMarkRenderStateDirty=true);
 
 	/**
@@ -85,7 +87,7 @@ public:
 	* @param bMarkRenderStateDirty: if true, the change should be visible immediatelly. If you are updating many instances you should only set this to true for the last instance
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool BatchUpdateInstancesFrameData(UInstancedStaticMeshComponent* InstancedMeshComponent,
+	static UE_API bool BatchUpdateInstancesFrameData(UInstancedStaticMeshComponent* InstancedMeshComponent,
 		const TArray<FAnimToTextureFrameData>& FrameData, const TArray<FTransform>& Transforms, bool bMarkRenderStateDirty=true);
 
 	/**
@@ -93,7 +95,7 @@ public:
 	* @param bMarkRenderStateDirty: if true, the change should be visible immediatelly. If you are updating many instances you should only set this to true for the last instance
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool UpdateInstanceAutoPlayData(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 InstanceIndex, 
+	static UE_API bool UpdateInstanceAutoPlayData(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 InstanceIndex, 
 		const FAnimToTextureAutoPlayData& AutoPlayData, bool bMarkRenderStateDirty=true);
 
 	/**
@@ -101,7 +103,7 @@ public:
 	* @param bMarkRenderStateDirty: if true, the change should be visible immediatelly. If you are updating many instances you should only set this to true for the last instance
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool UpdateInstanceFrameData(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 InstanceIndex, 
+	static UE_API bool UpdateInstanceFrameData(UInstancedStaticMeshComponent* InstancedMeshComponent, int32 InstanceIndex, 
 		const FAnimToTextureFrameData& FrameData, bool bMarkRenderStateDirty=true);
 
 	/**
@@ -109,15 +111,15 @@ public:
 	* If AnimationIndex is out of range, false will be returned.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool GetAutoPlayDataFromDataAsset(const UAnimToTextureDataAsset* DataAsset, int32 AnimationIndex,
+	static UE_API bool GetAutoPlayDataFromDataAsset(const UAnimToTextureDataAsset* DataAsset, int32 AnimationIndex,
 		FAnimToTextureAutoPlayData& AutoPlayData, float TimeOffset = 0.f, float PlayRate = 1.f);
 
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static float GetFrame(float Time, float StartFrame, float EndFrame, 
+	static UE_API float GetFrame(float Time, float StartFrame, float EndFrame, 
 		float TimeOffset = 0.f, float PlayRate = 1.f, float SampleRate = 30.f);
 
 	UFUNCTION(BlueprintCallable, Category = "AnimToTexture|Playback")
-	static bool GetFrameDataFromDataAsset(const UAnimToTextureDataAsset* DataAsset, int32 AnimationIndex, float Time,
+	static UE_API bool GetFrameDataFromDataAsset(const UAnimToTextureDataAsset* DataAsset, int32 AnimationIndex, float Time,
 		FAnimToTextureFrameData& FrameData, float TimeOffset = 0.f, float PlayRate = 1.f);
 	
 private:
@@ -209,3 +211,5 @@ bool UAnimToTextureInstancePlaybackLibrary::UpdateInstanceCustomData(UInstancedS
 
 	return false;
 }
+
+#undef UE_API

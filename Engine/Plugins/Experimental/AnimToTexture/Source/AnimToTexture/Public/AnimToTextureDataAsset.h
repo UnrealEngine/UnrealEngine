@@ -9,6 +9,8 @@
 #include "Engine/Texture2D.h"
 #include "AnimToTextureDataAsset.generated.h"
 
+#define UE_API ANIMTOTEXTURE_API
+
 class USkeletalMesh;
 class UStaticMesh;
 class UTexture2D;
@@ -106,8 +108,8 @@ struct FAnimToTextureAnimInfo
 
 };
 
-UCLASS(Blueprintable, BlueprintType)
-class ANIMTOTEXTURE_API UAnimToTextureDataAsset : public UPrimaryDataAsset
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UAnimToTextureDataAsset : public UPrimaryDataAsset
 {
 public:
 	GENERATED_BODY()
@@ -329,10 +331,10 @@ public:
 	*  Returns -1 if not found.
 	*/
 	UFUNCTION(BlueprintCallable, Category = Default)
-	int32 GetIndexFromAnimSequence(const UAnimSequence* Sequence);
+	UE_API int32 GetIndexFromAnimSequence(const UAnimSequence* Sequence);
 
 	UFUNCTION()
-	void ResetInfo();
+	UE_API void ResetInfo();
 
 	// If we weren't in a plugin, we could unify this in a base class
 	template<typename AssetType>
@@ -380,3 +382,5 @@ public:
 	UFUNCTION(BlueprintPure, Category = Default, meta = (DisplayName = "Get Bone Weight Texture"))
 	UTexture2D* BP_GetBoneWeightTexture() { return GetBoneWeightTexture(); }
 };
+
+#undef UE_API
