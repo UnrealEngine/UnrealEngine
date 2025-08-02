@@ -23,4 +23,7 @@ THIRD_PARTY_INCLUDES_END
 #endif
 
 #define WITH_HOOPS
+#else
+typedef void A3DRiRepresentationItem;
 #endif
+

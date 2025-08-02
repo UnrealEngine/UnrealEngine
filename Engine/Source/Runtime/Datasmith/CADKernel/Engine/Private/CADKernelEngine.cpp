@@ -18,6 +18,22 @@
 
 DEFINE_LOG_CATEGORY(LogCADKernelEngine);
 
+#ifdef WITH_HOOPS
+bool FCADKernelTessellationSettings::bWithHoops = true;
+#else
+bool FCADKernelTessellationSettings::bWithHoops = false;
+#endif
+
+namespace UE::CADKernel
+{
+	const double FUnitConverter::CentimeterToMillimeter = 10.;
+	const double FUnitConverter::MillimeterToCentimeter = 0.1;
+	const double FUnitConverter::CentimeterToMeter = 0.01;
+	const double FUnitConverter::MeterToCentimeter = 100.;
+	const double FUnitConverter::MillimeterToMeter = 0.001;
+	const double FUnitConverter::MeterToMillimeter = 1000.;
+}
+
 namespace UE::CADKernel
 {
 	using namespace UE::CADKernel::MeshUtilities;
@@ -58,20 +74,35 @@ namespace UE::CADKernel
 		return false;
 	}
 
-	bool FCADKernelUtilities::Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, FMeshDescription& Mesh, bool bEmptyMesh)
+	bool FCADKernelUtilities::Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, FMeshDescription& Mesh, bool bSkipDeletedFaces, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
+
+		if (bSkipDeletedFaces)
+		{
+			GetExistingFaceGroups(Mesh, Context.FaceGroupsToExtract);
+		}
 
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
 		return Private::Tessellate(Model, Context, *MeshWrapper, bEmptyMesh);
 	}
 
-	bool FCADKernelUtilities::Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh, bool bEmptyMesh)
+	bool FCADKernelUtilities::Tessellate(UE::CADKernel::FModel& Model, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& Mesh, bool bSkipDeletedFaces, bool bEmptyMesh)
 	{
 		using namespace UE::CADKernel::MeshUtilities;
 
+		if (bSkipDeletedFaces)
+		{
+			GetExistingFaceGroups(Mesh, Context.FaceGroupsToExtract);
+		}
+
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, Mesh);
 		return Private::Tessellate(Model, Context, *MeshWrapper, bEmptyMesh);
+	}
+
+	bool FCADKernelUtilities::ToRawData(TSharedPtr<UE::CADKernel::FModel>& Model, TArray<uint8>& RawDataOut)
+	{
+		return false;
 	}
 }
 #endif

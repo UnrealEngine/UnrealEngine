@@ -2,37 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "UObject/ObjectMacros.h"
 
-#include "TechSoftIncludes.h"
-
-#include "ParametricSurfaceData.generated.h"
-
-namespace UE::CADKernel
-{
-	class FModel;
-}
-
-namespace UE::Geometry
-{
-	class FDynamicMesh3;
-}
-
-class UStaticMesh;
-struct FMeshDescription;
-
-typedef void A3DRiRepresentationItem;
-typedef void A3DAsmModelFile;
-
-struct FUnitConverter
-{
-	static const double CADKERNELENGINE_API CentimeterToMillimeter;
-	static const double CADKERNELENGINE_API MillimeterToCentimeter;
-	static const double CADKERNELENGINE_API CentimeterToMeter;
-	static const double CADKERNELENGINE_API MeterToCentimeter;
-	static const double CADKERNELENGINE_API MillimeterToMeter;
-	static const double CADKERNELENGINE_API MeterToMillimeter;
-};
+#include "CADKernelEngineDefinitions.generated.h"
 
 UENUM()
 enum class ECADKernelModelCoordSystem : uint8
@@ -257,67 +229,37 @@ struct CADKERNELENGINE_API FCADKernelRetessellationSettings : public FCADKernelT
 	ECADKernelRetessellationRule RetessellationRule = ECADKernelRetessellationRule::AllFaces;
 };
 
-UCLASS(meta = (DisplayName = "CADKernel Parametric Surface Data"))
-class CADKERNELENGINE_API UParametricSurfaceData : public UObject
+namespace UE::CADKernel
 {
-	GENERATED_BODY()
-
-public:
-
-	virtual bool IsValid() { return CADKernelRawData.Num() > 0 || TechSoftRawData.Num() > 0; }
-
-	void SetModelParameters(const FCADKernelModelParameters& InModelParameters) { ModelParameters = InModelParameters; }
-	const FCADKernelModelParameters& GetModelParameters() const { return ModelParameters; }
-	FCADKernelModelParameters& GetModelParameters() { return ModelParameters; }
-
-	void SetMeshParameters(const FCADKernelMeshParameters& InMeshParameters) { MeshParameters = InMeshParameters; }
-	const FCADKernelMeshParameters& GetMeshParameters() const { return MeshParameters; }
-	FCADKernelMeshParameters& GetMeshParameters() { return MeshParameters; }
-
-	void SetLastTessellationSettings(const FCADKernelTessellationSettings& InTessellationSettings) { LastTessellationSettings = InTessellationSettings; }
-	const FCADKernelTessellationSettings& GetLastTessellationSettings() const { return LastTessellationSettings; }
-
-
-	virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
-	
-	bool SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, double UnitModelToCentimeter = 1.);
-	bool SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter = 1.);
-
-	TSharedPtr<UE::CADKernel::FModel> GetModel();
-	A3DRiRepresentationItem* GetRepresentation();
-
-	bool Tessellate(UE::Geometry::FDynamicMesh3& MeshOut);
-	bool Tessellate(FMeshDescription& MeshOut);
-
-	bool Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
-	bool Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
-
-protected:
-	virtual void Serialize(FArchive& Ar) override;
-
-protected:
-	UPROPERTY()
-	FCADKernelModelParameters ModelParameters;
-
-	UPROPERTY()
-	FCADKernelMeshParameters MeshParameters;
-
-	UPROPERTY(EditAnywhere, Category = NURBS)
-	FCADKernelTessellationSettings LastTessellationSettings;
-
-	TArray<uint8> CADKernelRawData;
-	TArray<uint8> TechSoftRawData;
-
-private:
-	/*
-	 ** The SetRawData is only for internal use to facilitate the transition
-	 ** out of UDatasmithParametricSurfaceData into the new UParametricSurfaceData class
-	 */
-	virtual void SetRawData(const TArray<uint8>& InRawData, bool bForTechSoft = false)
+	struct FUnitConverter
 	{
-		TArray<uint8>& RawData = bForTechSoft ? TechSoftRawData : CADKernelRawData;
-		RawData = InRawData;
-	}
-	friend class UTechSoftParametricSurfaceData;
-	friend class UCADKernelParametricSurfaceData;
-};
+		static const double CADKERNELENGINE_API CentimeterToMillimeter;
+		static const double CADKERNELENGINE_API MillimeterToCentimeter;
+		static const double CADKERNELENGINE_API CentimeterToMeter;
+		static const double CADKERNELENGINE_API MeterToCentimeter;
+		static const double CADKERNELENGINE_API MillimeterToMeter;
+		static const double CADKERNELENGINE_API MeterToMillimeter;
+	};
+
+	struct FTechSoftImportOverrides
+	{
+		bool bLoadGeometryOnly = true;
+		bool bLoadLoadNoDependency = false;
+		bool bLoadStructureOnly = false;
+	};
+
+	struct FMeshExtractionContext
+	{
+		FCADKernelModelParameters ModelParams;
+		FCADKernelMeshParameters MeshParams;
+		mutable TSet<int32> FaceGroupsToExtract;
+		bool bResolveTJunctions = false;
+	};
+
+	struct FTessellationContext : public FMeshExtractionContext
+	{
+		FCADKernelTessellationSettings TessellationSettings;
+		CADKERNELENGINE_API FTessellationContext() {};
+		CADKERNELENGINE_API FTessellationContext(const FCADKernelModelParameters& ModelParams, const FCADKernelMeshParameters& MeshParams, const FCADKernelRetessellationSettings& Settings);
+	};
+}
