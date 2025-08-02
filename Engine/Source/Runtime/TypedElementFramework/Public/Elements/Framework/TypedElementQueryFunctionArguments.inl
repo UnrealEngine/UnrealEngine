@@ -180,7 +180,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 			using ArgumentType = TArgument<Args>;
 			if constexpr (EnumHasAllFlags(ArgumentType::Flags, EArgumentFlags::SingleArgument | EArgumentFlags::Type_Column))
 			{
-				Arguments.template Get<typename ArgumentType::ArgumentType>().Increment();
+				IncrementColumnUnguarded<typename ArgumentType::ArgumentType>(Arguments);
 			}
 			}(), ...);
 	}
@@ -206,5 +206,12 @@ namespace UE::Editor::DataStorage::Queries::Private
 	void TArgumentInfo<Args...>::SetFlowControlUnguarded(ArgumentList& Arguments, EFlowControl& FlowControl)
 	{
 		Arguments.template Get<Index>() = &FlowControl;
+	}
+
+	template<typename... Args>
+	template<typename ArgumentType>
+	void TArgumentInfo<Args...>::IncrementColumnUnguarded(ArgumentList& Arguments)
+	{
+		Arguments.template Get<ArgumentType>().Increment();
 	}
 } // namespace UE::Editor::DataStorage::Queries::Private

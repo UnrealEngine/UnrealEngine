@@ -236,6 +236,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 		static void SetContextUnguarded(ArgumentList& Arguments, IContextContract& Contract);
 		template<int32 Index>
 		static void SetFlowControlUnguarded(ArgumentList& Arguments, EFlowControl& FlowControl);
+		template<typename ArgumentType>
+		static void IncrementColumnUnguarded(ArgumentList& Arguments);
 	};
 } // namespace UE::Editor::DataStorage::Queries::Private
 
