@@ -321,6 +321,8 @@ protected:
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
 
+	HTTP_API void AddRequest(const FHttpRequestRef& Request);
+
 protected:
 	/** List of Http requests that are actively being processed */
 	TArray<FHttpRequestRef> Requests;
@@ -448,13 +450,6 @@ PACKAGE_SCOPE:
 
 	HTTP_API void MarkCurrentThreadCompletingRequest(bool bCompleting);
 	HTTP_API bool IsCurrentThreadCompletingRequest() const;
-
-	/**
-	 * Add a http request to the manager without enqueueing the threaded execution
-	 * 
-	 * @param Request - the request object to add
-	 */
-	HTTP_API void AddRequest(const FHttpRequestRef& Request);
 
 protected:
 	TMap<FString, FMockResponse> UrlPatternsToMockResponse;

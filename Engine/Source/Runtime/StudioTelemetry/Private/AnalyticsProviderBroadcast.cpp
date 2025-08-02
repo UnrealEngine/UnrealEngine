@@ -2,7 +2,6 @@
 
 #include "AnalyticsProviderBroadcast.h"
 #include "Analytics.h"
-#include "Interfaces/IAnalyticsProvider.h"
 #include "Interfaces/IAnalyticsProviderModule.h"
 #include "AnalyticsProviderConfigurationDelegate.h"
 #include "Misc/ConfigCacheIni.h"
@@ -283,14 +282,14 @@ static void CheckForDuplicateAttributes(const FString& EventName, const TArray<F
 #endif
 }
 
-void FAnalyticsProviderBroadcast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode)
+void FAnalyticsProviderBroadcast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	// Check for duplicate attributes against themselves
 	CheckForDuplicateAttributes(EventName, Attributes);
 
 	for (TProviders::TConstIterator it(Providers); it; ++it)
 	{
-		(*it).Value->RecordEvent(EventName, Attributes, Mode);
+		(*it).Value->RecordEvent(EventName, Attributes);
 	}
 
 	if (RecordEventCallback)

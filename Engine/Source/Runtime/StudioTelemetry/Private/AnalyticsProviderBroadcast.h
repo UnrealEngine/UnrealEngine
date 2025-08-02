@@ -49,12 +49,7 @@ public:
 	virtual FString GetSessionID() const override;
 	virtual FString GetUserID() const override;
 	
-	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override 
-	{
-		RecordEvent(EventName, Attributes, EAnalyticsRecordEventMode::Cached);
-	}
-	
-	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) override;	
+	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override;	
 	void SetRecordEventCallback(OnRecordEvent Callback);
 	bool HasValidProviders() const { return Providers.Num() > 0; }
 	TWeakPtr<IAnalyticsProvider> GetAnalyticsProvider(const FString& Name);

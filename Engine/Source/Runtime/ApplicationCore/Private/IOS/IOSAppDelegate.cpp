@@ -263,6 +263,7 @@ bool FIOSCoreDelegates::PassesPushNotificationFilters(NSDictionary* Payload)
 @synthesize AccessibilityCacheTimer;
 #endif
 @synthesize savedOpenUrlParameters;
+@synthesize BackgroundSessionEventCompleteDelegate;
 
 
 static IOSAppDelegate* CachedDelegate = nil;
@@ -1871,7 +1872,7 @@ extern double GCStartTime;
 - (void)application:(UIApplication *)application handleEventsForBackgroundURLSession:(NSString *)identifier completionHandler:(void(^)(void))completionHandler
 {
     //Save off completionHandler so that a future call to FCoreDelegates::ApplicationBackgroundSessionEventsAllSentDelegate can execute it
-	[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap setObject:completionHandler forKey:identifier];
+    self.BackgroundSessionEventCompleteDelegate = completionHandler;
     
     // Invoke background session with this identifier if needed to handle these events
 	FString Id(identifier);

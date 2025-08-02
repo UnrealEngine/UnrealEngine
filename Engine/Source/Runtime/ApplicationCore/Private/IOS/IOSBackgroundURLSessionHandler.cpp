@@ -1427,15 +1427,14 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 {
 	UE_DNLD_LOG(@"URLSessionDidFinishEventsForBackgroundURLSession");
 
-	NSString* Id = Session.configuration.identifier;
-
-	if ([FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap objectForKey:Id] == nil)
+	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+	if (AppDelegate == nullptr || AppDelegate.BackgroundSessionEventCompleteDelegate == nil)
 	{
 		return;
 	}
 	
-	void(^CompletionHandler)() = [[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap objectForKey:Id] retain];
-	[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap removeObjectForKey:Id];
+	void(^CompletionHandler)() = [AppDelegate.BackgroundSessionEventCompleteDelegate retain];
+	AppDelegate.BackgroundSessionEventCompleteDelegate = nil;
 
 	// Completion handler has to be invoked on the main thread.
 	[[NSOperationQueue mainQueue] addOperationWithBlock:^
@@ -1647,8 +1646,6 @@ FBackgroundURLSessionHandler::FOnDownloadCompleted FBackgroundURLSessionHandler:
 FBackgroundURLSessionHandler::FOnDownloadMetrics FBackgroundURLSessionHandler::OnDownloadMetrics;
 
 FBackgroundURLSessionHandler::FOnDownloadsCompletedWhileAppWasNotRunning FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning;
-
-NSMutableDictionary<NSString*,void(^)()>* FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap = [[NSMutableDictionary alloc] init];
 
 void FBackgroundURLSessionHandler::AllowCellular(bool bAllow)
 {

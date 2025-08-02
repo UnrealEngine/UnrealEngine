@@ -2,19 +2,6 @@
 
 #include "Interfaces/IHttpRequest.h"
 
-const TCHAR* LexToString(EHttpRequestMode Mode)
-{
-	switch (Mode)
-	{
-		case EHttpRequestMode::ThreadedRequest: return TEXT("ThreadedRequest");
-		case EHttpRequestMode::ImmediateRequest: return TEXT("ImmediateRequest");
-
-		default:
-		checkf(false, TEXT("Please, implement new modes here"));
-		return TEXT("Unknown");
-	}
-}
-
 class FArchiveWithDelegateV2 final : public FArchive
 {
 public:

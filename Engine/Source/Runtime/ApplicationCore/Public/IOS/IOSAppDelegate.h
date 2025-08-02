@@ -302,6 +302,8 @@ APPLICATIONCORE_API
 
 - (void)ForceExit;
 
+@property (nonatomic, copy) void(^BackgroundSessionEventCompleteDelegate)();
+
 static void interruptionListener(void* ClientData, UInt32 Interruption);
 
 -(UIWindow*)window;

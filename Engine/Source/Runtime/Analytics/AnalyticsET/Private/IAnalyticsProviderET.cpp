@@ -143,7 +143,6 @@ public:
 
 	virtual bool ShouldRecordEvent(const FString& EventName) const override;
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override;
-	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) override;
 	virtual void SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes) override;
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const override;
 	virtual int32 GetDefaultEventAttributeCount() const override;
@@ -162,8 +161,6 @@ public:
 	virtual const FAnalyticsET::Config& GetConfig() const override { return Config; }
 
 private:
-	void ExecuteRequest(TArray<uint8>& Payload, OUT int32& PayloadSize, OUT int32& EventCount, EAnalyticsRecordEventMode Mode);
-	void SendImmediately(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes);
 	void FlushEventsOnce();
 	void FlushEventLegacy(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes);
 	bool IsActingAsNullProvider() const
@@ -174,7 +171,7 @@ private:
 	}
 
 	/** Create a request utilizing HttpRetry domains */
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest(EAnalyticsRecordEventMode Mode = EAnalyticsRecordEventMode::Cached);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest();
 
 	bool bSessionInProgress;
 	/** The current configuration (might be updated with respect to the one provided at construction). */
@@ -425,7 +422,7 @@ void FAnalyticsProviderET::EndSession()
 	bSessionInProgress = false;
 }
 
-TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateRequest(EAnalyticsRecordEventMode Mode)
+TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateRequest()
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (!ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
@@ -438,17 +435,10 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateReques
 		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(),
 		FHttpRetrySystem::FRetryResponseCodes(),
 		FHttpRetrySystem::FRetryVerbs(),
-		RetryServers,
-		FHttpRetrySystem::FRetryLimitCountSetting(),
-		FHttpRetrySystem::FExponentialBackoffCurve());
+		RetryServers);
 	for (const TPair<FString, FString>& HttpHeader : HttpHeaders)
 	{
 		HttpRequest->SetHeader(HttpHeader.Key, HttpHeader.Value);
-	}
-
-	if (Mode == EAnalyticsRecordEventMode::Immediate)
-	{
-		HttpRequest->SetOption(HttpRequestOptions::RequestMode, LexToString(EHttpRequestMode::ImmediateRequest));
 	}
 
 	return HttpRequest;
@@ -468,86 +458,6 @@ void FAnalyticsProviderET::FlushEvents()
 			FlushEventsOnce();
 		}
 	};
-}
-
-void FAnalyticsProviderET::ExecuteRequest(TArray<uint8>& Payload, OUT int32& PayloadSize, OUT int32& EventCount, EAnalyticsRecordEventMode Mode)
-{
-	EventCount = 0;
-	PayloadSize = 0;
-
-	// UrlEncode NOTE: need to concatenate everything
-	FString URLPath = Config.APIEndpointET;
-			URLPath += TEXT("?SessionID=") + FPlatformHttp::UrlEncode(SessionID);
-			URLPath += TEXT("&AppID=") + FPlatformHttp::UrlEncode(Config.APIKeyET);
-			URLPath += TEXT("&AppVersion=") + FPlatformHttp::UrlEncode(Config.AppVersionET);
-			URLPath += TEXT("&UserID=") + FPlatformHttp::UrlEncode(UserID);
-			URLPath += TEXT("&AppEnvironment=") + FPlatformHttp::UrlEncode(Config.AppEnvironment);
-			URLPath += TEXT("&UploadType=") + FPlatformHttp::UrlEncode(Config.UploadType);
-	PayloadSize = URLPath.Len() + Payload.Num();
-
-	// Recreate the URLPath for logging because we do not want to escape the parameters when logging.
-	// We cannot simply UrlEncode the entire Path after logging it because UrlEncode(Params) != UrlEncode(Param1) & UrlEncode(Param2) ...
-	UE_LOG(LogAnalytics, VeryVerbose, TEXT("[%s] AnalyticsET URL:%s?SessionID=%s&AppID=%s&AppVersion=%s&UserID=%s&AppEnvironment=%s&UploadType=%s. Payload:%hs"),
-		*Config.APIKeyET,
-		*Config.APIEndpointET,
-		*SessionID,
-		*Config.APIKeyET,
-		*Config.AppVersionET,
-		*UserID,
-		*Config.AppEnvironment,
-		*Config.UploadType,
-		FUtf8StringView((FGenericPlatformTypes::UTF8CHAR*)Payload.GetData(), Payload.Num()).GetData());
-
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FlushEventsHttpRequest);
-
-		// Create/send Http request for an event
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest(Mode);
-		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json; charset=utf-8"));
-		// Want to avoid putting the project name into the User-Agent, because for some apps (like the editor), the project name is private info.
-		// The analytics User-Agent uses the default User-Agent, but with project name removed.
-		HttpRequest->SetHeader(TEXT("User-Agent"), UserAgentCache.GetUserAgent());
-		HttpRequest->SetURL(Config.APIServerET / URLPath);
-		HttpRequest->SetVerb(TEXT("POST"));
-		HttpRequest->SetContent(MoveTemp(Payload));
-
-#if UE_HTTP_SUPPORT_UNIX_SOCKET
-		if (!Config.APIUnixSocketPathET.IsEmpty())
-		{
-			HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, Config.APIUnixSocketPathET);
-		}
-#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
-
-		// Don't set a response callback if we are in our destructor, as the instance will no longer be there to call.
-		if (!bInDestructor)
-		{
-			HttpRequest->OnProcessRequestComplete().BindSP(this, &FAnalyticsProviderET::EventRequestComplete);
-		}
-
-		OnPreAnalyticsEventProcessedDelegate.Broadcast(HttpRequest);
-
-		HttpRequest->ProcessRequest();
-	}
-}
-
-void FAnalyticsProviderET::SendImmediately(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
-{
-	LLM_SCOPE_BYNAME(TEXT("Analytics"));
-
-	if (ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
-	{
-		TArray<uint8> Payload = EventCache.CreateImmediatePayload(EventName, Attributes);
-
-		int32 PayloadSize = 0;
-		int32 EventCount = 0;
-		ExecuteRequest(Payload, PayloadSize, EventCount, EAnalyticsRecordEventMode::Immediate);
-	}
-	else
-	{
-		// If the HTTP module is not loaded yet for some reason, we fallback to the Cached system so we won't lose this event.
-		// This should not happen, but better safe than sorry.
-		RecordEvent(CopyTemp(EventName), Attributes, EAnalyticsRecordEventMode::Cached);
-	}
 }
 
 void FAnalyticsProviderET::FlushEventsOnce()
@@ -572,8 +482,66 @@ void FAnalyticsProviderET::FlushEventsOnce()
 	if(ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
 	{
 		TArray<uint8> Payload = EventCache.FlushCacheUTF8();
-		
-		ExecuteRequest(Payload, PayloadSize, EventCount, EAnalyticsRecordEventMode::Cached);
+		// UrlEncode NOTE: need to concatenate everything
+		FString URLPath = Config.APIEndpointET;
+				URLPath += TEXT("?SessionID=") + FPlatformHttp::UrlEncode(SessionID);
+				URLPath += TEXT("&AppID=") + FPlatformHttp::UrlEncode(Config.APIKeyET);
+				URLPath += TEXT("&AppVersion=") + FPlatformHttp::UrlEncode(Config.AppVersionET);
+				URLPath += TEXT("&UserID=") + FPlatformHttp::UrlEncode(UserID);
+				URLPath += TEXT("&AppEnvironment=") + FPlatformHttp::UrlEncode(Config.AppEnvironment);
+				URLPath += TEXT("&UploadType=") + FPlatformHttp::UrlEncode(Config.UploadType);
+		PayloadSize = URLPath.Len() + Payload.Num();
+
+		// This should never be done in production. MUCH slower!
+		if (UE_LOG_ACTIVE(LogAnalytics, VeryVerbose))
+		{
+			// need to null terminate to load the payload.
+			Payload.Add(TEXT('\0'));
+			// Recreate the URLPath for logging because we do not want to escape the parameters when logging.
+			// We cannot simply UrlEncode the entire Path after logging it because UrlEncode(Params) != UrlEncode(Param1) & UrlEncode(Param2) ...
+			FString LogString = FString::Printf(TEXT("[%s] AnalyticsET URL:%s?SessionID=%s&AppID=%s&AppVersion=%s&UserID=%s&AppEnvironment=%s&UploadType=%s. Payload:%s"),
+				*Config.APIKeyET,
+				*Config.APIEndpointET,
+				*SessionID,
+				*Config.APIKeyET,
+				*Config.AppVersionET,
+				*UserID,
+				*Config.AppEnvironment,
+				*Config.UploadType,
+				UTF8_TO_TCHAR(Payload.GetData()));
+			UE_LOG(LogAnalytics, VeryVerbose, TEXT("%s"), *LogString);
+			Payload.SetNum(Payload.Num()-1);
+		}
+
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FlushEventsHttpRequest);
+			// Create/send Http request for an event
+			TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = CreateRequest();
+			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json; charset=utf-8"));
+			// Want to avoid putting the project name into the User-Agent, because for some apps (like the editor), the project name is private info.
+			// The analytics User-Agent uses the default User-Agent, but with project name removed.
+			HttpRequest->SetHeader(TEXT("User-Agent"), UserAgentCache.GetUserAgent());
+			HttpRequest->SetURL(Config.APIServerET / URLPath);
+			HttpRequest->SetVerb(TEXT("POST"));
+			HttpRequest->SetContent(MoveTemp(Payload));
+
+#if UE_HTTP_SUPPORT_UNIX_SOCKET
+			if (!Config.APIUnixSocketPathET.IsEmpty())
+			{
+				HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, Config.APIUnixSocketPathET);
+			}
+#endif //UE_HTTP_SUPPORT_UNIX_SOCKET
+
+			// Don't set a response callback if we are in our destructor, as the instance will no longer be there to call.
+			if (!bInDestructor)
+			{
+				HttpRequest->OnProcessRequestComplete().BindSP(this, &FAnalyticsProviderET::EventRequestComplete);
+			}
+
+			OnPreAnalyticsEventProcessedDelegate.Broadcast(HttpRequest);
+
+			HttpRequest->ProcessRequest();
+		}
 	}
 	ANALYTICS_FLUSH_TRACKING_END(PayloadSize, EventCount);
 }
@@ -651,51 +619,29 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 
-	RecordEvent(MoveTemp(EventName), Attributes, EAnalyticsRecordEventMode::Cached);
-}
-
-void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode)
-{
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{
-		switch (Mode)
+		// fire any callbacks
+		for (const auto& Cb : EventRecordedCallbacks)
 		{
-			case EAnalyticsRecordEventMode::Cached:
+			// we no longer track if the event was Json, each attribute does.
+			Cb(EventName, Attributes, false);
+		}
+
+		if (!Config.UseLegacyProtocol)
+		{
+			EventCache.AddToCache(MoveTemp(EventName), Attributes);
+
+			// if we aren't caching events, flush immediately. This is really only for debugging as it will significantly affect bandwidth.
+			if (!bShouldCacheEvents)
 			{
-				// fire any callbacks
-				for (const auto& Cb : EventRecordedCallbacks)
-				{
-					// we no longer track if the event was Json, each attribute does.
-					Cb(EventName, Attributes, false);
-				}
-
-				if (!Config.UseLegacyProtocol)
-				{
-					EventCache.AddToCache(MoveTemp(EventName), Attributes);
-
-					// if we aren't caching events, flush immediately. This is really only for debugging as it will significantly affect bandwidth.
-					if (!bShouldCacheEvents)
-					{
-						FlushEvents();
-					}
-				}
-				else
-				{
-					FlushEventLegacy(EventName, Attributes);
-				}
+				FlushEvents();
 			}
-			break;
-
-			case EAnalyticsRecordEventMode::Immediate:
-			{
-				SendImmediately(MoveTemp(EventName), Attributes);
-			}
-			break;
-
-			default:
-			checkf(false, TEXT("Please, implement new modes here"));
-			break;
+		}
+		else
+		{
+			FlushEventLegacy(EventName, Attributes);
 		}
 	}
 	else

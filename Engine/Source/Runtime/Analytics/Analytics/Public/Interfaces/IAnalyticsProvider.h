@@ -2,23 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "AnalyticsEventAttribute.h"
+#include "CoreMinimal.h"
 
 class Error;
-
-/**
- * Enum describing the supported record event modes
- * @enum Cached use the existing system where the events are cached and flushed when possible
- * @enum Immediate use the new system where events are immediately flushed to a HTTP request
- */
-enum class EAnalyticsRecordEventMode : uint8
-{
-	Cached,
-	Immediate
-};
-
-const TCHAR* LexToString(EAnalyticsRecordEventMode Mode);
 
 /** 
  * Generic interface for an analytics provider. 
@@ -202,18 +189,6 @@ public:
 	 * @param Attributes array of attribute name/value pairs
 	 */
 	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) = 0;
-
-	/**
-	 * RecordEvent overload to allow platforms to support events that are immediately sent
-	 *
-	 * @param EventName name of the event
-	 * @param Attributes array of attribute name/value pairs
-	 * @param Mode the record event mode, Cached or Immediate @see EAnalyticsRecordEventMode
-	 */
-	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode)
-	{
-		RecordEvent(EventName, Attributes);
-	}
 
 	/**
 	 * Overload for RecordEvent that takes no parameters

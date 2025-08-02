@@ -86,16 +86,6 @@ public class HTTP : ModuleRules
 			}
 			);
 
-		if (Target.bCompileAgainstApplicationCore && Target.Platform == UnrealTargetPlatform.IOS)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"ApplicationCore",
-					"BackgroundHTTPFileHash",
-				}
-			);
-		}
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"EventLoop",

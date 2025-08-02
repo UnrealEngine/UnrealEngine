@@ -346,14 +346,6 @@ TArray<uint8> FAnalyticsProviderETEventCache::FlushCacheUTF8()
 	return TArray<uint8>();
 }
 
-TArray<uint8> FAnalyticsProviderETEventCache::CreateImmediatePayload(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) const
-{
-	TSharedRef<FAnalyticsProviderETEventCache> Clone = CloneForImmediateMode();
-	Clone->AddToCache(EventName, Attributes);
-	return Clone->FlushCacheUTF8();
-	// the Clone will be released here
-}
-
 // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 // !!!! This method tries extremely hard to avoid any dynamic allocations
 // !!!! to optimize the flush time. Please don't add new allocations to this function 
@@ -433,14 +425,6 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	EventCacheStatic::InitializePayloadBuffer(CachedEventUTF8Stream, PreallocatedPayloadSize);
 }
 
-TSharedRef<FAnalyticsProviderETEventCache> FAnalyticsProviderETEventCache::CloneForImmediateMode() const
-{
-	// need to make this because FAnalyticsProviderETEventCache is not allowed to be copyed because
-	// FTransactionallySafeCriticalSection CachedEventsCS depends on FPlatformSharedMutex which has deleted copy and assignment operators.
-	TSharedRef<FAnalyticsProviderETEventCache> Copy = MakeShared<FAnalyticsProviderETEventCache>(MaximumPayloadSize, PreallocatedPayloadSize);
-	Copy->CachedDefaultAttributeUTF8Stream = CachedDefaultAttributeUTF8Stream;
-	return Copy;
-}
 
 bool FAnalyticsProviderETEventCache::CanFlush() const
 {
