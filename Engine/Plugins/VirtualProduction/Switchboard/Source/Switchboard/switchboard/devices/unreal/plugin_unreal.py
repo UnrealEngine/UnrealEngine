@@ -36,7 +36,7 @@ import switchboard.switchboard_widgets as sb_widgets
 from switchboard import message_protocol, switchboard_application, ugs_utils
 from switchboard.config import (
     CONFIG, DEFAULT_MAP_TEXT, ENABLE_UGS_SUPPORT, SETTINGS, BoolSetting, DirectoryPathSetting,
-    EngineSyncMethod, FilePathSetting, IntSetting, MultiOptionSetting, OptionSetting, Setting,
+    EngineSyncMethod, FilePathSetting, FloatSetting, IntSetting, MultiOptionSetting, OptionSetting, Setting,
     StringListSetting, StringSetting, migrate_comma_separated_string_to_list)
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
 from switchboard.devices.device_widget_base import DeviceAutoJoinMUServerUI, DeviceWidget
@@ -793,7 +793,18 @@ class DeviceUnreal(Device):
                 "The name of your project's editor target. Typically $(ProjectName)Editor (which is inferred "
                 "automatically). This override only needs to be set if deviating from the standard convention."),
             category='UE Settings',
-        )
+        ),
+        'soft_kill_timeout': FloatSetting(
+            attr_name='soft_kill_timeout',
+            nice_name='Soft Kill Timeout',
+            value=3.0,
+            tool_tip=(
+                'Timeout in seconds for graceful process shutdown before force termination. '
+                'Applies to Unreal and nDisplay devices. '
+                'Processes have this amount of time to save state and clean up before being forcefully killed.'
+            ),
+            category="General Settings",
+        ),
     }
 
     if ENABLE_UGS_SUPPORT:
@@ -2003,12 +2014,16 @@ class DeviceUnreal(Device):
 
         return puuid
 
-    def close(self, force=False):
+    def close(self, force=False, soft_kill_timeout=None):
         # This call only refers to "unreal" programs.
         unreal_puuids = self.program_start_queue.running_puuids_named(UnrealJobs.Unreal.value)
 
+        # Get soft kill timeout for this device (use provided value or setting)
+        if soft_kill_timeout is None:
+            soft_kill_timeout = DeviceUnreal.csettings['soft_kill_timeout'].get_value(self.name)
+
         for unreal_puuid in unreal_puuids:
-            _, msg = message_protocol.create_kill_process_message(unreal_puuid)
+            _, msg = message_protocol.create_kill_process_message(unreal_puuid, soft_kill_timeout)
             self.unreal_client.send_message(msg)
 
         if not len(unreal_puuids):
@@ -2482,14 +2497,14 @@ class DeviceUnreal(Device):
             LOGGER.error(f"Could not start {program_name}: {message['error']}")
 
             if program_name == UnrealJobs.Sync.value or program_name.startswith(UnrealJobs.BuildPrefix.value):
+                # Sync/Build failures may affect multiple devices
                 for device in self.devices_sharing_workspace():
                     device.status = DeviceStatus.CLOSED
 
                     # This has the effect of hiding building/syncing status.
                     device.project_changelist = device.project_changelist
-            elif program_name == UnrealJobs.Unreal.value:
-                self.status = DeviceStatus.CLOSED
-            elif program_name == UnrealJobs.Retrieve.value:
+            else:
+                # Any other program failure sets this device to CLOSED
                 self.status = DeviceStatus.CLOSED
 
             return

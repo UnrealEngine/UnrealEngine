@@ -97,9 +97,11 @@ def create_start_process_message(
     return (cmd_id, message)
 
 
-def create_kill_process_message(program_id):
+def create_kill_process_message(program_id, soft_kill_timeout=None):
     cmd_id = uuid.uuid4()
     kill_cmd = {'command': 'kill', 'id': str(cmd_id), 'uuid': str(program_id)}
+    if soft_kill_timeout is not None:
+        kill_cmd['soft_kill_timeout'] = soft_kill_timeout
     message = json.dumps(kill_cmd).encode() + b'\x00'
     return (cmd_id, message)
 

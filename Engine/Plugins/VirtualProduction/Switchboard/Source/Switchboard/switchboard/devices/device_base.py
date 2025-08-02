@@ -438,6 +438,21 @@ class Device(QtCore.QObject):
         pass
 
     @classmethod
+    def close_all_devices(cls, devices):
+        '''
+        Handle closing all devices of this type when "Stop all" button is pressed.
+        Override this method to customize behavior for specific device types.
+        Default implementation closes each device individually.
+        '''
+        for device in devices:
+            try:
+                open_button = device.widget.open_button
+                if open_button.isEnabled() and open_button.isChecked():
+                    device.widget._close()
+            except Exception:
+                pass
+
+    @classmethod
     def added_device(cls, device):
         ''' DeviceManager informing that this plugin device has been created and added.
         '''

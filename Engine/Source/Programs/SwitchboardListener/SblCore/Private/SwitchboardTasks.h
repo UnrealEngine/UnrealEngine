@@ -186,12 +186,17 @@ struct FSwitchboardStartTask : public FSwitchboardTask
 
 struct FSwitchboardKillTask : public FSwitchboardTask
 {
-	FSwitchboardKillTask(const FGuid& InTaskId, const FIPv4Endpoint& InEndpoint, const FGuid& InProgramID)
+	FSwitchboardKillTask(const FGuid& InTaskId, const FIPv4Endpoint& InEndpoint, const FGuid& InProgramID, float InSoftKillTimeout = -1.0f)
 		: FSwitchboardTask{ ESwitchboardTaskType::Kill, InTaskId, InEndpoint}
 		, ProgramID(InProgramID)
+		, SoftKillTimeout(InSoftKillTimeout)
 	{}
 
-	FGuid ProgramID; // unique ID of process to kill
+	// unique ID of process to kill
+	FGuid ProgramID;
+
+	/** Time after a soft termination signal before issuing a hard termination signal. */
+	float SoftKillTimeout = 2.0f;
 
 	//~ Begin FSwitchboardTask interface
 	static constexpr const TCHAR* CommandName = TEXT("kill");
@@ -199,6 +204,8 @@ struct FSwitchboardKillTask : public FSwitchboardTask
 
 	virtual uint32 GetEquivalenceHash() const override
 	{
+		// Ignore the SoftKillTimeout for this.  A new kill command of the same program with a different 
+		// timeout should be considered a duplicate.
 		return HashCombine(FSwitchboardTask::GetEquivalenceHash(), GetTypeHash(ProgramID));
 	}
 	//~ End FSwitchboardTask interface

@@ -945,6 +945,66 @@ class IntSetting(Setting):
             widget.setCursorPosition(0)
 
 
+class FloatSetting(Setting):
+    '''
+    A UI-displayable Setting for storing and modifying a float value.
+    '''
+
+    def __init__(
+        self,
+        *args,
+        is_read_only: bool = False,
+        **kwargs
+    ):
+        '''
+        Create a new FloatSetting object.
+
+        Args:
+            is_read_only    : Whether to make entry field editable or not.
+        '''
+        super().__init__(*args, **kwargs)
+
+        self.is_read_only = is_read_only
+
+    def _create_widgets(
+            self, override_device_name: Optional[str] = None) \
+            -> QtWidgets.QLineEdit:
+        line_edit = QtWidgets.QLineEdit()
+        if self.tool_tip:
+            line_edit.setToolTip(self.tool_tip)
+        line_edit.setValidator(QtGui.QDoubleValidator())
+
+        value = str(self.get_value(override_device_name))
+        line_edit.setText(value)
+        line_edit.setCursorPosition(0)
+        line_edit.setReadOnly(self.is_read_only)
+
+        self.set_widget(
+            widget=line_edit, override_device_name=override_device_name)
+
+        line_edit.editingFinished.connect(
+            lambda line_edit=line_edit,
+            override_device_name=override_device_name:
+                self._on_widget_value_changed(
+                    float(line_edit.text()),
+                    override_device_name=override_device_name))
+
+        return line_edit
+
+    def _on_setting_changed(
+            self, new_value: float,
+            override_device_name: Optional[str] = None):
+
+        widget = self.get_widget(override_device_name=override_device_name)
+        if not widget:
+            return
+
+        old_value = float(widget.text())
+        if new_value != old_value:
+            widget.setText(str(new_value))
+            widget.setCursorPosition(0)
+
+
 class StringSetting(Setting):
     '''
     A UI-displayable Setting for storing and modifying a string value.

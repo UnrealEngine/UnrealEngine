@@ -1161,7 +1161,7 @@ bool FSwitchboardListener::Task_KillProcess(const FSwitchboardKillTask& KillTask
 	MessageFuture.Future = Async(EAsyncExecution::ThreadPool, [this, KillTask, Process, FlipModeMonitor, UUID]() {
 		SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE_STR("FSwitchboardListener::Task_KillProcess future closure");
 
-		const float SoftKillTimeout = 2.0f;
+		const float SoftKillTimeout = FMath::Max(0.0f, KillTask.SoftKillTimeout);
 
 		const bool bKilledProcess = KillProcessNow(Process.Get(), SoftKillTimeout);
 		KillProcessNow(FlipModeMonitor.Get(), SoftKillTimeout);

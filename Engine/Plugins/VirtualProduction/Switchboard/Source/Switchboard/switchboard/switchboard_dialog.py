@@ -1399,7 +1399,21 @@ class SwitchboardDialog(QtCore.QObject):
 
     def launch_all_button_clicked(self, button_state):
         devices = self.device_manager.devices()
-        self.set_device_launch_state(devices, button_state)
+        if button_state:
+            # Opening devices.
+            self.set_device_launch_state(devices, button_state)
+        else:
+            # Closing devices - group by type and use device specific close_all_devices()
+            devices_by_type = {}
+            for device in devices:
+                device_type = type(device)
+                if device_type not in devices_by_type:
+                    devices_by_type[device_type] = []
+                devices_by_type[device_type].append(device)
+            
+            # Call close_all_devices() for each device type
+            for device_class, device_list in devices_by_type.items():
+                device_class.close_all_devices(device_list)
 
     def settings_button_clicked(self, button_state):
         self.menu_update_settings()
@@ -1548,7 +1562,13 @@ class SwitchboardDialog(QtCore.QObject):
 
     def on_all_plugin_devices_open_toggled(self, plugin_name, button_state):
         devices = self.device_manager.devices_of_type(plugin_name)
-        self.set_device_launch_state(devices, button_state)
+        
+        # Use device specific close_all_devices() method when Stopping.
+        if not button_state and devices:
+            device_class = type(devices[0])
+            device_class.close_all_devices(devices)
+        else:
+            self.set_device_launch_state(devices, button_state)
 
     def multiuser_session_name(self):
         return self._multiuser_session_name
