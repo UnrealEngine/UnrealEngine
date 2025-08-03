@@ -27,6 +27,6 @@
 #include "Socks.inl"
 #include "ConnectionPool.inl"
 #include "Activity.inl"
-#include "Api.inl"
 #include "Loop.inl"
+#include "Api.inl"
 #include "Test.inl"
