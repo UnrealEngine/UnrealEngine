@@ -10,7 +10,7 @@
 namespace UE::IoStore::HTTP
 {
 
-#if !(UE_BUILD_SHIPPING|UE_BUILD_TEST) && !defined(NO_UE_INCLUDES)
+#if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
 
 ////////////////////////////////////////////////////////////////////////////////
 static void MiscTest()
