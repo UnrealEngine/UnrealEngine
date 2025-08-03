@@ -448,12 +448,12 @@ public:
 	void						Resize(uint32 Size);
 	const char*					GetData() const;
 	uint32						GetSize() const;
-	uint32						GetCapacity() const;
 	template <typename T> T*	Alloc(uint32 Count=1);
 	FMutableSection				GetMutableFree(uint32 MinSize, uint32 PageSize=256);
 	void						AdvanceUsed(uint32 Delta);
 
 private:
+	uint32						GetCapacity() const;
 	char*						GetDataPtr();
 	void						Extend(uint32 AtLeast, uint32 PageSize);
 	UPTRINT						Data;
