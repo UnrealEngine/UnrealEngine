@@ -4390,7 +4390,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				if (bSavedToDDC)
 				{
 					NaniteResources.SetHasBuildFromDDCError(false);
-					if (NaniteResources.HasStreamingData())
+					if (NaniteResources.HasStreamingData() && !IsRunningCookCommandlet())
 					{
 						// Drop streaming data from memory when it has been successfully committed to DDC
 						NaniteResources.DropBulkData();
