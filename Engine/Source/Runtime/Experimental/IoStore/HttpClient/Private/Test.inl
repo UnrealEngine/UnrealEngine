@@ -983,6 +983,4 @@ IOSTOREHTTPCLIENT_API void IasHttpTest(const ANSICHAR* TestHost="localhost", uin
 
 #endif // !SHIP|TEST
 
-// }}}
-
 } // namespace UE::IoStore::HTTP

@@ -299,7 +299,5 @@ bool FConnectionPool::IsValidHostUrl(FAnsiStringView Url)
 	return ParseUrl(Url, Tmp) >= 0;
 }
 
-// }}}
-
 } // namespace UE::IoStore::HTTP
 

@@ -725,6 +725,4 @@ static void Trace(const struct FActivity* Activity, ETrace Action, uint32 Param)
 	}
 }
 
-// }}}
-
 } // namespace UE::IoStore::HTTP

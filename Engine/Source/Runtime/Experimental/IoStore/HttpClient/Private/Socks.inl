@@ -181,6 +181,4 @@ static FOutcome MaybeConnectSocks(FSocket& Socket, uint32 IpAddress, uint32 Port
 #endif // UE_BUILD_SHIPPING
 }
 
-// }}}
-
 } // namespace UE::IoStore::HTTP
