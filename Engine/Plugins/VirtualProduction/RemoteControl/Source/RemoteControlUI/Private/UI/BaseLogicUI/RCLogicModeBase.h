@@ -23,6 +23,9 @@ public:
 
 	virtual ~FRCLogicModeBase() = default;
 
+	/** Returns a name to identify the type of logic model*/
+	virtual FName GetModelType() const = 0;
+
 	/** Represents the widget to be rendered for associated UI Model.
 	* Implemented by child classes to supply the row widget for various panel lists
 	*/
@@ -33,6 +36,9 @@ public:
 
 	/** Returns the Remote Control Preset object associated with us*/
 	TSharedPtr<SRemoteControlPanel> GetRemoteControlPanel() const;
+
+	/** Removes this model from the owning UI panel. Returns the number of items removed. */
+	virtual int32 RemoveModel() = 0;
 
 protected:
 	/** The parent Remote Control Panel widget*/

@@ -121,12 +121,7 @@ private:
 	/** Fetches the Remote Control preset associated with the parent panel */
 	virtual URemoteControlPreset* GetPreset() override;
 
-	/** Removes the given Behaviour UI model item from the list of UI models */
-	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel) override;
-
 	void OnBehaviourListModified();
-
-	void UpdateEntityUsage();
 
 private:
 

@@ -928,6 +928,9 @@ public:
 	/** Returns the number of behaviors an entity is bound to. */
 	int32 GetEntityBoundCount(const FGuid& InEntityGuid) const;
 
+	/** The display index to put it at the bottom of the list. */
+	int32 GetNextControllerDisplayIndex() const;
+
 private:
 
 	/** Find a binding that has the same boundobjectmap but that currently points to the object passed as argument. */

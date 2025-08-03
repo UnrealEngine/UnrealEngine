@@ -371,36 +371,10 @@ TSharedRef<SWidget> SRCControllerPanelControllerRow::GetTypeColorWidget()
 
 	if (const FProperty* Property = Controller->GetProperty())
 	{
-		return SNew(SBox)
-			.Padding(this, &SRCControllerPanelControllerRow::GetTypeColorPadding)
-			[
-				UE::RCUIHelpers::GetTypeColorWidget(Property)
-			];
+		return UE::RCUIHelpers::GetTypeColorWidget(Property);
 	}
 
 	return SNullWidget::NullWidget;
-}
-
-FMargin SRCControllerPanelControllerRow::GetTypeColorPadding() const
-{
-	TSharedPtr<FRCControllerModel> ControllerModel = GetControllerModel();
-
-	if (!ControllerModel.IsValid())
-	{
-		return FMargin(0.f);
-	}
-
-	using namespace UE::RemoteControl::UI::Private;
-
-	if (URCController* Controller = Cast<URCController>(ControllerModel->GetVirtualProperty()))
-	{
-		if (!Controller->GetMetadataValue(FRCControllerPropertyInfo::CategoryName).IsEmpty())
-		{ 
-			return FMargin(10.f, 0.f, 0.f, 0.f);
-		}
-	}
-
-	return FMargin(0.f);
 }
 
 FReply SRCControllerPanelControllerRow::OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)

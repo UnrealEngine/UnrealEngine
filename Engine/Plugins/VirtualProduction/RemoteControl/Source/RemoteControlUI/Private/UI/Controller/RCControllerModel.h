@@ -30,10 +30,17 @@ class URCVirtualPropertyBase;
 class FRCControllerModel : public FRCLogicModeBase, public FSelfRegisteringEditorUndoClient
 {
 public:
+	static const FLazyName ControllerModelName;
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnValueTypeChanged, URCVirtualPropertyBase* /* InController */, EPropertyBagPropertyType /* InValueType */);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnValueChanged, TSharedPtr<FRCControllerModel> /* InControllerModel */);
 	
 	FRCControllerModel(URCVirtualPropertyBase* InVirtualProperty, const TSharedRef<IDetailTreeNode>& InTreeNode, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel);
+
+	virtual FName GetModelType() const override
+	{
+		return ControllerModelName;
+	}
 
 	/** Called right after object construction to initialize the model (and allow using SharedThis, etc) */
 	void Initialize();
@@ -43,6 +50,8 @@ public:
 	 * Used to represent a single row when added to the Controllers Panel List
 	 */
 	virtual TSharedRef<SWidget> GetWidget() const override;
+
+	virtual int32 RemoveModel() override;
 
 	/** The widget showing the Name of this Controller */
 	TSharedRef<SWidget> GetNameWidget() const;

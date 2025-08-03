@@ -2870,4 +2870,24 @@ int32 URemoteControlPreset::GetEntityBoundCount(const FGuid& InEntityGuid) const
 	return 0;
 }
 
+int32 URemoteControlPreset::GetNextControllerDisplayIndex() const
+{
+	int32 HighestDisplayIndex = INDEX_NONE;
+
+	if (ControllerContainer)
+	{
+		for (const FRCVirtualPropertyCategory& Category : ControllerContainer->Categories)
+		{
+			HighestDisplayIndex = FMath::Max(HighestDisplayIndex, Category.DisplayIndex);
+		}
+
+		for (URCVirtualPropertyBase* Controller : ControllerContainer->VirtualProperties)
+		{
+			HighestDisplayIndex = FMath::Max(HighestDisplayIndex, Controller->DisplayIndex);
+		}
+	}
+
+	return HighestDisplayIndex + 1;
+}
+
 #undef LOCTEXT_NAMESPACE /* RemoteControlPreset */ 

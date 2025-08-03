@@ -5,6 +5,8 @@
 #include "UI/Signature/RCSignatureTreeItemSelection.h"
 #include "UI/Signature/SRCSignatureTree.h"
 
+const FLazyName FRCSignatureTreeItemBase::SignatureTreeItemName = "SignatureTreeItem";
+
 FRCSignatureTreeItemBase::FRCSignatureTreeItemBase(const TSharedPtr<SRCSignatureTree>& InSignatureTree)
 	: FRCLogicModeBase(InSignatureTree ? InSignatureTree->GetRemoteControlPanel() : nullptr)
 	, SignatureTreeWeak(InSignatureTree)
@@ -180,4 +182,9 @@ FName FRCSignatureTreeItemBase::BuildPath() const
 	}
 
 	return PathBuilder.ToString();
+}
+
+int32 FRCSignatureTreeItemBase::RemoveModel()
+{
+	return RemoveFromRegistry();
 }

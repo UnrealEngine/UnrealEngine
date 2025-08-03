@@ -279,7 +279,7 @@ URCController* UE::RCUIHelpers::CreateControllerFromEntity(URemoteControlPreset*
 
 	// Create a Controller of matching type
 	URCController* const NewController = CastChecked<URCController>(InPreset->AddController(URCController::StaticClass(), PropertyBagType, StructObject));
-	NewController->DisplayIndex = InPreset->GetNumControllers() - 1;
+	NewController->DisplayIndex = InPreset->GetNextControllerDisplayIndex();
 	NewController->Description = GenerateControllerDescriptionFromEntity(InRemoteControlProperty);
 
 	// Add metadata to this controller, if this is a custom controller

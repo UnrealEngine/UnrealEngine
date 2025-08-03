@@ -70,7 +70,7 @@ URCController* FRCSignatureControllerAction::FindOrAddController(const FRCSignat
 		if (MakeControllerDesc(InContext, Desc))
 		{
 			Controller = CastChecked<URCController>(InContext.Preset->AddController(URCController::StaticClass(), Desc.ValueType, const_cast<UObject*>(Desc.ValueTypeObject.Get()), ControllerNameToUse));
-			Controller->DisplayIndex = InContext.Preset->GetNumControllers() - 1;
+			Controller->DisplayIndex = InContext.Preset->GetNextControllerDisplayIndex();
 
 #if WITH_EDITOR
 			for (const FPropertyBagPropertyDescMetaData& MetaData : Desc.MetaData)

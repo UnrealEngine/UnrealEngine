@@ -3,6 +3,7 @@
 #include "RCBehaviourModel.h"
 
 #include "Behaviour/RCBehaviourNode.h"
+#include "Controller/RCController.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Modules/ModuleManager.h"
@@ -19,6 +20,8 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FRCBehaviourModel"
+
+const FLazyName FRCBehaviourModel::BehaviorModelName = "BehaviorModel";
 
 FRCBehaviourModel::FRCBehaviourModel(URCBehaviour* InBehaviour
 	, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel /*= nullptr*/)
@@ -214,6 +217,30 @@ bool FRCBehaviourModel::SupportPropertyId() const
 URCBehaviour* FRCBehaviourModel::GetBehaviour() const
 {
 	return BehaviourWeakPtr.Get();
+}
+
+int32 FRCBehaviourModel::RemoveModel()
+{
+	URCBehaviour* Behavior = GetBehaviour();
+
+	if (!Behavior)
+	{
+		return 0;
+	}
+
+	URCController* Controller = Behavior->ControllerWeakPtr.Get();
+
+	if (!Controller)
+	{
+		return 0;
+	}
+
+	if (GUndo)
+	{
+		Controller->Modify();
+	}
+
+	return Controller->RemoveBehaviour(Behavior) ? 1 : 0;
 }
 
 #undef LOCTEXT_NAMESPACE

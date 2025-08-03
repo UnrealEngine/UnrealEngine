@@ -33,6 +33,8 @@ class FRCSignatureTreeItemBase : public FRCLogicModeBase
 	friend class FRCSignatureTreeRootItem;
 
 public:
+	static const FLazyName SignatureTreeItemName;
+
 	/**
 	 * Creates an Item and Initializes it with the given Parent
 	 * NOTE: this does not build/make child items. RebuildChildren would need to be called separately if necessary.
@@ -46,6 +48,13 @@ public:
 	}
 
 	explicit FRCSignatureTreeItemBase(const TSharedPtr<SRCSignatureTree>& InSignatureTree);
+
+	virtual FName GetModelType() const override
+	{
+		return SignatureTreeItemName;
+	}
+
+	virtual int32 RemoveModel() override;
 
 	virtual TOptional<bool> IsEnabled() const
 	{

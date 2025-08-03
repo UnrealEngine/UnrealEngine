@@ -22,7 +22,16 @@ struct FRCPanelStyle;
 class FRCBehaviourModel : public FRCLogicModeBase
 {
 public:
+	static const FLazyName BehaviorModelName;
+
 	FRCBehaviourModel(URCBehaviour* InBehaviour, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel = nullptr);
+
+	virtual FName GetModelType() const override
+	{
+		return BehaviorModelName;
+	}
+
+	virtual int32 RemoveModel() override;
 
 	/** Add a Logic Action using as an identity action. */
 	virtual URCAction* AddAction();

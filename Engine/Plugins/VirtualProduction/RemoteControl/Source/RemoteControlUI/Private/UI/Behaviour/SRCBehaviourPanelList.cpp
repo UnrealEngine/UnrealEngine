@@ -286,8 +286,6 @@ void SRCBehaviourPanelList::AddBehaviourToList(URCBehaviour* InBehaviour)
 	}
 }
 
-
-
 void SRCBehaviourPanelList::Reset()
 {
 	const TArray<TSharedPtr<FRCBehaviourModel>> SelectedBehaviors = ListView->GetSelectedItems();
@@ -402,30 +400,6 @@ URemoteControlPreset* SRCBehaviourPanelList::GetPreset()
 	return nullptr;
 }
 
-int32 SRCBehaviourPanelList::RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel)
-{
-	if (const TSharedPtr<FRCControllerModel> ControllerModel = ControllerItemWeakPtr.Pin())
-	{
-		if (URCController* Controller = Cast<URCController>(ControllerModel->GetVirtualProperty()))
-		{
-			if(const TSharedPtr<FRCBehaviourModel> SelectedBehaviour = StaticCastSharedPtr<FRCBehaviourModel>(InModel))
-			{
-				FScopedTransaction Transaction(LOCTEXT("RemoveBehaviour", "Remove Behaviour"));
-				Controller->Modify();
-
-				// Remove Model from Data Container
-				const int32 RemoveCount = Controller->RemoveBehaviour(SelectedBehaviour->GetBehaviour());
-
-				UpdateEntityUsage();
-
-				return RemoveCount;
-			}
-		}
-	}
-
-	return 0;
-}
-
 void SRCBehaviourPanelList::OnBehaviourListModified()
 {
 	Reset();
@@ -472,20 +446,6 @@ TArray<TSharedPtr<FRCBehaviourModel>> SRCBehaviourPanelList::GetSelectedBehaviou
 void SRCBehaviourPanelList::RequestRefresh()
 {
 	ListView->RequestListRefresh();
-}
-
-void SRCBehaviourPanelList::UpdateEntityUsage()
-{
-	if (TSharedPtr<SRCBehaviourPanel> BehaviourPanel = BehaviourPanelWeakPtr.Pin())
-	{
-		if (TSharedPtr<SRemoteControlPanel> RCPanel = BehaviourPanel->GetRemoteControlPanel())
-		{
-			if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
-			{
-				EntitiesList->UpdateEntityUsage();
-			}
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

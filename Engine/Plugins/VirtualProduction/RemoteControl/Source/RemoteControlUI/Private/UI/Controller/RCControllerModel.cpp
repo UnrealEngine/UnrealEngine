@@ -15,6 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "FRCControllerModel"
 
+const FLazyName FRCControllerModel::ControllerModelName = "ControllerModel";
+
 FRCControllerModel::FRCControllerModel(URCVirtualPropertyBase* InVirtualProperty, const TSharedRef<IDetailTreeNode>& InTreeNode, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel)
 	: FRCLogicModeBase(InRemoteControlPanel)
 	, VirtualPropertyWeakPtr(InVirtualProperty)
@@ -364,6 +366,35 @@ FText FRCControllerModel::GetControllerDescription() const
 		return Controller->Description;
 	}
 	return FText::GetEmpty();
+}
+
+int32 FRCControllerModel::RemoveModel()
+{
+	URCVirtualPropertyBase* Controller = GetVirtualProperty();
+
+	if (!Controller)
+	{
+		return 0;
+	}
+
+	URemoteControlPreset* Preset = GetPreset();
+
+	if (!Preset)
+	{
+		return 0;
+	}
+
+	if (GUndo)
+	{
+		Preset->Modify();
+	}
+
+	if (Preset->RemoveController(GetPropertyName()))
+	{
+		return 1;
+	}
+
+	return 0;
 }
 
 #undef LOCTEXT_NAMESPACE

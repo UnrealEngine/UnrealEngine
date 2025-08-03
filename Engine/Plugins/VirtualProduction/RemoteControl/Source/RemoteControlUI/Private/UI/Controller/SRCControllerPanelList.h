@@ -93,6 +93,9 @@ public:
 	/** Returns the controllers selected by the user (if any). */
 	TArray<TSharedPtr<FRCControllerModel>> GetSelectedControllers() const;
 
+	/** Returns the categories selected by the user (if any). */
+	TArray<TSharedPtr<FRCCategoryModel>> GetSelectedCategories() const;
+
 	/** Returns the UI items currently selected by the user (if any). */
 	virtual TArray<TSharedPtr<FRCLogicModeBase>> GetSelectedLogicItems() override;
 
@@ -129,7 +132,7 @@ public:
 	FRCControllerPanelListItem FindListItemByControllerItem(const TSharedRef<FRCControllerModel>& InModel) const;
 
 	/** Finds the item by category id */
-	FRCControllerPanelListItem FindListItemByCategoryItem(const TSharedPtr<FRCCategoryModel>& InModel) const;
+	FRCControllerPanelListItem FindListItemByCategoryItem(const TSharedRef<FRCCategoryModel>& InModel) const;
 
 	/**
 	 * Called to moves the given controller items to the given target index, pushing all other rows below
@@ -250,9 +253,6 @@ public:
 	/** Handles broadcasting of a successful remove item operation. */
 	virtual void BroadcastOnItemRemoved() override;
 
-	/** Removes the given Controller UI model item from the list of UI models */
-	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel) override;
-
 	/** Set the visibility of the Tree header the Value Type Column used for MultiControllers */
 	void ShowValueTypeHeaderColumn(bool bInShowColumn);
 
@@ -278,7 +278,4 @@ public:
 
 	/** List of custom columns names */
 	TArray<FName> CustomColumns;
-
-private:
-	void UpdateEntityUsage();
 };

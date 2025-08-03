@@ -24,7 +24,6 @@
 #include "UI/RCUIHelpers.h"
 #include "UI/RemoteControlPanelStyle.h"
 #include "UI/SRCPanelExposedEntitiesGroup.h"
-#include "UI/SRCPanelExposedEntitiesList.h"
 #include "UI/SRCPanelExposedField.h"
 #include "UI/SRCPanelFieldGroup.h"
 #include "UI/SRemoteControlPanel.h"
@@ -374,29 +373,6 @@ private:
 		return nullptr;
 	}
 
-	/** Removes the given Action UI model item from the list of UI models */
-	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel) override
-	{
-		if (const TSharedPtr<FRCBehaviourModel> BehaviourModel = BehaviourItemWeakPtr.Pin())
-		{
-			if (const URCBehaviour* Behaviour = BehaviourModel->GetBehaviour())
-			{
-				if (const TSharedPtr<ActionType> SelectedAction = StaticCastSharedPtr<ActionType>(InModel))
-				{
-					// Remove Model from Data Container
-					FScopedTransaction Transaction(LOCTEXT("RemoveAction", "Remove Action"));
-					Behaviour->ActionContainer->Modify();
-
-					const int32 RemoveCount = Behaviour->ActionContainer->RemoveAction(SelectedAction->GetAction());
-
-					return RemoveCount;
-				}
-			}
-		}
-
-		return 0;
-	}
-
 	/*Drag and drop event for creating an Action from an exposed field */
 	FReply OnExposedFieldDrop(TSharedPtr<FDragDropOperation> DragDropOperation)
 	{
@@ -619,20 +595,6 @@ private:
 		}
 
 		SelectedActionItem = InItem;
-	}
-
-	void UpdateEntityUsage()
-	{
-		if (TSharedPtr<SRCActionPanel> ActionPanel = ActionPanelWeakPtr.Pin())
-		{
-			if (TSharedPtr<SRemoteControlPanel> RCPanel = ActionPanel->GetRemoteControlPanel())
-			{
-				if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
-				{
-					EntitiesList->UpdateEntityUsage();
-				}
-			}
-		}
 	}
 
 private:

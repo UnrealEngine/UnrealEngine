@@ -391,7 +391,7 @@ void FRCSetAssetByPathBehaviourModel::OnAssetPathFinishedChangingProperties(cons
 					URCVirtualPropertyInContainer* NewController = Preset->AddController(URCController::StaticClass(), EPropertyBagPropertyType::String);
 					if (NewController)
 					{
-						NewController->DisplayIndex = RCPanel->NumControllerItems();
+						NewController->DisplayIndex = Preset->GetNextControllerDisplayIndex();
 						FName NewControllerName = TEXT("DefaultInput");
 						if (!CurrentElement.Path.IsEmpty())
 						{

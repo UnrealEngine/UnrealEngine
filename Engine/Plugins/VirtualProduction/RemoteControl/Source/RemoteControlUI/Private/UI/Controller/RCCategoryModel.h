@@ -21,9 +21,16 @@ struct FRCVirtualPropertyCategory;
 class FRCCategoryModel : public FRCLogicModeBase
 {
 public:
+	static const FLazyName CategoryModelName;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnValueChanged, TSharedPtr<FRCCategoryModel> /* InCategoryModel */);
 
 	FRCCategoryModel(const FGuid& InCateogryId, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel);
+
+	virtual FName GetModelType() const override
+	{
+		return CategoryModelName;
+	}
 
 	TOptional<FRCVirtualPropertyCategory> GetCategory() const;
 
@@ -35,6 +42,8 @@ public:
 	 * Used to represent a single row when added to the Controllers Panel List
 	 */
 	virtual TSharedRef<SWidget> GetWidget() const override;
+
+	virtual int32 RemoveModel() override;
 
 	/** The widget showing the Name of this Category */
 	TSharedRef<SWidget> GetNameWidget() const;
@@ -53,6 +62,7 @@ public:
 
 	/** Triggered when the Value this controller changes */
 	FOnValueChanged OnValueChanged;
+
 private:
 	/** Text commit event for Category Name text box */
 	void OnCategoryNameCommitted(const FText& InNewCategoryName, ETextCommit::Type InCommitInfo);

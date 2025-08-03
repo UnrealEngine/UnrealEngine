@@ -188,15 +188,6 @@ int32 SRCSignatureTree::NumSelectedLogicItems() const
 	return SignatureTreeView->GetNumItemsSelected();
 }
 
-int32 SRCSignatureTree::RemoveModel(const TSharedPtr<FRCLogicModeBase> InItem)
-{
-	if (InItem.IsValid())
-	{
-		return StaticCastSharedPtr<FRCSignatureTreeItemBase>(InItem)->RemoveFromRegistry();
-	}
-	return 0;
-}
-
 void SRCSignatureTree::DeleteSelectedPanelItems()
 {
 	const TArray<TSharedPtr<FRCSignatureTreeItemBase>> SelectedItems = RootItem->GetSelection()->GetSelectedItems();

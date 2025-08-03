@@ -273,7 +273,7 @@ void SRCControllerPanel::DuplicateController(URCController* InController)
 	{
 		if (URCController* NewController = Cast<URCController>(Preset->DuplicateController(InController)))
 		{
-			NewController->SetDisplayIndex(ControllerPanelList->NumControllerItems());
+			NewController->SetDisplayIndex(Preset->GetNextControllerDisplayIndex());
 
 			ControllerPanelList->RequestRefresh();
 		}
@@ -760,10 +760,7 @@ void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType I
 		}
 	}
 
-	if (ControllerPanelList.IsValid())
-	{
-		NewVirtualProperty->DisplayIndex = ControllerPanelList->NumControllerItems();
-	}
+	NewVirtualProperty->DisplayIndex = Preset->GetNextControllerDisplayIndex();
 
 	// Refresh list
 	const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel();
@@ -795,10 +792,7 @@ void SRCControllerPanel::OnAddCategoryClicked() const
 	NewCategory.Id = FGuid::NewGuid();
 	NewCategory.Name = LOCTEXT("NewCategory", "New Category");
 	
-	if (ControllerPanelList.IsValid())
-	{
-		NewCategory.DisplayIndex = ControllerPanelList->NumControllerItems();
-	}
+	NewCategory.DisplayIndex = Preset->GetNextControllerDisplayIndex();
 
 	// Refresh list
 	const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel();
@@ -827,6 +821,11 @@ FReply SRCControllerPanel::OnClickEmptyButton()
 		Preset->Modify();
 
 		Preset->ResetControllers();
+
+		if (URCVirtualPropertyContainerBase* ControllerContainer = Preset->GetControllerContainer())
+		{
+			ControllerContainer->Categories.Empty();
+		}
 	}
 
 	if (const TSharedPtr<SRemoteControlPanel> RemoteControlPanel = GetRemoteControlPanel())

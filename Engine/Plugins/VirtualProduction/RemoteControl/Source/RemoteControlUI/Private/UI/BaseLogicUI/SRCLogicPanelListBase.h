@@ -81,7 +81,7 @@ private:
 	virtual URemoteControlPreset* GetPreset() = 0;
 
 	/** Removes the given UI model item from the list of UI models for this panel list*/
-	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel) = 0;
+	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel);
 
 	/** Returns true when we can delete all items. */
 	bool CanDeleteAllItems() const;
@@ -141,4 +141,6 @@ protected:
 
 	/** The parent Logic Panel*/
 	TWeakPtr<SRCLogicPanelBase> LogicPanelWeakPtr;
+
+	virtual void UpdateEntityUsage();
 };

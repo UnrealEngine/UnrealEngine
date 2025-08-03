@@ -42,7 +42,6 @@ public:
 	virtual bool IsListFocused() const override;
 	virtual int32 Num() const override;
 	virtual int32 NumSelectedLogicItems() const override;
-	virtual int32 RemoveModel(const TSharedPtr<FRCLogicModeBase> InItem) override;
 	virtual void DeleteSelectedPanelItems() override;
 	virtual void BroadcastOnItemRemoved() override {}
 	virtual void Reset() override;

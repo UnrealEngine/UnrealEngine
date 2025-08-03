@@ -34,7 +34,14 @@ class URCFunctionAction;
 class FRCActionModel : public FRCLogicModeBase
 {
 public:
+	static const FLazyName ActionModelName;
+
 	FRCActionModel(URCAction* InAction, const TSharedPtr<class FRCBehaviourModel> InBehaviourItem, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel);
+
+	virtual FName GetModelType() const override
+	{
+		return ActionModelName;
+	}
 	
 	/** Fetch the Action (data model) associated with us*/
 	URCAction* GetAction() const;
@@ -44,6 +51,8 @@ public:
 
 	/** Widget representing the Value field */
 	virtual TSharedRef<SWidget> GetWidget() const override;
+
+	virtual int32 RemoveModel() override;
 
 	/** Widget representing Color Coding for the Action Type*/
 	virtual TSharedRef<SWidget> GetTypeColorTagWidget() const;

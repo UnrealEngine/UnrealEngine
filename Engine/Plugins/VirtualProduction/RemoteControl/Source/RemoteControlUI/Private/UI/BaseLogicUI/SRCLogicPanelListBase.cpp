@@ -3,7 +3,9 @@
 #include "SRCLogicPanelListBase.h"
 
 #include "Commands/RemoteControlCommands.h"
+#include "ScopedTransaction.h"
 #include "SRCLogicPanelBase.h"
+#include "UI/SRCPanelExposedEntitiesList.h"
 #include "UI/SRemoteControlPanel.h"
 
 #define LOCTEXT_NAMESPACE "SRCLogicPanelListBase"
@@ -77,6 +79,39 @@ void SRCLogicPanelListBase::RequestDeleteAllItems()
 	if (TSharedPtr<SRCLogicPanelBase> LogicParentPanel = LogicPanelWeakPtr.Pin())
 	{
 		LogicParentPanel->RequestDeleteAllItems();
+	}
+}
+
+int32 SRCLogicPanelListBase::RemoveModel(const TSharedPtr<FRCLogicModeBase> InModel)
+{
+	if (!InModel.IsValid())
+	{
+		return 0;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RemoveModel", "Remove Model"));
+
+	const int32 RemovedCount = InModel->RemoveModel();
+
+	if (RemovedCount == 0)
+	{
+		Transaction.Cancel();
+		return 0;
+	}
+
+	UpdateEntityUsage();
+
+	return RemovedCount;
+}
+
+void SRCLogicPanelListBase::UpdateEntityUsage()
+{
+	if (TSharedPtr<SRemoteControlPanel> RCPanel = GetRemoteControlPanel())
+	{
+		if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
+		{
+			EntitiesList->UpdateEntityUsage();
+		}
 	}
 }
 

@@ -223,10 +223,8 @@ public:
 	/** Delegate that notifies changes to the virtual property container*/
 	FOnVirtualPropertyContainerModified OnVirtualPropertyContainerModifiedDelegate;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FRCVirtualPropertyCategory> Categories;
-#endif
 
 private:
 	/** Map of Controller Name to GUID. */

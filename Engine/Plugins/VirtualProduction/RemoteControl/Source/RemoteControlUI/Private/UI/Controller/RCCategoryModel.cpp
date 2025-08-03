@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "FRCCategoryModel"
 
+const FLazyName FRCCategoryModel::CategoryModelName = "CategoryModel";
+
 FRCCategoryModel::FRCCategoryModel(const FGuid& InCateogryId, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel)
 	: FRCLogicModeBase(InRemoteControlPanel)
 	, Id(InCateogryId)
@@ -45,6 +47,46 @@ TSharedRef<SWidget> FRCCategoryModel::GetWidget() const
 		[
 			CategoryNameTextBox.ToSharedRef()
 		];
+}
+
+int32 FRCCategoryModel::RemoveModel()
+{
+	TOptional<FRCVirtualPropertyCategory> Category = GetCategory();
+
+	if (!Category.IsSet())
+	{
+		return 0;
+	}
+
+	URemoteControlPreset* Preset = GetPreset();
+
+	if (!Preset)
+	{
+		return 0;
+	}
+
+	URCVirtualPropertyContainerBase* ControllerContainer = Preset->GetControllerContainer();
+
+	if (!ControllerContainer)
+	{
+		return 0;
+	}
+
+	if (GUndo)
+	{
+		ControllerContainer->Modify();
+	}
+
+	for (int32 Index = 0; Index < ControllerContainer->Categories.Num(); ++Index)
+	{
+		if (ControllerContainer->Categories[Index].Id == Category->Id)
+		{
+			ControllerContainer->Categories.RemoveAt(Index);
+			return 1;
+		}
+	}
+
+	return 0;
 }
 
 TSharedRef<SWidget> FRCCategoryModel::GetNameWidget() const
