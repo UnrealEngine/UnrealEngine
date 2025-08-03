@@ -13,6 +13,7 @@ class URemoteControlPreset;
 
 struct FRCControllerColumns
 {
+	static const FLazyName Wires;
 	static const FLazyName TypeColor;
 	static const FLazyName ControllerId;
 	static const FLazyName Description;
@@ -57,8 +58,6 @@ private:
 	void CreateControllersFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext);
 
 	TSharedRef<SWidget> GetTypeColorWidget();
-
-	FMargin GetTypeColorPadding() const;
 
 	//~ Begin SWidget
 	virtual FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;

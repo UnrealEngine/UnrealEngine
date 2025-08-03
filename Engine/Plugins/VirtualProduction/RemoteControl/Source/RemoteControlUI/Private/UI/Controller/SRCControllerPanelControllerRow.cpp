@@ -14,6 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "SRCControllerPanelControllerRow"
 
+const FLazyName FRCControllerColumns::Wires = TEXT("Wires");
 const FLazyName FRCControllerColumns::TypeColor = TEXT("TypeColor");
 const FLazyName FRCControllerColumns::ControllerId = TEXT("Controller Id");
 const FLazyName FRCControllerColumns::Description = TEXT("Controller Description");
@@ -29,9 +30,10 @@ void SRCControllerPanelControllerRow::Construct(const FArguments& InArgs, const 
 
 	FSuperRowType::Construct(FSuperRowType::FArguments()
 		.Style(InArgs._Style)
-		.Padding(4.5f)
+		.Padding(0.f)
 		.OnCanAcceptDrop(this, &SRCControllerPanelControllerRow::CanAcceptDrop)
 		.OnAcceptDrop(this, &SRCControllerPanelControllerRow::OnAcceptDrop)
+		.ShowWires(true)
 		, InOwnerTableView);
 }
 
@@ -44,42 +46,56 @@ TSharedRef<SWidget> SRCControllerPanelControllerRow::GenerateWidgetForColumn(con
 		return SNullWidget::NullWidget;
 	}
 
+	if (InColumnName == FRCControllerColumns::Wires)
+	{
+		return SNew(SExpanderArrow, SharedThis(this))
+			.ShouldDrawWires(true);
+	}
+
+	TSharedPtr<SWidget> RowWidget;
+
 	if (InColumnName == FRCControllerColumns::TypeColor)
 	{
-		return SNew(SBox)
-			.HAlign(HAlign_Left)
-			[
-				GetTypeColorWidget()
-			];
+		RowWidget = GetTypeColorWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::FieldId)
 	{
-		return ControllerModel->GetFieldIdWidget();
+		RowWidget = ControllerModel->GetFieldIdWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::ValueTypeSelection)
 	{
-		return ControllerModel->GetTypeSelectionWidget();
+		RowWidget = ControllerModel->GetTypeSelectionWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::ControllerId)
 	{
-		return ControllerModel->GetNameWidget();
+		RowWidget = ControllerModel->GetNameWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::Description)
 	{
-		return ControllerModel->GetDescriptionWidget();
+		RowWidget = ControllerModel->GetDescriptionWidget();
 	}
 	else if (InColumnName == FRCControllerColumns::Value)
 	{
-		return ControllerModel->GetWidget();
+		RowWidget = ControllerModel->GetWidget();
 	}
 	else if (const TSharedPtr<SRCControllerPanelList> ControlPanelList = ControllerPanelListWeak.Pin())
 	{
 		if (ControlPanelList->GetCustomColumns().Contains(InColumnName))
 		{
-			return ControllerModel->GetControllerExtensionWidget(InColumnName);
+			RowWidget = ControllerModel->GetControllerExtensionWidget(InColumnName);
 		}
 	}
-	return SNullWidget::NullWidget;
+
+	if (!RowWidget.IsValid() || RowWidget == SNullWidget::NullWidget)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SBox)
+		.Padding(0.f, 4.5f)
+		[
+			RowWidget.ToSharedRef()
+		];
 }
 
 TSharedPtr<FRCControllerModel> SRCControllerPanelControllerRow::GetControllerModel() const

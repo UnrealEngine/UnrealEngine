@@ -62,9 +62,14 @@ void SRCControllerPanelList::Construct(const FArguments& InArgs, const TSharedRe
 			SAssignNew(ControllersHeaderRow, SHeaderRow)
 			.Style(&RCPanelStyle->HeaderRowStyle)
 
+			+ SHeaderRow::Column(FRCControllerColumns::Wires)
+			.DefaultLabel(FText())
+			.FixedWidth(20)
+			.HeaderContentPadding(RCPanelStyle->HeaderRowPadding)
+
 			+ SHeaderRow::Column(FRCControllerColumns::TypeColor)
 			.DefaultLabel(FText())
-			.FixedWidth(25)
+			.FixedWidth(20)
 			.HeaderContentPadding(RCPanelStyle->HeaderRowPadding)
 
 			+ SHeaderRow::Column(FRCControllerColumns::ControllerId)

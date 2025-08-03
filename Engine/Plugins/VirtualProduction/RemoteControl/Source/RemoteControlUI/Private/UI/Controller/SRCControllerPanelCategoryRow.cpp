@@ -27,14 +27,19 @@ void SRCControllerPanelCategoryRow::Construct(const FArguments& InArgs, const TS
 	STableRow::Construct(
 		STableRow::FArguments()
 		.Style(InArgs._Style)
-		.Padding(4.5f)
+		.Padding(0.f)
 		.OnCanAcceptDrop(this, &SRCControllerPanelCategoryRow::CanAcceptDrop)
 		.OnAcceptDrop(this, &SRCControllerPanelCategoryRow::OnAcceptDrop)
+		.ShowWires(true)
 		.Content()
 		[
-			CategoryModel.IsValid() 
-				? CategoryModel->GetNameWidget()
-				: SNullWidget::NullWidget
+			SNew(SBox)
+			.Padding(4.5f)
+			[
+				CategoryModel.IsValid() 
+					? CategoryModel->GetNameWidget()
+					: SNullWidget::NullWidget
+			]
 		],
 		InOwnerTableView
 	);
