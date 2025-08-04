@@ -254,7 +254,8 @@ static void TlsTest()
 	static const ANSICHAR* Url = "https://httpbin.org/get";
 
 	{
-		FRequest Request = Loop.Get(Url);
+		FEventLoop::FRequestParams RequestParams = { .bAutoRedirect = true };
+		FRequest Request = Loop.Request("HEAD", Url, &RequestParams);
 		Loop.Send(MoveTemp(Request), OkSink);
 		WaitForLoopIdle();
 	}
