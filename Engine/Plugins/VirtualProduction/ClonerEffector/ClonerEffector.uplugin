@@ -32,6 +32,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "GeometryMask",
+			"Enabled": true
+		},
+		{
 			"Name": "GeometryScripting",
 			"Enabled": true
 		},
