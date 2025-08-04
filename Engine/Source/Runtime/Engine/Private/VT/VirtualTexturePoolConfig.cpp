@@ -85,6 +85,15 @@ struct FVirtualTexturePoolVersion
 };
 FVirtualTexturePoolVersion GVirtualTexturePoolVersion;
 
+static FAutoConsoleCommand CVarVTForceRecreatePoolCommand(
+	TEXT("r.VT.ForceRecreatePool"),
+	TEXT("Forcefully recreates the backing virtual pool"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>&)
+	{
+		GVirtualTexturePoolVersion.Increment_GameThread();
+		OnVirtualTexturePoolConfigUpdate();
+	})
+);
 
 UVirtualTexturePoolConfig::UVirtualTexturePoolConfig(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
