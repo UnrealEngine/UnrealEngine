@@ -440,8 +440,20 @@ void FD3D12Device::SetupAfterDeviceCreation()
 	}
 }
 
+void FD3D12Queue::CleanupResources()
+{
+	ObjectPool.Contexts.CleanupResources();
+	ObjectPool.Allocators.CleanupResources();
+	ObjectPool.Lists.CleanupResources();
+}
+
 void FD3D12Device::CleanupResources()
 {
+	for (FD3D12Queue& Queue : Queues)
+	{
+		Queue.CleanupResources();
+	}
+
 	for (FD3D12OfflineDescriptorManager& Manager : OfflineDescriptorManagers)
 	{
 		Manager.CleanupResources();

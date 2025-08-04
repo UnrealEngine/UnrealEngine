@@ -380,6 +380,11 @@ struct TD3D12ObjectPool : public TLockFreePointerListUnordered<TObjectType, PLAT
 {
 	~TD3D12ObjectPool()
 	{
+		CleanupResources();
+	}
+
+	void CleanupResources()
+	{
 		while (TObjectType* Object = TLockFreePointerListUnordered<TObjectType, PLATFORM_CACHE_LINE_SIZE>::Pop())
 		{
 			delete Object;

@@ -103,6 +103,8 @@ public:
 class FD3D12Queue final
 {
 public:
+	void CleanupResources();
+
 	FD3D12Device* const Device;
 	ED3D12QueueType const QueueType;
 	int32 const QueueIndex;
