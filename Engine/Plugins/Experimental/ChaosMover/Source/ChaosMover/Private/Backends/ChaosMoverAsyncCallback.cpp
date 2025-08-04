@@ -78,7 +78,7 @@ namespace UE::ChaosMover
 		const FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
 		for (int Idx = 0; Idx < AsyncInput->Backends.Num(); ++Idx)
 		{
-			if (TStrongObjectPtr<const UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
+			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
 			{
 				Backend->GetSimulation()->ModifyContacts(TimeStep, AsyncInput->InputData[Idx], AsyncOutput.OutputData[Idx], Modifier);
 			}
