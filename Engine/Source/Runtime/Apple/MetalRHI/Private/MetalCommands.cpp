@@ -98,12 +98,12 @@ void FMetalRHICommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer*
     FMetalRHIBuffer* VertexBuffer = ResourceCast(VertexBufferRHI);
     
     FMetalBufferPtr TheBuffer = nullptr;
-    if(VertexBuffer && !VertexBuffer->Data)
+    if (VertexBuffer)
     {
         TheBuffer = VertexBuffer->GetCurrentBuffer();
     }
     
-    StateCache.SetVertexStream(StreamIndex, VertexBuffer ? TheBuffer : nullptr, VertexBuffer ? VertexBuffer->Data : nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
+    StateCache.SetVertexStream(StreamIndex, VertexBuffer ? TheBuffer : nullptr, nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
 }
 
 static void SetUniformBufferInternal(FMetalStateCache& StateCache, FMetalShaderData* ShaderData, EMetalShaderStages Stage, uint32 BufferIndex, FRHIUniformBuffer* UBRHI)

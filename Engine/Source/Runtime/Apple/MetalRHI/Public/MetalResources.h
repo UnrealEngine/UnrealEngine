@@ -344,8 +344,10 @@ public:
 	 */
 	void Unlock(FRHICommandListBase& RHICmdList);
 	
+	void UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadSize);
+
 	// We need to allocate here because buffer backed textures can be created without an Allocated buffer
-	FMetalBufferPtr GetCurrentBuffer()
+	const FMetalBufferPtr& GetCurrentBuffer()
 	{
 		if(!CurrentBuffer)
 		{
@@ -354,9 +356,15 @@ public:
 		return CurrentBuffer;
 	}
 	
-	FMetalBufferPtr GetCurrentBufferOrNull()
+	const FMetalBufferPtr& GetCurrentBufferOrNull() const
 	{
 		return CurrentBuffer;
+	}
+	
+	// 16- or 32-bit; used for index buffers only.
+	MTL::IndexType GetIndexType() const
+	{
+		return GetStride() == 2 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32;
 	}
 	
 #if METAL_RHI_RAYTRACING
@@ -374,44 +382,30 @@ public:
 	
     void TakeOwnership(FMetalRHIBuffer& Other);
     void ReleaseOwnership();
-    
+
 	FMetalDevice& Device;
-	
+
 	// A temporary shared/CPU accessible buffer for upload/download
-	FMetalBufferPtr TransferBuffer = nullptr;
-	
+	FMetalBufferPtr TransferBuffer;
 	FMetalBufferPtr CurrentBuffer;
-	
-	/** Buffer for small buffers < 4Kb to avoid heap fragmentation. */
-	FMetalBufferData* Data = nullptr;
-	
-	// Current lock mode. RLM_Num indicates this buffer is not locked.
-	uint16 CurrentLockMode = RLM_Num;
-	
-	// offset into the buffer (for lock usage)
-	uint32 LockOffset = 0;
-	
-	// Sizeof outstanding lock.
-	uint32 LockSize = 0;
-	
-	bool bIsFirstLock = true;
-	
+
 	// Initial buffer size.
 	uint32 Size;
-	
+
+	// offset into the buffer (for lock usage)
+	uint32 LockOffset = 0;
+
+	// Sizeof outstanding lock.
+	uint32 LockSize = 0;
+
 	// Storage mode
 	MTL::StorageMode Mode;
-	
-	// 16- or 32-bit; used for index buffers only.
-    MTL::IndexType GetIndexType() const
-	{
-		return GetStride() == 2
-			? MTL::IndexTypeUInt16
-			: MTL::IndexTypeUInt32;
-	}
 
-	static_assert((1 << 16) > RLM_Num, "Lock mode does not fit in bitfield");
+	// Current lock mode. RLM_Num indicates this buffer is not locked.
+	EResourceLockMode CurrentLockMode = RLM_Num;
 	
+	bool bIsFirstLock = true;
+
 #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
 	void UpdateAllocationTags(); 
 #endif

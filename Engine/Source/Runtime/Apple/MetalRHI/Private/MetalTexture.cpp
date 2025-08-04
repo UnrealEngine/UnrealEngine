@@ -2104,7 +2104,6 @@ void FMetalRHICommandContext::RHICopyBufferRegion(FRHIBuffer* DstBufferRHI, uint
     FMetalRHIBuffer* SrcBuffer = ResourceCast(SrcBufferRHI);
 
     check(DstBuffer && SrcBuffer);
-    check(!DstBuffer->Data && !SrcBuffer->Data);
     check(DstOffset + NumBytes <= DstBufferRHI->GetSize() && SrcOffset + NumBytes <= SrcBufferRHI->GetSize());
 
     CopyFromBufferToBuffer(SrcBuffer->GetCurrentBuffer(), SrcOffset, DstBuffer->GetCurrentBuffer(), DstOffset, NumBytes);
