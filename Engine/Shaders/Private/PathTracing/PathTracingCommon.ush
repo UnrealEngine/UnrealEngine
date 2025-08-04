@@ -372,7 +372,10 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	void PackRoughnessAniso(float R, float A)   { PackedData[9] = PackFloat2ToUInt(float2(R, A)); }
 
 #endif
-	
+
+#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
+	// NOTE: GPU Lightmass doesnt't have a shading model that needs volumetric absorption along shadow rays
+#else
 	// tau: optical depth along shadow ray, this is the integral of the extinction coefficient
 	float3 GetTau()
 	{
@@ -388,6 +391,28 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[5] = asuint(Tau.x);
 		PackedData[6] = asuint(Tau.y);
 		PackedData[7] = asuint(Tau.z);
+	}
+#endif
+
+	// Check if we have already run the same hit through AHS
+	bool CheckDuplicateAHS(float T)
+	{
+#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
+		return T == HitT || T == asfloat(PackedData[5]);
+#else
+		// either equal to the last hit or second-to-last hit
+		return T == HitT || T == asfloat(PackedData[8]);
+#endif
+	}
+
+	void UpdateDuplicateAHS(float T)
+	{
+#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
+		PackedData[5] = asuint(HitT); // remember second to last
+#else
+		PackedData[8] = asuint(HitT); // remember second to last
+#endif
+		HitT = T; // update most recent hit
 	}
 
 	float4 GetDBufferA()

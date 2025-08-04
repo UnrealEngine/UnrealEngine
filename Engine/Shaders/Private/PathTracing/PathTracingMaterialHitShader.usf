@@ -1301,7 +1301,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 		// not a shadow ray -- don't need to run the AHS logic
 		return;
 	}
-	if (PackedPayload.HitT == RayTCurrent())
+	if (PackedPayload.CheckDuplicateAHS(RayTCurrent()))
 	{
 		// We just processed this exact hit, don't double-count it
 		IgnoreHit();
@@ -1351,7 +1351,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 	// the following blend modes need to process shadows after having executed the material
 #if MATERIALBLENDING_MODULATE || (MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK) || MATERIALBLENDING_ALPHACOMPOSITE || MATERIALBLENDING_TRANSLUCENT
-	PackedPayload.HitT = RayTCurrent(); // remember the distance at which we ran the shader, in case we get a double-hit
+	PackedPayload.UpdateDuplicateAHS(RayTCurrent());
 
 	{ // TODO: Cleanup this indentation level
 
