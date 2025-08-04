@@ -63,6 +63,14 @@ public:
 		return PlaceholderTypes.Contains(Type);
 	}
 
+	void GetTypes(TSet<TObjectPtr<const UStruct>>& OutTypes)
+	{
+		ConsumePendingPlaceholderTypes();
+		
+		FScopeLock ScopeLock(&CriticalSection);
+		OutTypes.Append(PlaceholderTypes);
+	}
+
 	int32 Num() const
 	{
 		return PlaceholderTypes.Num();
@@ -1022,6 +1030,47 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 	}
 }
 #endif // STATS
+
+void FPropertyBagRepository::DumpIDOs(FOutputDevice& OutputDevice)
+{
+	OutputDevice.Log(TEXT("Instance Data Objects:"));
+	OutputDevice.Log(TEXT("------------------------------"));
+
+	int32 NumIDOs = 0;
+
+	for (const TPair<const UObject*, FPropertyBagAssociationData>& Pair : AssociatedData)
+	{
+		const FPropertyBagAssociationData& BagData = Pair.Value;
+
+		if (BagData.InstanceDataObject != nullptr)
+		{
+			++NumIDOs;
+
+			OutputDevice.Logf(TEXT("%s"), *BagData.InstanceDataObject->GetFullName());
+
+			const UObject* Owner = FindInstanceForDataObject(BagData.InstanceDataObject);
+			OutputDevice.Logf(TEXT("  Owner: %s"), (Owner ? *Owner->GetFullName() : TEXT("NULL")));
+		}
+	}
+
+	OutputDevice.Logf(TEXT("%d IDO(s)"), NumIDOs);
+}
+
+void FPropertyBagRepository::DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice)
+{
+	OutputDevice.Log(TEXT("Placeholder Types:"));
+	OutputDevice.Log(TEXT("------------------------------"));
+
+	TSet<TObjectPtr<const UStruct>> Types;
+	FPropertyBagPlaceholderTypeRegistry::Get().GetTypes(Types);
+
+	for (TObjectPtr<const UStruct> Type : Types)
+	{
+		OutputDevice.Logf(TEXT("%s"), *Type->GetFullName());
+	}
+
+	OutputDevice.Logf(TEXT("%d Placeholder type(s)"), Types.Num());
+}
 
 } // UE
 

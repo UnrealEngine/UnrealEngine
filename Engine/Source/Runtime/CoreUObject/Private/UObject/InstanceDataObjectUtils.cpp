@@ -563,12 +563,52 @@ namespace UE
 		#endif // STATS
 	}
 
+	static void DumpIDOs(FOutputDevice& OutputDevice)
+	{
+		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderTypes(OutputDevice);
+
+		OutputDevice.Log(TEXT("Instance Data Object classes:"));
+		OutputDevice.Log(TEXT("------------------------------"));
+
+		{
+			TUniqueLock Lock(IDOClassCacheMutex);
+
+			int32 NumIDOClasses = 0;
+
+			for (const TPair<FBlake3Hash, TSharedPtr<TCacheItem<UInstanceDataObjectClass>>>& Pair : IDOClassCache)
+			{
+				UInstanceDataObjectClass* Class = Pair.Value->WeakPtr.Get();
+
+				if (Class)
+				{
+					++NumIDOClasses;
+
+					OutputDevice.Logf(TEXT("%s"), *Class->GetFullName());
+				}
+
+			}
+
+			OutputDevice.Logf(TEXT("%d IDO class(es)"), NumIDOClasses);
+		}
+
+		FPropertyBagRepository::Get().DumpIDOs(OutputDevice);
+	}
+
 	FAutoConsoleCommand DumpIDOStatsCommand(
 		TEXT("IDO.DumpStats"),
 		TEXT("Prints statistics for all current Instance Data Objects."),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 		{
 			OutputIDOStats(OutputDevice);
+		})
+	);
+
+	FAutoConsoleCommand DumpIDOsCommand(
+		TEXT("IDO.Dump"),
+		TEXT("Prints all Instance Data Objects and their classes."),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
+		{
+			DumpIDOs(OutputDevice);
 		})
 	);
 

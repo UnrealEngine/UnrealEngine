@@ -122,6 +122,9 @@ public:
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
 	#endif
 
+	UE_INTERNAL void DumpIDOs(FOutputDevice& OutputDevice);
+	UE_INTERNAL void DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice);
+
 	// Placeholder object feature flags; external callers can query a particular subfeature to see if it's enabled.
 	// Note: These have CVar counterparts defined in the .cpp file. Add an entry there to also create a toggle switch.
 	enum class EPlaceholderObjectFeature : uint8
