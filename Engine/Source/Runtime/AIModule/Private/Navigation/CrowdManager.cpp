@@ -338,6 +338,12 @@ void UCrowdManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 void UCrowdManager::RegisterAgent(ICrowdAgentInterface* Agent)
 {
+	if (Agent == nullptr)
+	{
+		UE_LOG(LogCrowdFollowing, Warning, TEXT("%hs, Trying to add an invalid agent interface pointer."), __FUNCTION__);
+		return;
+	}
+	
 	UpdateNavData();
 
 	FCrowdAgentData AgentData;

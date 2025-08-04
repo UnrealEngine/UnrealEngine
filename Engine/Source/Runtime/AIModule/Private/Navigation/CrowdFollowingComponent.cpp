@@ -449,6 +449,7 @@ void UCrowdFollowingComponent::SetCrowdSimulationState(ECrowdSimulationState New
 		ICrowdAgentInterface* IAgent = Cast<ICrowdAgentInterface>(this);
 		if (bNeedRegistration)
 		{
+			check(IAgent != nullptr);			
 			Manager->RegisterAgent(IAgent);
 		}
 		else
@@ -1100,6 +1101,7 @@ void UCrowdFollowingComponent::RegisterCrowdAgent()
 	if (CrowdManager)
 	{
 		ICrowdAgentInterface* IAgent = Cast<ICrowdAgentInterface>(this);
+		check(IAgent != nullptr);
 		CrowdManager->RegisterAgent(IAgent);
 		bRegisteredWithCrowdSimulation = true;
 	}
