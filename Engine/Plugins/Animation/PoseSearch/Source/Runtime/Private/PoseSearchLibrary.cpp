@@ -664,6 +664,17 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		TraceState.PoseHistories[AnimInstanceIndex].InitFrom(SearchContext.GetPoseHistories()[AnimInstanceIndex]);
 	}
 
+	// finalizing SearchContext.GetBestPoseCandidatesMap() by calling SearchContext::Track for all the SearchResults flagging them as EPoseCandidateFlags::Valid_CurrentPose
+	// because, those candidate could have been discarded becasue of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
+	SearchResults.IterateOverSearchResults([&SearchContext](const FSearchResult& SearchResult)
+		{
+			if (SearchResult.IsValid())
+			{
+				SearchContext.Track(SearchResult.Database.Get(), SearchResult.PoseIdx, EPoseCandidateFlags::Valid_CurrentPose, SearchResult.PoseCost);
+			}
+			return false;
+		});
+
 	TArray<uint64, TInlineAllocator<64>> DatabaseIds;
 	int32 DbEntryIdx = 0;
 
@@ -681,38 +692,28 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		DbEntry.DatabaseId = FObjectTrace::GetObjectId(Database);
 		DatabaseIds.Add(DbEntry.DatabaseId);
 
-		for (int32 CandidateIdx = 0; CandidateIdx < DatabaseBestPoseCandidates.Value.Num(); ++CandidateIdx)
-		{
-			const FSearchContext::FPoseCandidate PoseCandidate = DatabaseBestPoseCandidates.Value.GetUnsortedCandidate(CandidateIdx);
-
-			FTraceMotionMatchingStatePoseEntry PoseEntry;
-			PoseEntry.DbPoseIdx = PoseCandidate.PoseIdx;
-			PoseEntry.Cost = PoseCandidate.Cost;
-			PoseEntry.PoseCandidateFlags = PoseCandidate.PoseCandidateFlags;
-			
-			// looking for PoseCandidate/Database in SearchResults
-			if (SearchResults.IterateOverSearchResults([&PoseCandidate, Database](const FSearchResult& SearchResult)
-				{
-					return PoseCandidate.PoseIdx == SearchResult.PoseIdx && Database == SearchResult.Database.Get();
-				}))
+		DatabaseBestPoseCandidates.Value.IterateOverBestPoseCandidates([&DbEntry](const FSearchContext::FPoseCandidate& PoseCandidate)
 			{
-				// if found PoseCandidate is a Valid_CurrentPose
-				check(EnumHasAnyFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::Valid_Pose | EPoseCandidateFlags::Valid_ContinuingPose));
-				EnumAddFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::Valid_CurrentPose);
-
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				TraceState.CurrentDbEntryIdx = DbEntryIdx;
-				TraceState.CurrentPoseEntryIdx = DbEntry.PoseEntries.Add(PoseEntry);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			else
-			{
+				// @todo replace FTraceMotionMatchingStatePoseEntry with FSearchContext::FPoseCandidate
+				FTraceMotionMatchingStatePoseEntry PoseEntry;
+				PoseEntry.DbPoseIdx = PoseCandidate.PoseIdx;
+				PoseEntry.Cost = PoseCandidate.Cost;
+				PoseEntry.PoseCandidateFlags = PoseCandidate.PoseCandidateFlags;
 				DbEntry.PoseEntries.Add(PoseEntry);
-			}
-		}
+				return false;
+			});
 
 		++DbEntryIdx;
 	}
+
+	// @todo: reenable this code if needed
+	//PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	//if (SearchResult.IsValid())
+	//{
+	//	TraceState.CurrentDbEntryIdx = DbEntryIdx;
+	//	TraceState.CurrentPoseEntryIdx = DbEntry.PoseEntries.Add(PoseEntry);
+	//}
+	//PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DatabaseIds.Sort();
 	SearchId = HashCombineFast(SearchId, GetTypeHash(DatabaseIds));

@@ -79,7 +79,15 @@ struct FDebugDrawParams
 	UE_API FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
 	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
-	
+	FDebugDrawParams() = default;
+
+	UE_API FDebugDrawParams(const FDebugDrawParams& Other);
+	UE_API FDebugDrawParams(FDebugDrawParams&& Other);
+	UE_API FDebugDrawParams& operator=(const FDebugDrawParams& Other);
+	UE_API FDebugDrawParams& operator=(FDebugDrawParams&& Other);
+
+	UE_API void Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+
 	UE_API const FSearchIndex* GetSearchIndex() const;
 	UE_API const UPoseSearchSchema* GetSchema() const;
 
@@ -104,12 +112,12 @@ struct FDebugDrawParams
 private:
 	bool CanDraw() const;
 
-	const TConstArrayView<FChooserEvaluationContext*> AnimContexts;
-	const TConstArrayView<const IPoseHistory*> PoseHistories;
+	TConstArrayView<FChooserEvaluationContext*> AnimContexts;
+	TConstArrayView<const IPoseHistory*> PoseHistories;
 
 	// NoTe: mapping Role to the index of the associated asset that this FDebugDrawParams is drawing.
 	// NOT the index of the UPoseSearchSchema::Skeletons! Use UPoseSearchSchema::GetRoledSkeleton API to resolve that Role to FPoseSearchRoledSkeleton 
-	const FRoleToIndex RoleToIndex;
+	FRoleToIndex RoleToIndex;
 
 	const UPoseSearchDatabase* Database = nullptr;
 	TAlignedArray<float> DynamicWeightsSqrtBuffer;
@@ -344,109 +352,70 @@ private:
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
 
-	struct FPoseCandidateIdCost
-	{
-		int32 PoseIdx = 0;
-		FPoseSearchCost Cost;
-		bool operator<(const FPoseCandidateIdCost& Other) const { return Other.Cost < Cost; } // Reverse compare because BestCandidates is a max heap
-	};
-	
 public:
 
-	struct FPoseCandidate : public FPoseCandidateIdCost
+	struct FPoseCandidate
 	{
+		FPoseCandidate(int32 InPoseIdx = 0, FPoseSearchCost InCost = FPoseSearchCost(), EPoseCandidateFlags InPoseCandidateFlags = EPoseCandidateFlags::None)
+			: PoseIdx(InPoseIdx)
+			, Cost(InCost)
+			, PoseCandidateFlags(InPoseCandidateFlags)
+		{
+		}
+
+		int32 PoseIdx = 0;
+		FPoseSearchCost Cost;
 		EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None;
 	};
 
+	struct FBestPoseCandidates
+	{
+		UE_API FBestPoseCandidates();
+		UE_API void Add(int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost);
+		UE_API bool IterateOverBestPoseCandidates(const TFunctionRef<bool(const FPoseCandidate& PoseCandidate)> IterateOverBestPoseCandidatesFunction) const;
+
+		UE_DEPRECATED(5.7, "Use IterateOverBestPoseCandidates to iterate over FBestPoseCandidates instead")
+		UE_API int32 Num() const;
+		UE_DEPRECATED(5.7, "Use IterateOverBestPoseCandidates to iterate over FBestPoseCandidates instead")
+		UE_API FPoseCandidate GetUnsortedCandidate(int32 Index) const;
+		
+	private:
+
+		// @todo: evaluate memstack usage here!
+		
+		struct FPoseCandidateHeapCompare
+		{
+			bool operator()(const FPoseCandidate& A, const FPoseCandidate& B) const
+			{
+				// using > to create a max heap where TransientPoseCandidates.HeapTop().Cost is the greatest Cost (to behave like the std::priority_queue)
+				return A.Cost > B.Cost;
+			}
+		};
+
+		// max heap of Valid_Pose(s). It could contains duplicate poses, that we filter out in IterateOverBestPoseCandidates!
+		TArray<FPoseCandidate> TransientPoseCandidates;
+
+		struct FPoseCandidatePoseIdxKeyFunc : BaseKeyFuncs<FPoseCandidate, FPoseCandidate, false>
+		{
+			static KeyInitType GetSetKey(ElementInitType& Element) { return Element; }
+			static bool Matches(KeyInitType A, KeyInitType B) { return A.PoseIdx == B.PoseIdx; }
+			static uint32 GetKeyHash(KeyInitType Key) { return GetTypeHash(Key.PoseIdx); }
+		};
+
+		// set of Valid_ContinuingPose(s) and Valid_CurrentPose(s). the set contains unique poses with the lowest cost and an union of their EPoseCandidateFlags
+		TSet<FPoseCandidate, FPoseCandidatePoseIdxKeyFunc> PermanentPoseCandidates;
+	};
+	
 	void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost())
 	{
-		if (Database)
+		check(Database);
+		FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
+		if (PoseIdx != INDEX_NONE)
 		{
-			FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
-			if (PoseIdx != INDEX_NONE)
-			{
-				BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
-			}
+			BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
 		}
 	}
 
-	struct FBestPoseCandidates
-	{
-		FBestPoseCandidates()
-		{
-			// preallocating memory to avoid multiple reallocations / rehashing
-			PoseCandidateHeap.Reserve(MaxNumberOfCollectedPoseCandidatesPerDatabase);
-			PoseIdxToFlags.Empty(MaxNumberOfCollectedPoseCandidatesPerDatabase);
-		}
-
-		void Add(int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost)
-		{
-			check(PoseIdx >= 0);
-			if (EPoseCandidateFlags* PoseIdxPoseCandidateFlags = PoseIdxToFlags.Find(PoseIdx))
-			{
-				*PoseIdxPoseCandidateFlags |= PoseCandidateFlags;
-			}
-			else if (PoseCandidateHeap.Num() < MaxNumberOfCollectedPoseCandidatesPerDatabase || Cost < PoseCandidateHeap.HeapTop().Cost)
-			{
-				bool bPoppedContinuingPoseCandidate = false;
-				FPoseCandidate ContinuingPoseCandidate;
-				while (PoseCandidateHeap.Num() >= MaxNumberOfCollectedPoseCandidatesPerDatabase)
-				{
-					FPoseCandidate PoppedPoseCandidate;
-					Pop(PoppedPoseCandidate);
-
-					if (EnumHasAnyFlags(PoppedPoseCandidate.PoseCandidateFlags, EPoseCandidateFlags::Valid_ContinuingPose))
-					{
-						// we can only have one continuing pose candidate
-						check(!bPoppedContinuingPoseCandidate);
-						ContinuingPoseCandidate = PoppedPoseCandidate;
-						bPoppedContinuingPoseCandidate = true;
-					}					
-				}
-
-				if (bPoppedContinuingPoseCandidate)
-				{
-					// if we popped the continuing pose candidate, we make some space for it and push it back
-					FPoseCandidate PoppedPoseCandidate;
-					Pop(PoppedPoseCandidate);
-					PoseCandidateHeap.HeapPush(ContinuingPoseCandidate);
-					PoseIdxToFlags.Add(ContinuingPoseCandidate.PoseIdx, ContinuingPoseCandidate.PoseCandidateFlags);
-				}
-
-				FPoseCandidate PoseCandidate;
-				PoseCandidate.PoseIdx = PoseIdx;
-				PoseCandidate.Cost = Cost;
-				PoseCandidateHeap.HeapPush(PoseCandidate);
-				PoseIdxToFlags.Add(PoseIdx, PoseCandidateFlags);
-			}
-		}
-
-		int32 Num() const
-		{
-			return PoseCandidateHeap.Num();
-		}
-
-		FPoseCandidate GetUnsortedCandidate(int32 Index) const
-		{
-			FPoseCandidate PoseCandidate;
-			const FPoseCandidateIdCost& PoseCandidateIdCost = PoseCandidateHeap[Index];
-			PoseCandidate.PoseIdx = PoseCandidateIdCost.PoseIdx;
-			PoseCandidate.Cost = PoseCandidateIdCost.Cost;
-			PoseCandidate.PoseCandidateFlags = PoseIdxToFlags[PoseCandidateIdCost.PoseIdx];
-			return PoseCandidate;
-		}
-
-	private:
-		void Pop(FPoseCandidate& OutItem)
-		{
-			PoseCandidateHeap.HeapPop(OutItem, EAllowShrinking::No);
-			OutItem.PoseCandidateFlags = PoseIdxToFlags.FindAndRemoveChecked(OutItem.PoseIdx);
-		}
-
-		TArray<FPoseCandidateIdCost> PoseCandidateHeap;
-		TMap<int32, EPoseCandidateFlags> PoseIdxToFlags;
-	};
-	
 	const TMap<const UPoseSearchDatabase*, FBestPoseCandidates>& GetBestPoseCandidatesMap() const
 	{
 		return BestPoseCandidatesMap;

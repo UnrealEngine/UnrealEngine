@@ -29,7 +29,6 @@ public:
 	const TMap<uint64, TWeakObjectPtr<AActor>>& GetDebugDrawActors() const { return DebugDrawActors; }
 	const TArray<FTraceMotionMatchingStateMessage>& GetMotionMatchingStates() const { return MotionMatchingStates; }
 
-	const UPoseSearchDatabase* GetCurrentDatabase() const;
 	int32 GetNodesNum() const;
 
 	/** Update motion matching states for frame */

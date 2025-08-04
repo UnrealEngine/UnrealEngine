@@ -8,6 +8,8 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectSaveContext.h"
 
+#define UE_API POSESEARCH_API
+
 class UAnimSequenceBase;
 class UPoseSearchDatabase;
 
@@ -34,7 +36,7 @@ namespace UE::PoseSearch
 	class FAsyncPoseSearchDatabasesManagement : public FTickableGameObject, public FTickableCookObject, public FGCObject
 	{
 	public:
-		static POSESEARCH_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
+		static UE_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
 
 	private:
 		FAsyncPoseSearchDatabasesManagement();
@@ -91,6 +93,16 @@ namespace UE::PoseSearch
 
 		static FCriticalSection Mutex;
 	};
+
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FAsyncPoseSearchDatabasesManagementCache
+	{
+		UE_API EAsyncBuildIndexResult operator()(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag RequestAsyncBuildFlag = ERequestAsyncBuildFlag::ContinueRequest);
+	private:
+		TMap<const UPoseSearchDatabase*, EAsyncBuildIndexResult, TInlineSetAllocator<32>> CachedRequests;
+	};
 } // namespace UE::PoseSearch
+
+#undef UE_API
 
 #endif // WITH_EDITOR

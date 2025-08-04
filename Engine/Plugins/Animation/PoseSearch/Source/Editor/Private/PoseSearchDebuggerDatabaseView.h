@@ -39,6 +39,30 @@ class SDebuggerDatabaseView : public SCompoundWidget
 	using FColumnMap = TMap<FName, TSharedRef<DebuggerDatabaseColumns::IColumn>>;
 
 private:
+
+	struct FTable
+	{
+		/** Header row*/
+		TSharedPtr<SHeaderRow> HeaderRow;
+
+		/** Widget for displaying the list of row objects */
+		TSharedPtr<SListView<TSharedRef<FDebuggerDatabaseRowData>>> ListView;
+
+		/** List of row objects */
+		TArray<TSharedRef<FDebuggerDatabaseRowData>> Rows;
+
+		/** Background style for the list view */
+		FTableRowStyle RowStyle;
+
+		/** Row color */
+		FSlateBrush RowBrush;
+
+		/** Scroll bar for the data table */
+		TSharedPtr<SScrollBar> ScrollBar;
+
+		TArray<TSharedRef<FDebuggerDatabaseRowData>> PreviouslySelectedItems;
+	};
+
 	/** Adds a column to the existing list */
 	void AddColumn(TSharedRef<DebuggerDatabaseColumns::IColumn>&& Column);
 
@@ -78,8 +102,15 @@ private:
 	/** Called when the UseRegex Checkbox is Toggled */
 	void OnUseRegexCheckboxChanged(ECheckBoxState State);
 	
-	/** Row selection to update model view */
-	void OnDatabaseRowSelectionChanged(TSharedPtr<FDebuggerDatabaseRowData> Row, ESelectInfo::Type SelectInfo);
+	void OnViewSelectionChanged(TSharedPtr<FDebuggerDatabaseRowData> Row, FTable& Table);
+	void OnActiveViewSelectionChanged(TSharedPtr<FDebuggerDatabaseRowData> Row, ESelectInfo::Type SelectInfo);
+	void OnContinuingPoseViewSelectionChanged(TSharedPtr<FDebuggerDatabaseRowData> Row, ESelectInfo::Type SelectInfo);
+	void OnFilteredDatabaseViewSelectionChanged(TSharedPtr<FDebuggerDatabaseRowData> Row, ESelectInfo::Type SelectInfo);
+
+	void OnViewMouseButtonClick(const TSharedPtr<FDebuggerDatabaseRowData> Row, FTable& Table);
+	void OnActiveViewMouseButtonClick(const TSharedRef<FDebuggerDatabaseRowData> Row);
+	void OnContinuingPoseViewMouseButtonClick(const TSharedRef<FDebuggerDatabaseRowData> Row);
+	void OnFilteredDatabaseViewMouseButtonClick(const TSharedRef<FDebuggerDatabaseRowData> Row);
 
 	/** Generates a database row widget for the given data */
 	TSharedRef<ITableRow> HandleGenerateDatabaseRow(TSharedRef<FDebuggerDatabaseRowData> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -106,27 +137,6 @@ private:
 	TArray<FText> OldLabels;
 	bool bHasPCACostColumn = false;
 	bool bWasVerbose = false;
-
-	struct FTable
-	{
-		/** Header row*/
-		TSharedPtr<SHeaderRow> HeaderRow;
-
-		/** Widget for displaying the list of row objects */
-		TSharedPtr<SListView<TSharedRef<FDebuggerDatabaseRowData>>> ListView;
-
-		/** List of row objects */
-		TArray<TSharedRef<FDebuggerDatabaseRowData>> Rows;
-
-		/** Background style for the list view */
-		FTableRowStyle RowStyle;
-
-		/** Row color */
-		FSlateBrush RowBrush;
-
-		/** Scroll bar for the data table */
-		TSharedPtr<SScrollBar> ScrollBar;
-	};
 
 	/** Active row at the top of the view */
 	FTable ActiveView;

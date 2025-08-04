@@ -289,9 +289,9 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	if (const FTraceMotionMatchingStateMessage* State = Model->GetMotionMatchingState())
 	{
 		FRoleToIndex RoleToIndex;
-		TArray<FChooserEvaluationContext> AnimContextsData;
-		TArray<FChooserEvaluationContext*> AnimContexts;
-		TArray<const IPoseHistory*> PoseHistories;
+		TArray<FChooserEvaluationContext, TInlineAllocator<PreallocatedRolesNum>> AnimContextsData;
+		TArray<FChooserEvaluationContext*, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
+		TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
 		UWorld* World = nullptr;
 
 		const int32 NumRoles = State->Roles.Num();
@@ -355,77 +355,65 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 			}
 		}
 #endif
-
-		// Draw query vector
-		if (Model->GetDrawQuery())
-		{
-			if (const UPoseSearchDatabase* CurrentDatabase = Model->GetCurrentDatabase())
-			{
-				for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State->DatabaseEntries)
-				{
-					const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
-					if (Database && Database == CurrentDatabase &&
-						EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurrentDatabase, ERequestAsyncBuildFlag::ContinueRequest) &&
-						DbEntry.QueryVector.Num() == Database->Schema->SchemaCardinality)
-					{
-						FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, CurrentDatabase);
-						DrawParams.DrawFeatureVector(DbEntry.QueryVector);
-						break;
-					}
-				}
-			}
-		}
+		
+		FAsyncPoseSearchDatabasesManagementCache DatabasesManagementCache;
 
 		// Draw selected poses
-		const TSharedPtr<SListView<TSharedRef<FDebuggerDatabaseRowData>>>& DatabaseRows = DatabaseView->GetDatabaseRows();
-		TArray<TSharedRef<FDebuggerDatabaseRowData>> SelectedRows = DatabaseRows->GetSelectedItems();
-
-		// Draw any selected database vectors
-		constexpr int32 MaxRowsToDraw = 250;
-
-		const int32 NumRowsToDraw = FMath::Min(MaxRowsToDraw, SelectedRows.Num());
-		for (int32 RowIdx = 0; RowIdx < NumRowsToDraw; ++RowIdx)
-		{
-			const TSharedRef<FDebuggerDatabaseRowData>& Row = SelectedRows[RowIdx];
-			const UPoseSearchDatabase* RowDatabase = Row->SharedData->SourceDatabase.Get();
-			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(RowDatabase, ERequestAsyncBuildFlag::ContinueRequest))
+		int32 NumOfRemainingRowsToDraw = 250;
+		TSet<const UPoseSearchDatabase*, DefaultKeyFuncs<const UPoseSearchDatabase*>, TInlineSetAllocator<8>> SelectedRowsDatabases;
+		TMap<const UPoseSearchDatabase*, FDebugDrawParams, TInlineSetAllocator<8>> CachedDebugDrawParams;
+		
+		auto DrawFeatureVectors = [&DatabasesManagementCache, &SelectedRowsDatabases, &CachedDebugDrawParams, &AnimContexts, &PoseHistories, &RoleToIndex, &NumOfRemainingRowsToDraw](TArray<TSharedRef<FDebuggerDatabaseRowData>> Rows)
 			{
-				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, RowDatabase);
-				DrawParams.DrawFeatureVector(Row->PoseIdx);
-			}
-		}
+				for (const TSharedRef<FDebuggerDatabaseRowData>& Row : Rows)
+				{
+					if (NumOfRemainingRowsToDraw == 0)
+					{
+						break;
+					}
 
-		// Draw active pose
-		TArray<TSharedRef<FDebuggerDatabaseRowData>> ActiveRows = DatabaseView->GetActiveRow()->GetSelectedItems();
+					const UPoseSearchDatabase* RowDatabase = Row->SharedData->SourceDatabase.Get();
+					if (EAsyncBuildIndexResult::Success == DatabasesManagementCache(RowDatabase))
+					{
+						SelectedRowsDatabases.Add(RowDatabase);
+						FDebugDrawParams* DrawParams = CachedDebugDrawParams.Find(RowDatabase);
+						if (!DrawParams)
+						{
+							DrawParams = &CachedDebugDrawParams.Add(RowDatabase);
+							DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, RowDatabase);
+						}
 
-		// Active row should only have 0 or 1
-		check(ActiveRows.Num() < 2);
+						DrawParams->DrawFeatureVector(Row->PoseIdx);
+						--NumOfRemainingRowsToDraw;
+					}
+				}
+			};
 
-		if (!ActiveRows.IsEmpty())
+		// @todo: avoid returning arrays by copy here
+		DrawFeatureVectors(DatabaseView->GetActiveRow()->GetSelectedItems());
+		DrawFeatureVectors(DatabaseView->GetContinuingPoseRow()->GetSelectedItems());
+		DrawFeatureVectors(DatabaseView->GetDatabaseRows()->GetSelectedItems());
+
+		// Draw queries: either the one for the selected row databases or ALL of them
+		if (Model->GetDrawQuery())
 		{
-			const UPoseSearchDatabase* Database = ActiveRows[0]->SharedData->SourceDatabase.Get();
-			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
+			for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State->DatabaseEntries)
 			{
-				// Use the motion-matching state's pose idx, as the active row may be update-throttled at this point
-				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, Database);
-				DrawParams.DrawFeatureVector(ActiveRows[0]->PoseIdx);
-			}
-		}
+				const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
+				if (Database &&
+					(SelectedRowsDatabases.IsEmpty() || SelectedRowsDatabases.Contains(Database)) &&
+					EAsyncBuildIndexResult::Success == DatabasesManagementCache(Database) &&
+					DbEntry.QueryVector.Num() == Database->Schema->SchemaCardinality)
+				{
+					FDebugDrawParams* DrawParams = CachedDebugDrawParams.Find(Database);
+					if (!DrawParams)
+					{
+						DrawParams = &CachedDebugDrawParams.Add(Database);
+						DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, Database);
+					}
 
-
-		// Draw continuing pose
-		TArray<TSharedRef<FDebuggerDatabaseRowData>> ContinuingRows = DatabaseView->GetContinuingPoseRow()->GetSelectedItems();
-
-		// ContinuingPose row should only have 0 or 1
-		check(ContinuingRows.Num() < 2);
-
-		if (!ContinuingRows.IsEmpty())
-		{
-			const UPoseSearchDatabase* Database = ContinuingRows[0]->SharedData->SourceDatabase.Get();
-			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
-			{
-				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, Database);
-				DrawParams.DrawFeatureVector(ContinuingRows[0]->PoseIdx);
+					DrawParams->DrawFeatureVector(DbEntry.QueryVector);
+				}
 			}
 		}
 	}

@@ -219,11 +219,62 @@ FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMe
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
-: AnimContexts(InAnimContexts)
-, PoseHistories(InPoseHistories)
-, RoleToIndex(InRoleToIndex)
-, Database(InDatabase)
+: FDebugDrawParams()
 {
+	Init(InAnimContexts, InPoseHistories, InRoleToIndex, InDatabase);
+}
+
+FDebugDrawParams::FDebugDrawParams(const FDebugDrawParams& Other)
+: AnimContexts(Other.AnimContexts)
+, PoseHistories(Other.PoseHistories)
+, RoleToIndex(Other.RoleToIndex)
+, Database(Other.Database)
+, DynamicWeightsSqrtBuffer(Other.DynamicWeightsSqrtBuffer)
+{
+	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
+	DynamicWeightsSqrt = DynamicWeightsSqrtBuffer;
+}
+
+FDebugDrawParams::FDebugDrawParams(FDebugDrawParams&& Other)
+: AnimContexts(MoveTemp(Other.AnimContexts))
+, PoseHistories(MoveTemp(Other.PoseHistories))
+, RoleToIndex(MoveTemp(Other.RoleToIndex))
+, Database(Other.Database)
+, DynamicWeightsSqrtBuffer(MoveTemp(Other.DynamicWeightsSqrtBuffer))
+{
+	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
+	DynamicWeightsSqrt = DynamicWeightsSqrtBuffer;
+
+	Other.Database = nullptr;
+}
+
+FDebugDrawParams& FDebugDrawParams::operator=(const FDebugDrawParams& Other)
+{
+	if (this != &Other)
+	{
+		this->~FDebugDrawParams();
+		new(this) FDebugDrawParams(Other);
+	}
+	return *this;
+}
+
+FDebugDrawParams& FDebugDrawParams::operator=(FDebugDrawParams&& Other)
+{
+	if (this != &Other)
+	{
+		this->~FDebugDrawParams();
+		new(this) FDebugDrawParams(MoveTemp(Other));
+	}
+	return *this;
+}
+
+void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+{
+	AnimContexts = InAnimContexts;
+	PoseHistories = InPoseHistories;
+	RoleToIndex = InRoleToIndex;
+	Database = InDatabase;
+
 	check(RoleToIndex.Num() == PoseHistories.Num());
 	check(IsValid(RoleToIndex));
 
@@ -715,6 +766,103 @@ FCachedQuery::FCachedQuery(const UPoseSearchSchema* InSchema)
 	Schema = InSchema;
 	Values.SetNumZeroed(Schema->SchemaCardinality);
 }
+
+#if UE_POSE_SEARCH_TRACE_ENABLED
+//////////////////////////////////////////////////////////////////////////
+// FSearchContext::FBestPoseCandidates
+FSearchContext::FBestPoseCandidates::FBestPoseCandidates()
+{
+	// preallocating memory to avoid multiple reallocations / rehashing
+	TransientPoseCandidates.Reserve(MaxNumberOfCollectedPoseCandidatesPerDatabase);
+	PermanentPoseCandidates.Reserve(16);
+}
+
+void FSearchContext::FBestPoseCandidates::Add(int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost)
+{
+	if (EnumHasAnyFlags(PoseCandidateFlags, EPoseCandidateFlags::Valid_ContinuingPose | EPoseCandidateFlags::Valid_CurrentPose))
+	{
+		const FPoseCandidate PoseCandidate(PoseIdx, Cost, PoseCandidateFlags);
+		bool bIsAlreadyInSet = false;
+		FPoseCandidate& FoundPoseCandidate = PermanentPoseCandidates.FindOrAdd(PoseCandidate, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			if (Cost < FoundPoseCandidate.Cost)
+			{
+				FoundPoseCandidate.Cost = Cost;
+			}
+			FoundPoseCandidate.PoseCandidateFlags |= PoseCandidateFlags;
+		}
+	}
+	else if (TransientPoseCandidates.Num() < MaxNumberOfCollectedPoseCandidatesPerDatabase)
+	{
+		const FPoseCandidate PoseCandidate(PoseIdx, Cost, PoseCandidateFlags);
+		TransientPoseCandidates.HeapPush(PoseCandidate, FPoseCandidateHeapCompare());
+	}
+	else if (Cost < TransientPoseCandidates.HeapTop().Cost)
+	{
+		// popping the max heap (TransientPoseCandidates) head since it costs more than the candidate we're about to insert
+		FPoseCandidate PoppedPoseCandidate;
+		TransientPoseCandidates.HeapPop(PoppedPoseCandidate, FPoseCandidateHeapCompare(), EAllowShrinking::No);
+
+		const FPoseCandidate PoseCandidate(PoseIdx, Cost, PoseCandidateFlags);
+		TransientPoseCandidates.HeapPush(PoseCandidate, FPoseCandidateHeapCompare());
+	}
+}
+
+bool FSearchContext::FBestPoseCandidates::IterateOverBestPoseCandidates(const TFunctionRef<bool(const FPoseCandidate& PoseCandidate)> IterateOverBestPoseCandidatesFunction) const
+{
+	TSet<uint32> DiscoveredPoseIndexes;
+	DiscoveredPoseIndexes.Reserve(PermanentPoseCandidates.Num() + TransientPoseCandidates.Num());
+
+	for (const FPoseCandidate& PoseCandidate : PermanentPoseCandidates)
+	{
+		if (IterateOverBestPoseCandidatesFunction(PoseCandidate))
+		{
+			return true;
+		}
+			
+		DiscoveredPoseIndexes.Add(PoseCandidate.PoseIdx);
+	}
+
+	for (const FPoseCandidate& PoseCandidate : TransientPoseCandidates)
+	{
+		bool bIsAlreadyInSet = false;
+		DiscoveredPoseIndexes.FindOrAdd(PoseCandidate.PoseIdx, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet && IterateOverBestPoseCandidatesFunction(PoseCandidate))
+		{
+			return true;
+		}
+	}
+		
+	return false;
+}
+
+int32 FSearchContext::FBestPoseCandidates::Num() const
+{
+	return PermanentPoseCandidates.Num() + TransientPoseCandidates.Num();
+}
+
+FSearchContext::FPoseCandidate FSearchContext::FBestPoseCandidates::GetUnsortedCandidate(int32 Index) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	check(Index >= 0 && Index < Num());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (Index < PermanentPoseCandidates.Num())
+	{
+		TSet<FPoseCandidate, FPoseCandidatePoseIdxKeyFunc>::TConstIterator ConstIterator = PermanentPoseCandidates.CreateConstIterator();
+		for (int32 Iteration = 0; Iteration < Index; ++Iteration)
+		{
+			++ConstIterator;
+			check(ConstIterator);
+		}
+		return *ConstIterator;
+	}
+
+	return TransientPoseCandidates[Index - PermanentPoseCandidates.Num()];
+}
+
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 //////////////////////////////////////////////////////////////////////////
 // FSearchContext

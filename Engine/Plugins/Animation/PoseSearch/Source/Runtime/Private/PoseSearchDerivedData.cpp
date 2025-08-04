@@ -2823,6 +2823,20 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 	return RequestAsyncBuildIndexInternal(Database, Flag);
 }
 
+//////////////////////////////////////////////////////////////////////////
+// FAsyncPoseSearchDatabasesManagementCache
+EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagementCache::operator()(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag RequestAsyncBuildFlag)
+{
+	if (const EAsyncBuildIndexResult* AsyncBuildIndexResult = CachedRequests.Find(Database))
+	{
+		return *AsyncBuildIndexResult;
+	}
+
+	const EAsyncBuildIndexResult NewAsyncBuildIndexResult = FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, RequestAsyncBuildFlag);
+	CachedRequests.Add(Database) = NewAsyncBuildIndexResult;
+	return NewAsyncBuildIndexResult;
+}
+
 } // namespace UE::PoseSearch
 
 #undef LOCTEXT_NAMESPACE
