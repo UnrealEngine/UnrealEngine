@@ -84,6 +84,8 @@ class UWorkspace : public UObject
 	friend class UWorkspaceState;
 
 	friend class UE::UAF::Editor::FAssetWizard;
+	
+	friend struct FUAFWorkspaceTests;
 
 	// Adds an asset to the workspace
 	// @return true if the asset was added
