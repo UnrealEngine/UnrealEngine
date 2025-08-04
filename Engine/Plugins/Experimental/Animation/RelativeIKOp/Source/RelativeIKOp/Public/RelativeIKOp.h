@@ -35,23 +35,41 @@ struct FDebugDrawTargetGoal
 	TArray<FVector> PairTargets;
 };
 
+// Debug draw info for source or target pair
+struct FDebugDrawBodyPair
+{
+	FVector PosA_A;
+	FVector PosB_B;
+	
+	bool bFullPos;
+	FVector PosB_A;
+	FVector PosA_B;
+};
+
+// Debug physics body info
+struct FDebugDrawBodyInfo
+{
+	FName BodyName;
+	FTransform BoneTfm;
+};
+
 // Used to hold all debug draw info for convenience
 struct FDebugRelativeIKDrawInfo
 {
 	// Source/target vert pair info
-	TArray<TTuple<FVector,FVector>> SourcePairVerts;
-	TArray<TTuple<FVector,FVector>> TargetPairVerts;
+	TArray<FDebugDrawBodyPair> SourcePairVerts;
+	TArray<FDebugDrawBodyPair> TargetPairVerts;
 
-	// Body coordinates
-	TArray<FTransform> SourceBodyTfms;
-	TArray<FTransform> TargetBodyTfms;
+	// Body info
+	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
+	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
 
 	// Intersect info
 	TArray<FTransform> TargetIntersectTfms;
 	TArray<TTuple<FVector,double>> TestSpheres;
 
-	// Debug info for pair contributions
-	TArray<FDebugRelativeTargetPairSpace> PairContrib;
+	// Debug info for retarget pairs
+	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
 	// Final goal points with contributions
 	TArray<FDebugDrawTargetGoal> TargetGoals;
 };
@@ -124,7 +142,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawBodyPairs = false;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	TArray<FName> DrawTargetPairBones;
+	TArray<FName> DebugFullRetargetPairBones;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawGoalContributions = false;
@@ -133,16 +151,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawRetargetVertAverages = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawBodyCoords = false;
-
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	// bool bDebugDrawDomainBodies = false;
-	//
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	// bool bDebugDrawContactBodies = false;
-	//
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	// bool bDebugDrawIntersectTest = false;
+	bool bDebugDrawPhysicsBodies = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bTestDistContactAlpha = true;
@@ -228,6 +237,12 @@ public:
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
 private:
+	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
+	void DebugDrawGoalContributions(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawTargetGoal>& GoalInfoLis) const;
+	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
+	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies) const;
+	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
+	
 	void ResetDebugInfo();
 
 	// Collection of all debug structures
