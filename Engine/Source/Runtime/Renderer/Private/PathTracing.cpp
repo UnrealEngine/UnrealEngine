@@ -87,6 +87,7 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("DecalGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
 		REGISTER_VIZ_TYPE(TEXT("VolumeLightCount") 		, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("HitKind")            	, PATH_TRACER_DEBUG_VIZ_HITKIND             	);
+		REGISTER_VIZ_TYPE(TEXT("TransparencyCount")     , PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT		);
 #undef REGISTER_VIZ_TYPE
 	}
 
@@ -123,6 +124,12 @@ TAutoConsoleVariable<bool> CVarPathTracingVisualizeEnableEmissive(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<bool> CVarPathTracingVisualizeIncludeTranslucent(
+	TEXT("r.PathTracing.Visualize.IncludeTranslucent"),
+	false,
+	TEXT("Indicates if translucent materials should be included in selected visualization mode."),
+	ECVF_RenderThreadSafe
+);
 
 TAutoConsoleVariable<int32> CVarPathTracingVisualizeSamplesPerPixel(
 	TEXT("r.PathTracing.Visualize.SamplesPerPixel"),
@@ -427,9 +434,9 @@ TAutoConsoleVariable<int32> CVarPathTracingSamplerType(
 );
 
 #if WITH_MGPU
-TAutoConsoleVariable<int32> CVarPathTracingMultiGPU(
+TAutoConsoleVariable<bool> CVarPathTracingMultiGPU(
 	TEXT("r.PathTracing.MultiGPU"),
-	0,
+	false,
 	TEXT("Run the path tracer using all available GPUs when enabled\n")
 	TEXT("Using this functionality in the editor requires -MaxGPUCount=N setting on the command line."),
 	ECVF_RenderThreadSafe
@@ -1426,7 +1433,8 @@ class FPathTracingDebugRG : public FGlobalShader
 
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
 	class FUsePrimaryRays : SHADER_PERMUTATION_BOOL("PATH_TRACER_PRIMARY_RAYS");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSER, FUsePrimaryRays>;
+	class FIncludeTranslucent : SHADER_PERMUTATION_BOOL("PATH_TRACER_INCLUDE_TRANSLUCENT");
+	using FPermutationDomain = TShaderPermutationDomain<FUseSER, FUsePrimaryRays, FIncludeTranslucent>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1477,6 +1485,8 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FMarkovChainState>, MarkovChainStateGrid)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RandomSequenceSpaceFillingCurve)
+		SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
+		SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 		SHADER_PARAMETER(int32, DebugMode)
 		SHADER_PARAMETER(int32, SamplesPerPixel)
 		SHADER_PARAMETER(int32, SampleIndex)
@@ -3302,6 +3312,7 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 			FPathTracingDebugRG::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
 			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
+			PermutationVector.Set<FPathTracingDebugRG::FIncludeTranslucent>(CVarPathTracingVisualizeIncludeTranslucent.GetValueOnRenderThread());
 			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
 			OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 		}
@@ -3516,7 +3527,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 		FRDGTextureRef DiffuseColorTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.DiffuseColor"));
 		FRDGTextureRef SpecularColorTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.SpecularColor"));
-		FRDGTextureRef NormalTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.Normal_Aleks"));
+		FRDGTextureRef NormalTexture = GraphBuilder.CreateTexture(AlbedoNormalDesc, TEXT("PathTracer.WorldNormal"));
 		FRDGTextureRef RoughnessTexture = GraphBuilder.CreateTexture(RoughnessDesc, TEXT("PathTracer.Roughness"));
 		FRDGTextureRef LinearDepthTexture = GraphBuilder.CreateTexture(RoughnessDesc, TEXT("PathTracer.LinearDepth"));
 
@@ -3559,6 +3570,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				PassParameters->MarkovChainStateGridSize = MarkovChainStateGridHashSize;
 				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 				PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
+				PassParameters->PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
+				PassParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				PassParameters->DebugMode = DebugMode;
 
 				PassParameters->SamplesPerPixel = SamplesPerPixel;
@@ -3602,6 +3615,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			FPathTracingDebugRG::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
 			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
+			PermutationVector.Set<FPathTracingDebugRG::FIncludeTranslucent>(CVarPathTracingVisualizeIncludeTranslucent.GetValueOnRenderThread());
 			TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
 			ClearUnusedGraphResources(RayGenShader, PassParameters);
 			GraphBuilder.AddPass(
@@ -3844,7 +3858,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	}
 
 #if WITH_MGPU
-	Config.UseMultiGPU = CVarPathTracingMultiGPU.GetValueOnRenderThread() != 0;
+	Config.UseMultiGPU = CVarPathTracingMultiGPU.GetValueOnRenderThread();
 	// TODO: Figure out how to support adaptive sampling in multi-gpu cases (this is complicated due to the swizzled layout of the variance texture)
 	Config.UseMultiGPU &= !Config.UseAdaptiveSampling;
 #else
