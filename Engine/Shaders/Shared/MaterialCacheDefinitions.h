@@ -44,7 +44,8 @@ enum EMaterialCacheFlag
 	MatCache_DefaultBottomLayer = 1u << 0u,
 };
 #else // __cplusplus
-typedef uint EMaterialCacheFlag;
+// HLSL Cross-Compiler Workaround
+#define EMaterialCacheFlag uint
 static uint MatCache_None = 0u;
 static uint MatCache_DefaultBottomLayer = 1u << 0u;
 #endif // __cplusplus
