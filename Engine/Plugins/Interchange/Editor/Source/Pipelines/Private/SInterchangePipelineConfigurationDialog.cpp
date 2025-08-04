@@ -652,7 +652,21 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 	DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.ViewIdentifier = FName("InterchangeImportDialog");
+
 	PipelineConfigurationDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	// Reset to 'All' Sections on spawning the modal only. Subsequent changes to details view objects will use the persisted section selection.
+	bPendingDetailsViewSectionReset = true;
+	PipelineConfigurationDetailsView->SetOnObjectArrayChanged(FOnObjectArrayChanged::CreateLambda(
+		[this](const FString& /*Title*/, const TArray<UObject*>& /*SelectedObjects*/)
+		{
+			if (bPendingDetailsViewSectionReset)
+			{
+				bPendingDetailsViewSectionReset = !PipelineConfigurationDetailsView->ResetToDefaultSection();
+			}
+		})
+	);
+
 	InspectorBox->SetContent(PipelineConfigurationDetailsView->AsShared());
 	SetEditPipeline(nullptr);
 	PipelineConfigurationDetailsView->GetIsPropertyVisibleDelegate().BindLambda([this](const FPropertyAndParent& PropertyAndParent)

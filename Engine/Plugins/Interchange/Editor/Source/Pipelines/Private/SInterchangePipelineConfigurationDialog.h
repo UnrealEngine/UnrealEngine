@@ -201,6 +201,8 @@ private:
 	bool bCanceled = false;
 	bool bImportAll = false;
 
+	bool bPendingDetailsViewSectionReset = false;
+
 	// This is used to denote that the import dialog is opened from the Interchange Test Plan asset to configure the chosen Pipelines.
 	bool bTestConfigDialog = false;
 
