@@ -1414,8 +1414,7 @@ void SDetailsView::RebuildSectionSelector()
 	for (const TSharedPtr<FComplexPropertyNode>& RootPropertyNode : RootPropertyNodes)
 	{
 		const UStruct* RootBaseStruct = RootPropertyNode->GetBaseStructure();
-		const FDetailsViewConfig* ViewConfig = GetConstViewConfig();
-		if (ViewConfig != nullptr)
+		if (const FDetailsViewConfig* ViewConfig = GetConstViewConfig())
 		{
 			const FDetailsSectionSelection* SectionSelection = ViewConfig->SelectedSections.Find(RootBaseStruct->GetFName());
 			if (SectionSelection != nullptr)
@@ -1543,6 +1542,32 @@ TMap<FName, SDetailsView::FSection> SDetailsView::GetAllSections() const
 	}
 
 	return MoveTemp(AllSections);
+}
+
+bool SDetailsView::ResetToDefaultSection()
+{
+	if (RootPropertyNodes.IsEmpty())
+	{
+		return false;
+	}
+
+	bool bResetViewConfig = false;
+	CurrentFilter.VisibleSections.Reset();
+	for (const TSharedPtr<FComplexPropertyNode>& RootPropertyNode : RootPropertyNodes)
+	{
+		if (const UStruct* RootBaseStruct = RootPropertyNode->GetBaseStructure())
+		{
+			if (FDetailsViewConfig* MutableViewConfig = GetMutableViewConfig())
+			{
+				FDetailsSectionSelection& SectionSelection = MutableViewConfig->SelectedSections.FindOrAdd(RootBaseStruct->GetFName());
+				SectionSelection.SectionNames = CurrentFilter.VisibleSections;
+				SaveViewConfig();
+				bResetViewConfig |= true;
+			}
+		}
+	}
+
+	return bResetViewConfig;
 }
 
 const FSlateBrush* SDetailsView::GetViewOptionsBadgeIcon() const

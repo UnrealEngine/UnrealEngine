@@ -206,6 +206,14 @@ public:
 	virtual TSharedRef<SWidget> GetScrollWidget() override;
 	// End of IScrollableWidget interface
 
+	/**
+	 * Resets the selected sections to the default 'All' section.
+	 * Base class returns false as sections selection is not application to all detail views.
+	 * 
+	 * @return whether the operation succeeded.
+	 */
+	virtual bool ResetToDefaultSection() override { return false; }
+
 protected:
 	/**
 	 * Called when a color property is changed from a color picker

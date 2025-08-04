@@ -329,4 +329,12 @@ public:
 	virtual FVector2D GetScrollDistanceRemaining() = 0;
 	virtual TSharedRef<SWidget> GetScrollWidget() = 0;
 	// End of IScrollableWidget interface
+
+	/**
+	 * Resets the selected sections to the default 'All' section.
+	 *
+	 * @return whether the operation succeeded.
+	 */
+	virtual bool ResetToDefaultSection() = 0;
+
 };

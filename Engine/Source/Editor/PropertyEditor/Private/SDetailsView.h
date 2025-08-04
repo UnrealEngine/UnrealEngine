@@ -132,6 +132,13 @@ public:
 	*/
 	virtual bool IsDefaultStyle() const override;
 
+	/**
+	 * Resets the selected sections to the default 'All' section.
+	 *
+	 * @return whether the operation succeeded.
+	 */
+	virtual bool ResetToDefaultSection() override;
+
 private:
 	/** Minimal struct to hold section information. Note that the Name is the key, so is not present here. */
 	struct FSection
