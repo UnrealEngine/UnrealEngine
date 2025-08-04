@@ -6,7 +6,7 @@ public class MetaHumanSDKEditor : ModuleRules
 {
 	public MetaHumanSDKEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicIncludePaths.AddRange(
 			new string[]
@@ -25,18 +25,18 @@ public class MetaHumanSDKEditor : ModuleRules
 
 
 		PublicDependencyModuleNames.AddRange(
-			new string[]
+			new[]
 			{
 				"Core",
 				"Engine",
-				"MetaHumanSDKRuntime",
+				"MetaHumanSDKRuntime"
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);
 
 
 		PrivateDependencyModuleNames.AddRange(
-			new string[]
+			new[]
 			{
 				"AssetDefinition",
 				"ApplicationCore",
@@ -54,6 +54,8 @@ public class MetaHumanSDKEditor : ModuleRules
 				"InputCore",
 				"Json",
 				"JsonUtilities",
+				"MeshDescription",
+				"StaticMeshDescription",
 				"Projects",
 				"RigLogicModule",
 				"RigLogicDeveloper",
@@ -62,7 +64,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"SlateCore",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd",
+				"UnrealEd"
 			}
 		);
 
@@ -80,14 +82,13 @@ public class MetaHumanSDKEditor : ModuleRules
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Protobuf");
 
 		if (Target.Type == TargetType.Editor)
-		{
-			// for authentication 
+			// for authentication
 			PrivateDependencyModuleNames.AddRange(
-				new string[] {
+				new[]
+				{
 					"EOSSDK",
 					"EOSShared"
 				}
 			);
-		}
 	}
 }

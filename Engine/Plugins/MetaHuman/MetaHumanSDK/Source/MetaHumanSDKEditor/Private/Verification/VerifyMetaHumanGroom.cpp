@@ -11,8 +11,14 @@
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
+#include "Logging/StructuredLog.h"
+#include "MeshAttributes.h"
+#include "SkeletalMeshAttributes.h"
+#include "Misc/FileHelper.h"
 #include "Misc/RuntimeErrors.h"
 #include "Spatial/MeshAABBTree3.h"
+#include "StaticMeshAttributes.h"
+#include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanGroom)
 
@@ -50,10 +56,35 @@ void VerifyGroomToMeshAlignment(TNotNull<const UGroomAsset*> GroomAsset, TNotNul
 
 	// Extract the geometry data from the skeletal mesh
 	constexpr uint32 LodIndexZero = 0;
+	constexpr uint32 UVIndexZero = 0;
 	const FMeshDescription* MeshDescription = GroomMesh->GetMeshDescription(LodIndexZero);
 	check(MeshDescription);
 
-	// Build an AABB tree with the data we need
+	// Check if we have valid UV data for strand to mesh correspondence
+	bool bCheckUVs = true;
+	const TVertexInstanceAttributesConstRef<FVector2f> UVs = MeshDescription->VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
+	if (UVs.GetNumChannels() == 0)
+	{
+		// 3006 - UVs can't align if no UVs, but also binding is unlikely to work correctly.
+		Report->AddError({
+			FText::Format(LOCTEXT("MeshUVNotPresent", "Source Mesh for Groom Asset {AssetName} does not have valid UVs"), Args),
+			GroomAsset
+		});
+		bCheckUVs = false;
+	}
+
+	if (StrandsData.StrandsCurves.CurvesRootUV.Num() == 0)
+	{
+		// 3006 - UVs can't align if no UVs on the strands
+		Report->AddWarning({
+			FText::Format(LOCTEXT("StrandsUVNotPresent", "Group {GroupIndex} on Groom Asset {AssetName} does not have strands with valid UVs"), Args),
+			GroomAsset
+		});
+		bCheckUVs = false;
+	}
+
+	// Build an FDynamicMesh3 so we can build an AABB tree with the data we need to calculate position and UV correspondence
+	TMap<uint32, TArray<FBox2d>> UVRegions;
 	TMap<uint32, uint32> IndexRemap;
 	Geometry::FDynamicMesh3 MeshData;
 	for (const FVertexID VertexIndex : MeshDescription->Vertices().GetElementIDs())
@@ -61,37 +92,90 @@ void VerifyGroomToMeshAlignment(TNotNull<const UGroomAsset*> GroomAsset, TNotNul
 		const uint32 NewIndex = MeshData.AppendVertex(FVector3d(MeshDescription->GetVertexPosition(VertexIndex)));
 		IndexRemap.Add(VertexIndex, NewIndex);
 	}
+
 	for (const FTriangleID TriangleIndex : MeshDescription->Triangles().GetElementIDs())
 	{
 		// Add to dynamic Mesh
 		const TArrayView<const FVertexID> Triangle = MeshDescription->GetTriangleVertices(TriangleIndex);
-		MeshData.AppendTriangle(IndexRemap[Triangle[0]], IndexRemap[Triangle[1]], IndexRemap[Triangle[2]]);
+		const uint32 NewTriangleIndex = MeshData.AppendTriangle(IndexRemap[Triangle[0]], IndexRemap[Triangle[1]], IndexRemap[Triangle[2]]);
+		if (bCheckUVs)
+		{
+			if (NewTriangleIndex != Geometry::FDynamicMesh3::InvalidID && NewTriangleIndex != Geometry::FDynamicMesh3::NonManifoldID && NewTriangleIndex != Geometry::FDynamicMesh3::DuplicateTriangleID)
+			{
+				const TArrayView<const FVertexInstanceID> TriangleVertexInstances = MeshDescription->GetTriangleVertexInstances(TriangleIndex);
+				// Make bounding box containing triangle UVs and store against DynamicMesh Triangle Index.
+				FBox2d UVRange({
+					FVector2d(UVs.Get(TriangleVertexInstances[0], UVIndexZero)),
+					FVector2d(UVs.Get(TriangleVertexInstances[1], UVIndexZero)),
+					FVector2d(UVs.Get(TriangleVertexInstances[2], UVIndexZero))
+				});
+
+				// Expand the region to allow for small projection errors for hair roots close to the mesh surface.
+				// We only want to warn users about large errors in UV correspondence.
+				UVRange = UVRange.ExpandBy(UVRange.GetExtent() * 2);
+				UVRange = UVRange.Overlap({{0., 0.}, {1., 1.}}); // clamp to valid UV range
+				UVRegions.Add(NewTriangleIndex, {UVRange});
+			}
+		}
+	}
+
+	if (bCheckUVs)
+	{
+		// Also include the regions for all direct neighbours of the triangle. This is an attempt to account for projection
+		// errors that cross uv-wrapping seams (e.g. at the back of the head). We are only attempting to handle simple
+		// cases with small errors, so immediate neighbours are sufficient.
+		for (const uint32 TriangleIndex : MeshData.TriangleIndicesItr())
+		{
+			const Geometry::FIndex3i Neighbours = MeshData.GetTriNeighbourTris(TriangleIndex);
+			constexpr int OriginalTriangleIndex = 0; // First item in list is the original UVRegion for the triangle
+			if (Neighbours.A != IndexConstants::InvalidID)
+			{
+				UVRegions[TriangleIndex].Add(UVRegions[Neighbours.A][OriginalTriangleIndex]);
+			}
+			if (Neighbours.B != IndexConstants::InvalidID)
+			{
+				UVRegions[TriangleIndex].Add(UVRegions[Neighbours.B][OriginalTriangleIndex]);
+			}
+			if (Neighbours.C != IndexConstants::InvalidID)
+			{
+				UVRegions[TriangleIndex].Add(UVRegions[Neighbours.C][OriginalTriangleIndex]);
+			}
+		}
 	}
 
 	Geometry::TMeshAABBTree3<Geometry::FDynamicMesh3> Tree(&MeshData);
 	Tree.Build();
 
 	bool bBadVerts = false;
+	bool bBadUVs = false;
+
 	for (uint32 CurveIndex = 0; CurveIndex < StrandsData.StrandsCurves.Num(); CurveIndex++)
 	{
-		// Iterate strands getting root position
+		// Iterate strands getting root position and UV
 		const uint32 RootIndex = StrandsData.StrandsCurves.CurvesOffset[CurveIndex];
 		check(RootIndex < static_cast<uint32>(StrandsData.StrandsPoints.PointsPosition.Num()));
 		const FVector3d RootPos = FVector3d(StrandsData.StrandsPoints.PointsPosition[RootIndex]);
 
-		// compare against the closest triangle for spatial distance
+		// compare against the closest triangle for both spatial distance and whether UVs match or not.
 		double SquareDistance{0};
 		uint32 ClosestTriangleIndex = Tree.FindNearestTriangle(RootPos, SquareDistance);
-		if (ClosestTriangleIndex == IndexConstants::InvalidID)
+		bool PositionMatch = ClosestTriangleIndex != IndexConstants::InvalidID && SquareDistance < 0.16; // 4mm ^ 2
+		bBadVerts = bBadVerts || !PositionMatch;
+
+		// Only check UVs for roots that lie near the surface
+		if (bCheckUVs && !bBadUVs && PositionMatch)
 		{
-			bBadVerts = true;
-		}
-		else
-		{
-			bBadVerts = bBadVerts || SquareDistance > 0.16; // 4mm ^ 2
+			check(CurveIndex < static_cast<uint32>(StrandsData.StrandsCurves.CurvesRootUV.Num()));
+			FVector2d RootUV = FVector2d(StrandsData.StrandsCurves.CurvesRootUV[CurveIndex]);
+
+			// The UVs in the groom roots have the Y axis inverted. See UnpackHairRootUV in HairStrandsPack.ush
+			RootUV.Y = 1.f - RootUV.Y;
+
+			bool UVMatch = Algo::AnyOf(UVRegions[ClosestTriangleIndex], [RootUV](const FBox2d& Region) { return Region.IsInsideOrOn(RootUV); });
+			bBadUVs = bBadUVs || !UVMatch;
 		}
 
-		if (bBadVerts)
+		if (bBadVerts && (bBadUVs || !bCheckUVs))
 		{
 			// We've found everything that could be wrong - no point checking further
 			break;
@@ -103,6 +187,15 @@ void VerifyGroomToMeshAlignment(TNotNull<const UGroomAsset*> GroomAsset, TNotNul
 		// 3008
 		Report->AddWarning({
 			FText::Format(LOCTEXT("StrandRootsNotCloseToSourceMesh", "Group {GroupIndex} on Groom Asset {AssetName} has strand roots that do not lie on the surface of the source mesh"), Args),
+			GroomAsset
+		});
+	}
+
+	if (bBadUVs)
+	{
+		// 3006
+		Report->AddWarning({
+			FText::Format(LOCTEXT("StrandRootUVsDoNotMatch", "Group {GroupIndex} on Groom Asset {AssetName} has strand roots with UVs that do not match the source mesh"), Args),
 			GroomAsset
 		});
 	}
