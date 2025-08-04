@@ -13,6 +13,18 @@ struct FRHIDescriptorAllocatorRange
 	uint32 Last;
 };
 
+struct FRHIDescriptorAllocation
+{
+	FRHIDescriptorAllocation(uint32 InStartIndex, uint32 InCount)
+		: StartIndex(InStartIndex)
+		, Count(InCount)
+	{
+	}
+
+	uint32 StartIndex = 0;
+	uint32 Count = 0;
+};
+
 class FRHIDescriptorAllocator
 {
 public:
@@ -23,13 +35,13 @@ public:
 	RHICORE_API void Init(uint32 InNumDescriptors, TConstArrayView<TStatId> InStats);
 	RHICORE_API void Shutdown();
 
-	RHICORE_API FRHIDescriptorHandle ResizeGrowAndAllocate(uint32 InNewNumDescriptors, ERHIDescriptorType InType);
+	RHICORE_API TOptional<FRHIDescriptorAllocation> ResizeGrowAndAllocate(uint32 NewCapacity, uint32 NumAllocations);
+
+	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);
+	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
 
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
-
-	RHICORE_API bool Allocate(uint32 NumDescriptors, uint32& OutSlot);
-	RHICORE_API void Free(uint32 Slot, uint32 NumDescriptors);
 
 	// Get the range of allocated descriptors. Useful for determining the smallest range to copy between heaps.
 	RHICORE_API bool GetAllocatedRange(FRHIDescriptorAllocatorRange& OutRange);
@@ -38,7 +50,7 @@ public:
 
 private:
 
-	RHICORE_API bool AllocateInternal(uint32 NumDescriptors, uint32& OutSlot);
+	RHICORE_API TOptional<FRHIDescriptorAllocation> AllocateInternal(uint32 NumDescriptors);
 
 	void RecordAlloc(uint32 Count)
 	{
@@ -80,8 +92,8 @@ public:
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
-	RHICORE_API bool Allocate(uint32 NumDescriptors, uint32& OutSlot);
-	RHICORE_API void Free(uint32 Slot, uint32 NumDescriptors);
+	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);
+	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
 
 	using FRHIDescriptorAllocator::GetAllocatedRange;
 	using FRHIDescriptorAllocator::GetCapacity;

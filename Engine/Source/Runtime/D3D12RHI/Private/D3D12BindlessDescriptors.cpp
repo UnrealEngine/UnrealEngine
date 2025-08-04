@@ -164,7 +164,12 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateDescriptor(ERHID
 {
 	if (DescriptorType == ERHIDescriptorType::Sampler)
 	{
-		FRHIDescriptorHandle Result = SamplerAllocator->Allocate(DescriptorType);
+		if (!AreSamplersBindless())
+		{
+			return FRHIDescriptorHandle();
+		}
+
+		const FRHIDescriptorHandle Result = SamplerAllocator->Allocate(DescriptorType);
 		check(Result.IsValid());
 		return Result;
 	}
@@ -179,35 +184,63 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateDescriptor(ERHID
 #if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
 	if (!Result.IsValid())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::BindlessResourceAllocateHandle(GrowHeap));
-
-		FScopeLock ScopeLock(&ResourceHeapsCS);
-
-		// Grow the descriptor handle allocator
-		uint32 CurrentNumDescriptors = ResourceAllocator->GetCapacity();
-		uint32 NewNumDescriptors = FMath::Min<uint32>(CurrentNumDescriptors * 2, MaxResourceHeapSize);
-
-		if (CurrentNumDescriptors == NewNumDescriptors)
-		{
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate a larger descriptor heap."));
-		}
-
-		Result = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, DescriptorType);
-
-		// Grow the CPU heaps for all devices
-		for (FD3D12Device* ParentDevice : GetParentAdapter()->GetDevices())
-		{
-			checkSlow(ParentDevice->GetBindlessDescriptorManager().GetResourceManager() != nullptr);
-			ParentDevice->GetBindlessDescriptorManager().GetResourceManager()->GrowCPUHeap(CurrentNumDescriptors, NewNumDescriptors);
-		}
-
-		return Result;
+		TOptional<FRHIDescriptorAllocation> Allocation = ResizeGrowAndAllocate(1);
+		Result = FRHIDescriptorHandle(DescriptorType, Allocation->StartIndex);
 	}
 #endif
 
 	check(Result.IsValid());
 	return Result;
 }
+
+TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount)
+{
+	if (DescriptorType == ERHIDescriptorType::Sampler)
+	{
+		if (!AreSamplersBindless())
+		{
+			return TOptional<FRHIDescriptorAllocation>();
+		}
+
+		return SamplerAllocator->Allocate(DescriptorCount);
+	}
+
+	if (!AreResourcesBindless())
+	{
+		return TOptional<FRHIDescriptorAllocation>();
+	}
+
+	return ResourceAllocator->Allocate(DescriptorCount);
+}
+
+#if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
+TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::ResizeGrowAndAllocate(uint32 NumAllocations)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::BindlessResourceAllocateHandle(GrowHeap));
+
+	FScopeLock ScopeLock(&ResourceHeapsCS);
+
+	// Grow the descriptor handle allocator
+	uint32 CurrentNumDescriptors = ResourceAllocator->GetCapacity();
+	uint32 NewNumDescriptors = FMath::Min<uint32>(CurrentNumDescriptors * 2, MaxResourceHeapSize);
+
+	if (CurrentNumDescriptors == NewNumDescriptors)
+	{
+		UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate a larger descriptor heap."));
+	}
+
+	TOptional<FRHIDescriptorAllocation> Allocation = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, NumAllocations);
+
+	// Grow the CPU heaps for all devices
+	for (FD3D12Device* ParentDevice : GetParentAdapter()->GetDevices())
+	{
+		checkSlow(ParentDevice->GetBindlessDescriptorManager().GetResourceManager() != nullptr);
+		ParentDevice->GetBindlessDescriptorManager().GetResourceManager()->GrowCPUHeap(CurrentNumDescriptors, NewNumDescriptors);
+	}
+
+	return Allocation;
+}
+#endif
 
 void FD3D12BindlessDescriptorAllocator::FreeDescriptor(FRHIDescriptorHandle Handle)
 {

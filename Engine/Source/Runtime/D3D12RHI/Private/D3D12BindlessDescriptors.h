@@ -19,6 +19,10 @@ struct FD3D12Payload;
 
 #include COMPILED_PLATFORM_HEADER(D3D12BindlessDescriptors.h)
 
+#if !defined(D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING)
+	#error D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING needs to be defined
+#endif
+
 namespace UE::D3D12BindlessDescriptors
 {
 	FD3D12DescriptorHeap* CreateCpuHeap(FD3D12Device* InDevice, ERHIDescriptorHeapType InType, uint32 InNewNumDescriptorsPerHeap);
@@ -42,8 +46,10 @@ public:
 
 	// Bindless descriptor allocators are stored in the adapter, so descriptor handles can be allocated once and shared for multi-GPU objects
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount);
 
 	void FreeDescriptor(FRHIDescriptorHandle Handle);
+	void FreeDescriptors(ERHIDescriptorType DescriptorType, uint32 Offset);
 
 	FCriticalSection& GetResourceHeapsCS() { return ResourceHeapsCS; }
 
@@ -57,6 +63,10 @@ public:
 #endif
 
 private:
+#if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
+	TOptional<FRHIDescriptorAllocation> ResizeGrowAndAllocate(uint32 NumAllocations);
+#endif
+
 	ERHIBindlessConfiguration BindlessConfiguration{};
 
 	uint32 MaxResourceHeapSize = 0;
@@ -102,8 +112,6 @@ private:
 };
 
 #if !D3D12RHI_CUSTOM_BINDLESS_RESOURCE_MANAGER
-
-#define D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING 1
 
 // Helper container for all context related bindless state.
 struct FD3D12ContextBindlessState
