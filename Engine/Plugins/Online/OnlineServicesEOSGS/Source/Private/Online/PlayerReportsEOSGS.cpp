@@ -21,7 +21,7 @@ void FPlayerReportsEOSGS::Initialize()
 {
 	Super::Initialize(); 
 
-	PlayerReportsHandle = EOS_Platform_GetReportsInterface(*static_cast<FOnlineServicesEOSGS&>(GetServices()).GetEOSPlatformHandle());
+	PlayerReportsHandle = EOS_Platform_GetReportsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(PlayerReportsHandle);
 
 	// No need to register for any EOS notifications/events

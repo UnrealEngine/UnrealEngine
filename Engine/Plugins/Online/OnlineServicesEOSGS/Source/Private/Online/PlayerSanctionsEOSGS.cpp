@@ -21,7 +21,7 @@ void FPlayerSanctionsEOSGS::Initialize()
 {
 	Super::Initialize(); 
 
-	PlayerSanctionsHandle = EOS_Platform_GetSanctionsInterface(*static_cast<FOnlineServicesEOSGS&>(GetServices()).GetEOSPlatformHandle());
+	PlayerSanctionsHandle = EOS_Platform_GetSanctionsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(PlayerSanctionsHandle);
 
 	// No need to register for any EOS notifications/events
