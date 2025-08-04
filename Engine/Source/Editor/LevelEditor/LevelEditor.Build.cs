@@ -91,7 +91,8 @@ public class LevelEditor : ModuleRules
 				"DeveloperSettings",
 				"ActionableMessage",
 				"Json",
-				"JsonUtilities"
+				"JsonUtilities", 
+				"EditorInteractiveToolsFramework",
 			}
 		);
 

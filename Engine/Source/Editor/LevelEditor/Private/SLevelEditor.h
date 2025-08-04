@@ -277,6 +277,8 @@ private:
 	/** Sets the first available outliner as the most recent outliner */
 	void ResetMostRecentOutliner();
 
+	void RegisterViewportInteractions() const;
+
 private:
 
 	// Tracking the active viewports in this level editor.

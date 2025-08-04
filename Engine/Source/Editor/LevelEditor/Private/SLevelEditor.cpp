@@ -72,6 +72,7 @@
 #include "Elements/SMInstance/SMInstanceElementId.h"
 #include "Elements/SMInstance/SMInstanceElementLevelEditorSelectionCustomization.h"
 #include "DerivedDataEditor.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "ZenEditor.h"
 #include "EditorModeManager.h"
 #include "EditorViewportLayout.h"
@@ -80,10 +81,16 @@
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
 #include "LevelViewportActions.h"
+#include "EditorDragTools/DragToolsBehaviourSource.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "ViewportInteractions/ViewportCommandsInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
+class UViewportOrbitInteraction;
 static const FName MainFrameModuleName("MainFrame");
 static const FName LevelEditorModuleName("LevelEditor");
 static const FName WorldBrowserHierarchyTab("WorldBrowserHierarchy");
@@ -100,7 +107,20 @@ SLevelEditor::SLevelEditor()
 			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
 	{
 		ModeManagerInteractiveToolsContext->SetDragToolsEnabled(true);
+		ModeManagerInteractiveToolsContext->SetInputToolsEnabled(true);
+
+		RegisterViewportInteractions();
 	}
+
+	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default, it shouldn't be needed anymore
+	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
+		this, &SLevelEditor::RegisterViewportInteractions
+	);
+
+	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddLambda([this](bool bInUsesExperimentalGizmos)
+	{
+		RegisterViewportInteractions();
+	});
 }
 
 void SLevelEditor::BindCommands()
@@ -473,6 +493,10 @@ SLevelEditor::~SLevelEditor()
 		GUnrealEd->GetSelectedActors()->SetElementSelectionSet(nullptr);
 		GUnrealEd->GetSelectedComponents()->SetElementSelectionSet(nullptr);
 	}
+
+	// This will be likely removed once ITF interactions become the default, and legacy ones are removed/deactivated
+	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
+	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
 }
 
 FText SLevelEditor::GetTabTitle() const
@@ -763,6 +787,24 @@ void SLevelEditor::ResetMostRecentOutliner()
 
 	// No outliners are open currently
 	SceneOutlinerPtr.Reset();
+}
+
+void SLevelEditor::RegisterViewportInteractions() const
+{
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		if (UViewportInteractionsBehaviorSource* InputToolsSource =
+				ModeManagerInteractiveToolsContext->GetViewportInteractionsBehaviorSource())
+		{
+			InputToolsSource->Reset();
+
+			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
+
+			// make sure to register all BehaviorSources
+			InputToolsSource->RegisterBehaviorSources();
+		}
+	}
 }
 
 TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()
