@@ -13,6 +13,7 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
+#include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
@@ -308,15 +309,24 @@ int32 FMaterialRenderProxy::GetBlendablePriority(const FMaterial* Base) const
 	return Base->GetBlendablePriority();
 }
 
-static void OnVirtualTextureDestroyedCB(const FVirtualTextureProducerHandle& InHandle, void* Baton)
+static void InvalidateMaterialRenderProxyExpressionCache(FMaterialRenderProxy* MaterialProxy)
 {
-	FMaterialRenderProxy* MaterialProxy = static_cast<FMaterialRenderProxy*>(Baton);
-
 	MaterialProxy->InvalidateUniformExpressionCache(false);
+	
 	UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
-		{
-			MaterialProxy->UpdateUniformExpressionCacheIfNeeded(InFeatureLevel);
-		});
+	{
+		MaterialProxy->UpdateUniformExpressionCacheIfNeeded(InFeatureLevel);
+	});
+}
+
+static void OnVirtualTextureDestroyedCB(const FVirtualTextureProducerHandle&, void* Baton)
+{
+	InvalidateMaterialRenderProxyExpressionCache(static_cast<FMaterialRenderProxy*>(Baton));
+}
+
+static void OnTagChangedCB(void* Baton)
+{
+	InvalidateMaterialRenderProxyExpressionCache(static_cast<FMaterialRenderProxy*>(Baton));
 }
 
 IAllocatedVirtualTexture* FMaterialRenderProxy::GetPreallocatedVTStack(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const FMaterialVirtualTextureStack& VTStack) const
@@ -467,6 +477,16 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		OutUniformExpressionCache.AllocatedVTs.Add(AllocatedVT);
 	}
 
+	for (int32 TagIndex = 0; TagIndex < UniformExpressionSet.MaterialCacheTagStacks.Num(); ++TagIndex)
+	{
+		const FMaterialCacheTagStack& Stack = UniformExpressionSet.MaterialCacheTagStacks[TagIndex];
+
+		// Subscribe to tag changes which require rebinding
+		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+		TagProvider->AddTagSceneInvalidationCallback(Stack.TagGuid, &OnTagChangedCB, const_cast<FMaterialRenderProxy*>(this));
+		bHasMaterialCacheCallbacks = true;
+	}
+
 	const FRHIUniformBufferLayout* UniformBufferLayout = ShaderMap->GetUniformBufferLayout();
 
 	if (IsValidRef(OutUniformExpressionCache.UniformBuffer))
@@ -599,6 +619,13 @@ void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUnifor
 		bHasVirtualTextureCallbacks = false;
 	}
 
+	if (bHasMaterialCacheCallbacks)
+	{
+		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+		bHasMaterialCacheCallbacks = false;
+	}
+
 	++UniformExpressionCacheSerialNumber;
 	for (int32 i = 0; i < ERHIFeatureLevel::Num; ++i)
 	{
@@ -646,6 +673,7 @@ FMaterialRenderProxy::FMaterialRenderProxy(FString InMaterialName)
 	, DeletedFlag(0)
 	, bMarkedTransient(false)
 	, bHasVirtualTextureCallbacks(false)
+	, bHasMaterialCacheCallbacks(false)
 {
 }
 
@@ -666,6 +694,13 @@ FMaterialRenderProxy::~FMaterialRenderProxy()
 	{
 		GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(this);
 		bHasVirtualTextureCallbacks = false;
+	}
+
+	if (bHasMaterialCacheCallbacks)
+	{
+		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+		bHasMaterialCacheCallbacks = false;
 	}
 
 	DeletedFlag = -1;
@@ -723,6 +758,13 @@ void FMaterialRenderProxy::ReleaseResource()
 	{
 		GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(this);
 		bHasVirtualTextureCallbacks = false;
+	}
+
+	if (bHasMaterialCacheCallbacks)
+	{
+		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+		bHasMaterialCacheCallbacks = false;
 	}
 }
 

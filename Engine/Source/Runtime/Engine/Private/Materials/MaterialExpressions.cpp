@@ -20278,95 +20278,186 @@ UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObject
 #if WITH_EDITOR
 	bShowOutputNameOnPin = true;
 	bShowMaskColorsOnPin = false;
-
-	// Reset the output mask for attribute connection
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT(""), 0, 0, 0, 0, 0));
+	ConstructFromTag();
 #endif // WITH_EDITOR
-
-	// Default set of attributes
-	AttributeTypes = {
-		FMaterialAttributeDefinitionMap::GetID(MP_BaseColor),
-		FMaterialAttributeDefinitionMap::GetID(MP_Roughness),
-		FMaterialAttributeDefinitionMap::GetID(MP_Normal),
-		FMaterialAttributeDefinitionMap::GetID(MP_Specular),
-		FMaterialAttributeDefinitionMap::GetID(MP_Metallic),
-		FMaterialAttributeDefinitionMap::GetID(MP_Opacity)
-	};
 }
 
 #if WITH_EDITOR
 int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	// TODO[MP]: Validate the sub-graph against the supported expression set
-	// It's fine if the output is used as is, but the input should be strictly validated.
-
-	if (!Attributes.GetTracedInput().Expression)
+	if (!Outputs.IsValidIndex(OutputIndex))
 	{
-		return Compiler->Errorf(TEXT("Missing input attributes"));
+		return CompilerError(Compiler, TEXT("Invalid Output Index"));
 	}
 
-	for (FGuid AttributeSetType : AttributeTypes)
+	// Empty tags are not valid
+	if (TagLayout.Layers.IsEmpty())
 	{
-		switch (EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetType))
-		{
-			default:
-				return Compiler->Errorf(TEXT("Unsupported attribute type '%s"), *FMaterialAttributeDefinitionMap::GetAttributeName(Property));
-			case MP_BaseColor:
-			case MP_Roughness:
-			case MP_Normal:
-			case MP_Specular:
-			case MP_Metallic:
-			case MP_Opacity:
-				break;
-		}
+		return CompilerError(Compiler, TEXT("Invalid Tag Definition"));
 	}
-
+		
 	// If we're compiling the output's graph, emit the input attributes
 	if (Compiler->GetTopCustomOutput() == this)
 	{
-		int32 AttributeSet = Compiler->DefaultMaterialAttributes();
-
-		// Compile each attribute separately, there is a path for compiling the full set as a single code index
-		// However, it's somewhat unmaintained and fails in different ways.
-		for (FGuid AttributeSetType : AttributeTypes)
+		// We're sort of mixing concepts here, the "outputs" of this node isn't exactly the same as the number of custom outputs
+		// But the translator doesn't differentiate, so, just ignore all custom outputs beyond 0.
+		if (bIsSample || OutputIndex != 0)
 		{
-			Compiler->PushMaterialAttribute(AttributeSetType);
-			int32 AttributeIndex = Attributes.Compile(Compiler);
-			Compiler->PopMaterialAttribute();
+			return INDEX_NONE;
+		}
+		
+		int32 AttributeSet = Compiler->DefaultMaterialCacheAttribute(TagLayout);
+
+		for (int32 i = 0; i < Attributes.Num(); i++)
+		{
+			FMaterialExpressionMaterialCacheAttribute& Attribute = Attributes[i];
+
+			// Unbound inputs is supported, albeit a waste
+			if (!Attribute.Input.GetTracedInput().Expression)
+			{
+				UE_LOG(LogMaterial, Warning, TEXT("Material Cache expression with unbound inputs in '%s', consider a minimal tag."), Material ? *(Material->GetName()) : TEXT("Unknown"));
+				continue;
+			}
+			
+			int32 AttributeIndex = Attribute.Input.Compile(Compiler);
 
 			// May fail for unrelated reasons
 			if (AttributeIndex == INDEX_NONE)
 			{
-				return Compiler->Errorf(TEXT("Failed to compile attribute '%s"), *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetType));
+				return Compiler->Errorf(TEXT("Failed to compile attribute '%s"), *Attribute.Decoration);
 			}
 
-			AttributeSet = Compiler->SetMaterialAttribute(AttributeSet, AttributeIndex, AttributeSetType);
+			AttributeIndex = Compiler->ForceCast(AttributeIndex, static_cast<EMaterialValueType>(Attributes[i].ValueType));
+
+			Compiler->SetMaterialCacheAttribute(TagLayout, AttributeSet, i, AttributeIndex);
 		}
 
 		// Emit entire set
-		return Compiler->CustomOutput(this, 0, AttributeSet, EMaterialCustomOutputFlags::AllowAttributeConnection);
+		return Compiler->MaterialCacheOutput(this, TagLayout, AttributeSet);
 	}
 
-	// We're compiling sub-graphs now, get the current attribute
-	const FGuid AttributeID = Compiler->GetMaterialAttribute();
+	// Primitive is optional
+	int32 PrimitiveIDIndex = Primitive.IsConnected() ? Primitive.Compile(Compiler) : INDEX_NONE;
 
-	// If not part of the exported set, pass-through or default it
-	if (!AttributeTypes.Contains(AttributeID))
+	// UV is optionally overridden
+	int32 UVIndex = INDEX_NONE;
+	if (UV.IsConnected())
 	{
-		int32 AttributeIndex = Attributes.Compile(Compiler);
-		return AttributeIndex == INDEX_NONE ? FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID) : AttributeIndex;;
+		UVIndex = UV.Compile(Compiler);
+	}
+	else
+	{
+		UVIndex = Compiler->TextureCoordinate(0, false, false);
 	}
 
-	// Otherwise, sample the cached attributes
-	int32 AttributeIndex = Compiler->SampleMaterialCache(0);
-	if (!AttributeID.IsValid())
+	// Sample the cached attributes
+	int32 AttributeIndex = Compiler->SampleMaterialCache(TagLayout, PrimitiveIDIndex, UVIndex);
+	if (AttributeIndex == INDEX_NONE)
 	{
-		return AttributeIndex;
+		return Compiler->Errorf(TEXT("Failed to sample"));
 	}
 
 	// Get the specific attribute
-	return Compiler->GetMaterialCacheAttribute(AttributeIndex, Compiler->GetMaterialAttribute());
+	return Compiler->GetMaterialCacheAttribute(TagLayout, AttributeIndex, OutputIndex);
+}
+
+void UMaterialExpressionMaterialCache::ConstructFromTag()
+{
+	Attributes.Reset();
+	ConstructLayout();
+
+	// Create output pins
+	for (FMaterialCacheLayer RuntimeLayer : TagLayout.Layers)
+	{
+		for (EMaterialCacheAttribute Attribute : RuntimeLayer.Attributes)
+		{
+			FMaterialExpressionMaterialCacheAttribute ExpressionAttribute;
+			ExpressionAttribute.Decoration = GetMaterialCacheAttributeDecoration(Attribute);
+			ExpressionAttribute.ValueType = static_cast<uint8>(GetMaterialCacheAttributeValueType(Attribute));
+			ExpressionAttribute.Input.InputName = *ExpressionAttribute.Decoration;
+			Attributes.Add(ExpressionAttribute);
+		}
+	}
+}
+
+void UMaterialExpressionMaterialCache::ConstructLayout()
+{
+	// If there's a tag, assume its layers, otherwise default
+	if (Tag)
+	{
+		TagLayout = Tag->GetRuntimeLayout();
+	}
+	else
+	{
+		TagLayout.Guid = FGuid();
+		TagLayout.Layers.Reset();
+		
+		PackMaterialCacheAttributeLayers(DefaultMaterialCacheAttributes, TagLayout.Layers);
+	}
+}
+
+void UMaterialExpressionMaterialCache::ConstructOutputs()
+{
+	Outputs.Reset();
+	
+	for (FMaterialCacheLayer RuntimeLayer : TagLayout.Layers)
+	{
+		for (EMaterialCacheAttribute Attribute : RuntimeLayer.Attributes)
+		{
+			const uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, false);
+			
+			Outputs.Add(FExpressionOutput(
+				*GetMaterialCacheAttributeDecoration(Attribute),
+				1,
+				ComponentCount > 0,
+				ComponentCount > 1,
+				ComponentCount > 2,
+				ComponentCount > 3
+			));
+		}
+	}
+}
+
+TArray<FExpressionOutput>& UMaterialExpressionMaterialCache::GetOutputs()
+{
+	ConstructOutputs();
+	return Outputs;
+}
+
+bool UMaterialExpressionMaterialCache::AllowMultipleCustomOutputs()
+{
+	return true;
+}
+
+void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Tag))
+	{
+		ConstructFromTag();
+		
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bIsSample))
+	{
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UMaterialExpressionMaterialCache::PostLoad()
+{
+	Super::PostLoad();
+	ConstructLayout();
 }
 
 void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const
@@ -20386,19 +20477,55 @@ EShaderFrequency UMaterialExpressionMaterialCache::GetShaderFrequency(uint32 Out
 
 EMaterialValueType UMaterialExpressionMaterialCache::GetInputValueType(int32 InputIndex)
 {
-	return MCT_MaterialAttributes;
+	if (bIsSample)
+	{
+		switch (InputIndex)
+		{
+		default:
+			return MCT_Unknown;
+		case 0:
+			return MCT_UInt;
+		case 1:
+			return MCT_Float2;
+		}
+	}
+	
+	if (Attributes.IsValidIndex(InputIndex))
+	{
+		return static_cast<EMaterialValueType>(Attributes[InputIndex].ValueType);
+	}
+
+	return MCT_Unknown;
 }
 
 EMaterialValueType UMaterialExpressionMaterialCache::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_MaterialAttributes;
+	if (!Attributes.IsValidIndex(OutputIndex))
+	{
+		return MCT_Unknown;
+	}
+	
+	return static_cast<EMaterialValueType>(Attributes[OutputIndex].ValueType);
 }
 
 FExpressionInput* UMaterialExpressionMaterialCache::GetInput(int32 InputIndex)
 {
-	if (InputIndex == 0)
+	if (bIsSample)
 	{
-		return &Attributes;
+		switch (InputIndex)
+		{
+		default:
+			return nullptr;
+		case 0:
+			return &Primitive;
+		case 1:
+			return &UV;
+		}
+	}
+
+	if (Attributes.IsValidIndex(InputIndex))
+	{
+		return &Attributes[InputIndex].Input;
 	}
 
 	return nullptr;
@@ -20406,33 +20533,45 @@ FExpressionInput* UMaterialExpressionMaterialCache::GetInput(int32 InputIndex)
 
 bool UMaterialExpressionMaterialCache::IsInputConnectionRequired(int32 InputIndex) const
 {
-	return true;
+	return false;
 }
 
 bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIndex)
 {
-	return true;
+	return false;
 }
 
 FName UMaterialExpressionMaterialCache::GetInputName(int32 InputIndex) const
 {
-	static FName Name = TEXT("Attributes");
-	return Name;
-}
+	if (bIsSample)
+	{
+		switch (InputIndex)
+		{
+		default:
+			return NAME_None;
+		case 0:
+			return TEXT("Primitive");
+		case 1:
+			return TEXT("UV");
+		}
+	}
+	
+	if (Attributes.IsValidIndex(InputIndex))
+	{
+		return *Attributes[InputIndex].Decoration;
+	}
 
-uint32 UMaterialExpressionMaterialCache::GetInputType(int32 InputIndex)
-{
-	return MCT_MaterialAttributes;
+	return NAME_None;
 }
 
 int32 UMaterialExpressionMaterialCache::GetMaxOutputs() const
 {
-	return 1u;
+	return Outputs.Num();
 }
 
 int32 UMaterialExpressionMaterialCache::GetNumOutputs() const
 {
-	return 1u;
+	return Outputs.Num();
 }
 #endif // WITH_EDITOR
 

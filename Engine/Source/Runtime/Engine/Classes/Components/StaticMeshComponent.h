@@ -366,8 +366,13 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture> MeshPaintTextureOverride;
 
+	/** Number of tiles allocated to the material cache textures, may be modified by tag properties */
+	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
+	FIntPoint MaterialCacheTileCount = FIntPoint(8, 8);
+
+	/** All allocated material cache textures */
 	UPROPERTY(Transient, Experimental)
-	TObjectPtr<class UMaterialCacheVirtualTextureInterface> MaterialCacheTexture;
+	TArray<TObjectPtr<class UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
 	/** 
 	 * Controls how dark the dynamic indirect shadow can be.
@@ -813,6 +818,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }
 #endif
+
+	ENGINE_API void UpdateMaterialCacheTextures();
+	ENGINE_API void ReleaseMaterialCacheTextures();
+	ENGINE_API UMaterialCacheVirtualTexture* GetMaterialCacheVirtualTexture(FGuid TagGuid) const;
 
 private:
 	/** Initializes the resources used by the static mesh component. */

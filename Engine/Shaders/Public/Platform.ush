@@ -66,6 +66,7 @@
 #endif
 
 #include "/Engine/Public/BindlessResources.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Public/OverloadMacros.ush"
 
 

@@ -65,6 +65,7 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasMaterialLayers(false)
 	, bHasRuntimeVirtualTextureOutput(false)
 	, bHasFirstPersonOutput(false)
+	, bSamplesMaterialCache(false)
 	, bHasMaterialCacheOutput(false)
 	, bMaterialCacheHasNonUVDerivedExpression(false)
 	, bHasSceneColor(false)
@@ -86,6 +87,7 @@ void FMaterialCachedExpressionData::AddReferencedObjects(FReferenceCollector& Co
 	Collector.AddStableReferenceArray(&ReferencedTextures);
 	Collector.AddStableReferenceArray(&ReferencedTextureCollections);
 	Collector.AddStableReferenceArray(&GrassTypes);
+	Collector.AddStableReferenceArray(&MaterialCacheTags);
 	Collector.AddStableReferenceArray(&MaterialLayers.Layers);
 	Collector.AddStableReferenceArray(&MaterialLayers.Blends);
 	for (FMaterialFunctionInfo& FunctionInfo : FunctionInfos)
@@ -616,9 +618,15 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		{
 			bHasFirstPersonOutput = true;
 		}
-		else if (Expression->IsA(UMaterialExpressionMaterialCache::StaticClass()))
+		else if (UMaterialExpressionMaterialCache* ExpressionCache = Cast<UMaterialExpressionMaterialCache>(Expression))
 		{
-			bHasMaterialCacheOutput = true;
+			MaterialCacheTags.Add(ExpressionCache->Tag);
+
+			// Any cache usage allows for sampling
+			bSamplesMaterialCache = true;
+
+			// Sample expressions do not output cache data
+			bHasMaterialCacheOutput = !ExpressionCache->bIsSample;
 		}
 		else if (Expression->IsA(UMaterialExpressionSceneColor::StaticClass()))
 		{

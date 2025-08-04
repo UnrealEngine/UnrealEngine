@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "Materials/MaterialUniformExpressions.h"
+
+#include "EngineModule.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "SceneManagement.h"
@@ -20,6 +22,9 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "TextureResource.h"
+#include "MaterialCache/MaterialCacheAttribute.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
+#include "MaterialCache/MaterialCacheTagSceneData.h"
 
 void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, FStringBuilderBase& OutResult)
 {
@@ -255,6 +260,7 @@ bool FUniformExpressionSet::IsEmpty() const
 		&& UniformExternalTextureParameters.Num() == 0
 		&& UniformTextureCollectionParameters.Num() == 0
 		&& VTStacks.Num() == 0
+		&& MaterialCacheTagStacks.Num() == 0
 		&& ParameterCollections.Num() == 0;
 }
 
@@ -273,6 +279,7 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 		|| UniformExternalTextureParameters.Num() != ReferenceSet.UniformExternalTextureParameters.Num()
 		|| UniformTextureCollectionParameters.Num() != ReferenceSet.UniformTextureCollectionParameters.Num()
 		|| VTStacks.Num() != ReferenceSet.VTStacks.Num()
+		|| MaterialCacheTagStacks.Num() != ReferenceSet.MaterialCacheTagStacks.Num()
 		|| ParameterCollections.Num() != ReferenceSet.ParameterCollections.Num())
 	{
 		return false;
@@ -330,6 +337,14 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 		}
 	}
 
+	for (int32 i = 0; i < MaterialCacheTagStacks.Num(); i++)
+	{
+		if (MaterialCacheTagStacks[i] != ReferenceSet.MaterialCacheTagStacks[i])
+		{
+			return false;
+		}
+	}
+
 	for (int32 i = 0; i < ParameterCollections.Num(); i++)
 	{
 		if (ParameterCollections[i] != ReferenceSet.ParameterCollections[i])
@@ -348,7 +363,7 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 
 FString FUniformExpressionSet::GetSummaryString() const
 {
-	return FString::Printf(TEXT("(%u preshaders, %u 2d tex, %u cube tex, %u 2darray tex, %u cubearray tex, %u 3d tex, %u virtual tex, %u sparse volume tex, %u external tex, %u tex collections, %u VT stacks, %u collections)"),
+	return FString::Printf(TEXT("(%u preshaders, %u 2d tex, %u cube tex, %u 2darray tex, %u cubearray tex, %u 3d tex, %u virtual tex, %u sparse volume tex, %u external tex, %u tex collections, %u VT stacks, %u material cache tag stacks, %u collections)"),
 		UniformPreshaders.Num(),
 		UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(),
 		UniformTextureParameters[(uint32)EMaterialTextureParameterType::Cube].Num(),
@@ -360,6 +375,7 @@ FString FUniformExpressionSet::GetSummaryString() const
 		UniformExternalTextureParameters.Num(),
 		UniformTextureCollectionParameters.Num(),
 		VTStacks.Num(),
+		MaterialCacheTagStacks.Num(),
 		ParameterCollections.Num()
 		);
 }
@@ -385,6 +401,12 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		// 2x uint4 per VTStack
 		new(Members) FShaderParametersMetadata::FMember(TEXT("VTPackedPageTableUniform"),TEXT(""),__LINE__,NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, VTStacks.Num() * 2, NULL);
 		NextMemberOffset += VTStacks.Num() * sizeof(FUintVector4) * 2;
+	}
+
+	if (MaterialCacheTagStacks.Num())
+	{
+		new(Members) FShaderParametersMetadata::FMember(TEXT("MaterialCacheTagPageTableUniform"),TEXT(""), __LINE__, NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, MaterialCacheTagStacks.Num(), NULL);
+		NextMemberOffset += MaterialCacheTagStacks.Num() * sizeof(FUintVector4);
 	}
 
 	const int32 NumVirtualTextures = UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num();
@@ -433,6 +455,12 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 	static FString SparseVolumeTexturePhysicalANames[128];
 	static FString SparseVolumeTexturePhysicalBNames[128];
 	static FString SparseVolumeTexturePhysicalSamplerNames[128];
+	
+	static FString MaterialCacheTagBuffer[128];
+	static FString MaterialCacheTagPageTableNames0[128];
+	static FString MaterialCacheTagPhysicalNames[128];
+	static FString MaterialCacheTagPhysicalSamplerNames[128];
+	
 	static bool bInitializedTextureNames = false;
 	if (!bInitializedTextureNames)
 	{
@@ -461,6 +489,11 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 			SparseVolumeTexturePhysicalANames[i] = FString::Printf(TEXT("SparseVolumeTexturePhysicalA_%d"), i);
 			SparseVolumeTexturePhysicalBNames[i] = FString::Printf(TEXT("SparseVolumeTexturePhysicalB_%d"), i);
 			SparseVolumeTexturePhysicalSamplerNames[i] = FString::Printf(TEXT("SparseVolumeTexturePhysical_%dSampler"), i);
+			
+			MaterialCacheTagBuffer[i] = FString::Printf(TEXT("MaterialCacheTagBuffer_%d"), i);
+			MaterialCacheTagPageTableNames0[i] = FString::Printf(TEXT("MaterialCacheTagPageTable0_%d"), i);
+			MaterialCacheTagPhysicalNames[i] = FString::Printf(TEXT("MaterialCacheTagPhysical_%d"), i);
+			MaterialCacheTagPhysicalSamplerNames[i] = FString::Printf(TEXT("MaterialCacheTagPhysical_%dSampler"), i);
 		}
 	}
 
@@ -469,6 +502,7 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		check(UniformTextureParameters[TypeIndex].Num() <= 128);
 	}
 	check(VTStacks.Num() <= 128);
+	check(MaterialCacheTagStacks.Num() <= 128);
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(); ++i)
 	{
@@ -571,6 +605,23 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		}
 		new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePageTableIndirectionNames[i], TEXT("Texture2D<uint>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+	}
+
+	for (int32 TagIndex = 0; TagIndex < MaterialCacheTagStacks.Num(); ++TagIndex)
+	{
+		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		
+		new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagBuffer[TagIndex], TEXT("StructuredBuffer<FMaterialCacheTagEntry>"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		
+		new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagPageTableNames0[TagIndex], TEXT("Texture2D<uint4>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+
+		for (int32 LayerIndex = 0; LayerIndex < MaterialCacheMaxRuntimeLayers; LayerIndex++)
+		{
+			new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagPhysicalNames[TagIndex * MaterialCacheMaxRuntimeLayers + LayerIndex], TEXT("Texture2D"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		}
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num(); ++i)
@@ -933,6 +984,19 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			BufferCursor = VTPackedPageTableUniform + 2;
 		}
 		
+		for (int32 TagIndex = 0; TagIndex < MaterialCacheTagStacks.Num(); ++TagIndex)
+		{
+			const FMaterialCacheTagStack& Tag = MaterialCacheTagStacks[TagIndex];
+
+			// Get the uniform data associated with this tag
+			IMaterialCacheTagProvider*   TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+			FMaterialCacheTagUniformData Data        = TagProvider->GetUniformData(Tag.TagGuid);
+			
+			FUintVector4* VTPackedPageTableUniform = (FUintVector4*)BufferCursor;
+			*VTPackedPageTableUniform = Data.PackedTableUniform;
+			BufferCursor = VTPackedPageTableUniform + 1;
+		}
+		
 		// Dump virtual texture per physical texture uniform data
 		for (int32 ExpressionIndex = 0; ExpressionIndex < GetNumTextures(EMaterialTextureParameterType::Virtual); ++ExpressionIndex)
 		{
@@ -1125,6 +1189,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 				+ UniformExternalTextureParameters.Num() * 2
 				+ UniformTextureCollectionParameters.Num()
 				+ UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num() * 2
+				+ MaterialCacheTagStacks.Num() * (MaterialCacheMaxRuntimeLayers + 2)
 				+ NumPageTableTextures
 				+ NumPageTableIndirectionTextures
 				+ 2);
@@ -1612,6 +1677,30 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			}
 		}
 
+		for (int32 TagIndex = 0; TagIndex < MaterialCacheTagStacks.Num(); ++TagIndex)
+		{
+			const FMaterialCacheTagStack& Stack = MaterialCacheTagStacks[TagIndex];
+
+			// Get the bindings associated with this tag
+			IMaterialCacheTagProvider*   TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
+			FMaterialCacheTagBindingData Data        = TagProvider->GetBindingData(Stack.TagGuid);
+			
+			*(void**)((uint8*)BufferCursor + 0 * SHADER_PARAMETER_POINTER_ALIGNMENT) = Data.TagBufferSRV;
+			check(Data.TagBufferSRV);
+			
+			*(void**)((uint8*)BufferCursor + 1 * SHADER_PARAMETER_POINTER_ALIGNMENT) = Data.PageTableSRV;
+			check(Data.PageTableSRV);
+			
+			for (uint32 LayerIndex = 0; LayerIndex < MaterialCacheMaxRuntimeLayers; LayerIndex++)
+			{
+				FRHIShaderResourceView* SRV = Data.PhysicalTextureSRVs.IsValidIndex(LayerIndex) ? Data.PhysicalTextureSRVs[LayerIndex] : static_cast<FRHIShaderResourceView*>(GBlackTextureWithSRV->ShaderResourceViewRHI);
+				*(void**)((uint8*)BufferCursor + (2 + LayerIndex) * SHADER_PARAMETER_POINTER_ALIGNMENT) = SRV;
+				check(SRV);
+			}
+			
+			BufferCursor = ((uint8*)BufferCursor) + (SHADER_PARAMETER_POINTER_ALIGNMENT * (MaterialCacheMaxRuntimeLayers + 2));
+		}
+
 		{
 			void** Wrap_WorldGroupSettingsSamplerPtr = (void**)((uint8*)BufferCursor + 0 * SHADER_PARAMETER_POINTER_ALIGNMENT);
 			check(Wrap_WorldGroupSettings->SamplerStateRHI);
@@ -1716,6 +1805,7 @@ bool FMaterialUniformExpressionTexture::IsIdentical(const FMaterialUniformExpres
 	return TextureIndex == OtherTextureExpression->TextureIndex && 
 		TextureLayerIndex == OtherTextureExpression->TextureLayerIndex &&
 		PageTableLayerIndex == OtherTextureExpression->PageTableLayerIndex &&
+		MaterialCacheTagIndex == OtherTextureExpression->MaterialCacheTagIndex &&
 		bVirtualTexture == OtherTextureExpression->bVirtualTexture;
 }
 

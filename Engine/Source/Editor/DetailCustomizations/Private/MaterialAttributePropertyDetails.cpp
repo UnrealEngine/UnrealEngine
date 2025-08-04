@@ -21,7 +21,6 @@
 #include "PropertyHandle.h"
 #include "Templates/Tuple.h"
 #include "RenderUtils.h"
-#include "Materials/MaterialExpressionMaterialCache.h"
 
 class SToolTip;
 
@@ -53,7 +52,6 @@ void FMaterialAttributePropertyDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	// Fetch root property we're dealing with
 	TSharedPtr<IPropertyHandle> PropertyGetArray = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialExpressionGetMaterialAttributes, AttributeGetTypes));
 	TSharedPtr<IPropertyHandle> PropertySetArray = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialExpressionSetMaterialAttributes, AttributeSetTypes));
-	TSharedPtr<IPropertyHandle> PropertyCache    = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialCache, AttributeTypes));
 	TSharedPtr<IPropertyHandle> PropertyArray;
 
 	if (PropertyGetArray->IsValidHandle())
@@ -63,10 +61,6 @@ void FMaterialAttributePropertyDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	else if (PropertySetArray->IsValidHandle())
 	{
 		PropertyArray = PropertySetArray;
-	}
-	else if (PropertyCache->IsValidHandle())
-	{
-		PropertyArray = PropertyCache;
 	}
 	
 	check(PropertyArray->IsValidHandle());

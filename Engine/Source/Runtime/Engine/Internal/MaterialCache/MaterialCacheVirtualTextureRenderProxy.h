@@ -2,24 +2,26 @@
 
 #pragma once
 
-#include "MaterialCache/MaterialCacheVirtualTextureInterface.h"
 #include "MaterialCache/MaterialCacheStackProvider.h"
 #include "Templates/UniquePtr.h"
-#include "TextureResource.h"
+#include "PrimitiveComponentId.h"
 #include "Math/MathFwd.h"
 
-class UMaterialCacheVirtualTextureRenderProxy : public FMaterialCacheVirtualTextureRenderProxyInterface
+class FSceneInterface;
+class FMaterialCacheStackProviderRenderProxy;
+
+class FMaterialCacheVirtualTextureRenderProxy
 {
-public: /** UMaterialCacheVirtualTextureRenderProxyInterface */
-	virtual FUintVector2 GetTextureDescriptor() override
-	{
-		return TextureDescriptor;
-	}
+public:
+	/** Flush all pages of this texture */
+	ENGINE_API void Flush(FSceneInterface* Scene);
 
-	virtual void Flush(FSceneInterface* Scene) override;
-
+public:
 	/** Component owning the virtual texture */
 	FPrimitiveComponentId PrimitiveCID{};
+
+	/** Optional, tag of this texture */
+	FGuid TagGuid;
 
 	/** Optional, owned stack provider render proxy */
 	TUniquePtr<FMaterialCacheStackProviderRenderProxy> StackProviderRenderProxy;

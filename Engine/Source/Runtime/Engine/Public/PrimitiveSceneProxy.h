@@ -1189,14 +1189,8 @@ public:
 	/** */
 	virtual FUintVector2 GetMeshPaintTextureDescriptor() const { return FUintVector2(0, 0); }
 
-	/** Get the texture descriptor from the material cache render proxy, zero'd if invalid */
-	FUintVector2 GetMaterialCacheTextureDescriptor() const;
-
-	/**
-	 * Get the material cache render proxy.
-	 * @return Lifetime tied to the scene-proxy.
-	 */
-	virtual class FMaterialCacheVirtualTextureRenderProxyInterface* GetMaterialCacheRenderProxy() const { return nullptr; }
+	/** Get the descriptor of the material cache, may be invalid if none allocated */
+	ENGINE_API virtual uint32 GetMaterialCacheDescriptor() const;
 
 	/** 
 	 * Get the custom primitive data for this scene proxy.
@@ -1366,6 +1360,7 @@ private:
 	uint8 bTreatAsBackgroundForOcclusion : 1;
 
 	friend class FLightPrimitiveInteraction;
+	friend class FMaterialCacheSceneExtensionUpdater;
 
 protected:
 
@@ -1675,6 +1670,13 @@ protected:
 	TArray<int32> RuntimeVirtualTextures;
 	/** Set of unique runtime virtual texture material types referenced by RuntimeVirtualTextures. */
 	TArray<ERuntimeVirtualTextureMaterialType> RuntimeVirtualTextureMaterialTypes;
+
+public:
+	/** Allocated cache render proxies */
+	TArray<class FMaterialCacheVirtualTextureRenderProxy*> MaterialCacheRenderProxies;
+
+	/** Allocated cache descriptor */
+	uint32 MaterialCacheDescriptor = UINT32_MAX;
 
 private:
 	/** The hierarchy of owners of this primitive. This array contains the unique id of actors.  */

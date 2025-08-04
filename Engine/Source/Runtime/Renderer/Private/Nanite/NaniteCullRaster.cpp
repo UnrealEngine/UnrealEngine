@@ -1694,7 +1694,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 
 		if (PermutationVector.Get<FMaterialCacheDim>())
 		{
-			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			if (!Parameters.MaterialParameters.bHasMaterialCacheOutput && !Parameters.MaterialParameters.bIsDefaultMaterial)
 			{
 				return false;
 			}
@@ -1884,7 +1884,7 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 		
 		if (PermutationVector.Get<FMaterialCacheDim>())
 		{
-			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			if (!Parameters.MaterialParameters.bHasMaterialCacheOutput && !Parameters.MaterialParameters.bIsDefaultMaterial)
 			{
 				return false;
 			}
@@ -2034,7 +2034,7 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 		
 		if (PermutationVector.Get<FMaterialCacheDim>())
 		{
-			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			if (!Parameters.MaterialParameters.bHasMaterialCacheOutput && !Parameters.MaterialParameters.bIsDefaultMaterial)
 			{
 				return false;
 			}
@@ -2212,7 +2212,7 @@ public:
 		
 		if (PermutationVector.Get<FMaterialCacheDim>())
 		{
-			if (!Parameters.MaterialParameters.bSupportsMaterialCache && !Parameters.MaterialParameters.bIsDefaultMaterial)
+			if (!Parameters.MaterialParameters.bHasMaterialCacheOutput && !Parameters.MaterialParameters.bIsDefaultMaterial)
 			{
 				return false;
 			}

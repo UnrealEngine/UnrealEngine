@@ -73,6 +73,9 @@ enum EMaterialValueType : uint64
 	MCT_Float4x4              = 1ull << 33,
 	MCT_LWCMatrix             = 1ull << 34,
 
+	/** Material cache */
+	MCT_MaterialCacheABuffer  = 1ull << 35,
+
 	/** Reserved range for licensee modifications, any bits in the (inclusive) range is free for modifications */
 	MCT_LicenseeReservedBegin     = 1ull << 48,
 	MCT_LicenseeReservedEnd       = 1ull << 63,

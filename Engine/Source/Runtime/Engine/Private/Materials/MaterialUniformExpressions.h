@@ -90,7 +90,7 @@ public:
 	FMaterialUniformExpressionTexture(int32 InTextureIndex, EMaterialSamplerType InSamplerType, ESamplerSourceMode InSamplerSource, bool InVirtualTexture);
 	FMaterialUniformExpressionTexture(int32 InTextureIndex, int16 InTextureLayerIndex, int16 InPageTableLayerIndex, EMaterialSamplerType InSamplerType);
 	FMaterialUniformExpressionTexture(int32 InTextureIndex, EMaterialSamplerType InSamplerType);
-
+	
 	//~ Begin FMaterialUniformExpression Interface.
 	virtual class FMaterialUniformExpressionTexture* GetTextureUniformExpression() { return this; }
 	virtual class FMaterialUniformExpressionTextureParameter* GetTextureParameterUniformExpression() { return nullptr; }
@@ -101,9 +101,11 @@ public:
 	int32 GetTextureIndex() const { return TextureIndex; }
 	/** Gets the texture layer index in the virtual texture stack if this is fixed. If we don't have a fixed layer then we will allocate during compilation (and not store here). */
 	int32 GetTextureLayerIndex() const { return TextureLayerIndex; }
+	int32 GetMaterialCacheTagIndex() const { return MaterialCacheTagIndex; }
 	/** Gets the page table channel index in the virtual texture stack if this is fixed. If we don't have a fixed layer then we will allocate during compilation (and not store here). */
 	int32 GetPageTableLayerIndex() const { return PageTableLayerIndex; }
-
+	void SetMaterialCacheTagIndex(uint32 InMaterialCacheTagIndex) { MaterialCacheTagIndex = InMaterialCacheTagIndex; }
+	
 #if WITH_EDITORONLY_DATA
 	/** Get the sampling/decoding logic to compile in the shader for this texture. */
 	EMaterialSamplerType GetSamplerType() const { return SamplerType; }
@@ -119,6 +121,8 @@ protected:
 	int32 TextureIndex;
 	/** Texture layer index in virtual texture stack if preallocated */
 	int16 TextureLayerIndex;
+	/** Material cache tag index if this is a material cache binding */
+	int16 MaterialCacheTagIndex;
 	/** Page table layer index in virtual texture stack if preallocated */
 	int16 PageTableLayerIndex;
 #if WITH_EDITORONLY_DATA

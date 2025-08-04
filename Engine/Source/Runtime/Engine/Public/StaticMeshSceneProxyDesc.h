@@ -10,7 +10,6 @@
 #include "Materials/Material.h"
 #include "Engine/Engine.h"
 #include "StaticMeshComponentLODInfo.h"
-#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTextureInterface.h"
 #include "Rendering/NaniteResources.h"
 
 class UBodySetup;
@@ -115,7 +114,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UTexture* MeshPaintTexture = nullptr;
 	int32 MeshPaintTextureCoordinateIndex = 0;
 
-	UMaterialCacheVirtualTextureInterface* MaterialCacheTexture = nullptr;
+	TArray<UMaterialCacheVirtualTexture*> MaterialCacheTextures;
 	int32 MaterialCacheTextureCoordinateIndex = 0;
 
 	UStaticMesh* GetStaticMesh() const { return StaticMesh; }

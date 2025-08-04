@@ -52,6 +52,7 @@
 #include "LightFunctionAtlas.h"
 #include "SceneRenderBuilder.h"
 #include "MeshEdgesRendering.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
@@ -85,6 +86,7 @@ void FRendererModule::StartupModule()
 
 	FRendererOnScreenNotification::Get();
 	FVirtualTextureSystem::Initialize();
+	FMaterialCacheTagProvider::Initialize();
 
 #if RHI_RAYTRACING
 	GRayTracingGeometryManager = new FRayTracingGeometryManager();
@@ -142,6 +144,7 @@ void FRendererModule::ShutdownModule()
 #endif
 
 	FVirtualTextureSystem::Shutdown();
+	FMaterialCacheTagProvider::Shutdown();
 	FRendererOnScreenNotification::TearDown();
 
 	// Free up the memory of the default denoiser. Responsibility of the plugin to free up theirs.
@@ -393,6 +396,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			FVirtualTextureUpdateSettings Settings;
 			Settings.EnableThrottling(false);
 			FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, nullptr, Settings);
+			FMaterialCacheTagProvider::Get().Update(GraphBuilder);
 
 			VirtualTextureFeedbackBegin(GraphBuilder, TArrayView<const FViewInfo>(&View, 1), RenderContext.GetViewportRect().Size());
 		}

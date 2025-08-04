@@ -3,13 +3,13 @@
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/RootConstants.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 #define SceneTexturesStruct MaterialCachePass.SceneTextures
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 #include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 struct FMaterialCacheInterpolantsVSToPS
 {

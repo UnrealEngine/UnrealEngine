@@ -633,6 +633,8 @@ struct FMaterialPixelParameters
 	FMaterialLWCData LWCData;
 };
 
+%{material_cache_types}
+
 /**
  * Compile out calls to StoreTexCoordScale if we're not doing texcoord scale analysis
  */
@@ -3545,6 +3547,8 @@ float4 NeuralBufferOutput(FMaterialPixelParameters Parameters, float4 BufferIndi
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
 
+%{material_cache_common}
+
 %{uniform_material_expressions}
 
 %{custom_functions}
@@ -4822,3 +4826,7 @@ void GetEyeNormals(
   #endif
 #endif
 }
+
+#if MATERIAL_CACHE
+%{material_cache_pass}
+#endif // MATERIAL_CACHE

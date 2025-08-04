@@ -9,6 +9,11 @@ namespace UE::HLSL
 {
 #endif
 
+struct FMaterialCacheTagEntry
+{
+	uint2 PackedUniform;
+};
+
 struct FMaterialCacheBinData
 {
 	// DW0
@@ -32,11 +37,17 @@ struct FMaterialCachePageWriteData
 	uint  Pad2;
 };
 
+#ifdef __cplusplus
 enum EMaterialCacheFlag
 {
 	MatCache_None = 0u,
 	MatCache_DefaultBottomLayer = 1u << 0u,
 };
+#else // __cplusplus
+typedef uint EMaterialCacheFlag;
+static uint MatCache_None = 0u;
+static uint MatCache_DefaultBottomLayer = 1u << 0u;
+#endif // __cplusplus
 
 #ifdef __cplusplus
 } // namespace UE::HLSL

@@ -12,6 +12,7 @@ class IAllocatedVirtualTexture;
 struct FMaterialCacheSceneExtensionData;
 struct FMaterialCachePrimitiveData;
 struct FMaterialCacheProviderData;
+class UMaterialCacheVirtualTextureTag;
 
 class FMaterialCacheSceneExtension : public ISceneExtension
 {
@@ -20,25 +21,18 @@ class FMaterialCacheSceneExtension : public ISceneExtension
 public:
 	FMaterialCacheSceneExtension(FScene& InScene);
 
-	/** Get the scene proxy associated with a primitive id, nullptr if not found */
-	FPrimitiveSceneProxy* GetSceneProxy(FPrimitiveComponentId PrimitiveComponentId) const;
-
 	/** Get the primitive data associated with a primitive id, nullptr if not found */
 	FMaterialCachePrimitiveData* GetPrimitiveData(FPrimitiveComponentId PrimitiveComponentId) const;
 
-	/** Register a primitive component, overwrites any existing provider data */
-	void Register(FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheProviderData& Data);
-
-	/** Unregister a primitive component, if VirtualTexture is supplied, only de-registers with a matching texture */
-	void Unregister(FPrimitiveComponentId PrimitiveComponentId, IAllocatedVirtualTexture* VirtualTexture = nullptr);
+	/** Clear all cached primitive command data */
+	void ClearCachedPrimitiveData();
 
 public:
-	/** All pending entries, lifetime tied to the scene's renderer */
-	TArray<FMaterialCachePendingEntry, SceneRenderingAllocator> PendingEntries;
+	/** All pending tags, lifetime tied to the scene's renderer */
+	TMap<FGuid, FMaterialCachePendingTagBucket> TagBuckets;
 	
 public: /** ISceneExtension */
 	static bool ShouldCreateExtension(FScene& Scene);
-	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 private:

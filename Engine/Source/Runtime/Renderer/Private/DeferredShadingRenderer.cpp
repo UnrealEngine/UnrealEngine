@@ -112,6 +112,7 @@
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "Shadows/FirstPersonSelfShadow.h"
 #include "GPUSkinCache.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -2080,6 +2081,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Note, should happen after the GPU-Scene update to ensure rendering to runtime virtual textures is using the correctly updated scene
 		FVirtualTextureSystem::Get().EndUpdate(GraphBuilder, MoveTemp(VirtualTextureUpdater), FeatureLevel);
 	}
+
+	FMaterialCacheTagProvider::Get().Update(GraphBuilder);
 
 	UE::Tasks::TTask<FSortedLightSetSceneInfo*> GatherAndSortLightsTask;
 

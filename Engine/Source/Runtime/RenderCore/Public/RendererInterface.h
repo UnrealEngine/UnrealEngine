@@ -800,6 +800,9 @@ public:
 	/** Performs necessary per-frame cleanup. Only use when rendering through scene renderer (i.e. BeginRenderingViewFamily) is skipped */
 	virtual void PerFrameCleanupIfSkipRenderer() = 0;
 
+	/** Get the shared tag provider, always valid */
+	virtual class IMaterialCacheTagProvider* GetMaterialCacheTagProvider() = 0;
+
 	virtual IAllocatedVirtualTexture* AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc) = 0;
 	RENDERCORE_API IAllocatedVirtualTexture* AllocateVirtualTexture(const FAllocatedVTDescription& Desc);
 

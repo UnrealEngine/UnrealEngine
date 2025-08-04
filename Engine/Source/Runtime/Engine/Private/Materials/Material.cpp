@@ -1545,7 +1545,6 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_Voxels: UsageValue = bUsedWithVoxels; break;
 		case MATUSAGE_VolumetricCloud: UsageValue = bUsedWithVolumetricCloud; break;
 		case MATUSAGE_HeterogeneousVolumes: UsageValue = bUsedWithHeterogeneousVolumes; break;
-		case MATUSAGE_MaterialCache: UsageValue = bUsedWithMaterialCache; break;
 		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
@@ -1808,10 +1807,6 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		{
 			bUsedWithHeterogeneousVolumes = NewValue; break;
 		}
-		case MATUSAGE_MaterialCache:
-		{
-			bUsedWithMaterialCache = NewValue; break;
-		}
 		case MATUSAGE_StaticMesh:
 		{
 			bUsedWithStaticMesh = NewValue; break;
@@ -1851,7 +1846,6 @@ FString UMaterial::GetUsageName(EMaterialUsage Usage) const
 		case MATUSAGE_Voxels: UsageName = TEXT("bUsedWithVoxels"); break;
 		case MATUSAGE_VolumetricCloud: UsageName = TEXT("bUsedWithVolumetricCloud"); break;
 		case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("bUsedWithHeterogeneousVolumes"); break;
-		case MATUSAGE_MaterialCache: UsageName = TEXT("bUsedWithMaterialCache"); break;
 		case MATUSAGE_StaticMesh: UsageName = TEXT("bUsedWithStaticMesh"); break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};

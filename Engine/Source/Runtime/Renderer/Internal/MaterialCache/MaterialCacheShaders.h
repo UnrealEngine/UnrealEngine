@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshMaterialShader.h"
+#include "MaterialCache/MaterialCacheAttribute.h"
 #include "ShaderParameterStruct.h"
 
 class FMaterialCacheUnwrapVSBase : public FMeshMaterialShader
@@ -11,6 +12,9 @@ class FMaterialCacheUnwrapVSBase : public FMeshMaterialShader
 	DECLARE_INLINE_TYPE_LAYOUT(FMaterialCacheUnwrapVSBase, NonVirtual);
 
 public:
+	class FTagIndex          : SHADER_PERMUTATION_INT("TAG_INDEX", MaterialCacheMaxTagsPerPrimitive);
+	using FPermutationDomain = TShaderPermutationDomain<FTagIndex>;
+	
 	FMaterialCacheUnwrapVSBase(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FMeshMaterialShader(Initializer)
 	{
 		
@@ -41,6 +45,9 @@ class FMaterialCacheUnwrapPS : public FMeshMaterialShader
 	DECLARE_SHADER_TYPE(FMaterialCacheUnwrapPS, MeshMaterial);
 
 public:
+	class FTagIndex          : SHADER_PERMUTATION_INT("TAG_INDEX", MaterialCacheMaxTagsPerPrimitive);
+	using FPermutationDomain = TShaderPermutationDomain<FTagIndex>;
+	
 	FMaterialCacheUnwrapPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FMeshMaterialShader(Initializer)
 	{
 		
@@ -57,6 +64,9 @@ class FMaterialCacheNaniteShadeCS : public FMeshMaterialShader
 	DECLARE_SHADER_TYPE(FMaterialCacheNaniteShadeCS, MeshMaterial);
 
 public:
+	class FTagIndex          : SHADER_PERMUTATION_INT("TAG_INDEX", MaterialCacheMaxTagsPerPrimitive);
+	using FPermutationDomain = TShaderPermutationDomain<FTagIndex>;
+	
 	FMaterialCacheNaniteShadeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer);
 	FMaterialCacheNaniteShadeCS() = default;
 
@@ -96,18 +106,19 @@ class FMaterialCacheABufferWritePagesCS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMaterialCacheBinData>, PageWriteData)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWVTLayer0)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWVTLayer1)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWVTLayer2)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer0)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer1)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer2)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWVTLayerCompressed)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWVTLayerUncompressed)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
-		SHADER_PARAMETER(uint32, BlockCount)
+		SHADER_PARAMETER(uint32, BlockOrThreadCount)
 		SHADER_PARAMETER(FVector2f, TexelSize)
+		SHADER_PARAMETER(uint32, bSRGB)
 	END_SHADER_PARAMETER_STRUCT()
 	
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FCompressMode        : SHADER_PERMUTATION_INT("COMPRESS_MODE", 7);
+	using FPermutationDomain = TShaderPermutationDomain<FCompressMode>;
+
+	static int32 GetCompressMode(EPixelFormat Format);
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);

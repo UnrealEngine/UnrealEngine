@@ -3,8 +3,6 @@
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/RootConstants.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheABuffer.ush"
  
 #define SceneTexturesStruct MaterialCachePass.SceneTextures 
 
@@ -12,6 +10,7 @@
 #include "/Engine/Generated/VertexFactory.ush"
 #include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 struct FMaterialCacheInterpolantsVSToPS
 {
@@ -56,7 +55,7 @@ void Main(
 		Input.DualWorldPosition.xyz
 	);
 
-	FMaterialCacheABuffer Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	FMaterialCacheABufferTag Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
 	clip(Top.Clipped ? -1 : 1);
 
 	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);

@@ -38,6 +38,7 @@
 #include "PixelShaderUtils.h"
 #include "ViewData.h"
 #include "GPUSkinCache.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
 
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData
 {
@@ -188,6 +189,7 @@ void InitHitProxyRender(FRDGBuilder& GraphBuilder, FSceneRenderer* SceneRenderer
 		Settings.EnablePageRequests(false);
 
 		FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, nullptr, Settings);
+		FMaterialCacheTagProvider::Get().Update(GraphBuilder);
 	}
 
 	// Initialize global system textures (pass-through if already initialized).

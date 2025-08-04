@@ -24,3 +24,12 @@ struct FMaterialCachePendingEntry
 	/** All pages pending producing */
 	TArray<FMaterialCachePendingPageEntry, SceneRenderingAllocator> Pages;
 };
+
+struct FMaterialCachePendingTagBucket
+{
+	/** Tag being rendered */
+	FMaterialCacheTagLayout TagLayout;
+
+	/** All entries for the given tag */
+	TArray<FMaterialCachePendingEntry, SceneRenderingAllocator> PendingEntries;
+};

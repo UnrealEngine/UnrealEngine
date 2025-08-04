@@ -189,10 +189,10 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 		PrimitiveUniformShaderParameters.NaniteAssemblyTransformCount);
 
 	Store4(OutData, 34,
-		PrimitiveUniformShaderParameters.MaterialCacheTextureDescriptor.X,
-		PrimitiveUniformShaderParameters.MaterialCacheTextureDescriptor.Y,
+		PrimitiveUniformShaderParameters.MaterialCacheDescriptor,
 		// Note: AnimationMinScreenSize could be packed to fewer bits as it needs to represent values in the range 0-1, and special case -1.
 		PrimitiveUniformShaderParameters.AnimationMinScreenSize,
+		0u,
 		0u);
 
 	// Set all the custom primitive data float4. This matches the loop in SceneData.ush

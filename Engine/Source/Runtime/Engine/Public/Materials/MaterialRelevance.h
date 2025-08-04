@@ -48,7 +48,8 @@ struct FMaterialRelevance
 			uint8 bDisableDepthTest : 1;
 			uint8 bUsesAnisotropy : 1;
 			uint8 bIsLightFunctionAtlasCompatible : 1;
-			uint8 bSupportsMaterialCache : 1;
+			uint8 bSamplesMaterialCache : 1;
+			uint8 bHasMaterialCacheOutput : 1;
 		};
 		uint64 Raw;
 	};

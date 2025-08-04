@@ -3,8 +3,10 @@
 #include "VT/VirtualTextureRecreate.h"
 
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/Texture.h"
 #include "TextureResource.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "UObject/UObjectIterator.h"
 
@@ -76,6 +78,37 @@ namespace VirtualTexture
 				if (bIsMatchingFormat)
 				{
 					It->MarkRenderStateDirty();
+				}
+			}
+		}
+
+		// Reinit material cache virtual textures that match the formats
+		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			FMaterialCacheTagLayout Layout = It->GetRuntimeLayout();
+
+			if (Layout.Layers.Num() != InFormat.Num())
+			{
+				continue;
+			}
+
+			bool bFormatsMatch = true;
+			for (int32 i = 0; i < Layout.Layers.Num(); i++)
+			{
+				if (Layout.Layers[i].CompressedFormat != InFormat[i])
+				{
+					bFormatsMatch = false;
+					break;
+				}
+			}
+
+			if (bFormatsMatch)
+			{
+				It->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+
+				if (UPrimitiveComponent* Owner = It->OwningComponent.Get())
+				{
+					Owner->MarkRenderStateDirty();
 				}
 			}
 		}

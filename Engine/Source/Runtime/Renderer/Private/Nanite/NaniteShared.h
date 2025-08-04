@@ -50,7 +50,7 @@ struct FPackedView
 	FVector4f	ViewSizeAndInvSize;
 	FVector4f	ClipSpaceScaleOffset;
 	FVector4f   MaterialCacheUnwrapMinAndInvSize;
-	FVector4f   MaterialCachePageAdvanceAndInvCount;
+	FVector4f   MaterialCachePageOffsetAndInvSize;
 	FVector3f	PreViewTranslationHigh;
 	float		ViewOriginHighX;
 	FVector3f	PrevPreViewTranslationHigh;
@@ -398,7 +398,7 @@ public:
 		const bool bPixelProgrammable = IsPixelProgrammable(MaterialParameters);
 		const bool bHasVertexUVs = bPixelProgrammable && (MaterialParameters.bHasVertexInterpolator || MaterialParameters.NumCustomizedUVs > 0);
 		const bool bHasTessellation = (!bHWRasterShader && MaterialParameters.bIsTessellationEnabled);
-		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bSupportsMaterialCache;
+		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bHasMaterialCacheOutput;
 	}
 
 	static bool IsVertexProgrammable(uint32 MaterialBitFlags)

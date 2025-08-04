@@ -59,6 +59,7 @@
 #include "Rendering/NaniteResourcesHelper.h"
 #include "MeshComponentHelper.h"
 #include "StaticMeshComponentHelper.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshComponent)
 
@@ -893,6 +894,7 @@ void UStaticMeshComponent::OnUnregister()
 #endif
 
 	Super::OnUnregister();
+	ReleaseMaterialCacheTextures();
 	bPrecachedPSOs = false;
 }
 
@@ -1986,6 +1988,13 @@ void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			// If the materials changed, then the component needs a texture streaming rebuild.
 			StreamingTextureData.Empty();
 		}
+
+		// Recreate on material cache changes
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, MaterialCacheTileCount))
+		{
+			ReleaseMaterialCacheTextures();
+			UpdateMaterialCacheTextures();
+		}
 	}
 
 	FBodyInstanceEditorHelpers::EnsureConsistentMobilitySimulationSettingsOnPostEditChange(this, PropertyChangedEvent);
@@ -2049,6 +2058,65 @@ bool UStaticMeshComponent::IsCachedCookedPlatformDataLoaded(const ITargetPlatfor
 }
 
 #endif // WITH_EDITOR
+
+void UStaticMeshComponent::ReleaseMaterialCacheTextures()
+{
+	// Unregister all textures against the scene
+	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
+	{
+		VirtualTexture->Unregister();
+	}
+
+	MaterialCacheTextures.Empty();
+}
+
+void UStaticMeshComponent::UpdateMaterialCacheTextures()
+{
+	for (int32 i = 0; i < GetNumMaterials(); i++)
+	{
+		UMaterialInterface* Material = GetMaterial(i);
+		if (!Material)
+		{
+			continue;
+		}
+
+		const FMaterialCachedExpressionData& ExpressionData = Material->GetCachedExpressionData();
+
+		// Create a texture per used tag
+		for (TObjectPtr Tag : ExpressionData.MaterialCacheTags)
+		{
+			UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get();
+			
+			// May already have the tag
+			if (GetMaterialCacheVirtualTexture(TagHandle ? TagHandle->Guid : FGuid()))
+			{
+				continue;
+			}
+			
+			UMaterialCacheVirtualTexture* VirtualTexture = NewObject<UMaterialCacheVirtualTexture>(this);
+			VirtualTexture->OwningComponent = this;
+			VirtualTexture->Tag = Tag;
+			VirtualTexture->TileCount = MaterialCacheTileCount;
+			VirtualTexture->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+			MaterialCacheTextures.Add(VirtualTexture);
+		}
+	}
+}
+
+UMaterialCacheVirtualTexture* UStaticMeshComponent::GetMaterialCacheVirtualTexture(FGuid TagGuid) const
+{
+	// Linear search
+	for (TObjectPtr MaterialCacheVirtualTexture : MaterialCacheTextures)
+	{
+		UMaterialCacheVirtualTextureTag* TagHandle = MaterialCacheVirtualTexture->Tag.Get();
+		if ((TagHandle ? TagHandle->Guid : FGuid()) == TagGuid)
+		{
+			return MaterialCacheVirtualTexture;
+		}
+	}
+
+	return nullptr;
+}
 
 bool UStaticMeshComponent::SupportsDefaultCollision()
 {

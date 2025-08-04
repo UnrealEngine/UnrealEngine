@@ -5,14 +5,14 @@
 #include "/Engine/Private/MortonCode.ush"
 #include "/Engine/Private/SceneData.ush"
 
-float4 GetMaterialCacheUnwrapClipPosition(float2 TexCoord, float4 UnwrapMinAndInvSize, float2 PageAdvanceAndInvCount = float2(0, 1))
+float4 GetMaterialCacheUnwrapClipPosition(float2 TexCoord, float4 UnwrapMinAndInvSize, float4 PageOffsetAndInvSize = float4(0, 0, 1, 1))
 {
 	// Remap coordinate
 	TexCoord = (TexCoord - UnwrapMinAndInvSize.xy) * UnwrapMinAndInvSize.zw;
 
 	// Viewport remapping
 	// Nanite multi-view rendering doesn't normalize the NDC space to the view rect, it remains as is
-	TexCoord.x = TexCoord.x * PageAdvanceAndInvCount.y + PageAdvanceAndInvCount.x;
+	TexCoord = PageOffsetAndInvSize.xy + PageOffsetAndInvSize.zw * TexCoord;
 	
 	// To NDC
 	return float4(
@@ -73,5 +73,5 @@ uint2 GetMaterialCacheCSShadePixel(uint3 DTid, uint4 TileParams, uint4 TileOrder
 
 uint GetMaterialCacheUVCoordinateIndex(in FPrimitiveSceneData Data)
 {
-	return Data.MaterialCacheTextureDescriptor.y >> 30;
+	return Data.MaterialCacheDescriptor.x >> 30;
 }

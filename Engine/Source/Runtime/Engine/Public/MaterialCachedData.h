@@ -23,6 +23,7 @@ class UMaterialExpressionExternalCodeBase;
 class UMaterialParameterCollection;
 class URuntimeVirtualTexture;
 class ULandscapeGrassType;
+class UMaterialCacheVirtualTextureTag;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
 struct FStaticParameterSet;
@@ -358,6 +359,9 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
+	
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialCacheVirtualTextureTag>> MaterialCacheTags;
 
 	UPROPERTY()
 	FMaterialLayersFunctionsRuntimeData MaterialLayers;
@@ -379,6 +383,9 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	uint32 bHasFirstPersonOutput : 1;
+
+	UPROPERTY()
+	uint32 bSamplesMaterialCache : 1;
 
 	UPROPERTY()
 	uint32 bHasMaterialCacheOutput : 1;

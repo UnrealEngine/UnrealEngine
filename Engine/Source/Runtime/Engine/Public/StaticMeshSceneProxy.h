@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Components/StaticMeshComponent.h"
-#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTextureInterface.h"
 #include "PrimitiveSceneProxy.h"
 #include "RayTracingInstance.h"
 #include "SceneManagement.h"
@@ -165,8 +164,6 @@ public:
 	virtual bool IsCullingReversedByComponent() const override { return bReverseCulling; }
 	
 	virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
-
-	virtual FMaterialCacheVirtualTextureRenderProxyInterface* GetMaterialCacheRenderProxy() const override { return MaterialCacheRenderProxy.Get(); }
 
 #if RHI_RAYTRACING
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
@@ -336,8 +333,6 @@ private:
 
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
-
-	TUniquePtr<FMaterialCacheVirtualTextureRenderProxyInterface> MaterialCacheRenderProxy;
 
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	UObject* Owner;

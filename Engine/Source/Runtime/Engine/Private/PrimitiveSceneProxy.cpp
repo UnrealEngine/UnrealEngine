@@ -29,7 +29,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "InstanceDataSceneProxy.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
-#include "MaterialCache/MaterialCacheVirtualTextureInterface.h"
 
 #if WITH_EDITOR
 #include "FoliageHelper.h"
@@ -925,7 +924,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.RayTracingFarField(IsRayTracingFarField())
 			.RayTracingHasGroupId(GetRayTracingGroupId() != FPrimitiveSceneProxy::InvalidRayTracingGroupId)
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
-			.MaterialCacheTextureDescriptor(GetMaterialCacheTextureDescriptor())
+			.MaterialCacheDescriptor(GetMaterialCacheDescriptor())
 			.IsFirstPerson(IsFirstPerson())
 			.AnimationMinScreenSize(GetAnimationMinScreenSize());
 
@@ -1380,14 +1379,10 @@ void FPrimitiveSceneProxy::FDebugMassData::DrawDebugMass(class FPrimitiveDrawInt
 }
 #endif
 
-FUintVector2 FPrimitiveSceneProxy::GetMaterialCacheTextureDescriptor() const
+uint32 FPrimitiveSceneProxy::GetMaterialCacheDescriptor() const
 {
-	if (FMaterialCacheVirtualTextureRenderProxyInterface* Proxy = GetMaterialCacheRenderProxy())
-	{
-		return Proxy->GetTextureDescriptor();
-	}
-
-	return FUintVector2::ZeroValue;
+	checkf(!bSupportsMaterialCache || MaterialCacheDescriptor != UINT32_MAX, TEXT("Primitive writes to material cache with an unallocated descriptor"));
+	return MaterialCacheDescriptor;
 }
 
 const FInstanceSceneDataBuffers *FPrimitiveSceneProxy::GetInstanceSceneDataBuffers(EInstanceBufferAccessFlags AccessFlags) const

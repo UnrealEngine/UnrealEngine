@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MaterialCacheABuffer.h"
+#include "MaterialCache/MaterialCacheAttribute.h"
 #include "Engine/Texture2D.h"
 #include "VirtualTexturing.h"
 #include "RHIFwd.h"
@@ -12,7 +12,7 @@ class FScene;
 struct FMaterialCacheTileEntry
 {
 	/** Destination layers */
-	TArray<FVTProduceTargetLayer, TInlineAllocator<MaterialCacheMaxABuffers>> TargetLayers;
+	TArray<FVTProduceTargetLayer, TInlineAllocator<MaterialCacheMaxRuntimeLayers>> TargetLayers;
 
 	/** Destination address (morton encoded page x/y) */
 	uint64 Address = 0;
@@ -24,7 +24,7 @@ struct FMaterialCacheTileEntry
 class FMaterialCacheVirtualFinalizer : public IVirtualTextureFinalizer
 {
 public:
-	FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc);
+	FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc);
 	virtual ~FMaterialCacheVirtualFinalizer() = default;
 
 	/** Add a new tile for processing */
@@ -40,6 +40,9 @@ protected:
 	
 	/** Owning component id, lifetime tied to the parent game virtual texture */
 	FPrimitiveComponentId PrimitiveComponentId;
+
+	/** Runtime layout of the tag we're producing for */
+	FMaterialCacheTagLayout TagLayout;
 	
 	FVTProducerDescription ProducerDesc;
 	EPixelFormat SourceFormat;
@@ -47,11 +50,5 @@ protected:
 	EPixelFormat IntermediateFormat;
 
 private:
-	struct FBucket
-	{
-		TArray<FMaterialCacheTileEntry> TilesToRender;
-	};
-
-	/** All pending buckets */
-	TMap<IPooledRenderTarget*, FBucket> Buckets;
+	TArray<FMaterialCacheTileEntry> TilesToRender;
 };

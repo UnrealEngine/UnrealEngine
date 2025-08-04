@@ -126,6 +126,7 @@ IMPLEMENT_TYPE_LAYOUT(FMaterialTextureParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialTextureCollectionParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialExternalTextureParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialVirtualTextureStack);
+IMPLEMENT_TYPE_LAYOUT(FMaterialCacheTagStack);
 
 struct FAllowCachingStaticParameterValues
 {
@@ -1808,9 +1809,14 @@ bool FMaterialResource::IsUsedWithStaticMesh() const
 	return Material->bUsedWithStaticMesh;
 }
 
-bool FMaterialResource::SupportsMaterialCache() const
+bool FMaterialResource::SamplesMaterialCache() const
 {
-	return Material->GetCachedExpressionData().bHasMaterialCacheOutput || Material->bUsedWithMaterialCache;
+	return Material->GetCachedExpressionData().bSamplesMaterialCache;
+}
+
+bool FMaterialResource::HasMaterialCacheOutput() const
+{
+	return Material->GetCachedExpressionData().bHasMaterialCacheOutput;
 }
 
 bool FMaterialResource::IsTranslucencyAfterDOFEnabled() const 
@@ -2152,6 +2158,11 @@ bool FMaterialResource::IsDefaultMaterial() const
 int32 FMaterialResource::GetNumCustomizedUVs() const
 {
 	return Material->NumCustomizedUVs;
+}
+
+int32 FMaterialResource::GetNumMaterialCacheTags() const
+{
+	return GetUniformExpressions().GetMaterialCacheTagStacks().Num();
 }
 
 int32 FMaterialResource::GetBlendableLocation() const
@@ -5705,6 +5716,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	PreshaderGap = InMaterial->GetPreshaderGap();
 	BlendableLocation = InMaterial->GetBlendableLocation();
 	NumCustomizedUVs = InMaterial->GetNumCustomizedUVs();
+	NumMaterialCacheTags = InMaterial->GetNumMaterialCacheTags();
 	StencilCompare = InMaterial->GetStencilCompare();
 	bIsDefaultMaterial = InMaterial->IsDefaultMaterial();
 	bIsSpecialEngineMaterial = InMaterial->IsSpecialEngineMaterial();
@@ -5784,7 +5796,8 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bAlwaysEvaluateWorldPositionOffset = InMaterial->ShouldAlwaysEvaluateWorldPositionOffset();
 	bDisablePreExposureScale = InMaterial->GetDisablePreExposureScale();
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
-	bSupportsMaterialCache = InMaterial->SupportsMaterialCache();
+	bSamplesMaterialCache = InMaterial->SamplesMaterialCache();
+	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
 	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
 	bIsTranslucentSurfaceLighting = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting; // get lighting mode for mobile translucent receive CSM 
 }

@@ -729,9 +729,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithGeometryCache : 1;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
-	uint8 bUsedWithMaterialCache : 1;
-
 	/** 
 	 * Indicates that the material and its instances can be used with static lighting
 	 * This will result in the shaders required to support static lighting being compiled which will increase shader compile time and memory usage.

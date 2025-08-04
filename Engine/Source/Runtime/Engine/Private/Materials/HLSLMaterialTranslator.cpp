@@ -69,7 +69,7 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
-#include "MaterialCache/MaterialCacheABuffer.h"
+#include "MaterialCache/MaterialCacheAttribute.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -1094,7 +1094,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 			TArray<FShaderCodeChunk> CustomExpressionChunks;
 			AssignTempScope(CustomExpressionChunks);
 			int32 CodeChunk = Material->CompileCustomAttribute(CustomAttribute.AttributeID, this);
-			CustomOutput(CustomAttribute.AttributeName, CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk, EMaterialCustomOutputFlags::None);
+			CustomOutput(CustomAttribute.AttributeName, HLSLTypeString(GetParameterType(CodeChunk)), CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk, EMaterialCustomOutputFlags::None);
 		}
 
 		bCompilingPreviousFrame = bCachedCompilingPreviousFrame; // Restore the cached value of bCompilingPreviousFrame
@@ -1337,6 +1337,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		// Material not in cache. If translation was succesful, finalize the results and push them to the DDC
 		PrepareEnvironmentDefines();
 		PrepareMaterialSourceStringParameters();
+		GenerateMaterialCacheSource();
 
 		if (!bDisableTranslationDDC && DDCQueryCompleted)
 		{
@@ -2949,13 +2950,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		}
 		else if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_MATERIAL_CACHE)
 		{
-			OutEnvironment.SetDefine(
-				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), i), 
-				TEXT("Scene.MaterialCache.PageTableTexture"));
-
-			OutEnvironment.SetDefine(
-				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), i), 
-				TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
+			// Driven manually
 		}
 		else
 		{
@@ -3713,6 +3708,7 @@ const TCHAR* FHLSLMaterialTranslator::DescribeType(EMaterialValueType Type) cons
 	case MCT_TextureCollection:		return TEXT("TextureCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:  return TEXT("TextureMaterialCache");
+	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3753,6 +3749,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeString(EMaterialValueType Type) co
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
+	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3793,6 +3790,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeStringDeriv(EMaterialValueType Typ
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
+	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3898,7 +3896,7 @@ FString FHLSLMaterialTranslator::CreateSymbolName(const TCHAR* SymbolNameHint)
 }
 
 /** Adds an already formatted inline or referenced code chunk */
-int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* FormattedCode, EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined)
+int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* FormattedType, const TCHAR* FormattedCode, EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined)
 {
 	check(bAllowCodeChunkGeneration);
 
@@ -3923,7 +3921,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* Forma
 		new(*CurrentScopeChunks) FShaderCodeChunk(Hash, FormattedCode, FormattedCode, TEXT(""), Type, DerivativeStatus, true);
 	}
 	// Can only create temporaries for certain types
-	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate || Type == MCT_UInt || bFromTextureCollection)
+	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate || Type == MCT_UInt || bFromTextureCollection || Type == MCT_MaterialCacheABuffer)
 	{
 		// Check for existing
 		for (int32 i = 0; i < CurrentScopeChunks->Num(); ++i)
@@ -3937,15 +3935,13 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* Forma
 
 		if (CodeIndex == INDEX_NONE)
 		{
-			const EMaterialValueType EffectiveType = EMaterialValueType(Type & ~MCT_TextureCollection);
-
 			CodeIndex = CurrentScopeChunks->Num();
 			// Allocate a local variable name
 			const FString SymbolName = CreateSymbolName(TEXT("Local"));
 			// Construct the definition string which stores the result in a temporary and adds a newline for readability
-			const FString LocalVariableDefinitionFinite = FString("	") + HLSLTypeString(EffectiveType) + TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
+			const FString LocalVariableDefinitionFinite = FString("	") + FormattedType + TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
 			// Construct the definition string which stores the result in a temporary and adds a newline for readability
-			const FString LocalVariableDefinitionAnalytic = FString("	") + HLSLTypeString(EffectiveType) + TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
+			const FString LocalVariableDefinitionAnalytic = FString("	") + FormattedType+ TEXT(" ") + SymbolName + TEXT(" = ") + FormattedCode + TEXT(";") + HLSL_LINE_TERMINATOR;
 			// Adding a code chunk that creates a local variable
 			new(*CurrentScopeChunks) FShaderCodeChunk(Hash, *LocalVariableDefinitionFinite, *LocalVariableDefinitionAnalytic, SymbolName, Type, DerivativeStatus, false);
 		}
@@ -3968,6 +3964,12 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* Forma
 	
 	AddCodeChunkToCurrentScope(CodeIndex);
 	return CodeIndex;
+}
+
+int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* FormattedCode, EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined)
+{
+	EMaterialValueType EffectiveType = EMaterialValueType(Type & ~MCT_TextureCollection);
+	return AddCodeChunkInner(Hash, HLSLTypeString(EffectiveType), FormattedCode, Type, DerivativeStatus, bInlined);
 }
 			
 static inline uint32 GetTCharStringBytes(const TCHAR* String)
@@ -4059,7 +4061,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInnerDeriv(const TCHAR* FormattedCode
 	* Creating local variables instead of inlining simplifies the generated code and reduces redundant expression chains,
 	* Making compiles faster and enabling the shader optimizer to do a better job.
 	*/
-int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined, const TCHAR* Format, ...)
+int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, const TCHAR* FormattedType, EDerivativeStatus DerivativeStatus, bool bInlined, const TCHAR* Format, ...)
 {
 	TStringBuilder<256> Builder;
 
@@ -4069,7 +4071,22 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, EDeriv
 	va_end(Args);
 
 	const uint64 Hash = CityHash64((const char*)FormattedCode, Builder.Len() * sizeof(TCHAR));
-	return AddCodeChunkInner(Hash, FormattedCode, Type, DerivativeStatus, bInlined);
+	return AddCodeChunkInner(Hash, FormattedType, FormattedCode, Type, DerivativeStatus, bInlined);
+}
+
+int32 FHLSLMaterialTranslator::AddCodeChunkInner(EMaterialValueType Type, EDerivativeStatus DerivativeStatus, bool bInlined, const TCHAR* Format, ...)
+{
+	TStringBuilder<256> Builder;
+
+	va_list Args;
+	va_start(Args, Format);
+	const TCHAR* FormattedCode = Builder.AppendV(Format, Args).GetData();
+	va_end(Args);
+	
+	EMaterialValueType EffectiveType = EMaterialValueType(Type & ~MCT_TextureCollection);
+
+	const uint64 Hash = CityHash64((const char*)FormattedCode, Builder.Len() * sizeof(TCHAR));
+	return AddCodeChunkInner(Hash, HLSLTypeString(EffectiveType), FormattedCode, Type, DerivativeStatus, bInlined);
 }
 
 int32 FHLSLMaterialTranslator::AddCodeChunkWithHash(uint64 BaseHash, EMaterialValueType Type, const TCHAR* Format, ...)
@@ -7089,6 +7106,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const FString& UV_Value,
 	const FString& UV_Ddx,
 	const FString& UV_Ddy,
+	const FString& PageTableOverride,
+	const FString& PageTableUniformOverride,
 	bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache)
 {
 	using namespace UE::MaterialTranslatorUtils;
@@ -7097,6 +7116,9 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const uint64 MipValue0Hash = GetParameterHash(MipValue0Index);
 	const uint64 MipValue1Hash = GetParameterHash(MipValue1Index);
 
+	const uint64 PageTableHash        = CityHash64(reinterpret_cast<const char*>(*PageTableOverride),        PageTableOverride.Len()        * sizeof(TCHAR));
+	const uint64 PageTableUniformHash = CityHash64(reinterpret_cast<const char*>(*PageTableUniformOverride), PageTableUniformOverride.Len() * sizeof(TCHAR));
+	
 	uint32 Flags = 0;
 	Flags |= bAdaptive ? (1 << 0) : 0;
 	Flags |= bGenerateFeedback ? (1 << 1) : 0;
@@ -7106,6 +7128,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	uint64 Hash = CityHash128to64({ CurrentScopeID, CoordinateHash });
 	Hash = CityHash128to64({ Hash, MipValue0Hash });
 	Hash = CityHash128to64({ Hash, MipValue1Hash });
+	Hash = CityHash128to64({ Hash, PageTableHash });
+	Hash = CityHash128to64({ Hash, PageTableUniformHash });
 	Hash = CityHash128to64({ Hash, (uint64)MipValueMode });
 	Hash = CityHash128to64({ Hash, (uint64)AddressU });
 	Hash = CityHash128to64({ Hash, (uint64)AddressV });
@@ -7123,6 +7147,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			Entry.CoordinateHash == CoordinateHash &&
 			Entry.MipValue0Hash == MipValue0Hash &&
 			Entry.MipValue1Hash == MipValue1Hash &&
+			Entry.PageTableHash == PageTableHash &&
+			Entry.PageTableUniformHash == PageTableUniformHash &&
 			Entry.MipValueMode == MipValueMode &&
 			Entry.AddressU == AddressU &&
 			Entry.AddressV == AddressV &&
@@ -7145,6 +7171,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	Entry.CoordinateHash = CoordinateHash;
 	Entry.MipValue0Hash = MipValue0Hash;
 	Entry.MipValue1Hash = MipValue1Hash;
+	Entry.PageTableHash = PageTableHash;
+	Entry.PageTableUniformHash = PageTableUniformHash;
 	Entry.MipValueMode = MipValueMode;
 	Entry.AddressU = AddressU;
 	Entry.AddressV = AddressV;
@@ -7187,6 +7215,9 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	EDerivativeStatus UVDerivativeStatus = GetDerivativeStatus(CoordinateIndex);
 	const bool bHasValidDerivative = IsAnalyticDerivEnabled() && IsDerivativeValid(UVDerivativeStatus);
 
+	FString PageTable        = PageTableOverride.IsEmpty()        ? FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"),         StackIndex) : PageTableOverride;
+	FString PageTableUniform = PageTableUniformOverride.IsEmpty() ? FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), StackIndex) : PageTableUniformOverride;
+
 	// Code to load the VT page table...this will execute the first time a given VT stack is accessed
 	// Additional stack layers will simply reuse these results
 	switch (MipValueMode)
@@ -7195,13 +7226,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	{
 		FString SampleCodeFinite = FString::Printf(TEXT(
 			"%s("
-			"VIRTUALTEXTURE_PAGETABLE_%d, "
-			"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"0, Parameters.SvPosition.xy, "
 			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
-			StackIndex, StackIndex,
+			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
 			StackIndex);
 
@@ -7209,13 +7240,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 		{
 			FString SampleCodeAnalytic = FString::Printf(TEXT(
 				"%sGrad("
-				"VIRTUALTEXTURE_PAGETABLE_%d, "
-				"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+				"%s, "
+				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
 				"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
-				StackIndex, StackIndex,
+				*PageTable, *PageTableUniform,
 				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
 				*UV_Ddx, *UV_Ddy,
 				StackIndex);
@@ -7232,13 +7263,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	{
 		FString SampleCodeFinite = FString::Printf(TEXT(
 			"%s("
-			"VIRTUALTEXTURE_PAGETABLE_%d, "
-			"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, Parameters.SvPosition.xy, "
 			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
-			StackIndex, StackIndex,
+			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
 			*CoerceParameter(MipValue0Index, MCT_Float1),
 			StackIndex);
@@ -7246,13 +7277,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 		{
 			FString SampleCodeAnalytic = FString::Printf(TEXT(
 				"%sGrad("
-				"VIRTUALTEXTURE_PAGETABLE_%d, "
-				"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+				"%s, "
+				"VTPageTableUniform_Unpack(%s), "
 				"%s, %s, %s, "
 				"%s, %s, Parameters.SvPosition.xy, "
 				"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
 				*BaseFunctionName,
-				StackIndex, StackIndex, 
+				*PageTable, *PageTableUniform,
 				*UV_Value, GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
 				*UV_Ddx, *UV_Ddy,
 				StackIndex);
@@ -7267,13 +7298,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	case TMVM_MipLevel:
 		Entry.CodeIndex = AddCodeChunk(MCT_VTPageTableResult, TEXT(
 			"%sLevel("
-			"VIRTUALTEXTURE_PAGETABLE_%d, " 
-			"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s"
 			"%s)"),
 			*BaseFunctionName,
-			StackIndex, StackIndex, 
+			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV), 
 			*CoerceParameter(MipValue0Index, MCT_Float1),
 			*FeedbackParameter);
@@ -7281,13 +7312,13 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	case TMVM_Derivative:
 		Entry.CodeIndex = AddCodeChunk(MCT_VTPageTableResult, TEXT(
 			"%sGrad("
-			"VIRTUALTEXTURE_PAGETABLE_%d, "
-			"VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d), "
+			"%s, "
+			"VTPageTableUniform_Unpack(%s), "
 			"%s, %s, %s, "
 			"%s, %s, Parameters.SvPosition.xy, "
 			"%dU + LIGHTMAP_VT_ENABLED, Parameters.VirtualTextureFeedback)"),
 			*BaseFunctionName,
-			StackIndex, StackIndex, 
+			*PageTable, *PageTableUniform,
 			*CoerceParameter(CoordinateIndex, MCT_Float2), GetVTAddressMode(AddressU), GetVTAddressMode(AddressV),
 			*CoerceParameter(MipValue0Index, MCT_Float2), *CoerceParameter(MipValue1Index, MCT_Float2),
 			StackIndex);
@@ -7500,6 +7531,9 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		AutomaticViewMipBias = false;
 	}
 
+	FString PageTableOverride;
+	FString PageTableUniformOverride;
+
 	FString TextureName;
 	int32 VirtualTextureIndex = INDEX_NONE;
 	if (TextureType == MCT_TextureCube)
@@ -7540,9 +7574,18 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			return Errorf(TEXT("Unable to find material cache uniform expression."));
 		}
 
+		FMaterialUniformExpressionTexture* TextureUniform = UniformExpression->GetTextureUniformExpression();
+
+		// Binding index is tied to discovery order
+		uint32 MaterialCacheTagIndex = TextureUniform->GetMaterialCacheTagIndex();
+
+		PageTableOverride        = FString::Printf(TEXT("Material.MaterialCacheTagPageTable0_%d"), MaterialCacheTagIndex);
+		PageTableUniformOverride = FString::Printf(TEXT("%s.PackedUniform"), *GetParameterCode(TextureUniform->GetTextureIndex()));
+
+		// Physical texture indexing assumes TagIndex * Stride + LayerIndex
 		TextureName = FString::Printf(
-			TEXT("Scene.MaterialCache.PhysicalTexture%d, View.SharedBilinearClampedSampler"),
-			UniformExpression->GetTextureUniformExpression()->GetTextureLayerIndex()
+			TEXT("Material.MaterialCacheTagPhysical_%d, View.SharedBilinearClampedSampler"),
+			MaterialCacheTagIndex * MaterialCacheMaxRuntimeLayers + TextureUniform->GetTextureLayerIndex()
 		);
 
 		NumVtSamples++;
@@ -7892,15 +7935,23 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		if (bMeshPaint)
 		{
-			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
+			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 			VTPageTableIndex = 0;
 			VTPackedUniformName = TEXT("Scene.MeshPaint.PackedUniform");
 		}
 		else if (bMaterialCache)
 		{
-			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
+			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 			VTPageTableIndex = 0;
-			VTPackedUniformName = TEXT("Scene.MaterialCache.PackedUniform");
+
+			FMaterialUniformExpression* UniformExpression = GetParameterUniformExpression(TextureIndex); 
+			if (!UniformExpression || !UniformExpression->GetTextureUniformExpression())
+			{
+				return Errorf(TEXT("Unable to find material cache uniform expression."));
+			}
+
+			FMaterialUniformExpressionTexture* TextureUniform = UniformExpression->GetTextureUniformExpression();
+			VTPackedUniformName = FString::Printf(TEXT("Material.MaterialCacheTagPageTableUniform[%d]"), TextureUniform->GetMaterialCacheTagIndex());
 		}
 		else 
 		{
@@ -7913,7 +7964,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			{
 				// The layer index in the virtual texture stack is already known
 				// Create a page table sample for each new combination of virtual texture and sample parameters
-				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, TextureReferenceIndex, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
+				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, TextureReferenceIndex, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 				VTPageTableIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual][VirtualTextureIndex]->GetPageTableLayerIndex();
 			}
 			else
@@ -7929,7 +7980,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				const float TextureAspectRatio = (float)Texture->Source.GetSizeX() / (float)Texture->Source.GetSizeY();
 
 				// Create a page table sample for each new set of sample parameters
-				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, TextureAspectRatio, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
+				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, TextureAspectRatio, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, PageTableOverride, PageTableUniformOverride, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 				// Allocate a layer in the virtual texture stack for this physical sample
 				VTLayerIndex = MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex].AddLayer();
 				VTPageTableIndex = VTLayerIndex;
@@ -8143,17 +8194,128 @@ int32 FHLSLMaterialTranslator::TextureStreamingInfo(int32 TextureReferenceIndex,
 	return AddCodeChunk(MCT_Float, TEXT("MaterialStoreTexCoordScale(Parameters, %s, %d)"), *CoerceParameter(CoordinateIndex, MCT_Float2), TextureReferenceIndex);
 }
 
-int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
+int32 FHLSLMaterialTranslator::DefaultMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout)
 {
-	int32 TexCoord = TextureCoordinate(TexCoordIndexLiteral, false, false);
+	FMaterialCacheTag& Tag = FindOrAddMaterialTagStack(Layout);
+	FString TypeName = FString::Printf(TEXT("FMaterialCacheABuffer_%d"), Tag.StackIndex);
+	return AddCodeChunkInner(MCT_MaterialCacheABuffer, *TypeName, EDerivativeStatus::NotAware, false, TEXT("DefaultMaterialCacheABuffer_%d()"), Tag.StackIndex);
+}
 
-	// Sample each layer
-	int32 Layers[MaterialCacheMaxABuffers];
-	for (int32 i = 0; i < MaterialCacheMaxABuffers; i++)
+int32 FHLSLMaterialTranslator::SetMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout, int32 AttributeSet, int32 AttributeIndex, int32 Value)
+{
+	// Naming counter
+	uint32 LocalCounter = 0;
+
+	for (int32 i = 0; i < Layout.Layers.Num(); i++)
 	{
-		Layers[i] = TextureSample(
-			MaterialCacheTextureDescriptor(i),
-			TexCoord,
+		const FMaterialCacheLayer& Layer = Layout.Layers[i];
+		
+		for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+		{
+			if (LocalCounter++ == AttributeIndex)
+			{
+				return AddCodeChunk(
+					MCT_VoidStatement,
+					TEXT("\t%s.%s%i = %s;"),
+					*GetParameterCode(AttributeSet),
+					*GetMaterialCacheAttributeDecoration(Attribute),
+					AttributeIndex,
+					*GetParameterCode(Value)
+				);
+			}
+		}
+	}
+
+	checkf(false, TEXT("Invalid index"));
+	return INDEX_NONE;
+}
+
+int32 FHLSLMaterialTranslator::GetMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout, int32 AttributeSet, int32 AttributeIndex)
+{
+	// Naming counter
+	uint32 LocalCounter = 0;
+
+	for (int32 i = 0; i < Layout.Layers.Num(); i++)
+	{
+		const FMaterialCacheLayer& Layer = Layout.Layers[i];
+		
+		for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+		{
+			if (LocalCounter++ == AttributeIndex)
+			{
+				return AddCodeChunk(
+					GetMaterialCacheAttributeValueType(Attribute),
+					TEXT("%s.%s%i"),
+					*GetParameterCode(AttributeSet),
+					*GetMaterialCacheAttributeDecoration(Attribute),
+					AttributeIndex
+				);
+			}
+		}
+	}
+
+	checkf(false, TEXT("Invalid index"));
+	return INDEX_NONE;
+}
+
+int32 FHLSLMaterialTranslator::MaterialCacheOutput(UMaterialExpressionCustomOutput* Output, const FMaterialCacheTagLayout& Layout, int32 AttributeSet)
+{
+	FMaterialCacheTag& Tag = FindOrAddMaterialTagStack(Layout);
+	FString TypeName = FString::Printf(TEXT("FMaterialCacheABuffer_%d"), Tag.StackIndex);
+	return CustomOutput(Output->GetDescription(), TypeName, Output->GetFunctionName(), Tag.StackIndex, AttributeSet, EMaterialCustomOutputFlags::AllowAttributeConnection);
+}
+
+FHLSLMaterialTranslator::FMaterialCacheTag& FHLSLMaterialTranslator::FindOrAddMaterialTagStack(const FMaterialCacheTagLayout& Layout)
+{
+	if (FMaterialCacheTag* Tag = MaterialCacheTags.Find(Layout.Guid))
+	{
+		return *Tag;
+	}
+	
+	// New tag
+	FMaterialCacheTag& Tag = MaterialCacheTags.Add(Layout.Guid);
+	Tag.Layers = Layout.Layers;
+	Tag.StackIndex = MaterialCompilationOutput.UniformExpressionSet.MaterialCacheTagStacks.Num();
+
+	// Add tag stack to expression set
+	FMaterialCacheTagStack& TagStack = MaterialCompilationOutput.UniformExpressionSet.MaterialCacheTagStacks.Emplace_GetRef();
+	TagStack.TagGuid = Layout.Guid;
+
+	return Tag;
+}
+
+int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor(const FMaterialCacheTagLayout& Layout, int32 PrimitiveIDIndex, uint32 LayerIndex)
+{
+	FAddUniformExpressionScope Scope(this);
+	FMaterialCacheTag& Tag = FindOrAddMaterialTagStack(Layout);
+
+	// Default to own primitive id if none supplied
+	FString OverloadArgument = PrimitiveIDIndex == INDEX_NONE ? TEXT("Parameters.PrimitiveId") : GetParameterCode(PrimitiveIDIndex);
+
+	// TODO[MP]: If we're reading our own tag offset, no need to index back into the primitive data again
+	// Though, it'll probably combine the reads anyway.
+	int32 CodeIndex = AddInlinedCodeChunkZeroDeriv(
+		MCT_TextureMaterialCache,
+		TEXT("Material.MaterialCacheTagBuffer_%u[GetMaterialCacheTagOffset(GetPrimitiveData(%s))]"),
+		Tag.StackIndex, *OverloadArgument
+	);
+
+	// Assign allocated stack index through texture uniform
+	FMaterialUniformExpressionTexture* Uniform = new FMaterialUniformExpressionTexture(CodeIndex, LayerIndex, 0, SAMPLERTYPE_Color);
+	Uniform->SetMaterialCacheTagIndex(Tag.StackIndex);
+	return AddUniformExpression(Scope, Uniform, MCT_TextureMaterialCache, TEXT(""));
+}
+
+int32 FHLSLMaterialTranslator::SampleMaterialCache(const FMaterialCacheTagLayout& Layout, int32 PrimitiveIDIndex, int32 TexCoordIndex)
+{
+	FString ParameterStack;
+
+	// Sample each layer and append to parameter stack
+	for (int32 i = 0; i < Layout.Layers.Num(); i++)
+	{
+		int32 Layer = TextureSample(
+			MaterialCacheTextureDescriptor(Layout, PrimitiveIDIndex, i),
+			TexCoordIndex,
 			SAMPLERTYPE_LinearColor,
 			INDEX_NONE,
 			INDEX_NONE,
@@ -8165,31 +8327,20 @@ int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
 			false,
 			true
 		);
+
+		if (i != 0)
+		{
+			ParameterStack += TEXT(", ");
+		}
+
+		ParameterStack += GetParameterCode(Layer);
 	}
 
-	int32 Attributes = DefaultMaterialAttributes();
-
-	// Not supported elsewhere, for now
-	if (ShaderFrequency != SF_Pixel)
-	{
-		return Attributes;
-	}
-
-	// Assign all attributes
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheBaseColor(%s)"),          *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_BaseColor));
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheRoughness(%s)"),           *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_Roughness));
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheWorldNormal(%s)"),        *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Normal));
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheSpecular(%s)"),            *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Specular));
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheOpacity(%s)"),             *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Opacity));
-	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheMetallic(%s)"),            *GetParameterCode(Layers[2])), FMaterialAttributeDefinitionMap::GetID(MP_Metallic));
-	//SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheWorldPositionOffset(%s)"), *GetParameterCode(Layers[2])), FMaterialAttributeDefinitionMap::GetID(MP_WorldPositionOffset));
-
-	return Attributes;
-}
-
-int32 FHLSLMaterialTranslator::GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute)
-{
-	return AccessMaterialAttribute(MaterialCacheIndex, Attribute);
+	FMaterialCacheTag& Tag = FindOrAddMaterialTagStack(Layout);
+	
+	// Supported on all shader stages
+	FString TypeName = FString::Printf(TEXT("FMaterialCacheABuffer_%d"), Tag.StackIndex);
+	return AddCodeChunkInner(MCT_MaterialCacheABuffer,  *TypeName, EDerivativeStatus::NotAware, false, TEXT("UnpackMaterialCacheABuffer_%d(%s)"), Tag.StackIndex, *ParameterStack);
 }
 
 int32 FHLSLMaterialTranslator::TextureDecalMipmapLevel(int32 TextureSizeInput)
@@ -9281,14 +9432,6 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureCoordinateIndex()
 int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 {
 	return AddExternalCodeChunk(TEXT("MeshPaintTextureDescriptor"));
-}
-
-int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor(uint32 LayerIndex)
-{
-	int32 CodeIndex = AddInlinedCodeChunkZeroDeriv(MCT_TextureMaterialCache, TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
-
-	FAddUniformExpressionScope Scope(this);
-	return AddUniformExpression(Scope, new FMaterialUniformExpressionTexture(CodeIndex, LayerIndex, 0, SAMPLERTYPE_Color), MCT_TextureMaterialCache, TEXT(""));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)
@@ -15909,7 +16052,7 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 	return Result;
 }
 
-int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags)
+int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, const FString& OutputTypeString, const FString& FunctionName, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags)
 {
 	if (!EnumHasAnyFlags(Flags, EMaterialCustomOutputFlags::AllowAttributeConnection) && MaterialProperty != MP_MAX)
 	{
@@ -15922,17 +16065,16 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	}
 
 	EMaterialValueType OutputType = GetParameterType(OutputCode);
-	if (!IsFloatNumericType(OutputType) && OutputType != MCT_MaterialAttributes)
+	if (!IsFloatNumericType(OutputType) && OutputType != MCT_MaterialAttributes && OutputType != MCT_MaterialCacheABuffer)
 	{
 		return Errorf(TEXT("Bad type %s for %s"), DescribeType(OutputType), *CustomOutputName);
 	}
 
-	FString OutputTypeString = HLSLTypeString(OutputType);
 	FString Definitions;
 	FString Body;
 
 	// For now, only emit the analytic definition for the material cache
-	const bool bShouldEmitAnalyticDefinition = IsAnalyticDerivEnabled() && Material->SupportsMaterialCache();
+	const bool bShouldEmitAnalyticDefinition = IsAnalyticDerivEnabled() && Material->HasMaterialCacheOutput();
 
 	// Analytic statements
 	FString DefinitionsAnalytic;
@@ -16049,7 +16191,7 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 
 int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags)
 {
-	return CustomOutput(Custom->GetDescription(), Custom->GetFunctionName(), OutputIndex, OutputCode, Flags);
+	return CustomOutput(Custom->GetDescription(), HLSLTypeString(GetParameterType(OutputCode)), Custom->GetFunctionName(), OutputIndex, OutputCode, Flags);
 }
 
 int32 FHLSLMaterialTranslator::PushRuntimeVirtualTextureOutput()
@@ -16761,6 +16903,483 @@ void FHLSLMaterialTranslator::PushResultsToDDC()
 	UE::DerivedData::FCachePutRequest Request{ { Material->GetMaterialInterface()->GetName() }, RecordBuilder.Build(), Policy };
 	UE::DerivedData::GetCache().Put({ Request }, RequestOwner);
 	RequestOwner.KeepAlive();
+}
+
+static FString GetSwizzleFromOffset(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
+{
+	uint8 Offset         = GetMaterialCacheLayerAttributeSwizzleOffset(Layer, Attribute, bIsStore);
+	uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, bIsStore);
+	
+	FString Swizzle;
+	for (uint8 i = 0; i < ComponentCount; i++)
+	{
+		switch (Offset++)
+		{
+		default:
+			checkf(false, TEXT("Invalid offset"));
+			return Swizzle;
+		case 0:
+			Swizzle += TEXT("x");
+			break;
+		case 1:
+			Swizzle += TEXT("y");
+			break;
+		case 2:
+			Swizzle += TEXT("z");
+			break;
+		case 3:
+			Swizzle += TEXT("w");
+			break;
+		}
+	}
+
+	return Swizzle;
+}
+
+void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
+{
+	// All templated sections
+	FString GeneratedTypes;
+	FString GeneratedCommon;
+	FString GeneratedPass;
+
+	// If there's no material cache, early out
+	if (!Material->SamplesMaterialCache() && !Material->IsDefaultMaterial())
+	{
+		MaterialSourceTemplateParams.Add({ TEXT("material_cache_types"),  GeneratedTypes });
+		MaterialSourceTemplateParams.Add({ TEXT("material_cache_common"), GeneratedCommon });
+		MaterialSourceTemplateParams.Add({ TEXT("material_cache_pass"),   GeneratedPass   });
+		return;
+	}
+
+	// Allow materials to output to the material cache without a node, such as with default materials
+	// So pack the default tag
+	if (MaterialCacheTags.IsEmpty())
+	{
+		FMaterialCacheTag Tag;
+		PackMaterialCacheAttributeLayers(DefaultMaterialCacheAttributes, Tag.Layers);
+		MaterialCacheTags.Add(FGuid(), Tag);
+	}
+
+	// Generate structures and definitions per tag (unique)
+	for (auto&& [Guid, Tag] : MaterialCacheTags)
+	{
+		// Tag_0 Tag_1...
+		FString Postfix = FString::Printf(TEXT("%d"), Tag.StackIndex);
+		
+		// struct FMaterialCacheABuffer { ... }
+		// Stores the unpacked attributes 
+		{
+			GeneratedTypes += FString::Printf(TEXT("struct FMaterialCacheABuffer_%s\n"), *Postfix);
+			GeneratedTypes += TEXT("{\n");
+			
+			GeneratedTypes += TEXT("\tfloat Weight;\n");
+			GeneratedTypes += TEXT("\tbool Clipped;\n");
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			// Store the individual attributes, not the layers
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+				
+				for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+				{
+					GeneratedTypes += FString::Printf(
+						TEXT("\tfloat%u %s;\n"),
+						GetMaterialCacheAttributeComponentCount(Attribute, false),
+						*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++)
+					);
+				}
+			}
+			
+			GeneratedTypes += TEXT("};\n\n");
+		}
+
+		// FMaterialCacheABuffer_% DefaultMaterialCacheABuffer()
+		// Get the default ABuffer
+		{
+			GeneratedCommon += FString::Printf(TEXT("FMaterialCacheABuffer_%s DefaultMaterialCacheABuffer_%s()\n"), *Postfix, *Postfix);
+			GeneratedCommon += TEXT("{\n");
+			GeneratedCommon += FString::Printf(TEXT("\tFMaterialCacheABuffer_%s ABuffer = (FMaterialCacheABuffer_%s)0;\n"), *Postfix, *Postfix);
+			GeneratedCommon += TEXT("\tABuffer.Weight = 1.0f;\n");
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+				
+				for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+				{
+					FString DefaultValue;
+					
+					if (Attribute == EMaterialCacheAttribute::Normal)
+					{
+						DefaultValue = TEXT("float3(0, 0, 1)");
+					}
+
+					// Just use the defaulted (0)
+					if (DefaultValue.IsEmpty())
+					{
+						LocalCounter++;
+						continue;
+					}
+					
+					GeneratedCommon += FString::Printf(
+						TEXT("\tABuffer.%s = %s;\n"),
+						*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++),
+						*DefaultValue
+					);
+				}
+			}
+			
+			GeneratedCommon += TEXT("\treturn ABuffer;\n");
+			GeneratedCommon += TEXT("}\n\n");
+		}
+
+		// FMaterialCacheABuffer_% UnpackMaterialCacheABuffer(float4 Layer0, ...)
+		// Unpack an ABuffer from its layers
+		{
+			FString ParameterStack;
+
+			// Setup parameter stack
+			// Note: Initially used arrays float4 Layers[N], however, this doesn't work cleanly with the translator when getting the parameter codes
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				if (i != 0)
+				{
+					ParameterStack += TEXT(", ");
+				}
+
+				ParameterStack += FString::Printf(TEXT("float4 Layer%i"), i);
+			}
+			
+			GeneratedCommon += FString::Printf(TEXT("FMaterialCacheABuffer_%s UnpackMaterialCacheABuffer_%s(%s)\n"), *Postfix, *Postfix, *ParameterStack);
+			GeneratedCommon += TEXT("{\n");
+			GeneratedCommon += FString::Printf(TEXT("\tFMaterialCacheABuffer_%s ABuffer = (FMaterialCacheABuffer_%s)0;\n"), *Postfix, *Postfix);
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+
+				if (Layer.Identity == EMaterialCacheAttributeIdentity::None)
+				{
+					for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+					{
+						FString Value = FString::Printf(TEXT("Layer%i.%s"), i, *GetSwizzleFromOffset(Layer, Attribute, true));
+						
+						switch (Attribute)
+						{
+							default:
+								break;
+							case EMaterialCacheAttribute::Normal:
+								Value = FString::Printf(TEXT("float3(%s * 2.0f - 1.0f, 1)"), *Value);
+								break;
+						}
+						
+						GeneratedCommon += FString::Printf(
+							TEXT("\tABuffer.%s = %s;\n"),
+							*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++),
+							*Value
+						);
+					}
+				}
+				else
+				{
+					switch (Layer.Identity)
+					{
+						default:
+						{
+							checkNoEntry();
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::BaseColorRoughness:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.xyz;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::BaseColor), LocalCounter++),
+								i
+							);
+								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.w;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::NormalSpecularOpacity:
+						{
+							// TODO[MP]: Support world-space with typical Octa encoding, if precision allows
+								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = float3(Layer%i.xy * 2.0f - 1.0f, 1);\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), LocalCounter++),
+								i
+							);
+								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.z;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), LocalCounter++),
+								i
+							);
+								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.w;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::MetallicWorldPositionOffset:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), LocalCounter++),
+								i
+							);
+								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.yzw;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), LocalCounter++),
+								i
+							);
+							break;
+						}
+					}
+				}
+			}
+			
+			GeneratedCommon += TEXT("\treturn ABuffer;\n");
+			GeneratedCommon += TEXT("}\n\n");
+		}
+
+		// FMaterialCacheABuffer_% GetABufferFromMaterialInputs(...)
+		// Constructs an ABuffer from the material inputs, a helper function
+		{
+			GeneratedPass += FString::Printf(TEXT("FMaterialCacheABuffer_%s GetABufferFromMaterialInputs_%s(in FPixelMaterialInputs PixelMaterialInputs)\n"), *Postfix, *Postfix);
+			GeneratedPass += TEXT("{\n");
+			
+			GeneratedPass += FString::Printf(TEXT("\tFMaterialCacheABuffer_%s ABuffer = (FMaterialCacheABuffer_%s)0;\n"), *Postfix, *Postfix);
+			GeneratedPass += TEXT("\tABuffer.Weight = 1.0f;\n");
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+
+				for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+				{
+					FString Value;
+					switch (Attribute)
+					{
+					case EMaterialCacheAttribute::BaseColor:
+						Value = TEXT("saturate(PixelMaterialInputs.BaseColor)");
+						break;
+					case EMaterialCacheAttribute::Normal:
+						Value = TEXT("normalize(PixelMaterialInputs.Normal)");
+						break;
+					case EMaterialCacheAttribute::Roughness:
+						Value = TEXT("saturate(PixelMaterialInputs.Roughness)");
+						break;
+					case EMaterialCacheAttribute::Specular:
+						Value = TEXT("saturate(PixelMaterialInputs.Specular)");
+						break;
+					case EMaterialCacheAttribute::Metallic:
+						Value = TEXT("saturate(PixelMaterialInputs.Metallic)");
+						break;
+					case EMaterialCacheAttribute::Opacity:
+					case EMaterialCacheAttribute::WorldPosition:
+					case EMaterialCacheAttribute::WorldHeight:
+					case EMaterialCacheAttribute::Mask:
+					case EMaterialCacheAttribute::Float:
+						LocalCounter++;
+						continue;
+					}
+					
+					GeneratedPass += FString::Printf(
+						TEXT("\tABuffer.%s = %s;\n"),
+						*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++),
+						*Value
+					);
+				}
+			}
+			
+			GeneratedPass += TEXT("\treturn ABuffer;\n");
+			GeneratedPass += TEXT("}\n\n");
+		}
+
+		// FMaterialCacheABuffer_% LoadMaterialCacheABufferPixel(...)
+		// Load the material cache ABuffer from a given location
+		// ! This is only used for the actual material cache rendering, hence why the destinatioon ABuffer targets arent differentiated
+		{
+			GeneratedPass += FString::Printf(TEXT("FMaterialCacheABuffer_%s LoadMaterialCacheABufferPixel_%s(uint3 PhysicalLocation, uint2 PagePixel)\n"), *Postfix, *Postfix);
+			GeneratedPass += TEXT("{\n");
+			GeneratedPass += TEXT("\tPhysicalLocation.xy += PagePixel;\n");
+
+			FString ArgumentStack;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				if (i != 0)
+				{
+					ArgumentStack += TEXT(", ");
+				}
+
+				ArgumentStack += FString::Printf(TEXT("MaterialCachePass.RWABuffer_%i[PhysicalLocation]"), i);
+			}
+			
+			GeneratedPass += FString::Printf(TEXT("\treturn UnpackMaterialCacheABuffer_%s(%s);\n"), *Postfix, *ArgumentStack);
+			GeneratedPass += TEXT("}\n\n");
+		}
+
+		// FMaterialCacheABuffer_% StoreMaterialCacheABufferPixel(...)
+		// Store the material cache ABuffer to a given location
+		// ! This is only used for the actual material cache rendering, hence why the destinatioon ABuffer targets arent differentiated
+		{
+			GeneratedPass += FString::Printf(TEXT("void StoreMaterialCacheABufferPixel_%s(in FMaterialCacheABuffer_%s ABuffer, uint3 PhysicalLocation, uint2 PagePixel)\n"), *Postfix, *Postfix);
+			GeneratedPass += TEXT("{\n");
+			
+			GeneratedPass += TEXT("\tPhysicalLocation.xy += PagePixel;\n");
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+
+				GeneratedPass += FString::Printf(TEXT("\tfloat4 Layer%i = 0;\n"), i);
+
+				if (Layer.Identity == EMaterialCacheAttributeIdentity::None)
+				{
+					for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+					{
+						FString Value = FString::Printf(TEXT("ABuffer.%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++);
+						
+						switch (Attribute)
+						{
+						default:
+							break;
+						case EMaterialCacheAttribute::Normal:
+							Value = FString::Printf(TEXT("%s.xy * 0.5f + 0.5f"), *Value);
+							break;
+						}
+						
+						GeneratedPass += FString::Printf(
+							TEXT("\tLayer%u.%s = %s;\n"),
+							i,
+							*GetSwizzleFromOffset(Layer, Attribute, true),
+							*Value
+						);
+					}
+				}
+				else
+				{
+					switch (Layer.Identity)
+					{
+						default:
+						{
+							checkNoEntry();
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::BaseColorRoughness:
+						{
+							int32 BaseColorIndex = LocalCounter++;
+							int32 RoughnessIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::BaseColor), BaseColorIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::NormalSpecularOpacity:
+						{
+							int32 NormalIndex = LocalCounter++;
+							int32 SpecularIndex = LocalCounter++;
+							int32 OpacityIndex = LocalCounter++;
+
+							// UnitVectorToOctahedron(normalize(ABuffer.%s)) * 0.5f + 0.5f
+						
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s.xy * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), NormalIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::MetallicWorldPositionOffset:
+						{
+							int32 MetallicIndex = LocalCounter++;
+							int32 PositionIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), PositionIndex)
+							);
+							break;
+						}
+					}
+				}
+
+				GeneratedPass += FString::Printf(
+					TEXT("\tMaterialCachePass.RWABuffer_%i[PhysicalLocation] = Layer%u;\n"),
+					i, i
+				);
+			}
+			
+			GeneratedPass += TEXT("}\n\n");
+		}
+
+		// FMaterialCacheABuffer_% BlendMaterialCacheFixedFunctionLerp(...)
+		// Interpolates all attributes, fixed function style, of an ABuffer
+		{
+			GeneratedPass += FString::Printf(TEXT("FMaterialCacheABuffer_%s BlendMaterialCacheFixedFunctionLerp_%s(in FMaterialCacheABuffer_%s Bottom, in FMaterialCacheABuffer_%s Top, float Weight)\n"), *Postfix, *Postfix, *Postfix, *Postfix);
+			GeneratedPass += TEXT("{\n");
+			GeneratedPass += FString::Printf(TEXT("\tFMaterialCacheABuffer_%s Out = (FMaterialCacheABuffer_%s)0;\n"), *Postfix, *Postfix);
+
+			// Naming counter
+			uint32 LocalCounter = 0;
+
+			for (int32 i = 0; i < Tag.Layers.Num(); i++)
+			{
+				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+
+				for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+				{
+					FString Name = FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Attribute), LocalCounter++);
+					
+					GeneratedPass += FString::Printf(
+						TEXT("\tOut.%s = lerp(Bottom.%s, Top.%s, Weight);\n"),
+						*Name, *Name, *Name
+					);
+				}
+			}
+			
+			GeneratedPass += TEXT("\treturn Out;\n");
+			GeneratedPass += TEXT("}\n\n");
+		}	
+	}
+
+	// Replace templated sections
+	MaterialSourceTemplateParams.Add({ TEXT("material_cache_types"),  GeneratedTypes });
+	MaterialSourceTemplateParams.Add({ TEXT("material_cache_common"), GeneratedCommon });
+	MaterialSourceTemplateParams.Add({ TEXT("material_cache_pass"),   GeneratedPass   });
 }
 
 void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()

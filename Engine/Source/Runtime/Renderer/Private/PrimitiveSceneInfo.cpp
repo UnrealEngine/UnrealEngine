@@ -42,6 +42,7 @@
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
+#include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 
 extern int32 GGPUSceneInstanceClearList;
 
@@ -1006,12 +1007,6 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						case ENaniteMeshPass::LumenCardCapture:
 						{
 							bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
-							check(bLoaded);
-							break;
-						}
-						case ENaniteMeshPass::MaterialCache:
-						{
-							bool bLoaded = LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
 							check(bLoaded);
 							break;
 						}
@@ -2180,9 +2175,12 @@ void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
 		}
 	}
 
-	if (FMaterialCacheVirtualTextureRenderProxyInterface* MaterialCacheProxy = Proxy->GetMaterialCacheRenderProxy())
+	if (Proxy->SupportsMaterialCache())
 	{
-		MaterialCacheProxy->Flush(Scene);
+		for (FMaterialCacheVirtualTextureRenderProxy* MaterialCacheProxy : Proxy->MaterialCacheRenderProxies)
+		{
+			MaterialCacheProxy->Flush(Scene);
+		}
 	}
 }
 

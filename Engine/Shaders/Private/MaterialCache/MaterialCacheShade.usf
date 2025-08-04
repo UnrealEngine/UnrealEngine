@@ -2,8 +2,6 @@
 
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheABuffer.ush"
 
 #define SceneTexturesStruct MaterialCachePass.SceneTextures 
 #define EyeAdaptationStruct MaterialCachePass
@@ -13,6 +11,7 @@
 #include "/Engine/Private/MortonCode.ush"
 #include "/Engine/Public/RootConstants.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 #ifndef NUM_TEX_COORD_INTERPOLATORS
 #define NUM_TEX_COORD_INTERPOLATORS 1
@@ -48,7 +47,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(in FMaterialCacheBinData Bin
 	return Out;
 }
 
-FMaterialCacheABuffer ShadeAttributes(in FMaterialCacheBinData BinData, uint2 ThreadIndex)
+FMaterialCacheABufferTag ShadeAttributes(in FMaterialCacheBinData BinData, uint2 ThreadIndex)
 {
 	ResolvedView = ResolveView();
 
@@ -64,7 +63,7 @@ FMaterialCacheABuffer ShadeAttributes(in FMaterialCacheBinData BinData, uint2 Th
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, true, TranslatedWorldPosition, TranslatedWorldPosition);
 
-	FMaterialCacheABuffer ABuffer = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	FMaterialCacheABufferTag ABuffer = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
 	return ABuffer;
 }
 
@@ -79,7 +78,7 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	const uint2 PagePixelPos = GetMaterialCacheCSShadePixel(DTid, MaterialCachePass.TileParams, MaterialCachePass.TileOrderingParams);
 
 	// Shader against the current layer
-	FMaterialCacheABuffer Top = ShadeAttributes(BinData, PagePixelPos);
+	FMaterialCacheABufferTag Top = ShadeAttributes(BinData, PagePixelPos);
 	if (Top.Clipped)
 	{
 		return;

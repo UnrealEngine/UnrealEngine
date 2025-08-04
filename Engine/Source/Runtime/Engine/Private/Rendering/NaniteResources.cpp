@@ -68,6 +68,7 @@
 #include "UnrealEngine.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 
 DEFINE_GPU_STAT(NaniteStreaming);
@@ -1017,7 +1018,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	FilterFlags |= ProxyDesc.Mobility == EComponentMobility::Static ? EFilterFlags::StaticMobility : EFilterFlags::NonStaticMobility;
 
 	bReverseCulling = ProxyDesc.bReverseCulling;
-	bSupportsMaterialCache = CombinedMaterialRelevance.bSupportsMaterialCache;
+	bSupportsMaterialCache = CombinedMaterialRelevance.bSamplesMaterialCache;
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();
@@ -1027,7 +1028,10 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 	if (ProxyDesc.ShouldCreateMaterialCacheProxy())
 	{
-		MaterialCacheRenderProxy.Reset(ProxyDesc.MaterialCacheTexture->CreateRenderProxy(ProxyDesc.MaterialCacheTextureCoordinateIndex));
+		for (UMaterialCacheVirtualTexture* MaterialCacheTexture : ProxyDesc.MaterialCacheTextures)
+		{
+			MaterialCacheRenderProxies.Emplace(MaterialCacheTexture->CreateRenderProxy(ProxyDesc.MaterialCacheTextureCoordinateIndex));
+		}
 	}
 }
 

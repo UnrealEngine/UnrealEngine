@@ -19,8 +19,9 @@ IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS, "/Engine/Private/Mate
 template<bool bSupportsViewportFromVS>
 bool FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	const bool bSupportsMaterialCache = Parameters.MaterialParameters.bSupportsMaterialCache || Parameters.MaterialParameters.bIsDefaultMaterial;
-	return IsMaterialCacheSupported(Parameters.Platform) && bSupportsMaterialCache;
+	const bool bHasMaterialCacheOutput = Parameters.MaterialParameters.bHasMaterialCacheOutput || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bIsValidTag            = !Parameters.PermutationId || Parameters.PermutationId < Parameters.MaterialParameters.NumMaterialCacheTags;
+	return IsMaterialCacheSupported(Parameters.Platform) && bIsValidTag && bHasMaterialCacheOutput;
 }
 
 template<bool bSupportsViewportFromVS>
@@ -28,6 +29,7 @@ void FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ModifyCompilationEnvironme
 {
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
 	OutEnvironment.SetDefine(TEXT("SUPPORTS_VIEWPORT_FROM_VS"), bSupportsViewportFromVS);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
 
 	// TODO[MP]: Add permutation for lack of support
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -35,8 +37,9 @@ void FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ModifyCompilationEnvironme
 
 bool FMaterialCacheUnwrapPS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	const bool bSupportsMaterialCache = Parameters.MaterialParameters.bSupportsMaterialCache || Parameters.MaterialParameters.bIsDefaultMaterial;
-	return IsMaterialCacheSupported(Parameters.Platform) && bSupportsMaterialCache;
+	const bool bHasMaterialCacheOutput = Parameters.MaterialParameters.bHasMaterialCacheOutput || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bIsValidTag            = !Parameters.PermutationId || Parameters.PermutationId < Parameters.MaterialParameters.NumMaterialCacheTags;
+	return IsMaterialCacheSupported(Parameters.Platform) && bIsValidTag && bHasMaterialCacheOutput;
 }
 
 void FMaterialCacheUnwrapPS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -47,17 +50,20 @@ void FMaterialCacheUnwrapPS::ModifyCompilationEnvironment(const FMaterialShaderP
 	OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), 1);
 	OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
 }
 
 bool FMaterialCacheNaniteShadeCS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	const bool bSupportsMaterialCache = Parameters.MaterialParameters.bSupportsMaterialCache || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bHasMaterialCacheOutput = Parameters.MaterialParameters.bHasMaterialCacheOutput || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bIsValidTag            = !Parameters.PermutationId || Parameters.PermutationId < Parameters.MaterialParameters.NumMaterialCacheTags;
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
 		Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
-		bSupportsMaterialCache;
+		bIsValidTag &&
+		bHasMaterialCacheOutput;
 }
 
 FMaterialCacheNaniteShadeCS::FMaterialCacheNaniteShadeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer): FMeshMaterialShader(Initializer)
@@ -74,6 +80,7 @@ void FMaterialCacheNaniteShadeCS::ModifyCompilationEnvironment(const FMeshMateri
 	OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), 1);
 	OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
 	
 	// Force shader model 6.0+
 	OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
@@ -90,12 +97,14 @@ void FMaterialCacheNaniteShadeCS::SetPassParameters(FRHIBatchedShaderParameters&
 
 bool FMaterialCacheShadeCS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	const bool bSupportsMaterialCache = Parameters.MaterialParameters.bSupportsMaterialCache || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bHasMaterialCacheOutput = Parameters.MaterialParameters.bHasMaterialCacheOutput || Parameters.MaterialParameters.bIsDefaultMaterial;
+	const bool bIsValidTag            = !Parameters.PermutationId || Parameters.PermutationId < Parameters.MaterialParameters.NumMaterialCacheTags;
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
-		bSupportsMaterialCache;
+		bIsValidTag &&
+		bHasMaterialCacheOutput;
 }
 
 FMaterialCacheShadeCS::FMaterialCacheShadeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer): FMeshMaterialShader(Initializer)
@@ -127,6 +136,27 @@ void FMaterialCacheShadeCS::SetPassParameters(FRHIBatchedShaderParameters& Batch
 	SetSRVParameter(BatchedParameters, PageIndirectionsParam, PageIndirections);
 }
 
+int32 FMaterialCacheABufferWritePagesCS::GetCompressMode(EPixelFormat Format)
+{
+	switch (Format)
+	{
+	default:
+		return 0;
+	case PF_DXT1:
+		return 1;
+	case PF_DXT5:
+		return 2;
+	case PF_BC4:
+		return 3;
+	case PF_BC5:
+		return 4;
+	case PF_BC6H:
+		return 5;
+	case PF_BC7:
+		return 6;
+	}
+}
+
 bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
 	return IsMaterialCacheSupported(Parameters.Platform);
@@ -135,6 +165,14 @@ bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalSh
 void FMaterialCacheABufferWritePagesCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	OutEnvironment.SetDefine(TEXT("BLOCK_COMPRESS_SRC_TEXTURE_ARRAY"), 1);
+	
+	OutEnvironment.SetDefine(TEXT("BC_NONE"), 0);
+	OutEnvironment.SetDefine(TEXT("BC1"),     1);
+	OutEnvironment.SetDefine(TEXT("BC3"),     2);
+	OutEnvironment.SetDefine(TEXT("BC4"),     3);
+	OutEnvironment.SetDefine(TEXT("BC5"),     4);
+	OutEnvironment.SetDefine(TEXT("BC6"),     5);
+	OutEnvironment.SetDefine(TEXT("BC7"),     6);
 	
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 }

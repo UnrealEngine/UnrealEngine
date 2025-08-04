@@ -119,6 +119,7 @@
 #include "Renderer/ViewSnapshotCache.h"
 #include "ShaderCompiler.h"
 #include "Quantization.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -3907,6 +3908,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 
 	// This is called prior to scene update to avoid a race condition with the MDC caching task.
 	FVirtualTextureSystem::Get().CallPendingCallbacks();
+	FMaterialCacheTagProvider::Get().CallPendingCallbacks();
 
 	// This is called prior to scene update
 	OIT::OnRenderBegin(Scene->OITSceneData);
@@ -5459,6 +5461,10 @@ IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(F
 	return ScenePrimitiveRenderingContext;
 }
 
+IMaterialCacheTagProvider* FRendererModule::GetMaterialCacheTagProvider()
+{
+	return &FMaterialCacheTagProvider::Get();
+}
 
 IAllocatedVirtualTexture* FRendererModule::AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc)
 {

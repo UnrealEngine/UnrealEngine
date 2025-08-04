@@ -77,6 +77,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
 
+#include "MaterialCachedData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "MaterialDomain.h"
 #include "EditorFramework/AssetImportData.h"

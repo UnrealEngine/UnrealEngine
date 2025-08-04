@@ -9,7 +9,9 @@
 #if RAYHITGROUPSHADER
 #include "../RayTracing/RayTracingCommon.ush"
 #endif
+#if MATERIAL_CACHE
 #include "../MaterialCache/MaterialCacheCommon.ush"
+#endif // MATERIAL_CACHE
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteSceneCommon.ush"
@@ -793,10 +795,12 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 	Result.WorldPosition_DDX			= PointWorld.Value_dx;
 	Result.WorldPosition_DDY			= PointWorld.Value_dy;
 
+#if !MATERIAL_CACHE
 	// VOXELTODO Fix PointWorld properly.
 	// TODO PixelTranslatedWorld is already calculated outside this function.
 	const float4 PixelTranslatedWorld = mul( float4( SvPosition.xyz, 1.0f ), NaniteView.SVPositionToTranslatedWorld );
 	Result.WorldPosition_CamRelative = PixelTranslatedWorld.xyz / PixelTranslatedWorld.w;
+#endif // MATERIAL_CACHE
 
 	Result.WorldGeoNormal_DDX	= mul(PixelAttributes.TangentZ.Value_dx, Transforms.LocalToWorldNoScale);
 	Result.WorldGeoNormal_DDY	= mul(PixelAttributes.TangentZ.Value_dy, Transforms.LocalToWorldNoScale);
@@ -806,7 +810,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(
 	float3 PrevPointPostDeform = PixelAttributes.PrevPointPostDeform.Value;
 	
 	float3 PrevPointWorld = mul(float4(PrevPointPostDeform.xyz, 1), InstanceDynamicData.PrevLocalToTranslatedWorld).xyz;
-#if USES_DISPLACEMENT
+#if USES_DISPLACEMENT && !MATERIAL_CACHE
 	{
 		// TODO GetMaterialPreviousDisplacementScaled so that dynamic displacement gets velocities.
 		const float3 Displacement = PixelTranslatedWorld.xyz / PixelTranslatedWorld.w - PointWorld.Value;

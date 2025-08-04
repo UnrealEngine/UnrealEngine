@@ -279,6 +279,7 @@ private:
 	uint8 bMarkedTransient : 1;
 	/** If any VT producer destroyed callbacks have been registered */
 	mutable uint8 bHasVirtualTextureCallbacks : 1;
+	mutable uint8 bHasMaterialCacheCallbacks : 1;
 
 	/** Mutex for locking uniform expression invalidation / evaluation for this material. */
 	mutable UE::FMutex Mutex;

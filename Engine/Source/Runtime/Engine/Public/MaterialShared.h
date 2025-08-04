@@ -443,6 +443,24 @@ public:
 	LAYOUT_FIELD(int32, PreallocatedStackTextureIndex);
 };
 
+class FMaterialCacheTagStack
+{
+	DECLARE_TYPE_LAYOUT(FMaterialCacheTagStack, NonVirtual);
+
+public:
+	friend bool operator==(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
+	{
+		return Lhs.TagGuid != Rhs.TagGuid;
+	}
+
+	friend inline bool operator!=(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
+	{
+		return !operator==(Lhs, Rhs);
+	}
+	
+	LAYOUT_FIELD(FGuid, TagGuid);
+};
+
 /**
 * Represents the evaluation of a material parameter directly to a byte offset in the preshader uniform buffer.
 * A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
@@ -713,6 +731,8 @@ public:
 	/// Note: multiply returned value by sizeof(float4) to know the byte offset in the buffer.
 	uint32 AllocateFromUniformBuffer(uint32 NumOfFloat4s);
 	
+	TConstArrayView<FMaterialCacheTagStack> GetMaterialCacheTagStacks() const { return MaterialCacheTagStacks; }
+	
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }
 	const FMaterialVirtualTextureStack& GetVTStack(int32 Index) const { return VTStacks[Index]; }
 	int32 AddVTStack(int32 InPreallocatedStackTextureIndex);
@@ -756,6 +776,9 @@ protected:
 
 	/** Virtual texture stacks found during compilation */
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialVirtualTextureStack>, VTStacks);
+
+	/** Material cache tag stacks found during translation */
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialCacheTagStack>, MaterialCacheTagStacks)
 
 	/** Ids of parameter collections referenced by the material that was translated. */
 	LAYOUT_FIELD(TMemoryImageArray<FGuid>, ParameterCollections);
@@ -1037,6 +1060,7 @@ struct FMaterialShaderParametersBase
 	int32 BlendableLocation;
 	int32 NumCustomizedUVs;
 	uint32 StencilCompare;
+	int8 NumMaterialCacheTags;
 	union
 	{
 		// These flags are full, add more flags above
@@ -1107,7 +1131,8 @@ struct FMaterialShaderParametersBase
 			uint64 bAlwaysEvaluateWorldPositionOffset : 1;
 			uint64 bDisablePreExposureScale : 1;
 			uint64 bAllowVariableRateShading : 1;
-			uint64 bSupportsMaterialCache : 1;
+			uint8 bSamplesMaterialCache : 1;
+			uint8 bHasMaterialCacheOutput : 1;
 		};
 	};
 
@@ -2286,7 +2311,8 @@ public:
 	virtual bool IsUsedWithVoxels() const { return false; }
 	virtual bool IsUsedWithVolumetricCloud() const { return false; }
 	virtual bool IsUsedWithHeterogeneousVolumes() const { return false; }
-	virtual bool SupportsMaterialCache() const { return false; }
+	virtual bool SamplesMaterialCache() const { return false; }
+	virtual bool HasMaterialCacheOutput() const { return false; }
 	virtual bool IsUsedWithUI() const { return false; }
 	virtual bool IsUsedWithGeometryCache() const { return false; }
 	virtual bool IsUsedWithWater() const { return false; }
@@ -2380,6 +2406,7 @@ public:
 	virtual bool RequiresSynchronousCompilation() const { return false; };
 	virtual bool IsDefaultMaterial() const { return false; };
 	virtual int32 GetNumCustomizedUVs() const { return 0; }
+	virtual int32 GetNumMaterialCacheTags() const { return 0; }
 	virtual int32 GetBlendableLocation() const { return 0; }
 	virtual int32 GetBlendablePriority() const { return 0; }
 	virtual bool GetBlendableOutputAlpha() const { return false; }
@@ -3095,7 +3122,8 @@ public:
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
 	ENGINE_API virtual bool IsUsedWithStaticMesh() const override;
-	ENGINE_API virtual bool SupportsMaterialCache() const override;
+	ENGINE_API virtual bool SamplesMaterialCache() const override;
+	ENGINE_API virtual bool HasMaterialCacheOutput() const override;
 	ENGINE_API virtual bool IsFullyRough() const override;
 	ENGINE_API virtual bool GetForceCompatibleWithLightFunctionAtlas() const override;
 	ENGINE_API virtual bool UseNormalCurvatureToRoughness() const override;
@@ -3153,6 +3181,7 @@ public:
 	ENGINE_API virtual bool RequiresSynchronousCompilation() const override;
 	ENGINE_API virtual bool IsDefaultMaterial() const override;
 	ENGINE_API virtual int32 GetNumCustomizedUVs() const override;
+	ENGINE_API virtual int32 GetNumMaterialCacheTags() const override;
 	ENGINE_API virtual int32 GetBlendableLocation() const override;
 	ENGINE_API virtual int32 GetBlendablePriority() const override;
 	ENGINE_API virtual bool GetBlendableOutputAlpha() const override;
