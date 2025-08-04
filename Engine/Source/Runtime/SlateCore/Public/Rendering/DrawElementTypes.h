@@ -506,7 +506,7 @@ struct FSlateShapedTextElement : public FSlateDrawElement, public FSlateTintable
 	const FShapedGlyphSequencePtr& GetShapedGlyphSequence() const { return ShapedGlyphSequence; }
 	FLinearColor GetOutlineTint() const { return OutlineTint; }
 
-	void SetShapedText(FSlateWindowElementList& ElementList, const FShapedGlyphSequencePtr& InShapedGlyphSequence, const FLinearColor& InOutlineTint)
+	void SetShapedText(const FShapedGlyphSequencePtr& InShapedGlyphSequence, const FLinearColor& InOutlineTint)
 	{
 		ShapedGlyphSequence = InShapedGlyphSequence;
 		OutlineTint = InOutlineTint;
