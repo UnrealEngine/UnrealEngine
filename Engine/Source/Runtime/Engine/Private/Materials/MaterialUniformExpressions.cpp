@@ -1741,6 +1741,7 @@ uint32 FUniformExpressionSet::GetReferencedTexture2DRHIHash(const FMaterialRende
 FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture() :
 	TextureIndex(INDEX_NONE),
 	TextureLayerIndex(INDEX_NONE),
+	MaterialCacheTagIndex(INDEX_NONE),
 	PageTableLayerIndex(INDEX_NONE),
 #if WITH_EDITORONLY_DATA
 	SamplerType(SAMPLERTYPE_Color),
@@ -1752,6 +1753,7 @@ FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture() :
 FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture(int32 InTextureIndex, EMaterialSamplerType InSamplerType, ESamplerSourceMode InSamplerSource, bool InVirtualTexture) :
 	TextureIndex(InTextureIndex),
 	TextureLayerIndex(INDEX_NONE),
+	MaterialCacheTagIndex(INDEX_NONE),
 	PageTableLayerIndex(INDEX_NONE),
 #if WITH_EDITORONLY_DATA
 	SamplerType(InSamplerType),
@@ -1765,6 +1767,7 @@ FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture(int32 InTex
 FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture(int32 InTextureIndex, int16 InTextureLayerIndex, int16 InPageTableLayerIndex, EMaterialSamplerType InSamplerType)
 	: TextureIndex(InTextureIndex)
 	, TextureLayerIndex(InTextureLayerIndex)
+	, MaterialCacheTagIndex(INDEX_NONE)
 	, PageTableLayerIndex(InPageTableLayerIndex)
 #if WITH_EDITORONLY_DATA
 	, SamplerType(InSamplerType)
@@ -1778,6 +1781,7 @@ FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture(int32 InTex
 FMaterialUniformExpressionTexture::FMaterialUniformExpressionTexture(int32 InTextureIndex, EMaterialSamplerType InSamplerType)
 	: TextureIndex(InTextureIndex)
 	, TextureLayerIndex(INDEX_NONE)
+	, MaterialCacheTagIndex(INDEX_NONE)
 	, PageTableLayerIndex(INDEX_NONE)
 #if WITH_EDITORONLY_DATA
 	, SamplerType(InSamplerType)
