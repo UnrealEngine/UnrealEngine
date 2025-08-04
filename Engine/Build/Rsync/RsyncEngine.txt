@@ -64,12 +64,9 @@ protect /Binaries/TVOS/
 # Binaries/ThirdParty, just DotNet and VisualStudio required to run UnrealBuildTool
 + /Binaries/ThirdParty/
 + /Binaries/ThirdParty/DotNet/
-+ /Binaries/ThirdParty/DotNet/6.0.302/
-+ /Binaries/ThirdParty/DotNet/6.0.302/mac**/
-+ /Binaries/ThirdParty/DotNet/6.0.302/mac**/**
-+ /Binaries/ThirdParty/DotNet/8.0.300/
-+ /Binaries/ThirdParty/DotNet/8.0.300/mac**/
-+ /Binaries/ThirdParty/DotNet/8.0.300/mac**/**
++ /Binaries/ThirdParty/DotNet/8.0.412/
++ /Binaries/ThirdParty/DotNet/8.0.412/mac**/
++ /Binaries/ThirdParty/DotNet/8.0.412/mac**/**
 - /Binaries/ThirdParty/DotNet/**
 + /Binaries/ThirdParty/VisualStudio/
 + /Binaries/ThirdParty/VisualStudio/**
