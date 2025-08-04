@@ -258,11 +258,11 @@ namespace UE::Interchange::ActorHelper
 			return;
 		}
 
-		const FSoftObjectPath SceneImportAssetPath((const UObject*)SceneImportAsset);
 		if (AWorldSettings* WorldSettings = World->GetWorldSettings())
 		{
 			UInterchangeLevelAssetUserData* AssetUserData = NewObject<UInterchangeLevelAssetUserData>(World);
-			AssetUserData->SceneImportPaths.Add(SceneImportAssetPath);
+			const FSoftObjectPath SceneImportAssetPath((const UObject*)SceneImportAsset);
+			AssetUserData->SceneImportPaths.Add(SceneImportAssetPath.ToString());
 			WorldSettings->AddAssetUserData(AssetUserData);
 		}
 	}

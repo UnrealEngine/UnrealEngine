@@ -109,7 +109,7 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 				{
 					if (!AssetUserData->SceneImportPaths.IsEmpty())
 					{
-						return GetSceneImportAssetFromPath(AssetUserData->SceneImportPaths[0]);
+						return GetSceneImportAssetFromPath(FSoftObjectPath(AssetUserData->SceneImportPaths[0]));
 					}
 				}
 			}
@@ -143,7 +143,7 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 						{
 							if (const FString* FactoryNodeUid = AssetUserData->MetaData.Find(Constants::FactoryNodeUidPathKey))
 							{
-								if (UInterchangeSceneImportAsset* SceneImportAsset = GetSceneImportAssetFromPath(*SceneImportAssetPathString))
+								if (UInterchangeSceneImportAsset* SceneImportAsset = GetSceneImportAssetFromPath(FSoftObjectPath(*SceneImportAssetPathString)))
 								{
 									if (SceneImportAsset->AssetImportData->GetStoredFactoryNode(*FactoryNodeUid) != nullptr)
 									{
@@ -276,10 +276,10 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 		void ExecuteWorldReset(UWorld* World, const UInterchangeSceneImportAsset* SceneImportAsset)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_Level_ContextMenuReset)
-				if (!World || !SceneImportAsset)
-				{
-					return;
-				}
+			if (!World || !SceneImportAsset)
+			{
+				return;
+			}
 
 			FWorldContext& EditorWorldContext = GEditor->GetEditorWorldContext();
 			if (UWorld* EditorWorld = EditorWorldContext.World())
@@ -365,9 +365,9 @@ void UInterchangeEditorScriptLibrary::ResetSceneImportAsset(UInterchangeSceneImp
 								using namespace UE::InterchangeEditorScriptLibrary::Private::InterchangeReset;
 
 								bool bShouldCreateLevelInstance = false;
-								for (const FSoftObjectPath& SceneImportAssetPath : AssetUserData->SceneImportPaths)
+								for (const FString& SceneImportAssetPath : AssetUserData->SceneImportPaths)
 								{
-									if (SceneImportAssetPath == CurrentSceneImportObjectPath)
+									if (FSoftObjectPath(SceneImportAssetPath) == CurrentSceneImportObjectPath)
 									{
 										bShouldCreateLevelInstance = true;
 										break;
