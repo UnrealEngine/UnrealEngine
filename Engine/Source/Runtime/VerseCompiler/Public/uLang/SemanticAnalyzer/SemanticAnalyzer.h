@@ -16,7 +16,7 @@ class CSemanticProgram;
 class CSemanticAnalyzerImpl;
 struct SBuildContext;
 
-constexpr int32_t MaxNumPersistentVarsDefault = 2;
+constexpr int32_t MaxNumPersistentVarsDefault = 4;
 
 /// Stand-alone semantic analyzer, converts from a syntax program to a semantic program
 class CSemanticAnalyzer
