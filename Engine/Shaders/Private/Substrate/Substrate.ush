@@ -3672,6 +3672,7 @@ uint SubstrateGetBSDFSubSurfaceProfileID(in FSubstrateBSDF BSDF)
 		{
 			return SubstrateSubsurfaceProfileIdTo8bits(SLAB_SSSPROFILEID(BSDF));
 		}
+		break;
 	}
 	}
 	return 0;
