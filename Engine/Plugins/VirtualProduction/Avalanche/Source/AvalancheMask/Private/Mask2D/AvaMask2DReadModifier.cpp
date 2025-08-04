@@ -66,7 +66,7 @@ void UAvaMask2DReadModifier::Apply()
 				if (!ApplyRead(Actor, ActorDataPair.Value))
 				{
 					return;
-				}			
+				}
 			}
 		}
 	}

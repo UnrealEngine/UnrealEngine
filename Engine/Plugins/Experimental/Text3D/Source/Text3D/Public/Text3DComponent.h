@@ -497,7 +497,7 @@ private:
 	void QueueRebuild(EText3DRendererFlags InFlags);
 
 	/** Partially or fully rebuilds text depending on the given update flags */
-	void Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache);
+	void Rebuild(EText3DRendererFlags InUpdateFlags);
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
 	TArrayView<const FTypefaceEntry> GetAvailableTypefaces() const;
@@ -508,9 +508,6 @@ private:
 	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
 	bool bZeroScaled = false;
-
-	/** Was the text initialized once */
-	bool bInitialized = false;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use Material Extension instead")

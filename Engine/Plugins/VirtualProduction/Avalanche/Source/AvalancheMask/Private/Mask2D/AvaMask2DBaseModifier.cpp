@@ -24,6 +24,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Text3DComponent.h"
@@ -352,7 +353,14 @@ void UAvaMask2DBaseModifier::SavePreState()
 	ForEachActor<AActor>(
 		[this, &NewActorDatas](AActor* InActor)
 		{
-			SaveActorPreState(InActor, NewActorDatas.Emplace(InActor, ActorData.FindOrAdd(InActor)));
+			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, GetClass());
+
+			// If first modifier in the hierarchy is not this modifier, then skip actor
+			if (!MaskModifier || MaskModifier == this)
+			{
+				SaveActorPreState(InActor, NewActorDatas.Emplace(InActor, ActorData.FindOrAdd(InActor)));
+			}
+
 			return true;
 		}
 		, EActorModifierCoreLookup::SelfAndAllChildren);
@@ -858,7 +866,19 @@ UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
 
 void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles)
 {
-	MarkModifierDirty();
+	if (!InMaterialHandles.IsEmpty())
+	{
+		if (const AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
+		{
+			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, GetClass());
+
+			// Only trigger update if first modifier found in the hierarchy above us is this modifier
+			if (MaskModifier == this)
+			{
+				MarkModifierDirty();
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

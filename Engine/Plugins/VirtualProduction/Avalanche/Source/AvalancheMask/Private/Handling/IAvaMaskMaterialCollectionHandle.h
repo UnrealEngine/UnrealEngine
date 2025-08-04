@@ -229,9 +229,10 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyOriginalState(const 
 			{
 				return true;
 			}
+
+			const FStructView MaterialHandleDataView = GetMaterialHandleData(HandleData, InComponent, InSlotIdx);
 			
-			if (const FStructView MaterialHandleDataView = GetMaterialHandleData(HandleData, InComponent, InSlotIdx);
-				MaterialHandleDataView.IsValid())
+			if (MaterialHandleDataView.IsValid())
 			{
 				return InMaterialHandle->ApplyOriginalState(
 					MaterialHandleDataView
@@ -240,7 +241,9 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyOriginalState(const 
 						SetMaterial(InComponent, InSlotIdx, InMaterial);
 					});
 			}
+
 			UE_LOG(LogAvaMask, Display, TEXT("MaterialData not found for slot %u"), InSlotIdx);
+
 			return false;
 		});
 
@@ -269,9 +272,10 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyModifiedState(
 			{
 				return true;
 			}
-			
-			if (const FStructView MaterialHandleDataView = GetMaterialHandleData(HandleData, InComponent, InSlotIdx);
-				MaterialHandleDataView.IsValid())
+
+			const FStructView MaterialHandleDataView = GetMaterialHandleData(HandleData, InComponent, InSlotIdx);
+
+			if (MaterialHandleDataView.IsValid())
 			{
 				return InMaterialHandle->ApplyModifiedState(
 					InModifiedParameters
@@ -281,7 +285,9 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyModifiedState(
 						SetMaterial(InComponent, InSlotIdx, InMaterial);
 					});
 			}
+
 			UE_LOG(LogAvaMask, Display, TEXT("MaterialData not found for slot %u"), InSlotIdx);
+
 			return false;
 		});
 

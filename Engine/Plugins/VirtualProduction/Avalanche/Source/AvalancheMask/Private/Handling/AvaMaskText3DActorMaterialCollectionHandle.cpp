@@ -72,9 +72,13 @@ TArray<TObjectPtr<UMaterialInterface>> FAvaMaskText3DActorMaterialCollectionHand
 
 TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollectionHandle::GetMaterialHandles()
 {
-	if (MaterialHandles.IsEmpty() || !UE::Ava::Internal::IsHandleValid(MaterialHandles.Last()))
+	if (MaterialHandles.Num() != static_cast<int32>(EText3DGroupType::TypeCount)
+		|| MaterialHandles.ContainsByPredicate([](const TSharedPtr<IAvaMaskMaterialHandle>& InHandle)
+		{
+			return !UE::Ava::Internal::IsHandleValid(InHandle);
+		}))
 	{
-		if (UText3DComponent* TextComponent = GetComponent())
+		if (const UText3DComponent* TextComponent = GetComponent())
 		{
 			UAvaObjectHandleSubsystem* HandleSubsystem = UE::Ava::Internal::GetObjectHandleSubsystem();
 			if (!HandleSubsystem)
@@ -90,10 +94,10 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 			UMaterialInterface* BevelMaterial = MaterialExtension->GetMaterial(EText3DGroupType::Bevel);
 
 			MaterialHandles.Init(nullptr, static_cast<int32>(EText3DGroupType::TypeCount));
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Front)] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FrontMaterial, UE::AvaMask::Internal::HandleTag);
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Bevel)] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BevelMaterial, UE::AvaMask::Internal::HandleTag);
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Extrude)] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(ExtrudeMaterial, UE::AvaMask::Internal::HandleTag);
-			MaterialHandles[static_cast<int32>(EText3DGroupType::Back)] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BackMaterial, UE::AvaMask::Internal::HandleTag);
+			MaterialHandles[static_cast<int32>(EText3DGroupType::Front)] = FrontMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FrontMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
+			MaterialHandles[static_cast<int32>(EText3DGroupType::Bevel)] = BevelMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BevelMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
+			MaterialHandles[static_cast<int32>(EText3DGroupType::Extrude)] = ExtrudeMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(ExtrudeMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
+			MaterialHandles[static_cast<int32>(EText3DGroupType::Back)] = BackMaterial != nullptr ? HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(BackMaterial, UE::AvaMask::Internal::HandleTag) : nullptr;
 		}
 	}
 
@@ -247,7 +251,12 @@ void FAvaMaskText3DActorMaterialCollectionHandle::ForEachMaterialHandle(TFunctio
 	{
 		// Effectively refreshes material handles if necessary
 		GetMaterialHandles();
-		
+
+		if (MaterialHandles.Num() != static_cast<int32>(EText3DGroupType::TypeCount))
+		{
+			return;
+		}
+
 		const FSoftComponentReference ComponentReference = UE::AvaMask::Internal::MakeComponentReference(TextComponent->GetOwner(), TextComponent);
 		TSharedPtr<IAvaMaskMaterialHandle> MaterialHandle = MaterialHandles[static_cast<int32>(EText3DGroupType::Front)];
 		if (!InFunction(ComponentReference, static_cast<int32>(EText3DGroupType::Front), MaterialHandle.IsValid(), MaterialHandle))
@@ -428,7 +437,7 @@ bool FAvaMaskText3DActorMaterialCollectionHandle::ApplyModifiedState(const FAvaM
 
 				// Refresh materials if needed immediately
 				constexpr bool bImmediateUpdate = true;
-				TextComponent->RequestUpdate(EText3DRendererFlags::None, bImmediateUpdate);
+				TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediateUpdate);
 			}
 		}
 
@@ -463,9 +472,9 @@ FStructView FAvaMaskText3DActorMaterialCollectionHandle::GetMaterialHandleData(
 {
 	if (InParentHandleData)
 	{
-		if (ensure(InParentHandleData->GroupMaterialData.Contains(InSlotIdx)))
+		if (FInstancedStruct* Value = InParentHandleData->GroupMaterialData.Find(InSlotIdx))
 		{
-			return InParentHandleData->GroupMaterialData[InSlotIdx];
+			return *Value;
 		}
 	}
 
@@ -513,26 +522,33 @@ void FAvaMaskText3DActorMaterialCollectionHandle::OnTextPostUpdate(UText3DCompon
 		constexpr int32 BackIndex = static_cast<int32>(EText3DGroupType::Back);
 		constexpr int32 ExtrudeIndex = static_cast<int32>(EText3DGroupType::Extrude);
 		constexpr int32 BevelIndex = static_cast<int32>(EText3DGroupType::Bevel);
-		
-		bool bChanged = false;
-		if (MaterialHandles.IsEmpty() || !UE::Ava::Internal::IsHandleValid(MaterialHandles.Last()))
+
+		auto HasInvalidHandles = [this]()
 		{
-			GetMaterialHandles();
-			bChanged = true;
-		}
-		else if (MaterialHandles[FrontIndex]->GetMaterial() != InComponent->GetFrontMaterial()
+			return MaterialHandles.ContainsByPredicate([](const TSharedPtr<IAvaMaskMaterialHandle>& InHandle)
+			{
+				return !UE::Ava::Internal::IsHandleValid(InHandle);
+			});
+		};
+
+		const bool bHasInvalidHandles = HasInvalidHandles();
+	
+		if (MaterialHandles.IsEmpty()
+			|| bHasInvalidHandles
+			|| MaterialHandles[FrontIndex]->GetMaterial() != InComponent->GetFrontMaterial()
 			|| MaterialHandles[BevelIndex]->GetMaterial() != InComponent->GetBevelMaterial()
 			|| MaterialHandles[ExtrudeIndex]->GetMaterial() != InComponent->GetExtrudeMaterial()
 			|| MaterialHandles[BackIndex]->GetMaterial() != InComponent->GetBackMaterial())
 		{
 			MaterialHandles.Empty();
-			GetMaterialHandles();
-			bChanged = true;
-		}
 
-		if (bChanged)
-		{
-			OnSourceMaterialsChanged().ExecuteIfBound(InComponent, MaterialHandles);
+			// refresh handles
+			GetMaterialHandles();
+
+			if (!HasInvalidHandles())
+			{
+				OnSourceMaterialsChanged().ExecuteIfBound(InComponent, MaterialHandles);
+			}
 		}
 	}
 }

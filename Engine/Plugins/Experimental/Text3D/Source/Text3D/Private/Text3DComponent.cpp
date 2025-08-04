@@ -78,6 +78,11 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 		TextRenderer->Destroy();
 	}
 
+	if (CharacterExtension)
+	{
+		CharacterExtension->AllocateCharacters(0);
+	}
+
 	TransformUpdated.RemoveAll(this);
 }
 
@@ -100,7 +105,7 @@ void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmed
 
 		if (bInImmediate)
 		{
-			Rebuild(InFlags, /*bCleanCache*/false);
+			Rebuild(InFlags);
 		}
 		else
 		{
@@ -257,12 +262,10 @@ void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	if (TextRenderer)
+	if (TextRenderer && !TextRenderer->IsInitialized())
 	{
-		TextRenderer->Create();
-		const EText3DRendererFlags Flags = bInitialized ? EText3DRendererFlags::None : EText3DRendererFlags::All;
 		constexpr bool bImmediate = true;
-		RequestUpdate(Flags, bImmediate);
+		RequestUpdate(EText3DRendererFlags::All, bImmediate);
 	}
 }
 
@@ -946,7 +949,7 @@ void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 					const EText3DRendererFlags CurrentUpdateFlags = UpdateFlags;
 					UpdateFlags = EText3DRendererFlags::None;
 
-					Rebuild(CurrentUpdateFlags, /*bCleanCache*/false);
+					Rebuild(CurrentUpdateFlags);
 
 					// Executes only once
 					return false;
@@ -956,7 +959,7 @@ void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 	}
 }
 
-void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache)
+void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 {
 	if (InUpdateFlags == EText3DRendererFlags::None)
 	{
@@ -965,7 +968,13 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 
 	if (!TextRenderer)
 	{
-		UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid, cannot proceed"));
+		UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid or initialized, cannot proceed"));
+		return;
+	}
+
+	if (!IsRegistered())
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Text3DComponent is not registered yet, cannot proceed"));
 		return;
 	}
 
@@ -985,14 +994,22 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 
 	if (UE::IsSavingPackage(this))
 	{
-		UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
+		{
+			UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+		}
+
 		QueueRebuild(InUpdateFlags);
 		return;
 	}
 
 	if (bIsUpdatingText)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
+		{
+			UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+		}
+
 		QueueRebuild(InUpdateFlags);
 		return;
 	}
@@ -1004,11 +1021,10 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 		bIsUpdatingText = false;
 	};
 
-	if (!bInitialized)
+	if (!TextRenderer->IsInitialized())
 	{
-		UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while text is not initialized yet."), *GetReadableName(), InUpdateFlags);
+		TextRenderer->Create();
 		InUpdateFlags = EText3DRendererFlags::All;
-		bInitialized = true;
 	}
 
 	TextPreUpdateDelegate.Broadcast(this, InUpdateFlags);
@@ -1038,14 +1054,6 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 	if (EnumHasAnyFlags(InUpdateFlags,EText3DRendererFlags::Visibility))
 	{
 		MarkRenderStateDirty();
-	}
-
-	if (bCleanCache)
-	{
-		if (UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get())
-		{
-			Subsystem->Cleanup();
-		}
 	}
 
 	TextPostUpdateDelegate.Broadcast(this, InUpdateFlags);
@@ -1087,11 +1095,8 @@ void UText3DComponent::OnTextRendererClassChanged()
 	const AActor* ContextActor = GetOwner();
 	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
 
-	bInitialized = false;
-
 	if (IsRegistered())
 	{
-		TextRenderer->Create();
 		constexpr bool bImmediate = true;
 		RequestUpdate(EText3DRendererFlags::All, bImmediate);
 	}

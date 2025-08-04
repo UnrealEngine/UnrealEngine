@@ -35,7 +35,13 @@ public:
 
 	/** Get the implementation name for debug purposes */
 	virtual FName GetFriendlyName() const PURE_VIRTUAL(UText3DRenderingImplementationBase::GetFriendlyName, return NAME_None; );
-	
+
+	/** Is the renderer initialized (render state created) */
+	bool IsInitialized() const
+	{
+		return bInitialized;
+	}
+
 protected:
 	/** Create and setup the implementation components, called on load or creation */
 	virtual void OnCreate() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCreate, );
