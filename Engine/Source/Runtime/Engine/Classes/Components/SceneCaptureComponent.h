@@ -303,12 +303,11 @@ protected:
 	TIndirectArray<FSceneViewStateReference> ViewStates;
 
 #if WITH_EDITORONLY_DATA
-	/** The mesh used by ProxyMeshComponent */
-	UPROPERTY(transient)
-	TObjectPtr<class UStaticMesh> CaptureMesh;
-
 	/** The mesh to show visually where the camera is placed */
 	TObjectPtr<class UStaticMeshComponent> ProxyMeshComponent;
+	
+	/** The path for the mesh used by ProxyMeshComponent */
+	FSoftObjectPath CaptureMeshPath;
 
 public:
 	/** Thread safe storage for memory statistics for a scene capture */

@@ -272,7 +272,7 @@ void USceneCaptureComponent::OnRegister()
 			ProxyMeshComponent = NewObject<UStaticMeshComponent>(MyOwner, NAME_None, RF_Transactional | RF_TextExportTransient);
 			ProxyMeshComponent->SetupAttachment(this);
 			ProxyMeshComponent->SetIsVisualizationComponent(true);
-			ProxyMeshComponent->SetStaticMesh(CaptureMesh);
+			ProxyMeshComponent->SetStaticMesh(Cast<UStaticMesh>(CaptureMeshPath.TryLoad()));
 			ProxyMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			ProxyMeshComponent->bHiddenInGame = true;
 			ProxyMeshComponent->CastShadow = false;
@@ -680,11 +680,8 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 		ShowFlags.MotionBlur = false;
 
 #if WITH_EDITORONLY_DATA
-		if (!IsRunningCommandlet() && !IsTemplate())
-		{
-			static ConstructorHelpers::FObjectFinder<UStaticMesh> EditorMesh(TEXT("/Engine/EditorMeshes/MatineeCam_SM"));
-			CaptureMesh = EditorMesh.Object;
-		}
+		//Set the Soft Path that will get resolved on instantiation.
+		CaptureMeshPath.SetPath(TEXT("/Engine/EditorMeshes/MatineeCam_SM.MatineeCam_SM"));
 #endif
 	}
 }
@@ -1150,13 +1147,9 @@ UPlanarReflectionComponent::UPlanarReflectionComponent(const FObjectInitializer&
 	PlanarReflectionId = NextPlanarReflectionId;
 
 #if WITH_EDITORONLY_DATA
-	if (!IsRunningCommandlet() && !IsTemplate())
-	{
-		static ConstructorHelpers::FObjectFinder<UStaticMesh> EditorMesh(TEXT("/Engine/EditorMeshes/PlanarReflectionPlane.PlanarReflectionPlane"));
-		CaptureMesh = EditorMesh.Object;
-		static ConstructorHelpers::FObjectFinder<UMaterial> EditorMaterial(TEXT("/Engine/EditorMeshes/ColorCalibrator/M_ChromeBall.M_ChromeBall"));
-		CaptureMaterial = EditorMaterial.Object;
-	}
+	//Set the Soft Path that will get resolved on instantiation.
+	CaptureMeshPath.SetPath(TEXT("/Engine/EditorMeshes/PlanarReflectionPlane.PlanarReflectionPlane"));
+	CaptureMaterialPath.SetPath(TEXT("/Engine/EditorMeshes/ColorCalibrator/M_ChromeBall.M_ChromeBall"));
 #endif
 }
 
@@ -1167,7 +1160,7 @@ void UPlanarReflectionComponent::OnRegister()
 #if WITH_EDITORONLY_DATA
 	if (ProxyMeshComponent)
 	{
-		ProxyMeshComponent->SetMaterial(0, CaptureMaterial);
+		ProxyMeshComponent->SetMaterial(0, Cast<UMaterial>(CaptureMaterialPath.TryLoad()));
 		ProxyMeshComponent->SetVisibleFlag(bShowPreviewPlane);
 		ProxyMeshComponent->SetRelativeScale3D(FVector(4, 4, 1));
 	}
@@ -1322,11 +1315,7 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	PostProcessSettings.LumenFinalGatherScreenTraces = 0;
 
 #if WITH_EDITORONLY_DATA
-	if (!IsRunningCommandlet() && !IsTemplate())
-	{
-		static ConstructorHelpers::FObjectFinder<UStaticMesh> EditorMesh(TEXT("/Engine/EditorMeshes/MatineeCam_SM"));
-		CaptureMesh = EditorMesh.Object;
-	}
+	CaptureMeshPath.SetPath(TEXT("/Engine/EditorMeshes/MatineeCam_SM.MatineeCam_SM"));
 
 	DrawFrustum = nullptr;
 #endif

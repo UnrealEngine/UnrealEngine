@@ -114,9 +114,9 @@ public:
 
 protected:
 #if WITH_EDITORONLY_DATA
-	/** The material to use on ProxyMeshComponent */
-	UPROPERTY(transient)
-	TObjectPtr<class UMaterial> CaptureMaterial;
+	/** The path for the material to use on ProxyMeshComponent */
+	FSoftObjectPath CaptureMaterialPath;
+
 #endif
 
 private:

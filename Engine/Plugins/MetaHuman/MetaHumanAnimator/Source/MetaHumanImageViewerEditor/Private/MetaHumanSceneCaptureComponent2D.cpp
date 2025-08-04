@@ -19,7 +19,7 @@ namespace
 
 UMetaHumanSceneCaptureComponent2D::UMetaHumanSceneCaptureComponent2D(const FObjectInitializer& InObjectInitializer) : Super(InObjectInitializer)
 {
-	CaptureMesh = nullptr;
+	CaptureMeshPath.Reset();
 }
 
 void UMetaHumanSceneCaptureComponent2D::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
