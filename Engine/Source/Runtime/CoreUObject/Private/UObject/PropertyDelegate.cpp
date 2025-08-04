@@ -215,10 +215,11 @@ void FDelegateProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly)
 	Super::AppendSchemaHash(Builder, bSkipEditorOnly);
 	if (SignatureFunction)
 	{
-		// Hash the function's name instead of recursively hashing the function; the function's schema does not impact how we serialize our pointer to it
-		FNameBuilder ObjectPath;
-		SignatureFunction->GetPathName(nullptr, ObjectPath);
-		Builder.Update(ObjectPath.GetData(), ObjectPath.Len() * sizeof(ObjectPath.GetData()[0]));
+		// Recursively hash the SignatureFunction. The function's schema does not impact how we serialize our pointer
+		// to it, but it is used by the blueprint compiler to validate that a subscriber to the delegate in a blueprint
+		// matches the function prototype of the SignatureFunction.
+		const FIoHash& FunctionSchemaHash = SignatureFunction->GetSchemaHash(bSkipEditorOnly);
+		Builder.Update(&FunctionSchemaHash, sizeof(FunctionSchemaHash));
 	}
 }
 #endif
