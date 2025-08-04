@@ -188,11 +188,9 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 			}
 		}
 
-		TSet<UObject*> VisitedObject;
-		VisitedObject.Add(Object);
 		bool bAllOverridden = true;
 		bool bHasOverrides = false;
-		Object->GetClass()->Visit(Object, [this, Object, OverriddenProperties, Path, &VisitedObject, &bAllOverridden, &bHasOverrides, ConsiderPropertyForOverriddenState, &bOutInheritedState](const FPropertyVisitorContext& Context)
+		Object->GetClass()->Visit(Object, [this, Object, OverriddenProperties, Path, &bAllOverridden, &bHasOverrides, ConsiderPropertyForOverriddenState, &bOutInheritedState](const FPropertyVisitorContext& Context)
 		{
 			const EOverriddenPropertyOperation Operation = OverriddenProperties->GetOverriddenPropertyOperation(Context.Path.GetRootIterator());
 			bool bIsEqual = false;
@@ -237,7 +235,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				return EPropertyVisitorControlFlow::StepOver;
 			}
 
-			// No need to dig deeper if this is a replace of an add
+			// No need to dig deeper if this is a replace or an add
 			if (Operation == EOverriddenPropertyOperation::Replace || 
 				Operation == EOverriddenPropertyOperation::Add)
 			{
@@ -258,10 +256,22 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				{
 					if (UObject* InstancedSubObject = ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData))
 					{
-						if (!VisitedObject.Contains(InstancedSubObject) && InstancedSubObject->IsIn(Object))
+						if (InstancedSubObject->IsIn(Object))
 						{
-							VisitedObject.Add(InstancedSubObject);
-							return EPropertyVisitorControlFlow::StepInto;
+							switch(GetOverriddenState(InstancedSubObject, ConsiderPropertyForOverriddenState))
+							{
+								case EOverriddenState::NoOverrides:
+									bAllOverridden = false;
+									break;
+								case EOverriddenState::HasOverrides:
+									bAllOverridden = false;
+									bHasOverrides = true;
+									break;
+								case EOverriddenState::AllOverridden:
+									bHasOverrides = true;
+									break;
+							}
+							return EPropertyVisitorControlFlow::StepOver;
 						}
 					}
 				}
