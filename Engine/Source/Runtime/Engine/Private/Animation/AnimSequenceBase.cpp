@@ -162,7 +162,7 @@ void UAnimSequenceBase::PostLoad()
 				if (DataModel != nullptr)
 				{
 					DataModel->ConditionalPreload();
-					DataModel->ConditionalPostLoad();
+					DataModel->PostLoad();
 					DataModel->ConditionalPostLoadSubobjects();
 					PopulateWithExistingModel(DataModel.Get());
 
