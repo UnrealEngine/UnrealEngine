@@ -110,6 +110,8 @@ private:
 	UNREALED_API FString GetWorldStateFilename() const;
 	UNREALED_API void LoadState();
 
+	void RebuildListInternal();
+
 	TUniquePtr<FWorldPersistentFolders> PersistentFolders;
 	TUniquePtr<FWorldTransientFolders> TransientFolders;
 
@@ -121,6 +123,8 @@ private:
 	FActorPlacementFolder CurrentFolder;
 
 	TArray<FActorPlacementFolder> CurrentFolderStack;
+
+	bool bQueuedRebuild;
 
 	friend class FWorldFoldersImplementation;
 	friend class FWorldPersistentFolders;
