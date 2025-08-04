@@ -405,6 +405,11 @@ namespace HordeServer.Jobs
 				response.EnvVars.Add("UE_HORDE_TEMPLATENAME", templateName);
 				response.EnvVars.Add("UE_HORDE_STEPNAME", node.Name);
 
+				foreach (StreamTag tag in streamConfig.StreamTags)
+				{
+					response.EnvVars.Add($"UE_HORDE_STREAMTAG_{tag.Name.ToUpperInvariant()}", tag.Enabled.ToString());
+				}
+
 				if (job.Environment != null)
 				{
 					response.EnvVars.Add(job.Environment);
