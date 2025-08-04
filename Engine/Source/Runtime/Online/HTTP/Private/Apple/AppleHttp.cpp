@@ -2,6 +2,8 @@
 
 
 #include "AppleHttp.h"
+#include "Apple/ApplePlatformHttp.h"
+#include "AppleHttpObjc.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -9,61 +11,10 @@
 #include "Http.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
 #include "Misc/Base64.h"
-
-// UE-228716
-TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
-	TEXT("AppleHttp.StartTaskInHttpThreadEnabled"),
-	true,
-	TEXT("Enables this implementation to start the task in the http thread like the rest of implementations"),
-	ECVF_SaveForNextBoot
-);
-
-/**
- * Class to hold data from delegate implementation notifications.
- */
-
-@interface FAppleHttpResponseDelegate : NSObject<NSURLSessionDataDelegate>
-{
-	// Flag to indicate the request was initialized with stream. In that case even if stream was set to 
-	// null later on internally, the request itself won't cache received data anymore
-	@public BOOL bInitializedWithValidStream;
-
-	/** Have we received any data? */
-	BOOL bAnyHttpActivity;
-
-	/** Delegate invoked after processing URLSession:dataTask:didReceiveData or URLSession:task:didCompleteWithError:*/
-	@public FNewAppleHttpEventDelegate NewAppleHttpEventDelegate;
-}
-
-/** A handle for the response */
-@property(retain) NSURLResponse* Response;
-/** The total number of bytes written out during the request/response */
-@property uint64 BytesWritten;
-/** The total number of bytes received out during the request/response */
-@property uint64 BytesReceived;
-/** Request status */
-@property EHttpRequestStatus::Type RequestStatus;
-/** Reason of failure */
-@property EHttpFailureReason FailureReason;
-/** Associated request. Cleared when canceled */
-@property TWeakPtr<FAppleHttpRequest> SourceRequest;
-
-/** NSURLSessionDataDelegate delegate methods. Those are called from a thread controlled by the NSURLSession */
-
-/** Sent periodically to notify the delegate of upload progress. */
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didSendBodyData:(int64_t)bytesSent totalBytesSent:(int64_t)totalBytesSent totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend;
-/** The task has received a response and no further messages will be received until the completion block is called. */
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler;
-/** Sent when data is available for the delegate to consume. Data may be discontiguous */
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data;
-/** Sent as the last message related to a specific task.  A nil Error implies that no error occurred and this task is complete. */
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(nullable NSError *)error;
-/** Asks the delegate if it needs to store responses in the cache. */
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask willCacheResponse:(NSCachedURLResponse *)proposedResponse completionHandler:(void (^)(NSCachedURLResponse *cachedResponse))completionHandler;
-@end
 
 @implementation FAppleHttpResponseDelegate
 @synthesize Response;
@@ -482,13 +433,13 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
  * FAppleHttpRequest implementation
  ***************************************************************************/
 
-FAppleHttpRequest::FAppleHttpRequest(NSURLSession* InSession)
+FAppleHttpRequest::FAppleHttpRequest(NSURLSession* InSession, NSURLSession* InBackgroundSession)
 :   Session([InSession retain])
+,	BackgroundSession([InBackgroundSession retain])
 ,   Task(nil)
 ,	ContentBytesLength(0)
 ,	LastReportedBytesWritten(0)
 ,	LastReportedBytesRead(0)
-,	bStartTaskInHttpThread(CVarAppleHttpStartTaskInHttpThreadEnabled.GetValueOnAnyThread())
 {
 	bUsePlatformActivityTimeout = false;
 	
@@ -712,12 +663,30 @@ bool FAppleHttpRequest::ProcessRequest()
 	
 	StartProcessTime = FPlatformTime::Seconds();
 
-	if (bStartTaskInHttpThread)
+	SetStatus(EHttpRequestStatus::Processing);
+	SetFailureReason(EHttpFailureReason::None);
+	// AppleEventLoop sets a delegate into the response to be able to notify events
+	InitResponse();
+
+	// if we specified the option to use ImmediateRequest and the feature is enabled (which means the BackgroundSession should not be nil)
+	if (GetOption(HttpRequestOptions::RequestMode) == LexToString(EHttpRequestMode::ImmediateRequest) 
+		&& FApplePlatformHttp::IsBackgroundRequestFeatureEnabled() && BackgroundSession != nil)
 	{
-		SetStatus(EHttpRequestStatus::Processing);
-		SetFailureReason(EHttpFailureReason::None);
-		// AppleEventLoop sets a delegate into the response to be able to notify events
-		InitResponse();
+
+		FHttpModule::Get().GetHttpManager().AddRequest(SharedThis(this));
+
+		// for background sessions we must use the download/upload APIs instead of the dataTask ones
+		// it is a requirement for the background session to handle these requests while in background
+		Task = [BackgroundSession uploadTaskWithStreamedRequest:Request];
+
+		UE_LOG(LogHttp, VeryVerbose, TEXT("Starting immediate request %p with task %p"), this, Task);
+
+		FApplePlatformHttp::Add([Task retain], SharedThis(this));
+
+		[Task resume];
+	}
+	else
+	{
 		FHttpModule::Get().GetHttpManager().AddThreadedRequest(SharedThis(this));
 	}
 	return true;
@@ -792,40 +761,7 @@ bool FAppleHttpRequest::SetupRequest()
 		return false;
 	}
 	
-	if (bStartTaskInHttpThread)
-	{
-		return true;
-	}
-	else
-	{
-		Task = [Session dataTaskWithRequest: Request];
-	
-		if (Task != nil)
-		{
-			SetStatus(EHttpRequestStatus::Processing);
-			SetFailureReason(EHttpFailureReason::None);
-
-			InitResponse();
-
-			// Both Task and Response keep a strong reference to the delegate
-			TSharedPtr<FAppleHttpResponse> Response = StaticCastSharedPtr<FAppleHttpResponse>(ResponseCommon);
-			Task.delegate = Response->ResponseDelegate;
-
-			//Setup delegates before starting the request
-			FHttpModule::Get().GetHttpManager().AddThreadedRequest(SharedThis(this));
-
-			[[Task retain] resume];
-			UE_LOG(LogHttp, Verbose, TEXT("Task started %p"), this);
-			return true;
-		}
-		else
-		{
-			UE_LOG(LogHttp, Warning, TEXT("SetupRequest failed. Could not initialize NSURLSessionTask."));
-			SetStatus(EHttpRequestStatus::Failed);
-			SetFailureReason(EHttpFailureReason::ConnectionError);
-			return false;
-		}	
-	}
+	return true;
 }
 
 FHttpResponsePtr FAppleHttpRequest::CreateResponse()
@@ -979,36 +915,34 @@ void FAppleHttpRequest::CheckProgressDelegate()
 
 bool FAppleHttpRequest::StartThreadedRequest()
 {
-	if (bStartTaskInHttpThread)
+	if (bCanceled)
 	{
-		if (bCanceled)
-		{
-			UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because request has been canceled. %s url=%s"), *GetVerb(), *GetURL());
-			return false;
-		}
-
-		if (Task != nil)
-		{
-			UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because task was already in progress. %s url=%s"), *GetVerb(), *GetURL());
-			return false;
-		}
-	
-		Task = [Session dataTaskWithRequest: Request];
-	
-		if (Task == nil)
-		{
-			UE_LOG(LogHttp, Warning, TEXT("StartThreadedRequest failed. Could not initialize NSURLSessionTask."));
-			SetStatus(EHttpRequestStatus::Failed);
-			SetFailureReason(EHttpFailureReason::ConnectionError);
-			return false;
-		}
-
-		// Both Task and Response keep a strong reference to the delegate
-		TSharedPtr<FAppleHttpResponse> Response = StaticCastSharedPtr<FAppleHttpResponse>(ResponseCommon);
-		Task.delegate = Response->ResponseDelegate;
-
-		[[Task retain] resume];
+		UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because request has been canceled. %s url=%s"), *GetVerb(), *GetURL());
+		return false;
 	}
+
+	if (Task != nil)
+	{
+		UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because task was already in progress. %s url=%s"), *GetVerb(), *GetURL());
+		return false;
+	}
+
+	Task = [Session dataTaskWithRequest: Request];
+
+	if (Task == nil)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("StartThreadedRequest failed. Could not initialize NSURLSessionTask."));
+		SetStatus(EHttpRequestStatus::Failed);
+		SetFailureReason(EHttpFailureReason::ConnectionError);
+		return false;
+	}
+
+	// Both Task and Response keep a strong reference to the delegate
+	TSharedPtr<FAppleHttpResponse> Response = StaticCastSharedPtr<FAppleHttpResponse>(ResponseCommon);
+	Task.delegate = Response->ResponseDelegate;
+
+	[[Task retain] resume];
+	
 	return true;
 }
 
@@ -1053,6 +987,11 @@ void FAppleHttpResponse::SetNewAppleHttpEventDelegate(FNewAppleHttpEventDelegate
 void FAppleHttpResponse::SetHeaders(TMap<FString, FString>&& InHeaders)
 {
 	Headers = MoveTemp(InHeaders);
+}
+
+FAppleHttpResponseDelegate* FAppleHttpResponse::GetResponseDelegate() const
+{
+	return ResponseDelegate;
 }
 
 void FAppleHttpResponse::CleanSharedObjects()

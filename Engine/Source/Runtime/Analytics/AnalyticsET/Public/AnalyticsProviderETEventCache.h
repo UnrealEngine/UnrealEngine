@@ -72,6 +72,11 @@ public:
 	ANALYTICSET_API TArray<uint8> FlushCacheUTF8();
 
 	/**
+	 * Creates a immediate payload with the existing default attributes
+	 */
+	ANALYTICSET_API TArray<uint8> CreateImmediatePayload(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) const;
+
+	/**
 	* Determines whether we have anything we need to flush, either a queued flush or existing events in the payload.
 	*/
 	ANALYTICSET_API bool CanFlush() const;
@@ -114,6 +119,8 @@ public:
 
 private:
 	ANALYTICSET_API void QueueFlush();
+
+	ANALYTICSET_API TSharedRef<FAnalyticsProviderETEventCache> CloneForImmediateMode() const;
 
 	/**
 	* Analytics event entry to be cached

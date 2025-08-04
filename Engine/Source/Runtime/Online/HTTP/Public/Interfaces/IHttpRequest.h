@@ -131,10 +131,24 @@ private:
 namespace HttpRequestOptions
 {
 	static const FName HttpVersion("HttpVersion");
+	static const FName RequestMode("RequestMode");
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 	static const FName UnixSocketPath("UnixSocketPath");
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 }
+
+/**
+ * Mode that can be specified through IHttpRequest::SetOption(HttpRequestOptions::RequestMode, LexToString(EHttpRequestMode::Value));
+ */
+enum class EHttpRequestMode : uint8
+{
+	/** The request will be enqueued to the http manager thread system */
+	ThreadedRequest,
+	/** The request will be immediately sent when the platform supports it */
+	ImmediateRequest
+};
+
+HTTP_API const TCHAR* LexToString(EHttpRequestMode Mode);
 
 /**
  * Interface for Http requests (created using FHttpFactory)

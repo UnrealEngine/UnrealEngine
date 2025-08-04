@@ -38,6 +38,14 @@ public:
 	}
 
 	/**
+	 * This class augments RecordEvent with a version that takes the EventName by rvalue reference to save a string copy. Implement the base version in terms of this one.
+	 */
+	virtual void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) override
+	{
+		return RecordEvent(CopyTemp(EventName), Attributes, Mode);
+	}
+
+	/**
 	 * This class augments StartSession with a version that takes the SessionID instead of always generating it. Implement the base version in terms of this one.
 	 */
 	virtual bool StartSession(const TArray<FAnalyticsEventAttribute>& Attributes) override
@@ -96,6 +104,11 @@ public:
 	 * Primary RecordEvent API. Allow move semantics to capture the attributes.
 	 */
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) = 0;
+	
+	/**
+	 * Overload to allow platforms to implement events that are immediately sent when supported. @see EAnalyticsRecordEventMode.
+	 */
+	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) = 0;
 
 	/**
 	 * Updates the default Domain and AltDomains.

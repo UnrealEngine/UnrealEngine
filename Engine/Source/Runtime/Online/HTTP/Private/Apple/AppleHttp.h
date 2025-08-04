@@ -57,8 +57,9 @@ public:
 	 * Constructor
 	 *
 	 * @param InSession - NSURLSession session used to create NSURLSessionTask to retrieve the response
+	 * @param InBackgroundSession - NSURLSession session used to create NSURLSessionTask to retrieve the response in the background
 	 */
-	explicit FAppleHttpRequest(NSURLSession* InSession);
+	FAppleHttpRequest(NSURLSession* InSession, NSURLSession* InBackgroundSession);
 
 	/**
 	 * Destructor. Clean up any connection/request handles
@@ -108,9 +109,11 @@ private:
 	/** This is the NSMutableURLRequest, all our Apple functionality will deal with this. */
 	NSMutableURLRequest* Request;
 
-	/** This is the session our request belongs to */
+	/** This is the session our request belongs to (depending on the RequestMode option) */
 	NSURLSession* Session;
-	
+	/** This is the background session our request belongs to (depending on the RequestMode option) */
+	NSURLSession* BackgroundSession;
+
 	/** This is the Task associated to the sessionin charge of our request */
 	NSURLSessionTask* Task;
     
@@ -135,9 +138,6 @@ private:
 
 	/** Last reported bytesread */
 	int32 LastReportedBytesRead;
-	
-	// UE-228716: This request should follow same logic as the rest of implementations
-	const bool bStartTaskInHttpThread;
 };
 
 @class FAppleHttpResponseDelegate;
@@ -181,6 +181,8 @@ public:
 	void SetNewAppleHttpEventDelegate(FNewAppleHttpEventDelegate&& Delegate);
 
 	void SetHeaders(TMap<FString, FString>&& InHeaders);
+
+	FAppleHttpResponseDelegate* GetResponseDelegate() const;
 
 	using FHttpResponseCommon::AppendToPayload;
 
