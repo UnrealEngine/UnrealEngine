@@ -131,10 +131,10 @@ public:
 	* @param InArgs - Arguments passed from Slate
 	*
 	*/
-	void Construct(const FArguments& InArgs);
+	void DATAFLOWEDITOR_API  Construct(const FArguments& InArgs);
 
-	void SetData(const FString& InNodeName);
-	void RefreshWidget();
+	void DATAFLOWEDITOR_API SetData(const FString& InNodeName);
+	void DATAFLOWEDITOR_API RefreshWidget();
 	TSharedPtr<SCollectionSpreadSheet> GetCollectionTable() { return CollectionTable; }
 	void SetStatusText();
 
