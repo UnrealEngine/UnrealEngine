@@ -167,7 +167,6 @@ enum class ESendFlags : uint8
 };
 ENUM_CLASS_FLAGS(ESendFlags);
 
-
 /**
  * Reachability can be set for multiple properties. Reachability of each property is initially assigned to a package
  * from initial requests, by e.g. the AssetManager requests in StartCookByTheBook, and it transitively is assigned to
@@ -271,6 +270,15 @@ struct FPackagePlatformData
 	void ClearIncrementallyUnmodified();
 
 	/**
+	 * Report which session cooked this package, if it was cooked. For packages cooked in the current session, or
+	 * or for packages not yet cooked, this is EWhereCooked::CurrentSession. For packages encountered during DLC
+	 * cooks but cooked in a different session, this result gives the category of that other session's relationship
+	 * to the current session, e.g. the BaseGame cook.
+	 */
+	EWhereCooked GetWhereCooked() const;
+	void SetWhereCooked(EWhereCooked Value);
+
+	/**
 	 * The package was skipped in the current incremental cook. This might not be equal to IncrementallyUnmodified,
 	 * depending on packagewriter).
 	 */
@@ -308,6 +316,7 @@ private:
 	uint32 bExplorableOverride : 1;
 	uint32 IncrementallyUnmodified : 2;
 	uint32 bIncrementallySkipped : 1;
+	uint32 WhereCooked : (int)EWhereCooked::NumBits;
 	uint32 bRegisteredForCachedObjectsInOuter : 1;
 	uint32 bReportedToDirector : 1;
 	uint32 bCommitted : 1;
@@ -1412,8 +1421,9 @@ public:
 	void Clear();
 	/** Set all platforms to not cooked in all PackageDatas. Used to e.g. invalidate previous cooks. */
 	void ClearCookedPlatforms();
-	/** Set all platforms to not cooked in all PackageDatas that are in the given set */
-	void ClearCookResultsForPackages(const TSet<FName>& InPackages);
+	/** Set PackageDatas that are in the given set to not cooked for the given platform. */
+	void ClearCookResultsForPackages(const TSet<FName>& InPackages, const ITargetPlatform* TargetPlatform,
+		int32& InOutNumBaseGamePackages);
 	/** Remove all data about the given platform from all PackageDatas and other memory used by *this. */
 	void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform);
 
@@ -1608,6 +1618,16 @@ inline bool FPackagePlatformData::IsIncrementallySkipped() const
 inline void FPackagePlatformData::SetIncrementallySkipped(bool bValue)
 {
 	bIncrementallySkipped = (uint32)bValue;
+}
+
+inline EWhereCooked FPackagePlatformData::GetWhereCooked() const
+{
+	return static_cast<EWhereCooked>(WhereCooked);
+}
+
+inline void FPackagePlatformData::SetWhereCooked(EWhereCooked Value)
+{
+	WhereCooked = static_cast<uint32>(Value);
 }
 
 inline ECookResult FPackagePlatformData::GetCookResults() const

@@ -1324,7 +1324,7 @@ private:
 	 * Populate a map suitable for saving as an ini with the current value of the Cook settings that need to be
 	 * tested for compatibility.
 	 */
-	TMap<FName, FString> CalculateCookSettingStrings() const;
+	TMap<FName, FString> CalculateCookSettingStrings(const FCookByTheBookStartupOptions* StartupOptions) const;
 	/** Get the path to the CookSettings metadata file for the given platform and current output directory. */
 	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform) const;
 

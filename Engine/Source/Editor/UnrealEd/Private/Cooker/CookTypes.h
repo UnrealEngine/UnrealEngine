@@ -389,6 +389,29 @@ namespace UE::Cook
 		TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
 	};
 
+	/**
+	 * Category for in which session a package was cooked. When cooking a project normally, every cooked package will be
+	 * cooked (or incrementally skipped) in the current session. But for DLC packages some packages may have been
+	 * previously cooked in the basegame or other DLCs. Whether a package was incrementally skipped does not affect this
+	 * category. If not cooked for a different basegame or plugin, incrementally skipped packages are still marked as
+	 * cooked in the current session.
+	 */
+	enum class EWhereCooked : uint8
+	{
+		/** Cooked in the current session, the default. */
+		ThisSession,
+		/** Current session is a DLC cook based on a basegame cook, and the package was cooked in the basegame. */
+		BaseGame,
+		/**
+		 * We were instructed by commandline argument to treat these packages as already cooked, without being told
+		 * in which other session they were cooked.
+		 */
+		ExtraReleaseVersionAssets,
+
+		Count,
+		NumBits = FPlatformMath::ConstExprCeilLogTwo(EWhereCooked::Count),
+	};
+
 	/* Thread Local Storage access to identify which thread is the SchedulerThread for cooking. */
 	void InitializeTls();
 	bool IsSchedulerThread();
@@ -510,12 +533,6 @@ public:
 
 	/** Create a release from this manifest and store it in the releases directory for this cgame */
 	FString							CreateReleaseVersion;
-
-	/**
-	 * If we are based on a release version of the game this is the set of packages which were cooked in that release.
-	 * Map from platform name to list of uncooked package filenames.
-	 */
-	TMap<FName, TArray<FName>>		BasedOnReleaseCookedPackages;
 
 	/**
 	 * Mapping from source packages to their localized variants (based on the culture list in

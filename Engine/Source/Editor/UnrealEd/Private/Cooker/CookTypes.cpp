@@ -956,7 +956,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FCookByTheBookOptions& 
 
 	Writer << "DlcName" << Value.DlcName;
 	Writer << "CreateReleaseVersion" << Value.CreateReleaseVersion;
-	Writer << "BasedOnReleaseCookedPackages" << Value.BasedOnReleaseCookedPackages;
 	Writer << "SourceToLocalizedPackageVariants" << Value.SourceToLocalizedPackageVariants;
 	Writer << "AllCulturesToCook" << Value.AllCulturesToCook;
 
@@ -987,7 +986,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookByTheBookOptions& 
 
 	bOk = LoadFromCompactBinary(Field["DlcName"], OutValue.DlcName) & bOk;
 	bOk = LoadFromCompactBinary(Field["CreateReleaseVersion"], OutValue.CreateReleaseVersion) & bOk;
-	bOk = LoadFromCompactBinary(Field["BasedOnReleaseCookedPackages"], OutValue.BasedOnReleaseCookedPackages) & bOk;
 	bOk = LoadFromCompactBinary(Field["SourceToLocalizedPackageVariants"], OutValue.SourceToLocalizedPackageVariants) & bOk;
 	bOk = LoadFromCompactBinary(Field["AllCulturesToCook"], OutValue.AllCulturesToCook) & bOk;
 

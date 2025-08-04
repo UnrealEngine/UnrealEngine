@@ -60,7 +60,7 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 FPackagePlatformData::FPackagePlatformData()
 	: Reachability((uint8)EReachability::None), ReachabilityVisitedByCluster((uint8)EReachability::None)
 	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , IncrementallyUnmodified(0)
-	, bIncrementallySkipped(0), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
+	, bIncrementallySkipped(0), WhereCooked((uint8)EWhereCooked::ThisSession), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
 	, CookResults((uint8)ECookResult::NotAttempted)
 {
 }
@@ -2676,6 +2676,8 @@ void FPackageDatas::AddExistingPackageDatasForPlatform(TConstArrayView<FConstruc
 			PackageData = NewPackageData;
 		}
 		PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
+		FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+		PlatformData.SetWhereCooked(EWhereCooked::BaseGame);
 	}
 	OutPackageDataFromBaseGameNum += ExistingPackages.Num();
 }
@@ -2802,22 +2804,33 @@ void FPackageDatas::ClearCookedPlatforms()
 	});
 }
 
-void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages)
+void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages, const ITargetPlatform* TargetPlatform,
+	int32& InOutNumBaseGamePackages)
 {
 	int32 AffectedPackagesCount = 0;
-	LockAndEnumeratePackageDatas([InPackages, &AffectedPackagesCount](FPackageData* PackageData)
+	LockAndEnumeratePackageDatas([InPackages, &AffectedPackagesCount, TargetPlatform](FPackageData* PackageData)
 		{
 			const FName& PackageName = PackageData->GetPackageName();
 			if (InPackages.Contains(PackageName))
 			{
-				PackageData->ClearCookResults();
-				AffectedPackagesCount++;
+				bool bCookAttempted;
+				{
+					FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+					PlatformData.SetWhereCooked(EWhereCooked::ThisSession);
+					bCookAttempted = PlatformData.IsCookAttempted();
+				}
+				if (bCookAttempted)
+				{
+					PackageData->ClearCookResults(TargetPlatform);
+					AffectedPackagesCount++;
+				}
 			}
 		});
 
 	UE_LOG(LogCook, Display,
 		TEXT("Cleared the cook results of %d packages because ClearCookResultsForPackages requested them to be recooked."),
 		AffectedPackagesCount);
+	InOutNumBaseGamePackages -= AffectedPackagesCount;
 }
 
 void FPackageDatas::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform)

@@ -7457,7 +7457,7 @@ static FName ExecutableHashName(TEXT("ExecutableHash"));
 static FName ExecutableHashInvalidModuleName(TEXT("ExecutableHashInvalidModule"));
 
 
-TMap<FName, FString> UCookOnTheFlyServer::CalculateCookSettingStrings() const
+TMap<FName, FString> UCookOnTheFlyServer::CalculateCookSettingStrings(const FCookByTheBookStartupOptions* StartupOptions) const
 {
 	TMap<FName, FString> CookSettingStrings;
 	const FName NAME_CookMode(TEXT("CookMode"));
@@ -7522,6 +7522,11 @@ TMap<FName, FString> UCookOnTheFlyServer::CalculateCookSettingStrings() const
 	{
 		CookSettingStrings.Add(NAME_CookMode, TEXT("CookByTheBook"));
 		CookSettingStrings.Add(FName(TEXT("DLCName")), CookByTheBookOptions->DlcName);
+		if (!CookByTheBookOptions->DlcName.IsEmpty())
+		{
+			CookSettingStrings.Add(FName(TEXT("BasedOnReleaseVersion")),
+				StartupOptions ? StartupOptions->BasedOnReleaseVersion : FString());
+		}
 	}
 	else
 	{
@@ -9898,7 +9903,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		TArray<FPackageData*> IgnorePackageDatas;
 
 		FString PlatformNameString = TargetPlatform->PlatformName();
-		FName PlatformName(*PlatformNameString);
 
 		TSet<FName> CookedPackageNames;
 		TSet<FName> IgnorePackageNames;
@@ -9909,35 +9913,18 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 			if (IsCookingDLC())
 			{
-				TMap<FName, FPackageData*> CookedPackagesMap;
-				CookedPackagesMap.Reserve(CookedPackageDatas.Num());
-				for (FPackageData* PackageData : CookedPackageDatas)
+				// We need to add the packages cooked (or incrementally skipped) in this session into the new
+				// AssetRegistry, but need to not add the cooked-elsewhere (e.g. basegame cooked) packages into it. So
+				// we remove them from CookedPackageDatas and add them to IgnorePackageDatas.
+				for (TArray<FPackageData*>::TIterator Iter(CookedPackageDatas); Iter; ++Iter)
 				{
-					CookedPackagesMap.Add(PackageData->GetFileName(), PackageData);
-				}
-				// remove the previous release cooked packages from the new asset registry, add to ignore list
-				UE_SCOPED_HIERARCHICAL_COOKTIMER(RemovingOldManifestEntries);
-
-				const TArray<FName>* PreviousReleaseCookedPackages = CookByTheBookOptions->BasedOnReleaseCookedPackages.Find(PlatformName);
-				if (PreviousReleaseCookedPackages)
-				{
-					for (FName PreviousReleaseCookedPackage : *PreviousReleaseCookedPackages)
+					FPackageData* PackageData = *Iter;
+					FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+					if (PackagePlatformData.GetWhereCooked() != EWhereCooked::ThisSession)
 					{
-						FPackageData* PackageData;
-						if (!CookedPackagesMap.RemoveAndCopyValue(PreviousReleaseCookedPackage, PackageData))
-						{
-							PackageData = PackageDatas->FindPackageDataByFileName(PreviousReleaseCookedPackage);
-						}
-						if (PackageData)
-						{
-							IgnorePackageDatas.Add(PackageData);
-						}
+						Iter.RemoveCurrentSwap();
+						IgnorePackageDatas.Add(PackageData);
 					}
-				}
-				CookedPackageDatas.Reset();
-				for (TPair<FName, FPackageData*>& Pair : CookedPackagesMap)
-				{
-					CookedPackageDatas.Add(Pair.Value);
 				}
 			}
 
@@ -10613,15 +10600,6 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. The cooker is running as ODSC which forces use of legacyiterative."));
 		bCookIncremental = false;
 	}
-	else if (bCookIncremental && BeginContext.COTFS.IsCookingDLC())
-	{
-		// INCREMENTALCOOK_TODO: implement incremental cook for DLC
-		UE_LOG(LogCook, Display, 
-			TEXT("INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is cooking DLC, ")
-			TEXT("and we do not yet support Incremental Cook dependency evaluation in DLC. ")
-			TEXT("Falling back to legacy iterative cook mode."));
-		bCookIncremental = false;
-	}
 	else if (bCookIncremental && !BeginContext.COTFS.IsUsingZenStore())
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
@@ -10810,7 +10788,7 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 				UE_LOG(LogCook, Display, TEXT("Local cook is newer then shared cooked build, legacyiteratively cooking from local build."));
 			}
 		}
-		PlatformContext.CurrentCookSettings = CalculateCookSettingStrings();
+		PlatformContext.CurrentCookSettings = CalculateCookSettingStrings(BeginContext.StartupOptions);
 		PlatformContext.bHasMemoryResults = PlatformData->bIsSandboxInitialized;
 
 		if (bIsDiffOnly)
@@ -12045,6 +12023,8 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 
 void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
 {
+	using namespace UE::Cook;
+
 	if (!IsCookingDLC())
 	{
 		return;
@@ -12061,7 +12041,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	check(!BasedOnReleaseVersion.IsEmpty());
 
 	auto ReadDevelopmentAssetRegistry = [this, &BasedOnReleaseVersion, bVerifyPackagesExist, bReevaluateUncookedPackages]
-	(TArray<UE::Cook::FConstructPackageData>& OutPackageList, const FString& InPlatformName)
+	(TArray<FConstructPackageData>& OutPackageList, const FString& InPlatformName)
 	{
 		TArray<FString> AttemptedNames;
 		FString OriginalSandboxRegistryFilename = GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName) / TEXT("Metadata") / GetDevelopmentAssetRegistryFilename();
@@ -12105,7 +12085,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		return bSucceeded;
 	};
 
-	TArray<UE::Cook::FConstructPackageData> OverridePackageList;
+	TArray<FConstructPackageData> OverridePackageList;
 	FString DevelopmentAssetRegistryPlatformOverride;
 	const bool bUsingDevRegistryOverride = FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="), DevelopmentAssetRegistryPlatformOverride);
 	if (bUsingDevRegistryOverride)
@@ -12125,7 +12105,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	bool bFirstAddExistingPackageDatas = true;
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
-		TArray<UE::Cook::FConstructPackageData> PackageList;
+		TArray<FConstructPackageData> PackageList;
 		FString PlatformNameString = TargetPlatform->PlatformName();
 		FName PlatformName(*PlatformNameString);
 
@@ -12141,27 +12121,29 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 			}
 		}
 
-		TArray<UE::Cook::FConstructPackageData>& ActivePackageList = OverridePackageList.Num() > 0 ? OverridePackageList : PackageList;
+		int32 UnusedBaseGameNumForOtherPlatforms = 0;
+		int32& NumForStatusReporting = bFirstAddExistingPackageDatas ? this->PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
+		TArray<FConstructPackageData>& ActivePackageList = OverridePackageList.Num() > 0 ? OverridePackageList : PackageList;
 		if (ActivePackageList.Num() > 0)
 		{
 			PackageDatas->AddExistingPackageDatasForPlatform(ActivePackageList, TargetPlatform,
-				bFirstAddExistingPackageDatas, PackageDataFromBaseGameNum);
-		}
-
-		TArray<FName>& PlatformBasedPackages = CookByTheBookOptions->BasedOnReleaseCookedPackages.FindOrAdd(PlatformName);
-		PlatformBasedPackages.Reset(ActivePackageList.Num());
-		for (UE::Cook::FConstructPackageData& PackageData : ActivePackageList)
-		{
-			PlatformBasedPackages.Add(PackageData.NormalizedFileName);
+				bFirstAddExistingPackageDatas, NumForStatusReporting);
 		}
 
 		{
 			// allow game or plugins to modify if certain packages from the base game should be recooked.
+			TArray<FName> PlatformBasedPackages;
+			PlatformBasedPackages.Reset(ActivePackageList.Num());
+			for (UE::Cook::FConstructPackageData& PackageData : ActivePackageList)
+			{
+				PlatformBasedPackages.Add(PackageData.NormalizedFileName);
+			}
+
 			TSet<FName> PackagesToClearCookResults;
 			UAssetManager::Get().ModifyDLCBasePackages(TargetPlatform, PlatformBasedPackages, PackagesToClearCookResults);
 			if (PackagesToClearCookResults.Num())
 			{
-				PackageDatas->ClearCookResultsForPackages(PackagesToClearCookResults);
+				PackageDatas->ClearCookResultsForPackages(PackagesToClearCookResults, TargetPlatform, NumForStatusReporting);
 			}
 		}
 		bFirstAddExistingPackageDatas = false;
@@ -12183,10 +12165,20 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		
 		for (const FString& AssetPath : OutAssetPaths)
 		{
-			if (UE::Cook::FPackageData* PackageData = PackageDatas->TryAddPackageDataByFileName(FName(*AssetPath)))
+			if (FPackageData* PackageData = PackageDatas->TryAddPackageDataByFileName(FName(*AssetPath)))
 			{
-				PackageData->SetPlatformsCooked(BeginContext.TargetPlatforms, UE::Cook::ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
-				++PackageDataFromBaseGameNum;
+				for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
+				{
+					{
+						FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+						if (!PlatformData.IsCookAttempted() && TargetPlatform == BeginContext.TargetPlatforms[0])
+						{
+							++PackageDataFromBaseGameNum;
+						}
+						PlatformData.SetWhereCooked(EWhereCooked::ExtraReleaseVersionAssets);
+					}
+					PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
+				}
 			}
 			else
 			{
@@ -12709,8 +12701,6 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 					return;
 				}
 
-				// TODO ICookPackageSplitter: Need to handle GeneratedPackages that exist in the cooked AssetRegistry we are 
-				// reading, but do not exist in WorkspaceDomain and so are not found when we look them up here.
 				FName PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, true /* bRequireExists */);
 				if (!PackageFileName.IsNone())
 				{
@@ -12718,7 +12708,8 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 					return;
 				}
 
-				if (bVerifyPackagesExist)
+				bool bGeneratedPackage = !!(RegistryData.PackageFlags & PKG_CookGenerated);
+				if (bVerifyPackagesExist && !bGeneratedPackage)
 				{
 					UE_LOG(LogCook, Warning, TEXT("Could not resolve package %s from %s"),
 						*PackageName.ToString(), *AssetRegistryPath);
