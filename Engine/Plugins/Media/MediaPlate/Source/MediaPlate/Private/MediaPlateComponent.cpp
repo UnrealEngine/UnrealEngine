@@ -606,6 +606,24 @@ UMediaPlaylist* UMediaPlateComponent::GetMediaPlaylist() const
 	return ActivePlaylist;
 }
 
+UMediaSource* UMediaPlateComponent::GetSelectedMediaSource() const
+{
+	switch (MediaPlateResource.GetResourceType())
+	{
+	case EMediaPlateResourceType::Playlist:
+		return nullptr;
+
+	case EMediaPlateResourceType::External:
+		return ExternalMediaSource;
+
+	case EMediaPlateResourceType::Asset:
+		return MediaPlateResource.GetMediaAsset();
+
+	default:
+		return nullptr;
+	}
+}
+
 void UMediaPlateComponent::SelectExternalMedia(const FString& InFilePath)
 {
 	MediaPlateResource.LoadExternalMedia(InFilePath);
