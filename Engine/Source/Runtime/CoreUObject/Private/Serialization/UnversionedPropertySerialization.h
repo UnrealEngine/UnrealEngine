@@ -9,7 +9,7 @@
 struct FBlake3Hash;
 
 // Serialize sparse unversioned properties for a particular struct
-void SerializeUnversionedProperties(const UStruct* Struct, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, uint8* Defaults);
+void SerializeUnversionedProperties(const UStruct* Struct, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults);
 
 void DestroyUnversionedSchema(const UStruct* Struct);
 

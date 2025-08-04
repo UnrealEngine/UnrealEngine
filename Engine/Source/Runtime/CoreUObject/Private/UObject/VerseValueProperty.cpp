@@ -159,7 +159,7 @@ FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FRunningContext
 	return LegacyProperty;
 }
 
-EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	if (Tag.Type == GetID())
 	{

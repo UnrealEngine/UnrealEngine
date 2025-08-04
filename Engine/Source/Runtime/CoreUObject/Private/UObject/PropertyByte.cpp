@@ -242,7 +242,7 @@ struct TConvertIntToEnumProperty
 	}
 };
 
-EConvertFromTypeResult FByteProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+EConvertFromTypeResult FByteProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	const EName* TagType= Tag.Type.ToEName();
 	if (UNLIKELY(Tag.Type.GetNumber() || !TagType))

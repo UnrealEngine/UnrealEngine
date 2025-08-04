@@ -43,7 +43,7 @@ UE_STRPROPERTY_CLASS::UE_STRPROPERTY_CLASS(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-EConvertFromTypeResult UE_STRPROPERTY_CLASS::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+EConvertFromTypeResult UE_STRPROPERTY_CLASS::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	if (GetClass()->GetFName() == Tag.Type)
 	{

@@ -479,7 +479,7 @@ bool FStructProperty::SameType(const FProperty* Other) const
 	return Super::SameType(Other) && (Struct == ((FStructProperty*)Other)->Struct);
 }
 
-EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	if (Struct)
 	{

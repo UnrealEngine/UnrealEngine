@@ -9,9 +9,9 @@
 struct FUnversionedPropertyTestInput
 {
 	const UStruct* Struct;
-	uint8* const OriginalInstance;
-	UStruct* const DefaultsStruct;
-	uint8* const Defaults;
+	uint8* OriginalInstance;
+	const UStruct* DefaultsStruct;
+	const uint8* Defaults;
 };
 
 #if UE_ENABLE_UNVERSIONED_PROPERTY_TEST

@@ -168,7 +168,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/// Allows us to convert during deserialization if we so choose
-	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults) override;
+	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #endif
 

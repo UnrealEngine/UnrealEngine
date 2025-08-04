@@ -29,7 +29,7 @@ FTextProperty::FTextProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-EConvertFromTypeResult FTextProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+EConvertFromTypeResult FTextProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	// Convert serialized string to text.
 	if (Tag.Type==NAME_StrProperty)

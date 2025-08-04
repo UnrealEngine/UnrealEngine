@@ -98,7 +98,7 @@ public:
 	 * @param DataPtr to the memory of that property
 	 * @param DefaultValue memory pointer of that property
 	 * @return the overridden property operation */
-	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property = nullptr, uint8* DataPtr = nullptr, uint8* DefaultValue = nullptr);
+	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property = nullptr, uint8* DataPtr = nullptr, const uint8* DefaultValue = nullptr);
 
 	/**
 	 * Use the port text path to retrieve the current overridden property operation to know if it has to be serialized or not

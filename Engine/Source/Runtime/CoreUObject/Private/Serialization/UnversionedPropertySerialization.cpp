@@ -39,11 +39,11 @@ struct FDefaultStruct
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
 	uint32 StructSize;
 
-	FDefaultStruct(const uint8* InData, UStruct* InStruct) : Data(InData), StructSize(InData ? InStruct->GetPropertiesSize() : 0)  {}
+	FDefaultStruct(const uint8* InData, const UStruct* InStruct) : Data(InData), StructSize(InData ? InStruct->GetPropertiesSize() : 0)  {}
 #else
-	UStruct* Struct;
+	const UStruct* Struct;
 
-	FDefaultStruct(const uint8* InData, UStruct* InStruct) : Data(InData), Struct(InStruct) {}
+	FDefaultStruct(const uint8* InData, const UStruct* InStruct) : Data(InData), Struct(InStruct) {}
 #endif
 };
 
@@ -975,7 +975,7 @@ static bool SkipEditorOnlyFields(FArchive& Ar) { return Ar.IsFilterEditorOnly();
 static constexpr bool SkipEditorOnlyFields(FArchive& Ar) { return true; }
 #endif
 
-void SerializeUnversionedProperties(const UStruct* Struct, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, uint8* DefaultsData)
+void SerializeUnversionedProperties(const UStruct* Struct, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* DefaultsData)
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FStructuredArchive::FRecord StructRecord = Slot.EnterRecord();

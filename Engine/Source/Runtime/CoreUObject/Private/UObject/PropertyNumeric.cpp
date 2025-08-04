@@ -31,7 +31,7 @@ FNumericProperty::FNumericProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, UStruct* DefaultsStruct, const FPropertyTag& Tag)
+int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const UStruct* DefaultsStruct, const FPropertyTag& Tag)
 {
 	//@warning: mirrors loading code in FByteProperty::SerializeItem() and FEnumProperty::SerializeItem()
 	FName EnumName;
