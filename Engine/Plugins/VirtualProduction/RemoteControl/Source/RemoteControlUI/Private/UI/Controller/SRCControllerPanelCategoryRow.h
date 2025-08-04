@@ -34,13 +34,7 @@ private:
 	/** Called when a drop happens on this controller item row */
 	FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, FRCControllerPanelListItem InItem);
 
-	struct FDragDropContext
-	{
-		URemoteControlPreset* Preset;
-		const TSharedPtr<SRCControllerPanelList>& ControllerPanelList;
-		const FRCControllerPanelListItem& Item;
-		EItemDropZone DropZone;
-	};
+	void AddControllerFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, EItemDropZone InDropZone);
 
 	//~ Begin SWidget
 	virtual FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;

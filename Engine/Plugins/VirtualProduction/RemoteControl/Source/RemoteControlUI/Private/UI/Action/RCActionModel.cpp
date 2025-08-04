@@ -315,6 +315,11 @@ void FRCActionModel::AddSpecialContextMenuOptions(FMenuBuilder& MenuBuilder)
 		{
 			EditableVirtualPropertyWidget->AddEditContextMenuOption(MenuBuilder);
 		}
+
+		const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
+
+		// 2. Select Source
+		MenuBuilder.AddMenuEntry(Commands.SelectSource);
 	}
 }
 

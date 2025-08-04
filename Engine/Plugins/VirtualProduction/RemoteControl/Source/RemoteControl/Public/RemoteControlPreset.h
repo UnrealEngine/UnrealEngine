@@ -1118,6 +1118,12 @@ public:
 	void SetDetailsTabIdentifierOverrides(const TArray<FName>& NewOverrides) { DetailsTabIdentifierOverrides = NewOverrides; }
 #endif
 
+	/**
+	 * Transient value for the default category for new properties.
+	 * Not automatically set by the preset. Used when adding controllers.
+	 */
+	FString NewControllerCategory;
+
 private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

@@ -672,6 +672,7 @@ URemoteControlPreset::URemoteControlPreset()
 	: Layout(FRemoteControlPresetLayout{ this })
 	, PresetId(FGuid::NewGuid())
 	, RebindingManager(MakePimpl<FRemoteControlPresetRebindingManager>())
+	, NewControllerCategory(FString())
 {
 	Registry = CreateDefaultSubobject<URemoteControlExposeRegistry>(FName("ExposeRegistry"));
 	Signatures = CreateDefaultSubobject<URCSignatureRegistry>(TEXT("Signatures"));

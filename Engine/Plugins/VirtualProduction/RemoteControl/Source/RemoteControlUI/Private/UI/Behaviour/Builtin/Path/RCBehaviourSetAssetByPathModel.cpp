@@ -373,36 +373,50 @@ void FRCSetAssetByPathBehaviourModel::OnAssetPathFinishedChangingProperties(cons
 		if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRCSetAssetPath, AssetPath))
 		{
 			const int32 Index = InEvent.GetArrayIndex(InEvent.GetMemberPropertyName().ToString());
+
 			URCSetAssetByPathBehaviour* SetAssetByPathBehaviour = SetAssetByPathBehaviourWeakPtr.Get();
 			if (!SetAssetByPathBehaviour || Index == INDEX_NONE)
 			{
 				return;
 			}
+
 			TArray<FRCAssetPathElement>& AssetPath = SetAssetByPathBehaviour->PathStruct.AssetPath;
 			if (!AssetPath.IsValidIndex(Index))
 			{
 				return;
 			}
+
 			FRCAssetPathElement& CurrentElement = AssetPath[Index];
 			if (const TSharedPtr<SRemoteControlPanel>& RCPanel = GetRemoteControlPanel())
 			{
 				if (URemoteControlPreset* Preset = RCPanel->GetPreset())
 				{
 					URCVirtualPropertyInContainer* NewController = Preset->AddController(URCController::StaticClass(), EPropertyBagPropertyType::String);
+					
 					if (NewController)
 					{
 						NewController->DisplayIndex = Preset->GetNextControllerDisplayIndex();
+
 						FName NewControllerName = TEXT("DefaultInput");
 						if (!CurrentElement.Path.IsEmpty())
 						{
 							NewControllerName = FName(CurrentElement.Path);
 						}
+
 						const FName NewUniqueName = Preset->SetControllerDisplayName(NewController->Id, NewControllerName);
 						if (CurrentElement.Path != NewUniqueName.ToString())
 						{
 							// Assign to the path the actual new name of the controller
 							CurrentElement.Path = NewUniqueName.ToString();
 						}
+
+						if (!Preset->NewControllerCategory.IsEmpty())
+						{
+							using namespace UE::RemoteControl::UI::Private;
+
+							NewController->SetMetadataValue(FRCControllerPropertyInfo::CategoryName, Preset->NewControllerCategory);
+						}
+
 						RCPanel->OnControllerAdded.Broadcast(NewController->PropertyName);
 					}
 				}

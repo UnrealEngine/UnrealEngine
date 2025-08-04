@@ -23,6 +23,7 @@
 #include "Styling/RemoteControlStyles.h"
 #include "TypeSelector/SRCControllerTypeSelector.h"
 #include "UI/BaseLogicUI/RCLogicModeBase.h"
+#include "UI/Controller/SRCControllerPanel.h"
 #include "UI/Panels/SRCDockPanel.h"
 #include "UI/RCUIHelpers.h"
 #include "UI/RemoteControlPanelStyle.h"
@@ -365,6 +366,8 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 	constexpr  bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
+	MenuBuilder.BeginSection("Types", LOCTEXT("Types", "Types"));
+
 	TArray<TPair<EPropertyBagPropertyType, FRCControllerPropertyInfo>> VirtualPropertyFieldClassNames;
 
 	// See Config file: BaseRemoteControl.ini
@@ -534,6 +537,10 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
 
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("Other", LOCTEXT("Other", "Other"));
+
 	// Category
 	{
 		const FText CategoryName = LOCTEXT("Category", "Category");
@@ -558,6 +565,8 @@ TSharedRef<SWidget> SRCControllerPanel::GetControllerMenuContentWidget() const
 		FUIAction Action(FExecuteAction::CreateSP(this, &SRCControllerPanel::OnAddCategoryClicked));
 		MenuBuilder.AddMenuEntry(Action, MenuItemWidget);
 	}
+
+	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }
@@ -733,6 +742,11 @@ void SRCControllerPanel::OnAddControllerClicked(const EPropertyBagPropertyType I
 	if (!NewVirtualProperty)
 	{
 		return;
+	}
+
+	if (!Preset->NewControllerCategory.IsEmpty())
+	{
+		NewVirtualProperty->SetMetadataValue(FRCControllerPropertyInfo::CategoryName, Preset->NewControllerCategory);
 	}
 
 	// Copy over the custom metadata of this property

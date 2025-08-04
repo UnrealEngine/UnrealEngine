@@ -302,6 +302,14 @@ void SRCControllerPanelControllerRow::CreateControllersFromEntities(const FExpos
 	{
 		return;
 	}
+	
+	const FString OldDefault = InContext.Preset->NewControllerCategory;
+
+	if (URCVirtualPropertyBase* Controller = ControllerModel->GetVirtualProperty())
+	{
+		using namespace UE::RemoteControl::UI::Private;
+		InContext.Preset->NewControllerCategory = Controller->GetMetadataValue(FRCControllerPropertyInfo::CategoryName);
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("AutoBindEntities", "Auto bind entities to controllers"));
 
@@ -324,6 +332,8 @@ void SRCControllerPanelControllerRow::CreateControllersFromEntities(const FExpos
 			}
 		}
 	}
+
+	InContext.Preset->NewControllerCategory = OldDefault;
 
 	if (CreatedControllers.IsEmpty())
 	{
@@ -353,7 +363,7 @@ void SRCControllerPanelControllerRow::CreateControllersFromEntities(const FExpos
 			}
 		}
 
-		InContext.ControllerPanelList->ReorderItems(ControllerItemsToMove, NewControllerItem, EItemDropZone::BelowItem);
+		InContext.ControllerPanelList->ReorderItems(ControllerItemsToMove, NewControllerItem, InContext.DropZone);
 	}
 
 	check(CreatedControllers.Num() == SourcePropertyEntities.Num());

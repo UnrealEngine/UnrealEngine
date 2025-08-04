@@ -21,6 +21,7 @@
 #include "RemoteControlField.h"
 #include "RemoteControlPreset.h"
 #include "TimerManager.h"
+#include "UI/Controller/SRCControllerPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -281,6 +282,12 @@ URCController* UE::RCUIHelpers::CreateControllerFromEntity(URemoteControlPreset*
 	URCController* const NewController = CastChecked<URCController>(InPreset->AddController(URCController::StaticClass(), PropertyBagType, StructObject));
 	NewController->DisplayIndex = InPreset->GetNextControllerDisplayIndex();
 	NewController->Description = GenerateControllerDescriptionFromEntity(InRemoteControlProperty);
+
+	if (!InPreset->NewControllerCategory.IsEmpty())
+	{
+		using namespace UE::RemoteControl::UI::Private;
+		NewController->SetMetadataValue(FRCControllerPropertyInfo::CategoryName, InPreset->NewControllerCategory);
+	}
 
 	// Add metadata to this controller, if this is a custom controller
 	if (!CustomControllerName.IsEmpty())
