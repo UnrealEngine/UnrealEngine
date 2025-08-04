@@ -77,6 +77,27 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 	return true;
 }
 
+bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart,
+	TFunctionRef<bool(const FTimeRegion&)> Callback) const
+{
+	Provider.ReadAccessCheck();
+	
+	if (IntervalStart > IntervalEnd)
+	{
+		return false;
+	}
+
+	for (const FRegionLane& Lane : Lanes)
+	{
+		if (!Lane.EnumerateRegionsBackwards(IntervalEnd, IntervalStart, Callback))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FRegionTimeline::EnumerateLanes(TFunctionRef<void(const FRegionLane&, const int32)> Callback) const
 {
 	Provider.ReadAccessCheck();
@@ -396,6 +417,28 @@ bool FRegionLane::EnumerateRegions(double IntervalStart, double IntervalEnd, TFu
 	}
 
 	for (int32 Index = OverlapRange.Min; Index <= OverlapRange.Max; ++Index)
+	{
+		if (!Callback(Regions[Index]))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FRegionLane::EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart, TFunctionRef<bool(const FTimeRegion&)> Callback) const
+{
+	const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Regions, IntervalStart, IntervalEnd,
+		[](const FTimeRegion& r) { return r.BeginTime; },
+		[](const FTimeRegion& r) { return r.EndTime; });
+
+	if (OverlapRange.Min == -1)
+	{
+		return true;
+	}
+
+	for (int32 Index = OverlapRange.Max; Index >= OverlapRange.Min; --Index)
 	{
 		if (!Callback(Regions[Index]))
 		{

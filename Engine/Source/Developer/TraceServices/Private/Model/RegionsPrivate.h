@@ -63,6 +63,14 @@ public:
 	UE_API bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion& /*Region*/)> Callback) const override;
 
 	/**
+	 * Enumerates all regions that overlap a certain time interval in reverse. Will enumerate by depth but does not expose lanes.
+	 * 
+	 * @param Callback a callback called for each region. Return false to abort iteration.
+	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
+	 */
+	UE_API bool EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart, TFunctionRef<bool(const FTimeRegion& /*Region*/)> Callback) const override;
+
+	/**
 	 * Will call Callback(Lane, Depth) for each lane in order.
 	 */
 	UE_API void EnumerateLanes(TFunctionRef<void(const FRegionLane& /*Lane*/, const int32 /*Depth*/)> Callback) const override;
@@ -113,6 +121,7 @@ public:
 	virtual const FRegionLane* GetLane(int32 Index) const override;
 
 	virtual bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const override;
+
 	virtual void EnumerateLanes(TFunctionRef<void(const FRegionLane&, const int32)> Callback) const override;
 
 	virtual uint64 GetUpdateCounter() const override { ReadAccessCheck(); return UpdateCounter; }

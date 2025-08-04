@@ -41,6 +41,13 @@ public:
 	 */
 	UE_API bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const;
 
+	/**
+	 * Call Callback for every region overlapping the interval defined by IntervalEnd and IntervalStart
+	 * @param Callback a callback called for each region. Return false to abort iteration.
+	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
+	 */
+	UE_API bool EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart, TFunctionRef<bool(const FTimeRegion&)> Callback) const;
+
 private:
 	TPagedArray<FTimeRegion> Regions;
 };
@@ -83,6 +90,14 @@ public:
 	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
 	 */
 	virtual bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const = 0;
+
+	/**
+	 * Enumerates all regions that overlap a certain time interval in reverse. Will enumerate by depth but does not expose lanes.
+	 * 
+	 * @param Callback a callback called for each region. Return false to abort iteration.
+	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
+	 */
+	virtual bool EnumerateRegionsBackwards(double IntervalEnd, double IntervalStart, TFunctionRef<bool(const FTimeRegion&)> Callback) const = 0;
 	
 	/**
 	 * Will call Callback(Lane, Depth) for each lane in order.
