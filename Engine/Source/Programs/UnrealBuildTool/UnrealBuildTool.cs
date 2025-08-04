@@ -545,7 +545,7 @@ namespace UnrealBuildTool
 				}
 
 				TelemetryService.Get().AddTelemetryConfigProviders(Options.TelemetryProviders.Concat(Options.CmdTelemetryProviders));
-				TelemetryService.Get().AddEndpointsFromConfig();
+				TelemetryService.Get().AddEndpointsFromConfig(Logger);
 
 				// Create a UbtRun file
 				try
