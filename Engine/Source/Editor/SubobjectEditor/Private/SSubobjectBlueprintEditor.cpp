@@ -47,9 +47,10 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 	OnHighlightPropertyInDetailsView = InArgs._OnHighlightPropertyInDetailsView;
 	AllowEditing = InArgs._AllowEditing;
 	HideComponentClassCombo = InArgs._HideComponentClassCombo;
-	bAllowTreeUpdates = true;
+	bAllowUpdateTree = true;
 	
 	CreateCommandList();
+	CreateSelectionSet();
 
 	// Build the tree widget
 	FSlateBrush const* MobilityHeaderBrush = FAppStyle::GetBrush(TEXT("ClassIcon.ComponentMobilityHeaderIcon"));
@@ -246,14 +247,7 @@ void SSubobjectBlueprintEditor::OnDeleteNodes()
 
 		if(NumDeleted > 0)
 		{
-			if(HandleToSelect.IsValid())
-			{
-				FSubobjectEditorTreeNodePtrType NodeToSelect = FindSlateNodeForHandle(HandleToSelect);
-				if(NodeToSelect.IsValid())
-				{
-					TreeWidget->SetSelection(NodeToSelect);
-				}
-			}
+			SelectNodeFromHandle(HandleToSelect, false);
 			
 			UpdateTree();
 
@@ -270,8 +264,6 @@ void SSubobjectBlueprintEditor::OnDeleteNodes()
 					ThumbnailTools::CacheEmptyThumbnail( BPFullName, BPPackage );
 				}
 			}
-			// Do this AFTER marking the Blueprint as modified
-			UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 		}
 	}
 }
@@ -292,6 +284,9 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 	{
 		return;
 	}
+
+	// Don't update the selection set based on these updates to the tree widget
+	TGuardValue BlockSelection{ bBlockSelectionUpdates, true };
 
 	// Force the text box being edited (if any) to commit its text. The duplicate operation may trigger a regeneration of the tree view,
 	// releasing all row widgets. If one row was in edit mode (rename/rename on create), it was released before losing the focus and
@@ -315,8 +310,6 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 		return;
 	}
 
-	ClearSelection();
-
 	FSubobjectEditorTreeNodePtrType FirstNode = nullptr;
 
 	// Select all duplicated subobjects
@@ -327,10 +320,21 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 			if (!FirstNode)
 			{
 				FirstNode = NewNode;
-			}
 
-			SelectNode(NewNode, true);
+				// Clear the selection while selecting the first node
+				SelectNode(NewNode, false);
+			}
+			else
+			{
+				SelectNode(NewNode, true);
+			}
 		}
+	}
+
+	// If we weren't able to select any of the new nodes, don't move any further
+	if (!FirstNode)
+	{
+		return;
 	}
 
 	// If only one subobject was duplicated, start a rename operation on it
@@ -339,7 +343,7 @@ void SSubobjectBlueprintEditor::OnDuplicateComponent()
 		OnRenameComponent(MoveTemp(Transaction));
 	}
 	// Otherwise, scroll the first of the duplicated nodes into view in the tree widget
-	else if (FirstNode)
+	else
 	{
 		TreeWidget->RequestScrollIntoView(FirstNode);
 	}
@@ -370,8 +374,8 @@ void SSubobjectBlueprintEditor::PasteNodes()
 		TArray<FSubobjectDataHandle> OutHandles;
 		
 		// stop allowing tree updates during paste, otherwise MarkBlueprintAsModified will trigger in the middle of it
-		bool bRestoreAllowTreeUpdates = bAllowTreeUpdates;
-		bAllowTreeUpdates = false;
+		bool bRestoreAllowTreeUpdates = bAllowUpdateTree;
+		bAllowUpdateTree = false;
 		TArray<FSubobjectDataHandle> HandlesToPasteOnto = GetSelectedHandles();
 		if(HandlesToPasteOnto.IsEmpty())
 		{
@@ -387,20 +391,20 @@ void SSubobjectBlueprintEditor::PasteNodes()
 		System->PasteSubobjects(GetObjectContextHandle(), HandlesToPasteOnto, GetBlueprint(), OutHandles);
 
 		// allow tree updates again
-		bAllowTreeUpdates = bRestoreAllowTreeUpdates;
+		bAllowUpdateTree = bRestoreAllowTreeUpdates;
 		
 		if(OutHandles.Num() > 0)
 		{
 			// We only want the pasted node(s) to be selected
-			TreeWidget->ClearSelection();
+			ClearSelection();
 			UpdateTree();
 
 			for(const FSubobjectDataHandle& Handle : OutHandles)
 			{
+				SelectNodeFromHandle(Handle, true);
 				if(FSubobjectEditorTreeNodePtrType SlateNode = FindSlateNodeForHandle(Handle))
 				{
 					TreeWidget->RequestScrollIntoView(SlateNode);
-					TreeWidget->SetItemSelection(SlateNode, true);	
 				}
 			}
 		}

@@ -16,6 +16,7 @@
 #include "BlueprintEditor.h"		// FComponentEventConstructionData
 
 #include "ScopedTransaction.h"
+#include "Elements/Interfaces/TypedElementSelectionInterface.h"
 
 #define UE_API SUBOBJECTEDITOR_API
 
@@ -404,11 +405,10 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnItemDoubleClicked, const FSubobjectEditorTreeNodePtrType);
 	
 protected:
-	
 	// Do not allow public construction of this widget! 
 	SSubobjectEditor() = default;
 
-	virtual ~SSubobjectEditor() = default;
+	UE_API virtual ~SSubobjectEditor() override;
 	
 	/** Delegate to invoke on selection update. */
 	FOnSelectionUpdated OnSelectionUpdated;
@@ -464,11 +464,17 @@ protected:
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
 public:
-	/** Select the given tree node */
+	/** Select the subobject referenced by the given tree node, if it's valid. */
 	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);
 
-	/** Select the given tree node if there is on that matches the given handle */
+	/** Select the given subobject, if it's valid. */
 	UE_API void SelectNodeFromHandle(const FSubobjectDataHandle& InHandle, bool bIsCntrlDown);
+
+	/** Select the given subobject, if it's valid. */
+	UE_API void SelectSubobject(const FSubobjectData* InHandle, bool bIsCntrlDown);
+
+	/** Select the given typed element handle. */
+	UE_API void SelectElement(const FTypedElementHandle& InTypedElementHandle, bool bIsCntrlDown);
 	
 	/** Update the contents of the Subobject Tree based on the current context */
 	UE_API void UpdateTree(bool bRegenerateTreeNodes = true);
@@ -490,6 +496,9 @@ public:
 	
 	/** Get the currently selected nodes from the tree sorted in order from parent to child */
 	UE_API TArray<FSubobjectEditorTreeNodePtrType> GetSelectedNodes() const;
+
+	/** Get the selection set */
+	UE_API UTypedElementSelectionSet* GetSelectionSet() const;
 
 	/** Returns the number of currently selected nodes in the tree */
 	int32 GetNumSelectedNodes() const { return TreeWidget->GetSelectedItems().Num(); }
@@ -625,11 +634,17 @@ protected:
 	/** The add component button / type selector */
 	TSharedPtr<SComponentClassCombo> ComponentClassCombo;
 
-	/** Gate to prevent changing the selection while selection change is being broadcast. */
-	bool bUpdatingSelection;
+	/** The list of selected elements. */
+	TObjectPtr<UTypedElementSelectionSet> SelectedElements = nullptr;
+
+	/** Gate to prevent changing the tree widget's selection while responding to its own changes. */
+	bool bBlockTreeWidgetUpdates = false;
+
+	/** Gate to prevent changing the local selection while responding to its own changes. */
+	bool bBlockSelectionUpdates = false;
 
 	/** Controls whether or not to allow calls to UpdateTree() */
-	bool bAllowTreeUpdates;
+	bool bAllowUpdateTree;
 
 	/** SCSEditor UI customizations */
 	TSharedPtr<ISCSEditorUICustomization> UICustomization;
@@ -653,6 +668,8 @@ protected:
 	 */
 	FSubobjectDataHandle CachedRootHandle;
 
+	UE_API void OnSelectionChanged(const UTypedElementSelectionSet* InChangedSelectionSet);
+
 	UE_API virtual FMenuBuilder CreateMenuBuilder();
 
 	/** Constructs the slate drag/drop tree for this subobject editor */
@@ -660,6 +677,9 @@ protected:
 
 	/** Creates a list of commands */
 	UE_API virtual void CreateCommandList();
+
+	/** Creates the selection set */
+	UE_API virtual void CreateSelectionSet();
 
 	/** Recursively visits the given node + its children and invokes the given function for each. */
 	UE_API void DepthFirstTraversal(const FSubobjectEditorTreeNodePtrType& InNodePtr, TSet<FSubobjectEditorTreeNodePtrType>& OutVisitedNodes, const TFunctionRef<void(const FSubobjectEditorTreeNodePtrType&)> InFunction) const;

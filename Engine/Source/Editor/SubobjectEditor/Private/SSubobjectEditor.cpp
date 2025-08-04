@@ -60,6 +60,7 @@
 #include "K2Node_Variable.h"		// Nodes for FSubobjectRowDragDropOp
 #include "K2Node_VariableGet.h"
 #include "AssetSelection.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "Misc/FeedbackContext.h"
 
@@ -2062,6 +2063,52 @@ bool SSubobject_RowWidget::IsReadOnly() const
 ////////////////////////////////////////////////
 // SSubobjectEditor
 
+SSubobjectEditor::~SSubobjectEditor()
+{
+	if (SelectedElements && UObjectInitialized())
+	{
+		if (!SelectedElements->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		{
+			SelectedElements->ClearSelection(FTypedElementSelectionOptions());
+		}
+		SelectedElements->OnPreChange().Clear();
+		SelectedElements->OnChanged().Clear();
+		SelectedElements->RemoveFromRoot();
+		SelectedElements = nullptr;
+	}
+}
+
+void SSubobjectEditor::OnSelectionChanged(const UTypedElementSelectionSet* InChangedSelectionSet)
+{
+	// If this is in response to a selection change from the tree widget, no action is needed
+	if (bBlockTreeWidgetUpdates && TreeWidget.IsValid())
+	{
+		return;
+	}
+
+	// Don't update the selection set based on these updates to the tree widget
+	TGuardValue BlockSelection{ bBlockSelectionUpdates, true };
+
+	// Clear the existing tree view selection
+	TreeWidget->ClearSelection();
+
+	// Match the tree view to the selection set
+	const UTypedElementSelectionSet& SelectionSet = *InChangedSelectionSet;
+	for (const UObject* SelectedObject : SelectionSet.GetSelectedObjects())
+	{
+		FSubobjectEditorTreeNodePtrType TreeNodePtr = FindSlateNodeForObject(SelectedObject);
+		if (!TreeWidget.IsValid() || !TreeNodePtr.IsValid())
+		{
+			return;
+		}
+
+		TreeWidget->SetItemSelection(TreeNodePtr, true);
+	}
+
+	// Notify that the selection has updated
+	OnSelectionUpdated.ExecuteIfBound(TreeWidget->GetSelectedItems());
+}
+
 FMenuBuilder SSubobjectEditor::CreateMenuBuilder()
 {
 	// Menu builder for editing a blueprint
@@ -2175,6 +2222,13 @@ void SSubobjectEditor::CreateCommandList()
 	);
 }
 
+void SSubobjectEditor::CreateSelectionSet()
+{
+	SelectedElements = NewObject<UTypedElementSelectionSet>(GetTransientPackage(), NAME_None, RF_Transactional);
+	SelectedElements->AddToRoot();
+	SelectedElements->OnChanged().AddSP(this, &SSubobjectEditor::OnSelectionChanged);
+}
+
 bool SSubobjectEditor::IsComponentSelected(const UPrimitiveComponent* PrimComponent) const
 {
 	check(PrimComponent);
@@ -2286,6 +2340,11 @@ TArray<FSubobjectEditorTreeNodePtrType> SSubobjectEditor::GetSelectedNodes() con
 	return SelectedTreeNodes;
 }
 
+UTypedElementSelectionSet* SSubobjectEditor::GetSelectionSet() const
+{
+	return SelectedElements.Get();
+}
+
 TArray<FSubobjectDataHandle> SSubobjectEditor::GetSelectedHandles() const
 {
 	TArray<FSubobjectEditorTreeNodePtrType> SelectedNodes = GetSelectedNodes();
@@ -2316,16 +2375,45 @@ FSubobjectEditorTreeNodePtrType SSubobjectEditor::GetSceneRootNode() const
 
 void SSubobjectEditor::UpdateSelectionFromNodes(const TArray<FSubobjectEditorTreeNodePtrType>& SelectedNodes)
 {
-	bUpdatingSelection = true;
+	// Don't bother if this is ultimately originating from changes made locally to the selection
+	if (bBlockSelectionUpdates)
+	{
+		return;
+	}
 
-	// Notify that the selection has updated
-	OnSelectionUpdated.ExecuteIfBound(SelectedNodes);
+	check(SelectedElements);
 
-	bUpdatingSelection = false;
+	const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+		.SetAllowHidden(true)
+		.SetWarnIfLocked(true);
+
+	// Update the SelectedElements to match the new selection in the TreeWidget
+	SelectedElements->ClearSelection(SelectionOptions);
+	for (const FSubobjectEditorTreeNodePtrType& SelectedNode : SelectedNodes)
+	{
+		const FSubobjectData* const Data = SelectedNode->GetDataSource();
+		if (!Data || !Data->GetObject())
+		{
+			continue;
+		}
+
+		FTypedElementHandle TypedElementHandle = UEngineElementsLibrary::AcquireEditorObjectElementHandle(Data->GetObject());
+		SelectedElements->SelectElement(TypedElementHandle, SelectionOptions);
+	}
 }
 
 void SSubobjectEditor::OnTreeSelectionChanged(FSubobjectEditorTreeNodePtrType InSelectedNodePtr, ESelectInfo::Type SelectInfo)
 {
+	// Don't bother if this is ultimately originating from changes made in the tree
+	if (bBlockTreeWidgetUpdates)
+	{
+		return;
+	}
+
+	// Don't update the tree based on updates to the selection
+	TGuardValue BlockTreeWidgetUpdates{ bBlockTreeWidgetUpdates, true };
+
+	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "SelectingElements", "Selecting Elements"), !bBlockSelectionUpdates && SelectInfo != ESelectInfo::Direct);
 	UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 }
 
@@ -2362,7 +2450,7 @@ void SSubobjectEditor::SelectRoot()
 {
 	if (RootNodes.Num() > 0)
 	{
-		TreeWidget->SetSelection(RootNodes[0]);
+		SelectNode(RootNodes[0], true);
 	}
 }
 
@@ -2371,23 +2459,62 @@ FSlateColor SSubobjectEditor::GetColorTintForIcon(FSubobjectEditorTreeNodePtrTyp
 	return FSlateColor::UseForeground();
 }
 
+void SSubobjectEditor::SelectSubobject(const FSubobjectData* InSubobjectData, bool bIsCntrlDown)
+{
+	if (!InSubobjectData || !InSubobjectData->GetObject())
+	{
+		return;
+	}
+
+	const FTypedElementHandle TypedElementHandle = UEngineElementsLibrary::AcquireEditorObjectElementHandle(InSubobjectData->GetObject());
+	SelectElement(TypedElementHandle, bIsCntrlDown);
+}
+
 void SSubobjectEditor::SelectNodeFromHandle(const FSubobjectDataHandle& InHandle, bool bIsCntrlDown)
 {
-	SelectNode(FindSlateNodeForHandle(InHandle), bIsCntrlDown);
+	if (!InHandle.IsValid())
+	{
+		return;
+	}
+
+	SelectSubobject(InHandle.GetData(), bIsCntrlDown);
 }
 
 void SSubobjectEditor::SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown)
 {
-	if (TreeWidget.IsValid() && InNodeToSelect.IsValid())
+	if (!InNodeToSelect)
 	{
-		if (!bIsCntrlDown)
+		return;
+	}
+
+	SelectSubobject(InNodeToSelect->GetDataSource(), bIsCntrlDown);
+}
+
+void SSubobjectEditor::SelectElement(const FTypedElementHandle& InTypedElementHandle, bool bIsCntrlDown)
+{
+	check(SelectedElements);
+
+	const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+		.SetAllowHidden(true)
+		.SetWarnIfLocked(true);
+
+	// If Control is held down, toggle the selection of the individual element
+	if (bIsCntrlDown)
+	{
+		if (SelectedElements->IsElementSelected(InTypedElementHandle, FTypedElementIsSelectedOptions().SetAllowIndirect(true)))
 		{
-			TreeWidget->SetSelection(InNodeToSelect);
+			SelectedElements->DeselectElement(InTypedElementHandle, SelectionOptions);
 		}
 		else
 		{
-			TreeWidget->SetItemSelection(InNodeToSelect, !TreeWidget->IsItemSelected(InNodeToSelect));
+			SelectedElements->SelectElement(InTypedElementHandle, SelectionOptions);
 		}
+	}
+	// Otherwise, select only that individual element
+	else
+	{
+		SelectedElements->ClearSelection(SelectionOptions);
+		SelectedElements->SelectElement(InTypedElementHandle, SelectionOptions);
 	}
 }
 
@@ -2483,7 +2610,7 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 	check(TreeWidget.IsValid());
 
 	// Early exit if we're deferring tree updates
-	if (!bAllowTreeUpdates)
+	if (!bAllowUpdateTree)
 	{
 		return;
 	}
@@ -2492,6 +2619,9 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 	{
 		// Obtain the list of selected items
 		TArray<FSubobjectEditorTreeNodePtrType> SelectedTreeNodes = GetSelectedNodes();
+
+		// Don't update the selection set based on these updates to the tree widget
+		TGuardValue BlockSelection{ bBlockSelectionUpdates, true };
 
 		// Clear the current tree
 		if (SelectedTreeNodes.Num() != 0)
@@ -2601,58 +2731,52 @@ FSubobjectEditorTreeNodePtrType SSubobjectEditor::FindOrCreateSlateNodeForHandle
 
 void SSubobjectEditor::RefreshSelectionDetails()
 {
-	UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
+	OnSelectionChanged(SelectedElements.Get());
 }
 
 void SSubobjectEditor::ClearSelection()
 {
-	if (bUpdatingSelection == false)
-	{
-		check(TreeWidget.IsValid());
-		TreeWidget->ClearSelection();
-	}
+	check(SelectedElements);
+
+	const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+		.SetAllowHidden(true)
+		.SetWarnIfLocked(true);
+	SelectedElements->ClearSelection(SelectionOptions);
 }
 
 void SSubobjectEditor::RestoreSelectionState(TArray<FSubobjectEditorTreeNodePtrType>& SelectedTreeNodes, bool bFallBackToVariableName)
 {
-	if (SelectedTreeNodes.Num() > 0)
+	if (SelectedTreeNodes.Num() <= 0)
 	{
-		// If there is only one item selected, imitate user selection to preserve navigation
-		ESelectInfo::Type SelectInfo = SelectedTreeNodes.Num() == 1 ? ESelectInfo::OnMouseClick : ESelectInfo::Direct;
+		return;
+	}
 
-		// Restore the previous selection state on the new tree nodes
-		for (int i = 0; i < SelectedTreeNodes.Num(); ++i)
+	// If there is only one item selected, imitate user selection to preserve navigation
+	ESelectInfo::Type SelectInfo = SelectedTreeNodes.Num() == 1 ? ESelectInfo::OnMouseClick : ESelectInfo::Direct;
+
+	// Restore the previous selection state on the new tree nodes
+	for (const FSubobjectEditorTreeNodePtrType& SelectedObject : SelectedTreeNodes)
+	{
+		if (RootNodes.Num() > 0 && SelectedObject == RootNodes[0])
 		{
-			if (RootNodes.Num() > 0 && SelectedTreeNodes[i] == RootNodes[0])
-			{
-				TreeWidget->SetItemSelection(RootNodes[0], true, SelectInfo);
-			}
-			else
-			{
-				FSubobjectDataHandle CurrentNodeDataHandle = SelectedTreeNodes[i]->GetDataHandle();
-				FSubobjectEditorTreeNodePtrType NodeToSelectPtr = FindSlateNodeForHandle(CurrentNodeDataHandle);
+			TreeWidget->SetItemSelection(RootNodes[0], true, SelectInfo);
+		}
+		else
+		{
+			FSubobjectDataHandle CurrentNodeDataHandle = SelectedObject->GetDataHandle();
+			FSubobjectEditorTreeNodePtrType NodeToSelectPtr = FindSlateNodeForHandle(CurrentNodeDataHandle);
 
-				// If we didn't find something for this exact handle, fall back to just search for something
-				// with the same variable name. This helps to still preserve selection across re-compiles of a class.
-				if (!NodeToSelectPtr.IsValid() && CurrentNodeDataHandle.IsValid() && bFallBackToVariableName)
-				{
-					NodeToSelectPtr = FindSlateNodeForVariableName(CurrentNodeDataHandle.GetSharedDataPtr()->GetVariableName());
-				}
-
-				if (NodeToSelectPtr.IsValid())
-				{
-					TreeWidget->SetItemSelection(NodeToSelectPtr, true, SelectInfo);
-				}
+			// If we didn't find something for this exact handle, fall back to just search for something
+			// with the same variable name. This helps to still preserve selection across re-compiles of a class.
+			if (!NodeToSelectPtr.IsValid() && CurrentNodeDataHandle.IsValid() && bFallBackToVariableName)
+			{
+				NodeToSelectPtr = FindSlateNodeForVariableName(CurrentNodeDataHandle.GetSharedDataPtr()->GetVariableName());
 			}
 
-			//if (GetEditorMode() != EComponentEditorMode::BlueprintSCS)
-			//{
-			//	TArray<FSubobjectEditorTreeNodePtrType> NewSelectedTreeNodes = TreeWidget->GetSelectedItems();
-			//	if (NewSelectedTreeNodes.Num() == 0)
-			//	{
-			//		TreeWidget->SetItemSelection(RootNodes[0], true);
-			//	}
-			//}
+			if (NodeToSelectPtr.IsValid())
+			{
+				TreeWidget->SetItemSelection(NodeToSelectPtr, true, SelectInfo);
+			}
 		}
 	}
 }
@@ -2774,7 +2898,7 @@ FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& D
 					Blueprint->SimpleConstructionScript->SaveToTransactionBuffer();
 				}
 
-				bAllowTreeUpdates = true;
+				bAllowUpdateTree = true;
 				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 			}
 
@@ -3573,12 +3697,8 @@ FSubobjectDataHandle SSubobjectEditor::PerformComboAddClass(TSubclassOf<UActorCo
 			UpdateTree();
 			
 			// Set focus to the newly created subobject
-			FSubobjectEditorTreeNodePtrType NewNode = FindSlateNodeForHandle(NewComponentHandle);
-			if(NewNode != nullptr)
-			{
-				TreeWidget->SetSelection(NewNode);
-				OnRenameComponent(MoveTemp(AddTransaction));
-			}
+			SelectSubobject(NewComponentHandle.GetData(), false);
+			OnRenameComponent(MoveTemp(AddTransaction));
 		}
 	}
 
