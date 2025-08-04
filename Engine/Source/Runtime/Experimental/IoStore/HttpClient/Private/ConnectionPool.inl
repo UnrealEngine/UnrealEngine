@@ -18,7 +18,7 @@ public:
 		uint32			Port = 0;
 		uint16			MaxConnections = 1;
 		bool			bPooled = false;
-		FCertRootsRef	VerifyCert;
+		FCertRootsRef	VerifyCert = {};
 	};
 
 					FHost(const FParams& Params);
