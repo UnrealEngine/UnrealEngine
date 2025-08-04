@@ -19,7 +19,6 @@ public:
 	typedef TTypeFundamentals::TCppType TCppType;
 
 public:
-
 	UE_API FVerseClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
 
 	/**

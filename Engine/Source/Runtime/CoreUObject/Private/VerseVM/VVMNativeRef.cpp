@@ -99,7 +99,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	{
 		// VerseVM does not use FClassProperty or FVerseClassProperty- fall through to legacy conversion.
 	}
-	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property); ObjectProperty && ObjectProperty->HasAllPropertyFlags(CPF_NonNullable))
 	{
 		const TNonNullPtr<UObject>* NativeValue = ObjectProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, NativeValue->Get()));

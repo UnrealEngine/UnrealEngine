@@ -2349,7 +2349,7 @@ void FProperty::CopyValuesInternal( void* Dest, void const* Src, int32 Count  ) 
 
 uint32 FProperty::GetValueTypeHashInternal(const void* Src) const
 {
-	check(false); // you need to deal with the virtual call
+	checkf(false, TEXT("Missing implementation for GetValueTypeHashInternal with ID %s and Name %s"), *GetID().ToString(), *GetName()); // you need to deal with the virtual call
 	return 0;
 }
 

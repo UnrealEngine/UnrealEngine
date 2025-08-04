@@ -75,14 +75,22 @@ EConvertFromTypeResult FFieldPathProperty::ConvertFromType(const FPropertyTag& T
 
 bool FFieldPathProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
 {
-	const FFieldPath ValueA = GetPropertyValue(A);
-	if (B)
+	if (!A)
 	{
-		const FFieldPath ValueB = GetPropertyValue(B);
-		return ValueA == ValueB;
+		return !B;
 	}
+	if (!B)
+	{
+		return false;
+	}
+	const FFieldPath& ValueA = GetPropertyValue(A);
+	const FFieldPath& ValueB = GetPropertyValue(B);
+	return ValueA == ValueB;
+}
 
-	return !ValueA.GetTyped(FField::StaticClass());
+uint32 FFieldPathProperty::GetValueTypeHashInternal(const void* Src) const
+{
+	return GetTypeHash(GetPropertyValue(Src));
 }
 
 void FFieldPathProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
