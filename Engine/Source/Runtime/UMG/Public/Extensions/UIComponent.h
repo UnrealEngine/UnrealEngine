@@ -83,4 +83,6 @@ private:
 	UPROPERTY(transient, DuplicateTransient)
 	TWeakObjectPtr<UWidget> Owner;
 	UE::FieldNotification::FFieldMulticastDelegate Delegates;
+
+	bool bInitialized = false;
 };

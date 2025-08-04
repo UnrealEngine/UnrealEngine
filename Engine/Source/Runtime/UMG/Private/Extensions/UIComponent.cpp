@@ -11,15 +11,19 @@
 
 void UUIComponent::Initialize(UWidget* Target)
 {
+	ensure(!bInitialized);
+	ensure(!Target->IsConstructed());
 	ensure(Target);
 	ensure(Owner.IsExplicitlyNull());
 	Owner = Target;
 	Owner->bWrappedByComponent = true;
 	OnInitialize();
+	bInitialized = true;
 }
 
 void UUIComponent::PreConstruct(bool bIsDesignTime)
 {
+	ensure(bInitialized);
 	OnPreConstruct(bIsDesignTime);
 }
 

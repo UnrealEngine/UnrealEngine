@@ -35,6 +35,8 @@ public:
 	
 
 #if WITH_EDITOR
+	UE_API virtual void InitializeInEditor() override;
+
 	UE_API void RenameWidget(const FName& OldVarName, const FName& NewVarName);
 	
 	// Used only to create a Component on the PreviewWidget in the editor, based on the Component Archetype object in the WidgetBlueprint.
@@ -52,6 +54,8 @@ private:
 	// Use a single TArray for the Entire UUserWidget to reduce memory usage.
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UUIComponentContainer> ComponentContainer;
+
+	bool bInitialized = false;
 };
 
 #undef UE_API

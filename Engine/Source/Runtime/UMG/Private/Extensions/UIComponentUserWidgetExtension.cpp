@@ -12,11 +12,14 @@
 
 void UUIComponentUserWidgetExtension::Initialize()
 {
+	ensure(!bInitialized);
 	InitializeComponents();
+	bInitialized = true;
 }
 
 void UUIComponentUserWidgetExtension::PreConstruct(bool bIsDesignTime)
 {
+	ensure(bInitialized);
 	Super::PreConstruct(bIsDesignTime);
 
 	if (ComponentContainer)
@@ -81,6 +84,12 @@ void UUIComponentUserWidgetExtension::InitializeComponents()
 }
 
 #if WITH_EDITOR
+
+void UUIComponentUserWidgetExtension::InitializeInEditor()
+{
+	// We simply call the Initialize function as we need the same code to execute in Editor.
+	Initialize();
+}
 
 void UUIComponentUserWidgetExtension::RenameWidget(const FName& OldVarName, const FName& NewVarName)
 {

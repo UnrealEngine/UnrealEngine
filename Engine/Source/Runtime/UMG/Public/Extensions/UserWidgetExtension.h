@@ -21,6 +21,12 @@ class UUserWidgetExtension : public UObject
 	GENERATED_BODY()
 	
 public:
+
+#ifdef WITH_EDITOR
+	/** Initialize function called only in Editor */
+	virtual void InitializeInEditor() { }
+#endif
+
 	/** Extend the UUserWidget::Initialize function */
 	virtual void Initialize()
 	{

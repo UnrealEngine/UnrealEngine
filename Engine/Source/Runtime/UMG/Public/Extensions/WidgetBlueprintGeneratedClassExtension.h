@@ -17,6 +17,11 @@ class UWidgetBlueprintGeneratedClassExtension : public UObject
 	GENERATED_BODY()
 	
 public:
+
+#ifdef WITH_EDITOR
+	/** Initialize function called only in Editor */
+	virtual void InitializeInEditor(UUserWidget* UserWidget) { }
+#endif
 	/**
 	 * Extend the UUserWidget::Initialize function.
 	 * Called once when the UUserWidget is created.

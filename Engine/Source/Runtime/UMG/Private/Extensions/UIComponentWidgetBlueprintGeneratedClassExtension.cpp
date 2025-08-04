@@ -58,6 +58,13 @@ bool UUIComponentWidgetBlueprintGeneratedClassExtension::VerifyContainer(const U
 }
 
 #if WITH_EDITOR
+
+void UUIComponentWidgetBlueprintGeneratedClassExtension::InitializeInEditor(UUserWidget* UserWidget)
+{
+	// We simply call the Initialize function as we need the same code to execute in Editor.
+	Initialize(UserWidget);
+}
+
 bool UUIComponentWidgetBlueprintGeneratedClassExtension::VerifyAllWidgetsExists(const UWidgetTree* WidgetTree) const
 {	
 	TSet<FName> Targets;
@@ -105,7 +112,6 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidge
 	{
 		UserWidgetExtension = UserWidget->AddExtension<UUIComponentUserWidgetExtension>();
 		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
-		UserWidgetExtension->Initialize();
 	}
 	else
 	{

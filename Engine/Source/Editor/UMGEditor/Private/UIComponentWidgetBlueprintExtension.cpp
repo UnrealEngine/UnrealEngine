@@ -119,7 +119,6 @@ UUIComponentUserWidgetExtension* UUIComponentWidgetBlueprintExtension::GetOrCrea
 	{
 		UserWidgetExtension = PreviewWidget->AddExtension<UUIComponentUserWidgetExtension>();
 		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidgetExtension));
-		UserWidgetExtension->Initialize();
 	}
 	else
 	{
