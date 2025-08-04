@@ -1182,6 +1182,7 @@ bool UPoseAsset::SetBasePoseName(const FName& NewBasePoseName)
 		if (NewIndex != INDEX_NONE)
 		{
 			BasePoseIndex = NewIndex;
+			return true;
 		}
 		else
 		{
