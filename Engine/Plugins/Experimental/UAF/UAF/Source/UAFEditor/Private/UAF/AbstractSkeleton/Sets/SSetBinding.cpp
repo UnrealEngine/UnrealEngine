@@ -179,8 +179,10 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 									SetBinding->Modify();
 
 									const bool bSuccess = SetBinding->AddBoneToSet(DragDropOp->Item->BoneName, TargetSetTreeItem->Name);
-									check(bSuccess);
-									RepopulateTreeData();
+									if (bSuccess)
+									{
+										RepopulateTreeData();
+									}
 
 									return FReply::Handled();
 								}
