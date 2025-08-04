@@ -391,21 +391,52 @@ static TUniquePtr<FImagePixelData> QuantizePixelDataTo16bpp(const FImagePixelDat
 		const float* LookupTablePtr = LookupTable.GetData();
 		
 		const FColor* DataPtr = (FColor*)(SrcRawDataPtr);
-		for (int64 Index = 0; Index < (RawSize.X * (int64)RawSize.Y); Index++)
 		if (bConvertToSrgb)
 		{
-			OutColors[Index].R = LookupTablePtr[DataPtr[Index].R];
-			OutColors[Index].G = LookupTablePtr[DataPtr[Index].G];
-			OutColors[Index].B = LookupTablePtr[DataPtr[Index].B];
+			for (int64 Index = 0; Index < (RawSize.X * (int64)RawSize.Y); Index++)
+			{
+				OutColors[Index].R = LookupTablePtr[DataPtr[Index].R];
+				OutColors[Index].G = LookupTablePtr[DataPtr[Index].G];
+				OutColors[Index].B = LookupTablePtr[DataPtr[Index].B];
 
-			// Alpha is linear and doesn't get converted.
-			OutColors[Index].A = DataPtr[Index].A / 255.f;
+				// Alpha is linear and doesn't get converted.
+				OutColors[Index].A = DataPtr[Index].A / 255.f;
+			}
+		}
+		else
+		{
+			for (int64 Index = 0; Index < (RawSize.X * (int64)RawSize.Y); Index++)
+			{
+				OutColors[Index].R = DataPtr[Index].R / 255.f;
+				OutColors[Index].G = DataPtr[Index].G / 255.f;
+				OutColors[Index].B = DataPtr[Index].B / 255.f;
+				OutColors[Index].A = DataPtr[Index].A / 255.f;
+			}
 		}
 
 		QuantizedPixelData = MakeUnique<TImagePixelData<FFloat16Color>>(RawSize, TArray64<FFloat16Color>(MoveTemp(OutColors)), InPayload);
 		break;
 	}
 	case 32:
+	{
+		int64 SizeInBytes = 0;
+		const void* SrcRawDataPtr = nullptr;
+		InPixelData->GetRawData(SrcRawDataPtr, SizeInBytes);
+
+		TArray64<FFloat16Color> OutColors;
+		OutColors.SetNumUninitialized(RawSize.X * (int64)RawSize.Y);
+
+		// This doesn't support the bConvertToSrgb flag because both FLinearColor and FFloat16Color should
+		// be linear.
+		const FLinearColor* DataPtr = (FLinearColor*)(SrcRawDataPtr);
+
+		for (int64 Index = 0; Index < (RawSize.X * (int64)RawSize.Y); Index++)
+		{
+			OutColors[Index] = FFloat16Color(DataPtr[Index]);
+		}
+		QuantizedPixelData = MakeUnique<TImagePixelData<FFloat16Color>>(RawSize, TArray64<FFloat16Color>(MoveTemp(OutColors)), InPayload);
+		break;
+	}
 	default:
 		// Unsupported source bit-depth, consider adding it!
 		check(false);
