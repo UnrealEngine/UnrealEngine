@@ -241,11 +241,8 @@ void FMetaHumanCharacterEditorToolkit::CreateEditorModeManager()
 
 void FMetaHumanCharacterEditorToolkit::SaveAsset_Execute()
 {
-	if (HasActiveTool())
-	{
-		// Saving the asset while a tool is active will accept the tool
-		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Completed);
-	}
+	// Restart the active tool will commit any changes so they can actually be saved
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
 
 	// Close the color picker on save
 	DestroyColorPicker();

@@ -81,6 +81,21 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 	OnRiggingStateChanged();
 }
 
+void UMetaHumanCharacterEditorMode::RestartCurrentlyActiveTool()
+{
+	if (UInteractiveToolManager* ToolManager = GetToolManager())
+	{
+		if (ToolManager->HasActiveTool(EToolSide::Left))
+		{
+			const FString ActiveToolName = ToolManager->GetActiveToolName(EToolSide::Left);
+
+			ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+			ToolManager->SelectActiveToolType(EToolSide::Left, ActiveToolName);
+			ToolManager->ActivateTool(EToolSide::Left);
+		}
+	}
+}
+
 void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();

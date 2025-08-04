@@ -30,6 +30,14 @@ public:
 	/** Set the Character which we are editing */
 	void SetCharacter(TNotNull<UMetaHumanCharacter*> InCharacter);
 
+	/**
+	 * @brief Restarts the current active tool.
+	 * 
+	 * If there is an active tool, sends EToolShutdownType::Completed to is and reactivate it.
+	 * This is useful in cases where tool changes must be committed, such as when saving the asset
+	 */
+	void RestartCurrentlyActiveTool();
+
 protected:
 
 	//~Begin UEdMode Interface
