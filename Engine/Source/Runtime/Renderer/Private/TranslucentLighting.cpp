@@ -68,56 +68,56 @@ bool GUseTranslucencyShadowDepths = true;
 
 DECLARE_GPU_STAT_NAMED(TranslucentLighting, TEXT("Translucent Lighting"));
  
-int32 GUseTranslucentLightingVolumes = 1;
-FAutoConsoleVariableRef CVarUseTranslucentLightingVolumes(
-	TEXT("r.TranslucentLightingVolume"),
-	GUseTranslucentLightingVolumes,
-	TEXT("Whether to allow updating the translucent lighting volumes.\n")
+int32 GUseTranslucencyLightingVolumes = 1;
+FAutoConsoleVariableRef CVarTranslucencyLightingVolumes(
+	TEXT("r.TranslucencyLightingVolume"),
+	GUseTranslucencyLightingVolumes,
+	TEXT("Whether to allow updating the translucency lighting volumes.\n")
 	TEXT("0:off, otherwise on, default is 1"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 	);
 
-float GTranslucentVolumeMinFOV = 45;
-static FAutoConsoleVariableRef CVarTranslucentVolumeMinFOV(
-	TEXT("r.TranslucentVolumeMinFOV"),
-	GTranslucentVolumeMinFOV,
-	TEXT("Minimum FOV for translucent lighting volume. Prevents popping in lighting when zooming in."),
+float GTranslucencyLightingVolumeMinFOV = 45;
+static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeMinFOV(
+	TEXT("r.TranslucencyLightingVolume.MinFOV"),
+	GTranslucencyLightingVolumeMinFOV,
+	TEXT("Minimum FOV for translucency lighting volume. Prevents popping in lighting when zooming in."),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 	);
 
-float GTranslucentVolumeFOVSnapFactor = 10;
-static FAutoConsoleVariableRef CTranslucentVolumeFOVSnapFactor(
-	TEXT("r.TranslucentVolumeFOVSnapFactor"),
-	GTranslucentVolumeFOVSnapFactor,
+float GTranslucencyLightingVolumeFOVSnapFactor = 10;
+static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeFOVSnapFactor(
+	TEXT("r.TranslucencyLightingVolume.FOVSnapFactor"),
+	GTranslucencyLightingVolumeFOVSnapFactor,
 	TEXT("FOV will be snapped to a factor of this before computing volume bounds."),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 	);
 
-int32 GUseTranslucencyVolumeBlur = 1;
-FAutoConsoleVariableRef CVarUseTranslucentLightingVolumeBlur(
-	TEXT("r.TranslucencyVolumeBlur"),
-	GUseTranslucencyVolumeBlur,
-	TEXT("Whether to blur the translucent lighting volumes.\n")
+int32 GTranslucencyLightingVolumeBlur = 1;
+FAutoConsoleVariableRef CVarTranslucencyLightingVolumeBlur(
+	TEXT("r.TranslucencyLightingVolume.Blur"),
+	GTranslucencyLightingVolumeBlur,
+	TEXT("Whether to blur the translucency lighting volumes.\n")
 	TEXT("0:off, otherwise on, default is 1"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
 int32 GTranslucencyLightingVolumeDim = 64;
 FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDim(
-	TEXT("r.TranslucencyLightingVolumeDim"),
+	TEXT("r.TranslucencyLightingVolume.Dim"),
 	GTranslucencyLightingVolumeDim,
 	TEXT("Dimensions of the volume textures used for translucency lighting.  Larger textures result in higher resolution but lower performance."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
 static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeInnerDistance(
-	TEXT("r.TranslucencyLightingVolumeInnerDistance"),
+	TEXT("r.TranslucencyLightingVolume.InnerDistance"),
 	1500.0f,
 	TEXT("Distance from the camera that the first volume cascade should end"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeOuterDistance(
-	TEXT("r.TranslucencyLightingVolumeOuterDistance"),
+	TEXT("r.TranslucencyLightingVolume.OuterDistance"),
 	5000.0f,
 	TEXT("Distance from the camera that the second volume cascade should end"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
@@ -278,8 +278,8 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 			// Derive FOV and aspect ratio from the perspective projection matrix
 			FieldOfView = FMath::Atan(1.0 / LocalShadowViewMatrices.GetProjectionMatrix().M[0][0]);
 			// Clamp to prevent shimmering when zooming in
-			FieldOfView = FMath::Max(FieldOfView, GTranslucentVolumeMinFOV * DOUBLE_PI / 180.0);
-			const double RoundFactorRadians = GTranslucentVolumeFOVSnapFactor * DOUBLE_PI / 180.0;
+			FieldOfView = FMath::Max(FieldOfView, GTranslucencyLightingVolumeMinFOV * DOUBLE_PI / 180.0);
+			const double RoundFactorRadians = GTranslucencyLightingVolumeFOVSnapFactor * DOUBLE_PI / 180.0;
 			// Round up to a fixed factor
 			// This causes the volume lighting to make discreet jumps as the FOV animates, instead of slowly crawling over a long period
 			FieldOfView = FieldOfView + RoundFactorRadians - FMath::Fmod(FieldOfView, RoundFactorRadians);
@@ -331,7 +331,7 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 			RadiusSquared = FMath::Max(RadiusSquared, (Center - SplitVertices[VertexIndex]).SizeSquared());
 		}
 
-		if (RadiusSquared > 0) // Avoid issues with bad cvar usage, e.g. r.TranslucencyLightingVolumeInnerDistance.
+		if (RadiusSquared > 0) // Avoid issues with bad cvar usage, e.g. r.TranslucencyLightingVolume.InnerDistance.
 		{
 			FSphere SphereBounds(Center, FMath::Sqrt(RadiusSquared));
 
@@ -1156,7 +1156,7 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 {
 	// Skip init/clear if disabled
 	// GetTranslucencyLightingVolumeParameters will return black system textures
-	if (!GUseTranslucentLightingVolumes)
+	if (!GUseTranslucencyLightingVolumes)
 	{
 		return;
 	}
@@ -1274,12 +1274,12 @@ bool IsTranslucencyLightingVolumeUsingVoxelMarkingSupported()
 
 bool IsTranslucencyLightingVolumeUsingVoxelMarking()
 {
-	return GUseTranslucentLightingVolumes && IsTranslucencyLightingVolumeUsingVoxelMarkingSupported() && CVarTranslucencyLightingVolumeMarkVoxels.GetValueOnAnyThread();
+	return GUseTranslucencyLightingVolumes && IsTranslucencyLightingVolumeUsingVoxelMarkingSupported() && CVarTranslucencyLightingVolumeMarkVoxels.GetValueOnAnyThread();
 }
 
 bool IsTranslucencyLightingVolumeUsingBlueNoise()
 {
-	return GUseTranslucentLightingVolumes && GetTranslucencyLightingVolumePositionOffsetRadius();
+	return GUseTranslucencyLightingVolumes && GetTranslucencyLightingVolumePositionOffsetRadius();
 }
 
 class FInjectAmbientCubemapPS : public FGlobalShader
@@ -1307,7 +1307,7 @@ void InjectTranslucencyLightingVolumeAmbientCubemap(
 	const TArrayView<const FViewInfo> Views,
 	const FTranslucencyLightingVolumeTextures& Textures)
 {
-	if (!GUseTranslucentLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()))
 	{
 		return;
 	}
@@ -1448,7 +1448,7 @@ void InjectTranslucencyLightingVolumeMegaLights(
 	const TArrayView<const FViewInfo> Views,
 	const FTranslucencyLightingVolumeTextures& Textures)
 {
-	if (!GUseTranslucentLightingVolumes || Views.Num() == 0 || !MegaLights::IsEnabled(*Views[0].Family) || !MegaLights::UseTranslucencyVolume())
+	if (!GUseTranslucencyLightingVolumes || Views.Num() == 0 || !MegaLights::IsEnabled(*Views[0].Family) || !MegaLights::UseTranslucencyVolume())
 	{
 		return;
 	}
@@ -1548,7 +1548,7 @@ void InjectTranslucencyLightingVolumeMegaLights(
 	}
 }
 
-/** Calculates volume texture bounds for the given light in the given translucent lighting volume cascade. */
+/** Calculates volume texture bounds for the given light in the given translucency lighting volume cascade. */
 FVolumeBounds CalculateLightVolumeBounds(const FSphere& LightBounds, const FViewInfo& View, uint32 VolumeCascadeIndex, bool bDirectionalLight)
 {
 	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
@@ -1898,7 +1898,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInjectTranslucentLightArrayParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-/** Injects all the lights in LightInjectionData into the translucent lighting volume textures. */
+/** Injects all the lights in LightInjectionData into the translucency lighting volume textures. */
 void InjectTranslucencyLightingVolume(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -1908,7 +1908,7 @@ void InjectTranslucencyLightingVolume(
 	const FTranslucentLightInjectionCollector& Collector,
 	FTranslucencyLightingVolumeTextures& Textures)
 {
-	if (!GUseTranslucentLightingVolumes || !RHISupportsVolumeTextureRendering(View.GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes || !RHISupportsVolumeTextureRendering(View.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -2292,13 +2292,13 @@ void FilterTranslucencyLightingVolume(
 
 	const bool bSpatialFilter = bMegaLightsTranslucencyVolume
 		? MegaLights::IsTranslucencyVolumeSpatialFilterEnabled()
-		: GUseTranslucencyVolumeBlur != 0;
+		: GTranslucencyLightingVolumeBlur != 0;
 
 	const bool bTemporalFilter = bMegaLightsTranslucencyVolume
 		? MegaLights::IsTranslucencyVolumeTemporalFilterEnabled()
 		: CVarTranslucencyLightingVolumeTemporal.GetValueOnRenderThread();
 
-	if (!GUseTranslucentLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()) || (!bSpatialFilter && !bTemporalFilter))
+	if (!GUseTranslucencyLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()) || (!bSpatialFilter && !bTemporalFilter))
 	{
 		// discard history since we are not updating it this frame
 
@@ -2625,7 +2625,7 @@ void FDeferredShadingSceneRenderer::GatherTranslucencyVolumeMarkedVoxels(FRDGBui
 
 void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder& GraphBuilder, FTranslucencyLightingVolumeTextures& Textures, const FSortedLightSetSceneInfo& SortedLightSet)
 {
-	if (!GUseTranslucentLightingVolumes || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -2762,7 +2762,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyVolumeVisualization(
 	const FMinimalSceneTextures& SceneTextures,
 	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures)
 {
-	if (!GUseTranslucentLightingVolumes || !GTranslucencyLightingVolumeVisualize || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes || !GTranslucencyLightingVolumeVisualize || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -2952,3 +2952,10 @@ IPSOCollector* CreateTranslucentLightingMaterialPSOCollector(ERHIFeatureLevel::T
 }
 FRegisterPSOCollectorCreateFunction RegisterTranslucentLightingMaterialPSOCollector(&CreateTranslucentLightingMaterialPSOCollector, EShadingPath::Deferred, TranslucentLightingMaterialPSOCollectorName);
 
+FAutoConsoleVariableDeprecated CVarTranslucentLightingVolumes(TEXT("r.TranslucentLightingVolume"), TEXT("r.TranslucencyLightingVolume"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeMinFOV(TEXT("r.TranslucentVolumeMinFOV"), TEXT("r.TranslucencyLightingVolume.MinFOV"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeFOVSnapFactor(TEXT("r.TranslucentVolumeFOVSnapFactor"), TEXT("r.TranslucencyLightingVolume.FOVSnapFactor"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeBlur(TEXT("r.TranslucencyVolumeBlur"), TEXT("r.TranslucencyLightingVolume.Blur"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeDim(TEXT("r.TranslucencyLightingVolumeDim"), TEXT("r.TranslucencyLightingVolume.Dim"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeInnerDistance(TEXT("r.TranslucencyLightingVolumeInnerDistance"), TEXT("r.TranslucencyLightingVolume.InnerDistance"), TEXT("5.7"));
+FAutoConsoleVariableDeprecated CVarTranslucentVolumeOuterDistance(TEXT("r.TranslucencyLightingVolumeOuterDistance"), TEXT("r.TranslucencyLightingVolume.OuterDistance"), TEXT("5.7"));

@@ -645,10 +645,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	if (!GSupportsVolumeTextureRendering && !FParse::Param(FCommandLine::Get(),TEXT("metaltlv")))
 	{
 		// Disable point light cubemap shadows on Mac Metal as currently they aren't supported.
-		static auto CVarTranslucentLightingVolume = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucentLightingVolume"));
-		if(CVarTranslucentLightingVolume && CVarTranslucentLightingVolume->GetInt() != 0)
+		static auto CVarTranslucencyLightingVolume = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucencyLightingVolume"));
+		if(CVarTranslucencyLightingVolume && CVarTranslucencyLightingVolume->GetInt() != 0)
 		{
-			CVarTranslucentLightingVolume->Set(0);
+			CVarTranslucencyLightingVolume->Set(0);
 		}
 	}
 

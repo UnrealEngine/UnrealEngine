@@ -590,7 +590,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsScreenTraceLengthForTransmissio
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-extern int32 GUseTranslucentLightingVolumes;
+extern int32 GUseTranslucencyLightingVolumes;
 
 namespace MegaLights
 {
@@ -3524,7 +3524,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				NaniteShadingMasks,
 				&View.GetOwnMegaLightsVolume(),
 				ShouldRenderVolumetricFog(),
-				GUseTranslucentLightingVolumes && MegaLights::UseTranslucencyVolume(),
+				GUseTranslucencyLightingVolumes && MegaLights::UseTranslucencyVolume(),
 				BlueNoiseUniformBuffer, 
 				EMegaLightsInput::GBuffer,
 				SceneTextures.Color.Target);
