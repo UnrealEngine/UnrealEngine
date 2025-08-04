@@ -137,4 +137,9 @@ TEST_CASE("CsvProfiler")
 	{
 		FCsvProfiler::RecordCustomStat("Wowwee", CSV_CATEGORY_INDEX(MyDoubleCategory), static_cast<double>(42), ECsvCustomStatOp::Accumulate);
 	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FCsvProfiler::SetMetadata(TEXT("SomeKey"), TEXT("SomeValue"));
+	});
 }
