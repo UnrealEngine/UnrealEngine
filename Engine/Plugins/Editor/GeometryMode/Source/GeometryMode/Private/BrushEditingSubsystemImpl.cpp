@@ -9,9 +9,9 @@
 #include "GeometryEdMode.h"
 #include "LevelEditorViewport.h"
 #include "SnappingUtils.h"
-#include "LevelViewportClickHandlers.h"
 #include "GeometryModeModule.h"
 #include "ScopedTransaction.h"
+#include "ViewportSelectionUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BrushEditingSubsystemImpl)
 
@@ -57,7 +57,9 @@ void UBrushEditingSubsystemImpl::Initialize(FSubsystemCollectionBase& Collection
 
 }
 
-bool UBrushEditingSubsystemImpl::ProcessClickOnBrushGeometry(FLevelEditorViewportClient* ViewportClient, HHitProxy* InHitProxy, const FViewportClick& Click)
+bool UBrushEditingSubsystemImpl::ProcessClickOnBrushGeometry(
+	FEditorViewportClient* ViewportClient, HHitProxy* InHitProxy, const FViewportClick& Click
+)
 {
 	bool bHandled = false;
 	if (InHitProxy->IsA(HGeomPolyProxy::StaticGetType()))
@@ -76,7 +78,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnBrushGeometry(FLevelEditorViewpor
 				GEditor->ClickPlane = FPlane(CheckResult.Location, CheckResult.Normal);
 			}
 
-			if (!LevelViewportClickHandlers::ClickActor(ViewportClient, GeomHitProxy->GetGeomObject()->ActualBrush, Click, false))
+			if (!UE::Editor::ViewportSelectionUtilities::ClickActor(ViewportClient, GeomHitProxy->GetGeomObject()->ActualBrush, Click, false))
 			{
 				ProcessClickOnGeomPoly(ViewportClient, GeomHitProxy, Click);
 			}
@@ -94,7 +96,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnBrushGeometry(FLevelEditorViewpor
 		{
 			if (!ProcessClickOnGeomEdge(ViewportClient, GeomHitProxy, Click))
 			{
-				LevelViewportClickHandlers::ClickActor(ViewportClient, GeomHitProxy->GetGeomObject()->ActualBrush, Click, true);
+				UE::Editor::ViewportSelectionUtilities::ClickActor(ViewportClient, GeomHitProxy->GetGeomObject()->ActualBrush, Click, true);
 			}
 		}
 
@@ -110,7 +112,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnBrushGeometry(FLevelEditorViewpor
 	return bHandled;
 }
 
-bool UBrushEditingSubsystemImpl::ProcessClickOnGeomPoly(FLevelEditorViewportClient* ViewportClient, HGeomPolyProxy* GeomHitProxy, const FViewportClick& Click)
+bool UBrushEditingSubsystemImpl::ProcessClickOnGeomPoly(FEditorViewportClient* ViewportClient, HGeomPolyProxy* GeomHitProxy, const FViewportClick& Click)
 {
 	if (GeomHitProxy == NULL)
 	{
@@ -173,7 +175,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnGeomPoly(FLevelEditorViewportClie
 	return false;
 }
 
-bool UBrushEditingSubsystemImpl::ProcessClickOnGeomEdge(FLevelEditorViewportClient* ViewportClient, HGeomEdgeProxy* GeomHitProxy, const FViewportClick& Click)
+bool UBrushEditingSubsystemImpl::ProcessClickOnGeomEdge(FEditorViewportClient* ViewportClient, HGeomEdgeProxy* GeomHitProxy, const FViewportClick& Click)
 {
 	// Pivot snapping
 	if (Click.GetKey() == EKeys::MiddleMouseButton && Click.IsAltDown())
@@ -236,7 +238,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnGeomEdge(FLevelEditorViewportClie
 	return false;
 }
 
-bool UBrushEditingSubsystemImpl::ProcessClickOnGeomVertex(FLevelEditorViewportClient* ViewportClient, HGeomVertexProxy* GeomHitProxy, const FViewportClick& Click)
+bool UBrushEditingSubsystemImpl::ProcessClickOnGeomVertex(FEditorViewportClient* ViewportClient, HGeomVertexProxy* GeomHitProxy, const FViewportClick& Click)
 {
 	if (GeomHitProxy->GetGeomObject() == nullptr)
 	{

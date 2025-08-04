@@ -7,6 +7,7 @@
 #include "BrushEditingSubsystem.generated.h"
 
 class FLevelEditorViewportClient;
+class FEditorViewportClient;
 class FEditorModeTools;
 class HHitProxy;
 class ABrush;
@@ -20,7 +21,9 @@ class UBrushEditingSubsystem : public UEditorSubsystem
 public:
 	UNREALED_API UBrushEditingSubsystem();
 
-	virtual bool ProcessClickOnBrushGeometry(FLevelEditorViewportClient* ViewportClient, HHitProxy* InHitProxy, const FViewportClick& Click) { return false; }
+	UE_DEPRECATED(5.7, "Use ProcessClickOnBrushGeometry taking FEditorViewportClient as argument.")
+	virtual bool ProcessClickOnBrushGeometry(FLevelEditorViewportClient* ViewportClient, HHitProxy* InHitProxy, const FViewportClick& Click) final { return false; }
+	virtual bool ProcessClickOnBrushGeometry(FEditorViewportClient* ViewportClient, HHitProxy* InHitProxy, const FViewportClick& Click) { return false; }
 
 
 	virtual void UpdateGeometryFromSelectedBrushes() {}

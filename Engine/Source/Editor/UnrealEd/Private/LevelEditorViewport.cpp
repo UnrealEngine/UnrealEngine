@@ -74,7 +74,7 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "SnappingUtils.h"
-#include "LevelViewportClickHandlers.h"
+#include "ViewportSelectionUtilities.h"
 #include "DragTool_BoxSelect.h"
 #include "DragTool_FrustumSelect.h"
 #include "DragTool_Measure.h"
@@ -116,6 +116,7 @@
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
+#include "ViewportSelectionUtilities.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -2802,9 +2803,13 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 	}
 
 	const FViewportClick Click(&View,this,Key,Event,HitX,HitY);
-	if (Click.GetKey() == EKeys::MiddleMouseButton && !Click.IsAltDown() && !Click.IsShiftDown())
+	if (Click.GetKey() == EKeys::MiddleMouseButton && !Click.IsAltDown() && !Click.IsShiftDown() && Click.IsControlDown())
 	{
-		LevelViewportClickHandlers::ClickViewport(this, Click);
+		if (TSharedPtr<ILevelEditor> ParentLevelEditorPinned = ParentLevelEditor.Pin())
+		{
+			ParentLevelEditorPinned->SummonLevelViewportViewOptionMenu(LVT_Perspective);
+		}
+
 		return;
 	}
 	if (!ModeTools->HandleClick(this, HitProxy,Click))
@@ -2813,7 +2818,7 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 
 		if (HitProxy == NULL)
 		{
-			LevelViewportClickHandlers::ClickBackdrop(this,Click);
+			UE::Editor::ViewportSelectionUtilities::ClickBackdrop(this,Click);
 		}
 		else if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 		{
@@ -2859,7 +2864,7 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 		{
 			// Component vis manager handled the click
 		}
-		else if (HitElement && LevelViewportClickHandlers::ClickElement(this, HitElement, Click))
+		else if (HitElement && UE::Editor::ViewportSelectionUtilities::ClickElement(this, HitElement, Click))
 		{
 			// Element handled the click
 		}
@@ -2890,12 +2895,12 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 
 				if (bSelectComponent)
 				{
-					bComponentSelected = LevelViewportClickHandlers::ClickComponent(this, ActorHitProxy, Click);
+					bComponentSelected = UE::Editor::ViewportSelectionUtilities::ClickComponent(this, ActorHitProxy, Click);
 				}
 				
 				if (!bComponentSelected)
 				{
-					LevelViewportClickHandlers::ClickActor(this, ConsideredActor, Click, true);
+					UE::Editor::ViewportSelectionUtilities::ClickActor(this, ConsideredActor, Click, true);
 				}
 
 				// We clicked an actor, allow the pivot to reposition itself.
@@ -2904,18 +2909,18 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 		}
 		else if (HitProxy->IsA(HInstancedStaticMeshInstance::StaticGetType()))
 		{
-			LevelViewportClickHandlers::ClickActor(this, ((HInstancedStaticMeshInstance*)HitProxy)->Component->GetOwner(), Click, true);
+			UE::Editor::ViewportSelectionUtilities::ClickActor(this, ((HInstancedStaticMeshInstance*)HitProxy)->Component->GetOwner(), Click, true);
 		}
 		else if (HitProxy->IsA(HBSPBrushVert::StaticGetType()) && ((HBSPBrushVert*)HitProxy)->Brush.IsValid())
 		{
 			FVector Vertex = FVector(*((HBSPBrushVert*)HitProxy)->Vertex);
-			LevelViewportClickHandlers::ClickBrushVertex(this,((HBSPBrushVert*)HitProxy)->Brush.Get(),&Vertex,Click);
+			UE::Editor::ViewportSelectionUtilities::ClickBrushVertex(this,((HBSPBrushVert*)HitProxy)->Brush.Get(),&Vertex,Click);
 		}
 		else if (HitProxy->IsA(HStaticMeshVert::StaticGetType()))
 		{
-			LevelViewportClickHandlers::ClickStaticMeshVertex(this,((HStaticMeshVert*)HitProxy)->Actor,((HStaticMeshVert*)HitProxy)->Vertex,Click);
+			UE::Editor::ViewportSelectionUtilities::ClickStaticMeshVertex(this,((HStaticMeshVert*)HitProxy)->Actor,((HStaticMeshVert*)HitProxy)->Vertex,Click);
 		}
-		else if (BrushSubsystem && BrushSubsystem->ProcessClickOnBrushGeometry(this, HitProxy, Click))
+		else if (BrushSubsystem && BrushSubsystem->ProcessClickOnBrushGeometry(static_cast<FEditorViewportClient*>(this), HitProxy, Click))
 		{
 			// Handled by the brush subsystem
 		}
@@ -2930,13 +2935,21 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 			uint32 SurfaceIndex = INDEX_NONE;
 			if(ModelHit->ResolveSurface(SceneView,HitX,HitY,SurfaceIndex))
 			{
-				LevelViewportClickHandlers::ClickSurface(this,ModelHit->GetModel(),SurfaceIndex,Click);
+				UE::Editor::ViewportSelectionUtilities::ClickSurface(this,ModelHit->GetModel(),SurfaceIndex,Click);
 			}
 		}
 		else if (HitProxy->IsA(HLevelSocketProxy::StaticGetType()))
 		{
-			LevelViewportClickHandlers::ClickLevelSocket(this, HitProxy, Click);
+			UE::Editor::ViewportSelectionUtilities::ClickLevelSocket(this, HitProxy, Click);
 		}
+	}
+}
+
+void FLevelEditorViewportClient::SummonContextMenu(const FTypedElementHandle& HitProxyElement)
+{
+	if (TSharedPtr<ILevelEditor> ParentLevelEditorPinned = ParentLevelEditor.Pin())
+	{
+		ParentLevelEditorPinned->SummonLevelViewportContextMenu(HitProxyElement);
 	}
 }
 
