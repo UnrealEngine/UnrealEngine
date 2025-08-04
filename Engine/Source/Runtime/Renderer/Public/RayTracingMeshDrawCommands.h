@@ -225,7 +225,7 @@ struct TUseBitwiseSwap<FRayTracingShaderBindingData>
 	enum { Value = false };
 };
 
-typedef TArray<FRayTracingShaderBindingData> FRayTracingShaderBindingDataOneFrameArray;
+typedef TArray<FRayTracingShaderBindingData, SceneRenderingAllocator> FRayTracingShaderBindingDataOneFrameArray;
 
 class FRayTracingMeshCommandContext
 {

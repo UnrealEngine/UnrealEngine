@@ -1462,7 +1462,7 @@ namespace RayTracing
 		const RayTracing::FSceneOptions& SceneOptions,
 		TConstArrayView<FRelevantPrimitive> RelevantStaticPrimitives,
 		FRayTracingScene& RayTracingScene,
-		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
+		FRayTracingShaderBindingDataOneFrameArray& VisibleShaderBindingData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddStaticInstances);
 
@@ -1608,7 +1608,7 @@ namespace RayTracing
 		FRayTracingScene& RayTracingScene,
 		FRayTracingShaderBindingTable& RayTracingSBT,
 		TConstArrayView<FRelevantCachedPrimitive> RelevantCachedPrimitives,
-		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
+		FRayTracingShaderBindingDataOneFrameArray& VisibleShaderBindingData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddVisibleCachedInstances);
 
