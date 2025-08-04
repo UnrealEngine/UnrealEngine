@@ -4,6 +4,7 @@
 
 #include "Animation/AnimBlueprint.h"
 #include "AssetToolsModule.h"
+#include "CustomizableObjectProjectSettings.h"
 #include "GameFramework/Pawn.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
@@ -387,33 +388,38 @@ void FCustomizableObjectEditorModule::RegisterSettings()
 
 	if (SettingsModule != nullptr)
     {
-        ISettingsSectionPtr SettingsSectionPtr = SettingsModule->RegisterSettings("Project", "Plugins", "CustomizableObjectSettings",
-            LOCTEXT("MutableSettings_Setting", "Mutable"),
-            LOCTEXT("MutableSettings_Setting_Desc", "Mutable Settings"),
-            GetMutableDefault<UCustomizableObjectEditorSettings>()
-        );
+		UCustomizableObjectEditorSettings* EditorSettings = GetMutableDefault<UCustomizableObjectEditorSettings>();
 
-        if (SettingsSectionPtr.IsValid())
-        {
-            SettingsSectionPtr->OnModified().BindRaw(this, &FCustomizableObjectEditorModule::HandleSettingsSaved);
-        }
+        ISettingsSectionPtr SettingsSectionPtr = SettingsModule->RegisterSettings("Editor", "Plugins", "CustomizableObjectSettings",
+            LOCTEXT("MutableEditorSettings_Setting", "Mutable"),
+            LOCTEXT("MutableEditorSettings_Setting_Desc", "Mutable Settings"),
+            EditorSettings);
 
+		if (SettingsSectionPtr.IsValid())
+		{
+			SettingsSectionPtr->OnModified().BindRaw(this, &FCustomizableObjectEditorModule::HandleSettingsSaved);
+		}
+		
 		if (UCustomizableObjectSystem::GetInstance() != nullptr)
 		{
-			UCustomizableObjectEditorSettings* CustomizableObjectSettings = GetMutableDefault<UCustomizableObjectEditorSettings>();
-			if (CustomizableObjectSettings != nullptr)
+			if (EditorSettings != nullptr)
 			{
 				FEditorCompileSettings CompileSettings;
-				CompileSettings.bIsMutableEnabled = !CustomizableObjectSettings->bDisableMutableCompileInEditor;
-				CompileSettings.bEnableAutomaticCompilation = CustomizableObjectSettings->bEnableAutomaticCompilation;
-				CompileSettings.bCompileObjectsSynchronously = CustomizableObjectSettings->bCompileObjectsSynchronously;
-				CompileSettings.bCompileRootObjectsOnStartPIE = CustomizableObjectSettings->bCompileRootObjectsOnStartPIE;
-				CompileSettings.EditorDerivedDataCachePolicy = CustomizableObjectSettings->EditorDerivedDataCachePolicy;
-				CompileSettings.CookDerivedDataCachePolicy = CustomizableObjectSettings->CookDerivedDataCachePolicy;
+				CompileSettings.bIsMutableEnabled = !EditorSettings->bDisableMutableCompileInEditor;
+				CompileSettings.bEnableAutomaticCompilation = EditorSettings->bEnableAutomaticCompilation;
+				CompileSettings.bCompileObjectsSynchronously = EditorSettings->bCompileObjectsSynchronously;
+				CompileSettings.bCompileRootObjectsOnStartPIE = EditorSettings->bCompileRootObjectsOnStartPIE;
+				CompileSettings.EditorDerivedDataCachePolicy = EditorSettings->EditorDerivedDataCachePolicy;
+				CompileSettings.CookDerivedDataCachePolicy = EditorSettings->CookDerivedDataCachePolicy;
 
 				UCustomizableObjectSystem::GetInstance()->EditorSettingsChanged(CompileSettings);
 			}
 		}
+		
+		SettingsModule->RegisterSettings("Project", "Plugins", "CustomizableObjectSettings",
+			LOCTEXT("MutableProjectSettings_Setting", "Mutable"),
+			LOCTEXT("MutableProjectSettings_Setting_Desc", "Mutable Settings"),
+			GetMutableDefault<UCustomizableObjectProjectSettings>());
     }
 }
 

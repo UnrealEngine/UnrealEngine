@@ -21,6 +21,7 @@ public:
 	// SGraphPin interface
 protected:
 	virtual const FSlateBrush* GetPinIcon() const override;
+	virtual FSlateColor GetPinColor() const override;
 
 private:
 	const FSlateBrush* PassThroughImageConnected = nullptr;

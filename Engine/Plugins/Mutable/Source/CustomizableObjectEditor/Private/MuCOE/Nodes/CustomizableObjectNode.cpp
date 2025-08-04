@@ -754,6 +754,13 @@ bool UCustomizableObjectNode::CanPinBeHidden(const UEdGraphPin& Pin) const
 }
 
 
+FLinearColor UCustomizableObjectNode::GetPinColor(const UEdGraphPin& Pin) const
+{
+	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	return Schema->GetPinTypeColor(Pin.PinType);
+}
+
+
 bool UCustomizableObjectNode::HasPinViewer() const
 {
 	return false;

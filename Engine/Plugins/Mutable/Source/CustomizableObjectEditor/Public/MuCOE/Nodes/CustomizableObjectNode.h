@@ -269,6 +269,8 @@ public:
 	/** Return true if a pin can be hidden. Override it to have a custom behaviour. */
 	UE_API virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const;
 
+	UE_API virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const;
+	
 	/** @return true if the details should spawn a Pin Viewer. */
 	UE_API virtual bool HasPinViewer() const;
 
