@@ -16,14 +16,24 @@ FFloatInterval UTechAudioToolsFloatMapping::GetRange(const ETechAudioToolsMappin
 
 	case ETechAudioToolsFloatMappingType::Volume:
 		{
-			const bool bShowDecibels = Endpoint == ETechAudioToolsMappingEndpoint::Display ? DisplayVolumeUnits == ETechAudioToolsVolumeUnit::Decibels : SourceVolumeUnits == ETechAudioToolsVolumeUnit::Decibels;
-			return bShowDecibels ? DisplayRange_Decibels : DisplayRange_LinearGain;
+			const FFloatInterval VolumeDisplayRange = DisplayVolumeUnits == ETechAudioToolsVolumeUnit::Decibels ? DisplayRange_Decibels : DisplayRange_LinearGain;
+			if (Endpoint == ETechAudioToolsMappingEndpoint::Display || SourceVolumeUnits == DisplayVolumeUnits)
+			{
+				return VolumeDisplayRange;
+			}
+
+			return TechAudioTools::ConvertRange<ETechAudioToolsVolumeUnit>(DisplayVolumeUnits, SourceVolumeUnits, VolumeDisplayRange);
 		}
 
 	case ETechAudioToolsFloatMappingType::Pitch:
 		{
-			const bool bShowSemitones = Endpoint == ETechAudioToolsMappingEndpoint::Display ? DisplayPitchUnits == ETechAudioToolsPitchUnit::Semitones : SourcePitchUnits == ETechAudioToolsPitchUnit::Semitones;
-			return bShowSemitones ? DisplayRange_Semitones : DisplayRange_FrequencyMultiplier;
+			const FFloatInterval PitchDisplayRange = DisplayPitchUnits == ETechAudioToolsPitchUnit::Semitones ? DisplayRange_Semitones : DisplayRange_FrequencyMultiplier;
+			if (Endpoint == ETechAudioToolsMappingEndpoint::Display || SourcePitchUnits == DisplayPitchUnits)
+			{
+				return PitchDisplayRange;
+			}
+
+			return TechAudioTools::ConvertRange<ETechAudioToolsPitchUnit>(DisplayPitchUnits, SourcePitchUnits, PitchDisplayRange);
 		}
 	}
 
