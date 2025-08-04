@@ -234,6 +234,45 @@ void FMetalStateCache::Reset()
 	bHasValidRenderTarget = false;
 	bHasValidColorTarget = false;
 	
+	VisibilityResults = nullptr;
+	VisibilityMode = MTL::VisibilityResultModeDisabled;
+	VisibilityOffset = 0;
+	VisibilityWritten = 0;
+	
+	DepthStencilState.SafeRelease();
+	RasterizerState.SafeRelease();
+	GraphicsPSO.SafeRelease();
+	ComputeShader.SafeRelease();
+	PreviousComputeShader.SafeRelease();
+	DepthStencilSurface.SafeRelease();
+	StencilRef = 0;
+	
+	if(RenderPassDesc)
+	{
+		FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(RenderPassDesc);
+	}
+	
+	RenderPassDesc = nullptr;
+	
+	for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
+	{
+		ColorStore[i] = MTL::StoreActionUnknown;
+	}
+	DepthStore = MTL::StoreActionUnknown;
+	StencilStore = MTL::StoreActionUnknown;
+	
+	BlendFactor = FLinearColor::Transparent;
+	FrameBufferSize = CGSizeMake(0.0, 0.0);
+	RenderTargetArraySize = 0;
+	
+	RasterBits = EMetalRenderFlagMask;
+	PipelineBits = EMetalPipelineFlagMask;
+	
+	ResetBindings();
+}
+
+void FMetalStateCache::ResetBindings()
+{
 	FMemory::Memzero(DirtyUniformBuffers);
 	FMemory::Memzero(BoundUniformBuffers);
 	ActiveUniformBuffers.Empty();
@@ -280,42 +319,10 @@ void FMetalStateCache::Reset()
 		ROResourcesByStage[Frequency].Reset();
 		RWResourcesByStage[Frequency].Reset();
 #endif
+
+		SetRenderTargetsActive(false);
 	}
-	
-	VisibilityResults = nullptr;
-	VisibilityMode = MTL::VisibilityResultModeDisabled;
-	VisibilityOffset = 0;
-	VisibilityWritten = 0;
-	
-	DepthStencilState.SafeRelease();
-	RasterizerState.SafeRelease();
-	GraphicsPSO.SafeRelease();
-	ComputeShader.SafeRelease();
-	PreviousComputeShader.SafeRelease();
-	DepthStencilSurface.SafeRelease();
-	StencilRef = 0;
-	
-	if(RenderPassDesc)
-	{
-		FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(RenderPassDesc);
-	}
-	
-	RenderPassDesc = nullptr;
-	
-	for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
-	{
-		ColorStore[i] = MTL::StoreActionUnknown;
-	}
-	DepthStore = MTL::StoreActionUnknown;
-	StencilStore = MTL::StoreActionUnknown;
-	
-	BlendFactor = FLinearColor::Transparent;
-	FrameBufferSize = CGSizeMake(0.0, 0.0);
-	RenderTargetArraySize = 0;
-	
-	RasterBits = EMetalRenderFlagMask;
-	PipelineBits = EMetalPipelineFlagMask;
-	
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if(GIsMetalInitialized)
 	{

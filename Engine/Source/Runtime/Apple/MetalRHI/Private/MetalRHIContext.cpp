@@ -145,6 +145,7 @@ void FMetalRHICommandContext::BeginComputeEncoder()
 		if(CurrentEncoder.IsAnyCommandEncoderActive())
 		{
 			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			StateCache.ResetBindings();
 		}
 		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings;
 		CurrentEncoder.BeginComputeCommandEncoding(MTL::DispatchTypeSerial,
@@ -169,9 +170,9 @@ void FMetalRHICommandContext::EndComputeEncoder()
 	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings)
 	{
 		CurrentEncoderFence = CurrentEncoder.EndEncoding();
+		StateCache.ResetBindings();
 	}
 #endif
-	StateCache.SetRenderTargetsActive(false);
 }
 
 
@@ -193,6 +194,7 @@ void FMetalRHICommandContext::BeginBlitEncoder()
 		if(CurrentEncoder.IsAnyCommandEncoderActive())
 		{
 			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			StateCache.ResetBindings();
 		}
 
 		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings;
@@ -216,10 +218,9 @@ void FMetalRHICommandContext::EndBlitEncoder()
 	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings)
 	{
 		CurrentEncoderFence = CurrentEncoder.EndEncoding();
+		StateCache.ResetBindings();
 	}
 #endif
-	
-	StateCache.SetRenderTargetsActive(false);
 }
 
 void FMetalRHICommandContext::PushDescriptorUpdates()
@@ -308,6 +309,7 @@ void FMetalRHICommandContext::RHIEndParallelRenderPass()
 	StateCache.FlushVisibilityResults(CurrentEncoder);
 	
 	CurrentEncoder.EndEncoding();
+	StateCache.ResetBindings();
 	
 	bWithinRenderPass = false;
 	
@@ -317,7 +319,6 @@ void FMetalRHICommandContext::RHIEndParallelRenderPass()
 		ResolveTexture(Info);
 	});
 	
-	StateCache.SetRenderTargetsActive(false);
 	RenderPassDesc = nullptr;
 	
 	delete ParallelRenderPassInfo;
@@ -355,6 +356,7 @@ void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInf
 		if(CurrentEncoder.IsAnyCommandEncoderActive())
 		{
 			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			StateCache.ResetBindings();
 		}
 		CurrentEncoder.SetRenderPassDescriptor(RenderPassDesc);
 		bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling);
@@ -402,7 +404,7 @@ void FMetalRHICommandContext::RHIEndRenderPass()
 	});
 	
 	StateCache.EndRenderPass();
-	StateCache.SetRenderTargetsActive(false);
+	StateCache.ResetBindings();
 	RenderPassDesc = nullptr;
 }
 

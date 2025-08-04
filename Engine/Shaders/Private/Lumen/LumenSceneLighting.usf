@@ -667,10 +667,10 @@ uint OutputAtlasWidthInTiles;
 void CopyCardCaptureLightingToAtlasPS(
 	float4 SvPosition : SV_POSITION,
 	float2 AtlasUV : TEXCOORD0,
-	out float3 OutDirectLightingAtlas : SV_Target0,
-	out float3 OutFinalLightingAtlas : SV_Target1
+	out float4 OutDirectLightingAtlas : SV_Target0,
+	out float4 OutFinalLightingAtlas : SV_Target1
 	#if INDIRECT_LIGHTING
-		, out float3 OutRadiosityAtlas : SV_Target2
+		, out float4 OutRadiosityAtlas : SV_Target2
 		, out float OutRadiosityNumFramesAccumulatedAtlas : SV_Target3
 	#endif
 	)
@@ -695,12 +695,12 @@ void CopyCardCaptureLightingToAtlasPS(
 	}
 	#endif
 
-	OutDirectLightingAtlas = DirectLighting;
-	OutFinalLightingAtlas = CombineFinalLighting(Albedo, Emissive, DirectLighting, IndirectLighting);
+	OutDirectLightingAtlas = float4(DirectLighting, 0.0f);
+	OutFinalLightingAtlas = float4(CombineFinalLighting(Albedo, Emissive, DirectLighting, IndirectLighting), 0.0f);
 
 	#if INDIRECT_LIGHTING
 	{
-		OutRadiosityAtlas = IndirectLighting;
+		OutRadiosityAtlas = float4(IndirectLighting, 0.0f);
 		OutRadiosityNumFramesAccumulatedAtlas = RadiosityNumFramesAccumulated;
 	}
 	#endif

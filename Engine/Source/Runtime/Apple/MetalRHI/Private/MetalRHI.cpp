@@ -563,6 +563,16 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 #endif
 		
+	if(!GRHISupportsAtomicUInt64)
+	{
+		IConsoleVariable* LumenLightingFormatCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.LightingDataFormat"));
+		if (LumenLightingFormatCVar != nullptr)
+		{
+			// If we are not running on an SM6 compatible device we need to use an RGBA16 format for Lumen
+			LumenLightingFormatCVar->Set(1);
+		}
+	}
+	
 	GRHISupportsDynamicResolution = true;
 	GRHISupportsFrameCyclesBubblesRemoval = true;
 
@@ -1122,6 +1132,12 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		AddTypedUAVSupport(PF_R16_SINT);
 		AddTypedUAVSupport(PF_R8);
 		AddTypedUAVSupport(PF_R8_UINT);
+		
+		// If we have Atomic64 support then we have Apple Silicon which has undocumented support for R11G11B10
+		if(GRHISupportsAtomicUInt64)
+		{
+			AddTypedUAVSupport(PF_FloatR11G11B10);
+		}
 		// Fall through
 
 	case MTL::ReadWriteTextureTier1:

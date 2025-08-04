@@ -49,6 +49,9 @@ public:
 	
 	/** Reset cached state for reuse */
 	void Reset();
+	
+	/** Reset bindings between encoders */
+	void ResetBindings();
 
 	void SetScissorRect(bool const bEnable, MTL::ScissorRect const& Rect);
 	void SetBlendFactor(FLinearColor const& InBlendFactor);
