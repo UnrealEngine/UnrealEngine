@@ -13,6 +13,8 @@ class AAvaDataLinkActor : public AActor
 	GENERATED_BODY()
 
 public:
+	AAvaDataLinkActor();
+
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Motion Design Data Link")
 	void ExecuteDataLinkInstances();
 
@@ -25,6 +27,12 @@ public:
 	virtual FString GetDefaultActorLabel() const override;
 #endif
 	//~ End AActor
+
+	//~ Begin UObject
+	virtual void BeginDestroy() override;
+	//~ End UObject
+
+	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 
 	UPROPERTY(EditAnywhere, Instanced, Category="Motion Design Data Link")
 	TArray<TObjectPtr<UAvaDataLinkInstance>> DataLinkInstances;

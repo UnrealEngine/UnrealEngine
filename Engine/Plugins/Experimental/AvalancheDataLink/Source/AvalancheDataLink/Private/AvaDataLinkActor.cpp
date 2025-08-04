@@ -2,6 +2,12 @@
 
 #include "AvaDataLinkActor.h"
 #include "AvaDataLinkInstance.h"
+#include "Engine/World.h"
+
+AAvaDataLinkActor::AAvaDataLinkActor()
+{
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &AAvaDataLinkActor::OnWorldCleanup);
+}
 
 void AAvaDataLinkActor::ExecuteDataLinkInstances()
 {
@@ -41,3 +47,17 @@ FString AAvaDataLinkActor::GetDefaultActorLabel() const
 	return TEXT("Motion Design Data Link Actor");
 }
 #endif
+
+void AAvaDataLinkActor::BeginDestroy()
+{
+	Super::BeginDestroy();
+	StopDataLinkInstances();
+}
+
+void AAvaDataLinkActor::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	if (InWorld == GetWorld())
+	{
+		StopDataLinkInstances();
+	}
+}
