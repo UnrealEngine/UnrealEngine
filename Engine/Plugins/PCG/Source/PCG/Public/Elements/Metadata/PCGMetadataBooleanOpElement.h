@@ -12,7 +12,12 @@ enum class EPCGMetadataBooleanOperation : uint16
 	And,
 	Not,
 	Or,
-	Xor
+	Xor,
+	Nand,
+	Nor,
+	Xnor,
+	Imply UMETA(ToolTip="A -> B False only when (A=1, B=0)"),
+	Nimply UMETA(ToolTip="A -/-> B True only when (A=1, B=0)"),
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))

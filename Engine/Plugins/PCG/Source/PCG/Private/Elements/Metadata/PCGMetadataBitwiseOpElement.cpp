@@ -24,6 +24,10 @@ namespace PCGMetadataBitwiseSettings
 			return (Value1 | Value2);
 		case EPCGMetadataBitwiseOperation::Xor:
 			return (Value1 ^ Value2);
+		case EPCGMetadataBitwiseOperation::ShiftLeft:
+			return Value1 << Value2;
+		case EPCGMetadataBitwiseOperation::ShiftRight:
+			return Value1 >> Value2;
 		default:
 			return 0;
 		}
@@ -51,12 +55,15 @@ void UPCGMetadataBitwiseSettings::PostLoad()
 
 FName UPCGMetadataBitwiseSettings::GetInputPinLabel(uint32 Index) const
 {
+	const bool bIsShiftOp = Operation == EPCGMetadataBitwiseOperation::ShiftLeft ||
+			Operation == EPCGMetadataBitwiseOperation::ShiftRight;
+	
 	switch (Index)
 	{
 	case 0:
-		return (Operation == EPCGMetadataBitwiseOperation::Not) ? PCGPinConstants::DefaultInputLabel : PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
+		return (Operation == EPCGMetadataBitwiseOperation::Not || bIsShiftOp) ? PCGPinConstants::DefaultInputLabel : PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 	case 1:
-		return PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
+		return bIsShiftOp ? PCGMetadataBitwiseConstants::ShiftInputLabel : PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
 	default:
 		return NAME_None;
 	}

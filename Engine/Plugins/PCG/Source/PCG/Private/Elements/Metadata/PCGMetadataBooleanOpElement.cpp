@@ -24,6 +24,16 @@ namespace PCGMetadataBooleanSettings
 			return (Value1 || Value2);
 		case EPCGMetadataBooleanOperation::Xor:
 			return (Value1 != Value2);
+		case EPCGMetadataBooleanOperation::Nand:
+			return !(Value1 && Value2);
+		case EPCGMetadataBooleanOperation::Nor:
+			return !(Value1 || Value2);
+		case EPCGMetadataBooleanOperation::Xnor:
+			return (Value1 == Value2);
+		case EPCGMetadataBooleanOperation::Imply:
+			return !Value1 || Value2;
+		case EPCGMetadataBooleanOperation::Nimply:
+			return Value1 && !Value2;
 		default:
 			return false;
 		}
@@ -70,7 +80,7 @@ uint32 UPCGMetadataBooleanSettings::GetOperandNum() const
 bool UPCGMetadataBooleanSettings::IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const
 {
 	bHasSpecialRequirement = false;
-	return PCG::Private::IsOfTypes<bool>(TypeId);
+	return PCG::Private::IsBroadcastableOrConstructible(TypeId, PCG::Private::MetadataTypes<bool>::Id);
 }
 
 FPCGAttributePropertyInputSelector UPCGMetadataBooleanSettings::GetInputSource(uint32 Index) const

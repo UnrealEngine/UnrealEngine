@@ -12,8 +12,15 @@ enum class EPCGMetadataBitwiseOperation : uint16
 	And,
 	Not,
 	Or,
-	Xor
+	Xor,
+	ShiftLeft UMETA(ToolTip="<< operation"),
+	ShiftRight UMETA(ToolTip=">> operation")
 };
+
+namespace PCGMetadataBitwiseConstants
+{
+	const FLazyName ShiftInputLabel = TEXT("Shift");
+}
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGMetadataBitwiseSettings : public UPCGMetadataSettingsBase
