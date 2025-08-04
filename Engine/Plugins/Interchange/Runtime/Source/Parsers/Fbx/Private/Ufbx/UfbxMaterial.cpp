@@ -72,7 +72,7 @@ namespace UE::Interchange::Private
 			FString ShaderUniqueID = ShaderGraphNode.GetUniqueID();
 			const FString SamplerNodeUid = UInterchangeShaderNode::MakeNodeUid(NodeName, ShaderUniqueID);
 
-			// todo: ??
+			// #ufbx_todo: ??
 			// if (const UInterchangeShaderNode* SamplerNode = Cast<UInterchangeShaderNode>(NodeContainer.GetNode(SamplerNodeUid)))
 			// {
 			// 	return SamplerNode;
@@ -153,13 +153,13 @@ namespace UE::Interchange::Private
 
 					if (MaterialMap.value_components == 4)
 					{
-						// todo: converter utils
+						// #ufbx_todo: converter utils
 						FLinearColor PropertyValue(Convert::ConvertVec4(MaterialMap.value_vec4));
 						ShaderGraphNode.AddLinearColorAttribute(InputAttributeKey, PropertyValue);
 					}
 					else if (MaterialMap.value_components == 3)
 					{
-						// todo: converter utils
+						// #ufbx_todo: converter utils
 						FLinearColor PropertyValue(Convert::ConvertVec3(MaterialMap.value_vec3));
 						ShaderGraphNode.AddLinearColorAttribute(InputAttributeKey, PropertyValue);
 					}
@@ -172,7 +172,7 @@ namespace UE::Interchange::Private
 				{
 					if (const UInterchangeShaderNode* TextureSampleShader = CreateTextureSampler(InputName, MaterialMap.texture))
 					{
-						// todo: lerp etc
+						// #ufbx_todo: lerp etc
 						UInterchangeShaderNode* NodeToConnectTo = &ShaderGraphNode;
 						FString InputToConnectTo = InputName.ToString();
 
@@ -191,7 +191,7 @@ namespace UE::Interchange::Private
 	{
 		for (ufbx_material* Material : Parser.Scene->materials)
 		{
-			// todo: Uid in FFbxMaterial parser is made from sanitized name
+			// #ufbx_todo: Uid in FFbxMaterial parser is made from sanitized name
 			// but two different materials  might happen to have same name AFTER sanitation.
 			// SO material name shoul dbe made unique for this case. E.g. by adding number after name string.
 			// This means that we need to memoize mapping of material to this generated name to assign proper names to meshes

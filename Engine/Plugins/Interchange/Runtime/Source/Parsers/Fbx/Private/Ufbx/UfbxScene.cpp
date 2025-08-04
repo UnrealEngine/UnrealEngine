@@ -90,8 +90,8 @@ namespace UE::Interchange::Private
 
 		UInterchangeSceneNode* SceneNode = *SceneNodeFound;
 
-		// todo: Node->geometry_transform
-		// todo: possible to set SetCustomGeometricTransform, SetCustomPivotNodeTransform?
+		// #ufbx_todo: Node->geometry_transform
+		// #ufbx_todo: possible to set SetCustomGeometricTransform, SetCustomPivotNodeTransform?
 
 		if (InNode.mesh)
 		{
@@ -139,6 +139,11 @@ namespace UE::Interchange::Private
 				UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindTransform, bResetCache);
 			}
 		}
+
+		if (InNode.attrib_type == UFBX_ELEMENT_LOD_GROUP)
+		{
+			SceneNode->AddSpecializedType(FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+		}
 	}
 
 	void FUfbxScene::ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer)
@@ -178,94 +183,11 @@ namespace UE::Interchange::Private
 		}
 	}
 
-	void FUfbxScene::AddAnimation(UInterchangeBaseNodeContainer& NodeContainer)
+	FString FUfbxScene::GetSkeletonRoot(ufbx_node* Node)
 	{
-		double FrameRate = Parser.Scene->settings.frames_per_second;
-
-		int32 AnimStackCount = Parser.Scene->anim_stacks.count;
-		for (int32 AnimStackIndex = 0; AnimStackIndex < AnimStackCount; ++AnimStackIndex)
-		{
-			ufbx_anim_stack* Stack = Parser.Scene->anim_stacks[AnimStackIndex];
-
-			ufbx_bake_opts BakeOptions = {};
-			BakeOptions.maximum_sample_rate = FrameRate;
-			BakeOptions.minimum_sample_rate = FrameRate;
-			BakeOptions.resample_rate = FrameRate;
-
-			ufbx_error ErrorResult;
-
-			ufbx_shared_ptr<ufbx_baked_anim> BakedAnim(ufbx_bake_anim(Parser.Scene, Stack->anim, &BakeOptions, &ErrorResult));
-			if (!BakedAnim)
-			{
-				UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
-
-				TArray<char> ErrorBuf;
-				ErrorBuf.SetNum(ErrorResult.info_length+64);
-				ufbx_format_error(ErrorBuf.GetData(), ErrorBuf.Num(), &ErrorResult);
-
-				Message->Text = FText::Format(LOCTEXT("AnimBakeError", "UFBX couldn't bake animation: '{0}'."), FText::FromString(UTF8_TO_TCHAR(ErrorBuf.GetData())));
-				continue;
-			}
-
-			TConstArrayView<ufbx_baked_node> BakedNodes(BakedAnim->nodes.data, BakedAnim->nodes.count);
-			if (BakedNodes.IsEmpty())
-			{
-				continue;
-			}
-
-			TConstArrayView<ufbx_node*> FbxNodes(Parser.Scene->nodes.data, Parser.Scene->nodes.count);
-
-			uint32_t NodeTypeId = BakedNodes[0].typed_id;
-			if (!ensure(FbxNodes.IsValidIndex(NodeTypeId)))
-			{
-				continue;
-			}
-
-			FString DisplayString = Convert::ToUnrealString(Stack->name);
-			FString SkeletonRootNodeUid = Parser.GetNodeUid(*SceneUtils::FindSkeletonRoot(FbxNodes[NodeTypeId]));
-			FString TrackNodeUid = SceneUtils::CreateTrackNodeUid(SkeletonRootNodeUid, AnimStackIndex);
-
-			UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(&NodeContainer);
-			SkeletalAnimationTrackNode->InitializeNode(TrackNodeUid, DisplayString, EInterchangeNodeContainerType::TranslatedAsset);
-			SkeletalAnimationTrackNode->AddBooleanAttribute(TEXT("RenameLikeLegacyFbx"), true);
-			SkeletalAnimationTrackNode->SetCustomAnimationSampleRate(Parser.Scene->settings.frames_per_second);
-
-			SkeletalAnimationTrackNode->SetCustomSkeletonNodeUid(SkeletonRootNodeUid);
-			
-			SkeletalAnimationTrackNode->SetCustomAnimationStartTime(Stack->anim->time_begin);
-			SkeletalAnimationTrackNode->SetCustomAnimationStopTime(Stack->anim->time_end);
-
-			SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStartTime(Stack->time_begin);
-			SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStopTime(Stack->time_end);
-
-			for (int32 BakedNodeIndex = 0; BakedNodeIndex < BakedAnim->nodes.count; ++BakedNodeIndex)
-			{
-				const ufbx_baked_node& BakedNode = BakedAnim->nodes[BakedNodeIndex];
-
-				if (!ensureMsgf(FbxNodes.IsValidIndex(BakedNode.typed_id), TEXT("Unexpected type_id encountered in ufbx baked anim nodes")))
-				{
-					continue;
-				}
-
-				ufbx_node* Node = FbxNodes[BakedNode.typed_id];
-				FString NodeUid = Parser.GetNodeUid(*Node);
-
-				// todo: Need check animated parents - whole subtree has to be animated too?
-				// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
-				// or maybe there's an option in ufbx baking that already does that?
-
-				FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
-
-				Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
-
-				SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
-
-				NodeContainer.AddNode(SkeletalAnimationTrackNode);
-			}
-		}
-
+		FString* SkeletonRootFound = SkeletonRootPerBone.Find(Node);
+		return SkeletonRootFound ? *SkeletonRootFound : Parser.GetNodeUid(*SceneUtils::FindSkeletonRoot(Node));
 	}
-
 }
 
 #undef LOCTEXT_NAMESPACE

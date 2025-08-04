@@ -16,15 +16,14 @@
 
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeHelper.h"
+#include "InterchangeCommonAnimationPayload.h"
 
 #include "MeshDescription.h"
 #include "Misc/Paths.h"
-
-// Include implementation of ufbx
-#include "InterchangeCommonAnimationPayload.h"
-#include "ufbx.c"
 #include "Misc/FileHelper.h"
 #include "Serialization/MemoryWriter.h"
+
+#include "ufbx.c"
 
 
 #define LOCTEXT_NAMESPACE "InterchangeFbxParser"
@@ -56,7 +55,7 @@ FString FUfbxParser::GetElementName(const ufbx_element& Element, bool bIsJoint) 
 	return ElementName;
 }
 
-// todo: see FFbxHelper::GetMeshName
+// #ufbx_todo: see FFbxHelper::GetMeshName
 FString FUfbxParser::GetMeshName(const ufbx_element& Mesh) const
 {
 	return UTF8_TO_TCHAR(Mesh.name.data);
@@ -64,7 +63,7 @@ FString FUfbxParser::GetMeshName(const ufbx_element& Mesh) const
 
 FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 {
-	// todo: check that element_id is enough
+	// #ufbx_todo: check that element_id is enough
 	// reference FBX parser's uses UE::Interchange::Private::FFbxHelper::GetFbxNodeHierarchyName to create NodeUid
 
 	FString NodeUid = GetElementName(Node.element) + TEXT("_") + FString::FromInt(Node.element_id);
@@ -85,7 +84,7 @@ FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 
 FName FUfbxParser::GetMaterialName(const ufbx_material& Material) const
 {
-	// todo: ensure uniqueness when GetElementName returns same value for different materials
+	// #ufbx_todo: ensure uniqueness when GetElementName returns same value for different materials
 	return *GetElementName(Material.element);
 }
 
@@ -121,19 +120,19 @@ bool FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeConta
 	// this option allows to override root transform with provided LoadOpts.root_transform
 	LoadOpts.use_root_transform = false;
 
-	// todo: LoadOpts.allow_nodes_out_of_root= true; // might just to this(to reparent all out-of-root nodes under root_node) -
+	// #ufbx_todo: LoadOpts.allow_nodes_out_of_root= true; // might just to this(to reparent all out-of-root nodes under root_node) -
 	// LoadOpts.allow_empty_faces = true;
 
-	// todo: progress reporting. In case someday we want to report detailed progress from Worker/Parser
+	// #ufbx_todo: progress reporting. In case someday we want to report detailed progress from Worker/Parser
 	// LoadOpts.progress_cb
 
-	// todo: handle geometry transform - UInterchangeSceneNode::SetCustomGeometricTransform
+	// #ufbx_todo: handle geometry transform - UInterchangeSceneNode::SetCustomGeometricTransform
 	// LoadOpts.geometry_transform_handling
 
-	// todo:
+	// #ufbx_todo:
 	// LoadOpts.inherit_mode_handling
 
-	// todo:
+	// #ufbx_todo:
 	// LoadOpts.pivot_handling
 
 	LoadOpts.space_conversion = UFBX_SPACE_CONVERSION_ADJUST_TRANSFORMS;
@@ -156,17 +155,17 @@ bool FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeConta
 		Message->Text = FText::Format(LOCTEXT("CannotOpenFBXFile", "Cannot open FBX file '{Filename}'."), FilenameText);
 		return false;
 	}
-	// todo: read scene converter to UE's
+	// #ufbx_todo: read scene converter to UE's
 
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
-	// todo:
+	// #ufbx_todo:
 	// SourceNode->SetCustomSourceFrameRateNumerator(FrameRate);
 	// SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
 
-	// todo: check
+	// #ufbx_todo: check
 	// SourceNode->SetCustomUseLegacySkeletalMeshBakeTransform(true);
 
-	// todo: FileDetails
+	// #ufbx_todo: FileDetails
 
 	return true;
 }
@@ -178,15 +177,68 @@ void FUfbxParser::FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeC
 	FUfbxScene SceneConverter(*this);
 	SceneConverter.InitHierarchy(NodeContainer);
 
-	// todo: CleanupFbxData();
+	// #ufbx_todo: CleanupFbxData();
 	FUfbxMaterial(*this).AddMaterials(NodeContainer);
 
+	FUfbxMesh Meshes(*this);
 	// Get meshes first, nodes reference them later in ProcessNodes
-	FUfbxMesh(*this).AddAllMeshes(NodeContainer);
+	Meshes.AddAllMeshes(NodeContainer);
 
 	SceneConverter.ProcessNodes(NodeContainer);
+	FUfbxAnimation::AddAnimation(*this, SceneConverter, NodeContainer, Meshes.GetBlendShapes());
+}
 
-	SceneConverter.AddAnimation(NodeContainer);
+bool FUfbxParser::FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath)
+{
+	// #ufbx_todo: defence - see UE::Interchange::Private::FFbxParser::FetchPayloadData
+
+	const FPayloadContext* PayloadContextFound = PayloadContexts.Find(PayloadKey);
+	if (!PayloadContextFound)
+	{
+		return false;
+	}
+
+	const FPayloadContext& PayloadContext = *PayloadContextFound;
+	switch (PayloadContext.Kind)
+	{
+	case FPayloadContext::AnimationMorph:
+		{
+			FMorphAnimationPayloadContext& Animation = const_cast<FMorphAnimationPayloadContext&>(PayloadContexts.GetMorphAnimation(PayloadContext));
+
+			TArray<FInterchangeCurve> InterchangeCurves;
+			if (FUfbxAnimation::FetchMorphTargetAnimation(*this, Animation, InterchangeCurves))
+			{
+				TArray64<uint8> Buffer;
+				FMemoryWriter64 Ar(Buffer);
+				Ar << InterchangeCurves;
+				Ar << Animation.InbetweenCurveNames;
+				Ar << Animation.InbetweenFullWeights;
+				FFileHelper::SaveArrayToFile(Buffer, *PayloadFilepath);
+				return true;
+			}
+		}
+		break;
+	case FPayloadContext::AnimationRigid:
+		{
+			FRigidAnimationPayloadContext& Animation = const_cast<FRigidAnimationPayloadContext&>(PayloadContexts.GetRigidAnimation(PayloadContext));
+
+			TArray<FInterchangeCurve> InterchangeCurves;
+
+			if (FUfbxAnimation::FetchRigidAnimation(*this, Animation, InterchangeCurves))
+			{
+				TArray64<uint8> Buffer;
+				FMemoryWriter64 Ar(Buffer);
+				Ar << InterchangeCurves;
+				FFileHelper::SaveArrayToFile(Buffer, *PayloadFilepath);
+				return true;
+			}
+
+			return true;
+		}
+		break;
+	}
+	
+	return false;
 }
 
 bool FUfbxParser::FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath)
@@ -224,7 +276,7 @@ bool FUfbxParser::FetchMeshPayloadData(const FString& PayloadKey, const FTransfo
 				}
 				else
 				{
-					ensure(false); // todo: implement
+					ensure(false); // #ufbx_todo: implement
 				}
 			}
 			break;
@@ -302,7 +354,7 @@ bool FUfbxParser::FetchAnimationBakeTransformPayload(const TArray<UE::Interchang
                                                      const FString& ResultFolder, FCriticalSection* ResultPayloadsCriticalSection, TAtomic<int64>& UniqueIdCounter,
                                                      TMap<FString, FString>& ResultPayloads)
 {
-	// todo: resolve concurrent access to ResultPayloads; or, maybe replace ResultPayloads with TQueue? Not clear why it's a map and why it's tested that keys already exist there...
+	// #ufbx_todo: resolve concurrent access to ResultPayloads; or, maybe replace ResultPayloads with TQueue? Not clear why it's a map and why it's tested that keys already exist there...
 
 	for (const FAnimationPayloadQuery& PayloadQuery : PayloadQueries)
 	{
@@ -315,10 +367,10 @@ bool FUfbxParser::FetchAnimationBakeTransformPayload(const TArray<UE::Interchang
 
 			FString QueryHashString = PayloadQuery.GetHashString();
 
-			// todo: check, FBX SDK parser somehow checks that ResultPayloads already has QueryHashString(i.e. same query already processed) Why is this?
+			// #ufbx_todo: check, FBX SDK parser somehow checks that ResultPayloads already has QueryHashString(i.e. same query already processed) Why is this?
 			FString PayloadFilepathCopy;
 			{
-				// todo: guard concurrent access to ResultPayloads, see UE::Interchange::Private::FFbxAnimation::FetchAnimationBakeTransformPayload
+				// #ufbx_todo: guard concurrent access to ResultPayloads, see UE::Interchange::Private::FFbxAnimation::FetchAnimationBakeTransformPayload
 
 				FString& PayloadFilepath = ResultPayloads.FindOrAdd(QueryHashString);
 				//To avoid file path with too many character, we hash the payloadKey so we have a deterministic length for the file path.

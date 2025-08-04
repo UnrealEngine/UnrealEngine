@@ -220,7 +220,7 @@ namespace UE::Interchange::Private
 			bool bMeshHasVertexBinormal = Mesh->vertex_bitangent.exists && Mesh->vertex_tangent.exists;
 			bool bMeshHasVertexTangent = bMeshHasVertexBinormal;
 			bool bMeshHasSmoothGroup = true;
-			bool bMeshHasVertexColor = false; // todo: 
+			bool bMeshHasVertexColor = false; // #ufbx_todo: 
 			int32 MeshUVCount = Mesh->uv_sets.count;
 			
 			// Why are these needed?
@@ -266,12 +266,12 @@ namespace UE::Interchange::Private
 				{
 					FString ChannelName = Convert::ToUnrealString(Channel->name);
 					ufbx_blend_shape* Shape = Channel->target_shape;
-					// todo: FBX SDK has multiple targets per channel via FbxBlendShapeChannel::GetTargetShapeCount(see comment on FbxBlendShapeChannel)
+					// #ufbx_todo: FBX SDK has multiple targets per channel via FbxBlendShapeChannel::GetTargetShapeCount(see comment on FbxBlendShapeChannel)
 					// check how uFBX handles this
 					
 					FString ShapeName = Parser.GetElementName(Shape->element);
 
-					// todo: 
+					// #ufbx_todo: 
 					// FString ShapeName;
 					// if (CurrentChannelMorphTargetCount > 1)
 					// {
@@ -292,7 +292,7 @@ namespace UE::Interchange::Private
 
 					if (ShapeName.IsEmpty())
 					{
-						// todo:
+						// #ufbx_todo:
 						ensure(false);
 						// ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
 					}
@@ -326,7 +326,12 @@ namespace UE::Interchange::Private
 						}
 						MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
 					}
-					// todo: Channel->keyframes
+
+					if (ensure(!SkeletonRootPerBlendShape.Contains(Shape)))
+					{
+						SkeletonRootPerBlendShape.Add(Shape, Mesh);	
+					}
+					
 				}
 			}
 		}
@@ -352,7 +357,7 @@ namespace UE::Interchange::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FUfbxMesh::FetchBlendShape);
 
-		// todo: normals
+		// #ufbx_todo: normals
 
 		FStaticMeshAttributes Attributes(MeshDescription);
 		Attributes.Register();
@@ -414,7 +419,7 @@ namespace UE::Interchange::Private
 
 		// FSkeletalMeshAttributes MeshAttributes(MeshDescription); for skeletal
 		FStaticMeshAttributes Attributes(MeshDescription);
-		// todo: why bKeepExistingAttribute>
+		// #ufbx_todo: why bKeepExistingAttribute>
 		constexpr bool bKeepExistingAttribute = true;
 		Attributes.Register(bKeepExistingAttribute);
 
@@ -425,7 +430,7 @@ namespace UE::Interchange::Private
 
 		Builder.EnablePolyGroups();
 
-		// todo: had to set at least one UV otherwise FStaticMeshOperations::ComputeMikktTangents
+		// #ufbx_todo: had to set at least one UV otherwise FStaticMeshOperations::ComputeMikktTangents
 		//  same was also done on FBX SDK parser 
 		Builder.SetNumUVLayers(FMath::Max(1, UvCount));
 
@@ -436,7 +441,7 @@ namespace UE::Interchange::Private
 		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 		{
 			ufbx_vec3 Position = Mesh.vertex_position.values[VertexIndex];
-			// todo: FbxPosition = TotalMatrix.MultT(FbxPosition);
+			// #ufbx_todo: FbxPosition = TotalMatrix.MultT(FbxPosition);
 			// also find out what is that Matrix about
 			const FVector VertexPosition = Convert::ConvertVec3(Position);
 			const FVertexID VertexID = Builder.AppendVertex(VertexPosition);
@@ -527,7 +532,7 @@ namespace UE::Interchange::Private
 			const ufbx_skin_vertex& SkinVertex  = Skin.vertices[VertexIndex];
 			FVertexID VertexID = FaceCollector.VertexMapping[VertexIndex];
 
-			// todo: reuse array
+			// #ufbx_todo: reuse array
 			TArray<FBoneWeight> BoneWeights;
 
 			for (uint32 WeightIndex = 0; WeightIndex < SkinVertex.num_weights; ++WeightIndex)
@@ -555,7 +560,7 @@ namespace UE::Interchange::Private
 		// for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
 		// {
 		// 	ufbx_skin_cluster& Cluster = *Skin.clusters[ClusterIndex];
-		// 	// todo: ?
+		// 	// #ufbx_todo: ?
 		// 	// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
 		// 	// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
 		// 	// Unreal importer should skip these clusters.

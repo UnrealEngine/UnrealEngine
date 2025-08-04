@@ -10,7 +10,7 @@
 // also might do #define UFBX_MINIMAL and enable what's needed
 #include <ufbx.h>
 
-// todo: move IFbxParser to separate file and include IFbxParser.h instead
+// #ufbx_todo: move IFbxParser to separate file and include IFbxParser.h instead
 #include "FbxAPI.h"
 
 #include "MeshDescription.h"
@@ -25,6 +25,8 @@ namespace UE::Interchange::Private
 			SkinnedMesh,
 			Morph,
 			AnimationSkinned,
+			AnimationMorph,
+			AnimationRigid
 		};
 
 		FPayloadContext() = delete;
@@ -52,6 +54,25 @@ namespace UE::Interchange::Private
 		ufbx_shared_ptr<ufbx_baked_anim> BakedAnim;
 	};
 
+	struct FMorphAnimationPayloadContext
+	{
+		const ufbx_anim_curve* Curve;
+
+		// #ufbx_todo:
+		//In between blend shape animation support
+		//The count of the curve names should match the in between full weights
+		TArray<FString> InbetweenCurveNames;
+		TArray<float> InbetweenFullWeights;
+	};
+
+	struct FRigidAnimationPayloadContext
+	{
+		// Transform animation curves array in the order Interchange accepts it - Tx, Ty, Tz, Rx, Ry, Rz, Sx, Sy, Sz
+		const ufbx_anim_prop* TranslationProp = nullptr;
+		const ufbx_anim_prop* RotationProp = nullptr;
+		const ufbx_anim_prop* ScalingProp = nullptr;
+	};
+
 	class FUfbxParser: public IFbxParser, public FNoncopyable
 	{
 	public:
@@ -65,7 +86,7 @@ namespace UE::Interchange::Private
 		virtual void SetResultContainer(UInterchangeResultsContainer* Result) override;
 		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace)  override
 		{
-			// todo: 
+			// #ufbx_todo: 
 		}
 
 		virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
@@ -74,7 +95,7 @@ namespace UE::Interchange::Private
 		virtual void FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer) override;
 
 		/* Extract the fbx data from the sdk into our node container */
-		virtual bool FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath) override {	return false; }
+		virtual bool FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath) override;
 
 		/* Extract the fbx mesh data from the sdk into our node container */
 		virtual bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
@@ -93,7 +114,7 @@ namespace UE::Interchange::Private
 		FString SourceFilename;
 		TWeakObjectPtr<UInterchangeResultsContainer> ResultsContainer;
 
-		// todo: Messages functionality is a copy of FFbxParser's, maybe share
+		// #ufbx_todo: Messages functionality is a copy of FFbxParser's, maybe share
 		/**
 		 * This function is used to add the given message object directly into the results for this operation.
 		 */
@@ -141,6 +162,24 @@ namespace UE::Interchange::Private
 				PayloadContexts.Add(MorphTargetPayLoadKey, FPayloadContext(FPayloadContext::Morph, MorphId));
 			}
 
+			void Add(const FString& PayloadKey, const FSkeletalAnimationPayloadContext& Payload)
+			{
+				int32 PayloadId = SkeletalAnimations.Add(Payload);
+				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationSkinned, PayloadId));
+			}
+
+			void Add(const FString& PayloadKey, const FMorphAnimationPayloadContext& Payload)
+			{
+				int32 PayloadId = MorphAnimations.Add(Payload);
+				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationMorph, PayloadId));
+			}
+
+			void Add(const FString& PayloadKey, const FRigidAnimationPayloadContext& Payload)
+			{
+				int32 PayloadId = RigidAnimations.Add(Payload);
+				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationRigid, PayloadId));
+			}
+
 			bool Contains(const FString& PayloadKey)
 			{
 				return PayloadContexts.Contains(PayloadKey);
@@ -161,15 +200,19 @@ namespace UE::Interchange::Private
 				return &MorphPayloads[PayloadPtr->Index];
 			}
 
-			void Add(const FString& PayloadKey, const FSkeletalAnimationPayloadContext& Payload)
-			{
-				int32 PayloadId = SkeletalAnimations.Add(Payload);
-				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationSkinned, PayloadId));
-			}
-
 			const FSkeletalAnimationPayloadContext& GetAnimation(const FPayloadContext& Payload)
 			{
 				return SkeletalAnimations[Payload.Index];
+			}
+
+			const FMorphAnimationPayloadContext& GetMorphAnimation(const FPayloadContext& Payload)
+			{
+				return MorphAnimations[Payload.Index];
+			}
+
+			const FRigidAnimationPayloadContext& GetRigidAnimation(const FPayloadContext& Payload)
+			{
+				return RigidAnimations[Payload.Index];
 			}
 
 			TMap<FString, FPayloadContext> PayloadContexts;
@@ -177,6 +220,11 @@ namespace UE::Interchange::Private
 			// Payloads that a simple ufbx elements
 			TArray<FMorph> MorphPayloads;
 			TArray<FSkeletalAnimationPayloadContext> SkeletalAnimations;
+
+			TArray<FMorphAnimationPayloadContext> MorphAnimations;
+			TArray<FRigidAnimationPayloadContext> RigidAnimations;
+			
+			
 			
 
 		};
