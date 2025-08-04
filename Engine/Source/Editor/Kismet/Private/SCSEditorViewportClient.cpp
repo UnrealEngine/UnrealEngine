@@ -395,7 +395,7 @@ void FSCSEditorViewportClient::ProcessClick(class FSceneView& View, class HHitPr
 		if (BlueprintEditorPtr.IsValid())
 		{
 			// If the user clicked on empty space, clear the selection
-			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "SelectNone", "Select None"));
+			const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ClickingBackground", "Clicking Background"));
 			BlueprintEditorPtr.Pin()->GetSubobjectEditor()->ClearSelection();
 		}
 		return;

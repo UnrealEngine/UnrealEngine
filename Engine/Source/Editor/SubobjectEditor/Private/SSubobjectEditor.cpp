@@ -2413,7 +2413,24 @@ void SSubobjectEditor::OnTreeSelectionChanged(FSubobjectEditorTreeNodePtrType In
 	// Don't update the tree based on updates to the selection
 	TGuardValue BlockTreeWidgetUpdates{ bBlockTreeWidgetUpdates, true };
 
-	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "SelectingElements", "Selecting Elements"), !bBlockSelectionUpdates && SelectInfo != ESelectInfo::Direct);
+	FText SessionName;
+	if (SelectInfo == ESelectInfo::OnMouseClick)
+	{
+		if (TreeWidget->GetNumItemsSelected() == 0)
+		{
+			SessionName = NSLOCTEXT("UnrealEd", "ClickingBackground", "Clicking Background");
+		}
+		else
+		{
+			SessionName = NSLOCTEXT("UnrealEd", "ClickingOnElements", "Clicking on Elements");
+		}
+	}
+	else
+	{
+		SessionName = NSLOCTEXT("UnrealEd", "SelectingElements", "Selecting Elements");
+	}
+
+	const FScopedTransaction Transaction(SessionName, !bBlockSelectionUpdates && SelectInfo != ESelectInfo::Direct);
 	UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 }
 
