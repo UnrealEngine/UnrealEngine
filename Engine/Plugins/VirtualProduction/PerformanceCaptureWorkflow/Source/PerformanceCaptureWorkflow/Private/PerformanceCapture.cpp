@@ -7,6 +7,7 @@
 #include "PerformanceCaptureCommands.h"
 #include "ISettingsModule.h"
 #include "LevelEditorOutlinerSettings.h"
+#include "MessageLogModule.h"
 #include "PCapAssetDefinition.h"
 #include "PCapDatabase.h"
 #include "PCapSettings.h"
@@ -48,6 +49,9 @@ void FPerformanceCaptureModule::StartupModule()
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon(FPerformanceCaptureStyle::GetStyleSetName(), "PerformanceCapture.MocapManagerTabIcon", "PerformanceCapture.MocapManagerTabIcon.Small")
 		);
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.RegisterLogListing(MessageLogName, LOCTEXT("MessageLogPerformanceCaptureName", "PerformanceCapture"));
 
 }
 

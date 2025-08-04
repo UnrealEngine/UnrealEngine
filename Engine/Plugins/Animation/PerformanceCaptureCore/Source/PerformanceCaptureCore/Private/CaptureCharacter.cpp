@@ -14,8 +14,6 @@ ACaptureCharacter::ACaptureCharacter()
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 	RetargetComponent = CreateDefaultSubobject<URetargetComponent>("RetargetComponent");
-	RetargetComponent->ControlledSkeletalMeshComponent.OverrideComponent = Cast<USkeletalMeshComponent>(GetRootComponent());
-	RetargetComponent->SourceSkeletalMeshComponent.OverrideComponent = nullptr;
 }
 
 
@@ -28,78 +26,57 @@ void ACaptureCharacter::SetCustomRetargetProfile(FRetargetProfile InProfile)
 //Get the custom retarget profile
 FRetargetProfile ACaptureCharacter::GetCustomRetargetProfile()
 {
-	FRetargetProfile OutProfile = RetargetComponent->GetCustomRetargetProfile();
-	return OutProfile;
+	return RetargetComponent->GetCustomRetargetProfile();
 }
 
 void ACaptureCharacter::SetSourcePerformer(ACapturePerformer* InPerformer)
 {
-	if(IsValid(InPerformer))
-	{
-		SourcePerformer = InPerformer;
-		RetargetComponent->SetSourcePerformerMesh(InPerformer->GetSkeletalMeshComponent());
-		RetargetComponent->InitiateAnimation();
-	}
-	else
-	{
-		SourcePerformer = nullptr;
-		RetargetComponent->SetSourcePerformerMesh(GetSkeletalMeshComponent());
-		RetargetComponent->InitiateAnimation();
-	}
+	RetargetComponent->SetSourcePerformer(InPerformer);
 }
 
 //Update the retarget asset
 void ACaptureCharacter::SetRetargetAsset(UIKRetargeter* InRetargetAsset)
 {
-	RetargetAsset = InRetargetAsset;
 	RetargetComponent->SetRetargetAsset(InRetargetAsset);
-	RetargetComponent->InitiateAnimation();
 }
 
 void ACaptureCharacter::SetForceAllSkeletalMeshesToFollowLeader(bool InFollowLeader)
 {
-	bForceAllSkeletalMeshesToFollowLeader = InFollowLeader;
-	RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(InFollowLeader);
-	RetargetComponent->InitiateAnimation();
+	RetargetComponent->SetForceMeshesFollowLeader(InFollowLeader);
 }
 
-void ACaptureCharacter::PostRegisterAllComponents()
+URetargetComponent* ACaptureCharacter::GetRetargetComponent() const
 {
-	Super::PostRegisterAllComponents();
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		RetargetComponent->SetControlledMesh(GetSkeletalMeshComponent());
-		SetSourcePerformer(SourcePerformer.Get());
-		RetargetComponent->SetRetargetAsset(RetargetAsset);
-		RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(bForceAllSkeletalMeshesToFollowLeader);
-		RetargetComponent->InitiateAnimation();
-	}
+	return RetargetComponent;
 }
 
-#if WITH_EDITOR
-void ACaptureCharacter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void ACaptureCharacter::PostLoad()
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostLoad();
 
-	if(PropertyChangedEvent.Property != nullptr)
+#if WITH_EDITORONLY_DATA
+	// Fix up deprecation values
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (SourcePerformer_DEPRECATED.IsPending())
 	{
-		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ACaptureCharacter, SourcePerformer))
-		{
-			SetSourcePerformer(SourcePerformer.Get());
-			RetargetComponent->InitiateAnimation();
-		}
-		
-		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ACaptureCharacter, RetargetAsset))
-		{
-			SetRetargetAsset(RetargetAsset);
-			RetargetComponent->InitiateAnimation();
-		}
-		
-		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ACaptureCharacter, bForceAllSkeletalMeshesToFollowLeader))
-		{
-			RetargetComponent->bForceOtherMeshesToFollowControlledMesh = bForceAllSkeletalMeshesToFollowLeader;
-			RetargetComponent->InitiateAnimation();
-		}
+		RetargetComponent->SourcePerformer = SourcePerformer_DEPRECATED;
+		SourcePerformer_DEPRECATED.Reset();
 	}
+
+	if (RetargetAsset_DEPRECATED != nullptr)
+	{
+		RetargetComponent->RetargetAsset = RetargetAsset_DEPRECATED;
+		RetargetAsset_DEPRECATED = nullptr;
+	}
+
+	// bForceAllSkeletalMeshesToFollowLeader defaults to true. If it is therefore not true, set the false value across
+	if (!bForceAllSkeletalMeshesToFollowLeader_DEPRECATED)
+	{
+		RetargetComponent->bForceOtherMeshesToFollowControlledMesh = false;
+		bForceAllSkeletalMeshesToFollowLeader_DEPRECATED = true;
+	}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 }
-#endif

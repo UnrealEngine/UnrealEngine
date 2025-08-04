@@ -22,24 +22,29 @@ public:
 	// Sets default values for this actor's properties
 	UE_API ACaptureCharacter();
 
+#if WITH_EDITORONLY_DATA
 	/**
 	* CapturePerformer Actor that will be the source for retargeting.
 	*/
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture|Character")
-	TSoftObjectPtr<ACapturePerformer> SourcePerformer;
+	UE_DEPRECATED(5.7, "Use URetargetComponent::SourcePerformer instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use URetargetComponent::SourcePerformer instead."))
+	TSoftObjectPtr<ACapturePerformer> SourcePerformer_DEPRECATED;
 
 	/**
 	* The IKRetarget Asset to use for retargeting between the SourcePerformer and this Character.
 	*/
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture|Character")
-	TObjectPtr<UIKRetargeter> RetargetAsset;
+	UE_DEPRECATED(5.7, "Use URetargetComponent::RetargetAsset instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use URetargetComponent::RetargetAsset instead."))
+	TObjectPtr<UIKRetargeter> RetargetAsset_DEPRECATED;
 
 	/**
 	* Force all skeletal meshes to use the root SkeletalMesh as their Leader. Default = True.
 	*/
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture|Character")
-	bool bForceAllSkeletalMeshesToFollowLeader = true;
-	
+	UE_DEPRECATED(5.7, "Use URetargetComponent::bForceOtherMeshesToFollowControlledMesh instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use URetargetComponent::bForceOtherMeshesToFollowControlledMesh instead."))
+	bool bForceAllSkeletalMeshesToFollowLeader_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
+
 	/**
 	* Set a Custom Retarget Profile.
 	* @param InProfile New Retarget Profile.
@@ -75,11 +80,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Character")
 	UE_API void SetForceAllSkeletalMeshesToFollowLeader (bool InFollowLeader);
 
+	/**
+	* Return the retarget component
+	*/
+	UFUNCTION(BlueprintPure, Category = "Performance Capture|Character")
+	UE_API URetargetComponent* GetRetargetComponent() const;
+
 protected:
-	UE_API virtual void PostRegisterAllComponents() override;
-#if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
+	// UObject interface
+	virtual void PostLoad() override;
+	// End of UObject interface
 
 private:
 	// retarget component is private and hidden from the editor UI

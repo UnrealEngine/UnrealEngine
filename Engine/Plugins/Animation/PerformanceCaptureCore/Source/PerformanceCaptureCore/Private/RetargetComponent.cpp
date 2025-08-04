@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RetargetComponent.h"
+#include "CapturePerformer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "LiveLinkInstance.h"
 #include "RetargetAnimInstance.h"
@@ -29,15 +30,14 @@ void URetargetComponent::SetCustomRetargetProfile(FRetargetProfile InProfile)
 			AnimInstance->UpdateCustomRetargetProfile(CustomRetargetProfile);
 		}
 	}
+	bIsDirty = true;
 }
 
 FRetargetProfile URetargetComponent::GetCustomRetargetProfile()
 {
 	/// Check for valid components and refs and then get the custom retarget profile struct
 	FRetargetProfile OutProfile;
-    TObjectPtr<USkeletalMeshComponent> ControlledMesh;
-    ControlledMesh = Cast<USkeletalMeshComponent>(ControlledSkeletalMeshComponent.GetComponent(GetOwner()));
-	if(ControlledMesh)
+	if(TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledSkeletalMeshComponent.GetComponent(GetOwner())))
 	{
 		if(ControlledMesh->GetAnimInstance())
 		{
@@ -51,21 +51,35 @@ FRetargetProfile URetargetComponent::GetCustomRetargetProfile()
 
 void URetargetComponent::SetForceMeshesFollowLeader(const bool bInBool)
 {
-	bForceOtherMeshesToFollowControlledMesh = bInBool;
-	SetForceOtherMeshesToFollowControlledMesh(bForceOtherMeshesToFollowControlledMesh);
+	SetForceOtherMeshesToFollowControlledMesh(bInBool);
+}
+
+void URetargetComponent::SetSourcePerformer(ACapturePerformer* InPerformer)
+{
+	if (IsValid(InPerformer))
+	{
+		SourcePerformer = InPerformer;
+		SetSourcePerformerMesh(InPerformer->GetSkeletalMeshComponent());
+	}
+	else
+	{
+		SourcePerformer = nullptr;
+		SetSourcePerformerMesh(Cast<USkeletalMeshComponent>(ControlledSkeletalMeshComponent.GetComponent(GetOwner())));
+	}
+	bIsDirty = true;
 }
 
 void URetargetComponent::SetSourcePerformerMesh(USkeletalMeshComponent* InPerformerMesh)
 {
 	SourceSkeletalMeshComponent.OverrideComponent = InPerformerMesh;
-	InitiateAnimation();
+	bIsDirty = true;
 }
 
 
 void URetargetComponent::SetControlledMesh(USkeletalMeshComponent* InControlledMesh)
 {
 	ControlledSkeletalMeshComponent.OverrideComponent = InControlledMesh;
-	InitiateAnimation();
+	bIsDirty = true;
 }
 
 void URetargetComponent::SetRetargetAsset(UIKRetargeter* InRetargetAsset)
@@ -73,8 +87,7 @@ void URetargetComponent::SetRetargetAsset(UIKRetargeter* InRetargetAsset)
 	RetargetAsset = InRetargetAsset; //It is possible to pass a nullptr to the AnimInstance 
 
 	/// Check for valid components and refs and then reint animation to reset pose
-	TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledSkeletalMeshComponent.GetComponent(GetOwner()));
-	if(ControlledMesh)
+	if(TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledSkeletalMeshComponent.GetComponent(GetOwner())))
 	{
 		if(ControlledMesh->GetAnimInstance())
 		{
@@ -90,13 +103,16 @@ void URetargetComponent::SetRetargetAsset(UIKRetargeter* InRetargetAsset)
 			ControlledMesh->InitAnim(true /*bForceReinit*/);
 		}
 	}
+	bIsDirty = true;
 }
 
 void URetargetComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	const USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent> (ControlledSkeletalMeshComponent.GetComponent(GetOwner()));
+	SourceSkeletalMeshComponent.OverrideComponent = nullptr;
+
+	USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent> (ControlledSkeletalMeshComponent.GetComponent(GetOwner()));
 
 	if (ControlledMesh)
 	{
@@ -104,12 +120,18 @@ void URetargetComponent::OnRegister()
 
 		if(AnimInstance) //Only set these properties if we have a valid AnimInstance of the correct class.
 		{
-			SetForceOtherMeshesToFollowControlledMesh(bForceOtherMeshesToFollowControlledMesh);
+			SetForceMeshesFollowLeader(bForceOtherMeshesToFollowControlledMesh);
 			SetCustomRetargetProfile(CustomRetargetProfile);
 		}
 	}
 
-	bIsDirty = true;
+	if (!GetOwner()->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetControlledMesh(ControlledMesh);
+		SetSourcePerformer(SourcePerformer.Get());
+		SetRetargetAsset(RetargetAsset);
+		SetForceMeshesFollowLeader(bForceOtherMeshesToFollowControlledMesh);
+	}
 }
 
 void URetargetComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -153,28 +175,29 @@ void URetargetComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 			bIsDirty=true;
 		}
 
-		Super::PostEditChangeProperty(PropertyChangedEvent);
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URetargetComponent, ControlledSkeletalMeshComponent))
 		{
 			bIsDirty=true;
 		}
 
-		Super::PostEditChangeProperty(PropertyChangedEvent);
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URetargetComponent, bForceOtherMeshesToFollowControlledMesh))
 		{
 			SetForceOtherMeshesToFollowControlledMesh(bForceOtherMeshesToFollowControlledMesh);
 		}
 
-		Super::PostEditChangeProperty(PropertyChangedEvent);
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URetargetComponent, RetargetAsset))
 		{
 			SetRetargetAsset(RetargetAsset);
-			bIsDirty=true;
 		}
 		
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URetargetComponent, CustomRetargetProfile))
 		{
 			SetCustomRetargetProfile(CustomRetargetProfile);
+		}
+
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URetargetComponent, SourcePerformer))
+		{
+			SetSourcePerformer(SourcePerformer.Get());
 		}
 	}
 }
@@ -184,8 +207,7 @@ void URetargetComponent::SetForceOtherMeshesToFollowControlledMesh(bool bInBool)
 {
 	bForceOtherMeshesToFollowControlledMesh = bInBool;
 	
-	USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent> (ControlledSkeletalMeshComponent.GetComponent
-(GetOwner()));
+	USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent> (ControlledSkeletalMeshComponent.GetComponent(GetOwner()));
 	const USkeletalMeshComponent* SourceMesh = Cast<USkeletalMeshComponent>(SourceSkeletalMeshComponent.GetComponent(GetOwner()));
 	
 	TArray<USkeletalMeshComponent*> OwnerSkeletalMeshComponents;
@@ -230,6 +252,7 @@ void URetargetComponent::SetForceOtherMeshesToFollowControlledMesh(bool bInBool)
 			}
 		}
 	}
+	bIsDirty = true;
 }
 
 void URetargetComponent::InitiateAnimation()

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCapDatabase.h"
+#include "Algo/Transform.h"
 #include "CapturePerformer.h"
 #include "CaptureCharacter.h"
+#include "PCapSettings.h"
 #include "PerformanceCapture.h"
 #include "Misc/Guid.h"
 
@@ -61,6 +63,32 @@ UPCapCharacterDataAsset::UPCapCharacterDataAsset()
 	: UPCapDataAsset()
 	, CaptureCharacterClass(ACaptureCharacter::StaticClass())
 {
+}
+
+TArray<UClass*> UPCapCharacterDataAsset::GetAllowedCaptureCharacterActorClasses()
+{
+	UPerformanceCaptureSettings* Settings = UPerformanceCaptureSettings::GetPerformanceCaptureSettings();
+	TArray<UClass*> AllowedClasses;
+	AllowedClasses.Reserve(Settings->AllowedCaptureCharacterActorClasses.Num());
+
+	Algo::TransformIf(Settings->AllowedCaptureCharacterActorClasses, AllowedClasses,
+		[](const TSoftClassPtr<ASkeletalMeshActor>& InSoftClass) { return !InSoftClass.IsNull(); },
+		[](const TSoftClassPtr<ASkeletalMeshActor>& InSoftClass) -> UClass* { return InSoftClass.LoadSynchronous(); }
+	);
+	return AllowedClasses;
+}
+
+TArray<UClass*> UPCapCharacterDataAsset::GetDisallowedCaptureCharacterActorClasses()
+{
+	UPerformanceCaptureSettings* Settings = UPerformanceCaptureSettings::GetPerformanceCaptureSettings();
+	TArray<UClass*> DisallowedClasses;
+	DisallowedClasses.Reserve(Settings->DisallowedCaptureCharacterActorClasses.Num());
+
+	Algo::TransformIf(Settings->DisallowedCaptureCharacterActorClasses, DisallowedClasses,
+		[](const TSoftClassPtr<ASkeletalMeshActor>& InSoftClass) { return !InSoftClass.IsNull(); },
+		[](const TSoftClassPtr<ASkeletalMeshActor>& InSoftClass) -> UClass* { return InSoftClass.LoadSynchronous(); }
+	);
+	return DisallowedClasses;
 }
 
 UPCapPropDataAsset::UPCapPropDataAsset()

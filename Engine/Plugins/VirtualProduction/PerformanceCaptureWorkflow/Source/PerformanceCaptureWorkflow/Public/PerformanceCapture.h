@@ -20,6 +20,9 @@ public:
 	/** This function will be bound to Command (by default it will bring up plugin window) */
 	void PluginButtonClicked();
 
+	/** Message Log Name for the PerformanceCapture module. */
+	inline static const FLazyName MessageLogName = TEXT("PerformanceCapture");
+
 private:
 
 	void RegisterMenus();

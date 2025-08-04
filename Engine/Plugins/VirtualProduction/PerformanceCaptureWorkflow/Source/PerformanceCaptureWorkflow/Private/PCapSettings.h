@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/SkeletalMeshActor.h"
 #include "CoreMinimal.h"
 #include "EditorUtilityWidgetBlueprint.h"
 #include "PCapStageRoot.h"
@@ -46,6 +47,14 @@ public:
 	/** Base skeletal mesh for Mocap performers. */
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category="Actors", DisplayName= "Default Performer Mesh")
 	TSoftObjectPtr<USkeletalMesh> DefaultPerformerSkelMesh;
+
+	/** Skeletal Mesh Actor classes that are explicitly allowed for use with Mocap Manager. */
+	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category = "Actors")
+	TArray<TSoftClassPtr<ASkeletalMeshActor>> AllowedCaptureCharacterActorClasses;
+
+	/** Skeletal Mesh Actor classes that are explicitly disallowed for use with Mocap Manager. */
+	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Config, NoClear, Category = "Actors")
+	TArray<TSoftClassPtr<ASkeletalMeshActor>> DisallowedCaptureCharacterActorClasses;
 
 	/** Blueprint Viewmodel class. If you change class you will need to restart the editor to pick up the change. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Config, NoClear, Category="UI", meta = (MetaClass = "/Script/ModelViewViewModel.MVVMViewModelBase",ConfigRestartRequired=true))
@@ -96,6 +105,5 @@ public:
 	FOnPCapSettingsChanged OnPCapSettingsChanged;
 	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	
 #endif
 };

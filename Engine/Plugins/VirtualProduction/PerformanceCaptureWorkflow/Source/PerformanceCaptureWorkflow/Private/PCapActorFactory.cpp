@@ -15,9 +15,59 @@
 #include "SubobjectDataSubsystem.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
-#include "Subsystems/EditorActorSubsystem.h"
+#include "Logging/MessageLog.h"
+#include "RetargetComponent.h"
 #include "Subsystems/PlacementSubsystem.h"
 
+#define LOCTEXT_NAMESPACE "PCapActorFactory"
+
+namespace UE::PCapActorFactory
+{
+
+	/** Find and return an existing Component of type TComponent or add and return a new one if not. */
+	UActorComponent* AddComponent(TSubclassOf<UActorComponent> ComponentClass, AActor* OnActor, bool bLogMessageOnError = true)
+	{
+		if(ComponentClass == nullptr)
+		{
+			return nullptr;
+		}
+
+		USubobjectDataSubsystem* SubobjectSubsystem = GEngine->GetEngineSubsystem<USubobjectDataSubsystem>();
+		TArray<FSubobjectDataHandle> SubObjectHandles;
+		SubobjectSubsystem->GatherSubobjectData(OnActor, SubObjectHandles);
+		FSubobjectDataHandle RootHandle = SubObjectHandles[0]; //The actor's root component is always the first handle in the array
+		FAddNewSubobjectParams NewObjectParams;
+		NewObjectParams.ParentHandle = RootHandle;
+		NewObjectParams.NewClass = ComponentClass;
+		NewObjectParams.bConformTransformToParent = true;
+
+		FText OutFailText;
+		FSubobjectDataHandle NewComponentHandle = SubobjectSubsystem->AddNewSubobject(NewObjectParams, OutFailText);
+
+		UActorComponent* Component = nullptr;
+		if(NewComponentHandle.IsValid())
+		{
+			// GetObject returns a const* so need to cast that away to make this usable.
+			Component = const_cast<UActorComponent*>(NewComponentHandle.GetData()->GetObject<UActorComponent>());
+		}
+		else if(bLogMessageOnError)
+		{
+			FFormatNamedArguments FormatArguments;
+			FormatArguments.Add(TEXT("Actor"), FText::FromString(OnActor->GetName()));
+			FormatArguments.Add(TEXT("ComponentType"), FText::FromString(ComponentClass->GetName()));
+			FormatArguments.Add(TEXT("ErrorMessage"), OutFailText);
+
+			FText Message = FText::Format(
+				LOCTEXT("PCapActorFactoryAddComponentFail", "Unable to add Component {ComponentType} to {Actor}, error: {ErrorMessage}"),
+				FormatArguments);
+
+			FMessageLog(FPerformanceCaptureModule::MessageLogName).Error(Message);
+		}
+
+		return Component;
+	}
+
+} // namespace UE::PCapActorFactory
 
 /*------------------------------------------------------------------------------
 	Custom Actor Factory for Character Data Asset implementation.
@@ -59,53 +109,30 @@ bool UPCapCharacterActorFactory::CanCreateActorFrom(const FAssetData& AssetData,
 void UPCapCharacterActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 {
 	Super::PostSpawnActor(Asset, NewActor);
-	
-	if(Cast<ACaptureCharacter>(NewActor))
+
+	const UPCapCharacterDataAsset* CharacterAsset = Cast<UPCapCharacterDataAsset>(Asset);
+	ASkeletalMeshActor* AsSkeletalMeshActor = Cast<ASkeletalMeshActor>(NewActor);
+
+	if(AsSkeletalMeshActor != nullptr && CharacterAsset != nullptr && !AsSkeletalMeshActor->IsA<ACapturePerformer>())
 	{
-		ACaptureCharacter* NewCharacter = Cast<ACaptureCharacter>(NewActor);
-		
-		if(UPCapCharacterDataAsset* CharacterAsset = Cast<UPCapCharacterDataAsset>(Asset))
+		TObjectPtr<URetargetComponent> RetargetComponent = AsSkeletalMeshActor->GetComponentByClass<URetargetComponent>();
+
+		if(RetargetComponent == nullptr)
+		{
+			RetargetComponent = Cast<URetargetComponent>(UE::PCapActorFactory::AddComponent(URetargetComponent::StaticClass(), AsSkeletalMeshActor));
+		}
+
+		if(RetargetComponent != nullptr)
 		{
 			USkeletalMesh* CharacterMesh = CharacterAsset->SkeletalMesh.LoadSynchronous();
-			NewCharacter->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(CharacterMesh);
-			NewCharacter->SetRetargetAsset(Cast<UIKRetargeter>(CharacterAsset->Retargeter.LoadSynchronous()));
-			
+			AsSkeletalMeshActor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(CharacterMesh);
+			RetargetComponent->SetRetargetAsset(Cast<UIKRetargeter>(CharacterAsset->Retargeter.LoadSynchronous()));
+
 			if(SpawnedPerformerHandle.IsSet()) //Entry here is only once per placing action.
 			{
 				ACapturePerformer* SourcePerformer = Cast<ACapturePerformer>(ActorElementDataUtil::GetActorFromHandle(SpawnedPerformerHandle));
-				NewCharacter->SourcePerformer = SourcePerformer;
-				NewCharacter->GetSkeletalMeshComponent()->SetReceivesDecals(false);
-
-				if(!CharacterAsset->AdditionalMeshes.IsEmpty())
-				{
-					if (NewActor->HasAnyFlags(RF_Transactional) == true) //Do not spawn any subcomponents on the transient copy of the new actor
-					{
-						USubobjectDataSubsystem* SubSystem = GEngine->GetEngineSubsystem<USubobjectDataSubsystem>();
-
-						for (TSoftObjectPtr<USkeletalMesh> Mesh : CharacterAsset->AdditionalMeshes)
-						{
-							TArray<FSubobjectDataHandle> SubObjectHandles;
-							SubSystem->GatherSubobjectData(NewActor, SubObjectHandles);
-							FSubobjectDataHandle RootHandle = SubObjectHandles[0]; //The actor's root component is always the first handle in the array
-							FAddNewSubobjectParams NewObjectParams;
-							NewObjectParams.ParentHandle = RootHandle;
-							NewObjectParams.NewClass = USkeletalMeshComponent::StaticClass();
-							NewObjectParams.bConformTransformToParent = true;
-
-							FText FailureReason;
-							FSubobjectDataHandle NewSkelMeshComponentHandle = SubSystem->AddNewSubobject(NewObjectParams, FailureReason);
-					
-							TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
-							NewCharacter->GetComponents(SkeletalMeshComponents);
-					
-							if(TObjectPtr<USkeletalMeshComponent> const NewSkeletalMeshComponent = SkeletalMeshComponents.Last())
-							{
-								NewSkeletalMeshComponent->SetSkeletalMeshAsset(Mesh.LoadSynchronous());
-								NewSkeletalMeshComponent->SetReceivesDecals(false);
-							}
-						}
-					}
-				}
+				RetargetComponent->SourcePerformer = SourcePerformer;
+				AsSkeletalMeshActor->GetSkeletalMeshComponent()->SetReceivesDecals(false);
 			}
 		}
 	}
@@ -361,4 +388,6 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
 

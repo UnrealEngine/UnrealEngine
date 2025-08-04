@@ -10,7 +10,7 @@
 
 #define UE_API PERFORMANCECAPTURECORE_API
 
-
+class ACapturePerformer;
 class UIKRetargeter;
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup=("Performance Capture"), meta=(BlueprintSpawnableComponent), DisplayName = "Retarget Component")
@@ -25,7 +25,8 @@ public:
 	/**
 	* Skeletal Mesh component that will be the source for retargeting. Can be on the Owner Actor or another Actor in the same level.
 	*/
-	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture",  meta = (UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
+	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture",  
+		meta = (UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.SkeletalMeshComponent", EditCondition = "IsSourcePerformerNull()", EditConditionHides))
 	FComponentReference SourceSkeletalMeshComponent ;
 
 	/**
@@ -51,6 +52,12 @@ public:
 	*/
 	UPROPERTY(BlueprintReadOnly, Interp, EditAnywhere, Category = "Performance Capture")
 	FRetargetProfile CustomRetargetProfile;
+
+	/**
+	* CapturePerformer Actor that will be the source for retargeting.
+	*/
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture|Character")
+	TSoftObjectPtr<ACapturePerformer> SourcePerformer;
 	
 	/**
 	* Set the Source Performer Mesh.
@@ -93,6 +100,13 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Retarget")
 	UE_API void SetForceMeshesFollowLeader(bool bInBool);
+
+	/**
+	* Set the Source CapturePerformer Actor.
+	* @param InPerformer New Performer.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Character")
+	UE_API void SetSourcePerformer(ACapturePerformer* InPerformer);
 	
 protected:
 	// Called when the game starts
@@ -103,6 +117,9 @@ protected:
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+	UFUNCTION()
+	inline bool IsSourcePerformerNull() const { return SourcePerformer.IsNull(); }
 	
 private:
 	bool bIsDirty = true;
