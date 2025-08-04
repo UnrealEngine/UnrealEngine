@@ -262,9 +262,14 @@ public:
 		bool bResult = true;
 		FString TestName = FString::Printf(TEXT("Test_RHIFormat (%s, %s, %s, %d)"), GPixelFormats[ResourceFormat].Name, GPixelFormats[SRVFormat].Name, GPixelFormats[UAVFormat].Name, Flags);
 		{
-			const FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(*TestName, Width, Height, ResourceFormat)
 				.SetFlags(Flags);
+			
+			if(ResourceFormat != SRVFormat && SRVFormat != PF_Unknown)
+			{
+				Desc.AddAliasbleFormat(SRVFormat);
+			}
 
 			FTextureRHIRef Texture = RHICreateTexture(Desc);
 			bResult = (Texture != nullptr);
