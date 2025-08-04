@@ -16,6 +16,30 @@ UViewportCameraRotateInteraction::UViewportCameraRotateInteraction()
 	KeyInputBehavior->Initialize(this, GetKeys());
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
+
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	{
+		bool bResult = true;
+
+		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
+		{
+			using namespace UE::Editor::ViewportInteractions;
+
+			const FKey& ActiveKey = InputDeviceState.Keyboard.ActiveKey.Button;
+
+			// These commands should only be capture if a mouse button is down (not mapped by default)
+			if (CommandMatchesKey(FViewportNavigationCommands::Get().RotateUp, ActiveKey)
+				|| CommandMatchesKey(FViewportNavigationCommands::Get().RotateDown, ActiveKey)
+				|| CommandMatchesKey(FViewportNavigationCommands::Get().RotateLeft, ActiveKey)
+				|| CommandMatchesKey(FViewportNavigationCommands::Get().RotateRight, ActiveKey))
+			{
+				bResult = IsAnyMouseButtonDown();
+			}
+		}
+
+		return bResult;
+	};
+
 	KeyInputBehaviorWeak = KeyInputBehavior;
 
 	RegisterInputBehavior(KeyInputBehavior);

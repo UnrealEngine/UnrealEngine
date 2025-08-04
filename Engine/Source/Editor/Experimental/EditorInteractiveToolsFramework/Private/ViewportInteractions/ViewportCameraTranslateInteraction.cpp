@@ -17,6 +17,31 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 	KeyInputBehavior->Initialize(this, GetKeys());
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) {
+		bool bResult = true;
+
+		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
+		{
+			using namespace UE::Editor::ViewportInteractions;
+
+			const FKey& ActiveKey = InputDeviceState.Keyboard.ActiveKey.Button;
+
+			// These commands should only be capture if a mouse button is down (defaults are W/A/S/D/R/F/Q/E)
+			if (CommandMatchesKey(FViewportNavigationCommands::Get().Forward, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().Backward, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().Right, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().Left, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().WorldUp, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().WorldDown, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().LocalUp, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().LocalDown, ActiveKey))
+			{
+				bResult = IsAnyMouseButtonDown(); 
+			}
+		}
+
+		return bResult;
+	};
 	KeyInputBehaviorWeak = KeyInputBehavior;
 
 	RegisterInputBehavior(KeyInputBehavior);

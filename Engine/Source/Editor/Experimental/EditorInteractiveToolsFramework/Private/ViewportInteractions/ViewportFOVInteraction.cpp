@@ -20,15 +20,28 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 	KeyInputBehavior->Initialize(this, GetKeys());
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) {
+		bool bResult = true;
+
+		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
+		{
+			using namespace UE::Editor::ViewportInteractions;
+
+			const FKey& ActiveKey = InputDeviceState.Keyboard.ActiveKey.Button;
+
+			// These commands should only be capture if a mouse button is down (defaults are Z/C)
+			if (CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomOut, ActiveKey) ||
+				CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomIn, ActiveKey))
+			{
+				bResult = IsAnyMouseButtonDown(); 
+			}
+		}
+
+		return bResult;
+	};
 	KeyInputBehaviorWeak = KeyInputBehavior;
 
-	// Always on FOV controls (currently numpad based)
-	UKeyInputBehavior* NumpadKeyInputBehavior = NewObject<UKeyInputBehavior>();
-	NumpadKeyInputBehavior->Initialize(this, GetNumpadKeys());
-	NumpadKeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
-	NumpadKeyInputBehavior->bRequireAllKeys = false;
-
-	RegisterInputBehaviors({ KeyInputBehavior, NumpadKeyInputBehavior });
+	RegisterInputBehavior(KeyInputBehavior);
 }
 
 UViewportFOVInteraction::~UViewportFOVInteraction()
@@ -117,6 +130,7 @@ TArray<FKey> UViewportFOVInteraction::GetKeys() const
 
 	// Hardcoded
 	Keys.Append({ EKeys::Add, EKeys::Subtract });
+	Keys.Append(GetNumpadKeys());
 
 	return Keys;
 }
