@@ -8,6 +8,7 @@
 #include "MeshResizing/MeshConstraintNodes.h"
 #include "MeshResizing/MeshResizingTextureNodes.h"
 #include "MeshResizing/MeshWarpNode.h"
+#include "MeshResizing/MeshWrapNode.h"
 #include "MeshResizing/RBFInterpolationNodes.h"
 #include "MeshResizing/UVUnwrapNode.h"
 #include "MeshResizing/UVMeshTransformNode.h"
@@ -30,6 +31,7 @@ namespace UE::MeshResizing
 
 			RegisterBaseBodyDataflowNodes();
 			RegisterMeshConstraintDataflowNodes();
+			RegisterMeshWrapNodes();
 			RegisterUVUnwrapNodes();
 			RegisterUVMeshTransformNodes();
 			RegisterAlignUVMeshNodes();

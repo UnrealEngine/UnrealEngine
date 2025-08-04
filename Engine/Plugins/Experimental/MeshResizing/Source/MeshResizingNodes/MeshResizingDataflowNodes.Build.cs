@@ -26,6 +26,7 @@ public class MeshResizingDataflowNodes : ModuleRules
 				"DataflowCore",
 				"DataflowEngine",
 				"DataflowNodes",
+				"DynamicMesh",
 				"GeometryFramework",
 				"MeshConversion",
 				"MeshConversionEngineTypes",

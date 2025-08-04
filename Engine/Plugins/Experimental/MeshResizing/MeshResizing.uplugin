@@ -24,6 +24,11 @@
 			"Name": "MeshResizingDataflowNodes",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MeshResizingEditorTools",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -36,8 +41,12 @@
 			"Enabled": true
 		},
 		{
+			"Name": "GeometryProcessing",
+			"Enabled": true
+		},
+		{
 			"Name": "HairStrands",
-			"Enabled":  true
+			"Enabled": true
 		}
 	]
 }
