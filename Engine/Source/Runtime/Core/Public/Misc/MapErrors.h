@@ -75,6 +75,9 @@ struct FMapErrors
 	/** {Brush Actor} : Brush has zero polygons - please delete!: This warning indicates that you have a brush in the level that doesn't have any polygons associated with it.  The brush should be deleted as it isn't doing anything useful. */
     static CORE_API FLazyName BrushZeroPolygons;
     
+	/** {Brush Actor} : Brush has NULL polygons property - please delete!: This warning indicates that you have a brush in the level with a "None" polygons reference.  The brush should be deleted as it isn't doing anything useful. */
+	static CORE_API FLazyName BrushNullPolygons;
+    
 	/** Run 'Clean BSP Materials' to clear {count} references: This warning indicates that there are material references on brush faces that aren't contributing to the BSP, and that applying the Tools->'Clean BSP Materials' operation can clean up these references. */
     static CORE_API FLazyName CleanBSPMaterials;
     

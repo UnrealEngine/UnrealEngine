@@ -24,6 +24,7 @@ FLazyName FMapErrors::InvalidHairStrandsMaterial(TEXT("InvalidHairStrandsMateria
 FLazyName FMapErrors::MultipleSkyAtmosphereTypes(TEXT("MultipleSkyAtmosphereTypes"));
 FLazyName FMapErrors::InvalidTrace(TEXT("InvalidTrace"));
 FLazyName FMapErrors::BrushZeroPolygons(TEXT("BrushZeroPolygons"));
+FLazyName FMapErrors::BrushNullPolygons(TEXT("BrushNullPolygons"));
 FLazyName FMapErrors::CleanBSPMaterials(TEXT("CleanBSPMaterials"));
 FLazyName FMapErrors::BrushComponentNull(TEXT("BrushComponentNull"));
 FLazyName FMapErrors::PlanarBrush(TEXT("PlanarBrush"));

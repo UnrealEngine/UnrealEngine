@@ -123,43 +123,57 @@ void ABrush::CheckForErrors()
 		// NOTE : don't report NULL texture references on the builder brush - it doesn't matter there
 		if( Brush && !FActorEditorUtils::IsABuilderBrush(this) && !IsBrushShape() )
 		{
-			// A brush without any polygons in it isn't useful.  Should be deleted.
-			if( Brush->Polys->Element.Num() == 0 )
+			if ( Brush->Polys )
 			{
-				FFormatNamedArguments Arguments;
-				Arguments.Add(TEXT("ActorName"), FText::FromString(GetName()));
-				FMessageLog("MapCheck").Warning()
-					->AddToken(FUObjectToken::Create(this))
-					->AddToken(FTextToken::Create(FText::Format(LOCTEXT( "MapCheck_Message_BrushZeroPolygons", "{ActorName} : Brush has zero polygons - please delete" ), Arguments) ))
-					->AddToken(FMapErrorToken::Create(FMapErrors::BrushZeroPolygons));
-			}
-
-			// Check for non-coplanar polygons.
-			for( int32 x = 0 ; x < Brush->Polys->Element.Num() ; ++x )
-			{
-				FPoly* Poly = &(Brush->Polys->Element[x]);
-				bool	Coplanar = 1;
-
-				for(int32 VertexIndex = 0;VertexIndex < Poly->Vertices.Num();VertexIndex++)
+				// A brush without any polygons in it isn't useful.  Should be deleted.
+				if( Brush->Polys->Element.Num() == 0 )
 				{
-					if(FMath::Abs(FPlane((FVector)Poly->Vertices[0], (FVector)Poly->Normal).PlaneDot((FVector)Poly->Vertices[VertexIndex])) > UE_THRESH_POINT_ON_PLANE)
+					FFormatNamedArguments Arguments;
+					Arguments.Add(TEXT("ActorName"), FText::FromString(GetName()));
+					FMessageLog("MapCheck").Warning()
+						->AddToken(FUObjectToken::Create(this))
+						->AddToken(FTextToken::Create(FText::Format(LOCTEXT( "MapCheck_Message_BrushZeroPolygons", "{ActorName} : Brush has zero polygons - please delete" ), Arguments) ))
+						->AddToken(FMapErrorToken::Create(FMapErrors::BrushZeroPolygons));
+				}
+
+				// Check for non-coplanar polygons.
+				for( int32 x = 0 ; x < Brush->Polys->Element.Num() ; ++x )
+				{
+					FPoly* Poly = &(Brush->Polys->Element[x]);
+					bool	Coplanar = 1;
+
+					for(int32 VertexIndex = 0;VertexIndex < Poly->Vertices.Num();VertexIndex++)
 					{
-						FFormatNamedArguments Arguments;
-						Arguments.Add(TEXT("ActorName"), FText::FromString(GetName()));
-						FMessageLog("MapCheck").Warning()
-							->AddToken(FUObjectToken::Create(this))
-							->AddToken(FTextToken::Create(FText::Format(LOCTEXT( "MapCheck_Message_NonCoPlanarPolys", "{ActorName} : Brush has non-coplanar polygons" ), Arguments) ))
-							->AddToken(FMapErrorToken::Create(FMapErrors::NonCoPlanarPolys));
-						Coplanar = 0;
+						if(FMath::Abs(FPlane((FVector)Poly->Vertices[0], (FVector)Poly->Normal).PlaneDot((FVector)Poly->Vertices[VertexIndex])) > UE_THRESH_POINT_ON_PLANE)
+						{
+							FFormatNamedArguments Arguments;
+							Arguments.Add(TEXT("ActorName"), FText::FromString(GetName()));
+							FMessageLog("MapCheck").Warning()
+								->AddToken(FUObjectToken::Create(this))
+								->AddToken(FTextToken::Create(FText::Format(LOCTEXT( "MapCheck_Message_NonCoPlanarPolys", "{ActorName} : Brush has non-coplanar polygons" ), Arguments) ))
+								->AddToken(FMapErrorToken::Create(FMapErrors::NonCoPlanarPolys));
+							Coplanar = 0;
+							break;
+						}
+					}
+
+					if(!Coplanar)
+					{
 						break;
 					}
 				}
-
-				if(!Coplanar)
-				{
-					break;
-				}
 			}
+			else
+			{
+				// A brush without any polygons in it is invalid.  Should be deleted.
+				FFormatNamedArguments Arguments;
+                Arguments.Add(TEXT("ActorName"), FText::FromString(GetName()));
+                FMessageLog("MapCheck").Warning()
+                	->AddToken(FUObjectToken::Create(this))
+                	->AddToken(FTextToken::Create(FText::Format(LOCTEXT( "MapCheck_Message_BrushNullPolygons", "{ActorName} : Brush has a NULL polygon reference - please delete" ), Arguments) ))
+                	->AddToken(FMapErrorToken::Create(FMapErrors::BrushZeroPolygons));
+			}
+			
 
 			// check for planar brushes which might mess up collision
 			if(Brush->Bounds.BoxExtent.Z < UE_SMALL_NUMBER || Brush->Bounds.BoxExtent.Y < UE_SMALL_NUMBER || Brush->Bounds.BoxExtent.X < UE_SMALL_NUMBER)
