@@ -179,9 +179,10 @@ const FMeshEdgesViewSettings& GetMeshEdgesViewSettings(const FSceneViewFamily& V
 {
 	FMeshEdgesViewFamilyData* FamilyData = const_cast<FSceneViewFamily&>(ViewFamily).GetOrCreateExtentionData<FMeshEdgesViewFamilyData>();
 
-	if (FamilyData->ViewSettings.IsEmpty())
+	// Init on first access, and handles edge-case where viewcount has changed since last access.
+	if (ViewIndex >= FamilyData->ViewSettings.Num())
 	{
-		FamilyData->ViewSettings.Init(FMeshEdgesViewSettings{}, ViewFamily.Views.Num());
+		FamilyData->ViewSettings.SetNum(ViewFamily.Views.Num());
 	}
 
 	return FamilyData->ViewSettings[ViewIndex];
