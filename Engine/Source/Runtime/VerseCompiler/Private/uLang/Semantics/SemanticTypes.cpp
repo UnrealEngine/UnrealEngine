@@ -4820,6 +4820,16 @@ bool SemanticTypeUtils::IsMessageType(const CNormalType& NormalType)
     return &NormalType == &_messageClass->GetNormalType();
 }
 
+bool SemanticTypeUtils::IsLeaderboardType(const CNormalType& NormalType)
+{
+    if (const CClassDefinition* _leaderboardClass = NormalType.GetProgram().GetLeaderboardClassDefinition())
+    {
+        return &NormalType == &_leaderboardClass->GetNormalType();
+    }
+
+    return false;
+}
+
 SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage)
 {
     const CNormalType& NormalType = Type->GetNormalType();

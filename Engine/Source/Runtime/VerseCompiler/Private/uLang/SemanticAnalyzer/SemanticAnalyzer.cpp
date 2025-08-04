@@ -871,6 +871,7 @@ public:
         SMacroCallDefinitionContext* MacroCallDefinitionContext = nullptr;
         EAnalysisContext AnalysisContext = EAnalysisContext::Default;
         EReadWriteContext ReadWriteContext = EReadWriteContext::Complete;
+        bool bIsValidLeaderboard = false;
     };
 
     enum class EDefinitionElementAnalysisResult
@@ -15497,7 +15498,7 @@ private:
     }
 
 
-    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
+    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Archetype instantiations are not really breakable, but the code
         // generator requires the code generated in archetype instantiations to
@@ -15531,6 +15532,12 @@ private:
             Expr = ReplaceNodeWithError(Expr);
 
             return;
+        }
+
+        if (Class && SemanticTypeUtils::IsLeaderboardType(Class->GetNormalType()) && !ExprArgs.bIsValidLeaderboard)
+        {
+            AppendGlitch(InstantiationAst,
+                EDiagnostic::ErrSemantic_NonModuleLeaderboardInstantiation);
         }
 
         const CTypeBase* ConstructorPositiveReturnType = nullptr;
@@ -15570,12 +15577,12 @@ private:
                 }
                 else
                 {
-                    SExprArgs ExprArgs;
-                    ExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
+                    SExprArgs AnalyzeExprArgs;
+                    AnalyzeExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
                     if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
                         Expr,
                         ExprCtx.WithResultIsIgnored().With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
-                        ExprArgs))
+                        AnalyzeExprArgs))
                     {
                         Expr = NewExpr.AsRef();
                     }
@@ -15674,7 +15681,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(*MacroCallAst))
@@ -15716,7 +15723,7 @@ private:
         EDeferredPri DeferredPriority = &Class == _Program->_availableClass ? Deferred_ValidateAttributes : Deferred_OpenFunctionBodyExpressions;
 
         // Defer the processing of the archetype body until after all types and data members have been analyzed.
-        EnqueueDeferredTask(DeferredPriority, [this, InstantiationAst, ExprCtx]()
+        EnqueueDeferredTask(DeferredPriority, [this, InstantiationAst, ExprCtx, ExprArgs]()
         {
             const bool bIsConcreteType = InstantiationAst->_bIsDynamicConcreteType;
 
@@ -15786,7 +15793,7 @@ private:
                     {
                         SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
                         SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
-                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, NewExprCtx);
+                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, NewExprCtx, ExprArgs);
                     }
                     else
                     {
@@ -15794,7 +15801,7 @@ private:
                         RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
 
                         SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
-                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, ExprCtx);
+                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, ExprCtx, ExprArgs);
                     }
                 }
                 else
@@ -15808,14 +15815,14 @@ private:
                         {
                             SDataMemberIndex DataMemberIndex; // = PopulateArchetypeInstantiationMemberIndex(*Class);
                             SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
-                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, NewExprCtx);
+                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, NewExprCtx, ExprArgs);
                         }
                         else
                         {
                             // Require that the class's constructor effects are allowed in the current context.
                             RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
                             SDataMemberIndex DataMemberIndex;// = PopulateArchetypeInstantiationMemberIndex(*Class);
-                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx);
+                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx, ExprArgs);
                         }
 
                     }
@@ -16487,7 +16494,7 @@ private:
         if (NameTypeTypes._Tag == ETypeTypeTag::Type)
         {
             MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
-            return AnalyzeTypeMacroCall(MacroCallAst, NameTypeTypes._NegativeType, NameTypeTypes._PositiveType, ExprCtx);
+            return AnalyzeTypeMacroCall(MacroCallAst, NameTypeTypes._NegativeType, NameTypeTypes._PositiveType, ExprCtx, ExprArgs);
         }
         else if (MacroCallAst->Name()->GetNodeType() == Cases<EAstNodeType::Identifier_Function, EAstNodeType::Identifier_OverloadedFunction>)
         {
@@ -16522,7 +16529,7 @@ private:
 
             MacroCallAst->SetName(Move(NewMacroName));
             MacroCallAst->AppendClause(Move(Clauses[1]));
-            return AnalyzeTypeMacroCall(MacroCallAst, ResultTypes._NegativeType, ResultTypes._PositiveType, ExprCtx);
+            return AnalyzeTypeMacroCall(MacroCallAst, ResultTypes._NegativeType, ResultTypes._PositiveType, ExprCtx, ExprArgs);
         }
         else if (MacroCallAst->Name()->GetNodeType() == EAstNodeType::Identifier_BuiltInMacro)
         {
@@ -16578,7 +16585,7 @@ private:
         }
     }
 
-    TSPtr<CExpressionBase> AnalyzeTypeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeTypeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         const CNormalType& NegativeNormalType = NegativeType->GetNormalType();
         const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
@@ -16592,7 +16599,7 @@ private:
             const CClass& PositiveClass = PositiveNormalType.AsChecked<CClass>();
             if (NegativeClass._NegativeClass == &PositiveClass)
             {
-                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, PositiveClass, ExprCtx);
+                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, PositiveClass, ExprCtx, ExprArgs);
             }
             else
             {
@@ -16615,7 +16622,7 @@ private:
             {
                 // If the positive type is concrete, then we know we can instantiate the type without failure
                 // and looking up the type at runtime.
-                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *PositiveConcreteType, ExprCtx);
+                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *PositiveConcreteType, ExprCtx, ExprArgs);
             }
             else
             {
@@ -17201,6 +17208,77 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    const CClass* GetAsLeaderboardType(CExprDataDefinition& DataDefAst)
+    {
+        if (const CClass* LeaderboardType = DataDefAst.GetResultType(*_Program)->GetNormalType().AsNullable<CClass>())
+        {
+            if (SemanticTypeUtils::IsLeaderboardType(LeaderboardType->GetNormalType()))
+            {
+                return LeaderboardType;
+            }
+        }
+
+        return nullptr;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    bool ValidateLeaderboard(CExprDataDefinition& DataDefAst, const CClass& LeaderboardType)
+    {
+        // Leaderboards can only exist at module and class scope
+        switch (_Context._Scope->GetKind())
+        {
+        case CScope::EKind::Module:
+        case CScope::EKind::ModulePart:
+        case CScope::EKind::Snippet:
+        {
+            // Find the leaderboard's internal 'VersePath' member and fill in the value
+            if (CExpressionBase* LeaderboardValueExpression = DataDefAst.Value())
+            {
+                if (LeaderboardValueExpression->GetNodeType() == EAstNodeType::MacroCall)
+                {
+                    CExprMacroCall* LeaderboardValueMacroCall = static_cast<CExprMacroCall*>(LeaderboardValueExpression);
+                    if (LeaderboardValueMacroCall->Clauses().Num() != 1)
+                    {
+                        break;
+                    }
+
+                    SmallDefinitionArray LeaderboardMembers = LeaderboardType.FindInstanceMember(_Program->_IntrinsicSymbols._VersePath, EMemberOrigin::Original);
+                    ULANG_ASSERTF((LeaderboardMembers.Num() == 1), "Leaderboard must have exactly one 'VersePath' member");
+                    if (const CDataDefinition* MemberPathDataDefinition = LeaderboardMembers[0]->AsNullable<CDataDefinition>())
+                    {
+                        // Ensure the expressions are empty. Leaderboards only have one member variable, so any expressions that might exist would be invalid.
+                        LeaderboardValueMacroCall->Clauses()[0].Exprs().Reset();
+
+                        TSRef<CExprIdentifierUnresolved> MemberPathElementExpression = TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._VersePath);
+
+                        CUTF8String ScopedMemberPath = DataDefAst._DataMember->GetScopePath('/', CScope::EPathMode::PackageRelative);
+                        TSRef<CExprString> MemberPathValueExpression = TSRef<CExprString>::New(Move(ScopedMemberPath));
+
+                        LeaderboardValueMacroCall->Clauses()[0].Exprs().Add(TSRef<CExprDefinition>::New(Move(MemberPathElementExpression), TSPtr<CExpressionBase>(), Move(MemberPathValueExpression)));
+
+                        return true;
+                    }
+                }
+            }
+            break;
+        }
+        case CScope::EKind::Class:
+        case CScope::EKind::Interface:
+        case CScope::EKind::ControlScope:
+        case CScope::EKind::Function:
+        case CScope::EKind::Program:
+        case CScope::EKind::CompatConstraintRoot:
+        case CScope::EKind::Type:
+        case CScope::EKind::Enumeration:
+            break;
+        default:
+            ULANG_UNREACHABLE();
+        }
+
+        return false;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
     {
         if (!DefinitionAst.Element())
@@ -17730,6 +17808,7 @@ private:
 
                 {
                     SExprCtx RightCtx{ExprCtx};
+                    SExprArgs RightExprArgs{};
                     if (DataDefAst->_DataMember->_OptionalAccessors)
                     {
                         // optional accessors must be initialized with `= external{}` regardless
@@ -17738,6 +17817,13 @@ private:
                     }
                     // Analyze the value expression.
                     RightCtx = RightCtx.WithResultIsUsed(DesiredValueType);
+
+                    if (const CClass* DataMemberType = GetAsLeaderboardType(*DataDefAst))
+                    {
+                        AssertConstrain(DataMemberType, _Program->GetLeaderboardClassDefinition());
+                        RightExprArgs.bIsValidLeaderboard = ValidateLeaderboard(*DataDefAst, *DataMemberType);
+                    }
+                    
                     if (DataDefAst->_DataMember->IsLive())
                     {
                         RightCtx = RightCtx.With(EffectSets::Computes | EffectSets::Reads);
@@ -17745,7 +17831,7 @@ private:
                     TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLive()?
                         DataDefAst.Get() :
                         _Context._Breakable};
-                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx))
+                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx, RightExprArgs))
                     {
                         DataDefAst->SetValue(Move(NewValueAst.AsRef()));
                     }

@@ -287,6 +287,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,           "May not skip out of `var live`.") \
     v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier,   "") \
     v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor,   "") \
+    v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation,"Leaderboards can only be declared at module scope.") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \

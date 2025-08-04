@@ -241,6 +241,8 @@ public:
     // @available symbols
     CSymbol _MinUploadedAtFNVersion;
 
+    CSymbol _VersePath;
+
 private:
     CUTF8StringView _OperatorOpNamePrefix;
     CUTF8StringView _PrefixOpNamePrefix;
@@ -325,6 +327,9 @@ public:
     UE_API const CFunction* GetTaskFunction() const;
     UE_API const CClass* GetTaskClass() const;
     UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
+
+    // Leaderboard class
+    UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -711,6 +716,9 @@ private:
 
     // A cached reference to the task(t) function.
     mutable CFunction* _taskFunction{nullptr};
+
+    // A cached reference to the leaderboard class.
+    mutable CClassDefinition* _leaderboardClassDefinition{ nullptr };
 
     int32_t _NumFunctions{0};
 

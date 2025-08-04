@@ -137,6 +137,8 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
 
     // @available
     _MinUploadedAtFNVersion = Symbols.AddChecked("MinUploadedAtFNVersion");
+
+    _VersePath = Symbols.AddChecked("VersePath");
 }
 
 CSymbol CIntrinsicSymbols::GetArithmeticOpName(CExprBinaryArithmetic::EOp Op) const
@@ -286,6 +288,15 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     ParamNegativeFlowType->EmptyFlowEdges();
     const CTypeType& ReturnTypeType = InstTaskType->GetReturnType().GetNormalType().AsChecked<CTypeType>();
     return ReturnTypeType.PositiveType();
+}
+
+const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
+{
+    if (!_leaderboardClassDefinition)
+    {
+        _leaderboardClassDefinition = FindDefinitionByVersePath<CClassDefinition>("/Verse.org/Leaderboards/player_leaderboard");
+    }
+    return _leaderboardClassDefinition;
 }
 
 CSnippet& CSemanticProgram::GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope)
