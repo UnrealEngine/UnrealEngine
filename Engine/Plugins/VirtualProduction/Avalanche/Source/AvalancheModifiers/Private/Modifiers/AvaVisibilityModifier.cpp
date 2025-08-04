@@ -11,15 +11,6 @@
 
 void UAvaVisibilityModifier::Apply()
 {
-	AActor* const ModifyActor = GetModifiedActor();
-
-	// Early exit if the modify actor is NOT being isolated. The outliner will manage the visibility for the actor and it's children.
-	if (FAvaModifiersActorUtils::IsActorNotIsolated(ModifyActor))
-	{
-		Next();
-		return;
-	}
-
 	const FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>();
 	if (!SceneExtension)
 	{
@@ -35,6 +26,7 @@ void UAvaVisibilityModifier::Apply()
 		return;
 	}
 
+	AActor* const ModifyActor = GetModifiedActor();
 	const TArray<TWeakObjectPtr<AActor>> AttachedActors = SceneExtension->GetDirectChildrenActor(ModifyActor);
 
 #if WITH_EDITOR
@@ -45,7 +37,7 @@ void UAvaVisibilityModifier::Apply()
 
 	// Top most modifier in tree has priority over this one if it is hiding current one
 	bool bIsNestedVisibilityModifier = false;
-	if (const UAvaVisibilityModifier* VisibilityModifier = GetFirstModifierAbove(ModifyActor))
+	if (const UAvaVisibilityModifier* VisibilityModifier = GetLastModifierAbove(ModifyActor))
 	{
 		// This actor is not visible and hidden by root visibility modifier do not proceed
 		if (VisibilityModifier->IsChildActorHidden(ModifyActor))
@@ -115,8 +107,11 @@ void UAvaVisibilityModifier::Apply()
 		}
 	}
 
-	// Untrack previous actors that are not attached anymore
-	VisibilityShared->RestoreActorsState(this, ChildrenActorsWeak.Difference(NewChildrenActorsWeak));
+	if (!bIsNestedVisibilityModifier)
+	{
+		// Untrack previous actors that are not attached anymore
+		VisibilityShared->RestoreActorsState(this, ChildrenActorsWeak.Difference(NewChildrenActorsWeak));
+	}
 
 	ChildrenActorsWeak = NewChildrenActorsWeak;
 

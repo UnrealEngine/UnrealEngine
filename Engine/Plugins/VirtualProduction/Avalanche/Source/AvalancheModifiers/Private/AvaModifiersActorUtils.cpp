@@ -16,32 +16,6 @@
 #include "IAvaOutliner.h"
 #endif
 
-bool FAvaModifiersActorUtils::IsActorNotIsolated(const AActor* InActor)
-{
-	if (!InActor)
-	{
-		return false;
-	}
-
-#if WITH_EDITOR
-	bool bIsIsolatingActors = false;
-	TArray<TWeakObjectPtr<const AActor>> IsolatedActors;
-
-	TSharedPtr<IAvaOutliner> AvaOutliner = FAvaOutlinerUtils::EditorGetOutliner(InActor->GetWorld());
-	if (AvaOutliner.IsValid())
-	{
-		bIsIsolatingActors = FAvaOutlinerUtils::EditorActorIsolationInfo(AvaOutliner, IsolatedActors);
-	}
-
-	if (bIsIsolatingActors && !IsolatedActors.Contains(InActor))
-	{
-		return true;
-	}
-#endif
-
-	return false;
-}
-
 AActor* FAvaModifiersActorUtils::FindActorFromReferenceContainer(AActor* const InActor, const EActorModifierReferenceContainer InReferenceContainer, const bool bInIgnoreHiddenActors)
 {
 	if (InReferenceContainer == EActorModifierReferenceContainer::Other || !IsValid(InActor))

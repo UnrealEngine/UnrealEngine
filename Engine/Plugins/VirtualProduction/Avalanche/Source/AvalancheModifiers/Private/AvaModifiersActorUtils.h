@@ -17,7 +17,6 @@ struct FActorModifierSceneTreeActor;
 struct FAvaModifiersActorUtils
 {
 	/** Begin Outliner */
-	static bool IsActorNotIsolated(const AActor* InActor);
 	static AActor* FindActorFromReferenceContainer(AActor* const InActor, const EActorModifierReferenceContainer InReferenceContainer, const bool bInIgnoreHiddenActors);
 	static TArray<AActor*> GetReferenceActors(const FActorModifierSceneTreeActor* InTrackedActor);
 	/** End Outliner */

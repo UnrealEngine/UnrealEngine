@@ -96,11 +96,4 @@ TArray<AActor*> FAvaOutlinerUtils::EditorOutlinerChildActors(TSharedPtr<IAvaOutl
 	return {};
 }
 
-bool FAvaOutlinerUtils::EditorActorIsolationInfo(TSharedPtr<IAvaOutliner> InOutliner, TArray<TWeakObjectPtr<const AActor>>& OutIsolatedActors)
-{
-	// todo
-	OutIsolatedActors.Empty();
-	return false;
-}
-
 #endif // WITH_EDITOR
