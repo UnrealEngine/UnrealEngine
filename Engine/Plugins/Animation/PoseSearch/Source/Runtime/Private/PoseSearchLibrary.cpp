@@ -505,7 +505,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SearchResult = FPoseSearchBlueprintResult();
 	// Set the elapsed time to INFINITY to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
-	PoseIndicesHistory.Reset();
 }
 
 void FMotionMatchingState::AdjustAssetTime(float AssetTime)
@@ -580,7 +579,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 void UPoseSearchLibrary::TraceMotionMatching(
 	UE::PoseSearch::FSearchContext& SearchContext,
-	const UE::PoseSearch::ISearchResults& SearchResults,
+	const UE::PoseSearch::FSearchResults& SearchResults,
 	float ElapsedPoseSearchTime,
 	float WantedPlayRate,
 	EPoseSearchInterruptMode InterruptMode)
@@ -725,7 +724,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
 	float DeltaTime = FiniteDelta;
-	if (SearchContext.GetContexts()[0]->ObjectParams.Num() > 0)
+	if (!SearchContext.GetContexts().IsEmpty())
 	{
 		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
 		{
@@ -908,7 +907,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	FMemMark Mark(FMemStack::Get());
 
 	const FPoseSearchEvent PlayRateOverriddenEvent = EventToSearch.GetPlayRateOverriddenEvent(PlayRate);
-	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, PoseJumpThresholdTime, PlayRateOverriddenEvent);
+	FSearchContext SearchContext(0.f, PoseJumpThresholdTime, PlayRateOverriddenEvent);
 	SearchContext.AddRole(GetCommonDefaultRole(Databases), AnimContext, PoseHistory);
 
 	const UPoseSearchDatabase* CurrentResultDatabase = InOutMotionMatchingState.SearchResult.SelectedDatabase.Get();
@@ -1016,7 +1015,15 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	}
 
 	const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
-	InOutMotionMatchingState.PoseIndicesHistory.Update(SearchResult, DeltaTime, PoseReselectHistory);
+	if (PoseHistory)
+	{
+		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
+		{
+			// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
+			const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
+		}
+	}
+
 	InOutMotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1212,7 +1219,7 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchContinuingProperties& ContinuingProperties,
 	const FPoseSearchFutureProperties& Future,
 	const FPoseSearchEvent& EventToSearch,
-	UE::PoseSearch::ISearchResults& SearchResults)
+	UE::PoseSearch::FSearchResults& SearchResults)
 {
 	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
 	const int NumContexts = AnimContexts.Num(); 
@@ -1233,7 +1240,7 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchContinuingProperties& ContinuingProperties,
 	float DesiredPermutationTimeOffset,
 	const FPoseSearchEvent& EventToSearch,
-	UE::PoseSearch::ISearchResults& SearchResults)
+	UE::PoseSearch::FSearchResults& SearchResults)
 {
 	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
 	const int NumContexts = AnimContexts.Num(); 
@@ -1254,7 +1261,7 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchContinuingProperties& ContinuingProperties,
 	const FPoseSearchFutureProperties& Future,
 	const FPoseSearchEvent& EventToSearch,
-	UE::PoseSearch::ISearchResults& SearchResults)
+	UE::PoseSearch::FSearchResults& SearchResults)
 {
 	check(!Contexts.IsEmpty() && Contexts.Num() == Roles.Num() && Contexts.Num() == PoseHistories.Num());
 
@@ -1288,26 +1295,25 @@ void UPoseSearchLibrary::MotionMatch(
 		{
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				if (const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex]))
+				const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex]);
+				check(Skeleton);
+				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
+				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
+				if (!AnimationAsset)
 				{
-					// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
-					const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
-					if (!AnimationAsset)
+					if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
 					{
-						if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
-						{
-							AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
-						}
-						else
-						{
-							checkNoEntry();
-						}
+						AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
 					}
-
-					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-					MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton);
-					InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
+					else
+					{
+						checkNoEntry();
+					}
 				}
+
+				MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
+				MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton);
+				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
 			}
 		}
 	}		
@@ -1323,11 +1329,11 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchContinuingProperties& ContinuingProperties,
 	const float DesiredPermutationTimeOffset,
 	const FPoseSearchEvent& EventToSearch,
-	UE::PoseSearch::ISearchResults& SearchResults)
+	UE::PoseSearch::FSearchResults& SearchResults)
 {
 	using namespace UE::PoseSearch;
 	
-	FSearchContext SearchContext(DesiredPermutationTimeOffset, nullptr, FFloatInterval(0.f, 0.f), EventToSearch);
+	FSearchContext SearchContext(DesiredPermutationTimeOffset, FFloatInterval(0.f, 0.f), EventToSearch);
 	for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 	{
 		SearchContext.AddRole(Roles[RoleIndex], &Contexts[RoleIndex], PoseHistories[RoleIndex]);
@@ -1340,7 +1346,7 @@ void UPoseSearchLibrary::MotionMatch(
 	UE::PoseSearch::FSearchContext& SearchContext,
 	const TArrayView<const UObject*> AssetsToSearch,
 	const FPoseSearchContinuingProperties& ContinuingProperties,
-	UE::PoseSearch::ISearchResults& SearchResults)
+	UE::PoseSearch::FSearchResults& SearchResults)
 {
 	using namespace UE::PoseSearch;
 

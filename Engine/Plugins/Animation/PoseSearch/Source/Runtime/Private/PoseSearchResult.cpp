@@ -225,37 +225,40 @@ void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 
 /////////////////////////////////////////////////////
 // FSearchResults_Single
-void FSearchResults_Single::UpdateWith(const FSearchResult& SearchResult)
+FSearchResults_Single::FSearchResults_Single()
 {
-	check(SearchResult.IsValid());
-	if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
-	{
-		SingleSearchResult = SearchResult;
-	}
-}
+	UpdateWith = [this](const FSearchResult& SearchResult)
+		{
+			check(SearchResult.IsValid());
+			if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
+			{
+				SingleSearchResult = SearchResult;
+			}
+		};
 
-void FSearchResults_Single::FinalizeResults()
-{
-	if (SingleSearchResult.IsValid() && !SingleSearchResult.IsAssetTimeValid())
-	{
-		SingleSearchResult.SetAssetTime(SingleSearchResult.Database->GetNormalizedAssetTime(SingleSearchResult.PoseIdx));
-		check(SingleSearchResult.DebugValidate());
-	}
-}
+	FinalizeResults = [this]()
+		{
+			if (SingleSearchResult.IsValid() && !SingleSearchResult.IsAssetTimeValid())
+			{
+				SingleSearchResult.SetAssetTime(SingleSearchResult.Database->GetNormalizedAssetTime(SingleSearchResult.PoseIdx));
+				check(SingleSearchResult.DebugValidate());
+			}
+		};
 
-FSearchResult FSearchResults_Single::GetBestResult() const
-{
-	return SingleSearchResult;
-}
+	GetBestResult = [this]()
+		{
+			return SingleSearchResult;
+		};
+	
+	ShouldPerformSearch = [this](float SearchMinimumCost)
+		{
+			return SingleSearchResult.PoseCost > SearchMinimumCost;
+		};
 
-bool FSearchResults_Single::ShouldPerformSearch(float SearchMinimumCost) const
-{
-	return SingleSearchResult.PoseCost > SearchMinimumCost;
-}
-
-bool FSearchResults_Single::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
-{
-	return IterateOverSearchResultsFunction(SingleSearchResult);
+	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+		{
+			return IterateOverSearchResultsFunction(SingleSearchResult);
+		};
 }
 
 /////////////////////////////////////////////////////
@@ -265,139 +268,207 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 {
 	check(MaxNumberOfWantedResults > 0); // or else we need to refine the logic in UpdateWith
 	SearchResults.Reserve(MaxNumberOfWantedResults);
-}
 
-void FSearchResults_Multi::UpdateWith(const FSearchResult& SearchResult)
-{
-	check(SearchResult.IsValid());
-	if (SearchResults.Num() < MaxNumberOfWantedResults)
-	{
-		SearchResults.Add(SearchResult);
-
-		// @todo: speed up this sort, since SearchResults started alreay sorted!
-		SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+	UpdateWith = [this](const FSearchResult& SearchResult)
+		{
+			check(SearchResult.IsValid());
+			if (SearchResults.Num() < MaxNumberOfWantedResults)
 			{
-				return A.PoseCost < B.PoseCost;
-			});
-	}
-	else
-	{
-		FSearchResult& WorstResult = SearchResults.Last();
-		if (SearchResult.PoseCost < WorstResult.PoseCost)
-		{
-			WorstResult = SearchResult;
+				SearchResults.Add(SearchResult);
 
-			// @todo: speed up this sort, since SearchResults started alreay sorted!
-			SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+				// @todo: speed up this sort, since SearchResults started alreay sorted!
+				SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+					{
+						return A.PoseCost < B.PoseCost;
+					});
+			}
+			else
+			{
+				FSearchResult& WorstResult = SearchResults.Last();
+				if (SearchResult.PoseCost < WorstResult.PoseCost)
 				{
-					return A.PoseCost < B.PoseCost;
-				});
-		}
-	}
-}
+					WorstResult = SearchResult;
 
-void FSearchResults_Multi::FinalizeResults()
-{
-	for (FSearchResult& SearchResult : SearchResults)
-	{
-		check(SearchResult.IsValid());
-		if (!SearchResult.IsAssetTimeValid())
+					// @todo: speed up this sort, since SearchResults started alreay sorted!
+					SearchResults.Sort([](const FSearchResult& A, const FSearchResult& B)
+						{
+							return A.PoseCost < B.PoseCost;
+						});
+				}
+			}
+		};
+
+	FinalizeResults = [this]()
 		{
-			SearchResult.SetAssetTime(SearchResult.Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
-			check(SearchResult.DebugValidate());
-		}
-	}
-}
+			for (FSearchResult& SearchResult : SearchResults)
+			{
+				check(SearchResult.IsValid());
+				if (!SearchResult.IsAssetTimeValid())
+				{
+					SearchResult.SetAssetTime(SearchResult.Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
+					check(SearchResult.DebugValidate());
+				}
+			}
+		};
 
-FSearchResult FSearchResults_Multi::GetBestResult() const
-{
-	if (!SearchResults.IsEmpty())
-	{
-		return SearchResults[0];
-	}
-	return FSearchResult();
-}
-
-bool FSearchResults_Multi::ShouldPerformSearch(float SearchMinimumCost) const
-{
-	if (SearchResults.IsEmpty())
-	{
-		return true;
-	}
-
-	return SearchResults.Last().PoseCost > SearchMinimumCost;
-}
-
-bool FSearchResults_Multi::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
-{
-	for (const FSearchResult& SearchResult : SearchResults)
-	{
-		if (IterateOverSearchResultsFunction(SearchResult))
+	GetBestResult = [this]()
 		{
-			return true;
-		}
-	}
-	return false;
+			if (!SearchResults.IsEmpty())
+			{
+				return SearchResults[0];
+			}
+			return FSearchResult();
+		};
+	
+	ShouldPerformSearch = [this](float SearchMinimumCost)
+		{
+			if (SearchResults.IsEmpty())
+			{
+				return true;
+			}
+
+			return SearchResults.Last().PoseCost > SearchMinimumCost;
+		};
+
+	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+		{
+			for (const FSearchResult& SearchResult : SearchResults)
+			{
+				if (IterateOverSearchResultsFunction(SearchResult))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
 }
 
 /////////////////////////////////////////////////////
 // FSearchResults_AssetBests
-void FSearchResults_AssetBests::UpdateWith(const FSearchResult& SearchResult)
+FSearchResults_AssetBests::FSearchResults_AssetBests()
 {
-	check(SearchResult.IsValid());
-	if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
-	{
-		FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
-		if (SearchResult.PoseCost < BestSearchResultForSourceAssetIdx.PoseCost)
+	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
-			BestSearchResultForSourceAssetIdx = SearchResult;
-		}
-	}
-}
+			check(SearchResult.IsValid());
+			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+			{
+				FSourceAssetIdxToBestSearchResult& SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.FindOrAdd(SearchResult.Database.Get());
+				FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
+				if (SearchResult.PoseCost < BestSearchResultForSourceAssetIdx.PoseCost)
+				{
+					BestSearchResultForSourceAssetIdx = SearchResult;
+				}
+			}
+		};
 
-void FSearchResults_AssetBests::FinalizeResults()
-{
-	for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
-	{
-		FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
-		check(BestSearchResultForSourceAssetIdx.IsValid());
-		if (!BestSearchResultForSourceAssetIdx.IsAssetTimeValid())
+	FinalizeResults = [this]()
 		{
-			BestSearchResultForSourceAssetIdx.SetAssetTime(BestSearchResultForSourceAssetIdx.Database->GetNormalizedAssetTime(BestSearchResultForSourceAssetIdx.PoseIdx));
-			check(BestSearchResultForSourceAssetIdx.DebugValidate());
-		}
-	}
-}
+			for (TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+			{
+				for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+				{
+					FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
+					check(BestSearchResultForSourceAssetIdx.IsValid());
+					if (!BestSearchResultForSourceAssetIdx.IsAssetTimeValid())
+					{
+						BestSearchResultForSourceAssetIdx.SetAssetTime(BestSearchResultForSourceAssetIdx.Database->GetNormalizedAssetTime(BestSearchResultForSourceAssetIdx.PoseIdx));
+						check(BestSearchResultForSourceAssetIdx.DebugValidate());
+					}
+				}
+			}
+		};
 
-FSearchResult FSearchResults_AssetBests::GetBestResult() const
-{
-	FSearchResult BestSearchResult;
-	for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
-	{
-		const FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
-		if (BestSearchResultForSourceAssetIdx.PoseCost < BestSearchResult.PoseCost)
+	GetBestResult = [this]()
 		{
-			BestSearchResult = BestSearchResultForSourceAssetIdx;
-		}
-	}
-	return BestSearchResult;
-}
-
-bool FSearchResults_AssetBests::ShouldPerformSearch(float SearchMinimumCost) const
-{
-	return true;
-}
-
-bool FSearchResults_AssetBests::IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const
-{
-	for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : SourceAssetIdxToBestSearchResult)
-	{
-		if (IterateOverSearchResultsFunction(SourceAssetIdxToBestSearchResultPair.Value))
+			FSearchResult BestSearchResult;
+			for (const TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+			{
+				for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+				{
+					const FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
+					if (BestSearchResultForSourceAssetIdx.PoseCost < BestSearchResult.PoseCost)
+					{
+						BestSearchResult = BestSearchResultForSourceAssetIdx;
+					}
+				}
+			}
+			return BestSearchResult;
+		};
+	
+	ShouldPerformSearch = [this](float SearchMinimumCost)
 		{
 			return true;
+		};
+
+	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+		{
+			for (const TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+			{
+				for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+				{
+					if (IterateOverSearchResultsFunction(SourceAssetIdxToBestSearchResultPair.Value))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+}
+
+const FSearchResult* FSearchResults_AssetBests::FindSearchResultFor(const UPoseSearchDatabase* Database, int32 SourceAssetIdx) const
+{
+	if (const FSourceAssetIdxToBestSearchResult* SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.Find(Database))
+	{
+		return SourceAssetIdxToBestSearchResult->Find(SourceAssetIdx);
+	}
+	return nullptr;
+}
+
+void FSearchResults_AssetBests::Shrink(int32 MaxNumResults)
+{
+	int32 NumResults = 0;
+	for (const TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+	{
+		NumResults += PerDatabaseSourceAssetIdxToBestSearchResultPair.Value.Num();
+	}
+
+	if (NumResults > MaxNumResults)
+	{
+		FMemMark Mark(FMemStack::Get());
+
+		struct FSearchResultHeapCompare
+		{
+			bool operator()(const FSearchResult& A, const FSearchResult& B) const
+			{
+				// using > to create a max heap where BestSearchResults.HeapTop().Cost is the greatest Cost (to behave like the std::priority_queue)
+				return A.PoseCost > B.PoseCost;
+			}
+		};
+		
+		// max heap of FSearchResult(s).
+		TArray<FSearchResult, TInlineAllocator<8, TMemStackAllocator<>>> BestSearchResults;
+		BestSearchResults.Reserve(MaxNumResults);
+
+		for (const TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+		{
+			for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+			{
+				const FSearchResult& SearchResult = SourceAssetIdxToBestSearchResultPair.Value;
+				if (BestSearchResults.Num() < MaxNumResults)
+				{
+					BestSearchResults.HeapPush(SearchResult, FSearchResultHeapCompare());
+				}
+				else if (SearchResult.PoseCost < BestSearchResults.HeapTop().PoseCost)
+				{
+					// popping the max heap (BestSearchResults) head since it costs more than the FSearchResult we're about to insert
+					FSearchResult PoppedSearchResult;
+					BestSearchResults.HeapPop(PoppedSearchResult, FSearchResultHeapCompare(), EAllowShrinking::No);
+					BestSearchResults.HeapPush(SearchResult, FSearchResultHeapCompare());
+				}
+			}
 		}
 	}
-	return false;
 }
 
 } // namespace UE::PoseSearch

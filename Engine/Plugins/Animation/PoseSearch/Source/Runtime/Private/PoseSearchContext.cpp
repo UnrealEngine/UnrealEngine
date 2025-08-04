@@ -48,12 +48,12 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 	// @todo: make sure this is not called from worker threads!
 	// check(IsInGameThread());
 
+	const USkeleton* Skeleton = nullptr;
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
-		return AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+		Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
 	}
-
-	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
 	{
 		const AActor* Actor = ActorComponent->GetOwner();
 		check(Actor);
@@ -62,14 +62,13 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 		{
 			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
 			{
-				return SkeletalMesh->GetSkeleton();
+				Skeleton = SkeletalMesh->GetSkeleton();
 			}
 		}
-		return nullptr;
 	}
 
-	unimplemented();
-	return nullptr;
+	check(Skeleton)
+	return Skeleton;
 }
 	
 const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context)
@@ -77,12 +76,8 @@ const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context)
 	// @todo: make sure this is not called from worker threads!
 	// check(IsInGameThread());
 
-	if (Context.ObjectParams.Num() > 0)
-	{
-		return GetContextSkeleton(Context.ObjectParams[0].Object);
-	}
-
-	return nullptr;
+	check(!Context.ObjectParams.IsEmpty());
+	return GetContextSkeleton(Context.ObjectParams[0].Object);
 }
 
 const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext)
@@ -90,20 +85,21 @@ const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* Ani
 	// thread unsafe code. making sure we're on game thread!
 	check(IsInGameThread());
 
+	const USkeletalMeshComponent* SkeletalMeshComponent = nullptr;
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
-		return AnimInstance->GetSkelMeshComponent();
+		SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
 	}
-	
-	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
 	{
 		const AActor* Actor = ActorComponent->GetOwner();
 		check(Actor);
 		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
-		return Actor->GetComponentByClass<USkeletalMeshComponent>();
+		SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
 	}
 
-	return nullptr;
+	check(SkeletalMeshComponent);
+	return SkeletalMeshComponent;
 }
 
 const FBoneContainer GetBoneContainer(const UObject* AnimContext)
@@ -182,20 +178,15 @@ static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluati
 
 static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> AnimContexts, int32 RoleIndex = 0)
 {
-	if (AnimContexts.IsValidIndex(RoleIndex))
-	{
-		return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]->GetFirstObjectParam());
-	}
-	return nullptr;
+	check(AnimContexts.IsValidIndex(RoleIndex));
+	return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]->GetFirstObjectParam());
 }
 
 static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
 {
-	if (const USkinnedMeshComponent* SkinnedMeshComponent = GetMesh(AnimContexts))
-	{
-		return SkinnedMeshComponent->GetWorld();
-	}
-	return nullptr;
+	const USkinnedMeshComponent* SkinnedMeshComponent = GetMesh(AnimContexts);
+	check(SkinnedMeshComponent);
+	return SkinnedMeshComponent->GetWorld();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -354,28 +345,26 @@ FVector FDebugDrawParams::ExtractPosition(TConstArrayView<float> PoseVector, flo
 			return WorldBonePosition;
 		}
 
-		if (const int32* RoleIndex = RoleToIndex.Find(Role))
+		const int32 RoleIndex = RoleToIndex[Role];
+		const IPoseHistory* PoseHistory = PoseHistories[RoleIndex];
+		check(PoseHistory);
+			
+		if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
 		{
-			if (const IPoseHistory* PoseHistory = PoseHistories[*RoleIndex])
-			{
-				if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
-				{
-					const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
+			const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
 
-					FTransform WorldBoneTransform;
-					if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
-					{
-						return WorldBoneTransform.GetTranslation();
-					}
-				}
+			FTransform WorldBoneTransform;
+			if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
+			{
+				return WorldBoneTransform.GetTranslation();
 			}
+		}
 
-			if (SchemaBoneIdx > RootSchemaBoneIdx)
+		if (SchemaBoneIdx > RootSchemaBoneIdx)
+		{
+			if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, RoleIndex))
 			{
-				if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, *RoleIndex))
-				{
-					return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetTranslation();
-				}
+				return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetTranslation();
 			}
 		}
 	}
@@ -493,28 +482,26 @@ FQuat FDebugDrawParams::ExtractRotation(TConstArrayView<float> PoseVector, float
 			}
 		}
 
-		if (const int32* RoleIndex = RoleToIndex.Find(Role))
+		const int32 RoleIndex = RoleToIndex[Role];
+		const IPoseHistory* PoseHistory = PoseHistories[RoleIndex];
+		check(PoseHistory);
+			
+		if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
 		{
-			if (const IPoseHistory* PoseHistory = PoseHistories[*RoleIndex])
-			{
-				if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
-				{
-					const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
+			const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
 
-					FTransform WorldBoneTransform;
-					if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
-					{
-						return WorldBoneTransform.GetRotation();
-					}
-				}
+			FTransform WorldBoneTransform;
+			if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
+			{
+				return WorldBoneTransform.GetRotation();
 			}
+		}
 
-			if (SchemaBoneIdx > RootSchemaBoneIdx)
+		if (SchemaBoneIdx > RootSchemaBoneIdx)
+		{
+			if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, RoleIndex))
 			{
-				if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, *RoleIndex))
-				{
-					return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetRotation();
-				}
+				return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetRotation();
 			}
 		}
 	}
@@ -525,10 +512,7 @@ FQuat FDebugDrawParams::ExtractRotation(TConstArrayView<float> PoseVector, float
 FTransform FDebugDrawParams::GetRootBoneTransform(const FRole& Role, float SampleTimeOffset) const
 {
 	FTransform RootBoneTransform = FTransform::Identity;
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		PoseHistories[*RoleIndex]->GetTransformAtTime(SampleTimeOffset, RootBoneTransform, nullptr, RootBoneIndexType, WorldSpaceIndexType);
-	}
+	PoseHistories[RoleToIndex[Role]]->GetTransformAtTime(SampleTimeOffset, RootBoneTransform, nullptr, RootBoneIndexType, WorldSpaceIndexType);
 	return RootBoneTransform;
 }
 
@@ -868,36 +852,30 @@ FSearchContext::FPoseCandidate FSearchContext::FBestPoseCandidates::GetUnsortedC
 // FSearchContext
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, bool bInUseCachedChannelData)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-: FSearchContext(InDesiredPermutationTimeOffset, InPoseIndicesHistory, InCurrentResult, InPoseJumpThresholdTime, FPoseSearchEvent())
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
 {
+	UpdateContinuingPoseSearchResult(InCurrentResult, InCurrentResult);
 }
 
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-	const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-: FSearchContext(InDesiredPermutationTimeOffset, InPoseIndicesHistory, FSearchResult(), InPoseJumpThresholdTime, FPoseSearchEvent())
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
+: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
 {
+	UpdateContinuingPoseSearchResult(InCurrentResult, InCurrentResult);
 }
 
-FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-	const FSearchResult& InContinuingPoseSearchResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
+FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
 : AnimContexts()
 , PoseHistories()
 , RoleToIndex()
 , AssetsToConsider()
 , EventToSearch(InEventToSearch)
 , DesiredPermutationTimeOffset(InDesiredPermutationTimeOffset)
-, PoseIndicesHistory(InPoseIndicesHistory)
 , ContinuingPoseSearchResult(FSearchResult())
 , ContinuingPoseValuesDatabasePoseIdx(FDatabasePoseIdx())
 , PoseJumpThresholdTime(InPoseJumpThresholdTime)
 , bUseCachedChannelData(false)
 {
-	UpdateContinuingPoseSearchResult(InContinuingPoseSearchResult, InContinuingPoseSearchResult);
-
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	BestPoseCandidatesMap.Reserve(16);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -906,6 +884,7 @@ FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPose
 void FSearchContext::AddRole(const FRole& Role, FChooserEvaluationContext* AnimContext, const IPoseHistory* PoseHistory)
 {
 	check(RoleToIndex.Num() == AnimContexts.Num() && RoleToIndex.Num() == PoseHistories.Num());
+	check(AnimContext && PoseHistory);
 
 	AnimContexts.Add(AnimContext);
 	PoseHistories.Add(PoseHistory);
@@ -982,14 +961,9 @@ float FSearchContext::GetSampleCurveValueInternal(float SampleTime, const FName&
 
 	float OutCurveValue = 0.0f;
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-	{
-		if (ensure(PoseHistory))
-		{
-			PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
-			return OutCurveValue;
-		}
-	}
-
+	check(PoseHistory);
+	
+	PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
 	return OutCurveValue;
 }
 
@@ -1049,24 +1023,16 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 
 	FTransform PoseHistoryTransformAtTime;
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-	#if WITH_EDITOR
-	if (!PoseHistory)
+	check(PoseHistory)
+	if (PoseHistory->GetTransformAtTime(SampleTime, PoseHistoryTransformAtTime, Schema->GetSkeleton(SampleRole), RootBoneIndexType, WorldSpaceIndexType))
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetWorldRootBoneTransformAtTime - Couldn't search for world space root boneTransform by %s, because no IPoseHistory has been found!"), *Schema->GetName());
+		// PoseHistoryTransformAtTime contains the WorldRootBoneTransform (RootBoneTransform from the blended entry in the pose history times ComponentToWorldTransform from the trajectory)
+		return PoseHistoryTransformAtTime;
 	}
-	else
-	#endif // WITH_EDITOR
-	{
-		if (ensure(PoseHistory) && PoseHistory->GetTransformAtTime(SampleTime, PoseHistoryTransformAtTime, Schema->GetSkeleton(SampleRole), RootBoneIndexType, WorldSpaceIndexType))
-		{
-			// PoseHistoryTransformAtTime contains the WorldRootBoneTransform (RootBoneTransform from the blended entry in the pose history times ComponentToWorldTransform from the trajectory)
-			return PoseHistoryTransformAtTime;
-		}
 
-		// @ todo: should we use the component transform here in case we lack the root bone transform?
-		// NoTe: when GetTransformAtTime returns false PoseHistoryTransformAtTime doesn't contain a valid root bone transform in world space, BUT a valid ComponentToWorldTransform!
-		// So we use PoseHistoryTransformAtTime as such below (in the form of "const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : ...)
-	}
+	// @ todo: should we use the component transform here in case we lack the root bone transform?
+	// NoTe: when GetTransformAtTime returns false PoseHistoryTransformAtTime doesn't contain a valid root bone transform in world space, BUT a valid ComponentToWorldTransform!
+	// So we use PoseHistoryTransformAtTime as such below (in the form of "const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : ...)
 
 	// accessing AnimInstance or SkeletalMesh properties is not thread safe from a worker thread! Logging an error and returning identity transform
 	
@@ -1099,6 +1065,16 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 	return FTransform::Identity;
 }
 
+const FPoseIndicesHistory* FSearchContext::GetPoseIndicesHistory() const
+{
+	for (const IPoseHistory* PoseHistory : PoseHistories)
+	{
+		check(PoseHistory);
+		return PoseHistory->GetPoseIndicesHistory();
+	}
+	return nullptr;
+}
+
 bool FSearchContext::ArePoseHistoriesValid() const
 {
 	for (const IPoseHistory* PoseHistory : PoseHistories)
@@ -1113,57 +1089,27 @@ bool FSearchContext::ArePoseHistoriesValid() const
 
 const IPoseHistory* FSearchContext::GetPoseHistory(const FRole& Role) const
 {
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		return PoseHistories[*RoleIndex];
-	}
-
-	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetPoseHistory - Role %s could not be found!"), *Role.ToString());
-	return nullptr;
+	return PoseHistories[RoleToIndex[Role]];
 }
 
 const UAnimInstance* FSearchContext::GetAnimInstance(const FRole& Role) const
 {
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		return Cast<UAnimInstance>(AnimContexts[*RoleIndex]->GetFirstObjectParam());
-	}
-
-	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimInstance - Role %s could not be found!"), *Role.ToString());
-	return nullptr;
+	return Cast<UAnimInstance>(AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam());
 }
 
 const UObject* FSearchContext::GetAnimContext(const FRole& Role) const
 {
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		return AnimContexts[*RoleIndex]->GetFirstObjectParam();
-	}
-		
-	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
-	return nullptr;
+	return AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam();
 }
 
 const FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role) const
 {
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		return AnimContexts[*RoleIndex];
-	}
-		
-	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
-	return nullptr;	
+	return AnimContexts[RoleToIndex[Role]];
 }
 	
 FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role)
 {
-	if (const int32* RoleIndex = RoleToIndex.Find(Role))
-	{
-		return AnimContexts[*RoleIndex];
-	}
-		
-	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
-	return nullptr;	
+	return AnimContexts[RoleToIndex[Role]];
 }
 
 FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx)
@@ -1208,35 +1154,26 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 
 		// collecting the local bone transforms from the IPoseHistory
 		const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-		#if WITH_EDITOR
-		if (!PoseHistory)
+		check(PoseHistory);
+		
+		const USkeleton* Skeleton = Schema->GetSkeleton(SampleRole);
+		FTransform LocalBoneTransform;
+		if (!PoseHistory->GetTransformAtTime(SampleTime, LocalBoneTransform, Skeleton, BoneIndexType, RootBoneIndexType))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Couldn't search for bones requested by %s, because no IPoseHistory has been found!"), *Schema->GetName());
-		}
-		else
-		#endif // WITH_EDITOR
-		{
-			check(PoseHistory);
-
-			const USkeleton* Skeleton = Schema->GetSkeleton(SampleRole);
-			FTransform LocalBoneTransform;
-			if (!PoseHistory->GetTransformAtTime(SampleTime, LocalBoneTransform, Skeleton, BoneIndexType, RootBoneIndexType))
+			if (Skeleton)
 			{
-				if (Skeleton)
+				if (!PoseHistory->IsEmpty())
 				{
-					if (!PoseHistory->IsEmpty())
-					{
-						UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%s) for Skeleton %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
-					}
-				}
-				else
-				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Schema '%s' Skeleton is not properly set"), *Schema->GetName());
+					UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%s) for Skeleton %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
 				}
 			}
-
-			WorldBoneTransform = LocalBoneTransform * WorldBoneTransform;
+			else
+			{
+				UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Schema '%s' Skeleton is not properly set"), *Schema->GetName());
+			}
 		}
+
+		WorldBoneTransform = LocalBoneTransform * WorldBoneTransform;
 	}
 
 	CachedTransforms.Add(BoneCachedTransformKey) = WorldBoneTransform;

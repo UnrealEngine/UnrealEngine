@@ -151,135 +151,147 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
 	}
 
-	FFloatInterval PoseSearchPlayRate = PlayRate;
-#if ENABLE_ANIM_DEBUG
-	bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
-	PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
-#endif // ENABLE_ANIM_DEBUG
-
-	const float DeltaTime = Context.GetDeltaTime();
-
-	FSearchContext SearchContext(0.f, &MotionMatchingState.PoseIndicesHistory, PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
-	FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
-	SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
-
-	// If we can't advance or enough time has elapsed since the last pose jump then search
-	const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
-	const bool bSearch = !bCanAdvance || (MotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
-	FSearchResult SearchResult;
-	if (bSearch)
+	if (!PoseHistory)
 	{
-		MotionMatchingState.ElapsedPoseSearchTime = 0.f;
-			
-		TArrayView<const UObject*> AssetsToSearch((const UObject**)FMemory_Alloca(DatabasesToSearch.Num() * sizeof(UObject*)), (int32)DatabasesToSearch.Num());
-		for (int32 DatabaseToSearchIndex = 0; DatabaseToSearchIndex < DatabasesToSearch.Num(); ++DatabaseToSearchIndex)
-		{
-			AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
-		}
-
-		FSearchResults_Single SearchResults;
-		FPoseSearchContinuingProperties ContinuingProperties;
-		ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, NextUpdateInterruptMode);
-		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
-		SearchResult = SearchResults.GetBestResult();
+		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatching::UpdateAssetPlayer, missing IPoseHistory"));
 	}
 	else
 	{
-		MotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
-
-		// if we didn't perform a search we carry on with the continuing pose search result
-		SearchResult = SearchContext.GetContinuingPoseSearchResult();
-		SearchResult.bIsContinuingPoseSearch = true;
-
-#if UE_POSE_SEARCH_TRACE_ENABLED
-		// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
-		for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
-		{
-			SearchContext.Track(DatabaseToSearch.Get());
-		}
-
-		SearchContext.Track(SearchResult.Database.Get());
-#endif // UE_POSE_SEARCH_TRACE_ENABLED
-	}
-
-	const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
-	MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
-	MotionMatchingState.PoseIndicesHistory.Update(SearchResult, DeltaTime, PoseReselectHistory);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatchingState.CurrentSearchResult = SearchResult;
-	MotionMatchingState.WantedPlayRate = WantedPlayRate;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatchingState.bJumpedToPose = bJumpToPose;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	float DesiredPlayRate = MotionMatchingState.SearchResult.WantedPlayRate * PlayRateMultiplier;
+		FFloatInterval PoseSearchPlayRate = PlayRate;
 #if ENABLE_ANIM_DEBUG
-	DesiredPlayRate = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : PlayRateMultiplier;
+		bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
+		PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
-	UE::Anim::FNodeFunctionCaller::CallFunction(GetOnUpdateMotionMatchingStateFunction(), Context, *this);
+		const float DeltaTime = Context.GetDeltaTime();
 
-	// If a new pose is requested, blend into the new asset via BlendStackNode
-	if (bJumpToPose)
-	{
-		const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.SearchResult.SelectedDatabase.Get();
-		if (CurrentResultDatabase && CurrentResultDatabase->Schema)
+		FSearchContext SearchContext(0.f, PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
+		FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+		SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
+
+		// If we can't advance or enough time has elapsed since the last pose jump then search
+		const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
+		const bool bSearch = !bCanAdvance || (MotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
+		FSearchResult SearchResult;
+		if (bSearch)
 		{
-			if (UAnimationAsset* AnimationAsset = MotionMatchingState.SearchResult.GetAnimationAssetForRole())
-			{
-				// Clear up any sync group info before pushing new asset player (which will have sync info since its the highest weighted).
-				for (FBlendStackAnimPlayer& AnimPlayer : AnimPlayers)
-				{
-					if (FAnimNode_AssetPlayerBase* AssetPlayerNode = AnimPlayer.GetAssetPlayerNode())
-					{
-						AssetPlayerNode->SetGroupMethod(EAnimSyncMethod::DoNotSync);
-						AssetPlayerNode->SetGroupRole(EAnimGroupRole::CanBeLeader);
-						AssetPlayerNode->SetGroupName(NAME_None);
-					}
-				}
+			MotionMatchingState.ElapsedPoseSearchTime = 0.f;
 
-				bool bAbortBlend = false;
-				if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.f && AnimationAsset->IsA<UBlendSpace>())
+			TArrayView<const UObject*> AssetsToSearch((const UObject**)FMemory_Alloca(DatabasesToSearch.Num() * sizeof(UObject*)), (int32)DatabasesToSearch.Num());
+			for (int32 DatabaseToSearchIndex = 0; DatabaseToSearchIndex < DatabasesToSearch.Num(); ++DatabaseToSearchIndex)
+			{
+				AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
+			}
+
+			FSearchResults_Single SearchResults;
+			FPoseSearchContinuingProperties ContinuingProperties;
+			ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, NextUpdateInterruptMode);
+			UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+			SearchResult = SearchResults.GetBestResult();
+		}
+		else
+		{
+			MotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
+
+			// if we didn't perform a search we carry on with the continuing pose search result
+			SearchResult = SearchContext.GetContinuingPoseSearchResult();
+			SearchResult.bIsContinuingPoseSearch = true;
+
+#if UE_POSE_SEARCH_TRACE_ENABLED
+			// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
+			for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
+			{
+				SearchContext.Track(DatabaseToSearch.Get());
+			}
+
+			SearchContext.Track(SearchResult.Database.Get());
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
+		}
+
+		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+		MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
+
+		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
+		{
+			// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
+			const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
+		}
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MotionMatchingState.CurrentSearchResult = SearchResult;
+		MotionMatchingState.WantedPlayRate = WantedPlayRate;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MotionMatchingState.bJumpedToPose = bJumpToPose;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		float DesiredPlayRate = MotionMatchingState.SearchResult.WantedPlayRate * PlayRateMultiplier;
+#if ENABLE_ANIM_DEBUG
+		DesiredPlayRate = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : PlayRateMultiplier;
+#endif // ENABLE_ANIM_DEBUG
+
+		UE::Anim::FNodeFunctionCaller::CallFunction(GetOnUpdateMotionMatchingStateFunction(), Context, *this);
+
+		// If a new pose is requested, blend into the new asset via BlendStackNode
+		if (bJumpToPose)
+		{
+			const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.SearchResult.SelectedDatabase.Get();
+			if (CurrentResultDatabase && CurrentResultDatabase->Schema)
+			{
+				if (UAnimationAsset* AnimationAsset = MotionMatchingState.SearchResult.GetAnimationAssetForRole())
 				{
-					if (AnimPlayers[0].GetAnimationAsset() == AnimationAsset)
+					// Clear up any sync group info before pushing new asset player (which will have sync info since its the highest weighted).
+					for (FBlendStackAnimPlayer& AnimPlayer : AnimPlayers)
 					{
-						const FVector CurrentBlendParameters = AnimPlayers[0].GetBlendParameters();
-						const FVector DesiredBlendParameters = GetBlendspaceParameters();
-						const float Delta = (CurrentBlendParameters - DesiredBlendParameters).SizeSquared();
-						if (Delta < FMath::Square(GetBlendspaceParametersDeltaThreshold()))
+						if (FAnimNode_AssetPlayerBase* AssetPlayerNode = AnimPlayer.GetAssetPlayerNode())
 						{
-							// If we haven't changed assets, and our currently playing blendspace xy is within threshold of change, then keep playing it.
-							// Time differences should be OK because of the call to AdjustAssetTime before the search.
-							bAbortBlend = true;
+							AssetPlayerNode->SetGroupMethod(EAnimSyncMethod::DoNotSync);
+							AssetPlayerNode->SetGroupRole(EAnimGroupRole::CanBeLeader);
+							AssetPlayerNode->SetGroupName(NAME_None);
 						}
 					}
+
+					bool bAbortBlend = false;
+					if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.f && AnimationAsset->IsA<UBlendSpace>())
+					{
+						if (AnimPlayers[0].GetAnimationAsset() == AnimationAsset)
+						{
+							const FVector CurrentBlendParameters = AnimPlayers[0].GetBlendParameters();
+							const FVector DesiredBlendParameters = GetBlendspaceParameters();
+							const float Delta = (CurrentBlendParameters - DesiredBlendParameters).SizeSquared();
+							if (Delta < FMath::Square(GetBlendspaceParametersDeltaThreshold()))
+							{
+								// If we haven't changed assets, and our currently playing blendspace xy is within threshold of change, then keep playing it.
+								// Time differences should be OK because of the call to AdjustAssetTime before the search.
+								bAbortBlend = true;
+							}
+						}
+					}
+
+					if (!bAbortBlend)
+					{
+						FAnimNode_BlendStack_Standalone::BlendTo(Context, AnimationAsset, MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bLoop,
+							MotionMatchingState.SearchResult.bIsMirrored, CurrentResultDatabase->Schema->GetMirrorDataTable(MotionMatchingState.SearchResult.Role), BlendTime,
+							BlendProfile, BlendOption, bUseInertialBlend, NAME_None, MotionMatchingState.SearchResult.BlendParameters, DesiredPlayRate, 0,
+							GetGroupName(), GetGroupRole(), GetGroupMethod(), GetOverridePositionWhenJoiningSyncGroupAsLeader());
+					}
 				}
-				
-				if (!bAbortBlend)
+				else
 				{
-					FAnimNode_BlendStack_Standalone::BlendTo(Context, AnimationAsset, MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bLoop,
-						MotionMatchingState.SearchResult.bIsMirrored, CurrentResultDatabase->Schema->GetMirrorDataTable(MotionMatchingState.SearchResult.Role), BlendTime,
-						BlendProfile, BlendOption, bUseInertialBlend, NAME_None, MotionMatchingState.SearchResult.BlendParameters, DesiredPlayRate, 0,
-						GetGroupName(), GetGroupRole(), GetGroupMethod(), GetOverridePositionWhenJoiningSyncGroupAsLeader());
+					checkNoEntry();
 				}
-			}
-			else
-			{
-				checkNoEntry();
 			}
 		}
-	}
 
-	const bool bDidBlendToRequestAnInertialBlend = bJumpToPose && bUseInertialBlend;
-	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
-	
-	FAnimNode_BlendStack_Standalone::UpdatePlayRate(DesiredPlayRate);
-	FAnimNode_BlendStack_Standalone::UpdateBlendspaceParameters(GetBlendspaceUpdateMode(), GetBlendspaceParameters());
+		const bool bDidBlendToRequestAnInertialBlend = bJumpToPose && bUseInertialBlend;
+		UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
+
+		FAnimNode_BlendStack_Standalone::UpdatePlayRate(DesiredPlayRate);
+		FAnimNode_BlendStack_Standalone::UpdateBlendspaceParameters(GetBlendspaceUpdateMode(), GetBlendspaceParameters());
+	}
 
 	FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(Context);
 

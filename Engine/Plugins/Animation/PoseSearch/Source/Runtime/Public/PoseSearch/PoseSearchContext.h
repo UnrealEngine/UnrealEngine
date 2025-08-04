@@ -162,8 +162,7 @@ struct FSearchContext
 	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
 
-	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-		const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
+	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
 
 	// deleting copies and moves since members could reference other members (e.g.: ContinuingPoseValues could point to ContinuingPoseValuesData, so it'll require proper copies and movers implementations)
 	FSearchContext(const FSearchContext& Other) = delete;
@@ -226,9 +225,13 @@ struct FSearchContext
 	const FSearchResult& GetContinuingPoseSearchResult() const { return ContinuingPoseSearchResult; }
 
 	const FFloatInterval& GetPoseJumpThresholdTime() const { return PoseJumpThresholdTime; }
-	const FPoseIndicesHistory* GetPoseIndicesHistory() const { return PoseIndicesHistory; }
 	
+	UE_DEPRECATED(5.7, "use GetPoseHistory(Role)->GetPoseIndicesHistory() with the appropriate Role instead")
+	const FPoseIndicesHistory* GetPoseIndicesHistory() const;
+	
+	UE_DEPRECATED(5.7, "ArePoseHistoriesValid is no longer necessary, since PoseHistories MUST be valid since it contains necessary information for MM to function like trajectory, historical poses, etc")
 	UE_API bool ArePoseHistoriesValid() const;
+
 	TConstArrayView<const IPoseHistory*> GetPoseHistories() const { return PoseHistories; }
 	UE_API const IPoseHistory* GetPoseHistory(const FRole& Role) const;
 
@@ -310,7 +313,6 @@ private:
 	const FPoseSearchEvent EventToSearch;
 
 	const float DesiredPermutationTimeOffset = 0.f;
-	const FPoseIndicesHistory* PoseIndicesHistory = nullptr;
 	
 	// search result used to extract the continuing pose properties, except for gathering the continuing pose values, where we use ContinuingPoseValuesDatabasePoseIdx.
 	// More details in ContinuingPoseValuesDatabasePoseIdx comments
@@ -381,8 +383,6 @@ public:
 		
 	private:
 
-		// @todo: evaluate memstack usage here!
-		
 		struct FPoseCandidateHeapCompare
 		{
 			bool operator()(const FPoseCandidate& A, const FPoseCandidate& B) const

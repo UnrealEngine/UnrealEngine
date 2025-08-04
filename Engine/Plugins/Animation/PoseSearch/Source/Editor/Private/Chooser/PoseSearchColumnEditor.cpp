@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearchColumnEditor.h"
-
 #include "Animation/AnimationAsset.h"
+#include "ChooserColumnHeader.h"
 #include "ObjectChooserWidgetFactories.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
+#include "PoseSearch/PoseSearchDatabase.h"
 #include "SPropertyAccessChainWidget.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
-#include <ChooserColumnHeader.h>
 
 #define LOCTEXT_NAMESPACE "PoseSearchColumnEditor"
 

@@ -31,6 +31,31 @@ typedef uint16 FComponentSpaceTransformIndex;
 typedef TPair<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformPair;
 typedef TMap<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformMap;
 
+struct FHistoricalPoseIndex
+{
+	bool operator==(const FHistoricalPoseIndex& Index) const
+	{
+		return PoseIndex == Index.PoseIndex && DatabaseKey == Index.DatabaseKey;
+	}
+
+	friend inline uint32 GetTypeHash(const FHistoricalPoseIndex& Index)
+	{
+		return HashCombineFast(::GetTypeHash(Index.PoseIndex), GetTypeHash(Index.DatabaseKey));
+	}
+
+	int32 PoseIndex = INDEX_NONE;
+	FObjectKey DatabaseKey;
+};
+
+struct FPoseIndicesHistory
+{
+	UE_INTERNAL UE_API void Update(const FSearchResult& SearchResult, float DeltaTime, float MaxTime);
+	void Reset() { IndexToTime.Reset(); }
+	bool operator==(const FPoseIndicesHistory& Other) const;
+		
+	TMap<FHistoricalPoseIndex, float> IndexToTime;
+};
+
 struct IComponentSpacePoseProvider
 {
 	virtual ~IComponentSpacePoseProvider() {}
@@ -109,6 +134,7 @@ struct IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
 	virtual const TConstArrayView<FName> GetCollectedCurves() const = 0;
 	virtual int32 GetNumEntries() const = 0;
 	virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const = 0;
+	virtual const FPoseIndicesHistory* GetPoseIndicesHistory() const { return nullptr; }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const = 0;
@@ -173,13 +199,13 @@ struct FPoseHistory : public IPoseHistory
 	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
-		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>());
 
 	UE_DEPRECATED(5.6, "Use other EvaluateComponentSpace_AnyThread signatures instead")
 	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
-		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>());
 		
 	// IPoseHistory interface
 	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
@@ -202,6 +228,7 @@ struct FPoseHistory : public IPoseHistory
 	
 	virtual int32 GetNumEntries() const override;
 	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
+	UE_API virtual const FPoseIndicesHistory* GetPoseIndicesHistory() const override;
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const override { unimplemented(); }
@@ -225,24 +252,24 @@ private:
 	// @todo: deprecate this member and expose it via blue print logic or as global query scaling multiplier
 	float TrajectorySpeedMultiplier = 1.f;
 
-	struct FPoseData
-	{
-		// skeleton from the last Update, to keep tracking skeleton changes, and support compatible skeletons
-		TWeakObjectPtr<const USkeleton> LastUpdateSkeleton;
+	// skeleton from the last Update, to keep tracking skeleton changes, and support compatible skeletons
+	TWeakObjectPtr<const USkeleton> LastUpdateSkeleton;
 
-		// Map from skeleton bone indexes (encoded as FBoneIndexType) to internal pose history transform index (FComponentSpaceTransformIndex).
-		// If Empty all the bones get collected
-		FBoneToTransformMap BoneToTransformMap;
+	// Map from skeleton bone indexes (encoded as FBoneIndexType) to internal pose history transform index (FComponentSpaceTransformIndex).
+	// If Empty all the bones get collected
+	FBoneToTransformMap BoneToTransformMap;
 		
-		// list of curves that we want to collect into our history.
-		TArray<FName> CollectedCurves;
+	// list of curves that we want to collect into our history.
+	TArray<FName> CollectedCurves;
 
-		// GetTypeHash for BoneToTransformMap
-		uint32 BoneToTransformMapTypeHash = 0;
+	// GetTypeHash for BoneToTransformMap
+	uint32 BoneToTransformMapTypeHash = 0;
 
-		// ring buffer of collected bones
-		TRingBuffer<FPoseHistoryEntry> Entries;
-	} PoseData;
+	// ring buffer of collected bones
+	TRingBuffer<FPoseHistoryEntry> Entries;
+
+	// datra structure containing the previously played pose indexes with their respective datababases
+	FPoseIndicesHistory PoseIndicesHistory;
 
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PoseDataThreadSafeCounter);
 };
@@ -277,6 +304,7 @@ struct FMemStackPoseHistory : public IPoseHistory
 	
 	UE_API virtual int32 GetNumEntries() const override;
 	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
+	UE_API virtual const FPoseIndicesHistory* GetPoseIndicesHistory() const override;
 	
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const override { unimplemented(); }
@@ -300,31 +328,6 @@ struct FMemStackPoseHistory : public IPoseHistory
 private:
 	const IPoseHistory* PoseHistory = nullptr;
 	TArray<FPoseHistoryEntry, TInlineAllocator<4, TMemStackAllocator<>>> FutureEntries;
-};
-
-struct FHistoricalPoseIndex
-{
-	bool operator==(const FHistoricalPoseIndex& Index) const
-	{
-		return PoseIndex == Index.PoseIndex && DatabaseKey == Index.DatabaseKey;
-	}
-
-	friend inline uint32 GetTypeHash(const FHistoricalPoseIndex& Index)
-	{
-		return HashCombineFast(::GetTypeHash(Index.PoseIndex), GetTypeHash(Index.DatabaseKey));
-	}
-
-	int32 PoseIndex = INDEX_NONE;
-	FObjectKey DatabaseKey;
-};
-
-struct FPoseIndicesHistory
-{
-	UE_INTERNAL UE_API void Update(const FSearchResult& SearchResult, float DeltaTime, float MaxTime);
-	void Reset() { IndexToTime.Reset(); }
-	bool operator==(const FPoseIndicesHistory& Other) const;
-		
-	TMap<FHistoricalPoseIndex, float> IndexToTime;
 };
 
 } // namespace UE::PoseSearch

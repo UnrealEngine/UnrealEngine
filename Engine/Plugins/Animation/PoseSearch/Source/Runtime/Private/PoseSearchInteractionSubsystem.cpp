@@ -779,43 +779,39 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 			check(AnimContextInfo.AnimContextAvailabilities);
 			for (const FPoseSearchInteractionAvailabilityEx& Availability : AnimContextInfo.AnimContextAvailabilities->Availabilities)
 			{
-				if (const IPoseHistory* PoseHistory = Availability.GetPoseHistory(AnimContextInfo.AnimContextAvailabilities->AnimContext))
+				const IPoseHistory* PoseHistory = Availability.GetPoseHistory(AnimContextInfo.AnimContextAvailabilities->AnimContext);
+				check(PoseHistory);
+				
+				if (const UPoseSearchDatabase* Database = Availability.Database.Get())
 				{
-					if (const UPoseSearchDatabase* Database = Availability.Database.Get())
+					check(Database->Schema);
+					FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(Database);
+					RoledAnimContextInfos.AddRoledAnimContextInfos(Availability, AnimContextInfo, PoseHistory, *Database);
+				}
+				else if (Availability.IsTagValid())
+				{
+					// since Database is null, but this availability has a valid Tag, we're looking for valid databases by Availability.Tag
+					if (const FDatabasesPerTag* DatabasesPerTag = TagToDatabases.Find(Availability.Tag))
 					{
-						check(Database->Schema);
-						FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(Database);
-						RoledAnimContextInfos.AddRoledAnimContextInfos(Availability, AnimContextInfo, PoseHistory, *Database);
-					}
-					else if (Availability.IsTagValid())
-					{
-						// since Database is null, but this availability has a valid Tag, we're looking for valid databases by Availability.Tag
-						if (const FDatabasesPerTag* DatabasesPerTag = TagToDatabases.Find(Availability.Tag))
+						check(!DatabasesPerTag->IsEmpty());
+						for (const UPoseSearchDatabase* DatabaseFromTag : *DatabasesPerTag)
 						{
-							check(!DatabasesPerTag->IsEmpty());
-							for (const UPoseSearchDatabase* DatabaseFromTag : *DatabasesPerTag)
-							{
-								check(DatabaseFromTag && DatabaseFromTag->Schema);
-								FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(DatabaseFromTag);
-								RoledAnimContextInfos.AddRoledAnimContextInfos(Availability, AnimContextInfo, PoseHistory, *DatabaseFromTag);
-							}
-						}
-						else
-						{
-							//@todo: should we add a verbose LOG here? not sure since it'd be very spammy...
-							
-							// this is a valid condition we shouldn't log: for example when the "main character" is loaded and publishing availabilities with a valid tag and null database,
-							// looking for other NPC / seconday characters to interact with, but they are not present of didn't publish any availability
+							check(DatabaseFromTag && DatabaseFromTag->Schema);
+							FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfos.FindOrAdd(DatabaseFromTag);
+							RoledAnimContextInfos.AddRoledAnimContextInfos(Availability, AnimContextInfo, PoseHistory, *DatabaseFromTag);
 						}
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database (with invalid Availability.Tag)"));
+						//@todo: should we add a verbose LOG here? not sure since it'd be very spammy...
+							
+						// this is a valid condition we shouldn't log: for example when the "main character" is loaded and publishing availabilities with a valid tag and null database,
+						// looking for other NPC / seconday characters to interact with, but they are not present of didn't publish any availability
 					}
 				}
 				else
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts couldn't find PoseHistory %s for AnimContext %s"), *Availability.GetPoseHistoryName(), *AnimContextInfo.AnimContextAvailabilities->AnimContext->GetName());
+					UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateSearchContexts null Availability.Database (with invalid Availability.Tag)"));
 				}
 			}
 		},

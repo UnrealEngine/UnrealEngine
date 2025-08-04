@@ -277,7 +277,7 @@ private:
 };
 
 template<bool bReconstructPoseValues, bool bAlignedAndPadded>
-static inline void EvaluatePoseKernel(ISearchResults& SearchResults, const FSearchIndex& SearchIndex, TConstArrayView<float> QueryValues, TArrayView<float> ReconstructedPoseValuesBuffer,
+static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSearchIndex& SearchIndex, TConstArrayView<float> QueryValues, TArrayView<float> ReconstructedPoseValuesBuffer,
 	int32 PoseIdx, int32 EventPoseIdx, const FSearchFilters& SearchFilters, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend,
 	FSearchContext& SearchContext, const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
@@ -1533,7 +1533,7 @@ float UPoseSearchDatabase::GetNormalizedAssetTime(int32 PoseIdx) const
 	return NormalizedAssetTime;
 }
 
-void UPoseSearchDatabase::Search(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::Search(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	using namespace UE::PoseSearch;
 
@@ -1662,26 +1662,31 @@ void UPoseSearchDatabase::PopulateNonSelectableIdx(FNonSelectableIdx& NonSelecta
 		}
 	}
 
-	if (SearchContext.GetPoseIndicesHistory())
+	for (const IPoseHistory* PoseHistory : SearchContext.GetPoseHistories())
 	{
-		const FObjectKey DatabaseKey(this);
-		for (auto It = SearchContext.GetPoseIndicesHistory()->IndexToTime.CreateConstIterator(); It; ++It)
+		check(PoseHistory);
+		
+		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
 		{
-			const FHistoricalPoseIndex& HistoricalPoseIndex = It.Key();
-			if (HistoricalPoseIndex.DatabaseKey == DatabaseKey)
+			const FObjectKey DatabaseKey(this);
+			for (auto It = PoseIndicesHistory->IndexToTime.CreateConstIterator(); It; ++It)
 			{
-				NonSelectableIdx.AddUnique(HistoricalPoseIndex.PoseIndex);
+				const FHistoricalPoseIndex& HistoricalPoseIndex = It.Key();
+				if (HistoricalPoseIndex.DatabaseKey == DatabaseKey)
+				{
+					NonSelectableIdx.AddUnique(HistoricalPoseIndex.PoseIndex);
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
-				check(HistoricalPoseIndex.PoseIndex >= 0);
+					check(HistoricalPoseIndex.PoseIndex >= 0);
 
-				// if we're editing the database and removing assets it's possible that the PoseIndicesHistory contains invalid pose indexes
-				if (HistoricalPoseIndex.PoseIndex < SearchIndex.GetNumPoses())
-				{
-					const FPoseSearchCost PoseCost(CompareFeatureVectors<false>(SearchIndex.GetPoseValuesSafe(HistoricalPoseIndex.PoseIndex, BufferUsedForReconstruction), QueryValues, DynamicWeightsSqrt), SearchIndex.PoseMetadata[HistoricalPoseIndex.PoseIndex].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
-					SearchContext.Track(this, HistoricalPoseIndex.PoseIndex, EPoseCandidateFlags::DiscardedBy_PoseReselectHistory, PoseCost);
-				}
+					// if we're editing the database and removing assets it's possible that the PoseIndicesHistory contains invalid pose indexes
+					if (HistoricalPoseIndex.PoseIndex < SearchIndex.GetNumPoses())
+					{
+						const FPoseSearchCost PoseCost(CompareFeatureVectors<false>(SearchIndex.GetPoseValuesSafe(HistoricalPoseIndex.PoseIndex, BufferUsedForReconstruction), QueryValues, DynamicWeightsSqrt), SearchIndex.PoseMetadata[HistoricalPoseIndex.PoseIndex].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+						SearchContext.Track(this, HistoricalPoseIndex.PoseIndex, EPoseCandidateFlags::DiscardedBy_PoseReselectHistory, PoseCost);
+					}
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
+				}
 			}
 		}
 	}
@@ -1731,7 +1736,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 	return SearchResults.GetBestResult();
 }
 
-void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_ContinuingPose);
 
@@ -1842,7 +1847,7 @@ void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& S
 	// NoTe: no need to SearchResults.FinalizeResults(), since SearchContinuingPose already calls SearchResults.UpdateWith with a Result with AssetTime already initialized
 }
 
-void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_PoseSearch_PCAKNN);
 
@@ -2138,7 +2143,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
 
-void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_PoseSearch_VPTree);
 
@@ -2255,7 +2260,7 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
 
-void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_PoseSearch_BruteForce);
 	
@@ -2439,7 +2444,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
 
-void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::ISearchResults& SearchResults) const
+void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchContext, UE::PoseSearch::FSearchResults& SearchResults) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Event);
 

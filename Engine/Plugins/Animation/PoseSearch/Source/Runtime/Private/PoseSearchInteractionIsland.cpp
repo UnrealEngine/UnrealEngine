@@ -131,18 +131,13 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContextsNum; ++AnimContextIndex)
 	{
 		const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
-		const USkeleton* Skeleton = AnimContext ? GetContextSkeleton(AnimContext) : nullptr;
+		check(AnimContext);
+		const USkeleton* Skeleton = GetContextSkeleton(AnimContext);
 		const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex);
-		if (Skeleton && PoseHistory)
-		{
-			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
-			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
-		}
-		else
-		{
-			InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = FTransform::Identity;
-			InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
-		}
+		check(PoseHistory && Skeleton);
+		
+		PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
+		PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
 	}
 
 	return InteractionSearchResult;
@@ -305,11 +300,8 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistory(int32 Index) const
 {
 	check(PoseHistories.IsValidIndex(Index));
-	if (PoseHistories[Index].IsValid())
-	{
-		return PoseHistories[Index].Pin().Get();
-	}
-	return nullptr;
+	check(PoseHistories[Index].IsValid());
+	return PoseHistories[Index].Pin().Get();
 }
 
 bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContextBase& Other) const
@@ -443,14 +435,14 @@ void FInteractionSearchContextBase::TestHistoryCollectorsThreadingAccess() const
 	{
 		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[Index].Get()))
 		{
-			if (const IPoseHistory* PoseHistory = GetPoseHistory(Index))
-			{		
-				const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
-				check(Skeleton);
+			const IPoseHistory* PoseHistory = GetPoseHistory(Index);
+			check(PoseHistory);
+			
+			const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+			check(Skeleton);
 
-				FTransform ActorRootBoneTransform;
-				PoseHistory->GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
-			}
+			FTransform ActorRootBoneTransform;
+			PoseHistory->GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
 		}
 	}
 }
@@ -482,11 +474,11 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 			{
 				if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 				{
-					if (const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index))
-					{
-						// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
-						const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
-					}
+					const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index);
+					check(PoseHistory);
+					
+					// since FInteractionIsland has a tick dependency with the USkeletalMeshComponent it's safe modify the IPoseHistory
+					const_cast<IPoseHistory*>(PoseHistory)->GenerateTrajectory(AnimContext, DeltaTime);
 				}
 			}
 		}
@@ -1022,7 +1014,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 		const int32 NumRoles = InteractionSearchContext.Num();
 		Contexts.SetNum(NumRoles);
 
-		FSearchContext SearchContext(0.f, nullptr, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+		FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
 		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
 			const UObject* SearchContextAnimContext = InteractionSearchContext.GetAnimContext(RoleIndex);
@@ -1035,12 +1027,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 			Contexts[RoleIndex].AddObjectParam(const_cast<UObject*>(SearchContextAnimContext));
 
 			const UE::PoseSearch::IPoseHistory* PoseHistory = InteractionSearchContext.GetPoseHistory(RoleIndex);
-			if (!PoseHistory)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null PoseHistory"));
-				return false;
-			}
-			
+			check(PoseHistory);
 			SearchContext.AddRole(InteractionSearchContext.GetRoles()[RoleIndex], &Contexts[RoleIndex], PoseHistory);
 		}
 

@@ -53,6 +53,7 @@ namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FMotionMatchingTrait)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IEvaluate) \
@@ -60,6 +61,7 @@ namespace UE::UAF
 	// Trait implementation boilerplate
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 #undef TRAIT_INTERFACE_ENUMERATOR
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FMotionMatchingTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
@@ -108,7 +110,7 @@ namespace UE::UAF
 		TTraitBinding<IPoseHistory> PoseHistoryTrait;
 		if (!Context.GetScopedInterface<IPoseHistory>(PoseHistoryTrait))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IPoseHistory"));
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing UE::UAF::IPoseHistory"));
 			return;
 		}
 
@@ -122,7 +124,7 @@ namespace UE::UAF
 		const UE::PoseSearch::IPoseHistory* PoseHistory = PoseHistoryTrait.GetPoseHistory(Context);
 		if (!PoseHistory)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IPoseHistory"));
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing UE::PoseSearch::IPoseHistory"));
 			return;
 		}
 
@@ -274,7 +276,7 @@ namespace UE::UAF
 				const float SearchThrottleTime = SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER;
 
 				FPoseSearchEvent EventToSearch = SharedData->GetEventToSearch(Binding);
-				FSearchContext SearchContext(0.f, &MotionMatchingState.PoseIndicesHistory, SharedData->GetPoseJumpThresholdTime(Binding), EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
+				FSearchContext SearchContext(0.f, SharedData->GetPoseJumpThresholdTime(Binding), EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
 
 				FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
 				const FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
@@ -322,7 +324,12 @@ namespace UE::UAF
 
 				const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
 				MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
-				MotionMatchingState.PoseIndicesHistory.Update(SearchResult, DeltaTime, SharedData->GetPoseReselectHistory(Binding));
+
+				if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
+				{
+					// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
+					const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, SharedData->GetPoseReselectHistory(Binding));
+				}
 
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				MotionMatchingState.CurrentSearchResult = SearchResult;

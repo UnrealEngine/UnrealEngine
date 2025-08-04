@@ -22,6 +22,20 @@
 
 #define LOCTEXT_NAMESPACE "FPoseSearchColumn"
 
+namespace UE::PoseSearch
+{
+	// @todo: we should rework how to pass temporary data from Filter to SetOutputs, but for now this makes things working
+	struct FPoseSearchColumnContextScratchArea : public TThreadSingleton<FPoseSearchColumnContextScratchArea>
+	{
+		TArray<UE::PoseSearch::FSearchResult> SearchResults;
+		const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
+#if DO_CHECK
+		const FPoseSearchColumn* DebugOwner = nullptr;
+#endif // DO_CHECK
+	};
+
+} // namespace UE::PoseSearch
+
 bool FPoseHistoryContextProperty::GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const
 {
 	const FPoseHistoryReference* Reference;
@@ -33,11 +47,9 @@ bool FPoseHistoryContextProperty::GetValue(FChooserEvaluationContext& Context, F
 	return false;
 }
 
-
 FPoseSearchColumn::FPoseSearchColumn()
 {
 }
-
 
 void FPoseSearchColumn::CheckConsistency() const
 {
@@ -237,6 +249,12 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 	CheckConsistency();
 
+	FPoseSearchColumnContextScratchArea& ScratchArea = FPoseSearchColumnContextScratchArea::Get();
+#if DO_CHECK
+	ScratchArea.DebugOwner = this;
+#endif // DO_CHECK
+	ScratchArea.SearchResults.Reset();
+
 	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
 	FPoseHistoryReference PoseHistoryReference;
 	if (const FChooserParameterPoseHistoryBase* PoseHistoryParameter = InputValue.GetPtr<FChooserParameterPoseHistoryBase>())
@@ -266,8 +284,14 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 		}
 	}
 
-	if (PoseHistory)
+	if (!PoseHistory)
 	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchColumn::Filter, missing IPoseHistory"));
+	}
+	else
+	{
+		ScratchArea.PoseHistory = PoseHistory;
+
 		TArray<const UObject*, TInlineAllocator<128>> AssetsToConsider;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
@@ -286,7 +310,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 		const FFloatInterval PoseJumpThresholdTime(0.f, 0.f);
 		const UObject* DatabasesToSearch[] = { InternalDatabase.Get() };
-		FSearchContext SearchContext(0.f, nullptr /*&MotionMatchingState.PoseIndicesHistory*/, PoseJumpThresholdTime, FPoseSearchEvent());
+		FSearchContext SearchContext(0.f, PoseJumpThresholdTime, FPoseSearchEvent());
 
 		const FRole Role = InternalDatabase->Schema ? InternalDatabase->Schema->GetDefaultRole() : DefaultRole;
 		SearchContext.AddRole(Role, &Context, PoseHistory);
@@ -299,46 +323,44 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			ContinuingProperties.PlayingAssetAccumulatedTime = ChooserPlayerSettings->PlayingAssetAccumulatedTime;
 			ContinuingProperties.bIsPlayingAssetMirrored = ChooserPlayerSettings->bIsPlayingAssetMirrored;
 			ContinuingProperties.PlayingAssetBlendParameters = ChooserPlayerSettings->PlayingAssetBlendParameters;
+			ContinuingProperties.InterruptMode = InterruptMode;
 		}
-		FSearchResults_AssetBests SearchResults;
-		UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
 
-		// @todo: WIP
-		// SearchResults.GetSourceAssetIdxToBestSearchResult() contains the mapping between asset indes in the PSD and the frame with the best cost (SearchResult)
-		//for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
-		//{
-		//	if (const FSearchResult* SearchResult = SearchResults.GetSourceAssetIdxToBestSearchResult().Find(IndexData.Index))
-		//	{
-		//		IndexListOut.Push({ IndexData.Index, SearchResult->PoseCost });
-		//	}
-		//}
-
-		// @todo: shouldn't OutputStartTime, OutputCost, OutputMirror be arrays?
-		const FSearchResult SearchResult = SearchResults.GetBestResult();
-		if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+		FSearchResult BestSearchResult;
+		if (MaxNumberOfResults == 1)
 		{
-			if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = SearchResult.Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+			FSearchResults_Single SearchResults;
+			UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
+			BestSearchResult = SearchResults.GetBestResult();
+
+			if (const FSearchIndexAsset* SearchIndexAsset = BestSearchResult.GetSearchIndexAsset())
 			{
-				const UObject* Result = DatabaseAnimationAsset->GetAnimationAsset();
-				int Index;
-				if (AssetsToConsider.Find(Result, Index))
+				check(BestSearchResult.Database == InternalDatabase);
+
+				// @todo: handle duplicate entries, by providing to the UPoseSearchLibrary::MotionMatch a SourceAssetIdxsToConsider rather than AssetsToConsider
+				const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
+				check(SearchResultSourceAssetIdx >= 0);
+				ScratchArea.SearchResults.Add(BestSearchResult);
+				IndexListOut.Push({ static_cast<uint32>(SearchResultSourceAssetIdx), 0.f});
+			}
+		}
+		else
+		{
+			FSearchResults_AssetBests SearchResults;
+			UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
+			BestSearchResult = SearchResults.GetBestResult();
+			if (MaxNumberOfResults > 0)
+			{
+				// keeping only up to MaxNumberOfResults results
+				SearchResults.Shrink(MaxNumberOfResults);
+			}
+
+			for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
+			{
+				if (const FSearchResult* FoundSearchResult = SearchResults.FindSearchResultFor(InternalDatabase.Get(), IndexData.Index))
 				{
-				 	IndexListOut.Push(IndexListIn[Index]);
-
-				 	if (const FChooserParameterFloatBase* StartTime = OutputStartTime.GetPtr<FChooserParameterFloatBase>())
-				 	{
-				 		StartTime->SetValue(Context, SearchResult.GetAssetTime());
-				 	}
-
-				 	if (const FChooserParameterFloatBase* Cost = OutputCost.GetPtr<FChooserParameterFloatBase>())
-                    {
-						Cost->SetValue(Context, SearchResult.PoseCost);
-                    }
-
-				 	if (const FChooserParameterBoolBase* Mirror = OutputMirror.GetPtr<FChooserParameterBoolBase>())
-				 	{
-				 		Mirror->SetValue(Context, SearchIndexAsset->IsMirrored());
-				 	}
+					ScratchArea.SearchResults.Add(*FoundSearchResult);
+					IndexListOut.Push({ IndexData.Index, FoundSearchResult->PoseCost });
 				}
 			}
 		}
@@ -348,23 +370,74 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	{
 		// if nothing passed the pose match, or if PoseHistory was not found, then ignore pose matching and just pass through everything
 		IndexListOut = IndexListIn;
+	}
+}
 
-		// set some reasonable defaults for our other outputs in the passthrough  case
-		if (const FChooserParameterFloatBase* StartTime = OutputStartTime.GetPtr<FChooserParameterFloatBase>())
+void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const
+{
+	using namespace UE::PoseSearch;
+
+	// set an arbitrary "high" cost value so that cost threshold implementations can still wait for the pose search to find a good match
+	float CostValue = 100.f;
+	float StartTimeValue = 0.f;
+	bool bMirrorValue = false;
+
+	FPoseSearchColumnContextScratchArea& ScratchArea = FPoseSearchColumnContextScratchArea::Get();
+#if DO_CHECK
+	check(ScratchArea.DebugOwner == this);
+#endif // DO_CHECK
+
+	for (const FSearchResult& SearchResult : ScratchArea.SearchResults)
+	{
+		check(SearchResult.IsValid() && SearchResult.Database == InternalDatabase);
+		if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 		{
-			StartTime->SetValue(Context, 0.0);
+			const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
+			if (SearchResultSourceAssetIdx == RowIndex)
+			{
+				StartTimeValue = SearchResult.GetAssetTime();
+				CostValue = SearchResult.PoseCost;
+				bMirrorValue = SearchIndexAsset->IsMirrored();
+
+				if (ScratchArea.PoseHistory)
+				{
+					if (const FPoseIndicesHistory* PoseIndicesHistory = ScratchArea.PoseHistory->GetPoseIndicesHistory())
+					{
+						// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
+						float DeltaTime = FiniteDelta;
+						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetFirstObjectParam()))
+						{
+							DeltaTime = AnimInstance->GetDeltaSeconds();
+						}
+
+						// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
+						const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
+					}
+				}
+				break;
+			}
 		}
+	}
+	
+#if DO_CHECK
+	ScratchArea.DebugOwner = nullptr;
+#endif // DO_CHECK
+	ScratchArea.SearchResults.Reset();
+	ScratchArea.PoseHistory = nullptr;
+
+	if (const FChooserParameterFloatBase* StartTime = OutputStartTime.GetPtr<FChooserParameterFloatBase>())
+	{
+		StartTime->SetValue(Context, StartTimeValue);
+	}
 		
-		if (const FChooserParameterFloatBase* Cost = OutputCost.GetPtr<FChooserParameterFloatBase>())
-		{
-			// set an arbitrary "high" cost value so that cost threshold implementations can still wait for the pose search to find a good match
-			Cost->SetValue(Context, 100.0);
-		}
+	if (const FChooserParameterFloatBase* Cost = OutputCost.GetPtr<FChooserParameterFloatBase>())
+	{
+		Cost->SetValue(Context, CostValue);
+	}
 
-		if (const FChooserParameterBoolBase* Mirror = OutputMirror.GetPtr<FChooserParameterBoolBase>())
-		{
-			Mirror->SetValue(Context, false);
-		}
+	if (const FChooserParameterBoolBase* Mirror = OutputMirror.GetPtr<FChooserParameterBoolBase>())
+	{
+		Mirror->SetValue(Context, bMirrorValue);
 	}
 }
 

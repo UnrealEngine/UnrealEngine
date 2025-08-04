@@ -31,11 +31,11 @@ struct FDatabasePoseIdx
 	bool IsValid() const { return PoseIdx != INDEX_NONE && Database != nullptr; }
 	bool operator==(const FDatabasePoseIdx& Other) const { return PoseIdx == Other.PoseIdx && Database == Other.Database; }
 
-	POSESEARCH_API const FSearchIndexAsset* GetSearchIndexAsset(bool bMandatory = false) const;
+	UE_API const FSearchIndexAsset* GetSearchIndexAsset(bool bMandatory = false) const;
 	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API const UAnimationAsset* GetCurrentResultAnimationAsset() const;
+	UE_API const UAnimationAsset* GetCurrentResultAnimationAsset() const;
 	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API const UAnimationAsset* GetCurrentResultAnimationAsset(const FRole& Role) const;
+	UE_API const UAnimationAsset* GetCurrentResultAnimationAsset(const FRole& Role) const;
 };
 
 struct FSearchResult : FDatabasePoseIdx
@@ -119,44 +119,50 @@ struct FSearchResult : FDatabasePoseIdx
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-struct ISearchResults
+struct FSearchResults
 {
-	virtual ~ISearchResults() {}
-	virtual void UpdateWith(const FSearchResult& SearchResult) = 0;
-	virtual void FinalizeResults() = 0;
-	virtual FSearchResult GetBestResult() const = 0;
+	FSearchResults()
+		: UpdateWith([](const FSearchResult& SearchResult) {})
+		, FinalizeResults([]() {})
+		, GetBestResult([]() { return FSearchResult(); })
+		, ShouldPerformSearch([](float) { return true; })
+		, IterateOverSearchResults([](const TFunctionRef<bool(const FSearchResult& SearchResult)>) { return true; })
+	{
+	}
 
+	virtual ~FSearchResults() {}
+
+	FSearchResults(const FSearchResults& Other) = delete;
+	FSearchResults(FSearchResult&& Other) = delete;
+	FSearchResults& operator=(const FSearchResults& Other) = delete;
+	FSearchResults& operator=(FSearchResults&& Other) = delete;
+	
+	TFunction<void(const FSearchResult& SearchResult)> UpdateWith;
+	TFunction<void()> FinalizeResults;
+	TFunction<FSearchResult()> GetBestResult;
+	
 	// every search will ask FSearchResults if it should perform the search, knowing that its minimum cost will be SearchMinimumCost:
 	// it's up to this method to perform early out optimizations if the holded results are already good enough fo skip the search
-	virtual bool ShouldPerformSearch(float SearchMinimumCost) const = 0;
+	TFunction<bool(float)> ShouldPerformSearch;
 
-	// calls IterateOverSearchResultsFunction for each FSearchResult this ISearchResults is holding
+	// calls IterateOverSearchResultsFunction for each FSearchResult this FSearchResults is holding
 	// is IterateOverSearchResultsFunction returns true, the iteration will stop and IterateOverSearchResults will return true otherwise will return false (useful to implement contains / find methods)
-	virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const = 0;
+	TFunction<bool(const TFunctionRef<bool(const FSearchResult& SearchResult)>)> IterateOverSearchResults;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-struct FSearchResults_Single : public ISearchResults
+struct FSearchResults_Single : public FSearchResults
 {
-	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
-	POSESEARCH_API virtual void FinalizeResults() override;
-	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
-	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
-	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
+	UE_API FSearchResults_Single();
 
 private:
 	FSearchResult SingleSearchResult;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-struct FSearchResults_Multi : public ISearchResults
+struct FSearchResults_Multi : public FSearchResults
 {
-	POSESEARCH_API explicit FSearchResults_Multi(int32 InMaxNumberOfWantedResults = 1);
-	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
-	POSESEARCH_API virtual void FinalizeResults() override;
-	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
-	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
-	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
+	explicit FSearchResults_Multi(int32 InMaxNumberOfWantedResults = 1);
 
 private:
 	// @todo: evaluate a max heap instead (using AlgoImpl::HeapSiftUp / AlgoImpl::HeapSiftDown)
@@ -166,18 +172,19 @@ private:
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-struct FSearchResults_AssetBests : public ISearchResults
+struct FSearchResults_AssetBests : public FSearchResults
 {
-	POSESEARCH_API virtual void UpdateWith(const FSearchResult& SearchResult) override;
-	POSESEARCH_API virtual void FinalizeResults() override;
-	POSESEARCH_API virtual FSearchResult GetBestResult() const override;
-	POSESEARCH_API virtual bool ShouldPerformSearch(float SearchMinimumCost) const override;
-	POSESEARCH_API virtual bool IterateOverSearchResults(const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction) const override;
+	FSearchResults_AssetBests();
+	const FSearchResult* FindSearchResultFor(const UPoseSearchDatabase* Database, int32 SourceAssetIdx) const;
+	
+	// shrinks FSearchResults_AssetBests down to MaxNumResults preserving the best results (the ones with less cost)
+	void Shrink(int32 MaxNumResults);
 
-	typedef TMap<int32, FSearchResult, TInlineSetAllocator<16, TMemStackSetAllocator<>>> FMap;
-	const FMap& GetSourceAssetIdxToBestSearchResult() const { return SourceAssetIdxToBestSearchResult; }
+	typedef TMap<int32, FSearchResult, TInlineSetAllocator<16, TMemStackSetAllocator<>>> FSourceAssetIdxToBestSearchResult;
+	typedef TMap<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult, TInlineSetAllocator<4, TMemStackSetAllocator<>>> FPerDatabaseSourceAssetIdxToBestSearchResult;
+
 private:
-	FMap SourceAssetIdxToBestSearchResult;
+	FPerDatabaseSourceAssetIdxToBestSearchResult PerDatabaseSourceAssetIdxToBestSearchResult;
 };
 
 } // namespace UE::PoseSearch
