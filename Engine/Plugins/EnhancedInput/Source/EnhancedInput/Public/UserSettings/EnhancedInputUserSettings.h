@@ -733,6 +733,15 @@ public:
 	/** Returns all player saved key profiles */
 	UE_API const TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllAvailableKeyProfiles() const;
 
+	/** Returns true if the given ProfileId is currently available in the user settings. */
+	UE_API bool IsKeyProfileAvailable(const FString& ProfileId) const;
+
+	/**
+	* Returns a pointer to the default key profile created by Enhanced Input. 
+	* This profile has an ID of "InputUserSettings.Profiles.Default"
+	*/
+	UE_API UEnhancedPlayerMappableKeyProfile* GetDefaultKeyProfile() const;
+
 	/**
 	 * Creates a new profile with this name and type.
 	 */

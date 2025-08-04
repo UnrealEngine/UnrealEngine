@@ -1492,6 +1492,20 @@ const TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& UEnhancedInp
 	return SavedKeyProfilesMap;
 }
 
+bool UEnhancedInputUserSettings::IsKeyProfileAvailable(const FString& ProfileId) const
+{
+	return SavedKeyProfilesMap.Contains(ProfileId);
+}
+
+UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::GetDefaultKeyProfile() const
+{
+	if (const TObjectPtr<UEnhancedPlayerMappableKeyProfile>* Found = SavedKeyProfilesMap.Find(UE::EnhancedInput::DefaultProfileIdentifierString))
+	{
+		return Found->Get();
+	}
+	return nullptr;
+}
+
 UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::CreateNewKeyProfile(const FPlayerMappableKeyProfileCreationArgs& InArgs)
 {
 	if (!InArgs.ProfileType)
