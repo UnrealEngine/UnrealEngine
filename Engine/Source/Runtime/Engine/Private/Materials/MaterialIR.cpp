@@ -45,6 +45,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ExternalInput: return TEXT("ExternalInput");
 		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
 		case VK_ScreenTexture: return TEXT("ScreenTexture");
+		case VK_ShadingModel: return TEXT("ShadingModel");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Composite: return TEXT("Composite");
@@ -108,6 +109,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ExternalInput: return sizeof(FExternalInput);
 		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
 		case VK_ScreenTexture: return sizeof(FScreenTexture);
+		case VK_ShadingModel: return sizeof(FShadingModel);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
@@ -390,6 +392,50 @@ bool FValue::Equals(const FValue* Other) const
 
 	// Values are PODs by design, therefore simply comparing bytes is sufficient.
 	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
+}
+
+bool FValue::EqualsConstant(float TestValue) const
+{
+	const MIR::FConstant* ValueConstant = this->As<MIR::FConstant>();
+
+	if (ValueConstant)
+	{
+		switch (ValueConstant->Type.GetPrimitive().ScalarKind)
+		{
+			case MIR::EScalarKind::Bool:	return ValueConstant->Boolean == !!TestValue;
+			case MIR::EScalarKind::Int:		return ValueConstant->Integer == (TInteger)TestValue;
+			case MIR::EScalarKind::Float:	return ValueConstant->Float == TestValue;
+			case MIR::EScalarKind::Double:	return ValueConstant->Double == TestValue;
+			default: UE_MIR_UNREACHABLE();
+		}
+	}
+	return false;
+}
+
+bool FValue::EqualsConstant(FVector4f TestValue) const
+{
+	if (this->Kind == MIR::VK_Constant)
+	{
+		return EqualsConstant(TestValue.X);
+	}
+	else if (this->Kind == MIR::VK_Composite)
+	{
+		TConstArrayView<FValue*> Components = static_cast<const FComposite*>(this)->GetComponents();
+		int32 NumComponents = FMath::Min(Components.Num(), 4);
+
+		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+		{
+			if (!Components[ComponentIndex]->EqualsConstant(TestValue[ComponentIndex]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	else
+	{
+		return false;
+	}
 }
 
 UTexture* FValue::GetTexture() const

@@ -13,6 +13,7 @@
 #include "MaterialExpressionIO.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "RenderUtils.h"
 
 #if WITH_EDITOR
 
@@ -439,7 +440,7 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Bool, 2);
 		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Bool, 3);
 		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Bool, 4);
-		case EMaterialAggregateAttributeType::ShadingModel:
+		case EMaterialAggregateAttributeType::ShadingModel: return FType::MakeShadingModel();
 		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Int, 1);
 		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Int, 2);
 		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Int, 3);
@@ -908,6 +909,20 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::ShadingModel(EMaterialShadingModel Id)
+{
+	// If the shading model is masked out, fallback to default shading model
+	uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(GetShaderPlatform());
+	if ((PlatformShadingModelsMask & (1u << (uint32)Id)) == 0)
+	{
+		Id = MSM_DefaultLit;
+	}
+
+	FShadingModel Prototype = MakePrototype<FShadingModel>(FType::MakeShadingModel());
+	Prototype.Id = Id;
+	return EmitPrototype(*this, Prototype);
+}
+
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
 	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture2D());
@@ -1296,7 +1311,7 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterial* M
 		case EMaterialAggregateAttributeType::Float2: return Emitter.ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
 		case EMaterialAggregateAttributeType::Float3: return Emitter.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
 		case EMaterialAggregateAttributeType::Float4: return Emitter.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ConstantInt(Material->GetShadingModels().GetFirstShadingModel());
+		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ShadingModel(Material->GetShadingModels().GetFirstShadingModel());
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
 		case EMaterialAggregateAttributeType::Aggregate: return Emitter.Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();

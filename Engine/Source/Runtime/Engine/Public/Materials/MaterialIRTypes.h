@@ -21,6 +21,7 @@ enum class ETypeKind : uint8
 
 	// Opaque Objects
 	
+	ShadingModel,			// Dynamically specified material shading model.
 	Texture2D,				// A 2D texture object.
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
@@ -181,6 +182,9 @@ struct FType
 
 	// Returns the Material Parameter Collection object type.
 	static FType MakeParameterCollection();
+
+	// Returns the Material Shading Model object type.
+	static FType MakeShadingModel();
 
 	// Returns the Texture2D object type.
 	static FType MakeTexture2D();

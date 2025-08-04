@@ -2031,21 +2031,6 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 
-	// If Substrate is enabled or if this is a Substrate material cooked/used in non-Substrate mode, 
-	// we disable this warning as Substrate supports 'colored transmittance only' mode (i.e, modulate).
-	if (!bSubstrateEnabled && !FrontMaterialExpr && IsModulateBlendMode(BlendMode) && MaterialShadingModels.IsLit() && !Material->IsDeferredDecal())
-	{
-		Errorf(TEXT("Dynamically lit translucency is not supported for BLEND_Modulate materials."));
-	}
-
-	if (Domain == MD_Surface)
-	{
-		if (IsModulateBlendMode(BlendMode) && Material->IsTranslucencyAfterDOFEnabled() && !(RHISupportsDualSourceBlending(Platform) || IsMobilePlatform(Platform)))
-		{
-			Errorf(TEXT("Translucency after DOF with BLEND_Modulate is only allowed on mobile platforms or desktop platforms that support dual-blending. Consider using BLEND_Translucent with black emissive"));
-		}
-	}
-
 	// Don't allow opaque and masked materials to scene depth as the results are undefined
 	if (bUsesSceneDepth && Domain != MD_PostProcess && !IsTranslucentBlendMode(BlendMode))
 	{
@@ -2058,140 +2043,6 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	}
 
 	MaterialCompilationOutput.bUsesDistanceCullFade = bUsesDistanceCullFade;
-
-	if (MaterialCompilationOutput.RequiresSceneColorCopy())
-	{
-		if (Domain != MD_Surface)
-		{
-			Errorf(TEXT("Only 'surface' material domain can use the scene color node."));
-		}
-		else if (!IsTranslucentBlendMode(BlendMode))
-		{
-			Errorf(TEXT("Only translucent materials can use the scene color node."));
-		}
-	}
-
-	if (IsAlphaHoldoutBlendMode(BlendMode) && !Material->IsPostProcessMaterial())
-	{
-		if (!MaterialShadingModels.IsUnlit())
-		{
-			Errorf(TEXT("Alpha Holdout blend mode must use unlit shading model."));
-		}
-
-		const int32 FnMainVersion = Material->GetMaterialInterface()->GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-
-		// Note: As a retroactive fix for content failing to cook, we use the closest fn main version change to constrain the error only to recently created materials.
-		if (FnMainVersion > FFortniteMainBranchObjectVersion::LandscapeTargetLayersInLandscapeActor)
-		{
-			if (Material->IsTranslucencyAfterDOFEnabled() || Material->IsTranslucencyAfterMotionBlurEnabled())
-			{
-				// We must write into the alpha channel of the SceneColor now for later translucents rendered after DOF to be able to be affected by the alpha.
-				Errorf(TEXT("Alpha Holdout blend mode must use BeforeDOF under Translucency / Advanced / Translucency Pass."));
-			}
-		}
-	}
-
-	if (Domain == MD_Volume && BlendMode != BLEND_Additive)
-	{
-		Errorf(TEXT("Volume materials must use an Additive blend mode."));
-	}
-	if (Domain == MD_Volume && Material->IsUsedWithSkeletalMesh())
-	{
-		Errorf(TEXT("Volume materials are not compatible with skinned meshes: they are voxelised as boxes anyway. Please disable UsedWithSkeletalMesh on the material."));
-	}
-
-	if (Material->IsLightFunction() && !IsOpaqueBlendMode(BlendMode))
-	{
-		Errorf(TEXT("Light function materials must be opaque."));
-	}
-
-	if (Material->IsLightFunction() && MaterialShadingModels.IsLit())
-	{
-		Errorf(TEXT("Light function materials must use unlit."));
-	}
-
-	if (Domain == MD_PostProcess && MaterialShadingModels.IsLit())
-	{
-		Errorf(TEXT("Post process materials must use unlit."));
-	}
-
-	if (Material->AllowNegativeEmissiveColor() && MaterialShadingModels.IsLit())
-	{
-		Errorf(TEXT("Only unlit materials can output negative emissive color."));
-	}
-
-	if (Material->IsSky() && (!MaterialShadingModels.IsUnlit() || !(IsOpaqueOrMaskedBlendMode(BlendMode))))
-	{
-		Errorf(TEXT("Sky materials must be opaque or masked, and unlit. They are expected to completely replace the background."));
-	}
-
-	if (MaterialShadingModels.HasShadingModel(MSM_SingleLayerWater))
-	{
-		if (!IsOpaqueOrMaskedBlendMode(BlendMode))
-		{
-			Errorf(TEXT("SingleLayerWater materials must be opaque or masked."));
-		}
-		if (!MaterialShadingModels.HasOnlyShadingModel(MSM_SingleLayerWater))
-		{
-			Errorf(TEXT("SingleLayerWater materials cannot be combined with other shading models.")); // Simply untested for now
-		}
-
-		if (Material->GetMaterialInterface() && !Material->GetMaterialInterface()->GetMaterial()->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>()
-			&& !bSubstrateEnabled
-			)
-		{
-			Errorf(TEXT("SingleLayerWater materials requires the use of SingleLayerWaterMaterial output node."));
-		}
-	}
-
-	if (MaterialShadingModels.HasShadingModel(MSM_ThinTranslucent))
-	{
-		if (!IsTranslucentOnlyBlendMode(BlendMode))
-		{
-			Errorf(TEXT("ThinTranslucent materials must be translucent."));
-		}
-
-		const ETranslucencyLightingMode TranslucencyLightingMode = Material->GetTranslucencyLightingMode();
-
-		if (TranslucencyLightingMode != ETranslucencyLightingMode::TLM_SurfacePerPixelLighting)
-		{
-			Errorf(TEXT("ThinTranslucent materials must use Surface Per Pixel Lighting (Translucency->LightingMode=Surface ForwardShading).\n"));
-		}
-		if (!MaterialShadingModels.HasOnlyShadingModel(MSM_ThinTranslucent))
-		{
-			Errorf(TEXT("ThinTranslucent materials cannot be combined with other shading models.")); // Simply untested for now
-		}
-		if (Material->GetMaterialInterface() && !Material->GetMaterialInterface()->GetMaterial()->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>())
-		{
-			Errorf(TEXT("ThinTranslucent materials requires the use of ThinTranslucentMaterial output node."));
-		}
-		if (Material->IsTranslucencyAfterMotionBlurEnabled())
-		{
-			// We don't currently have a separate translucency modulation pass for After Motion Blur
-			Errorf(TEXT("ThinTranslucent materials are not currently supported in the \"After Motion Blur\" translucency pass."));
-		}
-	}
-
-	if (Material->GetMaterialInterface() && Material->GetMaterialInterface()->GetMaterial()->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionAbsorptionMediumMaterialOutput>())
-	{
-		// User placed an AbsorptionMedium node, make sure default lit is being used
-		if (!MaterialShadingModels.HasShadingModel(MSM_DefaultLit))
-		{
-			Errorf(TEXT("AbsorptionMedium custom output requires Default Lit shading model."));
-		}
-		if (Material->GetRefractionMode() != RM_IndexOfRefraction)
-		{
-			Errorf(TEXT("AbsorptionMedium custom output requires \"Index of Refraction\" as the \"Refraction Mode\"."));
-		}
-	}
-
-	if (Domain == MD_DeferredDecal && !(IsTranslucentOnlyBlendMode(BlendMode) || BlendMode == BLEND_AlphaComposite || IsModulateBlendMode(BlendMode)))
-	{
-		// We could make the change for the user but it would be confusing when going to DeferredDecal and back
-		// or we would have to pay a performance cost to make the change more transparently.
-		// The change saves performance as with translucency we don't need to test for MeshDecals in all opaque rendering passes
-		Errorf(TEXT("Material using the DeferredDecal domain can only use the BlendModes Translucent, AlphaComposite or Modulate"));
-	}
 
 	if (MaterialCompilationOutput.bNeedsSceneTextures)
 	{
@@ -2209,16 +2060,20 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		}
 	}
 
-	int32 NumPostProcessInputs = MaterialCompilationOutput.GetNumPostProcessInputsUsed();
-	if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
-	{
-		Errorf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax);
-	}
+	// Final validation logic shared between old and new translator.
+	TArray<FString> ValidationErrors;
+	UE::MaterialTranslatorUtils::FinalCompileValidation(
+		Material->GetMaterialInterface()->GetMaterial(),
+		MaterialCompilationOutput,
+		MaterialShadingModels,
+		BlendMode,
+		FrontMaterialExpr != nullptr,
+		Platform,
+		ValidationErrors);
 
-	if (IsModulateBlendMode(BlendMode) && Material->IsTranslucencyAfterMotionBlurEnabled())
+	for (const FString& ValidationError : ValidationErrors)
 	{
-		// We don't currently have a separate translucency modulation pass for After Motion Blur
-		Errorf(TEXT("Blend Mode \"Modulate\" materials are not currently supported in the \"After Motion Blur\" translucency pass."));
+		Errorf(*ValidationError);
 	}
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();

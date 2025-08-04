@@ -1231,6 +1231,11 @@ void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
 	BuildInlineHLSLOutput(Em, *this, { DensityValue });
 }
 
+void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.ShadingModel(ShadingModel));
+}
+
 void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.TextureObject(Texture, SamplerType));

@@ -3,6 +3,9 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialIRInternal.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
 #include "ParameterCollection.h"
 
 #if WITH_EDITOR
@@ -75,6 +78,24 @@ int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollecti
 	}
 
 	return CollectionIndex;
+}
+
+void FMaterialIRModule::AddShadingModel(EMaterialShadingModel InShadingModel)
+{
+	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
+}
+
+// Similar to FHLSLMaterialTranslator::IsMaterialPropertyUsed.
+bool FMaterialIRModule::IsMaterialPropertyUsed(MIR::EStage Stage, EMaterialProperty InProperty) const
+{
+	for (const MIR::FSetMaterialOutput* Output : GetOutputs(Stage))
+	{
+		if (Output->Property == InProperty)
+		{
+			return !Output->Arg->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
+		}
+	}
+	return false;
 }
 
 #endif // #if WITH_EDITOR

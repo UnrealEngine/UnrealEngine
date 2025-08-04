@@ -463,6 +463,14 @@ static void AnalyzeInStageScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR:
 	}
 }
 
+static void AnalyzeShadingModel(FMaterialIRValueAnalyzer& Analyzer, MIR::FShadingModel* ShadingModel)
+{
+	if (ShadingModel->Id < MSM_NUM)
+	{
+		Analyzer.Module->AddShadingModel(ShadingModel->Id);
+	}
+}
+
 static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureObject* TextureObject)
 {
 	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(TextureObject->Texture->GetMaterialType());
@@ -680,6 +688,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(SetMaterialOutput);
 		EXPAND_CASE(InlineHLSL);
 		EXPAND_CASE(ScreenTexture);
+		EXPAND_CASE(ShadingModel);
 		default: break;
 	}
 

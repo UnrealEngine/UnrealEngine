@@ -406,6 +406,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(Value)); break;
 			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
 			case MIR::VK_ScreenTexture: LowerScreenTexture(static_cast<const MIR::FScreenTexture*>(Value)); break;
+			case MIR::VK_ShadingModel: LowerShadingModel(static_cast<const MIR::FShadingModel*>(Value)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
 			default: UE_MIR_UNREACHABLE();
@@ -695,6 +696,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << (int32)ScreenTexture->DBufferId;
 			break;
 		}
+	}
+
+	void LowerShadingModel(const MIR::FShadingModel* ShadingModel)
+	{
+		Printer << (int32)ShadingModel->Id;
 	}
 
 	void LowerTextureObject(const MIR::FTextureObject* TextureObject)
@@ -2161,8 +2167,15 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			OutEnvironment.SetDefine(EnvironmentDefine, true);
 		}
 
-		FMaterialShadingModelField ShadingModels = Material->GetShadingModels();
+		FMaterialShadingModelField ShadingModels = Module->GetCompiledShadingModels();
 		ensure(ShadingModels.IsValid());
+
+		// Logic from FHLSLMaterialTranslator::TranslateMaterial
+		bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MIR::EStage::Stage_Pixel, MP_Opacity);
+
+		bool bUsesCurvature = Module->GetFeatureLevel() == ERHIFeatureLevel::ES3_1 &&
+			((ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) && Module->IsMaterialPropertyUsed(MIR::EStage::Stage_Pixel, MP_CustomData0))
+			|| (ShadingModels.HasShadingModel(MSM_Eye) && bOpacityPropertyIsUsed));
 
 		int32 NumActiveShadingModels = 0;
 		if (ShadingModels.IsLit())
@@ -2191,6 +2204,28 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 				OutEnvironment.SetDefine(GetShadingModelParameterName(Model), true);
 				NumActiveShadingModels += 1;
+			}
+
+			if (ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) && bUsesCurvature)
+			{
+				OutEnvironment.SetDefine(TEXT("MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE"), true);
+			}
+
+			if (ShadingModels.HasShadingModel(MSM_Eye) && bUsesCurvature)
+			{
+				OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_EYE_USE_CURVATURE"), true);
+			}
+
+			if (ShadingModels.HasShadingModel(MSM_SingleLayerWater) && FDataDrivenShaderPlatformInfo::GetRequiresDisableForwardLocalLights(ShaderPlatform))
+			{
+				OutEnvironment.SetDefine(TEXT("DISABLE_FORWARD_LOCAL_LIGHTS"), true);
+			}
+
+			const bool bIsWaterDistanceFieldShadowEnabled = IsWaterDistanceFieldShadowEnabled(ShaderPlatform);
+			const bool bIsWaterVSMFilteringEnabled = IsWaterVirtualShadowMapFilteringEnabled(ShaderPlatform);
+			if (ShadingModels.HasShadingModel(MSM_SingleLayerWater) && (bIsWaterDistanceFieldShadowEnabled || bIsWaterVSMFilteringEnabled))
+			{
+				OutEnvironment.SetDefine(TEXT("SINGLE_LAYER_WATER_SEPARATED_MAIN_LIGHT"), TEXT("1"));
 			}
 		}
 		else

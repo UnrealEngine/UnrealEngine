@@ -13,10 +13,14 @@
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
+#include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
@@ -420,7 +424,8 @@ struct FMaterialIRModuleBuilderImpl
 					else
 					{
 						// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
-						MIR::FType OutputArgType = MIR::FType::FromShaderType(Input.Type);
+						// Special case for shading model, because UE::Shader::EValueType doesn't include a native shading model type, and uses int instead.
+						MIR::FType OutputArgType = Output->Property == MP_ShadingModel ? MIR::FType::MakeShadingModel() : MIR::FType::FromShaderType(Input.Type);
 						Output->Arg = Emitter->Cast(Value, OutputArgType);
 					}
 				}
@@ -615,6 +620,7 @@ struct FMaterialIRModuleBuilderImpl
 		// Match various defines against the material configuration
 		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
 		{
+			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
 			if (ValueAnalyzer.Material->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(ValueAnalyzer.Material->BlendMode))
 			{
 				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
@@ -723,6 +729,30 @@ struct FMaterialIRModuleBuilderImpl
 			CompilationOutput.bUsesWorldPositionOffset ||
 			CompilationOutput.bUsesDisplacement ||
 			bHasFirstPersonOutput;
+
+		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
+		// Logic adapted from FHLSLMaterialTranslator::GetCompiledShadingModels, but done once, rather than for each call.
+		if (!ValueAnalyzer.Material->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		{
+			Module->ShadingModelsFromCompilation = ValueAnalyzer.Material->GetShadingModels();
+			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
+		}
+
+		// Final validation logic shared between old and new translator.
+		TArray<FString> ValidationErrors;
+		UE::MaterialTranslatorUtils::FinalCompileValidation(
+			ValueAnalyzer.Material,
+			CompilationOutput,
+			Module->GetCompiledShadingModels(),
+			ValueAnalyzer.Material->GetBlendMode(),					// @todo-jason.hoerner - we need to handle material instances overriding the blend mode
+			Module->IsMaterialPropertyUsed(MIR::EStage::Stage_Pixel, MP_FrontMaterial),
+			Module->GetShaderPlatform(),
+			ValidationErrors);
+
+		for (const FString& ValidationError : ValidationErrors)
+		{
+			Module->AddError(nullptr, *ValidationError);
+		}
 	}
 	
 	/* Other functions */

@@ -388,6 +388,9 @@ public:
 	// Emits a material parameter collection.
 	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
 
+	// Emits a shading model.
+	FValueRef ShadingModel(EMaterialShadingModel Id);
+
 	// Emits a texture object value of fiven sampler type and returns it.
 	FValueRef TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 

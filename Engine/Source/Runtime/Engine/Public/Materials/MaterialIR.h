@@ -105,6 +105,7 @@ enum EValueKind
 	VK_ExternalInput,
 	VK_MaterialParameterCollection,
 	VK_ScreenTexture,
+	VK_ShadingModel,
 	VK_TextureObject,
 	VK_UniformParameter,
 
@@ -235,6 +236,12 @@ struct FValue
 	
 	// Returns whether this value exactly equals Other.
 	bool Equals(const FValue* Other) const;
+
+	// Returns whether this value equals the given constant scalar.
+	bool EqualsConstant(float Value) const;
+
+	// Returns whether this value equals the given constant vector.
+	bool EqualsConstant(FVector4f Value) const;
 
 	// Returns the UTexture object if this value is of type FTextureObject. Returns null otherwise.
 	UTexture* GetTexture() const;
@@ -521,6 +528,11 @@ struct FScreenTexture : TValue<VK_ScreenTexture>
 		EDBufferTextureId DBufferId;
 	};
 	FName UserSceneTexture;
+};
+
+struct FShadingModel : TValue<VK_ShadingModel>
+{
+	EMaterialShadingModel Id;
 };
 
 /*------------------------------------ Instructions ------------------------------------*/

@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/TextureDefines.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -85,6 +86,16 @@ namespace UE::MaterialTranslatorUtils
 
 	// Converts a scene texture identifier to its corresponding HLSL string representation.
 	FString SceneTextureIdToHLSLString(ESceneTextureId TexId);
+
+	// Final compile validation logic, run at the end of translation to HLSL.
+	void FinalCompileValidation(
+		UMaterial* Material,
+		const FMaterialCompilationOutput& MaterialCompilationOutput,
+		FMaterialShadingModelField MaterialShadingModels,
+		EBlendMode BlendMode,
+		bool bHasFrontMaterialExpr,
+		EShaderPlatform Platform,
+		TArray<FString>& OutErrors);
 
 } // namespace UE::MaterialTranslatorUtils
 

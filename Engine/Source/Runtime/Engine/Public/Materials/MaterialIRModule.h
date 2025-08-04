@@ -92,6 +92,15 @@ public:
 	// Returns the array of HLSL-defined user-functions in the module.
 	TConstArrayView<const MIR::FFunctionHLSL*> GetFunctionHLSLs() const { return FunctionHLSLs; };
 
+	// Flags a shading model as used by this material.
+	void AddShadingModel(EMaterialShadingModel InShadingModel);
+
+	// Returns the shading models used by this material.
+	FMaterialShadingModelField GetCompiledShadingModels() const { return this->ShadingModelsFromCompilation; }
+
+	// Returns true if the given property has a non default value.  Similar to FHLSLMaterialTranslator::IsMaterialPropertyUsed.
+	bool IsMaterialPropertyUsed(MIR::EStage Stage, EMaterialProperty InProperty) const;
+
 	// Stores a user-defined string and returns a view of it.
 	FStringView InternString(FStringView InString);
 
@@ -149,6 +158,9 @@ private:
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
+
+	/** Shading models used by this material. */
+	FMaterialShadingModelField ShadingModelsFromCompilation;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

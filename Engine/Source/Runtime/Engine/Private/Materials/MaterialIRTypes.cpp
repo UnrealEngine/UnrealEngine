@@ -16,6 +16,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Void: return TEXT("Void");
 		case ETypeKind::Primitive: return TEXT("Primitive");
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
+		case ETypeKind::ShadingModel: return TEXT("ShadingModel");
 		case ETypeKind::Texture2D: return TEXT("Texture2D");
 		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
 		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
@@ -172,6 +173,13 @@ FType FType::MakeParameterCollection()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::ParameterCollection;
+	return Type;
+}
+
+FType FType::MakeShadingModel()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::ShadingModel;
 	return Type;
 }
 
