@@ -3104,7 +3104,7 @@ namespace mu
 
 				if (!BaseMeshResults.ExtraMeshLayouts.IsValidIndex(ThisEditIndex))
 				{
-					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_INFO, Edit->GetMessageContext(), ModifiedNodeErrorContext);
 					continue;
 				}
 
@@ -3112,7 +3112,7 @@ namespace mu
 
 				if (LayoutIndex >= ExtraLayouts.Num() || !ExtraLayouts[LayoutIndex].Layout)
 				{
-					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_INFO, Edit->GetMessageContext(), ModifiedNodeErrorContext);
 					continue;
 				}
 

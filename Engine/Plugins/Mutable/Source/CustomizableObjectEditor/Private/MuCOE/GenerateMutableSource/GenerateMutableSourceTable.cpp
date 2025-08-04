@@ -36,6 +36,8 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 	UDataTable* DataTablePtr = GetDataTable(TableNode, GenerationContext);
 	FString ColumnPropertyName = ColumnProperty->GetAuthoredName();
 
+	const bool bIgnoreMissingData = GenerationContext.CompilationContext.Object->GetPrivate()->bDisableTableMissingDataWarning;
+
 	// Getting property type
 	if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
 	{
@@ -128,7 +130,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 									}
 								}
 							}
-							else
+							else if (!bIgnoreMissingData)
 							{
 								FString msg = FString::Printf(TEXT("Could not find the Slot column of the animation blueprint column [%s] for the mesh column [%s] row [%s]."), *AnimBP, *ColumnName, *RowName);
 								LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
@@ -136,7 +138,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 						}
 					}
 				}
-				else
+				else if(!bIgnoreMissingData)
 				{
 					FString msg = FString::Printf(TEXT("Could not found the Slot column of the animation blueprint column [%s] for the mesh column [%s]."), *AnimBP, *ColumnName);
 					GenerationContext.Log(FText::FromString(msg), TableNode);
@@ -208,7 +210,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			
 			if (ImportedModel->LODModels.IsValidIndex(LODIndex)) // Ignore error since this Section is empty due to Automatic LODs From Mesh
 			{
-				if (!ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
+				if (!ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex) && !bIgnoreMissingData)
 				{
 					FString msg = FString::Printf(TEXT("Mesh from column [%s] row [%s] does not have section %d at LOD %d"), *ColumnName, *RowName, SectionIndexConnected, LODIndex);
 					LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, msg, RowName);
@@ -396,9 +398,12 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			{
 				Texture = TableNode->GetColumnDefaultAssetByType<UTexture>(ColumnPropertyName);
 
-				FString Message = Cast<UObject>(Object) ? "not a suported Texture" : "null";
-				FString WarningMessage = FString::Printf(TEXT("Texture from column [%s] row [%s] is %s. The default texture will be used instead."), *ColumnName, *RowName, *Message);
-				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, WarningMessage, RowName);
+				if (!bIgnoreMissingData)
+				{
+					FString Message = Cast<UObject>(Object) ? "not a suported Texture" : "null";
+					FString WarningMessage = FString::Printf(TEXT("Texture from column [%s] row [%s] is %s. The default texture will be used instead."), *ColumnName, *RowName, *Message);
+					LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, WarningMessage, RowName);
+				}
 			}
 
 			// There will be always one of the two options
@@ -440,12 +445,21 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && MaterialInstance
 												 && ReferenceMaterial->GetMaterial() != MaterialInstance->GetMaterial();
 
-			if (!MaterialInstance || bMaterialParentMismatch)
+			if (bMaterialParentMismatch)
 			{
-				FText Warning;
+				FText Warning = FText::Format(LOCTEXT("MatInstanceFromDifferentParent", "Material Instance from column [{0}] row [{1}] has a different Material Parent than the Default Material Instance. The Default Material Instance will be used instead."),
+					FText::FromString(MaterialColumnDisplayName), FText::FromString(RowName));
+				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, Warning.ToString(), RowName);
+				
+				MaterialInstance = ReferenceMaterial;
+			}
 
-				if (!MaterialInstance)
+			if (!MaterialInstance)
+			{
+				if (!bIgnoreMissingData)
 				{
+					FText Warning;
+
 					if (UMaterial* Material = Cast<UMaterial>(Object))
 					{
 						Warning = FText::Format(LOCTEXT("IsAMaterial", "Asset from column [{0}] row [{1}] is a Material and not a MaterialInstance. The default Material Instance will be used instead."),
@@ -456,18 +470,13 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 						Warning = FText::Format(LOCTEXT("NullMaterialInstance", "Material Instance from column [{0}] row [{1}] is null. The default Material Instance will be used instead."),
 							FText::FromString(MaterialColumnDisplayName), FText::FromString(RowName));
 					}
-				}
-				else
-				{
-					Warning = FText::Format(LOCTEXT("MatInstanceFromDifferentParent","Material Instance from column [{0}] row [{1}] has a different Material Parent than the Default Material Instance. The Default Material Instance will be used instead."),
-						FText::FromString(MaterialColumnDisplayName), FText::FromString(RowName));
+
+					LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, Warning.ToString(), RowName);
 				}
 
 				MaterialInstance = ReferenceMaterial;
-
-				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, Warning.ToString(), RowName);
 			}
-			
+
 			if (GenerationContext.CurrentTableColumnType == mu::ETableColumnType::Material)
 			{
 				CurrentColumn = MutableTable.get()->FindColumn(ColumnName);

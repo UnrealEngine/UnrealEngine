@@ -880,6 +880,9 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		return nullptr;
 	}
 
+	// Data tables may allow missing data. Don't throw warnings of missing LODs or sections.
+	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.Object->GetPrivate()->bDisableTableMissingDataWarning;
+
 	if (!ImportedModel->LODModels.IsValidIndex(Source.LODIndex))
 	{
 		if (!Source.bMeshMustExist)
@@ -888,13 +891,15 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 		else
 		{
-			const FString Msg = FString::Printf(
-				TEXT("The SkeletalMesh [%s] doesn't have the expected number of LODs [need %d, has %d]. Changed after reimporting?"),
-				*MeshName,
-				Source.LODIndex + 1,
-				ImportedModel->LODModels.Num());
-			Context.Log(FText::FromString(Msg), Source.MessageContext);
-
+			if (!bIgnoreMissingData)
+			{
+				const FString Msg = FString::Printf(
+					TEXT("The SkeletalMesh [%s] doesn't have the expected number of LODs [need %d, has %d]. Changed after reimporting?"),
+					*MeshName,
+					Source.LODIndex + 1,
+					ImportedModel->LODModels.Num());
+				Context.Log(FText::FromString(Msg), Source.MessageContext);
+			}
 			return nullptr;
 		}
 	}
@@ -908,14 +913,17 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 		else
 		{
-			const FString Msg = FString::Printf(
-				TEXT("The SkeletalMesh [%s] doesn't have the expected structure. Maybe the number of LODs [need %d, has %d] or Materials [need %d, has %d] has changed after reimporting?"),
-				*SkeletalMesh->GetName(),
-				Source.LODIndex + 1,
-				ImportedModel->LODModels.Num(),
-				Source.SectionIndex + 1,
-				LODModel.Sections.Num());
-			Context.Log(FText::FromString(Msg), Source.MessageContext);
+			if (!bIgnoreMissingData)
+			{
+				const FString Msg = FString::Printf(
+					TEXT("The SkeletalMesh [%s] doesn't have the expected structure. Maybe the number of LODs [need %d, has %d] or Materials [need %d, has %d] has changed after reimporting?"),
+					*SkeletalMesh->GetName(),
+					Source.LODIndex + 1,
+					ImportedModel->LODModels.Num(),
+					Source.SectionIndex + 1,
+					LODModel.Sections.Num());
+				Context.Log(FText::FromString(Msg), Source.MessageContext);
+			}
 			return nullptr;
 		}
 	}

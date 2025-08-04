@@ -92,11 +92,24 @@ void FCustomizableObjectDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 	IDetailCategoryBuilder& CustomizableObjectCategory = DetailBuilder.EditCategory("CustomizableObject");
 	IDetailCategoryBuilder& StatesCategory = DetailBuilder.EditCategory( "States" );
 	IDetailCategoryBuilder& VersioningCategory = DetailBuilder.EditCategory( "Versioning" );
+	IDetailCategoryBuilder& CompileOptions = DetailBuilder.EditCategory("CompileOptions");
 	//StatesCategory.CategoryIcon( "ActorClassIcon.CustomizableObject" );
 
 	DetailBuilder.HideProperty("States");
 	DetailBuilder.HideProperty("CustomizableObjectClassTags");
 	DetailBuilder.HideProperty("PopulationClassTags");
+
+	if (CustomizableObject && CustomizableObject->GetPrivate())
+	{
+		TArray<TSharedRef<IPropertyHandle>> CompileOptionsProperties;
+		CompileOptions.GetDefaultProperties(CompileOptionsProperties);
+		for (TSharedRef<IPropertyHandle>& Property : CompileOptionsProperties)
+		{
+			CompileOptions.AddProperty(Property);
+		}
+
+		IDetailPropertyRow* Row = CompileOptions.AddExternalObjectProperty({ CustomizableObject->GetPrivate() }, GET_MEMBER_NAME_CHECKED(UCustomizableObjectPrivate, bDisableTableMissingDataWarning));
+	}
 
 	// Make the tree get automatically updated each time we compile the host CO
 	if (CustomizableObject && !CustomizableObject->GetPrivate()->PostCompileDelegate.IsBoundToObject(this))

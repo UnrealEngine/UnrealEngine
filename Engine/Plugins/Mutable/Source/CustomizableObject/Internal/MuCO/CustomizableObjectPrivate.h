@@ -1950,6 +1950,9 @@ public:
 	UPROPERTY()
 	int32 ImageTiling = 0;
 
+	UPROPERTY()
+	bool bDisableTableMissingDataWarning = false;
+
 #endif
 	
 	static constexpr int32 DerivedDataVersion = 0x290ba346;

@@ -1036,7 +1036,7 @@ namespace mu
 		}
         else if (ColIndex < 0)
         {
-            ErrorLog->Add("Table column not found.", ELMT_ERROR, node.GetMessageContext());
+            ErrorLog->Add("Table column not found.", ELMT_INFO, node.GetMessageContext());
             return nullptr;
         }
 
@@ -1110,7 +1110,7 @@ namespace mu
 		}
         else if (ColIndex < 0)
         {
-            ErrorLog->Add("Table column not found.", ELMT_ERROR, node.GetMessageContext());
+            ErrorLog->Add("Table column not found.", ELMT_INFO, node.GetMessageContext());
             return;
         }
 

@@ -228,8 +228,12 @@ mu::Ptr<mu::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, 
 					check(GenerationContext.ReferencedMaterials.IsValidIndex(GenerationContext.CurrentReferencedMaterialIndex));
 					UMaterialInterface* BaseMaterial = GenerationContext.ReferencedMaterials[GenerationContext.CurrentReferencedMaterialIndex];
 
+					const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext.Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
+					const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && BaseMaterial
+						&& TableMaterial->GetMaterial() != BaseMaterial->GetMaterial();
+
 					// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
-					if (!BaseMaterial || TableMaterial->GetMaterial() != BaseMaterial->GetMaterial())
+					if (bMaterialParentMismatch)
 					{
 						GenerationContext.Log(LOCTEXT("DifferentParentMaterial", "The Default Material of the Data Table and the Mesh Section must have the same Parent Material."), Node);
 						bSuccess = false;
