@@ -4,6 +4,7 @@
 
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalMeshTypes.h"
+#include "SkeletalMeshSceneProxyBase.h"
 
 /*-----------------------------------------------------------------------------
 FSkeletalMeshSceneProxy
@@ -16,7 +17,9 @@ struct FSkinnedMeshSceneProxyDesc;
 /**
  * A skeletal mesh component scene proxy.
  */
-class FSkeletalMeshSceneProxy : public FPrimitiveSceneProxy
+class FSkeletalMeshSceneProxy
+	: public FPrimitiveSceneProxy
+	, public FSkeletalMeshSceneProxyBase
 {
 public:
 	ENGINE_API SIZE_T GetTypeHash() const override;
@@ -138,12 +141,9 @@ public:
 
 protected:
 	AActor* Owner;
-	FSkeletalMeshObject* MeshObject;
 	FSkeletalMeshRenderData* SkeletalMeshRenderData;
 	int32 ClampedLODIndex;
 
-	/** The points to the skeletal mesh and physics assets are purely for debug purposes. Access is NOT thread safe! */
-	const class USkinnedAsset* SkeletalMeshForDebug;
 	class UPhysicsAsset* PhysicsAssetForDebug;
 	
 	UMaterialInterface* OverlayMaterial;

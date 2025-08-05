@@ -588,9 +588,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 	for (const FUintVector2& Indirection : Context.Indirections)
 	{
 		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
-		auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
-		const uint32 TransformCount = SkinnedProxy->GetMaxBoneTransformCount();
-		const uint32 AnimationCount = SkinnedProxy->GetUniqueAnimationCount();
+		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
+		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		BlockCount += FMath::DivideAndRoundUp(TransformCount, BonesPerGroup) * AnimationCount;
 	}
 
@@ -600,13 +600,13 @@ void FAnimBankTransformProvider::ScatterAnimation(
 	for (const FUintVector2& Indirection : Context.Indirections)
 	{
 		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
-		auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
-		const uint32 TransformCount = SkinnedProxy->GetMaxBoneTransformCount();
-		const uint32 AnimationCount = SkinnedProxy->GetUniqueAnimationCount();
+		const FSkeletalMeshSceneProxyBase* Proxy = Context.Proxies[Indirection.X];
+		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
+		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 
 		bool bIsValid = false;
-		const TConstArrayView<uint64> BankIds = SkinnedProxy->GetAnimationProviderData(bIsValid);
-		check(bIsValid && BankIds.Num() == SkinnedProxy->GetUniqueAnimationCount());
+		const TConstArrayView<uint64> BankIds = Proxy->GetAnimationProviderData(bIsValid);
+		check(bIsValid && BankIds.Num() == Proxy->GetUniqueAnimationCount());
 
 		const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 		const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);

@@ -48,6 +48,8 @@ struct FSkeletonBatchKey
 	}
 };
 
+class FSkeletalMeshSceneProxyBase;
+
 class FSkinningTransformProvider : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningTransformProvider);
@@ -66,6 +68,7 @@ public:
 	{
 		FProviderContext(
 			const TConstArrayView<FPrimitiveSceneInfo*> InPrimitives,
+			const TConstArrayView<FSkeletalMeshSceneProxyBase*> InProxies,
 			const TConstArrayView<FUintVector2> InIndirections,
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
 			float InDeltaTime,
@@ -73,6 +76,7 @@ public:
 			FRDGBufferRef InTransformBuffer
 		)
 		: Primitives(InPrimitives)
+		, Proxies(InProxies)
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
 		, GraphBuilder(InGraphBuilder)
@@ -82,6 +86,7 @@ public:
 		}
 
 		TConstArrayView<FPrimitiveSceneInfo*> Primitives;
+		TConstArrayView<FSkeletalMeshSceneProxyBase*> Proxies;
 		TConstArrayView<FUintVector2> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 

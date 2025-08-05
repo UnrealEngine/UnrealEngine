@@ -10,6 +10,7 @@
 #include "RayTracingGeometry.h"
 #include "LocalVertexFactory.h"
 #include "Matrix3x4.h"
+#include "SkeletalMeshSceneProxyBase.h"
 
 struct FPerInstanceRenderData;
 class UStaticMeshComponent;
@@ -734,7 +735,9 @@ protected:
 #endif
 };
 
-class FSkinnedSceneProxy : public FSceneProxyBase
+class FSkinnedSceneProxy
+	: public FSceneProxyBase
+	, public FSkeletalMeshSceneProxyBase
 {
 public:
 	using Super = FSceneProxyBase;
@@ -777,58 +780,18 @@ public:
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
 	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
-	ENGINE_API uint32 GetMaxBoneTransformCount() const;
-	ENGINE_API uint32 GetMaxBoneInfluenceCount() const;
-	ENGINE_API uint32 GetUniqueAnimationCount() const;
+	FSkeletalMeshSceneProxyBase* GetSkeletalMeshProxy() override
+	{
+		if (IsVisibleInNanite())
+		{
+			return this;
+		}
+		return nullptr;
+	}
 
 	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override;
 
 	ENGINE_API virtual uint8 GetCurrentFirstLODIdx_RenderThread() const final override;
-
-	virtual const TConstArrayView<uint64> GetAnimationProviderData(bool& bOutValid) const
-	{
-		bOutValid = true;
-		return TConstArrayView<uint64>();
-	}
-
-	inline const FSkeletalMeshObject* GetMeshObject() const
-	{
-		return MeshObject;
-	}
-
-	inline const TArray<uint32>& GetBoneHierarchy() const
-	{
-		return BoneHierarchy;
-	}
-
-	inline const TArray<float>& GetBoneObjectSpace() const
-	{
-		return BoneObjectSpace;
-	}
-
-	inline bool HasScale() const
-	{
-		return bHasScale;
-	}
-
-	inline bool UseSkeletonBatching() const
-	{
-		return bUseSkeletonBatching;
-	}
-
-	ENGINE_API const FGuid& GetTransformProviderId() const;
-
-	// TODO: TEMP - Move to shared location with GPU
-	inline uint32 GetObjectSpaceFloatCount() const
-	{
-		const uint32 FloatCount = 4 /* quat */ + 3 /* XYZ translation */ + (HasScale() ? 3 : 0 /* XYZ scale */);
-		return FloatCount;
-	}
-
-	inline const USkinnedAsset* GetSkinnedAsset() const
-	{
-		return SkinnedAsset;
-	}
 
 #if RHI_RAYTRACING
 	int32 GetFirstValidStaticRayTracingGeometryLODIndex() const;
@@ -850,10 +813,8 @@ protected:
 
 	ENGINE_API void UpdateLumenCardsFromBounds(bool bMostlyTwoSided);
 
-	const USkinnedAsset* SkinnedAsset = nullptr;
 	const FResources* Resources = nullptr;
 	FSkeletalMeshRenderData* RenderData = nullptr;
-	FSkeletalMeshObject* MeshObject = nullptr;
 
 	FBoxSphereBounds PreSkinnedLocalBounds;
 
@@ -865,23 +826,13 @@ protected:
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 #endif
 
-	FGuid TransformProviderId;
-
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
 
 	uint16 NumLODs = 1;
-	uint16 MaxBoneTransformCount = 0u;
-	uint16 MaxBoneInfluenceCount = 0u;
-	uint16 UniqueAnimationCount  = 1u;
 
-	TArray<uint32> BoneHierarchy;
-	TArray<float> BoneObjectSpace;
-
-	uint8 bHasScale : 1 = false;
 	uint8 bDynamicRayTracingGeometry : 1 = true;
 	uint8 bHasRayTracingRepresentation : 1 = true;
-	uint8 bUseSkeletonBatching : 1 = false;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FLinearColor> DebugDrawColor;

@@ -2397,8 +2397,6 @@ uint32 FSceneProxy::GetMemoryFootprint() const
 	return sizeof( *this ) + GetAllocatedSize();
 }
 
-static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
-
 FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, const USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, bool bAllowScaling)
 : FSkinnedSceneProxy(MaterialAudit, FSkinnedMeshSceneProxyDesc(InComponent), InRenderData, bAllowScaling)
 {
@@ -2411,20 +2409,15 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	bool bAllowScaling
 )
 : FSceneProxyBase(InMeshDesc)
-, SkinnedAsset(InMeshDesc.GetSkinnedAsset())
+, FSkeletalMeshSceneProxyBase(InMeshDesc.MeshObject, InMeshDesc.GetSkinnedAsset(), InRenderData, bAllowScaling)
 , Resources(SkinnedAsset->GetResourceForRendering()->NaniteResourcesPtr.Get())
 , RenderData(InRenderData)
-, MeshObject(InMeshDesc.MeshObject)
-, TransformProviderId(AnimRuntimeId)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 , DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 , bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
 {
 	LLM_SCOPE_BYTAG(Nanite);
-
-	// TODO: Nanite-Skinning
-	//Nanite::FMaterialAudit MaterialAudit{};
 
 	check(MeshObject->IsNaniteMesh());
 
@@ -2433,7 +2426,6 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
-	NumLODs = InRenderData->LODRenderData.Num();
 
 	if (bIsAlwaysVisible && (!InMeshDesc.bAllowAlwaysVisible || NumLODs > 1))
 	{
@@ -2450,87 +2442,12 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
 
-	// Indicates if 1 or more materials contain settings not supported by Nanite.
-	//bHasMaterialErrors = false;
-
 	// Get the pre-skinned local bounds
 	InMeshDesc.GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
 	if (InMeshDesc.bPerBoneMotionBlur)
 	{
 		bAlwaysHasVelocity = true;
-	}
-
-	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	const TArray<FTransform>& RefBonePose = RefSkeleton.GetRawRefBonePose();
-
-	TArray<FTransform> ComponentTransforms;
-	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, RefBonePose, ComponentTransforms);
-
-	MaxBoneTransformCount = uint16(RefSkeleton.GetRawBoneNum());
-	MaxBoneInfluenceCount = RenderData->GetNumBoneInfluences();
-
-	BoneHierarchy.SetNumUninitialized(MaxBoneTransformCount);
-
-	bHasScale = false;
-
-	const bool bRemoveScale = !bAllowScaling;
-
-	for (int32 BoneIndex = 0; BoneIndex < MaxBoneTransformCount; ++BoneIndex)
-	{
-		struct FPackedBone
-		{
-			uint32 BoneParent : 16;
-			uint32 BoneDepth : 16;
-		}
-		Packed;
-
-		const int32 ParentBoneIndex	= RefSkeleton.GetRawParentIndex(BoneIndex);
-		const int32 BoneDepth		= RefSkeleton.GetDepthBetweenBones(BoneIndex, 0);
-		Packed.BoneParent			= uint16(ParentBoneIndex);
-		Packed.BoneDepth			= uint16(BoneDepth);
-		BoneHierarchy[BoneIndex]	= *reinterpret_cast<uint32*>(&Packed);
-
-		if (bRemoveScale)
-		{
-			ComponentTransforms[BoneIndex].RemoveScaling();
-		}
-		else if (!bHasScale && !FMath::IsNearlyEqual((float)ComponentTransforms[BoneIndex].GetDeterminant(), 1.0f, UE_KINDA_SMALL_NUMBER))
-		{
-			bHasScale = true;
-		}
-	}
-
-	// TODO: Shrink/compress representation further
-	// Drop one of the rotation components (largest value) and store index in 4 bits to reconstruct
-	// 16b fixed point? Variable rate?
-	const uint32 FloatCount = GetObjectSpaceFloatCount();
-	BoneObjectSpace.SetNumUninitialized(MaxBoneTransformCount * FloatCount);
-	float* WritePtr = BoneObjectSpace.GetData();
-	for (int32 BoneIndex = 0; BoneIndex < MaxBoneTransformCount; ++BoneIndex)
-	{
-		const FTransform& Transform = ComponentTransforms[BoneIndex];
-		const FQuat& Rotation = Transform.GetRotation();
-		const FVector& Translation = Transform.GetTranslation();
-
-		WritePtr[0] = (float)Rotation.X;
-		WritePtr[1] = (float)Rotation.Y;
-		WritePtr[2] = (float)Rotation.Z;
-		WritePtr[3] = (float)Rotation.W;
-
-		WritePtr[4] = (float)Translation.X;
-		WritePtr[5] = (float)Translation.Y;
-		WritePtr[6] = (float)Translation.Z;
-
-		if (bHasScale)
-		{
-			const FVector& Scale = Transform.GetScale3D();
-			WritePtr[7] = (float)Scale.X;
-			WritePtr[8] = (float)Scale.Y;
-			WritePtr[9] = (float)Scale.Z;
-		}
-			
-		WritePtr += FloatCount;
 	}
 
 	FGuid ExtensibleTransformProviderId;
@@ -3173,39 +3090,6 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 FResourcePrimitiveInfo FSkinnedSceneProxy::GetResourcePrimitiveInfo() const
 {
 	return FResourcePrimitiveInfo(*Resources);
-}
-
-uint32 FSkinnedSceneProxy::GetMaxBoneTransformCount() const
-{
-	return MaxBoneTransformCount;
-}
-
-uint32 FSkinnedSceneProxy::GetMaxBoneInfluenceCount() const
-{
-	return MaxBoneInfluenceCount;
-}
-
-uint32 FSkinnedSceneProxy::GetUniqueAnimationCount() const
-{
-	return UniqueAnimationCount;
-}
-
-const FGuid& FSkinnedSceneProxy::GetTransformProviderId() const
-{
-	// If the proxy is current in an invalid state, use the
-	// reference pose transform provider
-	if (TransformProviderId.IsValid())
-	{
-		bool bIsValid = false;
-		GetAnimationProviderData(bIsValid);
-		if (!bIsValid)
-		{
-			static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-			return RefPoseProviderId;
-		}
-	}
-
-	return TransformProviderId;
 }
 
 FDesiredLODLevel FSkinnedSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const

@@ -105,6 +105,7 @@ private:
 	struct FHeaderData
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo	= nullptr;
+		FSkeletalMeshSceneProxyBase* Proxy      = nullptr;
 		FGuid ProviderId;
 		uint32 InstanceSceneDataOffset			= 0;
 		uint32 NumInstanceSceneDataEntries		= 0;

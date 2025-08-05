@@ -93,11 +93,10 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InClampedLODIndex)
 		:	FPrimitiveSceneProxy(InMeshDesc, InMeshDesc.GetSkinnedAsset()->GetFName())
+		,	FSkeletalMeshSceneProxyBase(InMeshDesc.MeshObject, InMeshDesc.GetSkinnedAsset(), InSkelMeshRenderData, true /* bAllowScaling */)
 		,	Owner(Cast<AActor>(InMeshDesc.GetOwner()))
-		,	MeshObject(InMeshDesc.MeshObject)
 		,	SkeletalMeshRenderData(InSkelMeshRenderData)
 		,	ClampedLODIndex(InClampedLODIndex)
-		,	SkeletalMeshForDebug(InMeshDesc.GetSkinnedAsset())
 		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
 		,	OverlayMaterial(InMeshDesc.GetOverlayMaterial())
 		,	OverlayMaterialMaxDrawDistance(InMeshDesc.GetOverlayMaterialMaxDrawDistance())
@@ -123,7 +122,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 {
 	check(MeshObject);
 	check(SkeletalMeshRenderData);
-	check(SkeletalMeshForDebug);
+	check(SkinnedAsset);
 
 #if WITH_EDITOR
 	PoseWatchDynamicData = nullptr;
@@ -485,8 +484,6 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 	{
 		ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 		bool bUseSelectedMaterial = false;
-
-		int32 NumLODs = SkeletalMeshRenderData->LODRenderData.Num();
 
 		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
@@ -1246,11 +1243,11 @@ void FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElemen
 			check(PhysicsAssetForDebug);
 			if (EngineShowFlags.Collision && IsCollisionEnabled())
 			{
-				PhysicsAssetForDebug->GetCollisionMesh(ViewIndex, Collector, SkeletalMeshForDebug->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale);
+				PhysicsAssetForDebug->GetCollisionMesh(ViewIndex, Collector, SkinnedAsset->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale);
 			}
 			if (EngineShowFlags.Constraints)
 			{
-				PhysicsAssetForDebug->DrawConstraints(ViewIndex, Collector, SkeletalMeshForDebug->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale.X);
+				PhysicsAssetForDebug->DrawConstraints(ViewIndex, Collector, SkinnedAsset->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale.X);
 			}
 		}
 	}
@@ -1296,7 +1293,7 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 
 	for (int32 Index = 0; Index < ComponentSpaceTransforms.Num(); ++Index)
 	{
-		const int32 ParentIndex = SkeletalMeshForDebug->GetRefSkeleton().GetParentIndex(Index);
+		const int32 ParentIndex = SkinnedAsset->GetRefSkeleton().GetParentIndex(Index);
 		FVector Start, End;
 		
 		FLinearColor LineColor = DebugDrawColor.Get(MakeRandomColorForSkeleton(GetPrimitiveComponentId().PrimIDValue));

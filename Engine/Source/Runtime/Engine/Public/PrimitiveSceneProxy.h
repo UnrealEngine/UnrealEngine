@@ -31,6 +31,7 @@ class FLightSceneProxy;
 class FPrimitiveDrawInterface;
 class FPrimitiveSceneInfo;
 class FStaticPrimitiveDrawInterface;
+class FSkeletalMeshSceneProxyBase;
 class HHitProxy;
 class UPrimitiveComponent;
 class URuntimeVirtualTexture;
@@ -945,6 +946,11 @@ public:
 	virtual bool IsDetailMesh() const
 	{
 		return false;
+	}
+
+	virtual FSkeletalMeshSceneProxyBase* GetSkeletalMeshProxy()
+	{
+		return nullptr;
 	}
 
 	/**
