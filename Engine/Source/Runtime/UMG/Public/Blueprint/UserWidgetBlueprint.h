@@ -13,4 +13,6 @@ class UUserWidgetBlueprint : public UBlueprint
 public:
 	/** Does the editor support widget from an editor package. */
 	virtual bool AllowEditorWidget() const { return false; }
+
+	virtual bool ShouldAutomaticallyRegisterInputOnConstruction() const override { return true; }
 };

@@ -4,6 +4,7 @@
 
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
+#include "Blueprint/UserWidget.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -19,6 +20,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "KismetCompiler.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/Archive.h"
 #include "Styling/AppStyle.h"
@@ -205,6 +207,23 @@ FBlueprintNodeSignature UK2Node_InputAxisKeyEvent::GetSignature() const
 	NodeSignature.AddKeyValue(AxisKey.ToString());
 
 	return NodeSignature;
+}
+
+void UK2Node_InputAxisKeyEvent::ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph)
+{
+	Super::ExpandNode(CompilerContext, SourceGraph);	
+	
+	// Widget blueprints require the bAutomaticallyRegisterInputOnConstruction to be set to true in order to receive callbacks
+	if (GetBlueprint()->ShouldAutomaticallyRegisterInputOnConstruction())
+	{
+		CompilerContext.AddPostCDOCompiledStep([](const UObject::FPostCDOCompiledContext& Context, UObject* NewCDO)
+		{
+			if (UUserWidget* Widget = Cast<UUserWidget>(NewCDO))
+			{
+				Widget->bAutomaticallyRegisterInputOnConstruction = true;	
+			}
+		});	
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

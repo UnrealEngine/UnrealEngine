@@ -65,6 +65,7 @@ class UK2Node_InputAxisKeyEvent : public UK2Node_Event
 	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	UE_API virtual FText GetMenuCategory() const override;
 	UE_API virtual FBlueprintNodeSignature GetSignature() const override;
+	UE_API virtual void ExpandNode(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End UK2Node Interface
 
 	UE_API void Initialize(const FKey AxisKey);

@@ -695,6 +695,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Whether or not this blueprint can be considered for a bytecode only compile */
 	virtual bool IsValidForBytecodeOnlyRecompile() const { return true; }
+	
+	virtual bool ShouldAutomaticallyRegisterInputOnConstruction() const { return false; }
 
 #if WITH_EDITORONLY_DATA
 	/** Delegate called when the debug object is set */
