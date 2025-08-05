@@ -241,10 +241,21 @@ FOnDemandHttpThread::FOnDemandHttpThread()
 		bRecreateHttpClient = true;
 		TickThreadEvent->Trigger();
 	});
+
+	OnHostGroupDisconnectedHandle = FHostGroupManager::Get().OnHostGroupDisconncted().AddLambda([this]()
+	{
+		TickThreadEvent->Trigger();
+	});
 }
 
 FOnDemandHttpThread::~FOnDemandHttpThread()
 {
+	if (OnHostGroupDisconnectedHandle.IsValid())
+	{
+		FHostGroupManager::Get().OnHostGroupDisconncted().Remove(OnHostGroupDisconnectedHandle);
+		OnHostGroupDisconnectedHandle.Reset();
+	}
+
 	if (OnRecreateHttpClientHandle.IsValid())
 	{
 		OnRecreateHttpClient.Remove(OnRecreateHttpClientHandle);

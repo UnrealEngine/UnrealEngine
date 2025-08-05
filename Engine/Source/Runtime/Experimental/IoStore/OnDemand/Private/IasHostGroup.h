@@ -68,10 +68,11 @@ private:
 
 class FHostGroupManager final
 {
-	FHostGroupManager() =default;
+	FHostGroupManager() = default;
 	~FHostGroupManager() = default;
 
 public:
+	DECLARE_TS_MULTICAST_DELEGATE(FOnHostGroupDisconnectedDelegate);
 
 	static FHostGroupManager& Get(); 
 
@@ -89,9 +90,16 @@ public:
 	void DisconnectAll(); 
 	uint32 GetNumDisconnctedHosts() const;
 
+	FOnHostGroupDisconnectedDelegate& OnHostGroupDisconncted()
+	{
+		return HostGroupDisconnectedDelegate;
+	}
+
 private:
 
 	TArray<FIASHostGroup> HostGroups;
+
+	FOnHostGroupDisconnectedDelegate HostGroupDisconnectedDelegate;
 
 	mutable UE::FMutex Mutex;
 };

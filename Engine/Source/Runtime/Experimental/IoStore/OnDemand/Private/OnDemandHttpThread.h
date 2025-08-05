@@ -51,7 +51,7 @@ class FOnDemandHttpThread final
 public:
 	using FCompletionCallback = TUniqueFunction<void(uint32 /*StatusCode*/ , FStringView/*ErrorReason*/, FIoBuffer&& /*Data*/)>;
 	using FRequestHandle = void*;
-	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnTickIdle);
 
 	FOnDemandHttpThread();
 	virtual ~FOnDemandHttpThread();
@@ -123,6 +123,8 @@ private:
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient;
 
 	FDelegateHandle OnRecreateHttpClientHandle;
+	FDelegateHandle OnHostGroupDisconnectedHandle;
+
 	UE::FMutex RecreateMutex;
 
 	TThreadSafeIntrusiveQueue<FHttpRequest> HttpRequests;

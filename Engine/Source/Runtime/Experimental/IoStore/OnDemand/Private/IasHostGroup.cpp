@@ -212,6 +212,8 @@ void FIASHostGroup::Disconnect()
 	Impl->HttpErrorHistory.Reset();
 
 	SetPrimaryHost(INDEX_NONE);
+
+	FHostGroupManager::Get().OnHostGroupDisconncted().Broadcast();
 }
 
 FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
@@ -224,7 +226,7 @@ FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 Tim
 		{
 			Connect(Idx);
 
-			UE_LOGFMT(LogIas, Log, "[{HostName}] Successfully reconnected to '{Url}'", GetPrimaryHostUrl(), GetName());
+			UE_LOGFMT(LogIas, Log, "[{HostName}] Successfully reconnected to '{Url}'", GetName(), GetPrimaryHostUrl());
 			return EReconnectionResult::Reconnected;
 		}
 		else
@@ -234,10 +236,15 @@ FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 Tim
 	}
 	else if (GetPrimaryHostIndex() != 0)
 	{
+		UE_LOGFMT(LogIas, Log, "[{HostName}] Trying to reconnect to primary endpoint...", GetName()); 
 		if (const int32 Idx = ConnectionTest(GetHostUrls().Left(1), Impl->TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
 		{
 			SetPrimaryHost(Idx);
-			UE_LOGFMT(LogIas, Log, "[{HostName}] Reconnected to primary host '{Url}'", GetPrimaryHostUrl(), GetName());
+			UE_LOGFMT(LogIas, Log, "[{HostName}] Reconnected to primary host '{Url}'", GetName(), GetPrimaryHostUrl());
+		}
+		else
+		{
+			UE_LOGFMT(LogIas, Log, "[{HostName}] Failed to reconnect to primary host, connection remains '{Url}'", GetName(), GetPrimaryHostUrl());
 		}
 	}
 
