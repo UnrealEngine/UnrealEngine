@@ -313,6 +313,7 @@ namespace AutomationTool
 			this.DiscVersion = InParams.DiscVersion;
             this.DLCIncludeEngineContent = InParams.DLCIncludeEngineContent;
 			this.DLCActLikePatch = InParams.DLCActLikePatch;
+			this.DLCSkipNamedPak = InParams.DLCSkipNamedPak;
 			this.DLCPakPluginFile = InParams.DLCPakPluginFile;
 			this.DLCOverrideCookedSubDir = InParams.DLCOverrideCookedSubDir;
 			this.DLCOverrideStagedSubDir = InParams.DLCOverrideStagedSubDir;
@@ -550,6 +551,7 @@ namespace AutomationTool
             bool? DLCIncludeEngineContent = null,
 			bool? DLCPakPluginFile = null,
 			bool? DLCActLikePatch = null,
+			bool? DLCSkipNamedPak = null,
 			bool? CrashReporter = null,
 			bool? DedicatedServer = null,
 			bool? Client = null,
@@ -774,6 +776,7 @@ namespace AutomationTool
             this.DLCIncludeEngineContent = GetParamValueIfNotSpecified(Command, DLCIncludeEngineContent, this.DLCIncludeEngineContent, "DLCIncludeEngineContent");
 			this.DLCPakPluginFile = GetParamValueIfNotSpecified(Command, DLCPakPluginFile, this.DLCPakPluginFile, "DLCPakPluginFile");
 			this.DLCActLikePatch = GetParamValueIfNotSpecified(Command, DLCActLikePatch, this.DLCActLikePatch, "DLCActLikePatch");
+			this.DLCSkipNamedPak = GetParamValueIfNotSpecified(Command, DLCSkipNamedPak, this.DLCSkipNamedPak, "DLCSkipNamedPak");
 			this.DLCOverrideCookedSubDir = ParseParamValueIfNotSpecified(Command, DLCOverrideCookedSubDir, "DLCOverrideCookedSubDir", null);
 			this.DLCOverrideStagedSubDir = ParseParamValueIfNotSpecified(Command, DLCOverrideStagedSubDir, "DLCOverrideStagedSubDir", null);
 
@@ -1985,6 +1988,11 @@ namespace AutomationTool
 		/// Specifies an encryption key for UnrealPak to use when using a staging manifest (not a chunk manifest)
 		/// </summary>
 		public string DLCOverrideEncryptionKeyGuid;
+
+		/// <summary>
+		/// When true the DLC Name will not be added to the generated pak files.
+		/// </summary>
+		public bool DLCSkipNamedPak;
 
 		/// <summary>
 		/// After cook completes diff the cooked content against another cooked content directory.

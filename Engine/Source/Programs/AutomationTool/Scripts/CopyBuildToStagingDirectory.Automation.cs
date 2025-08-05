@@ -4068,30 +4068,6 @@ namespace AutomationScripts
 
 			CommonAdditionalArgs += " " + AdditionalCompressionOptionsOnCommandLine;
 
-			Dictionary<string, string> DLCToNameOverrides = new Dictionary<string, string>();
-			{
-				List<string> DLCToNameOverridesTmp;
-				if (PlatformGameConfig.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "DLCPakNameOverride", out DLCToNameOverridesTmp))
-				{
-					// Each string has the format '+DLCPakNameOverride=(PakName="TheNameToReplaceFromThePak", OverrideName="TheNameToUseInstead")'
-					// for @ regex " is written as ""
-					Regex DLCPakNameOverrideRegex = new Regex(@"\(PakName\s*=\s*(?<PakName>""*\w*""*),\s*OverrideName\s*=\s*(?<OverrideName>""*\w*""*)\)");
-
-					foreach (var PathStr in DLCToNameOverridesTmp)
-					{
-						var DLCPakOverrideMatch = DLCPakNameOverrideRegex.Match(PathStr);
-						if (DLCPakOverrideMatch.Success)
-						{
-							string DLCNameToOverride = DLCPakOverrideMatch.Groups["PakName"].Value.StripQuoteArgument();
-							string OverrideName = DLCPakOverrideMatch.Groups["OverrideName"].Value.StripQuoteArgument();
-							DLCToNameOverrides.Add(DLCNameToOverride, OverrideName);
-
-							Logger.LogInformation($"Adding DLCPak Name Override: {DLCNameToOverride} -> {OverrideName}");
-						}
-					}
-				}
-			}
-
 			bool bCopiedExistingGlobalUtoc = false;
 			List<Tuple<FileReference, StagedFileReference, string>> Outputs = new List<Tuple<FileReference, StagedFileReference, string>>();
 			foreach (CreatePakParams PakParams in PakParamsList)
@@ -4107,12 +4083,15 @@ namespace AutomationScripts
 				StagedFileReference OutputRelativeLocation;
 				if (Params.HasDLCName)
 				{
-					string DLCPakName = Params.DLCFile.GetFileNameWithoutExtension() + OutputFilename;
-					foreach (var PakToReplacement in DLCToNameOverrides)
+					string DLCPakName = null;
+					if (Params.DLCSkipNamedPak)
 					{
-						DLCPakName = DLCPakName.Replace(PakToReplacement.Key, PakToReplacement.Value);
+						DLCPakName = OutputFilename;
 					}
-
+					else
+					{
+						DLCPakName = Params.DLCFile.GetFileNameWithoutExtension() + OutputFilename;
+					}
 					if (Params.DLCOverrideStagedSubDir != null)
 					{
 						OutputRelativeLocation = StagedFileReference.Combine(SC.RelativeProjectRootForStage, Params.DLCOverrideStagedSubDir, "Content", "Paks", DLCPakName + ".pak");
