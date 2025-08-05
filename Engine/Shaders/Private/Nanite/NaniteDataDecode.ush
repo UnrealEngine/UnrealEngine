@@ -683,15 +683,15 @@ FHierarchyNodeSlice UnpackHierarchyNodeSlice(uint4 RawData0, uint4 RawData1, uin
 	Node.BoxBoundsCenter		= asfloat(Misc0.xyz);
 	Node.BoxBoundsExtent		= asfloat(Misc1.xyz);
 
-	Node.MinLODError			= f16tof32(Misc0.w >> 16);
-	Node.MaxParentLODError		= f16tof32(Misc0.w);
+	Node.MinLODError			= f16tof32(Misc0.w);
+	Node.MaxParentLODError		= f16tof32(Misc0.w >> 16);
 	Node.ChildStartReference	= Misc1.w;						// When changing this, remember to also update StoreHierarchyNodeChildStartReference
 	Node.bLoaded				= (Misc1.w != 0xFFFFFFFFu);
 
 	Node.AssemblyTransformIndex = BitFieldExtractU32(Misc2.y, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS, 0);
 	Node.NumChildren			= BitFieldExtractU32(Misc2.y, NANITE_MAX_CLUSTERS_PER_GROUP_BITS, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS);
 	
-	Node.bLeaf					= (Misc2.x != 0xFFFFFFFFu);
+	Node.bLeaf = (Misc2.x != 0xFFFFFFFFu);
 	if (Node.bLeaf)
 	{
 		Node.ResourcePageRangeKey = Misc2.x;

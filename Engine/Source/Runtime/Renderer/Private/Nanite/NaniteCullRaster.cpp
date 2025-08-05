@@ -294,13 +294,6 @@ static TAutoConsoleVariable<int32> CVarNaniteCullingDrawDistance(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarNaniteCullingMinLOD(
-	TEXT("r.Nanite.Culling.MinLOD"),
-	0,
-	TEXT("Set to 0 to test disabling Nanite culling based on cluster group MinLOD."),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarNaniteCullingWPODisableDistance(
 	TEXT("r.Nanite.Culling.WPODisableDistance"),
 	1,
@@ -3862,11 +3855,6 @@ FRenderer::FRenderer(
 		if (CVarNaniteCullingDrawDistance.GetValueOnRenderThread() == 0)
 		{
 			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_CULL_DRAW_DISTANCE;
-		}
-
-		if (CVarNaniteCullingMinLOD.GetValueOnRenderThread() == 0)
-		{
-			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_CULL_MIN_LOD;
 		}
 
 		if (CVarNaniteCullingWPODisableDistance.GetValueOnRenderThread() == 0)

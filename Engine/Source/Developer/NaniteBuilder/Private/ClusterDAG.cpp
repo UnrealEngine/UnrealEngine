@@ -818,23 +818,22 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 #endif
 	
 	// Max out root node
-	const FClusterRef& LastClusterRef	= MeshInput[MeshIndex].Last();
-	FCluster& LastCluster				= LastClusterRef.GetCluster(*this);
-	
+	uint32 RootIndex = Clusters.Num() - 1;
 	FClusterGroup RootClusterGroup;
-	RootClusterGroup.Children.Add( LastClusterRef );
-	RootClusterGroup.Bounds				= LastCluster.SphereBounds;
-	RootClusterGroup.LODBounds			= LastCluster.LODBounds;
+	RootClusterGroup.Children.Add( FClusterRef( RootIndex ) );
+	RootClusterGroup.Bounds				= Clusters[ RootIndex ].SphereBounds;
+	RootClusterGroup.LODBounds			= Clusters[ RootIndex ].LODBounds;
 	RootClusterGroup.ParentLODError		= 1e10f;
-	RootClusterGroup.MipLevel			= LastCluster.MipLevel;
+	RootClusterGroup.MinLODError		= -1.0f;
+	RootClusterGroup.MipLevel			= Clusters[ RootIndex ].MipLevel;
 	RootClusterGroup.MeshIndex			= MeshIndex;
 	RootClusterGroup.bRoot				= true;
-	LastCluster.GroupIndex 				= Groups.Num();
-	Groups.Add(RootClusterGroup);
+	Clusters[ RootIndex ].GroupIndex = Groups.Num();
+	Groups.Add( RootClusterGroup );
 
 	// Clear the root cluster's external edges
-	FMemory::Memzero(LastCluster.ExternalEdges.GetData(), LastCluster.ExternalEdges.Num());
-	LastCluster.NumExternalEdges = 0;
+	FMemory::Memzero(Clusters[ RootIndex ].ExternalEdges.GetData(), Clusters[ RootIndex ].ExternalEdges.Num());
+	Clusters[ RootIndex ].NumExternalEdges = 0;
 }
 
 template< typename FPartitioner, typename FPartitionFunc >
@@ -932,6 +931,7 @@ void FClusterDAG::ReduceGroup( std::atomic< int32 >& NumClusters, uint32 MaxClus
 		// Force monotonic nesting.
 		Children_Bounds.Add( SphereBounds );
 		Children_LODBounds.Add( LODBounds );
+		Group.MinLODError		= FMath::Min( Group.MinLODError, bLeaf ? -1.0f : LODError );
 		Group.ParentLODError	= FMath::Max( Group.ParentLODError, LODError );
 		Group.MipLevel			= FMath::Max( Group.MipLevel, Cluster.MipLevel );
 	}
@@ -1068,6 +1068,7 @@ void FClusterDAG::ReduceGroup( std::atomic< int32 >& NumClusters, uint32 MaxClus
 		if( Child.IsInstance() )
 		{
 			AssemblyInstanceData[ Child.InstanceIndex ].LODBounds		= Group.LODBounds;
+			AssemblyInstanceData[ Child.InstanceIndex ].MinLODError		= Group.MinLODError;
 			AssemblyInstanceData[ Child.InstanceIndex ].ParentLODError	= Group.ParentLODError;
 		}
 	}

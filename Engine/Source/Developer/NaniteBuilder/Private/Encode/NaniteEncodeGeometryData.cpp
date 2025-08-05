@@ -476,7 +476,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const FCluster& Cluster, 
 }
 
 void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster, const FEncodingInfo& EncodingInfo,
-							const TArrayView<uint16> PageDependencies, const TArray<TMap<FVariableVertex, FVertexMapEntry>>& PageVertexMaps,
+							const TArrayView<uint32> PageDependencies, const TArray<TMap<FVariableVertex, FVertexMapEntry>>& PageVertexMaps,
 							TMap<FVariableVertex, uint32>& UniqueVertices, uint32& NumCodedVertices, FPageStreams& Streams)
 {
 	const uint32 NumClusterVerts = Cluster.Verts.Num();

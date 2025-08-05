@@ -687,7 +687,7 @@ static void WritePages(
 
 			const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[PageIndex];
 			const uint32 DependenciesNum = (PageStreamingState.Flags & NANITE_PAGE_FLAG_RELATIVE_ENCODING) ? PageStreamingState.DependenciesNum : 0u;
-			const TArrayView<uint16> PageDependencies = TArrayView<uint16>(Resources.PageDependencies.GetData() + PageStreamingState.DependenciesStart, DependenciesNum);
+			const TArrayView<uint32> PageDependencies = TArrayView<uint32>(Resources.PageDependencies.GetData() + PageStreamingState.DependenciesStart, DependenciesNum);
 			const uint32 PrevPageClusterPairs = Streams.PageClusterPair.Num();
 			uint32 NumCodedVertices = 0;
 			EncodeGeometryData(	LocalClusterIndex, Cluster, EncodingInfo, 

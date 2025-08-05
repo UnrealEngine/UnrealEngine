@@ -340,17 +340,11 @@ void AssignClustersToPages(
 		check(Part.PageIndex < (uint32)Pages.Num());
 
 		FBounds3f Bounds;
-		float MinLODError = MAX_flt;
 		for (uint32 ClusterIndex : Part.Clusters)
 		{
-			const FCluster& Cluster = Clusters[ClusterIndex];
-			const float LODError = (Cluster.GeneratingGroupIndex == MAX_uint32) ? 0.0f : Cluster.LODError;	// Handle trim
-
-			Bounds += Cluster.Bounds;
-			MinLODError = FMath::Min(MinLODError, LODError);
+			Bounds += Clusters[ClusterIndex].Bounds;
 		}
 		Part.Bounds = Bounds;
-		Part.MinLODError = MinLODError;
 	}
 }
 

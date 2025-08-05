@@ -21,6 +21,7 @@ struct FClusterGroup
 {
 	FSphere3f	Bounds;
 	FSphere3f	LODBounds;
+	float		MinLODError			= MAX_flt;
 	float		ParentLODError		= 0.0f;
 	int32		MipLevel			= 0;
 	uint32		MeshIndex			= MAX_uint32;
@@ -42,6 +43,7 @@ struct FAssemblyInstanceData
 {
 	FMatrix44f	Transform;
 	FSphere3f	LODBounds;			// TODO Index the referencing group instead of copying its properties.
+	float		MinLODError;
 	float		ParentLODError;
 	uint32		RootClusterIndex;
 	uint32		RootGroupIndex;

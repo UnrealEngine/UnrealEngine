@@ -23,8 +23,6 @@ class FRDGBuilder;
 namespace Nanite
 {
 
-class FFixupChunk;
-
 struct FPageKey
 {
 	uint32 RuntimeResourceID	= INDEX_NONE;
@@ -207,11 +205,17 @@ private:
 
 	struct FRootPageInfo
 	{
-		FResources*		Resources				= nullptr;
-		FFixupChunk*	FixupChunk				= nullptr;
-		uint32			RuntimeResourceID		= INDEX_NONE;
-		uint32			VirtualPageRangeStart	= INDEX_NONE;
-		uint8			MaxHierarchyDepth		= 0xFF;
+		FResources* Resources = nullptr;
+		uint32		RuntimeResourceID = INDEX_NONE;
+		uint32		VirtualPageRangeStart = INDEX_NONE;
+		uint16		NumClusters = 0u;
+		uint8		MaxHierarchyDepth = 0xFF;
+	};
+
+	struct FHierarchyUpdate
+	{
+		uint32 Offset = INDEX_NONE;
+		uint32 Value = 0u;
 	};
 
 	TArray<FRootPageInfo>	RootPageInfos;
@@ -220,9 +224,8 @@ private:
 	FHeapBuffer				ClusterPageData;	// FPackedCluster*, GeometryData { Index, Position, TexCoord, TangentX, TangentZ }*
 	FHeapBuffer				Hierarchy;
 	FHeapBuffer				ImposterData;
-
-	TPimplPtr<class FOrderedScatterUpdater>	ClusterScatterUpdates;
-	TPimplPtr<class FOrderedScatterUpdater>	HierarchyScatterUpdates;
+	TArray<uint32>			ClusterLeafFlagUpdates;
+	TArray<FHierarchyUpdate> HierarchyUpdates;
 	
 	TPimplPtr<class FHierarchyDepthManager>	HierarchyDepthManager;
 	uint32					MaxHierarchyLevels = 0;
@@ -321,20 +324,23 @@ private:
 	void CompactLRU();
 	void VerifyLRU();
 
-	void ApplyFixups(const FFixupChunk& FixupChunk, FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall);
-	void VerifyFixupState();
+	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, bool bIsUninstall);
 
-	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude);
+	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToIgnore = MAX_uint32);
 
 	void ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
 	FRDGBuffer* ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBuilder);
 	
 	uint32 DetermineReadyPages(uint32& TotalPageSize);
 	void InstallReadyPages(uint32 NumReadyPages);
-	
-	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages);
-	void UninstallAllResidentPages(uint32 NumStreamingPages);
-	
+	void UninstallGPUPage(uint32 GPUPageIndex, bool bApplyFixup);
+
+	void AddClusterLeafFlagUpdate(uint32 MaxStreamingPages, uint32 GPUPageIndex, uint32 ClusterIndex, uint32 NumClusters, bool bReset, bool bUninstall);
+	void FlushClusterLeafFlagUpdates(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
+
+	void AddHierarchyUpdate(uint32 BufferOffset, uint32 Value);
+	void FlushHierarchyUpdates(FRDGBuilder& GraphBuilder);
+
 	void ResetStreamingStateCPU();
 	void UpdatePageConfiguration();
 	

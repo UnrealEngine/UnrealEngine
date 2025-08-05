@@ -1579,11 +1579,8 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 
 							float Weight = SelfData.NDF.ProjectedArea( Direction );
 
-							if (Weight > 0.0f)
-							{
-								Neighbors.Add( { NeighborId, Weight } );
-								TotalWeight += Weight;
-							}
+							Neighbors.Add( { NeighborId, Weight } );
+							TotalWeight += Weight;
 						}
 					}
 				}

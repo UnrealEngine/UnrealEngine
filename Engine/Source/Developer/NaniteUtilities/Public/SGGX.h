@@ -137,7 +137,7 @@ FORCEINLINE T TSGGX<T>::ProjectedArea( const TVector<T>& Direction ) const
 	T y		= Direction | TVector<T>( xy, yy, yz );
 	T z		= Direction | TVector<T>( xz, yz, zz );
 	T wSw	= Direction | TVector<T>( x, y, z );
-	return FMath::Sqrt( FMath::Max( 0.0f, wSw ) );
+	return FMath::Sqrt( wSw );
 }
 
 template< typename T >

@@ -260,6 +260,78 @@ struct FPageRangeKey
 	}
 };
 
+class FHierarchyFixup
+{
+public:
+	FHierarchyFixup() {}
+
+	FHierarchyFixup( uint32 InPageIndex, uint32 NodeIndex, uint32 ChildIndex, uint32 InClusterGroupPartStartIndex, FPageRangeKey InPageDependencyRangeKey )
+	{
+		check(InPageIndex < NANITE_MAX_RESOURCE_PAGES);
+		PageIndex = InPageIndex;
+
+		check( NodeIndex < ( 1 << ( 32 - NANITE_MAX_HIERACHY_CHILDREN_BITS ) ) );
+		check( ChildIndex < NANITE_MAX_HIERACHY_CHILDREN );
+		check( InClusterGroupPartStartIndex < ( 1 << ( 32 - NANITE_MAX_CLUSTERS_PER_GROUP_BITS ) ) );
+		HierarchyNodeAndChildIndex = ( NodeIndex << NANITE_MAX_HIERACHY_CHILDREN_BITS ) | ChildIndex;
+		ClusterGroupPartStartIndex = InClusterGroupPartStartIndex;
+		PageDependencyRangeKey = InPageDependencyRangeKey;
+	}
+
+	uint32 			GetPageIndex() const					{ return PageIndex; }
+	uint32 			GetNodeIndex() const					{ return HierarchyNodeAndChildIndex >> NANITE_MAX_HIERACHY_CHILDREN_BITS; }
+	uint32 			GetChildIndex() const					{ return HierarchyNodeAndChildIndex & (NANITE_MAX_HIERACHY_CHILDREN - 1); }
+	uint32 			GetClusterGroupPartStartIndex() const	{ return ClusterGroupPartStartIndex; }
+	FPageRangeKey	GetPageDependencyRangeKey() const		{ return PageDependencyRangeKey; }
+
+	uint32			PageIndex;
+	uint32			HierarchyNodeAndChildIndex;
+	uint32			ClusterGroupPartStartIndex;
+	FPageRangeKey	PageDependencyRangeKey;
+};
+
+class FClusterFixup
+{
+public:
+	FClusterFixup() {}
+
+	FClusterFixup( uint32 PageIndex, uint32 ClusterIndex, FPageRangeKey InPageDependencyRangeKey )
+	{
+		check( PageIndex < ( 1 << ( 32 - NANITE_MAX_CLUSTERS_PER_GROUP_BITS ) ) );
+		check(ClusterIndex < NANITE_MAX_CLUSTERS_PER_PAGE);
+		PageAndClusterIndex = ( PageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS ) | ClusterIndex;
+		PageDependencyRangeKey = InPageDependencyRangeKey;
+	}
+	
+	uint32 			GetPageIndex() const				{ return PageAndClusterIndex >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS; }
+	uint32 			GetClusterIndex() const				{ return PageAndClusterIndex & (NANITE_MAX_CLUSTERS_PER_PAGE - 1u); }
+	FPageRangeKey	GetPageDependencyRangeKey() const	{ return PageDependencyRangeKey; }
+
+	uint32 			PageAndClusterIndex;
+	FPageRangeKey	PageDependencyRangeKey;
+};
+
+class FFixupChunk
+{
+public:
+	struct FHeader
+	{
+		uint16 Magic = 0;
+		uint16 NumClusters = 0;
+		uint32 NumHierarchyFixups = 0;
+		uint32 NumClusterFixups = 0;
+	} Header;
+	
+	static constexpr uint32 GetSize(uint32 NumHierarchyFixups, uint32 NumClusterFixups) { return sizeof( FHeader ) + NumHierarchyFixups * sizeof( FHierarchyFixup ) + NumClusterFixups * sizeof( FClusterFixup ); }
+
+	FClusterFixup&		GetClusterFixup( uint32 Index ) const { check( Index < Header.NumClusterFixups );  return ( (FClusterFixup*)( GetData() + Header.NumHierarchyFixups * sizeof( FHierarchyFixup ) ) )[ Index ]; }
+	FHierarchyFixup&	GetHierarchyFixup( uint32 Index ) const { check( Index < Header.NumHierarchyFixups ); return ((FHierarchyFixup*)GetData())[ Index ]; }
+	uint32				GetSize() const { return GetSize(Header.NumHierarchyFixups, Header.NumClusterFixups); }
+
+private:
+	uint8*	GetData() const { return (uint8*)(&Header + 1); }
+};
+
 struct FInstanceDraw
 {
 	uint32 InstanceId;
@@ -415,7 +487,7 @@ struct FResources
 	TArray< FPackedHierarchyNode >	HierarchyNodes;
 	TArray< uint32 >				HierarchyRootOffsets;
 	TArray< FPageStreamingState >	PageStreamingStates;
-	TArray< uint16 >				PageDependencies;
+	TArray< uint32 >				PageDependencies;
 	TArray< FMatrix3x4 >			AssemblyTransforms;
 	TArray< uint32 >				AssemblyBoneAttachmentData;
 	TArray< FPageRangeKey >			PageRangeLookup;	// Dictionary of page ranges relevant to streaming requests and fixups

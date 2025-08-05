@@ -126,7 +126,6 @@ struct FClusterGroupPart
 {
 	TArray<uint32>	Clusters;
 	FBounds3f		Bounds;
-	float			MinLODError			= MAX_flt;
 	uint32			PageIndex			= MAX_uint32;
 	uint32			GroupIndex			= MAX_uint32;
 	uint32			PageClusterOffset	= MAX_uint32;
