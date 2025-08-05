@@ -144,7 +144,8 @@ void SubstratePrintBSDF(
 				if (Haziness.HasBottomNormal())
 				{
 					const float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, WorldNormal);
-					AddLineTWS(WorldPosition, WorldPosition + BottomNormal * 20.0f, float4(0, 1, 0, 1), float4(0, 1, 0, 1));
+					AddLineTWS(WorldPosition, WorldPosition + BottomNormal * 10.0f, ColorYellow, ColorYellow);							// Core
+					AddLineTWS(WorldPosition + BottomNormal * 10.f, WorldPosition + BottomNormal * 12.0f, ColorPurple, ColorPurple);	// Tip				
 				}
 			#endif
 			}

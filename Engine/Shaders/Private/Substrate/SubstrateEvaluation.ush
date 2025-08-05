@@ -444,6 +444,8 @@ void SubstrateSetupBSDFContext(inout FSubstrateBSDFContext BSDFContext, in bool 
 		SphereMaxNoH(BSDFContext.Context, SphereSinAlpha, true);
 	}
 	BSDFContext.Context.NoV = saturate(max(abs(BSDFContext.Context.NoV), SUBSTRATE_EPSILON));
+	BSDFContext.SatNoV = BSDFContext.Context.NoV;
+	BSDFContext.SatNoL = saturate(BSDFContext.Context.NoL);
 }
 
 FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFContext, FShadowTerms ShadowTerms, FAreaLightIntegrateContext AreaLightContext, FSubstrateIntegrationSettings Settings, int IntegrationType)
@@ -494,7 +496,12 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 					float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, BSDFContext.N);
 					bUseBottomNormal = true;
 
+					// Reconstruct bottom layer's tangent basis
 					BSDFContext.N = BottomNormal;
+					BSDFContext.X = BSDFContext.X;
+					BSDFContext.Y = normalize(cross(BSDFContext.N, BSDFContext.X));
+					BSDFContext.TangentBasis[0] = BSDFContext.X;
+					BSDFContext.TangentBasis[1] = BSDFContext.Y;
 					BSDFContext.TangentBasis[2] = BottomNormal;
 				}
 			}

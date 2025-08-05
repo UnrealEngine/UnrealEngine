@@ -256,6 +256,13 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			const float3 WorldPosition = ReconstructTranslatedWorldPositionFromDepth(UV, Data.Depth);
 			AddLineTWS(WorldPosition, WorldPosition + Data.WorldNormal, ColorRed, ColorYellow);
 		}
+
+		if (CLEAR_COAT_BOTTOM_NORMAL && Data.Anisotropy != 0)
+		{
+			const float2 UV = (ShaderPrintData.CursorCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+			const float3 WorldPosition = ReconstructTranslatedWorldPositionFromDepth(UV, Data.Depth);
+			AddLineTWS(WorldPosition, WorldPosition + Data.WorldNormal, ColorRed, ColorYellow);
+		}
 	}
 #endif
 }
