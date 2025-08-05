@@ -76,6 +76,13 @@ public:
 	/** Set the orientation of the stack box. The existing elements will be rearranged. */
 	UMG_API void SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate);
 
+#if WITH_EDITOR
+	UMG_API bool GetUpdateOnlyPaintArea() const { return bUpdateOnlyPaintArea; }
+
+	/** True if this widget updates any buffer indicated in SlateBufferBits */
+	UMG_API bool DoesUpdateSlatePostRT(ESlatePostRT SlateBufferBits) const ;
+#endif
+
 protected:
 	//~ Begin UWidget Interface
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override;

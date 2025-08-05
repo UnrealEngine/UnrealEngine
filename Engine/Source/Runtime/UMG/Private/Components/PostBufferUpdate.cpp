@@ -143,6 +143,21 @@ UMG_API void UPostBufferUpdate::ReleaseSlateResources(bool bReleaseChildren)
 	MyPostBufferUpdate.Reset();
 }
 
+#if WITH_EDITOR
+UMG_API bool UPostBufferUpdate::DoesUpdateSlatePostRT(ESlatePostRT SlateBufferBits) const
+{
+	for (const FSlatePostBufferUpdateInfo& Info : UpdateBufferInfos)
+	{
+		if (static_cast<uint8>(SlateBufferBits) & static_cast<uint8>(Info.BufferToUpdate))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 /////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE
