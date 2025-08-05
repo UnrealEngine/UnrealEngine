@@ -740,6 +740,14 @@ void UPhysicsAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		}
 	}
 
+	for(UAssetUserData* UserData : AssetUserData)
+	{
+		if(UserData)
+		{
+			UserData->PostEditChangeOwner(PropertyChangedEvent);
+		}
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	RefreshPhysicsAssetChange();
@@ -938,6 +946,48 @@ void UPhysicsAsset::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	// Nested body setups are handled by default implementation
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BodySetupIndexMap.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CollisionDisableTable.GetAllocatedSize());
+}
+
+void UPhysicsAsset::AddAssetUserData(UAssetUserData* InUserData)
+{
+	if(!InUserData)
+	{
+		return;
+	}
+
+	UAssetUserData* ExistingData = GetAssetUserDataOfClass(InUserData->GetClass());
+	if(ExistingData)
+	{
+		AssetUserData.Remove(ExistingData);
+	}
+	AssetUserData.Add(InUserData);
+}
+
+UAssetUserData* UPhysicsAsset::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	TObjectPtr<UAssetUserData>* Found = AssetUserData.FindByPredicate([&InUserDataClass](TObjectPtr<UAssetUserData> Item)
+		{
+			return Item && Item->IsA(InUserDataClass);
+		});
+
+	if(Found)
+	{
+		return *Found;
+	}
+	return nullptr;
+}
+
+void UPhysicsAsset::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	AssetUserData.RemoveAll([&InUserDataClass](TObjectPtr<UAssetUserData> Item)
+	{
+		return Item && Item->IsA(InUserDataClass);
+	});
+}
+
+const TArray<UAssetUserData*>* UPhysicsAsset::GetAssetUserDataArray() const
+{
+	return &ToRawPtrTArrayUnsafe(AssetUserData);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "PhysicsEngine/RigidBodyIndexPair.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "PhysicsAsset.generated.h"
 
 namespace ECollisionEnabled { enum Type : int; }
@@ -167,7 +168,7 @@ enum class EPhysicsAssetSolverType: uint8
  */
 
 UCLASS(hidecategories=Object, BlueprintType, MinimalAPI, Config=Game, PerObjectConfig, AutoCollapseCategories=(OldSolverSettings))
-class UPhysicsAsset : public UObject, public IInterface_PreviewMeshProvider
+class UPhysicsAsset : public UObject, public IInterface_PreviewMeshProvider, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 
@@ -420,6 +421,17 @@ private:
 
 	UPROPERTY(instanced)
 	TArray<TObjectPtr<class UBodySetup>> BodySetup_DEPRECATED;
+
+	// Asset User Data
+public:
+	ENGINE_API void AddAssetUserData(UAssetUserData* InUserData) override;
+	ENGINE_API void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	ENGINE_API UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	ENGINE_API const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+
+private:
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = UserData)
+	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 };
 
 
