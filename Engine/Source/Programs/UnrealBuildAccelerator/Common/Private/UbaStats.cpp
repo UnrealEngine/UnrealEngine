@@ -136,8 +136,8 @@ namespace uba
 		exitTime += other.exitTime;
 		wallTime += other.wallTime;
 		cpuTime += other.cpuTime;
-		detoursMemory = Max(detoursMemory, other.detoursMemory);
-		peakMemory = Max(peakMemory, other.peakMemory);
+		//detoursMemory = Max(detoursMemory, other.detoursMemory); // Handled on the outside
+		//peakMemory = Max(peakMemory, other.peakMemory); // Handled on the outside
 		iopsRead += other.iopsRead;
 		iopsWrite += other.iopsWrite;
 		iopsOther += other.iopsOther;

@@ -382,16 +382,21 @@ extern "C"
 		return handle->GetHash();
 	}
 
+	uba::u64 TimeToTick(uba::u64 time)
+	{
+		return time * 10'000'000 / uba::GetFrequency();
+	}
+
 	// 100ns ticks
 	uba::u64 ProcessHandle_GetTotalProcessorTime(const uba::ProcessHandle* handle)
 	{
-		return uba::TimeToTick(handle->GetTotalProcessorTime());
+		return TimeToTick(handle->GetTotalProcessorTime());
 	}
 
 	// 100ns ticks
 	uba::u64 ProcessHandle_GetTotalWallTime(const uba::ProcessHandle* handle)
 	{
-		return uba::TimeToTick(handle->GetTotalWallTime());
+		return TimeToTick(handle->GetTotalWallTime());
 	}
 
 	void ProcessHandle_TraverseOutputFiles(const uba::ProcessHandle* handle, ProcessHandle_OutputFileCallback* callback, void* userData)
@@ -406,7 +411,7 @@ extern "C"
 
 	void ProcessHandle_Cancel(const uba::ProcessHandle* handle, bool terminate)
 	{
-		handle->Cancel(terminate);
+		handle->Cancel();
 	}
 
 	void ProcessHandle_Destroy(const uba::ProcessHandle* handle)
@@ -435,8 +440,6 @@ extern "C"
 		info->resetCas = resetCas;
 		info->shouldWriteToDisk = writeToDisk;
 		info->detailedTrace = detailedTrace;
-		info->allowWaitOnMem = allowWaitOnMem;
-		info->allowKillOnMem = allowKillOnMem;
 		info->storeIntermediateFilesCompressed = storeIntermediateFilesCompressed;
 		//info->remoteTraceEnabled = true;
 		info->remoteLogEnabled = true;
@@ -736,15 +739,15 @@ extern "C"
 
 	uba::u32 Scheduler_EnqueueProcess(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount)
 	{
-		uba::EnqueueProcessInfo epi(info);
-		epi.weight = weight;
-		epi.knownInputs = knownInputs;
-		epi.knownInputsBytes = knownInputsBytes;
-		epi.knownInputsCount = knownInputsCount;
-		return scheduler->EnqueueProcess(epi);
+		return Scheduler_EnqueueProcess2(scheduler, info, weight, true, true, nullptr, 0, knownInputs, knownInputsBytes, knownInputsCount, 0);
 	}
 
 	uba::u32 Scheduler_EnqueueProcess2(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket)
+	{
+		return Scheduler_EnqueueProcess3(scheduler, info, weight, canDetour, canExecuteRemotely, dependencies, dependencyCount, knownInputs, knownInputsBytes, knownInputsCount, cacheBucket, 0, 0);
+	}
+
+	uba::u32 Scheduler_EnqueueProcess3(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage)
 	{
 		uba::EnqueueProcessInfo epi(info);
 		epi.weight = weight;
@@ -756,6 +759,8 @@ extern "C"
 		epi.canDetour = canDetour;
 		epi.canExecuteRemotely = canExecuteRemotely;
 		epi.cacheBucketId = cacheBucket;
+		epi.memoryGroupId = memoryGroup;
+		epi.predictedMemoryUsage = predictedMemoryUsage;
 		return scheduler->EnqueueProcess(epi);
 	}
 

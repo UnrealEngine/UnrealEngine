@@ -479,8 +479,12 @@ namespace uba
 			m_processBrushes[1].success = CreateSolidBrush(RGB(10, 140, 10));
 			m_processBrushes[0].send = CreateSolidBrush(RGB(10, 115, 10));
 			m_processBrushes[1].send = CreateSolidBrush(RGB(10, 145, 10));
-			m_processBrushes[0].cacheFetch = CreateSolidBrush(RGB(24, 112, 110));
-			m_processBrushes[1].cacheFetch = CreateSolidBrush(RGB(31, 143, 138));
+			m_processBrushes[0].cacheFetchTest = CreateSolidBrush(RGB(24, 120, 110));
+			m_processBrushes[1].cacheFetchTest = CreateSolidBrush(RGB(31, 150, 138));
+			m_processBrushes[0].cacheFetchDownload = CreateSolidBrush(RGB(24, 112, 110));
+			m_processBrushes[1].cacheFetchDownload = CreateSolidBrush(RGB(31, 143, 138));
+			m_processBrushes[0].warning = CreateSolidBrush(RGB(100, 100, 0));
+			m_processBrushes[1].warning = CreateSolidBrush(RGB(100, 100, 0));
 
 			m_backgroundBrush = CreateSolidBrush(0x00252526);
 			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(50, 50, 50));
@@ -515,9 +519,12 @@ namespace uba
 			m_processBrushes[1].success = CreateSolidBrush(RGB(20, 220, 20));
 			m_processBrushes[0].send = CreateSolidBrush(RGB(80, 210, 80));
 			m_processBrushes[1].send = CreateSolidBrush(RGB(90, 250, 90));
-
-			m_processBrushes[0].cacheFetch = CreateSolidBrush(RGB(150, 150, 200));
-			m_processBrushes[1].cacheFetch = CreateSolidBrush(RGB(170, 170, 200));
+			m_processBrushes[0].cacheFetchTest = CreateSolidBrush(RGB(150, 150, 200));
+			m_processBrushes[1].cacheFetchTest = CreateSolidBrush(RGB(170, 170, 200));
+			m_processBrushes[0].cacheFetchDownload = CreateSolidBrush(RGB(150, 150, 200));
+			m_processBrushes[1].cacheFetchDownload = CreateSolidBrush(RGB(170, 170, 200));
+			m_processBrushes[0].warning = CreateSolidBrush(RGB(170, 170, 0));
+			m_processBrushes[1].warning = CreateSolidBrush(RGB(170, 170, 0));
 
 			m_backgroundBrush = GetSysColorBrush(0);
 			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(180, 180, 180));
@@ -1049,7 +1056,7 @@ namespace uba
 
 		SetActiveFont(m_defaultFont);
 
-		auto drawStatusText = [&](const StringView& text, LogEntryType type, int posX, int endX, bool moveY, bool underlined = false)
+		auto drawStatusText = [&](StringView text, LogEntryType type, int posX, int endX, bool moveY, bool underlined = false, bool centered = false)
 			{
 				RECT rect;
 				rect.left = posX;
@@ -1058,11 +1065,19 @@ namespace uba
 				rect.bottom = posY + m_activeFont.height + 2;
 				SetTextColor(hdc, type == LogEntryType_Info ? m_textColor : (type == LogEntryType_Error ? m_textErrorColor : m_textWarningColor));
 
+				u32 align = 0;
+				if (centered)
+				{
+					posX += (endX - posX)/2;
+					align = SetTextAlign(hdc, TA_CENTER);
+				}
 				if (underlined)
 					SelectObject(m_activeHdc, m_activeFont.handleUnderlined);
-				ExtTextOutW(hdc, rect.left, posY, ETO_CLIPPED, &rect, text.data, text.count, NULL);
+				ExtTextOutW(hdc, posX, posY, ETO_CLIPPED, &rect, text.data, text.count, NULL);
 				if (underlined)
 					SelectObject(m_activeHdc, m_activeFont.handle);
+				if (centered)
+					SetTextAlign(hdc, align);
 				if (moveY)
 					posY = rect.bottom;
 			};
@@ -1077,11 +1092,13 @@ namespace uba
 		{
 			drawIndentedText(AsView(L"Progress"), LogEntryType_Info, 1, false);
 
+
 			float progress = float(m_traceView.progressProcessesDone) / float(m_traceView.progressProcessesTotal);
+			u32 start = 3 + 6*m_activeFont.height;
 			u32 width = m_activeFont.height * 18;
 			RECT rect;
-			rect.left = 3 + 6*m_activeFont.height;
-			rect.right = rect.left + width;
+			rect.left = start;
+			rect.right = start + width;
 			rect.top = posY;
 			rect.bottom = posY + m_activeFont.height;
 			fillRect(rect, m_processBrushes[0].inProgress);
@@ -1097,6 +1114,22 @@ namespace uba
 
 			if (u32 active = m_traceView.totalProcessActiveCount)
 				str.Appendf(TC("   (%u active)"), active);
+
+			if (m_traceView.lastKillProcessTime && playTime >= m_traceView.lastKillProcessTime && playTime < m_traceView.lastKillProcessTime + MsToTime(800))
+			{
+				rect.left = start + width + 20;
+				rect.right = rect.left + m_activeFont.height * 7;
+				fillRect(rect, m_processBrushes[0].error);
+				drawStatusText(TCV("Killing (mem)"), LogEntryType_Info, rect.left, rect.right, 0, false, true);
+			}
+			else if (m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500))
+			{
+				rect.left = start + width + 20;
+				rect.right = rect.left + m_activeFont.height * 7;
+				fillRect(rect, m_processBrushes[0].warning);
+				drawStatusText(TCV("Throttling (mem)"), LogEntryType_Info, rect.left, rect.right, 0, false, true);
+			}
+
 
 			drawIndentedText(str, LogEntryType_Info, 6, true);
 		}
@@ -1167,7 +1200,7 @@ namespace uba
 				float playTimeS = TimeToS(playTime);
 				u32 activeProcessCountIndex = 0;
 				u16 count = 0;
-				while (time < playTimeS)
+				while (time < playTimeS && activeProcessCountIndex < m_traceView.activeProcessCounts.size())
 				{
 					int posX = progressRect.left + int(startOffset + time*timeScale);
 					if (posX >= clientRect.right)
@@ -1290,7 +1323,7 @@ namespace uba
 
 						if (process.isRemote)
 							str.Append(L" [").Append(session.name).Append(']');
-						else if (process.type == TraceView::ProcessType_CacheFetch)
+						else if (process.type == TraceView::ProcessType_CacheFetchTest || process.type == TraceView::ProcessType_CacheFetchDownload)
 							str.Append(L" [cache]");
 						if (boxRect.left < 0)
 							str.Appendf(L"   %s", TimeToText(playTime - process.start, true).str);
@@ -2163,7 +2196,7 @@ namespace uba
 				KernelStats kernelStats;
 				CacheFetchStats cacheStats;
 
-				if (process.type == TraceView::ProcessType_CacheFetch)
+				if (process.type == TraceView::ProcessType_CacheFetchTest || process.type == TraceView::ProcessType_CacheFetchDownload)
 				{
 					if (!process.returnedReason.empty())
 						logger.Info(L"  Cache:       Miss");
@@ -2528,8 +2561,10 @@ namespace uba
 			brush = m_processBrushes[selected].returned;
 		else if (!done)
 			brush = m_processBrushes[selected].inProgress;
-		else if (process.type == TraceView::ProcessType_CacheFetch)
-			brush = m_processBrushes[selected].cacheFetch;
+		else if (process.type == TraceView::ProcessType_CacheFetchTest)
+			brush = m_processBrushes[selected].cacheFetchTest;
+		else if (process.type == TraceView::ProcessType_CacheFetchDownload)
+			brush = m_processBrushes[selected].cacheFetchDownload;
 		else if (process.exitCode == ProcessCancelExitCode)
 			brush = m_processBrushes[selected].returned;
 		else if (process.exitCode != 0)

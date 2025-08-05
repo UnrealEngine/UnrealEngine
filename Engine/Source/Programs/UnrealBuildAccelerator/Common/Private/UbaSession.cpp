@@ -175,10 +175,10 @@ namespace uba
 		UBA_ASSERT(m_process);
 		return m_process->GetTotalWallTime();
 	}
-	void ProcessHandle::Cancel(bool terminate) const
+	bool ProcessHandle::Cancel() const
 	{
 		UBA_ASSERT(m_process);
-		return m_process->Cancel(terminate);
+		return m_process->Cancel();
 	}
 	const tchar* ProcessHandle::GetExecutingHost() const
 	{
@@ -1829,7 +1829,7 @@ namespace uba
 			}
 
 			for (auto& process : processes)
-				process.Cancel(true);
+				process.Cancel();
 
 			#if PLATFORM_WINDOWS
 			if (m_processJobObject != NULL)
@@ -1856,7 +1856,7 @@ namespace uba
 			processes.push_back(pair.second);
 		lock.Leave();
 		for (auto& process : processes)
-			process.Cancel(true);
+			process.Cancel();
 	}
 
 	ProcessHandle Session::RunProcess(const ProcessStartInfo& startInfo, bool async, bool enableDetour)
@@ -2466,6 +2466,33 @@ namespace uba
 		return true;
 	}
 
+	bool Session::ProcessNativeCreated(ProcessImpl& process)
+	{
+		return true;
+	}
+
+	bool Session::ProcessCancelled(ProcessImpl& process)
+	{
+		Vector<u32> closeIds;
+		SCOPED_FUTEX(m_activeFilesLock, lock);
+		for (auto& kv : m_activeFiles)
+			if (kv.second.owner == &process)
+				closeIds.push_back(kv.first);
+		lock.Leave();
+
+		CloseFileResponse out;
+		CloseFileMessage msg { process };
+
+		for (u32 closeId : closeIds)
+		{
+			// TODO: Should file be deleted from disk if it is there?
+			msg.closeId = closeId;
+			msg.success = false;
+			CloseFile(out, msg);
+		}
+		return true;
+	}
+
 	bool Session::GetInitResponse(InitResponse& out, const InitMessage& msg)
 	{
 		out.directoryTableHandle = m_directoryTableHandle.ToU64();
@@ -2855,9 +2882,10 @@ namespace uba
 		auto insres = m_activeFiles.try_emplace(wantsOnCloseId);
 		if (!insres.second)
 			return m_logger.Error(TC("TRYING TO ADD %s twice!"), out.fileName.data);
-
-		insres.first->second.name = fileName.data;
-		insres.first->second.nameKey = fileNameKey;
+		ActiveFile& activeFile = insres.first->second;
+		activeFile.name = fileName.data;
+		activeFile.nameKey = fileNameKey;
+		activeFile.owner = &msg.process;
 		return true;
 	}
 
@@ -3159,7 +3187,7 @@ namespace uba
 		UBA_ASSERT(msg.toKey != StringKeyZero);
 		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 closeId = m_wantsOnCloseIdCounter++;
-		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey }).second)
+		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey, &msg.process }).second)
 		{
 			m_logger.Error(TC("SHOULD NOT HAPPEN"));
 		}

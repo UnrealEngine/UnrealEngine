@@ -22,7 +22,7 @@ namespace uba
 		virtual const Vector<ProcessLogLine>& GetLogLines() const = 0;
 		virtual const Vector<u8>& GetTrackedInputs() const = 0;
 		virtual const Vector<u8>& GetTrackedOutputs() const = 0;
-		virtual void Cancel(bool terminate) { UBA_ASSERT(false); }
+		virtual bool Cancel() { UBA_ASSERT(false); return false; }
 		virtual bool IsCalledFromThis() const { return false; }
 		virtual const tchar* GetExecutingHost() const { UBA_ASSERT(false); return nullptr; }
 		virtual bool IsRemote() const { UBA_ASSERT(false); return false; }
@@ -53,7 +53,7 @@ namespace uba
 		virtual const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
 		virtual const Vector<u8>& GetTrackedInputs() const override { return m_trackedInputs; }
 		virtual const Vector<u8>& GetTrackedOutputs() const override { return m_trackedOutputs; }
-		virtual void Cancel(bool terminate) override;
+		virtual bool Cancel() override;
 		virtual bool IsCalledFromThis() const override;
 		virtual const tchar* GetExecutingHost() const override { return TC(""); }
 		virtual bool IsRemote() const override { return false; }
@@ -147,8 +147,10 @@ namespace uba
 
 		u32 m_nativeProcessId = 0;
 		u32 m_nativeProcessExitCode = ~0u;
+		u64 m_nativeProcessCreationTime = 0;
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
+		Atomic<bool> m_cancelAllowed = true;
 		Atomic<bool> m_cancelled;
 		Atomic<bool> m_hasExited;
 		MessageType m_firstMessageError = MessageType_None;

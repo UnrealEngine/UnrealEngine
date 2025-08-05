@@ -508,6 +508,18 @@ namespace uba
 		BEGIN_TRACE_ENTRY(RemoteExecutionDisabled);
 	}
 
+	void Trace::SchedulerUpdate(bool spawnPaused)
+	{
+		BEGIN_TRACE_ENTRY(SchedulerUpdate);
+		writer.WriteBool(spawnPaused);
+	}
+
+	void Trace::SchedulerKillProcess(u32 processId)
+	{
+		BEGIN_TRACE_ENTRY(SchedulerKillProcess);
+		writer.WriteU32(processId);
+	}
+
 	void Trace::CacheBeginFetch(u32 fetchId, const tchar* description)
 	{
 		BEGIN_TRACE_ENTRY(CacheBeginFetch);

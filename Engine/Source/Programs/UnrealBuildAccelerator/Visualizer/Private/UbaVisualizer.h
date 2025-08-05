@@ -188,7 +188,9 @@ namespace uba
 			HBRUSH returned = 0;
 			HBRUSH recv = 0;
 			HBRUSH send = 0;
-			HBRUSH cacheFetch = 0;
+			HBRUSH cacheFetchTest = 0;
+			HBRUSH cacheFetchDownload = 0;
+			HBRUSH warning = 0;
 		};
 
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected

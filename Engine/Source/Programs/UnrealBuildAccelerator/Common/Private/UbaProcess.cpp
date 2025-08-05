@@ -456,8 +456,11 @@ namespace uba
 		return m_processStats.cpuTime;
 	}
 
-	void ProcessImpl::Cancel(bool terminate)
+	bool ProcessImpl::Cancel()
 	{
+		SCOPED_FUTEX(m_logLinesLock, l); // Abuse exiting mutex to not waste memory
+		if (!m_cancelAllowed)
+			return false;
 		m_cancelled = true;
 		#if PLATFORM_WINDOWS
 		m_cancelEvent.Set();
@@ -466,6 +469,7 @@ namespace uba
 		if (m_comMemory.memory)
 			m_cancelEvent.Set();
 		#endif
+		return true;
 	}
 
 	void ProcessImpl::TraverseOutputFiles(const Function<void(StringView file)>& func)
@@ -539,6 +543,8 @@ namespace uba
 
 			if (exitCode == 0)
 			{
+				m_session.ProcessNativeCreated(*this);
+
 				PipeReader outReader(*this, LogEntryType_Info);
 				PipeReader errReader(*this, LogEntryType_Error);
 
@@ -562,7 +568,12 @@ namespace uba
 
 			m_processStats.exitTime = GetTime();
 
+			// Process can't be cancelled after this.
+			SCOPED_FUTEX(m_logLinesLock, cancelLock); // Abuse exiting mutex to not waste memory
+			m_cancelAllowed = false;
 			bool cancelled = IsCancelled();
+			cancelLock.Leave();
+
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
 
@@ -570,19 +581,33 @@ namespace uba
 			// We need to wait also because we need all written files to be added in shared file system
 			WaitForChildrenExit();
 
-			if (!cancelled)
+			if (cancelled)
+			{
+				m_session.ProcessCancelled(*this);
+			}
+			else
+			{
 				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
 					if (!WriteFilesToDisk(true))
 						exitCode = UBA_EXIT_CODE(1);
-
-			if (m_parentProcess)
-			{
-				m_parentProcess->m_processStats.Add(m_processStats);
-				m_parentProcess->m_sessionStats.Add(m_sessionStats);
-				m_parentProcess->m_storageStats.Add(m_storageStats);
-				m_parentProcess->m_kernelStats.Add(m_kernelStats);
 			}
 
+			u64 childMaxPeakMemory = 0;
+			u64 childMaxDetoursMemory = 0;
+			for (auto& cph : m_childProcesses)
+			{
+				auto& child = *(ProcessImpl*)cph.m_process;
+				m_processStats.Add(child.m_processStats);
+				m_sessionStats.Add(child.m_sessionStats);
+				m_storageStats.Add(child.m_storageStats);
+				m_kernelStats.Add(child.m_kernelStats);
+
+				// We assume children are running one at the time.. this is an so-so estimation
+				childMaxPeakMemory = Max(childMaxPeakMemory, child.m_processStats.peakMemory.load());
+				childMaxDetoursMemory = Max(childMaxDetoursMemory, child.m_processStats.detoursMemory.load());
+			}
+			AtomicMax(m_processStats.peakMemory, m_processStats.peakMemory + childMaxPeakMemory);
+			AtomicMax(m_processStats.detoursMemory, m_processStats.detoursMemory + childMaxDetoursMemory);
 
 			if (exitCode == 0 && m_firstMessageError != 0)
 				exitCode = UBA_EXIT_CODE(1);
@@ -634,7 +659,7 @@ namespace uba
 		m_session.m_debugLogger->Info(TC("ProcessExitedStart (%u)"), m_id);
 		#endif
 
-		UBA_ASSERT(IsCancelled() || !m_parentProcess || !m_parentProcess->m_hasExited);
+		UBA_ASSERTF(IsCancelled() || !m_parentProcess || !m_parentProcess->m_hasExited || m_parentProcess->m_cancelled, TC("Process %s exited after parent exited"), m_startInfo.GetDescription());
 
 		m_hasExited = true;
 
@@ -1337,6 +1362,9 @@ namespace uba
 		m_processStats.Add(stats);
 		m_kernelStats.Add(kernelStats);
 
+		AtomicMax(m_processStats.detoursMemory, stats.detoursMemory.load());
+		AtomicMax(m_processStats.peakMemory, stats.peakMemory.load());
+
 		return false;
 	}
 
@@ -1622,7 +1650,7 @@ namespace uba
 			SCOPED_FUTEX_READ(m_session.m_processJobObjectLock, jobObjectLock);
 			if (!m_session.m_processJobObject)
 			{
-				m_cancelEvent.Set();
+				m_cancelled = true;
 				return ProcessCancelExitCode;
 			}
 
@@ -1648,8 +1676,11 @@ namespace uba
 				creationFlags |= CREATE_NO_WINDOW;
 
 			u32 retryCount = 0;
-			while (!IsCancelled())
+			while (true)
 			{
+				if (IsCancelled())
+					return ProcessCancelExitCode;
+
 				LPCWSTR workingDir = *m_realWorkingDir ? m_realWorkingDir : NULL;
 
 				if (m_detourEnabled)
@@ -1740,6 +1771,10 @@ namespace uba
 			m_nativeProcessHandle = (ProcHandle)(u64)processInfo.hProcess;
 			m_nativeProcessId = processInfo.dwProcessId;
 			m_nativeThreadHandle = processInfo.hThread;
+
+			FILETIME dummy;
+			if (processInfo.hProcess && !GetProcessTimes(processInfo.hProcess, (FILETIME*)&m_nativeProcessCreationTime, &dummy, &dummy, &dummy))
+				logger.Error(TC("GetProcessTimes failed (%s)"), LastErrorToText().data);
 
 			#if UBA_DEBUG_TRACK_PROCESS
 			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %s"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
@@ -2127,10 +2162,6 @@ namespace uba
 				CloseHandle((HANDLE)handle);
 			});
 
-		PROCESS_MEMORY_COUNTERS mem;
-		if (GetProcessMemoryInfo((HANDLE)handle, &mem, sizeof(mem)))
-			m_processStats.peakMemory = mem.PeakWorkingSetSize;
-
 		bool hadTimeout = false;
 		if (cancel)
 			TerminateProcess((HANDLE)handle, ProcessCancelExitCode);
@@ -2150,8 +2181,7 @@ namespace uba
 					{
 						hadTimeout = true;
 						const tchar* gotMessage = m_gotExitMessage ? TC("Got") : TC("Did not get");
-						const tchar* isCancelledNewCheck = IsCancelled() ? TC("true") : TC("false");
-						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %s to exit (Exit code %u, %s ExitMessage and wrote %u files. Cancelled: %s. Runtime: %s). Will terminate and wait again"), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_shared.writtenFiles.size()), isCancelledNewCheck, TimeToText(GetTime() - m_startTime).str);
+						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %s to exit (Exit code %u, %s ExitMessage and wrote %u files. Runtime: %s). Will terminate and wait again"), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_shared.writtenFiles.size()), TimeToText(GetTime() - m_startTime).str);
 						TerminateProcess((HANDLE)handle, m_nativeProcessExitCode);
 						continue;
 					}
@@ -2296,18 +2326,22 @@ namespace uba
 
 	void ProcessImpl::WaitForChildrenExit()
 	{
+		if (IsCancelled())
+			for (auto& child : m_childProcesses)
+				child.Cancel();
+
 		for (auto& child : m_childProcesses)
 		{
 			auto& childProcess = *(ProcessImpl*)child.m_process;
 			childProcess.m_waitForParent.Set();
-			while (!childProcess.m_hasExited && !IsCancelled())
+			while (!childProcess.m_hasExited)
 				Sleep(10);
 		}
 	}
 
 	bool ProcessImpl::CancelWithError(bool dummy)
 	{
-		m_cancelEvent.Set();
+		Cancel();
 		return false;
 	}
 

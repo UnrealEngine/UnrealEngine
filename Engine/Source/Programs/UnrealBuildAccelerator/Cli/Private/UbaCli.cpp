@@ -1037,7 +1037,7 @@ namespace uba
 		if (logToFile)
 		{
 			logFile.count = GetFullPathNameW(g_rootDir.data, logFile.capacity, logFile.data, nullptr);
-			logFile.EnsureEndsWithSlash().Append(TCV("DebugLog.log"));
+			logFile.EnsureEndsWithSlash().Append(TCV("debuglog.log"));
 			logger.Info(TC("Logging to file: %s"), logFile.data);
 		}
 
@@ -1318,6 +1318,7 @@ namespace uba
 
 			CacheClient* cacheClients[] = { cacheClient };
 			SchedulerCreateInfo info(sessionServer);
+			info.Apply(config);
 			info.forceRemote = isRemote;
 			info.forceNative = commandType == CommandType_Native;
 			info.maxLocalProcessors = maxProcessCount;

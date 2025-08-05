@@ -44,7 +44,7 @@ namespace uba
 		const Vector<u8>& GetTrackedOutputs() const;		// If ProcessStartInfo.trackInputs was true, this will return a buffer to wchar/char strings 
 		u64 GetTotalProcessorTime() const;					// Total used cpu time (in time units. Use TimeToMs etc)
 		u64 GetTotalWallTime() const;						// Total wall time (in time units. Use TimeToMs etc)
-		void Cancel(bool terminate) const;					// Request to cancel process. Set terminate to true to quickly kill process
+		bool Cancel() const;								// Request to cancel process. Returns false if failed to cancel (might be at the end of exiting process)
 		const tchar* GetExecutingHost() const;				// Host that is executing process.
 		bool IsRemote() const;								// Returns true if process is a remote process
 		ProcessExecutionType GetExecutionType() const;		// Returns execution type

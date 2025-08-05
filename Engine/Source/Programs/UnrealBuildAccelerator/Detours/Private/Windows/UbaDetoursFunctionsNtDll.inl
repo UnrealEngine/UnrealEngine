@@ -1194,7 +1194,12 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	if (lpFileName[0] == '^') // It is a HANDLE from session process
 	{
-		UBA_ASSERTF(!isWrite, TC("Mapped file cant be open for write (%s)"), info.originalName);
+		if (isWrite)
+		{
+			Rpc_WriteLogf(TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
+			UBA_ASSERTF(false, TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
+			return STATUS_UNSUCCESSFUL;
+		}
 
 		const wchar_t* handleStr = lpFileName + 1;
 		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
@@ -1602,6 +1607,11 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				u64 size;
 				Rpc_CreateFileW(fixedName, fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
 			}
+
+			PROCESS_MEMORY_COUNTERS_EX pmc;
+			GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
+			AtomicMax(g_stats.peakMemory, pmc.PagefileUsage);
+
 
 			if (!fo->newName.empty())
 			{

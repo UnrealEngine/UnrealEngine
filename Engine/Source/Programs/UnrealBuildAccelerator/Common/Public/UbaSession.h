@@ -162,6 +162,8 @@ namespace uba
 		virtual bool WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 
 		virtual bool ProcessThreadStart(ProcessImpl& process);
+		virtual bool ProcessNativeCreated(ProcessImpl& process);
+		virtual bool ProcessCancelled(ProcessImpl& process);
 		virtual bool GetInitResponse(InitResponse& out, const InitMessage& msg);
 		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg);
 		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules);
@@ -315,7 +317,7 @@ namespace uba
 		UnorderedMap<TString, TString> m_outputFiles;
 
 		Futex m_activeFilesLock;
-		struct ActiveFile { TString name; StringKey nameKey; };
+		struct ActiveFile { TString name; StringKey nameKey; Process* owner; };
 		UnorderedMap<u32, ActiveFile> m_activeFiles;
 
 		Futex m_virtualSourceFilesLock;

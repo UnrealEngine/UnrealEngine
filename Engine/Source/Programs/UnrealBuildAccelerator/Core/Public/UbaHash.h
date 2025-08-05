@@ -10,7 +10,7 @@ namespace uba
 
 	struct StringKey
 	{
-		constexpr StringKey() : a(0), b(0) {}
+		constexpr StringKey(u64 a_ = 0, u64 b_ = 0) : a(a_), b(b_) {}
 		u64 a;
 		u64 b;
 		bool operator==(const StringKey& o) const { return a == o.a && b == o.b; }

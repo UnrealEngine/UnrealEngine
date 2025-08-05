@@ -667,6 +667,10 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 		return;
 	g_exitMessageSent = true;
 
+	PROCESS_MEMORY_COUNTERS_EX pmc;
+	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
+	AtomicMax(g_stats.peakMemory, pmc.PagefileUsage);
+
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
 

@@ -36,6 +36,10 @@ namespace uba
 		bool forceNative = false; // Force all processes to run native (not detoured)
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
 		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
+		bool trackMemory = false;
+		u8 memTracingLevel = 0;
+		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
+		u8 memStartKillPercent = 95; // When memory usage goes above this percent, newest processes will be killed to bring it back below
 		ConfigTable* processConfigs = nullptr;
 	};
 
@@ -59,6 +63,9 @@ namespace uba
 		u32 dependencyCount = 0; // Number of elements in dependencies
 
 		u32 cacheBucketId = 0; // Bucket that cache should be fetched from. Zero means that it will not fetch anything
+		u32 memoryGroupId = 0; // Group that calculates average of memory usage.
+
+		u64 predictedMemoryUsage = 0; // If zero, this will not be used for memory predictions
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -116,9 +123,10 @@ namespace uba
 		};
 
 		UBA_NOINLINE void ThreadLoop();
+
 		void SkipAllQueued();
 		void Cleanup();
-		void RemoteProcessReturned(Process& process);
+		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
 		void RemoteSlotAvailable(bool isCrossArchitecture);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
@@ -134,6 +142,16 @@ namespace uba
 		void UpdateQueueCounter(int offset);
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
+
+		void KillNewestLocalProcess();
+		void NativeProcessCreated(Process& process);
+		void LocalProcessStart(ProcessStartInfo2& info);
+		bool LocalProcessOkToSpawn();
+		void LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle);
+		void LoadMemTrackTable();
+		void SaveMemTrackTable();
+		UBA_NOINLINE void ThreadMemoryCheckLoop();
+
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
@@ -189,6 +207,26 @@ namespace uba
 
 		WorkManagerImpl* m_cacheWorkManager = nullptr;
 		List<Thread> m_finishedRemoteProcessThreads;
+
+		CriticalSection m_wasReturnedLock;
+
+		bool m_memTrack = false;
+		Event m_memThreadEvent;
+		Thread m_memThread;
+		bool m_memDelaySpawning = false;
+		Atomic<u64> m_memEstimatedUsage;
+		u64 m_memWaitThreshold = 0;
+		u64 m_memKillThreshold = 0;
+		u8 m_memTracingLevel = 0;
+
+		struct MemGroupStats;
+		struct MemGroupEntry;
+		Futex m_memGroupLookupLock;
+		UnorderedMap<u32, MemGroupStats> m_memGroupLookup;
+		UnorderedMap<u32, MemGroupEntry> m_memGroupDb;
+
+		Futex m_processesLock;
+		UnorderedMap<StringKey, ExitProcessInfo*> m_processes;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;

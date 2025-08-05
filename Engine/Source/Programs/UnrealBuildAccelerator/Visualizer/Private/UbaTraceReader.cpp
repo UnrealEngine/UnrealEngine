@@ -50,6 +50,9 @@ namespace uba
 		progressProcessesTotal = 0;
 		progressProcessesDone = 0;
 		progressErrorCount = 0;
+		lastKillProcessTime = 0;
+		lastSpawningDelayStartTime = 0;
+		lastSpawningDelayEndTime = 0;
 		remoteExecutionDisabled = false;
 		finished = true;
 	};
@@ -296,6 +299,7 @@ namespace uba
 		m_memoryPos = memoryBegin + pos;
 		m_memoryEnd = memoryBegin + end;
 		m_memoryBegin = memoryBegin;
+		out.finished = true;
 
 		return res;
 	}
@@ -1292,7 +1296,7 @@ namespace uba
 		{
 			u32 id = u32(reader.Read7BitEncoded());
 			TString desc = reader.ReadString();
-			ProcessBegin(out, 0, id, time, std::move(desc), {})->type = TraceView::ProcessType_CacheFetch;
+			ProcessBegin(out, 0, id, time, std::move(desc), {})->type = TraceView::ProcessType_CacheFetchTest;
 			break;
 		}
 		case TraceType_CacheEndFetch:
@@ -1311,6 +1315,10 @@ namespace uba
 			StorageStats storageStats;
 			const u8* dataStart = reader.GetPositionData();
 			cacheStats.Read(reader, out.version);
+
+			if (!cacheStats.fetchEntries.count)
+				process.type = TraceView::ProcessType_CacheFetchDownload;
+
 			if (success || out.version >= 29)
 			{
 				storageStats.Read(reader, out.version);
@@ -1395,6 +1403,23 @@ namespace uba
 			cacheSummary.lines.reserve(lineCount);
 			for (u32 i=0; i!=lineCount; ++i)
 				cacheSummary.lines.push_back(reader.ReadString());
+			break;
+		}
+		case TraceType_SchedulerUpdate:
+		{
+			if (reader.ReadBool())
+			{
+				out.lastSpawningDelayStartTime = time;
+				out.lastSpawningDelayEndTime = ~0llu - MsToTime(10000);
+			}
+			else
+				out.lastSpawningDelayEndTime = time;
+			break;
+		}
+		case TraceType_SchedulerKillProcess:
+		{
+			u32 processId = reader.ReadU32();(void)processId;
+			out.lastKillProcessTime = time;
 			break;
 		}
 		default:

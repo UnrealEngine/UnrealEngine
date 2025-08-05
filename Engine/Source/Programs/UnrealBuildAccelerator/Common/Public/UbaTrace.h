@@ -65,6 +65,8 @@ namespace uba
 		UBA_TRACE_TYPE(TaskBegin) \
 		UBA_TRACE_TYPE(TaskHint) \
 		UBA_TRACE_TYPE(TaskEnd) \
+		UBA_TRACE_TYPE(SchedulerUpdate) \
+		UBA_TRACE_TYPE(SchedulerKillProcess) \
 
 	enum TraceType : u8
 	{
@@ -73,7 +75,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 46;
+	static constexpr u32 TraceVersion = 47;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	class Trace : public WorkTracker
@@ -111,6 +113,8 @@ namespace uba
 		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
+		void SchedulerUpdate(bool spawnPaused);
+		void SchedulerKillProcess(u32 processId);
 
 		void CacheBeginFetch(u32 fetchId, const tchar* description);
 		void CacheEndFetch(u32 fetchId, bool success, const u8* data, u64 dataSize);

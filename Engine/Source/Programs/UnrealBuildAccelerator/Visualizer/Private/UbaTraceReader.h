@@ -13,7 +13,7 @@ namespace uba
 	class TraceView
 	{
 	public:
-		enum ProcessType : u8 { ProcessType_Normal, ProcessType_CacheFetch, ProcessType_Task };
+		enum ProcessType : u8 { ProcessType_Normal, ProcessType_CacheFetchTest, ProcessType_CacheFetchDownload, ProcessType_Task };
 
 		struct Process
 		{
@@ -185,6 +185,9 @@ namespace uba
 		u64 traceSystemStartTimeUs = 0;
 		u64 startTime = 0;
 		u64 frequency = 0;
+		u64 lastKillProcessTime = 0;
+		u64 lastSpawningDelayStartTime = 0;
+		u64 lastSpawningDelayEndTime = 0;
 		u32 totalProcessActiveCount = 0;
 		u32 totalProcessExitedCount = 0;
 		u32 activeSessionCount = 0;

@@ -41,10 +41,10 @@ namespace uba
 		virtual const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
 		virtual const Vector<u8>& GetTrackedInputs() const override { return m_trackedInputs; }
 		virtual const Vector<u8>& GetTrackedOutputs() const override { return m_trackedOutputs; };
-		virtual void Cancel(bool terminate) override
+		virtual bool Cancel() override
 		{
 			if (m_cancelled)
-				return;
+				return true;
 			m_cancelled = true;
 			m_exitCode = ProcessCancelExitCode;
 			if (auto s = m_server)
@@ -56,6 +56,7 @@ namespace uba
 			h.m_process = this;
 			CallProcessExit(h);
 			h.m_process = nullptr;
+			return true;
 		}
 
 		virtual const tchar* GetExecutingHost() const override { return m_executingHost.c_str(); }
@@ -119,15 +120,6 @@ namespace uba
 			table->GetValueAsBool(remoteTraceEnabled, TC("RemoteTraceEnabled"));
 			table->GetValueAsBool(nameToHashTableEnabled, TC("NameToHashTableEnabled"));
 			table->GetValueAsBool(traceIOEnabled, TC("TraceIOEnabled"));
-
-			table->GetValueAsBool(allowWaitOnMem, TC("AllowWaitOnMem"));
-			table->GetValueAsBool(allowKillOnMem, TC("AllowKillOnMem"));
-
-			u32 temp = 0;
-			if (table->GetValueAsU32(temp, TC("MemWaitLoadPercent")))
-				memWaitLoadPercent = u8(temp);
-			if (table->GetValueAsU32(temp, TC("MemKillLoadPercent")))
-				memKillLoadPercent = u8(temp);
 		}
 	}
 
@@ -189,7 +181,6 @@ namespace uba
 		m_resetCas = info.resetCas;
 		m_remoteExecutionEnabled = info.remoteExecutionEnabled;
 		m_nameToHashTableEnabled = info.nameToHashTableEnabled;
-		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_remoteLogEnabled = info.remoteLogEnabled;
 		m_remoteTraceEnabled = info.remoteTraceEnabled;
 		m_traceIOEnabled = info.traceIOEnabled;
@@ -201,24 +192,6 @@ namespace uba
 
 		if (m_detailedTrace)
 			m_server.SetWorkTracker(&m_trace);
-
-		m_memoryThreadEvent.Create(true);
-		if (info.checkMemory)
-		{
-			m_allowWaitOnMem = info.allowWaitOnMem;
-			m_allowKillOnMem = info.allowKillOnMem;
-
-			u64 memAvail;
-			u64 memTotal;
-			if (GetMemoryInfo(m_logger, memAvail, memTotal))
-			{
-				m_memAvail = memAvail;
-				m_memTotal = memTotal;
-				m_memRequiredToSpawn = Min(u64(double(m_memTotal) * double(100 - info.memWaitLoadPercent) / 100.0), 35ull * 1024 * 1024 * 1024);
-			}
-
-			m_memoryThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemTrackLoop"));
-		}
 
 		#if PLATFORM_WINDOWS
 		m_localEnvironmentVariables.insert(TC("TMP"));
@@ -259,9 +232,6 @@ namespace uba
 
 	SessionServer::~SessionServer()
 	{
-		m_memoryThreadEvent.Set();
-		m_memoryThread.Wait();
-
 		StopTraceThread();
 
 		m_server.SetWorkTracker(nullptr);
@@ -272,13 +242,13 @@ namespace uba
 		for (ProcessHandle& p : m_queuedRemoteProcesses)
 		{
 			((RemoteProcess*)p.m_process)->m_server = nullptr;
-			p.Cancel(true);
+			p.Cancel();
 		}
 		m_queuedRemoteProcesses.clear();
 		for (const ProcessHandle& p : m_activeRemoteProcesses)
 		{
 			((RemoteProcess*)p.m_process)->m_server = nullptr;
-			p.Cancel(true);
+			p.Cancel();
 		}
 		m_activeRemoteProcesses.clear();
 
@@ -555,6 +525,11 @@ namespace uba
 		m_remoteProcessReturnedEvent = remoteProcessReturnedEvent;
 	}
 
+	void SessionServer::SetNativeProcessCreatedFunc(const Function<void(Process&)>& func)
+	{
+		m_nativeProcessCreatedFunc = func;
+	}
+
 	void SessionServer::WaitOnAllTasks()
 	{
 		while (true)
@@ -657,6 +632,33 @@ namespace uba
 	Scheduler* SessionServer::GetOuterScheduler()
 	{
 		return m_outerScheduler;
+	}
+
+	ProcessHandle SessionServer::GetNewestLocalProcess()
+	{
+		u64 newestTime = 0;
+		ProcessImpl* newestProcess = nullptr;
+		SCOPED_FUTEX(m_processesLock, lock);
+		for (auto& kv : m_processes)
+		{
+			ProcessHandle& h = kv.second;
+			if (h.IsRemote())
+				continue;
+			auto& p = *(ProcessImpl*)h.m_process;
+			if (p.m_startTime <= newestTime)
+				continue;
+			if (p.m_parentProcess) // Only get root processes
+				continue;
+			if (p.WaitForExit(0)) // Process already exited, let it finish its work
+				continue;
+
+			newestTime = p.m_startTime;
+			newestProcess = &p;
+		}
+		if (!newestProcess)
+			return {};
+		ProcessHandle ph(newestProcess);
+		return ph;
 	}
 
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
@@ -1934,132 +1936,6 @@ namespace uba
 		return true;
 	}
 
-	void SessionServer::ThreadMemoryCheckLoop()
-	{
-		u64 lastMessageTime = 0;
-
-		while (true)
-		{
-			if (m_memoryThreadEvent.IsSet(1000))
-				break;
-
-			#if 0
-			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
-			m_logger.Info(TC("RemoteQueue: %llu Active: %llu ConnectionCount: %u"), m_queuedRemoteProcesses.size(), m_activeRemoteProcesses.size(), m_connectionCount);
-
-			if (!m_connectionCount && !m_activeRemoteProcesses.empty())
-			{
-				for (auto& i : m_activeRemoteProcesses)
-				{
-					m_logger.Info(TC("ACTIVE PROCESS: %s"), i.GetStartInfo().GetDescription());
-				}
-				break;
-			}
-			#endif
-
-			u64 memAvail;
-			u64 memTotal;
-			u64 maxPageFile;
-			if (!GetMemoryInfo(m_logger, memAvail, memTotal, &maxPageFile))
-				m_memRequiredToSpawn = 0;
-			m_memAvail = memAvail;
-
-			bool allGood = false;
-			while (memAvail >= m_memRequiredToSpawn)
-			{
-				SCOPED_FUTEX(m_waitingProcessesLock, lock);
-				WaitingProcess* wp = m_oldestWaitingProcess;
-				if (!wp)
-				{
-					allGood = true;
-					break;
-				}
-				m_oldestWaitingProcess = wp->next;
-				if (m_newestWaitingProcess == wp)
-					m_newestWaitingProcess = nullptr;
-				wp->event.Set();
-				memAvail -= m_memRequiredToSpawn;
-			}
-
-			if (allGood)
-				continue;
-
-			u64 time = GetTime();
-			if (TimeToMs(time - lastMessageTime) > 5*1000)
-			{
-				lastMessageTime = time;
-				u32 delayCount = 0;
-				SCOPED_FUTEX(m_waitingProcessesLock, lock);
-				for (auto it = m_oldestWaitingProcess; it; it = it->next)
-					++delayCount;
-				lock.Leave();
-				if (delayCount)
-				{
-					m_logger.BeginScope();
-					m_logger.Info(TC("Delaying %u processes from spawning due to memory pressure (Available: %s Total: %s)"), delayCount, BytesToText(m_memAvail).str, BytesToText(m_memTotal).str);
-
-#if PLATFORM_WINDOWS
-					static bool hasBeenRunOnce;
-					if (!hasBeenRunOnce)
-					{
-						hasBeenRunOnce = true;
-						m_logger.Info(TC("NOTE - To mitigate this spawn delay it is recommended to make page file larger until you don't see these messages again (Or reduce number of max parallel processes)"));
-						m_logger.Info(TC("       Set max page file to a large number (like 128gb). It will not use disk space unless you actually start using that amount of committed memory"));
-						m_logger.Info(TC("       Also note, this is \"committed\" memory. Not memory in use. So you necessarily don't need more physical memory"));
-						MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
-						GlobalMemoryStatusEx(&memStatus);
-						m_logger.Info(TC("  MaxPage:   %s"), BytesToText(maxPageFile));
-						m_logger.Info(TC("  TotalPhys: %s"), BytesToText(memStatus.ullTotalPhys));
-						m_logger.Info(TC("  AvailPhys: %s"), BytesToText(memStatus.ullAvailPhys));
-						m_logger.Info(TC("  TotalPage: %s"), BytesToText(memStatus.ullTotalPageFile));
-						m_logger.Info(TC("  AvailPage: %s"), BytesToText(memStatus.ullAvailPageFile));
-					}
-#endif
-					m_logger.EndScope();
-				}
-			}
-
-			if (!m_allowKillOnMem)
-				continue;
-
-			// TODO: This code path is not implemented yet... the cancel need to end up in a Requeue call.
-			UBA_ASSERT(false);
-
-			u64 memRequiredFree = u64(double(memTotal) * double(100 - m_memKillLoadPercent) / 100.0);
-			if (m_memAvail < memRequiredFree)
-			{
-				u64 newestTime = 0;
-				ProcessImpl* newestProcess = nullptr;
-				SCOPED_FUTEX(m_processesLock, lock);
-				for (auto& kv : m_processes)
-				{
-					ProcessHandle& h = kv.second;
-					if (h.IsRemote())
-						continue;
-					auto& p = *(ProcessImpl*)h.m_process;
-					if (p.m_startTime <= newestTime)
-						continue;
-					newestTime = p.m_startTime;
-					newestProcess = &p;
-				}
-
-				if (newestProcess)
-				{
-					newestProcess->Cancel(true);
-					newestProcess->WaitForExit(3000);
-				}
-
-				m_logger.Info(TC("Killed process due to memory pressure (Available: %s Total: %s)"), BytesToText(m_memAvail).str, BytesToText(m_memTotal).str);
-			}
-		}
-
-		SCOPED_FUTEX(m_waitingProcessesLock, lock);
-		for (auto it = m_oldestWaitingProcess; it; it = it->next)
-			it->event.Set();
-		m_oldestWaitingProcess = nullptr;
-		m_newestWaitingProcess = nullptr;
-	}
-
 	SessionServer::RemoteProcess* SessionServer::DequeueProcess(ClientSession& session, u32 sessionId, u32 clientId)
 	{
 		//TrackWorkScope tws(m_trace, AsView(TC("DequeueProcess")), ColorWork);
@@ -2180,38 +2056,10 @@ namespace uba
 		return str.Appendf(TC("%s"), findIt->second.GetStartInfo().GetDescription()).data;
 	}
 
-	bool SessionServer::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
+	bool SessionServer::ProcessNativeCreated(ProcessImpl& process)
 	{
-		if (!Session::PrepareProcess(process, isChild, outRealApplication, outRealWorkingDir))
-			return false;
-
-		if (!m_memTotal || !m_allowWaitOnMem || isChild)
-			return true;
-
-		if (m_memAvail >= m_memRequiredToSpawn)
-			return true;
-
-		u64 startWait = GetTime();
-
-		WaitingProcess wp;
-		wp.event.Create(true);
-
-		SCOPED_FUTEX(m_waitingProcessesLock, lock);
-		if (m_memoryThreadEvent.IsSet(0))
-			return false;
-
-		if (!m_oldestWaitingProcess)
-			m_oldestWaitingProcess = &wp;
-		else
-			m_newestWaitingProcess->next = &wp;
-		m_newestWaitingProcess = &wp;
-		lock.Leave();
-
-		wp.event.IsSet();
-
-		u64 waitTime = GetTime() - startWait;
-		m_logger.Info(TC("Waited %s for memory pressure to go down (Available: %s Total: %s)"), TimeToText(waitTime).str, BytesToText(m_memAvail).str, BytesToText(m_memTotal).str);
-
+		if (m_nativeProcessCreatedFunc)
+			m_nativeProcessCreatedFunc(process);
 		return true;
 	}
 
@@ -2394,9 +2242,9 @@ namespace uba
 		lock.Leave();
 
 		float cpuLoad = UpdateCpuLoad();
-		u64 memAvail = m_memAvail;
-		u64 memTotal = m_memTotal;
-
+		u64 memAvail;
+		u64 memTotal;
+		GetMemoryInfo(m_logger, memAvail, memTotal);
 
 		if (m_traceIOEnabled)
 		{

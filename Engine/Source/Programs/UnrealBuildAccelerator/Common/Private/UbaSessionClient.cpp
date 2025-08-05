@@ -1929,7 +1929,7 @@ namespace uba
 					SCOPED_FUTEX(rec.lock, lock);
 					if (rec.isDone)
 						continue;
-					rec.handle.Cancel(true);
+					rec.handle.Cancel();
 					rec.isKilled = true;
 					SendReturnProcess(rec.handle.GetId(), TC("Running out of memory"));
 					++m_stats.killCount;
