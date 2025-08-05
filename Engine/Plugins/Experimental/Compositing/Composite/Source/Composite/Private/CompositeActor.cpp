@@ -6,6 +6,7 @@
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeUtilities.h"
+#include "CompositeRenderTargetPool.h"
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
 #include "Components/CompositeViewProjectionComponent.h"
@@ -308,6 +309,29 @@ void ACompositeActor::Tick(float DeltaTime)
 }
 
 #if WITH_EDITOR
+void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams)
+{
+	Super::PreDuplicateFromRoot(DupParams);
+
+	/**
+	 * Whether DupParams.DuplicateMode == EDuplicateMode::PIE or otherwise,
+	 * we release transient scene capture render targets (which are not instanced properties)
+	 * to prevent their duplication. Allocation must instead come from the pool.
+	 * 
+	 * This is necessary since scene capture's TextureTarget property is not instanced.
+	 */
+	TInlineComponentArray<USceneCaptureComponent2D*> SceneCaptureComponents(this);
+	for (USceneCaptureComponent2D* CaptureComponent : SceneCaptureComponents)
+	{
+		FCompositeRenderTargetPool& Pool = FCompositeRenderTargetPool::Get();
+
+		if (Pool.IsAssignedTarget(CaptureComponent->TextureTarget))
+		{
+			Pool.ReleaseTarget(CaptureComponent->TextureTarget);
+		}
+	}
+}
+
 void ACompositeActor::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	TOptional<TGuardValue<bool>> ModifyingPropertyGuard;

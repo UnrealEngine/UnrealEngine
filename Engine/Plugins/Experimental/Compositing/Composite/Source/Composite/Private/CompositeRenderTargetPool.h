@@ -53,11 +53,14 @@ public:
 	*/
 	bool ConditionalAcquireTarget(UObject* InAssignee, TObjectPtr<UTextureRenderTarget2D>& InOutTarget, const FIntPoint& InSize, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA16f);
 
+	/** Check if the render target was created by the pool and is currently assigned. */
+	bool IsAssignedTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget) const;
+
 	/**
 	* Release a previously acquired render target, and return it into the pool (for 'Composite.Pool.FramesUntilFlush' number of frames).
 	* @param InTarget Render target to release.
 	*/
-	void ReleaseTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget);
+	void ReleaseTarget(TObjectPtr<UTextureRenderTarget2D>& InTarget);
 
 	/** Destroy available pool render targets. */
 	void EmptyPool(bool bInForceCollectGarbage = true);

@@ -37,6 +37,8 @@ TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(UOb
 		if (MatchedTargets.Num() > 0)
 		{
 			RenderTarget = MatchedTargets.Pop().Texture;
+
+			UE_LOGFMT(LogComposite, VeryVerbose, "Acquiring pooled render target: {Name}", RenderTarget->GetFName());
 		}
 
 		if (MatchedTargets.IsEmpty())
@@ -58,6 +60,8 @@ TObjectPtr<UTextureRenderTarget2D> FCompositeRenderTargetPool::AcquireTarget(UOb
 		RenderTarget->AddressY = TA_Clamp;
 
 		RenderTarget->UpdateResource();
+
+		UE_LOGFMT(LogComposite, VeryVerbose, "Creating render target: {Name}", RenderTarget->GetFName());
 	}
 
 	AssignedTargets.Add(RenderTarget, InAssignee);
@@ -77,7 +81,7 @@ bool FCompositeRenderTargetPool::ConditionalAcquireTarget(UObject* InAssignee, T
 	}
 
 	// Optionally return the existing render target in case it was resized.
-	ReleaseTarget(InOutTarget.Get());
+	ReleaseTarget(InOutTarget);
 
 	// Update with found or created render target
 	InOutTarget = AcquireTarget(InAssignee, InSize, InFormat);
@@ -85,17 +89,26 @@ bool FCompositeRenderTargetPool::ConditionalAcquireTarget(UObject* InAssignee, T
 	return true;
 }
 
-void FCompositeRenderTargetPool::ReleaseTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget)
+bool FCompositeRenderTargetPool::IsAssignedTarget(const TObjectPtr<UTextureRenderTarget2D>& InTarget) const
+{
+	return AssignedTargets.Contains(InTarget);
+}
+
+void FCompositeRenderTargetPool::ReleaseTarget(TObjectPtr<UTextureRenderTarget2D>& InTarget)
 {
 	if (!IsValid(InTarget))
 	{
 		return;
 	}
 
+	UE_LOGFMT(LogComposite, VeryVerbose, "Releasing render target: {Name}", InTarget->GetFName());
+
 	if (AssignedTargets.Remove(InTarget) > 0)
 	{
 		const FRenderTargetDesc Desc{ FIntPoint(InTarget->SizeX, InTarget->SizeY), InTarget->RenderTargetFormat };
 		PooledTargets.FindOrAdd(Desc).Push(InTarget);
+
+		InTarget = nullptr;
 	}
 	else
 	{
@@ -105,6 +118,8 @@ void FCompositeRenderTargetPool::ReleaseTarget(const TObjectPtr<UTextureRenderTa
 
 void FCompositeRenderTargetPool::EmptyPool(bool bInForceCollectGarbage)
 {
+	UE_LOG(LogComposite, VeryVerbose, TEXT("Empty pool."));
+
 	for (auto DescIt = PooledTargets.CreateIterator(); DescIt; ++DescIt)
 	{
 		for (auto TargetIt = DescIt->Value.CreateIterator(); TargetIt; ++TargetIt)
@@ -130,6 +145,8 @@ void FCompositeRenderTargetPool::Empty()
 {
 	constexpr bool bForceCollectGarbage = false;
 	EmptyPool(bForceCollectGarbage);
+
+	UE_LOG(LogComposite, VeryVerbose, TEXT("Empty assigned render target."));
 
 	for (auto TargetIt = AssignedTargets.CreateIterator(); TargetIt; ++TargetIt)
 	{

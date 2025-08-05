@@ -54,6 +54,7 @@ public:
 	//~ End AActor Interface
 
 #if WITH_EDITOR
+	UE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
 	UE_API virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
