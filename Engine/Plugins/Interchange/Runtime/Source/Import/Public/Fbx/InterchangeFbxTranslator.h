@@ -60,11 +60,11 @@ public:
 	bool bUseUfbxParser = false;
 
 	/* Use to enable or not the UEFN UI */
-	UPROPERTY(Transient, VisibleDefaultsOnly, Category = InternalOnly)
+	UPROPERTY(Transient, VisibleDefaultsOnly, Category = InternalOnly, meta = (EditCondition = "false", EditConditionHides))
 	bool bUsingLUFCoordinateSystem;
 
 	/* Use to enable or not the UEFN UI */
-	UPROPERTY(Transient, VisibleDefaultsOnly, Category = InternalOnly)
+	UPROPERTY(Transient, VisibleDefaultsOnly, Category = InternalOnly, meta = (EditCondition = "false", EditConditionHides))
 	bool bDisplayUfbxParser = true;
 
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
