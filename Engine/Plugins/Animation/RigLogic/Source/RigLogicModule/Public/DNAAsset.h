@@ -140,13 +140,13 @@ private:
 
 private:
 	// Synchronize DNA updates
-	FRWLock DNAUpdateLock;
+	FTransactionallySafeRWLock DNAUpdateLock;
 
 	// Synchronize Rig Runtime Context updates
 	FTransactionallySafeRWLock RigRuntimeContextUpdateLock;
 
 	// Synchronize DNA Index Mapping updates
-	FRWLock DNAIndexMappingUpdateLock;
+	FTransactionallySafeRWLock DNAIndexMappingUpdateLock;
 
 	/** Part of the .dna file needed for run-time execution of RigLogic;
 	 **/
