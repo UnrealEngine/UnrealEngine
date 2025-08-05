@@ -1153,6 +1153,13 @@ FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIn
 {
 	if (ObjectIndex != InvalidInternalIndex)
 	{
+		const bool bIsIndexAssigned = AssignedInternalIndices.GetBit(ObjectIndex);
+		if (!bIsIndexAssigned)
+		{
+			// If the index isn't bound to any object (possibly invalid or obsolete)
+			return FString::Printf(TEXT("UnassignedObject (InternalIndex: %u)"), ObjectIndex);
+		}
+
 		const FNetRefHandle NetRefHandle = GetNetRefHandleFromInternalIndex(ObjectIndex);
 		const FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(ObjectIndex);
 

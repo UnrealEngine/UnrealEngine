@@ -385,7 +385,8 @@ void FReplicationWriter::SetState(uint32 InternalIndex, EReplicatedObjectState N
 		break;
 		case EReplicatedObjectState::PendingDestroy:
 		{
-			ensureMsgf(CurrentState != EReplicatedObjectState::Invalid, TEXT("Trying to set state %s when state is %s. Object: %s IsDestructionInfo: %" UINT64_FMT " IsSubObject: %" UINT64_FMT), LexToString(NewState), LexToString(CurrentState), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalIndex)), Info.IsDestructionInfo, Info.IsSubObject);
+			ensureMsgf(CurrentState != EReplicatedObjectState::Invalid, TEXT("Trying to set state %s when state is %s. (InternalIndex: %u) IsDestructionInfo: %" UINT64_FMT " IsSubObject: %" UINT64_FMT), 
+					   LexToString(NewState), LexToString(CurrentState), InternalIndex, Info.IsDestructionInfo, Info.IsSubObject);
 		}
 		break;
 		case EReplicatedObjectState::WaitOnDestroyConfirmation:
