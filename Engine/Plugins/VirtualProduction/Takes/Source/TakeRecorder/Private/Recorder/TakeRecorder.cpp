@@ -786,7 +786,21 @@ void UTakeRecorder::Tick(float DeltaTime)
 
 FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 {
-	return TakesUtils::GetRecordTime(WeakSequencer.Pin(), SequenceAsset, TimecodeAtStart, Parameters.Project.bStartAtCurrentTimecode);
+	float TimeDilation = 1.f;
+	if (!WeakSequencer.IsValid())
+	{
+		const UWorld* RecordingWorld = GetWorld();
+		check(RecordingWorld);
+		if (const AWorldSettings* WorldSettings = RecordingWorld->GetWorldSettings())
+		{
+			// If we're not using Sequencer we have to apply time dilation ourselves as this normally happens in Sequencer.cpp
+			// when the TimeController is ticked.
+			TimeDilation = WorldSettings->CinematicTimeDilation;
+		}
+	}
+	
+	return TakesUtils::GetRecordTime(WeakSequencer.Pin(), SequenceAsset, TimecodeAtStart,
+		Parameters.Project.bStartAtCurrentTimecode, TimeDilation);
 }
 
 void UTakeRecorder::InternalTick(float DeltaTime)
@@ -797,24 +811,8 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 	FScopedSignedObjectModifyDefer FlushOnTick(true);
 
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+
 	FQualifiedFrameTime RecordTime = GetRecordTime();
-
-	if (!Sequencer.IsValid())
-	{
-		const UWorld* RecordingWorld = GetWorld();
-		check(RecordingWorld);
-		if (const AWorldSettings* WorldSettings = RecordingWorld->GetWorldSettings())
-		{
-			// If we're not using Sequencer we have to apply time dilation ourselves as this normally happens in Sequencer.cpp
-			// when the TimeController is ticked.
-			FQualifiedFrameTime ScaledRecordTime(
-				RecordTime.Time * WorldSettings->CinematicTimeDilation,
-				RecordTime.Rate
-			);
-
-			RecordTime = MoveTemp(ScaledRecordTime);
-		}
-	}
 	
 	UTakeRecorderSources* Sources = SequenceAsset->FindOrAddMetaData<UTakeRecorderSources>();
 	if (!Parameters.bDisableRecordingAndSave)
