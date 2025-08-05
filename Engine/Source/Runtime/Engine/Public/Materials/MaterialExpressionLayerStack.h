@@ -15,7 +15,7 @@
 class FMaterialCompiler;
 class UMaterialFunctionInterface;
 
-USTRUCT()
+USTRUCT(Experimental)
 struct FMaterialLayerInput : public FExpressionInput
 {
 	GENERATED_BODY()
@@ -27,7 +27,7 @@ struct FMaterialLayerInput : public FExpressionInput
 	FString GetInputName() const;
 };
 
-UCLASS(hidecategories = Object, MinimalAPI)
+UCLASS(hidecategories = Object, MinimalAPI, Experimental)
 class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttributeLayers
 {
 	GENERATED_UCLASS_BODY()
