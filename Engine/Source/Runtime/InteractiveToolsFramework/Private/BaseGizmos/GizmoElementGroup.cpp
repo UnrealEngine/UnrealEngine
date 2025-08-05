@@ -56,7 +56,7 @@ void UGizmoElementGroupBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Re
 	}
 }
 
-FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	FInputRayHit Hit;
 
@@ -67,20 +67,86 @@ FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewCont
 	{
 		ApplyUniformConstantScaleToTransform(CurrentLineTraceState.PixelToWorldScale, CurrentLineTraceState.LocalToWorldTransform);
 
-		ForEachSubElement([this, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit](UGizmoElementBase* Element)
+		// This is similar to a sorting predicate, where the hit is only overridden if it's a better candidate
+		auto UpdateHit = [](
+			FInputRayHit& OutTargetOrExistingHit,
+			FLineTraceOutput& OutTargetOrExistingLineTraceOutput,
+			const FInputRayHit& InNewHit,
+			const FLineTraceOutput& InNewLineTraceOutput)
 		{
-			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
-			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
+			// Early-out if the new hit is not valid
+			if (!InNewHit.bHit)
 			{
-				Hit = NewHit;
-				if (bHitOwner)
+				return;
+			}
+
+			const bool bIsOutputHitValid = OutTargetOrExistingHit.bHit;
+			bool bUseNewHit = !bIsOutputHitValid; // Use the new hit by default if the output hit is not valid
+
+			if (bIsOutputHitValid)
+			{
+				const bool bIsNegativePriority = InNewLineTraceOutput.HitPriority < 0;
+				const bool bIsHigherPriority = InNewLineTraceOutput.HitPriority > OutTargetOrExistingLineTraceOutput.HitPriority;
+				const bool bIsSamePriority = InNewLineTraceOutput.HitPriority == OutTargetOrExistingLineTraceOutput.HitPriority;
+				const bool bIsCloserHit = InNewHit.HitDepth < OutTargetOrExistingHit.HitDepth;
+
+				// Negative priorities are ALWAYS behind positive priorities, even if exact hits.
+				if (bIsNegativePriority && OutTargetOrExistingLineTraceOutput.HitPriority >= 0)
 				{
-					Hit.SetHitObject(this);
-					Hit.HitIdentifier = PartIdentifier;
+					bUseNewHit = false;
+				}
+				// New is exact, current wasn't, use new
+				else if (InNewLineTraceOutput.bIsSurfaceHit && !OutTargetOrExistingLineTraceOutput.bIsSurfaceHit)
+				{
+					bUseNewHit = true;
+				}
+				else if (!InNewLineTraceOutput.bIsSurfaceHit && OutTargetOrExistingLineTraceOutput.bIsSurfaceHit)
+				{
+					// Output hit is exact, new isn't, so keep output
+					bUseNewHit = false;
+				}
+				else if (bIsHigherPriority)
+				{
+					bUseNewHit = true;
+				}
+				else if (bIsSamePriority && bIsCloserHit)
+				{
+					bUseNewHit = true;
+				}
+				else
+				{
+					// If we're here, the new hit was lower priority, so we keep the output
+					bUseNewHit = false;
 				}
 			}
+
+			if (bUseNewHit)
+			{
+				OutTargetOrExistingHit = InNewHit;
+			}
+		};
+
+		ForEachSubElement([&UpdateHit, ViewContext, &CurrentLineTraceState, &RayOrigin, &RayDirection, &Hit, &OutLineTraceOutput](UGizmoElementBase* Element)
+		{
+			FLineTraceOutput NewLineTraceOutput;
+			const FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, NewLineTraceOutput);
+			if (!NewHit.bHit)
+			{
+				return;
+			}
+
+			UpdateHit(
+				Hit, OutLineTraceOutput,
+				NewHit, NewLineTraceOutput);
 		});
+
+		if (bHitOwner && Hit.bHit)
+		{
+			Hit.SetHitObject(this);
+			Hit.HitIdentifier = PartIdentifier;
+		}
 	}
+
 	return Hit;
 }
 

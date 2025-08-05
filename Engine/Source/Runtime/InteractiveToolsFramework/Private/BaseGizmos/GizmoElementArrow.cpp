@@ -24,6 +24,14 @@ void UpdatePixelThreshold(UGizmoElementBase* InGizmoElement, const float InPixel
 	}		
 }
 
+void UpdateMinPixelThreshold(UGizmoElementBase* InGizmoElement, const float InPixelHitThreshold)
+{
+	if (InGizmoElement)
+	{
+		InGizmoElement->SetMinimumPixelHitDistanceThreshold(InPixelHitThreshold);
+	}		
+}
+
 using ThresholdGuard = TGuardValue_Bitfield_Cleanup<TFunction<void()>>;
 
 }
@@ -69,7 +77,7 @@ void UGizmoElementArrow::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 	}
 }
 
-FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
+FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection, FLineTraceOutput& OutLineTraceOutput)
 {
 	using namespace UE::Private;
 
@@ -85,12 +93,15 @@ FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext,
 	{
 		UpdatePixelThreshold(CylinderElement, PixelHitDistanceThreshold);
 		UpdatePixelThreshold(HeadElement, PixelHitDistanceThreshold);
+
+		UpdateMinPixelThreshold(CylinderElement, MinimumPixelHitDistanceThreshold);
+		UpdateMinPixelThreshold(HeadElement, MinimumPixelHitDistanceThreshold);
 	});
 
 	// update threshold if hitting the mask
 	if (UGizmoElementBase* HitMaskGizmo = HitMask.Get())
 	{
-		const FInputRayHit MaskHit = HitMaskGizmo->LineTrace(ViewContext, LineTraceState, RayOrigin, RayDirection);
+		const FInputRayHit MaskHit = HitMaskGizmo->LineTrace(ViewContext, LineTraceState, RayOrigin, RayDirection, OutLineTraceOutput);
 		if (MaskHit.bHit)
 		{
 			static constexpr float NoPixelHitThreshold = 0.f;
@@ -100,12 +111,12 @@ FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext,
 	}
 	
 	check(CylinderElement);
-	FInputRayHit Hit = CylinderElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
+	FInputRayHit Hit = CylinderElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, OutLineTraceOutput);
 
 	if (!Hit.bHit)
 	{
 		check(HeadElement);
-		Hit = HeadElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection);
+		Hit = HeadElement->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, OutLineTraceOutput);
 	}
 
 	if (Hit.bHit)
@@ -249,6 +260,16 @@ void UGizmoElementArrow::SetPixelHitDistanceThreshold(float InPixelHitDistanceTh
 	if (PixelHitDistanceThreshold != InPixelHitDistanceThreshold)
 	{
 		PixelHitDistanceThreshold = InPixelHitDistanceThreshold;
+		bUpdateArrowBody = true;
+		bUpdateArrowHead = true;
+	}
+}
+
+void UGizmoElementArrow::SetMinimumPixelHitDistanceThreshold(float InMinimumPixelHitDistanceThreshold)
+{
+	if (MinimumPixelHitDistanceThreshold != InMinimumPixelHitDistanceThreshold)
+	{
+		MinimumPixelHitDistanceThreshold = InMinimumPixelHitDistanceThreshold;
 		bUpdateArrowBody = true;
 		bUpdateArrowHead = true;
 	}

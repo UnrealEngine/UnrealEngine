@@ -44,7 +44,9 @@ FInputRayHit UGizmoElementHitTarget::IsHit(const FInputDeviceRay& ClickPos) cons
 	{
 		UGizmoElementBase::FLineTraceTraversalState LineTraceState;
 		LineTraceState.Initialize(GizmoViewContext, GizmoTransformProxy->GetTransform());
-		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction);
+
+		UGizmoElementBase::FLineTraceOutput LineTraceOutput;		
+		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction, LineTraceOutput);
 	}
 	return FInputRayHit();
 }
@@ -103,7 +105,9 @@ FInputRayHit UGizmoElementHitMultiTarget::IsHit(const FInputDeviceRay& ClickPos)
 	{
 		UGizmoElementBase::FLineTraceTraversalState LineTraceState;
 		LineTraceState.Initialize(GizmoViewContext, GizmoTransformProxy->GetTransform());
-		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction);
+
+		UGizmoElementBase::FLineTraceOutput LineTraceOutput;
+		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction, LineTraceOutput);
 	}
 	return FInputRayHit();
 }
