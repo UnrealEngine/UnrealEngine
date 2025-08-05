@@ -24,6 +24,7 @@
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeMeshUtilities.h"
+#include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
@@ -530,31 +531,70 @@ namespace UE
 						}
 					}
 					
-					//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
-					const FInternalInstanceData & InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
-					AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? FTransform::Identity : MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
-					if (bKeepSectionsSeparate)
+					if (MeshNodeContext.ISMComponentNode != nullptr)
 					{
-						AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+						TArray<FTransform> InstanceTransforms;
+						MeshNodeContext.ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
+
+						for (const FTransform& InstanceTransform : InstanceTransforms)
+						{
+							//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
+							const FInternalInstanceData& InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
+							AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? InstanceTransform : InstanceTransform * MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
+							if (bKeepSectionsSeparate)
 							{
-								UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
-							});
+								AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+									{
+										UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
+									});
+							}
+
+							FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
+							if (MeshNodeContext.MeshNode->IsSkinnedMesh() || bIsRigidMesh)
+							{
+								FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
+							}
+							if (bImportMorphTarget)
+							{
+								FillMorphTargetMeshDescriptionsPerMorphTargetName(MeshNodeContext
+									, MorphTargetMeshDescriptionsPerMorphTargetName
+									, LodPayloads
+									, VertexOffset
+									, Arguments.NodeContainer
+									, Arguments.AssetName);
+							}
+						}
+					}
+					else
+					{
+						//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
+						const FInternalInstanceData& InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
+						AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? FTransform::Identity : MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
+						if (bKeepSectionsSeparate)
+						{
+							AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+								{
+									UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
+								});
+						}
+
+						FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
+						if (MeshNodeContext.MeshNode->IsSkinnedMesh() || bIsRigidMesh)
+						{
+							FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
+						}
+						if (bImportMorphTarget)
+						{
+							FillMorphTargetMeshDescriptionsPerMorphTargetName(MeshNodeContext
+								, MorphTargetMeshDescriptionsPerMorphTargetName
+								, LodPayloads
+								, VertexOffset
+								, Arguments.NodeContainer
+								, Arguments.AssetName);
+						}
 					}
 
-					FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
-					if (MeshNodeContext.MeshNode->IsSkinnedMesh() || bIsRigidMesh)
-					{
-						FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
-					}
-					if (bImportMorphTarget)
-					{
-						FillMorphTargetMeshDescriptionsPerMorphTargetName(MeshNodeContext
-																		, MorphTargetMeshDescriptionsPerMorphTargetName
-																		, LodPayloads
-																		, VertexOffset
-																		, Arguments.NodeContainer
-																		, Arguments.AssetName);
-					}
+					
 				}
 
 				//The color data is linearized twice by the translator, we need to convert to sRGB to have proper linear
@@ -627,8 +667,9 @@ namespace UE
 				{
 					return false;
 				}
-				const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(RootJointNodeId));
-				if (!RootJointNode)
+
+				const UInterchangeBaseNode* BaseNode = Arguments.NodeContainer->GetNode(RootJointNodeId);
+				if (!BaseNode)
 				{
 					return false;
 				}
@@ -664,12 +705,20 @@ namespace UE
 					, BoneNotBindNames
 					, bImportSockets);
 
-				FTransform RootJointNodeGlobalTransform;
-				ensure(RootJointNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointNodeGlobalTransform));
-				FTransform RootJointNodeLocalTransform;
-				ensure(RootJointNode->GetCustomLocalTransform(RootJointNodeLocalTransform));
-				FTransform BakeToRootJointTransfromModifier = RootJointNodeGlobalTransform.Inverse() * RootJointNodeLocalTransform; //It is used for !bBakeMeshes, and so the GlobalTransform will be inversed out when multiplied into the CustomBindPoseGlobalTransform
-				FTransform BakeFromRootJointTransfromModifier = RootJointNodeLocalTransform.Inverse() * RootJointNodeGlobalTransform * GlobalOffsetTransform.Inverse(); //GlobalOffseTransform will be added by the BindPoseGlobalTransform when bBakeMeshes && !bRootAncestorOfMeshDependency is used
+				
+				FTransform BakeToRootJointTransfromModifier;
+				FTransform BakeFromRootJointTransfromModifier;
+
+				if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(BaseNode))
+				{
+					FTransform RootJointNodeGlobalTransform;
+					FTransform RootJointNodeLocalTransform;
+					RootJointNode->GetCustomLocalTransform(RootJointNodeLocalTransform);
+					RootJointNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointNodeGlobalTransform);
+
+					BakeToRootJointTransfromModifier = RootJointNodeGlobalTransform.Inverse() * RootJointNodeLocalTransform; //It is used for !bBakeMeshes, and so the GlobalTransform will be inversed out when multiplied into the CustomBindPoseGlobalTransform
+					BakeFromRootJointTransfromModifier = RootJointNodeLocalTransform.Inverse() * RootJointNodeGlobalTransform * GlobalOffsetTransform.Inverse(); //GlobalOffseTransform will be added by the BindPoseGlobalTransform when bBakeMeshes && !bRootAncestorOfMeshDependency is used
+				}
 
 				{
 					// fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard.
@@ -693,19 +742,40 @@ namespace UE
 					for (const FString& MeshUid : MeshUids)
 					{
 						FMeshNodeContext MeshReference;
-						MeshReference.MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshUid));
+						const UInterchangeBaseNode* MeshBaseNode = Arguments.NodeContainer->GetNode(MeshUid);
+						MeshReference.MeshNode = Cast<UInterchangeMeshNode>(MeshBaseNode);
 						if (!MeshReference.MeshNode)
 						{
 							//The reference is a scene node and we need to bake the geometry
-							MeshReference.SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(MeshUid));
+							MeshReference.SceneNode = Cast<UInterchangeSceneNode>(MeshBaseNode);
+
+							FTransform SceneNodeComponentTransform;
+							if (MeshReference.SceneNode == nullptr)
+							{
+								MeshReference.ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(MeshBaseNode);
+								if (MeshReference.ISMComponentNode != nullptr)
+								{
+									MeshReference.SceneNode = MeshReference.ISMComponentNode->GetParentSceneNodeAndTransform(Arguments.NodeContainer, SceneNodeComponentTransform);
+									
+									FString AssetInstanceUid;
+									MeshReference.ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid);
+									MeshReference.MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(AssetInstanceUid));
+								}
+							}
+
+							if (MeshReference.ISMComponentNode == nullptr)
+							{
+								FString MeshDependencyUid;
+								MeshReference.SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
+								MeshReference.MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
+							}
+
 							if (!ensure(MeshReference.SceneNode != nullptr))
 							{
 								continue;
 							}
-							FString MeshDependencyUid;
-							MeshReference.SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
-							MeshReference.MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
-							bool bRootAncestorOfSceneNode = Arguments.NodeContainer->GetIsAncestor(MeshReference.SceneNode->GetUniqueID(), RootJointNode->GetParentUid());
+
+							bool bRootAncestorOfSceneNode = Arguments.NodeContainer->GetIsAncestor(MeshReference.SceneNode->GetUniqueID(), BaseNode->GetParentUid());
 							//Cache the scene node global matrix, we will use this matrix to bake the vertices, add the node geometric mesh offset to this matrix to bake it properly
 							FTransform SceneNodeTransform;
 							if (!ImportAssetObjectLODDataRef.bUseTimeZeroAsBindPose || !MeshReference.SceneNode->GetCustomTimeZeroGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform))
@@ -736,6 +806,12 @@ namespace UE
 							{
 								SceneNodeTransform = SceneNodeGeometricTransform * SceneNodeTransform;
 							}
+
+							if (MeshReference.ISMComponentNode != nullptr)
+							{
+								SceneNodeTransform = SceneNodeComponentTransform * SceneNodeTransform;
+							}
+
 							MeshReference.SceneGlobalTransform = SceneNodeTransform;
 						}
 						else
@@ -847,10 +923,11 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 			continue;
 		}
 
-		const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(RootJointNodeId));
-		if (!RootJointNode)
+		FTransform RootJointGlobalTransform;
+		const UInterchangeBaseNode* RootJointNode = Arguments.NodeContainer->GetNode(RootJointNodeId);
+		if (const UInterchangeSceneNode* RootJointSceneNode = Cast<const UInterchangeSceneNode>(RootJointNode))
 		{
-			continue;
+			RootJointSceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointGlobalTransform);
 		}
 
 		FLodPayloads& LodPayloads = PayloadsPerLodIndex.FindOrAdd(LodIndex);
@@ -859,9 +936,6 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 		ImportAssetObjectLODData.LodIndex = CurrentLodIndex;
 
 		SkeletonNode->GetCustomUseTimeZeroForBindPose(ImportAssetObjectLODData.bUseTimeZeroAsBindPose);
-
-		FTransform RootJointGlobalTransform;
-		RootJointNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointGlobalTransform);
 
 		Private::BuildMeshReferences(
 			Arguments
@@ -1151,7 +1225,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 			continue;
 		}
 
-		const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(RootJointNodeId));
+		const UInterchangeBaseNode* RootJointNode = Arguments.NodeContainer->GetNode(RootJointNodeId);
 		if (!RootJointNode)
 		{
 			UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
@@ -1356,7 +1430,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 			continue;
 		}
 		
-		const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(RootJointNodeId));
+		const UInterchangeBaseNode* RootJointNode = Arguments.NodeContainer->GetNode(RootJointNodeId);
 		if (!RootJointNode)
 		{
 			UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();

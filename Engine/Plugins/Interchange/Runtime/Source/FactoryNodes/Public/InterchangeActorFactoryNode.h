@@ -84,6 +84,14 @@ public:
 
 
 	UE_API virtual void OnRestoreAllCustomAttributeDelegates() override;
+
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API bool AddComponentUid(const FString& ComponentUid);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API void GetComponentUids(TArray<FString>& OutComponentUids) const;
+
 private:
 
 	bool ApplyCustomGlobalTransformToAsset(UObject* Asset) const;
@@ -108,6 +116,9 @@ private:
 	//A scene node can be part of multiple Layers.
 	UE::Interchange::TArrayAttributeHelper<FString> LayerNames;
 	UE::Interchange::TArrayAttributeHelper<FString> Tags;
+
+	//A scene node can represent many special types
+	UE::Interchange::TArrayAttributeHelper<FString> ComponentUids;
 };
 
 #undef UE_API

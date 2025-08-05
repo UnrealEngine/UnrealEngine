@@ -3,6 +3,7 @@
 
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeCameraFactoryNode.h"
+#include "InterchangeSceneComponentFactoryNodes.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Scene/InterchangeActorHelper.h"
@@ -10,6 +11,9 @@
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
 #include "Components/ActorComponent.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "InterchangeStaticMeshFactoryNode.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Engine/World.h"
@@ -82,6 +86,85 @@ void UInterchangeActorFactory::ExecuteResetObjectProperties(const UInterchangeBa
 	Super::ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);	
 }
 
+
+namespace UE::Interchange::Private
+{
+	USceneComponent* CreateSceneComponent(AActor* Owner, UClass* ComponentClass, USceneComponent* ParentComponent, const FString& DisplayName)
+	{
+		USceneComponent* SceneComponent = NewObject<USceneComponent>(Owner, ComponentClass, *DisplayName);
+		SceneComponent->SetupAttachment(ParentComponent);
+		SceneComponent->RegisterComponent();
+		Owner->AddInstanceComponent(SceneComponent);
+		return SceneComponent;
+	};
+
+	void ProcessComponents(AActor* Owner, const UInterchangeBaseNodeContainer* NodeContainer, const TArray<FString>& ComponentUids, USceneComponent* ParentComponent, EComponentMobility::Type MobilityToSet)
+	{
+		for (const FString& ComponentUid : ComponentUids)
+		{
+			if (const UInterchangeSceneComponentFactoryNode* SceneComponentFactoryNode = Cast<const UInterchangeSceneComponentFactoryNode>(NodeContainer->GetNode(ComponentUid)))
+			{
+				UClass* ComponentClass = SceneComponentFactoryNode->GetObjectClass();
+				FString Name = SceneComponentFactoryNode->GetDisplayLabel();
+				
+				USceneComponent* CreatedSceneComponent = CreateSceneComponent(Owner, ComponentClass, ParentComponent, Name);
+
+				if (const UInterchangeInstancedStaticMeshComponentFactoryNode * ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentFactoryNode >(NodeContainer->GetNode(ComponentUid)))
+				{
+					if (UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(CreatedSceneComponent))
+					{
+						TArray<FTransform> InstanceTransforms;
+						ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
+						for (const FTransform& InstanceTransform : InstanceTransforms)
+						{
+							ISMComponent->AddInstance(InstanceTransform);
+						}
+
+						FString AssetInstanceUid;
+						ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid);
+
+						if (const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<const UInterchangeStaticMeshFactoryNode>(NodeContainer->GetNode(AssetInstanceUid)))
+						{
+							FSoftObjectPath ReferenceObject;
+							StaticMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
+							if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReferenceObject.TryLoad()))
+							{
+								ISMComponent->SetStaticMesh(StaticMesh);
+							}
+						}
+					}
+				}
+
+				//General setups:
+				{
+					FTransform LocalTransform;
+					SceneComponentFactoryNode->GetCustomLocalTransform(LocalTransform);
+
+					CreatedSceneComponent->SetMobility(EComponentMobility::Type::Movable); //so that RelativeTransform can be set
+					CreatedSceneComponent->SetRelativeTransform(LocalTransform);
+					CreatedSceneComponent->SetMobility(MobilityToSet);
+
+					bool bComponentVisibility = true;
+					if (SceneComponentFactoryNode->GetCustomComponentVisibility(bComponentVisibility))
+					{
+						CreatedSceneComponent->SetVisibility(bComponentVisibility);
+					}
+
+					TArray<FString> ChildrenComponentUids;
+					SceneComponentFactoryNode->GetComponentUids(ChildrenComponentUids);
+
+					ProcessComponents(Owner, NodeContainer, ChildrenComponentUids, CreatedSceneComponent, MobilityToSet);
+				}
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("Unexpected Component class type in ComponentUids."));
+			}
+		}
+	}
+}
+
+
 UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams)
 {
 	using namespace UE::Interchange;
@@ -106,6 +189,11 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 
 				ApplyAllCustomAttributesToObject(CreateSceneObjectsParams, *SpawnedActor, ObjectToUpdate);
 
+				TArray<FString> ComponentUids;
+				FactoryNode->GetComponentUids(ComponentUids);
+
+				UE::Interchange::Private::ProcessComponents(SpawnedActor, CreateSceneObjectsParams.NodeContainer, ComponentUids, RootComponent, CachedMobility);
+				
 				// Restore mobility value
 				if (CachedMobility != EComponentMobility::Type::Movable)
 				{

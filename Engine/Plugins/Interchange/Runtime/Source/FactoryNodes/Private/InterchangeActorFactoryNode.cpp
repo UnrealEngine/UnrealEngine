@@ -6,6 +6,8 @@
 
 #if WITH_ENGINE
 #include "Components/SceneComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 #endif
 
@@ -240,6 +242,7 @@ UInterchangeActorFactoryNode::UInterchangeActorFactoryNode()
 {
 	LayerNames.Initialize(Attributes.ToSharedRef(), TEXT("__LayerNames__"));
 	Tags.Initialize(Attributes.ToSharedRef(), TEXT("__Tags__"));
+	ComponentUids.Initialize(Attributes.ToSharedRef(), TEXT("__ComponentUids__"));
 }
 
 void UInterchangeActorFactoryNode::GetLayerNames(TArray<FString>& OutLayerNames) const
@@ -300,4 +303,14 @@ void UInterchangeActorFactoryNode::OnRestoreAllCustomAttributeDelegates()
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(LocalTransform, FTransform)
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(ComponentVisibility, bool)
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(ActorVisibility, bool)
+}
+
+bool UInterchangeActorFactoryNode::AddComponentUid(const FString& ComponentUid)
+{
+	return ComponentUids.AddItem(ComponentUid);
+}
+
+void UInterchangeActorFactoryNode::GetComponentUids(TArray<FString>& OutComponentUids) const
+{
+	ComponentUids.GetItems(OutComponentUids);
 }

@@ -27,10 +27,10 @@ struct FInterchangeLodSceneNodeContainer
 	GENERATED_BODY()
 
 	/**
-	 * Each scene node here represents a mesh scene node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
+	 * Each scene node here represents a mesh scene/component node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TArray<TObjectPtr<const UInterchangeSceneNode>> SceneNodes;
+	TArray<TObjectPtr<const UInterchangeBaseNode>> BaseNodes;
 };
 
 /*
@@ -61,7 +61,7 @@ struct FInterchangeMeshInstance
 	 * This member is null unless the mesh instance represents a LOD group.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TObjectPtr<const UInterchangeSceneNode> LodGroupNode;
+	TObjectPtr<const UInterchangeBaseNode> LodGroupNode;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bReferenceSkinnedMesh;
@@ -361,7 +361,7 @@ public:
 	{
 		CurrentDataContext = Context;
 	}
-	
+
 protected:
 	TMap<FString, FInterchangeMeshGeometry> MeshGeometriesPerMeshUid;
 	TMap<FString, FInterchangeMeshInstance> MeshInstancesPerMeshInstanceUid;

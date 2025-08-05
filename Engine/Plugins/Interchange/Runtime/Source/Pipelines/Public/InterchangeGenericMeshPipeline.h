@@ -407,8 +407,9 @@ private:
 	/**
 	 * This function can create a UInterchangeStaticMeshFactoryNode
 	 * @param MeshUidsPerLodIndex - The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode
+	 * @param BaseMeshUid - in case of multiple MeshUidsPerLodIndex generated from a LOD Container, the BaseMeshUid will point to the LOD Container for naming and UID purposes.
 	 */
-	UE_API UInterchangeStaticMeshFactoryNode* CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex);
+	UE_API UInterchangeStaticMeshFactoryNode* CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, const FString& BaseMeshUid = TEXT(""));
 
 	/** This function can create a UInterchangeStaticMeshLodDataNode which represents the LOD data needed by the factory to create a lod mesh */
 	UE_API UInterchangeStaticMeshLodDataNode* CreateStaticMeshLodDataNode(const FString& NodeName, const FString& NodeUniqueID);
@@ -421,8 +422,9 @@ private:
 
 	/**
 	 * Return a reasonable UID and display label for a new mesh factory node.
+	 * @param BaseMeshUid - in case of multiple MeshUidsPerLodIndex generated from a LOD Container, the BaseMeshUid will point to the LOD Container for naming and UID purposes.
 	 */
-	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, int32 LodIndex, FString& NewMeshUid, FString& DisplayLabel);
+	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, int32 LodIndex, FString& NewMeshUid, FString& DisplayLabel, const FString& BaseMeshUid);
 
 	/* Static mesh API END                                                */
 	/************************************************************************/

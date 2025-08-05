@@ -249,10 +249,31 @@ namespace UE::Interchange::Private
 		, TArray<FString>& OutBoneNotBindNames
 		, bool bImportSockets)
 	{
-		const UInterchangeSceneNode* JointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(JointNodeId));
+		const UInterchangeBaseNode* BaseNode = NodeContainer->GetNode(JointNodeId);
+		const UInterchangeSceneNode* JointNode = Cast<UInterchangeSceneNode>(BaseNode);
 		if (!JointNode)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton Joint"));
+			if (JointInfos.Num() == 0 && BaseNode)
+			{
+				FJointInfo& Info = JointInfos.AddZeroed_GetRef();
+				Info.Name = BaseNode->GetDisplayLabel();
+				Info.ParentIndex = INDEX_NONE;
+				Info.LocalTransform = FTransform::Identity;
+
+				SkeletalMeshImportData::FBone& Bone = RefBonesBinary.AddZeroed_GetRef();
+				Bone.Name = Info.Name;
+				Bone.ParentIndex = Info.ParentIndex;
+				Bone.BonePos.Transform = FTransform3f::Identity;
+				Bone.BonePos.Length = 0.0f;
+				Bone.BonePos.XSize = 1.0f;
+				Bone.BonePos.YSize = 1.0f;
+				Bone.BonePos.ZSize = 1.0f;
+			}
+			else
+			{
+				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton Joint"));
+			}
+			
 			return;
 		}
 
@@ -266,7 +287,7 @@ namespace UE::Interchange::Private
 		FTransform BindPoseLocalTransform;
 		bool bHasBindPoseTransform = false;
 
-		ensure(JointNode->GetCustomLocalTransform(LocalTransform));
+		JointNode->GetCustomLocalTransform(LocalTransform);
 		bHasTimeZeroTransform = JointNode->GetCustomTimeZeroLocalTransform(TimeZeroLocalTransform);
 		bHasBindPoseTransform = JointNode->GetCustomBindPoseLocalTransform(BindPoseLocalTransform);
 

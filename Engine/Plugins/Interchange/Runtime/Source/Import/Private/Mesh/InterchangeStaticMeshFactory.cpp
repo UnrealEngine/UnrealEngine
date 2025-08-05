@@ -13,6 +13,7 @@
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeStaticMeshFactoryNode.h"
@@ -115,6 +116,15 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 			OutMeshNode = Cast<const UInterchangeMeshNode>(Node);
 			if (OutMeshNode == nullptr)
 			{
+				if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentNode>(Node))
+				{
+					FString MeshDependencyUid;
+					ISMComponentNode->GetCustomInstancedAssetUid(MeshDependencyUid);
+					OutMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
+
+					return;
+				}
+
 				// MeshUid must refer to a scene node
 				const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node);
 				if (!ensure(SceneNode))

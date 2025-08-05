@@ -17,6 +17,7 @@
 
 #define UE_API INTERCHANGEIMPORT_API
 
+class UInterchangeInstancedStaticMeshComponentNode;
 class UInterchangeSceneNode;
 class UInterchangeSkeletalMeshFactoryNode;
 class USkeletalMesh;
@@ -29,6 +30,7 @@ namespace UE::Interchange
 	{
 		const UInterchangeMeshNode* MeshNode = nullptr;
 		const UInterchangeSceneNode* SceneNode = nullptr;
+		const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = nullptr;
 		TOptional<FTransform> SceneGlobalTransform;
 		FInterchangeMeshPayLoadKey TranslatorPayloadKey;
 

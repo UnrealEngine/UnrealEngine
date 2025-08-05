@@ -31,6 +31,7 @@ namespace UE
 			static UE_API const FString& GetLayerNamesKey();
 			static UE_API const FString& GetTagsKey();
 			static UE_API const FString& GetCurveAnimationTypesKey();
+			static UE_API const FString& GetComponentUidsKey();
 		};
 
 	}//ns Interchange
@@ -288,6 +289,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
 	UE_API bool GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const;
 
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API bool AddComponentUid(const FString& ComponentUid);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API void GetComponentUids(TArray<FString>& OutComponentUids) const;
+
 private:
 
 	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
@@ -342,6 +350,9 @@ private:
 
 	//A scene node can have Attributes defining Curves. (Mostly used for tracking Custom Attributes' Animation Types).
 	UE::Interchange::TMapAttributeHelper<FString, EInterchangeAnimationPayLoadType> CurveAnimationTypes;
+
+	//A scene node can represent many special types
+	UE::Interchange::TArrayAttributeHelper<FString> ComponentUids;
 
 	//A scene node can reference an animation asset on top of base asset:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationAssetUidToPlayKey = UE::Interchange::FAttributeKey(TEXT("AnimationAssetUidToPlay"));

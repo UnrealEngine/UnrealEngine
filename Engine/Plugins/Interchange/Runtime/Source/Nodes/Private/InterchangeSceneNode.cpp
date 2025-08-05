@@ -76,6 +76,12 @@ namespace UE
 			static FString CurveAnimationTypesKey(TEXT("__CurveAnimationTypes__Key"));
 			return CurveAnimationTypesKey;
 		}
+
+		const FString& FSceneNodeStaticData::GetComponentUidsKey()
+		{
+			static FString ComponentsUidsKey(TEXT("__ComponentUids__Key"));
+			return ComponentsUidsKey;
+		}
 	}//ns Interchange
 }//ns UE
 
@@ -88,6 +94,7 @@ UInterchangeSceneNode::UInterchangeSceneNode()
 	LayerNames.Initialize(Attributes, UE::Interchange::FSceneNodeStaticData::GetLayerNamesKey());
 	Tags.Initialize(Attributes, UE::Interchange::FSceneNodeStaticData::GetTagsKey());
 	CurveAnimationTypes.Initialize(Attributes.ToSharedRef(), UE::Interchange::FSceneNodeStaticData::GetCurveAnimationTypesKey());
+	ComponentUids.Initialize(Attributes.ToSharedRef(), UE::Interchange::FSceneNodeStaticData::GetComponentUidsKey());
 }
 
 /**
@@ -365,6 +372,8 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	, FTransform& AttributeValue
 	, bool bForceRecache) const
 {
+	bool bAllowsNoTransforms = IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+
 	UE::Interchange::FAttributeKey TransformKey = LocalTransformKey;
 	if (!Attributes->ContainAttribute(TransformKey))
 	{
@@ -373,8 +382,9 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 		{
 			TransformKey = Macro_CustomLocalTransformKey;
 		}
-		else
+		else if (!bAllowsNoTransforms)
 		{
+			//LOD Group nodes do not necessarily have Transforms.
 			return false;
 		}
 	}
@@ -384,15 +394,17 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	}
 	if (!CacheTransform.IsSet())
 	{
-		FTransform LocalTransform;
+		FTransform LocalTransform = FTransform::Identity;
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FTransform> AttributeHandle = GetAttributeHandle<FTransform>(TransformKey);
-		if (AttributeHandle.IsValid() && AttributeHandle.Get(LocalTransform) == UE::Interchange::EAttributeStorageResult::Operation_Success)
+		if ((AttributeHandle.IsValid() && AttributeHandle.Get(LocalTransform) == UE::Interchange::EAttributeStorageResult::Operation_Success)
+			|| bAllowsNoTransforms)
 		{
 			//Compute the Global
-			if (Attributes->ContainAttribute(UE::Interchange::FBaseNodeStaticData::ParentIDKey()))
+			FString ParentUid = GetParentUid();
+			if (!ParentUid.IsEmpty())
 			{
 				FTransform GlobalParent;
-				if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(GetParentUid())))
+				if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
 				{
 					if (LocalTransformKey == Macro_CustomLocalTransformKey)
 					{
@@ -527,4 +539,14 @@ bool UInterchangeSceneNode::SetAnimationCurveTypeForCurveName(const FString& Cur
 bool UInterchangeSceneNode::GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const
 {
 	return CurveAnimationTypes.GetValue(CurveName, OutCurveAnimationType);
+}
+
+bool UInterchangeSceneNode::AddComponentUid(const FString& ComponentUid)
+{
+	return ComponentUids.AddItem(ComponentUid);
+}
+
+void UInterchangeSceneNode::GetComponentUids(TArray<FString>& OutComponentUids) const
+{
+	ComponentUids.GetItems(OutComponentUids);
 }
