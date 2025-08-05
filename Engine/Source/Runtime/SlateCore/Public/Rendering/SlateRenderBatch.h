@@ -220,8 +220,6 @@ public:
 
 	int32 InstanceOffset;
 
-	int8 SceneIndex;
-
 	ESlateBatchDrawFlag DrawFlags;
 
 	ESlateShader ShaderType;
@@ -232,11 +230,12 @@ public:
 
 	ESlatePostRT CachedUsedPostBuffers;
 
+	int8 SceneIndex;
+
 	/** Whether or not the batch can be merged with others in the same layer */
 	uint8 bIsMergable : 1;
 
 	uint8 bIsMerged : 1;
-
 };
 
 static_assert(TIsTriviallyCopyConstructible<FSlateRenderBatch>::Value == true, "FSlateRenderBatch must be mem copyable");

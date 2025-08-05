@@ -35,12 +35,12 @@ FSlateRenderBatch::FSlateRenderBatch(
 	, NextBatchIndex(INDEX_NONE)
 	, InstanceCount(0)
 	, InstanceOffset(0)
-	, SceneIndex(InSceneIndex)
 	, DrawFlags(InDrawFlags)
 	, ShaderType(InShaderType)
 	, DrawPrimitiveType(InPrimitiveType)
 	, DrawEffects(InDrawEffects)
 	, CachedUsedPostBuffers(ESlatePostRT::None)
+	, SceneIndex(InSceneIndex)
 	, bIsMergable(true)
 	, bIsMerged(false)
 {
