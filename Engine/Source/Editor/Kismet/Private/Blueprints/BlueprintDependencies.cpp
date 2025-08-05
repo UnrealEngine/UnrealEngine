@@ -11,6 +11,7 @@
 #include "JsonObjectGraph/Stringify.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/CompactBinary.h"
@@ -350,6 +351,14 @@ static void UE::Private::GetAllDependencies(
 
 static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 {
+	// The hash calculated in this function is cached. So only the first package asking for it calculates it
+	// Other packages will retrieve the cached value. To calculate the hash we might go through pointers
+	// and this will be detected by the package tracker and create package dependencies. But only the first package
+	// calculating the hash will have those dependencies and since the first package doing the calculation is not always
+	// the same we end up with non deterministic dependencies.
+	// If accessing the dereferenced object is relevant, the hash should change so tracking those dependencies is useless anyway.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::HashNativeStruct);
 	FBPDependencyCacheEntry* CachedValue = FBPDependencyCache::LookupCache(Struct);
 	if(CachedValue->Hash.Len() > 0)
@@ -404,6 +413,14 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 
 static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 {
+	// The hash calculated in this function is cached. So only the first package asking for it calculates it
+	// Other packages will retrieve the cached value. To calculate the hash we might go through pointers
+	// and this will be detected by the package tracker and create package dependencies. But only the first package
+	// calculating the hash will have those dependencies and since the first package doing the calculation is not always
+	// the same we end up with non deterministic dependencies.
+	// If accessing the dereferenced object is relevant, the hash should change so tracking those dependencies is useless anyway.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::HashNativeClass);
 	FBPDependencyCacheEntry* CachedValue = FBPDependencyCache::LookupCache(NativeClass);
 	if(CachedValue->Hash.Len() > 0)

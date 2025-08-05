@@ -43,8 +43,16 @@ class ITargetPlatform;
 #define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName) \
 	PackageAccessTracking_Private::FPackageAccessRefScope ANONYMOUS_VARIABLE(PackageAccessTracker_)( \
 		PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, ProjectionName)
+
+/** 
+ * Disable the package tracker in the current scope. It means when the code will dereference a TObjectPtr, no
+ * package dependency will be created for the currently cooked package.  
+ */
+#define UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED() UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::None)
+
 #else
 #define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
+#define UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED()
 #endif //WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
