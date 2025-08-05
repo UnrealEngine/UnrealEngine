@@ -8,7 +8,6 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/UEOps.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandleTracking.h"
@@ -72,8 +71,6 @@ namespace UE::CoreUObject::Private
 		{
 			return PointerOrRef != 0;
 		}
-
-		bool UEOpEquals(FObjectHandlePrivate Rhs) const;
 	};
 
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
@@ -107,8 +104,6 @@ namespace UE::CoreUObject::Private
 
 		COREUOBJECT_API static FRemoteObjectHandlePrivate ConvertToRemoteHandle(UObject* Object);
 		COREUOBJECT_API static FRemoteObjectHandlePrivate FromIdNoResolve(FRemoteObjectId ObjectId);
-
-		bool UEOpEquals(FRemoteObjectHandlePrivate Rhs) const;
 	};
 
 #endif
@@ -203,24 +198,24 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle)
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHandlePrivate RHS) const
+inline bool operator==(UE::CoreUObject::Private::FObjectHandlePrivate LHS, UE::CoreUObject::Private::FObjectHandlePrivate RHS)
 {
 	using namespace UE::CoreUObject::Private;
 
-	bool LhsResolved = IsObjectHandleResolved(*this);
+	bool LhsResolved = IsObjectHandleResolved(LHS);
 	bool RhsResolved = IsObjectHandleResolved(RHS);
 
 	//if both resolved or both unresolved compare the uintptr
 	if (LhsResolved == RhsResolved)
 	{
-		return PointerOrRef == RHS.PointerOrRef;
+		return LHS.PointerOrRef == RHS.PointerOrRef;
 	}
 
 	//only one side can be resolved
 	if (LhsResolved)
 	{
 		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(*this);
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(LHS);
 		if (!Obj)
 		{
 			return false;
@@ -250,9 +245,14 @@ inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHa
 		{
 			return false;
 		}
-		return PackedRhs.EncodedRef == PointerOrRef;
+		return PackedRhs.EncodedRef == LHS.PointerOrRef;
 	}
 
+}
+
+inline bool operator!=(UE::CoreUObject::Private::FObjectHandlePrivate LHS, UE::CoreUObject::Private::FObjectHandlePrivate RHS)
+{
+	return !(LHS == RHS);
 }
 
 inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
@@ -278,25 +278,25 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
 	return GetTypeHash(Handle.GetPointerOrRef());
 }
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-inline bool UE::CoreUObject::Private::FRemoteObjectHandlePrivate::UEOpEquals(FRemoteObjectHandlePrivate RHS) const
+inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Handle;
 
-	const bool bLhsResolved = IsObjectHandleResolved_ForGC(*this);
+	const bool bLhsResolved = IsObjectHandleResolved_ForGC(LHS);
 	const bool bRhsResolved = IsObjectHandleResolved_ForGC(RHS);
 
 	//if both resolved or both unresolved compare the uintptr
 	if (bLhsResolved == bRhsResolved)
 	{
-		return PointerOrHandle == RHS.PointerOrHandle;
+		return LHS.PointerOrHandle == RHS.PointerOrHandle;
 	}
 
 	//only one side can be resolved
 	if (bLhsResolved)
 	{
 		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(*this);
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(LHS);
 		if (!Obj)
 		{
 			return false;
@@ -314,10 +314,15 @@ inline bool UE::CoreUObject::Private::FRemoteObjectHandlePrivate::UEOpEquals(FRe
 			return false;
 		}
 
-		const FRemoteObjectStub* LhsStub = ToStub();
+		const FRemoteObjectStub* LhsStub = LHS.ToStub();
 		return LhsStub->Id == FRemoteObjectId((const UObjectBase*)Obj);
 	}
 
+}
+
+inline bool operator!=(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
+{
+	return !(LHS == RHS);
 }
 
 inline FRemoteObjectId GetRemoteObjectId(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
