@@ -13,6 +13,53 @@ DEFINE_LOG_CATEGORY(LogOnlineServices);
 
 namespace UE::Online {
 
+const TCHAR* LexToString(EOnlinePlatformType EnumVal)
+{
+	switch (EnumVal)
+	{
+	case EOnlinePlatformType::Epic:			return TEXT("Epic");
+	case EOnlinePlatformType::Steam:			return TEXT("Steam");
+	case EOnlinePlatformType::PSN:			return TEXT("PSN");
+	case EOnlinePlatformType::Nintendo:		return TEXT("Nintendo");
+	case EOnlinePlatformType::XBL:			return TEXT("XBL");
+	default:										checkNoEntry(); // Intentional fall-through
+	case EOnlinePlatformType::Unknown:		return TEXT("Unknown");
+	}
+}
+
+void LexFromString(EOnlinePlatformType& OutPlatformType, const TCHAR* InStr)
+{
+	if (FCString::Stricmp(InStr, TEXT("Epic")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::Epic;
+	}
+	else if (FCString::Stricmp(InStr, TEXT("Steam")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::Steam;
+	}
+	else if (FCString::Stricmp(InStr, TEXT("PSN")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::PSN;
+	}
+	else if (FCString::Stricmp(InStr, TEXT("Nintendo")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::Nintendo;
+	}
+	else if (FCString::Stricmp(InStr, TEXT("XBL")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::XBL;
+	}
+	else if (FCString::Stricmp(InStr, TEXT("Unknown")) == 0)
+	{
+		OutPlatformType = EOnlinePlatformType::Unknown;
+	}
+	else
+	{
+		checkNoEntry();
+		OutPlatformType = EOnlinePlatformType::Unknown;
+	}
+}
+
 int32 GetBuildUniqueId()
 {
 	static bool bStaticCheck = false;

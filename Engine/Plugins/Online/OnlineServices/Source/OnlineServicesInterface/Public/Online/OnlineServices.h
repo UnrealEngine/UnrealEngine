@@ -13,6 +13,18 @@ class FString;
 
 namespace UE::Online {
 
+enum class EOnlinePlatformType : uint8
+{
+	Epic,
+	Steam,
+	PSN,
+	Nintendo,
+	XBL,
+	Unknown
+};
+ONLINESERVICESINTERFACE_API const TCHAR* LexToString(EOnlinePlatformType EnumVal);
+ONLINESERVICESINTERFACE_API void LexFromString(EOnlinePlatformType& OutPlatformType, const TCHAR* InStr);
+
 // Interfaces
 using IOnlineServicesPtr = TSharedPtr<class IOnlineServices>;
 using IAchievementsPtr = TSharedPtr<class IAchievements>;

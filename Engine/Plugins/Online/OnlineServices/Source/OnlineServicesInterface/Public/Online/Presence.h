@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Online/CoreOnline.h"
+#include "Online/OnlineError.h"
 #include "Online/OnlineErrorCode.h"
 #include "Online/OnlineMeta.h"
-#include "Online/OnlineError.h"
+#include "Online/OnlineServices.h"
+#include "Online/NestedVariantJson.h"
 
 namespace UE::Online { template <typename DelegateSignature> class TOnlineEvent; }
 namespace UE::Online { template <typename OpType> class TOnlineAsyncOpHandle; }
@@ -14,9 +16,11 @@ namespace UE::Online::Meta { template <typename StructType> struct TStructDetail
 
 #define LOCTEXT_NAMESPACE "Presence"
 
+#define SENT_TIME_ATTRIBUTE_KEY FString(TEXT("SentTimeAttributeKey"))
+
 namespace UE::Online {
 
-using FPresenceVariant = FString; // TODO:  Import FVariantData
+using FPresenceVariant = FNestedVariantJson;
 
 namespace Errors {
 UE_ONLINE_ERROR_CATEGORY(Presence, Engine, 0x3, "Presence")
@@ -79,7 +83,10 @@ enum class EUserPresenceGameStatus : uint8
 ONLINESERVICESINTERFACE_API const TCHAR* LexToString(EUserPresenceGameStatus EnumVal);
 ONLINESERVICESINTERFACE_API void LexFromString(EUserPresenceGameStatus& OutGameStatus, const TCHAR* InStr);
 
-typedef TMap<FString, FPresenceVariant> FPresenceProperties;
+using FPresenceProperties = FPresenceVariant::FMap;
+using FPresencePropertiesRef = FPresenceVariant::FMapRef;
+using FPresencePropertiesPtr = FPresenceVariant::FMapPtr;
+using FPresenceProperty = FPresenceProperties::ValueType;
 
 struct FUserPresence
 {
@@ -95,6 +102,8 @@ struct FUserPresence
 	FString StatusString;
 	/** Game-defined representation of the current game state (e.g. "Squads- 4 Remaining" or "Level 5 Warrior") */
 	FString RichPresenceString;
+	/** Type of the user's current online platform */
+	EOnlinePlatformType PlatformType = EOnlinePlatformType::Unknown;
 	/** Session keys, and any platform specific presence properties */
 	FPresenceProperties Properties;
 };
@@ -239,7 +248,7 @@ inline FPartialUpdatePresence::Params::FMutations& FPartialUpdatePresence::Param
 	}
 
 	// Insert any updated keys / remove from removed
-	for (TPair<FString, FPresenceVariant>& NewUpdatedProperty : NewParams.UpdatedProperties)
+	for (TPair<FString, FPresenceProperty>& NewUpdatedProperty : NewParams.UpdatedProperties)
 	{
 		RemovedProperties.Remove(NewUpdatedProperty.Key);
 		UpdatedProperties.Emplace(MoveTemp(NewUpdatedProperty.Key), MoveTemp(NewUpdatedProperty.Value));
@@ -286,7 +295,7 @@ inline TSharedRef<FUserPresence> ApplyPresenceMutations(const FUserPresence& Bas
 	}
 
 	// Insert any updated keys / remove from removed
-	for (const TPair<FString, FPresenceVariant>& NewUpdatedProperty : Mutations.UpdatedProperties)
+	for (const TPair<FString, FPresenceProperty>& NewUpdatedProperty : Mutations.UpdatedProperties)
 	{
 		NewPresence->Properties.Add(NewUpdatedProperty.Key, NewUpdatedProperty.Value);
 	}
@@ -371,6 +380,7 @@ BEGIN_ONLINE_STRUCT_META(FUserPresence)
 	ONLINE_STRUCT_FIELD(FUserPresence, GameStatus),
 	ONLINE_STRUCT_FIELD(FUserPresence, StatusString),
 	ONLINE_STRUCT_FIELD(FUserPresence, RichPresenceString),
+	ONLINE_STRUCT_FIELD(FUserPresence, PlatformType),
 	ONLINE_STRUCT_FIELD(FUserPresence, Properties)
 END_ONLINE_STRUCT_META()
 

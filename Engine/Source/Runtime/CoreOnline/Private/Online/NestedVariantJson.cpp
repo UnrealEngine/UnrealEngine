@@ -184,3 +184,11 @@ void NestedVariantFromJsonArray(const TArray<TSharedPtr<FJsonValue>>& JsonArray,
 		}
 	}
 }
+
+void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString)
+{
+	FNestedVariantJson::FMapRef  OutValueRef = FNestedVariantJson::FMap::CreateVariant();
+	NestedVariantFromJson(TCHAR_TO_UTF8(InString), OutValueRef);
+
+	OutValue = OutValueRef.Get();
+}

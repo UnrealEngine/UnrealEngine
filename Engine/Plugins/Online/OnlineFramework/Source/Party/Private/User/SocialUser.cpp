@@ -139,53 +139,56 @@ public:
 					bHasExecuted = true;
 
 					const FUniqueNetIdRepl& LocalUserNetId = Toolkit->GetLocalUserNetId(SubsystemType);
-					if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+					if(LocalUserNetId.IsValid())
 					{
-						FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(StrongToolkit->GetPresenceFrameworkInstance());
+						if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
+						{
+							FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(StrongToolkit->GetPresenceFrameworkInstance());
 
-						TArray<FAccountId> SocialUserAccountIds;
-						CompletionCallbacksByUserId.GenerateKeyArray(SocialUserAccountIds);
-						UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 executing for [%d] users on subsystem [%s]"), SocialUserAccountIds.Num(), ToString(SubsystemType));
+							TArray<FAccountId> SocialUserAccountIds;
+							CompletionCallbacksByUserId.GenerateKeyArray(SocialUserAccountIds);
+							UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 executing for [%d] users on subsystem [%s]"), SocialUserAccountIds.Num(), ToString(SubsystemType));
 
-						UserInfo->QueryUserInfo({ LocalUserAccountId, SocialUserAccountIds })
-							.OnComplete([this, LocalUserAccountId, SocialUserAccountIds, UserInfoWeakPtr = UserInfo.ToWeakPtr()](const TOnlineResult<FQueryUserInfo>& Result)
-							{
-								if (Result.IsOk())
+							UserInfo->QueryUserInfo({ LocalUserAccountId, SocialUserAccountIds })
+								.OnComplete([this, LocalUserAccountId, SocialUserAccountIds, UserInfoWeakPtr = UserInfo.ToWeakPtr()](const TOnlineResult<FQueryUserInfo>& Result)
 								{
-									UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 completed query on services [%s]"), ToString(SubsystemType));
-											
-									using namespace UE::Online;
-
-									if (IUserInfoPtr UserInfo = UserInfoWeakPtr.Pin())
+									if (Result.IsOk())
 									{
-										// Notify users of the query completion
-										for (const FAccountId& UserAccountId : SocialUserAccountIds)
+										UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 completed query on services [%s]"), ToString(SubsystemType));
+											
+										using namespace UE::Online;
+
+										if (IUserInfoPtr UserInfo = UserInfoWeakPtr.Pin())
 										{
-											TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, UserAccountId });
-											if (GetUserInfoResult.IsOk())
+											// Notify users of the query completion
+											for (const FAccountId& UserAccountId : SocialUserAccountIds)
 											{
-												if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+												TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, UserAccountId });
+												if (GetUserInfoResult.IsOk())
 												{
-													CompletionCallback->ExecuteIfBound(SubsystemType, true, MakeValue(GetUserInfoResult.GetOkValue().UserInfo));
+													if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+													{
+														CompletionCallback->ExecuteIfBound(SubsystemType, true, MakeValue(GetUserInfoResult.GetOkValue().UserInfo));
+													}
 												}
-											}
-											else
-											{
-												if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+												else
 												{
-													CompletionCallback->ExecuteIfBound(SubsystemType, false, MakeError(GetUserInfoResult.GetErrorValue()));
+													if (const FOnQueryComplete* CompletionCallback = CompletionCallbacksByUserId.Find(UserAccountId))
+													{
+														CompletionCallback->ExecuteIfBound(SubsystemType, false, MakeError(GetUserInfoResult.GetErrorValue()));
+													}
 												}
 											}
 										}
-									}
 
-									OnQueryCompleted.ExecuteIfBound(GetQueryId(), AsShared());
-								}
-								else
-								{
-									UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 failed query on services [%s] with error [%s]"), ToString(SubsystemType), *Result.GetErrorValue().GetLogString());
-								}
-							});
+										OnQueryCompleted.ExecuteIfBound(GetQueryId(), AsShared());
+									}
+									else
+									{
+										UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 failed query on services [%s] with error [%s]"), ToString(SubsystemType), *Result.GetErrorValue().GetLogString());
+									}
+								});
+						}
 					}
 				}
 			}
@@ -655,23 +658,18 @@ FString USocialUser::GetDisplayName() const
 
 	if(const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(ESocialSubsystem::Primary))
 	{
-		// Temporary redundancy check
-		FString DisplayNameV1, DisplayNameV2;
-
 		// We always retrieve the V1 name during the transition period, for the redundancy check
 		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
 		{
 			// The primary user info has knowledge of display names on all linked accounts
 			const FUserPlatform& UserCurrentPlatform = GetCurrentPlatform();
-			DisplayNameV1 = PrimaryUserInfo->GetDisplayName(UserCurrentPlatform.ToString());
+			DisplayName = PrimaryUserInfo->GetDisplayName(UserCurrentPlatform.ToString());
 		}
 		else
 		{
 			// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
-			DisplayNameV1 = GetDisplayName(ESocialSubsystem::Platform);
+			DisplayName = GetDisplayName(ESocialSubsystem::Platform);
 		}
-
-		DisplayName = DisplayNameV1;
 
 		if (IsOnlineServicesPresenceEnabled())
 		{
@@ -695,6 +693,8 @@ FString USocialUser::GetDisplayName() const
 					{
 						if (IUserInfoPtr UserInfo = OnlineServices->GetUserInfoInterface())
 						{
+							FString DisplayNameV2;
+
 							TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId }); //, GetCurrentPlatform().ToString()}); // TODO: We probably need a translator from GetCurrentPlatform to what EOS understands
 							if (GetUserInfoResult.IsOk())
 							{
@@ -707,13 +707,16 @@ FString USocialUser::GetDisplayName() const
 							}
 
 #if !UE_BUILD_SHIPPING
-							if (DisplayNameV1 != DisplayNameV2)
+							// Temporary redundancy check
+							if (DisplayName != DisplayNameV2)
 							{
-								UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayNameV1, *DisplayNameV2);
+								UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayName, *DisplayNameV2);
 							}
 #endif
-
-							DisplayName = DisplayNameV2;
+							if (!DisplayNameV2.IsEmpty())
+							{
+								DisplayName = DisplayNameV2;
+							}
 						}
 					}
 				}
@@ -726,10 +729,18 @@ FString USocialUser::GetDisplayName() const
 
 FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 {
+	FString DisplayName;
+
 	if (const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(SubsystemType))
 	{
 		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
 		{
+			// Temporary redundancy check
+			FString DisplayNameV1, DisplayNameV2;
+
+			DisplayNameV1 = PrimaryUserInfo->GetDisplayName();
+			DisplayName = DisplayNameV1;
+
 			if (IsOnlineServicesPresenceEnabled() && SubsystemType == ESocialSubsystem::Primary) // We don't want V2 functionality in Platform for now
 			{
 				using namespace UE::Online;
@@ -755,20 +766,28 @@ FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId });
 								if (GetUserInfoResult.IsOk())
 								{
-									return GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+									DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+#if !UE_BUILD_SHIPPING
+									// Temporary redundancy check
+									if (DisplayNameV1 != DisplayNameV2)
+									{
+										UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayNameV1, *DisplayNameV2);
+									}
+#endif
+									if (!DisplayNameV2.IsEmpty())
+									{
+										DisplayName = DisplayNameV2;
+									}
 								}
 							}
 						}
 					}
 				}
 			}
-			else
-			{
-				return PrimaryUserInfo->GetDisplayName();
-			}
 		}
 	}
-	return FString();
+
+	return DisplayName;
 }
 
 FString USocialUser::GetNickname() const

@@ -32,4 +32,51 @@ void FOnlineServicesEOS::RegisterComponents()
 	Super::RegisterComponents();
 }
 
+EOS_OnlinePlatformType EOnlinePlatformType_To_EOS_OnlinePlatformType(const EOnlinePlatformType& InType)
+{
+	switch (InType)
+	{
+	case EOnlinePlatformType::Epic:		return EOS_OPT_Epic;
+	case EOnlinePlatformType::Steam:	return EOS_OPT_Steam;
+	case EOnlinePlatformType::PSN:		return EOS_OPT_PSN;
+	case EOnlinePlatformType::Nintendo:	return EOS_OPT_Nintendo;
+	case EOnlinePlatformType::XBL:		return EOS_OPT_XBL;
+	default:							checkNoEntry(); // Intentional fall-through
+	case EOnlinePlatformType::Unknown:	return EOS_OPT_Unknown;
+	}
+}
+
+EOnlinePlatformType EOS_OnlinePlatformType_To_EOnlinePlatformType(const EOS_OnlinePlatformType& InType)
+{
+	if (InType == EOS_OPT_Epic)
+	{
+		return EOnlinePlatformType::Epic;
+	}
+	else if (InType == EOS_OPT_Steam)
+	{
+		return EOnlinePlatformType::Steam;
+	}
+	else if (InType == EOS_OPT_PSN)
+	{
+		return EOnlinePlatformType::PSN;
+	}
+	else if (InType == EOS_OPT_Nintendo)
+	{
+		return EOnlinePlatformType::Nintendo;
+	}
+	else if (InType == EOS_OPT_XBL)
+	{
+		return EOnlinePlatformType::XBL;
+	}
+	else if (InType == EOS_OPT_Unknown)
+	{
+		return EOnlinePlatformType::Unknown;
+	}
+	else
+	{
+		checkNoEntry();
+		return EOnlinePlatformType::Unknown;
+	}
+}
+
 /* UE::Online */ }

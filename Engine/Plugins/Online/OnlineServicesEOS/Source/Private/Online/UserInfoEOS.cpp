@@ -160,15 +160,14 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 		EOS_OnlinePlatformType OnlinePlatformType = EOS_OPT_Epic;
 		if (Params.DisplayNamePlatform.IsSet())
 		{
-			const FString& DisplayNamePlatform = Params.DisplayNamePlatform.GetValue();
-			EOS_OnlinePlatformType NewOnlinePlatformType = EOSOnlinePlatformTypeFromString(DisplayNamePlatform);
+			EOS_OnlinePlatformType NewOnlinePlatformType = EOnlinePlatformType_To_EOS_OnlinePlatformType(Params.DisplayNamePlatform.GetValue());
 			if (NewOnlinePlatformType != EOS_OPT_Unknown)
 			{
 				OnlinePlatformType = NewOnlinePlatformType;
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("FGetUserInfo::Params::DisplayNamePlatform set to %s. Not a valid Online Platform Type. Epic will be used as default."), *DisplayNamePlatform);
+				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("FGetUserInfo::Params::DisplayNamePlatform platform type unknown. Epic will be used as default."));
 			}
 		}
 		

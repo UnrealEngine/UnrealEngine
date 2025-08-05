@@ -68,20 +68,24 @@ EUserPresenceGameStatus GameStatusV1toV2(FOnlineUserPresence& Presence)
 	}
 }
 
-void PropertiesV1toV2(FOnlineKeyValuePairs<FPresenceKey, FVariantData>& PropertiesIn, TMap<FString, FPresenceVariant>& PropertiesOut)
+void PropertiesV1toV2(FOnlineKeyValuePairs<FPresenceKey, FVariantData>& PropertiesIn, TMap<FString, FPresenceProperty>& PropertiesOut)
 {
 	for (const TPair<FPresenceKey, FVariantData>& Pair : PropertiesIn)
 	{
-		PropertiesOut.Add(Pair.Key, Pair.Value.ToString());
+		FPresenceProperty Value;
+
+		Value.Set<FString>(Pair.Value.ToString()); // TODO: Proper conversion from V2 Variants to V1
+
+		PropertiesOut.Add(Pair.Key, Value);
 	}
 }
 
-void PropertiesV2toV1(TMap<FString, FPresenceVariant> PropertiesIn, FOnlineKeyValuePairs<FPresenceKey, FVariantData>& PropertiesOut)
+void PropertiesV2toV1(TMap<FString, FPresenceProperty> PropertiesIn, FOnlineKeyValuePairs<FPresenceKey, FVariantData>& PropertiesOut)
 {
-	for (const TPair<FString, FPresenceVariant>& Pair : PropertiesIn)
+	for (const TPair<FString, FPresenceProperty>& Pair : PropertiesIn)
 	{
 		FVariantData Data;
-		Data.SetValue(Pair.Value);
+		Data.SetValue(Pair.Value.Get<FString>()); // TODO: Proper conversion from V2 Variants to V1
 		PropertiesOut.Add(Pair.Key, Data);
 	}
 }

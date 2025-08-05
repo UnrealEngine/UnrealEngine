@@ -18,3 +18,5 @@ COREONLINE_API TSharedPtr<FJsonValue> NestedVariantToJsonValue(const FNestedVari
 COREONLINE_API void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map);
 COREONLINE_API void NestedVariantFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, FNestedVariantJson::FMapRef& Map);
 COREONLINE_API void NestedVariantFromJsonArray(const TArray<TSharedPtr<FJsonValue>>& JsonArray, FNestedVariantJson::FArrayRef& Array);
+
+COREONLINE_API void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString);

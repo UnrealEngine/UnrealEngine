@@ -42,6 +42,11 @@ protected:
 
 	ONLINESERVICESEOS_API FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
 
+	/** Allow derived classes to modify the content of presence updates */
+	ONLINESERVICESEOS_API virtual void ModifyPresenceUpdate(TSharedRef<FUserPresence>& Presence);
+	/** Allow derived classes to modify the content of partial presence updates */
+	ONLINESERVICESEOS_API virtual void ModifyPartialPresenceUpdate(FPartialUpdatePresence::Params::FMutations& Mutations);
+
 	EOS_HPresence PresenceHandle = nullptr;
 
 	/** Login status changed event handle */

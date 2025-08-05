@@ -678,15 +678,15 @@ EOS_OnlinePlatformType EOSOnlinePlatformTypeFromString(const FStringView& InStri
 	}
 	else if (InString == TEXT("PSN"))
 	{	
-		return 1000; //EOS_OPT_PSN;
+		return EOS_OPT_PSN;
 	}
 	else if (InString == TEXT("Switch"))
 	{	
-		return 2000; //EOS_OPT_SWITCH;
+		return EOS_OPT_Nintendo;
 	}
 	else if (InString == TEXT("XBL"))
 	{	
-		return 3000; //EOS_OPT_XBL;
+		return EOS_OPT_XBL;
 	}
 	else
 	{

@@ -4,6 +4,7 @@
 
 #include "Online/CoreOnline.h"
 #include "Online/OnlineMeta.h"
+#include "Online/OnlineServices.h"
 
 namespace UE::Online { template <typename OpType> class TOnlineAsyncOpHandle; }
 namespace UE::Online { template <typename OpType> class TOnlineResult; }
@@ -53,7 +54,7 @@ struct FGetUserInfo
 		/* User id to get info for*/
 		FAccountId AccountId;
 		/* Preferred platform for DisplayName*/
-		TOptional<FString> DisplayNamePlatform;
+		TOptional<EOnlinePlatformType> DisplayNamePlatform;
 	};
 
 	/**
