@@ -339,6 +339,26 @@ public:
 		return true;
 	}
 
+	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
+	{
+		return false;
+	};
+
+	virtual bool UnregisterOnAssetsAddedDelegate(const FDelegateHandle& Handle) override
+	{
+		return false;
+	};
+
+	virtual bool RegisterOnAssetsRemovedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
+	{
+		return false;
+	};
+
+	virtual bool UnregisterOnAssetsRemovedDelegate(const FDelegateHandle& Handle) override
+	{
+		return false;
+	};
+
 	IAssetRegistryInterface* Old;
 	TMap<FSoftObjectPath, FAssetData> AssetData;
 };
