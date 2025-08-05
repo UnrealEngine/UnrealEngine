@@ -24,6 +24,11 @@ bool FAvaTickerElement::operator==(const FAvaTickerElement& InOther) const
 	return Actor == InOther.Actor;
 }
 
+bool FAvaTickerElement::IsValid() const
+{
+	return !!Actor;
+}
+
 void FAvaTickerElement::SetVisibility(bool bInVisible)
 {
 	if (Actor)
@@ -87,19 +92,27 @@ UAvaTickerComponent::UAvaTickerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
+	bTickInEditor = true;
 	bHiddenInGame = true;
 }
 
-void UAvaTickerComponent::QueueActor(AActor* InActor)
+bool UAvaTickerComponent::CanQueueElements() const
 {
-	if (!InActor)
+	if (bLimitQueue && QueuedElements.Num() >= QueueLimitCount)
 	{
-		return;
+		switch (QueueLimitType)
+		{
+		case EAvaTickerQueueLimitType::DisableQueueing:
+			// Queue is full, return
+			return false;
+		}
 	}
+	return true;
+}
 
-	FAvaTickerElement Element(InActor);
-	Element.SetVisibility(/*bVisible*/false);
-	QueuedElements.AddUnique(MoveTemp(Element));
+bool UAvaTickerComponent::QueueActor(AActor* InActor)
+{
+	return InActor && QueueElement(FAvaTickerElement(InActor));
 }
 
 void UAvaTickerComponent::SetStartLocation(const FVector& InStartLocation)
@@ -122,6 +135,21 @@ void UAvaTickerComponent::SetPadding(double InPadding)
 	Padding = InPadding;
 }
 
+void UAvaTickerComponent::SetLimitQueue(bool bInLimitQueue)
+{
+	bLimitQueue = bInLimitQueue;
+}
+
+void UAvaTickerComponent::SetQueueLimitCount(int32 InQueueLimitCount)
+{
+	QueueLimitCount = InQueueLimitCount;
+}
+
+void UAvaTickerComponent::SetQueueLimitType(EAvaTickerQueueLimitType InQueueLimitType)
+{
+	QueueLimitType = InQueueLimitType;
+}
+
 FPrimitiveSceneProxy* UAvaTickerComponent::CreateSceneProxy()
 {
 	return new UE::Avalanche::FTickerSceneProxy(this);
@@ -138,6 +166,31 @@ void UAvaTickerComponent::TickComponent(float InDeltaTime, ELevelTick InTickType
 	Super::TickComponent(InDeltaTime, InTickType, InThisTickFunction);
 	TryDequeueElement();
 	UpdateActiveElements(InDeltaTime);
+}
+
+bool UAvaTickerComponent::QueueElement(FAvaTickerElement&& InElement)
+{
+	if (bLimitQueue && QueuedElements.Num() >= QueueLimitCount)
+	{
+		switch (QueueLimitType)
+		{
+		case EAvaTickerQueueLimitType::DisableQueueing:
+			// Queue is full, return
+			return false;
+
+		case EAvaTickerQueueLimitType::DiscardOldest:
+			if (QueuedElements.Num() > 0)
+			{
+				QueuedElements[0].Destroy();
+				QueuedElements.RemoveAt(0);
+			}
+			break;
+		}
+	}
+
+	InElement.SetVisibility(/*bVisible*/false);
+	QueuedElements.AddUnique(MoveTemp(InElement));
+	return true;
 }
 
 FVector UAvaTickerComponent::GetWorldStartLocation() const
@@ -233,6 +286,12 @@ void UAvaTickerComponent::UpdateActiveElements(float InDeltaTime)
 	// Find the last active element that is more than the given distance away from 
 	for (TEnumerateRef<FAvaTickerElement> ActiveElement : EnumerateRange(ActiveElements))
 	{
+		if (!ActiveElement->IsValid())
+		{
+			IndexRangeToRemove = ActiveElement.GetIndex();
+			continue;
+		}
+
 		FVector ElementOrigin;
 		FVector ElementExtents;
 		ActiveElement->GetBounds(ElementOrigin, ElementExtents);

@@ -7,6 +7,16 @@
 
 #define UE_API AVALANCHE_API
 
+UENUM()
+enum class EAvaTickerQueueLimitType : uint8
+{
+	/** No new elements will be queued if queue is full*/
+	DisableQueueing,
+
+	/** New elements will be queued by discarding the oldest (front of queue) */
+	DiscardOldest,
+};
+
 USTRUCT()
 struct FAvaTickerElement
 {
@@ -17,6 +27,9 @@ struct FAvaTickerElement
 	UE_API explicit FAvaTickerElement(AActor* InActor);
 
 	UE_API bool operator==(const FAvaTickerElement& InOther) const;
+
+	/** Whether the element is a valid element */
+	bool IsValid() const;
 
 	/** Sets the game and editor visibility of the element */
 	void SetVisibility(bool bInVisible);
@@ -49,9 +62,16 @@ class UAvaTickerComponent : public UPrimitiveComponent
 public:
 	UE_API UAvaTickerComponent();
 
-	/** Adds the given actor to the queue */
+	/** Returns whether the queue can be added to */
+	UFUNCTION(BlueprintPure, Category="Ticker")
+	bool CanQueueElements() const;
+
+	/**
+	 * Adds the given actor to the queue
+	 * @return true if the actor was successfully queued
+	 */
 	UFUNCTION(BlueprintCallable, Category="Ticker")
-	UE_API void QueueActor(AActor* InActor);
+	UE_API bool QueueActor(AActor* InActor);
 
 	UFUNCTION(BlueprintPure, Category="Ticker")
 	FVector GetStartLocation() const
@@ -89,6 +109,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ticker")
 	UE_API void SetPadding(double InPadding);
 
+	UFUNCTION(BlueprintPure, Category="Ticker")
+	bool ShouldLimitQueue() const
+	{
+		return bLimitQueue;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Ticker")
+	UE_API void SetLimitQueue(bool bInLimitQueue);
+
+	UFUNCTION(BlueprintPure, Category="Ticker")
+	int32 GetQueueLimitCount() const
+	{
+		return QueueLimitCount;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Ticker")
+	UE_API void SetQueueLimitCount(int32 InQueueLimitCount);
+
+	UFUNCTION(BlueprintPure, Category="Ticker")
+	EAvaTickerQueueLimitType GetQueueLimitType() const
+	{
+		return QueueLimitType;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Ticker")
+	UE_API void SetQueueLimitType(EAvaTickerQueueLimitType InQueueLimitType);
+
 	//~ Begin UPrimitiveComponent
 	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent
@@ -102,6 +149,9 @@ public:
 	//~ End UActorComponent
 
 protected:
+	/** Adds the given element to the queue */
+	bool QueueElement(FAvaTickerElement&& InElement);
+
 	/** Retrieves the start location transformed to World Space */
 	FVector GetWorldStartLocation() const;
 
@@ -140,6 +190,18 @@ protected:
 	/** Padding between the active ticker elements */
 	UPROPERTY(EditAnywhere, Category="Ticker", meta=(AllowPrivateAccess="true"))
 	double Padding = 30.0;
+
+	/** Indicates whether to limit the queue when it gets past a certain number of elements */
+	UPROPERTY(EditAnywhere, Category="Ticker|Queue", meta=(AllowPrivateAccess="true"))
+	bool bLimitQueue = true;
+
+	/** The number of items allowed in the queue */
+	UPROPERTY(EditAnywhere, Category="Ticker|Queue", meta=(EditCondition="bLimitQueue", EditConditionHides, ClampMin=0, AllowPrivateAccess="true"))
+	int32 QueueLimitCount = 2;
+
+	/** The handling method when the queue is full */
+	UPROPERTY(EditAnywhere, Category="Ticker|Queue", meta=(EditCondition="bLimitQueue", EditConditionHides, AllowPrivateAccess="true"))
+	EAvaTickerQueueLimitType QueueLimitType = EAvaTickerQueueLimitType::DisableQueueing;
 };
 
 #undef UE_API
