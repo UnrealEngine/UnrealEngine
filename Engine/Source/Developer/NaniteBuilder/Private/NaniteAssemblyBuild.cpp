@@ -285,7 +285,6 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 			DAG.AssemblyInstanceData.Emplace( 
 				NodeTransforms[NodeIndex],
 				0, // LODBounds
-				-1.0f, // MinLODError
 				-1.0f, // ParentLODError
 				MAX_uint32, // RootClusterIndex
 				MAX_uint32, // RootGroupIndex

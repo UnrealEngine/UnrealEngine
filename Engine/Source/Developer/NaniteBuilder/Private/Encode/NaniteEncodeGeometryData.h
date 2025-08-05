@@ -44,7 +44,7 @@ void EncodeGeometryData(
 	const uint32 LocalClusterIndex,
 	const FCluster& Cluster,
 	const FEncodingInfo& EncodingInfo,
-	const TArrayView<uint32> PageDependencies,
+	const TArrayView<uint16> PageDependencies,
 	const TArray<TMap<FVariableVertex, FVertexMapEntry>>& PageVertexMaps,
 	TMap<FVariableVertex, uint32>& UniqueVertices, uint32& NumCodedVertices,
 	FPageStreams& Streams);
