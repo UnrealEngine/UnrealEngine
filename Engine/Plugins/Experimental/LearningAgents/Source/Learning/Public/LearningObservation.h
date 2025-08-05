@@ -317,6 +317,9 @@ namespace UE::Learning::Observation
 		// Get the encoded vector size of the given element
 		UE_API int32 GetEncodedVectorSize(const FSchemaElement Element) const;
 
+		// Get the observation distribution vector size of the given element
+		UE_API int32 GetObservationDistributionVectorSize(const FSchemaElement Element) const;
+
 		// Get the current generation
 		UE_API uint32 GetGeneration() const;
 
@@ -437,6 +440,7 @@ namespace UE::Learning::Observation
 		TArray<FName> Tags;
 		TArray<int32> ObservationVectorSizes;
 		TArray<int32> EncodedVectorSizes;
+		TArray<int32> ObservationDistributionVectorSizes;
 		TArray<int32> TypeDataIndices;
 
 		/** These are indexed based on the Type using TypeDataIndices */
@@ -751,20 +755,63 @@ namespace UE::Learning::Observation
 		const TLearningArrayView<1, const float> ObservationVector);
 
 	/**
-	 * Add Gaussian noise to all the continuous parts of an observation vector.
+	 * Outputs a vector mask which has 1s for entries in the observation vector which correspond to continuous observation values and 0s elsewhere. 
+	 * This can be useful if you want to apply some kind of numerical modifications to observation vectors such as adding noise or clamping, without 
+	 * breaking the parts of the vector which encode the structure.  
 	 *
-	 * @param InOutRandomState			Random State/Seed to use when sampling the noise
-	 * @param InOutObservationVector	Observation vector to add the noise to
+	 * @param OutObservationVectorMask	Observation vector mask
+	 * @param InObservationVector		Input observation vector
 	 * @param Schema					Observation Schema
 	 * @param SchemaElement				Observation Schema Element
-	 * @param NoiseScale				Scale of the noise to apply
 	 */
-	LEARNING_API void AddGaussianNoiseToVector(
-		uint32& InOutRandomState,
-		TLearningArrayView<1, float> InOutObservationVector,
+	LEARNING_API void GetContinuousActionVectorMask(
+		TLearningArrayView<1, bool> OutObservationVectorMask,
+		const TLearningArrayView<1, const float> InObservationVector,
 		const FSchema& Schema,
-		const FSchemaElement SchemaElement,
-		const float NoiseScale = 1.0f);
+		const FSchemaElement SchemaElement);
+
+	/**
+	 * Initializes mins and maxs for observation distribution vectors. Should be called before any calls to FitObservationDistributionMinMax
+	 *
+	 * @param OutObservationDistributionMin		Minimum values for observations
+	 * @param OutObservationDistributionMax		Maximum values for observations
+	 */
+	LEARNING_API void InitObservationDistributionMinMax(
+		TLearningArrayView<1, float> OutObservationDistributionMin,
+		TLearningArrayView<1, float> OutObservationDistributionMax);
+
+	/**
+	 * Fits the mins and the maxs of each continuous observation in the observation vector. Typically you will want to call this function 
+	 * in a loop over multiple observation vectors to refine the fitted mins and maxs since this updates them in place.
+	 *
+	 * @param InOutObservationDistributionMin		Minimum values for observations
+	 * @param InOutObservationDistributionMax		Maximum values for observations
+	 * @param InObservationVector					Observation vector to fit the mins and maxs from
+	 * @param Schema								Observation Schema
+	 * @param SchemaElement							Observation Schema Element
+	 */
+	LEARNING_API void FitObservationDistributionMinMax(
+		TLearningArrayView<1, float> InOutObservationDistributionMin,
+		TLearningArrayView<1, float> InOutObservationDistributionMax,
+		const TLearningArrayView<1, const float> InObservationVector,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement);
+
+	/**
+	 * Clamps an observation vector using mins and maxs given by two observation distribution vectors.
+	 *
+	 * @param InOutObservationVector				Observation vector to clamp
+	 * @param ObservationDistributionMin			Minimum values for observations
+	 * @param ObservationDistributionMax			Maximum values for observations
+	 * @param Schema								Observation Schema
+	 * @param SchemaElement							Observation Schema Element
+	 */
+	LEARNING_API void ClampToObservationDistributionMinMax(
+		TLearningArrayView<1, float> InOutObservationVector,
+		const TLearningArrayView<1, const float> ObservationDistributionMin,
+		const TLearningArrayView<1, const float> ObservationDistributionMax,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement);
 
 }
 
