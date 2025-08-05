@@ -542,13 +542,17 @@ static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleModeHairStrands(
-	TEXT("r.MegaLights.HairStrands.DownsampleMode"),
-	1,
-	TEXT("Downsample mode from the main viewport to sample and trace rays for hair strands.\n")
-	TEXT("1 - full resolution\n")
-	TEXT("2 - half resolution (checkboard)\n")
-	TEXT("3 - quarter resolution\n"),
+static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
+	TEXT("r.MegaLights.HairStrands.DownsampleFactor"),
+	2,
+	TEXT("Downsample factor from the main viewport to trace rays for hair strands."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarMegaLightsDownsampleCheckerboardHairStrands(
+	TEXT("r.MegaLights.HairStrands.DownsampleCheckerboard"),
+	false,
+	TEXT("Whether to use checkerboard downsampling for hair strands when DownsampleFactor is greater than one."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -738,8 +742,8 @@ namespace MegaLights
 		}
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{
-			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleModeHairStrands.GetValueOnAnyThread(), 1, 2);
-			bDownsampleCheckboard = CVarMegaLightsDownsampleModeHairStrands.GetValueOnAnyThread() == 2;
+			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactorHairStrands.GetValueOnAnyThread(), 1, 2);
+			bDownsampleCheckboard = CVarMegaLightsDownsampleCheckerboardHairStrands.GetValueOnAnyThread();
 		}
 		else
 		{
@@ -952,6 +956,10 @@ namespace MegaLights
 			Out.Add(int32(MegaLights::ETileType::ComplexShading));
 			Out.Add(int32(MegaLights::ETileType::ComplexShading_Rect));
 			Out.Add(int32(MegaLights::ETileType::ComplexShading_Rect_Textured));
+		}
+		else
+		{
+			checkf(false, TEXT("MegaLight::GetShadingTileTypes(...) not implemented"))
 		}
 		return Out;
 	}
