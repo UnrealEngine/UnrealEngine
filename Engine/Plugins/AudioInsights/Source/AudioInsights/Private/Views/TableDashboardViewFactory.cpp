@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -115,6 +116,36 @@ namespace UE::Audio::Insights
 		RequestSort();
 	}
 
+	TSharedRef<SWidget> FTraceTableDashboardViewFactory::CreateSettingsButtonWidget()
+	{
+		// Override OnGetSettingsMenuContent in derived class to enable the settings menu widget
+		if (OnGetSettingsMenuContent() == SNullWidget::NullWidget)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent(this, &FTraceTableDashboardViewFactory::OnGetSettingsMenuContent)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.HasDownArrow(false)
+			.ToolTipText(OnGetSettingsMenuToolTip())
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Settings"))
+				]
+			];
+	}
+
 	TSharedPtr<SWidget> FTraceTableDashboardViewFactory::OnConstructContextMenu()
 	{
 		return SNullWidget::NullWidget;
@@ -138,7 +169,8 @@ namespace UE::Audio::Insights
 			[](const TPair<FName, FColumnData>& ColumnInfo) { return ColumnInfo.Key; });
 
 		SAssignNew(HeaderRowWidget, SHeaderRow)
-		.CanSelectGeneratedColumn(true); // Allows for showing/hiding columns
+		.CanSelectGeneratedColumn(true) // Allows for showing/hiding columns
+		.OnHiddenColumnsListChanged(this, &FTraceTableDashboardViewFactory::OnHiddenColumnsListChanged);
 
 		// This only works if header row columns are added with slots and not programmatically
 		// check in SHeaderRow::Construct: for ( FColumn* const Column : InArgs.Slots ) for more info
@@ -228,6 +260,18 @@ namespace UE::Audio::Insights
 				+ SHorizontalBox::Slot()
 				[
 					CreateFilterBarWidget()
+				]
+
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+
+				// Optional : Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					CreateSettingsButtonWidget()
 				]
 			]
 			+ SVerticalBox::Slot()

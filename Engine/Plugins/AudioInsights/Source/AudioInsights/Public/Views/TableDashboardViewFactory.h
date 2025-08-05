@@ -146,9 +146,14 @@ namespace UE::Audio::Insights
 		virtual void SortTable() = 0;
 		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
+		virtual void OnHiddenColumnsListChanged() { }
 
 		virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
 		virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
+
+		UE_API virtual TSharedRef<SWidget> CreateSettingsButtonWidget();
+		virtual TSharedRef<SWidget> OnGetSettingsMenuContent() { return SNullWidget::NullWidget; }
+		virtual FText OnGetSettingsMenuToolTip() { return FText::GetEmpty(); }
 
 		UE_API virtual TSharedPtr<SWidget> OnConstructContextMenu();
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);

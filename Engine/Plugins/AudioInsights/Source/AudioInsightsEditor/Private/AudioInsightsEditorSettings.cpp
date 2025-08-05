@@ -25,20 +25,30 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	OnRequestReadSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this]() { FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
-	OnRequestWriteSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]()
-		{
-			FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings);
-			SaveConfig();
-		});
+	OnRequestReadEventLogSettingsHandle = FAudioEventLogSettings::OnRequestReadSettings.AddLambda([this](){ FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings); });
+	OnRequestWriteEventLogSettingsHandle = FAudioEventLogSettings::OnRequestWriteSettings.AddLambda([this]()
+	{
+		FAudioEventLogSettings::OnWriteSettings.Broadcast(EventLogSettings);
+		SaveConfig();
+	});
+
+	OnRequestReadSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this](){ FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
+	OnRequestWriteSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]()
+	{
+		FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings);
+		SaveConfig();
+	});
 }
 
 void UAudioInsightsEditorSettings::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	FSoundDashboardSettings::OnRequestReadSettings.Remove(OnRequestReadSettingsHandle);
-	FSoundDashboardSettings::OnRequestWriteSettings.Remove(OnRequestWriteSettingsHandle);
+	FAudioEventLogSettings::OnRequestReadSettings.Remove(OnRequestReadEventLogSettingsHandle);
+	FAudioEventLogSettings::OnRequestWriteSettings.Remove(OnRequestWriteEventLogSettingsHandle);
+
+	FSoundDashboardSettings::OnRequestReadSettings.Remove(OnRequestReadSoundDashboardSettingsHandle);
+	FSoundDashboardSettings::OnRequestWriteSettings.Remove(OnRequestWriteSoundDashboardSettingsHandle);
 }
 
 void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -55,6 +65,11 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 	if (ActiveMemberNode == nullptr || ActiveMemberNode->GetValue() == nullptr)
 	{
 		return;
+	}
+
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, EventLogSettings))
+	{
+		FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings);
 	}
 
 	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, SoundDashboardSettings))

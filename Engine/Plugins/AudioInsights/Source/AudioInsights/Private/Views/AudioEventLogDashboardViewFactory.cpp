@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/AudioEventLogDashboardViewFactory.h"
 
+#include "Algo/AnyOf.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioMixerTrace.h"
@@ -118,6 +119,21 @@ namespace UE::Audio::Insights
 
 		SortByColumn = TimestampColumnID;
 		SortMode = EColumnSortMode::Ascending;
+
+		CommandList = MakeShared<FUICommandList>();
+
+#if WITH_EDITOR
+		FAudioEventLogSettings::OnReadSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnReadEditorSettings);
+		FAudioEventLogSettings::OnWriteSettings.AddRaw(this, &FAudioEventLogDashboardViewFactory::OnWriteEditorSettings);
+#endif // WITH_EDITOR
+	}
+
+	FAudioEventLogDashboardViewFactory::~FAudioEventLogDashboardViewFactory()
+	{
+#if WITH_EDITOR
+		FAudioEventLogSettings::OnReadSettings.RemoveAll(this);
+		FAudioEventLogSettings::OnWriteSettings.RemoveAll(this);
+#endif // WITH_EDITOR
 	}
 
 	FName FAudioEventLogDashboardViewFactory::GetName() const
@@ -142,10 +158,12 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-#if !WITH_EDITOR
+#if WITH_EDITOR
+		FAudioEventLogSettings::OnRequestReadSettings.Broadcast();
+#else
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged);
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 
 		if (!DashboardWidget.IsValid())
 		{
@@ -211,6 +229,13 @@ namespace UE::Audio::Insights
 
 		auto CreateColumnData = [this]()
 		{
+			FAudioEventLogVisibleColumns VisibleColumns;
+			if (VisibleColumnSettings.IsSet())
+			{
+				// Use the values loaded from the settings:
+				VisibleColumns = VisibleColumnSettings.GetValue();
+			}
+
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
 				{
@@ -219,7 +244,7 @@ namespace UE::Audio::Insights
 						LOCTEXT("AudioEventLog_MessageIDColumnDisplayName", "ID"),
 						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(AudioEventLogPrivate::CastEntry(InData).MessageID); },
 						nullptr /* GetIconName */,
-						true /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(MessageIDColumnID) /* bDefaultHidden */,
 						0.1f /* FillWidth */
 					}
 				},
@@ -229,7 +254,7 @@ namespace UE::Audio::Insights
 						LOCTEXT("AudioEventLog_TimestampColumnDisplayName", "Timestamp"),
 						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(AudioEventLogPrivate::CastEntry(InData).Timestamp, FSlateStyle::Get().GetTimeFormat()); },
 						nullptr /* GetIconName */,
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(TimestampColumnID) /* bDefaultHidden */,
 						0.15f /* FillWidth */
 					}
 				},
@@ -248,7 +273,7 @@ namespace UE::Audio::Insights
 							return FText::AsNumber(AudioEventLogPrivate::CastEntry(InData).PlayOrder);
 						},
 						nullptr /* GetIconName */,
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(PlayOrderColumnID) /* bDefaultHidden */,
 						0.15f /* FillWidth */
 					}
 				},
@@ -258,7 +283,7 @@ namespace UE::Audio::Insights
 						LOCTEXT("AudioEventLog_EventColumnDisplayName", "Event"),
 						[](const IDashboardDataViewEntry& InData) { return FText::FromString(AudioEventLogPrivate::CastEntry(InData).EventName); },
 						nullptr /* GetIconName */,
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(EventColumnID) /* bDefaultHidden */,
 						0.2f  /* FillWidth */
 					}
 				},
@@ -290,7 +315,7 @@ namespace UE::Audio::Insights
 
 							return NAME_None;
 						},
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(AssetNameColumnID) /* bDefaultHidden */,
 						0.3f  /* FillWidth */
 					}
 				},
@@ -303,7 +328,7 @@ namespace UE::Audio::Insights
 						{
 							return CastEntry(InData).ActorIconName;
 						},
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(ActorColumnID) /* bDefaultHidden */,
 						0.3f  /* FillWidth */
 					}
 				},
@@ -313,7 +338,7 @@ namespace UE::Audio::Insights
 						LOCTEXT("AudioEventLog_CategoryColumnDisplayName", "Category"),
 						[](const IDashboardDataViewEntry& InData) { return FText::FromString(AudioEventLogPrivate::CastEntry(InData).CategoryName); },
 						nullptr /* GetIconName */,
-						false /* bDefaultHidden */,
+						!VisibleColumns.GetIsVisible(CategoryColumnID) /* bDefaultHidden */,
 						0.3f  /* FillWidth */
 					}
 				}
@@ -353,6 +378,22 @@ namespace UE::Audio::Insights
 		using namespace AudioEventLogPrivate;
 
 		return ColumnId == TimestampColumnID;
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnHiddenColumnsListChanged()
+	{
+		// Update and save settings to reload it on the next Editor sessions
+		if (VisibleColumnSettings && HeaderRowWidget)
+		{
+			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+			{
+				VisibleColumnSettings->SetIsVisible(Column.ColumnId, Column.bIsVisible);
+			}
+
+#if WITH_EDITOR
+			FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+		}
 	}
 
 	TSharedPtr<SWidget> FAudioEventLogDashboardViewFactory::CreateFilterBarButtonWidget()
@@ -395,6 +436,31 @@ namespace UE::Audio::Insights
 		}
 
 		return FilterBar.ToSharedRef();
+	}
+
+	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::OnGetSettingsMenuContent()
+	{
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
+
+		MenuBuilder.BeginSection("AudioEventLogSettingActions", LOCTEXT("AudioEventLog_Settings_HeaderText", "Settings"));
+		{
+			// Visible columns
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("AudioEventLog_Settings_VisibleColumns", "Visible Columns"),
+				LOCTEXT("AudioEventLog_Settings_VisibleColumnsTooltip", "Show/hide columns"),
+				FNewMenuDelegate::CreateRaw(this, &FAudioEventLogDashboardViewFactory::BuildVisibleColumnsMenuContent)
+			);
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FText FAudioEventLogDashboardViewFactory::OnGetSettingsMenuToolTip()
+	{
+		return LOCTEXT("AudioEventLog_Settings_TooltipText", "Event log settings");
 	}
 
 	void FAudioEventLogDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
@@ -501,6 +567,108 @@ namespace UE::Audio::Insights
 		return false;
 	}
 
+	void FAudioEventLogDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		MenuBuilder.AddMenuEntry
+		(
+			TAttribute<FText>::CreateSP(this, &FAudioEventLogDashboardViewFactory::GetToggleAllColumnsVisibilityText),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateSP(this, &FAudioEventLogDashboardViewFactory::ToggleAllColumnsVisibility),
+				FCanExecuteAction::CreateLambda([]() { return true; }),
+				FGetActionCheckState::CreateSP(this, &FAudioEventLogDashboardViewFactory::GetToggleAllColumnsVisibilityCheckState)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+		{
+			MenuBuilder.AddMenuEntry
+			(
+				Column.DefaultText,
+				FText::GetEmpty(),
+				FSlateIcon(),
+				FUIAction
+				(
+					FExecuteAction::CreateSP(this, &FAudioEventLogDashboardViewFactory::ToggleColumnVisibility, Column.ColumnId),
+					FCanExecuteAction::CreateLambda([]() { return true; }),
+					FGetActionCheckState::CreateSP(this, &FAudioEventLogDashboardViewFactory::GetIsColumnVisibleCheckedState, Column.ColumnId)
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::ToggleColumnVisibility(FName ColumnId)
+	{
+		const bool bIsColumnVisible = HeaderRowWidget->IsColumnVisible(ColumnId);
+		HeaderRowWidget->SetShowGeneratedColumn(ColumnId, !bIsColumnVisible);
+	}
+
+	ECheckBoxState FAudioEventLogDashboardViewFactory::GetIsColumnVisibleCheckedState(FName ColumnId) const
+	{
+		return HeaderRowWidget->IsColumnVisible(ColumnId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void FAudioEventLogDashboardViewFactory::ToggleAllColumnsVisibility()
+	{
+		const ECheckBoxState CurrentState = GetToggleAllColumnsVisibilityCheckState();
+		const bool bVisibleIsDesired = CurrentState == ECheckBoxState::Unchecked || CurrentState == ECheckBoxState::Undetermined;
+
+		// Null our VisibleColumnSettings TOptional while updating HeaderRowWidget so that we ignore OnHiddenColumnsListChanged callbacks:
+		VisibleColumnSettings.Reset();
+
+		for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+		{
+			if (Column.bIsVisible != bVisibleIsDesired)
+			{
+				HeaderRowWidget->SetShowGeneratedColumn(Column.ColumnId, bVisibleIsDesired);
+			}
+		}
+
+		// Reinitialize the VisibleColumnSettings and perform a single OnHiddenColumnsListChanged call to update it and persist the settings:
+		VisibleColumnSettings.Emplace();
+		OnHiddenColumnsListChanged();
+	}
+
+	ECheckBoxState FAudioEventLogDashboardViewFactory::GetToggleAllColumnsVisibilityCheckState() const
+	{
+		const TIndirectArray<SHeaderRow::FColumn>& Columns = HeaderRowWidget->GetColumns();
+		const bool bAnyColumnsVisible = Algo::AnyOf(Columns, [](const SHeaderRow::FColumn& Column) { return Column.bIsVisible; });
+		const bool bAnyColumnsInvisible = Algo::AnyOf(Columns, [](const SHeaderRow::FColumn& Column) { return !Column.bIsVisible; });
+
+		if (bAnyColumnsVisible && bAnyColumnsInvisible)
+		{
+			return ECheckBoxState::Undetermined;
+		}
+		else if (bAnyColumnsVisible)
+		{
+			return ECheckBoxState::Checked;
+		}
+		else
+		{
+			return ECheckBoxState::Unchecked;
+		}
+	}
+
+	FText FAudioEventLogDashboardViewFactory::GetToggleAllColumnsVisibilityText() const
+	{
+		switch (GetToggleAllColumnsVisibilityCheckState())
+		{
+			case ECheckBoxState::Unchecked:
+			case ECheckBoxState::Undetermined:
+				return LOCTEXT("AudioEventLog_VisibleColumns_SelectAll", "Select: All");
+			case ECheckBoxState::Checked:
+				return LOCTEXT("AudioEventLog_VisibleColumns_SelectNone", "Select: None");
+			default:
+				return FText::GetEmpty();
+		}
+	}
+
 	void FAudioEventLogDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FAudioEventLogDashboardEntry&, const FAudioEventLogDashboardEntry&)> Predicate)
 	{
 		using namespace AudioEventLogPrivate;
@@ -526,7 +694,38 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	#if !WITH_EDITOR
+#if WITH_EDITOR
+	void FAudioEventLogDashboardViewFactory::OnReadEditorSettings(const FAudioEventLogSettings& InSettings)
+	{
+		// If HeaderRowWidget is already created, update it with the desired visible columns:
+		if (HeaderRowWidget)
+		{
+			// Null our VisibleColumnSettings TOptional while updating HeaderRowWidget so that we ignore OnHiddenColumnsListChanged callbacks:
+			VisibleColumnSettings.Reset();
+
+			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+			{
+				const bool bShowColumn = InSettings.VisibleColumns.GetIsVisible(Column.ColumnId);
+				if (Column.bIsVisible != bShowColumn)
+				{
+					HeaderRowWidget->SetShowGeneratedColumn(Column.ColumnId, bShowColumn);
+				}
+			}
+		}
+
+		VisibleColumnSettings = InSettings.VisibleColumns;
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnWriteEditorSettings(FAudioEventLogSettings& OutSettings)
+	{
+		if (VisibleColumnSettings)
+		{
+			OutSettings.VisibleColumns = VisibleColumnSettings.GetValue();
+		}
+	}
+#endif // WITH_EDITOR
+
+#if !WITH_EDITOR
 	void FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
 		using namespace AudioEventLogPrivate;
@@ -573,7 +772,7 @@ namespace UE::Audio::Insights
 			}
 		}
 	}
-	#endif // !WITH_EDITOR
+#endif // !WITH_EDITOR
 
 } // namespace UE::Audio::Insights
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Filters/GenericFilter.h"
+#include "Settings/AudioEventLogSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Views/SAudioFilterBar.h"
 #include "Views/TableDashboardViewFactory.h"
@@ -48,7 +49,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FAudioEventLogDashboardViewFactory();
-		virtual ~FAudioEventLogDashboardViewFactory() = default;
+		UE_API virtual ~FAudioEventLogDashboardViewFactory();
 
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
@@ -64,9 +65,13 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void SortTable() override;
 		UE_API virtual bool IsColumnSortable(const FName& ColumnId) const override;
+		UE_API void OnHiddenColumnsListChanged() override;
 
 		UE_API virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() override;
 		UE_API virtual TSharedRef<SWidget> CreateFilterBarWidget() override;
+
+		UE_API virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
+		UE_API virtual FText OnGetSettingsMenuToolTip() override;
 
 		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 		virtual bool ClearSelectionOnClick() const override { return true; }
@@ -81,7 +86,19 @@ namespace UE::Audio::Insights
 		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
+		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
+		void ToggleColumnVisibility(FName ColumnId);
+		ECheckBoxState GetIsColumnVisibleCheckedState(FName ColumnId) const;
+		void ToggleAllColumnsVisibility();
+		ECheckBoxState GetToggleAllColumnsVisibilityCheckState() const;
+		FText GetToggleAllColumnsVisibilityText() const;
+
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
+
+#if WITH_EDITOR
+		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
+		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
+#endif // WITH_EDITOR
 
 #if !WITH_EDITOR
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
@@ -92,6 +109,9 @@ namespace UE::Audio::Insights
 
 		TMap<FString, TSharedPtr<FFilterCategory>> FilterCategories;
 		TMap<FString, FEventLogFilterID> EventFilterTypes;
+
+		TSharedPtr<FUICommandList> CommandList;
+		TOptional<FAudioEventLogVisibleColumns> VisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
 

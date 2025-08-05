@@ -5,6 +5,7 @@
 #include "AudioSpectrogram.h"
 #include "AudioSpectrumAnalyzer.h"
 #include "Engine/DeveloperSettings.h"
+#include "Settings/AudioEventLogSettings.h"
 #include "Settings/SoundDashboardSettings.h"
 
 #include "AudioInsightsEditorSettings.generated.h"
@@ -37,13 +38,20 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
 	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
 
+	/** Settings for the Event Log */
+	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (ShowOnlyInnerProperties))
+	FAudioEventLogSettings EventLogSettings;
+
 	/** Settings for the Sound Dashboard */
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
 	FSoundDashboardSettings SoundDashboardSettings;
 
 private:
-	FDelegateHandle OnRequestReadSettingsHandle;
-	FDelegateHandle OnRequestWriteSettingsHandle;
+	FDelegateHandle OnRequestReadEventLogSettingsHandle;
+	FDelegateHandle OnRequestWriteEventLogSettingsHandle;
+
+	FDelegateHandle OnRequestReadSoundDashboardSettingsHandle;
+	FDelegateHandle OnRequestWriteSoundDashboardSettingsHandle;
 };
 
 #undef UE_API
