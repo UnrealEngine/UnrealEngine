@@ -5202,82 +5202,15 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 
-static TArray<FVector3f> GetVertices(const UStaticMesh* InTemplateStaticMesh)
+static int32 GetNumberOfVertices(const UStaticMesh* InTemplateStaticMesh, int32 InLodIndex)
 {
-	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(0); // only 1 mesh for static mesh
-	check(MeshDescription);
-	FStaticMeshAttributes Attributes(*MeshDescription);
-
-	TVertexAttributesRef<FVector3f> OriginalMeshVerts = Attributes.GetVertexPositions();
-	TTriangleAttributesRef<TArrayView<FVertexID>>  OriginalMeshIndices = Attributes.GetTriangleVertexIndices();
-
-	TArray<FVector3f> CurVertices;
-	CurVertices.Reset(OriginalMeshVerts.GetNumElements());
-
-	for (int32 RenderCtr = 0; RenderCtr < OriginalMeshVerts.GetNumElements(); ++RenderCtr)
+	int32 NumVertices = 0;
+	if (FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex))
 	{
-		const FVector3f OriginalVertex = OriginalMeshVerts.Get(RenderCtr);
-		CurVertices.Add(OriginalVertex);
+		FStaticMeshAttributes Attributes(*MeshDescription);
+		NumVertices = Attributes.GetVertexPositions().GetNumElements();
 	}
-
-	return CurVertices;
-}
-
-static bool GetVertices(USkeletalMesh* InTemplateSkeletalMesh, FDNAToSkelMeshMap* DNAToSkelMeshMap, int32 InLodIndex, int32 InMeshIndex, TArray<FVector3f>& OutVertices)
-{
-	OutVertices.Empty();
-	OutVertices.AddUninitialized(DNAToSkelMeshMap->ImportDNAVtxToUEVtxIndex[InLodIndex][InMeshIndex].Num());
-	const FSkeletalMeshLODModel& LODModel = InTemplateSkeletalMesh->GetImportedModel()->LODModels[InLodIndex];
-
-	TArray<bool> VerticesSet;
-	VerticesSet.Init(false, OutVertices.Num());
-
-	int32 TotalNumSoftVertices = 0;
-	for (const FSkelMeshSection& Section : LODModel.Sections)
-	{
-		TotalNumSoftVertices += Section.GetNumVertices();
-	}
-
-	for (const FSkelMeshSection& Section : LODModel.Sections)
-	{
-		const int32& DNAMeshIndex = DNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
-		if (DNAMeshIndex == InMeshIndex)
-		{
-			const int32 NumSoftVertices = Section.GetNumVertices();
-			int32 VertexBufferIndex = Section.GetVertexBufferIndex();
-
-			for (int32 VertexIndex = 0; VertexIndex < NumSoftVertices; VertexIndex++)
-			{
-				const int32& DNAVertexIndex = DNAToSkelMeshMap->ImportVtxToDNAVtxIndex[InLodIndex][VertexBufferIndex++];
-
-				if (DNAVertexIndex >= 0 && DNAVertexIndex < OutVertices.Num())
-				{
-					const FSoftSkinVertex& Vertex = Section.SoftVertices[VertexIndex];
-					OutVertices[DNAVertexIndex] = FVector3f{ Vertex.Position.X, Vertex.Position.Y, Vertex.Position.Z };
-					VerticesSet[DNAVertexIndex] = true;
-				}
-				else
-				{
-					return false;
-				}
-			}
-		}
-	}
-
-	int32 NumSetVertices = 0;
-	for (int32 V = 0; V < VerticesSet.Num(); ++V)
-	{
-		if (VerticesSet[V])
-		{
-			NumSetVertices++;
-		}
-	}
-	if (NumSetVertices != OutVertices.Num())
-	{
-		return false;
-	}
-
-	return true;
+	return NumVertices;
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
@@ -5290,6 +5223,12 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	const int32 Template2MHEyeRightIndex = 4;
 	
 	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader();
+	if (!ArchetypeDnaReader)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		return EImportErrorCode::GeneralError;
+	}
 
 	const int32 NumHeadMeshVertices = IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::Head);
 	const int32 NumEyeMeshVertices = IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::LeftEye);
@@ -5314,72 +5253,66 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
-		FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
-
-		if (Template2MHLODIndex >= ImportedModel->LODModels.Num())
+		for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
-			return EImportErrorCode::InvalidInputData;
-		}
-
-		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
-		{
-			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
-			if (Template2MHLODIndex >= static_cast<int32>(NumDNALODs))
+			TArray<FVector3f> CurVertices;
+			if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, ArchetypeDnaReader, MeshIndices[Mesh], CurVertices))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
 				return EImportErrorCode::InvalidInputData;
 			}
 
-			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
-
-			for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
-			{
-				TArray<FVector3f> CurVertices;
-				if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, MeshIndices[Mesh], CurVertices))
-				{
-					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
-					return EImportErrorCode::InvalidInputData;
-				}
-
-				OutVertices.Add(MeshTypes[Mesh], CurVertices); 
-			}
+			OutVertices.Add(MeshTypes[Mesh], CurVertices); 
+		}
+	}
+	else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
+	{
+		// Check number of vertices for template mesh matches MH topology before getting vertices via UVs
+		TArray<FVector3f> CurVertices;
+		if (GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex) == NumHeadMeshVertices &&
+			FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, Template2MHHeadMeshIndex, CurVertices))
+		{
+			OutVertices.Add(EHeadFitToTargetMeshes::Head, CurVertices);
 		}
 		else
-		{
-			return EImportErrorCode::GeneralError;
-		}
-
-	}
-	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
-	{
-		OutVertices.Add(EHeadFitToTargetMeshes::Head, GetVertices(TemplateStaticMesh));
-		if (OutVertices[EHeadFitToTargetMeshes::Head].Num() != NumHeadMeshVertices)
 		{
 			return EImportErrorCode::InvalidHeadMesh;
 		}
 
 		// add optional eye and teeth meshes
-		if (const UStaticMesh* TemplateLeftEyeStaticMesh = Cast<UStaticMesh>(InTemplateLeftEyeMesh))
+		if (UStaticMesh* TemplateLeftEyeStaticMesh = Cast<UStaticMesh>(InTemplateLeftEyeMesh))
 		{
-			OutVertices.Add(EHeadFitToTargetMeshes::LeftEye, GetVertices(TemplateLeftEyeStaticMesh));
-			if (OutVertices[EHeadFitToTargetMeshes::LeftEye].Num() != NumEyeMeshVertices)
+			if (GetNumberOfVertices(TemplateLeftEyeStaticMesh, Template2MHLODIndex) == NumEyeMeshVertices &&
+				FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateLeftEyeStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, Template2MHEyeLeftIndex, CurVertices))
+			{
+				OutVertices.Add(EHeadFitToTargetMeshes::LeftEye, CurVertices);
+			}
+			else
 			{
 				return EImportErrorCode::InvalidLeftEyeMesh;
 			}
 		}
-		if (const UStaticMesh* TemplateRightEyeStaticMesh = Cast<UStaticMesh>(InTemplateRightEyeMesh))
+
+		if (UStaticMesh* TemplateRightEyeStaticMesh = Cast<UStaticMesh>(InTemplateRightEyeMesh))
 		{
-			OutVertices.Add(EHeadFitToTargetMeshes::RightEye, GetVertices(TemplateRightEyeStaticMesh));
-			if (OutVertices[EHeadFitToTargetMeshes::RightEye].Num() != NumEyeMeshVertices)
+			if (GetNumberOfVertices(TemplateRightEyeStaticMesh, Template2MHLODIndex) == NumEyeMeshVertices &&
+				FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateRightEyeStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, Template2MHEyeRightIndex, CurVertices))
+			{
+				OutVertices.Add(EHeadFitToTargetMeshes::RightEye, CurVertices);
+			}
+			else
 			{
 				return EImportErrorCode::InvalidRightEyeMesh;
 			}
 		}
-		if (const UStaticMesh* TemplateTeethStaticMesh = Cast<UStaticMesh>(InTemplateTeethMesh))
+
+		if (UStaticMesh* TeethStaticMesh = Cast<UStaticMesh>(InTemplateTeethMesh))
 		{
-			OutVertices.Add(EHeadFitToTargetMeshes::Teeth, GetVertices(TemplateTeethStaticMesh));
-			if (OutVertices[EHeadFitToTargetMeshes::Teeth].Num() != NumTeethMeshVertices)
+			if (GetNumberOfVertices(TeethStaticMesh, Template2MHLODIndex) == NumTeethMeshVertices &&
+				FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TeethStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, Template2MHTeethIndex, CurVertices))
+			{
+				OutVertices.Add(EHeadFitToTargetMeshes::Teeth, CurVertices);
+			}
+			else
 			{
 				return EImportErrorCode::InvalidTeethMesh;
 			}
@@ -5403,52 +5336,36 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
 
 	const int32 Template2MHLODIndex = 0;
+	const int32 DNAArchetypeMeshIndex = 0;
 	const int32 NumBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ false );
 	const int32 NumCombinedBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ true);
-	
+
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	if (!ArchetypeDnaReader)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		return EImportErrorCode::GeneralError;
+	}
+
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
-		FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
-
-		if (Template2MHLODIndex >= ImportedModel->LODModels.Num())
+		if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, ArchetypeDnaReader, DNAArchetypeMeshIndex, OutVertices))
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
 			return EImportErrorCode::InvalidInputData;
 		}
+	}
+	else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
+	{
+		TArray<FVector3f> CurVertices;
 
-		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UE::MetaHuman::GetDNAReader(GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman)))
+		// Check number of vertices for template mesh matches MH topology (either body or combined) before getting vertices via UVs
+		int32 NumMeshVertices = GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
+		if ((NumMeshVertices == NumBodyMeshVertices || NumMeshVertices == NumCombinedBodyMeshVertices) &&
+			FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, DNAArchetypeMeshIndex, CurVertices))
 		{
-			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
-			if (Template2MHLODIndex >= static_cast<int32>(NumDNALODs))
-			{
-				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
-				return EImportErrorCode::InvalidInputData;
-			}
-
-			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
-			if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, 0, OutVertices))
-			{
-				FString CombinedBodyModelPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
-				TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
-				FDNAToSkelMeshMap* DNAToSkelMeshMapCombined = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CombinedArchetypeDnaReader.Get(), 
-					TemplateSkeletalMesh);
-
-				if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMapCombined, Template2MHLODIndex, 0, OutVertices))
-				{
-					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-					return EImportErrorCode::InvalidInputData;
-				}
-			}
+			OutVertices = CurVertices;
 		}
 		else
-		{
-			return EImportErrorCode::GeneralError; 
-		}
-	}
-	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
-	{
-		OutVertices = GetVertices(TemplateStaticMesh);
-		if (OutVertices.Num() != NumBodyMeshVertices && OutVertices.Num() != NumCombinedBodyMeshVertices)
 		{
 			return EImportErrorCode::InvalidInputData;
 		}

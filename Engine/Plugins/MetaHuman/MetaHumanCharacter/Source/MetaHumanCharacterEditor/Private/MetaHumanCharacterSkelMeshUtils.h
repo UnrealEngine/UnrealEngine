@@ -120,6 +120,30 @@ struct FMetaHumanCharacterSkelMeshUtils
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
 
 	/**
+	 * Gets corresponding vertices from template static mesh in the vertex order of the DNA archetype.
+	 * Finds corresponding vertices by matching UVs.
+	 * UV map of template mesh and DNA archetype should match and should have non-overlapping UVs with each part of the mesh its unique UV space.
+	 */
+	static bool GetUVCorrespondingStaticMeshVertices(
+		TNotNull<UStaticMesh*> InTemplateStaticMesh,
+		int32 InLodIndex,
+		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+		int32 InDNAMeshIndex,
+		TArray<FVector3f>& OutVertices);
+
+	/**
+	* Gets corresponding vertices from template skeletal mesh in the vertex order of the DNA archetype.
+	* Finds corresponding vertices by matching UVs.
+	* UV map of template mesh and DNA archetype should match and should have non-overlapping UVs with each part of the mesh its unique UV space.
+	*/
+	static bool GetUVCorrespondingSkeletalMeshVertices(
+		TNotNull<USkeletalMesh*> InTemplateSkelMesh,
+		int32 InLodIndex,
+		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+		int32 InDNAMeshIndex,
+		TArray<FVector3f>& OutVertices);
+
+	/**
 	 * Create a USkeletalMesh asset with provided path using the dna interchange system for a given dna data and name.
 	 * The Skeletal mesh is created of a specified type and corresponding Skeleton is selected
 	 */

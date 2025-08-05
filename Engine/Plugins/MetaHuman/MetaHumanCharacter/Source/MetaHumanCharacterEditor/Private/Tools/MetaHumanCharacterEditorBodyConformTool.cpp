@@ -358,6 +358,7 @@ void UMetaHumanCharacterEditorBodyConformTool::Shutdown(EToolShutdownType InShut
 	Super::Shutdown(InShutdownType);
 
 	ImportDNAProperties->SaveProperties(this);
+	ImportTemplateProperties->SaveProperties(this);
 }
 
 TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> UMetaHumanCharacterEditorBodyConformTool::GetOriginalState() const
