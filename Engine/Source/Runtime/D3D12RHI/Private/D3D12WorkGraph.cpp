@@ -248,7 +248,9 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	RootArgStrideInBytes = ((RootArgStrideInBytes + 15) & ~15);
 	MaxRootArgOffset = RootArgOffsets.Last();
 
+#if D3D12_SDK_VERSION < 616
 	WorkGraphSubobject->Finalize();
+#endif
 
 	ID3D12Device9* Device9 = (ID3D12Device9*)Device->GetDevice();
 	HRESULT HResult = Device9->CreateStateObject(StateObjectDesc, IID_PPV_ARGS(StateObject.GetInitReference()));
