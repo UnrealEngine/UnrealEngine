@@ -72,7 +72,10 @@ public:
 
 	static void ParseCommandLineIntoCreateParams(FMultiServerNodeCreateParams& InOutParams);
 
-	virtual void BeginDestroy();
+	virtual void BeginDestroy() override;
+
+	/** @return true if all of the servers we are expecting have connected and registered with this node */
+	bool AreAllServersConnected() const;
 
 	bool RegisterServer(const FMultiServerNodeCreateParams& Params);
 
@@ -93,9 +96,9 @@ public:
 
 	TSubclassOf<AMultiServerBeaconClient> GetUserBeaconClass() const { return UserBeaconClass; }
 
-	void ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconClient*)> Operation);
+	void ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconClient*)> Operation) const;
 
-	void ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operation);
+	void ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operation) const;
 
 	int32 GetConnectionCount() const;
 
@@ -122,6 +125,9 @@ private:
 	float RetryConnectMaxDelay;
 
 	TSubclassOf<AMultiServerBeaconClient> UserBeaconClass;
+
+	// How many servers are we expecting? Used for AreAllServersConnected.
+	uint32 NumExpectedServers = 1;
 
 	// Multi-server nodes handle ticking of their NetDrivers directly instead of letting the world tick them.
 	// This allows us to control the timing of the Tick(Flush|Dispatch) and PostTick(Flush|Dispatch) functions
