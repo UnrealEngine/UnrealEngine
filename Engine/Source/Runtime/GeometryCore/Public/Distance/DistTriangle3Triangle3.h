@@ -20,7 +20,7 @@ namespace Geometry
 using namespace UE::Math;
 
 /**
-* Compute unsigned distance between 3D segment and 3D triangle
+* Compute unsigned distance between two 3D triangles
 */
 template <typename Real>
 class TDistTriangle3Triangle3
