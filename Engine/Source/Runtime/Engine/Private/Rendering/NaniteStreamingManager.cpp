@@ -14,6 +14,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "ShaderPermutationUtils.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "Nanite/NaniteFixupChunk.h"
+#include "Nanite/NaniteOrderedScatterUpdater.h"
 
 #if WITH_EDITOR
 #include "DerivedDataCache.h"
@@ -31,7 +33,7 @@ using namespace UE::DerivedData;
 #define LRU_INDEX_MASK						0x7FFFFFFFu
 #define LRU_FLAG_REFERENCED_THIS_UPDATE		0x80000000u
 
-#define DEBUG_TRANSCODE_PAGES_REPEATEDLY	0
+#define DEBUG_TRANSCODE_PAGES_REPEATEDLY	0	// TODO: Fix this debug mode
 #define DEBUG_ALLOCATION_STRESS_TEST		0
 
 static int32 GNaniteStreamingAsync = 1;
@@ -208,6 +210,14 @@ static FAutoConsoleVariableRef CVarNaniteStreamingReservedResourceGrowOnly(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static int32 GNaniteStreamingVerify = 1;
+static FAutoConsoleVariableRef CVarNaniteStreamingVerify(
+	TEXT("r.Nanite.Streaming.Debug.Verify"),
+	GNaniteStreamingVerify,
+	TEXT("Do more expensive validation."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarNaniteStreamingTranscodeWaveSize(
 	TEXT("r.Nanite.Streaming.TranscodeWaveSize"), 0,
 	TEXT("Overrides the wave size to use for transcoding.\n")
@@ -299,6 +309,7 @@ DECLARE_CYCLE_STAT(				TEXT("ProcessRequests"),					STAT_NaniteStreaming_Process
 DECLARE_CYCLE_STAT(				TEXT("InstallReadyPages"),					STAT_NaniteStreaming_InstallReadyPages,					STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("UploadTask"),							STAT_NaniteStreaming_UploadTask,						STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("ApplyFixup"),							STAT_NaniteStreaming_ApplyFixup,						STATGROUP_NaniteStreaming);
+DECLARE_CYCLE_STAT(				TEXT("ResolveOverwrites"),					STAT_NaniteStreaming_ResolveOverwrites,					STATGROUP_NaniteStreaming);
 
 DECLARE_CYCLE_STAT(				TEXT("EndAsyncUpdate"),						STAT_NaniteStreaming_EndAsyncUpdate,					STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("AddParentRequests"),					STAT_NaniteStreaming_AddParentRequests,					STATGROUP_NaniteStreaming);
@@ -313,6 +324,7 @@ DECLARE_CYCLE_STAT(				TEXT("SelectHighestPriority"),				STAT_NaniteStreaming_Se
 
 DECLARE_CYCLE_STAT(				TEXT("Heapify"),							STAT_NaniteStreaming_Heapify,							STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("VerifyLRU"),							STAT_NaniteStreaming_VerifyLRU,							STATGROUP_NaniteStreaming);
+DECLARE_CYCLE_STAT(				TEXT("VerifyFixupState"),					STAT_NaniteStreaming_VerifyFixupState,					STATGROUP_NaniteStreaming);
 
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNaniteStreaming, Log, All);
@@ -323,6 +335,16 @@ CSV_DEFINE_CATEGORY(NaniteStreamingDetail, false);
 
 namespace Nanite
 {
+
+FORCEINLINE bool VerificationEnabled()
+{
+#if DO_CHECK
+	return GNaniteStreamingVerify != 0;
+#else
+	return false;
+#endif
+}
+
 #if WITH_EDITOR
 	const FValueId NaniteValueId = FValueId::FromName("NaniteStreamingData");
 #endif
@@ -430,24 +452,6 @@ class FClearStreamingRequestCount_CS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FClearStreamingRequestCount_CS, "/Engine/Private/Nanite/NaniteStreaming.usf", "ClearStreamingRequestCount", SF_Compute);
 
-class FUpdateClusterLeafFlags_CS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FUpdateClusterLeafFlags_CS);
-	SHADER_USE_PARAMETER_STRUCT(FUpdateClusterLeafFlags_CS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(uint32, NumClusterUpdates)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PackedClusterUpdates)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, ClusterPageBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportNanite(Parameters.Platform);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FUpdateClusterLeafFlags_CS, "/Engine/Private/Nanite/NaniteStreaming.usf", "UpdateClusterLeafFlags", SF_Compute);
-
 class FMemcpy_CS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMemcpy_CS);
@@ -457,7 +461,7 @@ class FMemcpy_CS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SrcOffset)
 		SHADER_PARAMETER(uint32, DstOffset)
 		SHADER_PARAMETER(uint32, NumThreads)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, ClusterPageBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DstBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -466,26 +470,6 @@ class FMemcpy_CS : public FGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FMemcpy_CS, "/Engine/Private/Nanite/NaniteStreaming.usf", "Memcpy", SF_Compute);
-
-class FRelocateHierarchy_CS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FRelocateHierarchy_CS);
-	SHADER_USE_PARAMETER_STRUCT(FRelocateHierarchy_CS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(uint32, OldRootPageStart)
-		SHADER_PARAMETER(uint32, NewRootPageStart)
-		SHADER_PARAMETER(uint32, NumRelocations)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector3>, RelocationsBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, HierarchyBufferUAV)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportNanite(Parameters.Platform);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FRelocateHierarchy_CS, "/Engine/Private/Nanite/NaniteStreaming.usf", "RelocateHierarchy", SF_Compute);
 
 
 static void AddPass_ClearStreamingRequestCount(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef BufferUAVRef)
@@ -508,33 +492,6 @@ static void AddPass_ClearStreamingRequestCount(FRDGBuilder& GraphBuilder, FRDGBu
 	);
 }
 
-static void AddPass_UpdateClusterLeafFlags(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef ClusterPageBufferUAV, const TArray<uint32>& PackedUpdates)
-{
-	const uint32 NumClusterUpdates = PackedUpdates.Num();
-	if (NumClusterUpdates == 0u)
-	{
-		return;
-	}
-
-	const uint32 NumUpdatesBufferElements = FMath::RoundUpToPowerOfTwo(NumClusterUpdates);
-	FRDGBufferRef UpdatesBuffer = CreateStructuredBuffer(	GraphBuilder, TEXT("Nanite.PackedClusterUpdatesBuffer"), PackedUpdates.GetTypeSize(),
-															NumUpdatesBufferElements, PackedUpdates.GetData(), PackedUpdates.Num() * PackedUpdates.GetTypeSize());
-
-	FUpdateClusterLeafFlags_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateClusterLeafFlags_CS::FParameters>();
-	PassParameters->NumClusterUpdates		= NumClusterUpdates;
-	PassParameters->PackedClusterUpdates	= GraphBuilder.CreateSRV(UpdatesBuffer);
-	PassParameters->ClusterPageBuffer		= ClusterPageBufferUAV;
-
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FUpdateClusterLeafFlags_CS>();
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("UpdateClusterLeafFlags"),
-		ComputeShader,
-		PassParameters,
-		FComputeShaderUtils::GetGroupCount(NumClusterUpdates, 64)
-		);
-}
-
 // Can't use AddCopyBufferPass because it doesn't support dst==src
 static void AddPass_Memcpy(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef UAV, uint32 DstOffset, uint32 SrcOffset, uint32 Length)
 {
@@ -548,10 +505,10 @@ static void AddPass_Memcpy(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef UAV, uint
 	const uint32 NumThreads = Length >> 4;
 
 	FMemcpy_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMemcpy_CS::FParameters>();
-	PassParameters->SrcOffset				= SrcOffset;
-	PassParameters->DstOffset				= DstOffset;
-	PassParameters->NumThreads				= NumThreads;
-	PassParameters->ClusterPageBuffer		= UAV;
+	PassParameters->SrcOffset	= SrcOffset;
+	PassParameters->DstOffset	= DstOffset;
+	PassParameters->NumThreads	= NumThreads;
+	PassParameters->DstBuffer	= UAV;
 
 	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FMemcpy_CS>();
 	FComputeShaderUtils::AddPass(
@@ -1254,6 +1211,10 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 	PendingPageStagingMemory.SetNumUninitialized(MaxPendingPages * NANITE_ESTIMATED_MAX_PAGE_DISK_SIZE);
 	PendingPageStagingAllocator = MakePimpl<FRingBufferAllocator>(PendingPageStagingMemory.Num());
 
+	ClusterScatterUpdates = MakePimpl<FOrderedScatterUpdater>(MaxPageInstallsPerUpdate * 128);
+	HierarchyScatterUpdates = MakePimpl<FOrderedScatterUpdater>(MaxPageInstallsPerUpdate * 64);
+
+
 	ResetStreamingStateCPU();
 
 	PageUploader = MakePimpl<FStreamingPageUploader>();
@@ -1336,6 +1297,14 @@ void FStreamingManager::ResetStreamingStateCPU()
 
 void FStreamingManager::UpdatePageConfiguration()
 {
+#if 0	// Stress test resize
+	static uint32 ResizeCounter = 0u;
+	if (++ResizeCounter % 30u == 0u)
+	{
+		GNaniteStreamingPoolSize = FMath::RandRange(16, 256);	// crash repro
+	}
+#endif
+
 	const uint32 MaxPoolSizeInMB = GetMaxPagePoolSizeInMB();
 	const uint32 StreamingPoolSizeInMB = GNaniteStreamingPoolSize;
 	if (StreamingPoolSizeInMB >= MaxPoolSizeInMB)
@@ -1492,22 +1461,22 @@ void FStreamingManager::Add( FResources* Resources )
 		{
 			FRootPageInfo& RootPageInfo			= RootPageInfos[Resources->RootPageIndex + i];
 			check(RootPageInfo.Resources == nullptr);
+			check(RootPageInfo.FixupChunk == nullptr);
 			check(RootPageInfo.RuntimeResourceID == INDEX_NONE);
 			check(RootPageInfo.VirtualPageRangeStart == INDEX_NONE);
-			check(RootPageInfo.NumClusters == 0u);
 			
 			RootPageInfo.Resources				= Resources;
 			RootPageInfo.RuntimeResourceID		= RuntimeResourceID;
 			RootPageInfo.VirtualPageRangeStart	= VirtualPageRangeStart + i;
-			RootPageInfo.NumClusters			= 0u;
 		}
 
-#if DO_CHECK
-		for (uint32 i = 0; i < NumResourcePages; i++)
+		if (VerificationEnabled())
 		{
-			check(RegisteredVirtualPages[VirtualPageRangeStart + i] == FVirtualPage());
+			for (uint32 i = 0; i < NumResourcePages; i++)
+			{
+				check(RegisteredVirtualPages[VirtualPageRangeStart + i] == FVirtualPage());
+			}
 		}
-#endif
 
 		check(Resources->PersistentHash != NANITE_INVALID_PERSISTENT_HASH);
 		PersistentHashResourceMap.Add(Resources->PersistentHash, Resources);
@@ -1560,9 +1529,11 @@ void FStreamingManager::Remove( FResources* Resources )
 		{
 			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex + i];
 			RootPageInfo.Resources = nullptr;
+			FMemory::Free(RootPageInfo.FixupChunk);
+			RootPageInfo.FixupChunk = nullptr;
+
 			RootPageInfo.RuntimeResourceID = INDEX_NONE;
 			RootPageInfo.VirtualPageRangeStart = INDEX_NONE;
-			RootPageInfo.NumClusters = 0;
 
 			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
 			{
@@ -1733,20 +1704,20 @@ void FStreamingManager::UnregisterStreamingPage( const FPageKey& Key )
 	RegisteredPageDependencies[RegisteredPageIndex].Reset();
 }
 
-bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToIgnore)
+bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude)
 {
 	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
 	const bool bAllCommitted = Resources.TrueForAllPages(
 		PageRangeKey,
-		[this, PageToIgnore, RuntimeResourceID](uint32 PageIndex)
+		[this, PageToExclude, RuntimeResourceID](uint32 PageIndex)
 		{
-			if (PageIndex == PageToIgnore)
+			if (PageIndex == PageToExclude)
 			{
-				return true; // skip and keep iterating
+				return false;
 			}
 
-			FPageKey DependencyKey = { RuntimeResourceID, PageIndex };
-			uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
+			const FPageKey DependencyKey = { RuntimeResourceID, PageIndex };
+			const uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
 
 			// Is the page going to be committed after this batch and does it already have its fixupchunk loaded?
 			return (DependencyStreamingPageIndex != nullptr && ResidentPages[*DependencyStreamingPageIndex].Key == DependencyKey);
@@ -1764,8 +1735,7 @@ static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex
 
 static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources)
 {
-	const bool bValid =	FixupChunk.Header.NumClusters > 0 &&
-						FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
+	const bool bValid =	FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
 	{	
 	#if WITH_EDITOR
@@ -1775,114 +1745,245 @@ static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& 
 	#endif
 
 		UE_LOG(LogNaniteStreaming, Error,
-			TEXT("Encountered a corrupt fixup chunk. ResourceName: %s Magic: %4X NumClusters: %d, NumClusterFixups: %d, NumHierarchyFixups: %d, This should never happen."),
-			ResourceName,
-			FixupChunk.Header.Magic,
-			FixupChunk.Header.NumClusters,
-			FixupChunk.Header.NumClusterFixups,
-			FixupChunk.Header.NumHierarchyFixups
+			TEXT("Encountered a corrupt fixup chunk. Magic: %4X. This should never happen."),
+			FixupChunk.Header.Magic
 		);
 	}
 }
-	
 
 // Applies the fixups required to install/uninstall a page.
 // Hierarchy references are patched up and leaf flags of parent clusters are set accordingly.
-void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResources& Resources, bool bUninstall )
+void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall )
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ApplyFixup);
 
 	ValidateFixupChunk(FixupChunk, Resources);
-	
+
 	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
 	const uint32 HierarchyOffset = Resources.HierarchyOffset;
-	
-	// Fixup clusters
-	for( uint32 i = 0; i < FixupChunk.Header.NumClusterFixups; i++ )
+
+	for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
 	{
-		const FClusterFixup& Fixup = FixupChunk.GetClusterFixup( i );
+		FFixupChunk::FGroupFixup& GroupFixup = FixupChunk.GetGroupFixup(i);
 
-		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(Resources, Fixup.GetPageDependencyRangeKey(), Fixup.GetPageIndex());
-		if (!bPageDependenciesCommitted)
+		if (!bAllowReinstall && bUninstall == ((GroupFixup.Flags & NANITE_FIXUP_FLAG_INSTALLED) == 0u))
 			continue;
-		
-		uint32 TargetPageIndex = Fixup.GetPageIndex();
-		uint32 TargetGPUPageIndex = INDEX_NONE;
-		uint32 NumTargetPageClusters = 0;
 
-		if( Resources.IsRootPage( TargetPageIndex ) )
+		const bool bPageDependenciesSatisfied = ArePageDependenciesCommitted(Resources, GroupFixup.PageDependencies, PageToExclude);
+		
+		if (bUninstall == bPageDependenciesSatisfied)
+			continue;
+
+		if (bUninstall)
 		{
-			TargetGPUPageIndex = MaxStreamingPages + Resources.RootPageIndex + TargetPageIndex;
-			NumTargetPageClusters = RootPageInfos[ Resources.RootPageIndex + TargetPageIndex ].NumClusters;
+			GroupFixup.Flags &= ~NANITE_FIXUP_FLAG_INSTALLED;
 		}
 		else
 		{
-			FPageKey TargetKey = { RuntimeResourceID, TargetPageIndex };
-			uint32* TargetResidentPageIndex = ResidentPageMap.Find( TargetKey );
+			GroupFixup.Flags |= NANITE_FIXUP_FLAG_INSTALLED;
+		}
 
-			check( bUninstall || TargetResidentPageIndex);
-			if (TargetResidentPageIndex)
+		for (uint32 j = 0; j < GroupFixup.NumPartFixups; j++)
+		{
+			const FFixupChunk::FPartFixup& PartFixup = FixupChunk.GetPartFixup(GroupFixup.FirstPartFixup + j);
+
+			// Install page to hierarchy
+			FPageKey TargetKey = { RuntimeResourceID, PartFixup.PageIndex };
+			uint32 TargetGPUPageIndex = INDEX_NONE;
+			if (!bUninstall)
 			{
-				const uint32 GPUPageIndex = *TargetResidentPageIndex;
-				FFixupChunk& TargetFixupChunk = *ResidentPageFixupChunks[GPUPageIndex];
-				check(ResidentPages[GPUPageIndex].Key == TargetKey);
+				if (Resources.IsRootPage(TargetKey.PageIndex))
+				{
+					TargetGPUPageIndex = NumStreamingPages + Resources.RootPageIndex + TargetKey.PageIndex;
+				}
+				else
+				{
+					uint32* TargetResidentPageIndex = ResidentPageMap.Find(TargetKey);
+					check(TargetResidentPageIndex);
+					FResidentPage& TargetPage = ResidentPages[*TargetResidentPageIndex];
+					check(TargetPage.Key == TargetKey);
+					TargetGPUPageIndex = *TargetResidentPageIndex;
+				}
+			}
 
-				NumTargetPageClusters = TargetFixupChunk.Header.NumClusters;
-				check(Fixup.GetClusterIndex() < NumTargetPageClusters);
+			for (uint32 k = 0; k < PartFixup.NumHierarchyLocations; k++)
+			{
+				const FFixupChunk::FHierarchyLocation& HierarchyLocation = FixupChunk.GetHierarchyLocation(PartFixup.FirstHierarchyLocation + k);
 
-				TargetGPUPageIndex = GPUPageIndex;
+				const uint32 HierarchyNodeIndex = HierarchyLocation.GetNodeIndex();
+				check(HierarchyNodeIndex < Resources.NumHierarchyNodes);
+				const uint32 ChildIndex = HierarchyLocation.GetChildIndex();
+				const uint32 ChildStartReference = bUninstall ? 0xFFFFFFFFu : ((TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | PartFixup.StartClusterIndex);
+				const uint32 Offset = (size_t)&(((FPackedHierarchyNode*)nullptr)[HierarchyNodeIndex].Misc1[ChildIndex].ChildStartReference);	//TODO: Maybe we should just bake out this offset?
+
+				HierarchyScatterUpdates->Add(EScatterOp::Write, HierarchyOffset * 4 + Offset, ChildStartReference);
 			}
 		}
-		
-		if(TargetGPUPageIndex != INDEX_NONE)
+
+		for (uint32 j = 0; j < GroupFixup.NumParentFixups; j++)
 		{
-			const uint32 ClusterIndex = Fixup.GetClusterIndex();
-			AddClusterLeafFlagUpdate(MaxStreamingPages, TargetGPUPageIndex, ClusterIndex, NumTargetPageClusters, false, bUninstall);
+			const FFixupChunk::FParentFixup& ParentFixup = FixupChunk.GetParentFixup(GroupFixup.FirstParentFixup + j);
+
+			// Update hierarchy MinLOD state
+			{
+				const FPageKey PartFixupKey = { RuntimeResourceID, ParentFixup.PartFixupPageIndex };
+
+				FFixupChunk* ParentFixupChunk;
+				if (Resources.IsRootPage(PartFixupKey.PageIndex))
+				{
+					const uint32 GPUPageIndex = NumStreamingPages + Resources.RootPageIndex + PartFixupKey.PageIndex;
+					ParentFixupChunk = RootPageInfos[Resources.RootPageIndex + PartFixupKey.PageIndex].FixupChunk;
+				}
+				else
+				{
+					const uint32 GPUPageIndex = ResidentPageMap.FindChecked(PartFixupKey);
+					ParentFixupChunk = ResidentPageFixupChunks[GPUPageIndex];
+				}
+
+				FFixupChunk::FPartFixup& ParentPartFixup = ParentFixupChunk->GetPartFixup(ParentFixup.PartFixupIndex);
+				uint8& LeafCounter = ParentPartFixup.LeafCounter;
+
+				// Parent hierarchy fixup
+				const uint8 OldLeafCounter = LeafCounter;
+				if (bUninstall)
+				{
+					check(LeafCounter != 0xFF);
+					LeafCounter++;
+				}
+				else
+				{
+					check(LeafCounter != 0);
+					LeafCounter--;
+				}
+				
+				if (LeafCounter == 0 || OldLeafCounter == 0)
+				{
+					for (uint32 k = 0; k < ParentPartFixup.NumHierarchyLocations; k++)
+					{
+						const FFixupChunk::FHierarchyLocation& HierarchyLocation = ParentFixupChunk->GetHierarchyLocation(ParentPartFixup.FirstHierarchyLocation + k);
+
+						const uint32 HierarchyNodeIndex = HierarchyLocation.GetNodeIndex();
+						check(HierarchyNodeIndex < Resources.NumHierarchyNodes);
+						const uint32 ChildIndex = HierarchyLocation.GetChildIndex();
+						const uint32 Offset = HierarchyOffset * 4 + (size_t) & (((FPackedHierarchyNode*)nullptr)[HierarchyNodeIndex].Misc0[ChildIndex].MinLODError_MaxParentLODError);	//TODO: Maybe we should just bake out this offset?
+
+						if (LeafCounter == 0)
+						{
+							check(OldLeafCounter > 0);
+							// Clear negative bit from MinLODError
+							HierarchyScatterUpdates->Add(EScatterOp::And, Offset, 0x7FFFFFFFu);
+						}
+						else
+						{
+							check(OldLeafCounter == 0);
+							check(LeafCounter > 0);
+							// Set negative bit of MinLODError
+							HierarchyScatterUpdates->Add(EScatterOp::Or, Offset, 0x80000000u);
+						}
+					}
+				}
+			}
+
+			// Parent leaf fixup
+			{
+				const FPageKey TargetKey = { RuntimeResourceID, ParentFixup.PageIndex };
+
+				uint32 TargetGPUPageIndex;
+				FFixupChunk* TargetFixupChunk;
+				if (Resources.IsRootPage(TargetKey.PageIndex))
+				{
+					TargetGPUPageIndex = NumStreamingPages + Resources.RootPageIndex + TargetKey.PageIndex;
+					TargetFixupChunk = RootPageInfos[Resources.RootPageIndex + TargetKey.PageIndex].FixupChunk;
+				}
+				else
+				{
+					TargetGPUPageIndex = ResidentPageMap.FindChecked(TargetKey);
+					TargetFixupChunk = ResidentPageFixupChunks[TargetGPUPageIndex];
+					check(ResidentPages[TargetGPUPageIndex].Key == TargetKey);
+				}
+
+				if (!NoWriteGPUPages || !NoWriteGPUPages->Contains(TargetGPUPageIndex))
+				{
+					const uint32 NumTargetPageClusters = TargetFixupChunk->Header.NumClusters;
+					for (uint32 k = 0; k < ParentFixup.NumClusterIndices; k++)
+					{
+						const uint32 ClusterIndex = FixupChunk.GetClusterIndex(ParentFixup.FirstClusterIndex + k);
+						check(ClusterIndex < NumTargetPageClusters);
+
+						const uint32 FlagsOffset = offsetof(FPackedCluster, Flags_NumClusterBoneInfluences);
+						const uint32 Offset = GPUPageIndexToGPUOffset(NumStreamingPages, TargetGPUPageIndex) + NANITE_GPU_PAGE_HEADER_SIZE + ((FlagsOffset >> 4) * NumTargetPageClusters + ClusterIndex) * 16 + (FlagsOffset & 15);
+						check((Offset & 3u) == 0);
+
+						if (bUninstall)
+						{
+							ClusterScatterUpdates->Add(EScatterOp::Or, Offset, NANITE_CLUSTER_FLAG_STREAMING_LEAF);
+						}
+						else
+						{
+							ClusterScatterUpdates->Add(EScatterOp::And, Offset, ~NANITE_CLUSTER_FLAG_STREAMING_LEAF);
+						}
+					}
+				}
+			}
 		}
 	}
 
-	// Fixup hierarchy
-	for( uint32 i = 0; i < FixupChunk.Header.NumHierarchyFixups; i++ )
+	// Reconsider other pages
+	for (uint32 i = 0; i < FixupChunk.Header.NumReconsiderPages; i++)
 	{
-		const FHierarchyFixup& Fixup = FixupChunk.GetHierarchyFixup( i );
-
-		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(Resources, Fixup.GetPageDependencyRangeKey());
-		if (!bPageDependenciesCommitted)
-			continue;
-
-		FPageKey TargetKey = { RuntimeResourceID, Fixup.GetPageIndex() };
-		uint32 TargetGPUPageIndex = INDEX_NONE;
-		if (!bUninstall)
+		const FPageKey PageKey = { RuntimeResourceID, FixupChunk.GetReconsiderPageIndex(i) };
+		uint32* ReconsiderPageIndex = ResidentPageMap.Find(PageKey);
+		if (ReconsiderPageIndex)
 		{
-			if (Resources.IsRootPage(TargetKey.PageIndex))
-			{
-				TargetGPUPageIndex = MaxStreamingPages + Resources.RootPageIndex + TargetKey.PageIndex;
-			}
-			else
-			{
-				uint32* TargetResidentPageIndex = ResidentPageMap.Find(TargetKey);
-				check(TargetResidentPageIndex);
-				FResidentPage& TargetPage = ResidentPages[*TargetResidentPageIndex];
-				check(TargetPage.Key == TargetKey);
-				TargetGPUPageIndex = *TargetResidentPageIndex;
-			}
+			ApplyFixups(*ResidentPageFixupChunks[*ReconsiderPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, PageToExclude, bUninstall, false, false);
 		}
-		
-		// Uninstalls are unconditional. The same uninstall might happen more than once.
-		// If this page is getting uninstalled it also means it wont be reinstalled and any split groups can't be satisfied, so we can safely uninstall them.	
-		
-		uint32 HierarchyNodeIndex = Fixup.GetNodeIndex();
-		check( HierarchyNodeIndex < Resources.NumHierarchyNodes );
-		uint32 ChildIndex = Fixup.GetChildIndex();
-		uint32 ChildStartReference = bUninstall ? 0xFFFFFFFFu : ( ( TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS ) | Fixup.GetClusterGroupPartStartIndex() );
-		uint32 Offset = ( size_t )&( ( (FPackedHierarchyNode*)0 )[ HierarchyNodeIndex ].Misc1[ ChildIndex ].ChildStartReference );
-
-		AddHierarchyUpdate( HierarchyOffset + (Offset / sizeof( uint32 )), ChildStartReference );
 	}
 }
 
-void FStreamingManager::UninstallGPUPage(uint32 GPUPageIndex, bool bApplyFixup)
+void FStreamingManager::VerifyFixupState()
+{
+	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_VerifyFixupState);
+	for (uint32 GPUPageIndex = 0; GPUPageIndex < (uint32)ResidentPages.Num(); GPUPageIndex++)
+	{
+		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+		if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE)
+		{
+			const FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
+			if (Resources)
+			{
+				const FFixupChunk& FixupChunk = *ResidentPageFixupChunks[GPUPageIndex];
+				for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
+				{
+					const FFixupChunk::FGroupFixup& GroupFixup = FixupChunk.GetGroupFixup(i);
+
+					const bool bInstalled = ((GroupFixup.Flags & NANITE_FIXUP_FLAG_INSTALLED) != 0u);
+					const bool bSatisfied = ArePageDependenciesCommitted(*Resources, GroupFixup.PageDependencies, MAX_uint32);
+					
+					if (bInstalled != bSatisfied)
+					{
+						FString PageDependenciesStr;
+						Resources->ForEachPage(
+							GroupFixup.PageDependencies,
+							[&PageDependenciesStr](uint32 PageIndex)
+							{
+								PageDependenciesStr += FString::FromInt(PageIndex) + TEXT(", ");
+							},
+							true);
+
+						UE_LOG(LogNaniteStreaming, Verbose, TEXT("FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %s"),
+															GPUPageIndex, ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex, i,
+															uint32(bInstalled), uint32(bSatisfied), *PageDependenciesStr);
+						
+						check(bInstalled == bSatisfied);
+					}
+				}
+			}
+		}
+	}
+}
+
+void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages)
 {
 	FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
 
@@ -1893,58 +1994,92 @@ void FStreamingManager::UninstallGPUPage(uint32 GPUPageIndex, bool bApplyFixup)
 		FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
 		if (Resources)
 		{
-			if (bApplyFixup)
-			{
-				ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], *Resources, true);
-			}
+			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], *Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, true, true, false);
 
 			Resources->NumResidentClusters -= ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
 			check(Resources->NumResidentClusters > 0);
 			check(Resources->NumResidentClusters <= Resources->NumClusters);
 			ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources->NumResidentClusters);
 		}
+
+		if (ResidentPageFixupChunks[GPUPageIndex]->GetSize() <= 1024)
+		{
+			// Reuse the allocation later, but mark it, so we are sure to catch if this stale data ends up being used by accident.
+			ResidentPageFixupChunks[GPUPageIndex]->Header.Magic = 0xDEAD;
+		}
+		else
+		{
+			// Free unusually large fixup allocations
+			FMemory::Free(ResidentPageFixupChunks[GPUPageIndex]);
+			ResidentPageFixupChunks[GPUPageIndex] = nullptr;
+		}
+
 		HierarchyDepthManager->Remove(ResidentPage.MaxHierarchyDepth);
+		ResidentPageMap.Remove(ResidentPage.Key);
 	}
 
 	ResidentPage.Key.RuntimeResourceID = INDEX_NONE;
 }
 
-void FStreamingManager::AddClusterLeafFlagUpdate(uint32 NumStreamingPages, uint32 GPUPageIndex, uint32 ClusterIndex, uint32 NumClusters, bool bReset, bool bUninstall)
+void FStreamingManager::UninstallAllResidentPages(uint32 NumStreamingPages)
 {
-	const uint32 FlagsOffset = offsetof(FPackedCluster, Flags_NumClusterBoneInfluences);
-	const uint32 Offset = GPUPageIndexToGPUOffset(NumStreamingPages, GPUPageIndex) + NANITE_GPU_PAGE_HEADER_SIZE + ((FlagsOffset >> 4) * NumClusters + ClusterIndex) * 16 + (FlagsOffset & 15);
-	check((Offset & 3u) == 0);
+	// Do it in dependency order, so we can just use the ordinary UninstallResidentPage function,
+	// instead of having to maintain custom logic.
 
-	uint32 OffsetAndFlags = Offset;
-	OffsetAndFlags |= bReset ? 2u : 0u;
-	OffsetAndFlags |= bUninstall ? 1u : 0u;
-
-	ClusterLeafFlagUpdates.Add(OffsetAndFlags);
-}
-
-void FStreamingManager::FlushClusterLeafFlagUpdates(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer)
-{
-	AddPass_UpdateClusterLeafFlags(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), ClusterLeafFlagUpdates);
-	ClusterLeafFlagUpdates.Empty();
-}
-
-void FStreamingManager::AddHierarchyUpdate(uint32 BufferOffset, uint32 Value)
-{
-	HierarchyUpdates.Add({ BufferOffset, Value });
-}
-
-void FStreamingManager::FlushHierarchyUpdates(FRDGBuilder& GraphBuilder)
-{
-	if (HierarchyUpdates.Num() > 0)
+	// Set all streaming pages as NoWrite to prevent unnecessary writes pages we are never going to use again.
+	TSet<uint32> NoWriteGPUPages;
+	NoWriteGPUPages.Reserve(NumStreamingPages);
+	for (uint32 PageIndex = 0; PageIndex < NumStreamingPages; PageIndex++)
 	{
-		Hierarchy.UploadBuffer.Init(GraphBuilder, HierarchyUpdates.Num(), sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
-		for (const FHierarchyUpdate& Update : HierarchyUpdates)
-		{
-			Hierarchy.UploadBuffer.Add(Update.Offset, &Update.Value);
-		}
-		Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer));
-		HierarchyUpdates.Empty();
+		NoWriteGPUPages.Add(PageIndex);
 	}
+
+	TArray<uint32> DependencyCounters;
+	TArray<uint32> NewDependencyCounters;
+
+	// Repeatedly uninstall pages with no dependents until none are left
+	bool bFirstIteration = true;
+	uint32 NumRemaining;
+	do
+	{
+		NewDependencyCounters.Init(0u, NumStreamingPages);
+		NumRemaining = 0u;
+
+		for (uint32 GPUPageIndex = 0; GPUPageIndex < NumStreamingPages; GPUPageIndex++)
+		{
+			const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+			if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE)
+			{
+				if (!bFirstIteration && DependencyCounters[GPUPageIndex] == 0)
+				{
+					UninstallResidentPage(GPUPageIndex, NumStreamingPages, &NoWriteGPUPages);
+				}
+				else
+				{
+					const FResources* Resources = GetResources(ResidentPage.Key.RuntimeResourceID);
+					if (Resources)
+					{
+						const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[ResidentPage.Key.PageIndex];
+						for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
+						{
+							const uint32 DependencyPageIndex = Resources->PageDependencies[PageStreamingState.DependenciesStart + i];
+							check(DependencyPageIndex != ResidentPage.Key.PageIndex);
+
+							if(!Resources->IsRootPage(DependencyPageIndex))
+							{
+								const uint32 DependencyGPUPageIndex = ResidentPageMap.FindChecked(FPageKey{ ResidentPage.Key.RuntimeResourceID, DependencyPageIndex });
+								NewDependencyCounters[DependencyGPUPageIndex]++;
+							}
+						}
+					}
+					NumRemaining++;
+				}
+			}
+		}
+
+		Swap(DependencyCounters, NewDependencyCounters);
+		bFirstIteration = false;
+	} while (NumRemaining > 0u);
 }
 
 void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
@@ -1955,6 +2090,8 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 
 	if (NumReadyPages == 0)
 		return;
+
+	UE_LOG(LogNaniteStreaming, Verbose, TEXT("InstallReadyPages: %u"), NumReadyPages);
 
 	const uint32 StartPendingPageIndex = ( NextPendingPageIndex + MaxPendingPages - NumPendingPages ) % MaxPendingPages;
 
@@ -1971,188 +2108,161 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 #endif
 
 	TArray<FUploadTask> UploadTasks;
-	UploadTasks.AddDefaulted(NumReadyPages);
+	UploadTasks.Reserve(NumReadyPages);
 
 	// Install ready pages
+	// To make fixup handling simpler, installs and uninstalls are always executed serially on the CPU.
+	// FOrderedScatterUpdater guarantees that even when multiple updates are made to the same address,
+	// they are resolved as if they were executed serially.
+	
+	// Keep track of when a GPU page is uploaded to for the last time.
+	// Forbid any writes to the page until that write has happened.
+	TMap<uint32, uint32> GPUPageToLastPendingPageIndex;
+	TSet<uint32> NoWriteGPUPages;	// Ignore writes to GPU pages before they are written
+	for (uint32 i = 0; i < NumReadyPages; i++)
 	{
-		// Batched page install:
-		// GPU uploads are unordered, so we need to make sure we have no overlapping writes.
-		// For actual page uploads, we only upload the last page that ends up on a given GPU page.
+		const uint32 PendingPageIndex = (StartPendingPageIndex + i) % MaxPendingPages;
+		const FPendingPage& PendingPage = PendingPages[PendingPageIndex];
 
-		// Fixups are handled with set of UploadBuffers that are executed AFTER page upload.
-		// To ensure we don't end up fixing up the same addresses more than once, we only perform the fixup associated with the first uninstall and the last install on a given GPU page.
-		// If a page ends up being both installed and uninstalled in the same frame, we only install it to prevent a race.
-		// Uninstall fixup depends on StreamingPageFixupChunks that is also updated by installs. To prevent races we perform all uninstalls before installs.
-		
-		// Calculate first and last Pending Page Index update for each GPU page.
-		TMap<uint32, uint32> GPUPageToLastPendingPageIndex;
-		for (uint32 i = 0; i < NumReadyPages; i++)
+		const FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
+		if (!Resources)
 		{
-			uint32 PendingPageIndex = (StartPendingPageIndex + i) % MaxPendingPages;
-			FPendingPage& PendingPage = PendingPages[PendingPageIndex];
+			continue;	// Resource no longer exists. Skip resource install.
+		}
 			
-			// Update when the GPU page was touched for the last time.
-			// This also includes pages from deleted resources. This is intentional as the corresponding uninstall still needs to happen.
-			GPUPageToLastPendingPageIndex.Add(PendingPage.GPUPageIndex, PendingPageIndex);
-		}
-
-		TSet<FPageKey> BatchNewPageKeys;
-		for (auto& Elem : GPUPageToLastPendingPageIndex)
+		
+		GPUPageToLastPendingPageIndex.Add(PendingPage.GPUPageIndex, PendingPageIndex);
+		NoWriteGPUPages.Add(PendingPage.GPUPageIndex);
+	}
+	
+	// Install pages
+	// Must be processed in PendingPages order so FFixupChunks are loaded when we need them.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(InstallReadyPages);
+		uint32 NumInstalledPages = 0;
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < NumReadyPages; LocalPageIndex++)
 		{
-			uint32 GPUPageIndex = Elem.Key;
+			const uint32 PendingPageIndex = (StartPendingPageIndex + LocalPageIndex) % MaxPendingPages;
+			FPendingPage& PendingPage = PendingPages[PendingPageIndex];
 
-			// Remove uninstalled pages from streaming map, so we won't try to do uninstall fixup on them.
-			FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-			if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE)
-			{
-				ResidentPageMap.Remove(ResidentPage.Key);
-			}
+			FResidentPage& ResidentPage = ResidentPages[PendingPage.GPUPageIndex];
+			UE_LOG(LogNaniteStreaming, Verbose, TEXT("Install GPUPage: %u, InstallKey: (%x, %u), ResidentKey: (%x, %u)"),
+												PendingPage.GPUPageIndex, PendingPage.InstallKey.RuntimeResourceID, PendingPage.InstallKey.PageIndex,
+												ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex);
 
-			// Mark newly installed page
-			FPendingPage& PendingPage = PendingPages[Elem.Value];
-			BatchNewPageKeys.Add(PendingPage.InstallKey);
-		}
+			const uint32 PageOffset = GPUPageIndexToGPUOffset(MaxStreamingPages, PendingPage.GPUPageIndex);
 
-		// Uninstall pages
-		// We are uninstalling pages in a separate pass as installs will also overwrite the GPU page fixup information we need for uninstalls.
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UninstallFixup);
-			for (auto& Elem : GPUPageToLastPendingPageIndex)
-			{
-				const uint32 GPUPageIndex = Elem.Key;
-
-				// Only uninstall if the page is not going to be installed again to prevent GPU race between install and uninstall
-				const bool bApplyFixup = !BatchNewPageKeys.Contains(ResidentPages[GPUPageIndex].Key); 
-				UninstallGPUPage(GPUPageIndex, bApplyFixup);
-			}
-		}
-
-		// Commit to streaming map, so install fixups will happen on all pages
-		for (auto& Elem : GPUPageToLastPendingPageIndex)
-		{
-			uint32 GPUPageIndex = Elem.Key;
-			uint32 LastPendingPageIndex = Elem.Value;
-			FPendingPage& PendingPage = PendingPages[LastPendingPageIndex];
+			UninstallResidentPage(PendingPage.GPUPageIndex, MaxStreamingPages, &NoWriteGPUPages);
 
 			FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
-			if (Resources)
+			if (!Resources)
 			{
-				ResidentPageMap.Add(PendingPage.InstallKey, GPUPageIndex);
+				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource no longer exists."));
+				continue;	// Resource no longer exists. Skip resource install.
 			}
-		}
 
-		// Install pages
-		// Must be processed in PendingPages order so FFixupChunks are loaded when we need them.
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(InstallReadyPages);
-			uint32 NumInstalledPages = 0;
-			for (uint32 TaskIndex = 0; TaskIndex < NumReadyPages; TaskIndex++)
+			const TArray< FPageStreamingState >& PageStreamingStates = Resources->PageStreamingStates;
+			const FPageStreamingState& PageStreamingState = PageStreamingStates[ PendingPage.InstallKey.PageIndex ];
+
+			ResidentPageMap.Add(PendingPage.InstallKey, PendingPage.GPUPageIndex);
+
+			const uint8* SrcPtr;
+		#if WITH_EDITOR
+			if(PendingPage.State == FPendingPage::EState::DDC_Ready)
 			{
-				uint32 PendingPageIndex = (StartPendingPageIndex + TaskIndex) % MaxPendingPages;
-				FPendingPage& PendingPage = PendingPages[PendingPageIndex];
-
-				FUploadTask& UploadTask = UploadTasks[TaskIndex];
-				UploadTask.PendingPage = &PendingPage;
-
-				FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
-				uint32 LastPendingPageIndex = GPUPageToLastPendingPageIndex.FindChecked(PendingPages[PendingPageIndex].GPUPageIndex);
-				if (PendingPageIndex != LastPendingPageIndex || !Resources)
+				check(Resources->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC);
+				SrcPtr = (const uint8*)PendingPage.SharedBuffer.GetData();
+			}
+			else if(PendingPage.State == FPendingPage::EState::Memory)
+			{
+				// Make sure we only lock each resource BulkData once.
+				const uint8* BulkDataPtr = ResourceToBulkPointer.FindRef(Resources);
+				if (BulkDataPtr)
 				{
-					continue;	// Skip resource install. Resource no longer exists or page has already been overwritten.
+					SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
 				}
-
-				TArray< FPageStreamingState >& PageStreamingStates = Resources->PageStreamingStates;
-				const FPageStreamingState& PageStreamingState = PageStreamingStates[ PendingPage.InstallKey.PageIndex ];
-				FResidentPage* ResidentPage = &ResidentPages[ PendingPage.GPUPageIndex ];
-
-				ResidentPageMap.Add(PendingPage.InstallKey, PendingPage.GPUPageIndex);
-
-				const uint8* SrcPtr;
-#if WITH_EDITOR
-				if(PendingPage.State == FPendingPage::EState::DDC_Ready)
+				else
 				{
-					check(Resources->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC);
-					SrcPtr = (const uint8*)PendingPage.SharedBuffer.GetData();
+					FByteBulkData& BulkData = Resources->StreamablePages;
+					check(BulkData.IsBulkDataLoaded() && BulkData.GetBulkDataSize() > 0);
+					BulkDataPtr = (const uint8*)BulkData.LockReadOnly();
+					ResourceToBulkPointer.Add(Resources, BulkDataPtr);
+					SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
 				}
-				else if(PendingPage.State == FPendingPage::EState::Memory)
+			}
+			else
+		#endif
+			{
+		#if WITH_EDITOR
+				check(PendingPage.State == FPendingPage::EState::Disk);
+		#endif
+				SrcPtr = PendingPage.RequestBuffer.GetData();
+			}
+
+			ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, *Resources);
+			const uint32 FixupChunkSize = ((const FFixupChunk*)SrcPtr)->GetSize();
+			FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Realloc(ResidentPageFixupChunks[PendingPage.GPUPageIndex], FixupChunkSize, sizeof(uint16));	// TODO: Get rid of this alloc. Can we come up with a tight conservative bound, so we could preallocate?
+			ResidentPageFixupChunks[PendingPage.GPUPageIndex] = FixupChunk;
+			ResidentPage.MaxHierarchyDepth = PageStreamingState.MaxHierarchyDepth;
+			HierarchyDepthManager->Add(ResidentPage.MaxHierarchyDepth);
+
+			FMemory::Memcpy(FixupChunk, SrcPtr, FixupChunkSize);
+
+			Resources->NumResidentClusters += FixupChunk->Header.NumClusters;
+			check(Resources->NumResidentClusters > 0);
+			check(Resources->NumResidentClusters <= Resources->NumClusters);
+			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources->NumResidentClusters);
+
+			// Build list of GPU page dependencies
+			GPUPageDependencies.Reset();
+			if(PageStreamingState.Flags & NANITE_PAGE_FLAG_RELATIVE_ENCODING)
+			{
+				for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
 				{
-					// Make sure we only lock each resource BulkData once.
-					const uint8* BulkDataPtr = ResourceToBulkPointer.FindRef(Resources);
-					if (BulkDataPtr)
+					const uint32 DependencyPageIndex = Resources->PageDependencies[PageStreamingState.DependenciesStart + i];
+					if (Resources->IsRootPage(DependencyPageIndex))
 					{
-						SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
+						GPUPageDependencies.Add(MaxStreamingPages + Resources->RootPageIndex + DependencyPageIndex);
 					}
 					else
 					{
-						FByteBulkData& BulkData = Resources->StreamablePages;
-						check(BulkData.IsBulkDataLoaded() && BulkData.GetBulkDataSize() > 0);
-						BulkDataPtr = (const uint8*)BulkData.LockReadOnly();
-						ResourceToBulkPointer.Add(Resources, BulkDataPtr);
-						SrcPtr = BulkDataPtr + PageStreamingState.BulkOffset;
+						const FPageKey DependencyKey = { PendingPage.InstallKey.RuntimeResourceID, DependencyPageIndex };
+						const uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
+						check(DependencyStreamingPageIndex != nullptr);
+						GPUPageDependencies.Add(*DependencyStreamingPageIndex);
 					}
 				}
-				else
-#endif
-				{
-#if WITH_EDITOR
-					check(PendingPage.State == FPendingPage::EState::Disk);
-#endif
-					SrcPtr = PendingPage.RequestBuffer.GetData();
-				}
-				
-				ValidateFixupChunk(*(const FFixupChunk*)SrcPtr, *Resources);
-				const uint32 FixupChunkSize = ((const FFixupChunk*)SrcPtr)->GetSize();
-				FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Realloc(ResidentPageFixupChunks[PendingPage.GPUPageIndex], FixupChunkSize, sizeof(uint16));	// TODO: Get rid of this alloc. Can we come up with a tight conservative bound, so we could preallocate?
-				ResidentPageFixupChunks[PendingPage.GPUPageIndex] = FixupChunk;
-				ResidentPage->MaxHierarchyDepth = PageStreamingState.MaxHierarchyDepth;
-				HierarchyDepthManager->Add(ResidentPage->MaxHierarchyDepth);
-
-				FMemory::Memcpy(FixupChunk, SrcPtr, FixupChunkSize);
-
-				Resources->NumResidentClusters += FixupChunk->Header.NumClusters;
-				check(Resources->NumResidentClusters > 0);
-				//check(Resources->NumResidentClusters <= Resources->NumClusters); // Temporary workaround: NumClusters from cooked data is not always correct for Geometry Collections UE-194917
-				ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources->NumResidentClusters);
-
-				// Build list of GPU page dependencies
-				GPUPageDependencies.Reset();
-				if(PageStreamingState.Flags & NANITE_PAGE_FLAG_RELATIVE_ENCODING)
-				{
-					for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
-					{
-						const uint32 DependencyPageIndex = Resources->PageDependencies[PageStreamingState.DependenciesStart + i];
-						if (Resources->IsRootPage(DependencyPageIndex))
-						{
-							GPUPageDependencies.Add(MaxStreamingPages + Resources->RootPageIndex + DependencyPageIndex);
-						}
-						else
-						{
-							FPageKey DependencyKey = { PendingPage.InstallKey.RuntimeResourceID, DependencyPageIndex };
-							uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
-							check(DependencyStreamingPageIndex != nullptr);
-							GPUPageDependencies.Add(*DependencyStreamingPageIndex);
-						}
-					}
-				}
+			}
 			
-				uint32 PageOffset = GPUPageIndexToGPUOffset( MaxStreamingPages, PendingPage.GPUPageIndex );
-				uint32 DataSize = PageStreamingState.BulkSize - FixupChunkSize;
-				check(NumInstalledPages < MaxPageInstallsPerUpdate);
+			const uint32 DataSize = PageStreamingState.BulkSize - FixupChunkSize;
+			check(NumInstalledPages < MaxPageInstallsPerUpdate);
 
+			const uint32 LastPendingPageIndex = GPUPageToLastPendingPageIndex.FindChecked(PendingPages[PendingPageIndex].GPUPageIndex);
+			if (PendingPageIndex == LastPendingPageIndex)	// Avoid GPU upload race in the rare case where a page is written multiple times in an update
+			{
 				const FPageKey GPUPageKey = FPageKey{ PendingPage.InstallKey.RuntimeResourceID, PendingPage.GPUPageIndex };
 
+				FUploadTask& UploadTask = UploadTasks.AddDefaulted_GetRef();
 				UploadTask.PendingPage = &PendingPage;
 				UploadTask.Dst = PageUploader->Add_GetRef(DataSize, FixupChunk->Header.NumClusters, PageOffset, GPUPageKey, GPUPageDependencies);
 				UploadTask.Src = SrcPtr + FixupChunkSize;
 				UploadTask.SrcSize = DataSize;
 				NumInstalledPages++;
 
-				// Apply fixups to install page
-				ResidentPage->Key = PendingPage.InstallKey;
-				ApplyFixups( *FixupChunk, *Resources, false );
+				NoWriteGPUPages.Remove(PendingPage.GPUPageIndex);
 			}
+			else
+			{
+				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip upload."));
+			}
+
+			// Apply fixups to install page
+			ResidentPage.Key = PendingPage.InstallKey;
+			ApplyFixups( *FixupChunk, *Resources, &NoWriteGPUPages, MaxStreamingPages, MAX_uint32, false, true, false );
 		}
 	}
+
+	check(NoWriteGPUPages.IsEmpty());
 
 	// Upload pages
 	{
@@ -2161,11 +2271,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CopyPageTask);
 			const FUploadTask& Task = UploadTasks[i];
-		
-			if(Task.Dst)	// Dst can be 0 if we skipped install in InstallReadyPages.
-			{
-				FMemory::Memcpy(Task.Dst, Task.Src, Task.SrcSize);
-			}
+			FMemory::Memcpy(Task.Dst, Task.Src, Task.SrcSize);
 		#if !DEBUG_TRANSCODE_PAGES_REPEATEDLY
 		#if WITH_EDITOR
 			Task.PendingPage->SharedBuffer.Reset();
@@ -2262,80 +2368,36 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 	const bool bResetStreamingState = bClusterPageDataAllocated && ((MaxStreamingPages != OldMaxStreamingPages) || bPendingPoolReset);
 	if (bResetStreamingState)
 	{
-		if (RootPageInfos.Num() > 0)
+		ClusterPageDataBuffer = GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer);
+
 		{
-			// Reset root page leaf flags
-			check(ClusterLeafFlagUpdates.Num() == 0);
-			for (uint32 RootPageIndex = 0; RootPageIndex < (uint32)RootPageInfos.Num(); RootPageIndex++)
+			// Uninstall all streaming pages
+			check(ClusterScatterUpdates->Num() == 0u);
+			check(HierarchyScatterUpdates->Num() == 0u);
+
+			UninstallAllResidentPages(OldMaxStreamingPages);
+
+			const uint32 NumClusterUpdates = ClusterScatterUpdates->Num();
+
+			// Reinstall root pages
+			for (uint32 i = 0; i < (uint32)RootPageInfos.Num(); i++)
 			{
-				const FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
-				if (RootPageInfo.RuntimeResourceID != INDEX_NONE)
+				if (RootPageInfos[i].RuntimeResourceID != INDEX_NONE && RootPageInfos[i].FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
-					const uint32 GPUPageIndex = OldMaxStreamingPages + RootPageIndex;
-					const uint32 NumClusters = RootPageInfo.NumClusters;
-					for (uint32 ClusterIndex = 0; ClusterIndex < NumClusters; ClusterIndex++)
-					{
-						AddClusterLeafFlagUpdate(OldMaxStreamingPages, GPUPageIndex, ClusterIndex, NumClusters, true, false);
-					}
+					ApplyFixups(*RootPageInfos[i].FixupChunk, *RootPageInfos[i].Resources, nullptr, MaxStreamingPages, MAX_uint32, false, false, true);
 				}
 			}
 
-			ClusterPageDataBuffer = GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer);
-			FlushClusterLeafFlagUpdates(GraphBuilder, ClusterPageDataBuffer);
+			check(ClusterScatterUpdates->Num() == NumClusterUpdates);	// Root page fixup shouldn't write to any page
+
+			const bool bVerify = VerificationEnabled();
+			ClusterScatterUpdates->ResolveOverwrites(bVerify);					// TODO: Probably not necessary yet, but might be in the future.
+			HierarchyScatterUpdates->ResolveOverwrites(bVerify);
+
+			ClusterScatterUpdates->Flush(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer));
+			HierarchyScatterUpdates->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
 		}
-
-		// Uninstall any streaming pages
-		for (uint32 i = 0; i < OldMaxStreamingPages; i++)
-		{
-			UninstallGPUPage(i, false);
-		}
-
-		{
-			// Update hierarchy. Relocate pointers to root pages and detach any streaming pages.
-
-			TSet<FResources*> ResourcesSet;
-			for (FRootPageInfo& RootPage : RootPageInfos)
-			{
-				if (RootPage.Resources)
-				{
-					ResourcesSet.Add(RootPage.Resources);
-				}
-			}
-
-			const uint32 NumNodesPerGroup = 64 / NANITE_MAX_BVH_NODE_FANOUT;
-			TArray<FUintVector3> Relocations;
-			for (FResources* Resources : ResourcesSet)
-			{
-				const uint32 NumHierarchyNodes = Resources->NumHierarchyNodes;
-				for (uint32 Offset = 0; Offset < NumHierarchyNodes; Offset += NumNodesPerGroup)
-				{
-					uint32 Num = FMath::Min(NumHierarchyNodes - Offset, NumNodesPerGroup);
-					Relocations.Add(FUintVector3(Resources->HierarchyOffset, Offset, Num));
-				}
-			}
-
-			const FRDGBufferRef RelocationsBuffer = CreateStructuredBuffer(	GraphBuilder, TEXT("RelocationsBuffer"), Relocations.GetTypeSize(),
-																			Relocations.Num(), Relocations.GetData(), Relocations.Num() * Relocations.GetTypeSize());
-
-			const FRDGBufferRef HierarchyBuffer = GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer);
-
-			FRelocateHierarchy_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRelocateHierarchy_CS::FParameters>();
-			PassParameters->OldRootPageStart = OldMaxStreamingPages;
-			PassParameters->NewRootPageStart = MaxStreamingPages;
-			PassParameters->NumRelocations = Relocations.Num();
-			PassParameters->RelocationsBuffer = GraphBuilder.CreateSRV(RelocationsBuffer);
-			PassParameters->HierarchyBufferUAV = GraphBuilder.CreateUAV(HierarchyBuffer);
-
-			auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FRelocateHierarchy_CS>();
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("RelocateHierarchy"),
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCountWrapped(Relocations.Num())
-			);
-		}
-
+		
 		const uint32 RootPagesDataSize = NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE;
 		if (bReservedResource)
 		{
@@ -2455,10 +2517,11 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			const uint32 GPUPageIndex = MaxStreamingPages + RootPageIndex;
 
 			const uint8* Ptr = Resources->RootData.GetData() + PageStreamingState.BulkOffset;
-			const FFixupChunk& FixupChunk = *(FFixupChunk*)Ptr;
-			ValidateFixupChunk(FixupChunk, *Resources);
-			const uint32 FixupChunkSize = FixupChunk.GetSize();
-			const uint32 NumClusters = FixupChunk.Header.NumClusters;
+			const uint32 FixupChunkSize = ((const FFixupChunk*)Ptr)->GetSize();
+			FFixupChunk* FixupChunk = (FFixupChunk*)FMemory::Malloc(FixupChunkSize, sizeof(uint16));
+			FMemory::Memcpy(FixupChunk, Ptr, FixupChunkSize);
+
+			const uint32 NumClusters = FixupChunk->Header.NumClusters;
 
 			const FPageKey GPUPageKey = { Resources->RuntimeResourceID, GPUPageIndex };
 
@@ -2467,33 +2530,46 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			const uint32 PageOffset = GPUPageIndexToGPUOffset(MaxStreamingPages, GPUPageIndex);
 
 			uint8* Dst = RootPageUploader.Add_GetRef(PageDiskSize, NumClusters, PageOffset, GPUPageKey, GPUPageDependencies);
-
 			FMemory::Memcpy(Dst, Ptr + FixupChunkSize, PageDiskSize);
 
 			// Root node should only have fixups that depend on other non-root pages and cannot be satisfied yet.
 
-			// Fixup hierarchy
-			for (uint32 i = 0; i < FixupChunk.Header.NumHierarchyFixups; i++)
-			{
-				const FHierarchyFixup& Fixup = FixupChunk.GetHierarchyFixup(i);
-				const uint32 HierarchyNodeIndex = Fixup.GetNodeIndex();
-				check(HierarchyNodeIndex < (uint32)Resources->HierarchyNodes.Num());
-				const uint32 ChildIndex = Fixup.GetChildIndex();
-				const uint32 TargetGPUPageIndex = MaxStreamingPages + Resources->RootPageIndex + Fixup.GetPageIndex();
-				const uint32 ChildStartReference = (TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | Fixup.GetClusterGroupPartStartIndex();
-
-				// Only install part if it has no streaming page dependencies
-				if (!Fixup.GetPageDependencyRangeKey().HasStreamingPages())
-				{
-					Resources->HierarchyNodes[HierarchyNodeIndex].Misc1[ChildIndex].ChildStartReference = ChildStartReference;
-				}
-			}
-
 			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
 			RootPageInfo.RuntimeResourceID = Resources->RuntimeResourceID;
-			RootPageInfo.NumClusters = NumClusters;
+			RootPageInfo.FixupChunk = FixupChunk;
 			RootPageInfo.MaxHierarchyDepth = PageStreamingState.MaxHierarchyDepth;
 			HierarchyDepthManager->Add(PageStreamingState.MaxHierarchyDepth);
+			
+			// Fixup hierarchy
+			for (uint32 i = 0; i < FixupChunk->Header.NumGroupFixups; i++)
+			{
+				FFixupChunk::FGroupFixup& GroupFixup = FixupChunk->GetGroupFixup(i);
+				// TODO: Unify this with Applyfixup	?
+				
+				// Only install part if it has no streaming page dependencies
+				if (!GroupFixup.PageDependencies.HasStreamingPages())
+				{
+					for (uint32 j = 0; j < GroupFixup.NumPartFixups; j++)
+					{
+						const FFixupChunk::FPartFixup& PartFixup = FixupChunk->GetPartFixup(GroupFixup.FirstPartFixup + j);
+
+						for (uint32 k = 0; k < PartFixup.NumHierarchyLocations; k++)
+						{
+							const FFixupChunk::FHierarchyLocation& HierarchyLocation = FixupChunk->GetHierarchyLocation(PartFixup.FirstHierarchyLocation + k);
+
+							const uint32 HierarchyNodeIndex = HierarchyLocation.GetNodeIndex();
+							check(HierarchyNodeIndex < (uint32)Resources->HierarchyNodes.Num());
+							const uint32 ChildIndex = HierarchyLocation.GetChildIndex();
+
+							const uint32 TargetGPUPageIndex = MaxStreamingPages + Resources->RootPageIndex + PartFixup.PageIndex;
+							const uint32 ChildStartReference = (TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | PartFixup.StartClusterIndex;
+
+							Resources->HierarchyNodes[HierarchyNodeIndex].Misc1[ChildIndex].ChildStartReference = ChildStartReference;
+						}
+					}
+				}
+				GroupFixup.Flags |= NANITE_FIXUP_FLAG_INSTALLED;
+			}
 
 			Resources->NumResidentClusters += NumClusters; // clusters in root pages are always streamed in
 		}
@@ -2517,12 +2593,12 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			ImposterData.UploadBuffer.Add(Resources->ImposterIndex, Resources->ImposterAtlas.GetData());
 		}
 
-#if !WITH_EDITOR
 		// We can't free the CPU data in editor builds because the resource might be kept around and used for cooking later.
+	#if !WITH_EDITOR
 		Resources->RootData.Empty();
 		Resources->HierarchyNodes.Empty();
 		Resources->ImposterAtlas.Empty();
-#endif
+	#endif
 	}
 
 	{
@@ -2818,8 +2894,8 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 		const uint32 NumPages = AsyncState.NumReadyPages;
 		PageUploader->Init(GraphBuilder, NumPages, TotalPageSize, MaxStreamingPages);
 		
-		check(HierarchyUpdates.Num() == 0);
-		check(ClusterLeafFlagUpdates.Num() == 0);
+		check(ClusterScatterUpdates->Num() == 0u);
+		check(HierarchyScatterUpdates->Num() == 0u);
 	}
 	
 	AsyncState.GPUStreamingRequestsPtr = ReadbackManager->LockLatest(AsyncState.NumGPUStreamingRequests);
@@ -3141,9 +3217,11 @@ void FStreamingManager::CompactLRU()
 	}
 	check(WriteIndex == MaxStreamingPages);
 	LRUToRegisteredPageIndex.SetNum(WriteIndex);
-#if DO_CHECK
-	VerifyLRU();
-#endif
+
+	if (VerificationEnabled())
+	{
+		VerifyLRU();
+	}
 }
 
 void FStreamingManager::VerifyLRU()
@@ -3224,12 +3302,14 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 		}
 	}
 
-#if DO_CHECK
-	for (const FVirtualPage& Page : RegisteredVirtualPages)
+
+	if (VerificationEnabled())
 	{
-		check(Page.Priority == 0);
+		for (const FVirtualPage& Page : RegisteredVirtualPages)
+		{
+			check(Page.Priority == 0);
+		}
 	}
-#endif
 	
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SelectStreamingPages);
@@ -3267,7 +3347,7 @@ void FStreamingManager::AsyncUpdate()
 
 	check(AsyncState.bUpdateActive);
 	InstallReadyPages(AsyncState.NumReadyPages);
-	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
+	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels(); //TODO: Temporary workaround
 	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
 
 	const uint32 StartTime = FPlatformTime::Cycles();
@@ -3366,9 +3446,9 @@ void FStreamingManager::AsyncUpdate()
 					PendingPage = FPendingPage();
 
 #if WITH_EDITOR
-					if(!bDiskRequest)
+					if (!bDiskRequest)
 					{
-						if(Resources->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC)
+						if (Resources->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC)
 						{
 							DDCRequests.Add(BuildDDCRequest(*Resources, PageStreamingState, NextPendingPageIndex));
 							PendingPage.State = FPendingPage::EState::DDC_Pending;
@@ -3397,7 +3477,7 @@ void FStreamingManager::AsyncUpdate()
 						if (bLegacyRequest)
 						{
 							NumLegacyRequestsIssued++;
-						}	
+						}
 #if WITH_EDITOR
 						PendingPage.State = FPendingPage::EState::Disk;
 #endif
@@ -3411,7 +3491,7 @@ void FStreamingManager::AsyncUpdate()
 					const uint32 GPUPageIndex = uint32(Page - RegisteredPages.GetData());
 					PendingPage.GPUPageIndex = GPUPageIndex;
 
-					NextPendingPageIndex = ( NextPendingPageIndex + 1 ) % MaxPendingPages;
+					NextPendingPageIndex = (NextPendingPageIndex + 1) % MaxPendingPages;
 					NumPendingPages++;
 
 					PendingPage.BytesLeftToStream = PageStreamingState.BulkSize;
@@ -3421,7 +3501,7 @@ void FStreamingManager::AsyncUpdate()
 			}
 
 			INC_FLOAT_STAT_BY(STAT_NaniteStreaming40_IORequestSizeMB, TotalIORequestSizeMB);
-				
+
 			CSV_CUSTOM_STAT(NaniteStreamingDetail, IORequestSizeMB, TotalIORequestSizeMB, ECsvCustomStatOp::Set);
 			CSV_CUSTOM_STAT(NaniteStreamingDetail, IORequestSizeMBps, TotalIORequestSizeMB / FPlatformTime::ToSeconds(StartTime - StatPrevUpdateTime), ECsvCustomStatOp::Set);
 
@@ -3449,14 +3529,26 @@ void FStreamingManager::AsyncUpdate()
 		if (NumLegacyRequestsIssued > 0 && bUsingPakFiles)
 		{
 			static bool bHasWarned = false;
-			if(!bHasWarned)
+			if (!bHasWarned)
 			{
-				UE_LOG(LogNaniteStreaming, Warning, TEXT(	"PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
-															"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore."));
+				UE_LOG(LogNaniteStreaming, Warning, TEXT("PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
+					"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore."));
 				bHasWarned = true;
 			}
 		}
 #endif
+	}
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_ResolveOverwrites);
+		const bool bVerify = VerificationEnabled();
+		ClusterScatterUpdates->ResolveOverwrites(bVerify);
+		HierarchyScatterUpdates->ResolveOverwrites(bVerify);
+	}
+	
+	if (VerificationEnabled())
+	{
+		VerifyFixupState();
 	}
 	
 	StatPrevUpdateTime = StartTime;
@@ -3511,8 +3603,9 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 
 		const FRDGBufferRef ClusterPageDataBuffer = GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer);
 		PageUploader->ResourceUploadTo(GraphBuilder, ClusterPageDataBuffer);
-		FlushHierarchyUpdates(GraphBuilder);
-		FlushClusterLeafFlagUpdates(GraphBuilder, ClusterPageDataBuffer);
+
+		ClusterScatterUpdates->Flush(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer));
+		HierarchyScatterUpdates->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
 
 	#if !DEBUG_TRANSCODE_PAGES_REPEATEDLY
 		NumPendingPages -= AsyncState.NumReadyPages;

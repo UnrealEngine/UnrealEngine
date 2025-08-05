@@ -115,12 +115,10 @@ static uint32 BuildHierarchyRecursive(
 			const FClusterGroup& Group = ClusterDAG.Groups[Part.GroupIndex];
 
 			FSphere3f LODBounds		= Group.LODBounds;
-			float MinLODError		= Group.MinLODError;
 			float ParentLODError	= Group.ParentLODError;
 			if( Group.bRoot && ChildAssemblyInstanceIndex != MAX_uint32 )
 			{
 				LODBounds		= ClusterDAG.AssemblyInstanceData[ ChildAssemblyInstanceIndex ].LODBounds;
-				MinLODError		= ClusterDAG.AssemblyInstanceData[ ChildAssemblyInstanceIndex ].MinLODError;
 				ParentLODError	= ClusterDAG.AssemblyInstanceData[ ChildAssemblyInstanceIndex ].ParentLODError;
 
 				const FMatrix44f& Transform = ClusterDAG.AssemblyInstanceData[ ChildAssemblyInstanceIndex ].Transform;
@@ -129,7 +127,6 @@ static uint32 BuildHierarchyRecursive(
 				// Invert the transform to put back in assembly part local space.
 				LODBounds.Center = Transform.InverseTransformPosition( LODBounds.Center );
 				LODBounds.W		/= MaxScale;
-				MinLODError		/= MaxScale;
 				ParentLODError	/= MaxScale;
 
 				check( ParentLODError >= 0.0f );
@@ -139,7 +136,7 @@ static uint32 BuildHierarchyRecursive(
 			FHierarchyNode& HNode = HierarchyNodes[HNodeIndex];
 			HNode.Bounds[ChildIndex] = Part.Bounds;
 			HNode.LODBounds[ChildIndex] = LODBounds;
-			HNode.MinLODErrors[ChildIndex] = MinLODError;
+			HNode.MinLODErrors[ChildIndex] = Part.MinLODError;
 			HNode.MaxParentLODErrors[ChildIndex] = ParentLODError;
 			HNode.ChildrenStartIndex[ChildIndex] = 0xFFFFFFFFu;
 			HNode.NumChildren[ChildIndex] = Part.Clusters.Num();
@@ -418,6 +415,20 @@ static void UpdatePageHierarchyDepths(TArray<FPage>& Pages, const TArray<FCluste
 	}
 }
 
+// TODO: Do a cleaner and shared implementation?
+static FFloat16 Float32ToFloat16Floor(float Value)
+{
+	FFloat16 ValueF16 = FFloat16(Value).Encoded;
+	while(ValueF16.GetFloat() > Value && ValueF16.Encoded != 0xFFFFu) // This should only loop once or maybe twice under normal circumstances
+	{
+		if (ValueF16.Encoded == 0u)
+			ValueF16.Encoded = 0x8000u;
+		else
+			ValueF16.Encoded += (ValueF16.Encoded & 0x8000u) ? 1 : -1;
+	}
+	return ValueF16;
+}
+
 static void PackHierarchyNode(FPackedHierarchyNode& OutNode, const FHierarchyNode& InNode, const TArray<FClusterGroup>& Groups, const TArray<FClusterGroupPart>& GroupParts, const uint32 NumResourceRootPages)
 {
 	static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS + NANITE_MAX_GROUP_PARTS_BITS <= 32, "");
@@ -430,7 +441,8 @@ static void PackHierarchyNode(FPackedHierarchyNode& OutNode, const FHierarchyNod
 		OutNode.Misc1[i].BoxBoundsExtent = Bounds.GetExtent();
 
 		check(InNode.NumChildren[i] <= NANITE_MAX_CLUSTERS_PER_GROUP);
-		OutNode.Misc0[i].MinLODError_MaxParentLODError	= FFloat16( InNode.MinLODErrors[i] ).Encoded | ( FFloat16( InNode.MaxParentLODErrors[i] ).Encoded << 16 );
+
+		OutNode.Misc0[i].MinLODError_MaxParentLODError	= FFloat16( InNode.MaxParentLODErrors[i] ).Encoded | ( Float32ToFloat16Floor(InNode.MinLODErrors[i]).Encoded << 16 );
 		OutNode.Misc1[i].ChildStartReference			= InNode.ChildrenStartIndex[i];
 
 		uint32 ResourcePageRangeKey = NANITE_PAGE_RANGE_KEY_EMPTY_RANGE;

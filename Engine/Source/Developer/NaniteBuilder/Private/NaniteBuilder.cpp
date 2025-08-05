@@ -913,6 +913,7 @@ bool FBuilderModule::Build(
 		return false;
 	}
 
+	uint32 TotalGPUSize;
 	{
 		NANITE_BUILD_TIME_LOG_SCOPE(Encode);
 
@@ -920,7 +921,6 @@ bool FBuilderModule::Build(
 		Resources.NumInputVertices		= Intermediate.NumInputVertices;
 		Resources.ResourceFlags			= Intermediate.ResourceFlags;
 
-		uint32 TotalGPUSize;
 		Encode(Resources, Intermediate.ClusterDAG, Settings, InputMeshData.TriangleCounts.Num(), &TotalGPUSize);
 	}
 
