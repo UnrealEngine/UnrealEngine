@@ -255,6 +255,121 @@ void SerializeSubstratePixelDebugData(FSubstrateDebugDataSerializer& S, FSubstra
 
 #ifndef __cplusplus
 
+
+#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 0
+
+#include "/Engine/Private/Substrate/SubstrateRead.ush"
+#include "/Engine/Private/Substrate/SubstrateSubsurface.ush"
+
+FSubstratePixelHeader UnpackSubstrateHeaderIn(inout FSubstrateAddressing SubstrateAddressing)
+{	
+	const FGBufferData GBufferData = GetScreenSpaceDataUint(SubstrateAddressing.PixelCoords).GBuffer;
+
+	FSubstratePixelHeader Out = InitialiseSubstratePixelHeader();
+	if (GBufferData.ShadingModelID != SHADINGMODELID_UNLIT)
+	{
+		uint Mode = HEADER_MATERIALMODE_NONE;
+		if (GBufferData.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
+		{
+			Mode = HEADER_MATERIALMODE_SLWATER;
+		}
+		else if (GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
+		{
+			Mode = HEADER_MATERIALMODE_HAIR;
+		}
+		else if (GBufferData.ShadingModelID == SHADINGMODELID_EYE)
+		{
+			Mode = HEADER_MATERIALMODE_EYE;
+		}
+		else
+		{
+			const bool bHasAnisotropy = abs(GBufferData.Anisotropy) > 0;
+			const bool bComplexMaterial = bHasAnisotropy;
+			const bool bSimpleMaterial = !bComplexMaterial && GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+			const bool bSingleMaterial = !bComplexMaterial && !bSimpleMaterial;
+			const bool bScreenSpaceSubsurfaceScattering = GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE || GBufferData.ShadingModelID == SHADINGMODELID_EYE;
+
+			Mode = bSimpleMaterial ? HEADER_MATERIALMODE_SLAB_SIMPLE : bSingleMaterial ? HEADER_MATERIALMODE_SLAB_SINGLE : HEADER_MATERIALMODE_SLAB_COMPLEX;
+		}
+
+		const bool bHasSSS = 
+		   GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE
+		|| GBufferData.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN		
+		|| GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE
+		|| GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE
+		|| GBufferData.ShadingModelID == SHADINGMODELID_EYE;
+
+		Out.ClosureCount = 1; 
+		Out.SetMaterialMode(Mode);
+		Out.SetHasSubsurface(bHasSSS);
+
+		// TODO
+		// Out.SetHasPrecShadowMask(...)
+		// Out.SetZeroPrecShadowMask(...)
+		// Out.SetIsFirstPerson(...)
+		// Out.SetCastContactShadow(...)
+		// Out.SetHasSubsurface(...)
+		// Out.SetDynamicIndirectShadowCasterRepresentation(...)
+
+		// TODO
+		#if SUBSTRATE_INLINE_SHADING
+		// Out.IrradianceAO.MaterialAO;
+		// Out.IrradianceAO.IndirectIrradiance;
+		// Out.IrradianceAO.DiffuseIndirectSampleOcclusion;
+		#endif
+	}
+
+	SubstrateAddressing.CurrentIndex = 0;
+	SubstrateAddressing.ReadBytes = 16;
+	return Out;
+}
+
+FSubstrateSubsurfaceHeader SubstrateLoadSubsurfaceHeader(inout FSubstrateAddressing SubstrateAddressing)
+{
+	const FGBufferData GBufferData = GetScreenSpaceDataUint(SubstrateAddressing.PixelCoords).GBuffer;
+
+	FSubstrateSubsurfaceHeader Out = (FSubstrateSubsurfaceHeader)0;
+
+	uint Mode = SSS_TYPE_WRAP;
+	if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBufferData.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN)
+	{
+		Mode = SSS_TYPE_WRAP;
+		SubstrateSubSurfaceHeaderSetWrapOpacity(Out, GBufferData.CustomData.a);
+	}
+	else if (GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
+	{
+		Mode = SSS_TYPE_TWO_SIDED_WRAP;
+		SubstrateSubSurfaceHeaderSetWrapOpacity(Out, GBufferData.CustomData.a);
+
+	}
+	if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
+		GBufferData.ShadingModelID == SHADINGMODELID_EYE)
+	{
+		Mode = SSS_TYPE_DIFFUSION_PROFILE;
+		SubstrateSubSurfaceHeaderSetProfile(Out, GBufferData.CustomData.a, ExtractSubsurfaceProfileInt(GBufferData));
+	}
+
+	SubstrateSubSurfaceHeaderSetSSSType(Out, Mode);
+	return Out;
+}
+
+FSubstrateTopLayerData SubstrateUnpackTopLayerData(inout FSubstrateAddressing SubstrateAddressing)
+{
+	const FGBufferData GBufferData = GetScreenSpaceDataUint(SubstrateAddressing.PixelCoords).GBuffer;
+
+	FSubstrateTopLayerData Out = (FSubstrateTopLayerData)0;
+	if (GBufferData.ShadingModelID != SHADINGMODELID_UNLIT)
+	{
+		Out.WorldNormal = GBufferData.WorldNormal;
+		Out.Roughness = GBufferData.Roughness;
+		Out.Material = 1;
+	}
+	return Out;
+}
+
+#endif
+
+
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCoord, uint GPUFrameNumber)
 #else
@@ -266,16 +381,21 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	const uint FootPrint_Start = SubstrateAddressing.ReadBytes;
 
-#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 1
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+#elif SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 0
+	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(SubstrateAddressing);
 #else
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Payload, SubstrateAddressing, Payload);
 #endif
 	const uint FootPrint_PostHeader = SubstrateAddressing.ReadBytes;
 
-#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 1
 	FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, SubstrateAddressing.PixelCoords);
 	FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InCoord, 0)));
+#elif SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 0
+	FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(SubstrateAddressing);
+	FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(SubstrateAddressing);
 #else
 	FSubstrateSubsurfaceHeader SSSHeader = (FSubstrateSubsurfaceHeader)0;
 	FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Payload.PackedTopLayerData);
@@ -321,8 +441,10 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 	#endif
 	{
 		// Unpack BSDF data
-	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 1
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(Substrate.MaterialTextureArray, SubstrateAddressing, Header);
+	#elif SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 0
+		FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(SubstrateAddressing);
 	#else
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload, SubstrateAddressing, Header);
 	#endif

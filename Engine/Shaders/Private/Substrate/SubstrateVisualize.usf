@@ -55,15 +55,6 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
 
-#if SUBSTRATE_GBUFFER_FORMAT==0
-
-	SerializeNullPixelDebugDataEntry();
-
-	Context = InitShaderPrintContext(true, uint2(50, 25));
-	Print(Context, TEXT("Blendable GBuffer does not support pixel inspection yet. Please use `r.PostProcessing.GBufferPicking 1` instead."), FontOrange);
-
-#else
-
 	// Print pixel material properties. Simple print for simple compilers such as dx11/fxc which cannot handle loop...
 #if SUBSTRATE_MAX_CLOSURE_COUNT!= 8
 #error Unsupported SUBSTRATE_MAX_CLOSURE_COUNT in visualisation shader.
@@ -79,8 +70,6 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// Serialise out to buffer for print.
 	SerializeSubstratePixelDebugDataEntry(PixelPos, PrimaryView.FrameNumber);
-
-#endif
 
 	// Print pixel footprint
 	const float3 WorldPositionX = GetWorldPositionFromPixelPos(PixelPos + uint2(1, 0));

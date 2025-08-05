@@ -5,6 +5,7 @@
 #if SUBSTRATE_ENABLED
 
 #include "/Engine/Private/ShaderPrint.ush"
+#include "/Engine/Private/Substrate/SubstrateRead.ush"
 
 #ifndef SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 #error SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE needs to be defined
@@ -119,46 +120,24 @@ void PrintAddress(inout FShaderPrintContext Context, inout FSubstrateAddressing 
 
 void SubstratePrintBSDF(
 	inout FShaderPrintContext Context, 
-	inout FSubstrateAddressing SubstrateAddressing, 
-	FSubstratePixelHeader Header, 
-	FSubstrateSubsurfaceHeader SSSHeader,
+	FSubstrateBSDFContext BSDFContext,
 	float3 WorldPosition, 
-	float3 V, 
-	inout float2 RectMax, 
-	FSubstrateRaytracingPayload Payload)
+	float3 V)
 {
-	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-	const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, Header);
-	#else
-	const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload, SubstrateAddressing, Header); // Take the parameter of the first BSDF
-	#endif
-
 	const float LineSize = 5.f;
-	float3 WorldNormal = 0.0f;
-	// Draw Referential
-	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-	{
-		const float3 DummyL = float3(0, 0, 1);
-		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(Header, BSDF, SubstrateAddressing, V, DummyL);
-		DrawReferentialTWS(WorldPosition, BSDFContext.X, BSDFContext.Y, BSDFContext.N, float3(1, 1, 0));
-		WorldNormal = BSDFContext.N;
-	}
-	#else
-	{
-		const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis(Header, BSDF, SubstrateAddressing);
-		DrawReferentialTWS(WorldPosition, TangentBasis[0], TangentBasis[1], TangentBasis[2], float3(1, 1, 0));
-		WorldNormal = TangentBasis[2];
-	}
-	#endif
+	const float3 WorldNormal = BSDFContext.N;
 
-	switch (BSDF_GETTYPE(BSDF))
+	// Draw Referential
+	DrawReferentialTWS(WorldPosition, BSDFContext.X, BSDFContext.Y, BSDFContext.N, float3(1, 1, 0));
+
+	switch (BSDF_GETTYPE(BSDFContext.BSDF))
 	{
 		case SUBSTRATE_BSDF_TYPE_SLAB:
 		{
-			const bool bHasHaziness = BSDF_GETHASHAZINESS(BSDF);
+			const bool bHasHaziness = BSDF_GETHASHAZINESS(BSDFContext.BSDF);
 			if (bHasHaziness)
 			{
-				FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
+				FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDFContext.BSDF));
 				const bool  bHazeAsSimpleClearCoat = Haziness.bSimpleClearCoat;
 
 			#if CLEAR_COAT_BOTTOM_NORMAL
@@ -180,14 +159,14 @@ void SubstratePrintBSDF(
 		case SUBSTRATE_BSDF_TYPE_EYE:
 		{
 			// Tangent basis for the iris
-			const float3x3 IrisTangentBasis = GetTangentBasis(EYE_IRISNORMAL(BSDF));
+			const float3x3 IrisTangentBasis = GetTangentBasis(EYE_IRISNORMAL(BSDFContext.BSDF));
 			//DrawReferentialTWS(WorldPosition, IrisTangentBasis[0], IrisTangentBasis[1], IrisTangentBasis[2], float3(0, 1, 1));
-			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISNORMAL(BSDF) * LineSize, float4(0, 1, 1, 1));
+			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISNORMAL(BSDFContext.BSDF) * LineSize, float4(0, 1, 1, 1));
 
 			// Tangent basis for the iris plane
-			const float3x3 IrisPlaneTangentBasis = GetTangentBasis(EYE_IRISPLANENORMAL(BSDF));
+			const float3x3 IrisPlaneTangentBasis = GetTangentBasis(EYE_IRISPLANENORMAL(BSDFContext.BSDF));
 			//DrawReferentialTWS(WorldPosition, IrisPlaneTangentBasis[0], IrisPlaneTangentBasis[1], IrisPlaneTangentBasis[2], float3(1, 0, 1));
-			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISPLANENORMAL(BSDF) * LineSize, float4(1, 0, 1, 1));
+			AddLineTWS(WorldPosition, WorldPosition + EYE_IRISPLANENORMAL(BSDFContext.BSDF) * LineSize, float4(1, 0, 1, 1));
 
 		}
 		break;
@@ -205,33 +184,16 @@ void SubstratePrintBSDF(
 	}
 }
 
-void SubstratePrintMaterialProperties_Internal(
-	inout FShaderPrintContext Context, 
-	uint2 InCoord, 
-	float3 InWorldPosition, 
-	float3 V, 
-	uint InClosureIndex, 
-	inout FSubstrateAddressing SubstrateAddressing, 
-	FSubstratePixelHeader Header,
-	FSubstrateSubsurfaceHeader SSSHeader,
-	FSubstrateTopLayerData TopLayerData,
-	FSubstrateRaytracingPayload Payload,
-	const uint FootPrint_Start,
-	const uint FootPrint_PostHeader)
+#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 1
+void SubstratePrintMaterialProperties(inout FShaderPrintContext Context, uint2 InCoord, float3 InWorldPosition, float3 V, uint InClosureIndex)
 {
-	const FFontColor FontBSDFCount = FontEmerald;
-	const FFontColor FontHeaderStateName = FontWhite;
-	const FFontColor FontHeaderPropName = FontWhite;
-	const FFontColor FontHeaderPropValue = FontSilver;
-
-	// Backgroun rect. for better print visibility. Track min/max point
-	float2 RectMin = Context.Pos;
-	float2 RectMax = Context.StartPos;
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 
 	// BSDFs
 	if (InClosureIndex < Header.ClosureCount)
 	{
-		#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+		#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 		if (InClosureIndex > 0)
 		{
 			const uint AddressOffset = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[InCoord], InClosureIndex, Header.ClosureCount);
@@ -239,66 +201,35 @@ void SubstratePrintMaterialProperties_Internal(
 		}
 		#endif
 
-		RectMin = Context.Pos;
-		RectMax = Context.StartPos;
-		SubstratePrintBSDF(Context, SubstrateAddressing, Header, SSSHeader, InWorldPosition, V, RectMax, Payload);
+		const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, Header);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(Header, BSDF, SubstrateAddressing, V, float3(0, 0, 1) /*DummyL*/);
+		SubstratePrintBSDF(Context, BSDFContext, InWorldPosition, V);
 	}
 }
-
-#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+#elif SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE && SUBSTRATE_GBUFFER_FORMAT == 0
 void SubstratePrintMaterialProperties(inout FShaderPrintContext Context, uint2 InCoord, float3 InWorldPosition, float3 V, uint InClosureIndex)
 {
-	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
-	const uint FootPrint_Start = SubstrateAddressing.ReadBytes;
-
-	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-	const uint FootPrint_PostHeader = SubstrateAddressing.ReadBytes;
-
-	FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, SubstrateAddressing.PixelCoords);
-	FSubstrateRaytracingPayload DummyPayload;
-	FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InCoord, 0)));
-
-	SubstratePrintMaterialProperties_Internal(
-		Context, 
-		InCoord, 
-		InWorldPosition, 
-		V, 
-		InClosureIndex, 
-		SubstrateAddressing,
-		Header,
-		SSSHeader,
-		TopLayerData,
-		DummyPayload, 
-		FootPrint_Start, 
-		FootPrint_PostHeader);
+	// BSDFs
+	if (InClosureIndex < 1)
+	{
+		FScreenSpaceData ScreenSpaceData = GetScreenSpaceDataUint(InCoord);
+		FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(GBufferBSDF.BSDF, GBufferBSDF.BSDFTangentBasis, V, float3(0, 0, 1) /*DummyL*/);
+		SubstratePrintBSDF(Context, BSDFContext, InWorldPosition, V);
+	}
 }
-#else
+#else // Raytracing payload
 void SubstratePrintMaterialProperties(inout FShaderPrintContext Context, uint2 InCoord, float3 InWorldPosition, float3 V, uint InClosureIndex, FSubstrateRaytracingPayload Payload)
 {
-	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), 0);	
-	const uint FootPrint_Start = SubstrateAddressing.ReadBytes;
-	
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), 0);		
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Payload, SubstrateAddressing, Payload);
-	const uint FootPrint_PostHeader = SubstrateAddressing.ReadBytes;
-
-	FSubstrateSubsurfaceHeader SSSHeader = (FSubstrateSubsurfaceHeader)0;
-	FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Payload.PackedTopLayerData);
 
 	for (uint ClosureIndex=0;ClosureIndex<Header.ClosureCount;ClosureIndex++)
 	{
-		SubstratePrintMaterialProperties_Internal(
-			Context, 
-			InCoord, 
-			InWorldPosition, 
-			V, 
-			InClosureIndex, 
-			SubstrateAddressing,
-			Header,
-			SSSHeader,
-			TopLayerData,
-			Payload,
-			FootPrint_Start,
-			FootPrint_PostHeader);
+		const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload, SubstrateAddressing, Header); // Take the parameter of the first BSDF
+		const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis(Header, BSDF, SubstrateAddressing);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(TangentBasis, BSDF, V, float3(0, 0, 1) /*DummyL*/, false/*bHasValidL*/);
+		SubstratePrintBSDF(Context, BSDFContext, InWorldPosition, V);
 	}
 }
 #endif

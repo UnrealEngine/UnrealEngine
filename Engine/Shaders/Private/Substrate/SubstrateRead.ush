@@ -174,11 +174,13 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;
 		}
 
+		#if SUBSTRATE_INLINE_SHADING
 		BSDF.Coverage = 1;
 		BSDF.Emissive = 0;
 		BSDF.ThicknessCm = (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP) ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM; // Identity rescaling in InternalGetSubstrateSlabBSDF 
 		BSDF.TmpMFP = SSSMFP;
 		BSDF.TopLayerDataWeight = 1;
+		#endif
 
 		BSDF.OperatorIndex = 0;
 		BSDF.LuminanceWeightV = 1.0f;
@@ -194,6 +196,13 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 	Out.BSDFTangentBasis = BSDFTangentBasis;
 	Out.BSDFAO = BSDFAO;
 	return Out;
+}
+
+FSubstrateBSDF UnpackSubstrateBSDFIn(inout FSubstrateAddressing SubstrateAddressing)
+{
+	FScreenSpaceData ScreenSpaceData = GetScreenSpaceDataUint(SubstrateAddressing.PixelCoords);
+	FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+	return GBufferBSDF.BSDF;
 }
 
 #endif // SUBSTRATE_ENABLED

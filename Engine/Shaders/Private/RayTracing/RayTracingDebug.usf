@@ -17,6 +17,7 @@
 #include "../Visualization.ush"
 #include "../ShaderPrint.ush"
 #include "../Substrate/Substrate.ush"
+#include "../Substrate/SubstrateEvaluation.ush"
 #include "../Substrate/SubstrateVisualizeCommon.ush"
 #include "/Engine/Shared/SubstrateVisualizeDefinitions.h"
 
