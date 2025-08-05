@@ -1019,6 +1019,15 @@ FVirtualShadowMapArrayCacheManager::~FVirtualShadowMapArrayCacheManager()
 #endif
 }
 
+bool FVirtualShadowMapArrayCacheManager::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
+{
+#if !UE_BUILD_SHIPPING
+	return Pass == EVSMVisualizationPostPass::PostEditorPrimitives && (FVirtualShadowMap::GetEnabledStatSections() & EVSMStatSection::Clusters);
+#else
+	return false;
+#endif
+}
+
 FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output)
 {
 #if !UE_BUILD_SHIPPING

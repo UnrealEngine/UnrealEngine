@@ -576,8 +576,8 @@ void AddPostProcessingPasses(
 #endif
 
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, VirtualShadowMapArray != nullptr);
-	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, VirtualShadowMapArray != nullptr);
+	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, VirtualShadowMapArray != nullptr && VirtualShadowMapArray->IsVisualizePassEnabled(View, ViewIndex, EVSMVisualizationPostPass::PreEditorPrimitives));
+	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, VirtualShadowMapArray != nullptr && VirtualShadowMapArray->IsVisualizePassEnabled(View, ViewIndex, EVSMVisualizationPostPass::PostEditorPrimitives));
 #else
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, false);
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);

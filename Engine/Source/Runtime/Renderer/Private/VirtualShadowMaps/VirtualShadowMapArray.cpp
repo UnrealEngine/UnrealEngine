@@ -4580,6 +4580,22 @@ IMPLEMENT_GLOBAL_SHADER(FTonemapProjectionDebugTexturePS, "/Engine/Private/Virtu
 extern int32 GNaniteVisualizeOverdrawScale;
 #endif //!UE_BUILD_SHIPPING
 
+bool FVirtualShadowMapArray::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
+{
+#if !UE_BUILD_SHIPPING
+	bool bIsEnabled = View.Family->EngineShowFlags.VisualizeVirtualShadowMap;
+
+	if (CacheManager)
+	{
+		bIsEnabled = bIsEnabled || CacheManager->IsVisualizePassEnabled(View, ViewIndex, Pass);
+	}
+
+	return bIsEnabled;
+#else
+	return false;
+#endif
+}
+
 FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& OverrideOutput)
 {
 	FScreenPassTexture Output = MoveTemp(SceneColor);
