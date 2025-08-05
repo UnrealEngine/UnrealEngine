@@ -66,11 +66,45 @@ bool FRegionTimeline::EnumerateRegions(double IntervalStart, double IntervalEnd,
 		return false;
 	}
 
-	for (const FRegionLane& Lane : Lanes)
+	TArray<FLaneEnumeration> SearchLanes;
+	for (const FRegionLane& Lane: Lanes)
 	{
-		if (!Lane.EnumerateRegions(IntervalStart, IntervalEnd, Callback))
+		const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Lane.Regions, IntervalStart, IntervalEnd,
+[](const FTimeRegion& r) { return r.BeginTime; },
+[](const FTimeRegion& r) { return r.EndTime; });
+		
+		if (OverlapRange.Min != -1 && OverlapRange.Size() >= 0)
+		{
+			FLaneEnumeration EnumLane = {Lane, OverlapRange.Min, OverlapRange.Max};
+			SearchLanes.Add(EnumLane);
+		}
+	}
+	
+	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
+	{
+		return A < B;
+	});
+
+	while (SearchLanes.Num() > 0)
+	{
+		FLaneEnumeration& TopLane = SearchLanes.HeapTop();
+
+		if (!Callback(TopLane.Lane.Regions[TopLane.IntervalStart]))
 		{
 			return false;
+		}
+
+		if (TopLane.IntervalStart >= TopLane.IntervalEnd)
+		{
+			SearchLanes.HeapPopDiscard();
+		}
+		else
+		{
+			TopLane.IntervalStart++;
+			SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
+			{
+				return A < B;
+			});
 		}
 	}
 
@@ -87,11 +121,45 @@ bool FRegionTimeline::EnumerateRegionsBackwards(double IntervalEnd, double Inter
 		return false;
 	}
 
-	for (const FRegionLane& Lane : Lanes)
+	TArray<FLaneEnumeration> SearchLanes;
+	for (const FRegionLane& Lane: Lanes)
 	{
-		if (!Lane.EnumerateRegionsBackwards(IntervalEnd, IntervalStart, Callback))
+		const FInt32Interval OverlapRange = GetElementRangeOverlappingGivenRange<FTimeRegion>(Lane.Regions, IntervalStart, IntervalEnd,
+[](const FTimeRegion& r) { return r.BeginTime; },
+[](const FTimeRegion& r) { return r.EndTime; });
+		
+		if (OverlapRange.Min != -1 && OverlapRange.Size() >= 0)
+		{
+			FLaneEnumeration EnumLane = {Lane, OverlapRange.Min, OverlapRange.Max};
+			SearchLanes.Add(EnumLane);
+		}
+	}
+	
+	SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
+	{
+		return A > B;
+	});
+
+	while (SearchLanes.Num() > 0)
+	{
+		FLaneEnumeration& TopLane = SearchLanes.HeapTop();
+
+		if (!Callback(TopLane.Lane.Regions[TopLane.IntervalEnd]))
 		{
 			return false;
+		}
+
+		if (TopLane.IntervalEnd <= TopLane.IntervalStart)
+		{
+			SearchLanes.HeapPopDiscard();
+		}
+		else
+		{
+			TopLane.IntervalEnd--;
+			SearchLanes.Heapify([](const FLaneEnumeration& A, const FLaneEnumeration& B)
+			{
+				return A > B;
+			});
 		}
 	}
 

@@ -28,6 +28,7 @@ struct FTimeRegion
 class FRegionLane
 {
 	friend class FRegionTimeline;
+	friend struct FLaneEnumeration;
 
 public:
 	FRegionLane(ILinearAllocator& InAllocator) : Regions(InAllocator, 512) {}
@@ -52,6 +53,23 @@ private:
 	TPagedArray<FTimeRegion> Regions;
 };
 
+struct FLaneEnumeration
+{
+	const FRegionLane& Lane;
+	int32 IntervalStart;
+	int32 IntervalEnd;
+
+	bool operator<(const FLaneEnumeration& rhs) const
+	{
+		return Lane.Regions[IntervalStart].BeginTime < rhs.Lane.Regions[rhs.IntervalStart].BeginTime;
+	}
+
+	bool operator>(const FLaneEnumeration& rhs) const
+	{
+		return Lane.Regions[IntervalStart].BeginTime > rhs.Lane.Regions[rhs.IntervalStart].BeginTime;
+	}
+};
+	
 /*
  *	Sorts a set of Timing Regions into a stack of individual lanes without overlaps for display
  */
