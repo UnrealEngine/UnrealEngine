@@ -655,7 +655,11 @@ namespace UE::GC::Private
 
 		if (ObjectItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || ObjectItem->GetRefCount() != 0)
 		{
-			GRoots.Add(Index);
+			// Disregard for GC objects should never be added to the roots list because they are meant to be entirely skipped by GC.
+			if (!GUObjectArray.IsIndexDisregardForGC(Index))
+			{
+				GRoots.Add(Index);
+			}
 		}
 		else
 		{
@@ -721,10 +725,7 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 				// RootFlags can only be added while GC is not running, otherwise GC might not see the change
 				checkSlow(IsInGameThread() || IsInParallelGameThread() || IsGarbageCollectionLocked());
 
-				if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
-				{
-					MarkRootAsDirty();
-				}
+				MarkRootAsDirty();
 			}
 		}
 	}
@@ -751,10 +752,7 @@ bool FUObjectItem::ClearRootFlags(EInternalObjectFlags FlagsToClear)
 	{
 		if ((OldFlags & RootFlags) != 0 && ((OldFlags & ~(int32)FlagsToClear) & RootFlags) == 0 && OldRefCount == 0)
 		{
-			if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
-			{
-				MarkRootAsDirty();
-			}
+			MarkRootAsDirty();
 		}
 	}
 

@@ -1192,14 +1192,25 @@ public:
 	}
 
 	/**
+	 * Returns true if this object index is "disregard for GC"
+	 *
+	 * @param Index object index to get for disregard for GC
+	 * @return true if this object index is disregard for GC
+	 */
+	UE_FORCEINLINE_HINT bool IsIndexDisregardForGC(int32 ObjectIndex) const
+	{
+		return ObjectIndex <= ObjLastNonGCIndex;
+	}
+
+	/**
 	 * Returns true if this object is "disregard for GC"...same results as the legacy RF_DisregardForGC flag
 	 *
 	 * @param Object object to get for disregard for GC
-	 * @return true if this object si disregard for GC
+	 * @return true if this object is disregard for GC
 	 */
-	UE_FORCEINLINE_HINT bool IsDisregardForGC(const class UObjectBase* Object)
+	UE_FORCEINLINE_HINT bool IsDisregardForGC(const class UObjectBase* Object) const
 	{
-		return Object->InternalIndex <= ObjLastNonGCIndex;
+		return IsIndexDisregardForGC(Object->InternalIndex);
 	}
 	/**
 	 * Returns the size of the global UObject array, some of these might be unused
