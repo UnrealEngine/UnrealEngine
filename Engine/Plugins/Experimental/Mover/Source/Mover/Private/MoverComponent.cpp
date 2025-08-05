@@ -517,17 +517,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		return;
 	}
 
-	if (const FMoverDefaultSyncState* StartingSyncState = SimInput.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-	{
-		if (!(UpdatedComponent->GetComponentLocation().Equals(StartingSyncState->GetLocation_WorldSpace()) || StartingSyncState->GetMovementBase()))
-		{
-			UE_LOG(LogMover, Warning, TEXT("%s %s: Simulation start location (%s) disagrees with actual mover component location (%s). This indicates movement of the component out-of-band with the simulation, and may cause poor quality motion."),
-			*GetNameSafe(GetOwner()),
-			*StaticEnum<ENetRole>()->GetValueAsString(GetOwnerRole()),
-			*StartingSyncState->GetLocation_WorldSpace().ToCompactString(),
-			*UpdatedComponent->GetComponentLocation().ToCompactString());
-		}
-	}
+	CheckForExternalMovement(SimInput);
 
 	// Some sync state data should carry over between frames
 	for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
@@ -2412,5 +2402,46 @@ void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& 
 {
 
 }
+
+
+void UMoverComponent::CheckForExternalMovement(const FMoverTickStartData& SimStartingData)
+{
+	if (!bWarnOnExternalMovement && !bAcceptExternalMovement)
+	{
+		return;
+	}
+
+	if (const FMoverDefaultSyncState* StartingSyncState = SimStartingData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+	{		
+		if (StartingSyncState->GetMovementBase())
+		{
+			return;	// TODO: need alternative handling of movement checks when based on another object
+		}
+
+		const FTransform& ComponentTransform = UpdatedComponent->GetComponentTransform();
+
+		if (!ComponentTransform.GetLocation().Equals(StartingSyncState->GetLocation_WorldSpace()))
+		{
+			if (bWarnOnExternalMovement)
+			{
+				UE_LOG(LogMover, Warning, TEXT("%s %s: Simulation start location (%s) disagrees with actual mover component location (%s). This indicates movement of the component out-of-band with the simulation, and may cause poor quality motion."),
+					*GetNameSafe(GetOwner()),
+					*StaticEnum<ENetRole>()->GetValueAsString(GetOwnerRole()),
+					*StartingSyncState->GetLocation_WorldSpace().ToCompactString(),
+					*UpdatedComponent->GetComponentLocation().ToCompactString());
+			}
+
+			if (bAcceptExternalMovement)
+			{
+				FMoverDefaultSyncState* MutableSyncState = const_cast<FMoverDefaultSyncState*>(StartingSyncState);
+
+				MutableSyncState->SetTransforms_WorldSpace(ComponentTransform.GetLocation(), 
+				                                           ComponentTransform.GetRotation().Rotator(),
+				                                           MutableSyncState->GetVelocity_WorldSpace());
+			}
+		}
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

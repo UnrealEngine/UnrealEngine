@@ -731,6 +731,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover")
 	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
 
+	// Whether to warn when we detect that an external system has moved our object, outside of movement simulation control
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", AdvancedDisplay)
+	uint8 bWarnOnExternalMovement : 1 = 1;
+
+	// If enabled, we'll accept any movements from an external system in the next simulation state update
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover", AdvancedDisplay)
+	uint8 bAcceptExternalMovement : 1 = 0;
+
 	MOVER_API void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
 
 	// Dispatch a simulation event. It will be processed immediately.
@@ -739,6 +747,7 @@ public:
 protected:
 	MOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
 	MOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data);
+	MOVER_API virtual void CheckForExternalMovement(const FMoverTickStartData& SimStartingData);
 
 private:
 	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
