@@ -90,7 +90,7 @@ uint32 StartBroker()
 
 	FString BrokerExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
 	uint32 ProcessId;
-	if (FPlatformProcess::CreateProc(*BrokerExe, NULL, true, true, true, &ProcessId, 0, NULL, NULL, NULL).IsValid())
+	if (FPlatformProcess::CreateProc(*BrokerExe, TEXT(""), true, true, true, &ProcessId, 0, NULL, NULL, NULL).IsValid())
 	{
 		return ProcessId;
 	}

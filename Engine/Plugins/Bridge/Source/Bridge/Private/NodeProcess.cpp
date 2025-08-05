@@ -41,7 +41,7 @@ void FNodeProcessManager::StartNodeProcess()
 	const FString ProcessURL = GetProcessURL();
 
 #if PLATFORM_WINDOWS || PLATFORM_LINUX
-	NodeProcessHandle = FPlatformProcess::CreateProc(*ProcessURL, NULL, true, true, true, &OutProcessId, 0, NULL, NULL, NULL);
+	NodeProcessHandle = FPlatformProcess::CreateProc(*ProcessURL, TEXT(""), true, true, true, &OutProcessId, 0, NULL, NULL, NULL);
 
 	int32 ReturnCode;
 	FPlatformProcess::GetProcReturnCode(NodeProcessHandle, &ReturnCode);
