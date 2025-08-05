@@ -184,7 +184,10 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 			
 			if (SelectedToken)
 			{
-				TokenValue = ProcessToken(*SelectedToken, TokenKey, FormattedText);
+				// If case-sensitive is set, provide an empty string so ProcessToken will look up the exact namespace for this token. Otherwise,
+				// we use what the user provided.
+				const FString NamespaceToCheck = InEvaluationData.bForceCaseSensitive ? FString() : TokenNamespace;
+				TokenValue = ProcessToken(*SelectedToken, NamespaceToCheck, TokenKey, FormattedText);
 				ValueData.bWasEvaluated = true;
 			}
 			else
@@ -296,7 +299,7 @@ void UNamingTokens::OnPostEvaluate_Implementation()
 {
 }
 
-FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString& InUserTokenString, FText& InOutFormattedText)
+FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString& InUserProvidedNamespace, const FString& InUserTokenString, FText& InOutFormattedText)
 {
 	const FString FormattedToken = *UE::NamingTokens::Utils::CreateFormattedToken(InToken);
 
@@ -324,7 +327,8 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString
 	// Replace both {token} and {namespace:token} in the formatted text.
 	FFormatNamedArguments Args;
 	Args.Add(InUserTokenString, ProcessedToken);
-	Args.Add(UE::NamingTokens::Utils::CombineNamespaceAndTokenKey(*GetNamespace(), *InUserTokenString), ProcessedToken);
+	Args.Add(UE::NamingTokens::Utils::CombineNamespaceAndTokenKey(InUserProvidedNamespace.IsEmpty()
+		? *GetNamespace() : *InUserProvidedNamespace, *InUserTokenString), ProcessedToken);
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
 	return ProcessedToken;

@@ -28,14 +28,14 @@ namespace UE::NamingTokens::Utils
 	
 	/**
 	 * Return the namespace from a token key, or an empty string.
-	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace.token"
+	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace:token"
 	 * @return The namespace, or an empty string.
 	 */
 	NAMINGTOKENS_API FString GetNamespaceFromTokenKey(const FString& InTokenKey);
 	
 	/**
 	 * Remove the namespace from the given token key.
-	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace.token"
+	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace:token"
 	 * @return The token key without the namespace, or the InTokenKey if there was no namespace.
 	 */
 	NAMINGTOKENS_API FString RemoveNamespaceFromTokenKey(const FString& InTokenKey);
