@@ -43,5 +43,9 @@ public class CompositeCore : ModuleRules
 				}
 			);
 		}
+
+		//bUseUnity = false;
+		//OptimizeCode = CodeOptimization.Never;
+		//PCHUsage = PCHUsageMode.NoPCHs;
 	}
 }
