@@ -2818,8 +2818,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	}
 
 	// Catches inconsistency one engine show flags for screen percentage and whether it is supported or not.
-	ensureMsgf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()),
-		TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
+	checkf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
 
 	// Disable occlusion queries for scene capture depth optimization mode
 	if (GetRendererOutput() == ERendererOutput::DepthPrepassOnly)
@@ -3142,6 +3141,9 @@ FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& ViewFamily)
 {
 	// If not supporting screen percentage, bypass all computation.
+	// This bypasses not only resolution scaling, but also quantizing the buffer size.
+	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
+	// These configurations do not support any features that require buffer quantization, so it's safe to skip.
 	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		FIntPoint FamilySizeUpperBound(0, 0);
@@ -3273,7 +3275,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 #endif
 			;
 
-			if (!bWillApplyTemporalAA)
+			if (!bWillApplyTemporalAA && !(View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput))
 			{
 				// Disable anti-aliasing if we are not going to be able to apply final post process effects
 				View.AntiAliasingMethod = AAM_None;
@@ -3283,6 +3285,9 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	}
 
 	// If not supporting screen percentage, bypass all computation.
+	// This bypasses not only resolution scaling, but also quantizing the ViewRect and shifting letterboxed ViewRects to the top left for post-processing.
+	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
+	// These configurations do not support post-processing or any features that require ViewRect quantization (e.g. Nanite, Substrate), so it's safe to skip.
 	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;

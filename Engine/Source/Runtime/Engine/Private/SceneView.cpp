@@ -3097,23 +3097,20 @@ ERHIFeatureLevel::Type FSceneViewFamily::GetFeatureLevel() const
 
 bool FSceneViewFamily::SupportsScreenPercentage() const
 {
+	if (Views.Num() && Views[0]->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput)
+	{
+		return true;
+	}
+
 	if (Scene != nullptr)
 	{
-		EShadingPath ShadingPath = Scene->GetShadingPath();
-
-		// The deferred shading renderer supports screen percentage when used normally
-		if (Scene->GetShadingPath() == EShadingPath::Deferred)
+		if (GetFeatureLevelShadingPath(Scene->GetFeatureLevel()) == EShadingPath::Mobile)
 		{
-			return true;
-		}
+			const EShaderPlatform ShaderPlatform = Scene->GetShaderPlatform();
+			const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
-		// Mobile renderer does not support screen percentage with LDR unless we are using dynamic resolution + OpenXR compositor.
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("xr.MobileLDRDynamicResolution"));
-		const bool bMobileLDRDynamicResolution = CVar && CVar->GetValueOnAnyThread() && GEngine && GEngine->IsStereoscopic3D();
-
-		if (GetFeatureLevel() <= ERHIFeatureLevel::ES3_1 && !IsMobileHDR() && !bMobileLDRDynamicResolution)
-		{
-			return false;
+			// Normal post-processing is disabled when using Mobile LDR or the mobile tonemap subpass
+			return IsMobileHDR() && !IsMobileTonemapSubpassEnabled(ShaderPlatform, Aspects.IsMobileMultiViewEnabled());
 		}
 
 		return true;
