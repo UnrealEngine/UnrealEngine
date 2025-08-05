@@ -172,7 +172,7 @@ FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename)
 	toPath = toPath.Replace(TEXT("/./"), TEXT("/"));
 	fromPath = fromPath.Replace(TEXT("/./"), TEXT("/"));
 	FPlatformFileManager::Get().GetPlatformFile().CopyFile(*toPath, *fromPath);
-	return fromPath;
+	return toPath;
 }
 
 struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
