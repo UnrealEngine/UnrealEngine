@@ -19,6 +19,8 @@ void SSimpleTimeSlider::Construct( const SSimpleTimeSlider::FArguments& InArgs )
 	CursorSize = InArgs._CursorSize;
 	MirrorLabels = InArgs._MirrorLabels;
     OnScrubPositionChanged = InArgs._OnScrubPositionChanged;
+	OnBeginScrubberMovement = InArgs._OnBeginScrubberMovement;
+	OnEndScrubberMovement = InArgs._OnEndScrubberMovement;
     OnViewRangeChanged = InArgs._OnViewRangeChanged;
 	ClampRangeHighlightColor = InArgs._ClampRangeHighlightColor;
 	ClampRangeHighlightSize = InArgs._ClampRangeHighlightSize;
@@ -354,6 +356,7 @@ FReply SSimpleTimeSlider::OnMouseButtonUp(const FGeometry& MyGeometry, const FPo
 		}
 
 		bDraggingScrubber = false;
+		OnEndScrubberMovement.ExecuteIfBound();
 		return FReply::Handled().ReleaseMouseCapture();
 
 	}
@@ -432,6 +435,7 @@ FReply SSimpleTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPoint
 				if ( DistanceDragged > 0/*FSlateApplication::Get().GetDragTriggerDistance()*/ )
 				{
 					bDraggingScrubber = true;
+					OnBeginScrubberMovement.ExecuteIfBound();
 				}
 			}
 			else

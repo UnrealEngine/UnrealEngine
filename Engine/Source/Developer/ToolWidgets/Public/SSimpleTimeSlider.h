@@ -187,6 +187,10 @@ protected:
 	TAttribute<bool> MirrorLabels;
 	
 	FOnScrubPositionChanged OnScrubPositionChanged;
+	/** Called right before the scrubber begins to move */
+	FSimpleDelegate OnBeginScrubberMovement;
+	/** Delegate called right after the scrubber handle is released by the user */
+	FSimpleDelegate OnEndScrubberMovement;
 	FOnRangeChanged OnViewRangeChanged;
 
 	/** Brush for drawing an upwards facing scrub handle */
