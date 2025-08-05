@@ -14,6 +14,7 @@
 #include "AudioMixerSourceVoice.h"
 #include "AudioPluginUtilities.h"
 #include "AudioMixerEffectsManager.h"
+#include "AudioRenderScheduler.h"
 #include "DSP/Noise.h"
 #include "DSP/SinOsc.h"
 #include "Sound/AudioSettings.h"
@@ -344,6 +345,7 @@ namespace Audio
 		bAudioMixerModuleLoaded = true;
 
 		SourceManager = MakeUnique<FMixerSourceManager>(this);
+		RenderScheduler = MakeUnique<FAudioRenderScheduler>(this);
 
 		// Register AudioLink Factory. 	
 		TArray<FName> Factories = IAudioLinkFactory::GetAllRegisteredFactoryNames();

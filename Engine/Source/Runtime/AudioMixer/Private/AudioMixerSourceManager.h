@@ -15,6 +15,7 @@
 #include "DSP/ParamInterpolator.h"
 #include "DSP/RuntimeResampler.h"
 #include "IAudioExtensionPlugin.h"
+#include "IAudioMixerRenderStep.h"
 #include "ISoundfieldFormat.h"
 #include "Misc/SpinLock.h"
 #include "Sound/SoundModulationDestination.h"
@@ -53,6 +54,7 @@ enum class ESourceManagerRenderThreadPhase: uint8
 	PumpCmds,
 	ProcessModulators,
 	UpdatePendingReleaseData,
+	RunScheduledRenderSteps,
 	GenerateSrcAudio_WithBusses,
 	ComputeBusses,
 	GenerateSrcAudio_WithoutBusses,
@@ -261,6 +263,7 @@ namespace Audio
 		void UpdateSourceState();
 		void ClearStoppingSounds();
 		void MixOutputBuffers(const int32 SourceId, int32 InNumOutputChannels, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const;
+		void RenderSource(const int32 SourceId);
 
 		// Retrieves a channel map for the given source ID for the given output channels
 		// can be used even when a source is 3D if the source is doing any kind of bus sending or otherwise needs a channel map
@@ -398,10 +401,13 @@ namespace Audio
 		using FAudioMixerMpscCommand = FAudioMixerThreadCommand;
 		TMpscQueue<FAudioMixerMpscCommand> MpscCommandQueue;
 		
-		struct FSourceInfo
+		struct FSourceInfo : public IAudioMixerRenderStep
 		{
 			FSourceInfo() : Resampler(1 /* NumChannels */) {}
 			~FSourceInfo() {}
+
+			// The owning source manager
+			FMixerSourceManager* SourceManager;
 
 			// Object which handles source buffer decoding
 			TSharedPtr<FMixerSourceBuffer, ESPMode::ThreadSafe> MixerSourceBuffer;
@@ -578,6 +584,9 @@ namespace Audio
 					return 0;
 				}
 			}
+
+			virtual void DoRenderStep() override;
+			virtual const TCHAR* GetRenderStepName() override;
 		};
 
 		static void ApplyDistanceAttenuation(FSourceInfo& InSourceInfo, int32 NumSamples);

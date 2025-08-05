@@ -40,6 +40,7 @@ namespace Audio
 	class FMixerSourceVoice;
 	class FMixerSubmix;
 	class FAudioFormatSettings;
+	class FAudioRenderScheduler;
 
 	typedef TSharedPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixPtr;
 	typedef TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixWeakPtr;
@@ -359,6 +360,11 @@ namespace Audio
 		// Debug Commands
 		AUDIOMIXER_API void DrawSubmixes(FOutputDevice& InOutput, const TArray<FString>& InArgs) const;
 
+		FAudioRenderScheduler& GetRenderScheduler() const
+		{
+			return *RenderScheduler;
+		}
+
 	protected:
 		AUDIOMIXER_API virtual void InitSoundSubmixes() override;
 
@@ -502,6 +508,9 @@ namespace Audio
 
 		/** Whether or not initialization of the submix system is underway and submixes can be registered */
 		bool bSubmixRegistrationDisabled;
+
+		/** Scheduler responsible for launching rendering tasks */
+		TUniquePtr<FAudioRenderScheduler> RenderScheduler;
 
 	public:
 

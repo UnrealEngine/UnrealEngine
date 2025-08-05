@@ -9,6 +9,7 @@
 #include "AudioMixerSourceVoice.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerTrace.h"
+#include "AudioRenderScheduler.h"
 #include "AudioThread.h"
 #include "DSP/FloatArrayMath.h"
 #include "IAudioExtensionPlugin.h"
@@ -33,6 +34,7 @@
 
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
+
 static int32 DisableParallelSourceProcessingCvar = 0;
 FAutoConsoleVariableRef CVarDisableParallelSourceProcessing(
 	TEXT("au.DisableParallelSourceProcessing"),
@@ -187,6 +189,14 @@ FAutoConsoleVariableRef CVarAudioMixerPerSourceResampling(
 	TEXT("au.PerSourceResampling"),
 	PerSourceResampling,
 	TEXT("Use new source rendering code path, with each source getting a dedicated resampler if needed.\n")
+	TEXT("0: Disabled, 1: Enabled"),
+	ECVF_Default);
+
+static int32 UseRenderSchedulerCVar = 0;
+FAutoConsoleVariableRef CVarUseAudioRenderScheduler(
+	TEXT("au.UseRenderScheduler"),
+	UseRenderSchedulerCVar,
+	TEXT("Use audio rendering scheduler to handle render dependencies.\n")
 	TEXT("0: Disabled, 1: Enabled"),
 	ECVF_Default);
 
@@ -407,6 +417,7 @@ namespace Audio
 		{
 			FSourceInfo& SourceInfo = SourceInfos[i];
 
+			SourceInfo.SourceManager = this;
 			SourceInfo.MixerSourceBuffer = nullptr;
 
 			SourceInfo.VolumeSourceStart = -1.0f;
@@ -1240,6 +1251,12 @@ namespace Audio
 
 			SourceSubmixOutputBuffer.Reset(SourceSubmixOutputResetSettings);
 
+			const bool bIsBus = InitParams.AudioBusId != INDEX_NONE;
+			if (UseRenderSchedulerCVar && !bIsBus)
+			{
+				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(InitParams.PlayOrder), &SourceInfo);
+			}
+
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE
 			AUDIO_MIXER_CHECK(!SourceInfo.bIsDebugMode);
 			SourceInfo.bIsDebugMode = InitParams.bIsDebugMode;
@@ -1276,6 +1293,12 @@ namespace Audio
 		AudioMixerThreadCommand([this, SourceId]()
 		{
 			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
+
+			const bool bIsBus = SourceInfos[SourceId].AudioBusId != INDEX_NONE;
+			if (UseRenderSchedulerCVar && !bIsBus)
+			{
+				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfos[SourceId].PlayOrder));
+			}
 
 			ReleaseSource(SourceId);
 		});
@@ -3244,11 +3267,9 @@ namespace Audio
 							continue;
 
 						// Add a nested task to render this source
-						auto RenderOne = [this, bGenerateBuses, SourceId]()
+						auto RenderOne = [this, SourceId]()
 							{
-								ComputeSourceBuffer(bGenerateBuses, SourceId);
-								ComputePostSourceEffectBuffer(bGenerateBuses, SourceId);
-								ComputeOutputBuffers(bGenerateBuses, SourceId);
+								RenderSource(SourceId);
 							};
 						UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Render Audio Source"), MoveTemp(RenderOne), LowLevelTasks::ETaskPriority::High));
 					}
@@ -3276,6 +3297,14 @@ namespace Audio
 				SourceSubmixOutputBuffer.MixOutput(InSendLevel, InSubmixSendStage, OutWetBuffer);
 			}
 		}
+	}
+
+	void FMixerSourceManager::RenderSource(const int32 SourceId)
+	{
+		const bool bIsBus = SourceInfos[SourceId].AudioBusId != INDEX_NONE;
+		ComputeSourceBuffer(bIsBus, SourceId);
+		ComputePostSourceEffectBuffer(bIsBus, SourceId);
+		ComputeOutputBuffers(bIsBus, SourceId);
 	}
 
 	void FMixerSourceManager::Get2DChannelMap(const int32 SourceId, int32 InNumOutputChannels, Audio::FAlignedFloatBuffer& OutChannelMap)
@@ -3534,8 +3563,16 @@ namespace Audio
 		// Update pending tasks and release them if they're finished
 		UpdatePendingReleaseData();
 
-		// First generate non-bus audio (bGenerateBuses = false)
-		GenerateSourceAudio(false);
+		if (UseRenderSchedulerCVar)
+		{
+			RenderThreadPhase = ESourceManagerRenderThreadPhase::RunScheduledRenderSteps;
+			MixerDevice->GetRenderScheduler().RenderBlock(DisableParallelSourceProcessingCvar != 0);
+		}
+		else
+		{
+			// First generate non-bus audio (bGenerateBuses = false)
+			GenerateSourceAudio(false);
+		}
 
 		// Now mix in the non-bus audio into the buses
 		ComputeBuses();
@@ -3938,5 +3975,20 @@ namespace Audio
 			FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, InThreadId);
 			UE_LOG(LogAudioMixer, Warning, TEXT("***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s"), InThreadId, ANSI_TO_TCHAR(StackTrace));
 		}
+	}
+
+	void FMixerSourceManager::FSourceInfo::DoRenderStep()
+	{
+		const int32 SourceId = this - SourceManager->SourceInfos.GetData();
+		SourceManager->RenderSource(SourceId);
+	}
+
+	const TCHAR* FMixerSourceManager::FSourceInfo::GetRenderStepName()
+	{
+#if AUDIO_MIXER_ENABLE_DEBUG_MODE
+		return *DebugName;
+#else
+		return TEXT("Render mixer source");
+#endif
 	}
 }
