@@ -104,6 +104,10 @@ void AMetaHumanCharacterEditorActor::ReinitAnimation()
 	{
 		FaceComponent->SetOverridePostProcessAnimBP(nullptr);
 		BodyComponent->SetOverridePostProcessAnimBP(nullptr);
+
+		// Reset the state of the retarget component as there is no valid rig anymore
+		RetargetComponent->SetRetargetAsset(nullptr);
+		RetargetComponent->SetControlledMesh(nullptr);
 	}
 }
 
