@@ -65,6 +65,12 @@ FConsoleSlateDebuggerPrepass::FConsoleSlateDebuggerPrepass()
 	WidgetLogLocation = FVector2f(10.f, 20.f); // Different from FConsoleSlateDebuggerPaint so the texts do not overlap
 }
 
+FConsoleSlateDebuggerPrepass::~FConsoleSlateDebuggerPrepass()
+{
+	// StopDebugging will end up calling the virtual function GetEnabledCVar()
+	StopDebugging();
+}
+
 void FConsoleSlateDebuggerPrepass::LoadConfig()
 {
 	FConsoleSlateDebuggerPassBase::LoadConfig();

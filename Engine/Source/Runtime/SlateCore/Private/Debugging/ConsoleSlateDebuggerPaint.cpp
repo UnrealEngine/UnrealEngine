@@ -69,6 +69,12 @@ FConsoleSlateDebuggerPaint::FConsoleSlateDebuggerPaint()
 {
 }
 
+FConsoleSlateDebuggerPaint::~FConsoleSlateDebuggerPaint()
+{
+	// StopDebugging will end up calling the virtual function GetEnabledCVar()
+	StopDebugging();
+}
+
 void FConsoleSlateDebuggerPaint::LoadConfig()
 {
 	FConsoleSlateDebuggerPassBase::LoadConfig();

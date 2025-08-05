@@ -34,7 +34,6 @@ FConsoleSlateDebuggerPassBase::FConsoleSlateDebuggerPassBase()
 
 FConsoleSlateDebuggerPassBase::~FConsoleSlateDebuggerPassBase()
 {
-	StopDebugging();
 }
 
 void FConsoleSlateDebuggerPassBase::LoadConfig()

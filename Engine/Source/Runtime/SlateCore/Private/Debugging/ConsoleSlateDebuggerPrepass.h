@@ -20,10 +20,11 @@
  *   Start - SlateDebugger.Prepass.Start
  *   Stop  - SlateDebugger.Prepass.Stop
  */
-class FConsoleSlateDebuggerPrepass : public FConsoleSlateDebuggerPassBase
+class FConsoleSlateDebuggerPrepass final : public FConsoleSlateDebuggerPassBase
 {
 public:
 	FConsoleSlateDebuggerPrepass();
+	virtual ~FConsoleSlateDebuggerPrepass() override;
 
 	virtual void LoadConfig() override;
 

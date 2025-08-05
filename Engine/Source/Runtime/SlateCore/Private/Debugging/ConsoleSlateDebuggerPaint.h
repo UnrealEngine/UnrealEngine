@@ -20,10 +20,11 @@
  *   Start - SlateDebugger.Paint.Start
  *   Stop  - SlateDebugger.Paint.Stop
  */
-class FConsoleSlateDebuggerPaint : public FConsoleSlateDebuggerPassBase
+class FConsoleSlateDebuggerPaint final : public FConsoleSlateDebuggerPassBase
 {
 public:
 	FConsoleSlateDebuggerPaint();
+	virtual ~FConsoleSlateDebuggerPaint() override ;
 
 	virtual void LoadConfig() override;
 	virtual void SaveConfig() override;
