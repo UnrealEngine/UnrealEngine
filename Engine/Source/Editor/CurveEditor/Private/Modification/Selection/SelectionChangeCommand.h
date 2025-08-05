@@ -17,6 +17,7 @@ public:
 	//~ Begin FChange Interface
 	virtual void Apply(UObject* Object) override;
 	virtual void Revert(UObject* Object) override;
+	virtual SIZE_T GetSize() const override;
 	//~ End FChange Interface
 
 private:

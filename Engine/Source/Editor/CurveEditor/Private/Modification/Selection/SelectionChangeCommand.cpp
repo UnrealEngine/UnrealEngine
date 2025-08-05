@@ -22,4 +22,9 @@ void FSelectionChangeCommand::Revert(UObject* Object)
 		RevertSelectionChange(CurveEditor->Selection, DeltaChange);
 	}
 }
+
+SIZE_T FSelectionChangeCommand::GetSize() const
+{
+	return sizeof(FSelectionChangeCommand) + DeltaChange.GetAllocatedSize();
+}
 }

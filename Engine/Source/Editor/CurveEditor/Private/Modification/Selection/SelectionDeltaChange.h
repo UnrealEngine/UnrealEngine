@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Algo/Accumulate.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "CurveEditorTypes.h"
@@ -21,6 +22,11 @@ struct FCurveSelectionDeltaChange
 	 * Can contain a key handle that is in AddedKeys. In that case, the point type was changed.
 	 */
 	TArray<TPair<FKeyHandle, ECurvePointType>> RemovedKeys;
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return AddedKeys.GetAllocatedSize() + RemovedKeys.GetAllocatedSize();
+	}
 };
 
 /** Changes made to the curve editor selection */
@@ -36,5 +42,14 @@ struct FSelectionDeltaChange
 
 	bool HasChanges() const { return !ChangedCurves.IsEmpty() || OldSerialNumber != NewSerialNumber; }
 	operator bool() const { return HasChanges(); }
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return ChangedCurves.GetAllocatedSize()
+			+ Algo::TransformAccumulate(ChangedCurves, [](const TPair<FCurveModelID, FCurveSelectionDeltaChange>& Pair)
+			{
+				return Pair.Value.GetAllocatedSize();
+			}, 0);
+	}
 };
 }

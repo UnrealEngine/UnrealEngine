@@ -22,4 +22,9 @@ void FGenericCurveChangeCommand::Revert(UObject* Object)
 		GenericCurveChange::RevertChange(CurveEditor->GetCurves(), DeltaChange);
 	}
 }
+
+SIZE_T FGenericCurveChangeCommand::GetSize() const
+{
+	return DeltaChange.GetAllocatedSize() + sizeof(FGenericCurveChangeCommand);
+}
 }
