@@ -6,9 +6,15 @@
 #include "Text3DTypes.h"
 #include "Text3DCharacterTransform.generated.h"
 
+class UText3DLayoutTransformEffect;
 class UText3DComponent;
 
-UCLASS(MinimalAPI, ClassGroup=(Text3D), HideCategories = (Collision, Tags, Activation, Cooking, Rendering, Physics, Mobility, LOD, AssetUserData, Navigation, Transform), Meta = (BlueprintSpawnableComponent))
+/**
+ * This class should no longer be used with Text3D
+ * It is only kept to migrate properties to the newer system
+ * See UText3DLayoutTransformEffect that can be added in section Text3DComponent/Layout/LayoutEffects
+ */
+UCLASS(MinimalAPI, ClassGroup=(Text3D), HideCategories = (Collision, Tags, Activation, Cooking, Rendering, Physics, Mobility, LOD, AssetUserData, Navigation, Transform))
 class UText3DCharacterTransform : public USceneComponent
 {
 	GENERATED_BODY()
@@ -159,28 +165,18 @@ public:
 	TEXT3D_API void SetScaleEnd(FVector Value);
 
 protected:
-	//~ Begin USceneComponent
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	//~ End USceneComponent
+	UText3DComponent* GetText3DComponent() const;
+	UText3DLayoutTransformEffect* GetText3DLayoutTransformEffect() const;
+
+	//~ Begin UActorComponent
+	virtual void OnComponentCreated() override;
+	//~ End UActorComponent
 
 	//~ Begin UObject
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
+	virtual void PostLoad() override;
 	//~ End UObject
 
-	UText3DComponent* GetText3DComponent();
-
-	void ProcessEffect();
-
-	float GetEffectValue(int32 Index, int32 Total, EText3DCharacterEffectOrder Order, float Progress, float Range);
-	void GetLineParameters(float Range, EText3DCharacterEffectOrder Order, int32 Count, float & EffectOut, float & StripOut);
-	int32 GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order);
-
-	void ResetLocation();
-	void ResetRotate();
-	void ResetScale();
+	void PrintDeprecationLog() const;
 
 	// Location
 
@@ -238,6 +234,4 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetScaleEnd, Category = "Scale", meta = (EditCondition = "bScaleEnabled", ClampMin = 0))
 	FVector ScaleEnd;
-
-	bool bInitialized;
 };
