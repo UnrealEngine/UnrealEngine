@@ -149,7 +149,7 @@ void VisitSequenceImpl(UMovieSceneSequence* Sequence, const FSequenceVisitParams
 
 	if (InParams.bVisitObjectBindings)
 	{
-		for (const FMovieSceneBinding& ObjectBinding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			InVisitor.VisitObjectBinding(ObjectBinding, *SubSequenceSpace);
 

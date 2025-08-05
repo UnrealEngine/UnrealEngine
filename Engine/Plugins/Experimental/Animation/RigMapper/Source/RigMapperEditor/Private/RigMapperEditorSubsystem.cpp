@@ -149,9 +149,10 @@ TArray<UMovieSceneControlRigParameterSection*> URigMapperEditorSubsystem::GetSec
 {
 	TArray<UMovieSceneControlRigParameterSection*> Sections;
 	
-	if (Sequence && Sequence->GetMovieScene())
+	const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+	if (MovieScene)
 	{
-		for (const FMovieSceneBinding& Binding : Sequence->GetMovieScene()->GetBindings())
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 		{
 			for (const UMovieSceneTrack* Track : Binding.GetTracks())
 			{

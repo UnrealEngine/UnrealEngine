@@ -240,13 +240,10 @@ void FSkeletalMeshComponentSchema::BindAnimationInstance(TWeakPtr<ISequencer> We
 			}
 		}
 
-		FMovieScenePossessable Possessable(NameString, AnimClass ? AnimClass : UAnimInstance::StaticClass());
-		FMovieSceneBinding     Binding(Possessable.GetGuid(), NameString);
+		FGuid PossessableGuid = MovieScene->AddPossessable(NameString, AnimClass ? AnimClass : UAnimInstance::StaticClass());
+		BindingReferences->AddBinding(PossessableGuid, CopyTemp(AnimInstanceLocator));
 
-		BindingReferences->AddBinding(Possessable.GetGuid(), CopyTemp(AnimInstanceLocator));
-		MovieScene->AddPossessable(Possessable, Binding);
-
-		FMovieScenePossessable* NewPossessable = MovieScene->FindPossessable(Possessable.GetGuid());
+		FMovieScenePossessable* NewPossessable = MovieScene->FindPossessable(PossessableGuid);
 		if (ensure(NewPossessable))
 		{
 			NewPossessable->SetParent(Pair.Key, MovieScene);

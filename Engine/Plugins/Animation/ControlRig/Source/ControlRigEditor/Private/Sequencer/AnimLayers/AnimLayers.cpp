@@ -91,7 +91,7 @@ static void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArr
 	using namespace UE::Sequencer;
 	TArray<FGuid> SelectedObjects = GetSelectedOutlinerGuids(SequencerPtr);;// = SequencerPtr->GetViewModel()->GetSelection()->GetBoundObjectsGuids();
 
-	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 	if (MovieScene)
 	{
 		const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();

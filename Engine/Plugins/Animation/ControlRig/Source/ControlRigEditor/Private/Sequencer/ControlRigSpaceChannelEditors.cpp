@@ -202,7 +202,7 @@ FSpaceChannelAndSection FControlRigSpaceChannelHelpers::FindSpaceChannelAndSecti
 
 	bool bFoundTrack = false;
 	
-	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+	const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 	bool bRecreateCurves = false;
 	TArray<TPair<UControlRig*, FName>> ControlRigPairsToReselect;
 	for (const FMovieSceneBinding& Binding : Bindings)
@@ -1323,7 +1323,7 @@ UMovieSceneControlRigParameterSection* FControlRigSpaceChannelHelpers::GetContro
 	{
 		return nullptr;
 	}
-	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+	const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 	for (const FMovieSceneBinding& Binding : Bindings)
 	{
 		UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->FindTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None));

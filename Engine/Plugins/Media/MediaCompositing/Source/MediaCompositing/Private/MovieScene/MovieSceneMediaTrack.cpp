@@ -267,7 +267,7 @@ void UMovieSceneMediaTrack::UpdateSectionTextureIndices()
 {
 #if WITH_EDITOR
 	// Do we have an object binding?
-	UMovieScene* MovieScene = Cast<UMovieScene>(GetOuter());
+	const UMovieScene* MovieScene = Cast<UMovieScene>(GetOuter());
 	if (MovieScene != nullptr)
 	{
 		const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();

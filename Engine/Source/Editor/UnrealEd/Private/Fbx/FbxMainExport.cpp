@@ -1749,7 +1749,7 @@ FString FFbxExporter::FLevelSequenceNodeNameAdapter::GetActorNodeName(const AAct
 {
 	FString NodeName = Actor->GetName();
 
-	for ( const FMovieSceneBinding& MovieSceneBinding : MovieScene->GetBindings() )
+	for ( const FMovieSceneBinding& MovieSceneBinding : ((const UMovieScene*)MovieScene)->GetBindings() )
 	{
 		for ( TWeakObjectPtr<UObject> RuntimeObject : MovieScenePlayer->FindBoundObjects(MovieSceneBinding.GetObjectGuid(), SequenceID) )
 		{
@@ -2009,7 +2009,7 @@ bool FFbxExporter::ExportLevelSequenceTracks(UMovieSceneSequence* MovieSceneSequ
 		SkeletalMeshComp = Actor ? Cast<USkeletalMeshComponent>(Actor->GetComponentByClass(USkeletalMeshComponent::StaticClass())) : nullptr;	
 	}
 
-	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+	const UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
 	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 
 	bool bSkip3DTransformTrack = SkeletalMeshComp && GetExportOptions()->MapSkeletalMotionToRoot;
@@ -2205,7 +2205,7 @@ bool FFbxExporter::ExportLevelSequence(UMovieSceneSequence* MovieSceneSequence, 
 	{
 		return false;
 	}
-	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+	const UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
 	double FrameRate = MovieScene->GetDisplayRate().AsDecimal();
 	FbxTime::EMode TimeMode = FbxTime::ConvertFrameRateToTimeMode(FrameRate);
 

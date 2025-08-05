@@ -1606,7 +1606,7 @@ void AddActorsToBindingsMapRecursive(FSequencer& Sequencer, UMovieSceneSequence*
 
 void AddPropertiesToBindingsMap(TWeakPtr<FSequencer> Sequencer, UMovieSceneSequence* Sequence, FMovieSceneSequenceIDRef SequenceID, TMap<FObjectKey, TArray<FString> >& PropertyBindingsMap)
 {
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
 
 	for (FMovieSceneBinding Binding : MovieScene->GetBindings())
 	{

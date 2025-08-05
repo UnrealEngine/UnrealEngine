@@ -76,7 +76,7 @@ TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::GetC
 	TArray<FControlRigSequencerBindingProxy> ControlRigBindingProxies;
 	if (LevelSequence)
 	{
-		UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+		const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 		if (MovieScene)
 		{
 			const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
@@ -3234,7 +3234,7 @@ bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSe
 	bool bValid = false;
 
 
-	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 	if (MovieScene)
 	{
 		const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();

@@ -30,6 +30,8 @@ struct FMovieSceneBinding
 #endif
 	{ }
 
+private:
+
 	/**
 	 * Creates and initializes a new instance.
 	 *
@@ -61,10 +63,18 @@ struct FMovieSceneBinding
 	{ }
 
 	/**
-	* Set the object guid
-	*
-	* @param InObjectGuid
-	*/
+	 * Set the object guid
+	 *
+	 * @param InObjectGuid
+	 */
+	void SetObjectGuid_Private(const FGuid& InObjectGuid)
+	{
+		ObjectGuid = InObjectGuid;
+	}
+
+public:
+
+	UE_DEPRECATED(5.7, "SetObjectGuid is deprecated because guids can no longer be set directly.")
 	void SetObjectGuid(const FGuid& InObjectGuid)
 	{
 		ObjectGuid = InObjectGuid;
@@ -156,6 +166,8 @@ struct FMovieSceneBinding
 		SortingOrder = InSortingOrder;
 	}
 #endif
+
+	friend class UMovieScene;
 
 private:
 

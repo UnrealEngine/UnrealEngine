@@ -3153,7 +3153,6 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 	TMap<FGuid, FGuid> OldToNewGuidMap;
 	TArray<FGuid> PossessableGuids;
-	TArray<TArray<FString> > PossessableObjectNames;
 	TArray<FGuid> SpawnableGuids;
 	TMap<FGuid, UMovieSceneFolder*> GuidToFolderMap;
 
@@ -3254,27 +3253,27 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 				}
 				else
 				{
-					FMovieScenePossessable NewPossessable = CopyableBinding->Possessable;
-					NewPossessable.SetGuid(FGuid::NewGuid());
-					MovieScene->AddPossessable(NewPossessable, FMovieSceneBinding(NewPossessable.GetGuid(), NewPossessable.GetName()));
-					NewGuid = NewPossessable.GetGuid();
+					NewGuid = MovieScene->AddPossessable(CopyableBinding->Possessable.GetName(), (UClass*)CopyableBinding->Possessable.GetLoadedPossessedObjectClass());
+					FMovieScenePossessable* Possessable = MovieScene->FindPossessable(NewGuid);
+					Possessable->SetParent(CopyableBinding->Possessable.GetParent(), MovieScene);
 				}
-					
-				FMovieSceneBinding NewBinding(NewGuid, CopyableBinding->Binding.GetName(), CopyableBinding->Tracks);
+
+				FMovieSceneBinding* NewBinding = MovieScene->FindBinding(NewGuid);
+				NewBinding->SetTracks(TArray<UMovieSceneTrack*>(CopyableBinding->Tracks), nullptr);
 				FMovieScenePossessable* Possessable = MovieScene->FindPossessable(NewGuid);
 
 				// Clear the transient flags on the copyable binding before assigning to the new possessable
-				for (UMovieSceneTrack* Track : NewBinding.GetTracks())
+				for (UMovieSceneTrack* Track : NewBinding->GetTracks())
 				{
 					ResetCopiedTracksFlags(Track);
 				}
 
 				// Replace the auto-generated binding with our deserialized bindings (which has our tracks)
-				MovieScene->ReplaceBinding(NewGuid, NewBinding);
+				MovieScene->ReplaceBinding(NewGuid, *NewBinding);
 
 				OldToNewGuidMap.Add(CopyableBinding->Possessable.GetGuid(), NewGuid);
 
-				BindingsPasted.Add(NewBinding);
+				BindingsPasted.Add(*NewBinding);
 
 				PossessableGuids.Add(NewGuid);
 
@@ -3387,10 +3386,8 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 						AddObjectsToBinding(Sequencer, ObjectsToBind, FMovieSceneBindingProxy(NewGuid, Sequence), ResolutionContext);
 					}
 				}
-
-				PossessableObjectNames.Add(CopyableBinding->BoundObjectNames);
 			}
-			else if (CopyableBinding->Spawnable.GetGuid().IsValid())
+			else if (CopyableBinding->Spawnable.GetGuid().IsValid() && !CopyableBinding->SpawnableObjectTemplates.IsEmpty())
 			{
 				// We need to let the sequence create the spawnable so that it has everything set up properly internally.
 				// This is required to get spawnables with the correct references to object templates, object templates with
@@ -3399,40 +3396,26 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 				// an object template based off of our (transient package owned) template, then find the newly created binding
 				// and update it.
 
-				FGuid NewGuid;
-				if (!CopyableBinding->SpawnableObjectTemplates.IsEmpty())
-				{
-					NewGuid = MakeNewSpawnable(Sequencer, *CopyableBinding->SpawnableObjectTemplates[0], nullptr, false, FName(*CopyableBinding->Spawnable.GetName()));
-				}
-				else
-				{
-					FMovieSceneSpawnable NewSpawnable{};
-					NewSpawnable.SetGuid(FGuid::NewGuid());
-					NewSpawnable.SetName(CopyableBinding->Spawnable.GetName());
-
-					MovieScene->AddSpawnable(NewSpawnable, FMovieSceneBinding(NewSpawnable.GetGuid(), NewSpawnable.GetName()));
-
-					NewGuid = NewSpawnable.GetGuid();
-				}
-
-				FMovieSceneBinding NewBinding(NewGuid, CopyableBinding->Binding.GetName(), CopyableBinding->Tracks);
+				FGuid NewGuid = MakeNewSpawnable(Sequencer, *CopyableBinding->SpawnableObjectTemplates[0], nullptr, false, FName(*CopyableBinding->Spawnable.GetName()));
+				FMovieSceneBinding* NewBinding = MovieScene->FindBinding(NewGuid);
+				NewBinding->SetTracks(TArray<UMovieSceneTrack*>(CopyableBinding->Tracks), nullptr);
 				FMovieSceneSpawnable* Spawnable = MovieScene->FindSpawnable(NewGuid);
 
 				// Copy the name of the original spawnable too.
 				Spawnable->SetName(CopyableBinding->Spawnable.GetName());
 
 				// Clear the transient flags on the copyable binding before assigning to the new spawnable
-				for (auto Track : NewBinding.GetTracks())
+				for (auto Track : NewBinding->GetTracks())
 				{
 					ResetCopiedTracksFlags(Track);
 				}
 
 				// Replace the auto-generated binding with our deserialized bindings (which has our tracks)
-				MovieScene->ReplaceBinding(NewGuid, NewBinding);
+				MovieScene->ReplaceBinding(NewGuid, *NewBinding);
 
 				OldToNewGuidMap.Add(CopyableBinding->Spawnable.GetGuid(), NewGuid);
 
-				BindingsPasted.Add(NewBinding);
+				BindingsPasted.Add(*NewBinding);
 
 				SpawnableGuids.Add(NewGuid);
 
@@ -3454,88 +3437,6 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 		}
 	}
 
-	// Fix possessable actor bindings
-	for (int32 PossessableGuidIndex = 0; PossessableGuidIndex < PossessableGuids.Num(); ++PossessableGuidIndex)
-	{
-		if (BindingReferences && Algo::AnyOf(BindingReferences->GetReferences(PossessableGuids[PossessableGuidIndex]), [](const FMovieSceneBindingReference& Reference) {return Reference.CustomBinding; }))
-		{
-			continue;
-		}
-		FMovieScenePossessable* Possessable = MovieScene->FindPossessable(PossessableGuids[PossessableGuidIndex]);
-		if (Possessable && World)
-		{
-			auto AddActor = [&](AActor* Actor)
-			{
-				FGuid ExistingGuid = Sequencer->FindObjectId(*Actor, Sequencer->GetFocusedTemplateID());
-
-				if (!ExistingGuid.IsValid())
-				{
-					FGuid NewGuid = AssignActor(Sequencer, Actor, Possessable->GetGuid());
-
-					// If assigning produces a new guid, update the possessable guids and the bindings pasted data
-					if (NewGuid.IsValid())
-					{
-						for (auto BindingPasted : BindingsPasted)
-						{
-							if (BindingPasted.GetObjectGuid() == PossessableGuids[PossessableGuidIndex])
-							{
-								BindingPasted.SetObjectGuid(NewGuid);
-							}
-						}
-
-						if (GuidToFolderMap.Contains(PossessableGuids[PossessableGuidIndex]))
-						{
-							GuidToFolderMap.Add(NewGuid, GuidToFolderMap[PossessableGuids[PossessableGuidIndex]]);
-							GuidToFolderMap.Remove(PossessableGuids[PossessableGuidIndex]);
-						}
-
-						for (TPair<FGuid, FGuid>& OldToNewGuid : OldToNewGuidMap)
-						{
-							if (OldToNewGuid.Value == PossessableGuids[PossessableGuidIndex])
-							{
-								OldToNewGuid.Value = NewGuid;
-							}
-						}
-
-						PossessableGuids[PossessableGuidIndex] = NewGuid;
-					}
-				}
-			};
-			
-			for (TActorIterator<AActor> ActorItr(World); ActorItr; ++ActorItr)
-			{
-				AActor* Actor = *ActorItr;
-				FString ActorName = Actor ? Actor->GetName() : TEXT("");
-				if (Actor && PossessableGuidIndex < PossessableObjectNames.Num() && PossessableObjectNames[PossessableGuidIndex].Contains(Actor->GetName()))
-				{
-					AddActor(Actor);
-				}
-			}
-
-			// If pasted actors have been provided, go through those as well
-			for (const TPair<FName, TObjectPtr<AActor>>& PastedActorPair : PasteBindingsParams.PastedActors)
-			{
-				if (PastedActorPair.Value && PossessableGuidIndex < PossessableObjectNames.Num())
-				{
-					FString PastedActorPairName = ObjectTools::SanitizeObjectPath(PastedActorPair.Key.ToString());
-					if (Algo::AnyOf(PossessableObjectNames[PossessableGuidIndex], [&PastedActorPairName] (const FString& PathName) 
-					{ 
-						FString SanitizedObjectPath = ObjectTools::SanitizeObjectPath(PathName);
-						int32 LastPeriod = INDEX_NONE;
-						if (SanitizedObjectPath.FindLastChar('.', LastPeriod))
-						{
-							return SanitizedObjectPath.RightChop(LastPeriod+1) == PastedActorPairName;
-						}
-						return SanitizedObjectPath == PastedActorPairName;
-					}))
-					{
-						AddActor(PastedActorPair.Value.Get());
-					}
-				}
-			}
-		}
-	}
-	
 	// Fix up parent guids
 	for (auto PossessableGuid : PossessableGuids)
 	{
@@ -3602,24 +3503,7 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 							}
 						}
 					}
-
-					if (!bBound)
-					{
-						if (PossessableGuidIndex < PossessableObjectNames.Num())
-						{
-							for (const FString& BoundObjectPath : PossessableObjectNames[PossessableGuidIndex])
-							{
-								if (UObject* FoundObject = FindObject<UObject>(WeakObject.Get(), *BoundObjectPath))
-								{
-									Sequence->BindPossessableObject(PossessableGuid, *FoundObject, WeakObject.Get());
-									bBound = true;
-									break;
-								}
-							}
-						}
-					}
 				}
-				
 
 				// If the parent doesn't actually exist, clear it.
 				FMovieScenePossessable* PossessableParent = MovieScene->FindPossessable(ParentGuid);

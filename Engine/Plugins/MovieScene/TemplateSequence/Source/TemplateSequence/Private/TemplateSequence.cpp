@@ -170,15 +170,15 @@ FGuid UTemplateSequence::FindOrAddBinding(UObject* InObject)
 		Player->PlayTo(FMovieSceneSequencePlaybackParams(MovieScene->GetPlaybackRange().GetLowerBoundValue(), EUpdatePositionMethod::Play), FMovieSceneSequencePlayToParams());
 
 		FGuid FoundBinding;
-		for (int32 BindingIndex = 0; !FoundBinding.IsValid() && BindingIndex < GetMovieScene()->GetBindings().Num(); ++BindingIndex)
+		for (int32 BindingIndex = 0; !FoundBinding.IsValid() && BindingIndex < ((const UMovieScene*)MovieScene)->GetBindings().Num(); ++BindingIndex)
 		{
-			for (TWeakObjectPtr<UObject> BoundObject : Player->FindBoundObjects(GetMovieScene()->GetBindings()[BindingIndex].GetObjectGuid(), MovieSceneSequenceID::Root))
+			for (TWeakObjectPtr<UObject> BoundObject : Player->FindBoundObjects(((const UMovieScene*)MovieScene)->GetBindings()[BindingIndex].GetObjectGuid(), MovieSceneSequenceID::Root))
 			{
 				if (BoundObject.IsValid() && BoundObject.Get()->GetClass() == InObject->GetClass())
 				{
 					if (!ParentObject || BoundObject.Get()->GetName() == InObject->GetName())
 					{
-						FoundBinding = GetMovieScene()->GetBindings()[BindingIndex].GetObjectGuid();
+						FoundBinding = ((const UMovieScene*)MovieScene)->GetBindings()[BindingIndex].GetObjectGuid();
 						break;
 					}
 				}

@@ -239,7 +239,7 @@ TArray<FGuid> FGeometryCacheLevelSequenceBaker::GetBindingsToBake(TSharedRef<ISe
 	}
 
 	TArray<FGuid> CandidateBindings;
-	for (const FMovieSceneBinding& MovieSceneBinding : MovieScene->GetBindings())
+	for (const FMovieSceneBinding& MovieSceneBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 	{
 		// If there are specific bindings to export, export those only
 		if (SelectedBindings.Num() != 0 && !SelectedBindings.Contains(MovieSceneBinding.GetObjectGuid()))

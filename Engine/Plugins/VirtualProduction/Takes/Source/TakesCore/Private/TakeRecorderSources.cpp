@@ -712,7 +712,7 @@ void UTakeRecorderSources::RemoveRedundantTracks()
 		}
 
 		TArray<FGuid> ParentBindings;
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding.GetObjectGuid());
 			if (Possessable)
@@ -722,7 +722,7 @@ void UTakeRecorderSources::RemoveRedundantTracks()
 		}
 
 		TArray<FGuid> BindingsToRemove;
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			if (Binding.GetTracks().Num() == 0 && !ReferencedBindings.Contains(Binding.GetObjectGuid()) && !ParentBindings.Contains(Binding.GetObjectGuid()))
 			{

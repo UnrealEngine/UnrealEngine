@@ -676,7 +676,7 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingByName(UMovieS
 		return FMovieSceneBindingProxy();
 	}
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	const UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
 		const FMovieSceneBinding* Binding = Algo::FindBy(MovieScene->GetBindings(), Name, &FMovieSceneBinding::GetName);
@@ -718,7 +718,7 @@ TArray<FMovieSceneBindingProxy> UMovieSceneSequenceExtensions::GetBindings(UMovi
 
 	TArray<FMovieSceneBindingProxy> AllBindings;
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	const UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
 		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())

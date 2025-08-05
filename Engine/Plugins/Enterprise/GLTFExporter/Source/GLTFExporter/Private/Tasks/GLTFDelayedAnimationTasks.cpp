@@ -145,7 +145,7 @@ void FGLTFDelayedAnimSequenceTask::Process()
 void FGLTFDelayedLevelSequenceTask::Process()
 {
 	ULevelSequence* Sequence = const_cast<ULevelSequence*>(LevelSequence);
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
 
 	ALevelSequenceActor* LevelSequenceActor;
 	UWorld* World = Level->GetWorld();

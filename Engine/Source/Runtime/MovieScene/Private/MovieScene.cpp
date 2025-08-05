@@ -1644,7 +1644,7 @@ void UMovieScene::ReplaceBinding(const FGuid& OldGuid, const FGuid& NewGuid, con
 {
 	if (FMovieSceneBinding* Binding = FindBinding(OldGuid))
 	{
-		Binding->SetObjectGuid(NewGuid);
+		Binding->SetObjectGuid_Private(NewGuid);
 		Binding->SetName(Name);
 
 		// Replace directly changes the guid, so force a sort here

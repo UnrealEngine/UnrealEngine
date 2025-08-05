@@ -6938,7 +6938,8 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 		return;
 	}
 
-	if (!Sequence || !Sequence->GetMovieScene())
+	const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -6962,7 +6963,7 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 	check(ObjectModelStorage);
 
 	TSet<TSharedPtr<FObjectBindingModel>> NodesToSelect;
-	for (const FMovieSceneBinding& Binding : Sequence->GetMovieScene()->GetBindings())
+	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 	{
 		TSharedPtr<FObjectBindingModel> ObjectModel = ObjectModelStorage->FindModelForObjectBinding(Binding.GetObjectGuid());
 		if (!ObjectModel)
@@ -9436,7 +9437,7 @@ void FixSortingOrders(UMovieSceneTrack* InTrack, const TArray<UMovieSceneTrack*>
 	}
 }
 
-void FixSortingOrders(FMovieSceneBinding* InBinding, UMovieScene* MovieScene)
+void FixSortingOrders(FMovieSceneBinding* InBinding, const UMovieScene* MovieScene)
 {
 	// Fix the sorting orders if InBinding is going to conflict with any of the existing bindings (ie. same class and same name)
 	TOptional<int32> MaxSortingOrder;
@@ -11070,7 +11071,7 @@ void FSequencer::TrimOrExtendSection(bool bTrimOrExtendLeft)
 		{
 			MovieSceneToolHelpers::TrimOrExtendSection(Track, TOptional<int32>(), GetLocalTime(), bTrimOrExtendLeft, Settings->GetDeleteKeysWhenTrimming());
 		}
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			for (UMovieSceneTrack* Track : Binding.GetTracks())
 			{

@@ -954,7 +954,7 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 				CompileTrack(&Entry, nullptr, Track, Params, &GatheredSignatures, &GatheredData);
 			}
 
-			for (const FMovieSceneBinding& ObjectBinding : MovieScene->GetBindings())
+			for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 			{
 				for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
 				{
@@ -1097,7 +1097,7 @@ void UMovieSceneCompiledDataManager::Gather(const FMovieSceneCompiledDataEntry& 
 			GatherTrack(nullptr, Track, Params, TrackTemplate, OutCompilerData);
 		}
 
-		for (const FMovieSceneBinding& ObjectBinding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
 			{
@@ -1707,7 +1707,7 @@ bool UMovieSceneCompiledDataManager::GenerateSubSequenceData(UMovieSceneSequence
 		}
 	}
 
-	for (const FMovieSceneBinding& ObjectBinding : MovieScene->GetBindings())
+	for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 	{
 		for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
 		{
@@ -1824,7 +1824,7 @@ void UMovieSceneCompiledDataManager::PopulateSubSequenceTree(UMovieSceneSequence
 		}
 	}
 
-	for (const FMovieSceneBinding& ObjectBinding : MovieScene->GetBindings())
+	for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 	{
 		for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
 		{

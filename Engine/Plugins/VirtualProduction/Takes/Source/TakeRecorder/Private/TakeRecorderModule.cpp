@@ -149,7 +149,7 @@ namespace UE::TakeRecorder::Private
 			return bDidRenderSection;
 		};
 
-		const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+		const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 		bool bDidRenderForMovieScene = false;
 		for (const FMovieSceneBinding& Binding : Bindings)
 		{

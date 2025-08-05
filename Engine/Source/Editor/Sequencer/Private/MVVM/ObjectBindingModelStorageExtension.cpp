@@ -131,7 +131,7 @@ void FObjectBindingModelStorageExtension::OnReinitialize()
 
 		FViewModelChildren RootChildren = OwnerModel->GetChildList(EViewModelListType::Outliner);
 
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			// Need to create a new one for this object binding
 			TSharedPtr<FViewModel> Model = GetOrCreateModelForBinding(Binding.GetObjectGuid());

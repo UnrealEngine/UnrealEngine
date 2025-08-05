@@ -775,9 +775,7 @@ public:
 		return ObjectBindings;
 	}
 
-	/**
-	* @return All object bindings.
-	*/
+	UE_DEPRECATED(5.7, "Getting non-const access to GetBindings is no longer allowed. Please use const GetBindings()")
 	TArray<FMovieSceneBinding>& GetBindings()
 	{
 		return ObjectBindings;

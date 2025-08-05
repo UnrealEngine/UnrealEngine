@@ -826,7 +826,7 @@ UTakeRecorderNamingTokensData* UTakeRecorderSubsystemImplementation::GetNamingTo
 
 bool UTakeRecorderSubsystemImplementation::HasPendingChanges() const
 {
-	UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
+	const UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
 	const bool bHasUserMadeChanges = MovieScene
 		&& (!MovieScene->GetTracks().IsEmpty()
 			|| !MovieScene->GetBindings().IsEmpty()

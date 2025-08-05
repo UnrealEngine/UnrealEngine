@@ -131,7 +131,7 @@ void TimeHelpers::MigrateFrameTimes(const IRetimingInterface& Retimer, UMovieSce
 	Retimer.Begin(MovieScene);
 
 	int32 TotalNumTracks = MovieScene->GetTracks().Num() + (MovieScene->GetCameraCutTrack() ? 1 : 0);
-	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+	for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 	{
 		TotalNumTracks += Binding.GetTracks().Num();
 	}
@@ -181,7 +181,7 @@ void TimeHelpers::MigrateFrameTimes(const IRetimingInterface& Retimer, UMovieSce
 		UE::MovieScene::MigrateFrameTimes(Retimer, Track);
 	}
 
-	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+	for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 	{
 		for (UMovieSceneTrack* Track : Binding.GetTracks())
 		{

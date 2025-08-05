@@ -458,7 +458,7 @@ bool FNiagaraCacheTrackEditor::IsCacheTrackOutOfDate(UMovieSceneTrack* Track)
 
 bool FNiagaraCacheTrackEditor::HasConflictingLifecycleTrack(UMovieSceneTrack* CacheTrack) const
 {
-	UMovieScene* MovieScene = GetMovieSceneSequence()->GetMovieScene();
+	const UMovieScene* MovieScene = GetMovieSceneSequence()->GetMovieScene();
 	FFrameNumber PlaybackStartFrame = MovieScene->GetPlaybackRange().GetLowerBoundValue();
 	const TArray<FMovieSceneBinding>& SceneBindings = MovieScene->GetBindings();
 

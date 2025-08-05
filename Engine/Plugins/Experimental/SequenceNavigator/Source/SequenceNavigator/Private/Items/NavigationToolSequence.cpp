@@ -679,7 +679,7 @@ UMovieScene* FNavigationToolSequence::GetSequenceMovieScene() const
 
 TArray<FMovieSceneBinding> FNavigationToolSequence::GetSortedBindings() const
 {
-	UMovieScene* const MovieScene = GetSequenceMovieScene();
+	const UMovieScene* MovieScene = GetSequenceMovieScene();
 	if (!MovieScene)
 	{
 		return {};

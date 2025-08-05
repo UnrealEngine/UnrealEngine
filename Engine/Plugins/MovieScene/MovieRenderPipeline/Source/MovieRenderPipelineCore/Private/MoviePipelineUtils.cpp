@@ -642,7 +642,7 @@ namespace MoviePipeline
 						FString BindingName = TEXT("None");
 
 						// Try to find which binding it belongs to as the names will be more useful than section types.
-						for (const FMovieSceneBinding& Binding : Node->MovieScene->GetBindings())
+						for (const FMovieSceneBinding& Binding : ((const UMovieScene*)(Node->MovieScene.Get()))->GetBindings())
 						{
 							for (const UMovieSceneTrack* BindingTrack : Binding.GetTracks())
 							{

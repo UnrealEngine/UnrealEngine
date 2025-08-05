@@ -834,7 +834,7 @@ bool USequencerToolsFunctionLibrary::ImportFBXToControlRig(UWorld* World, ULevel
 
 	bool bValid = false;
 
-	const TArray<FMovieSceneBinding>& Bindings =  MovieScene->GetBindings();
+	const TArray<FMovieSceneBinding>& Bindings =  ((const UMovieScene*)MovieScene)->GetBindings();
 	for (const FMovieSceneBinding& Binding : Bindings)
 	{
 		if (Binding.GetName() == ControlRigTrackName)
@@ -895,7 +895,7 @@ bool USequencerToolsFunctionLibrary::ExportFBXFromControlRig(ULevelSequence* Seq
 		return false;
 	}
 
-	const TArray<FMovieSceneBinding>& Bindings =  MovieScene->GetBindings();
+	const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 	for (const FMovieSceneBinding& Binding : Bindings)
 	{
 		if (Binding.GetName() != ActorWithControlRigTrack)

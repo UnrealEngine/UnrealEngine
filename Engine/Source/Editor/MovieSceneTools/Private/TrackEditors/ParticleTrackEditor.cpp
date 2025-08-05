@@ -78,7 +78,7 @@ int32 FParticleSection::OnPaintSection( FSequencerSectionPainter& InPainter ) co
 			TrackColor = ParentTrack->GetColorTint();
 
 			FGuid ObjectHandle;
-			for ( const FMovieSceneBinding& Binding : OwningSequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetBindings() )
+			for ( const FMovieSceneBinding& Binding : ((const UMovieScene*)OwningSequencer->GetFocusedMovieSceneSequence()->GetMovieScene())->GetBindings() )
 			{
 				if ( Binding.GetTracks().Contains( ParentTrack ) )
 				{

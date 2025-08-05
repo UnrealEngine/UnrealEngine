@@ -48,11 +48,8 @@ void UDaySequenceFactoryNew::AddDefaultBindings(UDaySequence* NewDaySequence)
 	UMovieScene* MovieScene = NewDaySequence->GetMovieScene();
 
 	// Add a default binding
-	FMovieScenePossessable Possessable(DefaultBindingName, ADaySequenceActor::StaticClass());
-	FMovieSceneBinding     Binding(Possessable.GetGuid(), DefaultBindingName);
-
-	NewDaySequence->AddDefaultBinding(Possessable.GetGuid());
-	MovieScene->AddPossessable(Possessable, Binding);
+	FGuid PossessableGuid = MovieScene->AddPossessable(DefaultBindingName, ADaySequenceActor::StaticClass());
+	NewDaySequence->AddDefaultBinding(PossessableGuid);
 }
 
 

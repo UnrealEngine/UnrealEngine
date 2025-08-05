@@ -376,6 +376,7 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 	UMovieScene* MovieScene = InMovieSceneSequence->GetMovieScene();
 
 	AActor* Actor = nullptr;
+	FGuid PossessableGuid;
 
 	if (ActorHeader.bRecordToPossessable)
 	{		
@@ -394,13 +395,8 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 		if (Actor)
 		{
 			UClass* InitPossessedObjectClass = UClass::TryFindTypeSlow<UClass>(ActorHeader.ClassName);
-			FMovieScenePossessable Possessable(ActorHeader.Label, InitPossessedObjectClass);
-
-			Possessable.SetGuid(ActorHeader.Guid);
-			FMovieSceneBinding NewBinding(ActorHeader.Guid, ActorHeader.Label);
-			MovieScene->AddPossessable(Possessable, NewBinding);
-
-			InMovieSceneSequence->BindPossessableObject(ActorHeader.Guid, *Actor, Actor->GetWorld());
+			PossessableGuid = MovieScene->AddPossessable(ActorHeader.Label, InitPossessedObjectClass);
+			InMovieSceneSequence->BindPossessableObject(PossessableGuid, *Actor, Actor->GetWorld());
 		}
 	}
 	else
@@ -423,21 +419,16 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 		//end of MakeSpawnableTemplateFromInstance hack
 
 		Actor->SetActorLabel(ActorHeader.Label); //spawnable has samen Name used for matching.
-
-		FMovieScenePossessable Possessable(ActorHeader.Label, SpawnableClass);
-
-		Possessable.SetGuid(ActorHeader.Guid);
-		FMovieSceneBinding NewBinding(ActorHeader.Guid, ActorHeader.Label);
-		MovieScene->AddPossessable(Possessable, NewBinding);
+		PossessableGuid = MovieScene->AddPossessable(ActorHeader.Label, SpawnableClass);
 
 		UE::Sequencer::FCreateBindingParams CreateBindingParams;
 		CreateBindingParams.bAllowCustomBinding = true;
 		CreateBindingParams.bSpawnable = true;
 		CreateBindingParams.BindingNameOverride = ActorHeader.Label;
-		CreateBindingParams.ReplacementGuid = ActorHeader.Guid;
+		CreateBindingParams.ReplacementGuid = PossessableGuid;
 		FSequencerUtilities::CreateOrReplaceBinding(nullptr, InMovieSceneSequence, Actor, CreateBindingParams);
 
-		if (ActorHeader.Guid.IsValid())
+		if (PossessableGuid.IsValid())
 		{
 			// Override the Skeletal Mesh components animation modes so that they can play back the recorded
 			// animation asset instead of their original animation source (such as Animation Blueprint)
@@ -471,10 +462,10 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 			}
 		}
 	}
-	ActorGuidToActorMap.Add(ActorHeader.Guid, Actor);
+	ActorGuidToActorMap.Add(PossessableGuid, Actor);
 
 	// Tag the possessable/spawnable with the original actor label so we can find it later
-	if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ActorHeader.Guid))
+	if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(PossessableGuid))
 	{
 		if (!Possessable->Tags.Contains(*(ActorHeader.Label)))
 		{
@@ -502,7 +493,7 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 			MovieScene->AddRootFolder(FolderToUse);
 		}
 
-		FolderToUse->AddChildObjectBinding(ActorHeader.Guid);
+		FolderToUse->AddChildObjectBinding(PossessableGuid);
 	}
 	return Actor;
 }
@@ -515,22 +506,17 @@ void FSerializedRecorder::SetComponentPossessable(UMovieSceneSequence* InMovieSc
 		UMovieScene* InMovieScene = InMovieSceneSequence->GetMovieScene();
 
 		UClass* InitPossessedObjectClass = UClass::TryFindTypeSlow<UClass>(ActorProperty.ClassName);
-		FMovieScenePossessable ChildPossessable(ActorProperty.UObjectName, InitPossessedObjectClass);
-
-		ChildPossessable.SetGuid(ActorProperty.Guid);
-		FMovieSceneBinding NewBinding(ActorProperty.Guid, ActorHeader.Label);
-
-		InMovieScene->AddPossessable(ChildPossessable, NewBinding);
+		FGuid PossessableGuid = InMovieScene->AddPossessable(ActorProperty.UObjectName, InitPossessedObjectClass);
 
 		// Set up parent/child guids for possessables within spawnables
-		FMovieScenePossessable* ChildPossessablePtr = InMovieScene->FindPossessable(ActorProperty.Guid);
-		ChildPossessablePtr->SetParent(ActorHeader.Guid, InMovieScene);
+		FMovieScenePossessable* ChildPossessablePtr = InMovieScene->FindPossessable(PossessableGuid);
+		ChildPossessablePtr->SetParent(PossessableGuid, InMovieScene);
 
 		for (UActorComponent* Component : Actor->GetComponents())
 		{
 			if (Component->GetName() == ActorProperty.UObjectName)
 			{
-				InMovieSceneSequence->BindPossessableObject(ActorProperty.Guid, *Component, Actor);
+				InMovieSceneSequence->BindPossessableObject(PossessableGuid, *Component, Actor);
 				break;
 			}
 		}

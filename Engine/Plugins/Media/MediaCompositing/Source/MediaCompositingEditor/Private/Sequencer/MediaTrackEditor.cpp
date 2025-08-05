@@ -373,7 +373,7 @@ void FMediaTrackEditor::OnSequencerDataChanged(EMovieSceneDataChangeType DataCha
 			UMovieScene* MovieScene = MovieSequence->GetMovieScene();
 
 			// Loop through all bindings.
-			const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+			const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 			for (const FMovieSceneBinding& Binding : Bindings)
 			{
 				UMovieSceneMediaTrack* Track = Cast<UMovieSceneMediaTrack>(MovieScene->FindTrack(UMovieSceneMediaTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None));

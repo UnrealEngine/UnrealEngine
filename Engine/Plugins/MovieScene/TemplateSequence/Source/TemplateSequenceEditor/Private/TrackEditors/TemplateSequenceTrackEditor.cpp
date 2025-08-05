@@ -611,7 +611,7 @@ TArray<FTemplateSequenceSection::FScalablePropertyInfo> FTemplateSequenceSection
 		return AllAnimatedProperties;
 	}
 
-	UMovieScene* SubMovieScene = SubSequence->GetMovieScene();
+	const UMovieScene* SubMovieScene = SubSequence->GetMovieScene();
 	if (!SubMovieScene)
 	{
 		return AllAnimatedProperties;

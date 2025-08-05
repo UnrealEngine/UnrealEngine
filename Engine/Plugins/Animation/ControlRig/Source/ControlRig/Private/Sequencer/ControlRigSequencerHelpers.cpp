@@ -174,7 +174,7 @@ UMovieSceneControlRigParameterTrack* FControlRigSequencerHelpers::FindControlRig
 	{
 		return Track;
 	}
-	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+	const UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
 	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
 	bool bRecreateCurves = false;
 	TArray<TPair<UControlRig*, FName>> ControlRigPairsToReselect;

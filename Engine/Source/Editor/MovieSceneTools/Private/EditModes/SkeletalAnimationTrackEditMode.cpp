@@ -277,7 +277,7 @@ void FSkeletalAnimationTrackEditMode::Render(const FSceneView* View, FViewport* 
 		return;
 	}
 
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (!MovieScene)
 	{
 		return;
@@ -285,7 +285,7 @@ void FSkeletalAnimationTrackEditMode::Render(const FSceneView* View, FViewport* 
 	// Gather a map of object bindings to their implict selection state
 	TMap<const FMovieSceneBinding*, bool> ObjectBindingNodesSelectionMap;
 
-	for (const FMovieSceneBinding& Binding : Sequence->GetMovieScene()->GetBindings())
+	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 	{
 		TArrayView<TWeakObjectPtr<UObject>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(Binding.GetObjectGuid());
 		for (UMovieSceneTrack* Track : Binding.GetTracks())

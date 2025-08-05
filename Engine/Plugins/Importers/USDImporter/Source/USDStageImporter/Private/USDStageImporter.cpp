@@ -869,7 +869,7 @@ namespace UE::USDStageImporter::Private
 
 				// TODO: Remove empty bindings too?
 				bool bHasBindingsWithTracks = false;
-				TArray<FMovieSceneBinding> Bindings = MovieScene->GetBindings();
+				TArray<FMovieSceneBinding> Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
 				for (FMovieSceneBinding& Binding : Bindings)
 				{
 					if (Binding.GetTracks().Num() != 0)

@@ -35,7 +35,7 @@ UMovieSceneTrackRecorder* FMovieSceneNiagaraTrackRecorderFactory::CreateTrackRec
 		UMovieSceneNiagaraTrackRecorder* TrackRecorder = NewObject<UMovieSceneNiagaraTrackRecorder>();
 		
 		UMovieScene* MovieScene = Sequence->GetMovieScene();
-		const TArray<FMovieSceneBinding>& SceneBindings = MovieScene->GetBindings();
+		const TArray<FMovieSceneBinding>& SceneBindings = ((const UMovieScene*)MovieScene)->GetBindings();
 
 		for (const FMovieSceneBinding& Binding : SceneBindings)
 		{

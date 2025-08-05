@@ -591,7 +591,7 @@ void UProceduralDaySequenceBuilder::ClearKeys()
 	
 	if (UMovieScene* MovieScene = ProceduralDaySequence->GetMovieScene())
 	{
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)MovieScene)->GetBindings())
 		{
 			// Inconvenient we have to do this but at least FindBinding is doing a binary search and we do this once per binding.
 			if (FMovieSceneBinding* MutableBinding = MovieScene->FindBinding(Binding.GetObjectGuid()))
@@ -636,16 +636,11 @@ FGuid UProceduralDaySequenceBuilder::GetOrCreateProceduralBinding(UObject* Objec
 	FGuid RootGuid = ProceduralDaySequence->FindBindingFromObject(TargetActor, SharedPlaybackState);
 	if (!RootGuid.IsValid())
 	{
-		FString RootName = TargetActor->GetName();
-		FMovieScenePossessable Possessable(RootName, TargetActor->GetClass());
-		FMovieSceneBinding     Binding(Possessable.GetGuid(), RootName);
-
-		RootGuid = Possessable.GetGuid();
-
 		// Explicitly invoke MarkAsChanged to ensure proper notification at runtime.
 		// The Modify that AddPossessable invokes only works in editor.
 		MovieScene->MarkAsChanged();
-		MovieScene->AddPossessable(Possessable, Binding);
+
+		RootGuid = MovieScene->AddPossessable(TargetActor->GetName(), TargetActor->GetClass());
 		ProceduralDaySequence->BindPossessableObject(RootGuid, *TargetActor, TargetActor);
 	}
 
@@ -659,17 +654,14 @@ FGuid UProceduralDaySequenceBuilder::GetOrCreateProceduralBinding(UObject* Objec
 	FGuid ComponentGuid = ProceduralDaySequence->FindBindingFromObject(Component, SharedPlaybackState);
 	if (!ComponentGuid.IsValid() && Component)
 	{
-		FString Name = Component->GetName();
-		FMovieScenePossessable Possessable(Name, Component->GetClass());
-		FMovieSceneBinding     Binding(Possessable.GetGuid(), Name);
-
-		Possessable.SetParent(RootGuid, MovieScene);
-		ComponentGuid = Possessable.GetGuid();
-
 		// Explicitly invoke MarkAsChanged to ensure proper notification at runtime.
 		// The Modify that AddPossessable invokes only works in editor.
 		MovieScene->MarkAsChanged();
-		MovieScene->AddPossessable(Possessable, Binding);
+
+		ComponentGuid = MovieScene->AddPossessable(Component->GetName(), Component->GetClass());
+		FMovieScenePossessable* NewPossessable = MovieScene->FindPossessable(ComponentGuid);
+		NewPossessable->SetParent(RootGuid, MovieScene);
+
 		ProceduralDaySequence->BindPossessableObject(ComponentGuid, *Component, TargetActor);
 	}
 

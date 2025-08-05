@@ -928,6 +928,12 @@ void FSequencerEdMode::DrawTracks3D(FPrimitiveDrawInterface* PDI)
 			continue;
 		}
 
+		const UMovieScene* MovieScene = Sequence->GetMovieScene();
+		if (!MovieScene)
+		{
+			continue;
+		}
+
 		// Gather a map of object bindings to their implict selection state
 		TMap<const FMovieSceneBinding*, bool> ObjectBindingNodesSelectionMap;
 
@@ -936,7 +942,7 @@ void FSequencerEdMode::DrawTracks3D(FPrimitiveDrawInterface* PDI)
 
 		const FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
 		const TSharedRef<FSequencerNodeTree>& NodeTree = Sequencer->GetNodeTree();
-		for (const FMovieSceneBinding& Binding : Sequence->GetMovieScene()->GetBindings())
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 		{
 			TSharedPtr<FObjectBindingModel> ObjectBindingNode = ObjectStorage->FindModelForObjectBinding(Binding.GetObjectGuid());
 			if (!ObjectBindingNode)

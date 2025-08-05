@@ -514,7 +514,7 @@ namespace AIE
 
 	FMovieSceneBinding FSequencerTransformDependencies::GetBindingFromTrack(UMovieScene* InMovieScene, UMovieSceneTrack* Track)
 	{
-		const TArray<FMovieSceneBinding>& Bindings = InMovieScene->GetBindings();
+		const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)InMovieScene)->GetBindings();
 		for (const FMovieSceneBinding& Binding : Bindings)
 		{
 			for (UMovieSceneTrack* PossibleTrack : Binding.GetTracks())

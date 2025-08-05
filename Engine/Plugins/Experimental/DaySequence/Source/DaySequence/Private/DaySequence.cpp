@@ -161,11 +161,8 @@ void UDaySequence::AddSpecializedBinding(EDaySequenceBindingReferenceSpecializat
 	}
 	
 	// Add a default binding
-	FMovieScenePossessable Possessable(GetBindingName(), GetClass());
-	FMovieSceneBinding     Binding(Possessable.GetGuid(), GetBindingName());
-
-	BindingReferences.AddSpecializedBinding(Possessable.GetGuid(), Specialization);
-	MovieScene->AddPossessable(Possessable, Binding);
+	FGuid PossessableGuid = MovieScene->AddPossessable(GetBindingName(), GetClass());
+	BindingReferences.AddSpecializedBinding(PossessableGuid, Specialization);
 }
 
 FGuid UDaySequence::GetSpecializedBinding(EDaySequenceBindingReferenceSpecialization Specialization) const

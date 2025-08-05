@@ -591,7 +591,7 @@ UMovieSceneFloatTrack* ACineCameraRigRail::FindPositionTrack(const UMovieSceneSe
 		return nullptr;
 	}
 	
-	UMovieScene* MovieScene = InSequence->GetMovieScene();
+	const UMovieScene* MovieScene = InSequence->GetMovieScene();
 
 	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
 	const FName PropertyName = bUseAbsolutePosition ? FName(TEXT("AbsolutePositionOnRail")) : FName(TEXT("CurrentPositionOnRail"));

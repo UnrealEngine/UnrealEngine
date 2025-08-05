@@ -77,7 +77,7 @@ struct FMovieSceneDirectorBlueprintConditionUtils
 		}
 
 		// Add all object binding sections
-		for (FMovieSceneBinding& Binding : InMovieScene->GetBindings())
+		for (const FMovieSceneBinding& Binding : ((const UMovieScene*)InMovieScene)->GetBindings())
 		{
 			for (UMovieSceneTrack* Track : Binding.GetTracks())
 			{

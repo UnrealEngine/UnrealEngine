@@ -826,7 +826,7 @@ FGuid FSequencerTrailHierarchy::AddControlRigTrail(USkeletalMeshComponent* Compo
 		{
 			//find binding id
 			TArray<UMovieSceneControlRigParameterTrack*> Tracks;
-			UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+			const UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 			const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
 			FGuid BindingID;
 			for (const FMovieSceneBinding& Binding : Bindings)
