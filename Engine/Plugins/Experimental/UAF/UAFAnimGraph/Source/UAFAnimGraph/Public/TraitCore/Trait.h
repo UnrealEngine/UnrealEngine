@@ -117,8 +117,18 @@ struct FRigVMPinInfoArray;
 	{ \
 		const UScriptStruct* SharedDataStruct = FSharedData::StaticStruct(); \
 		const FProperty* Property = SharedDataStruct->FindPropertyByName(PropertyName); \
-		ensure(Property != nullptr); \
-		return Property != nullptr ? (FSharedData::GetLatentPropertyIndex(Property->GetOffset_ForInternal()) - 1) : INDEX_NONE; \
+		if (!ensure(Property != nullptr)) \
+		{ \
+			/* Unknown property */ \
+			return INDEX_NONE; \
+		} \
+		const int32 LatentPropertyIndex = FSharedData::GetLatentPropertyIndex(Property->GetOffset_ForInternal()); \
+		if (LatentPropertyIndex <= 0) \
+		{ \
+			/* Property not part of latent enumerator macro */ \
+			return INDEX_NONE; \
+		} \
+		return LatentPropertyIndex - 1; \
 	}
 
 // Helper that handles the GetTraitInterface() details for each interface specified by the generator macro

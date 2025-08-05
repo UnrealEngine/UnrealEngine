@@ -55,6 +55,7 @@ struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 	float Alpha = 1.0f;
 
 #define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
+	GeneratorMacro(ApplyMode) \
 	GeneratorMacro(Alpha) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextModifyCurveTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
