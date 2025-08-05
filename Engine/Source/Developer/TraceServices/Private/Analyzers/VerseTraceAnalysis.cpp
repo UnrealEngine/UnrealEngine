@@ -93,7 +93,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	{
 		const auto& EventData = Context.EventData;
 		uint64 Cycles = EventData.GetValue<uint64>("Cycles");
-		const double Time = Cycles != 0 ? Context.EventTime.AsSeconds(Cycles) : LastSampleTime + MaxSampleDuration / 2;
+		double Time = Cycles != 0 ? Context.EventTime.AsSeconds(Cycles) : LastSampleTime + MaxSampleDuration / 2;
 		TArrayView<const uint32> CallstackData = EventData.GetArrayView<uint32>("Callstack");
 
 		TArray<uint32> Callstack;
@@ -139,8 +139,20 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			}
 		}
 
+		// Ensure monotonic increase of time values.
+		if (!ensure(Time >= LastSampleTime))
+		{
+			UE_LOG(LogTraceServices, Warning, TEXT("[Verse] Time should increase monotonically (Time=%f < %f)!"), Time, LastSampleTime);
+			Time = LastSampleTime;
+		}
+
+		const double LastSampleEndTime = LastSampleTime + MaxSampleDuration / 2;
+		const double CurrentSampleStartTime = FMath::Max(0.0, Time - MaxSampleDuration / 2);
+
+		constexpr double Tolerance = 0.5; // 50%; i.e. 1ms for 2ms intervals
+
 		int32 StartNewStackIndex = 0;
-		if (Time - LastSampleTime < MaxSampleDuration)
+		if (CurrentSampleStartTime - MaxSampleDuration * Tolerance <= LastSampleEndTime)
 		{
 			for (int32 StackIndex = 0; StackIndex < LastSampleStackSize; ++StackIndex)
 			{
@@ -158,7 +170,10 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			IEditableTimeline<FTimingProfilerEvent>* Timeline = TimingProfilerProvider.GetVerseEditableTimeline();
 			if (Timeline)
 			{
-				const double EndTime = FMath::Min(LastSampleTime + MaxSampleDuration / 2.0, Time);
+				const double MidTime = (LastSampleTime + Time) / 2.0;
+				const double EndTime = FMath::Min(LastSampleEndTime, MidTime);
+				const double StartTime = FMath::Max(CurrentSampleStartTime, MidTime);
+
 				for (int32 StackIndex = StartNewStackIndex; StackIndex < LastSampleStackSize; ++StackIndex)
 				{
 					Timeline->AppendEndEvent(EndTime);
@@ -173,7 +188,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 					FTimingProfilerEvent Event;
 					const uint32* FoundTimerId = Timers.Find(Callstack[StackIndex]);
 					Event.TimerIndex = FoundTimerId ? *FoundTimerId : GetUnknownVerseTimerId();
-					Timeline->AppendBeginEvent(Time, Event);
+					Timeline->AppendBeginEvent(StartTime, Event);
 				}
 				if (RouteId == RouteId_SampleEvent)
 				{
@@ -191,13 +206,13 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 					FTimingProfilerEvent Event;
 					Event.TimerIndex = TimingProfilerProvider.AddMetadata(GetVerseBytecodeTimerId(), MoveTemp(CborData));
-					Timeline->AppendBeginEvent(Time, Event);
+					Timeline->AppendBeginEvent(StartTime, Event);
 				}
 				else
 				{
 					FTimingProfilerEvent Event;
 					Event.TimerIndex = GetVerseNativeTimerId();
-					Timeline->AppendBeginEvent(Time, Event);
+					Timeline->AppendBeginEvent(StartTime, Event);
 				}
 			}
 			Session.UpdateDurationSeconds(Time);

@@ -51,7 +51,7 @@ private:
 	uint32 NativeTimerId = 0;
 	uint32 NumVerseTimers = 0;
 
-	static constexpr double MaxSampleDuration = 0.004;
+	static constexpr double MaxSampleDuration = 0.002; // 2ms
 };
 
 } // namespace TraceServices
