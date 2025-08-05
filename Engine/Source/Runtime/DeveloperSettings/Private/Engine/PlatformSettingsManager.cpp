@@ -74,8 +74,7 @@ UPlatformSettings* UPlatformSettingsManager::CreateSettingsObjectForPlatform(TSu
 	{
 		PlatformSettingsForThisClass->InitializePlatformDefaults();
 
-		//With this call, it both load the config and call post load on the object, which would not be done if directly calling LoadConfig on the object.
-		PlatformSettingsForThisClass->PostLoad();
+		PlatformSettingsForThisClass->LoadConfig();
 	}
 	
 	return PlatformSettingsForThisClass;
