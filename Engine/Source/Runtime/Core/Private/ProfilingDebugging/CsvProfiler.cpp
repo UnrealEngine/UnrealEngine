@@ -926,7 +926,7 @@ void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 			uint32 FrameModulo = It.Key();
 			if ((CaptureFrameNumber % FrameModulo) == 0)
 			{
-				OutFrameCommands = It.Value();
+				OutFrameCommands.Append(It.Value());
 			}
 		}
 	}
