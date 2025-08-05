@@ -3,12 +3,12 @@
 #include "IasHostGroup.h"
 
 #include "Algo/Find.h"
-#include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandHostGroup.h"
 #include "LatencyTesting.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ScopeRWLock.h"
 #include "Statistics.h"
 
 namespace UE::IoStore
@@ -314,7 +314,7 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, FAnsiStringVi
 	FIASHostGroup HostGroup(Name, TestPath);
 
 	{
-		UE::TUniqueLock _(Mutex);
+		UE::TWriteScopeLock _(Mutex);
 		HostGroups.Add(HostGroup);
 	}
 
@@ -327,7 +327,7 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayVi
 
 	if (Result.IsOk())
 	{
-		UE::TUniqueLock _(Mutex);
+		UE::TWriteScopeLock _(Mutex);
 		HostGroups.Add(Result.ValueOrDie());
 	}
 
@@ -336,7 +336,7 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayVi
 
 FIASHostGroup FHostGroupManager::Find(FName Name)
 {
-	UE::TUniqueLock _(Mutex);
+	UE::TReadScopeLock _(Mutex);
 
 	FIASHostGroup* FoundHostGroup = Algo::FindByPredicate(HostGroups, [Name](const FIASHostGroup& HostGroup)->bool
 	{
@@ -355,7 +355,7 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 
 void FHostGroupManager::ForEachHostGroup(TFunctionRef<void(const FIASHostGroup&)> Callback) const
 {
-	UE::TUniqueLock _(Mutex);
+	UE::TReadScopeLock _(Mutex);
 
 	for (const FIASHostGroup& Host : HostGroups)
 	{
@@ -367,7 +367,7 @@ void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationTok
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHostGroupManager::Tick);
 
-	UE::TUniqueLock _(Mutex);
+	UE::TReadScopeLock _(Mutex);
 
 	for (FIASHostGroup& HostGroup : HostGroups)
 	{
@@ -380,7 +380,7 @@ void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationTok
 
 void FHostGroupManager::DisconnectAll()
 {
-	UE::TUniqueLock _(Mutex);
+	UE::TReadScopeLock _(Mutex);
 	for (FIASHostGroup& HostGroup : HostGroups)
 	{
 		HostGroup.Disconnect();
@@ -391,7 +391,7 @@ uint32 FHostGroupManager::GetNumDisconnctedHosts() const
 {
 	uint32 NumDisconnectedHosts = 0;
 
-	UE::TUniqueLock _(Mutex);
+	UE::TReadScopeLock _(Mutex);
 	for (const FIASHostGroup& HostGroup : HostGroups)
 	{
 		NumDisconnectedHosts += HostGroup.IsConnected() == false ? 1 : 0;

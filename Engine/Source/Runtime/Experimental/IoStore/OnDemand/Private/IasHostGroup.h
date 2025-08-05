@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Async/Mutex.h"
+#include "HAL/CriticalSection.h"
 #include "IO/IoStatus.h"
 #include "OnDemandBackendStatus.h"
 #include "Templates/Function.h"
@@ -101,7 +101,7 @@ private:
 
 	FOnHostGroupDisconnectedDelegate HostGroupDisconnectedDelegate;
 
-	mutable UE::FMutex Mutex;
+	mutable FRWLock Mutex;
 };
 
 } //namespace UE::IoStore
