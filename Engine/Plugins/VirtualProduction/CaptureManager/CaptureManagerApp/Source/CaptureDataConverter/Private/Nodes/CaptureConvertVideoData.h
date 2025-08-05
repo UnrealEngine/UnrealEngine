@@ -28,6 +28,7 @@ private:
 	virtual FResult Run() override;
 
 	FResult ConvertData();
+	bool ShouldCopy() const;
 	FResult CopyData();
 
 	EMediaOrientation ConvertOrientation(FTakeMetadata::FVideo::EOrientation InOrientation) const;

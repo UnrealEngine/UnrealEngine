@@ -10,7 +10,7 @@ class FAudioWaveWriterHelpers
 {
 public:
 
-	static void RegisterWriters(class FMediaRWManager* InManager);
+	static void RegisterWriters(class FMediaRWManager& InManager);
 };
 
 class FAudioWaveWriterFactory final : public IAudioWriterFactory

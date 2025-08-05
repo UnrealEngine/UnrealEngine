@@ -12,7 +12,7 @@ class FUnrealCalibrationWriterHelpers
 {
 public:
 
-	static void RegisterWriters(class FMediaRWManager* InManager);
+	static void RegisterWriters(class FMediaRWManager& InManager);
 };
 
 class FUnrealCalibrationWriterFactory final : public ICalibrationWriterFactory

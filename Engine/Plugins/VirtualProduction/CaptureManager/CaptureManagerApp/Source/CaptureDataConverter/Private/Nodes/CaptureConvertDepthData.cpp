@@ -167,8 +167,10 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 
 	FString DestinationDirectory = OutputDirectory / Depth.Name;
 	FCaptureConvertDepthData::FResult Result = MakeValue();
+	int32 NumberOfCopiedFiles = 0;
+
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	FileManager.IterateDirectoryRecursively(*DepthFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule](const TCHAR* InFileName, bool bInIsDirectory)
+	FileManager.IterateDirectoryRecursively(*DepthFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule, &NumberOfCopiedFiles](const TCHAR* InFileName, bool bInIsDirectory)
 	{
 		if (bInIsDirectory)
 		{
@@ -177,9 +179,8 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 
 		if (ImageWrapperModule.GetImageFormatFromExtension(InFileName) != EImageFormat::EXR)
 		{
-			FText Message = LOCTEXT("CaptureConvertDepthData_UnsupportedFileFormat", "Unsupported file format");
-			Result = MakeError(MoveTemp(Message));
-			return false;
+			UE_LOG(LogCaptureConvertDepthData, Warning, TEXT("Image file format is unsupported %s"), InFileName);
+			return true;
 		}
 		
 		FTaskProgress::FTask Task = TaskProgress->StartTask();
@@ -204,10 +205,18 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 			return false;
 		}
 
+		++NumberOfCopiedFiles;
+
 		return true;
 	});
 
-	return MakeValue();
+	if (NumberOfCopiedFiles == 0)
+	{
+		FText Message = FText::Format(LOCTEXT("CaptureConvertDepthData_NoFiles", "Failed to copy from {0} to {1}"), FText::FromString(DepthFolderPath), FText::FromString(DestinationDirectory));
+		return MakeError(MoveTemp(Message));
+	}
+
+	return Result;
 }
 
 FCaptureConvertDepthData::FWriteResult FCaptureConvertDepthData::OnWrite(FWritingContext InContext)

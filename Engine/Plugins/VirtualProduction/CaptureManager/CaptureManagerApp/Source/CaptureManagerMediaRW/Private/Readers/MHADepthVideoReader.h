@@ -11,7 +11,7 @@ class FMHADepthVideoReaderHelpers
 {
 public:
 
-	static void RegisterReaders(class FMediaRWManager* InManager);
+	static void RegisterReaders(class FMediaRWManager& InManager);
 };
 
 class FMHADepthVideoReaderFactory final : public IVideoReaderFactory

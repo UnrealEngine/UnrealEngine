@@ -14,8 +14,8 @@ public:
 	static bool Init();
 	static void Deinit();
 
-	static void RegisterReaders(class FMediaRWManager* InManager);
-	static void RegisterWriters(class FMediaRWManager* InManager);
+	static void RegisterReaders(class FMediaRWManager& InManager);
+	static void RegisterWriters(class FMediaRWManager& InManager);
 
 	static FText CreateErrorMessage(HRESULT InResult, FText InMessage);
 

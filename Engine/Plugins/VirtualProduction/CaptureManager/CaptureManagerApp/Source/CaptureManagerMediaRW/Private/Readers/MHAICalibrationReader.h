@@ -11,7 +11,7 @@ class FMHAICalibrationReaderHelpers
 {
 public:
 
-	static void RegisterReaders(class FMediaRWManager* InManager);
+	static void RegisterReaders(class FMediaRWManager& InManager);
 };
 
 class FMHAICalibrationReaderFactory : public ICalibrationReaderFactory

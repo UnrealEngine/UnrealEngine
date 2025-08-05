@@ -28,10 +28,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogMHAICalibrationReader, Log, All);
 		return MakeError(MoveTemp(ErrorMessage));                                      \
 	}
 
-void FMHAICalibrationReaderHelpers::RegisterReaders(FMediaRWManager* InManager)
+void FMHAICalibrationReaderHelpers::RegisterReaders(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedFormats = { TEXT("mhaical") };
-	InManager->RegisterCalibrationReader(SupportedFormats, MakeUnique<FMHAICalibrationReaderFactory>());
+	InManager.RegisterCalibrationReader(SupportedFormats, MakeUnique<FMHAICalibrationReaderFactory>());
 }
 
 TUniquePtr<ICalibrationReader> FMHAICalibrationReaderFactory::CreateCalibrationReader()

@@ -318,9 +318,10 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	FString DestinationDirectory = OutputDirectory / Video.Name;
 
 	FCaptureConvertVideoDataThirdParty::FResult Result = MakeValue();
+	int32 NumberOfCopiedFiles = 0;
 
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	FileManager.IterateDirectoryRecursively(*VideoFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule](const TCHAR* InFileName, bool bInIsDirectory)
+	FileManager.IterateDirectoryRecursively(*VideoFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule, &NumberOfCopiedFiles](const TCHAR* InFileName, bool bInIsDirectory)
 	{
 		if (bInIsDirectory)
 		{
@@ -329,10 +330,8 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 
 		if (ImageWrapperModule.GetImageFormatFromExtension(InFileName) == EImageFormat::Invalid)
 		{
-			FText Message = FText::Format(LOCTEXT("CaptureConvertVideoDataTP_UnsupportedFileFormat", "Image file format is unsupported {0}"), 
-										  FText::FromString(InFileName));
-			Result = MakeError(MoveTemp(Message));
-			return false;
+			UE_LOG(LogCaptureConvertVideoDataThirdParty, Warning, TEXT("Image file format is unsupported %s"), InFileName);
+			return true;
 		}
 		
 		FTaskProgress::FTask Task = TaskProgress->StartTask();
@@ -361,10 +360,18 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 			return false;
 		}
 
+		++NumberOfCopiedFiles;
+
 		return true;
 	});
 
-	return MakeValue();
+	if (NumberOfCopiedFiles == 0)
+	{
+		FText Message = FText::Format(LOCTEXT("CaptureConvertVideoNodeTP_NoFiles", "Failed to copy from {0} to {1}"), FText::FromString(VideoFolderPath), FText::FromString(DestinationDirectory));
+		return MakeError(MoveTemp(Message));
+	}
+
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

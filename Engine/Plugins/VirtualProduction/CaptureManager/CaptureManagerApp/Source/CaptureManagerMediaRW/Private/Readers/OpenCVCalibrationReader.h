@@ -7,12 +7,11 @@
 
 #include "Dom/JsonObject.h"
 
-// TODO: The format is specific to the HMC so it might make sense to call it differently
 class FOpenCvCalibrationReaderHelpers
 {
 public:
 
-	static void RegisterReaders(class FMediaRWManager* InManager);
+	static void RegisterReaders(class FMediaRWManager& InManager);
 };
 
 class FOpenCvCalibrationReaderFactory : public ICalibrationReaderFactory

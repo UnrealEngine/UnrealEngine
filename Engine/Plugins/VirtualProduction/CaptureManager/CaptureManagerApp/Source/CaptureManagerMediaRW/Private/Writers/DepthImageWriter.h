@@ -12,7 +12,7 @@ class FDepthExrImageWriterHelpers
 {
 public:
 
-	static void RegisterWriters(class FMediaRWManager* InManager);
+	static void RegisterWriters(class FMediaRWManager& InManager);
 };
 
 class FDepthExrImageWriterFactory final : public IImageWriterFactory

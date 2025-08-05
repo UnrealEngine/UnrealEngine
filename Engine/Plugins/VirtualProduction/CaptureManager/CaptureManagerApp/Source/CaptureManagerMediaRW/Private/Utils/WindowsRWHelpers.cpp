@@ -43,17 +43,17 @@ void FWindowsRWHelpers::Deinit()
 	CoUninitialize();
 }
 
-void FWindowsRWHelpers::RegisterReaders(FMediaRWManager* InManager)
+void FWindowsRWHelpers::RegisterReaders(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedExtensions = { TEXT("mov"), TEXT("mp4") };
-	InManager->RegisterAudioReader(SupportedExtensions, MakeUnique<FWindowsReadersFactory>());
-	InManager->RegisterVideoReader(SupportedExtensions, MakeUnique<FWindowsReadersFactory>());
+	InManager.RegisterAudioReader(SupportedExtensions, MakeUnique<FWindowsReadersFactory>());
+	InManager.RegisterVideoReader(SupportedExtensions, MakeUnique<FWindowsReadersFactory>());
 }
 
-void FWindowsRWHelpers::RegisterWriters(FMediaRWManager* InManager)
+void FWindowsRWHelpers::RegisterWriters(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedExtensions = { TEXT("png"), TEXT("jpg"), TEXT("jpeg") };
-	InManager->RegisterImageWriter(SupportedExtensions, MakeUnique<FWindowsImageWriterFactory>());
+	InManager.RegisterImageWriter(SupportedExtensions, MakeUnique<FWindowsImageWriterFactory>());
 }
 
 FText FWindowsRWHelpers::CreateErrorMessage(HRESULT InResult, FText InMessage)

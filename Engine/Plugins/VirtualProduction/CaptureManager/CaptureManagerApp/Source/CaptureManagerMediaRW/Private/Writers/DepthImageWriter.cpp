@@ -14,10 +14,10 @@
 
 #define LOCTEXT_NAMESPACE "DepthImageWriter"
 
-void FDepthExrImageWriterHelpers::RegisterWriters(FMediaRWManager* InManager)
+void FDepthExrImageWriterHelpers::RegisterWriters(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedFormats = { TEXT("exr") };
-	InManager->RegisterImageWriter(SupportedFormats, MakeUnique<FDepthExrImageWriterFactory>());
+	InManager.RegisterImageWriter(SupportedFormats, MakeUnique<FDepthExrImageWriterFactory>());
 }
 
 TUniquePtr<IImageWriter> FDepthExrImageWriterFactory::CreateImageWriter()

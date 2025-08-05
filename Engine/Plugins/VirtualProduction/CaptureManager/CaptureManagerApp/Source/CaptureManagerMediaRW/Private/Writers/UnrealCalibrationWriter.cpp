@@ -63,10 +63,10 @@ static void WriteOpencvDistortionModel(TSharedPtr<TJsonWriter<TCHAR>> InJsonWrit
 
 }
 
-void FUnrealCalibrationWriterHelpers::RegisterWriters(FMediaRWManager* InManager)
+void FUnrealCalibrationWriterHelpers::RegisterWriters(FMediaRWManager& InManager)
 {
 	const TArray<FString> SupportedFormats = { TEXT("unreal") };
-	InManager->RegisterCalibrationWriter(SupportedFormats, MakeUnique<FUnrealCalibrationWriterFactory>());
+	InManager.RegisterCalibrationWriter(SupportedFormats, MakeUnique<FUnrealCalibrationWriterFactory>());
 }
 
 TUniquePtr<ICalibrationWriter> FUnrealCalibrationWriterFactory::CreateCalibrationWriter()

@@ -38,10 +38,10 @@ struct FFrameHeader
 };
 #pragma pack(pop)
 
-void FMHADepthVideoReaderHelpers::RegisterReaders(FMediaRWManager* InManager)
+void FMHADepthVideoReaderHelpers::RegisterReaders(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedFormats = { TEXT("mha_depth") };
-	InManager->RegisterVideoReader(SupportedFormats, MakeUnique<FMHADepthVideoReaderFactory>());
+	InManager.RegisterVideoReader(SupportedFormats, MakeUnique<FMHADepthVideoReaderFactory>());
 }
 
 TUniquePtr<IVideoReader> FMHADepthVideoReaderFactory::CreateVideoReader()

@@ -10,6 +10,7 @@
 #include "Readers/MHADepthVideoReader.h"
 #include "Readers/MHAICalibrationReader.h"
 #include "Readers/OpenCVCalibrationReader.h"
+#include "Readers/ImageSequenceReader.h"
 
 #include "Writers/AudioWaveMediaWriter.h"
 #include "Writers/DepthImageWriter.h"
@@ -22,18 +23,19 @@ void FCaptureManagerMediaRWModule::StartupModule()
 	// Readers
 #if PLATFORM_WINDOWS && !UE_SERVER
 	FWindowsRWHelpers::Init();
-	FWindowsRWHelpers::RegisterReaders(MediaRWManager.Get());
-	FWindowsRWHelpers::RegisterWriters(MediaRWManager.Get());
+	FWindowsRWHelpers::RegisterReaders(*MediaRWManager);
+	FWindowsRWHelpers::RegisterWriters(*MediaRWManager);
 #endif
 
-	FMHADepthVideoReaderHelpers::RegisterReaders(MediaRWManager.Get());
-	FMHAICalibrationReaderHelpers::RegisterReaders(MediaRWManager.Get());
-	FOpenCvCalibrationReaderHelpers::RegisterReaders(MediaRWManager.Get());
+	FMHADepthVideoReaderHelpers::RegisterReaders(*MediaRWManager);
+	FMHAICalibrationReaderHelpers::RegisterReaders(*MediaRWManager);
+	FOpenCvCalibrationReaderHelpers::RegisterReaders(*MediaRWManager);
+	FImageSequenceReaderHelper::RegisterReaders(*MediaRWManager);
 
 	// Writers
-	FAudioWaveWriterHelpers::RegisterWriters(MediaRWManager.Get());
-	FDepthExrImageWriterHelpers::RegisterWriters(MediaRWManager.Get());
-	FUnrealCalibrationWriterHelpers::RegisterWriters(MediaRWManager.Get());
+	FAudioWaveWriterHelpers::RegisterWriters(*MediaRWManager);
+	FDepthExrImageWriterHelpers::RegisterWriters(*MediaRWManager);
+	FUnrealCalibrationWriterHelpers::RegisterWriters(*MediaRWManager);
 }
 
 void FCaptureManagerMediaRWModule::ShutdownModule()

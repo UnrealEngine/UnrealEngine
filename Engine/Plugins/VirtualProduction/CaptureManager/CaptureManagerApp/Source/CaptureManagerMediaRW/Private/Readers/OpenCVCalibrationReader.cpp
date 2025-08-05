@@ -28,10 +28,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogOpenCvCalibrationReader, Log, All);
 		return MakeError(MoveTemp(ErrorMessage));                                        \
 	}
 
-void FOpenCvCalibrationReaderHelpers::RegisterReaders(FMediaRWManager* InManager)
+void FOpenCvCalibrationReaderHelpers::RegisterReaders(FMediaRWManager& InManager)
 {
 	const TArray<FString> SupportedFormats = { TEXT("opencv") };
-	InManager->RegisterCalibrationReader(SupportedFormats, MakeUnique<FOpenCvCalibrationReaderFactory>());
+	InManager.RegisterCalibrationReader(SupportedFormats, MakeUnique<FOpenCvCalibrationReaderFactory>());
 }
 
 TUniquePtr<ICalibrationReader> FOpenCvCalibrationReaderFactory::CreateCalibrationReader()

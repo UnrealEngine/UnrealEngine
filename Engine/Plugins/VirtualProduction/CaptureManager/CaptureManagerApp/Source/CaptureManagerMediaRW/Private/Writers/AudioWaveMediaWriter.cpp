@@ -19,10 +19,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogAudioWaveWriter, Log, All);
 		return ErrorMessage;                                                          \
 	}
 
-void FAudioWaveWriterHelpers::RegisterWriters(FMediaRWManager* InManager)
+void FAudioWaveWriterHelpers::RegisterWriters(FMediaRWManager& InManager)
 {
 	TArray<FString> SupportedFormats = { TEXT("wav") };
-	InManager->RegisterAudioWriter(SupportedFormats, MakeUnique<FAudioWaveWriterFactory>());
+	InManager.RegisterAudioWriter(SupportedFormats, MakeUnique<FAudioWaveWriterFactory>());
 }
 
 TUniquePtr<IAudioWriter> FAudioWaveWriterFactory::CreateAudioWriter()
