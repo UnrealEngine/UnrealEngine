@@ -250,7 +250,7 @@ TArray<class UCustomizableObjectLayout*> UCustomizableObjectNodeStaticMesh::GetL
 }
 
 
-TSoftObjectPtr<UObject> UCustomizableObjectNodeStaticMesh::GetMesh() const
+TSoftObjectPtr<UStreamableRenderAsset> UCustomizableObjectNodeStaticMesh::GetMesh() const
 {
 	return StaticMesh;
 }

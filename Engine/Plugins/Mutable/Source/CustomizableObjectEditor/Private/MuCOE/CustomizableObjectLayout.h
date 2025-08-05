@@ -7,6 +7,7 @@
 #include "MuR/Image.h"
 #include "CustomizableObjectLayout.generated.h"
 
+class UStreamableRenderAsset;
 
 UENUM()
 enum class ECustomizableObjectTextureLayoutPackingStrategy : uint8
@@ -31,6 +32,8 @@ enum class ECustomizableObjectLayoutAutomaticBlocksStrategy : uint8
 	// Don't create automatic blocks, and ignore UVs that don't have a manual block already. They get assigned to the first avilable block or ignored if none. This is the legacy behavior.
 	Ignore = 2 UMETA(DisplayName = "Ignore"),
 };
+
+mu::EAutoBlocksStrategy ConvertAutomaticBlocksStrategy(const ECustomizableObjectLayoutAutomaticBlocksStrategy LayoutPackStrategy);
 
 UENUM()
 enum class ECustomizableObjectLayoutAutomaticBlocksMergeStrategy : uint8
@@ -122,7 +125,7 @@ public:
 	int32 GetMaterial() const { return Material; }
 	int32 GetUVChannel() const { return UVChannel; }
 	FString GetLayoutName() const { return LayoutName; }
-	TSoftObjectPtr<UObject> GetMesh() const;
+	TSoftObjectPtr<UStreamableRenderAsset> GetMesh() const;
 	FIntPoint GetGridSize() const { return GridSize; }
 	FIntPoint GetMaxGridSize() const { return MaxGridSize; }
 	bool GetIgnoreVertexLayoutWarnings() const { return bIgnoreUnassignedVertexWarning; };

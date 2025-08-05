@@ -50,6 +50,7 @@ namespace mu
 		FIntVector2 MaxSize = FIntVector2(0, 0);
 
 		//!
+		EAutoBlocksStrategy AutoBlockStrategy = EAutoBlocksStrategy::Rectangles;
 		TArray<FSourceLayoutBlock> Blocks;
 
 		//! Packing strategy
@@ -60,6 +61,10 @@ namespace mu
 		* -1 means all warnings are generated.
 		*/
 		int32 FirstLODToIgnoreWarnings = 0;
+
+		int32 TexCoordsIndex = INDEX_NONE;
+
+		bool bMergeChildBlocks = false;
 
 	public:
 
@@ -76,7 +81,7 @@ namespace mu
 		* A list of existing blocks may be provided to specify starting blocks that shouldn't be modified unless it is mandatory because they contain partial face islands. 
 		*/
 		UE_API void GenerateLayoutBlocks(const TSharedPtr<FMesh>&, int32 LayoutIndex );
-		UE_API void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex, bool bMergeChildBlocks);
+		UE_API void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex);
 
 	protected:
 

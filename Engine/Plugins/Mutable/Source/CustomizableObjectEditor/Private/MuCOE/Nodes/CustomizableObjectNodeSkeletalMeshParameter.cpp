@@ -141,7 +141,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeSkeletalMeshParameter:
 }
 
 
-TSoftObjectPtr<UObject> UCustomizableObjectNodeSkeletalMeshParameter::GetMesh() const
+TSoftObjectPtr<UStreamableRenderAsset> UCustomizableObjectNodeSkeletalMeshParameter::GetMesh() const
 {
 	return ReferenceValue;
 }

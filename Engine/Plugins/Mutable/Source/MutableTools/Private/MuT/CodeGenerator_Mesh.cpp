@@ -625,6 +625,50 @@ namespace mu
 	}
 
 
+	void GenerateLayoutsForMesh(const TSharedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
+	{
+		if (!Mesh)
+		{
+			return;
+		}
+		
+		for (const Ptr<NodeLayout>& Layout : Layouts)
+		{
+			if (!Layout)
+			{
+				continue;
+			}
+
+			// Legacy behavior
+			if ((Layout->AutoBlockStrategy == EAutoBlocksStrategy::Ignore || Layout->Strategy == EPackStrategy::Overlay) &&
+				Layout->Blocks.IsEmpty())
+			{
+				Layout->Blocks.SetNum(1);
+				Layout->Blocks[0].Min = { 0,0 };
+				Layout->Blocks[0].Size = Layout->Size;
+				Layout->Blocks[0].Priority = 0;
+				Layout->Blocks[0].bReduceBothAxes = false;
+				Layout->Blocks[0].bReduceByTwo = false;
+				continue;
+			}
+
+			UntypedMeshBufferIteratorConst TexIt(Mesh->GetVertexBuffers(), EMeshBufferSemantic::TexCoords, Layout->TexCoordsIndex);
+			if (TexIt.ptr() == nullptr)
+			{
+				continue;
+			}
+
+			if (Layout->AutoBlockStrategy == EAutoBlocksStrategy::Rectangles)
+			{
+				Layout->GenerateLayoutBlocks(Mesh, Layout->TexCoordsIndex);
+			}
+			else if (Layout->AutoBlockStrategy == EAutoBlocksStrategy::UVIslands)
+			{
+				Layout->GenerateLayoutBlocksFromUVIslands(Mesh, Layout->TexCoordsIndex);
+			}
+		}
+	}
+
 	Ptr<ASTOp> CodeGenerator::GenerateLayoutOpsAndResult(
 		const FMeshGenerationDynamicOptions& Options, 
 		Ptr<ASTOp> LastMeshOp, 
@@ -865,6 +909,11 @@ namespace mu
 
 				if (Options.bLayouts)
 				{
+					if (Options.OverrideLayouts.IsEmpty())
+					{
+						GenerateLayoutsForMesh(Mesh, NodeCopy->Layouts);
+					}
+
 					LastMeshOp = GenerateLayoutOpsAndResult(Options, LastMeshOp, NodeCopy->Layouts, MeshIDPrefix, Result);
 				}
 
@@ -1324,9 +1373,30 @@ namespace mu
 
 	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
 	{
+		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Requisites;
+		Requisites.Emplace(InOptions);
+
+		// Reference Mesh used to generate the UV layouts.
+		TSharedPtr< TSharedPtr<FMesh> > ReferenceMesh = MakeShared<TSharedPtr<FMesh>>();
+
+		// Compile-time reference? Add task to resolve as requisite.
+		if (Node->ReferenceMesh && Node->ReferenceMesh->IsReference() && Node->ReferenceMesh->IsForceLoad())
+		{
+			uint32 MeshID = Node->ReferenceMesh->GetReferencedMesh();
+
+			bool bRunImmediatlyIfPossible = IsInGameThread();
+			FString Morph = Node->ReferenceMesh->GetReferencedMorph();
+			UE::Tasks::FTask ReferenceCompletion = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(MeshID, Morph, ReferenceMesh, bRunImmediatlyIfPossible);
+			Requisites.Emplace(ReferenceCompletion);
+		}
+		else
+		{
+			*ReferenceMesh = Node->ReferenceMesh;
+		}
+
 		// Local pipe because we call GenerateRange in there.
 		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),
-			[InOptions, Node, StaticOptions, this]() mutable
+			[InOptions, Node, ReferenceMesh, StaticOptions, this]() mutable
 			{
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 
@@ -1351,6 +1421,12 @@ namespace mu
 				MeshID = HashCombine(MeshID, GetTypeHash(Op->SectionIndex));
 				MeshID = UniqueMeshIds.EnsureUnique(MeshID);
 				Op->MeshID = MeshID;
+
+				if (Options.OverrideLayouts.IsEmpty())
+				{
+					TSharedPtr<FMesh> Mesh = *ReferenceMesh;
+					GenerateLayoutsForMesh(Mesh, Node->Layouts);
+				}
 
 				{
 					UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
@@ -1385,7 +1461,7 @@ namespace mu
 
 				return Result;
 			},
-			InOptions
+			Requisites
 		);
 
 		// Apply the modifier for the pre-normal operations stage.

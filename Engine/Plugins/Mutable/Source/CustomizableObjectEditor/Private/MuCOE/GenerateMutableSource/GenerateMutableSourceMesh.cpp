@@ -3868,8 +3868,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					}
 				}
 
-				FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
-
 				FMutableSourceMeshData Source = BaseMeshData;
 				Source.Mesh = SkeletalMesh;
 				Source.AnimInstance = TypedNodeSkel->AnimInstance;
@@ -3916,16 +3914,14 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						SectionIndexConnected :
 						SectionIndex;
 
-					int32 NumLayouts = 0;
-					if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndexLayout))
-					{
-						NumLayouts = ImportedModel->LODModels[LODIndexLayout].NumTexCoords;
-					}
-					MeshNode->Layouts.SetNum(NumLayouts);
 
 					const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
 					const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeSkel->GetLayouts(*Pin);
+					const int32 NumLayouts = Layouts.Num();
+
+					MeshNode->Layouts.SetNum(NumLayouts);
+
 					for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
 					{
 						if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
@@ -3933,10 +3929,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						{
 							MeshNode->Layouts[LayoutIndex] = CreateDefaultLayout();
 
-							// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 							if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
 							{
+								// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 								MeshNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+								MeshNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
 							}
 
 							// Ignore layout
@@ -3946,8 +3943,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
 						if (ensure(Layout))
 						{
-							bool bWasEmpty = false;
-							mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial, bWasEmpty); // TODO PERE: Figure out
+							mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial); // TODO PERE: Figure out
 							LayoutNode->SetMessageContext(Node);
 
 							MeshNode->Layouts[LayoutIndex] = LayoutNode;
@@ -4037,16 +4033,9 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				
 				if (Layout)
 				{
-					bool bWasEmpty = false;
-					LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, false, bWasEmpty);
-					/*if (bWasEmpty)
-					{
-						FString msg = "Layout without any block found. A grid sized block will be used instead.";
-						GenerationContext.Log(FText::FromString(msg), Node, EMessageSeverity::Warning);
-					}*/
+					LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, false);
 				}
-
-				if (!LayoutNode)
+				else
 				{
 					LayoutNode = CreateDefaultLayout();
 				}
@@ -4556,43 +4545,36 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						// Pose Assets do not need this part of the code
 						if (Pin->PinType.PinCategory == Schema->PC_Mesh)
 						{
+							const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
+
 							TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
-							MeshTableNode->Layouts.SetNum(Layouts.Num());
+							const int32 NumLayouts = Layouts.Num();
 
-							if (Layouts.Num())
+							// Generating node Layouts
+							MeshTableNode->Layouts.SetNum(NumLayouts);
+							for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
 							{
-								// Generating node Layouts
-								const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
-								
-								for (int32 LayoutIndex = 0; LayoutIndex < Layouts.Num(); ++LayoutIndex)
+								if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
+									LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
 								{
-									if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
-										LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
+									MeshTableNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+							
+									// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
+									if (Layouts[LayoutIndex])
 									{
-										MeshTableNode->Layouts[LayoutIndex] = CreateDefaultLayout();
-
-										// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
-										if (Layouts[LayoutIndex])
-										{
-											MeshTableNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
-										}
-
-										// Ignore layouts
-										continue;
+										MeshTableNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+										MeshTableNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
 									}
-
-									bool bWasEmpty = false;
-									// In tables, mimic the legacy behaviour and ignore all layout warnings beyond LOD 0.
-									bool bIgnoreLayoutWarnings = true;
-									mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layouts[LayoutIndex], bIgnoreLayoutWarnings, bWasEmpty);
-									if (bWasEmpty)
-									{
-										FString msg = "Mesh Column [" + MutableColumnName + "] Layout doesn't has any block. A grid sized block will be used instead.";
-										GenerationContext.Log(FText::FromString(msg), Node, EMessageSeverity::Warning);
-									}
-
-									MeshTableNode->Layouts[LayoutIndex] = LayoutNode;
+							
+									// Ignore layouts
+									continue;
 								}
+							
+								// In tables, mimic the legacy behaviour and ignore all layout warnings beyond LOD 0.
+								bool bIgnoreLayoutWarnings = true;
+								mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layouts[LayoutIndex], bIgnoreLayoutWarnings);
+							
+								MeshTableNode->Layouts[LayoutIndex] = LayoutNode;
 							}
 
 							// Applying Mesh Morph Nodes
@@ -4652,7 +4634,8 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
 			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
-			int32 NumLayouts = Layouts.Num();
+			const int32 NumLayouts = Layouts.Num();
+
 			ParameterNode->Layouts.SetNum(NumLayouts);
 			for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
 			{
@@ -4661,10 +4644,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				{
 					ParameterNode->Layouts[LayoutIndex] = CreateDefaultLayout();
 
-					// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 					if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
 					{
+						// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 						ParameterNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+						ParameterNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
 					}
 
 					// Ignore layout
@@ -4674,12 +4658,30 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
 				if (ensure(Layout))
 				{
-					bool bWasEmpty = false;
-					mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial, bWasEmpty);
+					
+					mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial);
 					LayoutNode->SetMessageContext(Node);
 
 					ParameterNode->Layouts[LayoutIndex] = LayoutNode;
 				}
+			}
+
+			TSoftObjectPtr<UStreamableRenderAsset> LayoutMesh = TypedNodeParam->GetMesh();
+			if (!LayoutMesh.IsNull())
+			{
+				const EMutableMeshConversionFlags ModifiersMeshFlags =
+					EMutableMeshConversionFlags::IgnoreSkinning |
+					EMutableMeshConversionFlags::IgnorePhysics |
+					EMutableMeshConversionFlags::IgnoreMorphs |
+					EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
+
+				// Get the base mesh
+				FMutableSourceMeshData Source;
+				Source.Mesh = LayoutMesh;
+				ParameterNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, true, LODIndex, SectionIndex, GenerationContext, Node);
+
+				GenerationContext.MeshGenerationFlags.Pop();
 			}
 		}
 

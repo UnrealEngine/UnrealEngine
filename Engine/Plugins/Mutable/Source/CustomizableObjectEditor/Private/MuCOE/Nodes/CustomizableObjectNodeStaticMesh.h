@@ -152,7 +152,7 @@ public:
 	// UCustomizableObjectNodeMesh interface
 	UE_API virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& OutPin) const override;
-	UE_API virtual TSoftObjectPtr<UObject> GetMesh() const override;
+	UE_API virtual TSoftObjectPtr<UStreamableRenderAsset> GetMesh() const override;
 	UE_API virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
 	UE_API virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
 

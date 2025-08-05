@@ -18,6 +18,9 @@ namespace mu
 	class NodeMeshParameter : public NodeMesh
 	{
 	public:
+		
+		TSharedPtr<FMesh> ReferenceMesh;
+
 		TArray<Ptr<NodeLayout>> Layouts;
 
 		uint8 LODIndex = 0;

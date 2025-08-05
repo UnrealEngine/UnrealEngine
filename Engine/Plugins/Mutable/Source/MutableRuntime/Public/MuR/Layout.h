@@ -14,6 +14,13 @@
 
 namespace mu
 {
+	//! Types of automatic block strategies 
+	enum class EAutoBlocksStrategy : uint32
+	{
+		Rectangles,
+		UVIslands,
+		Ignore,
+	};
 
 	//! Types of layout packing strategies 
 	enum class EPackStrategy : uint32

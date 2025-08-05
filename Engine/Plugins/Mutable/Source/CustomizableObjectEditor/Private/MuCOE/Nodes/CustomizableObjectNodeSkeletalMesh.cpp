@@ -233,7 +233,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeSkeletalMesh::GetLayou
 }
 
 
-TSoftObjectPtr<UObject> UCustomizableObjectNodeSkeletalMesh::GetMesh() const
+TSoftObjectPtr<UStreamableRenderAsset> UCustomizableObjectNodeSkeletalMesh::GetMesh() const
 {
 	return SkeletalMesh;
 }

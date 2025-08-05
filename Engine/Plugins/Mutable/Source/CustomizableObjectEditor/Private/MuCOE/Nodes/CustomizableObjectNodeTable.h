@@ -319,7 +319,7 @@ public:
 	UE_API UTexture2D* FindReferenceTextureParameter(const UEdGraphPin* Pin, FString ParameterImageName) const;
 
 	// Methods to get the UVs of the skeletal mesh 
-	UE_API UObject* GetDefaultMeshForLayout(const UCustomizableObjectLayout* Layout) const;
+	UE_API UStreamableRenderAsset* GetDefaultMeshForLayout(const UCustomizableObjectLayout* Layout) const;
 
 	// Methods to provide the Layouts to the Layout block editors
 	UE_API TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin* Pin) const;

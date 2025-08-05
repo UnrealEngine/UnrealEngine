@@ -414,13 +414,6 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 	else if (const UCustomizableObjectNodeModifierRemoveMeshBlocks* TypedNodeRemBlocks = Cast<UCustomizableObjectNodeModifierRemoveMeshBlocks>(Node))
 	{
-		const EMutableMeshConversionFlags ModifiersMeshFlags =
-			EMutableMeshConversionFlags::IgnoreSkinning |
-			EMutableMeshConversionFlags::IgnorePhysics |
-			EMutableMeshConversionFlags::IgnoreMorphs |
-			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
-		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
-
 		mu::Ptr<mu::NodeModifierMeshClipWithUVMask> ClipNode = new mu::NodeModifierMeshClipWithUVMask();
 		Result = ClipNode;
 
@@ -429,12 +422,10 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->MultipleTagsPolicy = TypedNodeRemBlocks->MultipleTagPolicy;
 		ClipNode->RequiredTags = TypedNodeRemBlocks->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
-		bool bWasEmpty = false;
-		mu::Ptr<mu::NodeLayout> SourceLayout = CreateMutableLayoutNode(GenerationContext, TypedNodeRemBlocks->Layout, true, bWasEmpty);
+		check(TypedNodeRemBlocks->Layout->GetMesh().IsNull());
+		mu::Ptr<mu::NodeLayout> SourceLayout = CreateMutableLayoutNode(GenerationContext, TypedNodeRemBlocks->Layout, true);
 		ClipNode->ClipLayout = SourceLayout;
 		ClipNode->LayoutIndex = TypedNodeRemBlocks->ParentLayoutIndex;
-
-		GenerationContext.MeshGenerationFlags.Pop();
 	}
 
 	else if (UCustomizableObjectNodeModifierEditMeshSection* TypedNodeEdit = Cast<UCustomizableObjectNodeModifierEditMeshSection>(Node))

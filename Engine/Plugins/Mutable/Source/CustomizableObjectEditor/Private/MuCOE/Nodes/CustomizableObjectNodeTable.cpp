@@ -1024,7 +1024,7 @@ UTexture2D* UCustomizableObjectNodeTable::FindReferenceTextureParameter(const UE
 }
 
 
-UObject* UCustomizableObjectNodeTable::GetDefaultMeshForLayout(const UCustomizableObjectLayout* InLayout) const
+UStreamableRenderAsset* UCustomizableObjectNodeTable::GetDefaultMeshForLayout(const UCustomizableObjectLayout* InLayout) const
 {
 	for (const UEdGraphPin* Pin : Pins)
 	{
@@ -1034,7 +1034,7 @@ UObject* UCustomizableObjectNodeTable::GetDefaultMeshForLayout(const UCustomizab
 			{
 				if (Layout == InLayout)
 				{
-					return GetColumnDefaultAssetByType<UObject>(MeshPinData->ColumnPropertyName);
+					return GetColumnDefaultAssetByType<UStreamableRenderAsset>(MeshPinData->ColumnPropertyName);
 				}
 			}
 		}
