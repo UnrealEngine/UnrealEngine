@@ -134,8 +134,11 @@ class SAppleWebBrowserWidget : public SLeafWidget
 		TSharedPtr<FGenericWindow> EnclosedWindow = WebBrowserWindowPtr.Pin()->GetParentWindow().Get()->GetNativeWindow();
 		{
 			NSWindow* ParentWindow = (NSWindow*)EnclosedWindow->GetOSWindowHandle();
-			
+			float ScaleFactor = [ParentWindow backingScaleFactor];
 			const FVector2D CocoaPosition = FMacApplication::ConvertSlatePositionToCocoa(WindowPos.X, WindowPos.Y);
+			
+			WindowSize.X /= ScaleFactor;
+			WindowSize.Y /= ScaleFactor;
 			
 			NSRect ParentFrame = [ParentWindow frame];
 			NSRect Rect = NSMakeRect(CocoaPosition.X - ParentFrame.origin.x, (CocoaPosition.Y - ParentFrame.origin.y) - WindowSize.Y, 
