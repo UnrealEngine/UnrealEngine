@@ -764,7 +764,10 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 		// Add the actor and it's sub-objects to the network id cache since these objects are no longer considered remote and can be derferenced
 		// through the network id cache (e.g. by RPC argument and object deserialization).
-		GetWorld()->GetNetDriver()->AddObjectToNetworkIdCache(this);
+		if (HasBegunPlay())
+		{
+			GetWorld()->GetNetDriver()->AddObjectToNetworkIdCache(this);
+		}
 
 		// We are expecting this flow from AActor, but now we must do this per-component in such a way
 		// that we are not mutating our previously deserialized data.

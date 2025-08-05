@@ -7925,13 +7925,14 @@ void UNetDriver::CreateInitialServerChannels(UNetConnection* ClientConnection)
 
 void UNetDriver::AddObjectToNetworkIdCache(UObject* Object)
 {
-	if (!Object)
+	if (!GuidCache)
 	{
 		return;
 	}
 
-	if (!GuidCache)
+	if (!ensure(IsValid(Object)))
 	{
+		UE_LOG(LogNet, Warning, TEXT("Cannot add an invalid object %s to the network id cache."), *GetNameSafe(Object));
 		return;
 	}
 
@@ -7943,10 +7944,14 @@ void UNetDriver::AddObjectToNetworkIdCache(UObject* Object)
 		for (const UE::Net::FSubObjectRegistry::FEntry& SubObjectInfo : SubObjects->GetRegistryList())
 		{
 			UObject* SubObject = SubObjectInfo.GetSubObject();
-			if (SubObject)
+			if (ensure(IsValid(SubObject)))
 			{
 				FNetworkGUID SubObjectNetGUID = GuidCache->GetOrAssignNetGUID(SubObject);
 				UE_LOG(LogNet, Verbose, TEXT("Adding sub-object %s (NetGUID=%s) to the NetGUID cache."), *SubObject->GetName(), *SubObjectNetGUID.ToString());
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("Cannot add an invalid sub-object %s to the network id cache."), *GetNameSafe(SubObject));
 			}
 		}
 	};
