@@ -1214,7 +1214,8 @@ bool FOnDemandIoBackend::CreateDefaultHostGroup()
 		return false;
 	}
 
-	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs))
+	const bool bResult = ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs);
+	if (bResult)
 	{
 		Stats.OnHttpConnected();
 	}
@@ -1224,7 +1225,7 @@ bool FOnDemandIoBackend::CreateDefaultHostGroup()
 	}
 
 	const double InitTime = FPlatformTime::Seconds() - InitStart;
-	UE_LOG(LogIas, Display, TEXT("HostGroup init took %.3f seconds"), InitTime);
+	UE_LOG(LogIas, Display, TEXT("HostGroup init took %.3f seconds (%s)"), InitTime , bResult ? TEXT("Succeeded") : TEXT("Failed"));
 
 	return true;
 }
