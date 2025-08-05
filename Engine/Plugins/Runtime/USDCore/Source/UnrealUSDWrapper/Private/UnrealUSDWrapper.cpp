@@ -96,6 +96,9 @@ namespace UnrealIdentifiers
 	const TfToken LOD("LOD");
 	const TfToken LodSubtreeAPI("LodSubtreeAPI");
 	const TfToken UnrealLodSubtreeLevels = TfToken("unreal:lodSubtree:levels");
+	
+	const TfToken SubdivisionAPI("SubdivisionAPI");
+	const TfToken SubdivisionLevel = TfToken("unreal:subdivisionLevel");
 
 	const TfToken MaterialAssignment = TfToken("unrealMaterial");
 	const TfToken Unreal = TfToken("unreal");

@@ -991,10 +991,7 @@ namespace UE::InterchangeUsdPipeline::Private
 					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
 					if (!MeshFactoryNode)
 					{
-						if (!MeshFactoryNode)
-						{
-							return;
-						}
+						return;
 					}
 
 					if (bGenerateCompatibleMaterials)

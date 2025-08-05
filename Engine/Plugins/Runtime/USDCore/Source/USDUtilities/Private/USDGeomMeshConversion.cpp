@@ -1197,8 +1197,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		pxr::VtArray<int> JointWeightIndices;
 
 		// Attributes used for subdivision
-		// Default to something usable so we can subdivide e.g. UsdGeom primitives even if they don't have anything authored
-		pxr::TfToken SubdivScheme = pxr::UsdGeomTokens->catmullClark;
+		TOptional<int32> SubdivisionLevelOverride;                    // Authored directly on the prim with the SubdivisionAPI schema
+		pxr::TfToken SubdivScheme = pxr::UsdGeomTokens->catmullClark; // Default to something usable so we can subdivide e.g. UsdGeom primitives even if they don't have anything authored
 		pxr::TfToken InterpolateBoundary;
 		pxr::TfToken FaceVaryingInterpolation;
 		pxr::TfToken TriangleSubdivision;
@@ -1463,6 +1463,17 @@ namespace UE::UsdGeomMeshConversion::Private
 			InOutMeshData.DisplayOpacityInterpolation = GetAttrInterpolation(DisplayOpacitiesPrimvar, DefaultInterpolation);
 		}
 
+		// Per-prim subdivision level (outside the UsdGeomMesh section so it also works for primitives)
+		if (Prim.HasAPI(UnrealIdentifiers::SubdivisionAPI))
+		{
+			int32 SubdivisionLevelOverride = 0;
+			pxr::UsdAttribute Attribute = Prim.GetAttribute(UnrealIdentifiers::SubdivisionLevel);
+			if (Attribute && Attribute.HasAuthoredValue() && Attribute.Get<int32>(&SubdivisionLevelOverride))
+			{
+				InOutMeshData.SubdivisionLevelOverride = SubdivisionLevelOverride;
+			}
+		}
+
 		if (pxr::UsdGeomMesh UsdMesh{Prim})
 		{
 			// Faces
@@ -1519,7 +1530,7 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 
 			// Collect the subdivision attributes only if we plan on subdividing
-			if (Options.SubdivisionLevel > 0)
+			if (InOutMeshData.SubdivisionLevelOverride.Get(Options.SubdivisionLevel) > 0)
 			{
 				if (pxr::UsdAttribute SubdivSchemeAttr = UsdMesh.GetSubdivisionSchemeAttr())
 				{
@@ -1951,15 +1962,16 @@ namespace UE::UsdGeomMeshConversion::Private
 		// - UE's FSubdividePoly::ComputeTopologySubdivision
 		// - OpenSubdiv's https://github.com/PixarAnimationStudios/OpenSubdiv/blob/release/tutorials/far/tutorial_2_2/far_tutorial_2_2.cpp
 
-		if (Options.SubdivisionLevel == 0 || InOutMeshData.SubdivScheme.IsEmpty() || InOutMeshData.SubdivScheme == pxr::UsdGeomTokens->none)
+		const int32 SubdivisionLevel = InOutMeshData.SubdivisionLevelOverride.Get(Options.SubdivisionLevel);
+		if (SubdivisionLevel == 0 || InOutMeshData.SubdivScheme.IsEmpty() || InOutMeshData.SubdivScheme == pxr::UsdGeomTokens->none)
 		{
 			return false;
 		}
 
 		FScopedUsdAllocs Allocs;
 
-		int32 TargetSubdivLevel = FMath::Max(0, FMath::Min(GMaxSubdivLevel, Options.SubdivisionLevel));
-		if (TargetSubdivLevel < Options.SubdivisionLevel)
+		int32 TargetSubdivLevel = FMath::Max(0, FMath::Min(GMaxSubdivLevel, SubdivisionLevel));
+		if (TargetSubdivLevel < SubdivisionLevel)
 		{
 			USD_LOG_USERWARNING(FText::Format(
 				LOCTEXT("ClampedSubdiv", "Max subdivision level was clamped to {0} (controlled by the cvar '{1}')"),
@@ -3287,7 +3299,7 @@ namespace UE::UsdGeomMeshConversion::Private
 				// If we're applying subdivision, pxOsd will take care of
 				// converting the orientation from leftHanded to rightHanded,
 				// so only flip if we are NOT subdividing.
-				if (InMeshData.Orientation == pxr::UsdGeomTokens->leftHanded && InOptions.SubdivisionLevel < 1)
+				if (InMeshData.Orientation == pxr::UsdGeomTokens->leftHanded && InMeshData.SubdivisionLevelOverride.Get(InOptions.SubdivisionLevel) < 1)
 				{
 					for (int32 i = 0; i < CornerInstanceIDs.Num() / 2; ++i)
 					{

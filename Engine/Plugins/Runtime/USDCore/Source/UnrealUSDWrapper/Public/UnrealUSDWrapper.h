@@ -477,6 +477,9 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken LodSubtreeAPI;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken UnrealLodSubtreeLevels;
 
+	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionAPI;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionLevel;
+
 	/* Attribute name when assigning Unreal materials to UsdGeomMeshes */
 	extern UNREALUSDWRAPPER_API const pxr::TfToken MaterialAssignment;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Unreal;
