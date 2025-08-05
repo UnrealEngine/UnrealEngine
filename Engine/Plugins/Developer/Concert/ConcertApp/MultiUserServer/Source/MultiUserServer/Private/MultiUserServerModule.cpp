@@ -14,6 +14,8 @@
 #include "StandaloneRenderer.h"
 #include "Misc/ConfigCacheIni.h"
 
+#include "Dialog/DialogCommands.h"
+
 #define LOCTEXT_NAMESPACE "UnrealMultiUserUI"
 
 namespace UE::MultiUserServer
@@ -21,6 +23,11 @@ namespace UE::MultiUserServer
     void FConcertServerUIModule::StartupModule() 
 	{
 		MultiUserServerLayoutIni = GConfig->GetConfigFilename(TEXT("MultiUserServerLayout"));
+
+		if (!FDialogCommands::IsRegistered())
+		{
+			FDialogCommands::Register();
+		}
 	}
 	
 	void FConcertServerUIModule::ShutdownModule()
