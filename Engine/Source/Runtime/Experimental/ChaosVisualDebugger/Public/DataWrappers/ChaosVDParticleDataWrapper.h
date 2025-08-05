@@ -758,7 +758,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDParticleDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	GENERATED_BODY()
 

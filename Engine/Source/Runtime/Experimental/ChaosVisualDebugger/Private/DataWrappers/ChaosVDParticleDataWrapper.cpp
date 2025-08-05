@@ -12,6 +12,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleDataWrapper)
 
+FStringView FChaosVDParticleDataWrapper::WrapperTypeName = TEXT("FChaosVDParticleDataWrapper");
 FStringView FChaosVDParticleMetadata::WrapperTypeName = TEXT("FChaosVDParticleMetadata");
 
 bool FChaosVDParticleMetadata::Serialize(FArchive& Ar)

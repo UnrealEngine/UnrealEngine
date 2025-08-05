@@ -77,6 +77,8 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
+const FName SChaosVDMainTab::MainToolBarName = FName("ChaosVD.MainToolBar");
+
 void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEngine> InChaosVDEngine)
 {
 	ChaosVDEngine = InChaosVDEngine;

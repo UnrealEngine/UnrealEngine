@@ -405,7 +405,7 @@ struct FChaosVDJointConstraint : public FChaosVDConstraintDataWrapperBase
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDJointConstraint");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 

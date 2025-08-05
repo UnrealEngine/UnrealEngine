@@ -239,7 +239,7 @@ private:
 	/** Commandlist used for any UI actions that need to be processed globally regardless on which specific widget we are in */
 	TSharedPtr<FUICommandList> GlobalCommandList;
 
-	static inline const FName MainToolBarName = FName("ChaosVD.MainToolBar");
+	static const FName MainToolBarName;
 };
 
 template <typename TabType>

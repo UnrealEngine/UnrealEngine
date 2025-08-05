@@ -4,6 +4,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverCVDDataWrappers)
 
+FStringView FMoverCVDSimDataWrapper::WrapperTypeName = TEXT("FMoverCVDSimDataWrapper");
+
 bool FMoverCVDSimDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;

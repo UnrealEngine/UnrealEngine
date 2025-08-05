@@ -51,7 +51,7 @@ struct FChaosVDDebugDrawBoxDataWrapper : public FChaosVDDebugDrawShapeBase
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDDDebugDrawBoxDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY()
 	FBox Box = FBox(ForceInitToZero);
@@ -66,7 +66,7 @@ struct FChaosVDDebugDrawSphereDataWrapper : public FChaosVDDebugDrawShapeBase
 {
 	GENERATED_BODY()
 	
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDDebugDrawSphereDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY()
 	FVector Origin = FVector::ZeroVector;
@@ -84,7 +84,7 @@ struct FChaosVDDebugDrawLineDataWrapper : public FChaosVDDebugDrawShapeBase
 {
 	GENERATED_BODY()
 	
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDDebugDrawLineDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY()
 	FVector StartLocation = FVector::ZeroVector;
@@ -105,7 +105,7 @@ struct FChaosVDDebugDrawImplicitObjectDataWrapper : public FChaosVDDebugDrawShap
 {
 	GENERATED_BODY()
 	
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDDebugDrawImplicitObjectDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	uint32 ImplicitObjectHash = 0;
 

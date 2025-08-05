@@ -365,8 +365,8 @@ USTRUCT()
 struct FChaosVDQueryVisitStep : public FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
-	
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDQueryVisitStep");
+
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
@@ -422,7 +422,7 @@ struct FChaosVDQueryDataWrapper
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDQueryDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 

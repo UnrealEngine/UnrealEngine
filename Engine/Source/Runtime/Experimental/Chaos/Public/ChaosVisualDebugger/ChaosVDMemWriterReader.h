@@ -16,7 +16,7 @@ namespace Chaos::VisualDebugger
 {
 	struct FChaosVDArchiveHeader
 	{
-		inline static FStringView WrapperTypeName = TEXT("FChaosVDArchiveHeader");
+		CHAOS_API static FStringView WrapperTypeName;
 
 		FChaosVDArchiveHeader()
 		{

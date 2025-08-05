@@ -6,6 +6,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDCharacterGroundConstraintDataWrappers)
 
+FStringView FChaosVDCharacterGroundConstraint::WrapperTypeName = TEXT("FChaosVDCharacterGroundConstraint");
+
 bool FChaosVDCharacterGroundConstraintStateDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;

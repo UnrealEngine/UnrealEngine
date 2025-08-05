@@ -120,7 +120,7 @@ struct FChaosVDCharacterGroundConstraint : public FChaosVDConstraintDataWrapperB
 	GENERATED_BODY()
 public:
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDCharacterGroundConstraint");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 

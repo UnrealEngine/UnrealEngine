@@ -210,7 +210,7 @@ struct FChaosVDConstraint
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDConstraint");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY()
 	uint8 bIsCurrent:1 = false;
@@ -343,7 +343,7 @@ struct FChaosVDParticlePairMidPhase
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDParticlePairMidPhase");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY()
 	int32 SolverID = INDEX_NONE;
@@ -497,7 +497,7 @@ struct FChaosVDCollisionChannelsInfoContainer
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDCollisionChannelsInfoContainer");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY(VisibleAnywhere, Category=CollisionData)
 	FChaosVDCollisionChannelInfo CustomChannelsNames[32] = {};

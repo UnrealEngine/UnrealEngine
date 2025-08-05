@@ -160,7 +160,7 @@ struct FChaosVDAABBTreeDataWrapper : public FChaosVDAccelerationStructureBase
 {
 	GENERATED_BODY()
 
-	inline static FStringView WrapperTypeName = TEXT("FChaosVDAABBTreeDataWrapper");
+	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 
 	UPROPERTY(VisibleAnywhere, Category="Tree Data")
 	int32 RootNodeIndex = INDEX_NONE;

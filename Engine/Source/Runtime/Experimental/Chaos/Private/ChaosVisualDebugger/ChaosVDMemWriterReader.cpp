@@ -4,6 +4,8 @@
 
 namespace Chaos::VisualDebugger
 {
+	FStringView FChaosVDArchiveHeader::WrapperTypeName = TEXT("FChaosVDArchiveHeader");
+
 	bool FChaosVDArchiveHeader::Serialize(FArchive& Ar)
 	{
 		Ar << EngineVersion;

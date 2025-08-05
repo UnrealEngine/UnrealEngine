@@ -13,7 +13,7 @@ struct FMoverCVDSimDataWrapper : public FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
 	
-	inline static FStringView WrapperTypeName = TEXT("FMoverCVDSimDataWrapper");
+	MOVERCVDDATA_API static FStringView WrapperTypeName;
 
 	UPROPERTY(VisibleAnywhere, Category="Mover Info")
 	int32 SolverID = INDEX_NONE;

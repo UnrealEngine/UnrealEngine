@@ -7,6 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDJointDataWrappers)
 
+FStringView FChaosVDJointConstraint::WrapperTypeName = TEXT("FChaosVDJointConstraint");
 
 bool FChaosVDJointStateDataWrapper::Serialize(FArchive& Ar)
 {
