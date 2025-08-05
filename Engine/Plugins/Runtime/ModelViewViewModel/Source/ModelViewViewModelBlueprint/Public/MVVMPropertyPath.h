@@ -316,8 +316,8 @@ public:
 	}
 
 public:
-	FText ToText(const UWidgetBlueprint* Blueprint, bool bUseDisplayName) const;
-	FString ToString(const UWidgetBlueprint* Blueprint, bool bUseDisplayName, bool bIncludeMetaData) const;
+	MODELVIEWVIEWMODELBLUEPRINT_API FText ToText(const UWidgetBlueprint* Blueprint, bool bUseDisplayName) const;
+	MODELVIEWVIEWMODELBLUEPRINT_API FString ToString(const UWidgetBlueprint* Blueprint, bool bUseDisplayName, bool bIncludeMetaData) const;
 
 private:
 	MODELVIEWVIEWMODELBLUEPRINT_API void DeprecationUpdateSource(const UBlueprint* InContext);
