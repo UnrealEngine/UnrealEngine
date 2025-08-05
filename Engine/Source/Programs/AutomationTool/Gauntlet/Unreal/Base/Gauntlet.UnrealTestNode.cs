@@ -69,6 +69,16 @@ namespace Gauntlet
 		public override TestPriority Priority { get { return GetPriority(); } }
 
 		/// <summary>
+		/// Delegate type to populate test phase in report
+		/// </summary>
+		/// <param name="TestReport"></param>
+		protected delegate void PopulateTestPhasesReport(AutomatedTestSessionData TestReport);
+		/// <summary>
+		/// Call when populating Horde test report
+		/// </summary>
+		protected PopulateTestPhasesReport OnPopulateTestPhases;
+
+		/// <summary>
 		/// Returns a list of all log channels the heartbeat tick should look for.
 		/// </summary>
 		public virtual IEnumerable<string> GetHeartbeatLogCategories()
@@ -1383,41 +1393,39 @@ namespace Gauntlet
 				// Simple report has one phase
 				var InitPhase = TestReport.AddPhase("Initialization", "Initialization");
 				InitPhase.SetTiming(SessionTime, 0); // Unfortunately we are not tracking initialization duration at this point
-				var MainPhase = TestReport.AddPhase("Main");
-				MainPhase.SetTiming(SessionTime, TimeElapse);
-				// Propagate events
 				if (RoleResults != null)
 				{
 					foreach (UnrealRoleResult Item in RoleResults)
 					{
 						string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
-						var RelevantPhase = (Item.ProcessResult == UnrealProcessResult.InitializationFailure || Item.ProcessResult == UnrealProcessResult.LoginFailed)?
-								InitPhase: MainPhase;
-						var RelevantStream = RelevantPhase.GetStream();
-
-						foreach (UnrealTestEvent Event in Item.Events)
+						if (Item.ProcessResult == UnrealProcessResult.InitializationFailure || Item.ProcessResult == UnrealProcessResult.LoginFailed)
 						{
-							RelevantStream.AddEvent(Event);
-						}
-
-						// Add Process result
-						if (Item.ProcessResult != UnrealProcessResult.ExitOk)
-						{
-							RelevantStream.AddError($"{RoleType}: {Item.Summary}");
+							var RelevantStream = InitPhase.GetStream();
+							foreach (UnrealTestEvent Event in Item.Events)
+							{
+								RelevantStream.AddEvent(Event);
+							}
+							// Add Process result
+							if (Item.ProcessResult != UnrealProcessResult.ExitOk)
+							{
+								RelevantStream.AddError($"{RoleType}: {Item.Summary}");
+							}
 						}
 						// Since we are going through the Role, lets add the related device
 						var ReportDevice = AddRoleDeviceToSessionReport(Item, TestReport);
 						InitPhase.deviceKeys.Add(ReportDevice.key);
-						MainPhase.deviceKeys.Add(ReportDevice.key);
 					}
 				}
-				var MainStream = MainPhase.GetStream();
-				foreach (UnrealTestEvent Event in TestNodeEvents)
+				if (OnPopulateTestPhases != null)
 				{
-					MainStream.AddEvent(Event);
+					// Some delegates have been setup
+					OnPopulateTestPhases(TestReport);
 				}
-				// Outcome
-				MainPhase.SetOutcome(GetTestResult());
+				else
+				{
+					// Default phase if no delegate were registered
+					PopulateClosurePhase(TestReport, "Main", SessionTime, TimeElapse);
+				}
 				HordeTestReport = TestReport;
 				// Metadata
 				SetReportMetadata(HordeTestReport, new UnrealTestRole[] { GetCachedConfiguration().GetMainRequiredRole() });
@@ -1461,6 +1469,46 @@ namespace Gauntlet
 			}
 
 			return HordeTestReport;
+		}
+
+		/// <summary>
+		/// Default populate closure phase
+		/// </summary>
+		/// <param name="TestReport"></param>
+		/// <param name="PhaseName"></param>
+		protected virtual void PopulateClosurePhase(AutomatedTestSessionData TestReport, string PhaseName = "Closure", DateTime? SessionTime = null, float TimeElapseSeconds = 0)
+		{
+			var ClosurePhase = TestReport.AddPhase(PhaseName);
+			ClosurePhase.SetTiming(SessionTime ?? DateTime.UtcNow, TimeElapseSeconds);
+			// Propagate events
+			if (RoleResults != null)
+			{
+				foreach (UnrealRoleResult Item in RoleResults)
+				{
+					string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
+					if (Item.ProcessResult != UnrealProcessResult.InitializationFailure && Item.ProcessResult != UnrealProcessResult.LoginFailed)
+					{
+						var RelevantStream = ClosurePhase.GetStream();
+						foreach (UnrealTestEvent Event in Item.Events)
+						{
+							RelevantStream.AddEvent(Event);
+						}
+						// Add Process result
+						if (Item.ProcessResult != UnrealProcessResult.ExitOk)
+						{
+							RelevantStream.AddError($"{RoleType}: {Item.Summary}");
+						}
+					}
+				}
+				ClosurePhase.deviceKeys = TestReport.GetDevices().Select(D => D.key).ToHashSet();
+			}
+			var MainStream = ClosurePhase.GetStream();
+			foreach (UnrealTestEvent Event in TestNodeEvents)
+			{
+				MainStream.AddEvent(Event);
+			}
+			// Outcome
+			ClosurePhase.SetOutcome(GetTestResult());
 		}
 
 		private AutomatedTestSessionData.TestDevice AddRoleDeviceToSessionReport(UnrealRoleResult RoleResult, AutomatedTestSessionData TestReport)

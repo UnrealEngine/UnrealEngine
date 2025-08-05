@@ -1327,6 +1327,17 @@ namespace Gauntlet
 				}
 
 				/// <summary>
+				/// Set the outcome of the phase, it will udpate the test session phase counts
+				/// </summary>
+				/// <param name="OutCome"></param>
+				public void SetOutcome(TestPhaseOutcome OutCome)
+				{
+					UpdatePhasesCount(PhaseCount.Out);
+					outcome = OutCome;
+					UpdatePhasesCount();
+				}
+
+				/// <summary>
 				/// Set the outcome of the phase, it will update the test session phase counts
 				/// </summary>
 				/// <param name="State"></param>
@@ -1498,6 +1509,15 @@ namespace Gauntlet
 			public virtual TestDevice GetDevice(string Key)
 			{
 				return Data.devices.GetValueOrDefault(Key);
+			}
+
+			/// <summary>
+			/// Return all the devices associated with the report
+			/// </summary>
+			/// <returns></returns>
+			public virtual List<TestDevice> GetDevices()
+			{
+				return Data.devices.Values.ToList();
 			}
 
 			public override bool AttachDeviceLog(string InstanceName, string LogPath, string LogName)
