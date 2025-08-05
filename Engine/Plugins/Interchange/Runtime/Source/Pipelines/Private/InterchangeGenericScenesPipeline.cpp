@@ -46,6 +46,7 @@
 #include "Engine/Level.h"
 #include "Engine/PointLight.h"
 #include "Engine/RectLight.h"
+#include "Engine/SkyLight.h"
 #include "Engine/SpotLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -846,6 +847,10 @@ UInterchangeActorFactoryNode* UInterchangeGenericLevelPipeline::CreateActorFacto
 		{
 			return NewObject<UInterchangeDirectionalLightFactoryNode>(BaseNodeContainer, NAME_None);
 		}
+		else if(TranslatedAssetNode->IsA<UInterchangeSkyLightNode>())
+		{
+			return NewObject<UInterchangeSkyLightFactoryNode>(BaseNodeContainer, NAME_None);
+		}
 		else if (TranslatedAssetNode && TranslatedAssetNode->IsA<UInterchangeDecalNode>())
 		{
 			return NewObject<UInterchangeDecalActorFactoryNode>(BaseNodeContainer, NAME_None);
@@ -1013,6 +1018,22 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 					}
 				}
 			}
+
+			// Sky Light
+			if (const UInterchangeSkyLightNode* SkyLightNode = Cast<UInterchangeSkyLightNode>(BaseLightNode))
+			{
+				if (UInterchangeSkyLightFactoryNode* SkyLightFactoryNode = Cast<UInterchangeSkyLightFactoryNode>(BaseLightFactoryNode))
+				{
+					if (FString TranslatedTextureUid; SkyLightNode->GetCustomCubemapDependency(TranslatedTextureUid) && !TranslatedTextureUid.IsEmpty())
+					{
+						const FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedTextureUid);
+						SkyLightFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
+						SkyLightFactoryNode->SetCustomCubemapDependency(FactoryTextureUid);
+					}
+
+					COPY_FROM_TRANSLATED_TO_FACTORY(SkyLightNode, SkyLightFactoryNode, SourceType, EInterchangeSkyLightSourceType)
+				}
+			}
 		}
 
 		//Test for spot before point since a spot light is a point light
@@ -1031,6 +1052,10 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 		else if (BaseLightNode->IsA<UInterchangeDirectionalLightNode>())
 		{
 			ActorFactoryNode->SetCustomActorClassName(ADirectionalLight::StaticClass()->GetPathName());
+		}
+		else if (BaseLightNode->IsA<UInterchangeSkyLightNode>())
+		{
+			ActorFactoryNode->SetCustomActorClassName(ASkyLight::StaticClass()->GetPathName());
 		}
 		else
 		{

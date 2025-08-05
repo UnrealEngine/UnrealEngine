@@ -3,6 +3,7 @@
 #include "InterchangeLightFactoryNode.h"
 
 #include "Components/RectLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLightFactoryNode)
@@ -14,7 +15,7 @@ bool UInterchangeBaseLightFactoryNode::GetCustomLightColor(FColor& AttributeValu
 
 bool UInterchangeBaseLightFactoryNode::SetCustomLightColor(const FColor& AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangeBaseLightFactoryNode, LightColor, FColor, ULightComponent)
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangeBaseLightFactoryNode, LightColor, FColor, ULightComponentBase)
 }
 
 bool UInterchangeBaseLightFactoryNode::GetCustomIntensity(float& AttributeValue) const
@@ -24,7 +25,7 @@ bool UInterchangeBaseLightFactoryNode::GetCustomIntensity(float& AttributeValue)
 
 bool UInterchangeBaseLightFactoryNode::SetCustomIntensity(float AttributeValue, bool bAddApplyDelegate)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangeBaseLightFactoryNode, Intensity, float, ULightComponent)
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangeBaseLightFactoryNode, Intensity, float, ULightComponentBase)
 }
 
 bool UInterchangeBaseLightFactoryNode::GetCustomTemperature(float& AttributeValue) const
@@ -53,8 +54,8 @@ void UInterchangeBaseLightFactoryNode::CopyWithObject(const UInterchangeFactoryB
 
 	if (const UInterchangeBaseLightFactoryNode* LightFactoryNode = Cast<UInterchangeBaseLightFactoryNode>(SourceNode))
 	{
-		COPY_NODE_DELEGATES(LightFactoryNode, LightColor, FColor, ULightComponent)
-		COPY_NODE_DELEGATES(LightFactoryNode, Intensity, float, ULightComponent)
+		COPY_NODE_DELEGATES(LightFactoryNode, LightColor, FColor, ULightComponentBase)
+		COPY_NODE_DELEGATES(LightFactoryNode, Intensity, float, ULightComponentBase)
 		COPY_NODE_DELEGATES(LightFactoryNode, Temperature, float, ULightComponent)
 		COPY_NODE_DELEGATES(LightFactoryNode, bUseTemperature, bool, ULightComponent)
 	}
@@ -247,4 +248,24 @@ void UInterchangeRectLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
 
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(SourceWidth, float)
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(SourceHeight, float)
+}
+
+bool UInterchangeSkyLightFactoryNode::GetCustomCubemapDependency(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(CubemapDependency, FString)
+}
+
+bool UInterchangeSkyLightFactoryNode::SetCustomCubemapDependency(FString AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(CubemapDependency, FString)
+}
+
+bool UInterchangeSkyLightFactoryNode::GetCustomSourceType(EInterchangeSkyLightSourceType& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SourceType, EInterchangeSkyLightSourceType)
+}
+
+bool UInterchangeSkyLightFactoryNode::SetCustomSourceType(EInterchangeSkyLightSourceType AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SourceType, EInterchangeSkyLightSourceType)
 }

@@ -253,11 +253,18 @@ UInterchangeTextureFactoryNode* UInterchangeGenericTexturePipeline::HandleCreati
 {
 	UClass* FactoryClass = UE::Interchange::Private::GetDefaultFactoryClassFromTextureNodeClass(TextureNode->GetClass());
 
+	// Handle the Texture2D as a TextureCube if we should
 	TOptional<FString> SourceFile = TextureNode->GetPayLoadKey();
 #if WITH_EDITORONLY_DATA
 	if (FactoryClass == UInterchangeTexture2DFactoryNode::StaticClass())
-	{ 
-		if (SourceFile)
+	{
+		bool bForceLongLatCubemap = false;
+		const UInterchangeTexture2DNode* Texture2DNode = Cast<const UInterchangeTexture2DNode>(TextureNode);
+		if (Texture2DNode && Texture2DNode->GetForceLongLatCubemap(bForceLongLatCubemap) && bForceLongLatCubemap)
+		{
+			FactoryClass = UInterchangeTextureCubeFactoryNode::StaticClass();
+		}
+		else if (SourceFile)
 		{
 			const FString Extension = FPaths::GetExtension(SourceFile.GetValue()).ToLower();
 			if (FileExtensionsToImportAsLongLatCubemap.Contains(Extension))

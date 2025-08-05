@@ -19,6 +19,14 @@ enum class EInterchangeLightUnits : uint8
 	EV,
 };
 
+// Mirrors ESkyLightSourceType
+UENUM()
+enum class EInterchangeSkyLightSourceType : uint8
+{
+	CapturedScene,
+	SpecifiedCubemap
+};
+
 UCLASS(MinimalAPI, BlueprintType)
 class UInterchangeBaseLightNode : public UInterchangeBaseNode
 {
@@ -182,16 +190,16 @@ public:
 
 	UE_API virtual FString GetTypeName() const override;
 
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLight")
 	UE_API bool GetCustomSourceWidth(float& AttributeValue) const;
 
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLight")
 	UE_API bool SetCustomSourceWidth(float AttributeValue);
 
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLight")
 	UE_API bool GetCustomSourceHeight(float& AttributeValue) const;
 
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLight")
 	UE_API bool SetCustomSourceHeight(float AttributeValue);
 
 private:
@@ -207,6 +215,33 @@ class UInterchangeDirectionalLightNode : public UInterchangeBaseLightNode
 public:
 
 	UE_API virtual FString GetTypeName() const override;
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSkyLightNode : public UInterchangeBaseLightNode
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API virtual FString GetTypeName() const override;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLight")
+	UE_API bool GetCustomCubemapDependency(FString& TextureCubeNodeUid) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLight")
+	UE_API bool SetCustomCubemapDependency(FString TextureCubeNodeUid);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLight")
+	UE_API bool GetCustomSourceType(EInterchangeSkyLightSourceType& SourceType) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLight")
+	UE_API bool SetCustomSourceType(EInterchangeSkyLightSourceType SourceType);
+
+private:
+
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(CubemapDependency)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceType)
 };
 
 #undef UE_API

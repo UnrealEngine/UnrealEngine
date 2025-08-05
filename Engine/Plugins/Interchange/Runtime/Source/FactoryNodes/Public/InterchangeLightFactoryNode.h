@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "InterchangeActorFactoryNode.h"
+#include "InterchangeLightNode.h"
 
 #include "InterchangeLightFactoryNode.generated.h"
 
@@ -191,6 +192,31 @@ private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(InnerConeAngle)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(OuterConeAngle)
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSkyLightFactoryNode : public UInterchangeBaseLightFactoryNode
+{
+	GENERATED_BODY()
+
+public:
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLightFactory")
+	UE_API bool GetCustomCubemapDependency(FString& TextureCubeFactoryNodeUid) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLightFactory")
+	UE_API bool SetCustomCubemapDependency(FString TextureCubeFactoryNodeUid);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLightFactory")
+	UE_API bool GetCustomSourceType(EInterchangeSkyLightSourceType& SourceType) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLightFactory")
+	UE_API bool SetCustomSourceType(EInterchangeSkyLightSourceType SourceType);
+
+private:
+
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(CubemapDependency)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceType)
 };
 
 #undef UE_API

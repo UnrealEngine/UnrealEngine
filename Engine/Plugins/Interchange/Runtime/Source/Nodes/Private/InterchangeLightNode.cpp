@@ -199,3 +199,28 @@ FString UInterchangeDirectionalLightNode::GetTypeName() const
 {
 	return TEXT("DirectionalLightNode");
 }
+
+FString UInterchangeSkyLightNode::GetTypeName() const
+{
+	return TEXT("SkyLightNode");
+}
+
+bool UInterchangeSkyLightNode::GetCustomCubemapDependency(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(CubemapDependency, FString)
+}
+
+bool UInterchangeSkyLightNode::SetCustomCubemapDependency(FString AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(CubemapDependency, FString)
+}
+
+bool UInterchangeSkyLightNode::GetCustomSourceType(EInterchangeSkyLightSourceType& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SourceType, EInterchangeSkyLightSourceType)
+}
+
+bool UInterchangeSkyLightNode::SetCustomSourceType(EInterchangeSkyLightSourceType AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SourceType, EInterchangeSkyLightSourceType)
+}

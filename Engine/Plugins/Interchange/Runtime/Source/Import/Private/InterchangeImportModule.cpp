@@ -31,6 +31,7 @@
 #include "Scene/InterchangeSceneImportAssetFactory.h"
 #include "Scene/InterchangeSceneVariantSetsFactory.h"
 #include "Scene/InterchangeSkeletalMeshActorFactory.h"
+#include "Scene/InterchangeSkyLightActorFactory.h"
 #include "Scene/InterchangeStaticMeshActorFactory.h"
 #include "SpecularProfile/InterchangeSpecularProfileFactory.h"
 #include "Texture/InterchangeDDSTranslator.h"
@@ -121,6 +122,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSkeletalMeshActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneVariantSetsFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLightActorFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeSkyLightActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneImportAssetFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSpecularProfileFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeHeterogeneousVolumeActorFactory::StaticClass());

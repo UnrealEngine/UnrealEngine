@@ -34,6 +34,7 @@
 #include "UsdWrappers/UsdStage.h"
 #include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
+#include "UsdWrappers/VtValue.h"
 
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
@@ -45,6 +46,7 @@
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
+#include "InterchangeTextureCubeNode.h"
 #include "InterchangeTranslatorHelper.h"
 #include "InterchangeUsdContext.h"
 #include "InterchangeVolumeNode.h"
@@ -105,13 +107,14 @@ namespace UE::InterchangeUsdTranslator::Private
 	const static FString BonePrefix = TEXT("\\Bone\\");
 	const static FString CameraPrefix = TEXT("\\Camera\\");
 	const static FString LightPrefix = TEXT("\\Light\\");
-	const static FString VolumePrefix = TEXT("\\Volume\\");
 	const static FString LODPrefix = TEXT("\\LOD\\");
 	const static FString MaterialPrefix = TEXT("\\Material\\");
 	const static FString MaterialReferencePrefix = TEXT("\\MaterialReference\\");
 	const static FString MeshPrefix = TEXT("\\Mesh\\");
 	const static FString MorphTargetPrefix = TEXT("\\MorphTarget\\");
 	const static FString PrimitiveShapePrefix = TEXT("\\PrimitiveShape\\");
+	const static FString TexturePrefix = TEXT("\\Texture\\");
+	const static FString VolumePrefix = TEXT("\\Volume\\");
 
 	const static FString LODContainerSuffix = TEXT("LODContainer");
 	const static FString TwoSidedSuffix = TEXT("_TwoSided");
@@ -924,6 +927,34 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
+	FString AddTextureCubeNode(const FString& TextureFilePath, UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		const FString NodeUid = FString::Printf(TEXT("%s%s"), *TexturePrefix, *TextureFilePath);
+
+		// If we created an actual TextureCubeNode here we'd be queried for the sliced payload later. Our HDR image is
+		// just a latlong 2d texture though, so we instead need to create a Texture2DNode and then set SetForceLongLatCubemap(),
+		// which will cause UInterchangeGenericTexturePipeline::HandleCreationOfTextureFactoryNode() to produce a
+		// UInterchangeTextureCubeFactoryNode from this translated node, producing our TextureCube
+		if (const UInterchangeTexture2DNode* Node = Cast<UInterchangeTexture2DNode>(NodeContainer.GetNode(NodeUid)))
+		{
+			return NodeUid;
+		}
+
+		FString NodeName{FPaths::GetCleanFilename(TextureFilePath)};
+
+		UInterchangeTexture2DNode* Node = NewObject<UInterchangeTexture2DNode>(&NodeContainer);
+		NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+		Node->SetForceLongLatCubemap(true);
+
+		UsdToUnreal::FTextureParameterValue TextureParameter;
+		TextureParameter.TextureFilePath = TextureFilePath;
+		TextureParameter.Group = TextureGroup::TEXTUREGROUP_Skybox;
+		Node->SetPayLoadKey(EncodeTexturePayloadKey(TextureParameter));
+
+		return NodeUid;
+	}
+
 	FString AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const UsdUtils::FUsdPrimMaterialSlot& Slot)
 	{
 		using namespace UsdUnreal::MaterialUtils;
@@ -1243,7 +1274,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			// Emit texture node itself (this is the main place where this happens)
 			// Note that the node name isn't just the texture path, as we may have multiple material users of this texture
 			// with different settings, and so we need separate translated nodes for each material and parameter
-			const FString TextureUid = FString::Printf(TEXT("Texture:%s:%s"), *UsdUtils::GetPrototypePrimPath(Prim).GetString(), **BaseParameterName);
+			// TODO: Encode the different settings on the node uid as well to automatically deduplicate?
+			const FString TextureUid = FString::Printf(TEXT("%s%s:%s"), *TexturePrefix, *UsdUtils::GetPrototypePrimPath(Prim).GetString(), **BaseParameterName);
 			AddTextureNode(Prim, TextureUid, Value, NodeContainer);
 
 			// Actual texture assignment
@@ -1825,7 +1857,43 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		float Intensity = UsdUtils::GetAttributeValue<float>(Prim, IntensityToken);
 		float Exposure = UsdUtils::GetAttributeValue<float>(Prim, ExposureToken);
-		FLinearColor Color = UsdUtils::GetAttributeValue<FLinearColor>(Prim, ColorToken);
+
+		// Temporarily a bit awkward here as we updated our VtValue::Get() to not perform any type coercion, so we
+		// need to do that ourselves. In the future we'll have a dedicated templated function to perform this process
+		FLinearColor Color;
+		UE::FUsdAttribute ColorAttribute = Prim.GetAttribute(*ColorToken);
+		if (ColorAttribute && ColorAttribute.HasAuthoredValue())
+		{
+			UE::FVtValue Value;
+			if (ColorAttribute.Get(Value))
+			{
+				const FString TypeName = Value.GetTypeName();
+				if (TypeName == TEXT("GfVec3f"))
+				{
+					Color = FLinearColor{Value.Get<FVector3f>()};
+				}
+				else if (TypeName == TEXT("GfVec3h"))
+				{
+					Color = FLinearColor{Value.Get<FVector3h>()};
+				}
+				else if (TypeName == TEXT("GfVec3d"))
+				{
+					Color = FLinearColor{Value.Get<FVector3d>()};
+				}
+				if (TypeName == TEXT("GfVec4f"))
+				{
+					Color = FLinearColor{Value.Get<FVector4f>()};
+				}
+				else if (TypeName == TEXT("GfVec4h"))
+				{
+					Color = FLinearColor{Value.Get<FVector4h>()};
+				}
+				else if (TypeName == TEXT("GfVec4d"))
+				{
+					Color = FLinearColor{Value.Get<FVector4d>()};
+				}
+			}
+		}
 
 		const bool bSRGB = true;
 		Color = Color.ToFColor(bSRGB);
@@ -1843,6 +1911,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			NodeContainer.SetupNode(LightNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 			LightNode->SetAssetName(NodeName);
 
+			// TODO: Maybe only authore these in case there were in fact authored opinions on the prims? Otherwise we're just authoring default values
 			LightNode->SetCustomLightColor(Color);
 			LightNode->SetCustomTemperature(Temperature);
 			LightNode->SetCustomUseTemperature(UseTemperature);
@@ -1934,8 +2003,48 @@ namespace UE::InterchangeUsdTranslator::Private
 			LightNode->SetCustomSourceWidth(Width);
 			LightNode->SetCustomSourceHeight(Height);
 		}
-		// #ueent_todo:
-		// DomeLight -> SkyLight
+		else if (Prim.IsA(TEXT("DomeLight")))
+		{
+			UInterchangeSkyLightNode* LightNode = NewObject<UInterchangeSkyLightNode>(&NodeContainer);
+			SetBaseLightProperties(LightNode);
+
+			// This doesn't translate very well as SkyLightComponents seem to have an "IntensityScale", and there's never any clear
+			// indication of what the dome light intensity actually is... But I don't think there's much we can do
+			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+			LightNode->SetCustomIntensity(Intensity);
+
+			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
+			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
+			UE::FUsdAttribute FormatAttribute = Prim.GetAttribute(*FormatToken);
+			FString Format;
+			if (FormatAttribute.HasAuthoredValue() &&
+				FormatAttribute.Get<FString>(Format) &&
+				!Format.IsEmpty() &&
+				Format != TEXT("automatic") &&
+				Format != TEXT("latlong"))
+			{
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT(
+						"DomeLight '%s' specifies format '%s', but only 'latlong' DomeLights are supported for now. The texture will be treated as 'latlong'"
+					),
+					*Prim.GetPrimPath().GetString(),
+					*Format
+				);
+			}
+
+			static const FString FileToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFile);
+			UE::FUsdAttribute FileAttribute = Prim.GetAttribute(*FileToken);
+			const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(FileAttribute);
+
+			FString TextureCubeNodeUid = AddTextureCubeNode(ResolvedDomeTexturePath, NodeContainer);
+			if (!TextureCubeNodeUid.IsEmpty())
+			{
+				LightNode->SetCustomCubemapDependency(TextureCubeNodeUid);
+				LightNode->SetCustomSourceType(EInterchangeSkyLightSourceType::SpecifiedCubemap);
+			}
+		}
 
 		return NodeUid;
 	}
@@ -2357,7 +2466,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			else
 			{
 				UE_LOG(
-					LogTemp,
+					LogUsd,
 					Warning,
 					TEXT(
 						"Failed to parse a LOD Mesh from variant '%s' of prim '%s'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
@@ -4856,6 +4965,10 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	if (bDecoded)
 	{
 		// Defer back to another translator to actually parse the texture raw data
+		//
+		// Note: For DomeLights even though we produce texture cube nodes, we'll rely on a common texture payload here (i.e. not sliced),
+		// as Unreal handles only latlong / equirectangular, single slice .HDRs anyway. Via the .dds format you can provide sliced payloads
+		// for texture cubes, but we do not handle that via USD for now
 		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilePath, Results, AnalyticsHelper);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (TextureTranslator)
@@ -4864,12 +4977,13 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 			const FString UnusedPayloadKey = {};
 			TexturePayloadData = TextureTranslator->GetTexturePayloadData(UnusedPayloadKey, AlternateTexturePath);
 
-			// Move compression settings onto the payload data.
-			// Note: We don't author anything else on the texture payload data here (like the sRGB flag), because those
-			// settings were already on our translated node, and presumably already made their way to the factory node.
-			// The factory should use them to override whatever it finds in this payload data, with the exception of the
-			// compression settings (which can't be stored on the translated node)
-			TexturePayloadData->CompressionSettings = TextureGroup == TEXTUREGROUP_WorldNormalMap ? TC_Normalmap : TC_Default;
+			// The TextureTranslator doesn't know how we plan on using this texture: If we know it's meant to be a normal map,
+			// then override the compression settings here. Leave the rest untouched as the TextureTranslator is going to set
+			// that according to the file itself
+			if (TextureGroup == TEXTUREGROUP_WorldNormalMap)
+			{
+				TexturePayloadData->CompressionSettings = TC_Normalmap;
+			}
 		}
 	}
 
