@@ -511,28 +511,10 @@ void ReflectionEnvironmentSkyLighting(
 			float CombinedScreenAndMaterialAO = SubstrateGetAO(SubstratePixelHeader) * AmbientOcclusion;
 			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(SubstratePixelHeader);
 		#else
-
 			FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
-			float CombinedScreenAndMaterialAO = 1.0; // AmbientOcclusion;
-			
 			FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(GBufferBSDF.BSDFTangentBasis, GBufferBSDF.BSDF, V, V/*L*/, false/*bHasValidL*/);
-
-			// Similar to SubstrateUnpackIrradianceAndOcclusion
-			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = InitIrradianceAndOcclusion();
-		#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
-			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = GBuffer.DiffuseIndirectSampleOcclusion;
-			SubstrateIrradianceAndOcclusion.MaterialAO = saturate(1.0 - float(countbits(Out.DiffuseIndirectSampleOcclusion)) * rcp(float(INDIRECT_SAMPLE_COUNT)));
-			SubstrateIrradianceAndOcclusion.IndirectIrradiance = 1.f;
-		#elif ALLOW_STATIC_LIGHTING
-			SubstrateIrradianceAndOcclusion.MaterialAO = 1.f;
-			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = 0x0u;
-			SubstrateIrradianceAndOcclusion.IndirectIrradiance = GBuffer.IndirectIrradiance;
-		#else
-			SubstrateIrradianceAndOcclusion.MaterialAO = GBuffer.GBufferAO;
-			SubstrateIrradianceAndOcclusion.DiffuseIndirectSampleOcclusion = 0x0u;
-			SubstrateIrradianceAndOcclusion.IndirectIrradiance = 1.f;
-		#endif
-
+			float CombinedScreenAndMaterialAO = 1.0; // AmbientOcclusion;
+			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(ScreenSpaceData.GBuffer);
 		#endif
 			const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, SubstrateBSDFContext.BSDF); // Use the reflected direction
 	

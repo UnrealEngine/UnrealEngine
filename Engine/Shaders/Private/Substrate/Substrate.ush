@@ -854,6 +854,15 @@ FSubstrateIrradianceAndOcclusion SubstrateUnpackIrradianceAndOcclusion(uint In /
 	return Out;
 }
 
+FSubstrateIrradianceAndOcclusion SubstrateGetIrradianceAndAO(FGBufferData In)
+{	
+	FSubstrateIrradianceAndOcclusion Out = InitIrradianceAndOcclusion();
+	Out.MaterialAO 						= In.GBufferAO;
+	Out.DiffuseIndirectSampleOcclusion 	= In.DiffuseIndirectSampleOcclusion;
+	Out.IndirectIrradiance 				= In.IndirectIrradiance;
+	return Out;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // Top layer
 
