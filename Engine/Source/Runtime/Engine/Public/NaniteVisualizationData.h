@@ -145,6 +145,9 @@ private:
 	TArray<FName, TInlineAllocator<32>> CurrentOverviewModeNames;
 	TArray<int32, TInlineAllocator<32>> CurrentOverviewModeIDs;
 	bool bOverviewListEmpty = true;
+
+	/** Current visualization mode name set from command console */
+	FString CurrentConsoleVisualizationMode;
 	
 	/** Storage for console variable documentation strings. **/
 	FString ConsoleDocumentationVisualizationMode;

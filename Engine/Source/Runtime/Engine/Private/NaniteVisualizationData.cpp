@@ -234,7 +234,10 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 					const int32  ModeID   = GetModeID(ModeName);
 					if (ModeID == INDEX_NONE)
 					{
-						UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *ConsoleVisualizationMode);
+						if (ConsoleVisualizationMode != CurrentConsoleVisualizationMode)
+						{
+							UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *ConsoleVisualizationMode);
+						}
 					}
 					else
 					{
@@ -242,7 +245,14 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 						bForceShowFlag = true;
 					}
 				}
+
+				// Store the last handled ConsoleVisualization mode as a means to prevent console log spam
+				CurrentConsoleVisualizationMode = ConsoleVisualizationMode;
 			}
+		}
+		else
+		{
+			CurrentConsoleVisualizationMode.Reset();
 		}
 
 		// Check the view mode state (set by editor).
