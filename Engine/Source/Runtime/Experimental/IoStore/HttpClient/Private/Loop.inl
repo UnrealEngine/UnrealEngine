@@ -104,10 +104,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	check(Outcome.IsOk());
 
 	bool bChunked = Response.IsChunked();
-	bool IsKeepAlive = Response.IsKeepAlive();
 	int64 ContentLength = Response.GetContentLength();
-
-	Activity->IsKeepAlive &= IsKeepAlive;
 
 	// Validate that the server's told us how and how much it will transmit
 	if (bChunked)
@@ -750,7 +747,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		return;
 	}
 
-	IsKeepAlive &= Activity->IsKeepAlive;
+	IsKeepAlive &= uint8(Activity->Buffer.IsKeepAlive() == true);
 	LastUseMs = State.NowMs;
 	bWaiting |= Outcome.IsWaiting();
 
@@ -1148,12 +1145,14 @@ FRequest FEventLoop::FImpl::Request(
 		Path = "/";
 	}
 
+	const FHost* Host = Activity->GetHost();
+
 	auto& Buffer = Activity->Buffer;
 	Buffer.Begin(Method, Path);
-	Buffer.AddHeader("Host", Activity->Host->GetHostName());
+	Buffer.AddHeader("Host", Host->GetHostName());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
-	if (!Activity->IsKeepAlive)
+	if (!Host->IsPooled())
 	{
 		Buffer.AddHeader("Connection", "close");
 	}
@@ -1265,7 +1264,7 @@ void FEventLoop::FImpl::ReceiveWork()
 		Next = Activity->Next;
 		Activity->Next = nullptr;
 
-		FHost& Host = *(Activity->Host);
+		FHost& Host = *(Activity->GetHost());
 		auto Pred = [&Host] (const FHostGroup& Lhs) { return &Lhs.GetHost() == &Host; };
 		FHostGroup* Group = Groups.FindByPredicate(Pred);
 		if (Group == nullptr)
@@ -1530,7 +1529,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 			return false;
 		}
 
-		FHost& Host = *(Activity.Host);
+		const FHost& Host = *(Activity.GetHost());
 
 		TAnsiStringBuilder<256> Url;
 		Url << ((Host.GetVerifyCert() != ECertRootsRefType::None) ? "https" : "http");
@@ -1571,15 +1570,13 @@ FTicket FEventLoop::Send(FRequest&& Request, FTicketSink Sink, UPTRINT SinkParam
 {
 	FActivityNode* Activity = nullptr;
 	Swap(Activity, Request.Ptr);
-	Activity->SinkParam = SinkParam;
-	Activity->Sink = MoveTemp(Sink);
 
 	// Intercept sink calls to catch 30x status codes and follow them
 	if (Activity->bFollow30x)
 	{
 		auto RedirectSink = [
 				this,
-				OuterSink=MoveTemp(Activity->Sink)
+				OuterSink=MoveTemp(Sink)
 			] (const FTicketStatus& Status) mutable
 		{
 			if (Status.GetId() == FTicketStatus::EId::Response)
@@ -1595,9 +1592,10 @@ FTicket FEventLoop::Send(FRequest&& Request, FTicketSink Sink, UPTRINT SinkParam
 				return OuterSink(Status);
 			}
 		};
-		Activity->Sink = RedirectSink;
+		Sink = MoveTemp(RedirectSink);
 	}
 
+	Activity->SetSink(MoveTemp(Sink), SinkParam);
 	return Impl->Send(Activity);
 }
 

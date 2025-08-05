@@ -504,6 +504,20 @@ static FLaneEstate* GActivityTraceEstate = LaneEstate_New({
 ////////////////////////////////////////////////////////////////////////////////
 struct alignas(16) FActivity
 {
+	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
+	void				SetDestination(FIoBuffer* InDest);
+	FHost*				GetHost() const;
+	uint32				GetIndex() const;
+	uint64				GetTicket() const;
+	UPTRINT				GetSinkParam() const;
+	FIoBuffer&			GetContent() const;
+	const char*			GetErrorReason() const;
+	uint32				GetErrorCode() const;
+
+#if IAS_HTTP_WITH_PERF
+	const FStopwatch&	GetStopwatch() const;
+#endif
+
 	enum class EState : uint8
 	{
 		None,
@@ -540,6 +554,75 @@ struct alignas(16) FActivity
 	FTicketSink			Sink;
 	FBodyCloak			Buffer;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::SetSink(FTicketSink&& InSink, UPTRINT Param)
+{
+	Sink = MoveTemp(InSink);
+	SinkParam = Param;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::SetDestination(FIoBuffer* InDest)
+{
+	Dest = InDest;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FHost* FActivity::GetHost() const
+{
+	check(State <= EState::RecvMessage);
+	return Host;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FActivity::GetIndex() const
+{
+	return Slot;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint64 FActivity::GetTicket() const
+{
+	return 1ull << Slot;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+UPTRINT FActivity::GetSinkParam() const
+{
+	return SinkParam;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FIoBuffer& FActivity::GetContent() const
+{
+	check(State == EState::RecvContent || State == EState::RecvStream);
+	return *Dest;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const char* FActivity::GetErrorReason() const
+{
+	check(State == EState::Failed);
+	return ErrorReason;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FActivity::GetErrorCode() const
+{
+	check(State == EState::Failed);
+	return uint32(StateParam);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+#if IAS_HTTP_WITH_PERF
+const FStopwatch& FActivity::GetStopwatch() const
+{
+	return Stopwatch;
+}
+#endif // IAS_HTTP_WITH_PERF
+
+
 
 ////////////////////////////////////////////////////////////////////////////////
 static void Activity_ChangeState(FActivity* Activity, FActivity::EState InState, uint32 Param=0)

@@ -150,7 +150,7 @@ void FResponse::ReadHeaders(FHeaderSink Sink) const
 void FResponse::SetDestination(FIoBuffer* Buffer)
 {
 	auto* Activity = (FActivity*)this;
-	Activity->Dest = Buffer;
+	Activity->SetDestination(Buffer);
 }
 
 
@@ -177,21 +177,21 @@ FTicketStatus::EId FTicketStatus::GetId() const
 UPTRINT FTicketStatus::GetParam() const
 {
 	const auto* Activity = (FActivity*)this;
-	return Activity->SinkParam;
+	return Activity->GetSinkParam();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FTicket FTicketStatus::GetTicket() const
 {
 	const auto* Activity = (FActivity*)this;
-	return 1ull << Activity->Slot;
+	return Activity->GetTicket();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FTicketStatus::GetIndex() const
 {
 	const auto* Activity = (FActivity*)this;
-	return Activity->Slot;
+	return Activity->GetIndex();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -223,7 +223,7 @@ const FIoBuffer& FTicketStatus::GetContent() const
 {
 	check(GetId() == EId::Content);
 	const auto* Activity = (FActivity*)this;
-	return *(Activity->Dest);
+	return Activity->GetContent();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -231,7 +231,7 @@ FTicketStatus::FError FTicketStatus::GetError() const
 {
 	check(GetId() == EId::Error);
 	const auto* Activity = (FActivity*)this;
-	return FError({Activity->ErrorReason, Activity->StateParam});
+	return { Activity->GetErrorReason(), Activity->GetErrorCode() };
 }
 
 
@@ -254,7 +254,7 @@ FTicketPerf::FSample FTicketPerf::GetSample() const
 	auto Clamp = [] (auto Value) { return uint16(FMath::Min(uint32(Value), 0xffffu)); };
 	auto ToMs = [&] (uint64 Value) { return Clamp((Value * 1000ull) / Freq); };
 
-	const FStopwatch& Stopwatch = Activity.Stopwatch;
+	const FStopwatch& Stopwatch = Activity.GetStopwatch();
 	FSample Sample = {
 		ToMs(Stopwatch.GetInterval(0)),
 		ToMs(Stopwatch.GetInterval(1)),
