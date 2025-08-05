@@ -509,11 +509,10 @@ struct FActivity
 	{
 		FHost*			Host = nullptr;
 		char*			Buffer = nullptr;
+		uint32			ContentSizeEst = 0;
 		uint16			BufferSize = 0;
 		bool			bIsKeepAlive = false;
-		bool			bFollow30x = false;
 		bool			bAllowChunked = true;
-		uint32			ContentSizeEst = 0;
 	};
 
 						FActivity(const FParams& Params);
@@ -521,8 +520,6 @@ struct FActivity
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
 	FHost*				GetHost() const;
-	uint32				GetIndex() const;
-	uint64				GetTicket() const;
 	UPTRINT				GetSinkParam() const;
 	FIoBuffer&			GetContent() const;
 	const char*			GetErrorReason() const;
@@ -547,12 +544,11 @@ struct FActivity
 		_Num,
 	};
 
-	int8				Slot = -1;
 	EState				State = EState::None;
 	uint8				IsKeepAlive : 1;
 	uint8				NoContent : 1;
-	uint8				bFollow30x : 1;
 	uint8				bAllowChunked : 1;
+	uint8				_Unused : 1;
 	uint8				LengthScore : 4;
 	uint32				StateParam = 0;
 #if IAS_HTTP_WITH_PERF
@@ -571,7 +567,6 @@ struct FActivity
 ////////////////////////////////////////////////////////////////////////////////
 FActivity::FActivity(const FParams& Params)
 : IsKeepAlive(Params.bIsKeepAlive)
-, bFollow30x(Params.bFollow30x)
 , bAllowChunked(Params.bAllowChunked)
 , Host(Params.Host)
 , Buffer(Params.Buffer, Params.BufferSize)
@@ -601,18 +596,6 @@ FHost* FActivity::GetHost() const
 {
 	check(State <= EState::RecvMessage);
 	return Host;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-uint32 FActivity::GetIndex() const
-{
-	return Slot;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-uint64 FActivity::GetTicket() const
-{
-	return 1ull << Slot;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

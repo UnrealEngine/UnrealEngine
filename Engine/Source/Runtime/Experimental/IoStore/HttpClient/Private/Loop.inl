@@ -500,14 +500,29 @@ using FActivityList = struct FActivityNode*;
 struct FActivityNode
 	: public FActivity
 {
+	struct FParams
+		: public FActivity::FParams
+	{
+		bool				bFollow30x = false;
+	};
+
 	static FActivityNode*	Create(FParams& Params, FAnsiStringView* Url=nullptr, FCertRootsRef VerifyCert={});
 	static void				Destroy(FActivityNode* Activity);
 	FActivityNode*			Next = nullptr;
+	int8					Slot = -1;
+	bool					bFollow30x;
 
 private:
-	using					FActivity::FActivity;
+							FActivityNode(const FParams& Params);
 							~FActivityNode();
 };
+
+////////////////////////////////////////////////////////////////////////////////
+FActivityNode::FActivityNode(const FParams& Params)
+: FActivity(Params)
+, bFollow30x(Params.bFollow30x)
+{
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FActivityNode* FActivityNode::Create(FParams& Params, FAnsiStringView* InOutUrl, FCertRootsRef VerifyCert)

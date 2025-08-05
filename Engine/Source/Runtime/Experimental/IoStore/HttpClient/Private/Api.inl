@@ -183,15 +183,15 @@ UPTRINT FTicketStatus::GetParam() const
 ////////////////////////////////////////////////////////////////////////////////
 FTicket FTicketStatus::GetTicket() const
 {
-	const auto* Activity = (FActivity*)this;
-	return Activity->GetTicket();
+	const auto* Activity = (FActivityNode*)this;
+	return 1ull << Activity->Slot;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FTicketStatus::GetIndex() const
 {
-	const auto* Activity = (FActivity*)this;
-	return Activity->GetIndex();
+	const auto* Activity = (FActivityNode*)this;
+	return Activity->Slot;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
