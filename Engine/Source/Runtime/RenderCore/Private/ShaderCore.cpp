@@ -2776,7 +2776,7 @@ bool LoadShaderSourceFile(const TCHAR* InVirtualFilePath, EShaderPlatform Shader
 
 	const bool bResult = LoadCachedShaderSourceFile(InVirtualFilePath, ShaderPlatform, pFileContents, OutCompileErrors, ShaderPlatformName, OutStrippedContents);
 
-	if (OutFileContents)
+	if (OutFileContents && LocalFileContents.IsValid())
 	{
 		*OutFileContents = *LocalFileContents;
 	}
