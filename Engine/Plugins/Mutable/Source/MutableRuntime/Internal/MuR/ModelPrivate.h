@@ -1052,7 +1052,7 @@ namespace mu
 			Result = Constant.Data;
 		}
 
-        inline EOpType GetOpType( OP::ADDRESS at ) const
+        FORCEINLINE EOpType GetOpType( OP::ADDRESS at ) const
         {
             if (at>=OP::ADDRESS(OpAddress.Num())) return EOpType::NONE;
 

@@ -1680,6 +1680,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddLinearTosRGB,
 
+	AddMaterialArgs,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1890,6 +1892,8 @@ public:
 	TSharedRef<mu::FMeshIdRegistry> MeshIdRegistry = MakeShared<mu::FMeshIdRegistry>();
 	
 	TSharedRef<mu::FImageIdRegistry> ImageIdRegistry = MakeShared<mu::FImageIdRegistry>();
+
+	TSharedRef<mu::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<mu::FMaterialIdRegistry>();
 	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread
 	bool bLocked = false;

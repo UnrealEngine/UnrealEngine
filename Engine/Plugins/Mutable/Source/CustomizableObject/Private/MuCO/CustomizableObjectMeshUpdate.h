@@ -28,6 +28,7 @@ struct FMutableMeshOperationData
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 	TSharedPtr<const mu::FParameters> Parameters;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;

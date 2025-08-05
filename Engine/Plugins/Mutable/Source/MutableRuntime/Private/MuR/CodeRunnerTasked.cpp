@@ -271,7 +271,7 @@ namespace mu
 				// Special processing in case it is an ImageDesc operation
 				if (item.Type == FScheduledOp::EType::ImageDesc)
 				{
-					RunCodeImageDesc(item, Params, Model.Get(), LODMask);
+					RunCodeImageDesc(item, Params);
 					continue;
 				}
 
@@ -2589,7 +2589,7 @@ namespace mu
 		case EOpType::IM_PARAMETER:
 		{
 			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Params, Model.Get(), args.variable);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, args.variable);
 
 			UTexture* Image = Params->GetImageValue(args.variable, Index.Get());
 
@@ -2627,7 +2627,7 @@ namespace mu
 		case EOpType::ME_PARAMETER:
 		{
 			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Params, Model.Get(), Args.variable);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
 
 			USkeletalMesh* Id = Params->GetMeshValue(Args.variable, Index.Get());
 

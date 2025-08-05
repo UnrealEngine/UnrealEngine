@@ -39,6 +39,7 @@ public:
 		const TSharedPtr<mu::FModel>& InModel,
 		const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
+		const TSharedPtr<mu::FMaterialIdRegistry>& InMaterialIdRegistry,
 		const TSharedPtr<FModelStreamableBulkData>& InModelStreamable,
 		const TSharedPtr<const mu::FParameters>& InParameters,
 		int32 InState);
@@ -75,6 +76,7 @@ private:
 public:
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
 private:
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;

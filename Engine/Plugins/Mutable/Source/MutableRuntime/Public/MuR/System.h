@@ -150,13 +150,25 @@ namespace mu
         //! \return the instance data with all the LOD, components, and ids to generate the meshes 
         //! and images. The returned Instance is only valid until the next call to EndUpdate with 
         //! the same instanceID parameter.
-		UE_API TSharedPtr<const FInstance> BeginUpdate(FInstance::FID InstanceID,
+		//!
+		//! Very fast. Can be called in the Game Thread.
+		UE_API TSharedPtr<const FInstance> BeginUpdate_GameThread(FInstance::FID InstanceID,
 			const TSharedPtr<const FParameters>& Params,
 			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
 			int32 StateIndex,
 			uint32 LodMask);
 
+		/** Potentially expensive. Must be called in the Mutable Thread. */
+		UE_API TSharedPtr<const FInstance> BeginUpdate_MutableThread(FInstance::FID InInstanceID,
+			const TSharedPtr<const FParameters>& InParams,
+			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
+			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+			int32 InStateIndex,
+			uint32 InLodMask);
+		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
 		UE_API UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(FInstance::FID InstanceID, const FImageId& ImageId);
@@ -182,7 +194,9 @@ namespace mu
 
         //! Only valid between BeginUpdate and EndUpdate
 		UE_API TSharedPtr<const FMesh> GetMeshInline(FInstance::FID InstanceID, const FImageId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
-
+		
+		UE_API UE::Tasks::TTask<TSharedPtr<const FMaterial>> GetMaterial(FInstance::FID InstanceID, const FMaterialId& MaterialId);
+		
         //! Invalidate and free the last Instance data returned by a call to BeginUpdate with
         //! the same instance index. After a call to this method, that Instance cannot be used any
         //! more and its content is undefined.

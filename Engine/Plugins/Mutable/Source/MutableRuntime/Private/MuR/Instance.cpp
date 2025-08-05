@@ -319,19 +319,19 @@ namespace mu
         return NAME_None;
     }
 
-	const FMaterial& FInstance::GetOverlayMaterial(int32 ComponentIndex) const
+	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
-		return Components[ComponentIndex].OverlayMaterial;
+		return Components[ComponentIndex].OverlayMaterialId;
 	}
 
-	const FMaterial& FInstance::GetMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
+	FMaterialId FInstance::GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
 		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
 		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
 
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Material;
+		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].MaterialId;
 	}
 
     
@@ -406,8 +406,8 @@ namespace mu
     }
 
 
-	
-	void FInstance::SetMesh(int32 ComponentIndex, int32 LODIndex, FMeshId meshId, FName Name)
+	//---------------------------------------------------------------------------------------------
+	void FInstance::SetMesh(int32 ComponentIndex, int32 LODIndex, const FMeshId& MeshId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -420,12 +420,12 @@ namespace mu
 		}
 
 		FInstanceLOD& LOD = Components[ComponentIndex].LODs[LODIndex];
-		LOD.MeshId = meshId;
+		LOD.MeshId = MeshId;
 		LOD.MeshName = Name;
 	}
 
 
-    int32 FInstance::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FImageId imageId, FName Name)
+    int32 FInstance::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& ImageId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -442,7 +442,7 @@ namespace mu
 		}
 
 		FInstanceSurface& Surface = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex];
-		return Surface.Images.Add({ imageId, Name });
+		return Surface.Images.Add({ ImageId, Name });
 	}
 	
 	
@@ -509,7 +509,7 @@ namespace mu
     }
 	
 
-	void FInstance::AddMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FMaterial Material)
+	void FInstance::SetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FMaterialId& MaterialId)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -525,25 +525,23 @@ namespace mu
 			AddSurface(LODIndex, ComponentIndex);
 		}
 		
-		Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Material = Material;
+		Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].MaterialId = MaterialId;
 	}
 
 
-	void FInstance::AddOverlayMaterial(int32 ComponentIndex, FMaterial OverlayMaterial)
+	void FInstance::SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId)
 	{
 		while (ComponentIndex >= Components.Num())
 		{
 			AddComponent();
 		}
 
-		Components[ComponentIndex].OverlayMaterial = OverlayMaterial;
+		Components[ComponentIndex].OverlayMaterialId = MaterialId;
 	}
-	
-    
-	void FInstance::AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name)
-	{
-		check(Data);
 
+	
+	void FInstance::SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name)
+	{
 		NamedExtensionData& Entry = ExtensionData.AddDefaulted_GetRef();
 		Entry.Data = Data;
 		Entry.Name = Name;

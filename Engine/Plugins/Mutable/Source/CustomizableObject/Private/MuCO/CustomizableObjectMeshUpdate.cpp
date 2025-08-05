@@ -50,6 +50,7 @@ FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	OperationData->Parameters = InMesh->Parameters;
 	OperationData->MeshIdRegistry = InMesh->MeshIdRegistry;
 	OperationData->ImageIdRegistry = InMesh->ImageIdRegistry;
+	OperationData->MaterialIdRegistry = InMesh->MaterialIdRegistry;
 	OperationData->State = InMesh->State;
 
 	OperationData->ModelStreamableBulkData = ModelStreamableBulkData;
@@ -245,10 +246,11 @@ namespace impl
 		const uint32 LODMask = 0xFFFFFFFF;
 
 		// Main instance generation step
-		TSharedPtr<const mu::FInstance> Instance = System->BeginUpdate(InstanceID,
+		TSharedPtr<const mu::FInstance> Instance = System->BeginUpdate_MutableThread(InstanceID,
 			OperationData->Parameters,
 			OperationData->MeshIdRegistry,
 			OperationData->ImageIdRegistry,
+			OperationData->MaterialIdRegistry,
 			OperationData->State,
 			LODMask);
 		

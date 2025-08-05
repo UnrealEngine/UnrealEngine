@@ -2,6 +2,7 @@
 
 #include "MuR/System.h"
 
+#include "CodeRunnerBegin.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -33,6 +34,7 @@
 #include "Trace/Detail/Channel.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "PackedNormal.h"
+#include "MuR/SystemPrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(System)
 
@@ -225,15 +227,61 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    TSharedPtr<const FInstance> FSystem::BeginUpdate( FInstance::FID InInstanceID,
+    TSharedPtr<const FInstance> FSystem::BeginUpdate_GameThread(FInstance::FID InInstanceID,
                                      const TSharedPtr<const FParameters>& InParams,
                                      const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+									 const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
                                      int32 InStateIndex,
-                                     uint32 InLodMask )
+                                     uint32 InLodMask)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemBeginUpdate);
+		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_GameThread);
+
+    	FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InInstanceID);
+    	if (!LiveInstance)
+    	{
+    		UE_LOG(LogMutableCore, Error, TEXT("Invalid instance id in mutable update."));
+    		return nullptr;
+    	}
+    	
+		if (!InParams)
+		{
+			UE_LOG(LogMutableCore, Error, TEXT("Invalid parameters in mutable update."));
+			return nullptr;
+		}
+
+    	m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+
+		m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
+    	
+		OP::ADDRESS RootAt = LiveInstance->Model->GetPrivate()->Program.States[InStateIndex].Root;
+
+    	CodeRunnerBegin Runner(*this, LiveInstance->Model, InParams, InLodMask);
+    	
+    	TSharedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(RootAt, 0));
+    	if (!Result)
+		{
+			// In case of failure return an empty instance, to prevent following code to have to check it every time
+			Result = MakeShared<FInstance>();
+		}
+    	
+		return Result;
+	}
+
+	
+    TSharedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(FInstance::FID InInstanceID,
+		const TSharedPtr<const FParameters>& InParams,
+		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
+		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+		const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+		int32 InStateIndex,
+		uint32 InLodMask)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
 		TRACE_COUNTER_INCREMENT(MutableRuntime_Updates);
 
 		if (!InParams)
@@ -253,6 +301,7 @@ namespace mu
 
     	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
 
 		FProgram& Program = LiveInstance->Model->GetPrivate()->Program;
 
@@ -364,8 +413,6 @@ namespace mu
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
     	}
     	
-		TSharedPtr<const FImage> pResult;
-
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
@@ -574,8 +621,9 @@ namespace mu
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 		return Result;
 	}
+	
 
-	UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+    UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -584,9 +632,7 @@ namespace mu
 		{
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
 		}
-
-		TSharedPtr<const FMesh> ResultMesh;
-
+		
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
@@ -641,8 +687,71 @@ namespace mu
 				UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 
+	
+	UE::Tasks::TTask<TSharedPtr<const FMaterial>> FSystem::GetMaterial(FInstance::FID InstanceID, const FMaterialId& MaterialId)
+	{
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
+		
+		if (!MaterialId)
+		{
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMaterial>>(new FMaterial());
+		}
+		
+		// Find the live instance
+		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
+		check(LiveInstance);
+		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.BeginRunnerThread();
+		
+		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
+			
+		mu::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		if (GetOpDataType(OpType) != EDataType::Material)
+		{
+			m_pD->WorkingMemoryManager.EndRunnerThread();
+			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 
-    //---------------------------------------------------------------------------------------------
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMaterial>>(new FMaterial());
+		}
+	
+		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
+				m_pD->Settings,
+				m_pD, 
+				EExecutionStrategy::MinimizeMemory, 
+				LiveInstance->Model, 
+				LiveInstance->OldParameters.Get(), 
+				RootAddress, 
+				FSystem::AllLODs, 
+				0, 
+				0, 
+				FScheduledOp::EType::Full);
+		
+		constexpr bool bForceInlineExecution = false;
+		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
+
+		return UE::Tasks::Launch(TEXT("FSystem::GetMaterialResultTask"),
+				[SystemPrivate = m_pD, Runner, RootAddress]() -> TSharedPtr<const FMaterial>
+				{
+					TSharedPtr<const FMaterial> Result;
+
+					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
+					if (!Runner->bUnrecoverableError)
+					{
+						Result = SystemPrivate->WorkingMemoryManager.LoadMaterial(FCacheAddress(RootAddress, 0, 0));
+					}
+					
+					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+					
+					return Result;
+				},
+				UE::Tasks::Prerequisites(RunnerCompletionEvent),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+	}
+	
+
 	void FSystem::EndUpdate(FInstance::FID instanceID)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -871,7 +980,8 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void FSystem::Private::BeginBuild(const TSharedPtr<const FModel>& InModel,
 		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
-		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry)
+		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+		const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry)
 	{
 		// We don't have a FLiveInstance, let's create the memory
 		// \TODO: There is no clear moment to remove this... EndBuild?
@@ -880,6 +990,7 @@ namespace mu
 
     	WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
+    	WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
     	
 		// Ensure the model cache has been created
 		WorkingMemoryManager.FindOrAddModelCache(InModel);
@@ -2021,7 +2132,17 @@ namespace mu
 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
-    	return CurrentImageIdRegistry->Add(NewKey, { });
+    	return CurrentImageIdRegistry->Add(NewKey, {});
     }
 
+	
+	FMaterialId FWorkingMemoryManager::GetMaterialId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+    {
+    	FGeneratedMaterialKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+
+    	return CurrentMaterialIdRegistry->Add(NewKey, {});
+    }
 }

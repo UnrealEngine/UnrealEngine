@@ -18,11 +18,11 @@ namespace mu
 	struct FInstanceSurface
 	{
 		FName Name;
-		uint32 InternalId=0;
-		uint32 ExternalId =0;
-		uint32 SharedId =0;
+		uint32 InternalId = 0;
+		uint32 ExternalId = 0;
+		uint32 SharedId = 0;
 
-		FMaterial Material;
+		FMaterialId MaterialId;
 
 		struct FInstanceImage
 		{
@@ -30,7 +30,7 @@ namespace mu
 			FName Name;
 		};
 
-		TArray<FInstanceImage, TInlineAllocator<4>> Images;
+		TArray<FInstanceImage> Images;
 
 		struct FInstanceVector
 		{
@@ -64,7 +64,7 @@ namespace mu
 		FName MeshName;
 
 		// The order must match the meshes surfaces
-		TArray<FInstanceSurface, TInlineAllocator<4>> Surfaces;
+		TArray<FInstanceSurface, TInlineAllocator<1>> Surfaces;
 	};
 
 
@@ -72,9 +72,9 @@ namespace mu
 	{
 		uint16 Id;
 
-		FMaterial OverlayMaterial;
+		FMaterialId OverlayMaterialId;
 
-		TArray<FInstanceLOD, TInlineAllocator<4>> LODs;
+		TArray<FInstanceLOD, TInlineAllocator<1>> LODs;
 	};
 
 	
@@ -248,9 +248,9 @@ namespace mu
 
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		UE_API const FMaterial& GetOverlayMaterial( int32 ComponentIndex ) const;
+		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex) const;
 
-		UE_API const FMaterial& GetMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+		UE_API FMaterialId GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
 		//! Get the number of ExtensionData values in a component
 		UE_API int32 GetExtensionDataCount() const;
@@ -265,13 +265,13 @@ namespace mu
 		
 		int32 AddLOD(int32 ComponentIndex);
 
-		void SetMesh(int32 ComponentIndex, int32 LODIndex, FMeshId, FName Name);
+		void SetMesh(int32 ComponentIndex, int32 LODIndex, const FMeshId& MeshId, FName Name);
 
 		int32 AddSurface(int32 ComponentIndex, int32 LODIndex);
 
 		void SetSurfaceName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name);
 
-		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FImageId, FName Name);
+		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& Imag, FName Name);
 
 		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f&, FName Name);
 
@@ -279,14 +279,13 @@ namespace mu
 
 		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 
-		void AddMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FMaterial OverlayMaterial);
+		void SetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FMaterialId& MaterialId);
 
-		void AddOverlayMaterial(int32 ComponentIndex, FMaterial OverlayMaterial);
+		void SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId);
 
-		// Data must be non-null
-		void AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name);
+		void SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name);
 		
-		TArray<FInstanceComponent,TInlineAllocator<4>> Components;
+		TArray<FInstanceComponent, TInlineAllocator<1>> Components;
 
 		// Every entry must have a valid ExtensionData and name
 		TArray<NamedExtensionData> ExtensionData;

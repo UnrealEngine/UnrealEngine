@@ -100,6 +100,8 @@ namespace mu
 
 	void ASTOpInstanceAdd::Link(FProgram& program, FLinkerOptions*)
 	{
+		check(type != EOpType::NONE);
+		
 		// Already linked?
 		if (!linkedAddress)
 		{
@@ -141,11 +143,11 @@ namespace mu
 
 				if (it != INDEX_NONE)
 				{
-					Args.relevantParametersListIndex = it;
+					Args.RelevantParametersListIndex = it;
 				}
 				else
 				{
-					Args.relevantParametersListIndex = uint32_t(program.ParameterLists.Num());
+					Args.RelevantParametersListIndex = uint32_t(program.ParameterLists.Num());
 					program.ParameterLists.Add(params);
 				}
 			}

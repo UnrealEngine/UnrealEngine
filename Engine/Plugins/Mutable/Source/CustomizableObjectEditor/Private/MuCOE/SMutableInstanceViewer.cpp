@@ -310,6 +310,7 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& 
 					NewLOD->MeshId = FText::FromString(MeshId.ToString());
 
 					// Generate the mesh to get some data
+					if (MeshId)
 					{
 						mu::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						TSharedPtr<const mu::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(

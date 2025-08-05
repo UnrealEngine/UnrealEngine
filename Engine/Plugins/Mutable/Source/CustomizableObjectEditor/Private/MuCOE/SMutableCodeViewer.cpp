@@ -296,18 +296,17 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 
 void SMutableCodeViewer::Construct(const FArguments& InArgs,
 	const TSharedPtr<mu::FModel>& InMutableModel,
-	const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
-	const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
 	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
-	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes )
+	const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& InReferencedMeshes)
 {
 	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
 	// and then getting too tall on the y axis crashing the UI drawer.
 	constexpr float MinParametersCollWidth = 200;
 
 	MutableModel = InMutableModel;
-	MeshIdRegistry = InMeshIdRegistry;
-	ImageIdRegistry = InImageIdRegistry;
+	MeshIdRegistry = InArgs._MeshIdRegistry;
+	ImageIdRegistry = InArgs._ImageIdRegistry;
+	MaterialIdRegistry = InArgs._MaterialIdRegistry;
 	ReferencedTextures = InReferencedTextures;
 	ReferencedMeshes = InReferencedMeshes;
 	PreviewParameters = mu::FModel::NewParameters(MutableModel);
@@ -2973,7 +2972,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	ExternalResourceProvider->ReferencedMeshes = ReferencedMeshes;
 	System->SetExternalResourceProvider(ExternalResourceProvider);
 
-	System->GetPrivate()->BeginBuild(MutableModel, MeshIdRegistry, ImageIdRegistry);
+	System->GetPrivate()->BeginBuild(MutableModel, MeshIdRegistry, ImageIdRegistry, MaterialIdRegistry);
 
 	switch (OperationDataType)
 	{

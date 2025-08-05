@@ -16,7 +16,7 @@
 #include "MuR/Platform.h"
 #include "MuT/ASTOpAddLOD.h"
 #include "MuT/ASTOpAddExtensionData.h"
-#include "MuT/ASTOpAddOverlayMaterial.h"
+#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpConstantResource.h"
@@ -611,14 +611,15 @@ namespace mu
 
 				if (Ptr<NodeMaterial> MaterialNode = InNode->OverlayMaterial)
 				{
-					Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
+					Ptr<ASTOpAddMaterial> AddOverlayMaterialOp = new ASTOpAddMaterial();
+					AddOverlayMaterialOp->Type = EOpType::IN_ADDOVERLAYMATERIAL;
 					AddOverlayMaterialOp->Instance = LastInstOp;
 
 					// Material
 					FMaterialGenerationOptions MaterialOptions;
 					FMaterialGenerationResult MaterialResult;
 					GenerateMaterial(MaterialOptions, MaterialResult, MaterialNode);
-					AddOverlayMaterialOp->OverlayMaterial = MaterialResult.op;
+					AddOverlayMaterialOp->Material = MaterialResult.op;
 
 					LastInstOp = AddOverlayMaterialOp;
 				}
@@ -1651,14 +1652,14 @@ namespace mu
 					//------------------------------------------------------------------------
 					if (SurfaceNode->Material)
 					{
-						Ptr<ASTOpInstanceAdd> Op = new ASTOpInstanceAdd();
-						Op->type = EOpType::IN_ADDMATERIAL;
-						Op->instance = LastSurfOp;
+						Ptr<ASTOpAddMaterial> Op = new ASTOpAddMaterial();
+						Op->Type = EOpType::IN_ADDMATERIAL;
+						Op->Instance = LastSurfOp;
 
 						FMaterialGenerationOptions MaterialOptions;
 						FMaterialGenerationResult MaterialResult;
 						GenerateMaterial(MaterialOptions, MaterialResult, SurfaceNode->Material);
-						Op->value = MaterialResult.op;
+						Op->Material = MaterialResult.op;
 						LastSurfOp = Op;
 					}
 				}

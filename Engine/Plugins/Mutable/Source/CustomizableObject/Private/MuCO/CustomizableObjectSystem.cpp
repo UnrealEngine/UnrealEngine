@@ -2408,6 +2408,8 @@ namespace impl
 
 		TArray<uint32> SurfacesSharedId;
 
+		TArray<int32> GetMaterialSurfaces;
+		
 		const TSharedRef<TArray<FGetImageData>> GetImagesData = MakeShared<TArray<FGetImageData>>();
 		
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < OperationData->NumInstanceComponents; ++InstanceComponentIndex)
@@ -2429,13 +2431,13 @@ namespace impl
 
 				// This lambda does all the work to fill up the surface data
 				auto AddSurface = 
-					[&LOD, &SurfacesSharedId, &ModelResources, &GetImagesData, OperationData, MutableInstance, CustomizableObject, InstanceComponentIndex, MutableLODIndex]
+					[&LOD, &SurfacesSharedId, &ModelResources, &GetImagesData, &GetMaterialSurfaces, OperationData, MutableInstance, CustomizableObject, InstanceComponentIndex, MutableLODIndex]
 					(uint32 SurfaceId, uint32 SurfaceMetadataId, int32 InstanceSurfaceIndex)
 					{
 						int32 BaseSurfaceIndex = InstanceSurfaceIndex;
 						int32 BaseLODIndex = MutableLODIndex;
 
-						OperationData->InstanceUpdateData.Surfaces.Push({});
+						int32 SurfaceIndex = OperationData->InstanceUpdateData.Surfaces.AddDefaulted();
 						FInstanceUpdateData::FSurface& Surface = OperationData->InstanceUpdateData.Surfaces.Last();
 						++LOD.SurfaceCount;
 						
@@ -2459,7 +2461,11 @@ namespace impl
 
 						Surface.SurfaceId = MutableInstance->GetSurfaceId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
 						Surface.SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
-						Surface.Material = MutableInstance->GetMaterial(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+						Surface.MaterialId = MutableInstance->GetMaterialId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+						if (Surface.MaterialId)
+						{
+							GetMaterialSurfaces.Add(SurfaceIndex);
+						}
 
 						// Vectors
 						Surface.FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
@@ -2563,8 +2569,33 @@ namespace impl
 
 			}	
 		}
+		
+		UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
 
-		Task_Mutable_GetMeshes_GetImage_Loop(OperationData, StartTime, GetImagesData, 0);
+		for (uint32 SurfaceIndex : GetMaterialSurfaces)
+		{
+			LastTask = UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_GetMaterial"), [SurfaceIndex, OperationData]()
+			{
+				mu::FMaterialId MaterialId = OperationData->InstanceUpdateData.Surfaces[SurfaceIndex].MaterialId;
+				UE::Tasks::TTask<TSharedPtr<const mu::FMaterial>> GetMaterialTask = OperationData->MutableSystem->GetMaterial(OperationData->InstanceID, MaterialId);
+				
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_GetMaterial_Post"), [=]() mutable
+				{
+					OperationData->InstanceUpdateData.Surfaces[SurfaceIndex].Material = GetMaterialTask.GetResult();
+				},
+				GetMaterialTask,
+				LowLevelTasks::ETaskPriority::Inherit));
+			},
+			LastTask,
+			LowLevelTasks::ETaskPriority::Inherit);
+		}
+			
+		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_Mutable_GetMeshes_GetImage_Loop"), [=]()
+		{
+			Task_Mutable_GetMeshes_GetImage_Loop(OperationData, StartTime, GetImagesData, 0);
+		},
+		LastTask,
+		LowLevelTasks::ETaskPriority::Inherit));
 	}
 
 
@@ -2663,17 +2694,20 @@ namespace impl
 				OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
 			}
 			
-			// Main instance generation step
-			const mu::FInstance* Instance = OperationData->MutableInstance.Get(); // TODO GMTFuture remove
-			if (!Instance)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("An Instace update has failed."));
-				Task_Mutable_GetMeshes_End(OperationData, StartTime);
-				return;
-			}
+			TSharedPtr<const mu::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->InstanceID,
+				OperationData->Parameters,
+				OperationData->MeshIdRegistry,
+				OperationData->ImageIdRegistry,
+				OperationData->MaterialIdRegistry,
+				OperationData->GetCapturedDescriptor().GetState(),
+				mu::FSystem::AllLODs);
 
+			OperationData->MutableInstance = Instance;
+			
 			const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
-		
+
+			TArray<int32> GetMaterialOverrideComponent;
+			
 			const TSharedRef<TArray<FGetMeshData>> GetMeshesData = MakeShared<TArray<FGetMeshData>>();
 			
 			OperationData->InstanceUpdateData.Components.SetNum(OperationData->NumInstanceComponents);
@@ -2701,8 +2735,12 @@ namespace impl
 					continue;
 				}
 
-				Component.OverlayMaterial = Instance->GetOverlayMaterial(InstanceComponentIndex);
-
+				Component.OverlayMaterialId = Instance->GetOverlayMaterialId(InstanceComponentIndex);
+				if (Component.OverlayMaterialId)
+				{
+					GetMaterialOverrideComponent.Add(InstanceComponentIndex);
+				}
+				
 				const uint8 FirstResidentLOD = OperationData->FirstResidentLOD[ComponentName];
 
 				// If the LOD is not generated we still add an empty one to keep indexes aligned.
@@ -2734,7 +2772,32 @@ namespace impl
 				}
 			}
 
-			Task_Mutable_GetMeshes_GetMesh_Loop(OperationData, StartTime, GetMeshesData, 0);
+			UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
+
+			for (const int32 InstanceComponentIndex : GetMaterialOverrideComponent)
+			{
+				LastTask = UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_GetMaterialOverride"), [InstanceComponentIndex, OperationData]()
+				{
+					mu::FMaterialId MaterialId = OperationData->InstanceUpdateData.Components[InstanceComponentIndex].OverlayMaterialId;
+					UE::Tasks::TTask<TSharedPtr<const mu::FMaterial>> GetMaterialOverrideTask = OperationData->MutableSystem->GetMaterial(OperationData->InstanceID, MaterialId);
+
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_GetMaterialOverride_Post"), [=]() mutable
+					{
+						OperationData->InstanceUpdateData.Components[InstanceComponentIndex].OverlayMaterial = GetMaterialOverrideTask.GetResult();
+					},
+					GetMaterialOverrideTask,
+					LowLevelTasks::ETaskPriority::Inherit));
+				},
+				LastTask,
+				LowLevelTasks::ETaskPriority::Inherit);
+			}
+			
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]()
+			{
+				Task_Mutable_GetMeshes_GetMesh_Loop(OperationData, StartTime, GetMeshesData, 0);
+			},
+			LastTask,
+			LowLevelTasks::ETaskPriority::Inherit));
 		}
 	}
 
@@ -3501,6 +3564,7 @@ namespace impl
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
 		Operation->MeshIdRegistry = ObjectPrivate->MeshIdRegistry;
 		Operation->ImageIdRegistry = ObjectPrivate->ImageIdRegistry;
+		Operation->MaterialIdRegistry = ObjectPrivate->MaterialIdRegistry;
 
 		// Register the current CO into the external resource provider for runtime meshes and images.
 		// It is needed to get access to the bone map when converting meshes at runtime, for example.
@@ -3656,10 +3720,11 @@ namespace impl
 				UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] "), Operation->InstanceID);
 			}
 
-			Operation->MutableInstance = MutableSystem->BeginUpdate(Operation->InstanceID,
+			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(Operation->InstanceID,
 				Operation->Parameters,
 				Operation->MeshIdRegistry,
 				Operation->ImageIdRegistry,
+				Operation->MaterialIdRegistry,
 				Operation->GetCapturedDescriptor().GetState(),
 				mu::FSystem::AllLODs);
 			

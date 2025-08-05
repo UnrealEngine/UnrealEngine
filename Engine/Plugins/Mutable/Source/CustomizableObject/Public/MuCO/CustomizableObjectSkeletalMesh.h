@@ -45,9 +45,10 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel> Model;
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
 	/** Instance parameters at the time of creation. */
 	TSharedPtr<mu::FParameters> Parameters;

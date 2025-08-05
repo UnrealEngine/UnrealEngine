@@ -55,12 +55,14 @@ public:
 
 	/** User-visible tag to identify the source of the data shown. */
 	SLATE_ARGUMENT(FString, DataTag)
+	SLATE_ARGUMENT(TSharedPtr<mu::FMeshIdRegistry>, MeshIdRegistry)
+	SLATE_ARGUMENT(TSharedPtr<mu::FImageIdRegistry>, ImageIdRegistry)
+	SLATE_ARGUMENT(TSharedPtr<mu::FMaterialIdRegistry>, MaterialIdRegistry)
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel,
-		const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
-		const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
+	void Construct(const FArguments& InArgs,
+		const TSharedPtr<mu::FModel>& InMutableModel,
 		const TArray<TSoftObjectPtr<const UTexture>>& ReferencedTextures,
 		const TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& ReferencedMeshes);
 
@@ -80,6 +82,7 @@ private:
 	TSharedPtr<mu::FModel> MutableModel;
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 	
 	/** Array of external referenced textures in MutableModel, indexed by id. */
 	TArray<TSoftObjectPtr<const UTexture>> ReferencedTextures;

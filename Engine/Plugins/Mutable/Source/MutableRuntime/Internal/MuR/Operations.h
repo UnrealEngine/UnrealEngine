@@ -383,6 +383,7 @@ namespace mu
     struct TOperation
     {
         typedef ADDRESS_TYPE ADDRESS;
+        typedef ADDRESS_TYPE CONSTANT_STRING_ADDRESS;
 
         /** Arguments for every operation type. */
         struct BoolConstantArgs
@@ -1028,8 +1029,8 @@ namespace mu
 
             // Index in the FProgram::ParameterLists with the parameters that are relevant
             // for whatever is added by this operation. This is used only for resources like
-            // images or meshes.
-            ADDRESS relevantParametersListIndex;
+            // images, meshes, or materials.
+            ADDRESS RelevantParametersListIndex;
         };
 
 		struct InstanceAddExtensionDataArgs
@@ -1051,6 +1052,11 @@ namespace mu
 			// be added to.
 			ADDRESS Instance;
 			ADDRESS Material;
+
+			// Index in the FProgram::ParameterLists with the parameters that are relevant
+			// for whatever is added by this operation. This is used only for resources like
+			// images, meshes, or materials.
+			ADDRESS RelevantParametersListIndex;
 		};
 
         struct LayoutPackArgs

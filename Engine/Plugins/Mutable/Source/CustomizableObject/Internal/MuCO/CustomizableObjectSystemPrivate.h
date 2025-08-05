@@ -342,7 +342,7 @@ struct FGeneratedMaterial
 	uint32 SurfaceId = 0;
 
 	// Core Material. Strong object pointer to a material or a material index
-	mu::FMaterial Material;
+	TSharedPtr<const mu::FMaterial> Material;
 
 #if WITH_EDITORONLY_DATA
 	// Name of the component that contains this material
@@ -421,7 +421,8 @@ struct FInstanceUpdateData
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;
 
-		mu::FMaterial Material;
+		mu::FMaterialId MaterialId;
+		TSharedPtr<const mu::FMaterial> Material;
 	};
 
 	struct FLOD
@@ -451,7 +452,8 @@ struct FInstanceUpdateData
 		uint16 LODCount = 0;
 
 		/** Overlay material. Only one per mesh, if any. */
-		mu::FMaterial OverlayMaterial;
+		mu::FMaterialId OverlayMaterialId;
+		TSharedPtr<const mu::FMaterial> OverlayMaterial;
 	};
 
 	TArray<FComponent> Components;
@@ -621,6 +623,7 @@ public:
 	TSharedPtr<mu::FModel> Model;
 	TSharedPtr<mu::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<mu::FImageIdRegistry> ImageIdRegistry;
+	TSharedPtr<mu::FMaterialIdRegistry> MaterialIdRegistry;
 
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO

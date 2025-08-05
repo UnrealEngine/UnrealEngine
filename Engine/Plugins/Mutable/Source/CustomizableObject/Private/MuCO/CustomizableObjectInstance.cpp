@@ -4922,8 +4922,13 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 	
 	for (const FInstanceUpdateData::FSurface& Surface : OperationData->InstanceUpdateData.Surfaces)
 	{
-		const int32 MaterialIndex = Surface.Material.MaterialId;
-		if (MaterialIndex == INDEX_NONE || ObjectToInstanceIndexMap.Contains(MaterialIndex))
+		if (!Surface.Material)
+		{
+			continue;
+		}
+		
+		const int32 MaterialIndex = Surface.Material->MaterialId;
+		if (ObjectToInstanceIndexMap.Contains(MaterialIndex))
 		{
 			continue;
 		}
@@ -4942,16 +4947,22 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 	for (const FInstanceUpdateData::FComponent& Component : OperationData->InstanceUpdateData.Components)
 	{
-		if (Component.OverlayMaterial.MaterialId == INDEX_NONE || ObjectToInstanceIndexMap.Contains(Component.OverlayMaterial.MaterialId))
+		if (!Component.OverlayMaterial)
+		{
+			continue;
+		}
+		
+		const int32 MaterialIndex = Component.OverlayMaterial->MaterialId;
+		if (ObjectToInstanceIndexMap.Contains(Component.OverlayMaterial->MaterialId))
 		{
 			continue;
 		}
 
-		TSoftObjectPtr<UMaterialInterface> AssetPtr = ModelResources.Materials.IsValidIndex(Component.OverlayMaterial.MaterialId) ? ModelResources.Materials[Component.OverlayMaterial.MaterialId] : nullptr;
+		TSoftObjectPtr<UMaterialInterface> AssetPtr = ModelResources.Materials.IsValidIndex(MaterialIndex) ? ModelResources.Materials[Component.OverlayMaterial->MaterialId] : nullptr;
 		UMaterialInterface* LoadedMaterial = AssetPtr.Get();
 
 		const int32 ReferencedMaterialsIndex = ReferencedMaterials.Add(LoadedMaterial);
-		ObjectToInstanceIndexMap.Add(Component.OverlayMaterial.MaterialId, ReferencedMaterialsIndex);
+		ObjectToInstanceIndexMap.Add(MaterialIndex, ReferencedMaterialsIndex);
 
 		if (!LoadedMaterial && !AssetPtr.IsNull())
 		{
@@ -5760,6 +5771,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		OperationData->Model,
 		CustomizableObject->GetPrivate()->MeshIdRegistry,
 	    CustomizableObject->GetPrivate()->ImageIdRegistry,
+	    CustomizableObject->GetPrivate()->MaterialIdRegistry,
 		CustomizableObject->GetPrivate()->GetModelStreamableBulkData(),
 		OperationData->Parameters,
 	    OperationData->GetCapturedDescriptor().GetState());
@@ -5816,21 +5828,24 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			ComponentData->OverrideMaterials.Reset();
 			ComponentData->OverlayMaterial = nullptr;
 
-			if (Component.OverlayMaterial.MaterialId != INDEX_NONE)
+			if (Component.OverlayMaterial)
 			{
-				if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Component.OverlayMaterial.MaterialId))
+				if (Component.OverlayMaterial->MaterialId != INDEX_NONE)
 				{
-					if (ReferencedMaterials.IsValidIndex(*ReferencedMaterialIndex))
+					if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Component.OverlayMaterial->MaterialId))
 					{
-						ComponentData->OverlayMaterial = ReferencedMaterials[*ReferencedMaterialIndex];
-						OverlayMaterial = ComponentData->OverlayMaterial;
+						if (ReferencedMaterials.IsValidIndex(*ReferencedMaterialIndex))
+						{
+							ComponentData->OverlayMaterial = ReferencedMaterials[*ReferencedMaterialIndex];
+							OverlayMaterial = ComponentData->OverlayMaterial;
+						}
 					}
 				}
-			}
-			else
-			{
-				ComponentData->OverlayMaterial = Component.OverlayMaterial.Material.Get();
-				OverlayMaterial = ComponentData->OverlayMaterial;
+				else
+				{
+					ComponentData->OverlayMaterial = Component.OverlayMaterial->Material.Get();
+					OverlayMaterial = ComponentData->OverlayMaterial;
+				}
 			}
 		}
 
@@ -5874,17 +5889,6 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			{
 				const FInstanceUpdateData::FSurface& Surface = OperationData->InstanceUpdateData.Surfaces[LOD.FirstSurface + SurfaceIndex];
 
-				// Is this a material in a passthrough mesh that we don't modify?
-				if (Surface.Material.MaterialId == INDEX_NONE && !Surface.Material.Material)
-				{
-					Materials.Emplace();
-#if WITH_EDITOR
-					// Without this, a change of a referenced material and recompilation doesn't show up in the preview.
-					RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] = true;
-#endif
-					continue;
-				}
-
 				// Reuse MaterialSlot from the previous LOD.
 				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface.SharedSurfaceId); MaterialIndex != INDEX_NONE)
 				{
@@ -5897,16 +5901,26 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					continue;
 				}
 
+				// Is this a material in a passthrough mesh that we don't modify?
+				if (!Surface.Material)
+				{
+					Materials.Emplace();
+#if WITH_EDITOR
+					// Without this, a change of a referenced material and recompilation doesn't show up in the preview.
+					RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] = true;
+#endif
+					continue;
+				}
+
 				UMaterialInterface* MaterialTemplate = nullptr;
 
-				if (Surface.Material.MaterialId == INDEX_NONE)
+				if (Surface.Material->MaterialId == INDEX_NONE)
 				{
-					MaterialTemplate = Surface.Material.Material.Get();
+					MaterialTemplate = Surface.Material->Material.Get();
 				}
-				else
+				else if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Surface.Material->MaterialId))
 				{
-					const uint32 ReferencedMaterialIndex = ObjectToInstanceIndexMap[Surface.Material.MaterialId];
-					MaterialTemplate = ReferencedMaterials[ReferencedMaterialIndex];
+					MaterialTemplate = ReferencedMaterials[*ReferencedMaterialIndex];
 				}
 				
 				if (!MaterialTemplate)

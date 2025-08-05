@@ -44,6 +44,7 @@ FMutableUpdateContext::FMutableUpdateContext(
 	const TSharedPtr<mu::FModel>& InModel,
 	const TSharedPtr<mu::FMeshIdRegistry>& InMeshIdRegistry,
 	const TSharedPtr<mu::FImageIdRegistry>& InImageIdRegistry,
+	const TSharedPtr<mu::FMaterialIdRegistry>& InMaterialIdRegistry,
 	const TSharedPtr<FModelStreamableBulkData>& InModelStreamable,
 	const TSharedPtr<const mu::FParameters>& InParameters,
 	int32 InState) :
@@ -53,6 +54,7 @@ FMutableUpdateContext::FMutableUpdateContext(
 	Model(InModel),
 	MeshIdRegistry(InMeshIdRegistry),
 	ImageIdRegistry(InImageIdRegistry),
+    MaterialIdRegistry(InMaterialIdRegistry),
 	ModelStreamableBulkData(InModelStreamable),
 	Parameters(InParameters),
 	State(InState)
@@ -211,10 +213,11 @@ namespace Impl
 			// LOD mask, set to all ones to build all LODs
 			uint32 LODMask = 0xFFFFFFFF;
 
-			Instance = System->BeginUpdate(InstanceID,
+			Instance = System->BeginUpdate_MutableThread(InstanceID,
 				OperationData->UpdateContext->GetParameters(),
 				OperationData->UpdateContext->MeshIdRegistry,
 				OperationData->UpdateContext->ImageIdRegistry,
+				OperationData->UpdateContext->MaterialIdRegistry,
 				OperationData->UpdateContext->GetState(),
 				LODMask);
 			

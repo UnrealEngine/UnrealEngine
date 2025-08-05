@@ -194,9 +194,12 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 
 	FString DataTag = FString::Printf( TEXT("Mutable Code : %s opt %d"), *CompileOptions.TargetPlatform->PlatformName(), CompileOptions.OptimizationLevel );
 
-	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model,  CustomizableObject->GetPrivate()->MeshIdRegistry, CustomizableObject->GetPrivate()->ImageIdRegistry, RuntimeTextures, RuntimeMeshes)
-		.DataTag(DataTag);
-	
+	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model, RuntimeTextures, RuntimeMeshes)
+		.DataTag(DataTag)
+		.MeshIdRegistry(CustomizableObject->GetPrivate()->MeshIdRegistry)
+		.ImageIdRegistry(CustomizableObject->GetPrivate()->ImageIdRegistry)
+		.MaterialIdRegistry(CustomizableObject->GetPrivate()->MaterialIdRegistry);
+
 	DebuggerContentsBox->ClearContent();
 	DebuggerContentsBox->SetContent(CodeViewer);
 }

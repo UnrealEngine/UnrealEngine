@@ -105,9 +105,8 @@ namespace  mu
 
 		// Assertion to know when FScheduledOpData size changes. It is ok to modifiy if needed. 
 		static_assert(sizeof(FScheduledOpData) == 4*4+sizeof(TSharedPtr<FResource>), "FScheduledOpData size changed.");
-
-
-        TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, const FParameters*, const FModel*, int32 ParameterIndex );
+    	
+        TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
         void RunCode( const FScheduledOp&, const FParameters*, const TSharedPtr<const FModel>&, uint32 LodMask);
 
@@ -129,11 +128,11 @@ namespace  mu
         void RunCode_Colour(const FScheduledOp&, const FParameters*, const FModel* );
         void RunCode_Projector(const FScheduledOp&, const FParameters*, const FModel* );
         void RunCode_Matrix(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Material(const FScheduledOp&, const FParameters*, const FModel* );
+    	void RunCode_Material(const FScheduledOp&, const FParameters*, const FModel* );
 
-		void RunCodeImageDesc(const FScheduledOp&, const FParameters*, const FModel*, uint32 LodMask);
+    	void RunCodeImageDesc(const FScheduledOp&, const FParameters*);
+    
 	public:
-
 		struct FExternalResourceId
 		{
 			/** If it is an image or mesh reference. */
@@ -718,6 +717,8 @@ namespace  mu
 	/** Helper function to create the memory-tracked image operator. */
 	extern FImageOperator MakeImageOperator(CodeRunner* Runner);
 
+	
+	TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex(const FScheduledOp& Item, const FParameters& Params, const FModel& InModel, FProgramCache& ProgramCache, int32 ParameterIndex);
 }
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK

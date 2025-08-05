@@ -9,6 +9,7 @@
 
 namespace mu
 {
+	// Mesh
 	struct FGeneratedMeshKey
 	{
 		OP::ADDRESS Address = 0;
@@ -34,6 +35,7 @@ namespace mu
 
 	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData> FMeshIdRegistry;
 
+	// Image
 	struct FGeneratedImageKey
 	{
 		OP::ADDRESS Address = 0;
@@ -59,4 +61,25 @@ namespace mu
 	typedef TRegistry<FGeneratedImageKey, FGeneratedImageData>::FHandle FImageId;
 
 	typedef TRegistry<FGeneratedImageKey, FGeneratedImageData> FImageIdRegistry;
+
+	// Material
+	struct FGeneratedMaterialKey
+	{
+		OP::ADDRESS Address = 0;
+
+		TMemoryTrackedArray<uint8> ParameterValuesBlob;
+
+		bool operator==(const FGeneratedMaterialKey&) const = default;
+	};
+
+	
+	struct FGeneratedMaterialData
+	{
+	};
+	
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMaterialKey& Key);
+
+	typedef TRegistry<FGeneratedMaterialKey, FGeneratedMaterialData>::FHandle FMaterialId;
+
+	typedef TRegistry<FGeneratedMaterialKey, FGeneratedMaterialData> FMaterialIdRegistry;
 }

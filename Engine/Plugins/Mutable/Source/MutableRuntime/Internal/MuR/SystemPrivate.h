@@ -147,8 +147,8 @@ namespace mu
 			//! Execute the operation to calculate the full result
 			Full,
 
-			//! Execute the operation to obtain the descriptor of an image.
-			ImageDesc
+			//! Execute the operation to obtain the descriptor of an image or mesh.
+			ImageDesc,
 		};
 		EType Type : 1;
 
@@ -158,12 +158,14 @@ namespace mu
 		uint64 ScheduleCallstack[CallstackMaxDepth];
 #endif
 	};
+	
 
 	inline uint32 GetTypeHash(const FScheduledOp& Op)
 	{
 		return HashCombineFast(::GetTypeHash(Op.At), HashCombineFast((uint32)Op.Stage), (uint32)Op.ExecutionIndex);
 	}
-
+	
+	
 	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
 	struct FCacheAddress
 	{
@@ -186,7 +188,7 @@ namespace mu
 			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
 		{
 		}
-
+		
 		FCacheAddress(const FScheduledOp& Item)
 			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
 		{
@@ -195,10 +197,15 @@ namespace mu
 
 	inline uint32 GetTypeHash(const FCacheAddress& Address)
 	{
-		return HashCombineFast(::GetTypeHash(Address.At), (uint32)Address.ExecutionIndex);
+		uint32 Hash = Address.At;
+
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionIndex));
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.ExecutionOptions));
+		Hash = HashCombineFast(Hash, static_cast<uint32>(Address.Type));
+
+		return Hash;
 	}
-
-
+	
 	inline uint32 GetTypeHash(const Ptr<const FResource>& V)
 	{
 		return ::GetTypeHash(V.get());
@@ -233,7 +240,7 @@ namespace mu
 
 		inline void erase(const FCacheAddress& at)
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				m_index0[at.At] = nullptr;
 			}
@@ -245,7 +252,7 @@ namespace mu
 
 		inline DATA get(const FCacheAddress& at) const
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				if (at.At < uint32(m_index0.Num()))
 				{
@@ -269,7 +276,7 @@ namespace mu
 
 		inline DATA* get_ptr(const FCacheAddress& at)
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				if (at.At < uint32(m_index0.Num()))
 				{
@@ -293,7 +300,7 @@ namespace mu
 
 		inline const DATA* get_ptr(const FCacheAddress& at) const
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				if (at.At < uint32(m_index0.Num()))
 				{
@@ -317,7 +324,7 @@ namespace mu
 
 		inline DATA& operator[](const FCacheAddress& at)
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				return m_index0[at.At];
 			}
@@ -329,7 +336,7 @@ namespace mu
 
 		inline const DATA& operator[](const FCacheAddress& at) const
 		{
-			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0)
+			if (at.ExecutionIndex == 0 && at.ExecutionOptions == 0 && at.Type == FScheduledOp::EType::Full)
 			{
 				return m_index0[at.At];
 			}
@@ -608,13 +615,18 @@ namespace mu
 			}
 
 			// Is it a desc data query?
-			if (at.Type == FScheduledOp::EType::ImageDesc)
+			switch (at.Type)
 			{
-				return Data->IsDescCacheValid;
-			}
+			case FScheduledOp::EType::Full:
+				return Data->IsValueValid;
 
-			// It's a full data query.
-			return Data->IsValueValid != 0;
+			case FScheduledOp::EType::ImageDesc:
+				return Data->IsDescCacheValid;
+			
+			default:
+				unimplemented();
+				return false;
+			}
 		}
 
 
@@ -816,6 +828,31 @@ namespace mu
 		}
 
 
+		TSharedPtr<const FMaterial> GetMaterial(FCacheAddress at, bool& bIsLastReference)
+		{
+			bIsLastReference = false;
+
+			if (!at.At) return nullptr;
+			if (at.At >= OpExecutionData.size_code()) return nullptr;
+			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
+			if (!Data) return nullptr;
+
+			check(Data->DataType == EDataType::Material);
+			TSharedPtr<const FMaterial> Result = MaterialResults[Data->DataTypeIndex];
+
+			// We need to decrease the hit-count even if the result is null.
+			check(Data->OpHitCount > 0);
+
+			--Data->OpHitCount;
+			if (Data->OpHitCount == 0 && !Data->IsCacheLocked)
+			{
+				SetUnused(*Data);
+				bIsLastReference = true;
+			}
+
+			return Result;
+		}
+
 		TSharedPtr<const FLayout> GetLayout(FCacheAddress at)
 		{
 			if (!at.At) return nullptr;
@@ -847,13 +884,13 @@ namespace mu
 			check(Data->DataType == EDataType::ExtensionData);
 			return ExtensionDataResults[Data->DataTypeIndex];
 		}
-
+		
 		void SetValidDesc(FCacheAddress at)
 		{
 			check(at.Type == FScheduledOp::EType::ImageDesc);
 			check(at.At < OpExecutionData.size_code());
-			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			Data->IsDescCacheValid = true;
+			FOpExecutionData& Data = OpExecutionData[at];
+			Data.IsDescCacheValid = true;
 		}
 
 		void SetBool(FCacheAddress at, bool v)
@@ -1150,11 +1187,12 @@ namespace mu
 	{
 		FInstance::FID InstanceID;
 		int32 State = 0;
+		uint32 LODMask = 0;
 		TSharedPtr<const FInstance> Instance;
 		TSharedPtr<const FModel> Model;
 
-		TSharedPtr<FParameters> OldParameters;
-
+		TSharedPtr<const FParameters> OldParameters;
+		
 		/** Mask of the parameters that have changed since the last update.
 		* Every bit represents a state parameter.
 		*/
@@ -1204,6 +1242,8 @@ namespace mu
 		FMeshId GetMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
     	
 		FImageId GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
+
+    	FMaterialId GetMaterialId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
     	
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
@@ -1226,6 +1266,8 @@ namespace mu
     	TSharedPtr<FMeshIdRegistry> CurrentMeshIdRegistry;
     	
 		TSharedPtr<FImageIdRegistry> CurrentImageIdRegistry;
+
+    	TSharedPtr<FMaterialIdRegistry> CurrentMaterialIdRegistry;
     	
 		/** Resources that have been used in the past, but haven't been deallocated because they still fitted the memory budget and they could be reused. */
 		TMemoryTrackedArray<TSharedPtr<FImage>> PooledImages;
@@ -1522,6 +1564,31 @@ namespace mu
 			return Result;
 		}
 
+    	/** */
+    	[[nodiscard]] TSharedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
+		{
+			bool bIsLastReference = false;
+			TSharedPtr<const FMaterial> Result = CurrentInstanceCache->GetMaterial(From, bIsLastReference);
+			if (!Result)
+			{
+				return nullptr;
+			}
+
+			// If we retrieved the last reference to this resource in "From" cache position (it could still be in other cache positions as well)
+			if (bIsLastReference)
+			{
+				int32* CountPtr = CacheResources.Find(Result);
+				check(CountPtr);
+				*CountPtr = (*CountPtr) - 1;
+				if (!*CountPtr)
+				{
+					CacheResources.FindAndRemoveChecked(Result);
+				}
+			}
+
+			return Result;
+		}
+
 		/** */
 		void StoreImage(const FCacheAddress& To, TSharedPtr<const FImage> Resource)
 		{
@@ -1552,6 +1619,17 @@ namespace mu
 			}
 
 			CurrentInstanceCache->SetMesh(To, Resource);
+		}
+
+    	void StoreMaterial(const FCacheAddress& To, TSharedPtr<const FMaterial> Resource)
+		{
+			if (Resource)
+			{
+				int32& Count = CacheResources.FindOrAdd(Resource, 0);
+				++Count;
+			}
+
+			CurrentInstanceCache->SetMaterial(To, Resource);
 		}
 
 		/** Return true if the resource is not in any cache (0,1,rom). */
@@ -1589,7 +1667,7 @@ namespace mu
 			{
 				Result += Value->GetDataSize();
 			}
-
+			
 			return Result;
 		}
 
@@ -1931,7 +2009,8 @@ namespace mu
 		/** This method can be used to internally prepare for code execution. */
 		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&,
 			const TSharedPtr<FMeshIdRegistry>&,
-			const TSharedPtr<FImageIdRegistry>&);
+			const TSharedPtr<FImageIdRegistry>&,
+			const TSharedPtr<FMaterialIdRegistry>&);
     	
 		MUTABLERUNTIME_API void EndBuild();
 

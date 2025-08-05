@@ -15,22 +15,25 @@ struct FProgram;
 
 
 //---------------------------------------------------------------------------------------------
-//! Adds an overlay material to an Instance
+//! Adds a material to an Instance
 //---------------------------------------------------------------------------------------------
-class ASTOpAddOverlayMaterial final : public ASTOp
+class ASTOpAddMaterial final : public ASTOp
 {
 public:
 
+	//! Type of switch
+	EOpType Type = EOpType::NONE;
+
 	ASTChild Instance;
-	ASTChild OverlayMaterial;
+	ASTChild Material;
 
 public:
 
-	ASTOpAddOverlayMaterial();
-	ASTOpAddOverlayMaterial(const ASTOpAddOverlayMaterial&) = delete;
-	~ASTOpAddOverlayMaterial();
+	ASTOpAddMaterial();
+	ASTOpAddMaterial(const ASTOpAddMaterial&) = delete;
+	~ASTOpAddMaterial();
 
-	EOpType GetOpType() const override { return EOpType::IN_ADDOVERLAYMATERIAL; }
+	EOpType GetOpType() const override { return Type; }
 	uint64 Hash() const override;
 	void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
 	bool IsEqual(const ASTOp& OtherUntyped) const override;

@@ -414,7 +414,7 @@ namespace mu
 			Model->GetPrivate()->Program.States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr);
+			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr, nullptr);
 
 			// Calculate the value and replace this op by a constant
 			switch( DataType )

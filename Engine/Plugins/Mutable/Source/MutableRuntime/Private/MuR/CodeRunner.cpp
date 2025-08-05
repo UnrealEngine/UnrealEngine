@@ -872,9 +872,15 @@ namespace mu
 				case 1:
 				{
 					// Assemble result
-					TSharedPtr<const FInstance> InstanceOpResult = LoadInstance(FCacheAddress(Args.Instance, Item));
-
-					TSharedPtr<FInstance> Result = mu::CloneOrTakeOver<FInstance>(InstanceOpResult);
+					TSharedPtr<FInstance> Instance;
+					if (Args.Instance)
+					{
+						Instance = mu::CloneOrTakeOver<FInstance>(LoadInstance(FCacheAddress(Args.Instance, Item)));
+					}
+					else
+					{
+						Instance = MakeShared<FInstance>();
+					}
 
 					if (TSharedPtr<const FExtensionData> ExtensionData = LoadExtensionData(FCacheAddress(Args.ExtensionData, Item)))
 					{
@@ -882,10 +888,10 @@ namespace mu
 						check(NameAddress < (uint32)Program.ConstantStrings.Num());
 						const FString& NameString = Program.ConstantStrings[NameAddress];
 
-						Result->AddExtensionData(ExtensionData, FName(NameString) );
+						Instance->SetExtensionData(ExtensionData.ToSharedRef(), FName(NameString));
 					}
 
-					StoreInstance(Item, Result);
+					StoreInstance(Item, Instance);
 					break;
 				}
 
@@ -895,92 +901,9 @@ namespace mu
 			
 			break;
 		}
-		case EOpType::IN_ADDOVERLAYMATERIAL:
-		{
-			OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				// Must pass in a Material op
-				check(Args.Material);
-
-				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.Instance, Item),
-					FScheduledOp(Args.Material, Item));
-
-				break;
-			}
-
-			case 1:
-			{
-				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
-				TSharedPtr<FInstance> Result;
-				if (!Base)
-				{
-					Result = MakeShared<FInstance>();
-				}
-				else
-				{
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
-				}
-
-				// OverlayMaterial Material
-				TSharedPtr<FMaterial> LoadedMaterial = mu::CloneOrTakeOver<FMaterial>(LoadMaterial(FCacheAddress(Args.Material, Item)));
-				Result->AddOverlayMaterial(0, *LoadedMaterial.Get());
-
-				StoreInstance(Item, Result);
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
-		case EOpType::IN_ADDMATERIAL:
-		{
-			OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.Instance, Item),
-					FScheduledOp(Args.Material, Item));
-				break;
-
-			case 1:
-			{
-				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
-
-				TSharedPtr<FInstance> Result;
-				if (Base)
-				{
-					Result = mu::CloneOrTakeOver<FInstance>(Base);
-				}
-				else
-				{
-					Result = MakeShared<FInstance>();
-				}
-
-				// Material
-				TSharedPtr<FMaterial> LoadedMaterial = mu::CloneOrTakeOver<FMaterial>(LoadMaterial(FCacheAddress(Args.Material, Item)));
-				Result->AddMaterial(0, 0, 0, *LoadedMaterial.Get());
-
-				StoreInstance(Item, Result);
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-        default:
-                check(false);
+        	
+		default:
+            check(false);
         }
     }
 
@@ -1000,7 +923,6 @@ namespace mu
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-
         case EOpType::IN_ADDMESH:
         {
 			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
@@ -1026,7 +948,7 @@ namespace mu
 
                 if ( Args.value )
                 {
-					FMeshId MeshId = System->WorkingMemoryManager.GetMeshId(InModel, InParams, Args.relevantParametersListIndex, Args.value);
+					FMeshId MeshId = System->WorkingMemoryManager.GetMeshId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -1067,7 +989,7 @@ namespace mu
 
                 if ( Args.value )
                 {
-					FImageId ImageId = System->WorkingMemoryManager.GetImageId(InModel, InParams, Args.relevantParametersListIndex, Args.value);
+					FImageId ImageId = System->WorkingMemoryManager.GetImageId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -1084,11 +1006,101 @@ namespace mu
             break;
         }
 
+        case EOpType::IN_ADDOVERLAYMATERIAL:
+        	{
+        		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				// Must pass in a Material op
+        				check(Args.Material);
+
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Instance, Item),
+							FScheduledOp(Args.Material, Item));
+
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+        				TSharedPtr<FInstance> Result;
+        				if (!Base)
+        				{
+        					Result = MakeShared<FInstance>();
+        				}
+        				else
+        				{
+        					Result = mu::CloneOrTakeOver<FInstance>(Base);
+        				}
+
+        				if (Args.Material)
+        				{
+        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
+        					Result->SetMaterialId(0, 0, 0, MaterialId);
+        				}
+
+        				StoreInstance(Item, Result);
+        				break;
+        			}
+
+        		default:
+        			check(false);
+        		}
+
+        		break;
+        	}
+
+        case EOpType::IN_ADDMATERIAL:
+        	{
+        		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Instance, Item),
+						FScheduledOp(Args.Material, Item));
+        			break;
+
+        		case 1:
+        			{
+        				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+
+        				TSharedPtr<FInstance> Result;
+        				if (Base)
+        				{
+        					Result = mu::CloneOrTakeOver<FInstance>(Base);
+        				}
+        				else
+        				{
+        					Result = MakeShared<FInstance>();
+        				}
+
+        				if (Args.Material)
+        				{
+        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
+        					Result->SetMaterialId(0, 0, 0, MaterialId);
+        				}
+
+        				StoreInstance(Item, Result);
+        				break;
+        			}
+
+        		default:
+        			check(false);
+        		}
+
+        		break;
+        	}
+
+        	
         default:
 			check(false);
         }
     }
-
+	
 
     //---------------------------------------------------------------------------------------------
     bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item, const FModel* InModel)
@@ -1436,9 +1448,9 @@ namespace mu
         {
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-			OP::ADDRESS NameAt = 0;
-			FMemory::Memcpy(&NameAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
+			OP::CONSTANT_STRING_ADDRESS NameAt = 0;
+			FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_ADDRESS)); 
+			Data += sizeof(OP::CONSTANT_STRING_ADDRESS);
 				
 			OP::ADDRESS FactorAt = 0;
 			FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
@@ -5418,7 +5430,7 @@ namespace mu
     }	
 	
 	//---------------------------------------------------------------------------------------------
-    TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex( const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel, int32 parameterIndex )
+    TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex(const FScheduledOp& Item, const FParameters& Params, const FModel& InModel, FProgramCache& ProgramCache, int32 ParameterIndex)
     {
         if (!Item.ExecutionIndex)
         {
@@ -5427,27 +5439,31 @@ namespace mu
 
         // \todo: optimise to avoid allocating the index here, we could access internal
         // data directly.
-		TSharedPtr<FRangeIndex> Index = pParams->NewRangeIndex( parameterIndex );
+		TSharedPtr<FRangeIndex> Index = Params.NewRangeIndex( ParameterIndex );
         if (!Index)
         {
             return nullptr;
         }
 
-		const FProgram& Program = Model->GetPrivate()->Program;
-		const FParameterDesc& paramDesc = Program.Parameters[ parameterIndex ];
-        for( int32 rangeIndexInParam=0;
+		const FProgram& Program = InModel.GetPrivate()->Program;
+		const FParameterDesc& paramDesc = Program.Parameters[ ParameterIndex ];
+        for( int32 rangeIndexInParam = 0;
              rangeIndexInParam<paramDesc.Ranges.Num();
              ++rangeIndexInParam )
         {
             uint32 rangeIndexInModel = paramDesc.Ranges[rangeIndexInParam];
-            const ExecutionIndex& currentIndex = GetMemory().GetRangeIndex( Item.ExecutionIndex );
+            const ExecutionIndex& currentIndex = ProgramCache.GetRangeIndex( Item.ExecutionIndex );
             int32 Position = currentIndex.GetFromModelRangeIndex(rangeIndexInModel);
 			Index->Values[rangeIndexInParam] = Position;
         }
 
         return Index;
     }
-
+	
+	TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex(const FScheduledOp& Item, int32 ParameterIndex)
+	{
+		return mu::BuildCurrentOpRangeIndex(Item, *Params, *Model.Get(), GetMemory(), ParameterIndex);
+	}
 
     //---------------------------------------------------------------------------------------------
     void CodeRunner::RunCode_Bool(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
@@ -5471,7 +5487,7 @@ namespace mu
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
             bool result = false;
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             result = pParams->GetBoolValue( Args.variable, Index.Get() );
             StoreBool( Item, result );
             break;
@@ -5684,7 +5700,7 @@ namespace mu
         case EOpType::NU_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             int32 result = pParams->GetIntValue( Args.variable, Index.Get());
 
             // Check that the value is actually valid. Otherwise set the default.
@@ -5731,7 +5747,7 @@ namespace mu
         case EOpType::SC_CONSTANT:
         {
 			OP::ScalarConstantArgs Args = Program.GetOpArgs<OP::ScalarConstantArgs>(Item.At);
-            float result = Args.Value;
+			float result = Args.Value;
             StoreScalar( Item, result );
             break;
         }
@@ -5739,7 +5755,7 @@ namespace mu
         case EOpType::SC_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             float result = pParams->GetFloatValue( Args.variable, Index.Get());
             StoreScalar( Item, result );
             break;
@@ -5853,7 +5869,7 @@ namespace mu
         case EOpType::ST_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>( Item.At );
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 			FString result;
 			pParams->GetStringValue(Args.variable, result, Index.Get());
             StoreString( Item, MakeShared<String>(result) );
@@ -5889,7 +5905,7 @@ namespace mu
         case EOpType::CO_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FVector4f V;
             pParams->GetColourValue( Args.variable, V, Index.Get());
             StoreColor( Item, V );
@@ -6134,7 +6150,7 @@ namespace mu
         case EOpType::PR_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FProjector Result = pParams->GetPrivate()->GetProjectorValue(Args.variable,Index.Get());
 
             // The type cannot be changed, take it from the default value
@@ -6172,7 +6188,7 @@ namespace mu
 		case EOpType::MA_PARAMETER:
 			{
 				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, pParams, InModel, Args.variable );
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 				FMatrix44f Value;
 				pParams->GetMatrixValue( Args.variable, Value, Index.Get());
 				StoreMatrix( Item, Value );
@@ -6198,7 +6214,7 @@ namespace mu
 			check(Item.Stage == 0);
 
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, InParams, InModel, Args.variable);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
 
 			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
 			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.variable, Index.Get()));
@@ -6441,6 +6457,8 @@ namespace mu
 
         case EOpType::IN_ADDMESH:
         case EOpType::IN_ADDIMAGE:
+        case EOpType::IN_ADDMATERIAL:
+        case EOpType::IN_ADDOVERLAYMATERIAL:
             RunCode_InstanceAddResource(Item, InModel, pParams);
             break;
 
@@ -6506,8 +6524,8 @@ namespace mu
         }
     }
 
-	/** */
-	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel,  uint32 LodMask )
+	
+	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item, const FParameters* pParams)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc);
 		check(Item.Type == FScheduledOp::EType::ImageDesc);
