@@ -444,8 +444,8 @@ void CsvEndNamedEvent()
 }
 #endif //CSV_PROFILER_SUPPORT_NAMED_EVENTS
 
-
 static TMap<uint32, TArray<FString>>* GCsvFrameExecCmds = NULL;
+static TMap<uint32, TArray<FString>>* GCsvFrameModuloExecCmds = NULL;
 
 struct FEventExecCmds
 {
@@ -907,7 +907,11 @@ void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 {
 	check(IsInGameThread());
 	OutFrameCommands.Empty();
-	if (GCsvProfilerIsCapturing && GCsvFrameExecCmds)
+	if (!GCsvProfilerIsCapturing)
+	{
+		return;
+	}
+	if (GCsvFrameExecCmds)
 	{
 		TArray<FString>* FrameCommands = GCsvFrameExecCmds->Find(CaptureFrameNumber);
 		if (FrameCommands)
@@ -915,7 +919,18 @@ void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 			OutFrameCommands = *FrameCommands;
 		}
 	}
-	if (GCsvProfilerIsCapturing && GCsvEventExecCmds)
+	if (GCsvFrameModuloExecCmds)
+	{
+		for (auto It(GCsvFrameModuloExecCmds->CreateConstIterator()); It; ++It)
+		{
+			uint32 FrameModulo = It.Key();
+			if ((CaptureFrameNumber % FrameModulo) == 0)
+			{
+				OutFrameCommands = It.Value();
+			}
+		}
+	}
+	if (GCsvEventExecCmds)
 	{
 		for (FEventExecCmds& EventPair : *GCsvEventExecCmds)
 		{
@@ -4688,6 +4703,7 @@ void FCsvProfiler::Init()
 	if (FParse::Value(FCommandLine::Get(), TEXT("-csvExecCmds="), CsvExecCommandsStr, false))
 	{
 		GCsvFrameExecCmds = new TMap<uint32, TArray<FString>>();
+		GCsvFrameModuloExecCmds = new TMap<uint32, TArray<FString>>();
 
 		TArray<FString> CsvExecCommandsList;
 		if (CsvExecCommandsStr.ParseIntoArray(CsvExecCommandsList, TEXT(","), true) > 0)
@@ -4697,15 +4713,33 @@ void FCsvProfiler::Init()
 				int32 ColonIndex = -1;
 				if (FrameAndCommand.FindChar(TEXT(':'), ColonIndex))
 				{
-					FString FrameStr = FrameAndCommand.Mid(0,ColonIndex);
+					FString FrameStr = FrameAndCommand.Mid(0,ColonIndex).ToLower();
 					FString CommandStr = FrameAndCommand.Mid(ColonIndex+1);
-					uint32 Frame = FCString::Atoi(*FrameStr);
-					if (!GCsvFrameExecCmds->Find(Frame))
+
+					// Modulo frames are prefixed with "r". The command will be executed every n frames
+					bool bModuloCommand = FrameStr.StartsWith(TEXT("r"));
+					if (bModuloCommand)
 					{
-						GCsvFrameExecCmds->Add(Frame, TArray<FString>());
+						FrameStr = FrameAndCommand.Mid(1, ColonIndex);
 					}
-					(*GCsvFrameExecCmds)[Frame].Add(CommandStr);
-					UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvExecCommand - frame %d : %s"), Frame, *CommandStr);
+
+					TMap<uint32, TArray<FString>>* ExecCmdList = bModuloCommand ? GCsvFrameModuloExecCmds : GCsvFrameExecCmds;
+					uint32 Frame = FCString::Atoi(*FrameStr);
+					if (!ExecCmdList->Find(Frame))
+					{
+						ExecCmdList->Add(Frame, TArray<FString>());
+					}
+					(*ExecCmdList)[Frame].Add(CommandStr);
+
+					if ( bModuloCommand )
+					{
+						UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvExecCommand (repeating) - Modulo: %d : %s"), Frame, *CommandStr);
+					}
+					else
+					{
+						UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvExecCommand - frame %d : %s"), Frame, *CommandStr);
+					}
+
 				}
 			}
 		}
