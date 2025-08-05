@@ -39,7 +39,6 @@ namespace uba
 		StorageImpl storage(storageInfo);
 
 		SessionServerCreateInfo sessionServerInfo(storage, server, logWriter);
-		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
 		sessionServerInfo.Apply(config);
 
@@ -128,7 +127,6 @@ namespace uba
 		auto ssg = MakeGuard([&]() { delete &storageServer; });
 
 		SessionServerCreateInfo sessionServerInfo(storageServer, server, logWriter);
-		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
 		sessionServerInfo.useUniqueId = false;
 
@@ -143,7 +141,7 @@ namespace uba
 
 		auto sg = MakeGuard([&]() { server.DisconnectClients(); });
 
-		sessionServer.SetRemoteProcessReturnedEvent([](Process& p) { p.Cancel(true); });
+		sessionServer.SetRemoteProcessReturnedEvent([](Process& p) { p.Cancel(); });
 
 		Config clientConfig;
 		clientConfig.AddTable(TC("Storage")).AddValue(TC("CheckExistsOnServer"), true);

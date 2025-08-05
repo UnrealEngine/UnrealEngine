@@ -13,6 +13,9 @@
 #include "UbaSessionServer.h"
 #include "UbaStringBuffer.h"
 
+#if PLATFORM_WINDOWS
+#include <winternl.h>
+#endif
 
 // TODO. This is how we want scheduler to work.
 // 
@@ -24,21 +27,16 @@
 // At some point cached processes and local will race which is fine.
 //
 
-#if PLATFORM_WINDOWS
-extern "C" NTSTATUS NTAPI NtQuerySystemInformation(int SystemInformationClass, PVOID SystemInformation, ULONG SystemInformationLength, PULONG ReturnLength);
-#endif
-
 namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#if PLATFORM_WINDOWS
-	constexpr int SystemProcessInformation = 5;
 	constexpr u32 CreateTimeOffset = 32;
 	constexpr u32 PidOffset = 80;
 	constexpr u32 ParentPidOffset = 88;
 	constexpr u32 PagefileUsageOffset = 184;
-	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, UniqueProcessId) == PidOffset);
+	static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, UniqueProcessId) == PidOffset);
 	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, InheritedFromUniqueProcessId) == ParentPidOffset);
 	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, CreateTime) == CreateTimeOffset);
 	//static_assert(offsetof(SYSTEM_PROCESS_INFORMATION, PagefileUsage) == PagefileUsageOffset);

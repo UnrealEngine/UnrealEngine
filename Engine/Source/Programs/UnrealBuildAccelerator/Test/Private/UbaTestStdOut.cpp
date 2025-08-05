@@ -26,7 +26,6 @@ namespace uba
 		StorageServer storageServer(storageServerInfo);
 
 		SessionServerCreateInfo sessionServerInfo(storageServer, networkServer, logWriter);
-		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
 		sessionServerInfo.traceEnabled = true;
 		//sessionServerInfo.remoteLogEnabled = true;
