@@ -79,10 +79,13 @@ public:
 UCLASS(MinimalAPI)
 class UMovieSceneAnimationSectionDecoration
 	: public UMovieSceneSignedObject
+	, public IMovieSceneEntityDecorator
 	, public IMovieSceneSectionDecoration
 	, public IMovieSceneAnimationSectionInterface
 {
 	GENERATED_BODY()
+
+	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
 	virtual int32 GetRowSortOrder() const
 	{

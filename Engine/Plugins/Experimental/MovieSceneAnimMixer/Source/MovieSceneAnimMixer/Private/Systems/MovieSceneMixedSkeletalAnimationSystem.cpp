@@ -49,11 +49,18 @@
 namespace UE::MovieScene
 {
 
-float GMovieSceneAnimMixerEnabled = true;
+bool GMovieSceneAnimMixerEnabled = true;
 FAutoConsoleVariableRef CVarMovieSceneAnimMixerEnabled(
 	TEXT("Sequencer.AnimMixer.Enabled"),
 	GMovieSceneAnimMixerEnabled,
 	TEXT("(Default: true) Controls whether the new Anim Mixer library is used for skeletal animation evaluation.\n"),
+	ECVF_Default);
+
+bool GAnimMixerOverrideAnimationTrack = true;
+FAutoConsoleVariableRef CVarAnimMixerOverrideAnimationTrack(
+	TEXT("Sequencer.AnimMixer.OverrideAnimationTrack"),
+	GAnimMixerOverrideAnimationTrack,
+	TEXT("(Default: true) Controls whether the new Anim Mixer library should override Animation Track behavior or not. Warning: disabling this means that Animation Tracks and Animation Mixer Tracks will fight with each other if they animate the same object.\n"),
 	ECVF_Default);
 
 // Adds required anim mixer components onto skeletal animation section entities
@@ -548,6 +555,13 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& In
 		FEntityComponentFilter Filter;
 		Filter.All({ BuiltInComponents->BoundObject, TrackComponents->SkeletalAnimation, BuiltInComponents->Tags.NeedsLink });
 		Filter.None({ BuiltInComponents->Tags.ImportedEntity });
+
+		if (GAnimMixerOverrideAnimationTrack == false)
+		{
+			// If we're not overriding animation tracks, constrain the mutation to things that have already been marked as AnimMixerPoseProducers
+			//   This happens for the Anim Mixer Track inside UMovieSceneAnimationSectionDecoration::ExtendEntityImpl
+			Filter.All({ TrackComponents->Tags.AnimMixerPoseProducer });
+		}
 
 		// Initialize components for skeletal animation mixing
 		FSkeletalAnimMixerMutation SkeletalAnimMixerMutation(Linker);
