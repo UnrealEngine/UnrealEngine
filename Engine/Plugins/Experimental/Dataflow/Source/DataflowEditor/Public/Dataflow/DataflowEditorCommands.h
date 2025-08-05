@@ -59,6 +59,7 @@ public:
 	
 	TSharedPtr<FUICommandInfo> EvaluateNode;
 	TSharedPtr<FUICommandInfo> EvaluateGraph;
+	TSharedPtr<FUICommandInfo> ToggleSimulation;
 	TSharedPtr<FUICommandInfo> EvaluateGraphAutomatic;
 	TSharedPtr<FUICommandInfo> EvaluateGraphManual;
 	TSharedPtr<FUICommandInfo> ClearGraphCache;
@@ -81,6 +82,7 @@ public:
 	TSharedPtr<FUICommandInfo> CollapseToSubGraph;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
+	TMap<FName, TSharedPtr<FUICommandInfo>> ToolPaletteCommands;
 
 	UE_DEPRECATED(5.5, "Dataflow Tool commands are now stored in FDataflowToolRegistry")
 	const static FString BeginWeightMapPaintToolIdentifier;
@@ -89,25 +91,6 @@ public:
 	
 	const static FString AddWeightMapNodeIdentifier;
 	TSharedPtr<FUICommandInfo> AddWeightMapNode;
-
-	const static FString RebuildSimulationSceneIdentifier;
-	TSharedPtr<FUICommandInfo> RebuildSimulationScene;
-	
-	const static FString PauseSimulationSceneIdentifier;
-	TSharedPtr<FUICommandInfo> PauseSimulationScene;
-
-	const static FString StartSimulationSceneIdentifier;
-	TSharedPtr<FUICommandInfo> StartSimulationScene;
-	
-	const static FString StepSimulationSceneIdentifier;
-	TSharedPtr<FUICommandInfo> StepSimulationScene;
-	
-	// @todo(brice) Remove Example Tools
-	//const static FString BeginAttributeEditorToolIdentifier;
-	//TSharedPtr<FUICommandInfo> BeginAttributeEditorTool;
-	//
-	//const static FString BeginMeshSelectionToolIdentifier;
-	//TSharedPtr<FUICommandInfo> BeginMeshSelectionTool;
 };
 
 //@todo(brice) Merge this into the above class

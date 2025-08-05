@@ -18,6 +18,8 @@
 #include "Tools/UEdMode.h"
 #include "Widgets/Images/SImage.h"
 #include "ToolMenus.h"
+#include "Dataflow/DataflowToolRegistry.h"
+#include "Toolkits/AssetEditorModeUILayer.h"
 
 #define LOCTEXT_NAMESPACE "FDataflowEditorModeToolkit"
 
@@ -31,23 +33,87 @@ FText FDataflowEditorModeToolkit::GetBaseToolkitName() const
 	return NSLOCTEXT("DataflowEditorModeToolkit", "DisplayName", "DataflowEditorMode");
 }
 
+void FDataflowEditorModeToolkit::BindCommands()
+{
+	if (GetScriptableEditorMode().IsValid())
+	{
+		UDataflowEditorMode* EditorMode = Cast<UDataflowEditorMode>(GetScriptableEditorMode());
+		const TArray<FName> ToolCategories = EditorMode->GetToolCategories();
+
+		UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+		TArray<FName> NodeNames = ToolRegistry.GetNodeNames();
+
+		for (const FName& NodeName : NodeNames)
+		{
+			ToolkitCommands->MapAction(ToolRegistry.GetAddNodeCommandForNode(NodeName),
+				FExecuteAction::CreateUObject(EditorMode, &UDataflowEditorMode::AddNode, NodeName),
+				FCanExecuteAction::CreateUObject(EditorMode, &UDataflowEditorMode::CanAddNode, NodeName));
+		}
+	}
+}
+
 void FDataflowEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
 {
-	FModeToolkit::Init(InitToolkitHost, InOwningMode);	
+	bUsesToolkitBuilder = true;
+	
+	FModeToolkit::Init(InitToolkitHost, InOwningMode);
+
+	BindCommands();
+
+	ModeToolPallete.ModeWarningArea = SNew(STextBlock)
+			.AutoWrapText(true)
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+			.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)));
+	ModeToolPallete.ModeWarningArea->SetText(FText::GetEmpty());
+	ModeToolPallete.ModeWarningArea->SetVisibility(EVisibility::Collapsed);
+
+	ModeToolPallete.ModeHeaderArea = SNew(STextBlock)
+		.AutoWrapText(true)
+		.Font(FCoreStyle::GetDefaultFontStyle("Bold", 12));
+	ModeToolPallete.ModeHeaderArea->SetText(LOCTEXT("SelectToolLabel", "Select a Tool from the Toolbar"));
+	ModeToolPallete.ModeHeaderArea->SetJustification(ETextJustify::Center);
+	
+	ToolWarningArea = SNew(STextBlock)
+		.AutoWrapText(true)
+		.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)));
+	ToolWarningArea->SetText(FText::GetEmpty());
 
 	// Set up tool message areas
+	RegisterPalettes();
 	ClearNotification();
 	ClearWarning();
-	GetScriptableEditorMode()->GetInteractiveToolsContext()->OnToolNotificationMessage.AddSP(this, &FBaseCharacterFXEditorModeToolkit::PostNotification);
-	GetScriptableEditorMode()->GetInteractiveToolsContext()->OnToolWarningMessage.AddSP(this, &FBaseCharacterFXEditorModeToolkit::PostWarning);
 
-	// Hook up the tool detail panel
-	ToolDetailsContainer->SetContent(DetailsView.ToSharedRef());
-	
-	// Set up the overlay -- it will poll different ToolsContexts depending on which one launched the currently active tool
+	// create the toolkit widget
+	{
+		ToolkitSections->ModeWarningArea = ModeToolPallete.ModeWarningArea;
+		ToolkitSections->DetailsView = ModeDetailsView;
+		ToolkitSections->ToolWarningArea = ToolWarningArea;
 
+		SAssignNew(ToolkitWidget, SBorder)
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		[
+			ToolkitBuilder->GenerateWidget()->AsShared()
+		];	
+	}
+
+	ActiveToolName = FText::GetEmpty();
+
+	if(UEditorInteractiveToolsContext* Context = GetScriptableEditorMode()->GetInteractiveToolsContext())
+	{
+		Context->OnToolNotificationMessage.AddSP(this, &FBaseCharacterFXEditorModeToolkit::PostNotification);
+		Context->OnToolWarningMessage.AddSP(this, &FBaseCharacterFXEditorModeToolkit::PostWarning);
+	}
+
+	// add viewport overlay widget to accept / cancel tool
+	MakeToolAcceptCancelWidget();
+}
+
+void FDataflowEditorModeToolkit::MakeToolAcceptCancelWidget()
+{
 	SAssignNew(ViewportOverlayWidget, SHorizontalBox)
-
 	+SHorizontalBox::Slot()
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Bottom)
@@ -133,6 +199,73 @@ void FDataflowEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	];
 }
 
+void FDataflowEditorModeToolkit::RegisterPalettes()
+{
+	FDataflowEditorCommandsImpl& Commands = FDataflowEditorCommandsImpl::Get();
+	const TSharedPtr<FUICommandList> CommandList = GetToolkitCommands();
+	
+	ToolkitSections = MakeShared<FToolkitSections>();
+
+	FToolkitBuilderArgs ToolkitBuilderArgs(GetScriptableEditorMode()->GetModeInfo().ToolbarCustomizationName);
+	ToolkitBuilderArgs.ToolkitCommandList = GetToolkitCommands();
+	ToolkitBuilderArgs.ToolkitSections = ToolkitSections;
+	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Collapsed;
+	ToolkitBuilder = MakeShared<FToolkitBuilder>(ToolkitBuilderArgs);
+
+	if (GetScriptableEditorMode().IsValid())
+	{
+		UDataflowEditorMode* EditorMode = Cast<UDataflowEditorMode>(GetScriptableEditorMode());
+		const TArray<FName> ToolCategories = EditorMode->GetToolCategories();
+
+		UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+		TArray<FName> NodeNames = ToolRegistry.GetNodeNames();
+		
+		for(const FName& CategoryName : ToolCategories)
+		{
+			// Get all the tools that belongs to that category
+			TArray<TSharedPtr<FUICommandInfo>> CategoryCommands;
+			for (const FName& NodeName : NodeNames)
+			{
+				if(ToolRegistry.GetToolCategoryForNode(NodeName) == CategoryName)
+				{
+					const TSharedPtr<FUICommandInfo> CommandInfo = ToolRegistry.GetAddNodeCommandForNode(NodeName);
+					CategoryCommands.Add(CommandInfo);
+				}
+			}
+			// Add palette and the matching tools
+			if(const TSharedPtr<FUICommandInfo>* CommandInfo = Commands.ToolPaletteCommands.Find(CategoryName))
+			{
+				ToolkitBuilder->AddPalette(MakeShareable(new FToolPalette((*CommandInfo).ToSharedRef(), CategoryCommands)));
+			}
+			else
+			{
+				TSharedPtr<FUICommandInfo> NewCommandInfo;
+				const FText Description = FText::Format(LOCTEXT("DataflowToolCategoryDescription", "Tool category {0} used to register dataflow tools."), FText::FromName(CategoryName));
+				
+                FUICommandInfo::MakeCommandInfo(
+                	Commands.AsShared(),
+                	NewCommandInfo,
+                	CategoryName, FText::FromName(CategoryName), Description, FSlateIcon(),
+                	EUserInterfaceActionType::RadioButton,
+                	FInputChord() );
+
+				Commands.ToolPaletteCommands.Add(CategoryName, NewCommandInfo);
+
+				ToolkitBuilder->AddPalette(MakeShareable(new FToolPalette(NewCommandInfo.ToSharedRef(), CategoryCommands)));
+			}
+		}
+	}
+	
+	//ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadGeneralTools.Get());
+	ToolkitBuilder->UpdateWidget();
+
+	// if selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool
+	ModeToolPallete.ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()
+	{
+		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
+	});
+}
+
 const FSlateBrush* FDataflowEditorModeToolkit::GetActiveToolIcon(const FString& ActiveToolIdentifier) const
 {
 	FName ActiveToolIconName = ISlateStyle::Join(FDataflowEditorCommandsImpl::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
@@ -194,38 +327,27 @@ void FDataflowEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager,
 {
 	ensure(Tool == Manager->GetActiveTool(EToolSide::Left));
 
-	if (!Tool)
+	if (Tool)
 	{
-		return;
-	}
+		UpdateActiveToolProperties(Tool);
 
-	if (DetailsView)
-	{
-		DetailsView->SetObjects(Tool->GetToolProperties());
+		Tool->OnPropertySetsModified.AddSP(this, &FDataflowEditorModeToolkit::UpdateActiveToolProperties, Tool);
+		Tool->OnPropertyModifiedDirectlyByTool.AddSP(this, &FDataflowEditorModeToolkit::InvalidateCachedDetailPanelState);
 
-		Tool->OnPropertySetsModified.AddLambda([this, Manager]()
-			{
-				const UInteractiveTool* const Tool = Manager->GetActiveTool(EToolSide::Left);
-		if (Tool != nullptr)
+		ModeToolPallete.ModeHeaderArea->SetVisibility(EVisibility::Collapsed);
+		ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
+
+		FString ActiveToolIdentifier = Manager->GetActiveToolName(EToolSide::Mouse); 
+		ActiveToolIdentifier.InsertAt(0, ".");
+		ActiveToolIcon = GetActiveToolIcon(ActiveToolIdentifier);
+		
+		if (SBaseCharacterFXEditorViewport* Widget = GetViewportWidgetForManager(Manager))
 		{
-			DetailsView->SetObjects(Tool->GetToolProperties(true));
+			Widget->AddOverlayWidget(ViewportOverlayWidget.ToSharedRef());
+
+			// Manually set keyboard focus to this viewport. Otherwise the user has to click on the viewport before Tool keyboard shortcuts will work.
+			FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), Widget->AsShared(), EFocusCause::SetDirectly);
 		}
-			});
-	}
-
-	Tool->OnPropertyModifiedDirectlyByTool.AddSP(this, &FDataflowEditorModeToolkit::InvalidateCachedDetailPanelState);
-
-	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
-	FString ActiveToolIdentifier = Manager->GetActiveToolName(EToolSide::Mouse);
-	ActiveToolIdentifier.InsertAt(0, ".");
-	ActiveToolIcon = GetActiveToolIcon(ActiveToolIdentifier);
-
-	if (SBaseCharacterFXEditorViewport* Widget = GetViewportWidgetForManager(Manager))
-	{
-		Widget->AddOverlayWidget(ViewportOverlayWidget.ToSharedRef());
-
-		// Manually set keyboard focus to this viewport. Otherwise the user has to click on the viewport before Tool keyboard shortcuts will work.
-		FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), Widget->AsShared(), EFocusCause::SetDirectly);
 	}
 }
 
@@ -245,8 +367,8 @@ void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, U
 			return nullptr;
 		};
 
-	FModeToolkit::OnToolEnded(Manager, Tool);
-
+	ModeToolPallete.ModeHeaderArea->SetVisibility(EVisibility::Visible);
+	ModeDetailsView->SetObject(nullptr);
 	ActiveToolName = FText::GetEmpty();
 	ClearNotification();
 	ClearWarning();
@@ -281,6 +403,20 @@ void FDataflowEditorModeToolkit::SetSimulationViewportWidget(TWeakPtr<SDataflowS
 	SimulationViewportWidget = InSimulationViewportWidget;
 }
 
+void FDataflowEditorModeToolkit::UpdateActiveToolProperties(UInteractiveTool* Tool)
+{
+	UInteractiveTool* CurTool = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left);
+	if (CurTool == nullptr)
+	{
+		return;
+	}
+		
+	ModeDetailsView->SetObjects(CurTool->GetToolProperties(true));
+}
 
+void FDataflowEditorModeToolkit::InvalidateCachedDetailPanelState(UObject* ChangedObject)
+{
+	ModeDetailsView->InvalidateCachedState();
+}
 
 #undef LOCTEXT_NAMESPACE

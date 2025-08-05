@@ -134,8 +134,11 @@ public:
 	/** Gets whether the simulation is running */
 	UE_API bool IsSimulationEnabled() const;
 
+	/** Check if caching is enabled or not */
+	UE_API bool HasCachingEnabled() const;
+
 	/** Rebuild the simulation scene */
-	UE_API void RebuildSimulationScene(const bool bIsSimulationEnabled);
+	UE_API void RebuildSimulationScene();
 
 	/** Check if there is something to render */
 	bool HasRenderableGeometry() { return true; }
@@ -145,6 +148,9 @@ public:
 
 	/** Record the simulation cache */
 	UE_API void RecordSimulationCache();
+
+	/** Update the simulation cache */
+	UE_API void UpdateSimulationCache();
 
 	/** Get the simulation time range */
 	const FVector2f& GetTimeRange() const {return TimeRange;}
@@ -162,7 +168,10 @@ public:
 	float GetDeltaTime() const { return DeltaTime; }
 
 	/** Simulation time used to drive the cache loading */
-	float SimulationTime;
+	float SimulationTime = 0.0f;
+
+	/** Previous simulation time */
+	float PreviousTime = 0.0f;
 	
 	/** Preview actor accessors */
 	TObjectPtr<AActor> GetPreviewActor() { return PreviewActor; }
@@ -172,10 +181,13 @@ public:
 	UE_API void SetPreviewLOD(int32 InLOD);
 	UE_API int32 GetPreviewLOD() const;
 
-private:
+	/** Check if the simulation is locked or not */
+	bool IsSimulationLocked() const  {return bIsSimulationLocked;}
 
-	/** Update the simulation cache at some point in time (loading/recording)*/
-	UE_API void UpdateSimulationCache(float& DeltaSeconds);
+	/** Set the locked simulation flag */
+	void SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying);
+
+private:
 
 	/** Bind the scene selection to the components */
 	UE_API void BindSceneSelection();
@@ -212,6 +224,9 @@ private:
 
 	/** Boolean to check if we are recording the cache or not */
 	bool bIsRecordingCache = false;
+
+	/** Boolean to check if the simulation is locked onto the timeline */
+	bool bIsSimulationLocked = false;
 };
 
 

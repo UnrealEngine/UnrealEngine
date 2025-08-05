@@ -112,6 +112,8 @@ TObjectPtr<UDataflowBaseContent> UChaosClothAssetBase::CreateDataflowContent()
 
 	WriteDataflowContent(SkeletalContent);
 
+	SkeletalContent->OnContentDataChanged.AddUObject(this, &UChaosClothAssetBase::UpdateSimulationActor);
+
 	return SkeletalContent;
 }
 
@@ -137,6 +139,21 @@ void UChaosClothAssetBase::ReadDataflowContent(const TObjectPtr<UDataflowBaseCon
 		PreviewSceneAnimation = SkeletalContent->GetAnimationAsset();
 		PreviewSceneSkeletalMesh = SkeletalContent->GetSkeletalMesh();
 #endif
+	}
+}
+
+void UChaosClothAssetBase::UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const 
+{
+	TInlineComponentArray<UChaosClothComponent*> ChaosClothComponents(SimulationActor);
+	for(UChaosClothComponent* ClothComponent : ChaosClothComponents)
+	{
+		if(ClothComponent->GetAsset() == this)
+		{
+#if WITH_EDITOR
+			// Update the config properties on the component from the asset.
+			ClothComponent->UpdateConfigProperties();
+#endif
+		}
 	}
 }
 

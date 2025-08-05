@@ -384,6 +384,9 @@ private:
 		WaitUntilAsyncPropertyReleasedInternal((uint64)AsyncProperties, LockType);
 	}
 
+	/** Update simulation actor/components from the asset data */
+	void UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const;
+
 #if WITH_EDITORONLY_DATA
 	// The following PreviewScene properties are modeled after PreviewSkeletalMesh in USkeleton
 	//	- they are inside WITH_EDITORONLY_DATA because they are not used at game runtime

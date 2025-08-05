@@ -24,9 +24,9 @@ public:
 
 		const FVector2D ToolbarIconSize = Icon20x20;
 
-		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
-
+		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 		SetContentRoot(IPluginManager::Get().FindPlugin("Dataflow")->GetBaseDir() / TEXT("Resources"));
+
 		Set("ClassIcon.Dataflow", new IMAGE_BRUSH_SVG("DataflowAsset_16", Icon16x16));
 		Set("ClassThumbnail.Dataflow", new IMAGE_BRUSH_SVG("DataflowAsset_64", Icon64x64));
 
@@ -46,12 +46,12 @@ public:
 		// Dataflow weight map and skin weights icons 
 		Set("Dataflow.PaintWeightMap", new IMAGE_BRUSH_SVG("Slate/Dataflow_WeightMap", Icon20x20));
 		Set("Dataflow.EditSkinWeights", new IMAGE_BRUSH_SVG("Slate/Dataflow_SkinWeight", Icon20x20));
+		Set("Dataflow.EditSkeletonBones", new IMAGE_BRUSH_SVG("Slate/Dataflow_EditSkeleton", Icon20x20));
 
-		// @todo(brice) Remove Example Tools
-		//const FString AttributeEditorPropertyName = "DataflowEditor." + FDataflowEditorCommandsImpl::BeginAttributeEditorToolIdentifier;
-		//Set(*AttributeEditorPropertyName, new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_SelectObject_20x.png")), Icon20x20));
-		//const FString MeshSelectionPropertyName = "DataflowEditor." + FDataflowEditorCommandsImpl::BeginMeshSelectionToolIdentifier;
-		//Set(*MeshSelectionPropertyName, new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_SelectVertex_20x.png")), Icon20x20));
+		// Dataflow simulation icons
+		Set("Dataflow.ResetSimulation", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Undo", Icon20x20));
+		Set("Dataflow.LockSimulation", new CORE_IMAGE_BRUSH_SVG("Starship/Common/lock", Icon20x20));
+		Set("Dataflow.UnlockSimulation", new CORE_IMAGE_BRUSH_SVG("Starship/Common/lock-unlocked", Icon20x20));
 
 		DefaultMaterial = Cast<UMaterial>(StaticLoadObject(UMaterial::StaticClass(), NULL, TEXT("/Engine/BasicShapes/BasicShapeMaterial")));
 		VertexMaterial = Cast<UMaterial>(StaticLoadObject(UMaterial::StaticClass(), NULL, TEXT("/Engine/EditorMaterials/Dataflow/DataflowVertexMaterial")));

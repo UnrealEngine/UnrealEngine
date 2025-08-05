@@ -81,6 +81,12 @@ public:
 	UE_API UDataflowBaseContent();
 	UE_API ~UDataflowBaseContent();
 
+	/** Notification when content data changed */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnContentDataChanged, TObjectPtr<AActor>& SimulationActor);
+
+	/** Delegate member to be called when data is changed */
+	FOnContentDataChanged OnContentDataChanged;
+
 	/** 
 	*	Dirty - State Invalidation
 	*   Check if non-graph specific data has been changed, this usually requires a re-render 

@@ -10,6 +10,7 @@ class ADataflowActor;
 class FAdvancedPreviewScene;
 class UDataflowEditorMode;
 class FDataflowConstructionViewportClient;
+struct FToolMenuSection;
 
 // ----------------------------------------------------------------------------------
 
@@ -45,6 +46,9 @@ public:
 
 	/** Get the simulation scene */
 	const TSharedPtr<class FDataflowSimulationScene>& GetSimulationScene() const;
+
+	/** Build visualisation menu */
+	static void BuildVisualizationMenu(FToolMenuSection& MenuSection);
 
 private:
 	float GetViewMinInput() const;

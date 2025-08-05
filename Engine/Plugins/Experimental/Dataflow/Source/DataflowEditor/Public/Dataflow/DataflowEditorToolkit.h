@@ -33,7 +33,9 @@ class SDataflowMembersWidget;
 class SDataflowConstructionViewport;
 class SDataflowSimulationViewport;
 class SGraphEditor;
+class SDataflowSimulationTimeline;
 struct FDataflowPath;
+class FDataflowSimulationBinding;
 
 enum class EDataflowEditorEvaluationMode : uint8;
 
@@ -107,6 +109,15 @@ public:
 	/** Get the toolkit evaluation mode */
 	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
 
+	/** Toggle dataflow simulation */
+	void ToggleDataflowSimulation();
+
+	/** Check if the simulation can be toggled or not */
+	bool HasSimulationManager() const;
+
+	/** Check if the simulation is enabled or not */
+	bool IsSimulationEnabled() const;
+
 protected:
 
 	UDataflowEditor* DataflowEditor = nullptr;
@@ -157,6 +168,7 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args);
 	UE_API TSharedRef<SDockTab> SpawnTab_MembersWidget(const FSpawnTabArgs& Args);
 	UE_API TSharedRef<SDockTab> SpawnTab_OutputLog(const FSpawnTabArgs& Args);
+	UE_API TSharedRef<SDockTab> SpawnTab_SimulationTimeline(const FSpawnTabArgs& Args);
 
 	// FTickableEditorObject interface
 	UE_API virtual void Tick(float DeltaTime) override;
@@ -199,6 +211,7 @@ private:
 	static UE_API const FName SimulationViewportTabId;
 	static UE_API const FName PreviewSceneTabId;
 	static UE_API const FName SimulationVisualizationTabId;
+	static UE_API const FName SimulationTimelineTabId;
 	static UE_API const FName MembersWidgetTabId;
 	static UE_API const FName OutputLogTabId;
 
@@ -223,6 +236,7 @@ private:
 	TSharedPtr<FDataflowCollectionSpreadSheet> DataflowCollectionSpreadSheet_4;
 	TSharedPtr<SWidget> AdvancedPreviewSettingsWidget;
 	TSharedPtr<SWidget> SimulationVisualizationWidget;
+	TSharedPtr<SDataflowSimulationTimeline> SimulationTimelineWidget;
 	TSharedPtr<FDataflowOutputLog> DataflowOutputLog;
 
 	/** Customize preview scene with editor/terminal contents */
@@ -342,6 +356,9 @@ private:
 	bool bViewsNeedRefresh = false;
 
 	FString DebugDrawOverlayString;
+
+	/** Simulation Binding to control the simulation scene from the timeline */
+	TSharedPtr<FDataflowSimulationBinding> SimulationBinding;
 };
 
 #undef UE_API

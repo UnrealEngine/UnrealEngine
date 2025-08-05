@@ -42,6 +42,10 @@
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowMembersWidget.h"
 #include "Dataflow/DataflowSelectionView.h"
+#include "Dataflow/DataflowOutputLog.h"
+#include "Dataflow/DataflowPath.h"
+#include "Dataflow/DataflowSimulationManager.h"
+#include "Dataflow/DataflowSimulationNodes.h"
 #include "EditorModeManager.h"
 #include "EditorViewportTabContent.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -52,17 +56,16 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Selection.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "GeometryCache.h"
 #include "ToolMenus.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#include "Dataflow/DataflowOutputLog.h"
-#include "Dataflow/DataflowPath.h"
-#include "Dataflow/DataflowSimulationNodes.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SDataflowSimulationTimeline.h"
+#include "Widgets/DataflowSimulationBinding.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
@@ -93,6 +96,7 @@ const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_3(TEXT("DataflowE
 const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_4(TEXT("DataflowEditor_CollectionSpreadSheet_4"));
 const FName FDataflowEditorToolkit::SimulationViewportTabId(TEXT("DataflowEditor_SimulationViewport"));
 const FName FDataflowEditorToolkit::SimulationVisualizationTabId(TEXT("DataflowEditor_SimulationVisualizationTab"));
+const FName FDataflowEditorToolkit::SimulationTimelineTabId(TEXT("DataflowEditor_SimulationTimelineTab"));
 const FName FDataflowEditorToolkit::MembersWidgetTabId(TEXT("DataflowEditor_MembersWidgetTab"));
 const FName FDataflowEditorToolkit::OutputLogTabId(TEXT("DataflowEditor_OutputLog"));
 
@@ -237,182 +241,190 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 
 	check(DataflowEditor);
 
-	ConstructionDefaultLayout = FTabManager::NewLayout(FName("DataflowConstructionLayout03"))
+	ConstructionDefaultLayout = FTabManager::NewLayout(FName("DataflowConstructionLayout12"))
 		->AddArea
 		(
-			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
+			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
 			->Split
 			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-				->SetSizeCoefficient(0.8f)	// Relative width of (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner) vs (Asset Details, Preview Scene Details, Dataflow Node Details)
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.50f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport) vs (Dataflow Graph Editor, Outliner)
 				->Split
 				(
-					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-					->SetSizeCoefficient(0.50f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport) vs (Dataflow Graph Editor, Outliner)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.1f)		// Relative width of (Tools Panel) vs (Construction Viewport, Preview Viewport)
+				FTabManager::NewStack()
+						->SetSizeCoefficient(0.15f)		// Relative width of (Tools Panel) vs (Construction Viewport, Preview Viewport)
 						->SetExtensionId(UDataflowEditorUISubsystem::EditorSidePanelAreaName)
-						->SetHideTabWell(true)
+						->SetHideTabWell(false)
+				)
+				->Split
+				(
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.7f)
+						->Split
+					(
+					FTabManager::NewStack()
+							->SetSizeCoefficient(0.9f)		// Relative width of (Construction Viewport) vs (Tools Panel, Preview Viewport)
+							->AddTab(ViewportTabID, ETabState::OpenedTab)
+							->AddTab(SimulationViewportTabId, ETabState::OpenedTab)
+							->SetExtensionId("ViewportArea")
+							->SetHideTabWell(true)
+							->SetForegroundTab(ViewportTabID)
 					)
 					->Split
 					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.45f)		// Relative width of (Construction Viewport) vs (Tools Panel, Preview Viewport)
-						->AddTab(ViewportTabID, ETabState::OpenedTab)
-						->SetExtensionId("ViewportArea")
-						->SetHideTabWell(true)
-					)
-					->Split
-					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.45f)		// Relative width of (Construction Viewport) vs (Tools Panel, Preview Viewport)
-						->AddTab(SimulationViewportTabId, ETabState::OpenedTab)
-						->SetExtensionId("ViewportArea")
-						->SetHideTabWell(true)
+					FTabManager::NewStack()
+							->SetSizeCoefficient(0.1f)		// Relative width of (simulation timeline) vs (Preview Viewport, Construction Viewport)
+							->AddTab(SimulationTimelineTabId, ETabState::OpenedTab)
+							->SetExtensionId("TimelineArea")
+							->SetHideTabWell(true)
 					)
 				)
 				->Split
 				(
-					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-					->SetSizeCoefficient(0.50f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
-					->Split
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.15f)
+						->Split
 					(
 						FTabManager::NewStack()
-						->SetSizeCoefficient(0.2f)
-						->AddTab(MembersWidgetTabId, ETabState::OpenedTab)
-						->SetExtensionId("MembersWidgetArea")
-						->SetHideTabWell(false)
-						->SetForegroundTab(MembersWidgetTabId)
+							->SetSizeCoefficient(0.7f)		// Relative width of (Tools Panel) vs (Construction Viewport, Preview Viewport)
+							->AddTab(OutlinerViewTabId, ETabState::OpenedTab)
+							->SetExtensionId("OutlinerArea")
+							->SetHideTabWell(false)
 					)
 					->Split
 					(
-						FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-						->SetSizeCoefficient(0.8f)	// Relative width of (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner) vs (Asset Details, Preview Scene Details, Dataflow Node Details)
-						->Split
-						(
-							FTabManager::NewStack()
-							->SetSizeCoefficient(0.8f)	// Relative height of (Dataflow Graph Editor) vs (Dataflow Output log)
-							->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
-							->AddTab(SubGraphCanvasTabId, ETabState::ClosedTab)
-							->SetExtensionId("GraphEditorArea")
+						FTabManager::NewStack()
+							->SetSizeCoefficient(0.3f)
+							->AddTab(DetailsTabID, ETabState::OpenedTab)
+							->AddTab(PreviewSceneTabId, ETabState::OpenedTab)
+							->SetExtensionId("DetailsArea")
 							->SetHideTabWell(false)
-							->SetForegroundTab(GraphCanvasTabId)
-						)
-						->Split
-						(
-							FTabManager::NewStack()
-							->SetSizeCoefficient(0.2f)	// Relative height of (Dataflow Graph Editor) vs (Dataflow Output log)
-							->AddTab(OutputLogTabId, ETabState::OpenedTab)
-							->AddTab(CollectionSpreadSheetTabId_1, ETabState::OpenedTab)
-							->SetExtensionId("OutputLogArea")
-							->SetHideTabWell(false)
-							->SetForegroundTab(OutputLogTabId)
-						)
+							->SetForegroundTab(DetailsTabID)
 					)
 				)
 			)
 			->Split
 			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-				->SetSizeCoefficient(0.2f)	// Relative width of (Asset Details, Preview Scene Details, Dataflow Node Details) vs (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner)
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.50f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.65f)	// Relative height of (Asset Details, Preview Scene Details) vs (Dataflow Node Details)
-					->AddTab(DetailsTabID, ETabState::OpenedTab)
-					->AddTab(PreviewSceneTabId, ETabState::OpenedTab)
-					->AddTab(SimulationVisualizationTabId, ETabState::OpenedTab)
-					->SetExtensionId("DetailsArea")
-					->SetHideTabWell(true)
-					->SetForegroundTab(DetailsTabID)
+					->SetSizeCoefficient(0.15f)
+					->AddTab(MembersWidgetTabId, ETabState::OpenedTab)
+					->SetExtensionId("MembersArea")
+					->SetHideTabWell(false)
+					->SetForegroundTab(MembersWidgetTabId)
 				)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
+						->SetSizeCoefficient(0.7f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner) vs (Asset Details, Preview Scene Details, Dataflow Node Details)
+						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->AddTab(SubGraphCanvasTabId, ETabState::ClosedTab)
+						->AddTab(CollectionSpreadSheetTabId_1, ETabState::OpenedTab)
+						->AddTab(OutputLogTabId, ETabState::OpenedTab)
+						->SetExtensionId("GraphArea")
+						->SetHideTabWell(false)
+						->SetForegroundTab(GraphCanvasTabId)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.15f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
 					->AddTab(NodeDetailsTabId, ETabState::OpenedTab)
-					->SetExtensionId("NodeDetailsArea")
+					->SetExtensionId("NodeArea")
 					->SetHideTabWell(false)
 				)
 			)
 		);
 
-	SimulationDefaultLayout = FTabManager::NewLayout(FName("DataflowSimulationLayout02"))
+	SimulationDefaultLayout = FTabManager::NewLayout(FName("DataflowSimulationLayout4"))
 		->AddArea
 		(
-			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
+			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
 			->Split
 			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-				->SetSizeCoefficient(0.8f)	// Relative width of (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner) vs (Asset Details, Preview Scene Details, Dataflow Node Details)
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.50f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport) vs (Dataflow Graph Editor, Outliner)
 				->Split
 				(
-					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-					->SetSizeCoefficient(0.60f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport) vs (Dataflow Graph Editor, Outliner)
-					->Split
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.85f)
+						->Split
 					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.1f)		// Relative width of (Tools Panel) vs (Construction Viewport, Preview Viewport)
-						->SetExtensionId(UDataflowEditorUISubsystem::EditorSidePanelAreaName)
-						->SetHideTabWell(true)
+					FTabManager::NewStack()
+							->SetSizeCoefficient(0.9f)		// Relative width of (Construction Viewport) vs (Tools Panel, Preview Viewport)
+							->AddTab(SimulationViewportTabId, ETabState::OpenedTab)
+							->SetExtensionId("ViewportArea")
+							->SetHideTabWell(true)
+							->SetForegroundTab(ViewportTabID)
 					)
 					->Split
 					(
-						FTabManager::NewStack()
-						->SetSizeCoefficient(0.9f)		// Relative width of (Construction Viewport) vs (Tools Panel, Preview Viewport)
-						->AddTab(ViewportTabID, ETabState::ClosedTab)
-						->AddTab(SimulationViewportTabId, ETabState::OpenedTab)
-						->SetExtensionId("ViewportArea")
-						->SetHideTabWell(false)
+					FTabManager::NewStack()
+							->SetSizeCoefficient(0.1f)		// Relative width of (simulation timeline) vs (Preview Viewport, Construction Viewport)
+							->AddTab(SimulationTimelineTabId, ETabState::OpenedTab)
+							->SetExtensionId("TimelineArea")
+							->SetHideTabWell(true)
 					)
 				)
 				->Split
 				(
-					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-					->SetSizeCoefficient(0.40f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
-					->Split
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.15f)
+						->Split
 					(
 						FTabManager::NewStack()
-						->SetSizeCoefficient(0.2f)
-						->AddTab(CollectionSpreadSheetTabId_1, ETabState::ClosedTab)
-						->SetExtensionId("CollectionSpreadSheetArea")
-						->SetHideTabWell(false)
+							->SetSizeCoefficient(0.7f)		// Relative width of (Tools Panel) vs (Construction Viewport, Preview Viewport)
+							->AddTab(OutlinerViewTabId, ETabState::OpenedTab)
+							->SetExtensionId("OutlinerArea")
+							->SetHideTabWell(false)
 					)
 					->Split
 					(
 						FTabManager::NewStack()
-						->SetSizeCoefficient(0.8f)	// Relative height of (Dataflow Graph Editor, Outliner) vs (Tools Panel, Construction Viewport, Preview Viewport)
-						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
-						->AddTab(SubGraphCanvasTabId, ETabState::OpenedTab)
-						->SetExtensionId("GraphEditorArea")
-						->SetHideTabWell(false)
-						->SetForegroundTab(GraphCanvasTabId)
+							->SetSizeCoefficient(0.3f)
+							->AddTab(DetailsTabID, ETabState::OpenedTab)
+							->AddTab(PreviewSceneTabId, ETabState::OpenedTab)
+							->SetExtensionId("DetailsArea")
+							->SetHideTabWell(false)
+							->SetForegroundTab(DetailsTabID)
 					)
 				)
 			)
 			->Split
 			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
-				->SetSizeCoefficient(0.2f)	// Relative width of (Asset Details, Preview Scene Details, Dataflow Node Details) vs (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner)
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.50f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.65f)	// Relative height of (Asset Details, Preview Scene Details) vs (Dataflow Node Details)
-					->AddTab(DetailsTabID, ETabState::OpenedTab)
-					->AddTab(PreviewSceneTabId, ETabState::OpenedTab)
-					->SetExtensionId("DetailsArea")
-					->SetHideTabWell(true)
-					->SetForegroundTab(DetailsTabID)
+					->SetSizeCoefficient(0.15f)
+					->AddTab(MembersWidgetTabId, ETabState::OpenedTab)
+					->SetExtensionId("MembersArea")
+					->SetHideTabWell(false)
+					->SetForegroundTab(MembersWidgetTabId)
 				)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
+						->SetSizeCoefficient(0.7f)	// Relative height of (Tools Panel, Construction Viewport, Preview Viewport, Dataflow Graph Editor, Outliner) vs (Asset Details, Preview Scene Details, Dataflow Node Details)
+						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->AddTab(SubGraphCanvasTabId, ETabState::ClosedTab)
+						->AddTab(CollectionSpreadSheetTabId_1, ETabState::OpenedTab)
+						->AddTab(OutputLogTabId, ETabState::OpenedTab)
+						->SetExtensionId("GraphArea")
+						->SetHideTabWell(false)
+						->SetForegroundTab(GraphCanvasTabId)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.15f)	// Relative height of (Dataflow Node Details) vs (Asset Details, Preview Scene Details)
 					->AddTab(NodeDetailsTabId, ETabState::OpenedTab)
-					->SetExtensionId("NodeDetailsArea")
-					->SetHideTabWell(true)
+					->SetExtensionId("NodeArea")
+					->SetHideTabWell(false)
 				)
 			)
 		);
@@ -746,16 +758,7 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("DataflowTools");
 
 	AddEvaluationWidget(Section);
-
-	for (const TPair<FName, TSharedPtr<const FUICommandInfo>>& NodeAndAddCommand : DataflowMode->NodeTypeToAddNodeCommandMap)
-	{
-		ToolkitCommands->MapAction(NodeAndAddCommand.Value,
-			FExecuteAction::CreateUObject(DataflowMode, &UDataflowEditorMode::AddNode, NodeAndAddCommand.Key),
-			FCanExecuteAction::CreateUObject(DataflowMode, &UDataflowEditorMode::CanAddNode, NodeAndAddCommand.Key));
-
-		Section.AddEntry(FToolMenuEntry::InitToolBarButton(NodeAndAddCommand.Value));
-	}
-
+	
 	// Force scenes to update loaded asset viewer settings
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
 }
@@ -922,6 +925,13 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsAsyncEvaluationEnabled)
 	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ToggleSimulation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleDataflowSimulation),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::HasSimulationManager),
+		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsSimulationEnabled)
+	);
+	
+	
 	
 	InSection.AddDynamicEntry("DataflowEvaluateGraphDynamic", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
 		{
@@ -953,6 +963,22 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 				);
 				EvaluationOptions.StyleNameOverride = "SlimToolBar";
 				DynamicSection.AddEntry(EvaluationOptions);
+			}
+		}));
+
+	InSection.AddDynamicEntry("DataflowToggleSimulation", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
+		{
+			static const FSlateIcon EnableSimulationIconIcon(FAppStyle::GetAppStyleSetName(), "PhysicsAssetEditor.SimulationAll");
+			
+			using namespace UE::Dataflow::Private;
+			if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = GetAssetEditorToolkitFromMenuContext(DynamicSection.FindContext<UAssetEditorToolkitMenuContext>()))
+			{
+				DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+						FDataflowEditorCommands::Get().ToggleSimulation,
+						TAttribute<FText>(),
+						TAttribute<FText>(),
+						TAttribute<FSlateIcon>(EnableSimulationIconIcon)
+					));
 			}
 		}));
 
@@ -1510,6 +1536,32 @@ bool FDataflowEditorToolkit::IsGraphDirty() const
 		}
 	}
 	return false;
+}
+
+void FDataflowEditorToolkit::ToggleDataflowSimulation()
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+		
+		const bool SimulationFlag = SimulationManager->GetSimulationEnabled();
+		SimulationManager->SetSimulationEnabled(!SimulationFlag);
+	}
+}
+
+bool FDataflowEditorToolkit::IsSimulationEnabled() const
+{
+	if(HasSimulationManager())
+	{
+		UDataflowSimulationManager* SimulationManager = SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
+		return SimulationManager->GetSimulationEnabled();
+	}
+	return false;
+}
+
+bool FDataflowEditorToolkit::HasSimulationManager() const
+{
+	return SimulationScene && SimulationScene->GetWorld() && SimulationScene->GetWorld()->GetSubsystem<UDataflowSimulationManager>();
 }
 
 void FDataflowEditorToolkit::EvaluateGraph()
@@ -2345,6 +2397,18 @@ TSharedPtr<SWidget> FDataflowEditorToolkit::CreateSimulationVisualizationWidget(
 	return MenuBuilder.MakeWidget();
 }
 
+TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SimulationTimeline(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> SimulationTimelineTab = SNew(SDockTab)
+		.Label(LOCTEXT("DataflowEditor_SimulationTimeline_TabTitle", "Simulation Timeline"));
+
+	SimulationBinding = MakeShared<FDataflowSimulationBinding>(SimulationScene);
+	SimulationTimelineWidget = SNew(SDataflowSimulationTimeline, SimulationBinding.ToSharedRef());
+	SimulationTimelineTab->SetContent(SimulationTimelineWidget.ToSharedRef());
+	
+	return SimulationTimelineTab;
+}
+
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> SimulationVisualizationTab = SNew(SDockTab)
@@ -2498,9 +2562,9 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 		.SetDisplayName(LOCTEXT("CollectionSpreadSheetTab4", "Collection SpreadSheet 4"))
 		.SetGroup(CollectionSpreadSheetWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
-
-	InTabManager->RegisterTabSpawner(SimulationVisualizationTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SimulationVisualization))
-		.SetDisplayName(LOCTEXT("SimulationVisualizationTab", "Simulation Visualization"))
+		
+	InTabManager->RegisterTabSpawner(SimulationTimelineTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SimulationTimeline))
+		.SetDisplayName(LOCTEXT("SimulationTimelineTab", "Simulation Timeline"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	
@@ -2548,7 +2612,7 @@ void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabMa
 	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId_2);
 	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId_3);
 	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId_4);
-	InTabManager->UnregisterTabSpawner(SimulationVisualizationTabId);
+	InTabManager->UnregisterTabSpawner(SimulationTimelineTabId);
 	InTabManager->UnregisterTabSpawner(MembersWidgetTabId);
 	InTabManager->UnregisterTabSpawner(OutputLogTabId);
 }
