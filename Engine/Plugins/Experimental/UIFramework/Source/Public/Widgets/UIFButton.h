@@ -48,11 +48,42 @@ private:
 	UE_API void ServerClick(APlayerController* PlayerController);
 
 	UFUNCTION()
+	UE_API void HandleFocusReceived();
+
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerFocusReceived(APlayerController* PlayerController);
+
+	UFUNCTION()
+	UE_API void HandleFocusLost();
+
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerFocusLost(APlayerController* PlayerController);
+
+	UFUNCTION()
+	UE_API void HandleHovered();
+
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerHovered(APlayerController* PlayerController);
+
+	UFUNCTION()
+	UE_API void HandleUnhovered();
+
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerUnhovered(APlayerController* PlayerController);
+
+	UFUNCTION()
 	UE_API void OnRep_Slot();
 
 public:
 	FUIFrameworkClickEvent OnClick;
 
+	FUIFrameworkFocusEvent OnFocusReceived;
+
+	FUIFrameworkFocusEvent OnFocusLost;
+
+	FUIFrameworkHoverEvent OnHovered;
+
+	FUIFrameworkHoverEvent OnUnhovered;
 private:
 	UPROPERTY(/*ExposeOnSpawn, */ReplicatedUsing = OnRep_Slot)
 	FUIFrameworkSimpleSlot Slot;

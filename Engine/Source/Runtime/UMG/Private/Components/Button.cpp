@@ -70,6 +70,8 @@ TSharedRef<SWidget> UButton::RebuildWidget()
 		.OnReleased(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleReleased))
 		.OnHovered_UObject(this, &ThisClass::SlateHandleHovered)
 		.OnUnhovered_UObject(this, &ThisClass::SlateHandleUnhovered)
+		.OnReceivedFocus_UObject(this, &ThisClass::SlateHandleOnReceivedFocus)
+		.OnLostFocus_UObject(this, &ThisClass::SlateHandleOnLostFocus)
 		.OnSlateButtonDragDetected(BIND_UOBJECT_DELEGATE(FOnDragDetected, SlateHandleDragDetected))
 		.OnSlateButtonDragEnter(BIND_UOBJECT_DELEGATE(FOnDragEnter, SlateHandleDragEnter))
 		.OnSlateButtonDragLeave(BIND_UOBJECT_DELEGATE(FOnDragLeave, SlateHandleDragLeave))
@@ -302,6 +304,16 @@ void UButton::SlateHandleUnhovered()
 {
 	OnUnhovered.Broadcast();
 	BroadcastBinaryPostStateChange(UWidgetHoveredStateRegistration::Bit, false);
+}
+
+void UButton::SlateHandleOnReceivedFocus()
+{
+	OnReceivedFocus.ExecuteIfBound();
+}
+
+void UButton::SlateHandleOnLostFocus()
+{
+	OnLostFocus.ExecuteIfBound();
 }
 
 FReply UButton::SlateHandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

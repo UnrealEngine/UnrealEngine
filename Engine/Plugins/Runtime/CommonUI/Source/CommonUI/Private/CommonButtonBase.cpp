@@ -390,16 +390,6 @@ FReply UCommonButtonInternalBase::SlateHandleDropOverride(const FGeometry& MyGeo
 }
 //	End Drag Drop
 
-void UCommonButtonInternalBase::SlateHandleOnReceivedFocus()
-{
-	OnReceivedFocus.ExecuteIfBound();
-}
-
-void UCommonButtonInternalBase::SlateHandleOnLostFocus()
-{
-	OnLostFocus.ExecuteIfBound();
-}
-
 //////////////////////////////////////////////////////////////////////////
 // UCommonButtonBase
 //////////////////////////////////////////////////////////////////////////

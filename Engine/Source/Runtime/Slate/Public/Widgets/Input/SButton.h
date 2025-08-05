@@ -98,6 +98,10 @@ public:
 
 		SLATE_EVENT( FSimpleDelegate, OnUnhovered )
 
+		SLATE_EVENT( FSimpleDelegate, OnReceivedFocus )
+
+		SLATE_EVENT( FSimpleDelegate, OnLostFocus )
+
 		// Drag and Drop
 		SLATE_EVENT(FOnDragDetected, OnSlateButtonDragDetected)
 
@@ -204,6 +208,12 @@ public:
 	/** Set OnUnhovered event */
 	SLATE_API void SetOnUnhovered(FSimpleDelegate InOnUnhovered);
 
+	/** Set OnFocusReceived event */
+	SLATE_API void SetOnFocusReceived(FSimpleDelegate InOnFocusReceived);
+
+	/** Set OnFocusLost event */
+	SLATE_API void SetOnFocusLost(FSimpleDelegate InOnFocusLost);
+
 	/** See ButtonStyle attribute */
 	SLATE_API void SetButtonStyle(const FButtonStyle* ButtonStyle);
 
@@ -224,6 +234,7 @@ public:
 	SLATE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	SLATE_API virtual bool SupportsKeyboardFocus() const override;
 	SLATE_API virtual void OnFocusLost( const FFocusEvent& InFocusEvent ) override;
+	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	SLATE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	SLATE_API virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
@@ -331,6 +342,12 @@ private:
 
 	/** The delegate to execute when the button exit the hovered state */
 	FSimpleDelegate OnUnhovered;
+
+	/** Delegate fired whenever focus is received */
+	FSimpleDelegate OnReceivedFocus;
+
+	/** Delegate fired whenever focus is lost */
+	FSimpleDelegate OnLostFocus;
 
 	/** Delegate triggered when a user starts to drag a button */
 	FOnDragDetected OnSlateButtonDragDetected;

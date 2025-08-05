@@ -77,6 +77,8 @@ public:
 			.OnPressed(InArgs._OnPressed)
 			.OnReleased(InArgs._OnReleased)
 			.IsFocusable(InArgs._IsFocusable)
+			.OnReceivedFocus(InArgs._OnReceivedFocus)
+			.OnLostFocus(InArgs._OnLostFocus)
 			.Content()
 			[
 				InArgs._Content.Widget
@@ -86,8 +88,6 @@ public:
 		// Set the hover state to indicate that we want to override the default behavior
 		SetHover(false);
 
-		OnReceivedFocus = InArgs._OnReceivedFocus;
-		OnLostFocus = InArgs._OnLostFocus;
 		bIsButtonEnabled = InArgs._IsButtonEnabled;
 		bIsInteractionEnabled = InArgs._IsInteractionEnabled;
 		bHovered = false;
@@ -117,11 +117,6 @@ public:
 
 	UE_API bool IsInteractable() const;
 
-	/** Overridden to fire delegate for external listener */
-	UE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent);
-
-	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 protected:
@@ -130,12 +125,6 @@ protected:
 
 private:
 	FOnClicked OnDoubleClicked;
-
-	/** Delegate fired whenever focus is received */
-	FSimpleDelegate OnReceivedFocus;
-
-	/** Delegate fired whenever focus is lost */
-	FSimpleDelegate OnLostFocus;
 
 	/** True if the button is enabled */
 	bool bIsButtonEnabled;

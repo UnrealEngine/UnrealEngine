@@ -267,12 +267,6 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Common Button Internal|Event")
 	FOnButtonClickedEvent OnDoubleClicked;
 
-	/** Called when the button receives focus */
-	FSimpleDelegate OnReceivedFocus;
-
-	/** Called when the button loses focus */
-	FSimpleDelegate OnLostFocus;
-
 protected:
 	// UWidget interface
 	COMMONUI_API virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -288,12 +282,6 @@ protected:
 	COMMONUI_API virtual void SlateHandleDragLeaveOverride(const FDragDropEvent& DragDropEvent);
 	COMMONUI_API virtual FReply SlateHandleDragOverOverride(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 	COMMONUI_API virtual FReply SlateHandleDropOverride(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
-
-	/** Called when internal slate button receives focus; Fires OnReceivedFocus */
-	COMMONUI_API void SlateHandleOnReceivedFocus();
-
-	/** Called when internal slate button loses focus; Fires OnLostFocus */
-	COMMONUI_API void SlateHandleOnLostFocus();
 
 	/** The minimum width of the button */
 	UPROPERTY()

@@ -104,6 +104,12 @@ public:
 	/** Delegate triggered when a user's drag is dropped in the bounds of this button */
 	FOnDrop OnButtonDrop;
 
+	/** Called when the button receives focus */
+	FSimpleDelegate OnReceivedFocus;
+
+	/** Called when the button loses focus */
+	FSimpleDelegate OnLostFocus;
+
 public:
 	
 	/** Sets the color multiplier for the button background */
@@ -185,6 +191,8 @@ protected:
 	UMG_API void SlateHandleReleased();
 	UMG_API void SlateHandleHovered();
 	UMG_API void SlateHandleUnhovered();
+	UMG_API void SlateHandleOnReceivedFocus();
+	UMG_API void SlateHandleOnLostFocus();
 
 	// Drag and Drop
 	UMG_API FReply SlateHandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);

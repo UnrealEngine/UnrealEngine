@@ -40,3 +40,29 @@ struct FUIFrameworkClickEventArgument : public FUIFrameworkSimpleEventArgument
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkClickEvent, FUIFrameworkClickEventArgument);
+
+/**
+ *
+ */
+USTRUCT(BlueprintType)
+struct FUIFrameworkFocusEventArgument : public FUIFrameworkSimpleEventArgument
+{
+	GENERATED_BODY()
+
+	FUIFrameworkFocusEventArgument() = default;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkFocusEvent, FUIFrameworkFocusEventArgument);
+
+/**
+ *
+ */
+USTRUCT(BlueprintType)
+struct FUIFrameworkHoverEventArgument : public FUIFrameworkSimpleEventArgument
+{
+	GENERATED_BODY()
+
+	FUIFrameworkHoverEventArgument() = default;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkHoverEvent, FUIFrameworkHoverEventArgument);

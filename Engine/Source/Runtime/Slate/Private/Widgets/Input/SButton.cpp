@@ -108,6 +108,8 @@ void SButton::Construct( const FArguments& InArgs )
 	OnReleased = InArgs._OnReleased;
 	OnHovered = InArgs._OnHovered;
 	OnUnhovered = InArgs._OnUnhovered;
+	OnReceivedFocus = InArgs._OnReceivedFocus;
+	OnLostFocus = InArgs._OnLostFocus;
 
 	OnSlateButtonDragDetected = InArgs._OnSlateButtonDragDetected;
 	OnSlateButtonDragEnter = InArgs._OnSlateButtonDragEnter;
@@ -277,6 +279,15 @@ void SButton::OnFocusLost( const FFocusEvent& InFocusEvent )
 	SBorder::OnFocusLost(InFocusEvent);
 
 	Release();
+	OnLostFocus.ExecuteIfBound();
+}
+
+FReply SButton::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	FReply ReturnReply = SBorder::OnFocusReceived(MyGeometry, InFocusEvent);
+	OnReceivedFocus.ExecuteIfBound();
+
+	return ReturnReply;
 }
 
 FReply SButton::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -691,6 +702,16 @@ void SButton::SetOnHovered(FSimpleDelegate InOnHovered)
 void SButton::SetOnUnhovered(FSimpleDelegate InOnUnhovered)
 {
 	OnUnhovered = InOnUnhovered;
+}
+
+void SButton::SetOnFocusReceived(FSimpleDelegate InOnFocusReceived)
+{
+	OnReceivedFocus = InOnFocusReceived;
+}
+
+void SButton::SetOnFocusLost(FSimpleDelegate InOnFocusLost)
+{
+	OnLostFocus = InOnFocusLost;
 }
 
 void SButton::ExecuteHoverStateChanged(bool bPlaySound)
