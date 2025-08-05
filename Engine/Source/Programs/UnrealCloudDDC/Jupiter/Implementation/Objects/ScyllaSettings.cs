@@ -120,6 +120,11 @@ public class ScyllaSettings : IValidatableObject
 	/// </summary>
 	public bool CleanupOldTrackedState { get; set; } = true;
 
+	/// <summary>
+	/// When enabled uses a more consistent read level for content ids which solves intermittent issues as the cost of worse performance
+	/// </summary>
+	public bool UseConsistentContentIdResolve { get; set; } = false;
+
 	public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 	{
 		List<ValidationResult> results = new List<ValidationResult>();

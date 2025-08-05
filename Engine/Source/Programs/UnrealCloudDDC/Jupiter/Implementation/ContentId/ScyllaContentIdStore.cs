@@ -19,19 +19,21 @@ namespace Jupiter.Implementation
 		private readonly ISession _session;
 		private readonly IBlobService _blobStore;
 		private readonly Tracer _tracer;
+		private readonly IOptionsMonitor<ScyllaSettings> _settings;
 		private readonly Mapper _mapper;
 		private readonly IScyllaSessionManager _scyllaSessionManager;
 
-		public ScyllaContentIdStore(IScyllaSessionManager scyllaSessionManager, IBlobService blobStore, Tracer tracer, IOptionsMonitor<ScyllaSettings> scyllaSettings)
+		public ScyllaContentIdStore(IScyllaSessionManager scyllaSessionManager, IBlobService blobStore, Tracer tracer, IOptionsMonitor<ScyllaSettings> settings)
 		{
 			_scyllaSessionManager = scyllaSessionManager;
 			_session = scyllaSessionManager.GetSessionForReplicatedKeyspace();
 			_blobStore = blobStore;
 			_tracer = tracer;
+			_settings = settings;
 
 			_mapper = new Mapper(_session);
 
-			if (!scyllaSettings.CurrentValue.AvoidSchemaChanges)
+			if (!settings.CurrentValue.AvoidSchemaChanges)
 			{
 				string blobType = scyllaSessionManager.IsCassandra ? "blob" : "frozen<blob_identifier>";
 				_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS content_id (
@@ -53,10 +55,11 @@ namespace Jupiter.Implementation
 			{
 				using TelemetrySpan contentIdFetchScope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.FetchContentId").SetAttribute("resource.name", contentId.ToString());
 
+				string executionProfile = _settings.CurrentValue.UseConsistentContentIdResolve ? "local_consistent" : "default";
 				if (_scyllaSessionManager.IsScylla)
 				{
 					// lower content_weight means its a better candidate to resolve to
-					foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId)))
+					foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>(Cql.New("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId)).WithExecutionProfile(executionProfile)))
 					{
 						if (resolvedContentId == null)
 						{
@@ -80,7 +83,7 @@ namespace Jupiter.Implementation
 				else
 				{
 					// lower content_weight means its a better candidate to resolve to
-					foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData))
+					foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>(Cql.New("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData).WithExecutionProfile(executionProfile)))
 					{
 						if (resolvedContentId == null)
 						{

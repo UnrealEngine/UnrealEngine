@@ -2785,7 +2785,7 @@ namespace Jupiter.FunctionalTests.Builds
 		/// </summary>
 		/// <returns></returns>
 		[TestMethod]
-		public async Task TestLongBucketNameAccepted()
+		public async Task TestLongBucketNameAcceptedAsync()
 		{
 			CbObjectId buildId = CbObjectId.NewObjectId();
 			string bucketId = "this-is-a-very-long-project-name.packaged-build.the-branch-is-also-a-very-long-branch-name.and-this-platform-is-also-a-longer-name"; // 130 characters bucket name

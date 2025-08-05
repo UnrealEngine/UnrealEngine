@@ -353,7 +353,7 @@ namespace Jupiter
 				.WithLoadBalancingPolicy(Policies.NewDefaultLoadBalancingPolicy(settings.LocalDatacenterName))
 				.WithPoolingOptions(PoolingOptions.Create().SetMaxConnectionsPerHost(HostDistance.Local, settings.MaxConnectionForLocalHost).SetMaxRequestsPerConnection(settings.MaxRequestsPerConnection))
 				.WithExecutionProfiles(options =>
-					options.WithProfile("default", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalOne)));
+					options.WithProfile("default", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalOne)).WithProfile("local_consistent", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalQuorum)));
 
 			if (settings.ReadTimeout != -1)
 			{

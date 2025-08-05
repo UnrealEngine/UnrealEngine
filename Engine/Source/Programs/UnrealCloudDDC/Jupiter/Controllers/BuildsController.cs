@@ -917,7 +917,7 @@ namespace Jupiter.Controllers
 		{
 			RefId refId = RefId.FromName($"{buildId}/{partId}");
 			{
-				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
+				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put").SetAttribute("resource.name", refId.ToString());
 
 				ConcurrentBag<Task<BlobId?>> addBlockToContextTasks = new ConcurrentBag<Task<BlobId?>>();
 				void OnBlobFound(BlobId blobId)
