@@ -19,7 +19,7 @@ namespace UE::ChooserEditor
 			return SNew(STableRow<TSharedPtr<FNestedChooserTreeEntry>>, OwnerTable)
 						.Content()
 						[
-							SNew(STextBlock).Text(FText::FromString(InItem->Chooser->GetName()))
+							SNew(STextBlock).Text(FText::FromString(InItem->Object->GetName()))
 						];
 	}
 	
@@ -27,7 +27,7 @@ namespace UE::ChooserEditor
     {
 		for(TSharedPtr<FNestedChooserTreeEntry>& Entry : AllChoosers)
 		{
-			if (Entry->Chooser->GetOuter() == InItem->Chooser)
+			if (Entry->Object->GetOuter() == InItem->Object)
 			{
 				OutChildren.Add(Entry);
 			}
@@ -36,7 +36,10 @@ namespace UE::ChooserEditor
 	
 	void SNestedChooserTree::TreeViewDoubleClicked(TSharedPtr<FNestedChooserTreeEntry> SelectedObject)
 	{
-		ChooserEditor->SetChooserTableToEdit(SelectedObject->Chooser);
+		if (UChooserTable* Chooser = Cast<UChooserTable>(SelectedObject->Object))
+		{
+			ChooserEditor->SetChooserTableToEdit(Chooser);
+		}
 	}
 
 	// Replace any references to a nested chooser, from either the Result column, or an OutputObject column
@@ -102,14 +105,17 @@ namespace UE::ChooserEditor
 	{
 		ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, RootTable);
 
-		for(UChooserTable* NestedChooser : RootTable->NestedChoosers)
+		for(UObject* NestedObject : RootTable->NestedObjects)
 		{
-			ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, NestedChooser);
-
-			// reparent any child tables to the root
-			if (NestedChooser->GetOuter() == ChooserToReplace)
+			if(UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
 			{
-				NestedChooser->Rename(nullptr, RootTable);
+				ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, NestedChooser);
+
+				// reparent any child tables to the root
+				if (NestedChooser->GetOuter() == ChooserToReplace)
+				{
+					NestedChooser->Rename(nullptr, RootTable);
+				}
 			}
 		}
 	}
@@ -119,35 +125,36 @@ namespace UE::ChooserEditor
 		TArray<TSharedPtr<FNestedChooserTreeEntry>>SelectedItems = TreeView->GetSelectedItems();
 		if (SelectedItems.Num() == 1)
 		{
-			UChooserTable* ChooserToDelete = SelectedItems[0]->Chooser;
-
-			if (ChooserToDelete != RootChooser)
+			if (UChooserTable* ChooserToDelete = Cast<UChooserTable>(SelectedItems[0]->Object))
 			{
-				FScopedTransaction Transaction(LOCTEXT("Delete Nested Choosers", "Delete Nested Choosers"));
-				static FName DeletedChooserName = "DeletedNestedChooser";
-				DeletedChooserName.SetNumber(DeletedChooserName.GetNumber() + 1);
-				ChooserToDelete->Rename(*DeletedChooserName.ToString());
-				RootChooser->Modify(true);
-				RootChooser->RemoveNestedChooser(ChooserToDelete);
-				ReplaceReferences(ChooserToDelete, nullptr, RootChooser);
+				if (ChooserToDelete != RootChooser)
+				{
+					FScopedTransaction Transaction(LOCTEXT("Delete Nested Choosers", "Delete Nested Choosers"));
+					static FName DeletedChooserName = "DeletedNestedChooser";
+					DeletedChooserName.SetNumber(DeletedChooserName.GetNumber() + 1);
+					ChooserToDelete->Rename(*DeletedChooserName.ToString());
+					RootChooser->Modify(true);
+					RootChooser->RemoveNestedChooser(ChooserToDelete);
+					ReplaceReferences(ChooserToDelete, nullptr, RootChooser);
+				}
 			}
 		}
 	}
 
-	void SNestedChooserTree::RenameNestedChooser()
+	void SNestedChooserTree::RenameNestedObject()
 	{
 		TArray<TSharedPtr<FNestedChooserTreeEntry>>SelectedItems = TreeView->GetSelectedItems();
-		if (SelectedItems.Num() == 1)
+		if (SelectedItems.Num() == 1 && SelectedItems[0])
 		{
-			UChooserTable* ChooserToRename = SelectedItems[0]->Chooser;
+			UObject* ObjectToRename = SelectedItems[0]->Object;
 
-			if (ChooserToRename != RootChooser)
+			if (ObjectToRename != RootChooser)
 			{
 				TSharedRef<STextEntryPopup> TextEntry =
 					SNew(STextEntryPopup)
-					.DefaultText(FText::FromString(ChooserToRename->GetName()))
-					.Label(LOCTEXT("RenameNestedChooserLabel", "Rename Chooser"))
-					.OnTextCommitted_Lambda([ChooserToRename, this](FText InText, ETextCommit::Type InCommitType)
+					.DefaultText(FText::FromString(ObjectToRename->GetName()))
+					.Label(LOCTEXT("RenameNestedObjectLabel", "Rename"))
+					.OnTextCommitted_Lambda([ObjectToRename, this](FText InText, ETextCommit::Type InCommitType)
 					{
 						if (InCommitType == ETextCommit::OnEnter)
 						{
@@ -155,18 +162,18 @@ namespace UE::ChooserEditor
 
 							FString NewName = InText.ToString();
 							
-							for(UChooserTable* NestedChooser : RootChooser->NestedChoosers)
+							for(UObject* NestedObject : RootChooser->NestedObjects)
 							{
-								if (NestedChooser->GetName() == NewName)
+								if (NestedObject->GetName() == NewName)
 								{
 									return;
 								}
 							}
 							
-							const FScopedTransaction Transaction(LOCTEXT("Rename Nested Chooser", "Rename Nested Chooser"));
+							const FScopedTransaction Transaction(LOCTEXT("Rename Nested Object", "Rename Nested Object"));
 				
-							ChooserToRename->Modify(true);
-							ChooserToRename->Rename(*NewName);
+							ObjectToRename->Modify(true);
+							ObjectToRename->Rename(*NewName);
 							RefreshAll();
 						}
 					});
@@ -187,7 +194,7 @@ namespace UE::ChooserEditor
 	{
 		ChooserEditor = InArgs._ChooserEditor;
 		RootChooser = ChooserEditor->GetRootChooser();
-		RootChooser->NestedChoosersChanged.AddRaw(this, &SNestedChooserTree::RefreshAll);
+		RootChooser->NestedObjectsChanged.AddRaw(this, &SNestedChooserTree::RefreshAll);
 		TreeEntries.Add(MakeShared<FNestedChooserTreeEntry>(FNestedChooserTreeEntry({RootChooser})));
 
 		TreeView = SNew(STreeView<TSharedPtr<FNestedChooserTreeEntry>>)
@@ -201,7 +208,7 @@ namespace UE::ChooserEditor
 								}
 								else if (Event.GetKey() == EKeys::F2)
 								{
-									RenameNestedChooser();
+									RenameNestedObject();
 									return FReply::Handled();
 								}
 								return FReply::Unhandled();
@@ -227,21 +234,21 @@ namespace UE::ChooserEditor
 	{
 		if (RootChooser)
 		{
-			RootChooser->NestedChoosersChanged.RemoveAll(this);
+			RootChooser->NestedObjectsChanged.RemoveAll(this);
 		}
 	}
 
-	static TSharedPtr<FNestedChooserTreeEntry> MakeEntry(TArray<TSharedPtr<FNestedChooserTreeEntry>>& OldValues, UChooserTable* Chooser)
+	static TSharedPtr<FNestedChooserTreeEntry> MakeEntry(TArray<TSharedPtr<FNestedChooserTreeEntry>>& OldValues, UObject* Object)
 	{
 		for(TSharedPtr<FNestedChooserTreeEntry>& Entry : OldValues)
 		{
-			if (Entry->Chooser == Chooser)
+			if (Entry->Object == Object)
 			{
 				return Entry;
 			}
 		}
 
-		return MakeShared<FNestedChooserTreeEntry>(FNestedChooserTreeEntry({Chooser, true}));
+		return MakeShared<FNestedChooserTreeEntry>(FNestedChooserTreeEntry({Object, true}));
 	}
 
 	void SNestedChooserTree::RefreshAll()
@@ -250,9 +257,9 @@ namespace UE::ChooserEditor
 		AllChoosers.SetNum(0);
 		RootChooser = ChooserEditor->GetRootChooser();
 		AllChoosers.Add(MakeEntry(OldValues, RootChooser));
-		for(UChooserTable* Chooser : RootChooser->NestedChoosers)
+		for(UObject* Object : RootChooser->NestedObjects)
 		{
-			AllChoosers.Add(MakeEntry(OldValues, Chooser));
+			AllChoosers.Add(MakeEntry(OldValues, Object));
 		}
 
 		if (TreeView.IsValid())
@@ -274,9 +281,9 @@ namespace UE::ChooserEditor
 				FExecuteAction::CreateRaw(this, &SNestedChooserTree::DeleteNestedChooser)
 				)
 				);
-		MenuBuilder.AddMenuEntry(LOCTEXT("Rename", "Rename"), LOCTEXT("Rename Tooltip", "Rename Nested Chooser Table"), FSlateIcon(), FUIAction
+		MenuBuilder.AddMenuEntry(LOCTEXT("Rename", "Rename"), LOCTEXT("Rename Tooltip", "Rename Nested Object"), FSlateIcon(), FUIAction
 			(
-				FExecuteAction::CreateRaw(this, &SNestedChooserTree::RenameNestedChooser)
+				FExecuteAction::CreateRaw(this, &SNestedChooserTree::RenameNestedObject)
 				)
 				);
 

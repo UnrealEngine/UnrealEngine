@@ -190,42 +190,23 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 													UChooserTable* ParentChooser = Cast<UChooserTable>(TransactionObject);
 													UChooserTable* RootChooser = nullptr;
 													
-													if (ParentChooser)
-													{
-														RootChooser = ParentChooser->GetRootChooser();
-
-														bool bNameConflict = false;
-														int MaxNumber = NewChooserName.GetNumber();
-														for(UChooserTable* NestedChooserIterator : RootChooser->NestedChoosers)
-														{
-															FName NestedChooserName = NestedChooserIterator->GetFName();
-															if (NestedChooserName.GetPlainNameString() == NewChooserPlainName)
-															{
-																MaxNumber = FMath::Max(MaxNumber, NestedChooserName.GetNumber());
-																if(NestedChooserName.GetNumber() == NewChooserName.GetNumber())
-																{
-																	bNameConflict = true;
-																}
-															}
-														}
-														if (bNameConflict)
-														{
-															NewChooserName.SetNumber(MaxNumber + 1);
-														}
-													}
-													
 													UChooserTable* NewChooser = NewObject<UChooserTable>(TransactionObject, UChooserTable::StaticClass(), NewChooserName, RF_Transactional);
 												
 													const FScopedTransaction Transaction(LOCTEXT("Assign New Nested Chooser", "Assign New Nested Chooser"));
 												
 													TransactionObject->Modify();
 													NestedChooser->Chooser = NewChooser;
+													
+													if (ParentChooser)
+													{
+														RootChooser = ParentChooser->GetRootChooser();
+													}
 
 													if (RootChooser)
 													{
 														NestedChooser->Chooser->RootChooser = RootChooser;
 														RootChooser->Modify();
-														RootChooser->AddNestedChooser(NestedChooser->Chooser);
+														RootChooser->AddNestedObject(NestedChooser->Chooser);
 													}
 												}
 											});
@@ -252,24 +233,25 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 										{
 											RootTable = OuterChooser->GetRootChooser();
 
-											for (UChooserTable* Chooser : RootTable->NestedChoosers)
+											for (UObject* Object : RootTable->NestedObjects)
 											{
-												 // exclude the main chooser 
-												if (Chooser != RootTable)
+												if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
 												{
-													SubMenuBuilder.AddMenuEntry( FText::FromString(Chooser->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Chooser Table."), FSlateIcon(),
-														FUIAction(FExecuteAction::CreateLambda([Chooser, Button, NestedChooser, TransactionObject]()
-														{
-															const FScopedTransaction Transaction(LOCTEXT("Set Nested Chooser", "Set Nested Chooser"));
-															TransactionObject->Modify(true);
-															Button->SetIsOpen(false);
-															NestedChooser->Chooser = Chooser;
-														})));
+													// exclude the main chooser 
+												   if (Chooser != RootTable)
+												   {
+													   SubMenuBuilder.AddMenuEntry( FText::FromString(Chooser->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Chooser Table."), FSlateIcon(),
+														   FUIAction(FExecuteAction::CreateLambda([Chooser, Button, NestedChooser, TransactionObject]()
+														   {
+															   const FScopedTransaction Transaction(LOCTEXT("Set Nested Chooser", "Set Nested Chooser"));
+															   TransactionObject->Modify(true);
+															   Button->SetIsOpen(false);
+															   NestedChooser->Chooser = Chooser;
+														   })));
+												   }
 												}
 											}
 										}
-										
-
 									}));
                                      
 									

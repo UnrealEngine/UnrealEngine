@@ -13,7 +13,7 @@ class FChooserTableEditor;
 
 struct FNestedChooserTreeEntry
 {
-	UChooserTable* Chooser = nullptr;
+	UObject* Object = nullptr;
 	bool bExpanded = true;
 };
 
@@ -35,7 +35,7 @@ private:
 	void TreeViewGetChildren(TSharedPtr<FNestedChooserTreeEntry> InItem, TArray<TSharedPtr<FNestedChooserTreeEntry>>& OutChildren);
 	void TreeViewDoubleClicked(TSharedPtr<FNestedChooserTreeEntry> SelectedObject);
 	void DeleteNestedChooser();
-	void RenameNestedChooser();
+	void RenameNestedObject();
 	
 	FChooserTableEditor* ChooserEditor = nullptr;
 	UChooserTable* RootChooser = nullptr;

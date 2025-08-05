@@ -153,10 +153,17 @@ public:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UChooserTable>> NestedChoosers;
+	
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> NestedObjects;
 
 	CHOOSER_API void AddNestedChooser(UChooserTable* Chooser);
 	CHOOSER_API void RemoveNestedChooser(UChooserTable* Chooser);
 	FSimpleMulticastDelegate NestedChoosersChanged;
+	
+	CHOOSER_API void AddNestedObject(UObject* Object);
+	CHOOSER_API void RemoveNestedObject(UObject* Object);
+	FSimpleMulticastDelegate NestedObjectsChanged;
 
 	// deprecated in favor of RootChooser
 	UPROPERTY()
@@ -166,7 +173,7 @@ public:
 	float EditorResultsColumnWidth = 300;
 
 	UPROPERTY()
-	uint32 Version = 0;
+	uint32 Version = 2;
 #endif
 
 	UFUNCTION()

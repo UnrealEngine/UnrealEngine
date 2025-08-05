@@ -809,10 +809,10 @@ void FChooserTableEditor::RefreshAll()
 		}
 	}
 	
-	RefreshNestedChoosers();
+	RefreshNestedObjectTree();
 }
 
-void FChooserTableEditor::RefreshNestedChoosers()
+void FChooserTableEditor::RefreshNestedObjectTree()
 {
 	if (NestedChooserTree.IsValid())
 	{
@@ -1302,7 +1302,7 @@ void FChooserTableEditor::MakeChoosersMenuRecursive(UObject* Outer, FMenuBuilder
 	{
 		if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
 		{
-			if (Chooser == RootChooser || Chooser->GetRootChooser()->NestedChoosers.Contains(Chooser))
+			if (Chooser == RootChooser || Chooser->GetRootChooser()->NestedObjects.Contains(Chooser))
 			{
 				MenuBuilder.AddMenuEntry( FText::FromString(Indent + Chooser->GetName()), LOCTEXT("Edit Chooser ToolTip", "Browse to this Nested Chooser Table"), FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([this, Chooser]()
@@ -2263,20 +2263,24 @@ void FChooserTableEditor::MoveColumnRight()
 UChooserTable* DuplicateNestedChooser(UChooserTable* Chooser, UChooserTable* NewOuter)
 {
 	UChooserTable* RootTable = NewOuter->GetRootChooser();
-	if (TObjectPtr<UChooserTable>* FoundTable = RootTable->NestedChoosers.FindByPredicate([Chooser](UChooserTable* Table)
+	if (TObjectPtr<UObject>* FoundTable = RootTable->NestedObjects.FindByPredicate([Chooser](UObject* Object)
 		{
-			return Table->GetName() == Chooser->GetName();
+			if (Cast<UChooserTable>(Object))
+			{
+				return Object->GetName() == Chooser->GetName();
+			}
+			return false;
 		}))
 	{
 		// we already duplicated this table
-		return *FoundTable;
+		return Cast<UChooserTable>(*FoundTable);
 	}
 	
 	UChooserTable* NewTable = NewObject<UChooserTable>(NewOuter, Chooser->GetFName(), RF_Transactional);
 	NewTable->ColumnsStructs = Chooser->ColumnsStructs;
 	NewTable->ResultsStructs = Chooser->ResultsStructs;
 	NewTable->RootChooser = RootTable;
-	RootTable->AddNestedChooser(NewTable);
+	RootTable->AddNestedObject(NewTable);
 
 	for (FInstancedStruct& ResultData : NewTable->ResultsStructs)
 	{
@@ -2506,7 +2510,7 @@ void FChooserTableEditor::PasteInternal(UChooserTable* PastedContent, int PasteR
 			}
 		}
 		
-		if (!PastedContent->NestedChoosers.IsEmpty())
+		if (!PastedContent->NestedObjects.IsEmpty())
 		{
 			// if there were nested choosers in the copy buffer we have to remap or paste them here
 			for (int ResultIndex = InsertIndex; ResultIndex < PastedContent->ResultsStructs.Num() + InsertIndex; ResultIndex++)

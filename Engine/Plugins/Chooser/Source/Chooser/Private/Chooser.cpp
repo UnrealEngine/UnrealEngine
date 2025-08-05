@@ -47,7 +47,7 @@ void UChooserTable::PostLoad()
 	CachedPreviousOutputObjectType = OutputObjectType;
 	CachedPreviousResultType = ResultType;
 
-	if (Version != 1)
+	if (Version < 1)
 	{
 		if (ParentTable)
 		{
@@ -63,20 +63,28 @@ void UChooserTable::PostLoad()
 			}
 		}
 
-		if(RootChooser == nullptr && NestedChoosers.IsEmpty())
+		if(RootChooser == nullptr && NestedObjects.IsEmpty())
 		{
-			// data upgrade for root tables: add elements to NestedTables list
+			// data upgrade for root tables: add elements to NestedObjects list
 			TArray<UObject*> ChildObjects;
 			GetObjectsWithOuter(GetPackage(), ChildObjects, true);
 			for(UObject* ChildObject : ChildObjects)
 			{
 				if(UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))
 				{
-					NestedChoosers.Add(Chooser);
+					NestedObjects.Add(Chooser);
 				}
 			}
 		}
-		Version = 1;
+		Version = 2;
+	}
+	if (Version < 2)
+	{
+		for(UChooserTable* NestedChooser : NestedChoosers)
+		{
+			NestedObjects.Add(NestedChooser);
+		}
+		Version = 2;
 	}
 #endif
 
@@ -758,17 +766,22 @@ static FAutoConsoleCommand CCmdTestCookChoosers(
 
 void UChooserTable::AddNestedChooser(UChooserTable* Chooser)
 {
-	FName NewChooserName = Chooser->GetFName();
-	FString NewChooserPlainName = NewChooserName.GetPlainNameString();
+	AddNestedObject(Chooser);
+}
+
+void UChooserTable::AddNestedObject(UObject* Object)
+{
+	FName NewObjectName = Object->GetFName();
+	FString NewChooserPlainName = NewObjectName.GetPlainNameString();
 	bool bNameConflict = false;
-	int MaxNumber = NewChooserName.GetNumber();
-	for(UChooserTable* NestedChooserIterator : NestedChoosers)
+	int MaxNumber = NewObjectName.GetNumber();
+	for(UObject* NestedObjectIterator : NestedObjects)
 	{
-		FName NestedChooserName = NestedChooserIterator->GetFName();
-		if (NestedChooserName.GetPlainNameString() == NewChooserPlainName)
+		FName NestedObjectName = NestedObjectIterator->GetFName();
+		if (NestedObjectName.GetPlainNameString() == NewChooserPlainName)
 		{
-			MaxNumber = FMath::Max(MaxNumber, NestedChooserName.GetNumber());
-			if(NestedChooserName.GetNumber() == NewChooserName.GetNumber())
+			MaxNumber = FMath::Max(MaxNumber, NestedObjectName.GetNumber());
+			if(NestedObjectName.GetNumber() == NewObjectName.GetNumber())
 			{
 				bNameConflict = true;
 			}
@@ -776,18 +789,23 @@ void UChooserTable::AddNestedChooser(UChooserTable* Chooser)
 	}
 	if (bNameConflict)
 	{
-		NewChooserName.SetNumber(MaxNumber + 1);
-		Chooser->Rename(*NewChooserName.ToString());
+		NewObjectName.SetNumber(MaxNumber + 1);
+		Object->Rename(*NewObjectName.ToString());
 	}
 	
-	NestedChoosers.Add(Chooser);
-	NestedChoosersChanged.Broadcast();
+	NestedObjects.Add(Object);
+	NestedObjectsChanged.Broadcast();
 }
 
 void UChooserTable::RemoveNestedChooser(UChooserTable* Chooser)
 {
-	NestedChoosers.Remove(Chooser);
-	NestedChoosersChanged.Broadcast();
+	RemoveNestedObject(Chooser);
+}
+
+void UChooserTable::RemoveNestedObject(UObject* Object)
+{
+	NestedObjects.Remove(Object);
+	NestedObjectsChanged.Broadcast();
 }
 
 #endif
