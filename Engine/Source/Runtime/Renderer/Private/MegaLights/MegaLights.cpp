@@ -2301,14 +2301,29 @@ static void InternalRenderMegaLights(
 				HistoryVolumeVisibleLightHashViewSizeInTiles = MegaLightsViewState.HistoryVolumeVisibleLightHashViewSizeInTiles;
 				HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = MegaLightsViewState.HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
 
-				if (StochasticLightingViewState.SceneDepthHistory)
+				if (InputType == EMegaLightsInput::HairStrands)
 				{
-					SceneDepthHistory = GraphBuilder.RegisterExternalTexture(InputType == EMegaLightsInput::HairStrands ? MegaLightsViewState.SceneDepthHistory : StochasticLightingViewState.SceneDepthHistory);
-				}
+					if (MegaLightsViewState.SceneDepthHistory)
+					{
+						SceneDepthHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SceneDepthHistory);
+					}
 
-				if (StochasticLightingViewState.SceneNormalHistory)
+					if (MegaLightsViewState.SceneNormalHistory)
+					{
+						SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SceneNormalHistory);
+					}
+				}
+				else
 				{
-					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(InputType == EMegaLightsInput::HairStrands ? MegaLightsViewState.SceneNormalHistory : StochasticLightingViewState.SceneNormalHistory);
+					if (StochasticLightingViewState.SceneDepthHistory)
+					{
+						SceneDepthHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneDepthHistory);
+					}
+
+					if (StochasticLightingViewState.SceneNormalHistory)
+					{
+						SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneNormalHistory);
+					}
 				}
 
 				if (bTemporal &&
