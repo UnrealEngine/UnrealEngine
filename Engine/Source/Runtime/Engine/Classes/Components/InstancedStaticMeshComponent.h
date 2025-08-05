@@ -796,6 +796,10 @@ private:
 
 	UPROPERTY()
 	mutable FBoundsCacheElement CachedBounds[(int)EBoundsCacheType::Count];
+
+	/** Temporary flag used to skip Navigation CachedBounds invalidation.
+	 * This member was added to avoid deprecating the virtual PartialNavigationUpdates() (which can't be deprecated nicely). */ 
+	bool bNavigationCachedBoundsUpdated = false;
 };
 
 /** InstancedStaticMeshInstance hit proxy */
