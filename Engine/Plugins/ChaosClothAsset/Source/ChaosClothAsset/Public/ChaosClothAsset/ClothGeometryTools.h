@@ -39,7 +39,7 @@ namespace UE::Chaos::ClothAsset
 		static UE_API void DeleteSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName Group = NAME_None);
 
 		/** Turn the sim mesh portion of this ClothCollection into a render mesh. */
-		static UE_API void CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderMaterialPathName, bool bSingleRenderPattern);
+		static UE_API void CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FSoftObjectPath& RenderMaterialPathName, bool bSingleRenderPattern);
 
 		/** Reverse the mesh normals. Will reverse all normals if pattern selection is empty. */
 		static UE_API void ReverseMesh(

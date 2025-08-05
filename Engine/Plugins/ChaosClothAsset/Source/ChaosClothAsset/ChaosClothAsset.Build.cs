@@ -12,6 +12,7 @@ public class ChaosClothAsset : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
 				"GeometryCore",
 				"MeshConversion",
 				"ClothingSystemRuntimeCommon",

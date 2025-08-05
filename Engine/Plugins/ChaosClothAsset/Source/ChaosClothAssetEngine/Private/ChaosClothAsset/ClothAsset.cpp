@@ -22,6 +22,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "EngineUtils.h"
 #if WITH_EDITOR
@@ -127,6 +128,10 @@ namespace UE::Chaos::ClothAsset::Private
 					// Property Facade may need to upgrade
 					::Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
 					PropertyFacade.PostSerialize(Ar);
+
+					// Cloth Facade may need to upgrade
+					FCollectionClothFacade ClothFacade(ClothCollection);
+					ClothFacade.PostSerialize(Ar);
 
 					ClothCollections.Emplace(MoveTemp(ClothCollection));
 				}
@@ -519,7 +524,7 @@ void UChaosClothAsset::Build(
 	OutMaterials.Reset();
 
 	// Iterate through the LODs
-	FString PhysicsAssetPathName;
+	FSoftObjectPath PhysicsAssetPathName;
 	for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
 	{
 		// New LOD
@@ -556,12 +561,12 @@ void UChaosClothAsset::Build(
 
 		OutMaterials.Reserve(OutMaterials.Num() + NumLodMaterials);
 
-		const TConstArrayView<FString> LodRenderMaterialPathName = ClothFacade.GetRenderMaterialPathName();
+		const TConstArrayView<FSoftObjectPath> LodRenderMaterialPathName = ClothFacade.GetRenderMaterialSoftObjectPathName();
 		for (int32 LodMaterialIndex = 0; LodMaterialIndex < NumLodMaterials; ++LodMaterialIndex)
 		{
-			const FString& RenderMaterialPathName = LodRenderMaterialPathName[LodMaterialIndex];
+			const FSoftObjectPath& RenderMaterialPathName = LodRenderMaterialPathName[LodMaterialIndex];
 
-			if (UMaterialInterface* const Material = LoadObject<UMaterialInterface>(this, *RenderMaterialPathName, nullptr, LOAD_None, nullptr))
+			if (UMaterialInterface* const Material = Cast<UMaterialInterface>(RenderMaterialPathName.TryLoad()))
 			{
 				OutMaterials.Emplace(Material, true, false, Material->GetFName());
 			}
@@ -608,10 +613,9 @@ void UChaosClothAsset::Build(
 		if (LodIndex == 0)
 		{
 			using namespace ::Chaos::Softs;
-			PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
-			const FString SkeletalMeshPathName = InClothFacade.GetSkeletalMeshPathName(); 
-			USkeletalMesh* const SkeletalMesh = SkeletalMeshPathName.IsEmpty() ? nullptr :
-				LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName, nullptr, LOAD_None, nullptr);
+			PhysicsAssetPathName = InClothFacade.GetPhysicsAssetSoftObjectPathName();
+			const FSoftObjectPath& SkeletalMeshPathName = InClothFacade.GetSkeletalMeshSoftObjectPathName(); 
+			USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());				
 
 			// Set reference skeleton
 			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
@@ -639,9 +643,7 @@ void UChaosClothAsset::Build(
 	}
 
 	// Set physics asset (note: the cloth asset's physics asset is only replaced if a collection path name is found valid)
-	PhysicsAsset = !PhysicsAssetPathName.IsEmpty() ?
-		LoadObject<UPhysicsAsset>(this, *PhysicsAssetPathName, nullptr, LOAD_None, nullptr) :
-		nullptr;
+	PhysicsAsset = Cast<UPhysicsAsset>(PhysicsAssetPathName.TryLoad());
 
 	SetHasVertexColors(true);
 
@@ -879,9 +881,8 @@ void UChaosClothAsset::UpdateSkeletonFromCollection(bool /*bRebuildModels*/)
 	FCollectionClothConstFacade ClothFacade(GetClothCollections()[0]);
 	check(ClothFacade.IsValid());
 
-	const FString& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshPathName();
-	USkeletalMesh* const SkeletalMesh = SkeletalMeshPathName.IsEmpty() ? nullptr :
-		LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName, nullptr, LOAD_None, nullptr);
+	const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
+	USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());
 
 	SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
 	Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
@@ -893,9 +894,9 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 	check(GetClothCollections().Num());
 
 	// Add a default material if none is specified
-	const FString RenderMaterialPathName = Material ?
+	const FSoftObjectPath RenderMaterialPathName = FSoftObjectPath(Material ?
 		Material->GetPathName() :
-		FString(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));
+		FString(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided")));
 
 	bool bAnyLodHasRenderMesh = false;
 	for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
@@ -911,7 +912,7 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 	Materials.Reset(1);
 	if (bAnyLodHasRenderMesh)
 	{
-		if (UMaterialInterface* const LoadedMaterial = LoadObject<UMaterialInterface>(nullptr, *RenderMaterialPathName, nullptr, LOAD_None, nullptr))
+		if (UMaterialInterface* const LoadedMaterial = Cast<UMaterialInterface>(RenderMaterialPathName.TryLoad()))
 		{
 			Materials.Emplace(LoadedMaterial, true, false, LoadedMaterial->GetFName());
 		}

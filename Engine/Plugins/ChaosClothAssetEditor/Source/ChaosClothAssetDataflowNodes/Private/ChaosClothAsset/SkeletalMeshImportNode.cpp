@@ -170,10 +170,10 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 
 			if (const UPhysicsAsset* PhysicsAsset = bSetPhysicsAsset ? InSkeletalMesh->GetPhysicsAsset() : nullptr)
 			{
-				ClothFacade.SetPhysicsAssetPathName(PhysicsAsset->GetPathName());
+				ClothFacade.SetPhysicsAssetSoftObjectPathName(PhysicsAsset->GetPathName());
 			}
 
-			ClothFacade.SetSkeletalMeshPathName(InSkeletalMesh->GetPathName());
+			ClothFacade.SetSkeletalMeshSoftObjectPathName(InSkeletalMesh->GetPathName());
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}
@@ -249,7 +249,7 @@ void FChaosClothAssetSkeletalMeshImportNode::Evaluate(UE::Dataflow::FContext& Co
 
 			if (const UPhysicsAsset* PhysicsAsset = bSetPhysicsAsset ? InSkeletalMesh->GetPhysicsAsset() : nullptr)
 			{
-				ClothFacade.SetPhysicsAssetPathName(PhysicsAsset->GetPathName());
+				ClothFacade.SetPhysicsAssetSoftObjectPathName(PhysicsAsset->GetPathName());
 			}
 
 			// In order to retain existing behavior, flip the sim normals.
@@ -257,7 +257,7 @@ void FChaosClothAssetSkeletalMeshImportNode::Evaluate(UE::Dataflow::FContext& Co
 			constexpr bool bReverseFalse = false;
 			FClothGeometryTools::ReverseMesh(ClothCollection, bReverseSimMeshNormals, bReverseFalse, bReverseFalse, bReverseFalse, TArray<int32>(), TArray<int32>());
 
-			ClothFacade.SetSkeletalMeshPathName(InSkeletalMesh->GetPathName());
+			ClothFacade.SetSkeletalMeshSoftObjectPathName(InSkeletalMesh->GetPathName());
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}

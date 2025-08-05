@@ -130,9 +130,9 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 		FClothGeometryTools::BuildSimMeshFromDynamicMesh(ClothCollection, DynamicMesh, UVChannelIndexNone, FVector2f(1.f), bAppend);
 
 		// Set the physics asset if any
-		ClothFacade.SetPhysicsAssetPathName(PhysicsAssetPathName);
+		ClothFacade.SetPhysicsAssetSoftObjectPathName(PhysicsAssetPathName);
 		// Set the skeleton
-		ClothFacade.SetSkeletalMeshPathName(SkeletalMeshPathName);
+		ClothFacade.SetSkeletalMeshSoftObjectPathName(SkeletalMeshPathName);
 
 		// Bind the sim mesh to root bone
 		constexpr bool bBindSimMesh = true;
@@ -152,8 +152,8 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
-		ClothFacade.SetPhysicsAssetPathName(PhysicsAssetPathName);
-		ClothFacade.SetSkeletalMeshPathName(SkeletalMeshPathName);
+		ClothFacade.SetPhysicsAssetSoftObjectPathName(PhysicsAssetPathName);
+		ClothFacade.SetSkeletalMeshSoftObjectPathName(SkeletalMeshPathName);
 		ClothCollections.Emplace(MoveTemp(ClothCollection));
 	}
 

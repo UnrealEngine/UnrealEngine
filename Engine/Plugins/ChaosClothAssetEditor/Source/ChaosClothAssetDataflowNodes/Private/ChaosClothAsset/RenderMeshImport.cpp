@@ -358,7 +358,7 @@ namespace UE::Chaos::ClothAsset
 				const FString RenderMaterialPathName = Materials[MaterialIndex].MaterialInterface ?
 					Materials[MaterialIndex].MaterialInterface->GetPathName() :
 					FString();
-				ClothPatternFacade.SetRenderMaterialPathName(RenderMaterialPathName);
+				ClothPatternFacade.SetRenderMaterialSoftObjectPathName(RenderMaterialPathName);
 			}
 		}
 	}

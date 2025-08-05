@@ -1772,7 +1772,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 			FCollectionClothConstFacade InClothFacade(ClothCollection);
 			FCollectionClothRenderPatternConstFacade InPatternFacade = InClothFacade.GetRenderPattern(SourceMaterialID);
-			OutClothPatternFacade.SetRenderMaterialPathName(InPatternFacade.GetRenderMaterialPathName());
+			OutClothPatternFacade.SetRenderMaterialSoftObjectPathName(InPatternFacade.GetRenderMaterialSoftObjectPathName());
 		}
 
 

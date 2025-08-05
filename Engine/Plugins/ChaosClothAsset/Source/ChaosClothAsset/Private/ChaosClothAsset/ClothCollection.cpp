@@ -10,8 +10,8 @@ namespace UE::Chaos::ClothAsset::Private
 	// Lods Group
 	static const TArray<FName> LodsGroupAttributes =
 	{
-		ClothCollectionAttribute::PhysicsAssetPathName,
-		ClothCollectionAttribute::SkeletalMeshPathName,
+		ClothCollectionAttribute::PhysicsAssetSoftObjectPathName,
+		ClothCollectionAttribute::SkeletalMeshSoftObjectPathName,
 	};
 
 	// Solvers Group
@@ -71,7 +71,7 @@ namespace UE::Chaos::ClothAsset::Private
 		ClothCollectionAttribute::RenderFacesStart,
 		ClothCollectionAttribute::RenderFacesEnd,
 		ClothCollectionAttribute::RenderDeformerNumInfluences,
-		ClothCollectionAttribute::RenderMaterialPathName
+		ClothCollectionAttribute::RenderMaterialSoftObjectPathName
 	};
 
 	// Sim Faces Group
@@ -188,8 +188,8 @@ namespace UE::Chaos::ClothAsset
 		: ManagedArrayCollection(InManagedArrayCollection)
 	{
 		// LODs Group
-		PhysicsAssetPathName = ManagedArrayCollection->FindAttribute<FString>(ClothCollectionAttribute::PhysicsAssetPathName, ClothCollectionGroup::Lods);
-		SkeletalMeshPathName = ManagedArrayCollection->FindAttribute<FString>(ClothCollectionAttribute::SkeletalMeshPathName, ClothCollectionGroup::Lods);
+		PhysicsAssetSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
+		SkeletalMeshSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 
 		// Solvers Group
 		SolverGravity = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SolverGravity, ClothCollectionGroup::Solvers);
@@ -218,7 +218,7 @@ namespace UE::Chaos::ClothAsset
 		RenderFacesStart = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::RenderFacesStart, ClothCollectionGroup::RenderPatterns);
 		RenderFacesEnd = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::RenderFacesEnd, ClothCollectionGroup::RenderPatterns);
 		RenderDeformerNumInfluences = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::RenderDeformerNumInfluences, ClothCollectionGroup::RenderPatterns);
-		RenderMaterialPathName = ManagedArrayCollection->FindAttribute<FString>(ClothCollectionAttribute::RenderMaterialPathName, ClothCollectionGroup::RenderPatterns);
+		RenderMaterialSoftObjectPathName = ManagedArrayCollection->FindAttribute<FSoftObjectPath>(ClothCollectionAttribute::RenderMaterialSoftObjectPathName, ClothCollectionGroup::RenderPatterns);
 
 		//~ Fabric Group
 		FabricBendingStiffness = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::FabricBendingStiffness, ClothCollectionGroup::Fabrics);
@@ -313,8 +313,8 @@ namespace UE::Chaos::ClothAsset
 
 		return
 			// LODs Group
-			PhysicsAssetPathName &&
-			SkeletalMeshPathName &&
+			PhysicsAssetSoftObjectPathName &&
+			SkeletalMeshSoftObjectPathName &&
 
 			// Solvers Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers) ||
@@ -344,7 +344,7 @@ namespace UE::Chaos::ClothAsset
 			RenderVerticesEnd &&
 			RenderFacesStart &&
 			RenderFacesEnd &&
-			RenderMaterialPathName &&
+			RenderMaterialSoftObjectPathName &&
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::RenderDeformer) ||
 				RenderDeformerNumInfluences) &&
 
@@ -463,8 +463,8 @@ namespace UE::Chaos::ClothAsset
 		}
 
 		// LODs Group
-		PhysicsAssetPathName = &GetManagedArrayCollection()->AddAttribute<FString>(ClothCollectionAttribute::PhysicsAssetPathName, ClothCollectionGroup::Lods);
-		SkeletalMeshPathName = &GetManagedArrayCollection()->AddAttribute<FString>(ClothCollectionAttribute::SkeletalMeshPathName, ClothCollectionGroup::Lods);
+		PhysicsAssetSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
+		SkeletalMeshSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
 
 		// Solvers Group
 		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers))
@@ -495,7 +495,7 @@ namespace UE::Chaos::ClothAsset
 		RenderVerticesEnd = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::RenderVerticesEnd, ClothCollectionGroup::RenderPatterns, RenderVerticesDependency);
 		RenderFacesStart = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::RenderFacesStart, ClothCollectionGroup::RenderPatterns, RenderFacesDependency);
 		RenderFacesEnd = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::RenderFacesEnd, ClothCollectionGroup::RenderPatterns, RenderFacesDependency);
-		RenderMaterialPathName = &GetManagedArrayCollection()->AddAttribute<FString>(ClothCollectionAttribute::RenderMaterialPathName, ClothCollectionGroup::RenderPatterns);
+		RenderMaterialSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::RenderMaterialSoftObjectPathName, ClothCollectionGroup::RenderPatterns);
 
 		//~ Fabric Group
 		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Fabrics))
@@ -582,6 +582,55 @@ namespace UE::Chaos::ClothAsset
 			// Group Resizing Group
 			CustomResizingRegionSet = &GetManagedArrayCollection()->AddAttribute<FString>(ClothCollectionAttribute::CustomResizingRegionSet, ClothCollectionGroup::CustomResizingRegions);
 			CustomResizingRegionType = &GetManagedArrayCollection()->AddAttribute<int32>(ClothCollectionAttribute::CustomResizingRegionType, ClothCollectionGroup::CustomResizingRegions);
+		}
+	}
+
+	void FClothCollection::PostSerialize(const FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			auto ConvertStringToSoftObjectPath = [](const TManagedArray<FString>& StringArray, TManagedArray<FSoftObjectPath>& SoftObjectPathArray)
+				{
+					check(StringArray.Num() == SoftObjectPathArray.Num());
+					for (int32 Index = 0; Index < StringArray.Num(); ++Index)
+					{
+						SoftObjectPathArray[Index] = FSoftObjectPath(StringArray[Index]);
+						SoftObjectPathArray[Index].PreSavePath(); // This will fixup the path with redirects.
+					}
+				};
+
+			// PhysicsAssetPathName -> PhysicsAssetSoftObjectPathName
+			if (const TManagedArray<FString>* const InPhysicsAssetPathArray = ManagedArrayCollection->FindAttributeTyped<FString>(ClothCollectionAttribute::PhysicsAssetPathName, ClothCollectionGroup::Lods))
+			{
+				if (!PhysicsAssetSoftObjectPathName)
+				{
+					PhysicsAssetSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::PhysicsAssetSoftObjectPathName, ClothCollectionGroup::Lods);
+				}
+				ConvertStringToSoftObjectPath(*InPhysicsAssetPathArray, *GetPhysicsAssetSoftObjectPathName());
+				GetManagedArrayCollection()->RemoveAttribute(ClothCollectionAttribute::PhysicsAssetPathName, ClothCollectionGroup::Lods);
+			}
+
+			// SkeletalMeshPathName -> SkeletalMeshSoftObjectPathName
+			if (const TManagedArray<FString>* const InSkeletalMeshPathName = ManagedArrayCollection->FindAttributeTyped<FString>(ClothCollectionAttribute::SkeletalMeshPathName, ClothCollectionGroup::Lods))
+			{
+				if (!SkeletalMeshSoftObjectPathName)
+				{
+					SkeletalMeshSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::SkeletalMeshSoftObjectPathName, ClothCollectionGroup::Lods);
+				}
+				ConvertStringToSoftObjectPath(*InSkeletalMeshPathName, *GetSkeletalMeshSoftObjectPathName());
+				GetManagedArrayCollection()->RemoveAttribute(ClothCollectionAttribute::SkeletalMeshPathName, ClothCollectionGroup::Lods);
+			}
+
+			// RenderMaterialPathName -> RenderMaterialSoftObjectPathName
+			if (const TManagedArray<FString>* const InRenderMaterialPathName = ManagedArrayCollection->FindAttributeTyped<FString>(ClothCollectionAttribute::RenderMaterialPathName, ClothCollectionGroup::RenderPatterns))
+			{
+				if (!RenderMaterialSoftObjectPathName)
+				{
+					RenderMaterialSoftObjectPathName = &GetManagedArrayCollection()->AddAttribute<FSoftObjectPath>(ClothCollectionAttribute::RenderMaterialSoftObjectPathName, ClothCollectionGroup::RenderPatterns);
+				}
+				ConvertStringToSoftObjectPath(*InRenderMaterialPathName, *GetRenderMaterialSoftObjectPathName());
+				GetManagedArrayCollection()->RemoveAttribute(ClothCollectionAttribute::RenderMaterialPathName, ClothCollectionGroup::RenderPatterns);
+			}
 		}
 	}
 

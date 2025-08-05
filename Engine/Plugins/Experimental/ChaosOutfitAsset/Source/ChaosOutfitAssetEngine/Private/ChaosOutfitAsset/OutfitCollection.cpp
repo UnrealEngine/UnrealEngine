@@ -46,6 +46,8 @@ namespace UE::Chaos::OutfitAsset
 			// BodyParts group
 			namespace BodyParts
 			{
+				const FName SkeletalMeshPath(TEXT("SkeletalMeshPath"));  // FSoftObjectPath
+				UE_DEPRECATED(5.7, "Use SkeletalMeshPath instead.")
 				const FName SkeletalMesh(TEXT("SkeletalMesh"));  // FString
 				const FName RBFInterpolationSampleIndices(TEXT("RBFInterpolationSampleIndices"));  // TArray<int32>
 				const FName RBFInterpolationSampleRestPositions(TEXT("RBFInterpolationSampleRestPositions"));  // TArray<FVector3f>

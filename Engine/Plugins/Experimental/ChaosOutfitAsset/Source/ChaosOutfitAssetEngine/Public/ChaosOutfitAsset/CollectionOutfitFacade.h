@@ -54,6 +54,8 @@ namespace UE::Chaos::OutfitAsset
 		UE_API bool HasValidBodySize(bool bBodyPartMustExist = false, bool bMeasurementsMustExist = false, bool bInterpolationDataMustExist = false) const;
 
 		/** Return all unique body part skeletal meshes used by this outfit. */
+		UE_API TArray<FSoftObjectPath> GetOutfitBodyPartsSkeletalMeshPaths() const;
+		UE_DEPRECATED(5.7, "Use GetOutfitBodyPartsSkeletalMeshPaths instead.")
 		UE_API TArray<FString> GetOutfitBodyPartsSkeletalMeshes() const;
 
 		/** Return the body size available for the specified outfit GUID. */
@@ -90,7 +92,12 @@ namespace UE::Chaos::OutfitAsset
 		UE_API const FString& GetBodySizeName(const int32 BodySize) const;
 
 		/** Return the body part skeletal meshes path name for the specified body size. */
-		UE_API TConstArrayView<FString> GetBodySizeBodyPartsSkeletalMeshes(const int32 BodySize) const;
+		UE_API TConstArrayView<FSoftObjectPath> GetBodySizeBodyPartsSkeletalMeshPaths(const int32 BodySize) const;
+		UE_DEPRECATED(5.7, "Use GetBodySizeBodyPartsSkeletalMeshPaths instead.")
+		TConstArrayView<FString> GetBodySizeBodyPartsSkeletalMeshes(const int32 BodySize) const
+		{
+			return TConstArrayView<FString>();
+		}
 
 		/** Return the body size body part offset (to index into the global body part array). Returns INDEX_NONE if BodySize is invalid.*/
 		UE_API int32 GetBodySizeBodyPartOffset(const int32 BodySize) const;
@@ -129,6 +136,9 @@ namespace UE::Chaos::OutfitAsset
 		FCollectionOutfitFacade& operator=(FCollectionOutfitFacade&&) = default;
 		UE_API virtual ~FCollectionOutfitFacade() override;
 
+		/** Do post-serialization fixups */
+		UE_API void PostSerialize(const FArchive& Ar);
+
 		/** Add the Selection attributes to the underlying collection. */
 		UE_API void DefineSchema();
 
@@ -141,6 +151,12 @@ namespace UE::Chaos::OutfitAsset
 		 */
 		UE_API int32 AddBodySize(
 			const FString& Name,
+			const TConstArrayView<FSoftObjectPath> BodyPartsSkeletalMeshes,
+			const TMap<FString, float>& Measurements,
+			const FRBFInterpolationDataWrapper& InterpolationData);
+		UE_DEPRECATED(5.7, "Use version with FSoftObjectPath BodyPartsSkeletalMeshes")
+		UE_API int32 AddBodySize(
+			const FString& Name,
 			const TConstArrayView<FString> BodyPartsSkeletalMeshes,
 			const TMap<FString, float>& Measurements,
 			const FRBFInterpolationDataWrapper& InterpolationData);
@@ -150,7 +166,7 @@ namespace UE::Chaos::OutfitAsset
 		{
 			const int32 BodySize = FindBodySize(Name);
 
-			return BodySize != INDEX_NONE ? BodySize : AddBodySize(Name, {}, {}, {});
+			return BodySize != INDEX_NONE ? BodySize : AddBodySize(Name, TConstArrayView<FSoftObjectPath>(), {}, {});
 		}
 
 		/**

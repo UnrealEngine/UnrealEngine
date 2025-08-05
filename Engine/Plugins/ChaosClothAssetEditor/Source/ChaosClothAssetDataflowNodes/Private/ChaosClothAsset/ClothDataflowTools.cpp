@@ -439,7 +439,7 @@ namespace UE::Chaos::ClothAsset
 		} // namespace Private::Resizing
 	} // Private
 
-	void FClothDataflowTools::AddRenderPatternFromSkeletalMeshSection(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FSkeletalMeshLODModel& SkeletalMeshModel, const int32 SectionIndex, const FString& RenderMaterialPathName)
+	void FClothDataflowTools::AddRenderPatternFromSkeletalMeshSection(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FSkeletalMeshLODModel& SkeletalMeshModel, const int32 SectionIndex, const FSoftObjectPath& RenderMaterialPathName)
 	{
 		check(SectionIndex < SkeletalMeshModel.Sections.Num());
 
@@ -498,7 +498,7 @@ namespace UE::Chaos::ClothAsset
 				SkeletalMeshModel.IndexBuffer[IndexOffset + 2] - Section.BaseVertexIndex + VertexOffset
 			);
 		}
-		ClothPatternFacade.SetRenderMaterialPathName(RenderMaterialPathName);
+		ClothPatternFacade.SetRenderMaterialSoftObjectPathName(RenderMaterialPathName);
 	}
 	
 	void FClothDataflowTools::AddSimPatternsFromSkeletalMeshSection(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FSkeletalMeshLODModel& SkeletalMeshModel, const int32 SectionIndex, const int32 UVChannelIndex, const FVector2f& UVScale, bool bImportNormals, TArray<int32>* OutSim2DToSourceVertex)

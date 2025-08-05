@@ -63,6 +63,7 @@ MANAGED_ARRAY_TYPE(FUintVector2, UintVector2)
 MANAGED_ARRAY_TYPE(TObjectPtr<UObject>, UObjectArray)
 MANAGED_ARRAY_TYPE(Chaos::FLinearCurve, LinearCurve)
 MANAGED_ARRAY_TYPE(FName, Name)
+MANAGED_ARRAY_TYPE(FSoftObjectPath, SoftObjectPaath)
 // NOTE: new types must be added at the bottom to keep serialization from breaking
 
 

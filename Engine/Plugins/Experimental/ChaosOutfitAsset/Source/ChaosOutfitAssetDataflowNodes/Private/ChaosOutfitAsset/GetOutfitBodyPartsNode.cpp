@@ -42,12 +42,12 @@ void FChaosGetOutfitBodyPartsNode::Evaluate(UE::Dataflow::FContext& Context, con
 		OutBodyParts.SetNum(NumBodySizes);
 		for (int32 BodySizeIndex = 0; BodySizeIndex < NumBodySizes; ++BodySizeIndex)
 		{
-			const TConstArrayView<FString> BodyPartNames = OutfitFacade.GetBodySizeBodyPartsSkeletalMeshes(BodySizeIndex);
+			const TConstArrayView<FSoftObjectPath> BodyPartNames = OutfitFacade.GetBodySizeBodyPartsSkeletalMeshPaths(BodySizeIndex);
 			OutBodyParts[BodySizeIndex].BodyParts.Reserve(BodyPartNames.Num());
 
-			for (const FString& BodyPartName : BodyPartNames)
+			for (const FSoftObjectPath& BodyPartName : BodyPartNames)
 			{
-				if (const TObjectPtr<const USkeletalMesh> SKM = LoadObject<USkeletalMesh>(nullptr, *BodyPartName))
+				if (const TObjectPtr<const USkeletalMesh> SKM = Cast<USkeletalMesh>(BodyPartName.TryLoad()))
 				{
 					OutBodyParts[BodySizeIndex].BodyParts.Add(SKM);
 				}

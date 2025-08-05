@@ -902,15 +902,15 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 				MeshTransforms::ApplyTransform(SourceDynamicMesh, Transform, true);
 				TargetRefSkeleton = &InSkeletalMesh->GetRefSkeleton();
 
-				ClothFacade.SetSkeletalMeshPathName(InSkeletalMesh->GetPathName());
+				ClothFacade.SetSkeletalMeshSoftObjectPathName(InSkeletalMesh->GetPathName());
 			}
 			else
 			{
 				// Reuse the input sim mesh skeleton
 				auto GetCollectionRefSkeleton = [&InSkeletalMesh](const FCollectionClothConstFacade& ClothFacade) -> const FReferenceSkeleton*
 					{
-						const FString& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshPathName();
-						InSkeletalMesh = TStrongObjectPtr<const USkeletalMesh>(LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName));
+						const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
+						InSkeletalMesh = TStrongObjectPtr<const USkeletalMesh>(Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad()));
 						return InSkeletalMesh ? &InSkeletalMesh->GetRefSkeleton() : nullptr;
 					};
 

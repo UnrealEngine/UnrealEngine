@@ -69,10 +69,21 @@ namespace UE::Chaos::ClothAsset
 
 		//~ LOD (single per collection) Group
 		/** Return the physics asset path names used for this collection. */
-		UE_API const FString& GetPhysicsAssetPathName() const;
+		UE_API const FSoftObjectPath& GetPhysicsAssetSoftObjectPathName() const;
 		/** Return the skeleton asset path names used for this collection. */
-		UE_API const FString& GetSkeletalMeshPathName() const;
-		
+		UE_API const FSoftObjectPath& GetSkeletalMeshSoftObjectPathName() const;
+		UE_DEPRECATED(5.7, "Use GetPhysicsAssetSoftObjectPathName instead")
+		const FString& GetPhysicsAssetPathName() const
+		{
+			static const FString EmptyString;
+			return EmptyString;
+		}
+		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
+		const FString& GetSkeletalMeshPathName() const
+		{
+			static const FString EmptyString;
+			return EmptyString;
+		}
 
 		//~ Solver (single per collection) Group
 		/** Return true if the solver group has one element*/
@@ -150,11 +161,16 @@ namespace UE::Chaos::ClothAsset
 		/** Return a view of all the render deformer number of influences used on this collection across all patterns. */
 		UE_API TConstArrayView<int32> GetRenderDeformerNumInfluences() const;
 		/** Return a view of all the render materials used on this collection across all patterns. */
-		UE_API TConstArrayView<FString> GetRenderMaterialPathName() const;
+		UE_API TConstArrayView<FSoftObjectPath> GetRenderMaterialSoftObjectPathName() const;
 		/** Convenience to find which render pattern a render vertex belongs to */
 		UE_API int32 FindRenderPatternByVertex(int32 VertexIndex) const;
 		/** Convenience to find which render pattern a render face belongs to */
 		UE_API int32 FindRenderPatternByFaceIndex(int32 FaceIndex) const;
+		UE_DEPRECATED(5.7, "Use GetRenderMaterialSoftObjectPathName instead")
+		TConstArrayView<FString> GetRenderMaterialPathName() const
+		{
+			return TConstArrayView<FString>();
+		}
 
 		//~ Seam Group
 		/** Return the number of seams in this collection. */
@@ -250,6 +266,9 @@ namespace UE::Chaos::ClothAsset
 		/** Create this facade's groups and attributes. */
 		UE_API void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
 
+		/** Post-Serialize upgrade cloth collection */
+		UE_API void PostSerialize(const FArchive& Ar);
+
 		/** Remove all LODs from this cloth. */
 		UE_API void Reset();
 
@@ -264,9 +283,13 @@ namespace UE::Chaos::ClothAsset
 
 		//~ LOD (single per collection) Group
 		/** Set the physics asset path name. */
-		UE_API void SetPhysicsAssetPathName(const FString& PathName);
+		UE_API void SetPhysicsAssetSoftObjectPathName(const FSoftObjectPath& PathName);
 		/** Set the skeletal mesh asset path name and the reference skeleton that will be used with this asset. */
-		UE_API void SetSkeletalMeshPathName(const FString& PathName);
+		UE_API void SetSkeletalMeshSoftObjectPathName(const FSoftObjectPath& PathName);
+		UE_DEPRECATED(5.7, "Use SetPhysicsAssetSoftObjectPathName instead")
+		void SetPhysicsAssetPathName(const FString& PathName){}
+		UE_DEPRECATED(5.7, "Use SetSkeletalMeshSoftObjectPathName instead")
+		void SetSkeletalMeshPathName(const FString& PathName){}
 
 		//~ Solver (max 1 per collection) Group
 		/** Set the solver gravity */
@@ -356,7 +379,12 @@ namespace UE::Chaos::ClothAsset
 		/** Return a view of all the render deformer number of influences used on this collection across all patterns. */
 		UE_API TArrayView<int32> GetRenderDeformerNumInfluences();
 		/** Return a view of all the render materials used on this collection across all patterns. */
-		UE_API TArrayView<FString> GetRenderMaterialPathName();
+		UE_API TArrayView<FSoftObjectPath> GetRenderMaterialSoftObjectPathName();
+		UE_DEPRECATED(5.7, "Use GetRenderMaterialSoftObjectPathName instead")
+		TArrayView<FString> GetRenderMaterialPathName() 
+		{ 
+			return TArrayView<FString>(); 
+		}
 
 		//~ Seam Group
 		/** Set the new number of seams to this cloth. */

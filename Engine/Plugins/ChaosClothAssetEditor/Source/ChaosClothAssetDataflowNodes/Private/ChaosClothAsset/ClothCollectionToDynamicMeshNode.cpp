@@ -62,12 +62,12 @@ void FChaosClothAssetCollectionToDynamicMeshNode::Evaluate(UE::Dataflow::FContex
 			SetValue(Context, NewMesh, &RenderDynamicMesh);
 
 			TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
-			const TConstArrayView<FString> RenderMaterialPathNames = ClothFacade.GetRenderMaterialPathName();
+			const TConstArrayView<FSoftObjectPath> RenderMaterialPathNames = ClothFacade.GetRenderMaterialSoftObjectPathName();
 			OutMaterials.Reserve(RenderMaterialPathNames.Num());
 			for (int32 RenderPatternIndex = 0; RenderPatternIndex < RenderMaterialPathNames.Num(); ++RenderPatternIndex)
 			{
-				const FString& RenderMaterialPathName = RenderMaterialPathNames[RenderPatternIndex];
-				OutMaterials.Add(LoadObject<UMaterialInterface>((UObject*)GetTransientPackage(), *RenderMaterialPathName, nullptr, LOAD_None, nullptr));
+				const FSoftObjectPath& RenderMaterialPathName = RenderMaterialPathNames[RenderPatternIndex];
+				OutMaterials.Add(Cast<UMaterialInterface>(RenderMaterialPathName.TryLoad()));
 			}
 			SetValue(Context, OutMaterials, &RenderMaterials);
 			return;
@@ -101,7 +101,7 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 			if (bCopyToRenderMaterials)
 			{
 				const TArray<TObjectPtr<const UMaterialInterface>> InMaterials = GetValue(Context, &Materials);
-				TArrayView<FString> RenderMaterialPathNames = ClothFacade.GetRenderMaterialPathName();
+				TArrayView<FSoftObjectPath> RenderMaterialPathNames = ClothFacade.GetRenderMaterialSoftObjectPathName();
 				for (int32 MaterialIndex = 0; MaterialIndex < FMath::Min(RenderMaterialPathNames.Num(), InMaterials.Num()); ++MaterialIndex)
 				{
 					RenderMaterialPathNames[MaterialIndex] = InMaterials[MaterialIndex]->GetPathName();

@@ -13,11 +13,11 @@ namespace UE::Chaos::ClothAsset
 			(*ClothCollection->GetRenderDeformerNumInfluences())[GetElementIndex()] : 0;
 	}
 
-	const FString& FCollectionClothRenderPatternConstFacade::GetRenderMaterialPathName() const
+	const FSoftObjectPath& FCollectionClothRenderPatternConstFacade::GetRenderMaterialSoftObjectPathName() const
 	{
-		static const FString EmptyString;
-		return ClothCollection->GetRenderMaterialPathName() && ClothCollection->GetNumElements(ClothCollectionGroup::RenderPatterns) > GetElementIndex() ?
-			(*ClothCollection->GetRenderMaterialPathName())[GetElementIndex()] : EmptyString;
+		static const FSoftObjectPath EmptyString;
+		return ClothCollection->GetRenderMaterialSoftObjectPathName() && ClothCollection->GetNumElements(ClothCollectionGroup::RenderPatterns) > GetElementIndex() ?
+			(*ClothCollection->GetRenderMaterialSoftObjectPathName())[GetElementIndex()] : EmptyString;
 	}
 
 	int32 FCollectionClothRenderPatternConstFacade::GetNumRenderVertices() const
@@ -222,7 +222,7 @@ namespace UE::Chaos::ClothAsset
 
 		//~ Render Patterns Group
 		SetRenderDeformerNumInfluences(Other.GetRenderDeformerNumInfluences());  // Must be called prior to copying the Render Deformer as it also sets the optional RenderDeformer schema
-		SetRenderMaterialPathName(Other.GetRenderMaterialPathName());
+		SetRenderMaterialSoftObjectPathName(Other.GetRenderMaterialSoftObjectPathName());
 
 		//~ Render Vertices Group
 		SetNumRenderVertices(Other.GetNumRenderVertices());
@@ -270,9 +270,9 @@ namespace UE::Chaos::ClothAsset
 		(*GetClothCollection()->GetRenderDeformerNumInfluences())[GetElementIndex()] = NumInfluences;
 	}
 
-	void FCollectionClothRenderPatternFacade::SetRenderMaterialPathName(const FString& PathName)
+	void FCollectionClothRenderPatternFacade::SetRenderMaterialSoftObjectPathName(const FSoftObjectPath& PathName)
 	{
-		(*GetClothCollection()->GetRenderMaterialPathName())[GetElementIndex()] = PathName;
+		(*GetClothCollection()->GetRenderMaterialSoftObjectPathName())[GetElementIndex()] = PathName;
 	}
 
 	void FCollectionClothRenderPatternFacade::SetNumRenderVertices(int32 NumRenderVertices)

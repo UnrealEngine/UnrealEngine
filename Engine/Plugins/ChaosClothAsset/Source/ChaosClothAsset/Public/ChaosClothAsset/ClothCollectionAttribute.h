@@ -12,8 +12,8 @@ namespace UE::Chaos::ClothAsset
 	namespace ClothCollectionAttribute
 	{
 		// Lods Group
-		inline const FName PhysicsAssetPathName(TEXT("PhysicsAssetPathName"));
-		inline const FName SkeletalMeshPathName(TEXT("SkeletalMeshPathName"));
+		inline const FName PhysicsAssetSoftObjectPathName(TEXT("PhysicsAssetSoftObjectPathName"));
+		inline const FName SkeletalMeshSoftObjectPathName(TEXT("SkeletalMeshSoftObjectPathName"));
 
 		// Solvers Group
 		inline const FName SolverGravity(TEXT("SolverGravity"));
@@ -53,7 +53,7 @@ namespace UE::Chaos::ClothAsset
 		inline const FName RenderVerticesEnd(TEXT("RenderVerticesEnd"));
 		inline const FName RenderFacesStart(TEXT("RenderFacesStart"));
 		inline const FName RenderFacesEnd(TEXT("RenderFacesEnd"));
-		inline const FName RenderMaterialPathName(TEXT("RenderMaterialPathName"));
+		inline const FName RenderMaterialSoftObjectPathName(TEXT("RenderMaterialSoftObjectPathName"));
 		inline const FName RenderDeformerNumInfluences(TEXT("RenderDeformerNumInfluences"));
 
 		// Sim Faces Group
@@ -109,5 +109,16 @@ namespace UE::Chaos::ClothAsset
 		// Custom Resizing Regions Group
 		inline const FName CustomResizingRegionSet(TEXT("CustomResizingRegionSet"));
 		inline const FName CustomResizingRegionType(TEXT("CustomResizingRegionType"));
+
+		//~ Deprecated attributes
+		// Lods Group
+		UE_DEPRECATED(5.7, "Use PhysicsAssetSoftObjectPath instead");
+		inline const FName PhysicsAssetPathName(TEXT("PhysicsAssetPathName"));
+		UE_DEPRECATED(5.7, "Use SkeletalMeshSoftObjectPathName instead");
+		inline const FName SkeletalMeshPathName(TEXT("SkeletalMeshPathName"));
+
+		// Render Patterns Group
+		UE_DEPRECATED(5.7, "Use RenderMaterialSoftObjectPathName instead");
+		inline const FName RenderMaterialPathName(TEXT("RenderMaterialPathName"));
 	}
 }  // End namespace UE::Chaos::ClothAsset

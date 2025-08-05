@@ -31,7 +31,13 @@ namespace UE::Chaos::ClothAsset
 		/** Return the render deformer number of influences for this pattern. */
 		UE_API int32 GetRenderDeformerNumInfluences() const;
 		/** Return the render material for this pattern. */
-		UE_API const FString& GetRenderMaterialPathName() const;
+		UE_API const FSoftObjectPath& GetRenderMaterialSoftObjectPathName() const;
+		UE_DEPRECATED(5.7, "Use GetRenderMaterialSoftObjectPathName instead")
+		const FString& GetRenderMaterialPathName() const
+		{
+			static const FString EmptyString;
+			return EmptyString;
+		}
 
 		//~ Render Vertices Group
 		// Note: Use the FCollectionClothConstFacade accessors instead of these for the array indices to match the RenderIndices values
@@ -110,7 +116,9 @@ namespace UE::Chaos::ClothAsset
 		/** Set the render deformer number of influences for this pattern. */
 		UE_API void SetRenderDeformerNumInfluences(int32 NumInfluences);
 		/** Set the render material for this pattern. */
-		UE_API void SetRenderMaterialPathName(const FString& PathName);
+		UE_API void SetRenderMaterialSoftObjectPathName(const FSoftObjectPath& PathName);
+		UE_DEPRECATED(5.7, "Use SetRenderMaterialSoftObjectPathName instead")
+		void SetRenderMaterialPathName(const FString& PathName){}
 
 		//~ Render Vertices Group
 		// Note: Use the FCollectionClothFacade accessors instead of these for the array indices to match the RenderIndices values

@@ -604,6 +604,10 @@ bool FChaosOutfitPiece::Serialize(FArchive& Ar)
 		{
 			TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
 			NewCollection->Serialize(Ar);
+
+			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(NewCollection);
+			ClothFacade.PostSerialize(Ar);
+
 			Collections.Emplace(MoveTemp(NewCollection));
 		}
 	}
@@ -721,7 +725,7 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 	const FString BodySizeName = SizedOutfitSource.GetBodySizeName();
 	if (!BodySizeName.IsEmpty())
 	{
-		TArray<FString> BodyPartsSkeletalMeshes;
+		TArray<FSoftObjectPath> BodyPartsSkeletalMeshes;
 		TArray<TArray<int32>> InterpolationData_SampleIndices;
 		TArray<TArray<FVector3f>> InterpolationData_SampleRestPositions;
 		TArray<TArray<float>> InterpolationData_InterpolationWeights;
@@ -889,6 +893,11 @@ void UChaosOutfit::Serialize(FArchive& Ar)
 
 	Ar << ReferenceSkeleton;
 	Ar << *RenderData;
+	if (Ar.IsLoading())
+	{
+		UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutfitCollection);
+		OutfitFacade.PostSerialize(Ar);
+	}
 }
 
 template<typename RenderDataType UE_REQUIRES_DEFINITION(std::is_same_v<RenderDataType, FSkeletalMeshRenderData> || std::is_same_v<RenderDataType, UChaosOutfit::FRenderData>)>

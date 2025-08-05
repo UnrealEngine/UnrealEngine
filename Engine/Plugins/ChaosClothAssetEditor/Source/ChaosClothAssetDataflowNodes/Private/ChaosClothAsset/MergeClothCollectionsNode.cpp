@@ -8,6 +8,7 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Engine/SkeletalMesh.h"
+#include "UObject/SoftObjectPath.h"
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MergeClothCollectionsNode)
@@ -448,23 +449,23 @@ namespace UE::Chaos::ClothAsset::Private
 		OtherBoneRemap.Reset();
 
 		/** Disallow merging cloth facades with incompatible ref skeletons. */
-		const FString& SkeletalMeshPathName1 = Cloth1.GetSkeletalMeshPathName();
-		const FString& SkeletalMeshPathName2 = Cloth2.GetSkeletalMeshPathName();
-		if (SkeletalMeshPathName1.IsEmpty() || SkeletalMeshPathName2.IsEmpty() || SkeletalMeshPathName1 == SkeletalMeshPathName2)
+		const FSoftObjectPath& SkeletalMeshPathName1 = Cloth1.GetSkeletalMeshSoftObjectPathName();
+		const FSoftObjectPath& SkeletalMeshPathName2 = Cloth2.GetSkeletalMeshSoftObjectPathName();
+		if (SkeletalMeshPathName1.IsNull() || SkeletalMeshPathName2.IsNull() || SkeletalMeshPathName1 == SkeletalMeshPathName2)
 		{
 			return true;
 		}
 
 		static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
-		const USkeletalMesh* const SkeletalMesh1 = LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName1, nullptr, LOAD_None, nullptr);
-		const USkeletalMesh* const SkeletalMesh2 = LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName2, nullptr, LOAD_None, nullptr);
+		const USkeletalMesh* const SkeletalMesh1 = Cast<USkeletalMesh>(SkeletalMeshPathName1.TryLoad());
+		const USkeletalMesh* const SkeletalMesh2 = Cast<USkeletalMesh>(SkeletalMeshPathName2.TryLoad());
 		if (!SkeletalMesh1 || !SkeletalMesh2)
 		{
 			const FText Details = FText::Format(
 				LOCTEXT(
 					"IncompatibleSkeletalMeshesLoadFailureDetails",
 					"Cloth collections failed to merge due to failing to load SkeletalMesh \"{0}\" to check compatibility."),
-				!SkeletalMesh1 ? FText::FromString(SkeletalMeshPathName1) : FText::FromString(SkeletalMeshPathName2));
+				!SkeletalMesh1 ? FText::FromString(SkeletalMeshPathName1.ToString()) : FText::FromString(SkeletalMeshPathName2.ToString()));
 
 			FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
 			return false;
@@ -475,7 +476,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 		const FReferenceSkeleton& MergedRefSkeleton = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? RefSkeleton1 : RefSkeleton2;
 		const FReferenceSkeleton& RemapRefSkeleton = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? RefSkeleton2 : RefSkeleton1;
-		const FString& MergedSkeletalMeshPath = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? SkeletalMeshPathName1 : SkeletalMeshPathName2;
+		const FSoftObjectPath& MergedSkeletalMeshPath = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? SkeletalMeshPathName1 : SkeletalMeshPathName2;
 
 		const TArray<FMeshBoneInfo>& RemapBoneInfo = RemapRefSkeleton.GetRefBoneInfo();
 		const TArray<FTransform>& MergedBonePose = MergedRefSkeleton.GetRefBonePose();
@@ -492,10 +493,10 @@ namespace UE::Chaos::ClothAsset::Private
 					LOCTEXT(
 						"IncompatibleSkeletalMeshesRefBoneInfoDetails",
 						"Cloth collections failed to merge due to incompatible Skeletal Meshes, \"{0}\" and \"{1}\". Could not find bone \"{2}\" in \"{3}\"."),
-					FText::FromString(SkeletalMeshPathName1),
-					FText::FromString(SkeletalMeshPathName2),
+					FText::FromString(SkeletalMeshPathName1.ToString()),
+					FText::FromString(SkeletalMeshPathName2.ToString()),
 					FText::FromName(RemapBoneInfo[BoneIndex].Name),
-					FText::FromString(MergedSkeletalMeshPath));
+					FText::FromString(MergedSkeletalMeshPath.ToString()));
 
 				FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
 				return false;
@@ -506,8 +507,8 @@ namespace UE::Chaos::ClothAsset::Private
 					LOCTEXT(
 						"IncompatibleSkeletalMeshesRefBonePoseDetails",
 						"Cloth collections failed to merge due to incompatible Skeletal Meshes, \"{0}\" and \"{1}\". RefBonePoses are mismatched for bone \"{2}\"."),
-					FText::FromString(SkeletalMeshPathName1),
-					FText::FromString(SkeletalMeshPathName2),
+					FText::FromString(SkeletalMeshPathName1.ToString()),
+					FText::FromString(SkeletalMeshPathName2.ToString()),
 					FText::FromName(RemapBoneInfo[BoneIndex].Name));
 
 				FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
@@ -532,7 +533,7 @@ namespace UE::Chaos::ClothAsset::Private
 				OtherBoneRemap = MoveTemp(RemapIndices);
 			}
 		}
-		Cloth1.SetSkeletalMeshPathName(MergedSkeletalMeshPath);
+		Cloth1.SetSkeletalMeshSoftObjectPathName(MergedSkeletalMeshPath);
 
 		return true;
 	}

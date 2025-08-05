@@ -70,11 +70,11 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 					DynamicMeshes[LodIndex].AppendWithOffsets(DynamicMeshPiece);
 				}
 
-				const TArrayView<const FString> MaterialPaths = ClothFacade.GetRenderMaterialPathName();
+				const TArrayView<const FSoftObjectPath> MaterialPaths = ClothFacade.GetRenderMaterialSoftObjectPathName();
 				RenderMaterials.Reserve(RenderMaterials.Num() + MaterialPaths.Num());
 				for (int32 MaterialIndex = 0; MaterialIndex < MaterialPaths.Num(); ++MaterialIndex)
 				{
-					RenderMaterials.Emplace(LoadObject<UMaterialInterface>(nullptr, *MaterialPaths[MaterialIndex]));
+					RenderMaterials.Emplace(Cast<UMaterialInterface>(MaterialPaths[MaterialIndex].TryLoad()));
 				}
 				MaterialOffset += MaterialPaths.Num();
 			}

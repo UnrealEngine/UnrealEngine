@@ -11,6 +11,8 @@
 #include "ChaosOutfitAsset/OutfitCollection.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Serialization/Archive.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "CollectionOutfitFacade"
 
@@ -92,7 +94,7 @@ namespace UE::Chaos::OutfitAsset
 
 			struct
 			{
-				TManagedArrayPtr<FString> SkeletalMesh;  // Body parts skeletal mesh (several per sizes, e.g. body, head)
+				TManagedArrayPtr<FSoftObjectPath> SkeletalMeshPath;  // Body parts skeletal mesh (several per sizes, e.g. body, head)
 				TManagedArrayPtr<TArray<int32>> RBFInterpolationSampleIndices; // Precomputed RBF interpolation sample indices
 				TManagedArrayPtr<TArray<FVector3f>> RBFInterpolationSampleRestPositions; // Precomputed RBF interpolation sample rest positions
 				TManagedArrayPtr<TArray<float>> RBFInterpolationWeights; // Precomputed RBF interpolation weights
@@ -117,7 +119,7 @@ namespace UE::Chaos::OutfitAsset
 				BodySizes.Name = ManagedArrayCollection.FindAttribute<FString>(Attribute::BodySizes::Name, Group::BodySizes);
 				BodySizes.BodyPartsStart = ManagedArrayCollection.FindAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes);
 				BodySizes.BodyPartsCount = ManagedArrayCollection.FindAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
-				BodyParts.SkeletalMesh = ManagedArrayCollection.FindAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+				BodyParts.SkeletalMeshPath = ManagedArrayCollection.FindAttribute<FSoftObjectPath>(Attribute::BodyParts::SkeletalMeshPath, Group::BodyParts);
 				BodyParts.RBFInterpolationSampleIndices = ManagedArrayCollection.FindAttribute<TArray<int32>>(Attribute::BodyParts::RBFInterpolationSampleIndices, Group::BodyParts);
 				BodyParts.RBFInterpolationSampleRestPositions = ManagedArrayCollection.FindAttribute<TArray<FVector3f>>(Attribute::BodyParts::RBFInterpolationSampleRestPositions, Group::BodyParts);
 				BodyParts.RBFInterpolationWeights = ManagedArrayCollection.FindAttribute<TArray<float>>(Attribute::BodyParts::RBFInterpolationWeights, Group::BodyParts);
@@ -138,7 +140,7 @@ namespace UE::Chaos::OutfitAsset
 					BodySizes.Name &&
 					BodySizes.BodyPartsStart &&
 					BodySizes.BodyPartsCount &&
-					BodyParts.SkeletalMesh &&
+					BodyParts.SkeletalMeshPath &&
 					BodyParts.RBFInterpolationSampleIndices &&
 					BodyParts.RBFInterpolationSampleRestPositions &&
 					BodyParts.RBFInterpolationWeights &&
@@ -160,7 +162,7 @@ namespace UE::Chaos::OutfitAsset
 					BodySizes.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodySizes::Name, Group::BodySizes);
 					BodySizes.BodyPartsStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes, Group::BodyParts);
 					BodySizes.BodyPartsCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
-					BodyParts.SkeletalMesh = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+					BodyParts.SkeletalMeshPath = &ManagedArrayCollection.AddAttribute<FSoftObjectPath>(Attribute::BodyParts::SkeletalMeshPath, Group::BodyParts);
 					BodyParts.RBFInterpolationSampleIndices = &ManagedArrayCollection.AddAttribute<TArray<int32>>(Attribute::BodyParts::RBFInterpolationSampleIndices, Group::BodyParts);
 					BodyParts.RBFInterpolationSampleRestPositions = &ManagedArrayCollection.AddAttribute<TArray<FVector3f>>(Attribute::BodyParts::RBFInterpolationSampleRestPositions, Group::BodyParts);
 					BodyParts.RBFInterpolationWeights = &ManagedArrayCollection.AddAttribute<TArray<float>>(Attribute::BodyParts::RBFInterpolationWeights, Group::BodyParts);
@@ -176,6 +178,36 @@ namespace UE::Chaos::OutfitAsset
 				ManagedArrayCollection.EmptyGroup(Group::BodySizes);
 				ManagedArrayCollection.EmptyGroup(Group::BodyParts);
 				ManagedArrayCollection.EmptyGroup(Group::Measurements);
+			}
+
+			void PostSerialize(const FArchive& Ar)
+			{
+				if (Ar.IsLoading())
+				{
+					auto ConvertStringToSoftObjectPath = [](const TManagedArray<FString>& StringArray, TManagedArray<FSoftObjectPath>& SoftObjectPathArray)
+						{
+							check(StringArray.Num() == SoftObjectPathArray.Num());
+							for (int32 Index = 0; Index < StringArray.Num(); ++Index)
+							{
+								SoftObjectPathArray[Index] = FSoftObjectPath(StringArray[Index]);
+								SoftObjectPathArray[Index].PreSavePath(); // This will fixup the path with redirects.
+							}
+						};
+
+					// BodyParts::SkeletalMesh -> BodyParts::SkeletalMeshPath
+					using namespace OutfitCollection;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					if (TManagedArrayPtr<FString> SkeletalMeshes = ManagedArrayCollection.FindAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts))
+					{
+						if (!BodyParts.SkeletalMeshPath)
+						{
+							BodyParts.SkeletalMeshPath = &ManagedArrayCollection.AddAttribute<FSoftObjectPath>(Attribute::BodyParts::SkeletalMeshPath, Group::BodyParts);
+						}
+						ConvertStringToSoftObjectPath(*SkeletalMeshes, *BodyParts.SkeletalMeshPath);
+						ManagedArrayCollection.RemoveAttribute(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+					}
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
 			}
 		};
 
@@ -400,15 +432,15 @@ namespace UE::Chaos::OutfitAsset
 
 		for (int32 BodySize = 0; BodySize < GetNumBodySizes(); ++BodySize)
 		{
-			const TConstArrayView<FString> BodyPartsSkeletalMeshes = GetBodySizeBodyPartsSkeletalMeshes(BodySize);
-			if (!Algo::AnyOf(BodyPartsSkeletalMeshes, [&AssetRegistryModule, bBodyPartMustExist](const FString& BodyPartsSkeletalMesh)
+			const TConstArrayView<FSoftObjectPath> BodyPartsSkeletalMeshes = GetBodySizeBodyPartsSkeletalMeshPaths(BodySize);
+			if (!Algo::AnyOf(BodyPartsSkeletalMeshes, [&AssetRegistryModule, bBodyPartMustExist](const FSoftObjectPath& BodyPartsSkeletalMesh)
 				{
 					if (bBodyPartMustExist)
 					{
 						const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(BodyPartsSkeletalMesh);
 						return AssetData.IsValid();  //  Body part exists
 					}
-					return !BodyPartsSkeletalMesh.IsEmpty();  // Body part is not empty
+					return BodyPartsSkeletalMesh.IsValid();  // Body part is not empty
 				}))
 			{
 				continue;  // Invalid body parts, try another size
@@ -442,14 +474,26 @@ namespace UE::Chaos::OutfitAsset
 		return false;
 	}
 
-	TArray<FString> FCollectionOutfitConstFacade::GetOutfitBodyPartsSkeletalMeshes() const
+	TArray<FSoftObjectPath> FCollectionOutfitConstFacade::GetOutfitBodyPartsSkeletalMeshPaths() const
 	{
 		check(IsValid());
-		TArray<FString> BodyParts;
-		BodyParts.Reserve(GetOutfitCollection()->BodyParts.SkeletalMesh->Num());
-		for (const FString& SkeletalMesh : (*GetOutfitCollection()->BodyParts.SkeletalMesh))
+		TArray<FSoftObjectPath> BodyParts;
+		BodyParts.Reserve(GetOutfitCollection()->BodyParts.SkeletalMeshPath->Num());
+		for (const FSoftObjectPath& SkeletalMesh : (*GetOutfitCollection()->BodyParts.SkeletalMeshPath))
 		{
 			BodyParts.AddUnique(SkeletalMesh);
+		}
+		return BodyParts;
+	}
+
+	TArray<FString> FCollectionOutfitConstFacade::GetOutfitBodyPartsSkeletalMeshes() const
+	{
+		const TArray<FSoftObjectPath> BodyPartPaths = GetOutfitBodyPartsSkeletalMeshPaths();
+		TArray<FString> BodyParts;
+		BodyParts.Reserve(BodyPartPaths.Num());
+		for (const FSoftObjectPath& SkeletalMesh : BodyPartPaths)
+		{
+			BodyParts.Emplace(SkeletalMesh.ToString());
 		}
 		return BodyParts;
 	}
@@ -601,7 +645,7 @@ namespace UE::Chaos::OutfitAsset
 			(*GetOutfitCollection()->BodySizes.Name)[BodySize] : EmptyString;
 	}
 
-	TConstArrayView<FString> FCollectionOutfitConstFacade::GetBodySizeBodyPartsSkeletalMeshes(int32 BodySize) const
+	TConstArrayView<FSoftObjectPath> FCollectionOutfitConstFacade::GetBodySizeBodyPartsSkeletalMeshPaths(int32 BodySize) const
 	{
 		check(IsValid());
 		if (GetOutfitCollection()->BodySizes.Name->IsValidIndex(BodySize))
@@ -609,13 +653,13 @@ namespace UE::Chaos::OutfitAsset
 			const int32 BodyPartsStart = (*GetOutfitCollection()->BodySizes.BodyPartsStart)[BodySize];
 			const int32 BodyPartsCount = (*GetOutfitCollection()->BodySizes.BodyPartsCount)[BodySize];
 			if (BodyPartsCount &&
-				GetOutfitCollection()->BodyParts.SkeletalMesh->IsValidIndex(BodyPartsStart) &&
-				GetOutfitCollection()->BodyParts.SkeletalMesh->IsValidIndex(BodyPartsStart + BodyPartsCount - 1))
+				GetOutfitCollection()->BodyParts.SkeletalMeshPath->IsValidIndex(BodyPartsStart) &&
+				GetOutfitCollection()->BodyParts.SkeletalMeshPath->IsValidIndex(BodyPartsStart + BodyPartsCount - 1))
 			{
-				return TConstArrayView<FString>(GetOutfitCollection()->BodyParts.SkeletalMesh->GetData() + BodyPartsStart, BodyPartsCount);
+				return TConstArrayView<FSoftObjectPath>(GetOutfitCollection()->BodyParts.SkeletalMeshPath->GetData() + BodyPartsStart, BodyPartsCount);
 			}
 		}
-		return TConstArrayView<FString>();
+		return TConstArrayView<FSoftObjectPath>();
 	}
 	
 	int32 FCollectionOutfitConstFacade::GetBodySizeBodyPartOffset(const int32 BodySize) const
@@ -689,6 +733,11 @@ namespace UE::Chaos::OutfitAsset
 	{
 	}
 
+	void FCollectionOutfitFacade::PostSerialize(const FArchive& Ar)
+	{
+		GetOutfitCollection()->PostSerialize(Ar);
+	}
+
 	FCollectionOutfitFacade::~FCollectionOutfitFacade() = default;
 
 	void FCollectionOutfitFacade::DefineSchema()
@@ -703,7 +752,7 @@ namespace UE::Chaos::OutfitAsset
 		check(IsValid());
 	}
 
-	int32 FCollectionOutfitFacade::AddBodySize(const FString& Name, const TConstArrayView<FString> BodyPartsSkeletalMeshes, const TMap<FString, float>& Measurements, const FRBFInterpolationDataWrapper& InterpolationData)
+	int32 FCollectionOutfitFacade::AddBodySize(const FString& Name, const TConstArrayView<FSoftObjectPath> BodyPartsSkeletalMeshes, const TMap<FString, float>& Measurements, const FRBFInterpolationDataWrapper& InterpolationData)
 	{
 		using namespace OutfitCollection;
 		check(IsValid());
@@ -733,7 +782,7 @@ namespace UE::Chaos::OutfitAsset
 				
 			for (int32 Index = 0; Index < BodyPartsCount; ++Index)
 			{
-				(*GetOutfitCollection()->BodyParts.SkeletalMesh)[BodyPartsStart + Index] = BodyPartsSkeletalMeshes[Index];
+				(*GetOutfitCollection()->BodyParts.SkeletalMeshPath)[BodyPartsStart + Index] = BodyPartsSkeletalMeshes[Index];
 				if (bInterpolationDataValid)
 				{
 					(*GetOutfitCollection()->BodyParts.RBFInterpolationSampleIndices)[BodyPartsStart + Index] = InterpolationData.SampleIndices[Index];
@@ -772,6 +821,18 @@ namespace UE::Chaos::OutfitAsset
 		}
 
 		return BodySize;
+	}
+
+	int32 FCollectionOutfitFacade::AddBodySize(const FString& Name, const TConstArrayView<FString> BodyPartsSkeletalMeshes, const TMap<FString, float>& Measurements, const FRBFInterpolationDataWrapper& InterpolationData)
+	{
+		TArray<FSoftObjectPath> SKMPaths;
+		SKMPaths.Reserve(BodyPartsSkeletalMeshes.Num());
+		for (const FString& SKM : BodyPartsSkeletalMeshes)
+		{
+			SKMPaths.Emplace(SKM);
+		}
+
+		return AddBodySize(Name, SKMPaths, Measurements, InterpolationData);
 	}
 
 	void FCollectionOutfitFacade::AddOutfit(const FGuid& Guid, const int32 BodySize, const FString& Name, const TMap<FGuid, FString>& Pieces)
@@ -879,7 +940,7 @@ namespace UE::Chaos::OutfitAsset
 			// Add or replace the named body size
 			RemappedBodySize[BodySize - SelectedBodySize] = AddBodySize(
 				Other.GetBodySizeName(BodySize),
-				Other.GetBodySizeBodyPartsSkeletalMeshes(BodySize),
+				Other.GetBodySizeBodyPartsSkeletalMeshPaths(BodySize),
 				Other.GetBodySizeMeasurements(BodySize),
 				Other.GetBodySizeInterpolationData(BodySize));
 		}

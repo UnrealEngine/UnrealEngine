@@ -774,11 +774,11 @@ void UChaosClothAssetEditorMode::ReinitializeDynamicMeshComponents()
 			break;
 			case EClothPatternVertexType::Render:
 			{
-				const TArrayView<const FString> MaterialPaths = ClothFacade.GetRenderMaterialPathName();
+				const TArrayView<const FSoftObjectPath> MaterialPaths = ClothFacade.GetRenderMaterialSoftObjectPathName();
 				for (int32 MaterialIndex = 0; MaterialIndex < MaterialPaths.Num(); ++MaterialIndex)
 				{
-					const FString& Path = MaterialPaths[MaterialIndex];
-					UMaterialInterface* const Material = LoadObject<UMaterialInterface>(nullptr, *Path);
+					const FSoftObjectPath& Path = MaterialPaths[MaterialIndex];
+					UMaterialInterface* const Material = Cast<UMaterialInterface>(Path.TryLoad());
 					MeshComponent.SetMaterial(MaterialIndex, Material);
 				}
 

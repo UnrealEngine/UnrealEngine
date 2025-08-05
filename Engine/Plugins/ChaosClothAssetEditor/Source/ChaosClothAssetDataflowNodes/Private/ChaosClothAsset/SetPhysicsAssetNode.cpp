@@ -32,7 +32,7 @@ void FChaosClothAssetSetPhysicsAssetNode::Evaluate(UE::Dataflow::FContext& Conte
 		{
 			FCollectionClothFacade CollectionClothFacade(ClothCollection);
 			TObjectPtr<const UPhysicsAsset> InPhysicsAsset = GetValue(Context, &PhysicsAsset);
-			CollectionClothFacade.SetPhysicsAssetPathName(InPhysicsAsset ? InPhysicsAsset.GetPathName() : FString());
+			CollectionClothFacade.SetPhysicsAssetSoftObjectPathName(InPhysicsAsset ? InPhysicsAsset.GetPathName() : FString());
 		}
 
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);

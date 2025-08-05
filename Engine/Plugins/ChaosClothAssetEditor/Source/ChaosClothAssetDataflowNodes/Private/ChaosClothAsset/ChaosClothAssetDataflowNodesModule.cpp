@@ -310,7 +310,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (State.GetViewMode().GetName() == FClothRenderViewMode::Name)
 					{
-						TArray<FString> MaterialArray(ClothFacade.GetRenderMaterialPathName());
+						TArray<FString> MaterialArray;
+						MaterialArray.Reserve(ClothFacade.GetRenderMaterialSoftObjectPathName().Num());
+						for (const FSoftObjectPath& MaterialName : ClothFacade.GetRenderMaterialSoftObjectPathName())
+						{
+							MaterialArray.Emplace(MaterialName.ToString());
+						}
 						RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Indices), MoveTemp(Normals), MoveTemp(Colors), MoveTemp(UVs), MoveTemp(RenderMaterialIDs), MoveTemp(MaterialArray));
 					}
 					else

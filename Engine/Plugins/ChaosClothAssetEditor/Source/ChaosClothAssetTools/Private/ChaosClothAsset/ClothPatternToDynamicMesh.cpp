@@ -231,10 +231,8 @@ public:
 		}
 
 		// Set the reference skeleton if available
-		const FString& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshPathName();
-		const USkeletalMesh* const SkeletalMesh = !SkeletalMeshPathName.IsEmpty() ?
-			LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName, nullptr, LOAD_None, nullptr) :
-			nullptr;
+		const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
+		const USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());
 		RefSkeleton = SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr;
 	}
 
@@ -713,7 +711,7 @@ void FClothPatternToDynamicMesh::Convert(
 	// Fix up any triangles without valid material IDs and apply material offset
 	if (VertexDataType == EClothPatternVertexType::Render && MaterialOffset != INDEX_NONE)
 	{
-		const TConstArrayView<FString> MaterialPaths = ClothFacade.GetRenderMaterialPathName();
+		const TConstArrayView<FSoftObjectPath> MaterialPaths = ClothFacade.GetRenderMaterialSoftObjectPathName();
 		int32 DefaultMaterialID = 0;
 		for (const int32 TriID : MeshOut.TriangleIndicesItr())
 		{

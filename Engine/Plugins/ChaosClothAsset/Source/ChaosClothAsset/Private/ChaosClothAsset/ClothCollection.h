@@ -130,8 +130,12 @@ namespace UE::Chaos::ClothAsset
 		bool IsValidUserDefinedAttributeName(const FName& Name, const FName& GroupName) const;
 
 		//~ LODs Group (There should be only one LOD per ClothCollection)
-		const TManagedArray<FString>* GetPhysicsAssetPathName() const { return PhysicsAssetPathName; }
-		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return SkeletalMeshPathName; }
+		const TManagedArray<FSoftObjectPath>* GetPhysicsAssetSoftObjectPathName() const { return PhysicsAssetSoftObjectPathName; }
+		const TManagedArray<FSoftObjectPath>* GetSkeletalMeshSoftObjectPathName() const { return SkeletalMeshSoftObjectPathName; }
+		UE_DEPRECATED(5.7, "Use GetPhysicsAssetSoftObjectPathName instead")
+		const TManagedArray<FString>* GetPhysicsAssetPathName() const { return nullptr; }
+		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
+		const TManagedArray<FString>* GetSkeletalMeshPathName() const { return nullptr; }
 
 		// ~ Solvers Group
 		const TManagedArray<FVector3f>* GetSolverGravity() const { return SolverGravity; }
@@ -172,7 +176,9 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<int32>* GetRenderFacesStart() const { return RenderFacesStart; }
 		const TManagedArray<int32>* GetRenderFacesEnd() const { return RenderFacesEnd; }
 		const TManagedArray<int32>* GetRenderDeformerNumInfluences() const { return RenderDeformerNumInfluences; }
-		const TManagedArray<FString>* GetRenderMaterialPathName() const { return RenderMaterialPathName; }
+		const TManagedArray<FSoftObjectPath>* GetRenderMaterialSoftObjectPathName() const { return RenderMaterialSoftObjectPathName; }
+		UE_DEPRECATED(5.7, "Use GetRenderMaterialSoftObjectPathName instead")
+		const TManagedArray<FString>* GetRenderMaterialPathName() const { return nullptr; }
 
 		//~ Sim Faces Group
 		const TManagedArray<FIntVector3>* GetSimIndices2D() const { return SimIndices2D; }
@@ -238,7 +244,11 @@ namespace UE::Chaos::ClothAsset
 		TSharedRef<const FManagedArrayCollection> ManagedArrayCollection;
 
 		//~ LODs Group
+		const TManagedArray<FSoftObjectPath>* PhysicsAssetSoftObjectPathName;
+		const TManagedArray<FSoftObjectPath>* SkeletalMeshSoftObjectPathName;
+		UE_DEPRECATED(5.7, "Use PhysicsAssetSoftObjectPathName instead")
 		const TManagedArray<FString>* PhysicsAssetPathName;
+		UE_DEPRECATED(5.7, "Use SkeletalMeshSoftObjectPathName instead")
 		const TManagedArray<FString>* SkeletalMeshPathName;
 
 		//~ Solvers group
@@ -280,6 +290,8 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<int32>* RenderFacesStart;
 		const TManagedArray<int32>* RenderFacesEnd;
 		const TManagedArray<int32>* RenderDeformerNumInfluences;  // Number of deformer mapping influences per render vertex, either 0 (no mappings), 1 or 5 (= NUM_INFLUENCES_PER_VERTEX as defined in the ush files)
+		const TManagedArray<FSoftObjectPath>* RenderMaterialSoftObjectPathName;
+		UE_DEPRECATED(5.7, "Use RenderMaterialSoftObjectPathName instead")
 		const TManagedArray<FString>* RenderMaterialPathName;
 
 		//~ Sim Faces Group
@@ -354,6 +366,9 @@ namespace UE::Chaos::ClothAsset
 		/** Make the underlying collection a cloth collection. */
 		void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
 
+		/** Do any PostSerialize fixups */
+		void PostSerialize(const FArchive& Ar);
+
 		/** Set the number of elements of a group. */
 		void SetNumElements(int32 InNumElements, const FName& GroupName);
 
@@ -381,8 +396,12 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<T>* GetUserDefinedAttribute(const FName& Name, const FName& GroupName);
 
 		//~ LODs Group (There should be only one LOD per ClothCollection)
-		TManagedArray<FString>* GetPhysicsAssetPathName() { return const_cast<TManagedArray<FString>*>(PhysicsAssetPathName); }
-		TManagedArray<FString>* GetSkeletalMeshPathName() { return const_cast<TManagedArray<FString>*>(SkeletalMeshPathName); }
+		TManagedArray<FSoftObjectPath>* GetPhysicsAssetSoftObjectPathName() { return  const_cast<TManagedArray<FSoftObjectPath>*>(PhysicsAssetSoftObjectPathName); }
+		TManagedArray<FSoftObjectPath>* GetSkeletalMeshSoftObjectPathName() { return  const_cast<TManagedArray<FSoftObjectPath>*>(SkeletalMeshSoftObjectPathName); }
+		UE_DEPRECATED(5.7, "Use GetPhysicsAssetSoftObjectPathName instead")
+		TManagedArray<FString>* GetPhysicsAssetPathName() { return nullptr; }
+		UE_DEPRECATED(5.7, "Use GetSkeletalMeshSoftObjectPathName instead")
+		TManagedArray<FString>* GetSkeletalMeshPathName() { return nullptr; }
 
 		//~ Solver Group
 		TManagedArray<FVector3f>* GetSolverGravity() { return const_cast<TManagedArray<FVector3f>*>(SolverGravity); }
@@ -423,7 +442,9 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<int32>* GetRenderFacesStart() { return const_cast<TManagedArray<int32>*>(RenderFacesStart); }
 		TManagedArray<int32>* GetRenderFacesEnd() { return const_cast<TManagedArray<int32>*>(RenderFacesEnd); }
 		TManagedArray<int32>* GetRenderDeformerNumInfluences() { return const_cast<TManagedArray<int32>*>(RenderDeformerNumInfluences); }
-		TManagedArray<FString>* GetRenderMaterialPathName() { return const_cast<TManagedArray<FString>*>(RenderMaterialPathName); }
+		TManagedArray<FSoftObjectPath>* GetRenderMaterialSoftObjectPathName() { return const_cast<TManagedArray<FSoftObjectPath>*>(RenderMaterialSoftObjectPathName); }
+		UE_DEPRECATED(5.7, "Use GetRenderMaterialSoftObjectPathName instead")
+		TManagedArray<FString>* GetRenderMaterialPathName() { return nullptr; }
 
 		//~ Sim Faces Group
 		TManagedArray<FIntVector3>* GetSimIndices2D() { return const_cast<TManagedArray<FIntVector3>*>(SimIndices2D); }
