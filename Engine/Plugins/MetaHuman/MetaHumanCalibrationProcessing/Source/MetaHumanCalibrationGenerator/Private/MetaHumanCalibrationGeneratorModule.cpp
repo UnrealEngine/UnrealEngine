@@ -19,6 +19,7 @@ class FMetaHumanCalibrationGeneratorModule : public IModuleInterface
 private:
 
 	static const FName TabName;
+
 public:
 
 	virtual void StartupModule() override
@@ -46,9 +47,7 @@ public:
 					if (FootageCaptureData)
 					{
 						FGlobalTabmanager::Get()->TryInvokeTab(TabName);
-
-						// TODO: Think about a better way to do this
-						GenerateDepthWindow->SetCaptureData(FootageCaptureData);
+						GenerateCalibrationWindow->SetCaptureData(FootageCaptureData);
 					}
 				});
 				InSection.AddMenuEntry("GenerateFootageCaptureDataCalibration", Label, ToolTip, Icon, UIAction);
@@ -75,7 +74,7 @@ private:
 					.OnTabClosed_Raw(this, &FMetaHumanCalibrationGeneratorModule::OnClose);
 
 				DockTab->SetContent(
-					SAssignNew(GenerateDepthWindow, SMetaHumanCalibrationGeneratorWindow, Args.GetOwnerWindow(), DockTab)
+					SAssignNew(GenerateCalibrationWindow, SMetaHumanCalibrationGeneratorWindow, Args.GetOwnerWindow(), DockTab)
 					.Style(Style)
 				);
 
@@ -84,18 +83,20 @@ private:
 
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateLambda(MoveTemp(SpawnMainTab)))
 			.SetDisplayName(LOCTEXT("MainTabTitle", "Calibration Generator"))
-			.SetTooltipText(LOCTEXT("CalibrationGeneratorToolTip", "Generate calibration from the calibration footage"));
+			.SetTooltipText(LOCTEXT("CalibrationGeneratorToolTip", "Generate calibration from the calibration footage"))
+			.SetAutoGenerateMenuEntry(false)
+			.SetMenuType(ETabSpawnerMenuType::Hidden);
 	}
 
 	void OnClose(TSharedRef<SDockTab> InClosingTab)
 	{
-		if (GenerateDepthWindow)
+		if (GenerateCalibrationWindow)
 		{
-			GenerateDepthWindow->OnClose();
+			GenerateCalibrationWindow->OnClose();
 		}
 	}
 
-	TSharedPtr<SMetaHumanCalibrationGeneratorWindow> GenerateDepthWindow;
+	TSharedPtr<SMetaHumanCalibrationGeneratorWindow> GenerateCalibrationWindow;
 	TSharedPtr<FMetaHumanCalibrationGeneratorStyle> Style;
 };
 
