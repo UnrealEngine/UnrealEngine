@@ -763,16 +763,16 @@ namespace UE
 								}
 							}
 
+							if (!ensure(MeshReference.SceneNode != nullptr))
+							{
+								continue;
+							}
+
 							if (MeshReference.ISMComponentNode == nullptr)
 							{
 								FString MeshDependencyUid;
 								MeshReference.SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
 								MeshReference.MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
-							}
-
-							if (!ensure(MeshReference.SceneNode != nullptr))
-							{
-								continue;
 							}
 
 							bool bRootAncestorOfSceneNode = Arguments.NodeContainer->GetIsAncestor(MeshReference.SceneNode->GetUniqueID(), BaseNode->GetParentUid());
