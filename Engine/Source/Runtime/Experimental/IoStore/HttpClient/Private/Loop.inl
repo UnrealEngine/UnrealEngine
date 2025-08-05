@@ -495,8 +495,118 @@ static void DoFail(FActivity* Activity)
  */
 
 ////////////////////////////////////////////////////////////////////////////////
-using FActivityNode = FActivity;
-using FActivityList = FActivityNode*;
+using FActivityList = struct FActivityNode*;
+
+struct FActivityNode
+	: public FActivity
+{
+	static FActivityNode*	Create(FParams& Params, FAnsiStringView* Url=nullptr, FCertRootsRef VerifyCert={});
+	static void				Destroy(FActivityNode* Activity);
+	FActivityNode*			Next = nullptr;
+
+private:
+	using					FActivity::FActivity;
+							~FActivityNode();
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FActivityNode* FActivityNode::Create(FParams& Params, FAnsiStringView* InOutUrl, FCertRootsRef VerifyCert)
+{
+	static_assert(alignof(FActivityNode) <= 16);
+	static_assert(alignof(FHost) <= alignof(FActivityNode));
+
+	if (InOutUrl == nullptr)
+	{
+		uint32 BufferSize = Params.BufferSize;
+		BufferSize = (BufferSize >= 128) ? BufferSize : 128;
+		BufferSize = (BufferSize + 15) & ~15;
+
+		uint32 AllocSize = sizeof(FActivityNode) + BufferSize;
+		auto* Ptr = (FActivityNode*)FMemory::Malloc(AllocSize, alignof(FActivityNode));
+
+		check(Params.Host != nullptr);
+		Params.Buffer = (char*)(Ptr + 1);
+		Params.BufferSize = uint16(BufferSize);
+		Params.bIsKeepAlive = true;
+		return new (Ptr) FActivityNode(Params);
+	}
+
+	FAnsiStringView& Url = *InOutUrl;
+
+	// Parse the URL into its components
+	FUrlOffsets UrlOffsets;
+	if (ParseUrl(Url, UrlOffsets) < 0)
+	{
+		return nullptr;
+	}
+
+	FAnsiStringView HostName = UrlOffsets.HostName.Get(Url);
+
+	uint32 Port = 0;
+	if (UrlOffsets.Port)
+	{
+		FAnsiStringView PortView = UrlOffsets.Port.Get(Url);
+		Port = uint32(CrudeToInt(PortView));
+	}
+
+	FAnsiStringView Path;
+	if (UrlOffsets.Path > 0)
+	{
+		Path = Url.Mid(UrlOffsets.Path);
+	}
+	*InOutUrl = Path;
+
+	uint32 BufferSize = Params.BufferSize;
+	BufferSize = (BufferSize >= 128) ? BufferSize : 128;
+	BufferSize += sizeof(FHost);
+	BufferSize += HostName.Len() + 1;
+	BufferSize = (BufferSize + 15) & ~15;
+
+	uint32 AllocSize = sizeof(FActivityNode) + BufferSize;
+	auto* Ptr = (FActivityNode*)FMemory::Malloc(AllocSize, alignof(FActivityNode));
+
+	// Create an emphemeral host
+	if (UrlOffsets.SchemeLength == 5)
+	{
+		if (VerifyCert == ECertRootsRefType::None)
+		{
+			VerifyCert = FCertRoots::Default();
+		}
+		check(VerifyCert != ECertRootsRefType::None);
+	}
+	else
+	{
+		VerifyCert = FCertRoots::NoTls();
+	}
+
+	FHost* Host = (FHost*)(Ptr + 1);
+
+	char* HostNamePtr = (char*)(Host + 1);
+	uint32 HostNameLength = HostName.Len();
+	memcpy(HostNamePtr, HostName.GetData(), HostNameLength);
+	HostNamePtr[HostNameLength] = '\0';
+
+	new (Host) FHost({
+		.HostName	= HostNamePtr,
+		.Port		= Port,
+		.VerifyCert = VerifyCert,
+	});
+
+	HostNameLength = (HostNameLength + 8) & ~7;
+
+	check(Params.Host == nullptr);
+	Params.Host = Host;
+	Params.Buffer = HostNamePtr + HostNameLength;
+	Params.BufferSize = uint16(AllocSize - ptrdiff_t(Params.Buffer - (char*)Ptr));
+	Params.bIsKeepAlive = false;
+	return new (Ptr) (FActivityNode)(Params);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivityNode::Destroy(FActivityNode* Ptr)
+{
+	FMemory::Free(Ptr);
+}
 
 
 
@@ -1357,7 +1467,9 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 	{
 		FActivityNode* Next = Activity->Next;
 		ReturnedSlots |= (1ull << Activity->Slot);
-		Activity_Free(Activity);
+
+		FActivityNode::Destroy(Activity);
+
 		--BusyCount;
 		Activity = Next;
 	}
@@ -1395,69 +1507,21 @@ FRequest FEventLoop::Request(
 	FAnsiStringView Url,
 	const FRequestParams* Params)
 {
-	// Parse the URL into its components
-	FUrlOffsets UrlOffsets;
-	if (ParseUrl(Url, UrlOffsets) < 0)
+	Params = (Params != nullptr) ? Params : &GDefaultParams;
+
+	FActivityNode::FParams ActivityParams;
+	ActivityParams.BufferSize = Params->BufferSize;
+	ActivityParams.bFollow30x = (Params->bAutoRedirect == true);
+	ActivityParams.bAllowChunked = (Params->bAllowChunked == true);
+	ActivityParams.ContentSizeEst = Params->ContentSizeEst;
+
+	FActivityNode* Activity = FActivityNode::Create(ActivityParams, &Url, Params->VerifyCert);
+	if (Activity == nullptr)
 	{
 		return FRequest();
 	}
 
-	FAnsiStringView HostName = UrlOffsets.HostName.Get(Url);
-
-	uint32 Port = 0;
-	if (UrlOffsets.Port)
-	{
-		FAnsiStringView PortView = UrlOffsets.Port.Get(Url);
-		Port = uint32(CrudeToInt(PortView));
-	}
-
-	FAnsiStringView Path;
-	if (UrlOffsets.Path > 0)
-	{
-		Path = Url.Mid(UrlOffsets.Path);
-	}
-
-	// Create an activity and an emphemeral host
-	Params = (Params != nullptr) ? Params : &GDefaultParams;
-
-	FCertRootsRef VerifyCert = FCertRoots::NoTls();
-	if (UrlOffsets.SchemeLength == 5)
-	{
-		if (VerifyCert = Params->VerifyCert; VerifyCert == ECertRootsRefType::None)
-		{
-			VerifyCert = FCertRoots::Default();
-		}
-		check(VerifyCert != ECertRootsRefType::None);
-	}
-
-	uint32 BufferSize = Params->BufferSize;
-	BufferSize = (BufferSize >= 128) ? BufferSize : 128;
-	BufferSize += sizeof(FHost) + HostName.Len();
-	FActivityNode* Activity = Activity_Alloc(BufferSize);
-
-	FBuffer& Buffer = Activity->Buffer;
-
-	FHost* Host = Activity->Host = Buffer.Alloc<FHost>();
-	Activity->IsKeepAlive = 0;
-	Activity->bFollow30x = (Params->bAutoRedirect == true);
-	Activity->bAllowChunked = (Params->bAllowChunked == true);
-
-	uint32 HostNameLength = HostName.Len();
-	char* HostNamePtr = Buffer.Alloc<char>(HostNameLength + 1);
-
-	Buffer.Fix();
-
-	Activity_SetScore(Activity, Params->ContentSizeEst);
-
-	memcpy(HostNamePtr, HostName.GetData(), HostNameLength);
-	HostNamePtr[HostNameLength] = '\0';
-	new (Host) FHost({
-		.HostName	= HostNamePtr,
-		.Port		= Port,
-		.VerifyCert = VerifyCert,
-	});
-
-	return Impl->Request(Method, Path, Activity);
+	return Impl->Request(Method, Url, Activity);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1472,18 +1536,13 @@ FRequest FEventLoop::Request(
 
 	Params = (Params != nullptr) ? Params : &GDefaultParams;
 
-	uint32 BufferSize = Params->BufferSize;
-	BufferSize = (BufferSize >= 128) ? BufferSize : 128;
-	FActivityNode* Activity = Activity_Alloc(BufferSize);
-
-	Activity->Host = Pool.Ptr;
-	Activity->IsKeepAlive = 1;
-	Activity->bFollow30x = (Params->bAutoRedirect == true);
-	Activity->bAllowChunked = (Params->bAllowChunked == true);
-	Activity->LengthScore = 0;
-	Activity->NoContent = 0;
-
-	Activity_SetScore(Activity, Params->ContentSizeEst);
+	FActivityNode::FParams ActivityParams;
+	ActivityParams.Host = Pool.Ptr;
+	ActivityParams.bFollow30x = (Params->bAutoRedirect == true);
+	ActivityParams.bAllowChunked = (Params->bAllowChunked == true);
+	ActivityParams.ContentSizeEst = Params->ContentSizeEst;
+	FActivityNode* Activity = FActivityNode::Create(ActivityParams);
+	check(Activity != nullptr);
 
 	return Impl->Request(Method, Path, Activity);
 }

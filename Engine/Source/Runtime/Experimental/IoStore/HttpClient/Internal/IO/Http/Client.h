@@ -47,7 +47,7 @@ enum class EStatusCodeClass
 ////////////////////////////////////////////////////////////////////////////////
 using	FCertRootsRef	= UPTRINT;
 using	FTicket			= uint64;
-struct	FActivity;
+struct	FActivityNode;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FCertRoots
@@ -127,7 +127,7 @@ public:
 private:
 	friend				class FEventLoop;
 						FRequest() = default;
-	FActivity*			Ptr = nullptr;
+	FActivityNode*		Ptr = nullptr;
 
 private:
 						FRequest(const FRequest&) = delete;

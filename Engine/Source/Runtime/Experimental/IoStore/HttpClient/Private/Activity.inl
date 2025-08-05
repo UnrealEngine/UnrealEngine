@@ -502,8 +502,22 @@ static FLaneEstate* GActivityTraceEstate = LaneEstate_New({
 
 
 ////////////////////////////////////////////////////////////////////////////////
-struct alignas(16) FActivity
+struct FActivity
 {
+	struct FParams
+	{
+		FHost*			Host = nullptr;
+		char*			Buffer = nullptr;
+		uint16			BufferSize = 0;
+		bool			bIsKeepAlive = false;
+		bool			bFollow30x = false;
+		bool			bAllowChunked = true;
+		uint32			ContentSizeEst = 0;
+	};
+
+						FActivity() = default;
+						FActivity(const FParams& Params);
+						~FActivity() = default;
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
 	FHost*				GetHost() const;
@@ -533,7 +547,6 @@ struct alignas(16) FActivity
 		_Num,
 	};
 
-	FActivity*			Next = nullptr;
 	int8				Slot = -1;
 	EState				State = EState::None;
 	uint8				IsKeepAlive : 1;
@@ -554,6 +567,21 @@ struct alignas(16) FActivity
 	FTicketSink			Sink;
 	FBodyCloak			Buffer;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+FActivity::FActivity(const FParams& Params)
+: IsKeepAlive(Params.bIsKeepAlive)
+, bFollow30x(Params.bFollow30x)
+, bAllowChunked(Params.bAllowChunked)
+, Host(Params.Host)
+, Buffer(Params.Buffer, Params.BufferSize)
+{
+	check(Host != nullptr);
+	uint32 ContentEstKiB = (Params.ContentSizeEst + 1023) >> 10;
+	uint32 Pow2 = FMath::FloorLog2(uint32(ContentEstKiB));
+	Pow2 = FMath::Min(Pow2, 15u);
+	LengthScore = uint8(Pow2);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 void FActivity::SetSink(FTicketSink&& InSink, UPTRINT Param)
