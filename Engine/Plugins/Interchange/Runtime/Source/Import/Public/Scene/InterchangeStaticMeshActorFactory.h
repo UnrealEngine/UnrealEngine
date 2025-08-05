@@ -13,7 +13,9 @@
 
 class AActor;
 class AStaticMeshActor;
+class UStaticMeshComponent;
 class UInterchangeActorFactoryNode;
+class UInterchangeMeshActorFactoryNode;
 
 UCLASS(MinimalAPI, BlueprintType)
 class UInterchangeStaticMeshActorFactory : public UInterchangeActorFactory
@@ -41,6 +43,11 @@ protected:
 	UE_API virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject) override;
 	// Interchange actor factory interface end
 	//////////////////////////////////////////////////////////////////////////
+
+private:
+
+	// Helper function to assign a static mesh to its component while checking for other settings like navigation bounds and material dependencies.
+	void ApplyStaticMeshToComponent(const UInterchangeFactoryBaseNode* MeshNode, UStaticMeshComponent* StaticMeshComponent, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode* MeshFactoryNode);
 };
 
 
