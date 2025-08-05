@@ -1504,18 +1504,18 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 			const uint32 TotalTransformCount = FrameTransformCount * 2; // Current and Previous
 
 			// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
-			const TArray<FMatrix3x4>* SrcCurrentTransformsArray  = Proxy->GetMeshObject()->GetCurrentBoneTransforms();
-			const TArray<FMatrix3x4>* SrcPreviousTransformsArray = Proxy->GetMeshObject()->GetPreviousBoneTransforms();
+			TConstArrayView<FMatrix44f> SrcCurrentTransformsArray  = Proxy->GetMeshObject()->GetReferenceToLocalMatrices();
+			TConstArrayView<FMatrix44f> SrcPreviousTransformsArray = Proxy->GetMeshObject()->GetPrevReferenceToLocalMatrices();
 
-			const bool bHasValidCurrentTransforms  = SrcCurrentTransformsArray  != nullptr && SrcCurrentTransformsArray->Num()  == FrameTransformCount;
-			const bool bHasValidPreviousTransforms = SrcPreviousTransformsArray != nullptr && SrcPreviousTransformsArray->Num() == FrameTransformCount;
+			const bool bHasValidCurrentTransforms  = SrcCurrentTransformsArray.Num()  == FrameTransformCount;
+			const bool bHasValidPreviousTransforms = SrcPreviousTransformsArray.Num() == FrameTransformCount;
 
 			int32 DstTransformIndex = Indirection.Y / sizeof(FCompressedBoneTransform);
 
 			if (bHasValidCurrentTransforms)
 			{
-				const FMatrix3x4* SrcCurrentTransforms  = SrcCurrentTransformsArray->GetData();
-				const FMatrix3x4* SrcPreviousTransforms = bHasValidPreviousTransforms ? SrcPreviousTransformsArray->GetData() : nullptr;
+				const FMatrix44f* SrcCurrentTransforms  = SrcCurrentTransformsArray.GetData();
+				const FMatrix44f* SrcPreviousTransforms = bHasValidPreviousTransforms ? SrcPreviousTransformsArray.GetData() : nullptr;
 
 				const uint32 AnimationTransformStride = TransformCount * 2u;
 
@@ -1524,28 +1524,20 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 					{
 						FCompressedBoneTransform* DstCurrentTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, TransformCount);
 
-					#if USE_COMPRESSED_BONE_TRANSFORM
 						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
 						{
-							StoreCompressedBoneTransform(DstCurrentTransforms[TransformIndex], SrcCurrentTransforms[TransformIndex]);
+							StoreCompressedBoneTransform(&DstCurrentTransforms[TransformIndex], SrcCurrentTransforms[TransformIndex]);
 						}
-					#else
-						FMemory::Memcpy(DstCurrentTransforms, SrcCurrentTransforms,  sizeof(FCompressedBoneTransform) * TransformCount);
-					#endif
 					}
 
 					if (bHasValidPreviousTransforms)
 					{
 						FCompressedBoneTransform* DstPreviousTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex + TransformCount, TransformCount);
 
-					#if USE_COMPRESSED_BONE_TRANSFORM
 						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
 						{
-							StoreCompressedBoneTransform(DstPreviousTransforms[TransformIndex], SrcPreviousTransforms[TransformIndex]);
+							StoreCompressedBoneTransform(&DstPreviousTransforms[TransformIndex], SrcPreviousTransforms[TransformIndex]);
 						}
-					#else
-						FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransforms,  sizeof(FCompressedBoneTransform) * TransformCount);
-					#endif
 					}
 
 					SrcCurrentTransforms  += AnimationTransformStride;

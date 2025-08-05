@@ -84,7 +84,7 @@ struct FCompressedBoneTransform
 #define ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID 0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C
 #define ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID 0xF1508490, 0xFCC24BB9, 0xA9F277B3, 0x1AF766F0
 
-inline void StoreCompressedBoneTransform(FCompressedBoneTransform* CompressedTransform, FMatrix44f& Transform)
+inline void StoreCompressedBoneTransform(FCompressedBoneTransform* CompressedTransform, const FMatrix44f& Transform)
 {
 #if USE_COMPRESSED_BONE_TRANSFORM
 	//TODO: Optimize

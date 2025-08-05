@@ -69,9 +69,6 @@ public:
 	TArray<FTransform> ComponentSpaceTransforms;
 #endif
 
-	TArray<FMatrix3x4> CurrentBoneTransforms;
-	TArray<FMatrix3x4> PreviousBoneTransforms;
-
 	uint32 BoneTransformFrameNumber;
 	uint32 RevisionNumber;
 	uint32 PreviousRevisionNumber;
@@ -129,8 +126,7 @@ public:
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	virtual const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const override;
-	virtual const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const override;
+	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
 
 	virtual int32 GetLOD() const override;
 

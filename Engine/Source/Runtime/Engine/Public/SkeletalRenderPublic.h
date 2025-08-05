@@ -174,12 +174,14 @@ public:
 		return GetReferenceToLocalMatrices();
 	}
 
+	UE_DEPRECATED(5.7, "Use GetReferenceToLocalMatrices instead")
 	virtual const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const
 	{
 		checkNoEntry();
 		return nullptr;
 	}
 
+	UE_DEPRECATED(5.7, "Use GetPrevReferenceToLocalMatrices instead")
 	virtual const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const
 	{
 		checkNoEntry();

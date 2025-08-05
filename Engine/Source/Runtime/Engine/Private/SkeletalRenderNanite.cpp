@@ -34,16 +34,11 @@ int32 FDynamicSkelMeshObjectDataNanite::Reset()
 	Size += ComponentSpaceTransforms.GetAllocatedSize();
 #endif
 
-	PreviousReferenceToLocal.Empty();
+	PreviousReferenceToLocal.Reset();
+	Size += PreviousReferenceToLocal.GetAllocatedSize();
 
 	ReferenceToLocal.Reset();
 	Size += ReferenceToLocal.GetAllocatedSize();
-
-	PreviousBoneTransforms.Reset();
-	Size += PreviousBoneTransforms.GetAllocatedSize();
-
-	CurrentBoneTransforms.Reset();
-	Size += CurrentBoneTransforms.GetAllocatedSize();
 
 	return Size;
 }
@@ -131,28 +126,16 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 
 void FDynamicSkelMeshObjectDataNanite::BuildBoneTransforms(FDynamicSkelMeshObjectDataNanite* PreviousDynamicData)
 {
-	if (bNeedsBoneTransformsCurrent)
-	{
-		CurrentBoneTransforms.AddUninitialized(ReferenceToLocal.Num());
-		TransposeTransforms(CurrentBoneTransforms.GetData(), ReferenceToLocal.GetData(), ReferenceToLocal.Num());
-	}
-
-	if (!PreviousReferenceToLocal.IsEmpty())
-	{
-		PreviousBoneTransforms.AddUninitialized(PreviousReferenceToLocal.Num());
-		TransposeTransforms(PreviousBoneTransforms.GetData(), PreviousReferenceToLocal.GetData(), PreviousReferenceToLocal.Num());
-	}
-
-	if (PreviousBoneTransforms.IsEmpty())
+	if (PreviousReferenceToLocal.IsEmpty())
 	{
 		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious || PreviousDynamicData == nullptr)
 		{
-			PreviousBoneTransforms = CurrentBoneTransforms;
+			PreviousReferenceToLocal = ReferenceToLocal;
 		}
 		// Pull previous bone transforms from previous dynamic data if available.
 		else
 		{
-			PreviousBoneTransforms = MoveTemp(PreviousDynamicData->CurrentBoneTransforms);
+			PreviousReferenceToLocal = MoveTemp(PreviousDynamicData->ReferenceToLocal);
 			PreviousRevisionNumber = PreviousDynamicData->RevisionNumber;
 		}
 	}
@@ -702,21 +685,16 @@ const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetReferenceToLocalMatrices
 	return DynamicData->ReferenceToLocal;
 }
 
-const TArray<FMatrix3x4>* FSkeletalMeshObjectNanite::GetCurrentBoneTransforms() const
-{
-	return &DynamicData->CurrentBoneTransforms;
-}
-
-const TArray<FMatrix3x4>* FSkeletalMeshObjectNanite::GetPreviousBoneTransforms() const
+const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetPrevReferenceToLocalMatrices() const
 {
 	// Too many revisions between previous / current to be useful. Fall back to current.
 	if (DynamicData->RevisionNumber - DynamicData->PreviousRevisionNumber > 1)
 	{
-		return &DynamicData->CurrentBoneTransforms;
+		return DynamicData->ReferenceToLocal;
 	}
 	else
 	{
-		return &DynamicData->PreviousBoneTransforms;
+		return DynamicData->PreviousReferenceToLocal;
 	}
 }
 

@@ -269,9 +269,6 @@ public:
 	// Previous reference pose to local space transforms
 	TArray<FMatrix44f> PrevReferenceToLocal;
 
-	TArray<FMatrix3x4> CurrentBoneTransforms;
-	TArray<FMatrix3x4> PreviousBoneTransforms;
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
 	// Component space bone transforms
 	TArray<FTransform> ComponentSpaceTransforms;
@@ -307,23 +304,7 @@ FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(
 		ReferenceToLocal[TransformIndex].SetIdentity();
 	}
 
-	const int64 ReferenceToLocalCount = int64(ReferenceToLocal.Num());
-	const FMatrix44f* ReferenceToLocalPtr = ReferenceToLocal.GetData();
-
-	const int32 UniqueAnimationCount = FMath::Max(AnimBankItems.Num(), 1 /* Ref Pose */);
-
-	CurrentBoneTransforms.SetNumUninitialized(BoneCount * UniqueAnimationCount);
-	FMatrix3x4* CurrentBoneTransformsPtr = CurrentBoneTransforms.GetData();
-	TransposeTransforms(CurrentBoneTransformsPtr, ReferenceToLocalPtr, ReferenceToLocalCount);
-
-	// TODO: Temp, optimize out
-	for (int32 AnimationIndex = 1; AnimationIndex < UniqueAnimationCount; ++AnimationIndex)
-	{
-		FMemory::Memcpy(CurrentBoneTransformsPtr + (BoneCount * AnimationIndex), CurrentBoneTransformsPtr, sizeof(FMatrix3x4) * BoneCount);
-	}
-
 	PrevReferenceToLocal = ReferenceToLocal;
-	PreviousBoneTransforms = CurrentBoneTransforms;
 
 #if 0
 	UpdateRefToLocalMatrices(ReferenceToLocal, InComponent, InRenderData, LODIndex);
@@ -502,16 +483,6 @@ public:
 	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override
 	{
 		return DynamicData->PrevReferenceToLocal;
-	}
-
-	const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const override
-	{
-		return &DynamicData->CurrentBoneTransforms;
-	}
-
-	const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const override
-	{
-		return &DynamicData->PreviousBoneTransforms;
 	}
 
 	virtual int32 GetLOD() const override

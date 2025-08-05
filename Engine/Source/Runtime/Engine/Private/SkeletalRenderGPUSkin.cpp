@@ -2492,6 +2492,11 @@ const TArray<FMatrix44f>& FSkeletalMeshObjectGPUSkin::GetReferenceToLocalMatrice
 	return DynamicData->ReferenceToLocal;
 }
 
+const TArray<FMatrix44f>& FSkeletalMeshObjectGPUSkin::GetPrevReferenceToLocalMatrices() const
+{
+	return DynamicData->PreviousReferenceToLocal;
+}
+
 FMeshDeformerGeometry& FSkeletalMeshObjectGPUSkin::GetDeformerGeometry(int32 LODIndex)
 {
 	return LODs[LODIndex].DeformerGeometry;
