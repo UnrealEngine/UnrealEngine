@@ -653,14 +653,13 @@ namespace uba
 		if (entryToProcess == ~0u)
 			return false;
 
-		++m_activeCacheQueries;
-
 		auto& entry = m_processEntries[entryToProcess];
 		auto info = entry.info;
 
 		if (entry.cacheStatus == CacheStatus_QueuedForTest)
 		{
 			entry.cacheStatus = CacheStatus_Testing;
+			++m_activeCacheQueries;
 			lock.Leave();
 
 			m_cacheWorkManager->AddWork([this, info, entryToProcess](const WorkContext&)
@@ -706,6 +705,7 @@ namespace uba
 		else if (entry.cacheStatus == CacheStatus_QueuedForDownload)
 		{
 			entry.cacheStatus = CacheStatus_Downloading;
+			++m_activeCacheQueries;
 			lock.Leave();
 
 			++m_activeCacheDownloads;
