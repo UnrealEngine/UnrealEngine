@@ -53,15 +53,20 @@ FStopRequest FHandshakeContext::RequestStop() const
 
 void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg)
 {
-	FRunningContext RunningContext(FRunningContextPromise{});
 	FVerseExceptionReporter::OnVerseRuntimeError.Broadcast(Diagnostic, ErrorMsg);
-	VFailureContext* Failure = RunningContext.GetImpl()->NativeFrame()->FailureContext;
-	while (Failure->Parent)
+
+	FRunningContext RunningContext(FRunningContextPromise{});
+	if (Verse::FNativeFrame* NativeFrame = RunningContext.GetImpl()->NativeFrame())
 	{
-		Failure = Failure->Parent.Get();
+		VFailureContext* Failure = NativeFrame->FailureContext;
+		while (Failure->Parent)
+		{
+			Failure = Failure->Parent.Get();
+		}
+		Failure->Fail(RunningContext);
+
+		AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
 	}
-	Failure->Fail(RunningContext);
-	AutoRTFM::ForTheRuntime::CascadingRollbackTransaction();
 }
 
 } // namespace Verse
