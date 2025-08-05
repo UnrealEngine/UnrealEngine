@@ -33,6 +33,7 @@ void FMetasoundExperimentalEditorModule::StartupModule()
 		{
 			return MakeShareable(new FMappingFunctionNodeConfigurationCustomization(InStructProperty, InNode));
 		});
+	MetasoundEditorModule.RegisterPinType("Enum:CurveFunction", "Int32");
 }
 
 void FMetasoundExperimentalEditorModule::ShutdownModule()
