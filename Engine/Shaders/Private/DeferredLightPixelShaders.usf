@@ -30,7 +30,6 @@
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MAterialBuffer.
 #define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1		// Need for SSS dither.
-#define SUBSTRATE_OPAQUE_MATERIAL 1				// Needed for SSS to end up in alpha. 
 #include "Substrate/SubstrateRead.ush"
 #else 
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 1

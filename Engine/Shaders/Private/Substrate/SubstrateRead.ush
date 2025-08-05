@@ -171,7 +171,8 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				ThicknessCm,
 				bIsThinSurface,
 				bIsAtTheBottomOfTopology,
-				SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;
+				SharedLocalBasisIndex, SharedLocalBasisTypes,
+				true /*bSupportSSSDiffusion*/).InlinedBSDF;
 		}
 
 		#if SUBSTRATE_INLINE_SHADING

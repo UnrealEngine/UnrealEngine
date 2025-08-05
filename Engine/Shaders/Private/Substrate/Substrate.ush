@@ -1522,7 +1522,8 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	float ThicknessCm,
 	bool bIsThinSurface,
 	bool bIsAtTheBottomOfTopology,	// Make sure we do not affect MFP when wrap mode is selected. This is also an optimisation, disabling lots of code when we know about topology.
-	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
+	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes,
+	bool bSupportSSSDiffusion)
 {
 	// Curvature-based roughness for geometric AA
 	Roughness		= max(Roughness, InPixelFootprint.NormalCurvatureRoughness);
@@ -1538,12 +1539,10 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 	// In forward mode (blend mode != Opaque/Masked), diffusion is not supported. 
 	// In such a case we fallback onto no SSS (i.e., diffuse), as look-wise, this is the closest one.
-	#if SUBSTRATE_OPAQUE_MATERIAL == 0
-	if (SSSType == SSS_TYPE_DIFFUSION || SSSType == SSS_TYPE_DIFFUSION_PROFILE)
+	if (!bSupportSSSDiffusion && (SSSType == SSS_TYPE_DIFFUSION || SSSType == SSS_TYPE_DIFFUSION_PROFILE))
 	{
 		SSSType = SSS_TYPE_NONE;
 	}
-	#endif
 
 	if (!bIsAtTheBottomOfTopology)
 	{
@@ -1744,7 +1743,8 @@ FSubstrateData GetSubstrateSlabBSDF(
 		ThicknessCm,
 		bIsThinSurface,
 		bIsAtTheBottomOfTopology,
-		SharedLocalBasisIndex, SharedLocalBasisTypes);
+		SharedLocalBasisIndex, SharedLocalBasisTypes,
+		SUBSTRATE_OPAQUE_MATERIAL /*bSupportSSSDiffusion*/);
 	#else
 	return (FSubstrateData)0;
 	#endif
@@ -1784,7 +1784,8 @@ FSubstrateData GetSubstrateSlabBSDF(
 		ThicknessCm,
 		bIsThinSurface,
 		bIsAtTheBottomOfTopology,
-		SharedLocalBasisIndex, SharedLocalBasisTypes);
+		SharedLocalBasisIndex, SharedLocalBasisTypes,
+		SUBSTRATE_OPAQUE_MATERIAL /*bSupportSSSDiffusion*/);
 	#else
 	return (FSubstrateData)0;
 	#endif
