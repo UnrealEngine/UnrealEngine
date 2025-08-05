@@ -55,6 +55,7 @@ void FRequestCloak::Begin(FAnsiStringView Method, FAnsiStringView Path)
 ////////////////////////////////////////////////////////////////////////////////
 void FRequestCloak::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
 {
+	check(HeaderRight < 0);
 	*this << Key << ":" << Value << "\r\n";
 }
 
@@ -515,7 +516,6 @@ struct FActivity
 		uint32			ContentSizeEst = 0;
 	};
 
-						FActivity() = default;
 						FActivity(const FParams& Params);
 						~FActivity() = default;
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);

@@ -525,6 +525,8 @@ FActivityNode* FActivityNode::Create(FParams& Params, FAnsiStringView* InOutUrl,
 		auto* Ptr = (FActivityNode*)FMemory::Malloc(AllocSize, alignof(FActivityNode));
 
 		check(Params.Host != nullptr);
+		check(Params.Host->IsPooled());
+
 		Params.Buffer = (char*)(Ptr + 1);
 		Params.BufferSize = uint16(BufferSize);
 		Params.bIsKeepAlive = true;
@@ -871,7 +873,9 @@ void FPeerGroup::RecvInternal(FTickState& State)
 			{
 				Trace(Activity, ETrace::StartWork);
 	
+				check(Next->GetHost()->IsPooled());
 				check(Send == nullptr);
+
 				Send = Next;
 				SendInternal(State);
 
