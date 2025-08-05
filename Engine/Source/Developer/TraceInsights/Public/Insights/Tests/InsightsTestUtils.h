@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-
+#include "Trace/StoreClient.h"
 #include "Containers/UnrealString.h"
 #include "ProfilingDebugging/TraceAuxiliary.h" // for FTraceAuxiliary::EConnectionType
 
@@ -28,6 +28,10 @@ public:
 	UE_API FString GetUTSPath() const;
 
 private:
+	TSharedPtr<UE::Trace::FStoreClient> CreateStoreClient(const TCHAR* Host, int32 Port) const;
+	uint32 GetValidSessionCount(TSharedPtr<UE::Trace::FStoreClient> StoreClient) const;
+	const UE::Trace::FStoreClient::FTraceInfo* FindTraceInfoByName(TSharedPtr<UE::Trace::FStoreClient> StoreClient, const FString& TraceName) const;
+
 	FAutomationTestBase* Test;
 };
 
