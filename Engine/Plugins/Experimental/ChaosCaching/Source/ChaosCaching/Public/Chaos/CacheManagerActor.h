@@ -188,6 +188,12 @@ public:
 	UPROPERTY(EditInstanceOnly, Category = "Caching")
 	TObjectPtr<UChaosCacheCollection> CacheCollection;
 
+	/**
+	* When on, each time the cache starts recording a new asset will be created as an increment of the previous one
+	*/
+	UPROPERTY(EditAnywhere, Category = "Caching", meta = (EditCondition = "CacheCollection != nullptr"))
+	bool bCreateNewCacheCollectionAssetOnRecord = false;
+
 	/** How to use the cache - playback or record */
 	UPROPERTY(EditAnywhere, Category = "Caching")
 	ECacheMode CacheMode;
@@ -231,6 +237,11 @@ public:
 	CHAOSCACHING_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	/** end UObject interface */
+
+	CHAOSCACHING_API void SetCacheMode(ECacheMode NewCacheMode);
+
+	UFUNCTION(BlueprintCallable, Category = "Caching")
+	CHAOSCACHING_API bool IsRecording() const;
 
 	/** 
 	* Expose StartTime property to Sequencer. GetStartTime will be called on keys. 
@@ -410,6 +421,12 @@ private:
 	* Stall on any in flight solver tasks that might call callbacks. Necessary before editing callbacks.
 	*/
 	CHAOSCACHING_API void WaitForObservedComponentSolverTasks();
+
+	/**
+	* this creates a new cache collection asset based on the existing one and set it as the current 
+	* this also find the editor counterpart actor and update the cache collection accordingly
+	*/
+	void CreateAndSetNewCacheAsset();
 
 	/** List of observed objects and their caches */
 	UPROPERTY(EditAnywhere, Category = "Caching")

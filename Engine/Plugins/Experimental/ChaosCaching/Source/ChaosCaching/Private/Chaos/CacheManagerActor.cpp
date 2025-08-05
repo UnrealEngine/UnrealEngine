@@ -17,6 +17,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CacheManagerActor)
 
 #if WITH_EDITOR
+#include "AssetToolsModule.h"
 #include "Editor.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -209,29 +210,15 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, CacheMode))
 	{
-		if ((CacheMode == ECacheMode::Record) && !CanRecord())
-		{
-			// If we're not allowed to record but have somehow been set to record mode, revert to default
-			CacheMode = ECacheMode::None;
-		}
-
-		SetObservedComponentProperties(CacheMode);
-		
-		if (CacheMode != ECacheMode::Record)
-		{
-			OnStartFrameChanged(StartTime);
-		}
-		else
-		{
-			OnStartFrameChanged(0.0);
-		}
+		SetCacheMode(CacheMode);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, StartTime)) 
 	{
-		if (CacheMode != ECacheMode::Record)
-		{
-			OnStartFrameChanged(StartTime);
-		}
+		SetStartTime(StartTime);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, CacheCollection))
+	{
+		SetCacheCollection(CacheCollection);
 	}
 }
 #endif
@@ -253,10 +240,34 @@ void AChaosCacheManager::Serialize(FArchive& Ar)
 	}
 }
 
+void AChaosCacheManager::SetCacheMode(ECacheMode NewCacheMode)
+{
+	CacheMode = NewCacheMode;
+	if (IsRecording() && !CanRecord())
+	{
+		// If we're not allowed to record but have somehow been set to record mode, revert to default
+		CacheMode = ECacheMode::None;
+	}
+
+#if WITH_EDITOR
+	SetObservedComponentProperties(CacheMode);
+#endif
+
+	SetStartTime(IsRecording() ? 0 : StartTime);
+}
+
+bool AChaosCacheManager::IsRecording() const
+{
+	return (CacheMode == ECacheMode::Record);
+}
+
 void AChaosCacheManager::SetStartTime(float InStartTime)
 {
 	StartTime = InStartTime;
-	OnStartFrameChanged(InStartTime);
+	if (!IsRecording())
+	{
+		OnStartFrameChanged(InStartTime);
+	}
 }
 
 void AChaosCacheManager::SetCurrentTime(float CurrentTime)
@@ -335,13 +346,19 @@ void AChaosCacheManager::Stop()
 
 void AChaosCacheManager::Start(float InStartTime)
 {
-	if (CacheMode != ECacheMode::Record)
+	Stop();
+
+	if (IsRecording() && bCreateNewCacheCollectionAssetOnRecord)
 	{
-		Stop();
-		StartTime = InStartTime;
-		OnStartFrameChanged(InStartTime);
-		BeginEvaluate();
+		CreateAndSetNewCacheAsset();
 	}
+
+	if (!IsRecording())
+	{
+		StartTime = InStartTime; // todo(ccaillaud) - is that needed in record ?
+		OnStartFrameChanged(InStartTime);
+	}
+	BeginEvaluate();
 }
 
 void AChaosCacheManager::BeginPlay()
@@ -353,7 +370,7 @@ void AChaosCacheManager::BeginPlay()
 	StartTimeAtBeginPlay = StartTime;
 	if (bStartOnBeginPlay)
 	{
-		BeginEvaluate();
+		Start(StartTime);
 	}
 }
 
@@ -563,7 +580,7 @@ void AChaosCacheManager::BeginEvaluate()
 	}
 	else
 	{
-		if (CacheMode != ECacheMode::Record)
+		if (!IsRecording())
 		{
 			OnStartFrameChanged(StartTime);
 		}
@@ -580,6 +597,21 @@ void AChaosCacheManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		SetStartTime(StartTimeAtBeginPlay);
 	}
+
+#if WITH_EDITOR
+	// if the cache collection was changed during PIE ( automatic asset creation upon recording for example ) 
+	// make sure we update the editor actor with this new collection so it canb be replayed properly in non-PIE mode
+	if (AActor* EditorWorldActor = EditorUtilities::GetEditorWorldCounterpartActor(this))
+	{
+		if (AChaosCacheManager* EditCachemanagerActor = Cast<AChaosCacheManager>(EditorWorldActor))
+		{
+			if (EditCachemanagerActor->CacheCollection != CacheCollection)
+			{
+				EditCachemanagerActor->SetCacheCollection(CacheCollection);
+			}
+		}
+	}
+#endif
 }
 
 void AChaosCacheManager::EndEvaluate()
@@ -847,6 +879,39 @@ void AChaosCacheManager::SetCacheCollection(UChaosCacheCollection* InCacheCollec
 	}
 
 	CacheCollection = InCacheCollection;
+
+	// Reset cache collection
+	for (FObservedComponent& Observed : ObservedComponents)
+	{
+		if (Observed.Cache && Observed.Cache->GetOuter() != CacheCollection)
+		{
+			Observed.Cache = nullptr;
+		}
+	}
+
+	// reupdate the pose based on the new cache 
+	SetStartTime(0);
+}
+
+void AChaosCacheManager::CreateAndSetNewCacheAsset()
+{
+#if WITH_EDITOR
+	if (CacheCollection)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+
+		FString NewPackageName;
+		FString NewAssetName;
+
+		static const FString EmptyDefaultSuffix;
+		AssetToolsModule.Get().CreateUniqueAssetName(CacheCollection->GetOutermost()->GetName(), EmptyDefaultSuffix, /*out*/ NewPackageName, /*out*/ NewAssetName);
+		const FString NewPackagePath = FPackageName::GetLongPackagePath(NewPackageName);
+		UObject* NewObject = AssetToolsModule.Get().CreateAsset(NewAssetName, NewPackagePath, UChaosCacheCollection::StaticClass(), /* Factory */ nullptr);
+		CacheCollection = Cast<UChaosCacheCollection>(NewObject);
+	}
+#else
+	UE_LOG(LogChaosCache, Error, TEXT("Cache Manager [%s] - Creating new asset upon recording is not supported in non-editor builds"), *GetName());
+#endif
 }
 
 void AChaosCacheManager::TriggerComponent(UPrimitiveComponent* InComponent)
