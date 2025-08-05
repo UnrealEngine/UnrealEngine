@@ -276,7 +276,7 @@ namespace Metasound
 
 				// Setup temporary buffer
 				TArray<float> Value;
-				Value.SetNumZeroed(ActualSamplesToGenerate + SamplesRemaining);
+				Value.SetNum(ActualSamplesToGenerate + SamplesRemaining);
 
 				// Get View of total scratch buffer
 				TArrayView<float> ValueView(Value);
