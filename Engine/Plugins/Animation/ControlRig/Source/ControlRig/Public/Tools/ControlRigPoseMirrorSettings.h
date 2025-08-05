@@ -37,6 +37,12 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (ToolTip = "Axis to Flip for Rotations"))
 	TEnumAsByte<EAxis::Type> AxisToFlip;
 
+	// Tolerance to find the matching mirror control
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (DisplayName = "Tolerance", ToolTip = "Tolerance to find the matching mirror control"))
+	double MirrorMatchTolerance;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
 
 

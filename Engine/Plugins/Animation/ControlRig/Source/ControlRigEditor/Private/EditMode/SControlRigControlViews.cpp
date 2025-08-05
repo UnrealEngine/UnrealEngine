@@ -840,7 +840,6 @@ void SControlRigPoseView::UpdateStatusBlocks()
 		uint32 MirrorMatching = 0;
 		for (UControlRig* ControlRig : ControlRigs)
 		{
-			PoseAsset->SetUpMirrorMatchTable(ControlRig);
 			TArray<FName> SelectedNames = ControlRig->CurrentControlSelection();
 			TotalSelected += SelectedNames.Num();
 			for (const FName& ControlName : ControlNames)

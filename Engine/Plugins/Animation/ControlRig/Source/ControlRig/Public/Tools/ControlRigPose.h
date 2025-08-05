@@ -147,12 +147,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void ReplaceControlName(const FName& CurrentName, const FName& NewName);
 
-	/* Set up an internal mirror table to be used by subsequent calls to DoesMirrorMatch,  need to call for each Control Rig*/
+	UE_DEPRECATED(5.7, "Function is no longer needed.")
 	UFUNCTION(BlueprintCallable, Category = "Pose")
-	UE_API void SetUpMirrorMatchTable(UControlRig* InControlRig);
+	UE_API void SetUpMirrorMatchTable(UControlRig* InControlRig){};
+
 
 	UFUNCTION(BlueprintPure, Category = "Pose")
-	UE_API bool DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName) const;
+	UE_API bool DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName);
 
 	UE_API void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bdoMirror, float BlendValue, bool bDoAdditive = false);
 
