@@ -418,6 +418,24 @@ bool IsFirstPerson(FGBufferData GBufferData)
 #endif
 }
 
+bool HasPrecShadowMask(FGBufferData GBufferData)
+{
+#if ALLOW_STATIC_LIGHTING
+	return !(GBufferData.SelectiveOutputMask & SKIP_PRECSHADOW_MASK);
+#else
+	return false;
+#endif
+}
+
+bool HasZeroPrecShadowMask(FGBufferData GBufferData)
+{
+#if ALLOW_STATIC_LIGHTING
+	return GBufferData.SelectiveOutputMask & ZERO_PRECSHADOW_MASK;
+#else
+	return false;
+#endif
+}
+
 // High frequency Checkerboard pattern
 // @param PixelPos relative to left top of the rendertarget (not viewport)
 // @return true/false, todo: profile if float 0/1 would be better (need to make sure it's 100% the same)
@@ -1003,7 +1021,7 @@ FGBufferData DecodeGBufferData(
 
 	// FirstPerson uses a bit in SelectiveOutputMask that is aliased with ZERO_PRECSHADOW_MASK when !ALLOW_STATIC_LIGHTING, so we explicitly skip this logic here.
 #if ALLOW_STATIC_LIGHTING
-	GBuffer.PrecomputedShadowFactors = !(GBuffer.SelectiveOutputMask & SKIP_PRECSHADOW_MASK) ? InGBufferE :  ((GBuffer.SelectiveOutputMask & ZERO_PRECSHADOW_MASK) ? 0 :  1);
+	GBuffer.PrecomputedShadowFactors = HasPrecShadowMask(GBuffer) ? InGBufferE : (HasZeroPrecShadowMask(GBuffer) ? 0 : 1);
 #else
 	GBuffer.PrecomputedShadowFactors = half(1.0f);
 #endif

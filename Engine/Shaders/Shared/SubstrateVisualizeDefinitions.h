@@ -302,25 +302,19 @@ FSubstratePixelHeader UnpackSubstrateHeaderIn(inout FSubstrateAddressing Substra
 		Out.ClosureCount = 1; 
 		Out.SetMaterialMode(Mode);
 		Out.SetHasSubsurface(bHasSSS);
+		Out.SetHasPrecShadowMask(HasPrecShadowMask(GBufferData));
+		Out.SetZeroPrecShadowMask(HasZeroPrecShadowMask(GBufferData));
+		Out.SetIsFirstPerson(IsFirstPerson(GBufferData));
+		Out.SetCastContactShadow(CastContactShadow(GBufferData));
+		Out.SetDynamicIndirectShadowCasterRepresentation(HasDynamicIndirectShadowCasterRepresentation(GBufferData));
 
-		// TODO
-		// Out.SetHasPrecShadowMask(...)
-		// Out.SetZeroPrecShadowMask(...)
-		// Out.SetIsFirstPerson(...)
-		// Out.SetCastContactShadow(...)
-		// Out.SetHasSubsurface(...)
-		// Out.SetDynamicIndirectShadowCasterRepresentation(...)
-
-		// TODO
 		#if SUBSTRATE_INLINE_SHADING
-		// Out.IrradianceAO.MaterialAO;
-		// Out.IrradianceAO.IndirectIrradiance;
-		// Out.IrradianceAO.DiffuseIndirectSampleOcclusion;
+		Out.IrradianceAO = SubstrateGetIrradianceAndAO(GBufferData);
 		#endif
 	}
 
 	SubstrateAddressing.CurrentIndex = 0;
-	SubstrateAddressing.ReadBytes = 16;
+	SubstrateAddressing.ReadBytes = 0;
 	return Out;
 }
 
@@ -679,13 +673,13 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		}
 	}
 
-	const uint FootPrint_PostBSDFs = SubstrateAddressing.ReadBytes;
+	const uint FootPrint_PostBSDFs = SUBSTRATE_GBUFFER_FORMAT == 1 ? SubstrateAddressing.ReadBytes : 16u; // 4 * 32bits MRTs
 
 	// Output memory reads
 	Data.MemoryDisplayMode = 0;
 	{
-		const bool bHasSSSData = SubstrateSubSurfaceHeaderGetIsValid(SSSHeader);
-		const uint TopLayerDataBytes = 4;
+		const bool bHasSSSData = SUBSTRATE_GBUFFER_FORMAT == 1 && SubstrateSubSurfaceHeaderGetIsValid(SSSHeader);
+		const uint TopLayerDataBytes = SUBSTRATE_GBUFFER_FORMAT == 1 ? 4 : 0;
 		const uint SSSDataBytes = 8;
 
 		const bool bSubstrateMaterial = Header.ClosureCount > 0;

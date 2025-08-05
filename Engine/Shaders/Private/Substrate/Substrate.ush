@@ -3317,6 +3317,11 @@ float SanitizeF0(float F0)
 	#endif
 }
 
+float3 SanitizeSSSMFP(float3 InMFP)
+{
+	return clamp(InMFP, 0.0f, Max111110BitsFloat3);
+}
+
 void FSubstrateBSDF::SubstrateSanitizeBSDF()
 {
 	switch (BSDF_GETTYPE(this))
@@ -3352,7 +3357,7 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 			}
 			else if (BSDF_GETSSSTYPE(this) == SSS_TYPE_DIFFUSION)
 			{
-				SLAB_SSSMFP(this) = clamp(SLAB_SSSMFP(this), 0.0f, Max111110BitsFloat3);
+				SLAB_SSSMFP(this) = SanitizeSSSMFP(SLAB_SSSMFP(this));
 			}
 
 			SLAB_FUZZ_AMOUNT(this) = saturate(SLAB_FUZZ_AMOUNT(this));

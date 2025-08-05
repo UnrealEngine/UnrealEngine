@@ -173,6 +173,8 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				bIsAtTheBottomOfTopology,
 				SharedLocalBasisIndex, SharedLocalBasisTypes,
 				true /*bSupportSSSDiffusion*/).InlinedBSDF;
+			
+			SLAB_SSSMFP(BSDF) = SanitizeSSSMFP(SLAB_SSSMFP(BSDF));
 		}
 
 		#if SUBSTRATE_INLINE_SHADING
