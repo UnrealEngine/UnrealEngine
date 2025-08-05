@@ -1275,14 +1275,11 @@ public:
         const CAstPackage* FoundPackage = nullptr;
         TArrayG<const CAstPackage*, TInlineElementAllocator<1>> DefiningPackages;
 
+        // Checks if a definition is referencing a definition from within its own package or an explicitly-specified dependency.
         auto HasDependency = [ReferencingPackage](const CAstPackage* DefiningPackage)
         {
             return !DefiningPackage
-                // A package may use definitions it contains.
                 || ReferencingPackage == DefiningPackage
-                // A package may use definitions in any asset manifest package.
-                || DefiningPackage->_bTreatModulesAsImplicit
-                // A package my use definitions from a package it depends on.
                 || ReferencingPackage->_Dependencies.Contains(DefiningPackage);
         };
 
