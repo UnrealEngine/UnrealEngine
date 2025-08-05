@@ -452,6 +452,15 @@ void FLiveLinkSourceCollection::ForEachSource(TFunctionRef<void(const FLiveLinkC
 	}
 }
 
+void FLiveLinkSourceCollection::ApplyToSubject(const FLiveLinkSubjectKey& InSubjectKey, TFunctionRef<void(FLiveLinkCollectionSubjectItem& /*SubjectItem*/)> VisitorFunc)
+{
+	if (FLiveLinkCollectionSubjectItem* Subject = FindSubject(InSubjectKey))
+	{
+		UE::TUniqueLock Lock(SubjectsLock);
+		VisitorFunc(*Subject);
+	}
+}
+
 void FLiveLinkSourceCollection::HandleSubjectStateChanged(ELiveLinkSubjectState NewState, FLiveLinkSubjectKey SubjectKey)
 {
 	BroadcastOnGameThread(OnLiveLinkSubjectStateChanged(), SubjectKey, NewState);

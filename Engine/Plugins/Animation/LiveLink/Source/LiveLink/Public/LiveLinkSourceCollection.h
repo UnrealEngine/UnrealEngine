@@ -146,6 +146,11 @@ public:
 	 */
 	UE_API void ForEachSource(TFunctionRef<void(const FLiveLinkCollectionSourceItem&)> VisitorFunc) const;
 
+	/**
+	 * Thread safe way to apply a method over a subject.
+	 */
+	UE_API void ApplyToSubject(const FLiveLinkSubjectKey& InSubjectKey, TFunctionRef<void(FLiveLinkCollectionSubjectItem& /*SubjectItem*/)> VisitorFunc);
+
 	FSimpleMulticastDelegate& OnLiveLinkSourcesChanged() { return OnLiveLinkSourcesChangedDelegate; }
 	FSimpleMulticastDelegate& OnLiveLinkSubjectsChanged() { return OnLiveLinkSubjectsChangedDelegate; }
 

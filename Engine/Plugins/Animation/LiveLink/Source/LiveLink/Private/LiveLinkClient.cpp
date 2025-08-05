@@ -1466,12 +1466,10 @@ void FLiveLinkClient::ClearSubjectsFrames_AnyThread(const FLiveLinkSubjectKey& I
 {
 	if (Collection)
 	{
-		if (FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(InSubjectKey))
+		Collection->ApplyToSubject(InSubjectKey, [](FLiveLinkCollectionSubjectItem& SubjectItem) 
 		{
-			SubjectItem->GetSubject()->ClearFrames();
-
-
-		}
+			SubjectItem.GetSubject()->ClearFrames();
+		});
 	}
 }
 
