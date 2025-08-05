@@ -589,6 +589,8 @@ namespace UE::RHI::GPUProfiler
 		FRHIDrawStatsCategory DrawcallCategory;
 	#endif
 	};
+
+	RHI_API bool IsProfiling();
 }
 
 #else

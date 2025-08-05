@@ -659,7 +659,12 @@ FRDGScopeState::FState::FState(bool bInImmediate, bool bInParallelExecute)
 		bool bRDGChannelEnabled = false;
 		IF_RDG_ENABLE_TRACE(bRDGChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(RDGChannel));
 
-		if (FRDGBuilder::IsDumpingFrame() || GTriggerGPUProfile)
+		if (FRDGBuilder::IsDumpingFrame()
+			|| GTriggerGPUProfile
+		#if RHI_NEW_GPU_PROFILER
+			|| UE::RHI::GPUProfiler::IsProfiling()
+		#endif
+			)
 		{
 			// We want all possible scope and pass names in a DumpGPU/profilegpu trace.
 			return ERDGScopeMode::AllEventsAndPassNames;
