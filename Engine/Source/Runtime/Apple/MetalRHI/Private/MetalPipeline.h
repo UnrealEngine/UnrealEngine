@@ -52,7 +52,6 @@ enum EMetalPipelineHashBits
 {
 	NumBits_RenderTargetFormat = 6, //(x8=48),
 	NumBits_DepthFormat = 3, //(x1=3),
-	NumBits_StencilFormat = 3, //(x1=3),
 	NumBits_SampleCount = 3, //(x1=3),
 
 	NumBits_BlendState = 7, //(x8=56),
@@ -82,8 +81,7 @@ enum EMetalPipelineHashOffsets
 	Offset_RenderTargetFormat6 = Offset_RenderTargetFormat5 + NumBits_RenderTargetFormat,
 	Offset_RenderTargetFormat7 = Offset_RenderTargetFormat6 + NumBits_RenderTargetFormat,
 	Offset_DepthFormat = Offset_RenderTargetFormat7 + NumBits_RenderTargetFormat,
-	Offset_StencilFormat = Offset_DepthFormat + NumBits_DepthFormat,
-	Offset_SampleCount = Offset_StencilFormat + NumBits_StencilFormat,
+	Offset_SampleCount = Offset_DepthFormat + NumBits_DepthFormat,
 	Offset_AlphaToCoverage = Offset_SampleCount + NumBits_SampleCount,
 	Offset_End = Offset_AlphaToCoverage + NumBits_AlphaToCoverage
 };

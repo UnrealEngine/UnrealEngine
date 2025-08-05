@@ -1400,11 +1400,7 @@ void FMetalCommandEncoder::SetShaderTexture(MTL::FunctionType FunctionType, MTL:
 	{
 		uint8 Swizzle[4] = {0,0,0,0};
 		assert(sizeof(Swizzle) == sizeof(uint32));
-		if (Texture->pixelFormat() == MTL::PixelFormatX32_Stencil8
-#if PLATFORM_MAC
-		 ||	Texture->pixelFormat() == MTL::PixelFormatX24_Stencil8
-#endif
-		)
+		if (Texture->pixelFormat() == MTL::PixelFormatX32_Stencil8 || Texture->pixelFormat() == MTL::PixelFormatX24_Stencil8)
 		{
 			Swizzle[0] = Swizzle[1] = Swizzle[2] = Swizzle[3] = 1;
 		}

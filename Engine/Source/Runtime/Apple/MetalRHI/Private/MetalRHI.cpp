@@ -227,6 +227,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	// get the device to ask about capabilities?
 	MTL::Device* MTLDevice = Device->GetDevice();
 		
+	// Use D24S8 if supported, else D32S8
+	bool bSupportsD24S8 = false;
+	
+#if PLATFORM_MAC
+	bSupportsD24S8 = MTLDevice->depth24Stencil8PixelFormatSupported();
+#endif
+	
 #if PLATFORM_IOS
     bool bSupportAppleA8 = false;
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
@@ -370,7 +377,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	check(DeviceIndex < GPUs.Num());
 	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[DeviceIndex];
 	
-	bool bSupportsD24S8 = false;
 	bool bSupportsD16 = false;
 	
 	GRHIAdapterName = NSStringToFString(MTLDevice->name());
@@ -531,9 +537,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		MemoryStats.DedicatedSystemMemory = 0;
 		MemoryStats.SharedSystemMemory = 0;
 	}
-	
-	// Change the support depth format if we can
-	bSupportsD24S8 = MTLDevice->depth24Stencil8PixelFormatSupported();
 	
 	// Disable tiled reflections on Mac Metal for some GPU drivers that ignore the lod-level and so render incorrectly.
 	if (!bSupportsTiledReflections && !FParse::Param(FCommandLine::Get(),TEXT("metaltiledreflections")))
@@ -863,6 +866,27 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_R16G16_SINT		].PlatformFormat	= (uint32)MTL::PixelFormatRG16Sint;
 	GPixelFormats[PF_R32G32_UINT		].PlatformFormat	= (uint32)MTL::PixelFormatRG32Uint;
 
+	// Use Depth28_Stencil8 when it is available for consistency
+	if(bSupportsD24S8)
+	{
+		GPixelFormats[PF_DepthStencil].PlatformFormat				= (uint32)MTL::PixelFormatDepth24Unorm_Stencil8;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil 	= true;
+		GPixelFormats[PF_DepthStencil].BlockBytes					= 4;
+		GPixelFormats[PF_X24_G8].PlatformFormat						= (uint32)MTL::PixelFormatX24_Stencil8;
+		GPixelFormats[PF_X24_G8].BlockBytes							= 4;
+	}
+	else
+	{
+		GPixelFormats[PF_DepthStencil].PlatformFormat				= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil 	= true;
+		GPixelFormats[PF_DepthStencil].BlockBytes					= 5;
+		GPixelFormats[PF_X24_G8].PlatformFormat						= (uint32)MTL::PixelFormatX32_Stencil8;
+		GPixelFormats[PF_X24_G8].BlockBytes							= 5;
+	}
+
+	GPixelFormats[PF_DepthStencil].Supported = true;
+	GPixelFormats[PF_X24_G8].Supported = true;
+
 #if PLATFORM_IOS
     GPixelFormats[PF_DXT1				].PlatformFormat	= (uint32)MTL::PixelFormatInvalid;
 	GPixelFormats[PF_DXT1				].Supported			= false;
@@ -950,10 +974,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
 	}
 	
-	GPixelFormats[PF_DepthStencil		].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
-	GPixelFormats[PF_DepthStencil		].BlockBytes		= 4;
-
-	GPixelFormats[PF_DepthStencil		].Supported			= true;
 	GPixelFormats[PF_ShadowDepth		].PlatformFormat	= (uint32)MTL::PixelFormatDepth16Unorm;
 	GPixelFormats[PF_ShadowDepth		].BlockBytes		= 2;
 	GPixelFormats[PF_ShadowDepth		].Supported			= true;
@@ -986,20 +1006,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 4;
 	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
 	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
-		
-	// Use Depth28_Stencil8 when it is available for consistency
-	if(bSupportsD24S8)
-	{
-		GPixelFormats[PF_DepthStencil	].PlatformFormat	= (uint32)MTL::PixelFormatDepth24Unorm_Stencil8;
-		GPixelFormats[PF_DepthStencil	].bIs24BitUnormDepthStencil = true;
-	}
-	else
-	{
-		GPixelFormats[PF_DepthStencil	].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
-		GPixelFormats[PF_DepthStencil	].bIs24BitUnormDepthStencil = false;
-	}
-	GPixelFormats[PF_DepthStencil		].BlockBytes		= 4;
-	GPixelFormats[PF_DepthStencil		].Supported			= true;
+
 	if (bSupportsD16)
 	{
 		GPixelFormats[PF_ShadowDepth		].PlatformFormat	= (uint32)MTL::PixelFormatDepth16Unorm;
@@ -1034,9 +1041,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_UYVY				].PlatformFormat	= (uint32)MTL::PixelFormatInvalid;
 	GPixelFormats[PF_FloatRGBA			].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
 	GPixelFormats[PF_FloatRGBA			].BlockBytes		= 8;
-    GPixelFormats[PF_X24_G8				].PlatformFormat	= (uint32)MTL::PixelFormatStencil8;
-    GPixelFormats[PF_X24_G8				].BlockBytes		= 1;
-	GPixelFormats[PF_X24_G8             ].Supported         = true;
 	
     GPixelFormats[PF_R32_FLOAT			].PlatformFormat	= (uint32)MTL::PixelFormatR32Float;
 #if PLATFORM_MAC

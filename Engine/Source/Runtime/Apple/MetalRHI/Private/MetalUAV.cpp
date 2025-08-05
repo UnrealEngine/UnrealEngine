@@ -284,20 +284,6 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
             }
 #endif
         }
-
-        if (Info.Format == PF_X24_G8)
-        {
-            // Stencil buffer view of a depth texture
-            check(Texture->GetDesc().Format == PF_DepthStencil);
-            switch (Texture->Texture->pixelFormat())
-            {
-            default: checkNoEntry(); break;
-#if PLATFORM_MAC
-            case MTL::PixelFormatDepth24Unorm_Stencil8: MetalFormat = MTL::PixelFormatX24_Stencil8; break;
-#endif
-            case MTL::PixelFormatDepth32Float_Stencil8: MetalFormat = MTL::PixelFormatX32_Stencil8; break;
-            }
-        }
         
         bool bUseSourceTexture = Info.bAllMips && Info.bAllSlices && MetalFormat == Texture->Texture->pixelFormat() &&
                                 SRVDimensionToMetalTextureType(Device, Info.Dimension) == TextureType;
@@ -496,20 +482,6 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
                 MetalFormat = MTL::PixelFormatRGBA8Unorm;
             }
 #endif
-        }
-        
-        if (Info.Format == PF_X24_G8)
-        {
-            // Stencil buffer view of a depth texture
-            check(Texture->GetDesc().Format == PF_DepthStencil);
-            switch (Texture->Texture->pixelFormat())
-            {
-            default: checkNoEntry(); break;
-#if PLATFORM_MAC
-            case MTL::PixelFormatDepth24Unorm_Stencil8: MetalFormat = MTL::PixelFormatX24_Stencil8; break;
-#endif
-            case MTL::PixelFormatDepth32Float_Stencil8: MetalFormat = MTL::PixelFormatX32_Stencil8; break;
-            }
         }
         
         bool bUseSourceTexture = Info.bAllMips && Info.bAllSlices &&

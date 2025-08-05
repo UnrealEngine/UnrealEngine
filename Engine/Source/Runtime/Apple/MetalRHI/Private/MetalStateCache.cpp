@@ -784,42 +784,9 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				}
             }
 
-			switch (DepthStencilPixelFormat)
+			if(DepthStencilPixelFormat == PF_X24_G8 || DepthStencilPixelFormat == PF_DepthStencil)
 			{
-				case PF_X24_G8:
-				case PF_DepthStencil:
-				case PF_D24:
-				{
-                    MTL::PixelFormat DepthStencilFormat = Surface.Texture ? (MTL::PixelFormat)Surface.Texture->pixelFormat() : MTL::PixelFormatInvalid;
-					
-					switch(DepthStencilFormat)
-					{
-						case MTL::PixelFormatDepth32Float:
-							StencilTexture =  nullptr;
-							break;
-						case MTL::PixelFormatStencil8:
-							StencilTexture = DepthTexture;
-							break;
-						case MTL::PixelFormatDepth32Float_Stencil8:
-							StencilTexture = DepthTexture;
-							break;
-#if PLATFORM_MAC
-						case MTL::PixelFormatDepth24Unorm_Stencil8:
-							StencilTexture = DepthTexture;
-							break;
-#endif
-						default:
-							break;
-					}
-					
-					break;
-				}
-				case PF_ShadowDepth:
-				{
-					break;
-				}
-				default:
-					break;
+				StencilTexture = DepthTexture;
 			}
 			
 			float DepthClearValue = 0.0f;
@@ -920,9 +887,9 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			
             //if we're dealing with a samplecount mismatch we just bail on stencil entirely as stencil
             //doesn't have an autoresolve target to use.
-			
-			bool const bCombinedDepthStencilUsingDepth = (StencilTexture && StencilTexture->pixelFormat() != MTL::PixelFormatStencil8 && RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth());
+			bool const bCombinedDepthStencilUsingDepth =  RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth();
 			bool const bUsingStencil = RenderPassInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil() || (bCombinedDepthStencilUsingDepth);
+			
 			if (StencilTexture && bUsingStencil)
 			{
                 MTL::RenderPassStencilAttachmentDescriptor* StencilAttachment = MTL::RenderPassStencilAttachmentDescriptor::alloc()->init();

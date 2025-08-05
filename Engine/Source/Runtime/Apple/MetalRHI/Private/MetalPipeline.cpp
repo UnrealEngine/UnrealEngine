@@ -130,7 +130,6 @@ struct FMetalGraphicsPipelineKey
 		}
 		
 		uint8 DepthFormatKey = 0;
-		uint8 StencilFormatKey = 0;
 		switch(Init.DepthStencilTargetFormat)
 		{
 			case PF_DepthStencil:
@@ -139,10 +138,6 @@ struct FMetalGraphicsPipelineKey
 				if (Init.DepthTargetLoadAction != ERenderTargetLoadAction::ENoAction || Init.DepthTargetStoreAction != ERenderTargetStoreAction::ENoAction)
 				{
 					DepthFormatKey = GetMetalPixelFormatKey(MetalFormat);
-				}
-				if (Init.StencilTargetLoadAction != ERenderTargetLoadAction::ENoAction || Init.StencilTargetStoreAction != ERenderTargetStoreAction::ENoAction)
-				{
-					StencilFormatKey = GetMetalPixelFormatKey(MTL::PixelFormatStencil8);
 				}
 				bHasActiveTargets |= true;
 				break;
@@ -169,7 +164,6 @@ struct FMetalGraphicsPipelineKey
 		}
 		
 		Key.SetHashValue(Offset_DepthFormat, NumBits_DepthFormat, DepthFormatKey);
-		Key.SetHashValue(Offset_StencilFormat, NumBits_StencilFormat, StencilFormatKey);
 
 		Key.SetHashValue(Offset_SampleCount, NumBits_SampleCount, Init.NumSamples);
 
@@ -706,22 +700,8 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 		case PF_DepthStencil:
 		{
 			MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
-			if(MetalFormat == MTL::PixelFormatDepth32Float)
-			{
-				if (Init.DepthTargetLoadAction != ERenderTargetLoadAction::ENoAction || Init.DepthTargetStoreAction != ERenderTargetStoreAction::ENoAction)
-				{
-					RenderPipelineDesc->setDepthAttachmentPixelFormat(MetalFormat);
-				}
-				if (Init.StencilTargetLoadAction != ERenderTargetLoadAction::ENoAction || Init.StencilTargetStoreAction != ERenderTargetStoreAction::ENoAction)
-				{
-					RenderPipelineDesc->setStencilAttachmentPixelFormat(MTL::PixelFormatStencil8);
-				}
-			}
-			else
-			{
-				RenderPipelineDesc->setDepthAttachmentPixelFormat(MetalFormat);
-				RenderPipelineDesc->setStencilAttachmentPixelFormat(MetalFormat);
-			}
+			RenderPipelineDesc->setDepthAttachmentPixelFormat(MetalFormat);
+			RenderPipelineDesc->setStencilAttachmentPixelFormat(MetalFormat);
 			break;
 		}
 		case PF_ShadowDepth:

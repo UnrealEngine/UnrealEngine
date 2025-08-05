@@ -321,7 +321,6 @@ uint8 GetMetalPixelFormatKey(MTL::PixelFormat Format)
 		{
 			// Add depth stencil formats first, so we don't have to use 6 bits for them in the pipeline hash
 			Get(MTL::PixelFormatDepth32Float);
-			Get(MTL::PixelFormatStencil8);
 			Get(MTL::PixelFormatDepth32Float_Stencil8);
 	#if PLATFORM_MAC
 			Get(MTL::PixelFormatDepth24Unorm_Stencil8);
