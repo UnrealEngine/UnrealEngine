@@ -13,8 +13,7 @@ public class SubobjectEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"SubobjectDataInterface",
-				"Kismet", 
-				"TypedElementRuntime",
+				"Kismet",
 			}
 		);
 
@@ -34,7 +33,6 @@ public class SubobjectEditor : ModuleRules
 				"GraphEditor",
 				"ToolMenus",
 				"ToolWidgets",
-				"TypedElementFramework",
 			}
 		);
 		

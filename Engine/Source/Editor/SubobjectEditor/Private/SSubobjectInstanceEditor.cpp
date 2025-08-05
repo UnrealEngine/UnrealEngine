@@ -41,10 +41,9 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	OnSelectionUpdated = InArgs._OnSelectionUpdated;
 	OnItemDoubleClicked = InArgs._OnItemDoubleClicked;
 	AllowEditing = InArgs._AllowEditing;
-	bAllowUpdateTree = true;
+	bAllowTreeUpdates = true;
 	
 	CreateCommandList();
-	CreateSelectionSet();
 
 	// Build the tree widget
 	FSlateBrush const* MobilityHeaderBrush = FAppStyle::GetBrush(TEXT("ClassIcon.ComponentMobilityHeaderIcon"));
@@ -225,20 +224,23 @@ void SSubobjectInstanceEditor::OnDeleteNodes()
 		int32 NumDeleted = System->DeleteSubobjects(RootNodes[0]->GetDataHandle(), HandlesToDelete, HandleToSelect);
 
 		if(NumDeleted > 0)
-		{
-			// Attempt to select the next handle
-			if (HandleToSelect.IsValid() && HandleToSelect.GetData()->GetObject())
+		{			
+			FSubobjectEditorTreeNodePtrType NodeToSelect = HandleToSelect.IsValid() ? FindSlateNodeForHandle(HandleToSelect) : GetSceneRootNode();
+			if(NodeToSelect.IsValid())
 			{
-				SelectNodeFromHandle(HandleToSelect, false);
+				TreeWidget->SetSelection(NodeToSelect);
 			}
 			// If there are no components left, then fall back to the generic root node.
 			// This may be the case if you have deleted all components on a native instance actor
-			else if (!RootNodes.IsEmpty())
+			else if(!RootNodes.IsEmpty())
 			{
-				SelectNode(RootNodes[0], false);
+				TreeWidget->SetSelection(RootNodes[0]);
 			}
 			
 			UpdateTree();
+
+			// Do this AFTER marking the Blueprint as modified
+			UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 		}
 	}
 }
@@ -266,38 +268,16 @@ void SSubobjectInstanceEditor::OnDuplicateComponent()
 
 		if(USubobjectDataSubsystem* System = USubobjectDataSubsystem::Get())
 		{
-			ClearSelection();
-
 			TArray<FSubobjectDataHandle> DuplicatedHandles;
 			System->DuplicateSubobjects(GetObjectContextHandle(), SelectedNodes, /* BpContext = */ nullptr, DuplicatedHandles);
-
 			UpdateTree();
 
-			FSubobjectDataHandle FirstHandle{};
-
-			// Select all duplicated handles
-			for (const FSubobjectDataHandle& DuplicatedHandle : DuplicatedHandles)
+			// Set focus to the newly created subobject
+			FSubobjectEditorTreeNodePtrType NewNode = DuplicatedHandles.Num() > 0 ? FindSlateNodeForHandle(DuplicatedHandles[0]) : nullptr;
+			if (NewNode != nullptr)
 			{
-				if (!FirstHandle.IsValid())
-				{
-					FirstHandle = DuplicatedHandle;
-				}
-
-				SelectNodeFromHandle(DuplicatedHandle, true);
-			}
-
-			// If only one subobject was duplicated, start a rename operation on it
-			if (DuplicatedHandles.Num() == 1)
-			{
+				TreeWidget->SetSelection(NewNode);
 				OnRenameComponent(MoveTemp(Transaction));
-			}
-			// Otherwise, scroll the first of the duplicated nodes into view in the tree widget
-			else if (FirstHandle.IsValid())
-			{
-				if (const FSubobjectEditorTreeNodePtrType NewNode = FindSlateNodeForHandle(FirstHandle))
-				{
-					TreeWidget->RequestScrollIntoView(NewNode);
-				}
 			}
 		}
 	}
@@ -325,15 +305,15 @@ void SSubobjectInstanceEditor::PasteNodes()
 		if(OutHandles.Num() > 0)
 		{
 			// We only want the pasted node(s) to be selected
-			ClearSelection();
+			TreeWidget->ClearSelection();
 			UpdateTree();
 
 			for(const FSubobjectDataHandle& Handle : OutHandles)
 			{
-				SelectNodeFromHandle(Handle, true);
 				if(FSubobjectEditorTreeNodePtrType SlateNode = FindSlateNodeForHandle(Handle))
 				{
 					TreeWidget->RequestScrollIntoView(SlateNode);
+					TreeWidget->SetItemSelection(SlateNode, true);	
 				}
 			}
 		}
