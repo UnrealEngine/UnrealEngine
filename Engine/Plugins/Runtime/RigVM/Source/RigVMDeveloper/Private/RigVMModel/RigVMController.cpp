@@ -11715,6 +11715,8 @@ URigVMPin* URigVMController::InsertArrayPin(URigVMPin* ArrayPin, int32 InIndex, 
 	{
 		URigVMPin* ExistingPin = ArrayPin->GetSubPins()[ExistingIndex];
 		RenameObject(ExistingPin, *FString::FormatAsNumber(ExistingIndex + 1));
+		ExistingPin->CachedPinPath.ResetCachedValue();
+		ExistingPin->CachedPinPathWithNodePath.ResetCachedValue();
 
 		// temporarily force a the index based display name
 		// so that the ed graph node can pick that up during handling the notify
@@ -11856,6 +11858,8 @@ bool URigVMController::RemoveArrayPin(const FString& InArrayElementPinPath, bool
 	{
 		URigVMPin* ExistingPin = ArrayPin->GetSubPins()[ExistingIndex];
 		ExistingPin->SetNameFromIndex();
+		ExistingPin->CachedPinPath.ResetCachedValue();
+		ExistingPin->CachedPinPathWithNodePath.ResetCachedValue();
 		Notify(ERigVMGraphNotifType::PinRenamed, ExistingPin);
 	}
 
@@ -13684,7 +13688,9 @@ bool URigVMController::RenameExposedPin(const FName& InOldPinName, const FName& 
 			{
 				return false;
 			}
-			
+
+			InPin->CachedPinPath.ResetCachedValue();
+			InPin->CachedPinPathWithNodePath.ResetCachedValue();
 			InPin->SetDisplayName(InNewName);
 			InPin->IncrementVersion();
 			

@@ -57,18 +57,21 @@ void FRigVMEdGraphConnectionDrawingPolicy::BuildPinToPinWidgetMap(TMap<TSharedRe
 		{
 			static void AddSubPins_Recursive(UEdGraphPin* PinObj, TMap<UEdGraphPin*, TSharedPtr<SGraphPin>>& InPinToPinWidgetMap, TSharedPtr<SGraphPin>& InGraphPinWidget)
 			{
-				for(UEdGraphPin* SubPin : PinObj->SubPins)
+				if (PinObj)
 				{
-					// Only add to the pin-to-pin widget map if the sub-pin widget is not there already
-					TSharedPtr<SGraphPin>* SubPinWidgetPtr = InPinToPinWidgetMap.Find(SubPin);
-					if(SubPinWidgetPtr == nullptr)
+					for(UEdGraphPin* SubPin : PinObj->SubPins)
 					{
-						SubPinWidgetPtr = &InGraphPinWidget;
-					}
+						// Only add to the pin-to-pin widget map if the sub-pin widget is not there already
+						TSharedPtr<SGraphPin>* SubPinWidgetPtr = InPinToPinWidgetMap.Find(SubPin);
+						if(SubPinWidgetPtr == nullptr)
+						{
+							SubPinWidgetPtr = &InGraphPinWidget;
+						}
 
-					TSharedPtr<SGraphPin> PinWidgetPtr = *SubPinWidgetPtr;
-					InPinToPinWidgetMap.Add(SubPin, PinWidgetPtr);
-					AddSubPins_Recursive(SubPin, InPinToPinWidgetMap, PinWidgetPtr);
+						TSharedPtr<SGraphPin> PinWidgetPtr = *SubPinWidgetPtr;
+						InPinToPinWidgetMap.Add(SubPin, PinWidgetPtr);
+						AddSubPins_Recursive(SubPin, InPinToPinWidgetMap, PinWidgetPtr);
+					}
 				}
 			}
 		};
