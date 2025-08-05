@@ -3,8 +3,10 @@
 #include "Serialization/PackageStore.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Async/ParallelFor.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
+#include "Containers/StripedMap.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "CoreGlobalsInternal.h"
@@ -33,13 +35,48 @@ DEFINE_LOG_CATEGORY_STATIC(LogPackageStore, Log, All);
 class FLinkerLoadPackageStoreBackend final : public IPackageStoreBackend
 {
 public:
-	virtual EPackageLoader GetSupportedLoaders() override
+	~FLinkerLoadPackageStoreBackend()
 	{
-		return EPackageLoader::LinkerLoad;
+		if (OnAssetRemovedHandle.IsValid())
+		{
+			if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
+			{
+				AssetRegistry->UnregisterOnAssetsRemovedDelegate(OnAssetRemovedHandle);
+			}
+		}
+	}
+
+	void OnAssetsRemoved(TConstArrayView<FAssetData> RemovedAssets)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerLoadPackageStoreBackend::OnAssetsRemoved);
+		const int32 MinBatchSize = 64;
+		ParallelFor(TEXT("FLinkerLoadPackageStoreBackend::OnAssetsRemoved_PF"), RemovedAssets.Num(), MinBatchSize, [this, &RemovedAssets](int Index)
+			{
+				const FAssetData& AssetData = RemovedAssets[Index];
+				FPackageId PackageId = FPackageId::FromName(AssetData.PackageName);
+				PackageStoreCache.Remove(PackageId);
+			});
 	}
 
 	virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext>) override
 	{
+		// We need to defer registration for the AssetRegistry delegate since the registry might not be ready yet
+		FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]()
+			{
+				IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+				if (ensureMsgf(AssetRegistry, TEXT("It's expected we always have an AssetRegistry after Engine init.")))
+				{
+					AssetRegistry->RegisterOnAssetsRemovedDelegate([this](TConstArrayView<FAssetData> RemovedAssets) 
+						{
+							OnAssetsRemoved(RemovedAssets);
+						} , OnAssetRemovedHandle);
+				}
+			});
+	}
+
+	virtual EPackageLoader GetSupportedLoaders() override
+	{
+		return EPackageLoader::LinkerLoad;
 	}
 
 	virtual void BeginRead() override
@@ -52,20 +89,28 @@ public:
 
 	EPackageStoreEntryStatus GetPackageStoreEntryEx(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry, FPackagePath* OutPackagePath)
 	{
-		FPackageStoreEntry* Entry = PackageStoreCache.Find(PackageId);
-		if (Entry)
-		{
-			if (Entry->LoaderType == EPackageLoader::LinkerLoad)
+		EPackageStoreEntryStatus Status = EPackageStoreEntryStatus::Missing;
+		bool bCacheHit = PackageStoreCache.FindAndApply(PackageId,
+			[&](const FPackageStoreEntry& Entry)
 			{
-				OutPackageStoreEntry = *Entry;
-				if (OutPackagePath)
+				if (Entry.LoaderType == EPackageLoader::LinkerLoad)
 				{
-					*OutPackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
-					OutPackagePath->SetHeaderExtension(OutPackageStoreEntry.PackageExtension);
+					OutPackageStoreEntry = Entry;
+					if (OutPackagePath)
+					{
+						*OutPackagePath = FPackagePath::FromPackageNameUnchecked(PackageName);
+						OutPackagePath->SetHeaderExtension(OutPackageStoreEntry.PackageExtension);
+					}
+					Status = EPackageStoreEntryStatus::Ok;
 				}
-				return EPackageStoreEntryStatus::Ok;
-			}
-			return EPackageStoreEntryStatus::Missing;
+				else
+				{
+					Status = EPackageStoreEntryStatus::Missing;
+				}
+			});
+		if (bCacheHit)
+		{
+			return Status;
 		}
 
 		if (PackageName.IsNone())
@@ -121,7 +166,8 @@ public:
 	}
 
 private:
-	TMap<FPackageId, FPackageStoreEntry> PackageStoreCache;
+	TStripedMap<32, FPackageId, FPackageStoreEntry> PackageStoreCache;
+	FDelegateHandle OnAssetRemovedHandle;
 };
 
 

@@ -505,6 +505,18 @@ public:
 	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
 		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;
 
+	/** Register delegate for when assets are added to the registry */
+	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) = 0;
+
+	/** Removes registered delegate for when assets are added to the registry */
+	virtual bool UnregisterOnAssetsAddedDelegate(const FDelegateHandle& Handle) = 0;
+
+	/** Register delegate for when assets are removed from the registry */
+	virtual bool RegisterOnAssetsRemovedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) = 0;
+
+	/** Removes registered delegate for when assets are removed from the registry */
+	virtual bool UnregisterOnAssetsRemovedDelegate(const FDelegateHandle& Handle) = 0;
+
 protected:
 
 	static COREUOBJECT_API IAssetRegistryInterface* Default;

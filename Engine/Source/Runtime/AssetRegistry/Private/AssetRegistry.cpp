@@ -264,9 +264,51 @@ public:
 		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 		if (!AssetRegistry)
 		{
-			return false;;
+			return false;
 		}
 		return AssetRegistry->EnumerateAssets(Filter, Callback, InEnumerateFlags);
+	}
+
+	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+		OutHandle = AssetRegistry->OnAssetsAdded().AddLambda(Function);
+		return true;
+	}
+
+	virtual bool UnregisterOnAssetsAddedDelegate(const FDelegateHandle& Handle) override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+		return AssetRegistry->OnAssetsAdded().Remove(Handle);
+	}
+
+	virtual bool RegisterOnAssetsRemovedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+		OutHandle = AssetRegistry->OnAssetsRemoved().AddLambda(Function);
+		return true;
+	}
+
+	virtual bool UnregisterOnAssetsRemovedDelegate(const FDelegateHandle& Handle) override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+		return AssetRegistry->OnAssetsRemoved().Remove(Handle);
 	}
 };
 FAssetRegistryInterface GAssetRegistryInterface;
