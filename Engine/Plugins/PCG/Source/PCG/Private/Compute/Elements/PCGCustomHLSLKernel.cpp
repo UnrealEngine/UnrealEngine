@@ -247,7 +247,11 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 			if (!InBinding->ComputeKernelPinDataDesc(FirstKernelPin, &InputDesc))
 			{
-				ensure(false);
+				UE_LOG(LogPCG, Warning, TEXT("Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%s', Input=%d"),
+					FirstKernelPin.KernelIndex,
+					*FirstKernelPin.PinLabel.ToString(),
+					FirstKernelPin.bIsInput);
+
 				return false;
 			}
 		}
@@ -1726,9 +1730,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->InputPins)
 			{
-				const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true);
-
-				if (ensure(DataDesc))
+				if (const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true))
 				{
 					InputPinDescs.Add(Pin.Label, DataDesc);
 				}
@@ -1736,9 +1738,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->OutputPins)
 			{
-				const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false);
-
-				if (ensure(DataDesc))
+				if (const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false))
 				{
 					OutputPinDescs.Add(Pin.Label, DataDesc);
 				}
@@ -1910,7 +1910,7 @@ int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& In
 
 	const FPCGDataCollectionDesc* InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 
-	return ensure(InputDesc) ? InputDesc->ComputeDataElementCount(InInputPinProps.AllowedTypes) : 0;
+	return InputDesc ? InputDesc->ComputeDataElementCount(InInputPinProps.AllowedTypes) : 0;
 }
 
 #undef LOCTEXT_NAMESPACE

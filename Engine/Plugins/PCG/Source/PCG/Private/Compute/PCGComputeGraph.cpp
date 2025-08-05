@@ -148,7 +148,11 @@ int32 UPCGComputeGraph::GetBindingIndex(const FPCGKernelPin& InKernelPin) const
 	}
 	else
 	{
-		ensure(false);
+		UE_LOG(LogPCG, Warning, TEXT("Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%s', Input=%d"),
+			InKernelPin.KernelIndex,
+			*InKernelPin.PinLabel.ToString(),
+			InKernelPin.bIsInput);
+
 		return INDEX_NONE;
 	}
 }

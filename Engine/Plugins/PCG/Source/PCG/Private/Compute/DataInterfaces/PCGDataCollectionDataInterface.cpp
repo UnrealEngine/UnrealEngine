@@ -9,6 +9,7 @@
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
@@ -559,7 +560,14 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		return false;
 	}
 
-	check(PinDesc);
+	if (!PinDesc)
+	{
+		UE_LOG(LogPCG, Warning, TEXT("UPCGDataCollectionDataProvider: missing kernel pin data description. Kernel='%s', output pin label='%s'"),
+			ProducerKernel ? *ProducerKernel->GetName() : TEXT("MISSING"),
+			*OutputPinLabel.ToString());
+
+		return true;
+	}
 
 	if (!bBufferSizeValidated)
 	{

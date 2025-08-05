@@ -172,7 +172,7 @@ const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(int32 
 	const FPCGDataCollectionDesc* FoundDescription = DataDescriptionCache.Find(InGraphBindingIndex);
 
 	// We should never land here, all data descriptions should have been computed at this point.
-	ensureMsgf(FoundDescription, TEXT("Cache miss when trying to look up a kernel pin data description."));
+	UE_LOG(LogPCG, Warning, TEXT("Cache miss while retrieving kernel pin data description, binding index %d."), InGraphBindingIndex);
 
 	return FoundDescription;
 }
