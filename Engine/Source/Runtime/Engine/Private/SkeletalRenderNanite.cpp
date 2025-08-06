@@ -316,22 +316,13 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_Inline(FRHICommandList& RHICm
 		// On the render thread, sync the task at the end of the 'Inline' stage, as it's the final guaranteed sync point inside the scene update.
 		TaskEvent.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicDatas = MoveTemp(DynamicDatas)] () mutable
 		{
-			ParallelForTemplate(TEXT("BuildNaniteBoneTransforms"), DynamicDatas.Num(), 64, [&DynamicDatas] (int32 Index)
+			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessNaniteDynamicDatas);
+
+			for (FDynamicDataEntry Entry : DynamicDatas)
 			{
-				const FDynamicDataEntry Entry = DynamicDatas[Index];
 				Entry.Current->BuildBoneTransforms(Entry.Previous);
-			});
-
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicDatas = MoveTemp(DynamicDatas)]
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(ReleaseNaniteDynamicDatas);
-
-				for (FDynamicDataEntry Entry : DynamicDatas)
-				{
-					FDynamicSkelMeshObjectDataNanite::Release(Entry.Previous);
-				}
-
-			}, UE::Tasks::ETaskPriority::BackgroundLow);
+				FDynamicSkelMeshObjectDataNanite::Release(Entry.Previous);
+			}
 
 		}, UE::Tasks::ETaskPriority::High));
 	}
