@@ -476,15 +476,10 @@ public:
 	bool bAnySegmentUsesWorldPositionOffset = false;
 	bool bUseGpuLodSelection = false;
 
+	ENGINE_API virtual void SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate) override;
+
 #if RHI_RAYTRACING
-	virtual bool IsRayTracingStaticRelevant() const override
-	{
-		// TODO: support static ray tracing instances when not using WPO
-		return false;
-	}
-
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) final override;
-
 #endif
 
 	ENGINE_API virtual void GetLightRelevance(const FLightSceneProxy* LightSceneProxy, bool& bDynamic, bool& bRelevant, bool& bLightMapped, bool& bShadowMapped) const override;
@@ -551,14 +546,16 @@ protected:
 
 #if RHI_RAYTRACING
 	ENGINE_API void SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex);
+	ENGINE_API void ReleaseRayTracingDynamicInstances();
+	ENGINE_API void ApplyRayTracingWPOSettings();
 
-	struct FRayTracingDynamicData
+	struct FRayTracingDynamicInstanceData
 	{
-		FRayTracingGeometry DynamicGeometry;
-		FRWBuffer DynamicGeometryVertexBuffer;
+		FRayTracingGeometry Geometry;
+		FRWBuffer VertexBuffer;
 	};
 
-	TArray<FRayTracingDynamicData> RayTracingDynamicData;
+	TArray<FRayTracingDynamicInstanceData> RayTracingDynamicInstanceData;
 
 	int32 CachedRayTracingLODIndex;
 #endif

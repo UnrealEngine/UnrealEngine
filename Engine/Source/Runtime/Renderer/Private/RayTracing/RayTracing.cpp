@@ -1513,11 +1513,13 @@ namespace RayTracing
 				continue;
 			}
 
+			const int32 NumInstances = SceneInfo->GetNumInstanceSceneDataEntries();
+
 			// location if this is a new entry
 			const uint64 InstanceKey = RelevantPrimitive.InstancingKey();
 
 			FAutoInstanceBatch DummyInstanceBatch = { };
-			FAutoInstanceBatch& InstanceBatch = bAutoInstance ? InstanceBatches.FindOrAdd(InstanceKey, DummyInstanceBatch) : DummyInstanceBatch;
+			FAutoInstanceBatch& InstanceBatch = bAutoInstance && (NumInstances == 1) ? InstanceBatches.FindOrAdd(InstanceKey, DummyInstanceBatch) : DummyInstanceBatch;
 
 			if (InstanceBatch.IsValid())
 			{
@@ -1555,15 +1557,28 @@ namespace RayTracing
 			{
 				// Starting new instance batch
 
-				InstanceBatch.Add(RayTracingScene, SceneInfo->GetInstanceSceneDataOffset());
+				const int32 InstanceSceneDataOffset = SceneInfo->GetInstanceSceneDataOffset();
+
+				InstanceBatch.Add(RayTracingScene, InstanceSceneDataOffset);
 
 				FRayTracingGeometryInstance RayTracingInstance;
 				RayTracingInstance.GeometryRHI = RelevantPrimitive.RayTracingGeometry->GetRHI();
 				checkf(RayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
-				RayTracingInstance.InstanceSceneDataOffsets = InstanceBatch.InstanceSceneDataOffsets;
-				RayTracingInstance.UserData = InstanceBatch.InstanceSceneDataOffsets;
-				RayTracingInstance.NumTransforms = 1;
 				RayTracingInstance.bUsesLightingChannels = RelevantPrimitive.bUsesLightingChannels;
+
+				if (NumInstances == 1)
+				{
+					RayTracingInstance.NumTransforms = 1;
+					RayTracingInstance.InstanceSceneDataOffsets = InstanceBatch.InstanceSceneDataOffsets;
+					RayTracingInstance.UserData = InstanceBatch.InstanceSceneDataOffsets;
+				}
+				else
+				{
+					RayTracingInstance.NumTransforms = NumInstances;
+					RayTracingInstance.BaseInstanceSceneDataOffset = InstanceSceneDataOffset;
+					RayTracingInstance.DefaultUserData = InstanceSceneDataOffset;
+					RayTracingInstance.bIncrementUserDataPerInstance = true;
+				}
 
 				RayTracingInstance.Mask = RelevantPrimitive.CachedMeshCommandFlags.InstanceMask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
 
