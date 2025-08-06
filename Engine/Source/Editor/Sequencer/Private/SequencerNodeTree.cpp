@@ -341,15 +341,14 @@ bool FSequencerNodeTree::UpdateFilters()
 		return false;
 	}
 
-	const FSequencerFilterData& PreviousFilterData = FilterBar->GetFilterData();
+	const FSequencerFilterData PreviousFilterData = FilterBar->GetFilterData();
 	const FSequencerFilterData& FilterData = FilterBar->FilterNodes();
 
 	bFilteringOnNodeGroups = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter();
 	bFilterUpdateRequested = false;
 
 	// Return whether the new list of FilteredNodes is different than the previous list
-	return (PreviousFilterData.GetDisplayNodeCount() != FilterData.GetDisplayNodeCount()
-		|| PreviousFilterData != FilterData);
+	return PreviousFilterData != FilterData;
 }
 
 void FSequencerNodeTree::CleanupMuteSolo(UMovieScene* MovieScene)

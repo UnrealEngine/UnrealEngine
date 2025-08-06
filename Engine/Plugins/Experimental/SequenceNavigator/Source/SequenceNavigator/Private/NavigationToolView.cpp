@@ -2386,15 +2386,14 @@ bool FNavigationToolView::UpdateFilters()
 		return false;
 	}
 
-	const FNavigationToolFilterData& PreviousFilterData = FilterBar->GetFilterData();
+	const FNavigationToolFilterData PreviousFilterData = FilterBar->GetFilterData();
 	const FNavigationToolFilterData& FilterData = FilterBar->FilterNodes();
 
 	//bFilteringOnNodeGroups = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter();
 	bFilterUpdateRequested = false;
 
 	// Return whether the new list of FilteredNodes is different than the previous list
-	return (PreviousFilterData.GetDisplayNodeCount() != FilterData.GetDisplayNodeCount()
-		|| PreviousFilterData != FilterData);
+	return PreviousFilterData != FilterData;
 }
 
 } // namespace UE::SequenceNavigator

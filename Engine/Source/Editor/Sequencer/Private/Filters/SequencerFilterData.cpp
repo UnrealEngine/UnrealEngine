@@ -16,7 +16,9 @@ FSequencerFilterData::FSequencerFilterData(const FString& InRawFilterText)
 
 bool FSequencerFilterData::operator==(const FSequencerFilterData& InRhs) const
 {
-	return ContainsFilterInNodes(InRhs) && TotalNodeCount == InRhs.GetTotalNodeCount();
+	return GetTotalNodeCount() == InRhs.GetTotalNodeCount()
+		&& GetDisplayNodeCount() == InRhs.GetDisplayNodeCount()
+		&& ContainsFilterInNodes(InRhs);
 }
 
 bool FSequencerFilterData::operator!=(const FSequencerFilterData& InRhs) const

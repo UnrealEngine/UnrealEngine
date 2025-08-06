@@ -15,7 +15,9 @@ FNavigationToolFilterData::FNavigationToolFilterData(const FString& InRawFilterT
 
 bool FNavigationToolFilterData::operator==(const FNavigationToolFilterData& InRhs) const
 {
-	return ContainsFilterInNodes(InRhs) && TotalNodeCount == InRhs.GetTotalNodeCount();
+	return GetTotalNodeCount() == InRhs.GetTotalNodeCount()
+		&& GetDisplayNodeCount() == InRhs.GetDisplayNodeCount()
+		&& ContainsFilterInNodes(InRhs);
 }
 
 bool FNavigationToolFilterData::operator!=(const FNavigationToolFilterData& InRhs) const
