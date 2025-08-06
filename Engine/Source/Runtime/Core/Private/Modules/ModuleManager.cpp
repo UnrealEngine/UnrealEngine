@@ -620,7 +620,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 		// Identify modules to unload by their statically linked identifier & their library path,
 		// then remove statically linked initializer info - if it exists it means the module needs cleanup
-		for (const TPair<FName, FInitializeStaticallyLinkedModule>& OtherModuleNameAndInfo : StaticallyLinkedModuleInitializers)
+		for (TPair<FName, FInitializeStaticallyLinkedModule> OtherModuleNameAndInfo : StaticallyLinkedModuleInitializers)
 		{
 			TMap<FName, FString> OtherModulesPathMap;
 			FindModulePaths(*OtherModuleNameAndInfo.Key.ToString(), OtherModulesPathMap);
