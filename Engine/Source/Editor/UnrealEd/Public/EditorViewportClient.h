@@ -568,6 +568,9 @@ public:
 
 	/** @return The number of units per pixel displayed in this viewport */
 	UNREALED_API float GetOrthoUnitsPerPixel(const FViewport* Viewport) const;
+	
+	/** @return The forward vector of the camera view */
+	UNREALED_API FVector GetForwardVector() const;
 
 	/** Get a prettified string representation of the specified unreal units */
 	static UNREALED_API FString UnrealUnitsToSiUnits(float UnrealUnits);
@@ -1320,6 +1323,21 @@ public:
 	
 	/** Override the far clipping plane. Set to a negative value to disable the override. */
 	UNREALED_API void OverrideFarClipPlane(const float InFarPlane);
+
+	/** Accessor for whether orthographic control should be enabled. */
+	bool SupportsManualOrthographicDepthControl() const; 
+
+	/** Get the orthographic near plane override for this viewport. */
+	UNREALED_API TOptional<double> GetOrthographicNearPlaneOverride() const;
+	
+	/** Set the orthographic near plane override for this viewport. */
+	UNREALED_API void SetOrthographicNearPlaneOverride(const TOptional<double>& InValue);
+	
+	/** Get the orthographic far plane override for this viewport. */
+	UNREALED_API TOptional<double> GetOrthographicFarPlaneOverride() const;
+	
+	/** Set the orthographic far plane override for this viewport. */
+	UNREALED_API void SetOrthographicFarPlaneOverride(const TOptional<double>& InValue);
 
 	/** When collision draw mode changes, this function allows hidden objects to be drawn, so hidden colliding objects can be seen */
 	UNREALED_API void UpdateHiddenCollisionDrawing();
@@ -2180,6 +2198,12 @@ private:
 
 	/** If > 0, overrides the view's far clipping plane with a plane at the specified distance. */
 	float FarPlane;
+	
+	/** The location of the near clipping plane in orthographic view. */
+	TOptional<double> OrthographicNearPlane;
+	
+	/** The location of the far clipping plane in orthographic view. */
+	TOptional<double> OrthographicFarPlane;
 
 	/** If true, we are in Game View mode*/
 	bool bInGameViewMode;

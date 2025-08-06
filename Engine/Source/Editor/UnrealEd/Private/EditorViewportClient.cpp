@@ -126,6 +126,12 @@ static TAutoConsoleVariable<int32> CVarEditorViewGPUMirrorTest(
 	TEXT("difficult, due to lack of interactivity, and multiple scene renders happening per frame.\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarEditorViewportManualOrthographicDepthControl(
+	TEXT("r.Editor.ManualOrthoDepth"),
+	0,
+	TEXT("Enable or disable the new orthographic depth tools."),
+	ECVF_RenderThreadSafe);
+
 static bool GetDefaultLowDPIPreviewValue()
 {
 	static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
@@ -783,6 +789,31 @@ float FEditorViewportClient::GetOrthoUnitsPerPixel(const FViewport* InViewport) 
 	return (GetOrthoZoom() / (SizeX * 15.f)) * ComputeOrthoZoomFactor(SizeX);
 }
 
+FVector FEditorViewportClient::GetForwardVector() const
+{
+	switch (GetViewportType())
+	{
+	case LVT_Perspective:
+		return ViewTransformPerspective.GetRotation().Vector();
+	case LVT_OrthoFreelook:
+		return ViewTransformOrthographic.GetRotation().Vector();
+	case LVT_OrthoTop:
+		return FVector::DownVector;
+	case LVT_OrthoBottom:
+		return FVector::UpVector;
+	case LVT_OrthoLeft:
+		return FVector::LeftVector;
+	case LVT_OrthoRight:
+		return FVector::RightVector;
+	case LVT_OrthoFront:
+		return FVector::BackwardVector;
+	case LVT_OrthoBack:
+		return FVector::ForwardVector;
+	default:
+		return FVector::Zero();
+	}
+}
+
 void FEditorViewportClient::SetViewLocationForOrbiting(const FVector& LookAtPoint, float DistanceToCamera )
 {
 	FMatrix Matrix = FTranslationMatrix(-GetViewLocation());
@@ -919,7 +950,13 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 			// For ortho viewports just set the camera position to the center of the bounding volume.
 			//SetViewLocation( Position );
 			ViewTransform.TransitionToLocation(Position, EditorViewportWidget, bInstant);
-
+			
+			if (SupportsManualOrthographicDepthControl())
+			{
+				// Shift the orthographic near view plane back so that it is behind the object
+				OrthographicNearPlane = -Radius;
+			}
+			
 			if (!(Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl)))
 			{
 				/**
@@ -933,7 +970,7 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 				{
 					uint32 MinAxisSize = (AspectToUse > 1.0f) ? ViewportSize.Y : ViewportSize.X;
 					float Zoom = Radius / (MinAxisSize / 2.0f);
-					NewOrthoZoom = Zoom * (ViewportSize.X * 15.0f);
+					NewOrthoZoom = Zoom * (MinAxisSize * 15.0f);
 				}
 
 				NewOrthoZoom = FMath::Clamp<float>(NewOrthoZoom, GetMinimumOrthoZoom(), MAX_ORTHOZOOM);
@@ -1300,7 +1337,38 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 
 			FMatrix::FReal ZScale = 0.5f / UE_OLD_WORLD_MAX;
 			FMatrix::FReal ZOffset = UE_OLD_WORLD_MAX;
-			if(!ViewFamily->EngineShowFlags.Wireframe)
+			
+			if (SupportsManualOrthographicDepthControl())
+			{
+				FMinimalViewInfo CalculatePlanesViewInfo;
+				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+				CalculatePlanesViewInfo.AspectRatio = AspectRatio;
+				CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+
+				CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;				
+				CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
+				CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
+				CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
+				CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
+				CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
+				CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
+				CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
+
+				if (OrthographicNearPlane.IsSet())
+				{
+					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
+				}
+				
+				if (OrthographicFarPlane.IsSet())
+				{
+					CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
+				}
+				
+				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);	
+				ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
+				ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+			}
+			else if(!ViewFamily->EngineShowFlags.Wireframe)
 			{
 				FMinimalViewInfo CalculatePlanesViewInfo;
 				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
@@ -1322,8 +1390,8 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 					ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
 					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
 				}
-			}			
-
+			}
+			
 			ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
 				OrthoWidth,
 				OrthoHeight,
@@ -5596,6 +5664,31 @@ float FEditorViewportClient::GetFarClipPlaneOverride() const
 void FEditorViewportClient::OverrideFarClipPlane(const float InFarPlane)
 {
 	FarPlane = InFarPlane;
+}
+
+bool FEditorViewportClient::SupportsManualOrthographicDepthControl() const
+{
+	return CVarEditorViewportManualOrthographicDepthControl.GetValueOnAnyThread() > 0;
+}
+
+TOptional<double> FEditorViewportClient::GetOrthographicNearPlaneOverride() const
+{
+	return OrthographicNearPlane;
+}
+
+void FEditorViewportClient::SetOrthographicNearPlaneOverride(const TOptional<double>& InValue)
+{
+	OrthographicNearPlane = InValue;
+}
+
+TOptional<double> FEditorViewportClient::GetOrthographicFarPlaneOverride() const
+{
+	return OrthographicFarPlane;
+}
+
+void FEditorViewportClient::SetOrthographicFarPlaneOverride(const TOptional<double>& InValue)
+{
+	OrthographicFarPlane = InValue;
 }
 
 float FEditorViewportClient::GetSceneDepthAtLocation(int32 X, int32 Y)

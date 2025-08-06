@@ -36,8 +36,10 @@
 	#include "RenderGraph.h"
 #endif
 #include "LevelEditorViewport.h"
+#include "SEditorViewportDepthBar.h"
 #include "SEditorViewportGridPanel.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
@@ -283,6 +285,41 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 			];
 	}
 	// clang-format on
+	
+	ViewportOverlay->AddSlot()
+	.HAlign(HAlign_Right)	
+	.VAlign(VAlign_Fill)
+	[
+		SNew(SBox)
+		.Padding(0.0f, 100.0f, 6.0f, 100.0f)
+		.Visibility(this, &SEditorViewport::OnGetDepthBarVisibility)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(DepthBar, SEditorViewportDepthBar, GetViewportClient())
+			]
+			+ SVerticalBox::Slot()
+			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
+			.AutoHeight()
+			[
+				SNew(SButton)
+				.OnClicked(this, &SEditorViewport::DismissDepthBar)
+				.ToolTipText(LOCTEXT("ResetViewportDepth", "Reset Viewport Depth"))
+				.ContentPadding(FMargin(4.0f))
+				.NormalPaddingOverride(FMargin(0.0f))
+				.PressedPaddingOverride(FMargin(0.0f))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Cross"))
+					.DesiredSizeOverride(FVector2D(12.0f, 12.0f))
+				]
+			]
+		]
+	];
 
 	
 	PopulateViewportOverlays(ViewportOverlay.ToSharedRef());
@@ -332,6 +369,12 @@ FReply SEditorViewport::OnFocusReceived( const FGeometry& MyGeometry, const FFoc
 void SEditorViewport::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	LastTickTime = FPlatformTime::Seconds();
+	
+	if (!bShowDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() &&
+		(Client->GetOrthographicNearPlaneOverride().IsSet() || Client->GetOrthographicFarPlaneOverride().IsSet()))
+	{
+		bShowDepthBar = true;
+	}
 }
 
 void SEditorViewport::BindCommands()
@@ -687,6 +730,23 @@ EVisibility SEditorViewport::OnGetViewportContentVisibility() const
 	const bool bIsViewportUIHidden = EditorModeTools && EditorModeTools->IsViewportUIHidden();
 
 	return bIsViewportUIHidden ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+}
+
+EVisibility SEditorViewport::OnGetDepthBarVisibility() const
+{
+	if (Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() && bShowDepthBar)
+	{
+		return EVisibility::Visible;
+	}
+	return EVisibility::Collapsed;
+}
+
+FReply SEditorViewport::DismissDepthBar()
+{
+	Client->SetOrthographicFarPlaneOverride(TOptional<double>());
+	Client->SetOrthographicNearPlaneOverride(TOptional<double>());
+	bShowDepthBar = false;
+	return FReply::Handled();
 }
 
 void SEditorViewport::OnToggleRealtime()

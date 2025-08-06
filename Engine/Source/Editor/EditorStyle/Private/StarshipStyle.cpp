@@ -3242,6 +3242,17 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		Set("VRViewportActorPreview.Attached", new IMAGE_BRUSH("Common/ScreenAttach_VR", Icon64x64));
 		Set("VRViewportActorPreview.Detached", new IMAGE_BRUSH("Common/ScreenDetach_VR", Icon64x64));
 	}
+	
+	// Viewport Depth Bar
+	{
+		Set("EditorViewport.DepthBar.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f));
+		Set("EditorViewport.DepthBar.Slice", new FSlateColorBrush(FStyleColors::Hover));
+		Set("EditorViewport.DepthBar.SliceHovered", new FSlateColorBrush(FStyleColors::Hover2));
+		Set("EditorViewport.DepthBar.SliceTop", new FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(2.0f, 2.0f, 0.0f, 0.0f)));
+		Set("EditorViewport.DepthBar.SliceBottom", new FSlateRoundedBoxBrush(FStyleColors::Hover2, FVector4(0.0f, 0.0f, 2.0f, 2.0f)));
+		
+		Set("EditorViewport.DepthBar.SelectionHighlight", new FSlateColorBrush(FSlateColor(COLOR("EBA20AFF"))));
+	}
 }
 
 void FStarshipEditorStyle::FStyle::SetupMenuBarStyles()

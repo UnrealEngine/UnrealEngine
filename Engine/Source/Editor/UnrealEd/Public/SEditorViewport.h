@@ -20,6 +20,7 @@ class UModeManagerInteractiveToolsContext;
 class UViewportInteractionsBehaviorSource;
 struct FSlateBrush;
 struct FToolMenuContext;
+class SEditorViewportDepthBar;
 
 class SEditorViewport
 	: public SCompoundWidget
@@ -338,6 +339,9 @@ protected:
 	/** The client responsible for setting up the scene */
 	TSharedPtr<FEditorViewportClient> Client;
 	
+	/** The depth bar used by this viewport */
+	TSharedPtr<SEditorViewportDepthBar> DepthBar;
+	
 	/** Commandlist used in the viewport (Maps commands to viewport specific actions) */
 	TSharedPtr<FUICommandList> CommandList;
 
@@ -360,6 +364,12 @@ private:
 	 * Will register ITF viewport interactions, if OnRegisterViewportInteractions is overridden in your SEditorViewport
 	 */
 	void RegisterViewportInteractions();
+	
+	/** @return The visibility of the viewport depth bar. */
+	EVisibility OnGetDepthBarVisibility() const;
+	
+	/** Reset the depth bar back to the default state. */
+	FReply DismissDepthBar();
 
 private:
 	/** The handle to the active timer */
@@ -367,6 +377,9 @@ private:
 
 	/** Whether the viewport needs to update, even without input or realtime (e.g. inertial camera movement) */
 	bool bInvalidated;
+	
+	/** Whether the depth bar should be displayed */
+	bool bShowDepthBar = false;
 	
 	/** For automatic legacy toolbar upgrades. Registers the child widget to expect in order to allow an automatic upgrade. */
 	TWeakPtr<SWidget> AutoUpgradeWidgetChild = nullptr;

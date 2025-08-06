@@ -103,6 +103,7 @@
 #include "LevelViewportLayout.h"
 #include "EditorViewportTabContent.h"
 #include "EditorViewportCommands.h"
+#include "SEditorViewportDepthBar.h"
 #include "FunctionalUIScreenshotTest.h"
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
@@ -110,6 +111,7 @@
 #include "ShowFlagMenuCommands.h"
 #include "SkeletalRenderPublic.h"
 #include "ViewportToolBarContext.h"
+#include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
@@ -3596,6 +3598,54 @@ void SLevelViewport::OnElementSelectionChanged(const UTypedElementSelectionSet* 
 	// Request preview update. It's possible that the actor currently selected has forbidden default preview.
 	// However, we need to show the preview widget when some of its child components selected.
 	bNeedToUpdatePreviews = true;
+	
+	if (!DepthBar)
+	{
+		return;
+	}
+	
+	DepthBar->ClearChildren();
+	FTypedElementListConstRef ElementList = SelectionSet->GetElementList();
+	for (int32 Index = 0; Index < ElementList->Num(); ++Index)
+	{
+		FTypedElementHandle Handle = ElementList->GetElementHandleAt(Index);
+		
+		if (TTypedElement<ITypedElementWorldInterface> WorldElement = ElementList->GetElement<ITypedElementWorldInterface>(Handle))
+		{
+			TAttribute<FBoxSphereBounds> Bounds = TAttribute<FBoxSphereBounds>::CreateLambda([SelectionSet, Handle]
+			{
+				FBoxSphereBounds Bounds(ForceInit);
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = SelectionSet->GetElementList()->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					WorldElement.GetBounds(Bounds);
+				}
+				
+				return Bounds;
+			});
+				
+			TAttribute<FText> DisplayName;
+				
+			if (TTypedElement<ITypedElementObjectInterface> ObjectElement = ElementList->GetElement<ITypedElementObjectInterface>(Handle))
+			{
+				if (AActor* Actor = ObjectElement.GetObjectAs<AActor>())
+				{
+					DisplayName.BindWeakLambda(Actor, [Actor]
+					{
+						return FText::FromString(Actor->GetActorNameOrLabel());
+					});
+				}
+			}
+				
+			DepthBar->AddSlot()
+			.Bounds(Bounds)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("EditorViewport.DepthBar.SelectionHighlight"))
+				.ToolTipText(DisplayName)
+				.DesiredSizeOverride(FVector2d(4, 4))
+			];
+		}
+	}
 }
 
 void SLevelViewport::PreviewSelectedCameraActors(const bool bPreviewInDesktopViewport)
