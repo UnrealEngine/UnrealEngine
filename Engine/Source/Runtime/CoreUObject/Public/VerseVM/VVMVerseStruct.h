@@ -21,6 +21,7 @@
 
 class UStructCookedMetaData;
 class UVerseClass;
+struct FVniTypeDesc;
 namespace Verse
 {
 struct VClass;
@@ -117,9 +118,14 @@ public:
 		VerseClassFlags |= VCLASS_NativeBound;
 	}
 
+	const FVniTypeDesc* GetNativeTypeDesc() { return NativeTypeDesc; }
+	void SetNativeTypeDesc(const FVniTypeDesc* InNativeTypeDesc) { NativeTypeDesc = InNativeTypeDesc; }
+
 private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UStructCookedMetaData> CachedCookedMetaDataPtr;
 #endif // WITH_EDITORONLY_DATA
+
+	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };
