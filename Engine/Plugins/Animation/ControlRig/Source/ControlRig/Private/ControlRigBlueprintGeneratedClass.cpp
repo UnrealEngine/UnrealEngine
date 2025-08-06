@@ -66,3 +66,8 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("GraphFunctionStore"));
 }
 
+bool UControlRigBlueprintGeneratedClass::IsControlRigModule() const
+{
+	return RigModuleSettings.IsValidModule();
+}
+

@@ -1713,15 +1713,17 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 				continue;
 			}
 
-			UClass* AssetClass = AssetData.GetClass();
-			if (!AssetClass->IsChildOf(UControlRigBlueprint::StaticClass()))
-			{
-				continue;
-			}
-
 			if(UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
 			{
 				HandleNewItem(AssetBlueprint->GetControlRigClass(), ParentModuleName);
+			}
+			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
+			{
+				HandleNewItem(GeneratedClass, ParentModuleName);
+			}
+			else
+			{
+				continue;
 			}
 		}
 

@@ -56,6 +56,8 @@ public:
 	/** Whether or not this rig has Controls on It */
 	UPROPERTY(AssetRegistrySearchable)
 	bool bSupportsControls;
+
+	UE_API bool IsControlRigModule() const;
 };
 
 #undef UE_API

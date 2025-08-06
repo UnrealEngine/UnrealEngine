@@ -179,7 +179,7 @@ public:
 	virtual void SetObjectBeingDebuggedSuper(UObject* NewObject) override { UBlueprint::SetObjectBeingDebugged(NewObject); }
 	virtual UObject* GetObjectBeingDebugged() override { return UBlueprint::GetObjectBeingDebugged(); }
 	virtual UObject* GetObjectBeingDebugged() const override { return UBlueprint::GetObjectBeingDebugged(); }
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override { IRigVMAssetInterface::PreSave(ObjectSaveContext); }
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;  
 	virtual void PreSaveSuper(FObjectPreSaveContext ObjectSaveContext) override { UBlueprint::PreSave(ObjectSaveContext); }
 	virtual void PostLoad() override;
 	virtual void PostLoadSuper() override { UBlueprint::PostLoad(); };

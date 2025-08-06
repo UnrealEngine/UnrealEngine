@@ -202,6 +202,11 @@ UClass* URigVMBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Pre
 	{
 		TGuardValue<bool> NotificationGuard(bSuspendAllNotifications, true);
 		Result = Super::RegenerateClass(ClassToRegenerate, PreviousCDO);
+		if (URigVMBlueprintGeneratedClass* Generated = Cast<URigVMBlueprintGeneratedClass>(Result))
+		{
+			Generated->SupportedEventNames = SupportedEventNames;
+			Generated->AssetVariant = AssetVariant;
+		}
 	}
 	return Result;
 }
@@ -415,6 +420,19 @@ void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 	{
 		ActionDatabase->ClearAssetActions(GetClass());
 		ActionDatabase->RefreshClassActions(GetClass());
+	}
+}
+
+void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	IRigVMAssetInterface::PreSave(ObjectSaveContext);
+	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
+	{
+		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		{
+			RigClass->SupportedEventNames = SupportedEventNames;
+		}
+		RigClass->AssetVariant = AssetVariant;
 	}
 }
 

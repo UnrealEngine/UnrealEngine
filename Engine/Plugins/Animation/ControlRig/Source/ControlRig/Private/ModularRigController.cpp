@@ -365,7 +365,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	}
 
 	Notify(EModularRigNotification::ConnectionChanged, Module);
-	
+
 #if WITH_EDITOR
 	if (UControlRig* RigCDO = Module->Class->GetDefaultObject<UControlRig>())
 	{

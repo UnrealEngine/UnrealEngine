@@ -39,6 +39,10 @@ public:
 
 	UPROPERTY(AssetRegistrySearchable)
 	TArray<FName> SupportedEventNames;
+
+	/** Variant information about this asset */
+	UPROPERTY(AssetRegistrySearchable)
+	FRigVMVariant AssetVariant;
 };
 
 #undef UE_API

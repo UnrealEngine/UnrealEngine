@@ -325,28 +325,34 @@ FReply FControlRigBaseEditor::OnViewportDropImpl(const FGeometry& MyGeometry, co
 		{
 			for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
 			{
-				const UClass* AssetClass = AssetData.GetClass();
-				if (!AssetClass->IsChildOf(UControlRigBlueprint::StaticClass()))
-				{
-					continue;
-				}
-
+				UClass* ControlRigClass = nullptr;
 				if(const UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
 				{
-					UClass* ControlRigClass = AssetBlueprint->GetControlRigClass();
-					if(AssetBlueprint->IsControlRigModule() && ControlRigClass)
+					if (AssetBlueprint->IsControlRigModule())
 					{
-						FSlateApplication::Get().DismissAllMenus();
+						ControlRigClass = AssetBlueprint->GetControlRigClass();
+					}
+				}
+				else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
+				{
+					if (GeneratedClass->IsControlRigModule())
+					{
+						ControlRigClass = GeneratedClass;
+					}
+				}
 
-						UModularRigController* Controller = GetControlRigBlueprint()->GetModularRigController();
-						FString ClassName = ControlRigClass->GetName();
-						ClassName.RemoveFromEnd(TEXT("_C"));
-						const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(ClassName));
-						const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
-						if (!ModuleName.IsNone())
-						{
-							return FReply::Handled();
-						}
+				if(ControlRigClass)
+				{
+					FSlateApplication::Get().DismissAllMenus();
+
+					UModularRigController* Controller = GetControlRigBlueprint()->GetModularRigController();
+					FString ClassName = ControlRigClass->GetName();
+					ClassName.RemoveFromEnd(TEXT("_C"));
+					const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(ClassName));
+					const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
+					if (!ModuleName.IsNone())
+					{
+						return FReply::Handled();
 					}
 				}
 			}
@@ -6305,26 +6311,29 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 			{
 				const FRigModuleReference& RootModule = RigBlueprint->ModularRigModel.Modules[0];
 
-				const FSoftObjectPath DefaultRootModulePath = UControlRigSettings::Get()->DefaultRootModule;
-				if(const UControlRigBlueprint* DefaultRootModule = Cast<UControlRigBlueprint>(DefaultRootModulePath.TryLoad()))
+				FSoftObjectPath DefaultRootModulePath = UControlRigSettings::Get()->DefaultRootModule;
+				UObject* DefaultRootModuleObj = DefaultRootModulePath.TryLoad();
+				if (!DefaultRootModuleObj)
 				{
-					if(DefaultRootModule->GetControlRigClass() == RootModule.Class)
+					DefaultRootModulePath = FString::Printf(TEXT("%s_C"), *UControlRigSettings::Get()->DefaultRootModule.GetAssetPathString());
+					DefaultRootModuleObj = DefaultRootModulePath.TryLoad();
+				}
+				UClass* ControlRigClass = nullptr;
+				if (DefaultRootModuleObj)
+				{
+					if(const UControlRigBlueprint* DefaultRootModule = Cast<UControlRigBlueprint>(DefaultRootModuleObj))
 					{
-						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->Hierarchy))
-						{
-							if(const FRigBoneElement* RootBone = RigBlueprint->Hierarchy->GetBones()[0])
-							{
-								if(UModularRigController* ModularRigController = RigBlueprint->ModularRigModel.GetController())
-								{
-									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false, false, false);
-								}
-							}
-						}
+						ControlRigClass = DefaultRootModule->GetControlRigClass();
+					}
+					else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModuleObj))
+					{
+						ControlRigClass = GeneratedClass;
 					}
 				}
-				else if(const UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModulePath.TryLoad()))
+				
+				if(ControlRigClass)
 				{
-					if(DefaultRootModuleGeneratedClass == RootModule.Class)
+					if(ControlRigClass == RootModule.Class)
 					{
 						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->Hierarchy))
 						{
