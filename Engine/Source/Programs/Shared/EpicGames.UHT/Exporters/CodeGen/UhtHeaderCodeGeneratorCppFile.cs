@@ -1341,11 +1341,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			else if (classObj.ClassType == UhtClassType.VModule)
 			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(), CalleePath};\r\n");
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
 			}
 			else
 			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_INSTANCE_CONTEXT(), CalleePath};\r\n");
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_INSTANCE_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
 			}
 
 			// Invocation

@@ -16,7 +16,7 @@
 #include "VVMVerseEnum.generated.h"
 
 class UEnumCookedMetaData;
-struct FVniTypeDesc;
+
 namespace uLang
 {
 class CEnumeration;
@@ -62,19 +62,11 @@ public:
 	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;
 #endif
 
-	const FVniTypeDesc* GetNativeTypeDesc()
-	{
-		return NativeTypeDesc;
-	}
-	void SetNativeTypeDesc(const FVniTypeDesc* InNativeTypeDesc) { NativeTypeDesc = InNativeTypeDesc; }
-
 private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UEnumCookedMetaData> CachedCookedMetaDataPtr;
 #endif // WITH_EDITORONLY_DATA
-
-	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };
 
 /** Corresponds to "false" in Verse, a type with no possible values. */

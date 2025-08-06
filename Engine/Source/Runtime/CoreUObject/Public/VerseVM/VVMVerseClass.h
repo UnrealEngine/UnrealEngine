@@ -22,7 +22,6 @@
 #include "VVMVerseClass.generated.h"
 
 class UClassCookedMetaData;
-struct FVniTypeDesc;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 namespace Verse
@@ -475,12 +474,6 @@ public:
 	COREUOBJECT_API void BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath);
 #endif
 
-	const FVniTypeDesc* GetNativeTypeDesc()
-	{
-		return NativeTypeDesc;
-	}
-	void SetNativeTypeDesc(const FVniTypeDesc* InNativeTypeDesc) { NativeTypeDesc = InNativeTypeDesc; }
-
 private:
 	COREUOBJECT_API void CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
@@ -501,6 +494,4 @@ private:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	TArray<FVerseCallableThunk> VerseCallableThunks;
 #endif
-
-	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };
