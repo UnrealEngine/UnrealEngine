@@ -2,6 +2,9 @@
 
 #include "Online/CoreOnline.h"
 
+#include "CoreGlobals.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/LazySingleton.h"
 #include "Online/CoreOnlinePrivate.h"
 
@@ -234,6 +237,18 @@ void LexFromString(EOnlineServices& OutValue, const TCHAR* InStr)
 		check(FCString::Strlen(InStr) == 0);
 		OutValue = EOnlineServices::None;
 	}
+}
+
+bool TEMP_ShouldUseEpicModularPlugins()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins")))
+	{
+		return true;
+	}
+
+	bool bShouldUseEpicModularPlugins = false;
+	GConfig->GetBool(TEXT("CoreOnline"), TEXT("bShouldUseEpicModularPlugins"), bShouldUseEpicModularPlugins, GEngineIni);
+	return bShouldUseEpicModularPlugins;
 }
 
 FOnlineIdRegistryRegistry& FOnlineIdRegistryRegistry::Get()

@@ -181,6 +181,10 @@ TSharedPtr<IOnlineServices> FOnlineServicesRegistry::CreateServices(EOnlineServi
 {
 	OnlineServices = ResolveServiceName(OnlineServices);
 
+	// Ensure if modular plugins are enabled (EpicAccount + EpicGame) that nothing asks for Epic.
+	const bool bIsMonolithicPlugin = OnlineServices == EOnlineServices::Epic;
+	ensure(!(TEMP_ShouldUseEpicModularPlugins() && bIsMonolithicPlugin));
+
 	TSharedPtr<IOnlineServices> Services;
 
 	if (FFactoryAndPriority* FactoryAndPriority = ServicesFactories.Find(OnlineServices))

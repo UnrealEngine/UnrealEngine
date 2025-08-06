@@ -293,6 +293,13 @@ COREONLINE_API const TCHAR* LexToString(EOnlineServices Value);
 COREONLINE_API void LexFromString(EOnlineServices& OutValue, const TCHAR* InStr);
 
 /**
+ * Temporary
+ * Signals that the EOnlineServices::Epic monolithic plugins should not be used, and EOnlineServices::EpicAccount/EpicGame should be used instead.
+ * This is a stepping stone to promoting the EOnlineServices::EpicAccount/EpicGame modular plugins and deprecating the monolithic ones.
+ */
+COREONLINE_API bool TEMP_ShouldUseEpicModularPlugins();
+
+/**
  * A handle to an id which uniquely identifies a persistent or transient online resource, i.e. account/session/party etc, within a given Online Services provider.
  * At most one id, and therefore one handle, exists for any given resource. The id and handle persist until the OnlineServices module is unloaded.
  * Passed to and returned from OnlineServices APIs.

@@ -37,10 +37,9 @@ void FOnlineServicesEOSModule::StartupModule()
 {
 	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesInterface"));
 
-	const bool bEnableEOSSplitPlugins = FParse::Param(FCommandLine::Get(), TEXT("EnableEOSSplitPlugins"));
-	if (bEnableEOSSplitPlugins)
+	if (TEMP_ShouldUseEpicModularPlugins())
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("EnableEOSSplitPlugins launch parameter detected. Skipping FOnlineServicesEOSModule startup."));
+		UE_LOG(LogOnlineServices, Verbose, TEXT("TEMP_ShouldUseEpicModularPlugins() = true, skipping FOnlineServicesEOSModule startup."));
 		return;
 	}
 
