@@ -163,6 +163,44 @@ void TDynamicMeshOverlay<RealType, ElementSize>::CreateFromPredicate(TFunctionRe
 	}
 }
 
+template<typename RealType, int ElementSize>
+void TDynamicMeshOverlay<RealType, ElementSize>::CreatePerVertex(RealType InitElementValue)
+{
+	ClearElements(); // deletes all elements and initializes triangles to be 1:1 w/ parentmesh IDs
+	TArray<int32> VIDtoEID;
+	bool bIsCompactV = ParentMesh->IsCompactV();
+	if (!bIsCompactV)
+	{
+		VIDtoEID.SetNumUninitialized(ParentMesh->MaxVertexID());
+	}
+	for (int32 VertexID : ParentMesh->VertexIndicesItr())
+	{
+		int32 ElementID = AppendElement(InitElementValue);
+		ParentVertices.InsertAt(VertexID, ElementID, FDynamicMesh3::InvalidID);
+		if (!bIsCompactV)
+		{
+			VIDtoEID[VertexID] = ElementID;
+		}
+		else
+		{
+			checkSlow(VertexID == ElementID);
+		}
+	}
+
+	for (int32 TriangleID : ParentMesh->TriangleIndicesItr())
+	{
+		FIndex3i Tri = ParentMesh->GetTriangle(TriangleID);
+		int32 Start = 3 * TriangleID;
+		for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+		{
+			int32 VID = Tri[SubIdx];
+			int32 EID = bIsCompactV ? VID : VIDtoEID[VID];
+			ElementTriangles.InsertAt(EID, Start + SubIdx, FDynamicMesh3::InvalidID);
+			ElementsRefCounts.Increment(EID);
+		}
+	}
+}
+
 
 template<typename RealType, int ElementSize>
 void TDynamicMeshOverlay<RealType, ElementSize>::SplitVerticesWithPredicate(TFunctionRef<bool(int ElementID, int TriID)> ShouldSplitOutVertex, TFunctionRef<void(int ElementID, int TriID, RealType * FillVect)> GetNewElementValue)

@@ -380,6 +380,12 @@ public:
 	void CreateFromPredicate(TFunctionRef<bool(int ParentVertexIdx, int TriIDA, int TriIDB)> TrisCanShareVertexPredicate, RealType InitElementValue);
 
 	/**
+	 * Build overlay topology with one element per vertex.
+	 * Note: Faster-but-equivalent-to calling CreateFromPredicate() with a CanShareVertex predicate that always returns true
+	 */
+	void CreatePerVertex(RealType InitElementValue);
+
+	/**
 	 * Refine an existing overlay topology.  For any element on a given triangle, if the predicate returns true, it gets topologically split out so it isn't shared by any other triangle.
 	 * Used for creating sharp vertices in the normals overlay.
 	 *
