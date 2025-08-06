@@ -282,6 +282,38 @@ typedef struct
   // SYMS_U8  data[1];
 } SYMS_ElfNote;
 
+////////////////////////////////
+// Extensions
+
+typedef SYMS_U8 SYMS_ElfCompressType;
+enum SYMS_ElfCompressTypeEnum
+{
+  SYMS_ElfCompressType_None = 0,
+  SYMS_ElfCompressType_ZLib = 1,
+  SYMS_ElfCompressType_ZStd = 2,
+  
+  SYMS_ElfCompressType_LoOs = 0x60000000,
+  SYMS_ElfCompressType_HiOs = 0x6fffffff,
+  
+  SYMS_ElfCompressType_LoProc = 0x70000000,
+  SYMS_ElfCompressType_HiProc = 0x7fffffff,
+};
+
+typedef struct SYMS_ElfChdr32
+{
+  SYMS_U32 ch_type;
+  SYMS_U32 ch_size;
+  SYMS_U32 ch_addr_align;
+} SYMS_ElfChdr32;
+
+typedef struct SYMS_ElfChdr64
+{
+  SYMS_U32 ch_type;
+  SYMS_U32 ch_reserved;
+  SYMS_U64 ch_size;
+  SYMS_U64 ch_addr_align;
+} SYMS_ElfChdr64;
+
 SYMS_C_LINKAGE_BEGIN
 
 ////////////////////////////////

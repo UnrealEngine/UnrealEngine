@@ -6,7 +6,7 @@ SCRIPT_DIR=$(cd "$(dirname "$BASH_SOURCE")" ; pwd)
 UE_THIRD_PARTY_DIR=$(cd "${SCRIPT_DIR}/../../../.."; pwd)
 SYMS_DIR=$(cd "${SCRIPT_DIR}"; pwd)
 
-CFLAGS="-ffunction-sections -fdata-sections"
+CFLAGS="-ffunction-sections -fdata-sections -I$SCRIPT_DIR/../../ThirdParty/zlib/1.3"
 CXXFLAGS="-ffunction-sections -fdata-sections"
 LIBS="-lm -lc -lpthread"
 

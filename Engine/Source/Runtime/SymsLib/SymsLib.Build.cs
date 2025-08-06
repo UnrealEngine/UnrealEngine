@@ -37,5 +37,7 @@ public class SymsLib : ModuleRules
 
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, LibName));
 		}
+
+        AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 	}
 }

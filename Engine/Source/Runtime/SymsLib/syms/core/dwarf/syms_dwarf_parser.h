@@ -95,7 +95,6 @@ struct SYMS_DwDbgAccel
   SYMS_FileFormat format;
   SYMS_Arch arch;
   SYMS_U64 vbase;
-  SYMS_DwMode mode;
   SYMS_SecInfoArray sections;
   SYMS_U64 text_section_idx;
   SYMS_U64Range acceptable_vrange;
@@ -598,6 +597,7 @@ SYMS_API SYMS_U64 syms_dw_based_range_read_attrib_form_value(void *base, SYMS_U6
 
 //- rjf: debug info and interaction with bin accels
 SYMS_API SYMS_B32         syms_dw_elf_bin_accel_is_dbg(SYMS_ElfBinAccel *bin_accel);
+SYMS_API SYMS_B32         syms_dw_mach_bin_accel_is_dbg(SYMS_MachBinAccel *bin_accel);
 SYMS_API SYMS_DwDbgAccel *syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS_U64 vbase, SYMS_Arch arch, SYMS_SecInfoArray sections);
 SYMS_API SYMS_DwDbgAccel *syms_dw_dbg_accel_from_elf_bin(SYMS_Arena *arena, SYMS_String8 data, SYMS_ElfBinAccel *bin);
 SYMS_API SYMS_DwDbgAccel *syms_dw_dbg_accel_from_mach_bin(SYMS_Arena *arena, SYMS_String8 data, SYMS_MachBinAccel *bin);
@@ -611,6 +611,8 @@ SYMS_API SYMS_U64          syms_dw_default_vbase_from_dbg(SYMS_DwDbgAccel *dbg);
 SYMS_API SYMS_UnitID syms_dw_uid_from_foff(SYMS_DwDbgAccel *dbg, SYMS_U64 foff);
 
 //- rjf: important DWARF section base/range accessors
+SYMS_API SYMS_DwMode syms_dw_mode_from_sec(SYMS_DwSection *section_map, SYMS_DwSectionKind kind);
+
 SYMS_API SYMS_B32      syms_dw_sec_is_present(SYMS_DwDbgAccel *dbg, SYMS_DwSectionKind kind);
 SYMS_API void*         syms_dw_sec_base_from_dbg(SYMS_String8 data, SYMS_DwDbgAccel *dbg,
                                                  SYMS_DwSectionKind kind);
@@ -832,12 +834,12 @@ SYMS_API SYMS_DwLineTableParseResult syms_dw_parsed_line_table_from_comp_root(SY
 SYMS_API SYMS_LineParseOut syms_dw_line_parse_from_uid(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAccel *dbg,
                                                        SYMS_DwUnitSetAccel *set, SYMS_UnitID uid);
 SYMS_API SYMS_U64 syms_dw_read_line_file(void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_off,
-                                         SYMS_DwDbgAccel *dbg,  SYMS_String8 data, SYMS_DwCompRoot *unit,
+                                         SYMS_DwMode mode, SYMS_DwDbgAccel *dbg,  SYMS_String8 data, SYMS_DwCompRoot *unit,
                                          SYMS_U8 address_size, 
                                          SYMS_U64 format_count, SYMS_U64Range *formats,
                                          SYMS_DwLineFile *line_file_out);
 SYMS_API SYMS_U64 syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range line_rng,
-                                              SYMS_U64 line_off, SYMS_String8 data,  SYMS_DwDbgAccel *dbg,
+                                              SYMS_U64 line_off, SYMS_String8 data, SYMS_DwMode mode, SYMS_DwDbgAccel *dbg,
                                               SYMS_DwCompRoot *unit, SYMS_DwLineVMHeader *header_out);
 
 //- rjf: name maps

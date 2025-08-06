@@ -749,6 +749,25 @@ syms_dw_elf_bin_accel_is_dbg(SYMS_ElfBinAccel *bin_accel)
   return result;
 }
 
+SYMS_API SYMS_B32
+syms_dw_mach_bin_accel_is_dbg(SYMS_MachBinAccel *bin_accel)
+{
+  SYMS_ArenaTemp scratch = syms_get_scratch(0,0);
+  SYMS_B32 is_dbg = syms_false;
+  SYMS_SecInfoArray sec_array = syms_mach_sec_info_array_from_bin(scratch.arena, syms_str8(0,0), bin_accel);
+  for(SYMS_U64 i = 0; i < sec_array.count; i += 1)
+  {
+    if(syms_string_match(sec_array.sec_info[i].name, syms_str8_lit("__debug_info"), 0) ||
+       syms_string_match(sec_array.sec_info[i].name, syms_str8_lit("__debug_line"), 0))
+    {
+      is_dbg = syms_true;
+      break;
+    }
+  }
+  syms_release_scratch(scratch);
+  return is_dbg;
+}
+
 SYMS_API SYMS_DwDbgAccel *
 syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS_U64 vbase, SYMS_Arch arch, SYMS_SecInfoArray sections)
 {
@@ -793,8 +812,7 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
     }
   }
   
-  //- rjf: build section map + figure out mode
-  SYMS_DwMode mode = SYMS_DwMode_32Bit;
+  //- rjf: build section map
   SYMS_DwSection *section_map = 0;
   SYMS_B32 is_dwo = syms_false;
   if(has_necessary_sections)
@@ -815,10 +833,6 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
         if(match_main || match_dwo || match_mach)
         {
           section_map[section_kind].range = sections.sec_info[section_idx].frange;
-          if(section_map[section_kind].range.max - section_map[section_kind].range.min > SYMS_U32_MAX)
-          {
-            mode = SYMS_DwMode_64Bit;
-          }
           if(match_dwo && section_kind == SYMS_DwSectionKind_Info)
           {
             is_dwo = syms_true;
@@ -843,12 +857,14 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
   //- rjf: find .debug_info and .debug_aranges for initial quick parse
   void *info_base = 0;
   SYMS_U64Range info_rng = {0};
+  SYMS_DwMode aranges_mode = SYMS_DwMode_Null;
   void *aranges_base = 0;
   SYMS_U64Range aranges_rng = {0};
   if(has_necessary_sections)
   {
     info_base    = data.str + section_map[SYMS_DwSectionKind_Info].range.min;
     info_rng     = syms_make_u64_range(0, syms_u64_range_size(section_map[SYMS_DwSectionKind_Info].range));
+    aranges_mode = syms_dw_mode_from_sec(section_map, SYMS_DwSectionKind_ARanges);
     aranges_base = data.str + section_map[SYMS_DwSectionKind_ARanges].range.min;
     aranges_rng  = syms_make_u64_range(0, syms_u64_range_size(section_map[SYMS_DwSectionKind_ARanges].range));
   }
@@ -893,7 +909,7 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
         SYMS_U8 segment_size = 0;
         offset += syms_dw_based_range_read_length(aranges_base, aranges_rng, offset, &unit_length);
         offset += syms_based_range_read_struct(aranges_base, aranges_rng, offset, &version);
-        offset += syms_based_range_read(aranges_base, aranges_rng, offset, syms_dw_offset_size_from_mode(mode), &debug_info_offset);
+        offset += syms_based_range_read(aranges_base, aranges_rng, offset, syms_dw_offset_size_from_mode(aranges_mode), &debug_info_offset);
         offset += syms_based_range_read_struct(aranges_base, aranges_rng, offset, &address_size);
         offset += syms_based_range_read_struct(aranges_base, aranges_rng, offset, &segment_size);
         
@@ -986,7 +1002,6 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
     dbg = syms_push_array_zero(arena, SYMS_DwDbgAccel, 1);
     dbg->format = SYMS_FileFormat_DWARF;
     dbg->arch = arch;
-    dbg->mode = mode;
     dbg->vbase = vbase;
     dbg->sections = syms_dw_copy_sec_info_array(arena, sections);
     dbg->text_section_idx = text_section_idx;
@@ -1101,6 +1116,21 @@ syms_dw_uid_from_foff(SYMS_DwDbgAccel *dbg, SYMS_U64 foff)
 }
 
 //- rjf: important DWARF section base/range accessors
+
+SYMS_API SYMS_DwMode
+syms_dw_mode_from_sec(SYMS_DwSection *section_map, SYMS_DwSectionKind kind)
+{
+  SYMS_U64Range range = section_map[kind].range;
+  SYMS_U64 size = range.max - range.min;
+  if(size > 0xffffffff)
+  {
+    return SYMS_DwMode_64Bit;
+  }
+  else
+  {
+    return SYMS_DwMode_32Bit;
+  }
+}
 
 SYMS_API SYMS_B32
 syms_dw_sec_is_present(SYMS_DwDbgAccel *dbg, SYMS_DwSectionKind kind)
@@ -1366,11 +1396,12 @@ syms_dw_v4_pub_strings_table_from_section_kind(SYMS_Arena *arena, SYMS_String8 d
   names_table.size = 16384;
   names_table.buckets = syms_push_array_zero(arena, SYMS_DwPubStringsBucket*, names_table.size);
   
+  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section_kind);
   void *base = syms_dw_sec_base_from_dbg(data, dbg, section_kind);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section_kind);
   SYMS_U64 read_off = 0;
   
-  SYMS_U64 off_size = syms_dw_offset_size_from_mode(dbg->mode);
+  SYMS_U64 off_size = syms_dw_offset_size_from_mode(mode);
   
   SYMS_U64 table_length = 0;
   SYMS_U16 unit_version = 0;
@@ -1462,12 +1493,13 @@ syms_dw_v5_offset_from_offs_section_base_index(SYMS_String8 data, SYMS_DwDbgAcce
 {
   SYMS_U64 result = 0;
   
+  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section);
   void *sec_base = syms_dw_sec_base_from_dbg(data, dbg, section);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section);
   SYMS_U64 read_off = base;
   
   //- rjf: get the length of each entry
-  SYMS_U64 entry_len = dbg->mode == SYMS_DwMode_64Bit ? 8 : 4;
+  SYMS_U64 entry_len = mode == SYMS_DwMode_64Bit ? 8 : 4;
   
   //- rjf: parse the unit's length (not including the length itself)
   SYMS_U64 unit_length = 0;
@@ -1562,12 +1594,13 @@ syms_dw_v5_sec_offset_from_rnglist_or_loclist_section_base_index(SYMS_String8 da
   //
   
   SYMS_U64 result = 0;
+  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section_kind);
   void *sec_base = syms_dw_sec_base_from_dbg(data, dbg, section_kind);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section_kind);
   SYMS_U64 read_off = base;
   
   //- rjf: get the length of each entry
-  SYMS_U64 entry_len = dbg->mode == SYMS_DwMode_64Bit ? 8 : 4;
+  SYMS_U64 entry_len = mode == SYMS_DwMode_64Bit ? 8 : 4;
   
   //- rjf: parse the unit's length (not including the length itself)
   SYMS_U64 unit_length = 0;
@@ -2096,8 +2129,10 @@ SYMS_API SYMS_DwAttribListParseResult
 syms_dw_parse_attrib_list_from_info_abbrev_offsets(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwLanguage lang, SYMS_DwVersion ver, SYMS_U64 address_size, SYMS_U64 info_off, SYMS_U64 abbrev_off)
 {
   //- rjf: set up prereqs
+  SYMS_DwMode info_mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Info);
   void *info_base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Info);
   SYMS_U64Range info_range = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Info);
+  SYMS_DwMode abbrev_mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Abbrev);
   void *abbrev_base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Abbrev);
   SYMS_U64Range abbrev_range = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Abbrev);
   
@@ -2138,7 +2173,7 @@ syms_dw_parse_attrib_list_from_info_abbrev_offsets(SYMS_Arena *arena, SYMS_Strin
         info_read_off += syms_based_range_read_uleb128(info_base, info_range, info_read_off, &override_form_kind);
         form_kind = (SYMS_DwFormKind)override_form_kind;
       }
-      SYMS_U64 bytes_read = syms_dw_based_range_read_attrib_form_value(info_base, info_range, info_read_off, dbg->mode, address_size,
+      SYMS_U64 bytes_read = syms_dw_based_range_read_attrib_form_value(info_base, info_range, info_read_off, info_mode, address_size,
                                                                        form_kind, abbrev.const_value, &form_value);
       info_read_off += bytes_read;
     }
@@ -2608,10 +2643,11 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
   
   //- rjf: build+fill directory and file tables
   {
+    SYMS_DwMode line_mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Line);
     void *line_base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Line);
     SYMS_U64Range line_rng = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Line);
     SYMS_DwLineVMHeader vm_header;
-    SYMS_U64 read_size = syms_dw_read_line_vm_header(arena, line_base, line_rng, unit.line_off, data, dbg, &unit, &vm_header);
+    SYMS_U64 read_size = syms_dw_read_line_vm_header(arena, line_base, line_rng, unit.line_off, data, line_mode, dbg, &unit, &vm_header);
     if (read_size > 0) {
       unit.dir_table = vm_header.dir_table;
       unit.file_table = vm_header.file_table;
@@ -5095,13 +5131,14 @@ syms_dw_parsed_line_table_from_comp_root(SYMS_Arena *arena, SYMS_String8 data, S
 {
   SYMS_LogOpen(SYMS_LogFeature_LineTable, root->index + 1, dwarf_line_vm);
   
+  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Line);
   void *base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Line);
   SYMS_U64Range line_info_range = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Line);
   SYMS_U64 read_off_start = root->line_off - line_info_range.min;
   SYMS_U64 read_off = read_off_start;
   
   SYMS_DwLineVMHeader vm_header;
-  read_off += syms_dw_read_line_vm_header(arena, base, line_info_range, read_off, data, dbg, root, &vm_header);
+  read_off += syms_dw_read_line_vm_header(arena, base, line_info_range, read_off, data, mode, dbg, root, &vm_header);
   
   //- rjf: prep state for VM
   SYMS_DwLineVMState vm_state;
@@ -5389,7 +5426,7 @@ syms_dw_line_parse_from_uid(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcce
 }
 
 SYMS_API SYMS_U64
-syms_dw_read_line_file(void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_off, SYMS_DwDbgAccel *dbg, SYMS_String8 data, SYMS_DwCompRoot *unit, SYMS_U8 address_size, SYMS_U64 format_count, SYMS_U64Range *formats, SYMS_DwLineFile *line_file_out)
+syms_dw_read_line_file(void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_off, SYMS_DwMode mode, SYMS_DwDbgAccel *dbg, SYMS_String8 data, SYMS_DwCompRoot *unit, SYMS_U8 address_size, SYMS_U64 format_count, SYMS_U64Range *formats, SYMS_DwLineFile *line_file_out)
 {
   syms_memzero_struct(line_file_out);
   
@@ -5401,7 +5438,7 @@ syms_dw_read_line_file(void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_of
     SYMS_DwFormKind form_kind = (SYMS_DwFormKind)formats[format_idx].max;
     SYMS_DwAttribValue form_value;
     syms_memzero_struct(&form_value);
-    line_off += syms_dw_based_range_read_attrib_form_value(line_base, line_rng, line_off, dbg->mode, address_size, form_kind, 0, &form_value);
+    line_off += syms_dw_based_range_read_attrib_form_value(line_base, line_rng, line_off, mode, address_size, form_kind, 0, &form_value);
     switch (lnct) 
     {
       case SYMS_DwLNCT_PATH: 
@@ -5459,7 +5496,7 @@ syms_dw_read_line_file(void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_of
 }
 
 SYMS_API SYMS_U64
-syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_off, SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwCompRoot *unit, SYMS_DwLineVMHeader *header_out)
+syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range line_rng, SYMS_U64 line_off, SYMS_String8 data, SYMS_DwMode mode, SYMS_DwDbgAccel *dbg, SYMS_DwCompRoot *unit, SYMS_DwLineVMHeader *header_out)
 {
   SYMS_U64 line_off_start = line_off;
   
@@ -5482,7 +5519,7 @@ syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range li
   }
   
   {
-    SYMS_U64 off_size = syms_dw_offset_size_from_mode(dbg->mode);
+    SYMS_U64 off_size = syms_dw_offset_size_from_mode(mode);
     line_off += syms_based_range_read(line_base, line_rng, line_off, off_size, &header_out->header_length);
   }
   
@@ -5549,6 +5586,7 @@ syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range li
       line_off += syms_dw_read_line_file(line_base,
                                          line_rng,
                                          line_off,
+                                         mode,
                                          dbg,
                                          data,
                                          unit,
@@ -5582,6 +5620,7 @@ syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range li
       line_off += syms_dw_read_line_file(line_base,
                                          line_rng,
                                          line_off,
+                                         mode,
                                          dbg,
                                          data,
                                          unit,

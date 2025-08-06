@@ -361,6 +361,10 @@ syms_bin_is_dbg(SYMS_BinAccel *bin){
     {
       result = syms_dw_elf_bin_accel_is_dbg(&bin->elf_accel);
     }break;
+    case SYMS_FileFormat_MACH:
+    {
+      result = syms_dw_mach_bin_accel_is_dbg(&bin->mach_accel);
+    }break;
   }
   SYMS_ASSERT_PARANOID(syms_parser_api_invariants());
   SYMS_ProfEnd();

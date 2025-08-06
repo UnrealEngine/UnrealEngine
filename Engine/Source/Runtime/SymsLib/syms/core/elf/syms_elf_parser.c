@@ -3,6 +3,8 @@
 #ifndef SYMS_ELF_PARSER_C
 #define SYMS_ELF_PARSER_C
 
+#include <zlib.h>
+
 ////////////////////////////////
 //~ rjf: Low-Level Header/Section Parsing
 
@@ -213,8 +215,67 @@ syms_elf_section_array_from_img_header(SYMS_Arena *arena, SYMS_String8 file, SYM
     sections[section_idx].virtual_range = syms_make_u64_range(header.sh_addr, header.sh_addr + virt_size);
     sections[section_idx].file_range = syms_make_u64_range(header.sh_offset, header.sh_offset + file_size);
     sections[section_idx].name = name_stabilized;
+
+    if (header.sh_flags & SYMS_ElfSectionFlag_COMPRESSED)
+    {
+      SYMS_ElfChdr64 chdr64 = { 0 };
+      SYMS_U64 chdr_size = 0;
+      if (img.is_32bit)
+      {
+        SYMS_ElfChdr32 chdr32 = { 0 };
+        chdr_size = syms_based_range_read_struct(file_base, sections[section_idx].file_range, 0, &chdr32);
+        if (chdr_size == sizeof(chdr32))
+        {
+          chdr64.ch_type = chdr32.ch_type;
+          chdr64.ch_size = chdr32.ch_size;
+          chdr64.ch_addr_align = chdr32.ch_addr_align;
+        }
+      }
+      else
+      {
+        chdr_size = syms_based_range_read_struct(file_base, sections[section_idx].file_range, 0, &chdr64);
+      }
+
+      if (chdr64.ch_type == SYMS_ElfCompressType_None)
+      {
+        // ok, no compression
+      }
+      else if (chdr64.ch_type == SYMS_ElfCompressType_ZLib)
+      {
+        uLongf uncompressed_size = chdr64.ch_size;
+        uLongf compressed_size = file_size;
+        if (compressed_size >= chdr_size) compressed_size -= chdr_size;
+        
+        SYMS_U8* uncompressed = syms_push_array(arena, SYMS_U8, uncompressed_size); // TODO: chdr64.ch_addr_align
+        Bytef* compressed = (Bytef*)file_base + header.sh_offset + chdr_size;
+        
+        int status = uncompress(uncompressed, &uncompressed_size, compressed, compressed_size);
+        if (status != Z_OK)
+        {
+          // failed to decompress with zlib, this is failure
+          result.v = 0;
+          result.count = 0;
+          return result;
+        }
+
+        // adjust range so when original data pointer is added, we get offsets into newly allocated space
+        sections[section_idx].file_range.min = uncompressed - (SYMS_U8*)file_base;
+        sections[section_idx].file_range.max = uncompressed - (SYMS_U8*)file_base + uncompressed_size;
+      }
+      //else if (chdr64.ch_type == ELF_CompressType_ZStd)
+      //{
+      //  TODO
+      //}
+      else
+      {
+        // unknown compression type, cannot continue parsing
+        result.v = 0;
+        result.count = 0;
+        return result;
+      }
+    }
   }
-  
+
   //- rjf: fill result
   result.v = sections;
   result.count = section_count;

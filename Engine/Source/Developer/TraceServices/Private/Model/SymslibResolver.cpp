@@ -1121,6 +1121,10 @@ EModuleStatus FSymslibResolver::LoadModule(FModuleEntry* Entry, FStringView Sear
 	}
 
 	SYMS_Arena* Arena = Instance->Arenas[0];
+	if (!Arena)
+	{
+		Arena = Instance->Arenas[0] = syms_arena_alloc();
+	}
 
 	// store stripped format symbols
 	{
