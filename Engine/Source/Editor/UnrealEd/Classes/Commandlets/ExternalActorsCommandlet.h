@@ -20,4 +20,22 @@ public:
 
 protected:
 	UNREALED_API UWorld* LoadWorld(const FString& LevelToLoad);
+
+	UPROPERTY()
+	bool bRepair;
+
+	UPROPERTY()
+	bool bDisable;
+
+	UPROPERTY()
+	bool bForce;
+
+	UPROPERTY()
+	bool bReport;
+
+	UPROPERTY()
+	bool bListMaps;
+
+	UPROPERTY()
+	FString DumpCSVFile;
 };
