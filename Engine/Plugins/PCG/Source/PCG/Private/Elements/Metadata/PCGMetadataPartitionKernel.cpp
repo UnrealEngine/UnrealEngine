@@ -142,7 +142,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 
 	FPCGDataCollectionDesc PinDesc;
 
-	for (int32 DataIndex = 0; DataIndex < InBinding->InputDataCollection.TaggedData.Num(); ++DataIndex)
+	for (int32 DataIndex = 0; DataIndex < AnalysisDataIndices.Num(); ++DataIndex)
 	{
 		const int32 AnalysisDataIndex = AnalysisDataIndices[DataIndex];
 		
