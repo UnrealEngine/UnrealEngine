@@ -8,9 +8,11 @@
 #include "AnimDetailsSelection.generated.h"
 
 class IPropertyHandle;
+class UAnimLayers;
 class UControlRig;
 class UAnimDetailsProxyBase;
 struct FRigControlElement;
+namespace UE::Sequencer { class FOutlinerSelection; }
 
 namespace UE::ControlRigEditor
 {
@@ -111,9 +113,15 @@ public:
 	/** Returns the currently selected proxies */
 	TArray<UAnimDetailsProxyBase*> GetSelectedProxies() const;
 
+	/** Returns true while anim layers is changing selection. Useful to avoid updating anim details to override its selection */
+	bool IsAnimLayersChangingSelection() const { return bIsAnimLayersChangingSelection; }
+
 private:
 	/** Called when proxies changed in the proxy manager */
 	void OnProxiesChanged();
+
+	/** Called when anim layers were selected */
+	void OnAnimLayersSelected();
 
 	/** Called when the filter changed */
 	void OnFilterChanged();
@@ -139,6 +147,12 @@ private:
 
 	/** True while changing selection */
 	bool bIsChangingSelection = false;
+
+	/** True while anim layers is changing selection. Useful to override its selection */
+	bool bIsAnimLayersChangingSelection = false;
+
+	/** The current anim layers */
+	TWeakObjectPtr<UAnimLayers> WeakAnimLayers;
 
 	/** Timer handle to propagonate the selection to the curve editor */
 	FTimerHandle PropagonateSelectionToCurveEditorTimerHandle;

@@ -289,6 +289,29 @@ void UAnimDetailsSelection::OnProxiesChanged()
 		return;
 	}
 
+	// Listen to anim layer selection changes
+	const TSharedPtr<ISequencer> Sequencer = ProxyManager->GetSequencer();
+	if (Sequencer.IsValid())
+	{
+		UAnimLayers* AnimLayers = UAnimLayers::HasAnimLayers(Sequencer.Get()) ? UAnimLayers::GetAnimLayers(Sequencer.Get()) : nullptr;
+		if (AnimLayers != WeakAnimLayers)
+		{
+			if (WeakAnimLayers.IsValid())
+			{
+				WeakAnimLayers->GetOnSelectionChanged().RemoveAll(this);
+			}
+
+			if (AnimLayers)
+			{
+				AnimLayers->GetOnSelectionChanged().AddUObject(this, &UAnimDetailsSelection::RequestPropagonateSelectionToCurveEditor);
+			}
+		}
+	}
+	else if (WeakAnimLayers.IsValid())
+	{
+		WeakAnimLayers->GetOnSelectionChanged().RemoveAll(this);
+	}
+
 	const TMap<FName, FAnimDetailsSelectionPropertyData> OldPropertyIDToPropertyDataMap = PropertyIDToPropertyDataMap;
 	PropertyIDToPropertyDataMap.Reset();
 
@@ -318,6 +341,21 @@ void UAnimDetailsSelection::OnProxiesChanged()
 			NewPropertyDataPtr->SetSelected(OldProperyNameToIndexPair.Value.IsSelected());
 		}
 	}
+}
+
+void UAnimDetailsSelection::OnAnimLayersSelected()
+{
+	bIsAnimLayersChangingSelection = true;
+
+	const TWeakObjectPtr<UAnimDetailsSelection> WeakThis = this;
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
+		{
+			if (WeakThis.IsValid())
+			{
+				bIsAnimLayersChangingSelection = false;
+				PropagonateSelectionToCurveEditor();
+			}
+		}));
 }
 
 void UAnimDetailsSelection::OnFilterChanged()

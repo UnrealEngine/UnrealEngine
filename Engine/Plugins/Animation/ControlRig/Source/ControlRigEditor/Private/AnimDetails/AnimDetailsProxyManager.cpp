@@ -170,7 +170,11 @@ void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* Control
 
 void UAnimDetailsProxyManager::OnSequencerSelectionChanged(TArray<FGuid> ObjectGuids)
 {
-	RequestUpdateProxies();
+	// Don't update proxies if anim layers is changing selection. Instead let the selection object override its selection.
+	if (AnimDetailsSelection && !AnimDetailsSelection->IsAnimLayersChangingSelection())
+	{
+		RequestUpdateProxies();
+	}
 }
 
 void UAnimDetailsProxyManager::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)

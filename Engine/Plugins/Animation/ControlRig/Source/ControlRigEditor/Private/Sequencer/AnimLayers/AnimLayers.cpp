@@ -701,7 +701,7 @@ void UAnimLayer::GetSections(TArray<UMovieSceneSection*>& OutSections) const
 	}
 }
 
-void UAnimLayer::SetSelectedInList(bool bInValue) 
+void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelection, bool bInValue)
 {
 	if (bIsSelectedInList != bInValue)
 	{
