@@ -358,6 +358,8 @@ class FAssetRegistryImpl
 public:
 	/** Constructor initializes as little as possible; meaningful operations are first done during Initialize. */
 	FAssetRegistryImpl();
+	~FAssetRegistryImpl();
+
 	/** Construct the AssetRegistryImpl, including initial scans if applicable. */
 	void Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FInitializeContext& Context);
 
@@ -692,6 +694,9 @@ private:
 
 	/** Free slack memory accumulated by the asset registry. */
 	void Shrink();
+
+	void CleanupAssetDataObjectPathsUpdatedOnLoad();
+
 private:
 
 	/** Internal state of the cached asset registry */
