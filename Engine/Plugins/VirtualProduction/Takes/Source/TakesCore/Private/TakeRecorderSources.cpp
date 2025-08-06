@@ -24,6 +24,13 @@
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "UObject/Package.h"
 
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "CanvasTypes.h"
+
+
+#define LOCTEXT_NAMESPACE "TakesUtils"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSources)
 
 DEFINE_LOG_CATEGORY(SubSequenceSerialization);
@@ -38,6 +45,15 @@ UTakeRecorderSources::UTakeRecorderSources(const FObjectInitializer& ObjInit)
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		SetFlags(RF_Transactional);
+	}
+
+	if (ensure(GEngine))
+	{
+		constexpr bool bIsRHS = true;
+		GEngine->AddEngineStat(TEXT("STAT_TakeRecorderSources"), TEXT("STATCAT_TakeRecorder"),
+							   LOCTEXT("DisplayTakeRecorderSources", "Displays current take recorder sources in the stats panel."),
+							   UEngine::FEngineStatRender::CreateUObject(this, &UTakeRecorderSources::RenderStatTakeSources),
+							   nullptr, bIsRHS);
 	}
 }
 
@@ -759,3 +775,43 @@ void UTakeRecorderSources::RemoveRedundantTracks()
 	}
 }
 
+
+int32 UTakeRecorderSources::RenderStatTakeSources(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
+{
+	check(GEngine);
+	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GEngine->GetSmallFont() : GEngine->GetMediumFont();
+	const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight());
+
+	float CharWidth, CharHeight;
+	Font->GetCharSize(TEXT(' '), CharWidth, CharHeight);
+	auto RenderStatForSource = [RowHeight, World, Viewport, Font, Canvas, CharWidth, X, &Y](UTakeRecorderSource* Source) mutable
+	{
+		FText DisplayText = Source->GetDisplayText();
+		FString DrawString = FString::Printf(TEXT("TakeRecorderSource: %s"), *DisplayText.ToString());
+		X = X - Font->GetStringSize(*DrawString);
+		Canvas->DrawShadowedString(X, Y, *DrawString, Font, FColor::Green);
+		Y += RowHeight;
+	};
+
+	int32 NumSources = 0;
+	for (UTakeRecorderSource* Source : Sources)
+	{
+		if (Source && Source->bEnabled)
+		{
+			RenderStatForSource(Source);
+			NumSources ++;
+		}
+	}
+
+	if (NumSources == 0)
+	{
+		FString DisplayText = TEXT("No Take Recorder sources assigned");
+		X = X - Font->GetStringSize(*DisplayText);
+
+		Canvas->DrawShadowedString(X, Y, *DisplayText, Font, FColor::Red);
+		Y += RowHeight;
+	}
+	return Y;
+}
+
+#undef LOCTEXT_NAMESPACE

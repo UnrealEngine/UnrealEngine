@@ -30,6 +30,10 @@ struct FTakeRecorderSourcesSettings
 	FString SubSequenceDirectory;
 };
 
+class UWorld;
+class FViewport;
+class FCanvas;
+
 /**
  * A list of sources to record for any given take. Stored as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>
  */
@@ -187,6 +191,12 @@ public:
 	FQualifiedFrameTime GetCachedFrameTime() const { return CachedFrameTime; }
 
 private:
+	/**
+	 * Renders stat text that displays the current list of active take recorder sources.  The take recorder can now operate without a panel and this
+	 * gives users a way to view the current sources list outside of the panel.
+	 */
+	int32 RenderStatTakeSources(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation);
+		
 	/** Called at the end of each frame in both the Editor and in Game to update all Sources. */
 	virtual void Tick(float DeltaTime) {}
 
